@@ -253,7 +253,9 @@ under the data directory; no systemd unit of its own.
 
 `--with-android-devices` fordert Android-Geräte an (siehe
 [Installation](installation.md)): Beim nächsten Start lädt AgentPier den gepinnten
-Android Emulator, die Platform Tools und ein System-Image von `dl.google.com`. Die
+Android Emulator, die Platform Tools und ein System-Image von `dl.google.com` sowie
+den scrcpy-Server (734 KB) von `github.com` (leitet auf
+`release-assets.githubusercontent.com` weiter). Die
 Option gilt als Zustimmung zu Googles Bedingungen, die der Installer ausgibt. Es gibt den
 Emulator nur für Linux x64; auf arm64 meldet der Installer `unavailable`. Den Fortschritt,
 die Geräte und die Fehlersuche nach Fehlercode zeigt **Einstellungen › Allgemein ›

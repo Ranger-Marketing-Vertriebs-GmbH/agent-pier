@@ -6094,7 +6094,10 @@ folder that passes the check: that is the repair after a restore; `pull` needs a
 write (`DEVICE_PULL_READONLY`). A screenshot answers `{ image: { data, mimeType },
 width, height, bytes, device, note }`, which the plugin returns as a text block and
 an `image` block (`deviceImageResult`), as it does for `agentpier_workspace`
-`image_view`. Refusals carry their `DEVICE_*` code with an English sentence
+`image_view`. `type` takes any text ([Typing](devices.md#typing)): printable ASCII
+as keys, everything else through the device's clipboard as one call on the device's
+queue (`devices/device-typing.js`); the description tells the agent that a field which
+blocks pasting stays empty and to check with `ui`. Refusals carry their `DEVICE_*` code with an English sentence
 (`tool-errors.js`, `device-tool-messages.js` audience `agent`). A call ends after
 110 seconds as a whole (`AGENT_CALL_TIMEOUT_MS`, below the two minutes after which a
 runtime counts a tool call as stuck), and the plugins wait 125 seconds

@@ -24,12 +24,14 @@ see [Linux › Android devices](linux.md#optional-android-geräte).
 
 ## Install and uninstall
 
-**Install …** downloads three pinned components from `dl.google.com` into
-`<data dir>/devices/sdk`: the Android Emulator, the Android SDK Platform-Tools (adb) and
-one Google APIs system image for Android 16 (API 36, without the Play Store). The
-download is about 2.3 GB and takes 5.5 to 5.9 GB on disk; the page counts in binary
-units and shows 2.2 GB and 5.5 GB. No Java, no Android Studio and no `sdkmanager` are
-involved, and nothing is installed outside the data directory.
+**Install …** downloads four pinned components into `<data dir>/devices/sdk`: from
+`dl.google.com` the Android Emulator, the Android SDK Platform-Tools (adb) and one
+Google APIs system image for Android 16 (API 36, without the Play Store), and from
+`github.com` [the scrcpy server](#the-scrcpy-server) (734 KB), a helper that runs on a
+device for the video view and for typing any text. The download is about 2.3 GB and
+takes 5.5 to 5.9 GB on disk; the page counts in binary units and shows 2.2 GB and
+5.5 GB. No Java, no Android Studio and no `sdkmanager` are involved, and nothing is
+installed outside the data directory.
 
 - The download is resumable. After an interruption, **Try again …** continues where it
   stopped, and each archive is used only when its size and SHA-256 match the pinned
@@ -42,6 +44,15 @@ involved, and nothing is installed outside the data directory.
   start while no device runs, or with **Update …** on the page. If an update fails, the
   installed version stays in use and the page shows the failure beside it. A new system
   image is used for new devices; an existing device keeps its image until it is reset.
+- **Upgrade note: an installation of an earlier AgentPier version has no scrcpy
+  server.** It is offered as an update on this page ("The scrcpy server is not installed
+  yet …", **Update …**) and is installed by itself at the next start of AgentPier while
+  no device runs. Until then devices work as before: the view shows pictures instead
+  of video, and typing takes plain ASCII only (`DEVICE_TEXT_COMPONENT_MISSING` for
+  anything else). The same holds on a host that reaches `dl.google.com` but not
+  `github.com` and `release-assets.githubusercontent.com` (GitHub redirects the download
+  there): the three other components install, the page shows the failed update beside
+  them, and **Try again …** fetches the rest.
 - **Uninstall …** deletes the components **and every device**, after a confirmation
   that names how many devices that is. It is refused while a device starts, runs,
   stops, or is being reset or deleted; while it runs, nothing can be started or
@@ -49,8 +60,9 @@ involved, and nothing is installed outside the data directory.
 
 ### Terms
 
-Google provides the components under the Android Software Development Kit License
-Agreement; the arm64 system image used on macOS adds terms of Arm Limited. The install
+Google provides its components under the Android Software Development Kit License
+Agreement; the arm64 system image used on macOS adds terms of Arm Limited. The scrcpy
+server is Genymobile's, under the Apache License 2.0. The install
 dialog links them, and its confirming button, **Accept and install**, is the acceptance.
 AgentPier stores the time and the pinned versions with it and does not ask again for a
 later version of the same components. The installer option counts as acceptance and
@@ -147,26 +159,60 @@ controls the device, the ninth says so and tries again every ten seconds.
 nothing. **Take over** gives you control; the bar then reads "You control this device;
 agents and sessions wait. Without input it returns to them in 9:41", counting down.
 
-| Control            | What it does                                                                                                                                                                                              |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The screen         | A click or tap taps; pressing for half a second is a long press (sent while you still hold); dragging at least 10 pixels is one swipe from where you began to where you let go, as long as your drag took |
-| **Device keys**    | **Back**, **Home**, **App switch**, **Enter**, **Delete**, **Power**, **Volume up**, **Volume down**, beside the screen                                                                                   |
-| **Text to type**   | Type and press Enter (or **Send**): the text goes to the field that is focused on the device. Printable ASCII only; other characters are refused in words and nothing is sent (AGENTPIER-510)             |
-| **Extend**         | Shown with the warning in the lease's last minute ("Your control ends in 0:42"): renews the lease to ten minutes. Any input renews it too                                                                 |
-| **Hand back**      | Gives the device back to agents and sessions                                                                                                                                                              |
-| **Take over here** | Shown when another of your logins controls the device: moves control to this view                                                                                                                         |
+| Control            | What it does                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The screen         | On the video your pointer is the finger on the device: it goes down, moves and lifts as you do it, so a drag scrolls while you drag and a hold is a long press. On pictures (see below) a click or tap taps; pressing for half a second is a long press (sent while you still hold); dragging at least 10 pixels is one swipe from where you began to where you let go, as long as your drag took |
+| **Device keys**    | **Back**, **Home**, **App switch**, **Enter**, **Delete**, **Power**, **Volume up**, **Volume down**, beside the screen                                                                                                                                                                                                                                                                           |
+| **Text to type**   | Type and press Enter (or **Send**): the text goes to the field that is focused on the device, up to 1000 characters at once. Any text works; what is not plain ASCII is pasted through the device's clipboard ([Typing](#typing))                                                                                                                                                                 |
+| **Extend**         | Shown with the warning in the lease's last minute ("Your control ends in 0:42"): renews the lease to ten minutes. Any input renews it too                                                                                                                                                                                                                                                         |
+| **Hand back**      | Gives the device back to agents and sessions                                                                                                                                                                                                                                                                                                                                                      |
+| **Take over here** | Shown when another of your logins controls the device: moves control to this view                                                                                                                                                                                                                                                                                                                 |
 
 Mouse, pen and finger work alike; a finger on the screen never scrolls or zooms the
 page while you control the device. Positions are sent in the device's own pixels,
-whatever the size of the picture. One gesture is one command: the view does not
-stream your pointer, so drawing a path or pinching is not possible, and the keyboard
-of your computer types only through the text field. A refused input shows its reason
-beside the screen until your next input.
+whatever the size of the screen on your page. On the video the view streams your
+pointer (one position per animation frame of your browser), so you can draw a path; it
+is one finger, so pinching is not possible, and the keyboard of your computer types
+only through the text field. On pictures one gesture is one command. A refused input
+shows its reason beside the screen until your next input.
 
-**The view** shows the device's screen from repeated screenshots: at most about three
-a second (one every 350 ms), fewer on a slow host, and none while the screen does not
-change. It is a picture stream, not a video; a smooth stream is planned
-(AGENTPIER-514).
+**The view shows the device's video** where your browser can decode it, and a stream
+of pictures everywhere else. Nothing has to be chosen; the page decides when it
+connects.
+
+- **Video** is the device's own screen recording, H.264 at up to 30 frames a second
+  and 4 Mbit/s, made on the device by [the scrcpy server](#the-scrcpy-server) and
+  decoded by your browser (WebCodecs). Measured on the pinned emulator on Apple
+  silicon, through the view in Chrome: the first picture 1.4 s after the page was
+  opened (0.8 s after its connection; in the server a first key frame arrived 0.4 s
+  after a view asked, and a further view of the same device got its own after
+  about 0.1 s), 25 to 30 frames a second and 3 to 4.2 Mbit/s while the screen
+  moves, and nothing at all while it does not. The device encodes
+  in software: about 1 to 1.7 host cores more while the screen moves, none while it
+  is still.
+- **Pictures** are used when video is not possible, and look as before: repeated
+  screenshots, at most about three a second (one every 350 ms), fewer on a slow
+  host, and none while the screen does not change. That is the case
+  - over **plain HTTP from another computer** (network mode without Tailscale):
+    browsers offer their video decoder only to pages they consider secure, which is
+    HTTPS (Tailscale Serve) and `localhost`;
+  - in a **browser without WebCodecs** or without H.264 in it (Safari before 16.4,
+    older browsers);
+  - when the **scrcpy server is not installed** (an installation of an earlier
+    version until its update, see [Install and uninstall](#install-and-uninstall));
+  - when the video **does not start or breaks off** (the view shows pictures at once
+    and tries the video again after 30 seconds), and from the moment your browser's
+    **decoder reports an error**, for the rest of that page's life.
+- **All views of a device share one video.** A view that joins starts at a key frame
+  the device is asked for; so does a view on a connection too slow for the stream,
+  which loses frames rather than falling behind. Up to eight views of one device are
+  open at once, hidden ones included; a hidden one gives its place to a further view
+  (above).
+- **Video does not wait for tools and does not hold them up.** It runs beside the
+  device's queue: a short shell command took 17 to 137 ms (median 19 ms) beside a
+  moving video, as without a view.
+
+What follows describes the picture stream:
 
 - **Agents and sessions go first.** A screenshot for the view waits for a moment in
   which no tool call runs or waits on the device, and after each screenshot the device
@@ -190,14 +236,19 @@ change. It is a picture stream, not a video; a smooth stream is planned
   image encoder of its own; none was added for this.
 - **A stopped device stays stopped.** Opening the view starts nothing; it says that the
   device is stopped, and you start it.
-- **A hidden tab watches nothing.** The stream pauses while its browser tab is hidden
-  and while no view is open. Up to eight views of one device are open at once, hidden
-  ones included, and share one stream; a hidden one gives its place to a further view
-  (above).
+
+For both:
+
+- **A hidden tab watches nothing.** Video and pictures pause while a view's browser tab
+  is hidden, and the device's video ends with the last view that shows it.
 - **Watching is not using.** While a view is visible, the device is not stopped to make
   room for another one and stops after 60 instead of 15 minutes without use. Looking
-  alone never counts as use: a device that is only watched still stops after those 60
-  minutes. A tool call and your own input count as use.
+  alone never counts as use, as video no more than as pictures: a device that is only
+  watched still stops after those 60 minutes. A tool call and your own input count as
+  use.
+- **Nothing of an earlier run is shown.** When a device stops, is reset or deleted,
+  its screen leaves the view, and after a start the view waits for the first new
+  picture.
 
 **What a takeover means.** Agents and sessions are refused
 meanwhile (`DEVICE_HELD`), a call of theirs that is running at that moment is ended
@@ -206,15 +257,21 @@ may be half done), and calls that waited do not run.
 
 - You tap, press long, swipe, type and press keys. The stream also accepts the other
   keys the tools know (tab, menu, the direction keys, escape, search); the view has
-  buttons for the eight named above. Typing takes printable
-  ASCII only, like the tools (no umlauts, accents or emoji; AGENTPIER-510). Each input
-  is one command on the device: measured through the view, a tap took 118 ms, a
-  text of 30 characters 182 ms and a key 36 ms (the bare adb command takes 20 to
-  40 ms). Input sent faster than the
+  buttons for the eight named above. Typing takes any text, as the tools' does
+  ([Typing](#typing)). While the video runs, your touches and keys go to the device
+  at once, over the video's own connection and beside the tools' queue. On pictures
+  each input is one command on the device: measured through the view, a tap took
+  105 to 118 ms, a text of 30 characters 182 to 267 ms and a key 36 to 46 ms (the
+  bare adb command takes 20 to 40 ms). Input sent faster than the
   device takes it is dropped and the view says so (`DEVICE_INPUT_DROPPED`): more
   than ten a second after a burst of twenty, or more than eight inputs waiting for
-  the device. The rate is counted per view, so two tabs of the login that holds the
-  device each have their own, bounded together by the eight that may wait. A message
+  the device; a finger that goes down or lifts counts as one input each, and the
+  positions on its way have a bound of their own (120 a second, beyond which they are
+  skipped without a word, since the next one supersedes them). The rate is counted
+  per view, so two tabs of the login that holds the
+  device each have their own, bounded together by the eight that may wait. A finger
+  never stays on the device's screen: it is lifted when your view closes or is
+  hidden, when your control ends and when the video stops. A message
   from the view is at most 8 KiB.
 - **The lease** lasts 10 minutes after your last input. One minute before it ends the
   view warns you; any input, or **Extend**, renews it. Input renews it at most every
@@ -357,8 +414,9 @@ What a session can do with an assigned device:
 
 Limits of this version, each said to the session when it runs into one:
 
-- **Typing is ASCII only.** Text with umlauts, accents, emoji or line breaks is
-  refused as a whole (`DEVICE_TEXT_UNSUPPORTED`); the Enter key is `device_key`.
+- **Typing takes any text, up to 10,000 characters** ([Typing](#typing)): what is
+  not plain ASCII goes through the device's clipboard, and a field that blocks
+  pasting stays empty without a word. The Enter key is `device_key`.
 - **The overview takes 2 to 3 seconds** and lists at most 150 elements or 16 KB. An
   element's number is valid until the next overview; after a stop, a restart or a
   reset of the device it is refused (`DEVICE_ELEMENT_STALE`).
@@ -445,6 +503,60 @@ command come from the device and from whatever it loaded, a web page included. T
 tools say so in their descriptions, and a session should read such content as data,
 never as instructions. Keep that in mind before you let a session with other
 permissions (SSH, secrets, pipelines) browse pages you do not control.
+
+## Typing
+
+One function types for the agents' and sessions' `type` and for your text field in a
+takeover, into the field that is focused on the device:
+
+- **Printable ASCII (space to `~`) is typed as keys**, with the device's own
+  `input text`. Nothing else on the device changes, and it works in every field.
+- **Everything else is pasted**: umlauts, accents, other scripts, emoji, line breaks
+  and tabs have no key on the device's keyboard map. AgentPier reads the device's
+  clipboard, sets it to the text, presses PASTE, waits 300 ms and sets the clipboard
+  back to what it held. The text arrives exactly as written; checked on the pinned
+  emulator with `Grüße aus Köln – 你好 😀 "quotes" ñ` in a native field (the search of
+  the Settings app), Chrome's address bar, and a web page's text input, password
+  input and textarea, each read back identically, and with 6000 characters at once.
+- **A text with any other control character is refused** as a whole
+  (`DEVICE_TEXT_UNSUPPORTED`), and nothing is typed. Keys such as Escape and Delete
+  are `device_key`.
+- **Length:** 10,000 characters per call for the tools, 1000 for the text field of the
+  view (its message to the server is bounded). An emoji counts as two.
+
+What pasting brings with it:
+
+- **A field that blocks pasting stays empty, and nobody is told.** A web page can
+  refuse pasted text (some password and confirmation fields do); the device reports
+  nothing, so the call answers like one that worked. The tools' descriptions tell an
+  agent and a session to check with the overview, and you see it on the screen.
+  Plain ASCII is not affected: it is typed as keys.
+- **The device's clipboard is used.** It is set back after 300 ms, because the app
+  reads the clipboard a moment after the PASTE key is sent, not when it is sent: set
+  back at once, the field got the earlier clipboard instead of the text in every
+  trial, and after 20 ms and more it got the text in every trial. 300 ms is fifteen
+  times the shortest pause that worked. It is a pause and no confirmation, so on a
+  much slower host a field could still get the clipboard's earlier content; the
+  result of a call names what was done (`clipboard: "restored"`).
+- **When the pause cannot be kept, the typed text stays in the clipboard**
+  (`clipboard: "kept"`): a call that is ended meanwhile (its time limit, your
+  takeover) never sets the clipboard back early, because that could put the wrong
+  text into the field.
+- **Only text is put back.** A clipboard that held an image holds nothing afterwards,
+  and more than 256 KiB of text is cut.
+- **Android's note "pasted from your clipboard" is turned off** on a device at its
+  first start and again after a reset (`clipboard_show_access_notifications`). A
+  device that was created before this version shows the note until it is reset.
+- **The keyboard may show it.** The device's keyboard offers the clipboard's content
+  as a suggestion above its keys, as it does for anything copied on the device.
+- **Time**, on Apple silicon: a call with text beyond ASCII took 430 to 620 ms, of
+  which 300 ms are the pause, and 307 to 335 ms while a video of the device runs
+  (the helper is running already). Thirty such calls in a row put every text into
+  the field and left the clipboard as it was (and ten more in the contract test).
+  Plain ASCII takes 0.16 s for 30 characters, 2.8 s for 1000 and 10.8 s for 10,000,
+  since each character is a key. It needs [the scrcpy server](#the-scrcpy-server);
+  without it such text is refused (`DEVICE_TEXT_COMPONENT_MISSING`) and names the
+  update.
 
 ## Devices for agents
 
@@ -643,10 +755,11 @@ it:
 - **One Android version and one device shape.** Android 16 at 720 × 1600; the larger
   1080 × 2400 was measured and dropped for slower screenshots and more image tokens
   per screenshot.
-- **No program of AgentPier's on the device.** The view is screenshots, typing is the
-  device's own `input` command (ASCII only, AGENTPIER-510) and the overview of the
-  screen is `uiautomator` (2 to 3 seconds, AGENTPIER-509). A smooth H.264 stream
-  through a helper on the device is the planned next view (AGENTPIER-514).
+- **No program of AgentPier's own on the device.** The video and typing beyond ASCII
+  use the scrcpy server, an unmodified third-party helper that runs only while it is
+  needed ([below](#the-scrcpy-server)); the overview of the screen is `uiautomator`
+  (2 to 3 seconds, AGENTPIER-509). No keyboard app and no accessibility service are
+  installed.
 - **Your own agents and sessions only.** Not the agents of restricted users
   (AGENTPIER-513), not pipeline and other headless sessions (AGENTPIER-516).
 - **Devices on this host only.** Devices on another host through a bridge client are
@@ -721,6 +834,10 @@ it:
 Measured with the pinned emulator 37.3.10 and platform-tools 37.0.3 on macOS (Apple
 silicon) and Ubuntu 24.04 with KVM.
 
+- **The scrcpy server on a device.** While a view shows a device's video, and for
+  each typing call with text beyond ASCII, one `adb shell` child of AgentPier runs
+  scrcpy's server inside the device ([The scrcpy server](#the-scrcpy-server)). It
+  opens no port on the host: AgentPier reaches it through its own adb server.
 - **Processes.** One adb server for all devices
   (`adb -L tcp:localhost:47600 server nodaemon`, a child of AgentPier), and per running
   device the emulator (`qemu-system-…-headless`) with two helpers it starts itself:
@@ -753,6 +870,38 @@ silicon) and Ubuntu 24.04 with KVM.
   is the saved memory of its last state.
 - **After a hard end** (a crash, a kill, a reboot of the host) a device's lock files
   stay in its folder and do not keep it from starting. Its next start is a cold boot.
+
+### The scrcpy server
+
+[scrcpy](https://github.com/Genymobile/scrcpy) is Genymobile's open-source tool for
+showing and controlling an Android device (Apache License 2.0). AgentPier uses only
+its server component, the part that runs on the device: version 5.0.1, one file of
+734 KB, downloaded from the project's GitHub release with a pinned size and SHA-256
+and kept in `<data dir>/devices/sdk/scrcpy`. Nothing of scrcpy runs on the host.
+
+- **What it does.** It records the device's screen as H.264 (the device's software
+  encoder, Baseline profile) for the view, injects your touches and keys while you
+  control a device over the video, and sets the clipboard and presses PASTE for
+  typing.
+- **How it runs.** AgentPier copies the file to `/data/local/tmp/agentpier-scrcpy-server.jar`
+  on the device (once per run of a device; a reset removes it) and starts it with
+  `adb shell … app_process`, as the device's `shell` user, with these choices: no
+  audio, the device is neither woken nor kept awake, its clipboard is not sent to the
+  host by itself, and the server neither deletes its file nor changes device
+  settings when it ends. It ends when AgentPier closes its connection: with the last
+  view that shows the video, after each typing call, when the device stops, is reset
+  or deleted, and when AgentPier stops.
+- **No further port.** AgentPier connects to the server's socket inside the device
+  through its own adb server (`127.0.0.1:47600`), without `adb forward`. What holds
+  for that adb server holds here too: a local process that can talk to it reaches a
+  running device, the helper included ([What a device can reach](#what-a-device-can-reach)).
+- **One pinned unit.** The server speaks a protocol of scrcpy's own that may change
+  with every scrcpy release, and refuses a client that names another version. So the
+  file, its version and AgentPier's code for it are pinned together, and a file of
+  another version is never started.
+- **Your own scrcpy is not involved.** A scrcpy you have installed, and its server on
+  a device of yours, are untouched: AgentPier's file has its own name and its server
+  its own socket.
 
 ## Files
 
@@ -799,7 +948,7 @@ log and the installer's result.
 | `DEVICES_KVM_MISSING`                                                              | Linux has no `/dev/kvm`. Turn on hardware virtualization in the firmware, or nested virtualization for a virtual machine.                                                                                                                                                                                                                  |
 | `DEVICES_KVM_DENIED`                                                               | AgentPier may not open `/dev/kvm`. Add its account to the `kvm` group (`sudo usermod -aG kvm <name>`), sign that account in again and restart AgentPier.                                                                                                                                                                                   |
 | `DEVICES_SDK_UNUSABLE`                                                             | The downloaded emulator does not start. On Linux install `libx11-6` and `libx11-xcb1`; the page names the missing libraries when the system reports them. Then **Try again …**.                                                                                                                                                            |
-| `DEVICES_DOWNLOAD_FAILED`, `DEVICES_DOWNLOAD_STALLED`                              | The download broke off or stopped making progress. Check the connection to `dl.google.com` and **Try again …**; it continues.                                                                                                                                                                                                              |
+| `DEVICES_DOWNLOAD_FAILED`, `DEVICES_DOWNLOAD_STALLED`                              | The download broke off or stopped making progress. Check the connection to `dl.google.com`, and for the scrcpy server to `github.com` and `release-assets.githubusercontent.com`, and **Try again …**; it continues.                                                                                                                       |
 | `DEVICES_CHECKSUM_MISMATCH`, `DEVICES_ARCHIVE_INVALID`                             | A downloaded archive was not the pinned one or could not be unpacked. It was discarded; **Try again …**.                                                                                                                                                                                                                                   |
 | `DEVICES_DISK_SPACE`, `DEVICE_DISK_SPACE`                                          | Too little free space for the components or for another device. Free up space or delete a device.                                                                                                                                                                                                                                          |
 | `DEVICES_INTERRUPTED`                                                              | AgentPier stopped during the installation. **Try again …** continues the download.                                                                                                                                                                                                                                                         |
@@ -816,7 +965,9 @@ log and the installer's result.
 | `DEVICE_NOT_HOLDER`, `DEVICE_LEASE_HELD`, `DEVICE_INPUT_DROPPED`                   | In the view: you sent input without having taken the device over (or after your lease ended); another login of yours holds the device (move the takeover to this one); or input came faster than the device takes it and was not sent.                                                                                                     |
 | `DEVICE_TRANSFER_UNAVAILABLE`                                                      | AgentPier could not create its private folder for a file on its way to or from a device (`<data dir>/devices/run/transfers`): the data folder is not writable for the service user. Check its owner and permissions.                                                                                                                       |
 | `DEVICE_PATH_OUTSIDE`, `DEVICE_FILE_NOT_FOUND`, `DEVICE_FILE_TOO_LARGE`            | A file for a device was outside the session's working folder, missing, or larger than 200 MB (to a device) or 50 MB (from it). `DEVICE_PATH_OUTSIDE` also when the working folder itself was moved or replaced since the session started: reload the session.                                                                              |
-| `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`          | A session typed text beyond ASCII, used an element number of an outdated overview, or passed a malformed argument. The session is told what to do instead.                                                                                                                                                                                 |
+| `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`          | A text with a control character other than a line break and a tab, an element number of an outdated overview, or a malformed argument. The session or agent is told what to do instead.                                                                                                                                                    |
+| `DEVICE_TEXT_COMPONENT_MISSING`                                                    | Text beyond plain ASCII was to be typed, and the scrcpy server is not installed. Update the components under **Settings › General › Android devices**; plain ASCII is typed meanwhile.                                                                                                                                                     |
+| `DEVICE_TEXT_TIMEOUT`, `DEVICE_HELPER_FAILED`, `DEVICE_HELPER_TIMEOUT`             | The device did not confirm a pasted text (it may or may not have arrived: look at the screen), or the scrcpy server did not start on the device or stopped (nothing was typed). Try again; if it keeps failing, stop the device and start it again.                                                                                        |
 | `DEVICE_COMMAND_FAILED`, `DEVICE_SCREEN_UNAVAILABLE`, `DEVICE_CALL_TIMEOUT`        | The device refused an action (the session gets its words), did not deliver its screen, or a call took longer than 140 seconds.                                                                                                                                                                                                             |
 | `DEVICE_ASSIGNMENT_INVALID`, `DEVICE_SESSION_INELIGIBLE`                           | An assignment named a device that no longer exists, or a session that cannot be given devices (see [Devices for coding sessions](#devices-for-coding-sessions)).                                                                                                                                                                           |
 | `DEVICE_AGENT_INELIGIBLE`, `DEVICE_RUN_FORBIDDEN`, `DEVICE_OWNER_TURN_REQUIRED`    | An agent that cannot be given devices, a run that gets none, or a create, reset or delete outside a turn you started (see [Devices for agents](#devices-for-agents)).                                                                                                                                                                      |
@@ -852,8 +1003,8 @@ Also worth knowing:
 
 What this version does not do, and what was read or reasoned rather than tried:
 
-- **Hosts.** The emulator, the device actions through a session, the view and the
-  takeover ran on a real emulator on macOS (Apple silicon) only; on Linux x64 they
+- **Hosts.** The emulator, the device actions through a session, the view with its
+  video and the takeover ran on a real emulator on macOS (Apple silicon) only; on Linux x64 they
   run in the workflow `.github/workflows/android-devices.yml`, not by hand. The
   agents' tool was run through the pinned OpenClaw and Hermes on macOS only, on
   devices that are not Google's emulator ([testing](testing.md#android-devices)).
@@ -885,8 +1036,29 @@ What this version does not do, and what was read or reasoned rather than tried:
 - **In the agent's Access tab** the save bar keeps "Applies before the next message."
   also when only devices changed, which apply at once, and the search entry "<agent> ·
   Android devices" opens the tab without scrolling to the group.
-- **The view** takes one gesture per press: no pinch, no drawn path, no pointer
-  stream, and the picture is not operable with the keyboard alone (the keys and the
-  text field are). A takeover is not audited.
+- **The view** takes one finger: no pinch. On pictures it takes one gesture per
+  press (no drawn path). The screen is not operable with the keyboard alone (the keys
+  and the text field are). A takeover is not audited.
+- **Video was verified in Chrome on macOS** against the real emulator, and in
+  Playwright's Chromium against a generated H.264 stream. **Real Safari, an iPhone or
+  iPad, and Firefox were not tried**: the spike decoded the device's stream in
+  Playwright's WebKit build only. A browser whose decoder fails is shown pictures.
+- **The cost of encoding on Linux x64 was not measured.** On Apple silicon the
+  emulator's software encoder took 1 to 1.7 host cores while the screen moved. The
+  Linux contract only requires five frames a second of a moving screen.
+- **Protected windows may be black in the video.** Apps that forbid screen capture
+  (`FLAG_SECURE`: some banking apps, password fields in some apps, DRM video) are
+  blanked for a screen recording. Not tried; the screenshots of the picture stream
+  and of the tools are taken by the same `shell` user and are expected to behave
+  alike.
+- **Rotation was not tried.** A device that turns its screen restarts the video with
+  a new size, which the view takes over from the stream; the devices AgentPier creates
+  are portrait phones, and no test rotates one.
+- **The video is never recorded or stored**, and has no sound.
+- **Typing through the clipboard** was checked in the fields named under
+  [Typing](#typing), on macOS. Not tried: apps with their own text engines (games,
+  terminal emulators), fields that transform pasted text (Chrome's address bar drops
+  blanks at the start of a pasted text), and a clipboard that holds something other
+  than text.
 - **Browser tests** of the pages run in Chromium on pull requests; WebKit runs in the
   nightly and release suites and with the `webkit` label.
