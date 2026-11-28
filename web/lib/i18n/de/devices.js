@@ -205,6 +205,12 @@ export const devicesCopy = {
       "Dieses Gerät darf von hier aus nicht genutzt oder geändert werden.",
     DEVICE_HELD: "Du hältst dieses Gerät, deshalb kann es gerade nichts anderes nutzen.",
     DEVICE_NOT_RUNNING: "Das Gerät läuft nicht. Starte es zuerst.",
+    DEVICE_NOT_HOLDER:
+      "Du steuerst dieses Gerät gerade nicht. Übernimm es zuerst, um es zu bedienen.",
+    DEVICE_LEASE_HELD:
+      "Du steuerst dieses Gerät bereits in einem anderen Browser oder auf einem anderen deiner Geräte.",
+    DEVICE_INPUT_DROPPED:
+      "Das Gerät kam nicht hinterher, deshalb wurde diese Eingabe nicht gesendet. Versuche es gleich noch einmal.",
     DEVICE_CREATE_FORBIDDEN:
       "Diese Session darf keine Geräte anlegen. Erlaube es bei den Geräten der Session.",
     DEVICE_SESSION_INELIGIBLE:

@@ -100,6 +100,10 @@ test("an upgrade no attacher takes is answered as before", async (t) => {
     "/api/assistant-conversations//stream",
     "/api/assistants//browser-stream",
     "/api/assistants/a.b/browser-stream",
+    // No device id: the device view's attacher leaves it alone.
+    "/api/devices/probe/stream",
+    "/api/devices/D-0123456789AB/stream",
+    "/api/devices/d-0123456789ab/stream/x",
     "/api/dictation/stream/x",
   ]) {
     assert.equal((await rawUpgrade(f, target)).status, 403, target);
@@ -114,6 +118,7 @@ test("every socket path answers an upgrade without a login", async (t) => {
     chat: "/api/sessions/probe/chat-stream",
     "agent-chat": `/api/assistant-conversations/${"a".repeat(300)}/stream`,
     browser: "/api/assistants/probe/browser-stream",
+    device: "/api/devices/d-0123456789ab/stream",
     dictation: "/api/dictation/stream?talk=%",
     live: "/api/live",
   };

@@ -53,6 +53,7 @@ function serverCodes() {
       .readdirSync(path.join(root, "features/devices"))
       .map((name) => path.join(root, "features/devices", name)),
     path.join(root, "http/routes/devices.js"),
+    path.join(root, "http/device-websocket.js"),
     path.join(root, "application/device-wiring.js"),
     // The agents' side of the feature: their tool, its gate and what a lead passes on.
     ...["agent-devices.js", "agent-device-origin.js", "member-device-passes.js"].map(

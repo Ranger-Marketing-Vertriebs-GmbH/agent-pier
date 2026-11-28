@@ -158,6 +158,15 @@ export function devicesRoutes(services) {
       res.status(202).json(await devices().reset(req.params.id, { caller: owner }));
     }),
   );
+  // The owner dismisses what agents and sessions asked for (takeoverRequests of the
+  // device view); nobody is told.
+  router.delete(
+    "/devices/:id/takeover-requests",
+    answering((req, res) => {
+      devices().dismissTakeoverRequests(req.params.id);
+      res.status(204).end();
+    }),
+  );
   router.delete(
     "/devices/:id",
     answering(async (req, res) => {

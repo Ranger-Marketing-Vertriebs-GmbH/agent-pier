@@ -120,10 +120,7 @@ export function ownerHold(
   hold.end = end;
   const arm = () => {
     timers.clearTimeout(hold.timer);
-    hold.timer = timers.setTimeout(
-      () => end("timeout"),
-      Math.max(0, hold.until - now()),
-    );
+    hold.timer = timers.setTimeout(() => end("timeout"), Math.max(0, hold.until - now()));
     hold.timer?.unref?.();
   };
   if (earlier) {

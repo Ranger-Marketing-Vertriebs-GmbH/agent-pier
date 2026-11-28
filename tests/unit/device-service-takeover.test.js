@@ -70,9 +70,12 @@ test("a hold that replaces another takes its waiting callers over", async (t) =>
     by: "a",
     onEnd: (reason, waiting) => ends.push(["a", reason, waiting.map((w) => w.id)]),
   });
-  await assert.rejects(service.adb(device.id, ["shell", "x"], { caller: session("s1") }), {
-    code: "DEVICE_HELD",
-  });
+  await assert.rejects(
+    service.adb(device.id, ["shell", "x"], { caller: session("s1") }),
+    {
+      code: "DEVICE_HELD",
+    },
+  );
   const second = service.hold(device.id, {
     ms: minute,
     by: "b",

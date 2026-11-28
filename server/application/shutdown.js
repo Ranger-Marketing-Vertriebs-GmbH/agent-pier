@@ -46,6 +46,7 @@ export function createShutdown({ services, wss, server }) {
       services.chatWss,
       services.assistantChatWss,
       services.browserWss,
+      services.deviceWss,
       services.dictationWss,
     ])
       for (const ws of socketServer?.clients || []) {
@@ -103,6 +104,7 @@ export function createShutdown({ services, wss, server }) {
       services.chatWss,
       services.assistantChatWss,
       services.browserWss,
+      services.deviceWss,
     ])
       for (const ws of socketServer?.clients || [])
         ws.close(1001, serverMessages.common.serverRestarting);
@@ -117,6 +119,7 @@ export function createShutdown({ services, wss, server }) {
       services.chatWss,
       services.assistantChatWss,
       services.browserWss,
+      services.deviceWss,
       services.liveWss,
     ])
       if (socketServer) await new Promise((resolve) => socketServer.close(resolve));

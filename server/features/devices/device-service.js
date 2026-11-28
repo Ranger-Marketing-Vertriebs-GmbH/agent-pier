@@ -245,9 +245,10 @@ export class DeviceService extends DeviceRegistry {
    */
   async startDevice(id, { caller } = {}) {
     const runtime = this.#enter(id, caller, "use", { held: false });
-    await this.#enqueue(runtime, () => {
+    await this.#enqueue(runtime, async () => {
       this.#turn(id, caller, "use", runtime, { held: false });
-      return this.#boot(id);
+      await this.#boot(id);
+      this.#used(runtime, caller);
     });
     return this.device(id);
   }
