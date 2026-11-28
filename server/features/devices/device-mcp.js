@@ -100,7 +100,7 @@ export const deviceTools = {
   ),
   device_request_takeover: tool(
     "request_takeover",
-    "Ask the owner to take a device over, when something on it needs them: signing in, entering a code, solving a check. Give a short reason. The owner sees the request in AgentPier and operates the device themselves; meanwhile every device tool on it answers DEVICE_HELD. Tell the user in your reply what you need, then wait: when the owner hands the device back, this session gets a message that starts with [AgentPier]. Take a new device_ui afterwards.",
+    "Ask the owner to take a device over, when something on it needs them: signing in, entering a code, solving a check. Give a short reason. The owner sees the request in AgentPier and operates the device themselves; meanwhile every device tool on it answers DEVICE_HELD. Tell the user in your reply what you need and put the returned markdown link on a line of its own (AgentPier's chat view shows it as a button that opens the device), then wait: when the owner hands the device back, this session gets a message that starts with [AgentPier]. Take a new device_ui afterwards.",
   ),
   device_install: tool(
     "install",
