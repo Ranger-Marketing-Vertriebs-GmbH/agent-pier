@@ -74,8 +74,12 @@ download never fails the installation; the result reports `hermesRuntime.status`
 that agents and coding sessions can use. It downloads nothing itself. It leaves a
 request in `<data dir>/devices/settings.json`, and the next server start downloads the
 pinned Android Emulator, platform tools and one system image from `dl.google.com`
-(about 2.3 GB, 6 GB unpacked), resumably and with its progress under
-**Settings › General › Android devices**. The option counts as accepting Google's terms for these
+(about 2.3 GB, 6 GB unpacked) and the scrcpy server (734 KB, Apache License 2.0) from
+`github.com`, which redirects to `release-assets.githubusercontent.com`, resumably and
+with its progress under **Settings › General › Android devices**. The scrcpy server is
+what a device's video view and typing beyond ASCII run on
+([Android devices](devices.md#the-scrcpy-server)); a host that reaches Google but not
+GitHub gets devices without the two. The option counts as accepting Google's terms for its
 components (the Android SDK licence and the terms of the Google APIs system image); the
 installer prints their names and addresses, and AgentPier records the acceptance with
 its time and the pinned versions. AgentPier redistributes none of these files. Supported

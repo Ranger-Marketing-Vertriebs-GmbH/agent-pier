@@ -189,8 +189,19 @@ and the shell commands AgentPier builds (`input`, `am`, `pm`, `cmd package`, `lo
 `stat`, `pidof`, `wm size`) as the pinned emulator answered them
 (`tests/fixtures/fake-android-device.mjs`): what was typed, tapped, installed and
 pushed is in `<state>/device-<serial>.json` and `<state>/files-<serial>/`, and nothing
-of a command is ever run on the host. `tests/helpers/device-actions-fixture.js` runs the
-device actions on a source in memory whose adb answers a test scripts.
+of a command is ever run on the host. The fake adb server also answers adb's own
+protocol (`host:transport:<serial>`, then `localabstract:scrcpy_<id>`), and
+`adb shell CLASSPATH=… app_process / com.genymobile.scrcpy.Server …` runs
+`tests/fixtures/fake-scrcpy-server.mjs`: a stand-in for scrcpy's server that speaks its
+wire format (the handshake, a session, a config packet and frames; touches, keys, the
+clipboard with its acknowledgement and a paste into the fake's focused field), written
+independently of the product's encoders and parsers. So a video session, the owner's
+live touches and typing through the clipboard run in the ordinary suites
+(`tests/helpers/fake-device-service.js`; `behaviour({ scrcpy: … })` makes the helper
+slow, silent, deaf to pastes and so on). `tests/helpers/device-actions-fixture.js` runs the
+device actions on a source in memory whose adb answers a test scripts. Browser specs
+decode real H.264 in the browser: `tests/helpers/h264-fixture.js` writes a small valid
+stream (key frames of plain bands, delta frames that change nothing).
 
 One native contract runs the real pinned emulator, in two tests. The first creates a
 device, boots it cold, stops it, boots it from its snapshot, kills it, boots it cold
@@ -198,8 +209,13 @@ again, resets and removes it, and checks that `~/.android` is unchanged, that ev
 listening socket of its processes is on loopback and none is port 5037, and that no
 process is left. The second runs every device action once through the device service:
 a screenshot, the UI overview, a tap by number, text with shell metacharacters typed
-into Chrome's address bar and read back, keys, a scroll, a URL, apps, a file pushed and
-pulled, an APK pulled from the device and installed, shell commands and logs. Both together take about two and a half minutes on an Apple silicon Mac. It needs
+into Chrome's address bar and read back, a text with umlauts, CJK and an emoji typed
+through the clipboard and read back (and ten more, after which the clipboard must hold
+what it held before), keys, a scroll, a URL, apps, a file pushed and
+pulled, an APK pulled from the device and installed, shell commands and logs; then the
+owner's view: pictures, the device's video (its size, a config packet, a key frame,
+at least 30 frames in six seconds of a moving screen, a joiner's key frame), a list
+dragged with live touches, and text from the owner's text field. Both together take about three minutes on an Apple silicon Mac. It needs
 macOS arm64 or Linux x64 with a usable `/dev/kvm`, about 14 GB of disk and one
 emulator's worth of free memory (4 GB), and is reported as skipped without its variable:
 
@@ -209,8 +225,9 @@ AGENTPIER_ANDROID_CONTRACT_SDK=/absolute/disposable/data-folder node --test test
 ```
 
 The first command installs the pinned SDK below `<data folder>/devices/sdk` (a 2.2 GB
-download; `--archives <folder>` takes the three zip archives from a local folder
-instead, each still checked against its pinned SHA-256). The data folder must be a
+download; `--archives <folder>` takes the three zip archives and the file
+`scrcpy-server-v<version>` from a local folder instead, each still checked against its
+pinned SHA-256). The data folder must be a
 disposable one, never AgentPier's own. `AGENTPIER_ANDROID_CONTRACT_PORT` moves the
 contract's adb server port (47600) and the console ports after it, for a host whose
 AgentPier runs devices at the same time. `.github/workflows/android-devices.yml` runs
