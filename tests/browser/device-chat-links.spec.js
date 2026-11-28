@@ -53,6 +53,7 @@ const copy = {
     takeOver: (name) => `Take over ${name}`,
     link: "Take over the device",
     watching: /^You are watching\./,
+    take: "Take over",
     handBack: "Hand back",
     screen: "Screen of Pixel test",
     running: "Running",
@@ -66,6 +67,7 @@ const copy = {
     takeOver: (name) => `${name} übernehmen`,
     link: "Take over the device",
     watching: /^Du siehst zu\./,
+    take: "Übernehmen",
     handBack: "Zurückgeben",
     screen: "Bildschirm von Pixel test",
     running: "Läuft",
@@ -154,6 +156,12 @@ for (const language of ["en", "de"])
     await button.click();
     await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}`));
     await decoded(page.getByRole("img", { name: text.screen }));
+    // The link only leads to the view: taking over is the owner's own click there.
+    const take = page.getByRole("button", { name: text.take, exact: true });
+    await expect(take).toBeFocused();
+    await page.waitForTimeout(300);
+    expect(stub.commands.filter((command) => command.type === "take")).toEqual([]);
+    await take.click();
     await expect(page.getByRole("button", { name: text.handBack })).toBeVisible();
     expect(stub.commands.filter((command) => command.type === "take")).toEqual([
       { type: "take" },
@@ -289,6 +297,12 @@ for (const language of ["en", "de"])
     await buttons.click();
     await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}`));
     await decoded(page.getByRole("img", { name: text.screen }));
+    // The link only leads to the view: taking over is the owner's own click there.
+    const take = page.getByRole("button", { name: text.take, exact: true });
+    await expect(take).toBeFocused();
+    await page.waitForTimeout(300);
+    expect(stub.commands.filter((command) => command.type === "take")).toEqual([]);
+    await take.click();
     await expect(page.getByRole("button", { name: text.handBack })).toBeVisible();
     expect(stub.commands.filter((command) => command.type === "take")).toEqual([
       { type: "take" },

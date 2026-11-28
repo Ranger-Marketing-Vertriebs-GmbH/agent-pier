@@ -72,7 +72,7 @@ async function screenSize(call, id) {
   return { width: Number(width), height: Number(height) };
 }
 
-/** The link a chat shows as the button that opens device `id` with the owner in control. */
+/** The link a chat shows as the button that opens device `id` for the owner to take over. */
 export const takeoverLink = (id) => `agentpier:device-takeover/${id}`;
 
 export const screenActions = {

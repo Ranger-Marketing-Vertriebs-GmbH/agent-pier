@@ -453,22 +453,50 @@ test.describe("English", () => {
     await expect(page).toHaveURL(/\/settings\/devices$/);
   });
 
-  test("a take-over link takes over once the picture is live, and starts nothing", async ({
+  test("a take-over link opens the view with Take over in focus, and never takes over by itself", async ({
     page,
   }) => {
     const stub = await deviceView(page, { status: "stopped", screen: null });
     await page.goto(`${address}?takeover=1`);
     await expect(
-      page.getByText("Start the device first. This view takes it over once it runs."),
+      page.getByText("Start the device first. You can take it over once it runs."),
     ).toBeVisible();
+    // The address drops the request at once, so a reload or a later visit only watches.
+    await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}$`));
     expect(stub.requests).toEqual([]);
     expect(inputs(stub)).toEqual([]);
     stub.push({ status: "live", screen: { width: 720, height: 1600 } });
     stub.sendFrame();
+    const take = page.getByRole("button", { name: "Take over", exact: true });
+    await expect(take).toBeFocused();
+    // Nothing is taken until the owner says so: also not a moment later.
+    await page.waitForTimeout(400);
+    expect(inputs(stub)).toEqual([]);
+    await expect(page.getByRole("button", { name: "Hand back" })).toHaveCount(0);
+    await page.keyboard.press("Enter");
     await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
     expect(inputs(stub)).toEqual([{ type: "take" }]);
-    // The address drops the request, so a reload only watches.
+  });
+
+  test("a take-over link for a live device waits for the owner's click", async ({
+    page,
+  }) => {
+    const stub = await deviceView(page);
+    await page.goto(`${address}?takeover=1`);
+    await decoded(picture(page));
+    await expect(
+      page.getByRole("button", { name: "Take over", exact: true }),
+    ).toBeFocused();
     await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}$`));
+    await page.waitForTimeout(400);
+    expect(inputs(stub)).toEqual([]);
+    // Another of the owner's logins holds it: moving control here is a click too.
+    stub.push({
+      control: { held: true, mine: false, warning: false, expiresAt: Date.now() + 60000 },
+    });
+    await expect(page.getByRole("button", { name: "Take over here" })).toBeVisible();
+    await page.waitForTimeout(200);
+    expect(inputs(stub)).toEqual([]);
   });
 
   test.describe("phone", () => {

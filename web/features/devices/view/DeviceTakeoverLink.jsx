@@ -8,8 +8,9 @@ import { deviceViewRoute } from "./device-view-route.js";
 /**
  * The take-over link of a device in a chat (`agentpier:device-takeover/<device id>`,
  * the `markdown` an agent's or a session's `request_takeover` answers): a button that
- * opens the device's live view taking it over. A real link, so it can be opened in
- * another tab; a plain click navigates inside the app.
+ * opens the device's live view with **Take over** in focus; the owner takes over
+ * there with a click of their own. A real link, so it can be opened in another tab;
+ * a plain click navigates inside the app.
  */
 export default function DeviceTakeoverLink({ deviceId, children }) {
   const navigate = useAppNavigate();

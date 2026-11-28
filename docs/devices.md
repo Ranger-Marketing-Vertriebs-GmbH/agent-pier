@@ -113,8 +113,10 @@ app, enter a code or solve a check an agent cannot solve.
   over", listed first), with **Open** or **Take over**. Nothing shows while there is
   none. An agent's own devices show in each of its chats with you.
 - The button **Take over the device** an agent or a session writes into its chat when
-  it asks you ([below](#when-an-agent-or-a-session-asks)). It opens the view and takes
-  the device over as soon as its screen is live.
+  it asks you ([below](#when-an-agent-or-a-session-asks)). It opens the view with
+  **Take over** in focus; so does **Take over** in a strip and in the device's row.
+  Nothing is taken over by a link: you take the device over with a click (or Enter)
+  in the view, and the address of the view never keeps the request.
 
 **What the view shows.** The device's name, its state and the screen, scaled to fit
 the window with the device's proportions (on a phone the whole screen and its keys
