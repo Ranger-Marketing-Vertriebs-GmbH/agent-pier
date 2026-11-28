@@ -1104,7 +1104,7 @@ and sessions now says that a running call was ended and that a message follows.
   and is dropped meanwhile; after 700 ms of a queue that was never empty one frame
   takes its turn behind the waiting calls (with the first version of this rule,
   which only ever read on an empty queue, the contract's session that called without
-  a gap got 0.0 frames a second; with a turn after one second 0.5). After a frame the
+  a gap got 0.0 frames a second; with a turn after one second 0.5, after 700 ms 0.8). After a frame the
   device rests for as long as the frame took; an unchanged frame is not sent, and
   after ten of them the screen is read once a second until it changes or the owner
   sends input. At most one frame is asked for at a time, so a tool call waits for one
@@ -1113,8 +1113,8 @@ and sessions now says that a running call was ended and that a message follows.
   (30 characters) 182 ms, key 36 ms.
 - **Idle rule.** A visible view is a viewer (`watch`): no eviction, 60 instead of 15
   idle minutes. A frame is read with `use: false` and never moves `lastUse`, so a
-  device that is only watched stops after those 60 minutes; the owner's input and a
-  takeover's `hold` do not extend that cap either, only use resets it (input is use).
+  device that is only watched stops after those 60 minutes. A hold alone does not
+  count as use either; each input of the owner does.
 - **A hold ends the running call** of an agent or a session (`DEVICE_HELD`) instead
   of letting the owner's first tap wait up to two minutes behind it; a queued call is
   refused at its turn, and a call that booted the device is checked again before it
