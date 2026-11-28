@@ -1,7 +1,7 @@
 import zlib from "node:zlib";
 import { expect } from "./browser-test.js";
 import { device, installed, view } from "./devices-fixture.js";
-import { isLiveStubRequest } from "./live-stub.js";
+import { isLiveStubRequest, liveStubOf } from "./live-stub.js";
 import { operationsFixture } from "../browser/operations-fixture.js";
 
 // The owner's live view of a device (web/features/devices/view/) against a stubbed
@@ -173,15 +173,23 @@ export async function deviceView(
       });
     if (isLiveStubRequest(request)) return route.fulfill({ status: 404, json: {} });
     stub.requests.push({ method, path: target });
+    // The server pushes the `devices` topic with every such change: the live stub
+    // reads it now, not at its next interval (which is as long as an assertion waits).
+    const pushed = () =>
+      void liveStubOf(page)
+        ?.reread("devices")
+        .catch(() => {});
     if (method === "DELETE" && target.endsWith("/takeover-requests")) {
       stub.list({ takeoverRequests: [] });
       stub.push({ takeoverRequests: [] });
-      return route.fulfill({ status: 204, body: "" });
+      await route.fulfill({ status: 204, body: "" });
+      return pushed();
     }
     if (method === "POST" && target.endsWith("/start")) {
       stub.list({ state: "starting" });
       stub.push({ status: "starting" });
-      return route.fulfill({ status: 202, json: stub.devices[0] });
+      await route.fulfill({ status: 202, json: stub.devices[0] });
+      return pushed();
     }
     return route.fulfill({ status: 404, json: { code: "DEVICE_NOT_FOUND" } });
   });
