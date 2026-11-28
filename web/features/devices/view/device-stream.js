@@ -12,7 +12,9 @@ const nobody = { held: false, mine: false };
 /**
  * The view before the first state arrived. `link` is the socket: `connecting`,
  * `open`, `waiting` (dropped, connecting again), `full` (too many views show the
- * device; trying again later) or `ended` (the login ended; nothing is tried again).
+ * device; trying again later), `paused` (this view was hidden and made room for
+ * another one; it connects again when it is shown) or `ended` (the login ended;
+ * nothing is tried again).
  */
 export const idleStream = Object.freeze({
   link: "connecting",
@@ -56,7 +58,8 @@ function shownState(state) {
  * - `{ type: "sent" }`: a command went out, so an earlier refusal no longer shows.
  * - `{ type: "unsent" }`: a command could not go out (no connection).
  * - `{ type: "closed", code }`: 1000 after a deleted device (its last state said
- *   `gone`), 1008 a login that ended, 1013 too many views, anything else a drop.
+ *   `gone`), 1008 a login that ended, 1013 too many views, 4409 a hidden view that
+ *   made room for another one, anything else a drop.
  */
 export function streamReducer(view, event) {
   switch (event.type) {
@@ -81,13 +84,24 @@ export function streamReducer(view, event) {
       // Whoever held control here no longer does once the socket is gone.
       return {
         ...view,
-        link: event.code === 1013 ? "full" : "waiting",
+        link:
+          event.code === 1013
+            ? "full"
+            : waitsUntilShown(event.code)
+              ? "paused"
+              : "waiting",
         state: view.state && { ...view.state, control: nobody },
       };
     default:
       return view;
   }
 }
+
+/**
+ * Whether a socket closed with `code` is connected again only when its tab is shown:
+ * the server ended this hidden view to make room for another one (4409).
+ */
+export const waitsUntilShown = (code) => code === 4409;
 
 /** Whether a socket closed with `code` is connected again. */
 export const reconnects = (code) => code !== 1000 && code !== 1008;

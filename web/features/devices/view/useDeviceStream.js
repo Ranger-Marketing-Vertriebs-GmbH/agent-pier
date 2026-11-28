@@ -6,6 +6,7 @@ import {
   reconnects,
   retryDelay,
   streamReducer,
+  waitsUntilShown,
 } from "./device-stream.js";
 
 /**
@@ -14,8 +15,9 @@ import {
  * (device-stream.js has the rules). The socket tells the server when the tab is
  * hidden or shown, so a hidden view costs the device no frame and counts as no
  * viewer, and connects again after a drop: after 1 s doubling to 15 s, after ten
- * seconds when too many views show the device, never after the device was deleted
- * or the login ended.
+ * seconds when too many views show the device, when the tab is shown again after
+ * the server ended this hidden view to make room for another one, never after the
+ * device was deleted or the login ended.
  *
  * Returns `{ link, state, error, image, frame, send }`: `frame` is the newest
  * frame's `{ width, height }`, `send(command)` sends one command and is false when
@@ -30,7 +32,9 @@ export default function useDeviceStream(id) {
     let alive = true,
       retry,
       attempt = 0,
-      current = "";
+      current = "",
+      // Ended while hidden to make room: connected again when the tab is shown.
+      paused = false;
     const visible = () => document.visibilityState !== "hidden";
     const tell = (ws) => {
       if (ws.readyState === WebSocket.OPEN)
@@ -87,10 +91,19 @@ export default function useDeviceStream(id) {
           alive = false;
           return;
         }
+        if (waitsUntilShown(event.code) && !visible()) {
+          paused = true;
+          return;
+        }
         retry = setTimeout(connect, retryDelay(attempt++, event.code));
       };
     };
-    const changed = () => socket.current && tell(socket.current);
+    const changed = () => {
+      if (paused && visible()) {
+        paused = false;
+        connect();
+      } else if (socket.current) tell(socket.current);
+    };
     document.addEventListener("visibilitychange", changed);
     connect();
     return () => {

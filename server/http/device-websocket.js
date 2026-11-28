@@ -18,6 +18,8 @@ const backlog = 8 * 1024 * 1024;
 const inputBurst = 20,
   inputRate = 10;
 const inputTypes = new Set(OWNER_INPUT_TYPES);
+// A hidden view made room for another one: the page connects again when it is shown.
+const hiddenClose = 4409;
 const stable = /^DEVICES?_[A-Z0-9_]+$/;
 
 /** The view's own state: whether this login session holds the device. */
@@ -62,9 +64,10 @@ export function personalDeviceState(state, holder) {
  *                                 (features/devices/device-owner-input.js)
  *
  * Anything else, a binary message or a message that is no JSON closes the socket
- * (1008). It closes with 1013 when too many views show the device, 1001 when
- * AgentPier stops and 1000 when the device was deleted (after a state with status
- * `gone`).
+ * (1008). It closes with 1013 when eight views show the device and none of them is
+ * hidden, 4409 for a hidden view that made room for a ninth (the page connects
+ * again when its tab is shown), 1001 when AgentPier stops and 1000 when the device
+ * was deleted (after a state with status `gone`).
  */
 export function attachDeviceWebSocket(server, { live, login, admit, effective }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
@@ -132,7 +135,8 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
           frame: (bytes) => {
             if (open() && ws.bufferedAmount < backlog) ws.send(bytes, { binary: true });
           },
-          end: (reason) => ws.close(reason === "gone" ? 1000 : 1001),
+          end: (reason) =>
+            ws.close(reason === "gone" ? 1000 : reason === "hidden" ? hiddenClose : 1001),
         },
         { holder },
       );

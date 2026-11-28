@@ -347,6 +347,17 @@ test(
     }
     assert.equal((await deviceView()).viewers, 8);
     assert.equal(await openStream(f, device.id).closed, 1013);
+    // A tab in the background makes room for a ninth view and is told to come back
+    // when it is shown (4409).
+    views[3].send({ type: "visible", visible: false });
+    await waitUntil(async () => (await deviceView()).viewers === 7, {
+      describe: "the hidden view",
+    });
+    const ninth = openStream(f, device.id);
+    await ninth.until(() => ninth.states.length > 0, "the ninth view's state");
+    assert.equal(await views[3].closed, 4409);
+    views[3] = ninth;
+    assert.equal((await deviceView()).viewers, 8);
     // A deleted device ends its views.
     await f.request(`/api/devices/${device.id}/stop`, { method: "POST" });
     assert.equal(
