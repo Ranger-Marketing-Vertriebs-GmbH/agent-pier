@@ -10,6 +10,14 @@ import {
   unopened,
   waitsUntilShown,
 } from "./device-stream.js";
+import {
+  DeviceVideoPlayer,
+  canDecodeVideo,
+  isVideoMessage,
+  parseVideoMessage,
+} from "./device-video.js";
+
+const nothing = Object.freeze({ image: "", frame: null, video: false });
 
 // One read of the devices, as `unopened` takes it. A 401 also tells the app that
 // the login ended (lib/api.js).
@@ -20,9 +28,14 @@ const readDevices = () =>
   );
 
 /**
- * The owner's live view of device `id`: the server's state, the latest frame as an
- * object URL (only the newest is kept; nothing is stored) and the commands
- * (device-stream.js has the rules). The socket tells the server when the tab is
+ * The owner's live view of device `id`: the server's state, the device's screen and
+ * the commands (device-stream.js has the rules). The screen is the device's video,
+ * decoded onto the canvas the view names (`canvas`), when this page can decode it:
+ * in a secure context (HTTPS or localhost) with WebCodecs, which the view tells the
+ * server when it connects. Otherwise, while no video runs, and from the moment the
+ * decoder fails, it is the latest picture as an object URL (only the newest is
+ * kept; nothing is stored). When the device no longer runs, what was shown of it is
+ * dropped, so nothing of an earlier run shows when it starts again. The socket tells the server when the tab is
  * hidden or shown, so a hidden view costs the device no frame and counts as no
  * viewer, and connects again after a drop: after 1 s doubling to 15 s, after ten
  * seconds when too many views show the device, when the tab is shown again after
@@ -33,14 +46,23 @@ const readDevices = () =>
  * device that is gone from a server that is merely away, and only the last is
  * tried again.
  *
- * Returns `{ link, state, error, image, frame, send }`: `frame` is the newest
- * frame's `{ width, height }`, `send(command)` sends one command and is false when
- * there is no connection.
+ * Returns `{ link, state, error, image, video, canvas, frame, send }`: `video` says
+ * that the screen is video (the view then renders a canvas and hands it to
+ * `canvas`), `image` is the picture otherwise, `frame` is the `{ width, height }`
+ * of what is shown, `send(command)` sends one command and is false when there is
+ * no connection.
  */
 export default function useDeviceStream(id) {
   const [view, dispatch] = useReducer(streamReducer, idleStream);
-  const [picture, setPicture] = useState({ image: "", frame: null });
+  const [picture, setPicture] = useState(nothing);
   const socket = useRef(null);
+  // The canvas the view renders while the screen is video, and who draws on it.
+  const surface = useRef(null);
+  const player = useRef(null);
+  const canvas = useCallback((element) => {
+    surface.current = element;
+    player.current?.attach(element);
+  }, []);
   useEffect(() => {
     if (!id) return undefined;
     let alive = true,
@@ -54,16 +76,48 @@ export default function useDeviceStream(id) {
       if (ws.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify({ type: "visible", visible: visible() }));
     };
+    const forget = () => {
+      if (current) URL.revokeObjectURL(current);
+      current = "";
+      setPicture(nothing);
+    };
     const connect = () => {
       const ws = new WebSocket(deviceStreamAddress(id));
       ws.binaryType = "arraybuffer";
       socket.current = ws;
       let opened = false;
+      const ask = (wanted) =>
+        ws.readyState === WebSocket.OPEN &&
+        ws.send(JSON.stringify({ type: "video", wanted }));
+      // This connection's decoder, when the page has one.
+      const video = canDecodeVideo()
+        ? new DeviceVideoPlayer({
+            onFrame: (frame) => {
+              if (player.current !== video) return;
+              if (current) URL.revokeObjectURL(current);
+              current = "";
+              setPicture({ image: "", frame, video: true });
+            },
+            // It cannot decode this stream after all: pictures from here on.
+            onError: () => {
+              if (player.current !== video) return;
+              player.current = null;
+              ask(false);
+              setPicture((shown) => (shown.video ? nothing : shown));
+            },
+            // It fell behind: anew at a key frame.
+            onStall: () => ask(true),
+          })
+        : null;
+      player.current?.close();
+      player.current = video;
+      video?.attach(surface.current);
       ws.onopen = () => {
         opened = true;
         dispatch({ type: "open" });
         // A view counts as visible when it connects: only a hidden one says so.
         if (!visible()) tell(ws);
+        if (video) ask(true);
       };
       ws.onmessage = (event) => {
         if (typeof event.data === "string") {
@@ -77,8 +131,17 @@ export default function useDeviceStream(id) {
             // A state proves the connection: the next drop starts the backoff anew.
             attempt = 0;
             dispatch({ type: "state", state: message.state });
+            // What was shown belongs to a run that is over.
+            if (message.state?.status !== "live") {
+              player.current?.reset();
+              forget();
+            }
           }
           if (message.type === "error") dispatch({ type: "error", code: message.code });
+          return;
+        }
+        if (isVideoMessage(event.data)) {
+          if (player.current === video) video?.push(parseVideoMessage(event.data));
           return;
         }
         const frame = decodeFrame(event.data);
@@ -90,6 +153,8 @@ export default function useDeviceStream(id) {
         const next = URL.createObjectURL(new Blob([frame.jpeg], { type }));
         if (current) URL.revokeObjectURL(current);
         current = next;
+        // A picture while video was shown: the video ended, and starts anew.
+        if (player.current === video) video?.reset();
         setPicture({
           image: next,
           frame:
@@ -97,6 +162,7 @@ export default function useDeviceStream(id) {
             Number.isInteger(frame.header?.height)
               ? { width: frame.header.width, height: frame.header.height }
               : null,
+          video: false,
         });
       };
       ws.onclose = (event) => {
@@ -143,8 +209,9 @@ export default function useDeviceStream(id) {
       document.removeEventListener("visibilitychange", changed);
       socket.current?.close();
       socket.current = null;
-      if (current) URL.revokeObjectURL(current);
-      setPicture({ image: "", frame: null });
+      player.current?.close();
+      player.current = null;
+      forget();
     };
   }, [id]);
   const send = useCallback((command) => {
@@ -156,5 +223,5 @@ export default function useDeviceStream(id) {
     socket.current.send(JSON.stringify(command));
     return true;
   }, []);
-  return { ...view, ...picture, send };
+  return { ...view, ...picture, canvas, send };
 }

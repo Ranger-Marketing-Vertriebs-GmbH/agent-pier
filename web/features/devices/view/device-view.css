@@ -135,12 +135,6 @@
 .device-view > .field-description {
   text-align: center;
 }
-.device-view-refusal {
-  margin: 0;
-  color: var(--error-text);
-  font-size: var(--font-size-md);
-  line-height: 1.5;
-}
 /* Who asks the owner to take a device over, in the view and under a device's row. */
 .device-takeover-requests {
   display: flex;

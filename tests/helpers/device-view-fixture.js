@@ -1,6 +1,7 @@
 import zlib from "node:zlib";
 import { expect } from "./browser-test.js";
 import { device, installed, view } from "./devices-fixture.js";
+import { h264Stream } from "./h264-fixture.js";
 import { isLiveStubRequest, liveStubOf } from "./live-stub.js";
 import { operationsFixture } from "../browser/operations-fixture.js";
 
@@ -78,6 +79,25 @@ export function frame(seq, width, height, png) {
   return Buffer.concat([length, header, png]);
 }
 
+/**
+ * A video message as the server sends it (device-video-stream.js): the session's
+ * size (kind 1), or a config packet, key frame or delta frame (2, 3, 4) with its
+ * time in microseconds.
+ */
+export function videoMessage(kind, payload, pts = 0) {
+  if (kind === 1) {
+    const bytes = Buffer.alloc(9);
+    bytes[0] = 1;
+    bytes.writeUInt32BE(payload.width, 1);
+    bytes.writeUInt32BE(payload.height, 5);
+    return bytes;
+  }
+  const head = Buffer.alloc(9);
+  head[0] = kind;
+  head.writeBigUInt64BE(BigInt(pts), 1);
+  return Buffer.concat([head, payload]);
+}
+
 /** The picture loaded and decoded (the page's CSP allows blob: images). */
 export const decoded = (picture) =>
   expect
@@ -94,6 +114,12 @@ export const decoded = (picture) =>
  * - `push(patch)`: sends a state with `patch` merged in; `sendFrame()`; `error(code)`;
  *   `close(code)` closes every socket.
  * - `devices`: the device list the routes answer, changed in place by `list(patch)`.
+ * - With `video: true` the stub answers a view that asks for video as a server with
+ *   a running video session does: the session's size, the config packet and a key
+ *   frame of real H.264 (h264-fixture.js), and no pictures. `videoKey(shades)` sends
+ *   a further key frame (grey bands, top to bottom), `videoDelta()` a frame that
+ *   changes nothing, `videoBroken()` a key frame no decoder takes. `wanted` is what
+ *   the page last asked for (`true`, `false`, or null while it never asked).
  *
  * The stub answers like the server: `take` (refused with DEVICE_LEASE_HELD while
  * another login holds, unless it says `move`), `extend`, `handBack`, input without the
@@ -112,6 +138,7 @@ export async function deviceView(
     recentUsers = [],
     refuse = {},
     closeWith = null,
+    video = false,
     app = true,
     now = Date.now,
     listed = {},
@@ -139,15 +166,42 @@ export async function deviceView(
       }),
     ],
     seq: 0,
+    wanted: null,
   };
   const send = (ws, message) => ws.send(JSON.stringify(message));
+  const stream = video ? h264Stream(size.width, size.height) : null;
+  let pts = 0;
+  // The views that are shown video: they asked, and the stub serves it.
+  const watching = new Set();
+  const videoStart = (ws, shades) => {
+    ws.send(videoMessage(1, size));
+    ws.send(videoMessage(2, stream.config));
+    ws.send(videoMessage(3, stream.key(shades), (pts += 33333)));
+  };
+  stub.videoKey = (shades) => {
+    for (const ws of watching) videoStart(ws, shades);
+  };
+  stub.videoDelta = () => {
+    const bytes = videoMessage(4, stream.delta(), (pts += 33333));
+    for (const ws of watching) ws.send(bytes);
+  };
+  stub.videoBroken = () => {
+    // The start of an IDR slice, and then nothing a decoder can read.
+    const bytes = videoMessage(
+      3,
+      Buffer.concat([Buffer.from([0, 0, 0, 1, 0x65]), Buffer.alloc(64, 0xff)]),
+      (pts += 33333),
+    );
+    for (const ws of watching) ws.send(bytes);
+  };
   stub.push = (patch = {}) => {
     stub.state = { ...stub.state, ...patch };
     for (const ws of sockets) send(ws, { type: "state", state: stub.state });
   };
   stub.sendFrame = () => {
     stub.seq++;
-    for (const ws of sockets) ws.send(frame(stub.seq, size.width, size.height, png));
+    for (const ws of sockets)
+      if (!watching.has(ws)) ws.send(frame(stub.seq, size.width, size.height, png));
   };
   stub.error = (code) => {
     for (const ws of sockets) send(ws, { type: "error", code });
@@ -198,7 +252,10 @@ export async function deviceView(
     if (closeWith !== null && stub.connects <= (closeWith.times ?? 1))
       return ws.close({ code: closeWith.code });
     sockets.add(ws);
-    ws.onClose(() => sockets.delete(ws));
+    ws.onClose(() => {
+      sockets.delete(ws);
+      watching.delete(ws);
+    });
     ws.onMessage((message) => {
       const command = JSON.parse(message);
       stub.commands.push(command);
@@ -206,6 +263,15 @@ export async function deviceView(
       if (refuse[command.type])
         return send(ws, { type: "error", code: refuse[command.type] });
       if (command.type === "visible") return undefined;
+      if (command.type === "video") {
+        stub.wanted = command.wanted === true;
+        if (!video) return undefined;
+        if (stub.wanted) {
+          watching.add(ws);
+          if (stub.state.status === "live") videoStart(ws);
+        } else watching.delete(ws);
+        return undefined;
+      }
       if (command.type === "take") {
         if (held.held && !held.mine && !command.move)
           return send(ws, { type: "error", code: "DEVICE_LEASE_HELD" });
@@ -224,7 +290,8 @@ export async function deviceView(
       return undefined;
     });
     send(ws, { type: "state", state: stub.state });
-    if (stub.state.status === "live") {
+    // A stub with video serves a view its video once it asks, and no picture before.
+    if (stub.state.status === "live" && !video) {
       stub.seq++;
       ws.send(frame(stub.seq, size.width, size.height, png));
     }

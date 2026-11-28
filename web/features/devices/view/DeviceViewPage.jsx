@@ -56,10 +56,12 @@ function LeaseText({ sentence, seconds }) {
 
 /**
  * The owner's live view of one device (/settings/devices/<id>), in the manner of the
- * agent browser's (AgentBrowserView.jsx): the screen from the stream's frames, the
- * device's state in words, and the takeover. While the owner holds the device, agents
- * and sessions wait, the picture takes taps, long presses and swipes, and the keys
- * and the text field beside it type on the device; the lease counts down and warns
+ * agent browser's (AgentBrowserView.jsx): the screen as the device's video, or from
+ * the stream's pictures where this page cannot decode video, the device's state in
+ * words, and the takeover. While the owner holds the device, agents and sessions
+ * wait, the screen takes the owner's pointer (a live finger on the video; taps, long
+ * presses and swipes on a picture), and the keys and the text field beside it type
+ * on the device; the lease counts down and warns
  * before it ends. Opening the view never starts a device: a stopped one offers
  * **Start device**. `takeover` (from ?takeover=1, an agent's or session's take-over
  * link) never takes over by itself: it brings the owner to the view, leaves the
@@ -204,9 +206,11 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
         {/* By the picture, so a refused input is in view. */}
         <ErrorMessage error={refusal || failure} />
         <div className="device-view-stage">
-          {status === "live" && stream.image ? (
+          {status === "live" && (stream.image || stream.video) ? (
             <DeviceScreen
               image={stream.image}
+              video={stream.video}
+              canvas={stream.canvas}
               alt={text.screenAlt(name)}
               screen={screen}
               controlling={mine}
@@ -239,7 +243,11 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
           {mine && <DeviceKeys input={send} />}
         </div>
         {mine && <DeviceText input={send} />}
-        {mine && <p className="field-description">{text.gestures}</p>}
+        {mine && (
+          <p className="field-description">
+            {stream.video ? text.gesturesLive : text.gestures}
+          </p>
+        )}
       </div>
     </SubpageFrame>
   );

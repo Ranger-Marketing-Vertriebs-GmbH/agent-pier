@@ -1,43 +1,87 @@
 import React, { useEffect, useRef } from "react";
-import { LONG_PRESS_MS, gestureCommand, moved } from "./device-pointer.js";
+import { LONG_PRESS_MS, gestureCommand, moved, touchCommand } from "./device-pointer.js";
 
 /**
- * The picture of a device's screen, scaled to fit with the device's own proportions.
- * While the owner controls the device (`controlling`), a press on it becomes one
- * input command (device-pointer.js): a tap, a long press once it was held for half a
- * second, or a swipe from where it went down to where it was lifted. Positions are
- * device pixels of `screen`, worked out from the picture's box on the page, so they
- * hold at every size and pixel ratio. Mouse, pen and finger are one pointer; touches
- * on the picture never scroll the page meanwhile (device-view.css). Without control
- * the picture only shows.
+ * The device's screen, scaled to fit with the device's own proportions: its video on
+ * a canvas (`video`; `canvas` takes the element, useDeviceStream.js draws on it), or
+ * the latest picture of the picture stream (`image`). Both are the same box on the
+ * page, so positions are worked out alike: device pixels of `screen`, from the
+ * element's box on the page, at every size and pixel ratio.
+ *
+ * While the owner controls the device (`controlling`):
+ * - on the video the pointer is the finger on the device: it goes down, moves (at
+ *   most one position per animation frame) and lifts as it happens, so a drag
+ *   scrolls while it is made and a hold is a long press by itself;
+ * - on a picture a press becomes one input command (device-pointer.js): a tap, a
+ *   long press once it was held for half a second, or a swipe from where it went
+ *   down to where it was lifted.
+ *
+ * Mouse, pen and finger are one pointer; touches on the screen never scroll the page
+ * meanwhile (device-view.css). Without control the screen only shows.
  */
-export default function DeviceScreen({ image, alt, screen, controlling, input }) {
+export default function DeviceScreen({
+  image,
+  video = false,
+  canvas,
+  alt,
+  screen,
+  controlling,
+  input,
+}) {
   const picture = useRef(null);
   const press = useRef(null);
+  const live = video && controlling;
   const end = () => {
     clearTimeout(press.current?.timer);
+    cancelAnimationFrame(press.current?.frame);
     press.current = null;
   };
   useEffect(() => end, []);
-  // Control that ends in the middle of a press sends nothing for it.
+  // Control that ends in the middle of a press sends nothing more for it (the
+  // server lifts a finger whose lease ended), and neither does a screen that
+  // changes from video to pictures or back.
   useEffect(() => {
     if (!controlling) end();
   }, [controlling]);
+  useEffect(() => end, [video]);
   const size = screen ? { width: screen.width, height: screen.height } : {};
-  if (!controlling)
-    return <img className="device-view-picture" src={image} alt={alt} {...size} />;
+  const element = (handlers = {}) =>
+    video ? (
+      <canvas
+        ref={(node) => {
+          picture.current = node;
+          canvas?.(node);
+        }}
+        className={`device-view-picture${controlling ? " controlling" : ""}`}
+        role="img"
+        aria-label={alt}
+        {...size}
+        {...handlers}
+      />
+    ) : (
+      <img
+        ref={picture}
+        className={`device-view-picture${controlling ? " controlling" : ""}`}
+        src={image}
+        alt={alt}
+        {...size}
+        {...(controlling ? { draggable: false } : {})}
+        {...handlers}
+      />
+    );
+  if (!controlling) return element();
   const point = (event) => ({
     clientX: event.clientX,
     clientY: event.clientY,
     at: event.timeStamp,
   });
+  const box = () => picture.current.getBoundingClientRect();
   const send = (start, last) => {
-    const command = gestureCommand(
-      picture.current.getBoundingClientRect(),
-      screen,
-      start,
-      last,
-    );
+    const command = gestureCommand(box(), screen, start, last);
+    if (command) input(command);
+  };
+  const touch = (action, at) => {
+    const command = touchCommand(box(), screen, action, at.clientX, at.clientY);
     if (command) input(command);
   };
   const down = (event) => {
@@ -50,6 +94,10 @@ export default function DeviceScreen({ image, alt, screen, controlling, input })
       /* A pointer the browser no longer tracks. */
     }
     const start = point(event);
+    if (live) {
+      press.current = { id: event.pointerId, live: true, last: start, pending: null };
+      return touch("down", start);
+    }
     press.current = {
       id: event.pointerId,
       start,
@@ -67,6 +115,18 @@ export default function DeviceScreen({ image, alt, screen, controlling, input })
     const held = press.current;
     if (!held || held.id !== event.pointerId) return;
     event.preventDefault();
+    if (held.live) {
+      // The newest position, once per frame: a move is superseded by the next.
+      held.last = held.pending = point(event);
+      held.frame ??= requestAnimationFrame(() => {
+        held.frame = null;
+        if (press.current !== held || !held.pending) return;
+        const at = held.pending;
+        held.pending = null;
+        touch("move", at);
+      });
+      return;
+    }
     if (!held.swiping && !held.sent && moved(held.start, point(event))) {
       held.swiping = true;
       clearTimeout(held.timer);
@@ -77,26 +137,25 @@ export default function DeviceScreen({ image, alt, screen, controlling, input })
     if (!held || held.id !== event.pointerId) return;
     event.preventDefault();
     end();
+    if (held.live) return touch("up", point(event));
     if (!held.sent) send(held.start, point(event));
   };
   // The browser took the pointer away (a cancel, or only the loss of its capture: a
-  // pen out of range, a system gesture): the press ends without a command, so the
-  // next one is not blocked by it. After an ordinary lift this finds nothing to end.
-  const lost = (event) => press.current?.id === event.pointerId && end();
-  return (
-    <img
-      ref={picture}
-      className="device-view-picture controlling"
-      src={image}
-      alt={alt}
-      {...size}
-      draggable={false}
-      onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={lost}
-      onLostPointerCapture={lost}
-      onContextMenu={(event) => event.preventDefault()}
-    />
-  );
+  // pen out of range, a system gesture): a press on a picture ends without a
+  // command, and a finger on the video is lifted where it was, so the next press is
+  // not blocked by it. After an ordinary lift this finds nothing to end.
+  const lost = (event) => {
+    const held = press.current;
+    if (held?.id !== event.pointerId) return;
+    end();
+    if (held.live) touch("up", held.last);
+  };
+  return element({
+    onPointerDown: down,
+    onPointerMove: move,
+    onPointerUp: up,
+    onPointerCancel: lost,
+    onLostPointerCapture: lost,
+    onContextMenu: (event) => event.preventDefault(),
+  });
 }

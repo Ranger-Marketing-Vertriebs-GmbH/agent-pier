@@ -406,6 +406,8 @@ export const devicesCopy = {
     recentUsers: (names) => `Zuletzt genutzt von ${names}.`,
     gestures:
       "Tippe auf das Bild, halte gedrückt für einen langen Druck oder ziehe zum Wischen. Jede Geste wird gesendet, sobald du loslässt.",
+    gesturesLive:
+      "Tippe, halte gedrückt oder ziehe auf dem Bildschirm: Das Gerät folgt deinem Zeiger, während du ihn bewegst.",
     keysLabel: "Gerätetasten",
     keys: {
       back: "Zurück",
@@ -421,7 +423,7 @@ export const devicesCopy = {
     textPlaceholder: "Text eingeben, dann Enter drücken",
     textSend: "Senden",
     textHint:
-      "Geht an das Feld, das auf dem Gerät den Fokus hat. Nur Buchstaben, Ziffern und Zeichen aus einfachem ASCII.",
+      "Geht an das Feld, das auf dem Gerät den Fokus hat. Text über einfaches ASCII hinaus (Umlaute, Emoji) wird über die Zwischenablage des Geräts eingefügt; ein Feld, das Einfügen sperrt, bleibt leer.",
     requests: {
       label: "Übernahme-Anfragen",
       agent: (name) => `Agent ${name} bittet dich, dieses Gerät zu übernehmen.`,

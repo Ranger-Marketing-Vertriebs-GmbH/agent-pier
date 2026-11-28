@@ -1,7 +1,9 @@
 // The owner's pointer on the picture of a device (DeviceScreen.jsx), as pure rules:
 // where a point of the picture is on the device, and which gesture a press was.
-// One command goes out per gesture, never one per move (device-owner-input.js on
-// the server takes `tap`, `tap` with `longPress` and `swipe`).
+// While the screen is a picture stream, one command goes out per gesture, never one
+// per move (device-owner-input.js on the server takes `tap`, `tap` with `longPress`
+// and `swipe`). While it is video, the pointer is the finger on the device: it goes
+// down, moves and lifts as it happens (`touch`).
 
 /** A press that moves further than this many CSS pixels is a swipe. */
 export const SWIPE_PX = 10;
@@ -73,5 +75,14 @@ export function gestureCommand(box, screen, start, end) {
   };
 }
 
-/** Whether `text` is what a device types in this version: printable ASCII. */
-export const typeable = (text) => /^[\x20-\x7e]+$/.test(text);
+/**
+ * One touch of a live gesture at the client point: `action` is "down", "move" or
+ * "up". Null while the picture or the screen has no size.
+ */
+export function touchCommand(box, screen, action, clientX, clientY) {
+  const at = devicePoint(box, screen, clientX, clientY);
+  return at && { type: "touch", action, ...at };
+}
+
+/** How many characters the text field sends at once (the server's bound). */
+export const MAX_TYPED = 1000;

@@ -18,7 +18,10 @@ async function shoot(page, name) {
 const address = `${baseURL}/settings/devices/${pixel}`;
 const picture = (page, name = "Pixel test") =>
   page.getByRole("img", { name: `Screen of ${name}` });
-const inputs = (stub) => stub.commands.filter((command) => command.type !== "visible");
+// What the page sent besides its own housekeeping (whether it is shown, and that it
+// can decode video).
+const inputs = (stub) =>
+  stub.commands.filter((command) => !["visible", "video"].includes(command.type));
 const fits = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 // The client point at the fractions `fx`, `fy` of the picture.
@@ -442,7 +445,7 @@ test.describe("English", () => {
             "volume_down",
           ].map((key) => ({ type: "key", key })),
         );
-        // Text goes out on Enter; anything but plain ASCII is refused here.
+        // Text goes out on Enter, whatever its characters.
         stub.commands.length = 0;
         const field = page.getByLabel("Text to type on the device");
         await field.fill("hello world 42");
@@ -451,13 +454,17 @@ test.describe("English", () => {
           .poll(() => inputs(stub))
           .toEqual([{ type: "text", text: "hello world 42" }]);
         await expect(field).toHaveValue("");
-        await field.fill("Grüße");
+        await field.fill("Grüße aus Köln – 你好 😀");
         await page.getByRole("button", { name: "Send" }).click();
+        await expect
+          .poll(() => inputs(stub).at(-1))
+          .toEqual({ type: "text", text: "Grüße aus Köln – 你好 😀" });
+        await expect(field).toHaveValue("");
         await expect(
-          page.getByText(/^Only plain ASCII characters can be typed on a device/),
+          page.getByText(
+            /Text beyond plain ASCII .* is pasted through the device's clipboard/,
+          ),
         ).toBeVisible();
-        expect(inputs(stub)).toHaveLength(1);
-        await expect(field).toHaveValue("Grüße");
         expect(await fits(page)).toBe(true);
       });
     });

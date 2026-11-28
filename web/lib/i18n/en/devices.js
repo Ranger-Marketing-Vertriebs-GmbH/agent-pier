@@ -395,6 +395,8 @@ export const devicesCopy = {
     recentUsers: (names) => `Recently used by ${names}.`,
     gestures:
       "Tap the picture, press and hold for a long press, or drag to swipe. Each gesture is sent when you lift.",
+    gesturesLive:
+      "Tap, press and hold, or drag on the screen: the device follows your pointer while you move it.",
     keysLabel: "Device keys",
     keys: {
       back: "Back",
@@ -410,7 +412,7 @@ export const devicesCopy = {
     textPlaceholder: "Type text, then press Enter",
     textSend: "Send",
     textHint:
-      "Goes to the field that is focused on the device. Letters, digits and signs of plain ASCII only.",
+      "Goes to the field that is focused on the device. Text beyond plain ASCII (umlauts, emoji) is pasted through the device's clipboard; a field that blocks pasting stays empty.",
     requests: {
       label: "Takeover requests",
       agent: (name) => `Agent ${name} asks you to take this device over.`,

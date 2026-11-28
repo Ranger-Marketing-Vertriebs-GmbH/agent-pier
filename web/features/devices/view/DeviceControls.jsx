@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
-import { typeable } from "./device-pointer.js";
+import { MAX_TYPED } from "./device-pointer.js";
 
 /** The device keys the view offers as buttons, in the tools' names for them. */
 export const deviceKeys = [
@@ -35,17 +35,17 @@ export function DeviceKeys({ input }) {
 
 /**
  * The field that types on the device: Enter (or Send) sends its text to the field
- * focused there and empties it. A device types printable ASCII only in this version
- * (AGENTPIER-510), so other characters are refused here in words and nothing is sent.
+ * focused there and empties it. Any text is typed (AGENTPIER-510): plain ASCII as
+ * keys, everything else through the device's clipboard. What the server refuses (a
+ * control character, a missing component) shows beside the screen like every
+ * refused input.
  */
 export function DeviceText({ input }) {
   const { viewer: text } = copy;
   const [value, setValue] = useState("");
-  const [refused, setRefused] = useState(false);
   const submit = (event) => {
     event.preventDefault();
     if (!value) return;
-    if (!typeable(value)) return setRefused(true);
     if (input({ type: "text", text: value }) !== false) setValue("");
   };
   return (
@@ -55,33 +55,23 @@ export function DeviceText({ input }) {
           type="text"
           aria-label={text.textLabel}
           aria-describedby="device-view-text-hint"
-          aria-invalid={refused || undefined}
           placeholder={text.textPlaceholder}
           value={value}
-          maxLength={1000}
+          maxLength={MAX_TYPED}
           autoCapitalize="off"
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="send"
-          onChange={(event) => {
-            setValue(event.target.value);
-            setRefused(false);
-          }}
+          onChange={(event) => setValue(event.target.value)}
         />
         <button type="submit" className="button secondary" disabled={!value}>
           {text.textSend}
         </button>
       </div>
-      {refused ? (
-        <p id="device-view-text-hint" role="alert" className="device-view-refusal">
-          {copy.codes.DEVICE_TEXT_UNSUPPORTED}
-        </p>
-      ) : (
-        <p id="device-view-text-hint" className="field-description">
-          {text.textHint}
-        </p>
-      )}
+      <p id="device-view-text-hint" className="field-description">
+        {text.textHint}
+      </p>
     </form>
   );
 }
