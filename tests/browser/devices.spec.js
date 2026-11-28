@@ -269,14 +269,20 @@ test("installing asks with the terms, then shows the pushed progress", async ({
   await install.getByRole("button", { name: "Install …" }).click();
   const dialog = page.getByRole("dialog", { name: "Install Android devices?" });
   await expect(dialog).toContainText(
-    "three components from dl.google.com into its data directory: 2.2 GB to download, 5.5 GB on disk",
+    "four components from dl.google.com, github.com into its data directory: 2.2 GB to download, 5.5 GB on disk",
   );
   await expect(dialog).toContainText("Android Emulator 37.3.10");
   await expect(dialog).toContainText("Android SDK Platform-Tools 37.0.3 (adb)");
   await expect(dialog).toContainText(
     "Android API 36 (arm64-v8a), without the Play Store",
   );
+  await expect(dialog).toContainText(
+    "scrcpy server 5.0.1 (Genymobile, from GitHub): runs on a device for the video view and for typing any text",
+  );
   await expect(dialog).toContainText("By installing you accept them");
+  await expect(
+    dialog.getByRole("link", { name: "scrcpy server (Genymobile, Apache License 2.0)" }),
+  ).toHaveAttribute("href", "https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE");
   const licence = dialog.getByRole("link", {
     name: "Android Software Development Kit License Agreement",
   });
@@ -285,7 +291,7 @@ test("installing asks with the terms, then shows the pushed progress", async ({
     "https://developer.android.com/studio/terms",
   );
   await expect(licence).toHaveAttribute("target", "_blank");
-  await expect(dialog.getByRole("link")).toHaveCount(2);
+  await expect(dialog.getByRole("link")).toHaveCount(3);
   await shoot(page, "install-dialog");
   // Cancel is the default and installs nothing.
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();

@@ -86,6 +86,7 @@ test("the installation routes go from absent through the install to installed", 
   assert.deepEqual(done.data.installed, {
     emulator: "37.3.10",
     platformTools: "37.0.3",
+    scrcpy: "5.0.1",
     images: ["android-36-google_apis-r7"],
   });
   // The device view follows: devices can run now.

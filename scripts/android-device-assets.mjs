@@ -16,11 +16,12 @@ import { changedFiles } from "./assistant-runtime-paths.mjs";
 //
 //   node scripts/android-device-assets.mjs --root <data folder> [--archives <folder>] [--base <sha>]
 //
-// puts the pinned emulator, platform tools and system image below
+// puts the pinned emulator, platform tools, system image and scrcpy server below
 // <root>/devices/sdk as AgentPier's own installation does: from the job's cache
-// (receipts that name the pin: nothing is fetched), from the zip archives in
-// `--archives` (by their file names; about 2.2 GB that need not be downloaded twice)
-// or from Google's servers. Every archive is used only with its pinned size and
+// (receipts that name the pin: nothing is fetched), from the files in `--archives`
+// (the zip archives and `scrcpy-server-v<version>` by their names in the download
+// addresses; about 2.2 GB that need not be downloaded twice) or from Google's servers
+// and, for the scrcpy server, GitHub's. Every archive is used only with its pinned size and
 // SHA-256, wherever it comes from. It writes `available=true|false` to
 // $GITHUB_OUTPUT.
 //
@@ -103,8 +104,8 @@ export async function fetchDeviceAssets(
     const fatal = fetchFailureIsFatal({ base, changed: base ? changed(base) : null });
     log(
       fatal
-        ? `::error title=Android SDK unavailable::The pinned Android emulator, platform tools or system image could not be installed (${code}), and this pull request changes Android devices: their contract must run.`
-        : `::warning title=Android device contract not run::The pinned Android emulator, platform tools or system image could not be installed (${code}) and the cache holds none. The Android device contract is left out of this run.`,
+        ? `::error title=Android SDK unavailable::The pinned Android emulator, platform tools, system image or scrcpy server could not be installed (${code}), and this pull request changes Android devices: their contract must run.`
+        : `::warning title=Android device contract not run::The pinned Android emulator, platform tools, system image or scrcpy server could not be installed (${code}) and the cache holds none. The Android device contract is left out of this run.`,
     );
     return { available: false, fatal, code };
   }
@@ -131,6 +132,8 @@ if (isMainModule(import.meta.url)) {
   if (process.env.GITHUB_OUTPUT)
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `available=${result.available}\n`);
   if (result.available)
-    console.log("Pinned Android emulator, platform tools and system image are in place.");
+    console.log(
+      "Pinned Android emulator, platform tools, system image and scrcpy server are in place.",
+    );
   process.exitCode = result.fatal ? 1 : 0;
 }

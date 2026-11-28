@@ -5,6 +5,7 @@ import {
   androidPlatform,
   diskBytes,
   downloadBytes,
+  downloadSources,
   licencesFor,
 } from "./android-manifest.js";
 import {
@@ -33,7 +34,8 @@ import { readDeviceSettings, writeDeviceSettings } from "./device-settings.js";
  * release that pins other versions updates without asking again (`resume`, at
  * server start): emulator and platform tools in place, a new image beside the old
  * one, which stays while a device record names it (`imagesInUse`). An update runs
- * only while no device runs (`inUse`).
+ * only while no device runs (`inUse`). scrcpy's server, added to the pin later, comes
+ * to an existing installation the same way; until then devices work without it.
  */
 const failure = (code, status = 409, detail) =>
   Object.assign(Error(code), { code, status, ...(detail && { detail }) });
@@ -92,6 +94,19 @@ export class AndroidSdk {
   }
   installed() {
     return installedSdk(this.paths, this.manifest, this.key);
+  }
+  /**
+   * scrcpy's server as installed, `{ file, version }`, or null: not installed (an
+   * installation of an earlier AgentPier version until its update), or another
+   * version than the pinned one, whose protocol this AgentPier does not speak. Then
+   * a device's view shows pictures and typing takes ASCII only.
+   */
+  scrcpyServer() {
+    const pinned = this.manifest.scrcpy?.version;
+    if (!pinned || this.operation?.kind === "remove") return null;
+    return this.installed().scrcpy === pinned
+      ? { file: this.paths.scrcpyServer, version: pinned }
+      : null;
   }
   // Emulator, platform tools and an image are there, whatever their versions.
   usable(installed = this.installed()) {
@@ -158,6 +173,7 @@ export class AndroidSdk {
       pinned: {
         emulator: manifest.emulator.version,
         platformTools: manifest.platformTools.version,
+        scrcpy: manifest.scrcpy?.version ?? null,
         image: {
           id: manifest.image.id,
           api: manifest.image.api,
@@ -171,10 +187,11 @@ export class AndroidSdk {
         ? {
             emulator: installed.emulator,
             platformTools: installed.platformTools,
+            scrcpy: installed.scrcpy,
             images: installed.images,
           }
         : null,
-      sources: manifest.hosts,
+      sources: downloadSources(manifest),
       licences: licencesFor(manifest, key),
     };
   }
@@ -198,6 +215,7 @@ export class AndroidSdk {
         emulator: this.manifest.emulator.version,
         platformTools: this.manifest.platformTools.version,
         image: this.manifest.image.id,
+        ...(this.manifest.scrcpy && { scrcpy: this.manifest.scrcpy.version }),
       },
     };
     if (this.installed().current) {

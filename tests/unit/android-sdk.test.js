@@ -66,7 +66,7 @@ const terms = (by = "owner") => ({
 test("the status of a host without the SDK names what would be installed", async (t) => {
   const { sdk, create } = await fixture(t);
   const android = create();
-  const archives = ["emulator", "platformTools", "image"].map(
+  const archives = ["emulator", "platformTools", "image", "scrcpy"].map(
     (name) => sdk.manifest[name].archives["linux-x64"],
   );
   assert.deepEqual(android.status(), {
@@ -81,6 +81,7 @@ test("the status of a host without the SDK names what would be installed", async
     pinned: {
       emulator: "37.3.10",
       platformTools: "37.0.3",
+      scrcpy: "5.0.1",
       image: {
         id: "android-36-google_apis-r7",
         api: 36,
@@ -91,7 +92,7 @@ test("the status of a host without the SDK names what would be installed", async
       diskBytes: archives.reduce((sum, archive) => sum + archive.expandedBytes, 0),
     },
     installed: null,
-    sources: ["dl.google.com"],
+    sources: ["dl.google.com", "github.com"],
     licences: sdk.manifest.licences,
   });
   // A licence that applies to another platform only is not among the terms shown.
@@ -163,6 +164,7 @@ test("an installation answers at once, reports progress and ends installed", asy
     emulator: "37.3.10",
     platformTools: "37.0.3",
     image: "android-36-google_apis-r7",
+    scrcpy: "5.0.1",
   });
   // A second installation, or a removal, while one runs is refused.
   assert.throws(
@@ -173,16 +175,18 @@ test("an installation answers at once, reports progress and ends installed", asy
 
   const image = sdk.manifest.image.archives["linux-x64"];
   const total = android.status().pinned.downloadBytes;
+  // The image is the third of four downloads; scrcpy's server follows it.
+  const before = total - image.size - sdk.manifest.scrcpy.archives["linux-x64"].size;
   const middle = await waitUntil(
     () => {
       const status = android.status();
-      return status.progress?.received === total - image.size + 64 && status;
+      return status.progress?.received === before + 64 && status;
     },
     { describe: "the image download's first bytes" },
   );
   assert.deepEqual(middle.progress, {
     component: "image",
-    received: total - image.size + 64,
+    received: before + 64,
     total,
   });
   assert.equal(middle.state, "downloading");
@@ -190,6 +194,7 @@ test("an installation answers at once, reports progress and ends installed", asy
   assert.deepEqual(middle.installed, {
     emulator: "37.3.10",
     platformTools: "37.0.3",
+    scrcpy: null,
     images: [],
   });
   assert.equal(android.available(), "DEVICES_NOT_INSTALLED");
@@ -214,7 +219,10 @@ test("an installation answers at once, reports progress and ends installed", asy
   sdk.fetchImpl.reset().requests.length = 0;
   android.install({ acceptTerms: true });
   await state(android, "installed");
-  assert.deepEqual(sdk.fetchImpl.requests, [{ url: image.url, range: "bytes=64-" }]);
+  assert.deepEqual(sdk.fetchImpl.requests, [
+    { url: image.url, range: "bytes=64-" },
+    { url: sdk.manifest.scrcpy.archives["linux-x64"].url, range: null },
+  ]);
   const done = android.status();
   assert.deepEqual(
     [done.updating, done.progress, done.failure, done.requested],
@@ -223,9 +231,14 @@ test("an installation answers at once, reports progress and ends installed", asy
   assert.deepEqual(done.installed, {
     emulator: "37.3.10",
     platformTools: "37.0.3",
+    scrcpy: "5.0.1",
     images: ["android-36-google_apis-r7"],
   });
   assert.equal(android.available(), null);
+  assert.deepEqual(android.scrcpyServer(), {
+    file: sdk.paths.scrcpyServer,
+    version: "5.0.1",
+  });
   assert.deepEqual(android.changes.at(-1), done);
   assert.equal(readDeviceSettings(sdk.dataDir).operation, null);
   // Installing what is installed only records the acceptance again.
@@ -280,6 +293,7 @@ test("a failed installation shows its code and can be tried again", async (t) =>
   assert.deepEqual(failed.installed, {
     emulator: null,
     platformTools: "37.0.3",
+    scrcpy: null,
     images: [],
   });
   assert.equal(android.available(), "DEVICES_NOT_INSTALLED");
@@ -449,6 +463,7 @@ test("a restart brings an installed SDK to a newer pin and prunes unused images"
   assert.deepEqual(status.installed, {
     emulator: "37.4.1",
     platformTools: "37.0.3",
+    scrcpy: "5.0.1",
     images: [old, "android-37-google_apis-r1"],
   });
   // The acceptance is the one given for the earlier pin.
@@ -551,4 +566,76 @@ test("a removal whose settings write fails removes nothing and leaves no job beh
   assert.equal(fs.existsSync(sdk.paths.emulatorBin), true);
   assert.equal(android.remove().state, "removing");
   await state(android, "absent");
+});
+
+test("an installation of an earlier version works without scrcpy's server until its update", async (t) => {
+  const { sdk, create, state } = await fixture(t);
+  // The three components an earlier AgentPier version installed, terms accepted.
+  await installFakeSdk(sdk.dataDir, sdk.manifest, { scrcpy: false });
+  writeDeviceSettings(sdk.dataDir, { requested: true, terms: terms() });
+  let running = true;
+  const android = create({ inUse: () => running });
+  android.recover();
+  // Devices run; the helper is missing, and the status says so beside the pin.
+  assert.equal(android.available(), null);
+  assert.equal(android.scrcpyServer(), null);
+  const behind = android.status();
+  assert.equal(behind.state, "installed");
+  assert.equal(behind.pinned.scrcpy, "5.0.1");
+  assert.equal(behind.installed.scrcpy, null);
+  // While a device runs nothing is fetched; afterwards the start brings it, without
+  // asking for the terms again.
+  assert.equal(android.resume().state, "installed");
+  assert.deepEqual(sdk.fetchImpl.requests, []);
+  running = false;
+  const started = android.resume();
+  assert.equal(started.updating, true);
+  await state(android, "installed");
+  assert.deepEqual(
+    sdk.fetchImpl.requests.map((request) => request.url),
+    [sdk.manifest.scrcpy.archives["linux-x64"].url],
+  );
+  assert.equal(android.status().installed.scrcpy, "5.0.1");
+  assert.deepEqual(android.scrcpyServer(), {
+    file: sdk.paths.scrcpyServer,
+    version: "5.0.1",
+  });
+  assert.deepEqual(android.status().terms, {
+    accepted: true,
+    acceptedAt: 5,
+    by: "owner",
+  });
+});
+
+test("a failed fetch of scrcpy's server leaves the devices usable and says so", async (t) => {
+  const { sdk, create, state } = await fixture(t);
+  sdk.fetchImpl.status(503, "scrcpy-server");
+  const android = create();
+  android.install({ acceptTerms: true });
+  await waitUntil(() => !android.operation, { describe: "the installation's end" });
+  const status = android.status();
+  // Installed, with the failure beside it: the page offers to try again.
+  assert.equal(status.state, "installed");
+  assert.equal(status.failure.code, "DEVICES_DOWNLOAD_FAILED");
+  assert.equal(android.available(), null);
+  assert.equal(android.scrcpyServer(), null);
+  sdk.fetchImpl.reset();
+  android.install({ acceptTerms: true });
+  await state(android, "installed");
+  await waitUntil(() => !android.operation, { describe: "the update's end" });
+  assert.equal(android.status().failure, null);
+  assert.equal(android.scrcpyServer().version, "5.0.1");
+});
+
+test("scrcpy's server of another version than the pinned one is not used", async (t) => {
+  const { sdk, create } = await fixture(t);
+  await installFakeSdk(sdk.dataDir, sdk.manifest);
+  const later = await sdk.pin({ scrcpy: "5.1.0" });
+  // Its protocol belongs to its version: the earlier file is not started.
+  assert.equal(create({ manifest: later }).scrcpyServer(), null);
+  assert.equal(create().scrcpyServer().version, "5.0.1");
+  assert.equal(
+    create({ manifest: await sdk.pin({ scrcpy: null }) }).scrcpyServer(),
+    null,
+  );
 });

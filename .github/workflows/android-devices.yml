@@ -53,7 +53,7 @@ jobs:
         run: >-
           node --input-type=module -e 'import { androidManifest as m } from
           "./server/features/devices/android-manifest.js";
-          console.log(`identity=emulator${m.emulator.build}-tools${m.platformTools.version}-${m.image.id}`)'
+          console.log(`identity=emulator${m.emulator.build}-tools${m.platformTools.version}-${m.image.id}-scrcpy${m.scrcpy.version}`)'
           >> "$GITHUB_OUTPUT"
       # Only the immutable SDK is cached; devices and the processes' home stay fresh.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -61,7 +61,8 @@ jobs:
           path: ${{ runner.temp }}/agentpier-android-contract/devices/sdk
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.identity }}
       # With a cache hit this fetches nothing. Without one it downloads the three
-      # archives from dl.google.com. When they cannot be fetched, a pull request
+      # archives from dl.google.com and the scrcpy server from github.com (which
+      # redirects to release-assets.githubusercontent.com). When they cannot be fetched, a pull request
       # that changes Android devices fails here; every other run (nightly, release,
       # on demand) gets a warning annotation and leaves the contract out
       # (scripts/android-device-assets.mjs).

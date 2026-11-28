@@ -13,9 +13,9 @@ export const devicesCopy = {
   },
   installation: {
     group: "Installation",
-    label: "Android Emulator, Platform Tools und System-Image",
+    label: "Android Emulator, Platform Tools, System-Image und scrcpy-Server",
     description: (download, disk) =>
-      `Wird von Google in das Datenverzeichnis von AgentPier geladen: ${download} Download, ${disk} auf der Festplatte. Außerhalb davon wird nichts installiert, und deine eigene Android-Einrichtung bleibt unberührt.`,
+      `Wird von Google und GitHub in das Datenverzeichnis von AgentPier geladen: ${download} Download, ${disk} auf der Festplatte. Außerhalb davon wird nichts installiert, und deine eigene Android-Einrichtung bleibt unberührt.`,
     states: {
       absent: "Nicht installiert",
       downloading: "Lädt herunter",
@@ -30,6 +30,7 @@ export const devicesCopy = {
       platformTools: "Platform Tools",
       emulator: "Emulator",
       image: "System-Image",
+      scrcpy: "scrcpy-Server",
     },
     downloading: (component, received, total) =>
       `${component} wird heruntergeladen: ${received} von ${total}`,
@@ -39,17 +40,20 @@ export const devicesCopy = {
     removing: "Die Geräte und die Android-Komponenten werden gelöscht",
     updating:
       "Eine neuere Version wird installiert. Bis sie fertig ist, können keine Geräte starten.",
-    versions: (emulator, platformTools, image) =>
-      `Emulator ${emulator}, Platform Tools ${platformTools}, System-Image ${image}`,
+    versions: (emulator, platformTools, image, scrcpy) =>
+      `Emulator ${emulator}, Platform Tools ${platformTools}, System-Image ${image}, scrcpy-Server ${scrcpy}`,
     versionUnknown: "nicht installiert",
     updateFailed: (reason) =>
       `Die Aktualisierung auf die aktuellen Versionen ist fehlgeschlagen, die installierten Versionen bleiben in Gebrauch. ${reason}`,
     updatePending:
       "Diese AgentPier-Version nutzt neuere Komponenten. Aktualisiere sie hier, sonst werden sie beim nächsten Start von AgentPier aktualisiert, solange kein Gerät läuft.",
+    helperPending:
+      "Der scrcpy-Server ist noch nicht installiert. Bis dahin zeigt die Ansicht eines Geräts Bilder statt Video, und auf einem Gerät lässt sich nur einfacher ASCII-Text tippen. Aktualisiere hier, sonst wird er beim nächsten Start von AgentPier installiert, solange kein Gerät läuft.",
     requested:
       "Die Installation wurde vom Installer angefordert und beginnt mit dem nächsten Start von AgentPier. Du kannst sie auch hier starten.",
     install: "Installieren …",
-    installHint: (download) => `Lädt nach deiner Bestätigung ${download} von Google.`,
+    installHint: (download) =>
+      `Lädt nach deiner Bestätigung ${download} von Google und GitHub.`,
     retry: "Erneut versuchen …",
     retryHint: "Setzt den Download dort fort, wo er stehen geblieben ist.",
     update: "Aktualisieren …",
@@ -64,14 +68,16 @@ export const devicesCopy = {
   installDialog: {
     title: "Android-Geräte installieren?",
     body: (download, disk, host) =>
-      `AgentPier lädt drei Komponenten von ${host} in sein Datenverzeichnis: ${download} Download, ${disk} auf der Festplatte. Ein begonnener Download wird nach einer Unterbrechung fortgesetzt.`,
+      `AgentPier lädt vier Komponenten von ${host} in sein Datenverzeichnis: ${download} Download, ${disk} auf der Festplatte. Ein begonnener Download wird nach einer Unterbrechung fortgesetzt.`,
     componentsLabel: "Was geladen wird",
     emulator: (version) => `Android Emulator ${version}`,
     platformTools: (version) => `Android SDK Platform-Tools ${version} (adb)`,
     image: (api, abi) =>
       `Google-APIs-System-Image für Android API ${api} (${abi}), ohne Play Store`,
+    scrcpy: (version) =>
+      `scrcpy-Server ${version} (Genymobile, von GitHub): läuft auf einem Gerät, für die Videoansicht und zum Tippen beliebiger Texte`,
     terms:
-      "Google stellt diese Komponenten unter eigenen Bedingungen bereit. Mit der Installation akzeptierst du sie:",
+      "Google stellt die Android-Komponenten unter eigenen Bedingungen bereit, Genymobile den scrcpy-Server unter der Apache License 2.0. Mit der Installation akzeptierst du sie:",
     notRedistributed:
       "AgentPier gibt keine dieser Dateien weiter. Jedes weitere Gerät braucht etwa 4 GB auf der Festplatte.",
     confirm: "Akzeptieren und installieren",

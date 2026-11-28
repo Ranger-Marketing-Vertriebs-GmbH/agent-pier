@@ -13,6 +13,10 @@ import { isMainModule } from "../server/lib/is-main-module.js";
 // the number of files and the expanded size. Nothing is unpacked: the numbers come
 // from the zip's directory. An archive whose SHA-1 differs from the index is refused
 // and nothing is printed.
+//
+// scrcpy's server is no part of Google's index: it is one file of a GitHub release
+// (pin.scrcpy), whose own SHA256SUMS.txt names its SHA-256. The script requires that
+// digest of the file and prints the entry both platforms share.
 export const repository = "https://dl.google.com/android/repository/";
 export const indexes = {
   tools: "repository2-3.xml",
@@ -22,7 +26,13 @@ export const pin = {
   emulator: "37.3.10",
   platformTools: "37.0.3",
   image: { api: 36, tag: "google_apis", revision: 7 },
+  scrcpy: "5.0.1",
 };
+/** Where the files of scrcpy release `version` are downloaded from. */
+export const scrcpyRelease = (version) =>
+  `https://github.com/Genymobile/scrcpy/releases/download/v${version}/`;
+/** The name of the server file in scrcpy release `version`. */
+export const scrcpyFile = (version) => `scrcpy-server-v${version}`;
 // Manifest platform key -> how the index names that host, and the image it runs.
 export const hosts = {
   "darwin-arm64": { os: "macosx", arch: "aarch64", abi: "arm64-v8a" },
@@ -177,9 +187,38 @@ export async function manifestEntry(file, { url, size, sha1 }) {
   return { url, sha256: actual.sha256, size, ...(await contents(file)) };
 }
 
-async function download(url, file, fetchImpl) {
+/**
+ * The manifest entry of scrcpy's server file, `{ url, sha256, size, file, files,
+ * expandedBytes }`. `sums` is the text of the release's SHA256SUMS.txt; throws
+ * unless it names the file with the digest the file has.
+ */
+export async function scrcpyEntry(file, { url, sums }) {
+  const name = path.basename(new URL(url).pathname);
+  const listed = sums
+    .split("\n")
+    .map((line) => /^([a-f0-9]{64})\s+\*?(\S+)$/.exec(line.trim()))
+    .find((match) => match?.[2] === name)?.[1];
+  const actual = await digests(file);
+  if (!listed || listed !== actual.sha256)
+    throw Error(
+      `${name}: SHA-256 ${actual.sha256}, the release's SHA256SUMS.txt names ` +
+        `${listed ?? "no such file"}. Nothing is printed for it.`,
+    );
+  return {
+    url,
+    sha256: actual.sha256,
+    size: actual.size,
+    file: "scrcpy-server",
+    files: 1,
+    expandedBytes: actual.size,
+  };
+}
+
+// `redirect`: "error" for Google's archives, which are served where they are named;
+// "follow" for a GitHub release asset, which is served by GitHub's storage host.
+async function download(url, file, fetchImpl, redirect = "error") {
   if (new URL(url).protocol !== "https:") throw Error(`Not an HTTPS address: ${url}`);
-  const response = await fetchImpl(url, { redirect: "error" });
+  const response = await fetchImpl(url, { redirect });
   if (response.status !== 200 || !response.body)
     throw Error(`${url}: HTTP ${response.status}`);
   const handle = await fsp.open(file, "wx", 0o600);
@@ -192,9 +231,11 @@ async function download(url, file, fetchImpl) {
 
 /**
  * The manifest entries for the pin, as `{ emulator, platformTools, image }`, each
- * `{ "<platform>": entry }`, plus the licence ids the pinned packages reference.
- * `archives` names a folder whose files (by archive name) are used instead of a
- * download; `index` names a folder holding the two index files by their base names.
+ * `{ "<platform>": entry }`, plus `scrcpy` (the one entry every platform shares) and
+ * the licence ids the pinned packages reference. `archives` names a folder whose
+ * files (by archive name, and scrcpy's server and SHA256SUMS.txt by theirs) are used
+ * instead of a download; `index` names a folder holding the two index files by
+ * their base names.
  */
 export async function refreshAndroidManifest({
   archives = null,
@@ -234,6 +275,21 @@ export async function refreshAndroidManifest({
       if (licence && !result.licences.includes(licence)) result.licences.push(licence);
       if (file !== local) await fsp.rm(file, { force: true });
     }
+    const release = scrcpyRelease(pin.scrcpy);
+    const taken = async (name) => {
+      const local = archives && path.join(archives, name);
+      if (local && fs.existsSync(local)) {
+        log(`Using ${local}`);
+        return local;
+      }
+      log(`Downloading ${release + name}`);
+      await download(release + name, path.join(temporary, name), fetchImpl, "follow");
+      return path.join(temporary, name);
+    };
+    result.scrcpy = await scrcpyEntry(await taken(scrcpyFile(pin.scrcpy)), {
+      url: release + scrcpyFile(pin.scrcpy),
+      sums: await fsp.readFile(await taken("SHA256SUMS.txt"), "utf8"),
+    });
     return result;
   } finally {
     await fsp.rm(temporary, { recursive: true, force: true });

@@ -61,6 +61,7 @@ test("the flag stores the request and the terms, and says what is downloaded und
       emulator: androidManifest.emulator.version,
       platformTools: androidManifest.platformTools.version,
       image: androidManifest.image.id,
+      scrcpy: androidManifest.scrcpy.version,
     },
   });
   assert.equal(fs.statSync(file(dataDir)).mode & 0o777, 0o600);

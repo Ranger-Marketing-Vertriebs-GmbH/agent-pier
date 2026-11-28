@@ -46,12 +46,14 @@ const stages = (paths) =>
     ? fs.readdirSync(paths.sdk).filter((name) => name.startsWith(".stage-"))
     : [];
 const ranges = (sdk) => sdk.fetchImpl.requests.map((request) => request.range);
+const all = ["platformTools", "emulator", "image", "scrcpy"];
 
-test("the three components install from their archives with matching receipts", async (t) => {
+test("the components install from their archives and file with matching receipts", async (t) => {
   const { sdk, paths, install } = await fixture(t);
   assert.deepEqual(installedSdk(paths, sdk.manifest, sdk.key), {
     emulator: null,
     platformTools: null,
+    scrcpy: null,
     images: [],
     current: false,
   });
@@ -60,6 +62,7 @@ test("the three components install from their archives with matching receipts", 
   assert.deepEqual(installed, {
     emulator: "37.3.10",
     platformTools: "37.0.3",
+    scrcpy: "5.0.1",
     images: ["android-36-google_apis-r7"],
     current: true,
   });
@@ -77,10 +80,19 @@ test("the three components install from their archives with matching receipts", 
     version: "android-36-google_apis-r7",
     sha256: archives("image").sha256,
   });
-  // Platform tools first, then the emulator, then the image; each from its address.
+  // scrcpy's server is one file, kept as it was downloaded, for the owner only.
+  assert.deepEqual(receiptOf(paths.scrcpy), {
+    version: "5.0.1",
+    sha256: archives("scrcpy").sha256,
+  });
+  assert.equal(fs.readFileSync(paths.scrcpyServer, "utf8"), "fake-scrcpy-server 5.0.1\n");
+  assert.equal(fs.statSync(paths.scrcpyServer).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(paths.scrcpy).sort(), [receiptFile, "scrcpy-server"]);
+  // Platform tools first, then the emulator, the image and scrcpy's server; each
+  // from its address.
   assert.deepEqual(
     sdk.fetchImpl.requests,
-    ["platformTools", "emulator", "image"].map((name) => ({
+    all.map((name) => ({
       url: archives(name).url,
       range: null,
     })),
@@ -98,11 +110,8 @@ test("the three components install from their archives with matching receipts", 
   assert.deepEqual(fs.readdirSync(paths.downloads), []);
   assert.equal(fs.statSync(paths.root).mode & 0o777, 0o700);
   assert.equal(fs.statSync(paths.sdk).mode & 0o777, 0o700);
-  // Progress counts the bytes of all three downloads and names the phases in order.
-  const total = ["platformTools", "emulator", "image"].reduce(
-    (sum, name) => sum + archives(name).size,
-    0,
-  );
+  // Progress counts the bytes of all downloads and names the phases in order.
+  const total = all.reduce((sum, name) => sum + archives(name).size, 0);
   assert.ok(progress.every((step) => step.total === total));
   assert.deepEqual(progress.at(0), {
     component: "platformTools",
@@ -111,7 +120,7 @@ test("the three components install from their archives with matching receipts", 
     total,
   });
   assert.deepEqual(progress.at(-1), {
-    component: "image",
+    component: "scrcpy",
     phase: "checking",
     received: total,
     total,
@@ -122,7 +131,7 @@ test("the three components install from their archives with matching receipts", 
   );
   assert.deepEqual(
     [...new Set(progress.map((step) => `${step.component} ${step.phase}`))],
-    ["platformTools", "emulator", "image"].flatMap((name) =>
+    all.flatMap((name) =>
       ["downloading", "unpacking", "checking"].map((phase) => `${name} ${phase}`),
     ),
   );
@@ -151,6 +160,7 @@ test("a download that broke off continues with a range request", async (t) => {
   assert.deepEqual(installedSdk(paths, sdk.manifest, sdk.key), {
     emulator: null,
     platformTools: "37.0.3",
+    scrcpy: null,
     images: [],
     current: false,
   });
@@ -163,6 +173,7 @@ test("a download that broke off continues with a range request", async (t) => {
   assert.deepEqual(sdk.fetchImpl.requests, [
     { url: archive.url, range: "bytes=300-" },
     { url: sdk.manifest.image.archives[sdk.key].url, range: null },
+    { url: sdk.manifest.scrcpy.archives[sdk.key].url, range: null },
   ]);
   assert.equal(fs.existsSync(partial), false);
 });
@@ -205,10 +216,7 @@ test("a corrupted archive is a checksum mismatch and installs nothing", async (t
 test("too little free space is refused before any request", async (t) => {
   const { sdk, paths, install } = await fixture(t);
   const sum = (field) =>
-    ["platformTools", "emulator", "image"].reduce(
-      (total, name) => total + sdk.manifest[name].archives[sdk.key][field],
-      0,
-    );
+    all.reduce((total, name) => total + sdk.manifest[name].archives[sdk.key][field], 0);
   // The download, the unpacked files and one gibibyte in reserve must fit.
   const needed = sum("size") + sum("expandedBytes") + 2 ** 30;
   const asked = [];
@@ -252,6 +260,7 @@ test("a full disk while unpacking keeps the earlier SDK and leaves no stage", as
   assert.deepEqual(installedSdk(paths, later, sdk.key), {
     emulator: "37.3.10",
     platformTools: "37.0.3",
+    scrcpy: "5.0.1",
     images: ["android-36-google_apis-r7"],
     current: false,
   });
@@ -272,6 +281,7 @@ test("a new emulator pin replaces only the emulator", async (t) => {
   assert.deepEqual(await install({ manifest: later }), {
     emulator: "37.4.1",
     platformTools: "37.0.3",
+    scrcpy: "5.0.1",
     images: ["android-36-google_apis-r7"],
     current: true,
   });
@@ -331,6 +341,7 @@ test("the sweep removes stage folders only", async (t) => {
   assert.deepEqual(fs.readdirSync(paths.sdk).sort(), [
     "emulator",
     "platform-tools",
+    "scrcpy",
     "system-images",
   ]);
   assert.ok(fs.existsSync(partial));
@@ -447,6 +458,7 @@ test("a component that does not run or is another version is unusable", async (t
   assert.deepEqual(installedSdk(paths, sdk.manifest, sdk.key), {
     emulator: null,
     platformTools: "37.0.3",
+    scrcpy: null,
     images: [],
     current: false,
   });
@@ -619,8 +631,126 @@ test("removing the SDK leaves settings and devices alone", async (t) => {
   assert.deepEqual(installedSdk(paths, sdk.manifest, sdk.key), {
     emulator: null,
     platformTools: null,
+    scrcpy: null,
     images: [],
     current: false,
   });
   await removeSdk(paths);
+});
+
+test("an installation without scrcpy's server gets it as an update, and only it", async (t) => {
+  const { sdk, paths, install } = await fixture(t);
+  // What an earlier AgentPier version installed: the three components of its pin.
+  await installFakeSdk(sdk.dataDir, sdk.manifest, { scrcpy: false });
+  assert.deepEqual(installedSdk(paths, sdk.manifest, sdk.key), {
+    emulator: "37.3.10",
+    platformTools: "37.0.3",
+    scrcpy: null,
+    images: ["android-36-google_apis-r7"],
+    current: false,
+  });
+  const untouched = [paths.platformTools, paths.emulator, paths.image()].map(
+    (directory) => fs.statSync(path.join(directory, receiptFile)).ino,
+  );
+  const installed = await install();
+  assert.equal(installed.scrcpy, "5.0.1");
+  assert.equal(installed.current, true);
+  assert.deepEqual(sdk.fetchImpl.requests, [
+    { url: sdk.manifest.scrcpy.archives[sdk.key].url, range: null },
+  ]);
+  assert.deepEqual(
+    [paths.platformTools, paths.emulator, paths.image()].map(
+      (directory) => fs.statSync(path.join(directory, receiptFile)).ino,
+    ),
+    untouched,
+  );
+  assert.deepEqual(stages(paths), []);
+  // A receipt whose file is gone is no installation of it.
+  fs.rmSync(paths.scrcpyServer);
+  assert.equal(installedSdk(paths, sdk.manifest, sdk.key).scrcpy, null);
+  assert.equal(installedSdk(paths, sdk.manifest, sdk.key).current, false);
+});
+
+test("scrcpy's server that cannot be fetched leaves the devices' components installed", async (t) => {
+  const { sdk, paths, install } = await fixture(t);
+  sdk.fetchImpl.status(503, "scrcpy-server");
+  await assert.rejects(install(), { code: "DEVICES_DOWNLOAD_FAILED" });
+  assert.deepEqual(installedSdk(paths, sdk.manifest, sdk.key), {
+    emulator: "37.3.10",
+    platformTools: "37.0.3",
+    scrcpy: null,
+    images: ["android-36-google_apis-r7"],
+    current: false,
+  });
+  // Another file than the pinned one is refused like an archive.
+  sdk.fetchImpl.reset().corrupt("scrcpy-server");
+  await assert.rejects(install(), { code: "DEVICES_CHECKSUM_MISMATCH" });
+  assert.equal(fs.existsSync(paths.scrcpy), false);
+  sdk.fetchImpl.reset();
+  assert.equal((await install()).current, true);
+});
+
+test("each component is fetched from its own hosts only", async (t) => {
+  const { sdk, install } = await fixture(t);
+  const seen = [];
+  const hosts = async (url, options) => {
+    seen.push(new URL(url).hostname);
+    return sdk.fetchImpl(url, options);
+  };
+  await install({ fetchImpl: hosts });
+  assert.deepEqual(seen, [
+    "dl.google.com",
+    "dl.google.com",
+    "dl.google.com",
+    "github.com",
+  ]);
+  // GitHub's storage host serves scrcpy's server after a redirect, and nothing of
+  // Google's: an archive that redirects there is refused.
+  const { sdk: other, install: again } = await fixture(t);
+  const elsewhere = async (url, options) =>
+    new URL(url).hostname === "dl.google.com"
+      ? new Response(null, {
+          status: 302,
+          headers: { location: "https://release-assets.githubusercontent.com/x.zip" },
+        })
+      : other.fetchImpl(url, options);
+  await assert.rejects(again({ fetchImpl: elsewhere }), {
+    code: "DEVICES_DOWNLOAD_FAILED",
+  });
+  const redirected = [];
+  const viaStorage = async (url, options) => {
+    redirected.push(new URL(url).hostname);
+    const asset = other.manifest.scrcpy.archives[other.key].url;
+    if (url === asset)
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location:
+            "https://release-assets.githubusercontent.com/asset?name=scrcpy-server",
+        },
+      });
+    return other.fetchImpl(
+      new URL(url).hostname === "dl.google.com" ? url : asset,
+      options,
+    );
+  };
+  assert.equal((await again({ fetchImpl: viaStorage })).scrcpy, "5.0.1");
+  assert.deepEqual(redirected.slice(-2), [
+    "github.com",
+    "release-assets.githubusercontent.com",
+  ]);
+});
+
+test("a manifest without scrcpy's server installs the three components", async (t) => {
+  const { sdk, paths, install } = await fixture(t);
+  const earlier = await sdk.pin({ scrcpy: null });
+  const installed = await install({ manifest: earlier });
+  assert.deepEqual(installed, {
+    emulator: "37.3.10",
+    platformTools: "37.0.3",
+    scrcpy: null,
+    images: ["android-36-google_apis-r7"],
+    current: true,
+  });
+  assert.equal(fs.existsSync(paths.scrcpy), false);
 });

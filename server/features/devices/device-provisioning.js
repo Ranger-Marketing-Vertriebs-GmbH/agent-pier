@@ -3,6 +3,7 @@ import {
   androidManifest,
   androidPlatform,
   downloadBytes,
+  downloadSources,
   licencesFor,
 } from "./android-manifest.js";
 import { installedSdk } from "./android-sdk-install.js";
@@ -114,15 +115,17 @@ export async function provisionAndroidDevices({
       emulator: manifest.emulator.version,
       platformTools: manifest.platformTools.version,
       image: manifest.image.id,
+      ...(manifest.scrcpy && { scrcpy: manifest.scrcpy.version }),
     };
     print(
       [
         "Android devices: AgentPier downloads these components from " +
-          `${manifest.hosts.join(", ")} at its next start ` +
+          `${downloadSources(manifest).join(", ")} at its next start ` +
           `(${gigabytes(downloadBytes(manifest, key))}; Settings › General › Android devices shows the progress):`,
         `  Android Emulator ${versions.emulator}, platform tools ${versions.platformTools}, ` +
-          `system image ${versions.image}`,
-        "Google provides them under these terms:",
+          `system image ${versions.image}` +
+          (versions.scrcpy ? `, scrcpy server ${versions.scrcpy}` : ""),
+        "Google and, for the scrcpy server, Genymobile provide them under these terms:",
         ...licencesFor(manifest, key).map(
           (licence) => `  ${licence.name}: ${licence.url}`,
         ),
