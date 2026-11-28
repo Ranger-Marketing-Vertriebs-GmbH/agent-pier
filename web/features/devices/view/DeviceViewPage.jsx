@@ -100,6 +100,8 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
     devices.start(deviceId).catch((error) => setFailure(error.message));
   };
   const back = () => go(devicesRoute());
+  // What the connection has to say: a problem of its own (an alert), else its state.
+  const linkAlert = Boolean(text.links[stream.error]);
   const linkText = text.links[stream.error] ?? text.links[stream.link] ?? "";
   const refusal = stream.error && !text.links[stream.error] ? codeText(stream.error) : "";
   const users = !mine ? userNames(listed?.recentUsers) : "";
@@ -120,10 +122,8 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
         </div>
         {linkText && status !== "gone" && (
           <p
-            role={stream.error ? "alert" : "status"}
-            className={
-              stream.error ? "devices-alert device-view-note" : "device-view-note"
-            }
+            role={linkAlert ? "alert" : "status"}
+            className={linkAlert ? "devices-alert device-view-note" : "device-view-note"}
           >
             {linkText}
           </p>
