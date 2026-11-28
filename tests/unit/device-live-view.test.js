@@ -175,6 +175,48 @@ test("a frame never waits in front of a tool call, and a call waits for one fram
   assert.equal(source.peak.exec, 1);
 });
 
+test("a device that is busy without a gap still shows: one frame queues behind the calls", async (t) => {
+  const { live, device, clock, source, service } = await setup(t, {
+    live: { patienceMs: 1000 },
+  });
+  const a = viewer();
+  live.subscribe(device.id, a, { holder: "h1" });
+  await clock.advance(0);
+  assert.equal(a.frames.length, 1);
+  // Calls follow each other without a gap: each takes 150 ms and the next one is
+  // waiting already when it ends.
+  let busy = true;
+  const order = [];
+  source.gates.exec = async (_record, args) => {
+    order.push(args.join(" "));
+    if (args[0] === "shell") await new Promise((r) => clock.timers.setTimeout(r, 150));
+  };
+  const work = (async () => {
+    while (busy) {
+      const next = service.adb(device.id, ["shell", "x"], { caller: agent("a1") });
+      service.adb(device.id, ["shell", "y"], { caller: agent("a1") }).catch(() => {});
+      await next;
+    }
+  })();
+  // Within the patience no frame is asked for.
+  await clock.advance(900);
+  assert.equal(order.includes("exec-out screencap -p"), false);
+  // Afterwards frames take a turn behind the waiting calls, never two at once.
+  await clock.advance(5000);
+  const shots = order.filter((entry) => entry === "exec-out screencap -p").length;
+  assert.ok(shots >= 2 && shots <= 5, String(shots));
+  assert.ok(a.frames.length >= 3);
+  for (let n = 1; n < order.length; n++)
+    assert.ok(
+      !(order[n] === order[n - 1] && order[n] === "exec-out screencap -p"),
+      "two frames in a row while calls wait",
+    );
+  assert.equal(source.peak.exec, 1);
+  busy = false;
+  await clock.advance(1000);
+  await work;
+});
+
 test("after a slow frame the device is left alone for as long as the frame took", async (t) => {
   const { live, device, clock, source } = await setup(t);
   const open = [];
