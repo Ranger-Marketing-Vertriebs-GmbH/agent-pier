@@ -6076,11 +6076,19 @@ browser. The request is `DeviceRegistry#requestTakeover`: it shows in the device
 view (`takeoverRequests`) until the owner takes the device, dismisses it or 30
 minutes passed. While the owner holds a device (`devices/device-takeover.js`),
 every call on it answers `DEVICE_HELD`, a call that was running is ended with it,
-and the caller carries `context.conversationId`, the chat of its run. When the hold
-ends, `devices/device-hand-back.js` queues one message in that chat (or the
-agent's most recent chat of the owner's) for every agent that asked or was refused,
-as `browser-hand-back.js` does: delivered once the agent is idle, never over a
-message the owner queued, and only to an agent that may still use the device. The
+and the caller of a turn of the owner's chat carries `context` (`conversationId`,
+the chat of its turn, and `run`, its kind: `agent-devices.js` `waitingRuns`). When
+the hold ends, `devices/device-hand-back.js` queues one message in that chat (or
+the agent's most recent chat of the owner's) for every agent a chat turn of which
+asked or was refused, as `browser-hand-back.js` does: delivered once the agent is
+idle and only to an agent that may still use the device. A routine's or a hook's
+run, a run without a turn and a member's turn on a task carry no context and get
+no message (their run is over, and the message would start a turn of the chat with
+that chat's rights); `request_takeover` and `DEVICE_HELD` tell them so. A second
+device's note joins the device note that waits in the chat; behind a message the
+owner queued it waits in memory until that message has left the queue. After a
+reset under the hold the note says that the device was reset, once the reset is
+over. The
 owner did not write it, so it is queued with an origin of its own
 (`queued_messages.origin`, `queued-messages.js` `queuedOrigins`) and its turn is
 recorded as `device-hand-back` instead of `owner` (`queued-dispatch.js`
