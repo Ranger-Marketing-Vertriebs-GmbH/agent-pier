@@ -89,7 +89,10 @@ export const androidManifest = {
     },
   },
   // The one device shape: a phone with a moderate screen (720x1600 at 320 dpi renders
-  // sharply and keeps screenshots small). The emulator raises 2048 MB to 2560 MB.
+  // sharply and keeps screenshots small: faster for the view and the tools, and fewer
+  // image tokens for a model, than the 1080x2400 the spike measured at 112 to 450 ms
+  // a screenshot on Apple silicon and 876 ms on Linux x64). The emulator raises
+  // 2048 MB to 2560 MB.
   shape: {
     width: 720,
     height: 1600,

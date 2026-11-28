@@ -74,7 +74,8 @@ has the same shape: a phone with Android 16, 720 × 1600 pixels at 320 dpi, 4 co
 ([Watch a device and take it over](#watch-a-device-and-take-it-over)).
 
 A row also shows who created the device (you, an agent or a session; "creator no longer
-exists" when that agent or session is gone, also a deleted agent; the device stays),
+exists" when that agent or session is gone, also a deleted agent; the device stays,
+because it may hold work, and you decide what happens to it),
 who it is assigned to, and its size on disk (measured while the device is stopped, so
 a running device shows none). Agents and sessions are named as they are called now
 ("Assigned to agent Home (may reset and delete), session Checkout"), with "(may reset
@@ -161,11 +162,23 @@ change. It is a picture stream, not a video; a smooth stream is planned
 - **Agents and sessions go first.** A screenshot for the view waits for a moment in
   which no tool call runs or waits on the device, and after each screenshot the device
   is left alone for as long as the screenshot took. Only when calls follow each other
-  without any gap for about a second does one screenshot take its turn between them,
-  so you still see an agent work, then at roughly one picture every second or two. A
+  without any gap for 0.7 seconds does one screenshot take its turn between them,
+  so you still see an agent work, then at roughly one picture every second or two
+  (measured beside a session that called without a pause: 0.8 pictures a second;
+  with a turn only after a full second 0.5, and none at all when a screenshot was
+  only ever taken on an idle device, which is why it takes a turn). A
   tool call never waits for more than one screenshot: on Apple silicon a screenshot
-  takes 0.1 to 0.2 seconds (measured: 91 to 199 ms); on Linux x64 it takes longer
-  (not measured for this screen size).
+  takes 0.1 to 0.2 seconds (measured: 91 to 199 ms, median about 130 ms, about
+  120 KB as PNG), so the host could deliver about seven a second and the cap of
+  one every 350 ms (2.9 a second) leaves the rest to the tools. A short shell
+  command took 19 to 24 ms without a view and 18 to 289 ms (median 21 ms) beside
+  one. On Linux x64 a screenshot takes longer (not measured for this screen size; a
+  1080 × 2400 screen took 876 ms there and 112 to 450 ms on Apple silicon, one
+  reason for the smaller screen). While the screen does not change, nothing is
+  sent, and after ten unchanged screenshots the device is read only once a second
+  until it changes or you send input.
+- **Pictures are PNG.** The device writes PNG or raw pixels only and AgentPier has no
+  image encoder of its own; none was added for this.
 - **A stopped device stays stopped.** Opening the view starts nothing; it says that the
   device is stopped, and you start it.
 - **A hidden tab watches nothing.** The stream pauses while its browser tab is hidden
@@ -185,12 +198,22 @@ may be half done), and calls that waited do not run.
   keys the tools know (tab, menu, the direction keys, escape, search); the view has
   buttons for the eight named above. Typing takes printable
   ASCII only, like the tools (no umlauts, accents or emoji; AGENTPIER-510). Each input
-  is one command on the device and takes 20 to 40 ms; input sent faster than the
-  device takes it (more than about ten a second for a while) is dropped and the view
-  says so.
+  is one command on the device: measured through the view, a tap took 118 ms, a
+  text of 30 characters 182 ms and a key 36 ms (the bare adb command takes 20 to
+  40 ms). Input sent faster than the
+  device takes it is dropped and the view says so (`DEVICE_INPUT_DROPPED`): more
+  than ten a second after a burst of twenty, or more than eight inputs waiting for
+  the device. The rate is counted per view, so two tabs of the login that holds the
+  device each have their own, bounded together by the eight that may wait. A message
+  from the view is at most 8 KiB.
 - **The lease** lasts 10 minutes after your last input. One minute before it ends the
-  view warns you; any input, or keeping the lease, renews it. When it ends, or when
+  view warns you; any input, or **Extend**, renews it. Input renews it at most every
+  ten seconds (at once during the warning), so the countdown moves in steps. When it
+  ends, or when
   you **hand the device back**, agents and sessions may use it again.
+- **Why a running call is ended.** Otherwise your first tap could wait up to two
+  minutes behind a call of an agent. A call that waited is refused when its turn
+  comes, and a call that had just booted the device is checked again before it runs.
 - Closing the view, reloading or losing the connection keeps the lease for 30 seconds,
   so you can come back; then the device is released.
 - One of your logins holds a device at a time. Another browser or device of yours can
@@ -209,7 +232,9 @@ session wrote the link it was given. It disappears when you take the device over
 dismiss it (**Dismiss** drops every request on that device), and
 after 30 minutes. Requests are kept in memory: a restart of AgentPier forgets them,
 and no Telegram message is sent for one. When you hand the device back, or your lease ends, everyone who
-asked or was refused meanwhile is told that the device is theirs again and to look at
+asked or was refused meanwhile is told that the device is theirs again (also when the
+login that held it left, or the device stopped; never when the device was deleted or
+AgentPier stops) and to look at
 the screen anew: an agent through a message in the chat that asked (sent when the
 agent is idle, never over a message you queued there yourself), a coding session
 through a prompt that starts with `[AgentPier]`. Nobody else hears anything. The
@@ -220,7 +245,8 @@ you add text to it while it waits, it is sent as your own message.
 
 The device list also shows, per device, that you control it and until when ("You
 control this device until 14:32"), how many views are open, and which agents and
-sessions used it recently (since AgentPier started; the latest three).
+sessions used it recently (since AgentPier started; the latest three of at most
+twenty, each refreshed at most once a minute).
 
 Takeovers are not written to the audit log, like those of an agent's browser; what you
 do on a device is not recorded anywhere.
@@ -250,12 +276,18 @@ Where you assign devices:
   "created by this session" and cannot be taken away. A session that runs without
   AgentPier tools says so: the assignment is saved, but the session gets the device
   tools only after a reload with AgentPier tools, and a session started without them
-  needs a new session.
+  needs a new session. That is why the note has no **Reload** button: a reload brings
+  the tools back only where they were revoked.
 
 What the choices mean:
 
 - **Assign devices** when you start a session and at any time while it runs. Several
-  sessions may have the same device; their calls on it run one after another.
+  sessions may have the same device; their calls on it run one after another. There
+  is no lease between them: nothing keeps one session's sequence of calls from
+  interleaving with another's on the same device, so give a device to one worker at
+  a time when that matters. Devices are assigned per session, not per project, and
+  the new-session dialog does not remember them (it remembers the CLI, the access,
+  the folder and the mode, as for SSH accesses).
 - **Reset and delete** is a separate permission per assigned device, off by default.
   Without it a session uses the device but can neither wipe nor delete it. A device
   you remove from a session and add again starts without it.
@@ -274,7 +306,9 @@ What the choices mean:
   a session keeps its assignments, and a stopped session can call nothing.
 - **Which sessions:** your own running coding sessions with **AgentPier tools**. Not
   sign-in, pipeline, shell or imported sessions, not a session that an agent of a
-  restricted user started, and no external MCP client.
+  restricted user started, and no external MCP client. Pipeline and other headless
+  sessions get none in this version (AGENTPIER-516), and an Autopilot order assigns
+  SSH accesses and secrets to the session it starts, not devices.
 - **While you hold a device** ([Watch a device and take it over](#watch-a-device-and-take-it-over)),
   a session's calls on it are refused until you hand it back; the session is told
   when that is. A session can ask you to take a device over
@@ -423,7 +457,10 @@ this host can run devices:
   on with a task that is open now. It is for your information: you change nothing
   there, and the entry leaves when the task has ended or was asked to stop. The
   open tab and the device list follow that at once, as they follow an agent that is
-  archived or restored or that gains or loses its Telegram bot for other people.
+  archived or restored or that gains or loses its Telegram bot for other people. A
+  passed device stays an ordinary choice of the **Add Android device** field, so you
+  can assign it to the member yourself as well. There is no switch that forbids a
+  lead to pass devices on.
 - The text below says in short which runs use a device (see [Which runs](#which-runs)),
   and **Manage Android devices** opens **Settings › General › Android devices**.
 
@@ -446,7 +483,9 @@ Only your own agents get devices. An **agent of restricted users** (its own or a
 shared one), an **archived agent** and an **agent with its own Telegram bot for other
 people** cannot be given a device (`DEVICE_AGENT_INELIGIBLE`), and a device you
 assigned earlier counts for nothing while one of these holds; your assignment is kept
-and counts again when it no longer does.
+and counts again when it no longer does. The group offers no control to take a kept
+assignment away meanwhile (the same for a session that became ineligible while it
+holds devices; the server accepts an empty assignment for both).
 
 ### Which runs
 
@@ -570,6 +609,34 @@ AgentPier stops, and a device left running by a crashed AgentPier is stopped at 
 start. After such an unclean end the device boots cold once, so that nothing written
 since its last saved state is lost.
 
+## Not in this version
+
+Decided for the first version (AGENTPIER-508), each with the ticket that would change
+it:
+
+- **Android only, Google's emulator only.** No iOS Simulator (AGENTPIER-512), no real
+  phones and no other backends such as Cuttlefish or redroid (AGENTPIER-511). Those
+  two might be lighter or bring a live view of their own on Linux, but are Linux-only
+  and were not measured. Inside AgentPier a device comes from an exchangeable source
+  whose devices end up as adb serials, so such a source needs no change to the tools.
+- **One Android version and one device shape.** Android 16 at 720 × 1600; the larger
+  1080 × 2400 was measured and dropped for slower screenshots and more image tokens
+  per screenshot.
+- **No program of AgentPier's on the device.** The view is screenshots, typing is the
+  device's own `input` command (ASCII only, AGENTPIER-510) and the overview of the
+  screen is `uiautomator` (2 to 3 seconds, AGENTPIER-509). A smooth H.264 stream
+  through a helper on the device is the planned next view (AGENTPIER-514).
+- **Your own agents and sessions only.** Not the agents of restricted users
+  (AGENTPIER-513), not pipeline and other headless sessions (AGENTPIER-516).
+- **Devices on this host only.** Devices on another host through a bridge client are
+  a later idea (AGENTPIER-515).
+- **No assignment per project**, no devices in [backups](backups.md).
+- **One device per agent or session automatically, or a throwaway device per task,**
+  were considered and not built: the first costs gigabytes of disk and memory per
+  agent, the second loses every login each time. Named devices that you assign keep
+  their state and bound the memory, and **Create devices** covers the fresh device for
+  one test.
+
 ## What a device can reach
 
 - **The network and the host's loopback.** A device reaches the network like any
@@ -658,7 +725,9 @@ silicon) and Ubuntu 24.04 with KVM.
   so that an adb server of yours does not find AgentPier's devices.
 - **The system image** is Google's `google_apis` image for Android 16, a `userdebug`
   build, with Chrome 133. Chrome's first-run screens are turned off at a device's
-  first start and again after a reset.
+  first start and again after a reset. AgentPier signs no Google account in on a
+  device and installs no Play Store; what you sign in to yourself in a takeover stays
+  on the device until it is reset.
 - **A device on disk** is 3.7 to 4.3 GB after its first start and stop; 2.6 GB of that
   is the saved memory of its last state.
 - **After a hard end** (a crash, a kill, a reboot of the host) a device's lock files
@@ -703,35 +772,42 @@ the components and create the devices again.
 The page shows each of these in words; the codes appear in the audit log, the server
 log and the installer's result.
 
-| Code                                                                            | Meaning and what to do                                                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEVICES_PLATFORM_UNSUPPORTED`                                                  | No emulator build for this host. Use macOS on Apple silicon or Linux x64.                                                                                                                                                                                     |
-| `DEVICES_KVM_MISSING`                                                           | Linux has no `/dev/kvm`. Turn on hardware virtualization in the firmware, or nested virtualization for a virtual machine.                                                                                                                                     |
-| `DEVICES_KVM_DENIED`                                                            | AgentPier may not open `/dev/kvm`. Add its account to the `kvm` group (`sudo usermod -aG kvm <name>`), sign that account in again and restart AgentPier.                                                                                                      |
-| `DEVICES_SDK_UNUSABLE`                                                          | The downloaded emulator does not start. On Linux install `libx11-6` and `libx11-xcb1`; the page names the missing libraries when the system reports them. Then **Try again …**.                                                                               |
-| `DEVICES_DOWNLOAD_FAILED`, `DEVICES_DOWNLOAD_STALLED`                           | The download broke off or stopped making progress. Check the connection to `dl.google.com` and **Try again …**; it continues.                                                                                                                                 |
-| `DEVICES_CHECKSUM_MISMATCH`, `DEVICES_ARCHIVE_INVALID`                          | A downloaded archive was not the pinned one or could not be unpacked. It was discarded; **Try again …**.                                                                                                                                                      |
-| `DEVICES_DISK_SPACE`, `DEVICE_DISK_SPACE`                                       | Too little free space for the components or for another device. Free up space or delete a device.                                                                                                                                                             |
-| `DEVICES_INTERRUPTED`                                                           | AgentPier stopped during the installation. **Try again …** continues the download.                                                                                                                                                                            |
-| `DEVICES_INSTALL_FAILED`                                                        | The installation or removal failed for another reason. Try again; check the free space and the server log.                                                                                                                                                    |
-| `DEVICES_IN_USE`, `DEVICES_OPERATION_RUNNING`                                   | A device runs, or the components are being installed, updated or removed. Stop the devices, or wait.                                                                                                                                                          |
-| `DEVICE_LIMIT_TOTAL`, `DEVICE_LIMIT_RUNNING`                                    | A limit is reached. Delete or stop a device, or raise the limit.                                                                                                                                                                                              |
-| `DEVICE_BOOT_TIMEOUT`                                                           | The device did not finish booting within 3 minutes. Start it again; if it keeps failing, reset it.                                                                                                                                                            |
-| `DEVICE_EXITED`                                                                 | The emulator ended by itself, during the boot or while running. Start the device again; `<data dir>/devices/logs/<id>.log` holds its last output.                                                                                                             |
-| `DEVICE_PORTS_BUSY`                                                             | Another program uses AgentPier's loopback ports 47600 to 47621. Close it and start the device again. The ports are fixed.                                                                                                                                     |
-| `DEVICE_IMAGE_MISSING`                                                          | The system image a new or reset device needs is not installed, usually because an update of the components has not run yet. Update the installation, then try again. A device on an earlier image still starts until it is reset.                             |
-| `DEVICE_ADB_FAILED`, `DEVICE_ADB_TIMEOUT`                                       | AgentPier could not reach the device through adb. Stop the device and start it again. When the page says that port 47600 is used by another program, see "A second AgentPier on the same machine" below.                                                      |
-| `DEVICE_FORBIDDEN`, `DEVICE_CREATE_FORBIDDEN`                                   | A session used a device it was not given, tried to reset or delete without that permission, or to create a device without it. Assign the device or allow the action for the session.                                                                          |
-| `DEVICE_HELD`                                                                   | You are holding the device, so a call of an agent or a session on it was refused, or ended if it was running. They are told when you hand the device back.                                                                                                    |
-| `DEVICE_NOT_HOLDER`, `DEVICE_LEASE_HELD`, `DEVICE_INPUT_DROPPED`                | In the view: you sent input without having taken the device over (or after your lease ended); another login of yours holds the device (move the takeover to this one); or input came faster than the device takes it and was not sent.                        |
-| `DEVICE_TRANSFER_UNAVAILABLE`                                                   | AgentPier could not create its private folder for a file on its way to or from a device (`<data dir>/devices/run/transfers`): the data folder is not writable for the service user. Check its owner and permissions.                                          |
-| `DEVICE_PATH_OUTSIDE`, `DEVICE_FILE_NOT_FOUND`, `DEVICE_FILE_TOO_LARGE`         | A file for a device was outside the session's working folder, missing, or larger than 200 MB (to a device) or 50 MB (from it). `DEVICE_PATH_OUTSIDE` also when the working folder itself was moved or replaced since the session started: reload the session. |
-| `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`       | A session typed text beyond ASCII, used an element number of an outdated overview, or passed a malformed argument. The session is told what to do instead.                                                                                                    |
-| `DEVICE_COMMAND_FAILED`, `DEVICE_SCREEN_UNAVAILABLE`, `DEVICE_CALL_TIMEOUT`     | The device refused an action (the session gets its words), did not deliver its screen, or a call took longer than 140 seconds.                                                                                                                                |
-| `DEVICE_ASSIGNMENT_INVALID`, `DEVICE_SESSION_INELIGIBLE`                        | An assignment named a device that no longer exists, or a session that cannot be given devices (see [Devices for coding sessions](#devices-for-coding-sessions)).                                                                                              |
-| `DEVICE_AGENT_INELIGIBLE`, `DEVICE_RUN_FORBIDDEN`, `DEVICE_OWNER_TURN_REQUIRED` | An agent that cannot be given devices, a run that gets none, or a create, reset or delete outside a turn you started (see [Devices for agents](#devices-for-agents)).                                                                                         |
-| `DEVICE_PULL_READONLY`, `DEVICE_PASS_INVALID`                                   | An agent's run may not change files in its workspace, so nothing was copied from the device; or a lead tried to pass on a device it does not have.                                                                                                            |
-| `DEVICE_STOP_FAILED`                                                            | The device did not stop. The row keeps **Stop**: use it again (reset and delete try the stop again too); restarting AgentPier ends what is left of it.                                                                                                        |
+| Code                                                                               | Meaning and what to do                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DEVICES_PLATFORM_UNSUPPORTED`                                                     | No emulator build for this host. Use macOS on Apple silicon or Linux x64.                                                                                                                                                                                                                                                                  |
+| `DEVICES_KVM_MISSING`                                                              | Linux has no `/dev/kvm`. Turn on hardware virtualization in the firmware, or nested virtualization for a virtual machine.                                                                                                                                                                                                                  |
+| `DEVICES_KVM_DENIED`                                                               | AgentPier may not open `/dev/kvm`. Add its account to the `kvm` group (`sudo usermod -aG kvm <name>`), sign that account in again and restart AgentPier.                                                                                                                                                                                   |
+| `DEVICES_SDK_UNUSABLE`                                                             | The downloaded emulator does not start. On Linux install `libx11-6` and `libx11-xcb1`; the page names the missing libraries when the system reports them. Then **Try again …**.                                                                                                                                                            |
+| `DEVICES_DOWNLOAD_FAILED`, `DEVICES_DOWNLOAD_STALLED`                              | The download broke off or stopped making progress. Check the connection to `dl.google.com` and **Try again …**; it continues.                                                                                                                                                                                                              |
+| `DEVICES_CHECKSUM_MISMATCH`, `DEVICES_ARCHIVE_INVALID`                             | A downloaded archive was not the pinned one or could not be unpacked. It was discarded; **Try again …**.                                                                                                                                                                                                                                   |
+| `DEVICES_DISK_SPACE`, `DEVICE_DISK_SPACE`                                          | Too little free space for the components or for another device. Free up space or delete a device.                                                                                                                                                                                                                                          |
+| `DEVICES_INTERRUPTED`                                                              | AgentPier stopped during the installation. **Try again …** continues the download.                                                                                                                                                                                                                                                         |
+| `DEVICES_INSTALL_FAILED`                                                           | The installation or removal failed for another reason. Try again; check the free space and the server log.                                                                                                                                                                                                                                 |
+| `DEVICES_IN_USE`, `DEVICES_OPERATION_RUNNING`                                      | A device runs, or the components are being installed, updated or removed. Stop the devices, or wait.                                                                                                                                                                                                                                       |
+| `DEVICE_LIMIT_TOTAL`, `DEVICE_LIMIT_RUNNING`                                       | A limit is reached. Delete or stop a device, or raise the limit.                                                                                                                                                                                                                                                                           |
+| `DEVICE_BOOT_TIMEOUT`                                                              | The device did not finish booting within 3 minutes. Start it again; if it keeps failing, reset it.                                                                                                                                                                                                                                         |
+| `DEVICE_EXITED`                                                                    | The emulator ended by itself, during the boot or while running. Start the device again; `<data dir>/devices/logs/<id>.log` holds its last output.                                                                                                                                                                                          |
+| `DEVICE_PORTS_BUSY`                                                                | Another program uses AgentPier's loopback ports 47600 to 47621. Close it and start the device again. The ports are fixed.                                                                                                                                                                                                                  |
+| `DEVICE_IMAGE_MISSING`                                                             | The system image a new or reset device needs is not installed, usually because an update of the components has not run yet. Update the installation, then try again. A device on an earlier image still starts until it is reset.                                                                                                          |
+| `DEVICE_ADB_FAILED`, `DEVICE_ADB_TIMEOUT`                                          | AgentPier could not reach the device through adb. Stop the device and start it again. When the page says that port 47600 is used by another program, see "A second AgentPier on the same machine" below.                                                                                                                                   |
+| `DEVICE_FORBIDDEN`, `DEVICE_CREATE_FORBIDDEN`                                      | A session used a device it was not given, tried to reset or delete without that permission, or to create a device without it. Assign the device or allow the action for the session.                                                                                                                                                       |
+| `DEVICE_HELD`                                                                      | You are holding the device, so a call of an agent or a session on it was refused, or ended if it was running. They are told when you hand the device back.                                                                                                                                                                                 |
+| `DEVICE_NOT_HOLDER`, `DEVICE_LEASE_HELD`, `DEVICE_INPUT_DROPPED`                   | In the view: you sent input without having taken the device over (or after your lease ended); another login of yours holds the device (move the takeover to this one); or input came faster than the device takes it and was not sent.                                                                                                     |
+| `DEVICE_TRANSFER_UNAVAILABLE`                                                      | AgentPier could not create its private folder for a file on its way to or from a device (`<data dir>/devices/run/transfers`): the data folder is not writable for the service user. Check its owner and permissions.                                                                                                                       |
+| `DEVICE_PATH_OUTSIDE`, `DEVICE_FILE_NOT_FOUND`, `DEVICE_FILE_TOO_LARGE`            | A file for a device was outside the session's working folder, missing, or larger than 200 MB (to a device) or 50 MB (from it). `DEVICE_PATH_OUTSIDE` also when the working folder itself was moved or replaced since the session started: reload the session.                                                                              |
+| `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`          | A session typed text beyond ASCII, used an element number of an outdated overview, or passed a malformed argument. The session is told what to do instead.                                                                                                                                                                                 |
+| `DEVICE_COMMAND_FAILED`, `DEVICE_SCREEN_UNAVAILABLE`, `DEVICE_CALL_TIMEOUT`        | The device refused an action (the session gets its words), did not deliver its screen, or a call took longer than 140 seconds.                                                                                                                                                                                                             |
+| `DEVICE_ASSIGNMENT_INVALID`, `DEVICE_SESSION_INELIGIBLE`                           | An assignment named a device that no longer exists, or a session that cannot be given devices (see [Devices for coding sessions](#devices-for-coding-sessions)).                                                                                                                                                                           |
+| `DEVICE_AGENT_INELIGIBLE`, `DEVICE_RUN_FORBIDDEN`, `DEVICE_OWNER_TURN_REQUIRED`    | An agent that cannot be given devices, a run that gets none, or a create, reset or delete outside a turn you started (see [Devices for agents](#devices-for-agents)).                                                                                                                                                                      |
+| `DEVICE_PULL_READONLY`, `DEVICE_PASS_INVALID`                                      | An agent's run may not change files in its workspace, so nothing was copied from the device; or a lead tried to pass on a device it does not have.                                                                                                                                                                                         |
+| `DEVICE_UNAVAILABLE`                                                               | Devices cannot be used right now. The page names the reason: the host's own (see the first rows), the components are not installed (`DEVICES_NOT_INSTALLED`) or being installed or removed, AgentPier is stopping (`DEVICES_SHUTTING_DOWN`), or the device was created by a newer AgentPier version and cannot run here (`DEVICE_SOURCE`). |
+| `DEVICE_START_FAILED`, `DEVICE_START_CANCELLED`, `DEVICE_BUSY`                     | The device could not be started (start it again; restart AgentPier if it keeps failing), its start was cancelled by a stop, reset or delete, or another operation runs on it right now (try again in a moment).                                                                                                                            |
+| `DEVICE_NAME_INVALID`, `DEVICE_NAME_TAKEN`, `DEVICE_NOT_FOUND`                     | A name that is not 1 to 40 characters, a name another device has, or a device that does not exist (also a device a session or an agent was not given).                                                                                                                                                                                     |
+| `DEVICE_NOT_RUNNING`                                                               | In the view: you tried to take over a device that is not running. Start it first.                                                                                                                                                                                                                                                          |
+| `DEVICE_ADB_CANCELLED`                                                             | A call on the device was cancelled: its turn or session ended, or the agent's runtime gave it up.                                                                                                                                                                                                                                          |
+| `DEVICE_PULL_SANDBOXED`                                                            | A sandboxed session asked for a file from a device (see [Files stay in the session's working folder](#files-stay-in-the-sessions-working-folder)).                                                                                                                                                                                         |
+| `DEVICES_TERMS_REQUIRED`, `DEVICES_SETTINGS_INVALID`, `DEVICES_DOWNLOAD_CANCELLED` | An installation without accepting the terms, limits outside 1 to 20 devices and 1 to 5 running, or an installation you cancelled.                                                                                                                                                                                                          |
+| `DEVICE_STOP_FAILED`                                                               | The device did not stop. The row keeps **Stop**: use it again (reset and delete try the stop again too); restarting AgentPier ends what is left of it.                                                                                                                                                                                     |
 
 Also worth knowing:
 
@@ -750,3 +826,46 @@ Also worth knowing:
   at once** on a small host.
 - **Restricted users** do not see the page; for them its routes answer like unknown
   ones.
+
+### Known limits and what was not verified
+
+What this version does not do, and what was read or reasoned rather than tried:
+
+- **Hosts.** The emulator, the device actions through a session, the view and the
+  takeover ran on a real emulator on macOS (Apple silicon) only; on Linux x64 they
+  run in the workflow `.github/workflows/android-devices.yml`, not by hand. The
+  agents' tool was run through the pinned OpenClaw and Hermes on macOS only, on
+  devices that are not Google's emulator ([testing](testing.md#android-devices)).
+- **`netsimd` on Linux** keeps `netsim.ini` in `$XDG_RUNTIME_DIR` (`/run/user/<uid>`);
+  only `TMPDIR` is redirected into the data folder. Setting `XDG_RUNTIME_DIR` for the
+  emulator was not tried.
+- **An adb server of yours on port 5037** does not see AgentPier's devices: checked on
+  Linux, and on macOS only with a second server on another port.
+- **Two devices share one `netsimd`** on the fixed port 6402. A collision with an
+  emulator you run yourself is expected from that and was not provoked.
+- **The device's own adb port** (the odd one) was not tried with a foreign adb key,
+  and a sandboxed session's way to the adb port was read from nono's documentation
+  and the launch code ([What a device can reach](#what-a-device-can-reach)).
+- **A file that grows while it is pulled** is cut at the limit and refused
+  (`DEVICE_FILE_TOO_LARGE`); it never fills the host's disk.
+- **A call that a takeover ended** (`push`, `install`, `shell`) leaves on the device
+  what it had done until then.
+- **The note to a session** after a hand-back is sent once; a failure is logged and
+  not retried, and the paste into a real CLI was not exercised (the tests replace the
+  delivery). `request_takeover` runs through no pinned runtime in a test; it is tested
+  on the shared bridge and its schema through the Hermes plugin check.
+- **On Hermes** a call is not aborted when its turn is stopped: it is refused when its
+  turn on the device comes, or runs to its own time limit when it had begun. An agent
+  with a Telegram bot for other people still lists the tool there, and every call
+  answers `DEVICE_AGENT_INELIGIBLE`
+  ([Hermes runtime](hermes-runtime.md)).
+- **The device list names three assignments** and counts the rest; the session's and
+  the agent's device choice list devices by name without their state.
+- **In the agent's Access tab** the save bar keeps "Applies before the next message."
+  also when only devices changed, which apply at once, and the search entry "<agent> ·
+  Android devices" opens the tab without scrolling to the group.
+- **The view** takes one gesture per press: no pinch, no drawn path, no pointer
+  stream, and the picture is not operable with the keyboard alone (the keys and the
+  text field are). A takeover is not audited.
+- **Browser tests** of the pages run in Chromium on pull requests; WebKit runs in the
+  nightly and release suites and with the `webkit` label.

@@ -1,8 +1,11 @@
 /*
  * A device source is the only code that knows how a device comes to exist and run:
  * the emulator source today (emulator-source.js), a real phone or another backend
- * later. Everything else talks to a device through the source, and to a running
- * device through adb only. `record` is a device record of device-store.js.
+ * later (AGENTPIER-511; the iOS Simulator is AGENTPIER-512). Cuttlefish and redroid
+ * were considered beside Google's emulator: they might be lighter or bring a live
+ * view on Linux, but are Linux-only and were not measured, so they would be further
+ * sources whose devices also end up as adb serials. Everything else talks to a device
+ * through the source, and to a running device through adb only. `record` is a device record of device-store.js.
  *
  *   availability()             -> null | reason code       why no device can run now
  *   create(record)             -> Promise<void>            files exist afterwards; nothing boots

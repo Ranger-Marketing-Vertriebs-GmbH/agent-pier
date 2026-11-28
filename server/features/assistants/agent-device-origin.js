@@ -73,7 +73,10 @@ export function deviceAgent(services, agent) {
  *   a goal continuation (goal-turns.js directOwnerTurn).
  * - `reminder`, `member-result`, `team-result`, `coding-result`, `session-talk`,
  *   `coding-session`, `member-long-chat`: what the owner's own agents and coding
- *   sessions report into their chat. Use only.
+ *   sessions report into their chat. Use only. A `member-result` turn also carries a
+ *   member's report from a hook's or a routine's run. No turn is recorded as
+ *   `reminder` today (a reminder runs as a Gateway job without tools); it is decided
+ *   for when one is.
  * - `mail-result`, `ssh-access-result`, `memory-result`, `coding-start`:
  *   AgentPier's own notice of how something ended that waited for the owner (a
  *   status, ids, an error code; no content of other people). Use only, so that an

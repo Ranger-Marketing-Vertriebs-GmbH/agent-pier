@@ -10,8 +10,11 @@ import { devicePath, upgradeTarget } from "./socket-access.js";
 // Frames are dropped, never queued, for a view that cannot keep up.
 const backlog = 8 * 1024 * 1024;
 // Owner input: a short burst, then this many messages a second. Each one is a
-// command on the device's queue (a tap takes 20 to 40 ms there), not a pointer
-// event, so the bound is far below the agent browser's.
+// command on the device's queue (the bare adb command of a tap takes 20 to 40 ms;
+// through the queue a tap was measured at 118 ms, 30 characters of text at 182 ms
+// and a key at 36 ms), not a pointer event, so the bound is far below the agent
+// browser's. It is counted per socket: two tabs of the holding login each have
+// their own, bounded together by the inputs that may wait (device-takeover.js).
 const inputBurst = 20,
   inputRate = 10;
 const inputTypes = new Set(OWNER_INPUT_TYPES);

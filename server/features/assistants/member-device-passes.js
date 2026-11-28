@@ -21,6 +21,8 @@ import { callerOf, requestKind } from "./lead-request-store.js";
  *   read live at every call.
  * - Any member of the lead takes a pass, a permanent and a temporary one; a member
  *   of an agent of restricted users never exists.
+ * - The owner has no switch that forbids a lead to pass devices on. Such a switch
+ *   would be a setting on the team policy, read in `checkedPass`.
  *
  * The device service asks `passedDevices` for a member's permission, and the device
  * list names the member beside the device while the pass counts (`passAssignments`).
