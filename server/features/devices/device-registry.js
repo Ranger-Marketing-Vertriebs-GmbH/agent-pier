@@ -1,4 +1,4 @@
-import { DeviceAccess, ownerHold } from "./device-access.js";
+import { callerKey, DeviceAccess, ownerHold, remember } from "./device-access.js";
 import { deviceView, newRuntime, slots } from "./device-runtime.js";
 import { readDeviceSettings, writeDeviceSettings } from "./device-settings.js";
 import { assertSource } from "./device-source.js";
@@ -46,7 +46,11 @@ export class DeviceRegistry {
     creatorExists = () => true,
     timers = { setTimeout, clearTimeout },
     store = new DeviceStore({ dataDir, now }),
+    requestMs = 1800000,
   }) {
+    // How long a takeover an agent or a session asked for stays in the view when
+    // the owner does nothing about it.
+    this.requestMs = requestMs;
     Object.assign(this, { dataDir, sdk, now, changed, audit, creatorExists, timers });
     this.store = store;
     this.sources = {};
@@ -219,23 +223,87 @@ export class DeviceRegistry {
   /** Drops the record and the runtime of a device that was removed, and says so. */
   forget(record) {
     const runtime = this.runtimes.get(record.id);
-    if (runtime?.hold) this.timers.clearTimeout(runtime.hold.timer);
+    for (const request of runtime?.requests.values() ?? [])
+      this.timers.clearTimeout(request.timer);
+    runtime?.requests.clear();
     this.store.remove(record.id);
+    // After the record is gone: whoever hears of the hold's end finds no device.
+    runtime?.hold?.end("removed");
     this.runtimes.delete(record.id);
     for (const listener of this.removed) quiet(() => listener(record.id));
   }
   /**
    * The owner holds device `id` for `ms`: other callers are refused meanwhile, and
    * the device is neither stopped for another nor by the idle stop before its cap.
-   * Returns `{ release(), extend(ms), until }`; a new hold replaces an earlier one.
+   * `by` names the holder in the view; `onEnd(reason, waiting)` hears the hold's end
+   * with the agents and sessions that asked for it or were refused during it
+   * (device-access.js `ownerHold`). Returns `{ release(reason), extend(ms), until }`;
+   * a new hold replaces an earlier one.
    */
-  hold(id, { ms }) {
+  hold(id, { ms, by, onEnd } = {}) {
     const runtime = this.runtimeOf(this.store.get(id));
     return ownerHold(runtime, ms, {
       now: this.now,
       timers: this.timers,
       changed: () => this.signal(),
+      by,
+      onEnd,
     });
+  }
+  /**
+   * `caller` (an agent or a session that may use device `id`) asks the owner to
+   * take it over, with a short `reason`. The request shows in the view
+   * (`takeoverRequests`) until the owner takes the device, dismisses it or
+   * `requestMs` passed; a caller has one request per device, a new one replaces it.
+   * While the owner holds the device already, nothing is shown: the caller is noted
+   * as waiting for the hand-back. Returns `{ held }`. Throws DEVICE_FORBIDDEN (403)
+   * and DEVICE_NOT_FOUND (404).
+   */
+  requestTakeover(id, caller, { reason = "" } = {}) {
+    const record = this.store.get(id);
+    if (caller?.kind === "owner" || !this.access.permission(caller, record).use)
+      throw refusal("DEVICE_FORBIDDEN", 403);
+    const runtime = this.runtimeOf(record);
+    if (runtime.hold) {
+      remember(runtime.hold.waiting, caller);
+      return { held: true };
+    }
+    const key = callerKey(caller);
+    this.timers.clearTimeout(runtime.requests.get(key)?.timer);
+    const timer = this.timers.setTimeout(() => {
+      if (runtime.requests.get(key)?.timer !== timer) return;
+      runtime.requests.delete(key);
+      this.signal();
+    }, this.requestMs);
+    timer?.unref?.();
+    remember(runtime.requests, caller, {
+      reason: typeof reason === "string" ? reason.slice(0, 300) : "",
+      at: this.now(),
+      timer,
+    });
+    this.signal();
+    return { held: false };
+  }
+  /** The owner dismisses every takeover request of device `id`; nobody is told. */
+  dismissTakeoverRequests(id) {
+    const runtime = this.runtimeOf(this.store.get(id));
+    if (!runtime.requests.size) return;
+    for (const request of runtime.requests.values())
+      this.timers.clearTimeout(request.timer);
+    runtime.requests.clear();
+    this.signal();
+  }
+  /**
+   * What `caller` has to do with device `id` right now, for the views of one
+   * agent's or one session's devices: `{ usedAt, takeoverRequested }`.
+   */
+  involvement(caller, id) {
+    const runtime = this.runtimes.get(id);
+    const key = callerKey(caller);
+    return {
+      usedAt: runtime?.users.get(key)?.at ?? null,
+      takeoverRequested: !!runtime?.requests.has(key),
+    };
   }
   /** Until when the owner holds device `id`, or null. */
   heldUntil(id) {

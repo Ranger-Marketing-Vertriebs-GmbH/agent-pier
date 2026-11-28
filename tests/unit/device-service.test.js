@@ -30,7 +30,10 @@ test("a device is created within the limit of devices and shown in the view", as
     image: { id: image, current: true },
     diskBytes: 1003,
     held: false,
+    hold: null,
     viewers: 0,
+    takeoverRequests: [],
+    recentUsers: [],
     createdAt: 0,
     lastUsedAt: null,
   });
