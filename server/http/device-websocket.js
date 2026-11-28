@@ -117,6 +117,10 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
         code: stable.test(error?.code || "") ? error.code : "DEVICE_COMMAND_FAILED",
         ...(typeof error?.detail === "string" && { detail: error.detail.slice(0, 400) }),
       });
+    // Before anything can refuse the view: a message that is too large is an error
+    // of this socket, also while a refused view's close is still under way, and an
+    // error nobody listens to would end the process.
+    ws.on("error", () => ws.close());
     let subscription;
     try {
       subscription = view.subscribe(
@@ -142,7 +146,6 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
     }, 30000);
     ping.unref();
     ws.on("pong", () => (alive = true));
-    ws.on("error", () => ws.close());
     ws.on("message", async (data, binary) => {
       let command;
       try {
