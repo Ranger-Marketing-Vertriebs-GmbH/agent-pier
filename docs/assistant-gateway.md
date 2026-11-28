@@ -6101,6 +6101,15 @@ without an assigned device has the tool and an empty list. Nothing changes on a 
 without the Android components, and no agent has a device until the owner assigns
 one under **Agents › <agent> › Access › Android devices**.
 
+The same **Upgrade notes** need a sentence on downgrade safety: this version adds
+the column `origin` to the agents' queue table (`queued_messages`), and builds
+before it insert a queued message by column position. After this version has run
+once, an older build cannot queue agent messages (a message sent while the agent
+works, and every note AgentPier queues itself) until this or a newer build runs
+again; sending to an idle agent and everything already queued are not affected.
+From this version on the queue writes its columns by name, so a later column does
+not break a downgrade to this version.
+
 ## SSH access proposals (2026-10-26, AGENTPIER-249)
 
 `agentpier_ssh_access` (actions `propose` and `status`) is compiled for own agents and
