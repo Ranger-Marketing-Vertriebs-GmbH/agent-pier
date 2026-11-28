@@ -17,6 +17,11 @@ import { sessionActivity } from "./sessionPresentation.js";
 import ChangesBadge from "./ChangesBadge.jsx";
 
 const SessionPreviews = lazy(() => import("../previews/SessionPreviews.jsx"));
+const SessionDeviceStrip = lazy(() =>
+  import("../devices/view/DeviceStrip.jsx").then((module) => ({
+    default: module.SessionDeviceStrip,
+  })),
+);
 const SessionArtifacts = lazy(() => import("../artifacts/SessionArtifacts.jsx"));
 
 const folderName = (cwd = "") => cwd.split("/").filter(Boolean).at(-1) || cwd;
@@ -123,6 +128,7 @@ export default function SessionPaneHeader({
           {coding && (
             <Suspense>
               <SessionPreviews sessionId={session.id} />
+              <SessionDeviceStrip sessionId={session.id} navigate={navigate} />
             </Suspense>
           )}
           <button

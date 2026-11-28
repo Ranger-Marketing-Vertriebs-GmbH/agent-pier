@@ -35,6 +35,7 @@ import { codingRoute } from "../features/coding/routes.js";
 import {
   deviceActionEntries,
   devicePageEntries,
+  deviceViewEntries,
 } from "../features/devices/device-search-entries.js";
 import { connectionSections, connectionsRoute } from "../features/connections/routes.js";
 import { projectsRoute } from "../features/projects/routes.js";
@@ -52,6 +53,7 @@ import {
   join,
   pageEntry,
   pipelinesRoute,
+  same,
   settingsRoute,
   text,
 } from "./search-labels.js";
@@ -538,7 +540,8 @@ export function withTerms(entry) {
  * `offered` lists the page actions a mounted page takes (chat: New chat, Summarize).
  * `runtimes` is the runtime list: each runtime's surfaces that show are indexed.
  * `devicesAvailable` says that this host offers Android devices: each agent's
- * devices group is indexed then.
+ * devices group is indexed then. `devices` is the device list: each device's live
+ * view is indexed.
  */
 export function buildSearchIndex({
   agents = [],
@@ -549,9 +552,19 @@ export function buildSearchIndex({
   offered = [],
   runtimes = [],
   devicesAvailable = false,
+  devices = [],
 }) {
   return [
     ...pageEntries(),
+    ...deviceViewEntries(
+      devices,
+      join(
+        bilingual(text.settings),
+        bilingual(() => operationsCopy.groups.general),
+        bilingual(() => devicesCopy.title),
+      ),
+      { bilingual, join, same },
+    ),
     ...areaPageEntries(),
     ...surfaceSearchEntries(runtimes, pageEntry, bilingual),
     ...agentEntries(agents, { devicesAvailable }),

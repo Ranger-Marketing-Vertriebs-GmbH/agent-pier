@@ -6,21 +6,46 @@ import ListCard from "../../components/ListCard.jsx";
 import ListRow from "../../components/ListRow.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
+import { locale } from "../../lib/i18n/index.js";
+import RouteLink from "../assistants/RouteLink.jsx";
 import { deviceRowView } from "./device-view.js";
+import DeviceTakeoverRequests from "./view/DeviceTakeoverRequests.jsx";
+import { deviceViewRoute } from "./view/device-view-route.js";
+import "./view/device-view.css";
+
+// The moment a hold ends, as a time of day.
+const clock = (at) =>
+  new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 
 export const devicesListSection = "devices-list";
 // Reset and delete lose data: the quieter destructive style beside the others.
 const styles = { start: "secondary", stop: "secondary" };
 
-// One device: name, state and details, what its image or failure means, and its
-// actions as buttons below, which wrap on a phone and keep their 44px targets.
-function DeviceRow({ device, view, status, devices, bytes, ask }) {
+// One device: name, state and details, what its image or failure means, who asks
+// the owner to take it over, and its actions as buttons below (**Open** leads to its
+// live view), which wrap on a phone and keep their 44px targets.
+function DeviceRow({ device, view, status, devices, bytes, ask, navigate }) {
   const [error, setError] = useState("");
   const shown = deviceRowView(device, {
     availability: view.availability,
     installation: status,
     bytes,
+    time: clock,
   });
+  const open = (takeover = false) => (
+    <RouteLink
+      className={`button compact ${takeover ? "primary" : "secondary"}`}
+      route={deviceViewRoute(device.id, { takeover })}
+      navigate={navigate}
+      aria-label={
+        takeover
+          ? copy.viewer.takeOverNamed(device.name)
+          : copy.viewer.openNamed(device.name)
+      }
+    >
+      {takeover ? copy.viewer.takeOver : copy.viewer.open}
+    </RouteLink>
+  );
   const waiting = (kind) => devices.pending.has(`${kind}:${device.id}`);
   // One request per device at a time: the server runs them one after another anyway.
   const busy = ["start", "stop", "reset", "delete"].some(waiting);
@@ -47,7 +72,11 @@ function DeviceRow({ device, view, status, devices, bytes, ask }) {
           {shown.alert}
         </p>
       )}
+      <DeviceTakeoverRequests device={device} requests={device.takeoverRequests}>
+        {open(true)}
+      </DeviceTakeoverRequests>
       <div className="device-row-actions">
+        {open()}
         {shown.actions.map((action) => (
           <button
             key={action.kind}
@@ -79,7 +108,15 @@ function DeviceRow({ device, view, status, devices, bytes, ask }) {
  * their dialogs stay open with the busy state until the server is done (a running
  * device is stopped first, which can take half a minute).
  */
-export default function DeviceRows({ view, status, devices, bytes, blocked, onCreate }) {
+export default function DeviceRows({
+  view,
+  status,
+  devices,
+  bytes,
+  blocked,
+  onCreate,
+  navigate,
+}) {
   const [asking, setAsking] = useState(null);
   const { list: text } = copy;
   const { settings, counts } = view;
@@ -110,6 +147,7 @@ export default function DeviceRows({ view, status, devices, bytes, blocked, onCr
                 devices={devices}
                 bytes={bytes}
                 ask={setAsking}
+                navigate={navigate}
               />
             ))}
           </ListCard>

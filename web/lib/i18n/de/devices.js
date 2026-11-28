@@ -121,6 +121,8 @@ export const devicesCopy = {
     assignedNone: "Nicht zugewiesen",
     size: (size) => `${size} auf der Festplatte`,
     held: "Du hältst dieses Gerät",
+    heldUntil: (time) => `Du steuerst dieses Gerät bis ${time}`,
+    recentUsers: (names) => `Zuletzt genutzt von ${names}`,
     viewers: (count) => (count === 1 ? "1 offene Ansicht" : `${count} offene Ansichten`),
     imageOutdated:
       "Dieses Gerät nutzt ein früheres System-Image. Es startet weiterhin; beim Zurücksetzen wechselt es auf das aktuelle Image.",
@@ -336,6 +338,89 @@ export const devicesCopy = {
     kept: "Deine Zuweisung bleibt gespeichert und zählt wieder, sobald das nicht mehr zutrifft.",
     manage: "Android-Geräte verwalten",
     saveLabel: "Geräte speichern",
+  },
+  viewer: {
+    open: "Öffnen",
+    openNamed: (name) => `Live-Ansicht von ${name} öffnen`,
+    subtitle: "Live-Ansicht",
+    searchEntry: (name) => `Live-Ansicht von ${name}`,
+    statuses: {
+      connecting: "Verbindet …",
+      live: "Live",
+      starting: "Startet",
+      stopping: "Stoppt",
+      stopped: "Läuft nicht",
+      failed: "Fehlgeschlagen",
+      busy: "Wird zurückgesetzt oder gelöscht",
+      gone: "Gelöscht",
+    },
+    links: {
+      waiting:
+        "Die Verbindung zur Ansicht des Geräts ist abgebrochen. Verbindet erneut …",
+      full: "Dieses Gerät zeigen bereits acht Ansichten, mehr sind nicht möglich. Schließe eine davon; diese Ansicht versucht es alle zehn Sekunden erneut.",
+      ENDED:
+        "Deine Anmeldung ist beendet. Melde dich erneut an, um dieses Gerät zu sehen.",
+      NOT_CONNECTED:
+        "Gerade besteht keine Verbindung zur Ansicht des Geräts, deshalb wurde nichts gesendet. Versuche es gleich noch einmal.",
+    },
+    stopped: "Das Gerät läuft nicht. Starte es, um seinen Bildschirm zu sehen.",
+    starting: "Das Gerät startet. Sein Bildschirm erscheint, sobald es läuft.",
+    stopping: "Das Gerät stoppt.",
+    busy: "Das Gerät wird zurückgesetzt oder gelöscht. Sein Bildschirm erscheint danach wieder.",
+    gone: "Dieses Gerät wurde gelöscht.",
+    backToList: "Zurück zu Android-Geräte",
+    noPicture: "Wartet auf das erste Bild des Bildschirms …",
+    start: "Gerät starten",
+    startPending: "Startet …",
+    screenAlt: (name) => `Bildschirm von ${name}`,
+    takeOver: "Übernehmen",
+    takeOverNamed: (name) => `${name} übernehmen`,
+    takeOverHere: "Hier übernehmen",
+    handBack: "Zurückgeben",
+    extend: "Verlängern",
+    watching:
+      "Du siehst zu. Übernimm das Gerät, um es selbst zu bedienen; Agenten und Sessions warten so lange.",
+    takeoverWaits:
+      "Starte zuerst das Gerät. Diese Ansicht übernimmt es, sobald es läuft.",
+    controlMine: (clock) =>
+      `Du steuerst dieses Gerät; Agenten und Sessions warten. Ohne Eingabe geht es in ${clock} an sie zurück.`,
+    controlWarning: (clock) =>
+      `Deine Steuerung endet in ${clock}. Verlängere sie oder bediene das Gerät, um sie zu behalten.`,
+    controlOther:
+      "Eine andere deiner Anmeldungen steuert dieses Gerät. Übernimm es hier, um die Steuerung in diese Ansicht zu holen.",
+    recentUsers: (names) => `Zuletzt genutzt von ${names}.`,
+    gestures:
+      "Tippe auf das Bild, halte gedrückt für einen langen Druck oder ziehe zum Wischen. Jede Geste wird gesendet, sobald du loslässt.",
+    keysLabel: "Gerätetasten",
+    keys: {
+      back: "Zurück",
+      home: "Home",
+      app_switch: "App-Wechsel",
+      enter: "Enter",
+      delete: "Löschen",
+      power: "Ein/Aus",
+      volume_up: "Lauter",
+      volume_down: "Leiser",
+    },
+    textLabel: "Text, der auf dem Gerät getippt wird",
+    textPlaceholder: "Text eingeben, dann Enter drücken",
+    textSend: "Senden",
+    textHint:
+      "Geht an das Feld, das auf dem Gerät den Fokus hat. Nur Buchstaben, Ziffern und Zeichen aus einfachem ASCII.",
+    requests: {
+      label: "Übernahme-Anfragen",
+      agent: (name) => `Agent ${name} bittet dich, dieses Gerät zu übernehmen.`,
+      session: (name) => `Session ${name} bittet dich, dieses Gerät zu übernehmen.`,
+      reason: (reason) => `Grund: ${reason}`,
+      dismiss: "Verwerfen",
+      dismissNamed: (name) => `Übernahme-Anfragen für ${name} verwerfen`,
+    },
+    strip: {
+      label: "Android-Geräte in Benutzung",
+      inUse: "Hier in Benutzung",
+      asks: "Bittet dich zu übernehmen",
+      held: "Du steuerst es",
+    },
   },
   search: {
     newDevice: "Neues Gerät",

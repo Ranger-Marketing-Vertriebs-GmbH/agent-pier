@@ -18,6 +18,8 @@ import { providerNames, toolDisplayName } from "./presentation.js";
 import { subagentRowStatus, subagentStatusLabel } from "./subagent-presentation.js";
 import { observedAgent, usageSummary } from "./token-presentation.js";
 import { connectionsRoutePath } from "../connections/routes.js";
+import DeviceTakeoverLink from "../devices/view/DeviceTakeoverLink.jsx";
+import { takeoverDeviceId } from "../devices/view/device-takeover-href.js";
 export default function Message({
   message,
   tool,
@@ -166,10 +168,23 @@ export default function Message({
       <div className="message-content">
         <ChatMarkdown
           urlTransform={(url) =>
-            projectLinkPath(url, cwd) === null ? defaultUrlTransform(url) : url
+            // A device's take-over link (device_request_takeover) passes as it is.
+            takeoverDeviceId(url) || projectLinkPath(url, cwd) !== null
+              ? url
+              : defaultUrlTransform(url)
           }
           components={{
             a: ({ node: _node, href, ...props }) => {
+              const deviceId = takeoverDeviceId(href);
+              if (deviceId)
+                // Only the session writes it; in the user's own text it is text.
+                return message.role === "user" ? (
+                  <span>{props.children}</span>
+                ) : (
+                  <DeviceTakeoverLink deviceId={deviceId}>
+                    {props.children}
+                  </DeviceTakeoverLink>
+                );
               const artifact = artifactLink(
                 href,
                 `/sessions/${encodeURIComponent(sessionId)}/chat`,

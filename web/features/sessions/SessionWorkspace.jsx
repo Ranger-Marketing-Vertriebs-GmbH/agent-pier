@@ -41,6 +41,11 @@ const PipelineSessionRecovery = lazy(
   () => import("../pipelines/PipelineSessionRecovery.jsx"),
 );
 const SessionPreviews = lazy(() => import("../previews/SessionPreviews.jsx"));
+const SessionDeviceStrip = lazy(() =>
+  import("../devices/view/DeviceStrip.jsx").then((module) => ({
+    default: module.SessionDeviceStrip,
+  })),
+);
 const SessionArtifacts = lazy(() => import("../artifacts/SessionArtifacts.jsx"));
 const FileExplorer = lazy(() => import("../files/FileExplorer.jsx"));
 const SessionChanges = lazy(() => import("./SessionChanges.jsx"));
@@ -181,6 +186,7 @@ export default function SessionWorkspace({
             {coding && (
               <Suspense>
                 <SessionPreviews sessionId={session.id} />
+                <SessionDeviceStrip sessionId={session.id} navigate={navigate} />
               </Suspense>
             )}
             {coding && (

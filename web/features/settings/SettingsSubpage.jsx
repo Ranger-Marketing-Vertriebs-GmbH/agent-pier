@@ -7,6 +7,7 @@ import { SubpageFrame, TabFrame } from "./SettingsFrame.jsx";
 const UpdatesPage = lazy(() => import("../operations/UpdatesPage.jsx"));
 const ComponentGallery = lazy(() => import("../gallery/ComponentGallery.jsx"));
 const DevicesPage = lazy(() => import("../devices/DevicesPage.jsx"));
+const DeviceViewPage = lazy(() => import("../devices/view/DeviceViewPage.jsx"));
 const pages = {
   mcp: lazy(() => import("../mcp/McpSettings.jsx")),
   remote: lazy(() => import("../remote/RemoteSettings.jsx")),
@@ -54,7 +55,17 @@ export default function SettingsSubpage({ section, route, state, frame }) {
   if (section === "devices")
     return (
       <Suspense fallback={fallback}>
-        <DevicesPage frame={frame} />
+        {route.deviceId ? (
+          // A device's live view (/settings/devices/<id>); another device starts anew.
+          <DeviceViewPage
+            key={route.deviceId}
+            frame={frame}
+            deviceId={route.deviceId}
+            takeover={route.takeover === true}
+          />
+        ) : (
+          <DevicesPage frame={frame} />
+        )}
       </Suspense>
     );
   if (section === "components")

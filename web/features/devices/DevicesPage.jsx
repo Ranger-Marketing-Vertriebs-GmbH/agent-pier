@@ -92,6 +92,7 @@ export default function DevicesPage({ frame }) {
             bytes={bytes}
             blocked={blocked}
             onCreate={() => setCreating(true)}
+            navigate={frame.go}
           />
         )}
         {view && (
