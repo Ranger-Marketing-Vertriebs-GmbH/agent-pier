@@ -78,7 +78,8 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
       const auth = login.require(token);
       admit(login.principal(auth), { kind: "device", id: match[1] });
       const view = live();
-      if (!view) {
+      // No live view, or one that is closed because AgentPier stops.
+      if (!view || view.closed) {
         socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
         return;
       }
@@ -136,6 +137,8 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
         { holder },
       );
     } catch (error) {
+      // Closed between the upgrade and here: AgentPier stops.
+      if (error?.reason === "DEVICES_SHUTTING_DOWN") return ws.close(1001);
       return ws.close(error?.code === "TOO_MANY_VIEWS" ? 1013 : 1008);
     }
     const cleanupLogin = login.watch(auth, () => ws.close(1008));

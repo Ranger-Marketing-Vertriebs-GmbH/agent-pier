@@ -521,6 +521,23 @@ test("closing the live view ends every takeover without a note", async (t) => {
   assert.equal(live.streams.size, 0);
 });
 
+test("a closed live view takes no further view", async (t) => {
+  const { live, device, service, clock } = await setup(t);
+  live.close();
+  // A view that connects again while AgentPier stops gets nothing and holds nothing.
+  const late = viewer();
+  assert.throws(() => live.subscribe(device.id, late, { holder: "h1" }), {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICES_SHUTTING_DOWN",
+  });
+  await clock.advance(2000);
+  assert.deepEqual(late.states, []);
+  assert.deepEqual(late.frames, []);
+  assert.equal(live.streams.size, 0);
+  assert.equal(service.device(device.id).viewers, 0);
+  assert.equal(service.device(device.id).held, false);
+});
+
 test("the owner's input needs the lease and goes through the device's queue", async (t) => {
   const { live, device, source, clock, service } = await setup(t);
   const a = viewer();
