@@ -104,7 +104,9 @@ and agents that work as a team.
   **Android devices** in the session) and agents you assign one to (in the agent's
   settings under **Access › Android devices**) look at it, operate it, install and
   start apps, open URLs and read logs through their AgentPier tools; a lead agent can
-  pass a device on to a team member for a task
+  pass a device on to a team member for a task. You watch a device live, one click
+  from the agent's chat or the session, and take it over to tap, swipe and type
+  yourself, also when an agent or a session asks you to
   ([Android devices](docs/devices.md)).
 - **Secrets:** named secrets, such as API tokens, that you grant to agents and coding
   sessions as a file, never as an environment variable ([secrets](docs/secrets.md)).
