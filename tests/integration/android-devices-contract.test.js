@@ -9,6 +9,10 @@ import { contractTimeout } from "../helpers/contract-timeout.js";
 import { isLoopbackAddress } from "../helpers/loopback-address.js";
 import { AndroidSdk } from "../../server/features/devices/android-sdk.js";
 import { DeviceActions } from "../../server/features/devices/device-actions.js";
+import {
+  DeviceLiveView,
+  FRAME_MS,
+} from "../../server/features/devices/device-live-view.js";
 import { DeviceService } from "../../server/features/devices/device-service.js";
 import { hasAvd, hasSnapshot } from "../../server/features/devices/avd-files.js";
 import { hostProblem } from "../../server/features/devices/device-availability.js";
@@ -378,18 +382,20 @@ test(
     assert.ok(tapped.tapped.x > 0 && tapped.tapped.y > 0);
     // On a device that has just booted Chrome may still load and take the focus back,
     // and what is typed then goes nowhere. The bar is tapped until it holds the focus.
-    await until(
-      async () => {
-        const shown = await run("ui").catch(() => null);
-        const entry = shown?.elements.find((line) => field.test(line));
-        if (!entry) return false;
-        if (/\bfocused\b/.test(entry)) return true;
-        await run("tap", { element: Number(entry.split(" ")[0]) });
-        return false;
-      },
-      60000,
-      "the address bar to hold the focus",
-    );
+    const focusBar = () =>
+      until(
+        async () => {
+          const shown = await run("ui").catch(() => null);
+          const entry = shown?.elements.find((line) => field.test(line));
+          if (!entry) return false;
+          if (/\bfocused\b/.test(entry)) return true;
+          await run("tap", { element: Number(entry.split(" ")[0]) });
+          return false;
+        },
+        60000,
+        "the address bar to hold the focus",
+      );
+    await focusBar();
     const text = "a b %s|100%sure $HOME;`id`\"q\"'x'\\n&<>(){}*?!~# -d";
     // As an overview line quotes it.
     const quoted = (value) => JSON.stringify(value).slice(1, -1);
@@ -526,6 +532,139 @@ test(
       truncated: false,
       note: "com.agentpier.contract.missing is not running.",
     });
+
+    // The owner's view and takeover: how long a frame takes on this host decides the
+    // view's frame cap (device-live-view.js FRAME_MS), so the numbers are reported.
+    const ownerCaller = { kind: "owner" };
+    const spread = (values) => {
+      const sorted = [...values].sort((x, y) => x - y);
+      return `min ${sorted[0]} ms, median ${sorted[sorted.length >> 1]} ms, max ${sorted.at(-1)} ms`;
+    };
+    const clocked = async (work) => {
+      const from = Date.now();
+      await work();
+      return Date.now() - from;
+    };
+    const capture = () =>
+      service.adb(created.id, ["exec-out", "screencap", "-p"], {
+        caller: ownerCaller,
+        start: false,
+        use: false,
+        encoding: "buffer",
+        maxBytes: 4 * 2 ** 20,
+      });
+    await run("app_launch", { package: "com.android.settings" });
+    await overview((shown) => shown.package === "com.android.settings", "the settings");
+    const captures = [];
+    let frameBytes = 0;
+    for (let n = 0; n < 20; n++)
+      captures.push(
+        await clocked(async () => {
+          const { stdout, code } = await capture();
+          assert.equal(code, 0);
+          frameBytes = stdout.length;
+        }),
+      );
+    t.diagnostic(`view frame (screencap PNG, ${frameBytes} bytes): ${spread(captures)}`);
+    const echo = () => run("shell", { command: "echo fair" });
+    const alone = [];
+    for (let n = 0; n < 10; n++) alone.push(await clocked(echo));
+    const handBacks = [];
+    const live = new DeviceLiveView({
+      devices: service,
+      onHandBack: (event) => handBacks.push(event),
+    });
+    t.after(() => live.close());
+    const frames = [];
+    const states = [];
+    const view = live.subscribe(
+      created.id,
+      {
+        state: (state) => states.push(state),
+        frame: (bytes) => frames.push({ at: Date.now(), bytes: bytes.length }),
+        end() {},
+      },
+      { holder: "contract-login" },
+    );
+    await until(() => frames.length > 0, 20000, "the view's first frame");
+    assert.deepEqual(states.at(-1).screen, { width: 720, height: 1600 });
+    assert.equal(states.at(-1).status, "live");
+    assert.equal(service.device(created.id).viewers, 1);
+    // A screen that moves: the view delivers frames at its cap, and a tool call
+    // meanwhile waits for one frame at most.
+    const shared = [];
+    const from = Date.now();
+    const before = frames.length;
+    while (Date.now() - from < 6000) {
+      await run("swipe", { scroll: shared.length % 2 ? "up" : "down", durationMs: 200 });
+      shared.push(await clocked(echo));
+    }
+    const seconds = (Date.now() - from) / 1000;
+    t.diagnostic(
+      `view while the screen moves: ${((frames.length - before) / seconds).toFixed(1)} frames a second (cap ${(1000 / FRAME_MS).toFixed(1)})`,
+    );
+    t.diagnostic(`tool call (shell echo) without a view: ${spread(alone)}`);
+    t.diagnostic(`tool call (shell echo) beside the view: ${spread(shared)}`);
+    assert.ok(frames.length - before >= 2, "the view shows a moving screen");
+    assert.ok((frames.length - before) / seconds <= 1000 / FRAME_MS + 0.5);
+    // Watching was no use of the device; the session's calls were.
+    const used = service.device(created.id).lastUsedAt;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(service.device(created.id).lastUsedAt, used);
+    // The takeover: the session waits, the owner's input arrives, the hand-back is
+    // announced to the session that was refused.
+    await assert.rejects(
+      view.input({ type: "key", key: "home" }),
+      refused("DEVICE_NOT_HOLDER"),
+    );
+    await run("open_url", { url: "https://example.com/" });
+    const urlBar = await overview(
+      (shown) => shown.elements.some((entry) => field.test(entry)),
+      "Chrome's address bar for the takeover",
+    );
+    const [, left, top, right, bottom] = urlBar.elements
+      .find((entry) => field.test(entry))
+      .match(/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/)
+      .map(Number);
+    // The session gives the bar the focus (see above); the owner then types into it.
+    await focusBar();
+    view.take();
+    assert.equal(service.device(created.id).held, true);
+    await assert.rejects(run("ui"), refused("DEVICE_HELD"));
+    const tapMs = await clocked(() =>
+      view.input({
+        type: "tap",
+        x: Math.round((left + right) / 2),
+        y: Math.round((top + bottom) / 2),
+      }),
+    );
+    const typed = 'owner\'s %s "takeover" $HOME;`id`';
+    const textMs = await clocked(() => view.input({ type: "text", text: typed }));
+    const keyMs = await clocked(() => view.input({ type: "key", key: "delete" }));
+    t.diagnostic(`takeover input: tap ${tapMs} ms, text ${textMs} ms, key ${keyMs} ms`);
+    await assert.rejects(
+      view.input({ type: "text", text: "Grüße" }),
+      refused("DEVICE_TEXT_UNSUPPORTED"),
+    );
+    assert.equal(view.handBack(), true);
+    assert.equal(service.device(created.id).held, false);
+    assert.deepEqual(
+      handBacks.map(({ reason, callers }) => [reason, callers.map((c) => c.id)]),
+      [["owner", ["contract"]]],
+    );
+    // What the owner typed is on the device, character for character.
+    const shownText = typed.slice(0, -1);
+    await overview(
+      (shown) =>
+        shown.elements.some(
+          (entry) => field.test(entry) && entry.includes(quoted(shownText)),
+        ),
+      "the owner's text in the address bar",
+    );
+    await run("key", { key: "escape" });
+    await run("key", { key: "home" });
+    view.close();
+    assert.equal(service.device(created.id).viewers, 0);
 
     // Stopped and started again, a number of the earlier overview is stale.
     await run("ui");

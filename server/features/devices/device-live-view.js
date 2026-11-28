@@ -17,10 +17,12 @@ import {
  * frames never reach a disk or a log.
  *
  * Sharing the device with tool calls:
- * - A frame is read only while nothing runs or waits on the device's queue
- *   (DeviceService#quiet). A tool call that arrives while a frame is read waits for
- *   that one frame at most, and while calls run or wait no frame is read at all:
- *   frames are dropped, never queued.
+ * - A frame waits for a moment in which nothing runs or waits on the device's queue
+ *   (DeviceService#quiet), and meanwhile frames are dropped, not queued. Only when
+ *   the device was busy for `patienceMs` on end (calls that follow each other
+ *   without a gap) does one frame take its turn on the queue behind the calls that
+ *   wait, so the owner still sees an agent work. Either way at most one frame is
+ *   ever asked for at a time, and a tool call waits for one frame at most.
  * - From the start of one frame to the start of the next at least `frameMs` pass
  *   (FRAME_MS, about 3 frames a second), and after a frame the device is left
  *   alone for as long as the frame took, so the view takes at most half of a slow
@@ -53,7 +55,14 @@ import {
  * A frame is four bytes (the length of a JSON header, big-endian), the header
  * `{ seq, width, height, mimeType }` and the image, like the agent browser's.
  */
-/** The least time from the start of one frame to the start of the next. */
+/**
+ * The least time from the start of one frame to the start of the next. Measured on
+ * the pinned emulator (720 x 1600, macOS on Apple silicon, 2026-11-28): a frame
+ * takes 91 to 199 ms (median about 130 ms, a PNG of about 120 KB), and the spike on
+ * Linux x64 measured several times that. At 350 ms the view takes about a third of
+ * a fast device's time and, with the pause after each frame, at most half of a slow
+ * one's.
+ */
 export const FRAME_MS = 350;
 /** Views of one device at once (several tabs and devices of the owner). */
 export const maxViewers = 8;
@@ -68,7 +77,7 @@ export class DeviceLiveView {
    * - `onHandBack({ device: { id, name }, reason, callers })`: a takeover ended and
    *   these agents and sessions (`[{ kind, id, name, context? }]`) waited for it.
    * - `frameMs`, `idleFrameMs`, `idleAfter`, `retryMs` (how soon a dropped frame is
-   *   tried again), `captureTimeoutMs`, `frameBytes` (a larger screenshot is not
+   *   tried again), `patienceMs` (how long a frame waits for an empty queue), `captureTimeoutMs`, `frameBytes` (a larger screenshot is not
    *   shown) and the takeover's `leaseMs`, `warnMs`, `graceMs`, `renewMs`,
    *   `maxInputs`; `now` and `timers` are replaced in tests.
    */
@@ -81,12 +90,13 @@ export class DeviceLiveView {
     idleFrameMs = 1000,
     idleAfter = 10,
     retryMs = 100,
+    patienceMs = 700,
     captureTimeoutMs = 5000,
     frameBytes = 4 * 2 ** 20,
     ...lease
   }) {
     Object.assign(this, { devices, onHandBack, now, timers });
-    Object.assign(this, { frameMs, idleFrameMs, idleAfter, retryMs });
+    Object.assign(this, { frameMs, idleFrameMs, idleAfter, retryMs, patienceMs });
     Object.assign(this, { captureTimeoutMs, frameBytes });
     Object.assign(this, { leaseMs, warnMs, graceMs, renewMs, maxInputs }, lease);
     this.streams = new Map();
@@ -172,6 +182,8 @@ class DeviceStream {
     this.lastEnd = -Infinity;
     this.lastTook = 0;
     this.unchanged = 0;
+    // Since when a frame has waited for an empty queue.
+    this.busySince = null;
     this.sent = null;
     this.takeover = new DeviceTakeover(this);
   }
@@ -300,8 +312,15 @@ class DeviceStream {
     this.timer = null;
     if (!this.active() || this.capturing) return;
     const { devices, now } = this.live;
-    // A tool call runs or waits: it goes first and this frame is dropped.
-    if (!devices.quiet(this.id)) return this.schedule(this.live.retryMs);
+    // A tool call runs or waits: it goes first and this frame is dropped, until the
+    // view has waited `patienceMs` for a gap; then one frame queues behind the calls.
+    if (devices.quiet(this.id)) this.busySince = null;
+    else {
+      this.busySince ??= now();
+      if (now() - this.busySince < this.live.patienceMs)
+        return this.schedule(this.live.retryMs);
+      this.busySince = null;
+    }
     this.capturing = true;
     this.lastStart = now();
     try {
