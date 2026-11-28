@@ -29,10 +29,11 @@ const ownerCaller = Object.freeze({ kind: "owner" });
  *
  * The lease ends on hand-back ("owner"), after `leaseMs` without input ("timeout"),
  * when the holder's views stay closed for `graceMs` ("left"), when the device no
- * longer runs ("stopped") or is deleted ("removed"), and when AgentPier stops
- * ("shutdown"). `live.onHandBack({ device, reason, callers })` then lets the
- * waiting agents and sessions continue; nobody is told on "removed" and
- * "shutdown".
+ * longer runs ("stopped"), is reset ("reset") or is deleted ("removed"), and when
+ * AgentPier stops ("shutdown"). `live.onHandBack({ device, reason, callers })` then
+ * lets the waiting agents and sessions continue; nobody is told on "removed" and
+ * "shutdown", and after "reset" they are told when the reset is over, and that the
+ * device was reset (DeviceLiveView#afterReset).
  */
 export class DeviceTakeover {
   constructor(stream) {
@@ -130,14 +131,10 @@ export class DeviceTakeover {
     this.warnTimer = this.grace = null;
     this.stream.set();
     const device = this.stream.named();
-    if (waiting.length && device && !["removed", "shutdown"].includes(reason))
-      try {
-        this.live.onHandBack?.({ device, reason, callers: waiting });
-      } catch (error) {
-        console.error(
-          `Android devices: the hand-back could not be announced (${error?.code || "unknown"}).`,
-        );
-      }
+    if (waiting.length && device && !["removed", "shutdown"].includes(reason)) {
+      if (reason === "reset") this.live.afterReset(device, waiting);
+      else this.live.announce({ device, reason, callers: waiting });
+    }
     if (!this.stream.viewers.size && reason !== "shutdown") this.live.drop(this.stream);
   }
   /** The holder's views all closed: the lease waits `graceMs` for one to return. */

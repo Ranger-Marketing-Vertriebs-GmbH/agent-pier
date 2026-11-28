@@ -505,6 +505,80 @@ test("a held device that stops, is deleted or outlives AgentPier is released", a
   assert.deepEqual(a.ended, ["gone"]);
 });
 
+test("a reset under a hold tells who waited once it is over, and that the device was reset", async (t) => {
+  const { live, device, service, handBacks, source } = await setup(t);
+  const a = viewer();
+  const view = live.subscribe(device.id, a, { holder: "h1" });
+  view.take();
+  await assert.rejects(
+    service.adb(device.id, ["shell", "x"], { caller: { ...agent("a1"), name: "Home" } }),
+    { code: "DEVICE_HELD" },
+  );
+  // The reset ends the hold; while it runs a call answers DEVICE_BUSY, so nobody is
+  // told to continue yet.
+  const gate = deferred();
+  const reset = source.reset.bind(source);
+  source.reset = async (record) => {
+    await gate.promise;
+    return reset(record);
+  };
+  const done = service.reset(device.id, { caller: owner });
+  assert.equal(a.last().control, null);
+  assert.equal(a.last().status, "busy");
+  assert.equal(service.device(device.id).held, false);
+  await assert.rejects(service.adb(device.id, ["shell", "x"], { caller: agent("a1") }), {
+    code: "DEVICE_BUSY",
+  });
+  assert.deepEqual(handBacks, []);
+  gate.resolve();
+  await done;
+  assert.deepEqual(handBacks, [
+    {
+      device: { id: device.id, name: "Pixel" },
+      reason: "reset",
+      callers: [{ kind: "agent", id: "a1", name: "Home" }],
+    },
+  ]);
+  // Once: a later change of the devices announces nothing again.
+  await service.startDevice(device.id, { caller: owner });
+  assert.equal(handBacks.length, 1);
+});
+
+test("a reset that failed says nothing of a reset, and a shutdown meanwhile says nothing", async (t) => {
+  const { live, device, service, handBacks, source } = await setup(t);
+  const view = live.subscribe(device.id, viewer(), { holder: "h1" });
+  const refused = () =>
+    assert.rejects(service.adb(device.id, ["shell", "x"], { caller: agent("a1") }), {
+      code: "DEVICE_HELD",
+    });
+  // The reset fails: the device is as it was and free again, which is what they hear.
+  view.take();
+  await refused();
+  const reset = source.reset.bind(source);
+  source.reset = async () => {
+    throw Object.assign(Error("no"), { code: "DEVICE_COMMAND_FAILED" });
+  };
+  await assert.rejects(service.reset(device.id, { caller: owner }));
+  assert.deepEqual(
+    handBacks.map((event) => event.reason),
+    ["stopped"],
+  );
+  // AgentPier stops while a reset runs: nobody is told anything, as for every hold.
+  assert.equal(service.device(device.id).state, "running");
+  view.take();
+  await refused();
+  const gate = deferred();
+  source.reset = async (record) => {
+    await gate.promise;
+    return reset(record);
+  };
+  const done = service.reset(device.id, { caller: owner });
+  live.close();
+  gate.resolve();
+  await done;
+  assert.equal(handBacks.length, 1);
+});
+
 test("closing the live view ends every takeover without a note", async (t) => {
   const { live, device, service, handBacks, clock } = await setup(t);
   const a = viewer();

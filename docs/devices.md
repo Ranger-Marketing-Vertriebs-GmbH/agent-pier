@@ -221,6 +221,8 @@ may be half done), and calls that waited do not run.
 - One of your logins holds a device at a time. Another browser or device of yours can
   move the lease to itself.
 - Stopping, resetting or deleting a held device ends the lease.
+  After a reset, who waited is told when the reset is over, and that the device was
+  reset: its apps, data and settings are gone and it is stopped.
 
 ### When an agent or a session asks
 
@@ -235,8 +237,8 @@ dismiss it (**Dismiss** drops every request on that device), and
 after 30 minutes. Requests are kept in memory: a restart of AgentPier forgets them,
 and no Telegram message is sent for one. When you hand the device back, or your lease ends, everyone who
 asked or was refused meanwhile is told that the device is theirs again (also when the
-login that held it left, or the device stopped; never when the device was deleted or
-AgentPier stops) and to look at
+login that held it left, or the device stopped; after a reset in other words, see
+above; never when the device was deleted or AgentPier stops) and to look at
 the screen anew: an agent through a message in the chat that asked (sent when the
 agent is idle, never over a message you queued there yourself), a coding session
 through a prompt that starts with `[AgentPier]`. Nobody else hears anything. An
