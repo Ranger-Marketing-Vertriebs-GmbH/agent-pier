@@ -20,10 +20,14 @@ import { deviceEligible } from "./session-device-grants.js";
  *     tools,        "ready" | "missing": whether the session has the AgentPier
  *                   tools that carry the device tools
  *     create,       the session may create devices
- *     devices: [{ id, name, state, creator, assigned, manage, own }]
+ *     devices: [{ id, name, state, creator, assigned, manage, own, held, usedAt,
+ *                 takeoverRequested }]
  *                   every device: `assigned` and `manage` are the owner's grant,
  *                   `own` says that the session created it (it may then use, reset
- *                   and delete it without a grant)
+ *                   and delete it without a grant); `held` that the owner holds it
+ *                   now; `usedAt` when this session last used it since AgentPier
+ *                   started (refreshed at most once a minute, else null);
+ *                   `takeoverRequested` that it asks the owner to take it over
  *   }
  */
 
@@ -53,7 +57,7 @@ export function sessionDeviceAccess(services, session) {
     eligible: sessionDeviceEligible(services, session),
     tools: services.sessionMcp?.grantFor(session.id) ? "ready" : "missing",
     create: access.create,
-    devices: view.devices.map(({ id, name, state, creator }) => {
+    devices: view.devices.map(({ id, name, state, creator, held }) => {
       const own = creator.kind === "session" && creator.id === session.id;
       return {
         id,
@@ -63,6 +67,8 @@ export function sessionDeviceAccess(services, session) {
         assigned: granted.has(id),
         manage: own || granted.get(id) === true,
         own,
+        held,
+        ...devices.involvement({ kind: "session", id: session.id }, id),
       };
     }),
   };

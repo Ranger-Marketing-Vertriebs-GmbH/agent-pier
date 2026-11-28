@@ -19,11 +19,14 @@ import { agentChangeWatch } from "./live-topics.js";
  *                   is not archived, serves no restricted users and has no bot for
  *                   other people
  *     create,       the agent may create devices (in a turn the owner started)
- *     devices: [{ id, name, state, creator, assigned, manage, own, passed }]
+ *     devices: [{ id, name, state, creator, assigned, manage, own, passed, held,
+ *                 usedAt, takeoverRequested }]
  *                   every device: `assigned` and `manage` are the owner's grant,
  *                   `own` says that the agent created it (it may then use, reset
  *                   and delete it without a grant), `passed` that its lead passes
- *                   it on with a task that is open right now
+ *                   it on with a task that is open right now; `held`, `usedAt`
+ *                   and `takeoverRequested` as for a session
+ *                   (session-device-access.js)
  *   }
  */
 const AGENT_PARAM = /[A-Za-z0-9][A-Za-z0-9_-]{0,99}/;
@@ -47,7 +50,7 @@ export function agentDeviceAccess(services, agent) {
     availability: view.availability,
     eligible: deviceAgent(services, agent),
     create: access.create,
-    devices: view.devices.map(({ id, name, state, creator }) => {
+    devices: view.devices.map(({ id, name, state, creator, held }) => {
       const own = creator.kind === "agent" && creator.id === agent.id;
       return {
         id,
@@ -57,6 +60,8 @@ export function agentDeviceAccess(services, agent) {
         assigned: granted.has(id),
         manage: own || granted.get(id) === true,
         own,
+        held,
+        ...devices.involvement({ kind: "agent", id: agent.id }, id),
         passed: passed.has(id),
       };
     }),

@@ -43,6 +43,8 @@ export const deviceFields = Object.freeze({
   priority: z.enum(LOG_PRIORITIES),
   command: z.string().min(1).max(8000),
   timeoutMs: z.number().int().min(1000).max(120000),
+  // Why the owner should take the device over, in a few words.
+  reason: z.string().min(1).max(300),
 });
 
 // Per action: the fields it needs, and after them the ones it may take.
@@ -59,6 +61,7 @@ const takes = {
   swipe: [["device"], ["scroll", "x1", "y1", "x2", "y2", "durationMs"]],
   key: [["device", "key"], ["count"]],
   type: [["device", "text"], []],
+  request_takeover: [["device"], ["reason"]],
   install: [["device", "path"], []],
   push: [["device", "path", "devicePath"], []],
   pull: [["device", "devicePath", "path"], []],

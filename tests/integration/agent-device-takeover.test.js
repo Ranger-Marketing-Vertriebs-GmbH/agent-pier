@@ -1,0 +1,204 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { agentDevicesFixture } from "../helpers/agent-devices-fixture.js";
+import {
+  announceDeviceHandBack,
+  deviceHandBackNote,
+  sessionHandBackNote,
+} from "../../server/features/devices/device-hand-back.js";
+
+// An agent asks the owner to take a device over (agentpier_device action
+// request_takeover), waits while the owner holds it and hears of the hand-back
+// (device-hand-back.js), through the real team bridge on a device source in memory.
+const owner = { kind: "owner" };
+const viewer = () => ({ state() {}, frame() {}, end() {} });
+
+// One call of the bound turn that names `runId`: OpenClaw names the attempt's run,
+// Hermes names none.
+async function callOfRun(f, runId, input) {
+  const { ticket } = f.bridge.prepare({
+    agentId: f.lead().runtimeAgentId,
+    sessionKey: f.chat.runtimeSessionKey,
+    toolCallId: crypto.randomUUID(),
+    action: "device",
+    ...(runId && { runId }),
+  });
+  return f.bridge.invoke({ ticket, action: "device", input });
+}
+
+for (const [runtime, named] of [
+  ["OpenClaw (the call names its run)", true],
+  ["Hermes (the call names no run)", false],
+])
+  test(`an agent asks for a takeover and hears of the hand-back: ${runtime}`, async (t) => {
+    const f = await agentDevicesFixture(t);
+    const pixel = await f.device("Pixel");
+    f.assign(f.lead(), pixel);
+    await f.devices.startDevice(pixel.id, { caller: owner });
+    const turn = f.turn("Please sign in to the shop on the phone");
+    const run = named ? turn.attemptId : null;
+    const asked = await callOfRun(f, run, {
+      action: "request_takeover",
+      device: "Pixel",
+      reason: "The shop asks for your password",
+    });
+    assert.deepEqual(
+      { ...asked, note: undefined },
+      {
+        requested: true,
+        held: false,
+        device: { id: pixel.id, name: "Pixel" },
+        link: `agentpier:device-takeover/${pixel.id}`,
+        markdown: `[Take over the device](agentpier:device-takeover/${pixel.id})`,
+        note: undefined,
+      },
+    );
+    assert.match(asked.note, /wait/);
+    // The owner's views show who asks and why; the agent's own view says so too.
+    assert.deepEqual(
+      f.devices
+        .device(pixel.id)
+        .takeoverRequests.map(({ kind, id, name, reason }) => [kind, id, name, reason]),
+      [["agent", f.lead().id, f.lead().name, "The shop asks for your password"]],
+    );
+    assert.equal(
+      f.devices.involvement({ kind: "agent", id: f.lead().id }, pixel.id)
+        .takeoverRequested,
+      true,
+    );
+    // The owner takes the device: the agent's calls wait.
+    const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), {
+      holder: "login-1",
+    });
+    view.take();
+    assert.deepEqual(f.devices.device(pixel.id).takeoverRequests, []);
+    assert.equal(
+      await f.code(callOfRun(f, run, { action: "tap", device: "Pixel", x: 1, y: 1 })),
+      "DEVICE_HELD",
+    );
+    f.settle();
+    assert.equal(f.assistants.queued.get(f.chat.id), null);
+    // The hand-back queues the note in the chat that asked.
+    view.handBack();
+    const queued = f.assistants.queued.get(f.chat.id);
+    assert.equal(queued.text, deviceHandBackNote({ name: "Pixel" }, "owner"));
+    assert.match(queued.text, /handed the Android device "Pixel" back to you/);
+    view.close();
+  });
+
+test("the request passes the run gate like any use of a device", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  const input = { action: "request_takeover", device: "Pixel" };
+  // No device assigned: there is none to ask for.
+  assert.equal(await f.code(f.call(input)), "DEVICE_NOT_FOUND");
+  assert.equal(await f.code(f.call({ ...input, device: pixel.id })), "DEVICE_FORBIDDEN");
+  f.assign(f.lead(), pixel);
+  // A turn on someone else's content asks for nothing.
+  assert.equal(
+    await f.code(f.call(input, { kind: "telegram", forwarded: true })),
+    "DEVICE_RUN_FORBIDDEN",
+  );
+  for (const bad of [
+    { ...input, reason: "" },
+    { ...input, reason: "x".repeat(301) },
+    { ...input, x: 1 },
+    { action: "request_takeover" },
+  ])
+    assert.equal(await f.code(f.call(bad)), "DEVICE_INPUT_INVALID");
+  assert.deepEqual(f.devices.device(pixel.id).takeoverRequests, []);
+  // Nothing was started or run for it.
+  assert.equal((await f.call(input)).requested, true);
+  assert.equal(f.devices.device(pixel.id).state, "stopped");
+  assert.deepEqual(f.adb, []);
+  // While the owner holds the device, the request is noted as waiting.
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+  view.take();
+  assert.equal((await f.call(input)).held, true);
+  assert.deepEqual(f.devices.device(pixel.id).takeoverRequests, []);
+  view.handBack();
+  assert.ok(f.assistants.queued.get(f.chat.id));
+});
+
+test("a hand-back note goes only to who waited, and never over the owner's message", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  f.assign(f.lead(), pixel);
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+  // Nobody asked and nobody was refused: no chat is woken.
+  view.take();
+  view.handBack();
+  assert.equal(f.assistants.queued.get(f.chat.id), null);
+  // An agent that lost the device meanwhile is not told that it is back.
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  view.take();
+  f.grants.set(f.lead().id, { devices: [], create: false });
+  view.handBack();
+  assert.equal(f.assistants.queued.get(f.chat.id), null);
+  f.assign(f.lead(), pixel);
+  // The owner queued a message of their own meanwhile: it stays as it is.
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  view.take();
+  f.assistants.queue(f.chat.id, { text: "And then open the cart" });
+  view.handBack();
+  assert.equal(f.assistants.queued.get(f.chat.id).text, "And then open the cart");
+  // A lease that ran out says so in other words.
+  assert.match(
+    deviceHandBackNote({ name: "Pixel" }, "timeout"),
+    /available to you again: the owner no longer uses it/,
+  );
+});
+
+test("a session's hand-back note is a prompt through the chat delivery, once per takeover", async () => {
+  const sent = [];
+  const session = {
+    id: "s1",
+    accountId: "local-codex",
+    tool: "codex",
+    createdAt: 5,
+  };
+  const services = {
+    devices: { permission: (caller) => ({ use: caller.id !== "s2" }) },
+    sessions: {
+      get: async (id) => {
+        if (id === "gone") throw Object.assign(Error("gone"), { status: 404 });
+        return { ...session, id };
+      },
+    },
+    chatDelivery: { send: async (id, body) => sent.push({ id, ...body }) },
+  };
+  const device = { id: "d-0123456789ab", name: 'Pix"el' };
+  const callers = ["s1", "s2", "gone"].map((id) => ({ kind: "session", id, name: "" }));
+  await announceDeviceHandBack(services, { device, reason: "owner", callers });
+  // Only the session that still may use the device and still exists.
+  assert.equal(sent.length, 1);
+  const [note] = sent;
+  assert.equal(note.id, "s1");
+  assert.equal(note.submit, true);
+  assert.equal(note.text, sessionHandBackNote(device, "owner"));
+  assert.match(
+    note.text,
+    /^\[AgentPier\] The owner has handed the Android device "Pix\\"el"/,
+  );
+  assert.match(
+    note.deliveryId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  );
+  assert.equal(note.deliveryScope, JSON.stringify(["s1", "local-codex", "codex", 5]));
+  // A failing delivery never fails the hand-back.
+  services.chatDelivery.send = async () => {
+    throw Object.assign(Error("no"), { status: 503 });
+  };
+  const error = console.error;
+  console.error = () => {};
+  try {
+    assert.deepEqual(
+      await announceDeviceHandBack(services, { device, reason: "timeout", callers }),
+      [null, null],
+    );
+  } finally {
+    console.error = error;
+  }
+});

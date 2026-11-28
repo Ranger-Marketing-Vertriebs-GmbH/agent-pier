@@ -27,6 +27,7 @@ test("the actions are the ones the tools name", () => {
     "swipe",
     "key",
     "type",
+    "request_takeover",
     "install",
     "push",
     "pull",

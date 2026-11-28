@@ -36,6 +36,11 @@ import { agentWorkspace } from "./runtimes/runtime-for.js";
  * files there (DEVICE_PULL_READONLY otherwise): never for a hook's run, a routine
  * with "May write" off or a task that runs read-only.
  *
+ * With `request_takeover` the agent asks the owner to take a device over; it
+ * passes the same gate as every use. While the owner holds a device every call on
+ * it answers DEVICE_HELD, and the chat of a run that asked or was refused gets a
+ * queued message when the device is back (devices/device-hand-back.js).
+ *
  * A screenshot answers `{ image: { data, mimeType }, width, height, bytes, device,
  * note }`; the team plugins turn `image` into an image part of the tool result
  * (team-plugin/index.js, runtimes/hermes/hermes-config/team-plugin.js). A refusal
@@ -158,7 +163,15 @@ export async function invokeDevice(w, inv, input) {
   try {
     result = await actions.run(action, parsed.data, {
       // `admit` is asked when the call's turn on the device comes (device-access.js).
-      caller: { kind: "agent", id: agent.id, name: agent.name ?? "", admit: gate },
+      // `context` names the chat of this run, where the note of a hand-back goes
+      // (devices/device-hand-back.js).
+      caller: {
+        kind: "agent",
+        id: agent.id,
+        name: agent.name ?? "",
+        admit: gate,
+        context: { conversationId: first.conversation?.id ?? null },
+      },
       canCreate: () => first.manage && grants.canCreate(agent.id),
       area: () => grants.area(agent.id, workspace),
       areaWritable: () => first.writable,

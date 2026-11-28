@@ -48,7 +48,7 @@ const sentences = (w) => ({
   DEVICE_PULL_READONLY: `This run may not change files in the workspace, so a file cannot be copied from a device into it. Read the content with ${w.shell} (cat) instead.`,
   DEVICE_PASS_INVALID: `You can pass on only devices that are assigned to you or that you created, by their id or name from ${w.list}, and only while Android devices are available to you in this run.`,
   DEVICE_HELD:
-    "The owner is using this device right now. Wait until they hand it back, then try again.",
+    "The owner is using this device right now (they took it over); a call of yours that was running was ended. Do not retry now: you get a message when the owner hands the device back. Look at the screen again then.",
   DEVICE_BUSY:
     "The device is being reset or deleted, or is stopping. Try again in a moment.",
   DEVICE_NOT_RUNNING: `The device is not running. Start it with ${w.start}.`,

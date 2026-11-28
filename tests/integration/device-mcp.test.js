@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fakeDevice } from "../fixtures/fake-android-device.mjs";
 import { sessionDevicesApp } from "../helpers/session-devices-fixture.js";
+import { waitUntil } from "../helpers/fake-android-sdk.js";
 import { connect, issue } from "../helpers/session-mcp.js";
 import { callDeviceTool, deviceTools } from "../../server/features/devices/device-mcp.js";
 
@@ -73,6 +74,7 @@ test(
         "device_swipe",
         "device_key",
         "device_type",
+        "device_request_takeover",
         "device_install",
         "device_push",
         "device_pull",
@@ -608,6 +610,66 @@ test("while the owner holds a device the session waits", { timeout }, async (t) 
   hold.release();
   await f.ok("device_tap", { device: "Pixel", x: 1, y: 1 });
 });
+
+test(
+  "a session asks for a takeover, waits while the owner holds, and hears of the hand-back",
+  { timeout },
+  async (t) => {
+    const f = await fixture(t);
+    await f.ok("device_start", { device: "Pixel" });
+    const sent = [];
+    f.f.application.chatDelivery.send = async (id, body) => sent.push({ id, ...body });
+    const asked = await f.ok("device_request_takeover", {
+      device: "Pixel",
+      reason: "Enter the code from your mail",
+    });
+    assert.equal(asked.requested, true);
+    assert.equal(asked.held, false);
+    assert.equal(asked.link, `agentpier:device-takeover/${f.pixel.id}`);
+    // The session's own access and the device view show the request.
+    const session = f.issued.session;
+    const mine = async () =>
+      (await f.access(session)).devices.find((device) => device.id === f.pixel.id);
+    assert.equal((await mine()).takeoverRequested, true);
+    assert.equal(typeof (await mine()).usedAt, "number");
+    assert.deepEqual(
+      f.devices
+        .device(f.pixel.id)
+        .takeoverRequests.map(({ kind, id, reason }) => [kind, id, reason]),
+      [["session", session.id, "Enter the code from your mail"]],
+    );
+    // A command of the session runs when the owner takes the device: it is ended.
+    f.fake.behaviour({ shell: { delayMs: 20000 } });
+    const running = f.call("device_shell", { device: "Pixel", command: "sleep 20" });
+    await waitUntil(() => f.adb().some((argv) => argv.join(" ") === "shell sleep 20"));
+    const view = f.f.application.deviceLiveView.subscribe(
+      f.pixel.id,
+      { state() {}, frame() {}, end() {} },
+      { holder: "login-1" },
+    );
+    const began = Date.now();
+    view.take();
+    const ended = await running;
+    assert.equal(ended.isError, true);
+    assert.equal(errorOf(ended).code, "DEVICE_HELD");
+    assert.ok(Date.now() - began < 10000);
+    f.fake.behaviour({ shell: {} });
+    assert.equal((await mine()).held, true);
+    assert.equal((await mine()).takeoverRequested, false);
+    await f.refused("device_tap", { device: "Pixel", x: 1, y: 1 }, "DEVICE_HELD", 409);
+    assert.equal(sent.length, 0);
+    view.handBack();
+    await waitUntil(() => sent.length === 1);
+    assert.equal(sent[0].id, session.id);
+    assert.equal(sent[0].submit, true);
+    assert.match(
+      sent[0].text,
+      /^\[AgentPier\] The owner has handed the Android device "Pixel" back to you/,
+    );
+    await f.ok("device_tap", { device: "Pixel", x: 1, y: 1 });
+    view.close();
+  },
+);
 
 test(
   "a screenshot larger than a text result passes; one beyond its limit does not",
