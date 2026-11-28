@@ -404,3 +404,85 @@ test("a reset under the owner's hold reaches the agent as a note of its own, aft
   assert.equal(queued.text, deviceHandBackNote({ name: "Pixel" }, "reset"));
   assert.equal(queued.origin, "device-hand-back");
 });
+
+test("two devices handed back before the agent is idle make one note that names both", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  const tablet = await f.device("Tablet");
+  f.assign(f.lead(), pixel);
+  f.assign(f.lead(), tablet);
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  await f.devices.startDevice(tablet.id, { caller: owner });
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  await f.call({ action: "request_takeover", device: "Tablet" });
+  const views = [pixel, tablet].map((device) =>
+    f.services.deviceLiveView.subscribe(device.id, viewer(), { holder: "h" }),
+  );
+  for (const view of views) view.take();
+  // The agent works: nothing queued goes out meanwhile.
+  f.turn("Still working");
+  views[0].handBack();
+  views[1].handBack();
+  const first = deviceHandBackNote({ name: "Pixel" }, "owner");
+  const second = deviceHandBackNote({ name: "Tablet" }, "owner");
+  const queued = f.assistants.queued.get(f.chat.id);
+  assert.equal(queued.text, `${first}\n${second}`);
+  assert.equal(queued.origin, "device-hand-back");
+  // Neither note is the owner's writing (the chat's title).
+  assert.equal(withoutHandBackNote(queued.text), "");
+  assert.equal(withoutHandBackNote(`${queued.text}\nAnd reset it`), "And reset it");
+  // The same device handed back again while its note waits is not named twice.
+  views[0].take();
+  assert.equal(
+    await f.code(
+      f.invoke(f.lead(), f.chat.runtimeSessionKey, {
+        action: "tap",
+        device: "Pixel",
+        x: 1,
+        y: 1,
+      }),
+    ),
+    "DEVICE_HELD",
+  );
+  views[0].handBack();
+  assert.equal(f.assistants.queued.get(f.chat.id).text, `${first}\n${second}`);
+  for (const view of views) view.close();
+});
+
+test("a device note waits behind the owner's queued message instead of being dropped", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  const tablet = await f.device("Tablet");
+  f.assign(f.lead(), pixel);
+  f.assign(f.lead(), tablet);
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  await f.devices.startDevice(tablet.id, { caller: owner });
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  await f.call({ action: "request_takeover", device: "Tablet" });
+  const views = [pixel, tablet].map((device) =>
+    f.services.deviceLiveView.subscribe(device.id, viewer(), { holder: "h" }),
+  );
+  for (const view of views) view.take();
+  f.turn("Still working");
+  // The owner's own message waits in the chat: it is never joined with a note.
+  f.assistants.queue(f.chat.id, { text: "And then open the cart" });
+  for (const view of views) view.handBack();
+  const owners = f.assistants.queued.get(f.chat.id);
+  assert.equal(owners.text, "And then open the cart");
+  assert.equal(owners.origin, null);
+  // Once the owner's message has left the queue (sent, or taken back), the note for
+  // both devices takes its place and goes out as AgentPier's.
+  f.assistants.takeBackQueued(f.chat.id);
+  const note = f.assistants.queued.get(f.chat.id);
+  assert.equal(
+    note.text,
+    [pixel, tablet]
+      .map((device) => deviceHandBackNote({ name: device.name }, "owner"))
+      .join("\n"),
+  );
+  assert.equal(note.origin, "device-hand-back");
+  // Nothing is left to queue again afterwards.
+  f.assistants.takeBackQueued(f.chat.id);
+  assert.equal(f.assistants.queued.get(f.chat.id), null);
+  for (const view of views) view.close();
+});

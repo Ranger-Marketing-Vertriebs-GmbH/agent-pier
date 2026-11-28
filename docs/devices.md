@@ -240,7 +240,10 @@ asked or was refused meanwhile is told that the device is theirs again (also whe
 login that held it left, or the device stopped; after a reset in other words, see
 above; never when the device was deleted or AgentPier stops) and to look at
 the screen anew: an agent through a message in the chat that asked (sent when the
-agent is idle, never over a message you queued there yourself), a coding session
+agent is idle; devices that come back while it still works share one message that
+names each of them; a message you queued there yourself stays as it is, and the note
+follows when yours has been sent or taken back, unless AgentPier restarts before), a
+coding session
 through a prompt that starts with `[AgentPier]`. Nobody else hears anything. An
 agent is told only when a turn of your chat with it asked or was refused. A routine's
 or a hook's run, a run of the chat without a turn and a member's turn on a task of its
