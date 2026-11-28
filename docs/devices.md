@@ -110,8 +110,8 @@ change. It is a picture stream, not a video; a smooth stream is planned
   without any gap for about a second does one screenshot take its turn between them,
   so you still see an agent work, then at roughly one picture every second or two. A
   tool call never waits for more than one screenshot: on Apple silicon a screenshot
-  takes 0.1 to 0.2 seconds (measured: 91 to 199 ms), on Linux x64 it can take close to
-  a second.
+  takes 0.1 to 0.2 seconds (measured: 91 to 199 ms); on Linux x64 it takes longer
+  (not measured for this screen size).
 - **A stopped device stays stopped.** Opening the view starts nothing; it says that the
   device is stopped, and you start it.
 - **A hidden tab watches nothing.** The stream pauses while its browser tab is hidden
