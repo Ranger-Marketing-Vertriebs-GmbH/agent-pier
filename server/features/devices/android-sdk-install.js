@@ -6,21 +6,24 @@ import { privateDirectory, readJSON, writePrivate } from "../../lib/storage.js";
 import { downloadResumed, requireSpace } from "../tools/pinned-download.js";
 import { run as runTool } from "../tools/tool-run.js";
 import { unpackZip } from "../tools/zip-unpack.js";
+import { androidComponents } from "./android-manifest.js";
 import { unknownImage } from "./avd-files.js";
 import { deviceEnvironment, ensureDeviceFolders, receiptFile } from "./device-paths.js";
 
 /*
  * The pinned Android SDK components on disk (android-manifest.js): platform tools,
- * emulator and one system image, in that order. Each is downloaded resumably into
- * `devices/downloads`, used only with the pinned size and SHA-256, unpacked into a
- * stage folder below the SDK, checked there, given its receipt and then renamed into
- * place. A component directory without a receipt is not installed and is replaced;
+ * emulator, one system image and scrcpy's server (one file, not an archive, from
+ * its own hosts), in that order. Each is downloaded resumably into
+ * `devices/downloads`, used only with the pinned size and SHA-256, unpacked (or, for
+ * the one file, copied) into a stage folder below the SDK, checked there, given its
+ * receipt and then renamed into place. A component directory without a receipt is not installed and is replaced;
  * an earlier installation stays untouched until its replacement passed its check.
- * No Java is involved: there is no sdkmanager, only three zip archives, and the AVD
+ * No Java is involved: there is no sdkmanager, only three zip archives and a file, and the AVD
  * files are written by AgentPier itself (avd-files.js) instead of avdmanager.
  * Shipping a JRE for those tools would change the download's size and its licences.
  */
-const components = ["platformTools", "emulator", "image"];
+// A manifest without scrcpy's server (an earlier pin) has three components.
+const componentsOf = (manifest) => androidComponents.filter((name) => manifest[name]);
 const reserve = 2 ** 30;
 // A first start may wait for macOS's check of a new executable.
 const versionTimeoutMs = 120000;
@@ -60,6 +63,14 @@ function component(paths, manifest, key, name) {
       version: manifest.image.id,
       directory: paths.image(manifest.image.id, archive?.abi),
     };
+  if (name === "scrcpy")
+    return {
+      name,
+      archive,
+      version: manifest.scrcpy.version,
+      directory: paths.scrcpy,
+      hosts: manifest.scrcpy.hosts,
+    };
   const directory = name === "emulator" ? paths.emulator : paths.platformTools;
   const executable = name === "emulator" ? paths.emulatorBin : paths.adbBin;
   return { name, archive, version: manifest[name].version, directory, executable };
@@ -79,16 +90,21 @@ function imageIds(paths, abi) {
 
 /**
  * What is installed below `paths`, read from the receipts; nothing is downloaded.
- * `{ emulator, platformTools }` are the installed versions or null, `images` the ids
- * of the installed images, and `current` says that all three are the pinned ones.
+ * `{ emulator, platformTools, scrcpy }` are the installed versions or null, `images`
+ * the ids of the installed images, and `current` says that every component is the
+ * pinned one. Devices run without scrcpy's server (`scrcpy: null`); an installation
+ * without it is merely not current.
  */
 export function installedSdk(paths, manifest, key) {
   const installed = {};
   let current = true;
-  for (const name of components) {
+  for (const name of componentsOf(manifest)) {
     const part = component(paths, manifest, key, name);
     const stored = receipt(part.directory);
-    const usable = stored && (!part.executable || regularFile(part.executable));
+    const needed =
+      part.executable ??
+      (part.archive?.file && path.join(part.directory, part.archive.file));
+    const usable = stored && (!needed || regularFile(needed));
     if (name !== "image") installed[name] = usable ? stored.version : null;
     if (!usable || !part.archive || stored.sha256 !== part.archive.sha256)
       current = false;
@@ -96,6 +112,7 @@ export function installedSdk(paths, manifest, key) {
   return {
     emulator: installed.emulator,
     platformTools: installed.platformTools,
+    scrcpy: installed.scrcpy ?? null,
     images: imageIds(paths, manifest.image.archives?.[key]?.abi),
     current,
   };
@@ -238,7 +255,9 @@ export async function ensureSdk({
   onProgress = () => {},
   keepImages = [],
 }) {
-  const parts = components.map((name) => component(paths, manifest, key, name));
+  const parts = componentsOf(manifest).map((name) =>
+    component(paths, manifest, key, name),
+  );
   if (parts.some((part) => !part.archive)) throw failure("DEVICES_PLATFORM_UNSUPPORTED");
   try {
     ensureDeviceFolders(paths);
@@ -276,7 +295,7 @@ export async function ensureSdk({
         fetchImpl,
         signal,
         prefix: "DEVICES",
-        hosts: manifest.hosts,
+        hosts: part.hosts ?? manifest.hosts,
         onProgress: ({ received }) => report("downloading", received),
       });
       done += part.archive.size;
@@ -284,15 +303,22 @@ export async function ensureSdk({
       try {
         privateDirectory(stage);
         report("unpacking", 0);
-        await unpack(file(part), stage, part.archive.top, signal, {
-          maxExpanded: part.archive.expandedBytes,
-          // Folder entries count too; an archive has fewer folders than files.
-          maxFiles: part.archive.files * 2 + 64,
-        }).catch((error) => {
-          if (signal.aborted || diskFull(error)) throw error;
-          throw failure("DEVICES_ARCHIVE_INVALID");
-        });
-        const unpacked = path.join(stage, part.archive.top);
+        // One file as it is (its size and SHA-256 were required by the download),
+        // or an archive's one top-level folder.
+        const unpacked = path.join(stage, part.archive.top ?? "file");
+        if (part.archive.file) {
+          privateDirectory(unpacked);
+          await fsp.copyFile(file(part), path.join(unpacked, part.archive.file));
+          await fsp.chmod(path.join(unpacked, part.archive.file), 0o600);
+        } else
+          await unpack(file(part), stage, part.archive.top, signal, {
+            maxExpanded: part.archive.expandedBytes,
+            // Folder entries count too; an archive has fewer folders than files.
+            maxFiles: part.archive.files * 2 + 64,
+          }).catch((error) => {
+            if (signal.aborted || diskFull(error)) throw error;
+            throw failure("DEVICES_ARCHIVE_INVALID");
+          });
         report("checking", 0);
         if (part.executable)
           await check(part, unpacked, { manifest, key, run, env, signal });

@@ -177,7 +177,7 @@ archive, and the pypdfium2 wheel AgentPier's pdf tool reads PDF pages with
 the licenses of PDFium's third-party code inside the wheel), the release and SHA-256
 per platform the same manifest pins, from PyPI.
 
-## Android emulator, platform tools and system image
+## Android emulator, platform tools, system image and scrcpy server
 
 Android devices are not bundled and AgentPier redistributes none of their parts. Only
 when the owner installs them (in the interface, or with the installer option), AgentPier
@@ -191,6 +191,16 @@ terms of Arm Limited (licence `android-sdk-arm-dbt-license` in Google's reposito
 index). The owner accepts these terms before the download starts, and the licence and
 notice files of the components stay inside the installed folders. Versions, addresses
 and SHA-256 of the archives are pinned in `server/features/devices/android-manifest.js`.
+
+With them AgentPier downloads one further pinned file, the server component of
+[scrcpy](https://github.com/Genymobile/scrcpy) 5.0.1 (`scrcpy-server-v5.0.1`), from its
+GitHub release (`github.com`, which redirects to
+`release-assets.githubusercontent.com`). AgentPier copies it to a running device and
+starts it there for the owner's video view and for typing text. scrcpy is Copyright
+(C) 2018 Genymobile and Copyright (C) 2018-2026 Romain Vimont, licensed under the
+Apache License, Version 2.0
+(<https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE>). It is not bundled or
+modified either; its address, size and SHA-256 are pinned in the same manifest.
 
 ## Unicode upload-name data
 

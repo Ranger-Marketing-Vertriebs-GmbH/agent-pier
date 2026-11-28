@@ -13,6 +13,24 @@
 // pasting its output.
 const repository = "https://dl.google.com/android/repository/";
 
+// scrcpy's server (AGENTPIER-514, AGENTPIER-510): one file that runs on a device
+// with `app_process` and gives the owner's view its video and typing its clipboard
+// (scrcpy-protocol.js). It is no archive and the same on every host. Size and
+// SHA-256 were computed on 2026-11-28 from the release asset and agree with the
+// release's own SHA256SUMS.txt; `node scripts/refresh-android-manifest.mjs` prints
+// them. The server refuses a client of another version and its protocol is internal
+// to scrcpy, so this file, `version` and the wire code in scrcpy-protocol.js are one
+// pinned unit: a new pin means reading that release's protocol again.
+const scrcpyServer = Object.freeze({
+  url: "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1",
+  sha256: "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
+  size: 733930,
+  // Installed as this one file, not unpacked.
+  file: "scrcpy-server",
+  files: 1,
+  expandedBytes: 733930,
+});
+
 export const androidManifest = {
   baseUrl: repository,
   // Every download, a redirect's target included, must be on one of these hosts.
@@ -88,6 +106,13 @@ export const androidManifest = {
       },
     },
   },
+  scrcpy: {
+    version: "5.0.1",
+    // GitHub redirects a release asset to its storage host; only this component may
+    // be fetched from these two.
+    hosts: ["github.com", "release-assets.githubusercontent.com"],
+    archives: { "darwin-arm64": scrcpyServer, "linux-x64": scrcpyServer },
+  },
   // The one device shape: a phone with a moderate screen (720x1600 at 320 dpi renders
   // sharply and keeps screenshots small: faster for the view and the tools, and fewer
   // image tokens for a model, than the 1080x2400 the spike measured at 112 to 450 ms
@@ -116,6 +141,11 @@ export const androidManifest = {
       url: `${repository}sys-img/google_apis/sys-img2-3.xml`,
       platforms: ["darwin-arm64"],
     },
+    {
+      id: "scrcpy-apache-license",
+      name: "scrcpy server (Genymobile, Apache License 2.0)",
+      url: "https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE",
+    },
   ],
 };
 
@@ -125,8 +155,21 @@ export function androidPlatform(platform = process.platform, arch = process.arch
   return ["darwin-arm64", "linux-x64"].includes(key) ? key : null;
 }
 
+/** The components of a complete installation, in the order they are installed. */
+export const androidComponents = Object.freeze([
+  "platformTools",
+  "emulator",
+  "image",
+  "scrcpy",
+]);
+
+/** The hosts the components are downloaded from, as the owner is told: no redirect targets. */
+export function downloadSources(manifest) {
+  return [...new Set([...manifest.hosts, ...(manifest.scrcpy?.hosts ?? []).slice(0, 1)])];
+}
+
 const total = (manifest, key, field) =>
-  ["emulator", "platformTools", "image"].reduce(
+  androidComponents.reduce(
     (sum, name) => sum + (manifest[name]?.archives?.[key]?.[field] || 0),
     0,
   );
@@ -147,7 +190,7 @@ export function downloadBytes(manifest, key) {
   return total(manifest, key, "size");
 }
 
-/** The bytes the three unpacked components take on disk on platform `key`. */
+/** The bytes the installed components take on disk on platform `key`. */
 export function diskBytes(manifest, key) {
   return total(manifest, key, "expandedBytes");
 }

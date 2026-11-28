@@ -85,7 +85,7 @@ test("archives in a local folder are installed without the network, by their pin
     fs.rmSync(folder, { recursive: true, force: true });
   });
   // The archives as a download left them, named as in their URLs.
-  const archives = ["emulator", "platformTools", "image"].map(
+  const archives = ["emulator", "platformTools", "image", "scrcpy"].map(
     (name) => sdk.manifest[name].archives[sdk.key],
   );
   for (const archive of archives) {
@@ -160,7 +160,12 @@ test("the contract job has KVM, the emulator's libraries and the SDK cached by i
   assert.match(cache.with.path, /agentpier-android-contract\/devices\/sdk$/);
   assert.match(cache.with.key, /runner\.os.*runner\.arch.*steps\.sdk\.outputs\.identity/);
   const identity = steps.find((step) => step.id === "sdk").run;
-  for (const pin of ["emulator.build", "platformTools.version", "image.id"])
+  for (const pin of [
+    "emulator.build",
+    "platformTools.version",
+    "image.id",
+    "scrcpy.version",
+  ])
     assert.ok(identity.includes(pin), pin);
   const assets = steps.find((step) => step.id === "assets");
   assert.match(assets.run, /android-device-assets\.mjs/);

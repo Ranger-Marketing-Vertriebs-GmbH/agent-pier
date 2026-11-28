@@ -30,6 +30,7 @@ export default function DeviceInstallDialog({ status, bytes, install, close }) {
         <li>{text.emulator(pinned.emulator)}</li>
         <li>{text.platformTools(pinned.platformTools)}</li>
         <li>{text.image(pinned.image.api, pinned.image.abi ?? pinned.image.tag)}</li>
+        {pinned.scrcpy && <li>{text.scrcpy(pinned.scrcpy)}</li>}
       </ul>
       <p>{text.terms}</p>
       <ul className="devices-dialog-list">

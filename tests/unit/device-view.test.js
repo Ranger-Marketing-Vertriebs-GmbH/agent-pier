@@ -10,6 +10,7 @@ import {
   createBlocked,
   deviceRowView,
   featureState,
+  helperMissing,
   installationView,
   readLimits,
   refusalText,
@@ -181,7 +182,7 @@ test("absent offers the installation and names its size", () => {
       {
         kind: "install",
         label: "Install …",
-        hint: "Downloads 2.2 GB from Google after you confirm.",
+        hint: "Downloads 2.2 GB from Google and GitHub after you confirm.",
         disabled: false,
       },
     ],
@@ -260,7 +261,7 @@ test("installed names the versions and offers the removal unless a device runs",
   assert.equal(shown.state, "Installed");
   assert.equal(
     shown.versions,
-    "Emulator 37.3.10, platform tools 37.0.3, system image android-36-google_apis-r7",
+    "Emulator 37.3.10, platform tools 37.0.3, system image android-36-google_apis-r7, scrcpy server 5.0.1",
   );
   assert.deepEqual(shown.actions, [
     {
@@ -306,6 +307,44 @@ test("a failed update shows beside the installation that stays in use", () => {
       ["install", "Update …"],
       ["remove", "Uninstall …"],
     ],
+  );
+});
+
+test("an installation without the scrcpy server offers it as an update and says what is missing", () => {
+  // What an earlier AgentPier version installed: everything a device needs.
+  const earlier = {
+    emulator: pinned.emulator,
+    platformTools: pinned.platformTools,
+    images: [pinned.image.id],
+  };
+  for (const components of [earlier, { ...earlier, scrcpy: null }]) {
+    const status = installed({ installed: components });
+    assert.equal(helperMissing(status), true);
+    const shown = installationView(status, bytes);
+    assert.equal(shown.state, "Installed");
+    assert.equal(shown.tone, "warn");
+    assert.match(shown.versions, /scrcpy server not installed$/);
+    assert.match(shown.note, /^The scrcpy server is not installed yet\./);
+    assert.match(shown.note, /pictures instead of video/);
+    assert.match(shown.note, /only plain ASCII text can be typed/);
+    assert.deepEqual(
+      shown.actions.map(({ kind, label }) => [kind, label]),
+      [
+        ["install", "Update …"],
+        ["remove", "Uninstall …"],
+      ],
+    );
+  }
+  assert.equal(helperMissing(installed()), false);
+  assert.equal(helperMissing(installation()), false);
+  // A status of a server that pins no helper has none to miss.
+  const { scrcpy: _none, ...without } = pinned;
+  assert.equal(helperMissing(installed({ pinned: without, installed: earlier })), false);
+  // Older device components as well: the general note covers both.
+  assert.match(
+    installationView(installed({ installed: { ...earlier, emulator: "36.1.9" } }), bytes)
+      .note,
+    /newer components/,
   );
 });
 

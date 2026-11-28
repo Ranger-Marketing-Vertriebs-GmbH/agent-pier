@@ -13,9 +13,9 @@ export const devicesCopy = {
   },
   installation: {
     group: "Installation",
-    label: "Android Emulator, platform tools and system image",
+    label: "Android Emulator, platform tools, system image and scrcpy server",
     description: (download, disk) =>
-      `Downloaded from Google into AgentPier's data directory: ${download} to download, ${disk} on disk. Nothing is installed outside it, and your own Android setup stays untouched.`,
+      `Downloaded from Google and GitHub into AgentPier's data directory: ${download} to download, ${disk} on disk. Nothing is installed outside it, and your own Android setup stays untouched.`,
     states: {
       absent: "Not installed",
       downloading: "Downloading",
@@ -30,6 +30,7 @@ export const devicesCopy = {
       platformTools: "platform tools",
       emulator: "emulator",
       image: "system image",
+      scrcpy: "scrcpy server",
     },
     downloading: (component, received, total) =>
       `Downloading the ${component}: ${received} of ${total}`,
@@ -39,17 +40,20 @@ export const devicesCopy = {
     removing: "Deleting the devices and the Android components",
     updating:
       "A newer version is being installed. Devices cannot start until it is done.",
-    versions: (emulator, platformTools, image) =>
-      `Emulator ${emulator}, platform tools ${platformTools}, system image ${image}`,
+    versions: (emulator, platformTools, image, scrcpy) =>
+      `Emulator ${emulator}, platform tools ${platformTools}, system image ${image}, scrcpy server ${scrcpy}`,
     versionUnknown: "not installed",
     updateFailed: (reason) =>
       `The update to the current versions failed, and the installed versions stay in use. ${reason}`,
     updatePending:
       "This AgentPier version uses newer components. Update them here, or they update at the next start of AgentPier while no device is running.",
+    helperPending:
+      "The scrcpy server is not installed yet. Until then a device's view shows pictures instead of video, and only plain ASCII text can be typed on a device. Update here, or it is installed at the next start of AgentPier while no device is running.",
     requested:
       "The installation was requested by the installer and starts with the next start of AgentPier. You can also start it here.",
     install: "Install …",
-    installHint: (download) => `Downloads ${download} from Google after you confirm.`,
+    installHint: (download) =>
+      `Downloads ${download} from Google and GitHub after you confirm.`,
     retry: "Try again …",
     retryHint: "Continues the download where it stopped.",
     update: "Update …",
@@ -64,14 +68,16 @@ export const devicesCopy = {
   installDialog: {
     title: "Install Android devices?",
     body: (download, disk, host) =>
-      `AgentPier downloads three components from ${host} into its data directory: ${download} to download, ${disk} on disk. A started download continues after an interruption.`,
+      `AgentPier downloads four components from ${host} into its data directory: ${download} to download, ${disk} on disk. A started download continues after an interruption.`,
     componentsLabel: "What is downloaded",
     emulator: (version) => `Android Emulator ${version}`,
     platformTools: (version) => `Android SDK Platform-Tools ${version} (adb)`,
     image: (api, abi) =>
       `Google APIs system image for Android API ${api} (${abi}), without the Play Store`,
+    scrcpy: (version) =>
+      `scrcpy server ${version} (Genymobile, from GitHub): runs on a device for the video view and for typing any text`,
     terms:
-      "Google provides these components under its own terms. By installing you accept them:",
+      "Google provides the Android components under its own terms, Genymobile the scrcpy server under the Apache License 2.0. By installing you accept them:",
     notRedistributed:
       "AgentPier passes none of these files on. Each further device needs about 4 GB on disk.",
     confirm: "Accept and install",

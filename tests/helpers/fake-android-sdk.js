@@ -15,8 +15,10 @@ import {
 
 /*
  * A fake Android SDK for tests: archives whose `emulator` and `adb` are launchers
- * for tests/fixtures/fake-emulator.mjs and fake-adb.mjs, a manifest pinned to those
- * archives, and a download host that serves them. Nothing here starts a real
+ * for tests/fixtures/fake-emulator.mjs and fake-adb.mjs, a file that stands for
+ * scrcpy's server (`fake-scrcpy-server <version>`, which the fake device runs as
+ * tests/fixtures/fake-scrcpy-server.mjs), a manifest pinned to them, and a download
+ * host that serves them. Nothing here starts a real
  * emulator or adb, reaches the network, or touches `~/.android` or port 5037.
  *
  * The fakes are Node scripts, so the executable of a running fake is the node
@@ -25,6 +27,7 @@ import {
  */
 const fixtures = fileURLToPath(new URL("../fixtures/", import.meta.url));
 const repository = "https://dl.google.com/android/repository/";
+const scrcpyReleases = "https://github.com/Genymobile/scrcpy/releases/download/";
 const hosts = {
   "linux-x64": { platform: "linux", arch: "x64", abi: "x86_64" },
   "darwin-arm64": { platform: "darwin", arch: "arm64", abi: "arm64-v8a" },
@@ -271,8 +274,9 @@ function downloadHost(served) {
  *
  * - `dataDir`, `paths` (devicePaths for `platform`), `host`, `key`, `state`
  * - `manifest`: the androidManifest shape, pinned to the fake archives
- * - `pin({ emulator, build, platformTools, image: { api, revision } })`: another
- *   manifest (a later release's pin), served by the same host
+ * - `pin({ emulator, build, platformTools, image: { api, revision }, scrcpy })`:
+ *   another manifest (a later release's pin; `scrcpy: null` for one without scrcpy's
+ *   server, as before it was pinned), served by the same host
  * - `fetchImpl`: the download host; `.requests`, `.failAfter(bytes, only)`,
  *   `.stall(only)`, `.stallAfter(bytes, only)`, `.corrupt(only)`,
  *   `.status(code, only)`, `.reset()`
@@ -302,6 +306,7 @@ export async function fakeAndroidSdk({ root, platform = "linux-x64" } = {}) {
     build = "16970787",
     platformTools = "37.0.3",
     image = {},
+    scrcpy = "5.0.1",
   } = {}) {
     const { api = 36, revision = 7 } = image;
     const id = `android-${api}-google_apis-r${revision}`;
@@ -408,6 +413,32 @@ export async function fakeAndroidSdk({ root, platform = "linux-x64" } = {}) {
         )),
         abi,
       };
+    }
+    // Null leaves the component out, as a manifest of an earlier release did.
+    if (scrcpy) {
+      const url = `${scrcpyReleases}v${scrcpy}/scrcpy-server-v${scrcpy}`;
+      const bytes = Buffer.from(`fake-scrcpy-server ${scrcpy}\n`);
+      served.set(url, bytes);
+      const file = { name: "scrcpy-server", content: bytes, mode: 0o600 };
+      contents.set(url, [file]);
+      const archive = {
+        url,
+        sha256: sha256(bytes),
+        size: bytes.length,
+        file: file.name,
+        files: 1,
+        expandedBytes: bytes.length,
+      };
+      manifest.scrcpy = {
+        version: scrcpy,
+        hosts: ["github.com", "release-assets.githubusercontent.com"],
+        archives: Object.fromEntries(Object.keys(hosts).map((key) => [key, archive])),
+      };
+      manifest.licences.push({
+        id: "scrcpy-apache-license",
+        name: "scrcpy server (Genymobile, Apache License 2.0)",
+        url: `https://github.com/Genymobile/scrcpy/blob/v${scrcpy}/LICENSE`,
+      });
     }
     made.set(manifest, { contents, platform });
     return manifest;
@@ -526,9 +557,14 @@ export async function fakeAndroidSdk({ root, platform = "linux-x64" } = {}) {
 /**
  * Puts the unpacked SDK of `manifest` (one made by fakeAndroidSdk or its `pin`) below
  * `dataDir` with its receipts, as a finished installation leaves it, without a
- * download. `platform` defaults to the fake SDK's own.
+ * download. `platform` defaults to the fake SDK's own; `scrcpy: false` leaves
+ * scrcpy's server out, as an installation made before it was pinned.
  */
-export async function installFakeSdk(dataDir, manifest, { platform } = {}) {
+export async function installFakeSdk(
+  dataDir,
+  manifest,
+  { platform, scrcpy = true } = {},
+) {
   const known = made.get(manifest);
   if (!known) throw Error("installFakeSdk needs a manifest made by fakeAndroidSdk.");
   const key = platform || known.platform;
@@ -538,6 +574,9 @@ export async function installFakeSdk(dataDir, manifest, { platform } = {}) {
     ["platformTools", paths.platformTools, manifest.platformTools.version],
     ["emulator", paths.emulator, manifest.emulator.version],
     ["image", paths.image(), manifest.image.id],
+    ...(scrcpy && manifest.scrcpy
+      ? [["scrcpy", paths.scrcpy, manifest.scrcpy.version]]
+      : []),
   ]) {
     const archive = manifest[name].archives[key];
     fs.rmSync(directory, { recursive: true, force: true });

@@ -9,7 +9,8 @@ import { androidManifest, androidPlatform } from "./android-manifest.js";
  * Android setup of the user: not `~/.android`, not an SDK elsewhere, not adb's
  * default server port 5037.
  *
- *   devices/sdk/emulator, sdk/platform-tools, sdk/system-images/<image id>/<abi>
+ *   devices/sdk/emulator, sdk/platform-tools, sdk/system-images/<image id>/<abi>,
+ *   sdk/scrcpy/scrcpy-server (the helper that runs on a device, scrcpy-protocol.js)
  *   devices/avd/<device id>.ini and <device id>.avd/
  *   devices/home           HOME of the processes (adb keys, emulator state): adb
  *                          wrote ~/.android/adbkey although ANDROID_USER_HOME was
@@ -41,6 +42,7 @@ export function devicePaths(dataDir, manifest = androidManifest, host = {}) {
   const emulator = path.join(sdk, "emulator");
   const platformTools = path.join(sdk, "platform-tools");
   const images = path.join(sdk, "system-images");
+  const scrcpy = path.join(sdk, "scrcpy");
   const run = path.join(root, "run");
   return {
     root,
@@ -50,6 +52,11 @@ export function devicePaths(dataDir, manifest = androidManifest, host = {}) {
     platformTools,
     adbBin: path.join(platformTools, "adb"),
     images,
+    scrcpy,
+    scrcpyServer: path.join(
+      scrcpy,
+      manifest.scrcpy?.archives?.[key]?.file ?? "scrcpy-server",
+    ),
     /** The folder of image `id` for `abi`: the pinned image of this host by default. */
     image: (
       id = manifest.image.id,

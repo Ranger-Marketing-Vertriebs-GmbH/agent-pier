@@ -57,12 +57,25 @@ export const refusalText = (error) =>
     ? codeText(error.code, error)
     : error?.message || copy.unknownCode("UNKNOWN");
 
+// The components a device needs differ from the ones this AgentPier version pins.
+const devicesOutdated = (status) =>
+  status.installed.emulator !== status.pinned.emulator ||
+  status.installed.platformTools !== status.pinned.platformTools ||
+  !status.installed.images?.includes(status.pinned.image.id);
+
+/**
+ * Whether the helper for video and for typing any text is pinned and not installed
+ * (an installation of an earlier AgentPier version, until its update): the view of
+ * a device then shows pictures, and typing takes plain ASCII only.
+ */
+export const helperMissing = (status) =>
+  !!status?.installed &&
+  !!status.pinned?.scrcpy &&
+  status.installed.scrcpy !== status.pinned.scrcpy;
+
 // The installed components differ from the ones this AgentPier version pins.
 const outdated = (status) =>
-  !!status.installed &&
-  (status.installed.emulator !== status.pinned.emulator ||
-    status.installed.platformTools !== status.pinned.platformTools ||
-    !status.installed.images?.includes(status.pinned.image.id));
+  !!status.installed && (devicesOutdated(status) || helperMissing(status));
 
 /** Whether the system image a reset or a new device needs is installed. */
 export const pinnedImageInstalled = (status) =>
@@ -117,6 +130,7 @@ export function installationView(status, bytes, { running = 0 } = {}) {
           installed.emulator ?? text.versionUnknown,
           installed.platformTools ?? text.versionUnknown,
           installed.images?.length ? installed.images.join(", ") : text.versionUnknown,
+          installed.scrcpy ?? text.versionUnknown,
         )
       : "",
     note: "",
@@ -149,7 +163,13 @@ export function installationView(status, bytes, { running = 0 } = {}) {
       tone: failed || stale ? "warn" : "ok",
       // A failed update leaves the earlier installation in use: said beside it.
       alert: failed ? text.updateFailed(failed) : "",
-      note: !failed && stale ? text.updatePending : "",
+      // Only the helper is missing: said in terms of what the owner sees until then.
+      note:
+        failed || !stale
+          ? ""
+          : devicesOutdated(status)
+            ? text.updatePending
+            : text.helperPending,
       actions: [
         ...(failed
           ? [retry]

@@ -6,14 +6,15 @@
 export const pinned = {
   emulator: "37.3.10",
   platformTools: "37.0.3",
+  scrcpy: "5.0.1",
   image: {
     id: "android-36-google_apis-r7",
     api: 36,
     tag: "google_apis",
     abi: "arm64-v8a",
   },
-  downloadBytes: 2309918652,
-  diskBytes: 5939857260,
+  downloadBytes: 2310652582,
+  diskBytes: 5940591190,
 };
 export const licences = [
   {
@@ -25,6 +26,11 @@ export const licences = [
     id: "android-sdk-arm-dbt-license",
     name: "Android SDK licence with additional terms of Arm Limited",
     url: "https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-5.xml",
+  },
+  {
+    id: "scrcpy-apache-license",
+    name: "scrcpy server (Genymobile, Apache License 2.0)",
+    url: "https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE",
   },
 ];
 
@@ -40,7 +46,7 @@ export const installation = (patch = {}) => ({
   terms: { accepted: false, acceptedAt: null, by: null },
   pinned,
   installed: null,
-  sources: ["dl.google.com"],
+  sources: ["dl.google.com", "github.com"],
   licences,
   ...patch,
 });
@@ -53,6 +59,7 @@ export const installed = (patch = {}) =>
     installed: {
       emulator: pinned.emulator,
       platformTools: pinned.platformTools,
+      scrcpy: pinned.scrcpy,
       images: [pinned.image.id],
     },
     ...patch,

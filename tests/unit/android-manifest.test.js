@@ -6,10 +6,13 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import yazl from "yazl";
 import {
+  androidComponents,
   androidManifest,
   androidPlatform,
   diskBytes,
   downloadBytes,
+  downloadSources,
+  licencesFor,
 } from "../../server/features/devices/android-manifest.js";
 import {
   manifestEntry,
@@ -17,6 +20,7 @@ import {
   pick,
   pinnedArchives,
   refreshAndroidManifest,
+  scrcpyEntry,
 } from "../../scripts/refresh-android-manifest.mjs";
 
 // The pinned Android components (android-manifest.js) and the pure part of the
@@ -85,9 +89,41 @@ test("only macOS arm64 and Linux x64 have a platform key", () => {
   assert.equal(androidPlatform("win32", "x64"), null);
 });
 
-test("download and disk sizes are the sums over the three components", () => {
+test("scrcpy's server is one pinned file from GitHub, the same on every host", () => {
+  const { scrcpy } = androidManifest;
+  assert.equal(scrcpy.version, "5.0.1");
+  // GitHub redirects a release asset to its storage host.
+  assert.deepEqual(scrcpy.hosts, ["github.com", "release-assets.githubusercontent.com"]);
+  assert.deepEqual(Object.keys(scrcpy.archives).sort(), keys);
+  for (const key of keys)
+    assert.deepEqual(scrcpy.archives[key], {
+      url: "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1",
+      sha256: "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
+      size: 733930,
+      file: "scrcpy-server",
+      files: 1,
+      expandedBytes: 733930,
+    });
+  // The owner is told the host they know, not where it redirects to.
+  assert.deepEqual(downloadSources(androidManifest), ["dl.google.com", "github.com"]);
+  assert.deepEqual(downloadSources({ hosts: ["dl.google.com"] }), ["dl.google.com"]);
+  assert.deepEqual(androidComponents, ["platformTools", "emulator", "image", "scrcpy"]);
+  // Its licence is shown on every host.
+  for (const key of keys)
+    assert.ok(
+      licencesFor(androidManifest, key).some(
+        (licence) =>
+          licence.id === "scrcpy-apache-license" &&
+          licence.url === "https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE",
+      ),
+    );
+});
+
+test("download and disk sizes are the sums over the components", () => {
   for (const key of keys) {
-    const archives = components.map((name) => androidManifest[name].archives[key]);
+    const archives = [...components, "scrcpy"].map(
+      (name) => androidManifest[name].archives[key],
+    );
     assert.equal(
       downloadBytes(androidManifest, key),
       archives.reduce((sum, archive) => sum + archive.size, 0),
@@ -328,10 +364,19 @@ test("the refresh takes archives from a local folder and downloads the others", 
   const local = path.join(directory, "zips");
   fs.mkdirSync(local);
   fs.writeFileSync(path.join(local, "x86_64-36_r07.zip"), archives["x86_64-36_r07.zip"]);
+  // scrcpy's server comes from its GitHub release, with the release's own digests.
+  const server = Buffer.from("scrcpy server bytes");
+  const sums =
+    `${digest("sha256", server)}  scrcpy-server-v5.0.1\n` +
+    `${"0".repeat(64)}  scrcpy-linux-x86_64-v5.0.1.tar.gz\n`;
+  const release = { "scrcpy-server-v5.0.1": server, "SHA256SUMS.txt": sums };
   const requests = [];
-  const fetchImpl = async (url) => {
+  const redirects = [];
+  const fetchImpl = async (url, { redirect } = {}) => {
     requests.push(url);
-    return new Response(archives[path.basename(url)], { status: 200 });
+    redirects.push(redirect);
+    const name = path.basename(url);
+    return new Response(archives[name] ?? release[name], { status: 200 });
   };
   const result = await refreshAndroidManifest({
     archives: local,
@@ -342,7 +387,32 @@ test("the refresh takes archives from a local folder and downloads the others", 
   assert.deepEqual(requests, [
     "https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip",
     "https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip",
+    "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1",
+    "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/SHA256SUMS.txt",
   ]);
+  // Google serves its archives where they are named; GitHub redirects to its storage.
+  assert.deepEqual(redirects, ["error", "error", "follow", "follow"]);
+  assert.deepEqual(result.scrcpy, {
+    url: "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1",
+    sha256: digest("sha256", server),
+    size: server.length,
+    file: "scrcpy-server",
+    files: 1,
+    expandedBytes: server.length,
+  });
+  // A file that is not the one the release names is refused.
+  const file = path.join(directory, "other-server");
+  fs.writeFileSync(file, "another file");
+  const url =
+    "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1";
+  await assert.rejects(
+    scrcpyEntry(file, { url, sums }),
+    /SHA256SUMS\.txt names .* Nothing is printed/,
+  );
+  await assert.rejects(
+    scrcpyEntry(file, { url, sums: "" }),
+    /names no such file\. Nothing is printed/,
+  );
   assert.deepEqual(result.image["linux-x64"], {
     url: "https://dl.google.com/android/repository/sys-img/google_apis/x86_64-36_r07.zip",
     sha256: digest("sha256", archives["x86_64-36_r07.zip"]),
