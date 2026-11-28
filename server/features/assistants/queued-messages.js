@@ -143,7 +143,11 @@ export class QueuedMessages {
     const stamp = new Date(this.now()).toISOString();
     this.db
       .prepare(
-        `INSERT INTO queued_messages VALUES (?,?,?,?,?,'waiting',NULL,?,?,?,NULL,0,?)
+        // By name: a table that a newer build gave further columns still takes it.
+        `INSERT INTO queued_messages (conversation_id, client_key, text, team_allowed,
+          attachments, state, error, created_at, updated_at, last_append,
+          deliverable_since, retrying, origin)
+        VALUES (?,?,?,?,?,'waiting',NULL,?,?,?,NULL,0,?)
         ON CONFLICT(conversation_id) DO UPDATE SET client_key=excluded.client_key,
           text=excluded.text, team_allowed=excluded.team_allowed,
           attachments=excluded.attachments, state='waiting', error=NULL,
