@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { WebSocket } from "ws";
 import { fakeDevice } from "../fixtures/fake-android-device.mjs";
 import { devicesApp } from "../helpers/devices-app.js";
@@ -16,7 +17,7 @@ const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /**
  * Opens the stream of device `id` and records what arrives: `states`, `frames`
- * (`{ header, image }`), `errors`; `until(check)` waits for something recorded,
+ * (`{ header, image }`), `video` (the messages of device-video-stream.js), `errors`; `until(check)` waits for something recorded,
  * `closed` resolves with the close code, `refused` with the status of a refused
  * upgrade.
  */
@@ -25,10 +26,12 @@ function openStream(f, id, { cookie = f.cookie, origin = f.url } = {}) {
     origin,
     headers: cookie ? { cookie } : {},
   });
-  const seen = { states: [], frames: [], errors: [] };
+  const seen = { states: [], frames: [], errors: [], video: [] };
   ws.on("message", (data, binary) => {
     if (binary) {
       const bytes = Buffer.from(data);
+      // Video starts with its kind; a picture with the 00 of its header's length.
+      if (bytes[0] !== 0) return void seen.video.push(bytes);
       const length = bytes.readUInt32BE(0);
       seen.frames.push({
         header: JSON.parse(bytes.subarray(4, 4 + length).toString()),
@@ -248,7 +251,7 @@ test(
     // Malformed, out of the screen or not typeable: refused by its code, nothing sent.
     stream.send({ type: "tap", x: 720, y: 1 });
     stream.send({ type: "key", key: "home; reboot" });
-    stream.send({ type: "text", text: "Grüße" });
+    stream.send({ type: "text", text: "bell \u0007" });
     await stream.until(() => stream.errors.length === 4, "three refusals");
     assert.deepEqual(
       stream.errors.slice(1).map((error) => error.code),
@@ -504,5 +507,148 @@ test(
     };
     assert.equal(await openStream(f, device.id).closed, 1011);
     live.subscribe = subscribe;
+  },
+);
+
+test(
+  "a view that asks for video gets it, operates the device with live touches and types any text",
+  { timeout },
+  async (t) => {
+    const a = await app(t);
+    const { f, device, phone, fake } = a;
+    await a.start();
+    const kinds = (stream) => stream.video.map((bytes) => bytes[0]);
+    const helpers = () =>
+      fake
+        .calls()
+        .filter((call) => call.argv.some((word) => word.includes("scrcpy.Server")));
+    // A view that does not ask is shown pictures and starts no helper.
+    const plain = openStream(f, device.id);
+    await plain.until(() => plain.frames.length > 0, "a picture");
+    assert.equal(helpers().length, 0);
+    const stream = openStream(f, device.id);
+    await stream.until(() => stream.states.length > 0, "the first state");
+    stream.send({ type: "video", wanted: true });
+    // The session's size, the config packet and a key frame, in that order.
+    await stream.until(() => stream.video.length >= 3, "the first key frame");
+    assert.deepEqual(kinds(stream).slice(0, 3), [1, 2, 3]);
+    assert.deepEqual(
+      [stream.video[0].readUInt32BE(1), stream.video[0].readUInt32BE(5)],
+      [720, 1600],
+    );
+    assert.deepEqual(stream.state().screen, { width: 720, height: 1600 });
+    assert.equal(helpers().length, 1);
+    assert.equal(plain.video.length, 0);
+    // A second view joins the same session and starts at a key frame of its own.
+    const second = openStream(f, device.id);
+    await second.until(() => second.states.length > 0, "the second view's state");
+    second.send({ type: "video", wanted: true });
+    await second.until(() => kinds(second).includes(3), "the joiner's key frame");
+    assert.equal(
+      kinds(second).indexOf(4) < 0 || kinds(second).indexOf(3) < kinds(second).indexOf(4),
+      true,
+    );
+    assert.equal(helpers().length, 1);
+
+    // A touch needs the lease.
+    stream.send({ type: "touch", action: "down", x: 360, y: 1200 });
+    await stream.until(() => stream.errors.length === 1, "the refusal");
+    assert.equal(stream.errors[0].code, "DEVICE_NOT_HOLDER");
+    assert.deepEqual(phone.read().events, []);
+    stream.send({ type: "take" });
+    await stream.until(() => stream.state().control.mine, "the lease");
+    // A drag is a finger that goes down, moves and lifts, as it happens.
+    stream.send({ type: "touch", action: "down", x: 360, y: 1200 });
+    stream.send({ type: "touch", action: "move", x: 360, y: 900 });
+    stream.send({ type: "touch", action: "move", x: 360, y: 500 });
+    stream.send({ type: "touch", action: "up", x: 360, y: 500 });
+    stream.send({ type: "key", key: "back" });
+    await stream.until(() => phone.read().events.length === 5, "the gesture and the key");
+    assert.deepEqual(phone.read().events, [
+      "control touch down 360 1200",
+      "control touch move 360 900",
+      "control touch move 360 500",
+      "control touch up 360 500",
+      "control key 4",
+    ]);
+    // What it changed came as video, to both views.
+    const before = second.video.length;
+    await second.until(() => second.video.length > before || before > 4, "frames");
+    // The text field types any text, through the session's control socket.
+    const text = 'Grüße aus Köln – 你好 😀 "quotes" ñ';
+    stream.send({ type: "text", text });
+    await stream.until(() => phone.read().typed === text, "the typed text");
+    await stream.until(() => phone.read().clipboard === "", "the clipboard set back");
+    assert.equal(helpers().length, 1);
+    // Outside the video's screen: refused, nothing sent.
+    stream.send({ type: "touch", action: "down", x: 720, y: 1 });
+    await stream.until(() => stream.errors.length === 2, "the refusal");
+    assert.equal(stream.errors[1].code, "DEVICE_INPUT_INVALID");
+    // More moves than a finger makes are dropped without a word; the gesture
+    // still ends.
+    stream.send({ type: "touch", action: "down", x: 10, y: 10 });
+    for (let n = 0; n < 400; n++)
+      stream.send({ type: "touch", action: "move", x: 10 + (n % 300), y: 10 });
+    stream.send({ type: "touch", action: "up", x: 20, y: 10 });
+    await stream.until(
+      () => phone.read().events.at(-1) === "control touch up 20 10",
+      "the gesture's end",
+    );
+    const moves = phone.read().events.filter((event) => /move \d+ 10$/.test(event));
+    assert.ok(moves.length >= 30 && moves.length < 400, String(moves.length));
+    assert.equal(stream.errors.length, 2);
+
+    // A decoder that failed asks for pictures again; the last video view ends the
+    // helper.
+    second.send({ type: "video", wanted: false });
+    await second.until(() => second.frames.length > 0, "a picture for the second view");
+    stream.ws.close();
+    await stream.closed;
+    const alive = (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await waitUntil(() => helpers().every((call) => !alive(call.pid)), {
+      describe: "the helper's end",
+    });
+    for (const view of [plain, second]) {
+      view.ws.close();
+      await view.closed;
+    }
+  },
+);
+
+test(
+  "an installation without the helper shows pictures to a view that asks for video",
+  { timeout },
+  async (t) => {
+    const a = await app(t);
+    const { f, device, fake } = a;
+    // What an earlier AgentPier version installed.
+    fs.rmSync(a.f.application.androidSdk.paths.scrcpy, { recursive: true, force: true });
+    await a.start();
+    const stream = openStream(f, device.id);
+    await stream.until(() => stream.states.length > 0, "the first state");
+    stream.send({ type: "video", wanted: true });
+    await stream.until(() => stream.frames.length > 0, "a picture");
+    assert.equal(stream.video.length, 0);
+    stream.send({ type: "take" });
+    await stream.until(() => stream.state().control.mine, "the lease");
+    // Typing is ASCII only, and says what to do about it.
+    stream.send({ type: "text", text: "Grüße" });
+    await stream.until(() => stream.errors.length === 1, "the refusal");
+    assert.equal(stream.errors[0].code, "DEVICE_TEXT_COMPONENT_MISSING");
+    stream.send({ type: "text", text: "plain" });
+    await stream.until(() => a.phone.read().typed === "plain", "the ASCII text");
+    assert.equal(
+      fake.calls().some((call) => call.argv.some((word) => word.includes("scrcpy"))),
+      false,
+    );
+    stream.ws.close();
+    await stream.closed;
   },
 );

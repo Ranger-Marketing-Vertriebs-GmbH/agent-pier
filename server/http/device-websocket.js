@@ -9,6 +9,15 @@ import { devicePath, upgradeTarget } from "./socket-access.js";
 
 // Frames are dropped, never queued, for a view that cannot keep up.
 const backlog = 8 * 1024 * 1024;
+// Video packets likewise, at a much smaller backlog: about two seconds of the
+// video at its 4 Mbit/s. A view that lost a packet starts anew at a key frame
+// (features/devices/device-video-stream.js).
+const videoBacklog = 1024 * 1024;
+// The moves of a live gesture: the page sends at most one per animation frame, and
+// more than this is dropped without a word (a move is superseded by the next). A
+// finger that goes down or up is an input like any other and counts below.
+const moveBurst = 60,
+  moveRate = 120;
 // Owner input: a short burst, then this many messages a second. Each one is a
 // command on the device's queue (the bare adb command of a tap takes 20 to 40 ms;
 // through the queue a tap was measured at 118 ms, 30 characters of text at 182 ms
@@ -72,14 +81,24 @@ export function personalDeviceState(state, holder) {
  *
  *   { type: "state", state }      the snapshot of device-live-view.js with `control`
  *                                 as `{ held, mine, warning, expiresAt }`
- *   <binary>                      a frame: 4 bytes header length, the JSON header
+ *   <binary>, first byte 00       a picture: 4 bytes header length, the JSON header
  *                                 `{ seq, width, height, mimeType }`, the image
+ *   <binary>, first byte 01 to 04 video, to a view that asked for it: the session's
+ *                                 size, the config packet, a key frame or a delta
+ *                                 frame (device-video-stream.js has the layout)
  *   { type: "error", code, detail? }   a refused command, by its DEVICE_* code
  *
  * The view sends small JSON text messages (at most 8 KiB each):
  *
  *   { type: "visible", visible }  its tab is shown or hidden; hidden, it gets no
  *                                 frames and is no viewer
+ *   { type: "video", wanted }     it can decode video and wants it instead of
+ *                                 pictures, or (false, after a decoder error)
+ *                                 pictures again; sent again with true, it starts
+ *                                 anew at a key frame. A view that never says so
+ *                                 gets pictures, as before video existed
+ *   { type: "touch", action, x, y }   the holder's finger on the video: "down",
+ *                                 "move" or "up" at a device pixel
  *   { type: "take", move? }       take the device over (`move`: from the owner's
  *                                 other login session)
  *   { type: "extend" }            keep the lease (the answer to its warning)
@@ -138,6 +157,16 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
       tokens -= 1;
       return true;
     };
+    let moves = moveBurst,
+      moved = Date.now();
+    const allowMove = () => {
+      const now = Date.now();
+      moves = Math.min(moveBurst, moves + ((now - moved) / 1000) * moveRate);
+      moved = now;
+      if (moves < 1) return false;
+      moves -= 1;
+      return true;
+    };
     const close = (why) => ws.close(DEVICE_CLOSE[why], why);
     const open = () => ws.readyState === WebSocket.OPEN;
     const send = (message) => open() && ws.send(JSON.stringify(message));
@@ -160,6 +189,11 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
             send({ type: "state", state: personalDeviceState(state, holder) }),
           frame: (bytes) => {
             if (open() && ws.bufferedAmount < backlog) ws.send(bytes, { binary: true });
+          },
+          video: (bytes) => {
+            if (!open() || ws.bufferedAmount >= videoBacklog) return false;
+            ws.send(bytes, { binary: true });
+            return true;
           },
           end: (reason) =>
             close(["gone", "hidden"].includes(reason) ? reason : "stopping"),
@@ -203,12 +237,21 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
       }
       const type = command?.type;
       try {
-        if (inputTypes.has(type)) {
-          // Too fast: refused, never queued.
-          if (!allowInput()) return refused({ code: "DEVICE_INPUT_DROPPED" });
+        if (type === "touch" && command.action === "move") {
+          if (allowMove()) await subscription.input(command);
+          return;
+        }
+        if (inputTypes.has(type) || type === "touch") {
+          // Too fast: refused, never queued. A gesture whose end was refused ends
+          // here, so no finger stays on the screen.
+          if (!allowInput()) {
+            if (type === "touch") subscription.lift();
+            return refused({ code: "DEVICE_INPUT_DROPPED" });
+          }
           return await subscription.input(command);
         }
         if (type === "visible") subscription.visible(command.visible === true);
+        else if (type === "video") subscription.video(command.wanted === true);
         else if (type === "take") subscription.take({ move: command.move === true });
         else if (type === "extend") subscription.extend();
         else if (type === "handBack") subscription.handBack();

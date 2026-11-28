@@ -138,6 +138,16 @@ try {
   stop(`emulator: ERROR: port ${consolePort} or ${adbPort} is in use (${error.code})`);
 }
 
+// A device without user data is new or was reset: nothing of an earlier device on
+// the same ports is on it (its files, what was typed, its clipboard and settings).
+if (!fs.existsSync(path.join(folder, "userdata-qemu.img"))) {
+  fs.rmSync(path.join(state, `device-emulator-${consolePort}.json`), { force: true });
+  fs.rmSync(path.join(state, `files-emulator-${consolePort}`), {
+    recursive: true,
+    force: true,
+  });
+  fs.rmSync(path.join(state, `scrcpy-emulator-${consolePort}.jsonl`), { force: true });
+}
 // What the real emulator leaves in the AVD folder and the home on a start; created
 // without an explicit mode, so the process umask decides who may read them.
 for (const name of ["hardware-qemu.ini", "userdata-qemu.img", "multiinstance.lock"])

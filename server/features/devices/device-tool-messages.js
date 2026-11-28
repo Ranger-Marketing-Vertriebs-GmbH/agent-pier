@@ -65,7 +65,11 @@ const sentences = (w) => ({
   DEVICE_DISK_SPACE:
     "There is too little free disk space on the host for another device.",
   DEVICE_INPUT_INVALID: "An argument is missing or malformed.",
-  DEVICE_TEXT_UNSUPPORTED: `Only printable ASCII characters (space to ~) can be typed in this version: no umlauts, accents, emoji, tabs or line breaks. Type the ASCII parts and press keys such as enter with ${w.key}.`,
+  DEVICE_TEXT_UNSUPPORTED: `This text cannot be typed: it contains control characters other than a line break and a tab (or half a surrogate pair). Remove them; press keys such as escape or delete with ${w.key}.`,
+  DEVICE_TEXT_COMPONENT_MISSING: `Text beyond printable ASCII (umlauts, accents, other scripts, emoji, line breaks, tabs) needs a component that is not installed on this host yet. Nothing was typed. Tell the owner to update the Android components in AgentPier under Settings › General › Android devices; until then type printable ASCII only and press enter with ${w.key}.`,
+  DEVICE_TEXT_TIMEOUT: `The device did not confirm the pasted text in time, so it may or may not have arrived. Look at the screen with ${w.ui} before you type it again.`,
+  DEVICE_HELPER_FAILED: `AgentPier's helper on the device did not start or stopped, so nothing was typed. Try again; if it keeps failing, stop the device and start it again.`,
+  DEVICE_HELPER_TIMEOUT: `AgentPier's helper on the device did not start in time, so nothing was typed. Try again.`,
   DEVICE_ELEMENT_STALE: `This element number is not from a current overview of this device: none was taken yet, the number is not in it, or the device was restarted or reset since. Call ${w.ui} again and use a number from its result.`,
   DEVICE_PATH_OUTSIDE: `The path on the host must lie inside ${w.folder}, and must not be a link out of it or a file with several names.`,
   DEVICE_PULL_SANDBOXED: `A sandboxed session cannot copy files from a device into its working folder: AgentPier runs outside the sandbox and cannot tell whether the sandbox lets this session write there. Read the content with ${w.shell} (cat) and write the file yourself.`,

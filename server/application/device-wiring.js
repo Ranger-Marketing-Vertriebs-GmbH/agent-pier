@@ -11,6 +11,8 @@ import { AndroidSdk } from "../features/devices/android-sdk.js";
 import { DeviceActions } from "../features/devices/device-actions.js";
 import { announceDeviceHandBack } from "../features/devices/device-hand-back.js";
 import { DeviceLiveView } from "../features/devices/device-live-view.js";
+import { DeviceScrcpy } from "../features/devices/device-scrcpy.js";
+import { DeviceTyping } from "../features/devices/device-typing.js";
 import { DeviceService } from "../features/devices/device-service.js";
 import { EmulatorSource } from "../features/devices/emulator-source.js";
 import {
@@ -176,14 +178,20 @@ export function createDevices(services) {
   // Who a device is assigned to is part of the device view.
   grants.onChange = () => devices.signal();
   agentGrants.onChange = () => devices.signal();
-  const actions = new DeviceActions({ devices, dataDir: config.dataDir });
+  // The helper on a device (scrcpy's server): the owner's video and typing through
+  // the clipboard share its sessions.
+  const scrcpy = new DeviceScrcpy({ devices, sdk });
+  const typing = new DeviceTyping({ devices, scrcpy });
+  const actions = new DeviceActions({ devices, dataDir: config.dataDir, typing });
   // The owner's view and takeover; who waited for a takeover hears of its end.
   const liveView = new DeviceLiveView({
     devices,
+    scrcpy,
+    typing,
     onHandBack: (event) => announceDeviceHandBack(services, event),
     ...view,
   });
-  return { devices, sdk, grants, agentGrants, actions, liveView };
+  return { devices, sdk, grants, agentGrants, actions, liveView, scrcpy };
 }
 
 /**
@@ -208,13 +216,14 @@ export async function startDevices({ devices, androidSdk: sdk }) {
 
 /**
  * Sets `services.devices`, `services.androidSdk`, `services.sessionDeviceGrants`,
- * `services.agentDeviceGrants`, `services.deviceActions` and
+ * `services.agentDeviceGrants`, `services.deviceActions`, `services.deviceScrcpy` and
  * `services.deviceLiveView`, mounts the routes and, once the server listens, runs
  * startDevices.
  */
 export function connectDevices(services, { mount, whenListening }) {
-  const { devices, sdk, grants, agentGrants, actions, liveView } =
+  const { devices, sdk, grants, agentGrants, actions, liveView, scrcpy } =
     createDevices(services);
+  services.deviceScrcpy = scrcpy;
   services.devices = devices;
   services.androidSdk = sdk;
   services.sessionDeviceGrants = grants;
@@ -252,6 +261,9 @@ export async function shutdownDevices(services) {
   } catch (error) {
     failed("close the Android device views")(error);
   }
+  // The helpers on the devices end before the devices do (bounded by their own
+  // kill, a second).
+  await services.deviceScrcpy?.close().catch(failed("end the device helpers"));
   await services.devices?.shutdown().catch(failed("stop the Android devices"));
   let timer;
   const bound = new Promise((resolve) => {

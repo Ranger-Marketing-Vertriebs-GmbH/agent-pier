@@ -1,6 +1,8 @@
 import { commandFailed } from "./device-input.js";
 import { ownerInput } from "./device-owner-input.js";
 import { refusal } from "./device-registry.js";
+import { MAX_OWNER_TEXT } from "./device-typing.js";
+import { KEYCODES } from "./scrcpy-protocol.js";
 
 // Without owner input for this long the device goes back to the agents and
 // sessions; a minute before, the owner is warned. A holder whose every view closed
@@ -25,7 +27,10 @@ const ownerCaller = Object.freeze({ kind: "owner" });
  * service's hold (DeviceService#hold), which refuses the calls of agents and
  * sessions meanwhile, ends the one that runs, and collects who asked for the
  * takeover or was refused during it. The owner's input goes through the device's
- * queue like every call, as the owner.
+ * queue like every call, as the owner; while the device's video runs
+ * (device-video-stream.js), touches and keys go over its control socket instead,
+ * beside the queue, so a drag is a live gesture. Either way an input needs the
+ * lease, renews it and counts as use of the device.
  *
  * The lease ends on hand-back ("owner"), after `leaseMs` without input ("timeout"),
  * when the holder's views stay closed for `graceMs` or its login ended ("left"),
@@ -47,6 +52,8 @@ export class DeviceTakeover {
     this.grace = null;
     this.renewedAt = 0;
     this.inputs = 0;
+    // The owner's finger on the video: `{ entry, x, y }` from down to up.
+    this.finger = null;
   }
   snapshot() {
     return this.holder
@@ -121,9 +128,43 @@ export class DeviceTakeover {
   release(reason) {
     this.handle?.release(reason);
   }
+  /**
+   * The finger leaves the screen where it is: a gesture never stays open when its
+   * view goes, the lease ends or the video stops. With `entry`, only that view's.
+   */
+  lift(entry = null) {
+    const finger = this.finger;
+    if (!finger || (entry && finger.entry !== entry)) return;
+    this.finger = null;
+    try {
+      this.stream.video.session?.touch("up", finger.x, finger.y);
+    } catch {
+      // The session ended, and the gesture with it.
+    }
+  }
+  // One touch of a live gesture, over the video session's control socket.
+  #touch({ action, x, y }, session, entry) {
+    const dropped = () => refusal("DEVICE_INPUT_DROPPED");
+    const mine = this.finger?.entry === entry;
+    // A move or a lift without a finger of this view down belongs to no gesture.
+    if (action !== "down" && !mine) return;
+    if (!session) throw dropped();
+    if (action === "down") this.lift();
+    try {
+      // Without a size yet the device would drop it.
+      if (!session.touch(action, x, y)) throw dropped();
+    } catch {
+      this.finger = null;
+      throw dropped();
+    }
+    this.finger = action === "up" ? null : { entry, x, y };
+    this.touch();
+    this.live.devices.ownerInput(this.stream.id);
+  }
   // The hold ended, whoever ended it.
   ended(reason, waiting) {
     const { timers } = this.live;
+    this.lift();
     this.holder = null;
     this.handle = null;
     this.warning = false;
@@ -151,24 +192,54 @@ export class DeviceTakeover {
     }
   }
   /**
-   * One input of the holder (device-owner-input.js), through the device's queue.
+   * One input of the holder (device-owner-input.js) from the view `entry`.
+   *
+   * - A touch goes over the video session's control socket at once
+   *   (DEVICE_INPUT_DROPPED while no video runs), and so does a key while a video
+   *   runs.
+   * - A text is typed as the tools type it (device-typing.js), through the
+   *   device's queue; a tap, a swipe and a key without video are one command on
+   *   that queue.
+   *
    * Throws DEVICE_NOT_HOLDER (403), DEVICE_INPUT_INVALID (400),
    * DEVICE_TEXT_UNSUPPORTED (400), DEVICE_INPUT_DROPPED while `maxInputs` of the
-   * owner's wait already, DEVICE_COMMAND_FAILED, and what the device service
-   * throws (DEVICE_NOT_RUNNING, DEVICE_ADB_TIMEOUT). An input whose turn comes
-   * after the lease ended or moved does not run.
+   * owner's wait already, DEVICE_COMMAND_FAILED, what typing throws, and what the
+   * device service throws (DEVICE_NOT_RUNNING, DEVICE_ADB_TIMEOUT). An input whose
+   * turn comes after the lease ended or moved does not run.
    */
-  async input(holder, command) {
+  async input(holder, command, entry = null) {
     this.require(holder);
-    const { shell, timeoutMs } = ownerInput(command, this.stream.screen);
+    const { devices, typing } = this.live;
+    const session = this.stream.video.session;
+    const input = ownerInput(command, session?.screen ?? this.stream.screen);
+    if (input.touch) return this.#touch(input.touch, session, entry);
+    if (input.key && session) {
+      try {
+        session.key(KEYCODES[input.key]);
+      } catch {
+        throw refusal("DEVICE_INPUT_DROPPED");
+      }
+      this.touch();
+      devices.ownerInput(this.stream.id);
+      return;
+    }
     if (this.inputs >= this.live.maxInputs) throw refusal("DEVICE_INPUT_DROPPED");
     this.touch();
     this.inputs++;
+    const caller = { ...ownerCaller, admit: () => this.require(holder) };
     try {
-      const answer = await this.live.devices.adb(this.stream.id, ["shell", shell], {
-        caller: { ...ownerCaller, admit: () => this.require(holder) },
+      if (input.text !== undefined) {
+        await typing.type(this.stream.id, input.text, {
+          caller,
+          start: false,
+          max: MAX_OWNER_TEXT,
+        });
+        return;
+      }
+      const answer = await devices.adb(this.stream.id, ["shell", input.shell], {
+        caller,
         start: false,
-        timeoutMs,
+        timeoutMs: input.timeoutMs,
         maxBytes: 16384,
       });
       if (answer.code !== 0) throw commandFailed(answer);

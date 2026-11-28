@@ -11,6 +11,14 @@
 //   adb -s emulator-<n> shell [-T] <command>
 //   adb -s emulator-<n> exec-out screencap -p | uiautomator dump /dev/tty
 //   adb -s emulator-<n> install -r <file> | push <file> <path>
+//   adb -s emulator-<n> shell CLASSPATH=… app_process / com.genymobile.scrcpy.Server …
+//                                                  runs fake-scrcpy-server.mjs until it ends
+//
+// The server also answers adb's own protocol on its port, as far as AgentPier uses
+// it: `host:transport:<serial>` and then `localabstract:scrcpy_<id>`, each a request
+// of four hex digits of length and the text, answered `OKAY` or `FAIL` with a
+// reason; afterwards the connection is the stream to the fake scrcpy server that
+// listens under that name (`FAIL closed` while none does).
 //
 // What a device answers to the calls of the device tools is fake-android-device.mjs.
 //
@@ -26,6 +34,7 @@ import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fakeDevice } from "./fake-android-device.mjs";
+import { fakeScrcpyServer } from "./fake-scrcpy-server.mjs";
 
 const state = process.env.FAKE_ANDROID_STATE;
 const argv = process.argv.slice(2);
@@ -112,9 +121,62 @@ const serverModes = ["server", "nodaemon", "fork-server"];
 if (serverModes.includes(command)) {
   const daemon = [command, ...rest].includes("fork-server");
   const file = path.join(state, `adb-server-${port}.json`);
+  const refuse = (socket, reason) =>
+    socket.end(`FAIL${reason.length.toString(16).padStart(4, "0")}${reason}`);
+  // adb's own protocol: requests of four hex digits of length and the text.
+  const smart = (socket, first) => {
+    let buffer = first,
+      transport = null,
+      piped = false;
+    const read = () => {
+      while (!piped && buffer.length >= 4) {
+        const length = parseInt(buffer.subarray(0, 4).toString("latin1"), 16);
+        if (!Number.isInteger(length)) return socket.destroy();
+        if (buffer.length < 4 + length) return;
+        const request = buffer.subarray(4, 4 + length).toString();
+        buffer = buffer.subarray(4 + length);
+        if (!transport) {
+          const serial = /^host:transport:(emulator-\d+)$/.exec(request)?.[1];
+          const running =
+            serial && alive(readJson(path.join(state, `${serial}.json`), {}).pid ?? -1);
+          if (!running) return refuse(socket, `device '${serial ?? ""}' not found`);
+          transport = serial;
+          socket.write("OKAY");
+          continue;
+        }
+        const name = /^localabstract:(scrcpy_[0-9a-f]{8})$/.exec(request)?.[1];
+        const target = name
+          ? readJson(path.join(state, `scrcpy-${transport}-${name}.json`), null)
+          : null;
+        if (!target) return refuse(socket, "closed");
+        piped = true;
+        socket.off("data", onData);
+        const stream = net.connect(target.port, "127.0.0.1");
+        stream.setNoDelay(true);
+        stream.once("connect", () => {
+          socket.write("OKAY");
+          if (buffer.length) stream.write(buffer);
+          socket.pipe(stream);
+          stream.pipe(socket);
+        });
+        stream.once("error", () => refuse(socket, "closed"));
+        socket.once("close", () => stream.destroy());
+        stream.once("close", () => socket.destroy());
+      }
+    };
+    const onData = (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      read();
+    };
+    socket.on("data", onData);
+    read();
+  };
   const server = net.createServer((socket) => {
+    socket.setNoDelay(true);
     socket.on("error", () => {});
-    socket.on("data", (chunk) => {
+    socket.once("data", (chunk) => {
+      if (/^[0-9a-f]{4}host:/.test(chunk.subarray(0, 9).toString("latin1")))
+        return smart(socket, chunk);
       const word = String(chunk).trim();
       if (word === "ping") socket.end(`fake-adb ${process.pid}\n`);
       else if (word === "kill") socket.end("OK\n", () => process.exit(0));
@@ -230,6 +292,22 @@ async function client() {
   const phone = fakeDevice(state, device.serial);
   // `-T` asks for no terminal; the fake has none anyway.
   if (command === "shell" && rest[0] === "-T") rest.shift();
+  // The helper on the device: it runs until its sockets close.
+  const helper =
+    command === "shell" && rest.length === 1
+      ? /^CLASSPATH=(\S+) app_process \/ com\.genymobile\.scrcpy\.Server (\S+) (.+)$/.exec(
+          rest[0],
+        )
+      : null;
+  if (helper)
+    await fakeScrcpyServer({
+      state,
+      serial: device.serial,
+      phone,
+      classpath: helper[1],
+      version: helper[2],
+      words: helper[3].split(" "),
+    });
   // The device tools hand `shell` one string; a scripted answer comes first.
   const answer =
     command === "shell"

@@ -233,7 +233,15 @@ export const devicesCopy = {
       "This assignment is not valid. A device in it may no longer exist; reload and try again.",
     DEVICE_INPUT_INVALID: "The call to the device had a missing or malformed argument.",
     DEVICE_TEXT_UNSUPPORTED:
-      "Only plain ASCII characters can be typed on a device in this version, no umlauts, accents or emoji.",
+      "This text cannot be typed: it contains control characters other than a line break or a tab.",
+    DEVICE_TEXT_COMPONENT_MISSING:
+      "Text beyond plain ASCII (umlauts, accents, emoji, line breaks) needs the scrcpy server, which is not installed yet. Update the Android components under Settings › General › Android devices. Plain ASCII can be typed meanwhile.",
+    DEVICE_TEXT_TIMEOUT:
+      "The device did not confirm the pasted text in time. It may or may not have arrived: look at the screen before you send it again.",
+    DEVICE_HELPER_FAILED:
+      "The helper on the device (the scrcpy server) did not start or stopped. Try again; if it keeps failing, stop the device and start it again.",
+    DEVICE_HELPER_TIMEOUT:
+      "The helper on the device (the scrcpy server) did not answer in time. Try again.",
     DEVICE_ELEMENT_STALE:
       "The element number came from an overview of the screen that is no longer current.",
     DEVICE_PATH_OUTSIDE:

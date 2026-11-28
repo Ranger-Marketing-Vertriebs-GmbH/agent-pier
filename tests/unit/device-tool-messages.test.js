@@ -54,7 +54,25 @@ test("every code a tool can answer has a sentence of its own", () => {
 });
 
 test("a sentence says what to do, and carries the detail of its refusal", () => {
-  assert.match(deviceToolMessage({ code: "DEVICE_TEXT_UNSUPPORTED" }), /printable ASCII/);
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_TEXT_UNSUPPORTED" }),
+    /control characters other than a line break and a tab/,
+  );
+  // The component is missing: who to tell, where, and what still works.
+  const missing = deviceToolMessage({ code: "DEVICE_TEXT_COMPONENT_MISSING" });
+  assert.match(missing, /Nothing was typed/);
+  assert.match(missing, /Settings › General › Android devices/);
+  assert.match(missing, /type printable ASCII only and press enter with device_key/);
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_TEXT_COMPONENT_MISSING" }, "agent"),
+    /agentpier_device \(action key\)/,
+  );
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_TEXT_TIMEOUT" }),
+    /may or may not have arrived\. Look at the screen with device_ui/,
+  );
+  for (const code of ["DEVICE_HELPER_FAILED", "DEVICE_HELPER_TIMEOUT"])
+    assert.match(deviceToolMessage({ code }), /nothing was typed/);
   assert.match(
     deviceToolMessage({ code: "DEVICE_ELEMENT_STALE" }),
     /Call device_ui again/,

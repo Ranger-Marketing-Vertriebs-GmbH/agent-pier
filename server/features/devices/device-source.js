@@ -21,10 +21,19 @@
  *   exec(record, args, options)-> Promise<{ stdout, stderr, code, truncated }>
  *                                 an adb command on the running device (the options
  *                                 of AdbClient#exec); DEVICE_NOT_RUNNING otherwise
+ *   spawnOn(record, args)      -> Promise<ChildProcess>    optional: an adb command that runs
+ *                                 until it is ended (stdout and stderr are pipes)
+ *   connect(record, service)   -> Promise<net.Socket>      optional: a stream to a socket
+ *                                 a program on the device listens on
+ *                                 (`localabstract:<name>`)
  *   ports(record)              -> number[]                 loopback ports of the running device
  *   diskBytes(record)          -> Promise<number>
  *   reclaim(records)           -> Promise<string[]>        ids whose leftover process was stopped
  *   close({ graceMs })         -> Promise<void>            stops every device; bounded
+ *
+ * The helper on a device (scrcpy-session.js: the owner's video, typing through the
+ * clipboard) needs `spawnOn` and `connect`. A source without them has devices whose
+ * view shows pictures and whose typing takes printable ASCII only.
  *
  * A source reports a device that ended by itself while it was running through
  * `source.onExit = (id, { code, signal }) => {}`. An exit that answers a `start`

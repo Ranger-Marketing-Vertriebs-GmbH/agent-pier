@@ -81,6 +81,13 @@ export function ownProcess({ pid, startTime }, sdk, identity = processIdentity) 
   }
 }
 
+/**
+ * One request to an adb server (its "smart socket" protocol): four hex digits of
+ * length, then the text.
+ */
+export const adbRequest = (text) =>
+  Buffer.from(`${Buffer.byteLength(text).toString(16).padStart(4, "0")}${text}`);
+
 export class AdbClient {
   /**
    * `paths` are devicePaths(); `port` is the private server port; `env` the
@@ -362,6 +369,90 @@ export class AdbClient {
     } finally {
       this.active--;
     }
+  }
+  /**
+   * Starts `adb -s <serial> <args>` as a child that runs until it is ended (the
+   * helper on a device, scrcpy-session.js) and resolves it; its stdout and stderr
+   * are pipes. It counts as a call under way until it exits, and a forced stop of
+   * the server kills it. Rejects with DEVICE_ADB_FAILED.
+   */
+  async spawnClient(serial, args) {
+    await this.#serial(async () => {
+      await this.#start();
+      this.active++;
+    });
+    let child;
+    try {
+      child = this.#spawn(["-s", serial, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    } catch {
+      this.active--;
+      throw deviceError("DEVICE_ADB_FAILED");
+    }
+    this.clients.add(child);
+    let counted = true;
+    const ended = () => {
+      if (!counted) return;
+      counted = false;
+      this.clients.delete(child);
+      this.active--;
+    };
+    child.once("error", ended);
+    child.once("close", ended);
+    return child;
+  }
+  /**
+   * A stream to `service` on device `serial` (`localabstract:<name>`, a socket a
+   * program on the device listens on), through the server's own protocol instead of
+   * `adb forward`: no further port listens on the host. Two requests, each answered
+   * `OKAY` or `FAIL` with a reason: `host:transport:<serial>`, then the service.
+   * Resolves the connected socket, paused, with whatever followed the last answer
+   * still to be read. Rejects with DEVICE_ADB_FAILED and the server's reason as
+   * `detail` ("closed" while nothing listens on that socket yet), and with
+   * DEVICE_ADB_TIMEOUT. The server is not started for it.
+   */
+  connect(serial, service, { timeoutMs = 5000 } = {}) {
+    return new Promise((resolve, reject) => {
+      if (!/^[\w.:-]{1,100}$/.test(serial) || !/^[\w.:-]{1,200}$/.test(service))
+        return reject(deviceError("DEVICE_ADB_FAILED"));
+      const socket = net.connect(this.port, "127.0.0.1");
+      socket.setNoDelay(true);
+      const requests = [`host:transport:${serial}`, service];
+      let received = Buffer.alloc(0);
+      const fail = (code, detail) => {
+        socket.destroy();
+        reject(deviceError(code, detail ? { detail } : {}));
+      };
+      const send = () => socket.write(adbRequest(requests.shift()));
+      const onData = (chunk) => {
+        received = Buffer.concat([received, chunk]);
+        while (received.length >= 4) {
+          const status = received.subarray(0, 4).toString("latin1");
+          if (status !== "OKAY") {
+            // `FAIL`, four hex digits of length, the reason.
+            const reason = status === "FAIL" ? received.subarray(8, 264).toString() : "";
+            return fail("DEVICE_ADB_FAILED", reason.replace(/[^ -~]/g, " ").trim());
+          }
+          received = received.subarray(4);
+          if (requests.length) send();
+          else {
+            socket.off("data", onData);
+            socket.off("error", onError);
+            socket.off("close", onClose);
+            socket.setTimeout(0);
+            socket.pause();
+            if (received.length) socket.unshift(received);
+            return resolve(socket);
+          }
+        }
+      };
+      const onError = () => fail("DEVICE_ADB_FAILED");
+      const onClose = () => fail("DEVICE_ADB_FAILED");
+      socket.setTimeout(timeoutMs, () => fail("DEVICE_ADB_TIMEOUT"));
+      socket.on("data", onData);
+      socket.once("error", onError);
+      socket.once("close", onClose);
+      socket.once("connect", send);
+    });
   }
   /** The devices the server lists: `[{ serial, state }]`. */
   async devices() {

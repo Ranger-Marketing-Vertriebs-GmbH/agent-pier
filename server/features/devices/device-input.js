@@ -42,9 +42,12 @@ export const KEYS = Object.freeze({
   search: "KEYCODE_SEARCH",
 });
 export const KEY_NAMES = Object.freeze(Object.keys(KEYS));
-/** How often one call may press a key, and how long a typed text may be. */
+/**
+ * How often one call may press a key, and how long a typed text may be (UTF-16
+ * units; device-typing.js decides how a text is typed).
+ */
 export const MAX_KEY_COUNT = 50;
-export const MAX_TEXT = 1000;
+export const MAX_TEXT = 10000;
 
 /** The shell command that presses key `name` `count` times. */
 export function keyCommand(name, count = 1) {
@@ -55,9 +58,11 @@ export function keyCommand(name, count = 1) {
 }
 
 /**
- * The shell command that types `value`. Only printable ASCII (space to `~`) can be
- * typed: `input text` sends key events, and the device's key map has none for other
- * characters (DEVICE_TEXT_UNSUPPORTED). `input text` reads `%s` as a space, so the
+ * The shell command that types `value` with the device's own keys. Only printable
+ * ASCII (space to `~`) can be typed this way: `input text` sends key events, and
+ * the device's key map has none for other characters (DEVICE_TEXT_UNSUPPORTED
+ * here; device-typing.js sends such a text through the clipboard instead and never
+ * asks for this command). `input text` reads `%s` as a space, so the
  * text is typed in pieces that never contain `%s`; everything else is literal once
  * it is one quoted word.
  */

@@ -9,9 +9,9 @@ import {
   scrollPoints,
   swipeCommand,
   tapCommand,
-  typeCommand,
 } from "./device-input.js";
 import { refusal } from "./device-registry.js";
+import { typingRoute } from "./device-typing.js";
 import { overview } from "./ui-overview.js";
 
 /*
@@ -29,7 +29,8 @@ import { overview } from "./ui-overview.js";
  *   tap         { device, element | x, y, longPress? }
  *   swipe       { device, scroll | x1, y1, x2, y2, durationMs? }
  *   key         { device, key, count? }         a name of KEYS
- *   type        { device, text }                printable ASCII only
+ *   type        { device, text }                any text (device-typing.js): ASCII as
+ *                                               keys, the rest through the clipboard
  *   request_takeover { device, reason? }        asks the owner to take the device over
  *
  * `device` is a device's id or its name.
@@ -198,8 +199,9 @@ export const screenActions = {
   },
   async type(input, call) {
     const { id } = call.device(input.device);
-    await command(call, id, typeCommand(input.text), { timeoutMs: 60000 });
-    return { typed: input.text.length };
+    // The text is checked before a stopped device is booted for it.
+    typingRoute(input.text);
+    return call.type(id, input.text);
   },
   // Nothing happens on the device: the request shows in the owner's views until
   // they take the device over, and the caller hears of the hand-back
