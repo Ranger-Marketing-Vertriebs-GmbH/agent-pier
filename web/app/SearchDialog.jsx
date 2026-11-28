@@ -38,7 +38,8 @@ export default function SearchDialog({
   const { runtimes } = useRuntimes(agentsEnabled);
   // A session's and an agent's Android devices are offered only while this host has
   // devices.
-  const devicesAvailable = Boolean(useAssignableDevices());
+  const devices = useAssignableDevices();
+  const devicesAvailable = Boolean(devices);
   const offeredKey = offered.join();
   const index = useMemo(
     () => [
@@ -51,6 +52,7 @@ export default function SearchDialog({
         offered: offeredKey ? offeredKey.split(",") : [],
         runtimes,
         devicesAvailable,
+        devices: devices ?? [],
       }),
       ...workspaceEntries(
         {
@@ -75,6 +77,7 @@ export default function SearchDialog({
       connections,
       agentsEnabled,
       devicesAvailable,
+      devices,
       sessionOpen,
       runOpen,
       offeredKey,

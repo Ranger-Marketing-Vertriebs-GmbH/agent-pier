@@ -1,0 +1,18 @@
+import { subpage } from "../../settings/settings-navigation.js";
+
+// Where a device's live view is opened from (docs/devices.md "Watch a device and take
+// it over"): the device list, ⌘K, the strip of an agent chat or a session, and the
+// take-over link an agent or a session writes into its chat.
+
+/** The device list (/settings/devices). */
+export const devicesRoute = () => subpage("devices");
+
+/**
+ * The route of device `id`'s live view (/settings/devices/<id>); `takeover` takes the
+ * device over once its picture is live (?takeover=1). It never starts a device.
+ */
+export const deviceViewRoute = (id, { takeover = false } = {}) => ({
+  ...subpage("devices"),
+  deviceId: id,
+  ...(takeover ? { takeover: true } : {}),
+});

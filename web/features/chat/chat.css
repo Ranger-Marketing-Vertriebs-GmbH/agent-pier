@@ -131,6 +131,11 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* A take-over link is a button, not underlined text (assistants/browser/
+   TakeoverLink.jsx, devices/view/DeviceTakeoverLink.jsx). */
+.message-content a.assistant-takeover-link {
+  text-decoration: none;
+}
 .message-content table {
   display: block;
   overflow: auto;

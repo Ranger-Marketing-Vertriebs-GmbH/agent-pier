@@ -698,6 +698,17 @@ test("Android devices and New device are the owner's; a user's search holds neit
     flat(searchEntries(withAgent, "android")).find((item) => item.group === "pages").id,
     "page:settings-devices",
   );
+  // A device's live view is one entry per device, opening its view.
+  const withDevice = buildSearchIndex({
+    agentsEnabled: false,
+    devicesAvailable: true,
+    devices: [{ id: "d-0000000000a1", name: "Shop Pixel" }],
+  });
+  const viewHit = flat(searchEntries(withDevice, "shop pixel")).find(
+    (item) => item.id === "device:d-0000000000a1:view",
+  );
+  assert.equal(viewHit.group, "pages");
+  assert.equal(routePath(viewHit.target.route), "/settings/devices/d-0000000000a1");
   // Devices are the owner's: users get 404 on the routes and no entry here.
   const users = buildUserSearchIndex({ agents: [{ id: "mine", name: "Mine" }] });
   for (const query of ["android", "new device", "Handy", "emulator"])

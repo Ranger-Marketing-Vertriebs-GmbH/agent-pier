@@ -229,6 +229,50 @@ export function assignmentText(assignments) {
   return more > 0 ? text.assignedMore(shown, more) : text.assigned(shown);
 }
 
+// How many recent users a line names.
+const namedUsers = 3;
+
+/**
+ * The agents and sessions that used a device recently (`recentUsers`, latest first),
+ * as names in one line: "agent Home, session Deploy", the first three. "" for none.
+ */
+export function userNames(users) {
+  const { list: text } = copy;
+  return (Array.isArray(users) ? users : [])
+    .filter((entry) => entry && (entry.name || entry.id))
+    .slice(0, namedUsers)
+    .map((entry) => {
+      const name = String(entry.name || entry.id);
+      return entry.kind === "agent"
+        ? text.assignedAgent(name)
+        : entry.kind === "session"
+          ? text.assignedSession(name)
+          : name;
+    })
+    .join(", ");
+}
+
+/**
+ * The devices of an agent's or a session's access (`agent.devices:<id>`,
+ * `session.devices:<id>`) that it works with right now: the ones it asks the owner to
+ * take over first, then the ones it used since AgentPier started, the latest first.
+ */
+export function devicesInUse(access) {
+  const used = (device) => (Number.isFinite(device.usedAt) ? device.usedAt : 0);
+  return (Array.isArray(access?.devices) ? access.devices : [])
+    .filter(
+      (device) =>
+        device &&
+        typeof device.id === "string" &&
+        (device.takeoverRequested === true || Number.isFinite(device.usedAt)),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.takeoverRequested === true) - Number(a.takeoverRequested === true) ||
+        used(b) - used(a),
+    );
+}
+
 function creatorText(creator) {
   const { list: text } = copy;
   const name = String(creator?.name || creator?.id || "");
@@ -248,7 +292,9 @@ function creatorText(creator) {
 /**
  * The view of one `device`: `{ tone, stateText, sub, details, note, alert, actions }`.
  * `details` are the lines under the name (creator, who it is assigned to, and for a
- * device that is not running its size on disk; `bytes(n)` formats the size) and `sub` the same in one line; `note` says what
+ * device that is not running its size on disk; `bytes(n)` formats the size; that the
+ * owner holds it and until when, `time(ms)` formats the moment; how many views are
+ * open; who used it recently) and `sub` the same in one line; `note` says what
  * an earlier system image means; `alert` is the failure in words. `actions` are
  * `{ kind: "start" | "stop" | "reset" | "delete", label, name, disabled, hint }`:
  * `name` labels the button for a screen reader, `hint` says why it is disabled. A
@@ -256,7 +302,10 @@ function creatorText(creator) {
  * it) offers the stop again instead of a start, which could not work.
  * `availability` is the view's, `installation` the installation status (or null).
  */
-export function deviceRowView(device, { availability, installation = null, bytes }) {
+export function deviceRowView(
+  device,
+  { availability, installation = null, bytes, time = null },
+) {
   const { list: text } = copy;
   const state = deviceStates.includes(device.state) ? device.state : "failed";
   const operation = Object.hasOwn(operations, device.operation ?? "")
@@ -266,6 +315,7 @@ export function deviceRowView(device, { availability, installation = null, bytes
     ? ""
     : codeText(availability?.reason || "DEVICE_UNAVAILABLE");
   const assigned = assignmentText(device.assignments);
+  const used = userNames(device.recentUsers);
   const details = [
     creatorText(device.creator),
     ...(assigned ? [assigned] : []),
@@ -274,8 +324,14 @@ export function deviceRowView(device, { availability, installation = null, bytes
     ...(Number.isFinite(device.diskBytes) && bytes && !slots.includes(state)
       ? [text.size(bytes(device.diskBytes))]
       : []),
-    ...(device.held ? [text.held] : []),
+    // Who holds it and until when (`hold`; `held` alone from a server without it).
+    ...(device.hold && Number.isFinite(device.hold.until) && time
+      ? [text.heldUntil(time(device.hold.until))]
+      : device.held || device.hold
+        ? [text.held]
+        : []),
     ...(device.viewers > 0 ? [text.viewers(device.viewers)] : []),
+    ...(used ? [text.recentUsers(used)] : []),
   ];
   // A reset moves the device to the pinned image, which must be installed for it.
   const earlierImage = device.image?.current === false;

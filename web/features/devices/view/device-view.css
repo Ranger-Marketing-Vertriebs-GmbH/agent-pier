@@ -1,0 +1,191 @@
+/* The owner's live view of a device (DeviceViewPage.jsx) and the takeover requests
+   (DeviceTakeoverRequests.jsx). Tokens only (docs/ui-guide.md). */
+.device-view {
+  /* The room everything but the picture takes: the picture gets the rest of the
+     window's height, so the whole device shows without scrolling. */
+  --device-view-chrome: 300px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.device-view.controlling {
+  --device-view-chrome: 400px;
+}
+.device-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.device-view-users {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+.device-view-note {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+}
+.device-view-takeover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-md);
+  background: var(--accent-faint);
+}
+.device-view-takeover p {
+  flex: 1 1 240px;
+  margin: 0;
+  line-height: 1.5;
+}
+.device-view-takeover.warning {
+  border-color: var(--warning);
+}
+.device-view-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+}
+/* The picture and, while the owner controls the device, its keys beside it: both
+   centred, and the picture gives way first when the window is narrow. */
+.device-view-stage {
+  display: grid;
+  grid-template-columns: minmax(0, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  justify-content: center;
+  align-items: start;
+  gap: var(--space-3);
+}
+.device-view-picture {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: max(240px, calc(100dvh - var(--device-view-chrome)));
+  /* A ring, not a border: the picture's box is the device's screen, pixel for pixel
+     (device-pointer.js maps positions through it). */
+  box-shadow: 0 0 0 1px var(--line);
+  border-radius: var(--radius-md);
+}
+.device-view-picture.controlling {
+  cursor: pointer;
+  /* A finger on the picture operates the device and never scrolls or zooms the page. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.device-view-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 240px;
+  width: min(100%, 420px);
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+.device-view-stage:has(.device-view-empty) {
+  grid-template-columns: minmax(0, 420px);
+}
+.device-view-empty p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.device-view-keys {
+  display: grid;
+  gap: var(--space-2);
+  width: 132px;
+}
+.device-view-keys .button {
+  width: 100%;
+  justify-content: center;
+}
+.device-view-text {
+  display: grid;
+  gap: var(--space-1);
+  width: min(100%, 560px);
+  margin-inline: auto;
+}
+.device-view-text-row {
+  display: flex;
+  gap: var(--space-2);
+}
+.device-view-text-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.device-view-text .field-description,
+.device-view > .field-description {
+  margin: 0;
+}
+.device-view > .field-description {
+  text-align: center;
+}
+.device-view-refusal {
+  margin: 0;
+  color: var(--error-text);
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+}
+/* Who asks the owner to take a device over, in the view and under a device's row. */
+.device-takeover-requests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--approval-line);
+  border-radius: var(--radius-md);
+  background: var(--approval-bg);
+}
+.device-takeover-requests ul {
+  flex: 1 1 240px;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.device-takeover-requests-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.device-takeover-requests > .error {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.device-row > .device-takeover-requests {
+  margin: 0 14px var(--space-3);
+}
+@media (max-width: 700px) {
+  .device-view {
+    --device-view-chrome: 330px;
+  }
+  .device-view.controlling {
+    --device-view-chrome: 420px;
+  }
+  .device-view-keys {
+    width: 104px;
+  }
+  .device-view-text-row input {
+    min-height: var(--touch-target);
+  }
+}

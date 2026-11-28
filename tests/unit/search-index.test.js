@@ -975,6 +975,42 @@ test("Android devices is found by the words people type and opens its page", () 
   assert.equal(pathOf(first("Android limits")), "/settings/devices");
 });
 
+test("each device's live view is found by the device's name, in both languages", () => {
+  const devices = [
+    { id: "d-0000000000a1", name: "Shop Pixel" },
+    { id: "d-0000000000b2", name: "Tablet" },
+  ];
+  const withDevices = buildSearchIndex({ agentsEnabled: false, devices });
+  const view = withDevices.find((entry) => entry.id === "device:d-0000000000a1:view");
+  assert.deepEqual(view.label, {
+    de: "Live-Ansicht von Shop Pixel",
+    en: "Live view of Shop Pixel",
+  });
+  assert.deepEqual(view.path, {
+    de: "Einstellungen › Allgemein › Android-Geräte › Shop Pixel › Live-Ansicht",
+    en: "Settings › General › Android devices › Shop Pixel › Live view",
+  });
+  assert.equal(pathOf(view), "/settings/devices/d-0000000000a1");
+  for (const query of ["shop pixel", "Live view shop", "Live-Ansicht Shop Pixel"]) {
+    const hit = searchEntries(withDevices, query)
+      .flatMap((group) => group.items)
+      .find((item) => item.group === "pages");
+    assert.equal(hit?.id, "device:d-0000000000a1:view", query);
+  }
+  // The page itself stays the first answer to its own name.
+  for (const query of ["android", "Android devices", "Android-Geräte"]) {
+    const hit = searchEntries(withDevices, query)
+      .flatMap((group) => group.items)
+      .find((item) => item.group === "pages");
+    assert.equal(hit?.id, "page:settings-devices", query);
+  }
+  // Without devices there is no such entry.
+  assert.equal(
+    index.some((entry) => entry.id.startsWith("device:")),
+    false,
+  );
+});
+
 test("New device is an action that opens the dialog on the devices page", () => {
   for (const query of ["New device", "Neues Gerät", "new android phone", "Neues Handy"]) {
     const action = results(query).find((item) => item.group === "actions");

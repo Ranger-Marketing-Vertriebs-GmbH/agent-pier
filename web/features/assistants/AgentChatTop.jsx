@@ -185,6 +185,8 @@ export default function AgentChatTop({
         output={strips.output}
         stick={strips.stick}
         conversationId={conversationId}
+        // Devices are the owner's own agents' (server deviceAgent).
+        agentId={assistant.userAccess ? null : assistant.id}
         member={member}
         navigate={navigate}
       />
