@@ -220,7 +220,7 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
               )}
             </div>
           )}
-          {mine && stream.image && <DeviceKeys input={send} />}
+          {mine && <DeviceKeys input={send} />}
         </div>
         {mine && <DeviceText input={send} />}
         {mine && <p className="field-description">{text.gestures}</p>}
