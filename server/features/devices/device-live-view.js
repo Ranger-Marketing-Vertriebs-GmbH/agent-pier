@@ -277,7 +277,13 @@ class DeviceStream {
     const device = this.device();
     return device && { id: device.id, name: device.name };
   }
-  status(device = this.device()) {
+  /**
+   * The view's status of the device. Without `device` it is read from what the
+   * device service knows in memory (DeviceService#status), which builds no view of
+   * the device: every frame asks several times. `device` is a view already built.
+   */
+  status(device) {
+    if (device === undefined) device = this.live.devices.status(this.id) ?? this.device();
     if (!device) return "gone";
     if (device.operation) return "busy";
     return device.state === "running" ? "live" : device.state;
