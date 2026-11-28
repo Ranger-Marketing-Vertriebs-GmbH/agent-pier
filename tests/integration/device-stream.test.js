@@ -306,12 +306,14 @@ test(
   { timeout },
   async (t) => {
     const { f, device } = await app(t);
+    // 4400: the view and the server do not speak the same protocol. Never the code
+    // of a login that ended (4401).
     for (const [message, code] of [
       [JSON.stringify({ type: "text", text: "x".repeat(9000) }), 1009],
-      [Buffer.from([1, 2, 3]), 1008],
-      ["not json", 1008],
-      [JSON.stringify({ type: "shell", command: "reboot" }), 1008],
-      [JSON.stringify({ type: "start" }), 1008],
+      [Buffer.from([1, 2, 3]), 4400],
+      ["not json", 4400],
+      [JSON.stringify({ type: "shell", command: "reboot" }), 4400],
+      [JSON.stringify({ type: "start" }), 4400],
     ]) {
       const stream = openStream(f, device.id);
       await stream.until(() => stream.states.length > 0, "the first state");
@@ -448,5 +450,59 @@ test(
     assert.deepEqual(uncaught, []);
     for (const view of views) view.ws.close();
     await Promise.all(views.map((view) => view.closed));
+  },
+);
+
+test(
+  "a login that ends closes its views as such and releases the device at once",
+  { timeout },
+  async (t) => {
+    // The default grace of 30 s: the release below is not the grace's.
+    const a = await app(t);
+    const { f, device, devices } = a;
+    await a.start();
+    devices.registerGrants("session", () => [{ deviceId: device.id, manage: false }]);
+    const handBacks = [];
+    f.application.deviceLiveView.onHandBack = (event) => handBacks.push(event);
+    const stream = openStream(f, device.id);
+    await stream.until(() => stream.states.length > 0, "the first state");
+    stream.send({ type: "take" });
+    await stream.until(() => stream.state().control.held, "the lease");
+    await assert.rejects(
+      devices.adb(device.id, ["shell", "id"], { caller: { kind: "session", id: "s1" } }),
+      { code: "DEVICE_HELD" },
+    );
+    assert.equal((await f.request("/auth/logout", { method: "POST" })).status, 204);
+    assert.equal(await stream.closed, 4401);
+    assert.equal(devices.device(device.id).held, false);
+    // Who waited hears that the device is free, as after any other end of the lease.
+    assert.deepEqual(
+      handBacks.map((event) => [event.reason, event.callers.map((caller) => caller.id)]),
+      [["left", ["s1"]]],
+    );
+  },
+);
+
+test(
+  "a device that went away between the upgrade and the view closes as deleted",
+  { timeout },
+  async (t) => {
+    const { f, device } = await app(t);
+    const live = f.application.deviceLiveView;
+    const subscribe = live.subscribe.bind(live);
+    live.subscribe = () => {
+      throw Object.assign(Error("DEVICE_NOT_FOUND"), {
+        code: "DEVICE_NOT_FOUND",
+        status: 404,
+      });
+    };
+    assert.equal(await openStream(f, device.id).closed, 1000);
+    // Anything else that keeps a view from starting is the server's fault, not the
+    // login's: the page tries again.
+    live.subscribe = () => {
+      throw Error("unexpected");
+    };
+    assert.equal(await openStream(f, device.id).closed, 1011);
+    live.subscribe = subscribe;
   },
 );

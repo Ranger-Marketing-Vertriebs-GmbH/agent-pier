@@ -18,6 +18,7 @@ import {
   reconnects,
   retryDelay,
   streamReducer,
+  unopened,
   waitsUntilShown,
 } from "../../web/features/devices/view/device-stream.js";
 import { takeoverDeviceId } from "../../web/features/devices/view/device-takeover-href.js";
@@ -206,9 +207,37 @@ test("the stream's messages and closes become the view's state", () => {
     streamReducer(idleStream, { type: "closed", code: 1000 }).state.status,
     "gone",
   );
-  const ended = streamReducer(view, { type: "closed", code: 1008 });
+  const ended = streamReducer(view, { type: "closed", code: 4401 });
   assert.deepEqual([ended.link, ended.error], ["ended", "ENDED"]);
+  assert.deepEqual(ended.state.control, { held: false, mine: false });
+  // The view and the server did not understand each other: a reload helps, the
+  // login is fine.
+  const protocol = streamReducer(view, { type: "closed", code: 4400 });
+  assert.deepEqual([protocol.link, protocol.error], ["ended", "PROTOCOL"]);
+  // 1008 is no code of the device stream: a drop like any other, tried again.
+  assert.equal(streamReducer(view, { type: "closed", code: 1008 }).link, "waiting");
   assert.equal(streamReducer(idleStream, { type: "closed", code: 1006 }).state, null);
+});
+
+test("a socket that could not open is explained by one read of the devices", () => {
+  const listed = { status: 200, devices: [{ id }, { id: "d-0000000000b2" }] };
+  // The device is there and the login holds: a drop, tried again.
+  assert.equal(unopened(id, listed), "retry");
+  // The login ended (the upgrade was refused with 401).
+  assert.equal(unopened(id, { status: 401 }), "ended");
+  // The device is gone, or the devices are not this login's to see (404).
+  assert.equal(unopened("d-00000000dead", listed), "gone");
+  assert.equal(unopened(id, { status: 404 }), "gone");
+  // The server cannot be reached or fails: nothing is known, so it is tried again.
+  for (const answer of [{ status: 0 }, { status: 503 }, { status: 200 }, undefined])
+    assert.equal(unopened(id, answer), "retry");
+  // What the read says becomes the view's state, and nothing is tried again.
+  const ended = streamReducer(idleStream, { type: "unopened", outcome: "ended" });
+  assert.deepEqual([ended.link, ended.error], ["ended", "ENDED"]);
+  const gone = streamReducer(idleStream, { type: "unopened", outcome: "gone" });
+  assert.deepEqual([gone.link, gone.state.status], ["ended", "gone"]);
+  const retry = streamReducer(idleStream, { type: "unopened", outcome: "retry" });
+  assert.equal(retry.link, "waiting");
 });
 
 test("a hidden view that made room connects again only when it is shown", () => {
@@ -272,8 +301,9 @@ test("a dropped view connects again with a growing wait, a deleted device never"
   assert.equal(retryDelay(0, 1013), 10000);
   assert.equal(retryDelay(7, 1013), 10000);
   assert.equal(retryDelay(-1, 1001), 1000);
-  for (const code of [1001, 1006, 1009, 1011, 1013]) assert.equal(reconnects(code), true);
-  for (const code of [1000, 1008]) assert.equal(reconnects(code), false);
+  for (const code of [1001, 1006, 1008, 1009, 1011, 1013, 4409])
+    assert.equal(reconnects(code), true);
+  for (const code of [1000, 4400, 4401]) assert.equal(reconnects(code), false);
   assert.equal(
     deviceStreamAddress(id, { protocol: "https:", host: "pier.example:8443" }),
     `wss://pier.example:8443/api/devices/${id}/stream`,

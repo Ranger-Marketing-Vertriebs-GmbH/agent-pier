@@ -520,6 +520,28 @@ test("a lease belongs to one login session and survives a short absence", async 
   assert.equal(service.device(device.id).held, false);
 });
 
+test("a login that ended frees what it holds at once, and nobody else's lease", async (t) => {
+  const { live, device, service, handBacks } = await setup(t);
+  const first = live.subscribe(device.id, viewer(), { holder: "h1" });
+  const second = live.subscribe(device.id, viewer(), { holder: "h2" });
+  first.take();
+  service.requestTakeover(device.id, agent("a1"));
+  // Another login ended: the lease is not its own.
+  second.leave();
+  assert.equal(service.device(device.id).held, true);
+  await assert.rejects(service.adb(device.id, ["shell", "x"], { caller: agent("a1") }), {
+    code: "DEVICE_HELD",
+  });
+  first.leave();
+  assert.equal(service.device(device.id).held, false);
+  assert.deepEqual(
+    handBacks.map((event) => event.reason),
+    ["left"],
+  );
+  first.leave();
+  assert.equal(handBacks.length, 1);
+});
+
 test("a held device that stops, is deleted or outlives AgentPier is released", async (t) => {
   const { live, device, service, handBacks } = await setup(t);
   const a = viewer();

@@ -18,8 +18,32 @@ const backlog = 8 * 1024 * 1024;
 const inputBurst = 20,
   inputRate = 10;
 const inputTypes = new Set(OWNER_INPUT_TYPES);
-// A hidden view made room for another one: the page connects again when it is shown.
-const hiddenClose = 4409;
+/**
+ * Why the server closes a view, as the page tells them apart (web
+ * features/devices/view/device-stream.js); each goes out with its name as the
+ * close reason:
+ *
+ * - `gone` (1000): the device was deleted, also between the upgrade and the view.
+ * - `stopping` (1001): AgentPier stops.
+ * - `failed` (1011): the view could not start for a reason of the server's.
+ * - `full` (1013): eight views show the device and none can make room.
+ * - `protocol` (4400): a binary message, a message that is no JSON or an unknown
+ *   `type`: the page and the server do not speak the same protocol.
+ * - `ended` (4401): the login ended.
+ * - `hidden` (4409): a hidden view made room for another one; the page connects
+ *   again when its tab is shown.
+ *
+ * A message over 8 KiB closes with 1009 (`ws`).
+ */
+export const DEVICE_CLOSE = Object.freeze({
+  gone: 1000,
+  stopping: 1001,
+  failed: 1011,
+  full: 1013,
+  protocol: 4400,
+  ended: 4401,
+  hidden: 4409,
+});
 const stable = /^DEVICES?_[A-Z0-9_]+$/;
 
 /** The view's own state: whether this login session holds the device. */
@@ -64,10 +88,11 @@ export function personalDeviceState(state, holder) {
  *                                 (features/devices/device-owner-input.js)
  *
  * Anything else, a binary message or a message that is no JSON closes the socket
- * (1008). It closes with 1013 when eight views show the device and none of them is
- * hidden, 4409 for a hidden view that made room for a ninth (the page connects
- * again when its tab is shown), 1001 when AgentPier stops and 1000 when the device
- * was deleted (after a state with status `gone`).
+ * (4400). Every close has a code of its own (DEVICE_CLOSE): the login ended (4401,
+ * which also releases a device this login holds, at once), eight views show the
+ * device and none of them is hidden (1013), a hidden view made room for a ninth
+ * (4409), AgentPier stops (1001), the device was deleted (1000, after a state with
+ * status `gone`).
  */
 export function attachDeviceWebSocket(server, { live, login, admit, effective }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
@@ -113,6 +138,7 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
       tokens -= 1;
       return true;
     };
+    const close = (why) => ws.close(DEVICE_CLOSE[why], why);
     const open = () => ws.readyState === WebSocket.OPEN;
     const send = (message) => open() && ws.send(JSON.stringify(message));
     const refused = (error) =>
@@ -136,16 +162,25 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
             if (open() && ws.bufferedAmount < backlog) ws.send(bytes, { binary: true });
           },
           end: (reason) =>
-            ws.close(reason === "gone" ? 1000 : reason === "hidden" ? hiddenClose : 1001),
+            close(["gone", "hidden"].includes(reason) ? reason : "stopping"),
         },
         { holder },
       );
     } catch (error) {
       // Closed between the upgrade and here: AgentPier stops.
-      if (error?.reason === "DEVICES_SHUTTING_DOWN") return ws.close(1001);
-      return ws.close(error?.code === "TOO_MANY_VIEWS" ? 1013 : 1008);
+      if (error?.reason === "DEVICES_SHUTTING_DOWN") return close("stopping");
+      if (error?.code === "TOO_MANY_VIEWS") return close("full");
+      // Deleted between the upgrade and here; anything else is no fault of the
+      // login's or the page's, which tries again.
+      return close(error?.code === "DEVICE_NOT_FOUND" ? "gone" : "failed");
     }
-    const cleanupLogin = login.watch(auth, () => ws.close(1008));
+    // The login ended: a device it holds is free at once, not after the grace of a
+    // view that merely closed.
+    const ended = () => {
+      subscription.leave();
+      close("ended");
+    };
+    const cleanupLogin = login.watch(auth, ended);
     const ping = setInterval(() => {
       if (!alive) return ws.terminate();
       alive = false;
@@ -154,13 +189,17 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
     ping.unref();
     ws.on("pong", () => (alive = true));
     ws.on("message", async (data, binary) => {
-      let command;
       try {
         login.require(token);
+      } catch {
+        return ended();
+      }
+      let command;
+      try {
         if (binary) throw Error("binary");
         command = JSON.parse(String(data));
       } catch {
-        return ws.close(1008);
+        return close("protocol");
       }
       const type = command?.type;
       try {
@@ -173,7 +212,7 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
         else if (type === "take") subscription.take({ move: command.move === true });
         else if (type === "extend") subscription.extend();
         else if (type === "handBack") subscription.handBack();
-        else ws.close(1008);
+        else close("protocol");
       } catch (error) {
         refused(error);
       }

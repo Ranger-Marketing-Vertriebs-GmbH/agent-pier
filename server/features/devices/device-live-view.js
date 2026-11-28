@@ -157,7 +157,8 @@ export class DeviceLiveView {
   }
   /**
    * Adds a view of device `id` for login session `holder`. Returns `{ close(),
-   * visible(shown), take({ move }), handBack(), extend(), input(command) }`.
+   * visible(shown), take({ move }), handBack(), extend(), input(command),
+   * leave() }`.
    * A device has at most `maxViewers` views. When they are taken, a hidden one
    * (the oldest, never one of the login that holds the device) ends with
    * `end("hidden")` to make room. Throws DEVICE_NOT_FOUND (404), with `code:
@@ -209,6 +210,11 @@ export class DeviceLiveView {
       visible: (shown) => stream.viewers.has(entry) && stream.show(entry, shown === true),
       take: ({ move = false } = {}) => stream.takeover.take(mine(), { move }),
       handBack: () => stream.viewers.has(entry) && stream.takeover.handBack(mine()),
+      // The login behind this view ended: what it holds is free at once ("left"),
+      // without the grace a closed view gets. Another login's lease stays.
+      leave: () => {
+        if (holder && stream.takeover.holder === holder) stream.takeover.release("left");
+      },
       extend: () => stream.takeover.extend(mine()),
       input: async (command) => stream.takeover.input(mine(), command),
     };

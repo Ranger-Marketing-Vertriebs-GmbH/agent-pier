@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import api from "../../../lib/api.js";
 import { decodeFrame } from "../../assistants/browser/browser-frames.js";
 import {
   deviceStreamAddress,
@@ -6,8 +7,17 @@ import {
   reconnects,
   retryDelay,
   streamReducer,
+  unopened,
   waitsUntilShown,
 } from "./device-stream.js";
+
+// One read of the devices, as `unopened` takes it. A 401 also tells the app that
+// the login ended (lib/api.js).
+const readDevices = () =>
+  api("/devices").then(
+    (view) => ({ status: 200, devices: view?.devices }),
+    (error) => ({ status: Number.isInteger(error?.status) ? error.status : 0 }),
+  );
 
 /**
  * The owner's live view of device `id`: the server's state, the latest frame as an
@@ -17,7 +27,11 @@ import {
  * viewer, and connects again after a drop: after 1 s doubling to 15 s, after ten
  * seconds when too many views show the device, when the tab is shown again after
  * the server ended this hidden view to make room for another one, never after the
- * device was deleted or the login ended.
+ * device was deleted, the login ended or the server did not understand the page.
+ * A socket that could not open at all says nothing about why (a refused upgrade
+ * has no close code): one read of the devices then tells a login that ended and a
+ * device that is gone from a server that is merely away, and only the last is
+ * tried again.
  *
  * Returns `{ link, state, error, image, frame, send }`: `frame` is the newest
  * frame's `{ width, height }`, `send(command)` sends one command and is false when
@@ -44,7 +58,9 @@ export default function useDeviceStream(id) {
       const ws = new WebSocket(deviceStreamAddress(id));
       ws.binaryType = "arraybuffer";
       socket.current = ws;
+      let opened = false;
       ws.onopen = () => {
+        opened = true;
         dispatch({ type: "open" });
         // A view counts as visible when it connects: only a hidden one says so.
         if (!visible()) tell(ws);
@@ -86,6 +102,21 @@ export default function useDeviceStream(id) {
       ws.onclose = (event) => {
         if (socket.current === ws) socket.current = null;
         if (!alive) return;
+        const again = () => {
+          retry = setTimeout(connect, retryDelay(attempt++, event.code));
+        };
+        if (!opened && event.code === 1006) {
+          // Refused before it opened, or the server is away: ask once which.
+          dispatch({ type: "unopened", outcome: "retry" });
+          readDevices().then((answer) => {
+            if (!alive) return;
+            const outcome = unopened(id, answer);
+            if (outcome === "retry") return again();
+            alive = false;
+            dispatch({ type: "unopened", outcome });
+          });
+          return;
+        }
         dispatch({ type: "closed", code: event.code });
         if (!reconnects(event.code)) {
           alive = false;
@@ -95,7 +126,7 @@ export default function useDeviceStream(id) {
           paused = true;
           return;
         }
-        retry = setTimeout(connect, retryDelay(attempt++, event.code));
+        again();
       };
     };
     const changed = () => {

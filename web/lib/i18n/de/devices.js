@@ -360,6 +360,8 @@ export const devicesCopy = {
       full: "Dieses Gerät zeigen bereits acht Ansichten, mehr sind nicht möglich. Schließe eine davon; diese Ansicht versucht es alle zehn Sekunden erneut.",
       ENDED:
         "Deine Anmeldung ist beendet. Melde dich erneut an, um dieses Gerät zu sehen.",
+      PROTOCOL:
+        "AgentPier hat nicht verstanden, was diese Ansicht gesendet hat, und die Verbindung geschlossen. Lade die Seite neu; nach einem Update kann die Seite älter sein als AgentPier.",
       NOT_CONNECTED:
         "Gerade besteht keine Verbindung zur Ansicht des Geräts, deshalb wurde nichts gesendet. Versuche es gleich noch einmal.",
     },
