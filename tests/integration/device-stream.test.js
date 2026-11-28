@@ -396,3 +396,41 @@ test("the views close when AgentPier stops", { timeout }, async (t) => {
   assert.equal(devices.device(device.id).held, false);
   assert.equal(devices.device(device.id).viewers, 0);
 });
+
+test(
+  "a refused view that sends an oversized message does not take the server down",
+  { timeout },
+  async (t) => {
+    // An error on a socket nobody listens to would be an uncaught exception of the
+    // server process, which the test shares.
+    const uncaught = [];
+    const onUncaught = (error) => uncaught.push(error?.message || String(error));
+    process.on("uncaughtException", onUncaught);
+    t.after(() => process.off("uncaughtException", onUncaught));
+    const { f, device } = await app(t);
+    const views = [];
+    for (let i = 0; i < 8; i++) {
+      const view = openStream(f, device.id);
+      await view.until(() => view.states.length > 0, "a view's state");
+      views.push(view);
+    }
+    // The ninth view is refused; what it sends before the close is over is too large.
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const view = openStream(f, device.id);
+      view.ws.once("open", () => {
+        try {
+          view.ws.send("x".repeat(20000));
+          view.ws.send(Buffer.alloc(20000));
+        } catch {
+          // Closed meanwhile.
+        }
+      });
+      const code = await view.closed;
+      if (attempt === 0) assert.equal(code, 1013);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(uncaught, []);
+    for (const view of views) view.ws.close();
+    await Promise.all(views.map((view) => view.closed));
+  },
+);

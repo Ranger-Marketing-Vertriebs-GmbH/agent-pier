@@ -341,3 +341,37 @@ test("the holder's browser toolbar navigates, goes back, reloads and switches ta
   ws.send(JSON.stringify({ type: "navigate-everything" }));
   await new Promise((r) => ws.on("close", r));
 });
+
+test("a refused browser view that sends an oversized message does not take the server down", async (t) => {
+  // An error on a socket nobody listens to would be an uncaught exception of the
+  // server process, which the test shares.
+  const uncaught = [];
+  const onUncaught = (error) => uncaught.push(error?.message || String(error));
+  process.on("uncaughtException", onUncaught);
+  t.after(() => process.off("uncaughtException", onUncaught));
+  const f = await applicationFixture(t);
+  // A live view that takes no further viewer.
+  const live = {
+    subscribe() {
+      throw Object.assign(Error("Too many live viewers"), { code: "LIVE_VIEWERS" });
+    },
+  };
+  f.application.assistants = { liveView: live, close: async () => {} };
+  const address = `${f.url.replace("http:", "ws:")}/api/assistants/a/browser-stream`;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const ws = new WebSocket(address, { origin: f.url, headers: { cookie: f.cookie } });
+    ws.on("error", () => {});
+    ws.once("open", () => {
+      try {
+        ws.send("x".repeat(40000));
+        ws.send(Buffer.alloc(40000));
+      } catch {
+        // Closed meanwhile.
+      }
+    });
+    const code = await new Promise((resolve) => ws.once("close", resolve));
+    if (attempt === 0) assert.equal(code, 1013);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(uncaught, []);
+});
