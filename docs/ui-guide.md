@@ -424,7 +424,7 @@ one look (`web/components/choice.css`); no `accent-color` or bespoke switch styl
 
 #### Session header on a phone
 
-At phone width the session header keeps the name, **Previews** and **Artifacts**; reload,
+At phone width the session header keeps the name, **Previews**, **Android devices in use** (only while the session works with a device) and **Artifacts**; reload,
 switch account, session tools, SSH, agent access, Android devices, rename and stop or
 remove move into one **More actions** menu (`RowMenu`). The title keeps at least 8rem and the actions wrap to their
 own row before they could cover it or leave the screen (`session-header-phone.spec.js`).

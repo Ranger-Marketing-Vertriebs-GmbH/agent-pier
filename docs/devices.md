@@ -70,6 +70,9 @@ has the same shape: a phone with Android 16, 720 × 1600 pixels at 320 dpi, 4 co
 | **Reset …**  | Back to the factory state: apps, logins and files on the device are deleted; its name and who may use it stay. Asks first.                                                     |
 | **Delete …** | Deletes the device and everything on it. Asks first.                                                                                                                           |
 
+**Open** in a row leads to the device's live view
+([Watch a device and take it over](#watch-a-device-and-take-it-over)).
+
 A row also shows who created the device (you, an agent or a session; "creator no longer
 exists" when that agent or session is gone, also a deleted agent; the device stays),
 who it is assigned to, and its size on disk (measured while the device is stopped, so
@@ -94,10 +97,61 @@ Resources, measured with the pinned emulator:
 
 ## Watch a device and take it over
 
-<!-- The web part of this version names the controls of the view here. -->
-
 You can watch a running device and operate it yourself, for example to sign in to an
 app, enter a code or solve a check an agent cannot solve.
+
+**Where it opens.** Every device has a live view of its own at
+`/settings/devices/<device id>`:
+
+- **Open** in the device's row under **Settings › General › Android devices**; the
+  back arrow of the view returns to the list.
+- The search (⌘K / Ctrl+K) as "Live view of <device>".
+- **Android devices in use** under the header of an agent's chat, and beside
+  **Previews** in a coding session: one row per device the agent or the session used
+  since AgentPier started ("In use here") or asks you to take over ("Asks you to take
+  over", listed first), with **Open** or **Take over**. Nothing shows while there is
+  none. An agent's own devices show in each of its chats with you.
+- The button **Take over the device** an agent or a session writes into its chat when
+  it asks you ([below](#when-an-agent-or-a-session-asks)). It opens the view and takes
+  the device over as soon as its screen is live.
+
+**What the view shows.** The device's name, its state and the screen, scaled to fit
+the window with the device's proportions (on a phone the whole screen and its keys
+fit without scrolling):
+
+| State                      | What you see                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Live**                   | The screen. "Waiting for the first picture of the screen …" until the first one arrives                     |
+| **Starting**, **Stopping** | That the device is starting or stopping                                                                     |
+| **Not running**            | **Start device**. Opening the view never starts a device                                                    |
+| **Failed**                 | The reason in words ([Troubleshooting](#troubleshooting)) and **Start device**                              |
+| **Being reset or deleted** | That its screen returns when that is done                                                                   |
+| **Deleted**                | "This device was deleted." and **Back to Android devices**; also for an address whose device does not exist |
+
+Beside the state the view names who used the device recently ("Recently used by agent
+Home, session Checkout"). When the connection drops, the view says so and connects
+again by itself (after 1 second, then with growing waits up to 15 seconds). When eight
+views show the device already, it says so and tries again every ten seconds.
+
+**The controls of a takeover.** While you only watch, a click on the screen does
+nothing. **Take over** gives you control; the bar then reads "You control this device;
+agents and sessions wait. Without input it returns to them in 9:41", counting down.
+
+| Control            | What it does                                                                                                                                                                                              |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The screen         | A click or tap taps; pressing for half a second is a long press (sent while you still hold); dragging at least 10 pixels is one swipe from where you began to where you let go, as long as your drag took |
+| **Device keys**    | **Back**, **Home**, **App switch**, **Enter**, **Delete**, **Power**, **Volume up**, **Volume down**, beside the screen                                                                                   |
+| **Text to type**   | Type and press Enter (or **Send**): the text goes to the field that is focused on the device. Printable ASCII only; other characters are refused in words and nothing is sent (AGENTPIER-510)             |
+| **Extend**         | Shown with the warning in the lease's last minute ("Your control ends in 0:42"): renews the lease to ten minutes. Any input renews it too                                                                 |
+| **Hand back**      | Gives the device back to agents and sessions                                                                                                                                                              |
+| **Take over here** | Shown when another of your logins controls the device: moves control to this view                                                                                                                         |
+
+Mouse, pen and finger work alike; a finger on the screen never scrolls or zooms the
+page while you control the device. Positions are sent in the device's own pixels,
+whatever the size of the picture. One gesture is one command: the view does not
+stream your pointer, so drawing a path or pinching is not possible, and the keyboard
+of your computer types only through the text field. A refused input shows its reason
+beside the screen until your next input.
 
 **The view** shows the device's screen from repeated screenshots: at most about three
 a second (one every 350 ms), fewer on a slow host, and none while the screen does not
@@ -122,13 +176,14 @@ change. It is a picture stream, not a video; a smooth stream is planned
   alone never counts as use: a device that is only watched still stops after those 60
   minutes. A tool call and your own input count as use.
 
-**Take over** gives you control of the device. Agents and sessions are refused
+**What a takeover means.** Agents and sessions are refused
 meanwhile (`DEVICE_HELD`), a call of theirs that is running at that moment is ended
 with the same answer (what it had begun on the device, a file copy or a shell command,
 may be half done), and calls that waited do not run.
 
-- You tap, press long, swipe, type and press keys (back, home, app switch, enter,
-  delete, power, volume and the other keys the tools know). Typing takes printable
+- You tap, press long, swipe, type and press keys. The stream also accepts the other
+  keys the tools know (tab, menu, the direction keys, escape, search); the view has
+  buttons for the eight named above. Typing takes printable
   ASCII only, like the tools (no umlauts, accents or emoji; AGENTPIER-510). Each input
   is one command on the device and takes 20 to 40 ms; input sent faster than the
   device takes it (more than about ten a second for a while) is dropped and the view
@@ -142,11 +197,18 @@ may be half done), and calls that waited do not run.
   move the lease to itself.
 - Stopping, resetting or deleting a held device ends the lease.
 
-**When an agent or a session asks.** An agent or a session that is stuck on something
+### When an agent or a session asks
+
+An agent or a session that is stuck on something
 only you can do (a password, a code) can ask you to take a device over, with a short
-reason. The request shows on the device (who asks and why) and, for an agent, as a
-button in its chat. It disappears when you take the device over or dismiss it, and
-after 30 minutes. When you hand the device back, or your lease ends, everyone who
+reason. The request shows in the device's row and in its view ("Agent Home asks you
+to take this device over. Reason: …") with **Take over** and **Dismiss**, in the
+**Android devices in use** strip of that chat or session, and as the button **Take
+over the device** in the agent's chat or the session's chat view when the agent or
+session wrote the link it was given. It disappears when you take the device over or
+dismiss it (**Dismiss** drops every request on that device), and
+after 30 minutes. Requests are kept in memory: a restart of AgentPier forgets them,
+and no Telegram message is sent for one. When you hand the device back, or your lease ends, everyone who
 asked or was refused meanwhile is told that the device is theirs again and to look at
 the screen anew: an agent through a message in the chat that asked (sent when the
 agent is idle, never over a message you queued there yourself), a coding session
@@ -156,9 +218,9 @@ its devices and creates, resets and deletes none, and the chat shows it as a lin
 ("An Android device is available to the agent again"), not as a message of yours. If
 you add text to it while it waits, it is sent as your own message.
 
-The device list and an agent's and a session's device choice also show which agents
-and sessions used a device recently (since AgentPier started), so the device an agent
-or a session works with is one click away.
+The device list also shows, per device, that you control it and until when ("You
+control this device until 14:32"), how many views are open, and which agents and
+sessions used it recently (since AgentPier started; the latest three).
 
 Takeovers are not written to the audit log, like those of an agent's browser; what you
 do on a device is not recorded anywhere.

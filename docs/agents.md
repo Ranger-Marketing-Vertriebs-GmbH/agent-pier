@@ -1268,6 +1268,13 @@ it up. An agent of users gets project folders only; the other groups show a lock
   member has the same group (a temporary member as the only thing you set on its
   Access tab, with **Save devices**), and **Passed on for a task** lists what its
   lead passes on right now ([Android devices](devices.md#devices-for-agents)).
+  The agent's chat shows **Android devices in use** under its header once the agent
+  used a device or asks you to take one over, with **Open** (the device's live view)
+  or **Take over**; when the agent needs you on a device, it asks in the chat with a
+  **Take over the device** button, which opens the view taking control. After you
+  hand the device back, the chat shows the line "An Android device is available to
+  the agent again. The agent was told."
+  ([Watch a device and take it over](devices.md#watch-a-device-and-take-it-over)).
 - **Secrets:** pick the secrets this agent receives (up to
   50). They are delivered as `.agentpier/secrets.env` in its workspace, and its
   AgentPier instructions name that file and how to load it, so it can read their

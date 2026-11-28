@@ -117,7 +117,10 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   **Android-Geräte**), und Agenten, denen du eines zuweist (in den Einstellungen des
   Agenten unter **Zugriffe › Android-Geräte**), sehen es an, bedienen es, installieren
   und starten Apps, öffnen URLs und lesen Logs über ihre AgentPier-Werkzeuge; ein
-  leitender Agent kann ein Gerät für eine Aufgabe an ein Teammitglied weitergeben
+  leitender Agent kann ein Gerät für eine Aufgabe an ein Teammitglied weitergeben. Du
+  siehst einem Gerät live zu, einen Klick vom Chat des Agenten oder von der Session
+  entfernt, und übernimmst es, um selbst zu tippen, zu wischen und Text einzugeben,
+  auch wenn ein Agent oder eine Session dich darum bittet
   ([Android-Geräte](docs/devices.md), auf Englisch).
 - **Secrets:** benannte Geheimnisse, etwa API-Tokens, die du Agenten und
   Coding-Sessions als Datei zuweist, nie als Umgebungsvariable
