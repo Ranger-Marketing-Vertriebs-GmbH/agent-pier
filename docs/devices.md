@@ -133,7 +133,11 @@ fit without scrolling):
 
 Beside the state the view names who used the device recently ("Recently used by agent
 Home, session Checkout"). When the connection drops, the view says so and connects
-again by itself (after 1 second, then with growing waits up to 15 seconds). A device
+again by itself (after 1 second, then with growing waits up to 15 seconds). It does
+not try again when your login has ended ("Your login has ended. Sign in again to see
+this device."), when the device was deleted, or when AgentPier did not understand
+what the view sent, which a reload of the page cures (the page can be older than
+AgentPier after an update). A device
 takes eight views at once. A ninth takes the place of a view in a background tab (the
 one open longest, never one of the login that controls the device); that tab connects
 again when you return to it. When all eight are in view, or belong to the login that
@@ -221,7 +225,7 @@ may be half done), and calls that waited do not run.
   minutes behind a call of an agent. A call that waited is refused when its turn
   comes, and a call that had just booted the device is checked again before it runs.
 - Closing the view, reloading or losing the connection keeps the lease for 30 seconds,
-  so you can come back; then the device is released.
+  so you can come back; then the device is released. Signing out releases it at once.
 - One of your logins holds a device at a time. Another browser or device of yours can
   move the lease to itself.
 - Stopping, resetting or deleting a held device ends the lease.

@@ -349,6 +349,8 @@ export const devicesCopy = {
       waiting: "The connection to the device's view was lost. Connecting again …",
       full: "Eight views show this device already, which is the most it takes. Close one of them; this view tries again every ten seconds.",
       ENDED: "Your login has ended. Sign in again to see this device.",
+      PROTOCOL:
+        "AgentPier did not understand what this view sent and closed the connection. Reload the page; after an update the page may be older than AgentPier.",
       NOT_CONNECTED:
         "There is no connection to the device's view right now, so nothing was sent. Try again in a moment.",
     },

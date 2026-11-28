@@ -163,9 +163,17 @@ test.describe("English", () => {
     await page.getByRole("link", { name: "Back to Android devices" }).click();
     await expect(page).toHaveURL(/\/settings\/devices$/);
     expect(stub.connects).toBe(connects);
-    // A device that does not exist: the list knows none, the stream never opens.
+    // A device that does not exist: the list knows none, the stream never opens,
+    // and after one look at the devices it is not tried again.
+    const sockets = [];
+    page.on("websocket", (ws) => {
+      if (ws.url().includes("/api/devices/d-00000000dead/stream")) sockets.push(ws);
+    });
     await page.goto(`${baseURL}/settings/devices/d-00000000dead`);
     await expect(page.getByText("This device was deleted.")).toBeVisible();
+    await expect.poll(() => sockets.length).toBe(1);
+    await page.waitForTimeout(3500);
+    expect(sockets.length).toBe(1);
     await page.goto(`${baseURL}/settings/devices/not-a-device`);
     await expect(page.getByText("Pixel test")).toHaveCount(0);
   });
@@ -216,6 +224,33 @@ test.describe("English", () => {
     await expect.poll(() => stub.connects).toBe(2);
     await decoded(picture(page));
     await expect(page.getByText(/Connecting again/)).toHaveCount(0);
+  });
+
+  test("a view the server did not understand says so, and a login that ended too", async ({
+    page,
+  }) => {
+    const stub = await deviceView(page);
+    await page.goto(address);
+    await decoded(picture(page));
+    stub.close(4400);
+    await expect(
+      page.getByText(
+        /^AgentPier did not understand what this view sent.*Reload the page/,
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/Your login has ended/)).toHaveCount(0);
+    await page.waitForTimeout(1500);
+    expect(stub.connects).toBe(1);
+    // The login ended: said as such, and not tried again either.
+    const ended = await deviceView(page, { app: false });
+    await page.goto(address);
+    await decoded(picture(page));
+    ended.close(4401);
+    await expect(
+      page.getByText("Your login has ended. Sign in again to see this device."),
+    ).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(ended.connects).toBe(1);
   });
 
   test("taking over shows the lease, warns before it ends, extends and hands back", async ({

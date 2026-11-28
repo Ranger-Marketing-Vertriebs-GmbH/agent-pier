@@ -13,8 +13,9 @@ const nobody = { held: false, mine: false };
  * The view before the first state arrived. `link` is the socket: `connecting`,
  * `open`, `waiting` (dropped, connecting again), `full` (too many views show the
  * device; trying again later), `paused` (this view was hidden and made room for
- * another one; it connects again when it is shown) or `ended` (the login ended;
- * nothing is tried again).
+ * another one; it connects again when it is shown) or `ended` (the device was
+ * deleted, the login ended or the page and the server do not understand each
+ * other; nothing is tried again).
  */
 export const idleStream = Object.freeze({
   link: "connecting",
@@ -50,6 +51,20 @@ function shownState(state) {
   };
 }
 
+// The device is deleted: its view ends.
+const gone = (view) => ({
+  ...view,
+  link: "ended",
+  state: { ...shownState(view.state), status: "gone", control: nobody },
+});
+// Nothing more comes for a reason the view names (`error`), and nobody holds from here.
+const ended = (view, error) => ({
+  ...view,
+  link: "ended",
+  error,
+  state: view.state && { ...view.state, control: nobody },
+});
+
 /**
  * The view after `event`:
  *
@@ -57,9 +72,12 @@ function shownState(state) {
  * - `{ type: "state", state }`, `{ type: "error", code }`: the server's messages.
  * - `{ type: "sent" }`: a command went out, so an earlier refusal no longer shows.
  * - `{ type: "unsent" }`: a command could not go out (no connection).
- * - `{ type: "closed", code }`: 1000 after a deleted device (its last state said
- *   `gone`), 1008 a login that ended, 1013 too many views, 4409 a hidden view that
- *   made room for another one, anything else a drop.
+ * - `{ type: "closed", code }`: the server's close codes (device-websocket.js
+ *   DEVICE_CLOSE): 1000 after a deleted device (its last state said `gone`), 4401 a
+ *   login that ended, 4400 a message the server did not understand, 1013 too many
+ *   views, 4409 a hidden view that made room for another one, anything else a drop.
+ * - `{ type: "unopened", outcome }`: the socket could not open (a refused upgrade
+ *   has no close code of its own) and one read of the devices said why (`unopened`).
  */
 export function streamReducer(view, event) {
   switch (event.type) {
@@ -73,14 +91,14 @@ export function streamReducer(view, event) {
       return view.error ? { ...view, error: null } : view;
     case "unsent":
       return { ...view, error: "NOT_CONNECTED" };
+    case "unopened":
+      if (event.outcome === "gone") return gone(view);
+      if (event.outcome === "ended") return ended(view, "ENDED");
+      return { ...view, link: "waiting" };
     case "closed":
-      if (event.code === 1000)
-        return {
-          ...view,
-          link: "ended",
-          state: { ...shownState(view.state), status: "gone", control: nobody },
-        };
-      if (event.code === 1008) return { ...view, link: "ended", error: "ENDED" };
+      if (event.code === 1000) return gone(view);
+      if (event.code === 4401) return ended(view, "ENDED");
+      if (event.code === 4400) return ended(view, "PROTOCOL");
       // Whoever held control here no longer does once the socket is gone.
       return {
         ...view,
@@ -104,7 +122,22 @@ export function streamReducer(view, event) {
 export const waitsUntilShown = (code) => code === 4409;
 
 /** Whether a socket closed with `code` is connected again. */
-export const reconnects = (code) => code !== 1000 && code !== 1008;
+export const reconnects = (code) => ![1000, 4400, 4401].includes(code);
+
+/**
+ * What a socket that never opened means, from one read of the devices
+ * (`GET /api/devices`: its HTTP `status`, 0 when the server was not reached, and
+ * the `devices` it listed): "ended" when the login ended (401), "gone" when the
+ * device is not there (or the devices are not this login's to see, 404), "retry"
+ * for everything else. A refused upgrade arrives without a status, as a drop, and
+ * would otherwise be tried again for ever.
+ */
+export function unopened(id, { status = 0, devices = null } = {}) {
+  if (status === 401) return "ended";
+  if (status === 404) return "gone";
+  if (status !== 200 || !Array.isArray(devices)) return "retry";
+  return devices.some((device) => device?.id === id) ? "retry" : "gone";
+}
 
 /**
  * How long to wait before connecting again after the `attempt`-th drop in a row

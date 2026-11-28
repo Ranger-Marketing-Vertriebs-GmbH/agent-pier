@@ -4534,6 +4534,7 @@
   "devices:devicesCopy.viewer.keysLabel": "de:5d997468b467 en:6150344a6a0d",
   "devices:devicesCopy.viewer.links.ENDED": "de:af4fdbafe1a6 en:60b864050725",
   "devices:devicesCopy.viewer.links.NOT_CONNECTED": "de:3fc939de4f63 en:9a030864ed1b",
+  "devices:devicesCopy.viewer.links.PROTOCOL": "de:f29ddd8b2941 en:4ce720174fe1",
   "devices:devicesCopy.viewer.links.full": "de:18f5288a3ff8 en:ac92d5e18b7c",
   "devices:devicesCopy.viewer.links.waiting": "de:4ad9ad41ca98 en:b7ddad801af3",
   "devices:devicesCopy.viewer.noPicture": "de:a4d35e7d5ba5 en:56215b167a32",

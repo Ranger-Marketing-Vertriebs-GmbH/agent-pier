@@ -28,7 +28,8 @@ const ownerCaller = Object.freeze({ kind: "owner" });
  * queue like every call, as the owner.
  *
  * The lease ends on hand-back ("owner"), after `leaseMs` without input ("timeout"),
- * when the holder's views stay closed for `graceMs` ("left"), when the device no
+ * when the holder's views stay closed for `graceMs` or its login ended ("left"),
+ * when the device no
  * longer runs ("stopped"), is reset ("reset") or is deleted ("removed"), and when
  * AgentPier stops ("shutdown"). `live.onHandBack({ device, reason, callers })` then
  * lets the waiting agents and sessions continue; nobody is told on "removed" and
