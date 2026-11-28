@@ -6073,9 +6073,17 @@ and the caller carries `context.conversationId`, the chat of its run. When the h
 ends, `devices/device-hand-back.js` queues one message in that chat (or the
 agent's most recent chat of the owner's) for every agent that asked or was refused,
 as `browser-hand-back.js` does: delivered once the agent is idle, never over a
-message the owner queued, and only to an agent that may still use the device. It
-goes out like every queued message, as the owner's turn, so that turn may also
-create, reset and delete. The same on both runtimes: the action and the note travel
+message the owner queued, and only to an agent that may still use the device. The
+owner did not write it, so it is queued with an origin of its own
+(`queued_messages.origin`, `queued-messages.js` `queuedOrigins`) and its turn is
+recorded as `device-hand-back` instead of `owner` (`queued-dispatch.js`
+`turnContext`): the turn uses the agent's devices and never creates, resets or
+deletes one (`DEVICE_OWNER_TURN_REQUIRED`), also after a lease that merely ran out.
+As a kind of its own it gets none of what the owner's own message unlocks elsewhere
+(SSH, mail, reminders and routines, a team's standing authorization), and the chat
+shows it as an event line, not as the owner's message. What the owner adds to the
+waiting note makes it their own message: the origin is cleared and the joined text
+goes out as their turn. The same on both runtimes: the action and the note travel
 through the shared bridge and the shared queue.
 
 A release that ships this needs **Upgrade notes**: on a host where Android devices

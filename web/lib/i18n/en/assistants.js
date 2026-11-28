@@ -310,6 +310,8 @@ export const assistantCopy = {
       "member-long-chat": "A member's chat has grown long. The agent was told.",
       "goal-continuation": "AgentPier asked the agent to continue its goal.",
       "coding-session": "A coding session changed. The agent continues.",
+      "device-hand-back":
+        "An Android device is available to the agent again. The agent was told.",
     },
     // All results of a task to a group, in one turn (instead of
     // internalTurns["member-result"]).

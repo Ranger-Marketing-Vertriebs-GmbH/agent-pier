@@ -1,5 +1,6 @@
 import { assistantProblem } from "./assistant-validation.js";
 import { handBackNotes } from "./browser-hand-back.js";
+import { withoutHandBackNote } from "../devices/device-hand-back.js";
 import { goalTurn } from "./goal-turns.js";
 
 // A chat's title (AGENTPIER-181): the first message's start, or one the person set.
@@ -123,11 +124,13 @@ export function titleFromTurn(service, conversation, context) {
 
 // A note AgentPier queued into the chat (browser-hand-back.js) goes out as the
 // person's turn but is not her writing: only what she appended to it may name the chat.
+// A device's note (devices/device-hand-back.js) is the owner's turn only once they
+// appended to it, and names the chat as little.
 function writtenText(text) {
   let rest = typeof text === "string" ? text.trimStart() : "";
   for (const note of Object.values(handBackNotes))
     if (rest.startsWith(note)) rest = rest.slice(note.length);
-  return rest;
+  return withoutHandBackNote(rest);
 }
 
 /** The automatic title from the chat's first written turn, or null. */

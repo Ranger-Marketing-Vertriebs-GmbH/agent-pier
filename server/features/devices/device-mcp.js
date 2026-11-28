@@ -96,7 +96,7 @@ export const deviceTools = {
   ),
   device_type: tool(
     "type",
-    "Type text into the focused input field (tap it first). Printable ASCII only in this version: no umlauts, accents, emoji or line breaks; press enter with device_key.",
+    "Type text into the focused input field (tap it first). Printable ASCII only in this version: no umlauts, accents, emoji or line breaks; press enter with device_key. Right after a device's boot an app may still load and take the focus back: read device_ui and check that a field is focused before you type.",
   ),
   device_request_takeover: tool(
     "request_takeover",

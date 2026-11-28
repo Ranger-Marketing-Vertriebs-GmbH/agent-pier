@@ -115,6 +115,9 @@ export const internalKinds = new Set([
   "goal-continuation",
   // AgentPier tells the agent one of its coding sessions changed (session-wakes.js).
   "coding-session",
+  // AgentPier tells the agent that an Android device is its again after the owner's
+  // takeover (devices/device-hand-back.js; queued-messages.js queuedOrigins).
+  "device-hand-back",
 ]);
 function hideInternal(messages, requests, contexts, attempts) {
   const kindFor = (id) => {

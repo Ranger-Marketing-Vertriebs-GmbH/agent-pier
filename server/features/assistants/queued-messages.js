@@ -10,6 +10,20 @@ export const joinedText = (...parts) =>
     .filter((part) => part.trim())
     .join("\n");
 
+/**
+ * The origins of a message AgentPier queued itself, each recorded as the kind of
+ * the turn it becomes (queued-dispatch.js turnContext). Such a message is not the
+ * owner's writing, so its turn must not count as one they started:
+ *
+ * - `device-hand-back`: an Android device is the agent's again
+ *   (devices/device-hand-back.js). Its turn uses devices and never creates, resets
+ *   or deletes one (agent-device-origin.js).
+ *
+ * Only the server names an origin, never a request. What the owner adds to such a
+ * message makes it their own: `put` without an origin clears it.
+ */
+export const queuedOrigins = new Set(["device-hand-back"]);
+
 const record = (row) =>
   row
     ? {
@@ -25,6 +39,7 @@ const record = (row) =>
         lastAppend: row.last_append,
         deliverableSince: row.deliverable_since ?? null,
         retrying: row.retrying === 1,
+        origin: queuedOrigins.has(row.origin) ? row.origin : null,
       }
     : null;
 
@@ -108,7 +123,12 @@ export class QueuedMessages {
   }
   // Appends to the queued message on a new line (or starts it); every change is a new
   // message with a new delivery key. Refused once its dispatch has started.
-  put(conversationId, { text, teamAllowed, attachments, appendId = null }) {
+  put(
+    conversationId,
+    { text, teamAllowed, attachments, appendId = null },
+    origin = null,
+  ) {
+    if (origin !== null && !queuedOrigins.has(origin)) throw assistantProblem("invalid");
     const current = this.get(conversationId);
     if (current?.state === "sending") throw assistantProblem("queuedSending", 409);
     // A refused message waits for the owner to edit it; it is not retried quietly.
@@ -123,12 +143,12 @@ export class QueuedMessages {
     const stamp = new Date(this.now()).toISOString();
     this.db
       .prepare(
-        `INSERT INTO queued_messages VALUES (?,?,?,?,?,'waiting',NULL,?,?,?,NULL,0)
+        `INSERT INTO queued_messages VALUES (?,?,?,?,?,'waiting',NULL,?,?,?,NULL,0,?)
         ON CONFLICT(conversation_id) DO UPDATE SET client_key=excluded.client_key,
           text=excluded.text, team_allowed=excluded.team_allowed,
           attachments=excluded.attachments, state='waiting', error=NULL,
           updated_at=excluded.updated_at, last_append=excluded.last_append,
-          deliverable_since=NULL, retrying=0`,
+          deliverable_since=NULL, retrying=0, origin=excluded.origin`,
       )
       .run(
         conversationId,
@@ -139,6 +159,7 @@ export class QueuedMessages {
         stamp,
         stamp,
         appendId,
+        origin,
       );
     return this.get(conversationId);
   }

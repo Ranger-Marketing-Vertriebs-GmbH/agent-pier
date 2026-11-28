@@ -78,6 +78,10 @@ export function deviceAgent(services, agent) {
  *   AgentPier's own notice of how something ended that waited for the owner (a
  *   status, ids, an error code; no content of other people). Use only, so that an
  *   agent keeps its device when its work goes on after the owner's approval.
+ * - `device-hand-back`: AgentPier's note that a device is the agent's again after
+ *   the owner's takeover (devices/device-hand-back.js; a queued message recorded
+ *   under this kind, queued-messages.js queuedOrigins). Use only: the owner wrote
+ *   nothing, also when their lease merely ran out.
  *
  * Not listed, so without a device: `memory-step`, everything foreign
  * (owner-runs.js foreignKinds), `unknown` and a turn without a record.
@@ -96,6 +100,7 @@ export const deviceOriginKinds = Object.freeze([
   "ssh-access-result",
   "memory-result",
   "coding-start",
+  "device-hand-back",
 ]);
 
 const usingKinds = new Set(deviceOriginKinds);

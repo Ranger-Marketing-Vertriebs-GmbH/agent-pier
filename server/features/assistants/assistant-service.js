@@ -529,9 +529,9 @@ export class AssistantService {
     );
   }
   /** The owner's message for when the agent is done (queued-dispatch.js). */
-  queue(conversationId, input) {
+  queue(conversationId, input, origin = null) {
     assertWired(this);
-    return queuedDispatch.queueMessage(this, conversationId, input);
+    return queuedDispatch.queueMessage(this, conversationId, input, origin);
   }
   takeBackQueued(conversationId) {
     return queuedDispatch.takeBackQueued(this, conversationId);
