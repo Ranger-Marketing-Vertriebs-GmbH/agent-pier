@@ -79,6 +79,10 @@ export default function DeviceScreen({ image, alt, screen, controlling, input })
     end();
     if (!held.sent) send(held.start, point(event));
   };
+  // The browser took the pointer away (a cancel, or only the loss of its capture: a
+  // pen out of range, a system gesture): the press ends without a command, so the
+  // next one is not blocked by it. After an ordinary lift this finds nothing to end.
+  const lost = (event) => press.current?.id === event.pointerId && end();
   return (
     <img
       ref={picture}
@@ -90,7 +94,8 @@ export default function DeviceScreen({ image, alt, screen, controlling, input })
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
-      onPointerCancel={(event) => press.current?.id === event.pointerId && end()}
+      onPointerCancel={lost}
+      onLostPointerCapture={lost}
       onContextMenu={(event) => event.preventDefault()}
     />
   );

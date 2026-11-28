@@ -198,6 +198,43 @@ test.describe("English", () => {
     expect(stub.connects).toBe(1);
   });
 
+  test("a press whose end never arrives does not block the next press", async ({
+    page,
+  }) => {
+    const stub = await deviceView(page);
+    await page.goto(address);
+    await decoded(picture(page));
+    await page.getByRole("button", { name: "Take over", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
+    stub.commands.length = 0;
+    // A press goes down and the browser takes the pointer away without an up or a
+    // cancel (it only says that the capture is lost): a pen lifted out of range, a
+    // system gesture.
+    const spot = await at(page, 0.5, 0.5);
+    await picture(page).evaluate((img, { x, y }) => {
+      const event = (type) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 77,
+          pointerType: "pen",
+          isPrimary: true,
+          button: 0,
+          clientX: x,
+          clientY: y,
+        });
+      img.dispatchEvent(event("pointerdown"));
+      img.dispatchEvent(event("lostpointercapture"));
+    }, spot);
+    // Nothing was sent for it, not even its long press ...
+    await page.waitForTimeout(700);
+    expect(inputs(stub)).toEqual([]);
+    // ... and the next press works.
+    await page.mouse.click(spot.x, spot.y);
+    await expect.poll(() => inputs(stub)).toHaveLength(1);
+    expect(inputs(stub)[0].type).toBe("tap");
+  });
+
   test("a hidden view that made room for another one connects again when it is shown", async ({
     page,
   }) => {

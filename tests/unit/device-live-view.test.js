@@ -103,6 +103,27 @@ test("a view gets the state and frames, capped in rate", async (t) => {
   assert.equal(source.peak.exec, 1);
 });
 
+test("a frame builds no view of the device: its state is read from memory", async (t) => {
+  const { live, device, clock, service } = await setup(t);
+  const a = viewer();
+  live.subscribe(device.id, a, { holder: "h1" });
+  await clock.advance(1000);
+  let views = 0;
+  const built = service.device.bind(service);
+  service.device = (id) => {
+    views++;
+    return built(id);
+  };
+  const before = a.frames.length;
+  await clock.advance(10000);
+  assert.ok(a.frames.length - before >= 20, String(a.frames.length - before));
+  assert.equal(views, 0);
+  // A change of the device still shows, by one view of it.
+  await service.stopDevice(device.id, { caller: owner });
+  assert.equal(a.last().status, "stopped");
+  assert.ok(views > 0);
+});
+
 test("an unchanged screen is not sent again and is read less often", async (t) => {
   const { live, device, clock, source, screen } = await setup(t, {
     live: { idleAfter: 3, idleFrameMs: 1000 },
