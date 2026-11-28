@@ -3,8 +3,8 @@
 Android devices are emulated Android phones that run on the AgentPier host, in Google's
 Android Emulator. They exist so that agents and coding sessions can test apps and
 websites on a phone. This version provides the installation, the devices and their
-lifecycle, and the tools for coding sessions and for agents; the owner's live view of
-a device follows in a later version.
+lifecycle, the tools for coding sessions and for agents, and your own live view of a
+device with the takeover.
 
 Everything is under **Settings › General › Android devices** (`/settings/devices`), for
 the owner only. ⌘K finds the page as "Android", "Emulator", "Phone" or "Handy", and
@@ -92,6 +92,73 @@ Resources, measured with the pinned emulator:
 | First boot                     | 30 to 37 s             | 52 to 55 s         |
 | Later starts                   | about 3 s              | about 3 s          |
 
+## Watch a device and take it over
+
+<!-- The web part of this version names the controls of the view here. -->
+
+You can watch a running device and operate it yourself, for example to sign in to an
+app, enter a code or solve a check an agent cannot solve.
+
+**The view** shows the device's screen from repeated screenshots: at most about three
+a second (one every 350 ms), fewer on a slow host, and none while the screen does not
+change. It is a picture stream, not a video; a smooth stream is planned
+(AGENTPIER-514).
+
+- **Agents and sessions go first.** A screenshot for the view waits for a moment in
+  which no tool call runs or waits on the device, and after each screenshot the device
+  is left alone for as long as the screenshot took. Only when calls follow each other
+  without any gap for about a second does one screenshot take its turn between them,
+  so you still see an agent work, then at roughly one picture every second or two. A
+  tool call never waits for more than one screenshot: on Apple silicon a screenshot
+  takes 0.1 to 0.2 seconds (measured: 91 to 199 ms), on Linux x64 it can take close to
+  a second.
+- **A stopped device stays stopped.** Opening the view starts nothing; it says that the
+  device is stopped, and you start it.
+- **A hidden tab watches nothing.** The stream pauses while its browser tab is hidden
+  and while no view is open. Up to eight views can show one device at once; they share
+  one stream.
+- **Watching is not using.** While a view is visible, the device is not stopped to make
+  room for another one and stops after 60 instead of 15 minutes without use. Looking
+  alone never counts as use: a device that is only watched still stops after those 60
+  minutes. A tool call and your own input count as use.
+
+**Take over** gives you control of the device. Agents and sessions are refused
+meanwhile (`DEVICE_HELD`), a call of theirs that is running at that moment is ended
+with the same answer (what it had begun on the device, a file copy or a shell command,
+may be half done), and calls that waited do not run.
+
+- You tap, press long, swipe, type and press keys (back, home, app switch, enter,
+  delete, power, volume and the other keys the tools know). Typing takes printable
+  ASCII only, like the tools (no umlauts, accents or emoji; AGENTPIER-510). Each input
+  is one command on the device and takes 20 to 40 ms; input sent faster than the
+  device takes it (more than about ten a second for a while) is dropped and the view
+  says so.
+- **The lease** lasts 10 minutes after your last input. One minute before it ends the
+  view warns you; any input, or keeping the lease, renews it. When it ends, or when
+  you **hand the device back**, agents and sessions may use it again.
+- Closing the view, reloading or losing the connection keeps the lease for 30 seconds,
+  so you can come back; then the device is released.
+- One of your logins holds a device at a time. Another browser or device of yours can
+  move the lease to itself.
+- Stopping, resetting or deleting a held device ends the lease.
+
+**When an agent or a session asks.** An agent or a session that is stuck on something
+only you can do (a password, a code) can ask you to take a device over, with a short
+reason. The request shows on the device (who asks and why) and, for an agent, as a
+button in its chat. It disappears when you take the device over or dismiss it, and
+after 30 minutes. When you hand the device back, or your lease ends, everyone who
+asked or was refused meanwhile is told that the device is theirs again and to look at
+the screen anew: an agent through a message in the chat that asked (sent when the
+agent is idle, never over a message you queued there yourself), a coding session
+through a prompt that starts with `[AgentPier]`. Nobody else hears anything.
+
+The device list and an agent's and a session's device choice also show which agents
+and sessions used a device recently (since AgentPier started), so the device an agent
+or a session works with is one click away.
+
+Takeovers are not written to the audit log, like those of an agent's browser; what you
+do on a device is not recorded anywhere.
+
 ## Devices for coding sessions
 
 A coding session (Claude Code, Codex, OpenCode) uses a device through tools that
@@ -142,8 +209,10 @@ What the choices mean:
 - **Which sessions:** your own running coding sessions with **AgentPier tools**. Not
   sign-in, pipeline, shell or imported sessions, not a session that an agent of a
   restricted user started, and no external MCP client.
-- **While you hold a device** (the owner's view, in a later version), a session's
-  calls on it are refused until you hand it back.
+- **While you hold a device** ([Watch a device and take it over](#watch-a-device-and-take-it-over)),
+  a session's calls on it are refused until you hand it back; the session is told
+  when that is. A session can ask you to take a device over
+  (`device_request_takeover`).
 - **Audit log.** Each change you save in a session's **Android devices** is recorded
   as `session.updated` with the kind `device-grants` (the session and the outcome,
   never the devices); a launch is `session.started` as always.
@@ -153,16 +222,17 @@ host can run devices; a device you assign later needs no reload. They are listed
 their arguments in [MCP › Android devices from sessions](mcp.md#android-devices-from-sessions).
 What a session can do with an assigned device:
 
-| Tools                                                                   | What they do                                                                                                              |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `devices_list`, `device_create`, `device_start`, `device_stop`          | See its devices, create one (with the permission), start and stop. A stopped device starts by itself when a tool uses it. |
-| `device_reset`, `device_delete`                                         | Factory state, or gone. Only with **Reset and delete** or on a device the session created.                                |
-| `device_screenshot`, `device_ui`                                        | The screen as a PNG, or as a numbered list of what is on it (text, type, position, what can be tapped).                   |
-| `device_tap`, `device_swipe`, `device_key`, `device_type`               | Tap an element by its number or a point, long-press, scroll and swipe, press a key, type text.                            |
-| `device_install`, `device_app_launch`, `device_app_stop`, `device_apps` | Install an APK, start and stop apps, list them.                                                                           |
-| `device_open_url`, `device_logs`                                        | Open a URL in Chrome or in the app that handles it; read the device's recent log.                                         |
-| `device_push`, `device_pull`                                            | Copy a file to the device, or from it.                                                                                    |
-| `device_shell`                                                          | Run a shell command inside the device.                                                                                    |
+| Tools                                                                   | What they do                                                                                                                |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `devices_list`, `device_create`, `device_start`, `device_stop`          | See its devices, create one (with the permission), start and stop. A stopped device starts by itself when a tool uses it.   |
+| `device_reset`, `device_delete`                                         | Factory state, or gone. Only with **Reset and delete** or on a device the session created.                                  |
+| `device_screenshot`, `device_ui`                                        | The screen as a PNG, or as a numbered list of what is on it (text, type, position, what can be tapped).                     |
+| `device_tap`, `device_swipe`, `device_key`, `device_type`               | Tap an element by its number or a point, long-press, scroll and swipe, press a key, type text.                              |
+| `device_request_takeover`                                               | Ask you to take the device over, with a short reason ([Watch a device and take it over](#watch-a-device-and-take-it-over)). |
+| `device_install`, `device_app_launch`, `device_app_stop`, `device_apps` | Install an APK, start and stop apps, list them.                                                                             |
+| `device_open_url`, `device_logs`                                        | Open a URL in Chrome or in the app that handles it; read the device's recent log.                                           |
+| `device_push`, `device_pull`                                            | Copy a file to the device, or from it.                                                                                      |
+| `device_shell`                                                          | Run a shell command inside the device.                                                                                      |
 
 Limits of this version, each said to the session when it runs into one:
 
@@ -262,8 +332,11 @@ An agent of yours (on OpenClaw or Hermes) uses a device through its tool
 default. The tool does what a coding session's tools do (the table under
 [Devices for coding sessions](#devices-for-coding-sessions)), as one tool with an
 `action`: `list`, `create`, `start`, `stop`, `reset`, `delete`, `screenshot`, `ui`,
-`tap`, `swipe`, `key`, `type`, `install`, `push`, `pull`, `app_launch`, `app_stop`,
-`apps`, `open_url`, `logs` and `shell`, with the same arguments and sizes. An
+`tap`, `swipe`, `key`, `type`, `request_takeover`, `install`, `push`, `pull`,
+`app_launch`, `app_stop`, `apps`, `open_url`, `logs` and `shell`, with the same
+arguments and sizes. With `request_takeover` the agent asks you to take a device
+over and puts a button for it into its chat
+([Watch a device and take it over](#watch-a-device-and-take-it-over)). An
 agent's call ends after 110 seconds as a whole (a session's after 140), also while a
 device is still booting, which then goes on; so an agent's `shell` takes a `timeoutMs`
 of at most 100000 (a session's 120000). A screenshot reaches the agent's model as an image.
@@ -423,7 +496,9 @@ Two limits, both under **Limits** on the page:
   device stops the running device that was unused longest, unless every running device
   is in use; then the start is refused and says so.
 
-A running device stops by itself after 15 minutes without use. All devices stop when
+A running device stops by itself after 15 minutes without use, or after 60 minutes
+without use while you have its view open or hold it. Use is a tool call of an agent or
+a session and your own input in a takeover; the view's screenshots are not. All devices stop when
 AgentPier stops, and a device left running by a crashed AgentPier is stopped at the next
 start. After such an unclean end the device boots cold once, so that nothing written
 since its last saved state is lost.
@@ -580,7 +655,9 @@ log and the installer's result.
 | `DEVICE_IMAGE_MISSING`                                                          | The system image a new or reset device needs is not installed, usually because an update of the components has not run yet. Update the installation, then try again. A device on an earlier image still starts until it is reset.                             |
 | `DEVICE_ADB_FAILED`, `DEVICE_ADB_TIMEOUT`                                       | AgentPier could not reach the device through adb. Stop the device and start it again. When the page says that port 47600 is used by another program, see "A second AgentPier on the same machine" below.                                                      |
 | `DEVICE_FORBIDDEN`, `DEVICE_CREATE_FORBIDDEN`                                   | A session used a device it was not given, tried to reset or delete without that permission, or to create a device without it. Assign the device or allow the action for the session.                                                                          |
-| `DEVICE_HELD`                                                                   | You are holding the device, so a session's call on it was refused. It can go on when you hand the device back.                                                                                                                                                |
+| `DEVICE_HELD`                                                                   | You are holding the device, so a call of an agent or a session on it was refused, or ended if it was running. They are told when you hand the device back.                                                                                                    |
+| `DEVICE_NOT_HOLDER`, `DEVICE_LEASE_HELD`, `DEVICE_INPUT_DROPPED`                | In the view: you sent input without having taken the device over (or after your lease ended); another login of yours holds the device (move the takeover to this one); or input came faster than the device takes it and was not sent.                        |
+| `DEVICE_TRANSFER_UNAVAILABLE`                                                   | AgentPier could not create its private folder for a file on its way to or from a device (`<data dir>/devices/run/transfers`): the data folder is not writable for the service user. Check its owner and permissions.                                          |
 | `DEVICE_PATH_OUTSIDE`, `DEVICE_FILE_NOT_FOUND`, `DEVICE_FILE_TOO_LARGE`         | A file for a device was outside the session's working folder, missing, or larger than 200 MB (to a device) or 50 MB (from it). `DEVICE_PATH_OUTSIDE` also when the working folder itself was moved or replaced since the session started: reload the session. |
 | `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`       | A session typed text beyond ASCII, used an element number of an outdated overview, or passed a malformed argument. The session is told what to do instead.                                                                                                    |
 | `DEVICE_COMMAND_FAILED`, `DEVICE_SCREEN_UNAVAILABLE`, `DEVICE_CALL_TIMEOUT`     | The device refused an action (the session gets its words), did not deliver its screen, or a call took longer than 140 seconds.                                                                                                                                |

@@ -937,3 +937,227 @@ and a gone agent creator on the device page; desktop, German, phone).
 - The search entry opens the Access tab; it does not scroll to the group, like the
   other group entries.
 - Browser tests ran in Chromium only; WebKit runs with the `webkit` label.
+
+## State after pull request 4 (backend)
+
+The backend half of pull request 4 is built: the owner's stream of a device, the
+takeover, the takeover request of agents and sessions with the hand-back note, and
+the view fields. The web part builds the view on what this section lists. Guides:
+`docs/devices.md` (Watch a device and take it over), `docs/architecture.md` (Device
+view), `docs/mcp.md`, `docs/assistant-gateway.md` (Android devices, Takeover).
+
+### Modules
+
+| Module                                                        | What it is                                                                                                                                                                                                  |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/features/devices/device-live-view.js`                 | `DeviceLiveView`: one capture per device for up to eight views, the frame cap and the sharing with tool calls, the snapshot                                                                                 |
+| `server/features/devices/device-takeover.js`                  | `DeviceTakeover`: the lease of one login session on `DeviceService#hold` (take, move, extend, warn, hand back, grace), the owner's input through the device's queue                                         |
+| `server/features/devices/device-owner-input.js`               | The owner's input commands, checked and turned into the tools' shell words (`device-input.js`)                                                                                                              |
+| `server/features/devices/device-hand-back.js`                 | The note to the agents (a queued chat message) and sessions (a prompt through `chatDelivery`) that waited for a takeover                                                                                    |
+| `server/http/device-websocket.js`, `socket-access.js`         | `/api/devices/:id/stream`, socket kind `device`, owner only                                                                                                                                                 |
+| `device-access.js`, `device-registry.js`, `device-service.js` | The hold with `by`, `waiting` and `onEnd`; `requestTakeover`, `dismissTakeoverRequests`, `involvement`; `adb(..., { use: false })`, `quiet(id)`, the end of a running call when a hold begins, recent users |
+
+Wiring: `device-wiring.js` creates `services.deviceLiveView` (options under
+`config.androidDevices.view`), `attachDeviceView` attaches the socket as
+`services.deviceWss`, and a shutdown closes the views before the devices stop.
+
+### The stream: `GET /api/devices/<id>/stream` (WebSocket)
+
+Upgrade: same origin, the owner's login cookie; 401 without a login, 403 from another
+origin, 404 for a restricted user and for a device that does not exist (also an id
+that is no device id). Close codes: 1008 (logout, a binary message, no JSON, an
+unknown `type`), 1009 (a message over 8 KiB), 1013 (eight views show the device
+already: try again later), 1001 (AgentPier stops), 1000 (the device was deleted; a
+state with `status: "gone"` came first).
+
+Server to browser, text:
+
+```json
+{
+  "type": "state",
+  "state": {
+    "id": "d-0123456789ab",
+    "name": "Pixel",
+    "status": "live",
+    "failure": null,
+    "screen": { "width": 720, "height": 1600 },
+    "frameMs": 350,
+    "control": {
+      "held": true,
+      "mine": true,
+      "warning": false,
+      "expiresAt": 1795000600000
+    },
+    "takeoverRequests": [
+      {
+        "kind": "agent",
+        "id": "…",
+        "name": "Home",
+        "reason": "Sign in",
+        "at": 1795000000000
+      }
+    ]
+  }
+}
+```
+
+- `status`: `live` (running), `starting`, `stopping`, `stopped`, `failed` (with
+  `failure: { code, at, reason? }`), `busy` (a reset or delete), `gone`. The view
+  starts nothing: for `stopped` and `failed` it offers `POST /api/devices/:id/start`.
+- `screen` is null until the first frame; input coordinates are these device pixels.
+- `control` is `{ held: false, mine: false }` while nobody holds; `mine` is false when
+  another login of the owner's holds (offer `take` with `move: true`). `warning` is
+  true in the last minute of the lease; `expiresAt` is when it ends without input.
+- A state is sent on connect and whenever it changes.
+- `{ "type": "error", "code": "DEVICE_…", "detail"?: "…" }` answers a refused command.
+
+Server to browser, binary: a frame is 4 bytes (big-endian length of the header), the
+JSON header `{ "seq": 12, "width": 720, "height": 1600, "mimeType": "image/png" }`
+and the image. `seq` rises by one per sent frame of a device's stream. The newest
+frame is sent at once to a view that connects or becomes visible; an unchanged screen
+sends nothing.
+
+Browser to server, text, at most 8 KiB:
+
+| Message                                                           | Meaning                                                                                                   |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `{ "type": "visible", "visible": false }`                         | The tab is hidden or shown. A view is visible when it connects. Hidden: no frames, no viewer              |
+| `{ "type": "take", "move"?: true }`                               | Take the device over. `DEVICE_NOT_RUNNING`, `DEVICE_LEASE_HELD` (another login holds; send `move`)        |
+| `{ "type": "extend" }`                                            | Renew the lease to ten minutes from now (the answer to `warning`). `DEVICE_NOT_HOLDER`                    |
+| `{ "type": "handBack" }`                                          | Release. Nothing happens for a view that does not hold                                                    |
+| `{ "type": "tap", "x", "y", "longPress"?: true }`                 | Whole numbers, `0 <= x < screen.width`, `0 <= y < screen.height`                                          |
+| `{ "type": "swipe", "x1", "y1", "x2", "y2", "durationMs"?: 300 }` | `durationMs` 50 to 5000                                                                                   |
+| `{ "type": "text", "text" }`                                      | 1 to 1000 characters of printable ASCII; anything else `DEVICE_TEXT_UNSUPPORTED`                          |
+| `{ "type": "key", "key" }`                                        | `back`, `home`, `app_switch`, `enter`, `delete`, `power`, `volume_up`, `volume_down` and the other `KEYS` |
+
+An input with a further field or a wrong type answers `DEVICE_INPUT_INVALID`; input
+without the lease `DEVICE_NOT_HOLDER`; more than ten inputs a second after a burst of
+twenty, or more than eight waiting for the device, `DEVICE_INPUT_DROPPED` (the input
+was not sent; do not repeat it by itself). A successful input has no answer: the next
+frame shows it. Input renews the lease at most every ten seconds, and at once during
+the warning, so `expiresAt` moves in steps.
+
+### Routes (owner only; a restricted user gets 404)
+
+| Method and path                             | Answer                                                             |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| `DELETE /api/devices/:id/takeover-requests` | 204; dismisses every request on the device. 404 `DEVICE_NOT_FOUND` |
+
+Start and stop stay `POST /api/devices/:id/start` and `/stop`.
+
+### View fields and topics
+
+- `devices` (`GET /api/devices`), per device, new: `hold` (`{ until, by: "owner" }`
+  or null; `held` stays), `viewers` (visible views now), `takeoverRequests`
+  (`[{ kind, id, name, reason, at }]`, oldest first), `recentUsers` (`[{ kind, id,
+name, at }]`, the agents and sessions that used the device since AgentPier started,
+  latest first, at most 20; `at` is refreshed at most once a minute per caller).
+- `session.devices:<id>` and `agent.devices:<id>`, per device, new: `held`, `usedAt`
+  (when this session or agent last used the device since AgentPier started, or
+  null), `takeoverRequested`. "The device in use is one click away": the devices with
+  `usedAt`, the latest first, or the one with `takeoverRequested`.
+- Every change of a hold, a viewer, a request and a first use signals the three
+  topics.
+
+### The tool action
+
+`request_takeover` with `device` and an optional `reason` (1 to 300 characters):
+`device_request_takeover` for a session, `agentpier_device` `action:
+"request_takeover"` for an agent of either runtime. It answers `{ requested: true,
+held, device: { id, name }, link: "agentpier:device-takeover/<device id>", markdown:
+"[Take over the device](agentpier:device-takeover/<device id>)", note }`. The agents'
+tool description tells the agent to put the markdown link on a line of its own.
+The run gate applies as to any use; nothing boots.
+
+The hand-back note: for an agent a queued message in the chat whose run asked or
+was refused (`assistants.queue`, as `browser-hand-back.js`), for a session a prompt
+through `chatDelivery.send` that starts with `[AgentPier]` (the mechanism of a late
+agent answer, `session-talk/talk-dispatch.js`). Sent on a hand-back, a lease that ran
+out, a holder that left and a device that stopped; never when the device was deleted
+or AgentPier stops, and only to callers that asked or were refused and may still use
+the device.
+
+### Codes added (each with a text in both web catalogs, `devicesCopy.codes`)
+
+| Code                          | Status | en                                                                                                                                               | de                                                                                                                                                        |
+| ----------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEVICE_NOT_HOLDER`           | 403    | You are not in control of this device. Take it over first to operate it.                                                                         | Du steuerst dieses Gerät gerade nicht. Übernimm es zuerst, um es zu bedienen.                                                                             |
+| `DEVICE_LEASE_HELD`           | 409    | You already control this device in another browser or on another device of yours.                                                                | Du steuerst dieses Gerät bereits in einem anderen Browser oder auf einem anderen deiner Geräte.                                                           |
+| `DEVICE_INPUT_DROPPED`        | 409    | The device could not keep up, so this input was not sent. Try again in a moment.                                                                 | Das Gerät kam nicht hinterher, deshalb wurde diese Eingabe nicht gesendet. Versuche es gleich noch einmal.                                                |
+| `DEVICE_TRANSFER_UNAVAILABLE` | 409    | AgentPier could not prepare the file transfer because it cannot write to its devices folder. Check the owner and permissions of the data folder. | AgentPier konnte die Dateiübertragung nicht vorbereiten, weil es in seinen Geräteordner nicht schreiben kann. Prüfe Besitzer und Rechte des Datenordners. |
+
+The first three reach the view as `error` messages; the fourth is a tool's answer.
+The view also receives `DEVICE_NOT_RUNNING`, `DEVICE_INPUT_INVALID`,
+`DEVICE_TEXT_UNSUPPORTED`, `DEVICE_COMMAND_FAILED` and `DEVICE_ADB_TIMEOUT`, which
+have texts already. `DEVICE_HELD`'s owner text is unchanged; its sentence for agents
+and sessions now says that a running call was ended and that a message follows.
+
+### Decisions
+
+- **PNG, no JPEG.** The repository has no image encoder (the browser stream gets
+  JPEG from Chromium), `screencap` writes PNG or raw only, and a native dependency was
+  not added for this. Measured on the pinned emulator on macOS (M4 Max), 720x1600: a
+  frame (`exec-out screencap -p` through the device's queue) takes 91 to 199 ms,
+  median about 130 ms, 119 KB; so PNG alone delivers the cap.
+- **Cap and fairness.** At most one frame per 350 ms from start to start (2.9 a
+  second; the host could deliver about 7). A frame waits for an empty device queue
+  and is dropped meanwhile; after 700 ms of a queue that was never empty one frame
+  takes its turn behind the waiting calls (with the first version of this rule,
+  which only ever read on an empty queue, the contract's session that called without
+  a gap got 0.0 frames a second; with a turn after one second 0.5). After a frame the
+  device rests for as long as the frame took; an unchanged frame is not sent, and
+  after ten of them the screen is read once a second until it changes or the owner
+  sends input. At most one frame is asked for at a time, so a tool call waits for one
+  frame at most: `shell echo` took 19 to 24 ms without a view and 18 to 289 ms
+  (median 21 ms) beside one. The owner's input in a takeover: tap 118 ms, text
+  (30 characters) 182 ms, key 36 ms.
+- **Idle rule.** A visible view is a viewer (`watch`): no eviction, 60 instead of 15
+  idle minutes. A frame is read with `use: false` and never moves `lastUse`, so a
+  device that is only watched stops after those 60 minutes; the owner's input and a
+  takeover's `hold` do not extend that cap either, only use resets it (input is use).
+- **A hold ends the running call** of an agent or a session (`DEVICE_HELD`) instead
+  of letting the owner's first tap wait up to two minutes behind it; a queued call is
+  refused at its turn, and a call that booted the device is checked again before it
+  runs. What an ended call had begun on the device may be half done.
+- **Holder** is a login session (a hash of its token), as for the browser. `hold.by`
+  in the view is always `"owner"`; which login holds is each socket's `control.mine`.
+- **No audit rows** for take, input and hand-back: the browser takeover writes none.
+- **Requests** live in memory: gone after a restart, after 30 minutes, when the owner
+  takes the device or dismisses them. No Telegram notice is sent for a request.
+
+### Left for the web part
+
+- The view: a page or pane per device with the stream (`visible` on
+  `visibilitychange`, reconnect with backoff; 1013 means later, 1000 means gone), the
+  picture scaled with pointer positions mapped to `screen` pixels, tap, long press and
+  swipe from pointer gestures (one command per gesture, not per move), a text field
+  for typing (ASCII only; say so on `DEVICE_TEXT_UNSUPPORTED`), key buttons, **Take
+  over**, the lease with its warning and **Keep** (`extend`), **Hand back**, **Start**
+  for a stopped device, every status and error code in words.
+- `agentpier:device-takeover/<device id>` in agent chats: allow it through the link
+  sanitizer like `agentpier:browser-takeover` (`web/features/assistants/browser/takeover-link.js`)
+  and render it as the button that opens the view and takes over.
+- Takeover requests on the device list and in the view, with dismiss
+  (`DELETE /api/devices/:id/takeover-requests`).
+- The strip or button from an agent chat (`agent.devices:<id>`) and from a session
+  (`session.devices:<id>`): devices with `usedAt` or `takeoverRequested`.
+- Search entries, both catalogs, browser tests with a stubbed socket, screenshots, the
+  controls' names in `docs/devices.md` (marked with an HTML comment), both READMEs.
+- Delete this specification.
+
+### Known and not verified (pull request 4, backend)
+
+- The note to an agent goes out as every queued message does, as an owner's turn
+  (`queued-dispatch.js` `turnContext`): that turn may create, reset and delete
+  devices although the owner wrote no message, also after a lease that only ran out.
+  Recording it with an origin of its own needs a field on queued messages.
+- The note to a session is one `chatDelivery.send`; a failure is logged and not
+  retried. The real paste into a CLI was not exercised (the tests replace `send`).
+- No contract runs `request_takeover` through a pinned runtime; it is tested on the
+  shared bridge with and without a run id, and its schema through the Hermes plugin
+  check of `agent-device-tool.test.js`.
+- An ended `push`, `install` or `shell` leaves what it had done on the device.
+- The native contract ran on macOS (Apple silicon) only; the Linux run is the
+  workflow's.
+- The input rate limit is per socket; two tabs of the holding login each have their
+  own, bounded together by the eight inputs that may wait.

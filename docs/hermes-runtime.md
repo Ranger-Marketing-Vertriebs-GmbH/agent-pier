@@ -828,7 +828,10 @@ The `agentpier-team` profile plugin carries both parts of the OpenClaw team plug
   `text_summary`, `tools/registry.py`): OpenClaw's line naming the image and the image
   as an image part, never as base64 text. A model Hermes does not know to see images
   gets the summary instead (`agent/vision_message_prep.py`), which names the image and
-  says it cannot be shown. A device's screenshot (`agentpier_device` `screenshot`,
+  says it cannot be shown. `agentpier_device` carries the same actions as on OpenClaw,
+  `request_takeover` included: the agent asks the owner to take a device over, and the
+  note of the hand-back reaches its chat as a queued message
+  ([Takeover](assistant-gateway.md#android-devices-2026-11-28-agentpier-508)). A device's screenshot (`agentpier_device` `screenshot`,
   [Android devices](devices.md#devices-for-agents)) comes back the same way: the
   note AgentPier wrote for it with its width, height and size, and the PNG as an
   image part; the summary for a model without image input says to use action `ui`

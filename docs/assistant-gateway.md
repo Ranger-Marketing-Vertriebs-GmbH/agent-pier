@@ -5972,14 +5972,15 @@ is deleted. The owner's Telegram chat gets a text message with the link, except 
 ## Android devices (2026-11-28, AGENTPIER-508)
 
 `agentpier_device` is one tool with an `action` (`list`, `create`, `start`, `stop`,
-`reset`, `delete`, `screenshot`, `ui`, `tap`, `swipe`, `key`, `type`, `install`,
-`push`, `pull`, `app_launch`, `app_stop`, `apps`, `open_url`, `logs`, `shell`) and the
+`reset`, `delete`, `screenshot`, `ui`, `tap`, `swipe`, `key`, `type`,
+`request_takeover`, `install`, `push`, `pull`, `app_launch`, `app_stop`, `apps`,
+`open_url`, `logs`, `shell`) and the
 arguments of the session tools of the same names
 ([MCP](mcp.md#android-devices-from-sessions)): `device-tool-schemas.js` holds the
 fields once, the plugin's flat JSON schema (`team-plugin/device-tool.js`) is checked
 against it, and `agent-devices.js` validates each call with the strict schema of its
 action before it runs the shared device action (`devices/device-actions.js`). One
-tool rather than 21, like AgentPier's other agent tools: every tool is compiled into
+tool rather than 22, like AgentPier's other agent tools: every tool is compiled into
 each agent's allow list, the Gateway's global list, the routine and hook caps and the
 plugin manifest, and its schema is sent with every model request.
 
@@ -6056,6 +6057,26 @@ its turn there never runs (`DEVICE_ADB_CANCELLED`). Only the device action reads
 `gone`; the other actions hear of a lost answer through `undelivered` as before,
 once there is an answer. See
 [Android devices](devices.md#devices-for-agents).
+
+**Takeover.** `request_takeover` (`device`, optional `reason` of up to 300
+characters) asks the owner to take a device over. It passes `deviceRun` like every
+use, starts nothing and runs nothing on the device, and answers `{ requested, held,
+device: { id, name }, link, markdown, note }` with `link`
+`agentpier:device-takeover/<device id>`; the tool's description tells the agent to
+put `[Take over the device](agentpier:device-takeover/<id>)` on a line of its own,
+which the chat shows as a button, as `agentpier:browser-takeover` is for the
+browser. The request is `DeviceRegistry#requestTakeover`: it shows in the device
+view (`takeoverRequests`) until the owner takes the device, dismisses it or 30
+minutes passed. While the owner holds a device (`devices/device-takeover.js`),
+every call on it answers `DEVICE_HELD`, a call that was running is ended with it,
+and the caller carries `context.conversationId`, the chat of its run. When the hold
+ends, `devices/device-hand-back.js` queues one message in that chat (or the
+agent's most recent chat of the owner's) for every agent that asked or was refused,
+as `browser-hand-back.js` does: delivered once the agent is idle, never over a
+message the owner queued, and only to an agent that may still use the device. It
+goes out like every queued message, as the owner's turn, so that turn may also
+create, reset and delete. The same on both runtimes: the action and the note travel
+through the shared bridge and the shared queue.
 
 A release that ships this needs **Upgrade notes**: on a host where Android devices
 are installed and can run, every compiled `openclaw.json` gains `agentpier_device`
