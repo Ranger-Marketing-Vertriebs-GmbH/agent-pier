@@ -38,7 +38,9 @@ import {
  * only watched still stops after those 60 minutes; the owner's input is use. A
  * stopped device is never started by a view.
  *
- * Views get `state(snapshot)`, `frame(bytes)` and `end()`. The snapshot:
+ * Views get `state(snapshot)`, `frame(bytes)` and `end(reason)`: "gone" after the
+ * device was deleted, "hidden" for a hidden view that made room for another one,
+ * nothing when the live view closes. The snapshot:
  *
  *   {
  *     id, name,
@@ -64,7 +66,10 @@ import {
  * one's.
  */
 export const FRAME_MS = 350;
-/** Views of one device at once (several tabs and devices of the owner). */
+/**
+ * Views of one device at once (several tabs and devices of the owner). Hidden ones
+ * count, and make room when a further view comes (DeviceLiveView#subscribe).
+ */
 export const maxViewers = 8;
 
 const owner = Object.freeze({ kind: "owner" });
@@ -153,8 +158,10 @@ export class DeviceLiveView {
   /**
    * Adds a view of device `id` for login session `holder`. Returns `{ close(),
    * visible(shown), take({ move }), handBack(), extend(), input(command) }`.
-   * Throws DEVICE_NOT_FOUND (404), with `code: "TOO_MANY_VIEWS"` when
-   * `maxViewers` views show the device already, and DEVICE_UNAVAILABLE (`reason`
+   * A device has at most `maxViewers` views. When they are taken, a hidden one
+   * (the oldest, never one of the login that holds the device) ends with
+   * `end("hidden")` to make room. Throws DEVICE_NOT_FOUND (404), with `code:
+   * "TOO_MANY_VIEWS"` when no view can make room, and DEVICE_UNAVAILABLE (`reason`
    * DEVICES_SHUTTING_DOWN) once the live view is closed: a page that connects
    * again while AgentPier stops gets no view and takes nothing over.
    */
@@ -168,15 +175,27 @@ export class DeviceLiveView {
       stream = new DeviceStream(this, id);
       this.streams.set(id, stream);
     }
-    if (stream.viewers.size >= maxViewers)
-      throw Object.assign(Error("Too many views"), { code: "TOO_MANY_VIEWS" });
+    if (stream.viewers.size >= maxViewers) {
+      // A tab in the background makes room: the hidden view that is open longest
+      // ends ("hidden") and connects again when it is shown. Never a view of the
+      // login that holds the device, whose lease would end with its last view.
+      const { holder: holding } = stream.takeover;
+      const hidden = [...stream.viewers].find(
+        (other) => !other.visible && !(holding && other.holder === holding),
+      );
+      if (!hidden)
+        throw Object.assign(Error("Too many views"), { code: "TOO_MANY_VIEWS" });
+      stream.viewers.delete(hidden);
+      hidden.viewer.end?.("hidden");
+    }
     const entry = { viewer, holder, visible: false, unwatch: null };
     stream.viewers.add(entry);
     viewer.state(stream.snapshot());
     stream.show(entry, true);
     stream.takeover.viewsChanged(stream.holders());
+    // A view that ended (it made room, the live view closed) commands nothing more.
     const mine = () => {
-      if (!holder) throw refusal("DEVICE_NOT_HOLDER", 403);
+      if (!holder || !stream.viewers.has(entry)) throw refusal("DEVICE_NOT_HOLDER", 403);
       return holder;
     };
     return {
@@ -189,7 +208,7 @@ export class DeviceLiveView {
       },
       visible: (shown) => stream.viewers.has(entry) && stream.show(entry, shown === true),
       take: ({ move = false } = {}) => stream.takeover.take(mine(), { move }),
-      handBack: () => stream.takeover.handBack(mine()),
+      handBack: () => stream.viewers.has(entry) && stream.takeover.handBack(mine()),
       extend: () => stream.takeover.extend(mine()),
       input: async (command) => stream.takeover.input(mine(), command),
     };

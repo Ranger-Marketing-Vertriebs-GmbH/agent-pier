@@ -290,6 +290,40 @@ test("a device has a bounded number of views", async (t) => {
   });
 });
 
+test("a hidden view makes room for a new one; the views that are shown and the holder's stay", async (t) => {
+  const { live, device, service } = await setup(t);
+  const viewers = Array.from({ length: maxViewers }, () => viewer());
+  const views = viewers.map((entry, index) =>
+    live.subscribe(device.id, entry, { holder: index === 0 ? "h1" : "h2" }),
+  );
+  // The holder's tab and two others are in the background.
+  views[0].take();
+  for (const index of [0, 2, 5]) views[index].visible(false);
+  assert.equal(service.device(device.id).viewers, maxViewers - 3);
+  // A ninth view: the hidden view that is open longest ends and is told why; never
+  // the holder's, whose lease would end with its last view.
+  const ninth = viewer();
+  live.subscribe(device.id, ninth, { holder: "h2" });
+  assert.deepEqual(viewers[2].ended, ["hidden"]);
+  assert.deepEqual(viewers[0].ended, []);
+  assert.deepEqual(viewers[5].ended, []);
+  assert.equal(ninth.last().status, "live");
+  assert.equal(service.device(device.id).viewers, maxViewers - 2);
+  // What the ended view still says changes nothing.
+  views[2].visible(true);
+  views[2].close();
+  assert.equal(service.device(device.id).viewers, maxViewers - 2);
+  // The next one takes the other hidden view's place, and then there is none to give:
+  // eight views at most, all shown or the holder's.
+  live.subscribe(device.id, viewer(), { holder: "h2" });
+  assert.deepEqual(viewers[5].ended, ["hidden"]);
+  assert.throws(() => live.subscribe(device.id, viewer(), { holder: "h2" }), {
+    code: "TOO_MANY_VIEWS",
+  });
+  assert.deepEqual(viewers[0].ended, []);
+  assert.equal(service.device(device.id).held, true);
+});
+
 test("a stopped device is shown as stopped and never started by a view", async (t) => {
   const { live, device, clock, source, service } = await setup(t, { start: false });
   const a = viewer();

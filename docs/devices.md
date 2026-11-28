@@ -133,8 +133,11 @@ fit without scrolling):
 
 Beside the state the view names who used the device recently ("Recently used by agent
 Home, session Checkout"). When the connection drops, the view says so and connects
-again by itself (after 1 second, then with growing waits up to 15 seconds). When eight
-views show the device already, it says so and tries again every ten seconds.
+again by itself (after 1 second, then with growing waits up to 15 seconds). A device
+takes eight views at once. A ninth takes the place of a view in a background tab (the
+one open longest, never one of the login that controls the device); that tab connects
+again when you return to it. When all eight are in view, or belong to the login that
+controls the device, the ninth says so and tries again every ten seconds.
 
 **The controls of a takeover.** While you only watch, a click on the screen does
 nothing. **Take over** gives you control; the bar then reads "You control this device;
@@ -184,8 +187,9 @@ change. It is a picture stream, not a video; a smooth stream is planned
 - **A stopped device stays stopped.** Opening the view starts nothing; it says that the
   device is stopped, and you start it.
 - **A hidden tab watches nothing.** The stream pauses while its browser tab is hidden
-  and while no view is open. Up to eight views can show one device at once; they share
-  one stream.
+  and while no view is open. Up to eight views of one device are open at once, hidden
+  ones included, and share one stream; a hidden one gives its place to a further view
+  (above).
 - **Watching is not using.** While a view is visible, the device is not stopped to make
   room for another one and stops after 60 instead of 15 minutes without use. Looking
   alone never counts as use: a device that is only watched still stops after those 60

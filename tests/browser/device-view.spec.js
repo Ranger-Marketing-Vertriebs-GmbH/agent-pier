@@ -190,6 +190,34 @@ test.describe("English", () => {
     expect(stub.connects).toBe(1);
   });
 
+  test("a hidden view that made room for another one connects again when it is shown", async ({
+    page,
+  }) => {
+    const stub = await deviceView(page);
+    await page.goto(address);
+    await decoded(picture(page));
+    const show = (visible) =>
+      page.evaluate((state) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => state,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, visible);
+    await show("hidden");
+    await expect
+      .poll(() => stub.commands.at(-1))
+      .toEqual({ type: "visible", visible: false });
+    // The server ends the hidden view to make room: nothing is tried while hidden.
+    stub.close(4409);
+    await page.waitForTimeout(1500);
+    expect(stub.connects).toBe(1);
+    await show("visible");
+    await expect.poll(() => stub.connects).toBe(2);
+    await decoded(picture(page));
+    await expect(page.getByText(/Connecting again/)).toHaveCount(0);
+  });
+
   test("taking over shows the lease, warns before it ends, extends and hands back", async ({
     page,
   }) => {

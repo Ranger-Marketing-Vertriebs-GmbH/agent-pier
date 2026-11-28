@@ -18,6 +18,7 @@ import {
   reconnects,
   retryDelay,
   streamReducer,
+  waitsUntilShown,
 } from "../../web/features/devices/view/device-stream.js";
 import { takeoverDeviceId } from "../../web/features/devices/view/device-takeover-href.js";
 import {
@@ -208,6 +209,25 @@ test("the stream's messages and closes become the view's state", () => {
   const ended = streamReducer(view, { type: "closed", code: 1008 });
   assert.deepEqual([ended.link, ended.error], ["ended", "ENDED"]);
   assert.equal(streamReducer(idleStream, { type: "closed", code: 1006 }).state, null);
+});
+
+test("a hidden view that made room connects again only when it is shown", () => {
+  const live = streamReducer(idleStream, {
+    type: "state",
+    state: {
+      status: "live",
+      control: { held: true, mine: true, warning: false, expiresAt: 5000 },
+    },
+  });
+  const paused = streamReducer(live, { type: "closed", code: 4409 });
+  // No problem to report, and nobody holds from a view that is gone.
+  assert.equal(paused.link, "paused");
+  assert.equal(paused.error, null);
+  assert.deepEqual(paused.state.control, { held: false, mine: false });
+  assert.equal(waitsUntilShown(4409), true);
+  for (const code of [1000, 1001, 1006, 1013]) assert.equal(waitsUntilShown(code), false);
+  // It is connected again (when shown), so it is no end of the view.
+  assert.equal(reconnects(4409), true);
 });
 
 test("a state the build does not know is shown as far as it can be", () => {
