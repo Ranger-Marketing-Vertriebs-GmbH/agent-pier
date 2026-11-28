@@ -2696,6 +2696,7 @@
   "assistants:assistantCopy.team.inherited": "de:f7fc27d3ab7e en:52918d3d42df",
   "assistants:assistantCopy.team.instructionsChanged": "de:efe67004f7be en:c97edd0f6946",
   "assistants:assistantCopy.team.instructionsOriginal": "de:3b6e216e7711 en:8c2d980b7d46",
+  "assistants:assistantCopy.team.internalTurns.browser-hand-back": "de:fda85e725e09 en:58c65b428bde",
   "assistants:assistantCopy.team.internalTurns.coding-result": "de:f9c34b374087 en:2dd994330d08",
   "assistants:assistantCopy.team.internalTurns.coding-session": "de:e935907aab82 en:39a363865123",
   "assistants:assistantCopy.team.internalTurns.coding-start": "de:0fb2fe0f355a en:4dc82289e00c",

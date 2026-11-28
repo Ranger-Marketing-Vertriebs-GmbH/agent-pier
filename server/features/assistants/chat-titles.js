@@ -122,10 +122,10 @@ export function titleFromTurn(service, conversation, context) {
     service.store.updateConversation(conversation.id, { title, titleSource: "auto" });
 }
 
-// A note AgentPier queued into the chat (browser-hand-back.js) goes out as the
-// person's turn but is not her writing: only what she appended to it may name the chat.
-// A device's note (devices/device-hand-back.js) is the owner's turn only once they
-// appended to it, and names the chat as little.
+// A note AgentPier queued into the chat (browser-hand-back.js) is not the person's
+// writing: only what she appended to it may name the chat. In the owner's chat it is
+// their turn only once they appended to it, like a device's note
+// (devices/device-hand-back.js); in a user's chat it goes out as her turn.
 function writtenText(text) {
   let rest = typeof text === "string" ? text.trimStart() : "";
   for (const note of Object.values(handBackNotes))

@@ -131,6 +131,9 @@ test("hand-back notes land in the driver's chat", async (t) => {
   const assistants = f.application.assistants;
   assert.ok(noteBrowserHandBack(assistants, agent.id, "owner"));
   assert.ok(assistants.queued.get(benChat.id));
+  // In a user's chat it stays her turn: only the owner's chat records the note
+  // under its own origin (browser-hand-back.js).
+  assert.equal(assistants.queued.get(benChat.id).origin, null);
   assert.equal(assistants.queued.get(annaChat.id), null);
 });
 

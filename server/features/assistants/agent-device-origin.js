@@ -85,6 +85,10 @@ export function deviceAgent(services, agent) {
  *   the owner's takeover (devices/device-hand-back.js; a queued message recorded
  *   under this kind, queued-messages.js queuedOrigins). Use only: the owner wrote
  *   nothing, also when their lease merely ran out.
+ * - `browser-hand-back`: AgentPier's note that the agent's browser is its again
+ *   after the owner's takeover (browser-hand-back.js; queued the same way). Use
+ *   only: the work the agent goes on with may need its device, and the owner wrote
+ *   nothing.
  *
  * Not listed, so without a device: `memory-step`, everything foreign
  * (owner-runs.js foreignKinds), `unknown` and a turn without a record.
@@ -104,6 +108,7 @@ export const deviceOriginKinds = Object.freeze([
   "memory-result",
   "coding-start",
   "device-hand-back",
+  "browser-hand-back",
 ]);
 
 const usingKinds = new Set(deviceOriginKinds);

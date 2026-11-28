@@ -325,6 +325,8 @@ export const assistantCopy = {
       "coding-session": "Eine Coding-Session hat sich geändert. Der Agent macht weiter.",
       "device-hand-back":
         "Ein Android-Gerät steht dem Agenten wieder zur Verfügung. Der Agent wurde informiert.",
+      "browser-hand-back":
+        "Der Browser steht dem Agenten wieder zur Verfügung. Der Agent wurde informiert.",
     },
     // Alle Ergebnisse einer Aufgabe an eine Gruppe, in einem Zug (statt
     // internalTurns["member-result"]).

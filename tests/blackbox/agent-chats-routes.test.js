@@ -531,8 +531,8 @@ test("AgentPier's browser hand-back note never names a chat", async (t) => {
   const agent = await ownerAgent(f);
   const chat = await newChat(f.request, agent.id);
   const assistants = f.application.assistants;
-  // Queued as browser-hand-back.js does; it goes out as the owner's turn.
-  assistants.queue(chat.id, { text: handBackNotes.owner });
+  // Queued as browser-hand-back.js does, under its own origin.
+  assistants.queue(chat.id, { text: handBackNotes.owner }, "browser-hand-back");
   await assistants.reconcile();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(gateway.sent.length, 1);
