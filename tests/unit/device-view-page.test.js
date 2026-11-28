@@ -7,8 +7,9 @@ import {
   devicePoint,
   gestureCommand,
   gestureOf,
+  MAX_TYPED,
   moved,
-  typeable,
+  touchCommand,
 } from "../../web/features/devices/view/device-pointer.js";
 import {
   deviceStreamAddress,
@@ -141,11 +142,32 @@ test("one command goes out per gesture, in device pixels", () => {
   assert.equal(gestureCommand(box, null, at(1, 1, 0), at(1, 1, 1)), null);
 });
 
-test("only printable ASCII is typed", () => {
-  for (const text of ["hello", "A b~!", " ", "user@example.org:8080/?q=1"])
-    assert.equal(typeable(text), true, text);
-  for (const text of ["", "Grüße", "naïve", "line\nbreak", "tab\there", "😀", "€"])
-    assert.equal(typeable(text), false, JSON.stringify(text));
+test("a touch of a live gesture names its action and the device pixel under the pointer", () => {
+  const box = { left: 100, top: 50, width: 180, height: 400 };
+  const screen = { width: 720, height: 1600 };
+  assert.deepEqual(touchCommand(box, screen, "down", 190, 250), {
+    type: "touch",
+    action: "down",
+    x: 360,
+    y: 800,
+  });
+  // A pointer that left the screen stays on its nearest edge.
+  assert.deepEqual(touchCommand(box, screen, "move", 900, -300), {
+    type: "touch",
+    action: "move",
+    x: 719,
+    y: 0,
+  });
+  assert.deepEqual(touchCommand(box, screen, "up", 100, 50), {
+    type: "touch",
+    action: "up",
+    x: 0,
+    y: 0,
+  });
+  assert.equal(touchCommand(null, screen, "down", 1, 1), null);
+  assert.equal(touchCommand(box, null, "down", 1, 1), null);
+  // The text field sends what the server takes in one message.
+  assert.equal(MAX_TYPED, 1000);
 });
 
 test("the stream's messages and closes become the view's state", () => {
