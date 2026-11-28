@@ -13,7 +13,12 @@ import {
   DeviceLiveView,
   FRAME_MS,
 } from "../../server/features/devices/device-live-view.js";
+import { DeviceScrcpy } from "../../server/features/devices/device-scrcpy.js";
 import { DeviceService } from "../../server/features/devices/device-service.js";
+import {
+  DeviceTyping,
+  PASTE_SETTLE_MS,
+} from "../../server/features/devices/device-typing.js";
 import { hasAvd, hasSnapshot } from "../../server/features/devices/avd-files.js";
 import { hostProblem } from "../../server/features/devices/device-availability.js";
 import { DEVICE_PORTS } from "../../server/features/devices/device-paths.js";
@@ -25,7 +30,9 @@ import { tcpListeners } from "../../server/lib/tcp-listeners.js";
 // booted cold, stopped, booted from its snapshot, killed, booted cold again, reset
 // and removed, and all the while nothing of the user's own Android setup is touched.
 // In the second every device action (device-actions.js) runs once on a real device,
-// through the device service, as a session's tools call them.
+// through the device service, as a session's tools call them; text beyond ASCII is
+// typed through the clipboard, and the owner's view shows the device's video and
+// operates it with live touches, both with the pinned scrcpy server.
 //
 //   node scripts/android-device-assets.mjs --root <data folder>
 //   AGENTPIER_ANDROID_CONTRACT_SDK=<data folder> node --test tests/integration/android-devices-contract.test.js
@@ -186,6 +193,11 @@ test(
       await shell("cat", "/data/local/tmp/chrome-command-line"),
       /--disable-fre/,
     );
+    // Android's note about a pasted clipboard is off (typing uses the clipboard).
+    assert.equal(
+      await shell("settings", "get", "secure", "clipboard_show_access_notifications"),
+      "0",
+    );
     assert.doesNotMatch(log(), /GRPC server/i);
     assert.deepEqual(await source.adb.devices(), [
       { serial: started.serial, state: "device" },
@@ -291,7 +303,9 @@ test(
       bootTimeoutMs: contractTimeout(180000),
     });
     const service = new DeviceService({ dataDir, sdk, sources: { emulator: source } });
-    const actions = new DeviceActions({ devices: service, dataDir });
+    const scrcpy = new DeviceScrcpy({ devices: service, sdk });
+    const typing = new DeviceTyping({ devices: service, scrcpy });
+    const actions = new DeviceActions({ devices: service, dataDir, typing });
     const area = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "device-contract-")),
     );
@@ -306,6 +320,7 @@ test(
     t.after(async () => {
       if (created)
         await service.remove(created.id, { caller: { kind: "owner" } }).catch(() => {});
+      await scrcpy.close();
       await service.shutdown({ graceMs: 8000 });
       fs.rmSync(area, { recursive: true, force: true });
     });
@@ -316,6 +331,15 @@ test(
       return value;
     };
     const refused = (code) => (error) => error.code === code;
+    const spread = (values) => {
+      const sorted = [...values].sort((x, y) => x - y);
+      return `min ${sorted[0]} ms, median ${sorted[sorted.length >> 1]} ms, max ${sorted.at(-1)} ms`;
+    };
+    const clocked = async (work) => {
+      const from = Date.now();
+      await work();
+      return Date.now() - from;
+    };
     // The overview once it shows what `wanted` looks for.
     const overview = (wanted, describe) =>
       until(
@@ -403,6 +427,7 @@ test(
       shown.elements.some((entry) => field.test(entry) && entry.includes(quoted(value)));
     assert.deepEqual(await timed("type", () => run("type", { text })), {
       typed: text.length,
+      via: "keys",
     });
     await overview(holds(text), "the typed text in the address bar");
     await timed("key", () => run("key", { key: "delete", count: 3 }));
@@ -410,8 +435,64 @@ test(
       (shown) => holds(text.slice(0, -3))(shown) && !holds(text)(shown),
       "the text without its last three characters",
     );
+    // Text beyond ASCII goes through the device's clipboard and arrives identically.
+    // The clipboard holds something of the owner's, which it holds again afterwards.
+    const ownerCaller = { kind: "owner" };
+    const clipboard = (text) =>
+      service.call(
+        created.id,
+        async (transport) => {
+          const control = await scrcpy.borrow(created.id, transport, transport.signal);
+          try {
+            return (await control.session.setClipboard(text, { read: true })).previous;
+          } finally {
+            control.release();
+          }
+        },
+        { caller: ownerCaller },
+      );
+    await clipboard("OWNER COPIED THIS");
+    // The bar is left and focused anew: Chrome then selects what it holds, so the
+    // next text replaces it.
+    await run("key", { key: "escape" });
+    await focusBar();
+    const unicode = 'Grüße aus Köln – 你好 😀 "quotes" ñ';
+    assert.deepEqual(
+      await timed("type beyond ASCII", () => run("type", { text: unicode })),
+      {
+        typed: unicode.length,
+        via: "clipboard",
+        clipboard: "restored",
+      },
+    );
+    await overview(
+      (shown) => holds(unicode)(shown) && !holds("OWNER")(shown),
+      "the text beyond ASCII in the address bar",
+    );
+    // Ten more, one after another: each must reach the field, none the clipboard's
+    // earlier content, whose turn would come if it were set back too early.
+    const pieces = Array.from({ length: 10 }, (_, n) => `ü${n}€`);
+    const took = [];
+    for (const piece of pieces)
+      took.push(await clocked(() => run("type", { text: piece })));
+    t.diagnostic(
+      `type beyond ASCII, 10 calls (pause ${PASTE_SETTLE_MS} ms each): ${spread(took)}`,
+    );
+    const filled = await overview(
+      (shown) => holds(unicode)(shown),
+      "the address bar after ten more texts",
+    );
+    const barText = filled.elements.find((entry) => field.test(entry));
+    const arrived = pieces.filter((piece) => barText.includes(piece)).length;
+    t.diagnostic(
+      `clipboard set back after the paste: the field got the text in ${arrived} of 10 calls`,
+    );
+    assert.equal(arrived, 10, barText);
+    assert.doesNotMatch(barText, /OWNER COPIED/);
+    assert.equal(await clipboard("OWNER COPIED THIS"), "OWNER COPIED THIS");
+    // A control character is still refused, with nothing typed.
     await assert.rejects(
-      run("type", { text: "Grüße" }),
+      run("type", { text: "bell \u0007" }),
       refused("DEVICE_TEXT_UNSUPPORTED"),
     );
     await run("key", { key: "escape" });
@@ -535,16 +616,6 @@ test(
 
     // The owner's view and takeover: how long a frame takes on this host decides the
     // view's frame cap (device-live-view.js FRAME_MS), so the numbers are reported.
-    const ownerCaller = { kind: "owner" };
-    const spread = (values) => {
-      const sorted = [...values].sort((x, y) => x - y);
-      return `min ${sorted[0]} ms, median ${sorted[sorted.length >> 1]} ms, max ${sorted.at(-1)} ms`;
-    };
-    const clocked = async (work) => {
-      const from = Date.now();
-      await work();
-      return Date.now() - from;
-    };
     const capture = () =>
       service.adb(created.id, ["exec-out", "screencap", "-p"], {
         caller: ownerCaller,
@@ -572,6 +643,8 @@ test(
     const handBacks = [];
     const live = new DeviceLiveView({
       devices: service,
+      scrcpy,
+      typing,
       onHandBack: (event) => handBacks.push(event),
     });
     t.after(() => live.close());
@@ -607,6 +680,109 @@ test(
     t.diagnostic(`tool call (shell echo) beside the view: ${spread(shared)}`);
     assert.ok(frames.length - before >= 2, "the view shows a moving screen");
     assert.ok((frames.length - before) / seconds <= 1000 / FRAME_MS + 0.5);
+    // A view that asks for video gets the device's own H.264 stream beside the
+    // pictures of the first view: the session's size, a config packet and a key
+    // frame, then frames while the screen moves.
+    const watch = (holder) => {
+      const seen = { packets: [], states: [] };
+      const opened = Date.now();
+      const subscription = live.subscribe(
+        created.id,
+        {
+          state: (state) => seen.states.push(state),
+          frame() {},
+          video(bytes) {
+            seen.packets.push({ at: Date.now() - opened, kind: bytes[0], bytes });
+            return true;
+          },
+          end() {},
+        },
+        { holder },
+      );
+      subscription.video(true);
+      const first = (kind) => seen.packets.find((packet) => packet.kind === kind);
+      return { ...seen, subscription, first };
+    };
+    const video = watch("contract-login");
+    await until(() => video.first(3), 20000, "the video's first key frame");
+    const [sized, configured, keyed] = [1, 2, 3].map(video.first);
+    assert.ok(sized.at <= configured.at && configured.at <= keyed.at);
+    assert.deepEqual(
+      [sized.bytes.readUInt32BE(1), sized.bytes.readUInt32BE(5)],
+      [720, 1600],
+    );
+    // H.264 parameter sets and an IDR picture, as Annex B.
+    assert.deepEqual([...configured.bytes.subarray(9, 14)], [0, 0, 0, 1, 0x67]);
+    assert.deepEqual([...keyed.bytes.subarray(9, 13)], [0, 0, 0, 1]);
+    assert.equal(keyed.bytes[13] & 0x1f, 5);
+    t.diagnostic(
+      `video: first key frame ${keyed.at} ms after the view asked (${keyed.bytes.length} bytes), config ${configured.bytes.subarray(9).toString("hex")}`,
+    );
+    const moving = video.packets.length;
+    const videoFrom = Date.now();
+    const besideVideo = [];
+    while (Date.now() - videoFrom < 6000) {
+      await run("swipe", {
+        scroll: besideVideo.length % 2 ? "up" : "down",
+        durationMs: 200,
+      });
+      besideVideo.push(await clocked(echo));
+    }
+    const videoSeconds = (Date.now() - videoFrom) / 1000;
+    const moved = video.packets.slice(moving).filter((packet) => packet.kind >= 3);
+    const megabits =
+      (moved.reduce((sum, packet) => sum + packet.bytes.length, 0) * 8) /
+      videoSeconds /
+      1e6;
+    t.diagnostic(
+      `video while the screen moves: ${(moved.length / videoSeconds).toFixed(1)} frames a second, ${megabits.toFixed(1)} Mbit/s`,
+    );
+    t.diagnostic(`tool call (shell echo) beside the video: ${spread(besideVideo)}`);
+    assert.ok(moved.length >= 30, `${moved.length} frames in ${videoSeconds} s`);
+    // A view that joins later asks for a key frame and gets one (RESET_VIDEO).
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const late = watch("contract-other");
+    await until(() => late.first(3), 20000, "the joiner's key frame");
+    assert.deepEqual(
+      [1, 2, 3].map((kind) => late.first(kind).kind),
+      [1, 2, 3],
+    );
+    t.diagnostic(`video: a joiner's key frame after ${late.first(3).at} ms`);
+    late.subscription.close();
+    // The owner drags the list with a live gesture over the video's control socket.
+    const dump = async () =>
+      (
+        await service.adb(created.id, ["exec-out", "uiautomator", "dump", "/dev/tty"], {
+          caller: ownerCaller,
+          start: false,
+        })
+      ).stdout;
+    const hierarchy = async () => {
+      const shown = await dump();
+      return /<hierarchy/.test(shown) ? shown : null;
+    };
+    const touch = (action, y) =>
+      video.subscription.input({ type: "touch", action, x: 360, y });
+    await assert.rejects(touch("down", 1200), refused("DEVICE_NOT_HOLDER"));
+    video.subscription.take();
+    const beforeDrag = await until(hierarchy, 20000, "the list before the drag");
+    await touch("down", 1200);
+    for (let y = 1150; y >= 500; y -= 50) {
+      await touch("move", y);
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    await touch("up", 500);
+    await video.subscription.input({ type: "key", key: "dpad_down" });
+    await until(
+      async () => {
+        const shown = await hierarchy();
+        return shown && shown !== beforeDrag;
+      },
+      20000,
+      "the list to have moved under the drag",
+    );
+    assert.equal(video.subscription.handBack(), true);
+    video.subscription.close();
     // Watching was no use of the device; the session's calls were.
     const used = service.device(created.id).lastUsedAt;
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -642,10 +818,11 @@ test(
     const textMs = await clocked(() => view.input({ type: "text", text: typed }));
     const keyMs = await clocked(() => view.input({ type: "key", key: "delete" }));
     t.diagnostic(`takeover input: tap ${tapMs} ms, text ${textMs} ms, key ${keyMs} ms`);
-    await assert.rejects(
-      view.input({ type: "text", text: "Grüße" }),
-      refused("DEVICE_TEXT_UNSUPPORTED"),
-    );
+    // The owner's text field types any text as well.
+    // (No blank in front: Chrome's address bar trims a pasted text.)
+    const beyond = "Köln 你好 😀";
+    const beyondMs = await clocked(() => view.input({ type: "text", text: beyond }));
+    t.diagnostic(`takeover input: text beyond ASCII ${beyondMs} ms`);
     assert.equal(view.handBack(), true);
     assert.equal(service.device(created.id).held, false);
     assert.deepEqual(
@@ -653,7 +830,7 @@ test(
       [["owner", ["contract"]]],
     );
     // What the owner typed is on the device, character for character.
-    const shownText = typed.slice(0, -1);
+    const shownText = typed.slice(0, -1) + beyond;
     await overview(
       (shown) =>
         shown.elements.some(
