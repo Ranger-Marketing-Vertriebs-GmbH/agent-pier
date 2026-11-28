@@ -874,9 +874,10 @@ test.describe("on a phone", () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBe(0);
-    // Every action of every device is inside the screen and a full touch target.
+    // Every action of every device (Open, start or stop, reset, delete) is inside
+    // the screen and a full touch target.
     const buttons = page.locator(".device-row-actions .button");
-    await expect(buttons).toHaveCount(6);
+    await expect(buttons).toHaveCount(8);
     for (const button of await buttons.all()) {
       await button.scrollIntoViewIfNeeded();
       const box = await button.boundingBox();
