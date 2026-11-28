@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { ACTIONS } from "./device-actions.js";
-import { KEY_NAMES, LOG_PRIORITIES, MAX_KEY_COUNT, SCROLLS } from "./device-input.js";
+import {
+  KEY_NAMES,
+  LOG_PRIORITIES,
+  MAX_KEY_COUNT,
+  MAX_TEXT,
+  SCROLLS,
+} from "./device-input.js";
 
 /*
  * The arguments of each device action (device-actions.js) as a tool takes them, in
@@ -29,7 +35,7 @@ export const deviceFields = Object.freeze({
   durationMs: z.number().int().min(50).max(5000),
   key: z.enum(KEY_NAMES),
   count: z.number().int().min(1).max(MAX_KEY_COUNT),
-  text: z.string().min(1).max(1000),
+  text: z.string().min(1).max(MAX_TEXT),
   // A path on the AgentPier host, inside the caller's own area.
   path: z.string().min(1).max(4096),
   // An absolute path of a file on the device.

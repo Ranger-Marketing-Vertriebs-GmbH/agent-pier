@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fc from "fast-check";
 import {
+  MAX_TEXT,
   KEYS,
   KEY_NAMES,
   activityName,
@@ -113,13 +114,14 @@ test("property: typed text arrives whole and without `%s` in any piece", () => {
   );
 });
 
-test("text beyond printable ASCII is refused with its own code", () => {
+test("the key command takes printable ASCII only, up to the text limit", () => {
   for (const text of ["Grüße", "naïve", "😀", "tab\there", "line\nbreak", "\u007f"])
     assert.throws(() => typeCommand(text), refused("DEVICE_TEXT_UNSUPPORTED"), text);
   assert.throws(() => typeCommand(""), refused("DEVICE_INPUT_INVALID", "text"));
-  assert.throws(() => typeCommand("x".repeat(1001)), refused("DEVICE_INPUT_INVALID"));
+  assert.throws(() => typeCommand("x".repeat(10001)), refused("DEVICE_INPUT_INVALID"));
   assert.throws(() => typeCommand(undefined), refused("DEVICE_INPUT_INVALID"));
-  assert.equal(typeCommand("x".repeat(1000)).length, 1013);
+  assert.equal(typeCommand("x".repeat(10000)).length, 10013);
+  assert.equal(MAX_TEXT, 10000);
 });
 
 test("keys come from a fixed list of names", () => {

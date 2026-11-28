@@ -1,4 +1,7 @@
 import { refusal } from "./device-registry.js";
+import { DeviceScrcpy } from "./device-scrcpy.js";
+import { DeviceTyping } from "./device-typing.js";
+import { DeviceVideo } from "./device-video-stream.js";
 import {
   DeviceTakeover,
   graceMs,
@@ -10,8 +13,11 @@ import {
 
 /*
  * The owner's live view of an Android device (docs/devices.md "Watch a device"):
- * repeated screenshots of one device, shared by every view of it, and the takeover
- * (device-takeover.js). Screenshots are read through the device's own queue as the
+ * the device's screen, shared by every view of it, and the takeover
+ * (device-takeover.js). A view that asked for video and can get it is shown the
+ * device's video (device-video-stream.js); every other view, and every view while
+ * no video runs, is shown repeated screenshots, which the rest of this text is
+ * about. Screenshots are read through the device's own queue as the
  * owner, as PNG (nothing in AgentPier converts images, and `screencap` writes no
  * other format), and only the newest stays in memory, for a view that joins;
  * frames never reach a disk or a log.
@@ -31,14 +37,17 @@ import {
  *   row the screen is read every `idleFrameMs` only, until it changes or the owner
  *   sends input.
  *
- * The capture runs only while a view is visible and the device runs. A view counts
+ * The capture runs only while a view that is shown pictures is visible and the
+ * device runs. A view counts
  * as a viewer of the device (DeviceService#watch) while it is visible: the device
  * is then not stopped for another one and stops after 60 instead of 15 minutes
  * without use. Reading the screen is no use (`use: false`), so a device that is
  * only watched still stops after those 60 minutes; the owner's input is use. A
  * stopped device is never started by a view.
  *
- * Views get `state(snapshot)`, `frame(bytes)` and `end(reason)`: "gone" after the
+ * Views get `state(snapshot)`, `frame(bytes)`, `video(bytes)` (a message of
+ * device-video-stream.js; it answers false when the view could not take it) and
+ * `end(reason)`: "gone" after the
  * device was deleted, "hidden" for a hidden view that made room for another one,
  * nothing when the live view closes. The snapshot:
  *
@@ -47,7 +56,8 @@ import {
  *     status,       "live" | "starting" | "stopping" | "stopped" | "failed" |
  *                   "busy" (a reset or delete) | "gone" (deleted; the view ends)
  *     failure,      the device's `{ code, at, reason? }` while it failed
- *     screen,       { width, height } in device pixels once a frame was read
+ *     screen,       { width, height } in device pixels once a frame was read or
+ *                   the video named its size
  *     frameMs,      the least time between two frames
  *     control,      null or { holder, warning, expiresAt } (device-websocket.js
  *                   turns it into `{ held, mine, warning, expiresAt }`)
@@ -87,6 +97,10 @@ export class DeviceLiveView {
    *   tried again), `patienceMs` (how long a frame waits for an empty queue), `captureTimeoutMs`, `frameBytes` (a larger screenshot is not
    *   shown) and the takeover's `leaseMs`, `warnMs`, `graceMs`, `renewMs`,
    *   `maxInputs`; `now` and `timers` are replaced in tests.
+   * - `scrcpy` (DeviceScrcpy) and `typing` (DeviceTyping): the helper on the
+   *   devices, for video and for the owner's text; `videoRetryMs`: how long a
+   *   video that failed is left alone; `keyFrameMs`: the least time between two
+   *   key frames the views ask for.
    */
   constructor({
     devices,
@@ -100,9 +114,14 @@ export class DeviceLiveView {
     patienceMs = 700,
     captureTimeoutMs = 5000,
     frameBytes = 4 * 2 ** 20,
+    scrcpy = new DeviceScrcpy({ devices }),
+    typing = new DeviceTyping({ devices, scrcpy }),
+    videoRetryMs = 30000,
+    keyFrameMs = 1000,
     ...lease
   }) {
     Object.assign(this, { devices, onHandBack, now, timers });
+    Object.assign(this, { scrcpy, typing, videoRetryMs, keyFrameMs });
     Object.assign(this, { frameMs, idleFrameMs, idleAfter, retryMs, patienceMs });
     Object.assign(this, { captureTimeoutMs, frameBytes });
     Object.assign(this, { leaseMs, warnMs, graceMs, renewMs, maxInputs }, lease);
@@ -157,8 +176,11 @@ export class DeviceLiveView {
   }
   /**
    * Adds a view of device `id` for login session `holder`. Returns `{ close(),
-   * visible(shown), take({ move }), handBack(), extend(), input(command),
-   * leave() }`.
+   * visible(shown), video(wanted), take({ move }), handBack(), extend(),
+   * input(command), lift(), leave() }`. A view is shown pictures until it asks for
+   * video (`video(true)`: it can decode it), and again when it says it cannot
+   * (`video(false)`, after a decoder error); asking again starts it anew at a key
+   * frame.
    * A device has at most `maxViewers` views. When they are taken, a hidden one
    * (the oldest, never one of the login that holds the device) ends with
    * `end("hidden")` to make room. Throws DEVICE_NOT_FOUND (404), with `code:
@@ -189,7 +211,14 @@ export class DeviceLiveView {
       stream.viewers.delete(hidden);
       hidden.viewer.end?.("hidden");
     }
-    const entry = { viewer, holder, visible: false, unwatch: null };
+    const entry = {
+      viewer,
+      holder,
+      visible: false,
+      unwatch: null,
+      video: false,
+      needsKey: true,
+    };
     stream.viewers.add(entry);
     viewer.state(stream.snapshot());
     stream.show(entry, true);
@@ -201,13 +230,16 @@ export class DeviceLiveView {
     };
     return {
       close: () => {
-        if (!stream.viewers.delete(entry)) return;
+        if (!stream.viewers.has(entry)) return;
         stream.show(entry, false);
+        stream.viewers.delete(entry);
         stream.takeover.viewsChanged(stream.holders());
         // A held lease keeps the stream for its grace; its end drops it then.
         if (!stream.viewers.size && !stream.takeover.holder) this.drop(stream);
       },
       visible: (shown) => stream.viewers.has(entry) && stream.show(entry, shown === true),
+      video: (wanted) =>
+        stream.viewers.has(entry) && stream.wants(entry, wanted === true),
       take: ({ move = false } = {}) => stream.takeover.take(mine(), { move }),
       handBack: () => stream.viewers.has(entry) && stream.takeover.handBack(mine()),
       // The login behind this view ended: what it holds is free at once ("left"),
@@ -216,7 +248,9 @@ export class DeviceLiveView {
         if (holder && stream.takeover.holder === holder) stream.takeover.release("left");
       },
       extend: () => stream.takeover.extend(mine()),
-      input: async (command) => stream.takeover.input(mine(), command),
+      input: async (command) => stream.takeover.input(mine(), command, entry),
+      // This view's finger leaves the screen (an input of its was refused).
+      lift: () => stream.takeover.lift(entry),
     };
   }
   drop(stream) {
@@ -264,6 +298,7 @@ class DeviceStream {
     this.busySince = null;
     this.sent = null;
     this.takeover = new DeviceTakeover(this);
+    this.video = new DeviceVideo(this);
   }
   device() {
     try {
@@ -320,7 +355,8 @@ class DeviceStream {
     const status = this.status(device);
     if (status !== "live") {
       // The picture of an earlier run is nobody's to see.
-      this.image = this.frame = null;
+      this.image = this.frame = this.screen = null;
+      this.video.stop();
       // Nobody is told that a device that is being deleted is theirs again, and a
       // reset is told when it is over (DeviceLiveView#afterReset).
       const deleted = !device || device.operation === "delete";
@@ -328,7 +364,7 @@ class DeviceStream {
       this.takeover.release(deleted ? "removed" : reset ? "reset" : "stopped");
     }
     this.set();
-    if (status !== "gone") return this.wake();
+    if (status !== "gone") return this.videoChanged();
     // Dropped first: ending the views signals the devices again.
     const viewers = [...this.viewers];
     this.viewers.clear();
@@ -349,19 +385,46 @@ class DeviceStream {
       } catch {
         entry.unwatch = null;
       }
-      if (this.frame) entry.viewer.frame(this.frame);
-      this.unchanged = 0;
-      this.wake();
+      this.joined(entry);
     } else {
       entry.unwatch?.();
       entry.unwatch = null;
-      if (!this.active()) this.pause();
+      this.takeover.lift(entry);
+      this.videoChanged();
     }
   }
+  /** A view asks for video, or for pictures again. */
+  wants(entry, wanted) {
+    entry.video = wanted;
+    if (entry.visible) this.joined(entry);
+  }
+  // A visible view is shown video when it asked for it and can get it, else the
+  // newest picture at once and the ones that follow.
+  joined(entry) {
+    this.video.sync();
+    if (this.video.serves(entry)) this.video.join(entry);
+    else if (this.frame) entry.viewer.frame(this.frame);
+    this.unchanged = 0;
+    this.videoChanged();
+  }
+  /** The video started, ended or changed its views: the capture follows. */
+  videoChanged() {
+    this.video.sync();
+    if (this.active()) this.wake();
+    else this.pause();
+  }
+  /** The video names the screen's size. */
+  sized(screen) {
+    if (this.screen?.width === screen.width && this.screen?.height === screen.height)
+      return;
+    this.screen = screen;
+    this.set();
+  }
+  // Pictures are read while a visible view is shown pictures.
   active() {
     return (
       !this.stopped &&
-      [...this.viewers].some((entry) => entry.visible) &&
+      [...this.viewers].some((entry) => entry.visible && !this.video.serves(entry)) &&
       this.status() === "live"
     );
   }
@@ -458,10 +521,11 @@ class DeviceStream {
       this.set();
     }
     for (const entry of [...this.viewers])
-      if (entry.visible) entry.viewer.frame(this.frame);
+      if (entry.visible && !this.video.serves(entry)) entry.viewer.frame(this.frame);
   }
   stop() {
     this.stopped = true;
+    this.video.stop();
     this.pause();
     this.image = this.frame = null;
   }

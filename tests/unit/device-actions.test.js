@@ -451,6 +451,7 @@ test("keys and text become one checked command each", async (t) => {
   await f.run("key", { device: "Pixel", key: "delete", count: 2 });
   assert.deepEqual(await f.run("type", { device: "Pixel", text: "it's 100%sure; id" }), {
     typed: 17,
+    via: "keys",
   });
   assert.deepEqual(
     f.adb.map(({ args }) => args),
@@ -461,10 +462,17 @@ test("keys and text become one checked command each", async (t) => {
     ],
   );
   const before = f.adb.length;
+  // Control characters are never typed; text beyond ASCII needs the helper on the
+  // device, which this installation does not have.
   await assert.rejects(
-    f.run("type", { device: "Pixel", text: "Grüße" }),
+    f.run("type", { device: "Pixel", text: "bell \u0007" }),
     refused("DEVICE_TEXT_UNSUPPORTED", 400),
   );
+  for (const text of ["Grüße", "two\nlines", "tab\there", "😀"])
+    await assert.rejects(
+      f.run("type", { device: "Pixel", text }),
+      refused("DEVICE_TEXT_COMPONENT_MISSING", 409),
+    );
   for (const [action, input] of [
     ["type", {}],
     ["type", { text: "" }],

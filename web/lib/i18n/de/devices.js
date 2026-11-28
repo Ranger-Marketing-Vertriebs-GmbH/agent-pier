@@ -238,7 +238,15 @@ export const devicesCopy = {
     DEVICE_INPUT_INVALID:
       "Beim Aufruf des Geräts fehlte eine Angabe oder sie hatte die falsche Form.",
     DEVICE_TEXT_UNSUPPORTED:
-      "Auf einem Gerät lassen sich in dieser Version nur einfache ASCII-Zeichen tippen, keine Umlaute, Akzente oder Emoji.",
+      "Dieser Text lässt sich nicht tippen: Er enthält Steuerzeichen außer Zeilenumbruch und Tabulator.",
+    DEVICE_TEXT_COMPONENT_MISSING:
+      "Text über einfaches ASCII hinaus (Umlaute, Akzente, Emoji, Zeilenumbrüche) braucht den scrcpy-Server, der noch nicht installiert ist. Aktualisiere die Android-Komponenten unter Einstellungen › Allgemein › Android-Geräte. Einfaches ASCII lässt sich solange tippen.",
+    DEVICE_TEXT_TIMEOUT:
+      "Das Gerät hat den eingefügten Text nicht rechtzeitig bestätigt. Er kann angekommen sein oder nicht: Sieh auf den Bildschirm, bevor du ihn noch einmal sendest.",
+    DEVICE_HELPER_FAILED:
+      "Der Helfer auf dem Gerät (der scrcpy-Server) ist nicht gestartet oder hat sich beendet. Versuche es noch einmal; wenn es weiter fehlschlägt, stoppe das Gerät und starte es neu.",
+    DEVICE_HELPER_TIMEOUT:
+      "Der Helfer auf dem Gerät (der scrcpy-Server) hat nicht rechtzeitig geantwortet. Versuche es noch einmal.",
     DEVICE_ELEMENT_STALE:
       "Die Elementnummer stammt aus einer Übersicht des Bildschirms, die nicht mehr aktuell ist.",
     DEVICE_PATH_OUTSIDE:

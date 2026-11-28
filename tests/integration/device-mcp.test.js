@@ -127,7 +127,16 @@ test(
         /welcome, sign-in or notification screen/,
       );
     assert.match(deviceTools.device_shell.description, /never on the host/);
-    assert.match(deviceTools.device_type.description, /ASCII only/);
+    // Any text is typed; what goes through the clipboard, and what that hides.
+    const typing = deviceTools.device_type.description;
+    assert.match(typing, /Any text works, line breaks and tabs included/);
+    assert.match(typing, /pasted through the device's clipboard, which is set back/);
+    assert.match(
+      typing,
+      /A field that blocks pasting stays empty and nothing reports it/,
+    );
+    assert.match(typing, /check with device_ui that the text arrived/);
+    assert.doesNotMatch(typing, /ASCII only/);
     // Right after a boot an app may still take the focus back.
     assert.match(deviceTools.device_type.description, /check that a field is focused/);
     // The session writes the link its chat view shows as a button.
@@ -259,7 +268,10 @@ test("an assigned device is looked at and operated", { timeout }, async (t) => {
   await f.ok("device_tap", { device: "Pixel", x: 10, y: 20, longPress: true });
   // Typed as written: the quote, the `%s` and the semicolon arrive as text.
   const text = "it's 100%sure; $HOME `id`";
-  assert.deepEqual(await f.ok("device_type", { device: "Pixel", text }), { typed: 25 });
+  assert.deepEqual(await f.ok("device_type", { device: "Pixel", text }), {
+    typed: 25,
+    via: "keys",
+  });
   await f.ok("device_key", { device: "Pixel", key: "enter" });
   await f.ok("device_swipe", { device: "Pixel", scroll: "down" });
   const phone = f.phone.read();
@@ -270,9 +282,19 @@ test("an assigned device is looked at and operated", { timeout }, async (t) => {
     "keyevent KEYCODE_ENTER",
     "swipe 360 1200 360 400 300",
   ]);
+  // Text beyond ASCII arrives identically, through the device's clipboard, which
+  // holds afterwards what it held before (nothing).
+  const unicode = 'Grüße aus Köln – 你好 😀 "quotes" ñ\nzweite Zeile';
+  assert.deepEqual(await f.ok("device_type", { device: "Pixel", text: unicode }), {
+    typed: unicode.length,
+    via: "clipboard",
+    clipboard: "restored",
+  });
+  assert.equal(f.phone.read().typed, text + unicode);
+  assert.equal(f.phone.read().clipboard, "");
   await f.refused(
     "device_type",
-    { device: "Pixel", text: "Grüße" },
+    { device: "Pixel", text: "bell \u0007" },
     "DEVICE_TEXT_UNSUPPORTED",
     400,
   );

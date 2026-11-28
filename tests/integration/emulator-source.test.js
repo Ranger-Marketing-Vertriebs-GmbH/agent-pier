@@ -415,8 +415,10 @@ test("the first boot turns off Chrome's first-run screens, once", async (t) => {
     sdk
       .calls()
       .map((call) => call.argv)
-      .filter((argv) => /chrome/.test(argv.join(" ")));
+      .filter((argv) => /chrome|settings put/.test(argv.join(" ")));
   assert.deepEqual(steps(), [
+    // Android's note about a pasted clipboard is off: typing uses the clipboard.
+    ["-s", serial, "shell", "settings put secure clipboard_show_access_notifications 0"],
     [
       "-s",
       serial,
@@ -436,11 +438,11 @@ test("the first boot turns off Chrome's first-run screens, once", async (t) => {
   ]);
   await emulator.stop(fresh);
   assert.deepEqual(await emulator.start(fresh), { serial, provisioned: true });
-  assert.equal(steps().length, 4);
+  assert.equal(steps().length, 6);
   await emulator.stop(fresh);
   // A provisioned record needs no step. A failed step is reported as not done.
   assert.deepEqual(await emulator.start({ ...fresh, provisioned: true }), { serial });
-  assert.equal(steps().length, 4);
+  assert.equal(steps().length, 6);
   await emulator.stop(fresh);
   sdk.behaviour({ shell: { code: 1 } });
   assert.deepEqual(await emulator.start(fresh), { serial });

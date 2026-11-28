@@ -52,9 +52,12 @@ import { reclaimLeftovers } from "./emulator-leftovers.js";
 const shell = "/bin/sh";
 const wrapper = ["-c", 'umask 077; exec "$@"', "sh"];
 const gibibyte = 2 ** 30;
-// Chrome's first-run screens, turned off once per factory state: its command-line
-// file (read on a debuggable image) and the notification permission it would ask for.
+// Once per factory state: Chrome's first-run screens are turned off (its
+// command-line file, read on a debuggable image, and the notification permission it
+// would ask for), and so is Android's "pasted from your clipboard" note, which would
+// show on every text typed through the clipboard (device-typing.js).
 const firstBootSteps = [
+  ["shell", "settings put secure clipboard_show_access_notifications 0"],
   [
     "shell",
     "echo 'chrome --disable-fre --no-default-browser-check --no-first-run'" +
@@ -504,6 +507,24 @@ export class EmulatorSource {
     const entry = this.processes.get(record.id);
     if (entry?.state !== "running") throw deviceError("DEVICE_NOT_RUNNING");
     return this.adb.exec(entry.serial, args, options);
+  }
+  /**
+   * `adb <args>` on the running device as a child that runs until it is ended
+   * (AdbClient#spawnClient). DEVICE_NOT_RUNNING otherwise.
+   */
+  async spawnOn(record, args) {
+    const entry = this.processes.get(record.id);
+    if (entry?.state !== "running") throw deviceError("DEVICE_NOT_RUNNING");
+    return this.adb.spawnClient(entry.serial, args);
+  }
+  /**
+   * A stream to `service` on the running device (AdbClient#connect).
+   * DEVICE_NOT_RUNNING otherwise.
+   */
+  async connect(record, service, options) {
+    const entry = this.processes.get(record.id);
+    if (entry?.state !== "running") throw deviceError("DEVICE_NOT_RUNNING");
+    return this.adb.connect(entry.serial, service, options);
   }
   /** The loopback ports the device's process holds: console and adb. */
   ports(record) {

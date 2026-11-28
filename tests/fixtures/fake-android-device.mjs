@@ -2,7 +2,8 @@
 // pinned emulator answered them (Android 16, platform-tools 37.0.3; recorded on
 // 2026-11-28). The device is a few files in the fake's state folder:
 //
-//   <state>/device-<serial>.json    { typed, events, packages, running, opened }
+//   <state>/device-<serial>.json    { typed, events, packages, running, opened,
+//                                     clipboard, settings }
 //   <state>/files-<serial>/…        the device's files, by their device path
 //
 // `behaviour.json` may hold `screenshotPadding` (bytes added to a screenshot). A
@@ -108,7 +109,15 @@ export function fakeDevice(state, serial) {
     try {
       return JSON.parse(fs.readFileSync(file, "utf8"));
     } catch {
-      return { typed: "", events: [], packages: {}, running: {}, opened: [] };
+      return {
+        typed: "",
+        events: [],
+        packages: {},
+        running: {},
+        opened: [],
+        clipboard: null,
+        settings: {},
+      };
     }
   };
   const change = (patch) => {
@@ -134,6 +143,13 @@ export function fakeDevice(state, serial) {
         change((device) => ({ ...device, typed: device.typed + text }));
       } else
         change((device) => ({ ...device, events: [...device.events, args.join(" ")] }));
+      return ok();
+    }
+    if (name === "settings" && args[0] === "put" && args.length === 4) {
+      change((device) => ({
+        ...device,
+        settings: { ...device.settings, [`${args[1]}/${args[2]}`]: args[3] },
+      }));
       return ok();
     }
     if (name === "pm" && args[0] === "list" && args[1] === "packages") {
@@ -247,6 +263,7 @@ export function fakeDevice(state, serial) {
 
   return {
     read,
+    change,
     files,
     local,
     /** `adb shell <command>`, or null when this file has no answer of its own. */

@@ -368,7 +368,26 @@ export class DeviceService extends DeviceRegistry {
    * reads the screen that way. The other options are AdbClient#exec's: `timeoutMs`,
    * `maxBytes`, `input`, `signal`, `encoding`, `onData`.
    */
-  async adb(id, args, { caller, start = true, use = true, ...options } = {}) {
+  adb(id, args, { caller, start = true, use = true, signal, ...options } = {}) {
+    return this.call(id, ({ exec }) => exec(args, options), {
+      caller,
+      start,
+      use,
+      signal,
+    });
+  }
+  /**
+   * One call on device `id` that is more than one adb command (typing through the
+   * clipboard, device-typing.js): `work({ exec, spawnOn, connect, signal })` runs at
+   * the call's turn on the device's queue, under the rules of `adb()` above, and
+   * what it resolves is the answer. `exec(args, options)` is an adb command on the
+   * device; `spawnOn` and `connect` are the source's (device-source.js), null when
+   * it has none; `signal` aborts when the caller's own `signal` does or when the
+   * owner takes the device, and every `exec` ends with it. A `work` that the
+   * takeover ended answers DEVICE_HELD, whatever it threw.
+   */
+  async call(id, work, { caller, start = true, use = true, signal: asked } = {}) {
+    const options = { signal: asked };
     const runtime = this.#enter(id, caller, "use");
     return this.#enqueue(runtime, async () => {
       this.#turn(id, caller, "use", runtime);
@@ -396,7 +415,7 @@ export class DeviceService extends DeviceRegistry {
       const current = taken && { yield: () => taken.abort() };
       if (current) runtime.current = current;
       try {
-        return await this.sourceOf(record).exec(record, args, { ...options, signal });
+        return await work({ ...this.#transport(record, signal), signal });
       } catch (error) {
         if (taken?.signal.aborted && !options.signal?.aborted) {
           if (runtime.hold) remember(runtime.hold.waiting, caller);
@@ -408,6 +427,48 @@ export class DeviceService extends DeviceRegistry {
         touch();
       }
     });
+  }
+  // How a caller reaches the running device of `record`: `signal` ends its commands.
+  #transport(record, signal) {
+    const source = this.sourceOf(record);
+    const bound = (name) =>
+      typeof source[name] === "function"
+        ? (...args) => source[name](record, ...args)
+        : null;
+    return {
+      exec: (args, options = {}) =>
+        source.exec(record, args, {
+          ...options,
+          signal:
+            signal && options.signal
+              ? AbortSignal.any([signal, options.signal])
+              : (signal ?? options.signal),
+        }),
+      spawnOn: bound("spawnOn"),
+      connect: bound("connect"),
+    };
+  }
+  /**
+   * How the owner's video reaches the running device `id`, beside its queue
+   * (`{ exec, spawnOn, connect }` as in `call()`): the stream neither waits for
+   * tool calls nor holds them up, and it is no use of the device. Null while the
+   * device does not run or is being reset or deleted, and for a source that cannot
+   * run the helper.
+   */
+  transport(id) {
+    const runtime = this.runtimes.get(id);
+    if (!runtime || runtime.state !== "running" || runtime.operation) return null;
+    const transport = this.#transport(this.store.get(id));
+    return transport.spawnOn && transport.connect ? transport : null;
+  }
+  /**
+   * The owner's input reached device `id` beside its queue (a touch or a key over
+   * the video session's control socket): it counts as use, like an input that ran
+   * as a command.
+   */
+  ownerInput(id) {
+    const runtime = this.runtimes.get(id);
+    if (runtime?.state === "running") runtime.lastUse = this.now();
   }
   /**
    * DeviceRegistry#hold, and: a call of an agent or a session that runs on the

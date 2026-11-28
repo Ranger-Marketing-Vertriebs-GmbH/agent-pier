@@ -96,7 +96,7 @@ export const deviceTools = {
   ),
   device_type: tool(
     "type",
-    "Type text into the focused input field (tap it first). Printable ASCII only in this version: no umlauts, accents, emoji or line breaks; press enter with device_key. Right after a device's boot an app may still load and take the focus back: read device_ui and check that a field is focused before you type.",
+    "Type text (up to 10000 characters) into the focused input field (tap it first). Any text works, line breaks and tabs included; press enter with device_key. Printable ASCII is typed as keys; anything else (umlauts, accents, other scripts, emoji, line breaks) is pasted through the device's clipboard, which is set back afterwards. A field that blocks pasting stays empty and nothing reports it, so check with device_ui that the text arrived. Right after a device's boot an app may still load and take the focus back: read device_ui and check that a field is focused before you type.",
   ),
   device_request_takeover: tool(
     "request_takeover",

@@ -753,9 +753,16 @@ test("the owner's input needs the lease and goes through the device's queue", as
       { code: "DEVICE_INPUT_INVALID", status: 400 },
       JSON.stringify(command),
     );
-  for (const text of ["Grüße", "a\nb", "tab\there", "emoji 🙂", "nul\0"])
+  // Control characters other than a line break and a tab are never typed.
+  for (const text of ["nul\0", "return\r", "escape\u001b", "delete\u007f", "half \ud83d"])
     await assert.rejects(view.input({ type: "text", text }), {
       code: "DEVICE_TEXT_UNSUPPORTED",
+      status: 400,
+    });
+  // Text beyond ASCII needs the helper on the device, which this installation lacks.
+  for (const text of ["Grüße", "a\nb", "tab\there", "emoji 🙂"])
+    await assert.rejects(view.input({ type: "text", text }), {
+      code: "DEVICE_TEXT_COMPONENT_MISSING",
     });
   assert.equal(shells().length, before);
   // The device refuses: the owner reads that.
