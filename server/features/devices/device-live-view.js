@@ -58,8 +58,8 @@ import {
 /**
  * The least time from the start of one frame to the start of the next. Measured on
  * the pinned emulator (720 x 1600, macOS on Apple silicon, 2026-11-28): a frame
- * takes 91 to 199 ms (median about 130 ms, a PNG of about 120 KB), and the spike on
- * Linux x64 measured several times that. At 350 ms the view takes about a third of
+ * takes 91 to 199 ms (median about 130 ms, a PNG of about 120 KB); Linux x64 was not
+ * measured at this size (the spike's larger screen took several times as long). At 350 ms the view takes about a third of
  * a fast device's time and, with the pause after each frame, at most half of a slow
  * one's.
  */
