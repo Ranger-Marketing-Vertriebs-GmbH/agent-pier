@@ -62,7 +62,9 @@ function LeaseText({ sentence, seconds }) {
  * and the text field beside it type on the device; the lease counts down and warns
  * before it ends. Opening the view never starts a device: a stopped one offers
  * **Start device**. `takeover` (from ?takeover=1, an agent's or session's take-over
- * link) takes over as soon as the picture is live.
+ * link) never takes over by itself: it brings the owner to the view, leaves the
+ * address at once, and puts the focus on **Take over** as soon as that button is
+ * there. Taking over is always the owner's own click.
  */
 export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
   const { viewer: text } = copy;
@@ -81,19 +83,27 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
   const [failure, setFailure] = useState("");
   const send = stream.send;
   const take = (move = false) => send({ type: "take", ...(move ? { move: true } : {}) });
-  // The take-over link: once, when the picture is live and nobody holds the device.
-  const asked = useRef(false);
-  useEffect(() => {
-    if (takeover && !asked.current && status === "live" && !control.held) {
-      asked.current = true;
-      send({ type: "take" });
-    }
-  }, [takeover, status, control.held, send]);
-  // Taken over from ?takeover=1: the address drops it, so a reload only watches.
+  // The take-over link: remembered here and dropped from the address, so a reload
+  // or a later visit only watches.
+  const [asked, setAsked] = useState(takeover);
   const go = frame.go;
   useEffect(() => {
-    if (takeover && mine) go(deviceViewRoute(deviceId), true);
-  }, [takeover, mine, go, deviceId]);
+    if (!takeover) return;
+    setAsked(true);
+    go(deviceViewRoute(deviceId), true);
+  }, [takeover, go, deviceId]);
+  // It shows the owner where to take over, once: the button gets the focus when it
+  // is there. Nothing is sent for it.
+  const takeButton = useRef(null);
+  const offered = status === "live" && !mine;
+  useEffect(() => {
+    if (!asked) return;
+    // This login controls the device already: there is nothing to point at.
+    if (mine) return setAsked(false);
+    if (!offered || !takeButton.current) return;
+    takeButton.current.focus();
+    setAsked(false);
+  }, [asked, offered, mine]);
   const starting = devices.pending.has(`start:${deviceId}`);
   const start = () => {
     setFailure("");
@@ -134,7 +144,7 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
             requests={state?.takeoverRequests ?? listed?.takeoverRequests}
           />
         )}
-        {(status === "live" || (takeover && ["stopped", "failed"].includes(status))) && (
+        {(status === "live" || (asked && ["stopped", "failed"].includes(status))) && (
           <div className={`device-view-takeover${control.warning ? " warning" : ""}`}>
             <p role="status">
               {status !== "live" ? (
@@ -172,6 +182,7 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
             ) : control.held ? (
               // Another login of the owner's holds it: move control here.
               <button
+                ref={takeButton}
                 type="button"
                 className="button secondary"
                 onClick={() => take(true)}
@@ -179,7 +190,12 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
                 {text.takeOverHere}
               </button>
             ) : (
-              <button type="button" className="button primary" onClick={() => take()}>
+              <button
+                ref={takeButton}
+                type="button"
+                className="button primary"
+                onClick={() => take()}
+              >
                 {text.takeOver}
               </button>
             )}

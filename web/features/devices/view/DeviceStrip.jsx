@@ -10,7 +10,8 @@ import { deviceViewRoute } from "./device-view-route.js";
 import "../../previews/previews.css";
 
 // One row per device: its name, what it is doing here, and the way to its view. A
-// device whose agent or session asks for a takeover opens taking it over.
+// device whose agent or session asks for a takeover opens with **Take over** in
+// focus; taking over is the owner's click in the view.
 function DeviceStripRows({ devices, navigate }) {
   const { viewer: text } = copy;
   return (

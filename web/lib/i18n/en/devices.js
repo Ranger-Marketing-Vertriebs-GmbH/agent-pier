@@ -369,7 +369,7 @@ export const devicesCopy = {
     extend: "Extend",
     watching:
       "You are watching. Take over to operate the device yourself; agents and sessions wait meanwhile.",
-    takeoverWaits: "Start the device first. This view takes it over once it runs.",
+    takeoverWaits: "Start the device first. You can take it over once it runs.",
     controlMine: (clock) =>
       `You control this device; agents and sessions wait. Without input it returns to them in ${clock}.`,
     controlWarning: (clock) =>

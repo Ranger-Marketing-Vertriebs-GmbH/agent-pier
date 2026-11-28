@@ -380,8 +380,7 @@ export const devicesCopy = {
     extend: "Verlängern",
     watching:
       "Du siehst zu. Übernimm das Gerät, um es selbst zu bedienen; Agenten und Sessions warten so lange.",
-    takeoverWaits:
-      "Starte zuerst das Gerät. Diese Ansicht übernimmt es, sobald es läuft.",
+    takeoverWaits: "Starte zuerst das Gerät. Sobald es läuft, kannst du es übernehmen.",
     controlMine: (clock) =>
       `Du steuerst dieses Gerät; Agenten und Sessions warten. Ohne Eingabe geht es in ${clock} an sie zurück.`,
     controlWarning: (clock) =>

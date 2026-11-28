@@ -8,8 +8,9 @@ import { subpage } from "../../settings/settings-navigation.js";
 export const devicesRoute = () => subpage("devices");
 
 /**
- * The route of device `id`'s live view (/settings/devices/<id>); `takeover` takes the
- * device over once its picture is live (?takeover=1). It never starts a device.
+ * The route of device `id`'s live view (/settings/devices/<id>); `takeover`
+ * (?takeover=1) opens it with **Take over** in focus. It never takes a device over
+ * or starts one: that is the owner's click in the view (DeviceViewPage.jsx).
  */
 export const deviceViewRoute = (id, { takeover = false } = {}) => ({
   ...subpage("devices"),
