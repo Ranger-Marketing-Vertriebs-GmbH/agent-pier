@@ -30,6 +30,7 @@ import { overview } from "./ui-overview.js";
  *   swipe       { device, scroll | x1, y1, x2, y2, durationMs? }
  *   key         { device, key, count? }         a name of KEYS
  *   type        { device, text }                printable ASCII only
+ *   request_takeover { device, reason? }        asks the owner to take the device over
  *
  * `device` is a device's id or its name.
  */
@@ -70,6 +71,9 @@ async function screenSize(call, id) {
   const [, width, height] = sizes.at(-1);
   return { width: Number(width), height: Number(height) };
 }
+
+/** The link a chat shows as the button that opens device `id` with the owner in control. */
+export const takeoverLink = (id) => `agentpier:device-takeover/${id}`;
 
 export const screenActions = {
   async list(_input, call) {
@@ -196,5 +200,24 @@ export const screenActions = {
     const { id } = call.device(input.device);
     await command(call, id, typeCommand(input.text), { timeoutMs: 60000 });
     return { typed: input.text.length };
+  },
+  // Nothing happens on the device: the request shows in the owner's views until
+  // they take the device over, and the caller hears of the hand-back
+  // (device-hand-back.js). While the owner holds the device already, the caller
+  // is noted as waiting for it.
+  async request_takeover(input, call) {
+    const { id, name } = call.device(input.device);
+    const { held } = call.devices.requestTakeover(id, call.caller, {
+      reason: input.reason,
+    });
+    const link = takeoverLink(id);
+    return {
+      requested: true,
+      held,
+      device: { id, name },
+      link,
+      markdown: `[Take over the device](${link})`,
+      note: "The owner sees this request in AgentPier. Say in your reply what they should do on the device, then wait: until the owner has taken the device over and handed it back, do not use it. A message tells you when it is yours again.",
+    };
   },
 };

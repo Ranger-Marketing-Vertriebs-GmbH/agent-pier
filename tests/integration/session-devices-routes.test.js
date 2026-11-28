@@ -33,6 +33,9 @@ test("GET and PUT answer a session's device access", { timeout }, async (t) => {
     assigned: false,
     manage: false,
     own: false,
+    held: false,
+    usedAt: null,
+    takeoverRequested: false,
     ...extra,
   });
   assert.deepEqual(await first.json(), {

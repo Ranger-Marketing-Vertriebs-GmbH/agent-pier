@@ -20,7 +20,9 @@ import { sessionDeviceEligible } from "./session-device-access.js";
  * A call names its device by id or name. The device service refuses a device the
  * session was not given (DEVICE_FORBIDDEN), a reset or delete without that
  * permission, and every call while the owner holds the device (DEVICE_HELD);
- * `device_create` needs the session's create permission. A refusal reaches the
+ * `device_create` needs the session's create permission. With
+ * `device_request_takeover` a session asks the owner to take a device over, and
+ * hears of the hand-back as a prompt (device-hand-back.js). A refusal reaches the
  * client as `{ error, code, status }` with an English sentence
  * (device-tool-messages.js).
  */
@@ -95,6 +97,10 @@ export const deviceTools = {
   device_type: tool(
     "type",
     "Type text into the focused input field (tap it first). Printable ASCII only in this version: no umlauts, accents, emoji or line breaks; press enter with device_key.",
+  ),
+  device_request_takeover: tool(
+    "request_takeover",
+    "Ask the owner to take a device over, when something on it needs them: signing in, entering a code, solving a check. Give a short reason. The owner sees the request in AgentPier and operates the device themselves; meanwhile every device tool on it answers DEVICE_HELD. Tell the user in your reply what you need, then wait: when the owner hands the device back, this session gets a message that starts with [AgentPier]. Take a new device_ui afterwards.",
   ),
   device_install: tool(
     "install",

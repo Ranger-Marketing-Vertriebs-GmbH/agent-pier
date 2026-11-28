@@ -58,6 +58,9 @@ test("GET and PUT answer an agent's device access", { timeout }, async (t) => {
     manage: false,
     own: false,
     passed: false,
+    held: false,
+    usedAt: null,
+    takeoverRequested: false,
     ...extra,
   });
   const value = (extra = {}) => ({
@@ -106,6 +109,9 @@ test("GET and PUT answer an agent's device access", { timeout }, async (t) => {
       manage: true,
       own: true,
       passed: false,
+      held: false,
+      usedAt: null,
+      takeoverRequested: false,
     },
   );
   // Taking everything away again.
