@@ -21,6 +21,8 @@ const probePaths = (conversationId) => ({
   chat: "/api/sessions/probe/chat-stream",
   "agent-chat": `/api/assistant-conversations/${conversationId}/stream`,
   browser: "/api/assistants/probe/browser-stream",
+  // The owner's view of an Android device: a user gets the 404 of an unknown path.
+  device: "/api/devices/d-0123456789ab/stream",
   dictation: "/api/dictation/stream",
   live: "/api/live",
 });

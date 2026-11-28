@@ -1,0 +1,363 @@
+import { refusal } from "./device-registry.js";
+import {
+  DeviceTakeover,
+  graceMs,
+  leaseMs,
+  maxInputs,
+  renewMs,
+  warnMs,
+} from "./device-takeover.js";
+
+/*
+ * The owner's live view of an Android device (docs/devices.md "Watch a device"):
+ * repeated screenshots of one device, shared by every view of it, and the takeover
+ * (device-takeover.js). Screenshots are read through the device's own queue as the
+ * owner, as PNG (nothing in AgentPier converts images, and `screencap` writes no
+ * other format), and only the newest stays in memory, for a view that joins;
+ * frames never reach a disk or a log.
+ *
+ * Sharing the device with tool calls:
+ * - A frame is read only while nothing runs or waits on the device's queue
+ *   (DeviceService#quiet). A tool call that arrives while a frame is read waits for
+ *   that one frame at most, and while calls run or wait no frame is read at all:
+ *   frames are dropped, never queued.
+ * - From the start of one frame to the start of the next at least `frameMs` pass
+ *   (FRAME_MS, about 3 frames a second), and after a frame the device is left
+ *   alone for as long as the frame took, so the view takes at most half of a slow
+ *   device's time.
+ * - A frame equal to the last one is not sent. After `idleAfter` equal frames in a
+ *   row the screen is read every `idleFrameMs` only, until it changes or the owner
+ *   sends input.
+ *
+ * The capture runs only while a view is visible and the device runs. A view counts
+ * as a viewer of the device (DeviceService#watch) while it is visible: the device
+ * is then not stopped for another one and stops after 60 instead of 15 minutes
+ * without use. Reading the screen is no use (`use: false`), so a device that is
+ * only watched still stops after those 60 minutes; the owner's input is use. A
+ * stopped device is never started by a view.
+ *
+ * Views get `state(snapshot)`, `frame(bytes)` and `end()`. The snapshot:
+ *
+ *   {
+ *     id, name,
+ *     status,       "live" | "starting" | "stopping" | "stopped" | "failed" |
+ *                   "busy" (a reset or delete) | "gone" (deleted; the view ends)
+ *     failure,      the device's `{ code, at, reason? }` while it failed
+ *     screen,       { width, height } in device pixels once a frame was read
+ *     frameMs,      the least time between two frames
+ *     control,      null or { holder, warning, expiresAt } (device-websocket.js
+ *                   turns it into `{ held, mine, warning, expiresAt }`)
+ *     takeoverRequests   the device view's: who asks the owner to take over
+ *   }
+ *
+ * A frame is four bytes (the length of a JSON header, big-endian), the header
+ * `{ seq, width, height, mimeType }` and the image, like the agent browser's.
+ */
+/** The least time from the start of one frame to the start of the next. */
+export const FRAME_MS = 350;
+/** Views of one device at once (several tabs and devices of the owner). */
+export const maxViewers = 8;
+
+const owner = Object.freeze({ kind: "owner" });
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const capture = Object.freeze(["exec-out", "screencap", "-p"]);
+
+export class DeviceLiveView {
+  /**
+   * - `devices`: the DeviceService.
+   * - `onHandBack({ device: { id, name }, reason, callers })`: a takeover ended and
+   *   these agents and sessions (`[{ kind, id, name, context? }]`) waited for it.
+   * - `frameMs`, `idleFrameMs`, `idleAfter`, `retryMs` (how soon a dropped frame is
+   *   tried again), `captureTimeoutMs`, `frameBytes` (a larger screenshot is not
+   *   shown) and the takeover's `leaseMs`, `warnMs`, `graceMs`, `renewMs`,
+   *   `maxInputs`; `now` and `timers` are replaced in tests.
+   */
+  constructor({
+    devices,
+    onHandBack = null,
+    now = Date.now,
+    timers = { setTimeout, clearTimeout },
+    frameMs = FRAME_MS,
+    idleFrameMs = 1000,
+    idleAfter = 10,
+    retryMs = 100,
+    captureTimeoutMs = 5000,
+    frameBytes = 4 * 2 ** 20,
+    ...lease
+  }) {
+    Object.assign(this, { devices, onHandBack, now, timers });
+    Object.assign(this, { frameMs, idleFrameMs, idleAfter, retryMs });
+    Object.assign(this, { captureTimeoutMs, frameBytes });
+    Object.assign(this, { leaseMs, warnMs, graceMs, renewMs, maxInputs }, lease);
+    this.streams = new Map();
+    this.closed = false;
+    this.unwatch = devices.onChanged(() => {
+      for (const stream of [...this.streams.values()]) stream.refresh();
+    });
+  }
+  /**
+   * Adds a view of device `id` for login session `holder`. Returns `{ close(),
+   * visible(shown), take({ move }), handBack(), extend(), input(command) }`.
+   * Throws DEVICE_NOT_FOUND (404) and, with `code: "TOO_MANY_VIEWS"`, when
+   * `maxViewers` views show the device already.
+   */
+  subscribe(id, viewer, { holder = null } = {}) {
+    // Throws DEVICE_NOT_FOUND.
+    this.devices.device(id);
+    let stream = this.streams.get(id);
+    if (!stream) {
+      stream = new DeviceStream(this, id);
+      this.streams.set(id, stream);
+    }
+    if (stream.viewers.size >= maxViewers)
+      throw Object.assign(Error("Too many views"), { code: "TOO_MANY_VIEWS" });
+    const entry = { viewer, holder, visible: false, unwatch: null };
+    stream.viewers.add(entry);
+    viewer.state(stream.snapshot());
+    stream.show(entry, true);
+    stream.takeover.viewsChanged(stream.holders());
+    const mine = () => {
+      if (!holder) throw refusal("DEVICE_NOT_HOLDER", 403);
+      return holder;
+    };
+    return {
+      close: () => {
+        if (!stream.viewers.delete(entry)) return;
+        stream.show(entry, false);
+        stream.takeover.viewsChanged(stream.holders());
+        // A held lease keeps the stream for its grace; its end drops it then.
+        if (!stream.viewers.size && !stream.takeover.holder) this.drop(stream);
+      },
+      visible: (shown) => stream.viewers.has(entry) && stream.show(entry, shown === true),
+      take: ({ move = false } = {}) => stream.takeover.take(mine(), { move }),
+      handBack: () => stream.takeover.handBack(mine()),
+      extend: () => stream.takeover.extend(mine()),
+      input: async (command) => stream.takeover.input(mine(), command),
+    };
+  }
+  drop(stream) {
+    stream.stop();
+    if (this.streams.get(stream.id) === stream) this.streams.delete(stream.id);
+  }
+  /** Ends every stream and takeover and tells the views, whose sockets then close. */
+  close() {
+    this.closed = true;
+    this.unwatch();
+    for (const stream of [...this.streams.values()]) {
+      stream.takeover.release("shutdown");
+      stream.stop();
+      for (const entry of [...stream.viewers]) {
+        stream.show(entry, false);
+        entry.viewer.end?.();
+      }
+      stream.viewers.clear();
+    }
+    this.streams.clear();
+  }
+}
+
+class DeviceStream {
+  constructor(live, id) {
+    Object.assign(this, { live, id });
+    this.viewers = new Set();
+    // The newest picture: its PNG, to compare the next with, and the frame as sent.
+    this.image = null;
+    this.frame = null;
+    this.screen = null;
+    this.seq = 0;
+    this.timer = null;
+    this.capturing = false;
+    this.stopped = false;
+    this.lastStart = -Infinity;
+    this.lastEnd = -Infinity;
+    this.lastTook = 0;
+    this.unchanged = 0;
+    this.sent = null;
+    this.takeover = new DeviceTakeover(this);
+  }
+  device() {
+    try {
+      return this.live.devices.device(this.id);
+    } catch {
+      return null;
+    }
+  }
+  /** `{ id, name }` of the device, or null once it is deleted. */
+  named() {
+    const device = this.device();
+    return device && { id: device.id, name: device.name };
+  }
+  status(device = this.device()) {
+    if (!device) return "gone";
+    if (device.operation) return "busy";
+    return device.state === "running" ? "live" : device.state;
+  }
+  /** The login sessions with a view open. */
+  holders() {
+    return new Set([...this.viewers].map((entry) => entry.holder).filter(Boolean));
+  }
+  snapshot() {
+    const device = this.device();
+    return {
+      id: this.id,
+      name: device?.name ?? "",
+      status: this.status(device),
+      failure: device?.failure ?? null,
+      screen: this.screen && { ...this.screen },
+      frameMs: this.live.frameMs,
+      control: this.takeover.snapshot(),
+      takeoverRequests: device?.takeoverRequests ?? [],
+    };
+  }
+  /** Sends the snapshot when it differs from the last one sent. */
+  set() {
+    const snapshot = this.snapshot();
+    const text = JSON.stringify(snapshot);
+    if (text === this.sent) return;
+    this.sent = text;
+    for (const { viewer } of [...this.viewers]) viewer.state(snapshot);
+  }
+  /** The devices changed: the state follows, and the capture starts or stops. */
+  refresh() {
+    if (this.stopped) return;
+    const device = this.device();
+    const status = this.status(device);
+    if (status !== "live") {
+      // The picture of an earlier run is nobody's to see.
+      this.image = this.frame = null;
+      // Nobody is told that a device that is being deleted is theirs again.
+      const deleted = !device || device.operation === "delete";
+      this.takeover.release(deleted ? "removed" : "stopped");
+    }
+    this.set();
+    if (status !== "gone") return this.wake();
+    // Dropped first: ending the views signals the devices again.
+    const viewers = [...this.viewers];
+    this.viewers.clear();
+    this.live.drop(this);
+    for (const entry of viewers) {
+      entry.unwatch?.();
+      entry.viewer.end?.("gone");
+    }
+  }
+  /** A view became visible or hidden: it counts as a viewer only while visible. */
+  show(entry, shown) {
+    if (entry.visible === shown) return;
+    entry.visible = shown;
+    if (shown) {
+      // Throws when the device is gone meanwhile; the refresh ends the view then.
+      try {
+        entry.unwatch = this.live.devices.watch(this.id);
+      } catch {
+        entry.unwatch = null;
+      }
+      if (this.frame) entry.viewer.frame(this.frame);
+      this.unchanged = 0;
+      this.wake();
+    } else {
+      entry.unwatch?.();
+      entry.unwatch = null;
+      if (!this.active()) this.pause();
+    }
+  }
+  active() {
+    return (
+      !this.stopped &&
+      [...this.viewers].some((entry) => entry.visible) &&
+      this.status() === "live"
+    );
+  }
+  // When the next frame may start: the cap from start to start, and a pause as long
+  // as the last frame took.
+  due() {
+    const { frameMs, idleFrameMs, idleAfter } = this.live;
+    const gap = this.unchanged >= idleAfter ? idleFrameMs : frameMs;
+    return Math.max(this.lastStart + gap, this.lastEnd + this.lastTook);
+  }
+  schedule(ms) {
+    const { timers } = this.live;
+    timers.clearTimeout(this.timer);
+    this.timer = timers.setTimeout(() => this.tick(), Math.max(0, ms));
+    this.timer?.unref?.();
+  }
+  pause() {
+    this.live.timers.clearTimeout(this.timer);
+    this.timer = null;
+  }
+  /** Reads the next frame as soon as the rules above allow. */
+  wake() {
+    if (!this.active()) return this.pause();
+    if (this.capturing || this.timer) return;
+    this.schedule(this.due() - this.live.now());
+  }
+  /** The owner's input ran: the screen is read at the ordinary pace again. */
+  woken() {
+    this.unchanged = 0;
+    if (!this.active() || this.capturing) return;
+    this.schedule(this.due() - this.live.now());
+  }
+  async tick() {
+    this.timer = null;
+    if (!this.active() || this.capturing) return;
+    const { devices, now } = this.live;
+    // A tool call runs or waits: it goes first and this frame is dropped.
+    if (!devices.quiet(this.id)) return this.schedule(this.live.retryMs);
+    this.capturing = true;
+    this.lastStart = now();
+    try {
+      const answer = await devices.adb(this.id, [...capture], {
+        caller: owner,
+        start: false,
+        use: false,
+        encoding: "buffer",
+        maxBytes: this.live.frameBytes,
+        timeoutMs: this.live.captureTimeoutMs,
+      });
+      const image = answer.stdout;
+      if (
+        answer.code === 0 &&
+        !answer.truncated &&
+        Buffer.isBuffer(image) &&
+        image.length >= 24 &&
+        image.subarray(0, 8).equals(png)
+      )
+        this.deliver(image);
+    } catch {
+      // The device stopped or did not answer: the state says so, or the next frame.
+    } finally {
+      this.capturing = false;
+      this.lastEnd = now();
+      this.lastTook = this.lastEnd - this.lastStart;
+      this.wake();
+    }
+  }
+  deliver(image) {
+    // Read while the device ran; it may have stopped since.
+    if (this.stopped || this.status() !== "live") return;
+    if (this.image?.equals(image)) {
+      this.unchanged++;
+      return;
+    }
+    this.unchanged = 0;
+    this.image = image;
+    // The IHDR chunk comes first: width and height at bytes 16 and 20.
+    const screen = { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
+    const header = Buffer.from(
+      JSON.stringify({ seq: ++this.seq, ...screen, mimeType: "image/png" }),
+    );
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(header.length);
+    this.frame = Buffer.concat([length, header, image]);
+    if (this.screen?.width !== screen.width || this.screen?.height !== screen.height) {
+      this.screen = screen;
+      this.set();
+    }
+    for (const entry of [...this.viewers])
+      if (entry.visible) entry.viewer.frame(this.frame);
+  }
+  stop() {
+    this.stopped = true;
+    this.pause();
+    this.image = this.frame = null;
+  }
+}

@@ -86,7 +86,7 @@ import { auditRoutes } from "./http/routes/audit.js";
 import { createApiRegistry } from "./http/api-registry.js";
 import { healthRoutes } from "./http/routes/health.js";
 import { createShutdown } from "./application/shutdown.js";
-import { connectDevices } from "./application/device-wiring.js";
+import { attachDeviceView, connectDevices } from "./application/device-wiring.js";
 import { directoryResolver } from "./lib/directories.js";
 import { detectTools } from "./features/accounts/account-store.js";
 import { toolBinDirectories } from "./features/tools/tool-paths.js";
@@ -587,6 +587,7 @@ export async function createApplication(config) {
   });
   // The live channel (/api/live): services.live and services.liveWss.
   attachLive(server, services, { admit, effective });
+  attachDeviceView(server, services, { admit, effective });
   // Returning the services object itself keeps test seams such as restartService writable.
   return Object.assign(services, {
     app,

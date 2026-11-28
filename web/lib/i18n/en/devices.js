@@ -201,6 +201,12 @@ export const devicesCopy = {
     DEVICE_FORBIDDEN: "This device may not be used or changed from here.",
     DEVICE_HELD: "You are holding this device, so nothing else can use it right now.",
     DEVICE_NOT_RUNNING: "The device is not running. Start it first.",
+    DEVICE_NOT_HOLDER:
+      "You are not in control of this device. Take it over first to operate it.",
+    DEVICE_LEASE_HELD:
+      "You already control this device in another browser or on another device of yours.",
+    DEVICE_INPUT_DROPPED:
+      "The device could not keep up, so this input was not sent. Try again in a moment.",
     DEVICE_CREATE_FORBIDDEN:
       "This session may not create devices. Allow it under the session's devices.",
     DEVICE_SESSION_INELIGIBLE:

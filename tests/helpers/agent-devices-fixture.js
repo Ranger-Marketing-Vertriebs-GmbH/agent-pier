@@ -15,7 +15,7 @@ import { toolError } from "../../server/features/assistants/tool-errors.js";
  *
  * - `lead`, the lead agent, and `agentOf(member)`, `chatOf(member)` for a member
  * - `services` (`devices`, `agentDeviceGrants`, `deviceActions`, `audit.rows`,
- *   `live.signals`), `source`, and `adb`, the adb calls so far; `answers(handler)`
+ *   `deviceLiveView`, `live.signals`), `source`, and `adb`, the adb calls so far; `answers(handler)`
  *   sets what a device answers
  * - `device(name, creator)` creates a device (the owner's by default), and
  *   `assign(agent, device, { manage, create })` is what the owner gave an agent
@@ -44,14 +44,18 @@ export async function agentDevicesFixture(t) {
     audit: { rows: [], append: (row) => services.audit.rows.push(auditEvent(row)) },
     live: { signals: [], invalidate: (name) => services.live.signals.push(name) },
   };
-  const { devices, grants, agentGrants, actions } = createDevices(services);
+  const { devices, grants, agentGrants, actions, liveView } = createDevices(services);
   Object.assign(services, {
     devices,
     sessionDeviceGrants: grants,
     agentDeviceGrants: agentGrants,
     deviceActions: actions,
+    deviceLiveView: liveView,
   });
-  t.after(() => devices.shutdown());
+  t.after(() => {
+    liveView.close();
+    return devices.shutdown();
+  });
   // What the bridge hands a tool: the workflows' scope (assistant-workflows.js).
   f.assistants.workflows = { a: f.assistants, s: services, async close() {} };
   const workspaces = path.join(dataDir, "workspaces");

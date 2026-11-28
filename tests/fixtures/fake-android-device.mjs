@@ -5,7 +5,9 @@
 //   <state>/device-<serial>.json    { typed, events, packages, running, opened }
 //   <state>/files-<serial>/…        the device's files, by their device path
 //
-// `behaviour.json` may hold `screenshotPadding` (bytes added to a screenshot).
+// `behaviour.json` may hold `screenshotPadding` (bytes added to a screenshot). A
+// screenshot shows what happened on the device: once something was typed or an input
+// event arrived, it carries their count, so the picture changes with every input.
 //
 // A shell command is read as the device's shell reads the commands AgentPier
 // builds: words separated by blanks, a word or a part of one in single quotes
@@ -47,9 +49,10 @@ const chunk = (type, data) => {
 };
 /**
  * A valid, empty PNG of `width` by `height` (RGBA), as `screencap -p` writes one,
- * with `padding` further bytes in a private chunk (a screen full of detail).
+ * with `padding` further bytes in a private chunk (a screen full of detail) and
+ * `shown`, a text that stands for what the screen shows, in another.
  */
-export function png(width, height, padding = 0) {
+export function png(width, height, padding = 0, shown = "") {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -59,6 +62,7 @@ export function png(width, height, padding = 0) {
     chunk("IHDR", header),
     chunk("IDAT", zlib.deflateSync(Buffer.alloc(height * (1 + width * 4)))),
     ...(padding ? [chunk("prVt", Buffer.alloc(padding, 0x5a))] : []),
+    ...(shown ? [chunk("prSh", Buffer.from(shown))] : []),
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
@@ -276,7 +280,9 @@ export function fakeDevice(state, serial) {
         } catch {
           // No behaviour.
         }
-        return png(720, 1600, Number(behaviour.screenshotPadding) || 0);
+        const { typed, events } = read();
+        const shown = typed || events.length ? `${events.length}:${typed.length}` : "";
+        return png(720, 1600, Number(behaviour.screenshotPadding) || 0, shown);
       }
       if (args.join(" ") === "uiautomator dump /dev/tty")
         return fs.readFileSync(path.join(fixtures, "ui-dump-settings-search.xml"));

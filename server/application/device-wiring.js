@@ -9,6 +9,8 @@ import {
 import { AgentDeviceGrants } from "../features/devices/agent-device-grants.js";
 import { AndroidSdk } from "../features/devices/android-sdk.js";
 import { DeviceActions } from "../features/devices/device-actions.js";
+import { announceDeviceHandBack } from "../features/devices/device-hand-back.js";
+import { DeviceLiveView } from "../features/devices/device-live-view.js";
 import { DeviceService } from "../features/devices/device-service.js";
 import { EmulatorSource } from "../features/devices/emulator-source.js";
 import {
@@ -16,6 +18,7 @@ import {
   devicesChanged,
 } from "../features/devices/live-topics.js";
 import { SessionDeviceGrants } from "../features/devices/session-device-grants.js";
+import { attachDeviceWebSocket } from "../http/device-websocket.js";
 import { agentDevicesRoutes } from "../http/routes/agent-devices.js";
 import { devicesRoutes } from "../http/routes/devices.js";
 import { sessionDevicesRoutes } from "../http/routes/session-devices.js";
@@ -88,16 +91,17 @@ function auditInstallation(audit, sdk, operation) {
  * The SDK and the device service on `services`; both signal their live topics on
  * every change and write their audit rows. `config.androidDevices` replaces what
  * tests replace: `manifest`, `host`, `problem`, `fetchImpl`, `run`, and further
- * options of EmulatorSource (`source`) and DeviceService (`service`). Nothing is
- * read from the network or started here.
+ * options of EmulatorSource (`source`), DeviceService (`service`) and DeviceLiveView
+ * (`view`). Nothing is read from the network or started here.
  *
  * Also returned: `grants`, the devices the owner assigned to coding sessions
  * (session-device-grants.js), which answer the service's permission checks, fill the
  * assignments of its view and say whether a session that created a device still
  * exists; `agentGrants`, the same for the owner's agents (agent-device-grants.js),
  * beside what a lead passes on to a member with a task
- * (assistants/member-device-passes.js); and `actions`, what a session or agent does
- * with a device (device-actions.js).
+ * (assistants/member-device-passes.js); `actions`, what a session or agent does
+ * with a device (device-actions.js); and `liveView`, the owner's view of a device
+ * with the takeover (device-live-view.js).
  */
 // The stored agent `id`: null once it is deleted, undefined while the agents
 // cannot be read (the feature is off, or its store failed).
@@ -112,7 +116,7 @@ function storedAgent(services, id) {
 }
 export function createDevices(services) {
   const { config } = services;
-  const { source = {}, service = {}, ...shared } = config.androidDevices ?? {};
+  const { source = {}, service = {}, view = {}, ...shared } = config.androidDevices ?? {};
   const { manifest, host } = shared;
   let devices = null;
   // The job whose end is still to be recorded.
@@ -173,7 +177,13 @@ export function createDevices(services) {
   grants.onChange = () => devices.signal();
   agentGrants.onChange = () => devices.signal();
   const actions = new DeviceActions({ devices, dataDir: config.dataDir });
-  return { devices, sdk, grants, agentGrants, actions };
+  // The owner's view and takeover; who waited for a takeover hears of its end.
+  const liveView = new DeviceLiveView({
+    devices,
+    onHandBack: (event) => announceDeviceHandBack(services, event),
+    ...view,
+  });
+  return { devices, sdk, grants, agentGrants, actions, liveView };
 }
 
 /**
@@ -198,20 +208,36 @@ export async function startDevices({ devices, androidSdk: sdk }) {
 
 /**
  * Sets `services.devices`, `services.androidSdk`, `services.sessionDeviceGrants`,
- * `services.agentDeviceGrants` and `services.deviceActions`, mounts the routes and, once the server listens, runs
+ * `services.agentDeviceGrants`, `services.deviceActions` and
+ * `services.deviceLiveView`, mounts the routes and, once the server listens, runs
  * startDevices.
  */
 export function connectDevices(services, { mount, whenListening }) {
-  const { devices, sdk, grants, agentGrants, actions } = createDevices(services);
+  const { devices, sdk, grants, agentGrants, actions, liveView } =
+    createDevices(services);
   services.devices = devices;
   services.androidSdk = sdk;
   services.sessionDeviceGrants = grants;
   services.agentDeviceGrants = agentGrants;
   services.deviceActions = actions;
+  services.deviceLiveView = liveView;
   mount(devicesRoutes(services));
   mount(sessionDevicesRoutes(services));
   mount(agentDevicesRoutes(services));
   whenListening.push(() => startDevices(services));
+}
+
+/**
+ * The WebSocket of the owner's device view (/api/devices/:id/stream,
+ * http/device-websocket.js) on `server`, as `services.deviceWss`.
+ */
+export function attachDeviceView(server, services, { admit, effective }) {
+  services.deviceWss = attachDeviceWebSocket(server, {
+    live: () => services.deviceLiveView || null,
+    login: services.identity,
+    admit,
+    effective,
+  });
 }
 
 /**
@@ -220,6 +246,12 @@ export function connectDevices(services, { mount, whenListening }) {
  * next start. Never throws.
  */
 export async function shutdownDevices(services) {
+  // Every takeover ends without a note and every view closes, before the devices stop.
+  try {
+    services.deviceLiveView?.close();
+  } catch (error) {
+    failed("close the Android device views")(error);
+  }
   await services.devices?.shutdown().catch(failed("stop the Android devices"));
   let timer;
   const bound = new Promise((resolve) => {
