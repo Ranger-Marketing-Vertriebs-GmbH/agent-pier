@@ -4385,6 +4385,7 @@
   "devices:devicesCopy.codes.DEVICE_START_FAILED": "de:463316724d22 en:51d496583e4c",
   "devices:devicesCopy.codes.DEVICE_STOP_FAILED": "de:3f337381421b en:0688f29893bb",
   "devices:devicesCopy.codes.DEVICE_TEXT_UNSUPPORTED": "de:f5ff0f03c7a0 en:4e35b662fc80",
+  "devices:devicesCopy.codes.DEVICE_TRANSFER_UNAVAILABLE": "de:56938e3d914d en:cee044df278e",
   "devices:devicesCopy.codes.DEVICE_UNAVAILABLE": "de:bbd0d8fb349f en:29560cd502ed",
   "devices:devicesCopy.createDialog.name": "de:dcd1d5223f73 en:dcd1d5223f73",
   "devices:devicesCopy.createDialog.nameHint": "de:178142e68c22 en:124021195530",

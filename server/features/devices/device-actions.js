@@ -88,8 +88,15 @@ export class DeviceActions {
   constructor({ devices, dataDir, callTimeoutMs = 140000, limits = ACTION_LIMITS }) {
     Object.assign(this, { devices, dataDir, callTimeoutMs, limits });
     this.transfers = path.join(devicePaths(dataDir).run, "transfers");
-    // What an earlier process left of a transfer it did not finish.
-    fs.rmSync(this.transfers, { recursive: true, force: true });
+    // What an earlier process left of a transfer it did not finish. A folder that
+    // cannot be changed fails the transfers (`staged`), not the server's start.
+    try {
+      fs.rmSync(this.transfers, { recursive: true, force: true });
+    } catch (error) {
+      console.error(
+        `Android devices: the transfers folder could not be cleared (${error?.code || "unknown"}).`,
+      );
+    }
     // "<kind>:<caller id>:<device id>" -> the targets of that caller's last overview.
     this.overviews = new Map();
     devices.onChanged(() => this.#expire());
@@ -162,11 +169,19 @@ export class DeviceActions {
   }
   /**
    * Runs `work(folder)` with a new private folder for the copies of one transfer
-   * and removes it afterwards, whatever happened.
+   * and removes it afterwards, whatever happened. Throws
+   * DEVICE_TRANSFER_UNAVAILABLE (with the file error's code as `detail`) when
+   * AgentPier cannot create that folder in its data folder.
    */
   async staged(work) {
     const folder = path.join(this.transfers, randomBytes(12).toString("hex"));
-    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    try {
+      fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    } catch (error) {
+      throw refusal("DEVICE_TRANSFER_UNAVAILABLE", 409, {
+        detail: /^E[A-Z0-9]+$/.test(error?.code || "") ? error.code : "",
+      });
+    }
     try {
       return await work(folder);
     } finally {

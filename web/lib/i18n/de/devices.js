@@ -240,6 +240,8 @@ export const devicesCopy = {
     DEVICE_FILE_NOT_FOUND: "Unter diesem Pfad gibt es keine reguläre Datei.",
     DEVICE_FILE_TOO_LARGE:
       "Die Datei ist zu groß: Bis zu 200 MB gehen auf ein Gerät und bis zu 50 MB kommen von ihm.",
+    DEVICE_TRANSFER_UNAVAILABLE:
+      "AgentPier konnte die Dateiübertragung nicht vorbereiten, weil es in seinen Geräteordner nicht schreiben kann. Prüfe Besitzer und Rechte des Datenordners.",
     DEVICE_COMMAND_FAILED: "Das Gerät hat die Aktion abgelehnt.",
     DEVICE_SCREEN_UNAVAILABLE:
       "Das Gerät hat seinen Bildschirm nicht geliefert. Versuche es gleich noch einmal.",

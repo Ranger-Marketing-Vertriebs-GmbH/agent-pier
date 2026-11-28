@@ -235,6 +235,8 @@ export const devicesCopy = {
     DEVICE_FILE_NOT_FOUND: "There is no regular file at that path.",
     DEVICE_FILE_TOO_LARGE:
       "The file is too large: up to 200 MB go to a device and up to 50 MB come from it.",
+    DEVICE_TRANSFER_UNAVAILABLE:
+      "AgentPier could not prepare the file transfer because it cannot write to its devices folder. Check the owner and permissions of the data folder.",
     DEVICE_COMMAND_FAILED: "The device refused the action.",
     DEVICE_SCREEN_UNAVAILABLE:
       "The device did not deliver its screen. Try again in a moment.",

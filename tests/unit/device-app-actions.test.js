@@ -639,3 +639,46 @@ test("what an earlier process left of a transfer is removed at the start", async
   new DeviceActions({ devices: f.service, dataDir: f.dataDir });
   assert.equal(fs.existsSync(f.transfers), false);
 });
+
+test("a transfers folder that cannot be created is a refusal, not a raw file error", async (t) => {
+  const f = actionsFixture(t);
+  await f.owned("Pixel");
+  // The folder that holds the private copies cannot be written (wrong owner after a
+  // restore, a read-only data folder).
+  const run = path.dirname(f.actions.transfers);
+  fs.mkdirSync(run, { recursive: true });
+  fs.rmSync(f.actions.transfers, { recursive: true, force: true });
+  fs.chmodSync(run, 0o500);
+  // The fixture removes the data folder first; then there is nothing to restore.
+  t.after(() => fs.existsSync(run) && fs.chmodSync(run, 0o700));
+  for (const [action, input] of [
+    ["push", { device: "Pixel", path: "build/app.apk", devicePath: "/sdcard/x" }],
+    ["install", { device: "Pixel", path: "build/app.apk" }],
+  ])
+    await assert.rejects(
+      f.run(action, input),
+      (error) => {
+        assert.equal(error.code, "DEVICE_TRANSFER_UNAVAILABLE", action);
+        assert.equal(error.status, 409);
+        assert.equal(error.detail, "EACCES");
+        return true;
+      },
+      action,
+    );
+  assert.deepEqual(
+    f.adb.filter(({ args }) => args[0] !== "shell"),
+    [],
+  );
+  // An unwritable folder does not keep the actions from being set up either.
+  const { DeviceActions } =
+    await import("../../server/features/devices/device-actions.js");
+  const error = console.error;
+  console.error = () => {};
+  try {
+    assert.doesNotThrow(
+      () => new DeviceActions({ devices: f.service, dataDir: f.dataDir }),
+    );
+  } finally {
+    console.error = error;
+  }
+});
