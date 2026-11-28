@@ -203,8 +203,8 @@ export const screenActions = {
   },
   // Nothing happens on the device: the request shows in the owner's views until
   // they take the device over, and the caller hears of the hand-back
-  // (device-hand-back.js). While the owner holds the device already, the caller
-  // is noted as waiting for it.
+  // (device-hand-back.js) unless its run is over by then (`handBackNote`). While
+  // the owner holds the device already, the caller is noted as waiting for it.
   async request_takeover(input, call) {
     const { id, name } = call.device(input.device);
     const { held } = call.devices.requestTakeover(id, call.caller, {
@@ -217,7 +217,9 @@ export const screenActions = {
       device: { id, name },
       link,
       markdown: `[Take over the device](${link})`,
-      note: "The owner sees this request in AgentPier. Say in your reply what they should do on the device, then wait: until the owner has taken the device over and handed it back, do not use it. A message tells you when it is yours again.",
+      note: call.handBackNote()
+        ? "The owner sees this request in AgentPier. Say in your reply what they should do on the device, then wait: until the owner has taken the device over and handed it back, do not use it. A message tells you when it is yours again."
+        : "The owner sees this request in AgentPier. This run gets no message when the device is yours again: do not wait for it and do not use the device. Say in your result what the owner should do on the device, and finish without it.",
     };
   },
 };
