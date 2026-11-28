@@ -3160,6 +3160,46 @@ sign in, solve a check or search, and **Hand back** returns it.
   queued there already is kept and no note is added. A lease the agent never
   noticed wakes no chat. The takeover bar with **Hand back** stays visible whatever
   the picture's state.
+- The owner did not write that note, also when their lease merely ran out. In the
+  owner's own chat it is queued with an origin of its own (`queued_messages.origin`,
+  `queued-messages.js` `queuedOrigins`) and its turn is recorded as
+  `browser-hand-back` instead of `owner` (`queued-dispatch.js` `turnContext`), as a
+  device's note is recorded as `device-hand-back`. The chat shows it as an event
+  line ("The browser is available to the agent again. The agent was told."), not as
+  the owner's message. What the owner adds to the waiting note makes it their own
+  message: the origin is cleared and the joined text goes out as their turn. In a
+  user's chat (her own agent, or a shared agent her turn drove) the note still goes
+  out as her turn (`{ kind: "user", userId }`): her rights there come from her
+  membership, which a kind of AgentPier's own would not carry.
+
+  What the `browser-hand-back` turn gets, by gate:
+
+  | Gate                                            | The note's turn                                                                                                                     |
+  | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+  | Browser, previews, files, projects, goals       | as every turn of the owner's chat that is not someone else's content (`owner-runs.js` `ownerTurn`): the agent goes on with its work |
+  | Android devices (`agent-device-origin.js`)      | use only; create, reset and delete answer `DEVICE_OWNER_TURN_REQUIRED`                                                              |
+  | SSH and SFTP (`agent-ssh-origin.js`)            | class `refused` (`SSH_ORIGIN_REFUSED`), on a `trusted` host too                                                                     |
+  | Mail (`mail/agent-mail-origin.js`)              | class `refused` (`MAIL_ORIGIN_REFUSED`): nothing is read or sent                                                                    |
+  | Reminders and routines (`reminder-audience.js`) | refused: none listed, created, changed or removed                                                                                   |
+  | Teams (`team-store.js`)                         | a proposal waits for the owner's approval; no standing authorization, no `/team` or checkbox                                        |
+  | Lead tasks (`lead-request-store.js`)            | run read-only: no owner proof, no autonomous write                                                                                  |
+  | Peer tasks (`peer-request-rules.js`)            | run read-only, in a member's own chat too                                                                                           |
+  | Goal anchor (`work-goals.js`)                   | a goal set in that turn is anchored to the owner's latest own message in the chat, never to the note                                |
+
+  `tests/integration/browser-hand-back-origin.test.js` sends the note through the
+  real queue and dispatch and pins each row.
+
+  A release that ships this needs **Upgrade notes**: after a browser hand-back
+  (**Hand back**, or the takeover running out) the agent's next turn no longer counts
+  as started by the owner. It goes on with the browser task, files, previews and its
+  Android devices as before, and the chat shows an event line instead of a message
+  from the owner. Actions that need the owner's own message wait for one: running an
+  SSH command or an SFTP transfer, reading or sending mail, creating, changing or
+  deleting reminders and routines, starting a team without approval, tasks that let
+  a member change files, and creating, resetting or deleting an Android device. An
+  agent that needs one of them right after the hand-back says so; the owner's next
+  message, or text they add to the note while it waits, allows it as before.
+
 - Input travels on the live-view socket as `pointer` (move/down/up with button,
   buttons and click count; a drag is down, moves with the button held, up),
   `wheel`, `key` (down/up with key, code and modifiers), `text` and `paste`
@@ -3421,8 +3461,9 @@ tools, for a temporary member only while it was granted SSH on its lead's grants
 ([Team member grants](#team-member-grants-2026-10-17)), and, beside shared files and a lead's `members`, `ask` and `delegate`, for a routine's run session without an attempt
 (`TeamBridge.routineRun`, a bound, enabled routine with routines on). The plugin's
 call budget for `ssh` is 245 seconds: a 110-second approval hold plus a 120-second
-command. Forwarded, member-result, reminder, check-in and unknown turns are refused
-with `SSH_ORIGIN_REFUSED`; a routine or a hook run may run only on `trusted` hosts
+command. Forwarded, member-result, reminder, check-in and unknown turns, and the
+turn of AgentPier's own hand-back note (`browser-hand-back`, `device-hand-back`), are
+refused with `SSH_ORIGIN_REFUSED`; a routine or a hook run may run only on `trusted` hosts
 (`SSH_ROUTINE_NOT_TRUSTED`; a stored `routines` grant from before the two modes reads
 as `trusted`). Late approvals return as an `ssh-result` follow-up turn
 that keeps the original turn's origin class. Agents with SSH grants never own a bot
@@ -3530,7 +3571,8 @@ and has no Telegram bot for other people, an origin class from `mailOrigin`
 continuation, never one that carries a member's result), `routine` (a bound routine's
 run session), `hook` (a hook run with its live **Email** tick) and `refused`
 (forwarded content, lead requests, team-member turns, goal turns with a member result,
-coding-session wakes, users' turns, reminders, check-ins, command completions and
+coding-session wakes, users' turns, reminders, check-ins, command completions,
+AgentPier's hand-back notes (`browser-hand-back`, `device-hand-back`) and
 anything unknown, with `MAIL_ORIGIN_REFUSED`). A refusal in a routine notes
 `mail_refused` on the run, so its result says so. `mailPermits` lets every class that
 is not refused run every action except `send`; `send` needs the `send` level and runs
@@ -4762,7 +4804,9 @@ archivedAt, lastActivityAt, busy}` (the owner's also `userId`), the main chat fi
 - Titles: the first written turn (web or Telegram) names the chat, also a chat stored
   before titles existed, which takes its first message, not the turn just written, whitespace collapsed
   and cut at a word to 60 characters (`server/features/assistants/chat-titles.js`).
-  AgentPier's browser hand-back note, queued as the person's turn, never names a chat.
+  AgentPier's browser hand-back note never names a chat: in the owner's chat its turn
+  is recorded as `browser-hand-back`, no written turn, and where it goes out as the
+  person's turn (a user's chat, or with text the owner added) only the added text counts.
   `PATCH /api/assistant-conversations/:id` and `PATCH /api/me/conversations/:id` with
   `{title}` set 1 to 80 characters without control or format characters (bidi
   overrides, zero-width spaces; emoji joiners stay), the ones an automatic title drops; `""` brings the
@@ -5995,16 +6039,16 @@ devices' own gate, `agent-device-origin.js`, asked when the call arrives and aga
 when its turn on the device's queue comes (`DeviceService` calls the caller's
 `admit`):
 
-| Run (the bridge's ticket, and the turn's recorded origin)                                                                                                                                                                                                                  | Use                            | Create, reset, delete |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | --------------------- |
-| Turn with origin `owner` or `telegram`, not `forwarded`, no goal marker (`directOwnerTurn`)                                                                                                                                                                                | yes                            | yes                   |
-| Turn with origin `owner` or `telegram` and a goal marker; `reminder`, `member-result`, `team-result`, `coding-result`, `session-talk`, `coding-session`, `member-long-chat`, `mail-result`, `ssh-access-result`, `memory-result`, `coding-start`; none of them `forwarded` | yes                            | no                    |
-| Routine run, hook run                                                                                                                                                                                                                                                      | yes                            | no                    |
-| Owner run without a turn, the chat's latest request has an origin that may use devices (or the chat has none)                                                                                                                                                              | yes                            | no                    |
-| Routine a lead set up on its member (`createdBy: "lead"`), the lead no device agent or a member                                                                                                                                                                            | no (`DEVICE_RUN_FORBIDDEN`)    | no                    |
-| Member's turn with origin `lead-request`, its task open, the task's own origin usable, lead eligible                                                                                                                                                                       | the task's pass and its own    | no                    |
-| Any other origin: forwarded, foreign (`foreignKinds`), `memory-step`, `unknown`, no record, a kind not listed; a temporary member's other turns                                                                                                                            | no (`DEVICE_RUN_FORBIDDEN`)    | no                    |
-| Agent of restricted users, archived, or with a bot for other people; a chat that is not the owner's                                                                                                                                                                        | no (`DEVICE_AGENT_INELIGIBLE`) | no                    |
+| Run (the bridge's ticket, and the turn's recorded origin)                                                                                                                                                                                                                                                           | Use                            | Create, reset, delete |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | --------------------- |
+| Turn with origin `owner` or `telegram`, not `forwarded`, no goal marker (`directOwnerTurn`)                                                                                                                                                                                                                         | yes                            | yes                   |
+| Turn with origin `owner` or `telegram` and a goal marker; `reminder`, `member-result`, `team-result`, `coding-result`, `session-talk`, `coding-session`, `member-long-chat`, `mail-result`, `ssh-access-result`, `memory-result`, `coding-start`, `device-hand-back`, `browser-hand-back`; none of them `forwarded` | yes                            | no                    |
+| Routine run, hook run                                                                                                                                                                                                                                                                                               | yes                            | no                    |
+| Owner run without a turn, the chat's latest request has an origin that may use devices (or the chat has none)                                                                                                                                                                                                       | yes                            | no                    |
+| Routine a lead set up on its member (`createdBy: "lead"`), the lead no device agent or a member                                                                                                                                                                                                                     | no (`DEVICE_RUN_FORBIDDEN`)    | no                    |
+| Member's turn with origin `lead-request`, its task open, the task's own origin usable, lead eligible                                                                                                                                                                                                                | the task's pass and its own    | no                    |
+| Any other origin: forwarded, foreign (`foreignKinds`), `memory-step`, `unknown`, no record, a kind not listed; a temporary member's other turns                                                                                                                                                                     | no (`DEVICE_RUN_FORBIDDEN`)    | no                    |
+| Agent of restricted users, archived, or with a bot for other people; a chat that is not the owner's                                                                                                                                                                                                                 | no (`DEVICE_AGENT_INELIGIBLE`) | no                    |
 
 The origins are an allow-list (`deviceOriginKinds`), decided by the owner per kind:
 a kind that is not listed, a new one too, gets no device.

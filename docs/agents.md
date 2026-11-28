@@ -780,7 +780,11 @@ A switch with fresh chats also has the new model review the agent's memory; see
   **Start browser** there (the page says **Starting the browser …** until it runs). Only the owner sees it, and no pictures are stored. **Take over** there
   (or beside the chat preview) to sign in or solve a check yourself: the agent waits,
   and **Hand back** (or ten minutes without input) gives it back; if the agent tried
-  the browser meanwhile, a note in the chat lets it continue. When the agent needs you
+  the browser meanwhile, a note in the chat lets it continue. That note is AgentPier's,
+  not a message from you: the chat shows it as a line ("The browser is available to the
+  agent again"), and the agent goes on with its browser task but does nothing that
+  needs your own message (an SSH command, mail, a reminder or routine, a new team, a
+  new or reset Android device) until you write one. When the agent needs you
   to sign in, it asks in the chat with a **Take over my browser** button, which opens
   the live view taking control and starts the browser first if it is stopped (your own
   agents only; on Telegram it asks you to open the browser in AgentPier). Shift+Escape leaves the
