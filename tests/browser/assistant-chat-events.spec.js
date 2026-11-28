@@ -130,3 +130,38 @@ for (const [language, label] of [
     await expect(page.locator(".assistant-event", { hasText: label })).toBeVisible();
   });
 }
+
+// AgentPier's note that the agent's browser is its again (server
+// browser-hand-back.js) is an event line, never the owner's bubble.
+for (const [language, label] of [
+  ["en", "The browser is available to the agent again. The agent was told."],
+  [
+    "de",
+    "Der Browser steht dem Agenten wieder zur Verfügung. Der Agent wurde informiert.",
+  ],
+]) {
+  test(`a browser hand-back note shows as a ${language} event line`, async ({ page }) => {
+    await chatFixture(page, {
+      language,
+      history: {
+        messages: [
+          { id: "u1", role: "user", text: "Book the flight", timestamp: 1 },
+          { id: "back", role: "event", event: "browser-hand-back", timestamp: 2 },
+        ],
+        requests: [
+          {
+            id: "q2",
+            state: "accepted",
+            internal: "browser-hand-back",
+            attempt: { id: "a2", state: "running" },
+          },
+        ],
+        stale: false,
+      },
+    });
+    await page.goto(baseURL + "/agents/home/chats/dinner");
+    await expect(page.locator(".assistant-event", { hasText: label })).toBeVisible();
+    await expect(page.locator(".assistant-message.user")).toHaveCount(1);
+    await expect(page.getByText(/handed the browser back/)).toHaveCount(0);
+  });
+}

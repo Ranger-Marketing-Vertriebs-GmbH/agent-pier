@@ -312,6 +312,8 @@ export const assistantCopy = {
       "coding-session": "A coding session changed. The agent continues.",
       "device-hand-back":
         "An Android device is available to the agent again. The agent was told.",
+      "browser-hand-back":
+        "The browser is available to the agent again. The agent was told.",
     },
     // All results of a task to a group, in one turn (instead of
     // internalTurns["member-result"]).
