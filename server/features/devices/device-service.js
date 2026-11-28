@@ -1,4 +1,5 @@
 import { SyncQueue } from "../../lib/sync-queue.js";
+import { callerKey, remember } from "./device-access.js";
 import { admit } from "./device-admission.js";
 import { DeviceRegistry, refusal } from "./device-registry.js";
 import { failureOf } from "./device-runtime.js";
@@ -77,9 +78,21 @@ export class DeviceService extends DeviceRegistry {
     const reason = this.closed ? "DEVICES_SHUTTING_DOWN" : this.availability();
     if (reason) throw refusal("DEVICE_UNAVAILABLE", 409, { reason });
   }
-  // While the owner holds a device, nobody else acts on it.
+  // While the owner holds a device, nobody else acts on it; who was refused hears
+  // of the hand-back.
   #free(runtime, caller) {
-    if (runtime.hold && caller?.kind !== "owner") throw refusal("DEVICE_HELD");
+    if (!runtime.hold || caller?.kind === "owner") return;
+    if (caller?.kind && caller.id) remember(runtime.hold.waiting, caller);
+    throw refusal("DEVICE_HELD");
+  }
+  // An agent or a session used the device. The view names it; a caller that keeps
+  // using a device signals at most once a minute.
+  #used(runtime, caller) {
+    if (!caller?.id || caller.kind === "owner") return;
+    const at = this.now();
+    const earlier = runtime.users.get(callerKey(caller))?.at;
+    remember(runtime.users, caller, { at });
+    if (earlier === undefined || at - earlier >= 60000) this.signal();
   }
   // Checks `caller`, an uninstall, the hold and a running reset or delete. Returns
   // the runtime.
@@ -346,12 +359,15 @@ export class DeviceService extends DeviceRegistry {
    * holds the device and the caller is someone else, DEVICE_BUSY during a reset or
    * delete, DEVICE_FORBIDDEN (403), DEVICE_ADB_CANCELLED when `signal` has aborted
    * by the call's turn, or what the start throws. The grant and the hold are checked
-   * when the call arrives and again at its turn, as for a start, stop, reset and
-   * delete. The other options are
-   * AdbClient#exec's: `timeoutMs`, `maxBytes`, `input`, `signal`, `encoding`,
-   * `onData`.
+   * when the call arrives, again at its turn and again after a boot it waited for,
+   * as for a start, stop, reset and delete; and a call of an agent or a session
+   * that runs when the owner takes the device is ended with DEVICE_HELD (`hold`).
+   * With `use: false` the call does not count as use of the device (the idle stop
+   * and the choice of a device to stop for another ignore it): the owner's view
+   * reads the screen that way. The other options are AdbClient#exec's: `timeoutMs`,
+   * `maxBytes`, `input`, `signal`, `encoding`, `onData`.
    */
-  async adb(id, args, { caller, start = true, ...options } = {}) {
+  async adb(id, args, { caller, start = true, use = true, ...options } = {}) {
     const runtime = this.#enter(id, caller, "use");
     return this.#enqueue(runtime, async () => {
       this.#turn(id, caller, "use", runtime);
@@ -362,14 +378,57 @@ export class DeviceService extends DeviceRegistry {
       if (runtime.state !== "running") {
         if (!start) throw refusal("DEVICE_NOT_RUNNING");
         await this.#boot(id);
+        // The owner may have taken the device while it booted.
+        this.#free(runtime, caller);
       }
-      runtime.lastUse = this.now();
+      const touch = () => {
+        if (use) runtime.lastUse = this.now();
+      };
+      touch();
+      if (use) this.#used(runtime, caller);
+      // What ends this call when the owner takes the device.
+      const taken = caller?.kind === "owner" ? null : new AbortController();
+      const signal =
+        taken && options.signal
+          ? AbortSignal.any([options.signal, taken.signal])
+          : (taken?.signal ?? options.signal);
+      const current = taken && { yield: () => taken.abort() };
+      if (current) runtime.current = current;
       try {
-        return await this.sourceOf(record).exec(record, args, options);
+        return await this.sourceOf(record).exec(record, args, { ...options, signal });
+      } catch (error) {
+        if (taken?.signal.aborted && !options.signal?.aborted) {
+          if (runtime.hold) remember(runtime.hold.waiting, caller);
+          throw refusal("DEVICE_HELD");
+        }
+        throw error;
       } finally {
-        runtime.lastUse = this.now();
+        if (runtime.current === current) runtime.current = null;
+        touch();
       }
     });
+  }
+  /**
+   * DeviceRegistry#hold, and: a call of an agent or a session that runs on the
+   * device right now is ended (its caller reads DEVICE_HELD and waits for the
+   * hand-back), so the owner's first input does not wait for it. What that call had
+   * begun on the device may be half done (a file half copied, a command killed).
+   */
+  hold(id, options) {
+    const handle = super.hold(id, options);
+    this.runtimes.get(id)?.current?.yield();
+    return handle;
+  }
+  /**
+   * Whether an adb call on device `id` would run at once: it runs, has no reset or
+   * delete, and nothing runs or waits on its queue. The owner's view reads the
+   * screen only then, so a frame never waits in front of a tool call.
+   */
+  quiet(id) {
+    const runtime = this.runtimes.get(id);
+    return (
+      !!runtime && runtime.state === "running" && !runtime.operation && !runtime.pending
+    );
   }
 
   #exited(id) {
@@ -437,8 +496,11 @@ export class DeviceService extends DeviceRegistry {
   async shutdown({ graceMs = 3000 } = {}) {
     this.closed = true;
     this.timers.clearTimeout(this.sweepTimer);
-    for (const runtime of this.runtimes.values())
+    for (const runtime of this.runtimes.values()) {
       if (runtime.hold) this.timers.clearTimeout(runtime.hold.timer);
+      for (const request of runtime.requests.values())
+        this.timers.clearTimeout(request.timer);
+    }
     let timer;
     const bound = new Promise((resolve) => {
       timer = this.timers.setTimeout(resolve, graceMs);

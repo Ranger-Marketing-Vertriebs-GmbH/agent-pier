@@ -58,31 +58,84 @@ export class DeviceAccess {
   }
 }
 
+/** The key of a caller in the maps a device keeps of its users. */
+export const callerKey = (caller) => `${caller.kind}:${caller.id}`;
+// How many callers a device remembers as waiting for it, asking for a takeover or
+// having used it; the oldest goes first.
+const remembered = 20;
 /**
- * The owner's hold on a device, kept in `runtime.hold` (`{ until, timer }`) for `ms`:
- * while it is there, other callers are refused. Returns `{ release(), extend(ms),
- * until }`; a new hold replaces an earlier one, whose handle then does nothing.
+ * Notes `caller` in `map` (newest last, at most `remembered`) with `extra`.
+ * `caller.context` is kept as it is: what the caller's own feature needs to reach
+ * it later (an agent's chat), which nothing here reads.
+ */
+export function remember(map, caller, extra = {}) {
+  const key = callerKey(caller);
+  const context = caller.context ?? map.get(key)?.context;
+  map.delete(key);
+  map.set(key, {
+    kind: caller.kind,
+    id: caller.id,
+    name: typeof caller.name === "string" ? caller.name.slice(0, 100) : "",
+    ...(context && { context }),
+    ...extra,
+  });
+  while (map.size > remembered) map.delete(map.keys().next().value);
+}
+
+/**
+ * The owner's hold on a device, kept in `runtime.hold` for `ms`: while it is there,
+ * other callers are refused. `runtime.hold` is `{ until, by, waiting, end(reason) }`:
+ * `by` names who holds (a login session of the owner's, never its token), and
+ * `waiting` the agents and sessions that asked for this takeover or were refused
+ * during it, who hear of its end. Returns `{ release(reason), extend(ms), until }`.
+ *
+ * A new hold replaces an earlier one, whose handle then does nothing; it takes the
+ * earlier one's waiting callers over, and the callers of `runtime.requests` (the
+ * takeovers asked for, DeviceRegistry#requestTakeover), which are answered by it.
+ * `onEnd(reason, waiting)` hears the end of this hold: "released" (or the reason
+ * `release` was given), "timeout" when `ms` passed, "removed" when the device was
+ * deleted, and "replaced" (with nobody waiting) when a new hold took its place.
  * `changed()` hears every change.
  */
-export function ownerHold(runtime, ms, { now, timers, changed }) {
-  if (runtime.hold) timers.clearTimeout(runtime.hold.timer);
-  const hold = { until: now() + ms, timer: null };
-  const end = () => {
+export function ownerHold(
+  runtime,
+  ms,
+  { now, timers, changed, by = "owner", onEnd = null },
+) {
+  const earlier = runtime.hold;
+  const waiting = new Map(earlier?.waiting);
+  for (const request of runtime.requests?.values() ?? []) {
+    timers.clearTimeout(request.timer);
+    remember(waiting, request);
+  }
+  runtime.requests?.clear();
+  const hold = { until: now() + ms, timer: null, by, waiting, end: null };
+  const end = (reason) => {
     if (runtime.hold !== hold) return;
     timers.clearTimeout(hold.timer);
     runtime.hold = null;
     changed();
+    onEnd?.(reason, [...hold.waiting.values()]);
   };
+  hold.end = end;
   const arm = () => {
     timers.clearTimeout(hold.timer);
-    hold.timer = timers.setTimeout(end, Math.max(0, hold.until - now()));
+    hold.timer = timers.setTimeout(
+      () => end("timeout"),
+      Math.max(0, hold.until - now()),
+    );
     hold.timer?.unref?.();
   };
+  if (earlier) {
+    timers.clearTimeout(earlier.timer);
+    earlier.replaced?.();
+  }
+  hold.replaced = () => onEnd?.("replaced", []);
   runtime.hold = hold;
   arm();
   changed();
   return {
-    release: end,
+    release: (reason = "released") => end(reason),
     extend: (more) => {
       if (runtime.hold !== hold) return;
       hold.until = now() + more;

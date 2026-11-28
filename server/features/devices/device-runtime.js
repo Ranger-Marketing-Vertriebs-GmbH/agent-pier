@@ -20,7 +20,13 @@ export const slots = Object.freeze(["starting", "running", "stopping"]);
  * - `queue` and `pending`: the device's own queue, and how many calls and operations
  *   run or wait on it
  * - `lastUse`, `viewers`, `hold`: what keeps the device from the idle stop and from
- *   being stopped for another
+ *   being stopped for another (`hold`: device-access.js `ownerHold`)
+ * - `requests`: the agents and sessions that ask the owner to take the device over,
+ *   by caller key: `{ kind, id, name, reason, at, timer, context? }`
+ * - `users`: the agents and sessions that used the device since this process
+ *   started, by caller key, newest last: `{ kind, id, name, at }`
+ * - `current`: `{ yield() }` while an adb call of an agent or a session runs; the
+ *   owner's hold ends that call (device-service.js)
  * - `diskBytes`: its size as last measured, or null
  */
 export function newRuntime(record) {
@@ -32,6 +38,9 @@ export function newRuntime(record) {
     lastUse: record.lastUsedAt,
     viewers: 0,
     hold: null,
+    requests: new Map(),
+    users: new Map(),
+    current: null,
     queue: new SyncQueue(),
     pending: 0,
     diskBytes: null,
@@ -63,6 +72,14 @@ export function failureOf(error, fallback, at) {
  * - `image.current`: false when a later release pinned another image (a reset moves
  *   the device to it).
  * - `diskBytes`: measured at start-up and after create, stop and reset.
+ * - `hold`: `{ until, by }` while the owner holds the device (`held` says the same
+ *   as a flag); `until` is when the lease ends without further input.
+ * - `viewers`: how many visible views of the owner show the device now.
+ * - `takeoverRequests`: `[{ kind, id, name, reason, at }]`, who asks the owner to
+ *   take the device over, oldest first.
+ * - `recentUsers`: `[{ kind, id, name, at }]`, the agents and sessions that used the
+ *   device since AgentPier started, the latest first; `at` is refreshed at most
+ *   once a minute per caller.
  */
 export function deviceView(record, runtime, { live, gone, assignments, pinned }) {
   return {
@@ -78,7 +95,14 @@ export function deviceView(record, runtime, { live, gone, assignments, pinned })
     image: { id: record.image, current: record.image === pinned },
     diskBytes: runtime.diskBytes,
     held: !!runtime.hold,
+    hold: runtime.hold ? { until: runtime.hold.until, by: runtime.hold.by } : null,
     viewers: runtime.viewers,
+    takeoverRequests: [...runtime.requests.values()].map(
+      ({ kind, id, name, reason, at }) => ({ kind, id, name, reason, at }),
+    ),
+    recentUsers: [...runtime.users.values()]
+      .reverse()
+      .map(({ kind, id, name, at }) => ({ kind, id, name, at })),
     createdAt: record.createdAt,
     lastUsedAt: runtime.lastUse,
   };
