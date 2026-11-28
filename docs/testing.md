@@ -219,6 +219,24 @@ the contract on a Linux x64 runner for pull requests that touch
 demand; there `AGENTPIER_ANDROID_CONTRACT_REQUIRED=1` turns a missing prerequisite into
 a failure, and the installed SDK is cached by its pins.
 
+What these tests do not cover: by hand the contract ran on macOS (Apple silicon) only;
+its Linux run is the workflow's. The agents' tool runs through the pinned runtimes in
+two contracts, `tests/integration/assistant-device-tool-contract.test.js` (OpenClaw;
+the device on a source in memory) and
+`tests/integration/hermes-device-tool-contract.test.js` (Hermes; the devices on the fake
+SDK), both run by hand on macOS only, with their Linux runs in `assistant-runtime.yml`.
+In both the model's request after the tool call carries the screenshot as an image
+part: on OpenClaw in a user message after the tool result ("Image(s) from tool result
+#1 (agentpier_device):", how OpenClaw hands a tool result's image to a
+chat-completions model), on Hermes inside the tool message. Neither boots Google's
+emulator, so the device actions run on a real device through a session only.
+`request_takeover` runs through no pinned runtime; it is tested on the shared bridge
+with and without a run id, and its schema through the Hermes plugin check of
+`tests/unit/agent-device-tool.test.js`. The owner's view is tested against a stubbed
+stream in the browser (`tests/helpers/device-view-fixture.js`) and against the fake SDK
+on the server (`tests/integration/device-stream.test.js`); the hand-back note to a
+session is tested with a replaced chat delivery, not with a paste into a real CLI.
+
 The launch matrix exercises actual `AccountStore` commands and generated profile configuration. It does not start Codex, Claude Code or OpenCode, and does not prove that a remote provider accepts a model, endpoint or entitlement. Provider-specific matrices and isolated MCP tests cover those contracts separately.
 
 The platform matrix checks the installation availability policy for macOS/Linux/Windows, ARM64/x64/ia32 and npm presence. It does not execute native binaries on simulated platforms. Run the blackbox suite on real macOS and Linux CI workers; an in-process platform parameter is not cross-platform runtime evidence.

@@ -10,6 +10,14 @@ import { DeviceStore } from "./device-store.js";
  * limits, the view of it all, who may use or manage a device (device-access.js),
  * the owner's hold, the viewers, and the listeners that hear of changes.
  *
+ * Devices are named and assigned by the owner, and agents and sessions may create
+ * their own (AGENTPIER-508). One automatic device per agent or session was not built
+ * (gigabytes of disk each and quickly a lot of memory), nor a throwaway device per
+ * task (every login lost each time; creating and deleting covers the fresh device).
+ * A device whose creator is gone stays, because it may hold work. Several callers
+ * may have one device; their calls run one after another, without a lease between
+ * them.
+ *
  * Nothing here starts, stops or changes a device: that is the lifecycle in
  * device-service.js, whose class extends this one and is what the rest of AgentPier
  * uses. The methods without a caller outside (`runtimeOf`, `sourceOf`, `signal`,

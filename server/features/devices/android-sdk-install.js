@@ -16,7 +16,9 @@ import { deviceEnvironment, ensureDeviceFolders, receiptFile } from "./device-pa
  * stage folder below the SDK, checked there, given its receipt and then renamed into
  * place. A component directory without a receipt is not installed and is replaced;
  * an earlier installation stays untouched until its replacement passed its check.
- * No Java is involved: there is no sdkmanager, only three zip archives.
+ * No Java is involved: there is no sdkmanager, only three zip archives, and the AVD
+ * files are written by AgentPier itself (avd-files.js) instead of avdmanager.
+ * Shipping a JRE for those tools would change the download's size and its licences.
  */
 const components = ["platformTools", "emulator", "image"];
 const reserve = 2 ** 30;

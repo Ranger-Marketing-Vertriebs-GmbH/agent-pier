@@ -11,7 +11,9 @@ import { androidManifest, androidPlatform } from "./android-manifest.js";
  *
  *   devices/sdk/emulator, sdk/platform-tools, sdk/system-images/<image id>/<abi>
  *   devices/avd/<device id>.ini and <device id>.avd/
- *   devices/home           HOME of the processes (adb keys, emulator state)
+ *   devices/home           HOME of the processes (adb keys, emulator state): adb
+ *                          wrote ~/.android/adbkey although ANDROID_USER_HOME was
+ *                          set, so the processes get a HOME of their own
  *   devices/downloads      archives while they are fetched (`.partial` to resume)
  *   devices/run, run/tmp   run records of live processes, and their TMPDIR
  *   devices/logs           the emulator output of each device's last start

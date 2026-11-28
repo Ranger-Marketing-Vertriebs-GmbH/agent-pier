@@ -22,7 +22,8 @@ import { deliveryUuid } from "../assistants/coding-sessions/session-steering.js"
  *   (assistants/session-talk/talk-dispatch.js): pasted and submitted, held behind an
  *   open prompt, once per takeover.
  *
- * A failure is logged by its code and never fails the hand-back.
+ * A failure is logged by its code and never fails the hand-back; a note that could
+ * not be sent is not sent again.
  */
 const named = (device) => JSON.stringify(String(device?.name ?? "").slice(0, 100));
 const next =

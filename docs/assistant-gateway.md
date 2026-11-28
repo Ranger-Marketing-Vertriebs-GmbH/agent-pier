@@ -6023,7 +6023,14 @@ sent no turn for (the completion run after a background command and a heartbeat 
 in the chat's session under run ids of their own,
 `assistant-owner-run-contract.test.js`): it is served like an owner run without a
 turn, uses devices when the bound turn may, and never manages. A call without a
-`runId` (Hermes) counts as the bound turn's.
+`runId` (Hermes) counts as the bound turn's. The run a turn's own device call names
+is pinned on the pinned OpenClaw (`assistant-device-tool-contract.test.js`: it maps
+to the turn's attempt), and `assistant-owner-run-contract.test.js` pins that a
+completion run has a run id of its own; a device call of a completion run while a
+turn is bound is covered on the shared bridge only, by no contract. Of the listed
+kinds, a `member-result` turn also carries a member's report from a hook's or a
+routine's run, and no turn is recorded as `reminder` today, because a reminder runs
+as a Gateway job without tools.
 
 A lead passes devices on with `agentpier_team_delegate` `access.devices`
 (`member-device-passes.js`): checked against what the lead has and against the
