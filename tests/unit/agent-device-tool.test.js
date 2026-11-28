@@ -127,6 +127,7 @@ test("the description tells an agent what a session's tools tell a session", () 
   assert.match(description, /your own workspace only/);
   assert.match(description, /10\.0\.2\.2/);
   assert.match(description, /printable ASCII only/);
+  assert.match(description, /check that a field is focused before you type/);
   assert.match(description, /DEVICE_OWNER_TURN_REQUIRED/);
   assert.match(description, /DEVICE_RUN_FORBIDDEN/);
   assert.ok(description.length < 4000, String(description.length));

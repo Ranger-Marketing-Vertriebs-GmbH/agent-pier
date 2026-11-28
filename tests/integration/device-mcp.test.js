@@ -128,6 +128,13 @@ test(
       );
     assert.match(deviceTools.device_shell.description, /never on the host/);
     assert.match(deviceTools.device_type.description, /ASCII only/);
+    // Right after a boot an app may still take the focus back.
+    assert.match(deviceTools.device_type.description, /check that a field is focused/);
+    // The session writes the link its chat view shows as a button.
+    assert.match(
+      deviceTools.device_request_takeover.description,
+      /markdown link on a line of its own/,
+    );
     for (const tool of offered) assert.ok(tool.description.length < 700, tool.name);
     const instructions = f.client.getInstructions();
     assert.match(instructions, /device_\* tools operate Android phones/);
