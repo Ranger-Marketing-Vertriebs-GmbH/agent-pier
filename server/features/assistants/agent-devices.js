@@ -38,8 +38,15 @@ import { agentWorkspace } from "./runtimes/runtime-for.js";
  *
  * With `request_takeover` the agent asks the owner to take a device over; it
  * passes the same gate as every use. While the owner holds a device every call on
- * it answers DEVICE_HELD, and the chat of a run that asked or was refused gets a
- * queued message when the device is back (devices/device-hand-back.js).
+ * it answers DEVICE_HELD, and the chat of a turn that asked or was refused gets a
+ * queued message when the device is back (devices/device-hand-back.js). Only a
+ * turn of the owner's chat with the agent waits for that message (`waitingRuns`):
+ * a routine's or a hook's run, a run of the chat without a turn and a member's
+ * turn on a task are over by then or have narrower rights than the chat, and a
+ * message for them would start a turn of the chat with that chat's rights, which
+ * a hook's read-only run or a read-only task never had. Such a run may still ask
+ * (the owner sees the request), names no chat, and is told that no message
+ * follows; a member says so in its report to its lead.
  *
  * A screenshot answers `{ image: { data, mimeType }, width, height, bytes, device,
  * note }`; the team plugins turn `image` into an image part of the tool result
@@ -87,8 +94,17 @@ function protectedRoots(workspace) {
   return fs.existsSync(secrets) ? [secrets] : [];
 }
 
-// A refusal in the agent's words where the shared text speaks of a session.
-function worded(error) {
+/**
+ * The kinds of run (agent-device-origin.js deviceRun) that hear of a hand-back: a
+ * turn of the owner's chat with the agent, a lead's or a member's alike.
+ */
+export const waitingRuns = Object.freeze(["owner-turn", "turn"]);
+
+// A refusal in the agent's words where the shared text speaks of a session;
+// `told` is false for a run that gets no message about a hand-back.
+function worded(error, told) {
+  if (error?.code === "DEVICE_HELD" && !told)
+    return refusal("DEVICE_HELD", error.status, { note: false });
   if (error?.code !== "DEVICE_PATH_OUTSIDE") return error;
   const detail =
     error.detail === AREA_CHANGED
@@ -159,22 +175,27 @@ export async function invokeDevice(w, inv, input) {
   };
   const { agent } = first;
   const workspace = deviceWorkspace(w.a, agent);
+  const told = waitingRuns.includes(first.kind);
   let result;
   try {
     result = await actions.run(action, parsed.data, {
       // `admit` is asked when the call's turn on the device comes (device-access.js).
-      // `context` names the chat of this run, where the note of a hand-back goes
-      // (devices/device-hand-back.js).
+      // `context` names the chat and the kind of this run, where the note of a
+      // hand-back goes (devices/device-hand-back.js); a run that is over by then
+      // carries none, so what an earlier turn of the agent left there stays.
       caller: {
         kind: "agent",
         id: agent.id,
         name: agent.name ?? "",
         admit: gate,
-        context: { conversationId: first.conversation?.id ?? null },
+        ...(told && {
+          context: { conversationId: first.conversation?.id ?? null, run: first.kind },
+        }),
       },
       canCreate: () => first.manage && grants.canCreate(agent.id),
       area: () => grants.area(agent.id, workspace),
       areaWritable: () => first.writable,
+      handBackNote: () => told,
       scope: scopeOf(s, first),
       protectedRoots: () => protectedRoots(workspace),
       callTimeoutMs: AGENT_CALL_TIMEOUT_MS,
@@ -184,7 +205,7 @@ export async function invokeDevice(w, inv, input) {
       signal: inv.gone,
     });
   } catch (error) {
-    throw worded(error);
+    throw worded(error, told);
   }
   if (!Buffer.isBuffer(result?.image)) return result;
   const { image, mimeType, ...facts } = result;

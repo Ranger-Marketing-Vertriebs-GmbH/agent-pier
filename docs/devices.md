@@ -237,7 +237,13 @@ login that held it left, or the device stopped; never when the device was delete
 AgentPier stops) and to look at
 the screen anew: an agent through a message in the chat that asked (sent when the
 agent is idle, never over a message you queued there yourself), a coding session
-through a prompt that starts with `[AgentPier]`. Nobody else hears anything. The
+through a prompt that starts with `[AgentPier]`. Nobody else hears anything. An
+agent is told only when a turn of your chat with it asked or was refused. A routine's
+or a hook's run, a run of the chat without a turn and a member's turn on a task of its
+lead may ask you too, and you see the request in the device's row, but no message
+follows for them: their run is over by then, and the message would start a turn of
+the chat with the chat's rights, which a hook's read-only run or a read-only task did
+not have. The tool tells such a run so, and it finishes without the device. The
 message to an agent is AgentPier's, not yours: in its turn the agent goes on using
 its devices and creates, resets and deletes none, and the chat shows it as a line
 ("An Android device is available to the agent again"), not as a message of yours. If

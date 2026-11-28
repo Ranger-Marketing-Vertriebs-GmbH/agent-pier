@@ -98,6 +98,13 @@ const messages = byAudience.session;
 
 const megabytes = (bytes) => `${Math.round(bytes / 2 ** 20)} MB`;
 
+/**
+ * DEVICE_HELD for a caller whose run is over when the device is back (`note:
+ * false` on the refusal; assistants/agent-devices.js): nothing tells it.
+ */
+export const HELD_WITHOUT_NOTE =
+  "The owner is using this device right now (they took it over); a call of yours that was running was ended. Do not retry: this run gets no message when the owner hands the device back. Finish without the device and say so in your result.";
+
 /** Whether `code` is a stable code of the device feature. */
 export const deviceCode = (code) =>
   typeof code === "string" && /^DEVICES?_[A-Z0-9_]+$/.test(code);
@@ -110,7 +117,12 @@ export const deviceCode = (code) =>
 export function deviceToolMessage(error, audience = "session") {
   const code = error?.code;
   const texts = Object.hasOwn(byAudience, audience) ? byAudience[audience] : messages;
-  const known = Object.hasOwn(texts, code) ? texts[code] : null;
+  const known =
+    code === "DEVICE_HELD" && error.note === false
+      ? HELD_WITHOUT_NOTE
+      : Object.hasOwn(texts, code)
+        ? texts[code]
+        : null;
   const base =
     known ?? `The device call was refused (${deviceCode(code) ? code : "UNKNOWN"}).`;
   const extra = [

@@ -13,8 +13,8 @@ import { screenActions } from "./device-screen-actions.js";
  * (device-mcp.js) call it today, the agent tools will. An action is a name, an
  * input object and a context:
  *
- *   run(action, input, { caller, canCreate, area, areaWritable, scope,
- *                        protectedRoots, signal })
+ *   run(action, input, { caller, canCreate, area, areaWritable, handBackNote,
+ *                        scope, protectedRoots, signal })
  *
  * - `caller`: `{ kind: "session" | "agent", id, name }`. Who may use, reset or
  *   delete which device is the device service's rule (device-access.js); every
@@ -27,6 +27,9 @@ import { screenActions } from "./device-screen-actions.js";
  * - `areaWritable()`: false when AgentPier must not write into that folder for the
  *   caller: a sandboxed session, whose sandbox may give it the folder read-only
  *   (`pull` answers DEVICE_PULL_SANDBOXED then).
+ * - `handBackNote()`: false for a caller that hears nothing when the owner hands a
+ *   device back (an agent's run that is over by then); `request_takeover` then
+ *   promises no message.
  * - `scope(device)`: narrows the caller's devices for this one call, for a caller
  *   whose runs differ in what they may use (an agent's delegated task,
  *   assistants/agent-device-origin.js). A device outside it answers
@@ -226,6 +229,7 @@ export class DeviceActions {
       canCreate: () => !!context.canCreate?.(),
       area: async () => (await context.area?.()) || null,
       areaWritable: () => context.areaWritable?.() !== false,
+      handBackNote: () => context.handBackNote?.() !== false,
       device: (reference) => this.device(caller, reference, scope),
       adb,
       shell: (id, command, options) => adb(id, ["shell", command], options),

@@ -8,6 +8,7 @@ import {
   withoutHandBackNote,
 } from "../../server/features/devices/device-hand-back.js";
 import { dispatchQueued } from "../../server/features/assistants/queued-dispatch.js";
+import { toolError } from "../../server/features/assistants/tool-errors.js";
 
 // An agent asks the owner to take a device over (agentpier_device action
 // request_takeover), waits while the owner holds it and hears of the hand-back
@@ -256,4 +257,129 @@ test("the hand-back note's turn uses the device and never manages one", async (t
       "",
     );
   assert.equal(withoutHandBackNote("Please reset the device"), "Please reset the device");
+});
+
+// A session of the agent's that is no chat's: a routine's or a hook's run.
+const cronKey = (agent) => `agent:${agent.runtimeAgentId}:cron:job-1:run:r1`;
+const runs = {
+  // A routine of the agent's own, whose conversation is the agent's chat.
+  routine(f) {
+    const agent = f.lead();
+    f.store.updateAssistant(
+      agent.id,
+      { capabilities: { ...agent.capabilities, memory: true, reminders: true } },
+      agent.revision,
+    );
+    f.assistants.routines = {
+      results: { forConversation: () => [] },
+      runOrigin: (a, key) =>
+        a.id === agent.id && key === cronKey(a)
+          ? {
+              binding: { id: "b1", assistantId: a.id, definition: {} },
+              conversation: f.chat,
+            }
+          : null,
+    };
+    return cronKey(f.lead());
+  },
+  // A hook's run, whose conversation is the agent's main chat.
+  hook(f) {
+    const agent = f.lead();
+    const key = cronKey(agent);
+    const event = { id: "e1", hookId: "h1", assistantId: agent.id, status: "running" };
+    const origin = { hook: { id: "h1", enabled: true }, event, conversation: f.chat };
+    f.assistants.routines = {
+      hooks: {
+        events: { byJob: (job) => (job === "job-1" ? event : null) },
+        runOrigin: (a, session) => (a.id === agent.id && session === key ? origin : null),
+      },
+    };
+    return key;
+  },
+  // A run of the owner's chat without a turn: the follow-up after an ended turn.
+  "owner-run"(f) {
+    f.turn("Start the build", { kind: "owner" });
+    f.settle();
+    return f.chat.runtimeSessionKey;
+  },
+};
+
+test("a member's turn on a task may ask for a takeover and earns no turn of its own chat", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  f.assign(f.lead(), pixel);
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  const member = f.permanent;
+  // A task of the lead's that passes the device on; the member's turn on it runs.
+  f.settle();
+  const inv = f.turn("Please have the app checked on the phone", { kind: "owner" });
+  await f.service.delegate(inv, {
+    memberId: member.id,
+    task: "Check the app on the phone",
+    access: { devices: ["Pixel"] },
+  });
+  const chat = f.chatOf(member);
+  const run = (input) => f.invoke(f.agentOf(member), chat.runtimeSessionKey, input);
+  const asked = await run({ action: "request_takeover", device: "Pixel" });
+  assert.equal(asked.requested, true);
+  assert.match(asked.note, /no message/i);
+  const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+  view.take();
+  assert.equal(
+    await f.code(run({ action: "tap", device: "Pixel", x: 1, y: 1 })),
+    "DEVICE_HELD",
+  );
+  // The note would start a turn of the member's own chat, which is not the task's.
+  view.handBack();
+  view.close();
+  assert.equal(f.assistants.queued.get(chat.id), null);
+  assert.equal(f.assistants.queued.get(f.chat.id), null);
+});
+
+for (const kind of Object.keys(runs))
+  test(`a ${kind}'s run may ask for a takeover and earns no turn in the chat for it`, async (t) => {
+    const f = await agentDevicesFixture(t);
+    const pixel = await f.device("Pixel");
+    f.assign(f.lead(), pixel);
+    await f.devices.startDevice(pixel.id, { caller: owner });
+    const key = runs[kind](f);
+    const run = (input) => f.invoke(f.lead(), key, input);
+    // The request is allowed and shows to the owner; its answer promises no message.
+    const asked = await run({ action: "request_takeover", device: "Pixel" });
+    assert.equal(asked.requested, true);
+    assert.doesNotMatch(asked.note, /A message tells you/);
+    assert.match(asked.note, /no message/i);
+    assert.equal(f.devices.device(pixel.id).takeoverRequests.length, 1);
+    const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+    view.take();
+    // Refused while the owner holds the device, again without the promise.
+    const refused = await run({ action: "tap", device: "Pixel", x: 1, y: 1 }).then(
+      () => null,
+      (error) => toolError(error),
+    );
+    assert.equal(refused.code, "DEVICE_HELD");
+    assert.doesNotMatch(refused.reason, /you get a message/);
+    // The run is over when the device is back: no note, so no further turn that
+    // would be the main chat's, with that chat's rights.
+    view.handBack();
+    view.close();
+    assert.equal(f.assistants.queued.get(f.chat.id), null);
+  });
+
+test("a chat turn that waits still hears of the hand-back after a hook's run was refused", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  f.assign(f.lead(), pixel);
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+  view.take();
+  const key = runs.hook(f);
+  assert.equal(
+    await f.code(f.invoke(f.lead(), key, { action: "tap", device: "Pixel", x: 1, y: 1 })),
+    "DEVICE_HELD",
+  );
+  view.handBack();
+  view.close();
+  assert.equal(f.assistants.queued.get(f.chat.id)?.origin, "device-hand-back");
 });

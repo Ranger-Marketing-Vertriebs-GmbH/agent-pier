@@ -9,8 +9,12 @@ import { deliveryUuid } from "../assistants/coding-sessions/session-steering.js"
  * refusals they read.
  *
  * - An agent gets a queued message, as after a browser takeover
- *   (assistants/browser-hand-back.js): in the chat whose run asked or was refused
- *   while that chat still takes turns, else in the agent's most recent chat;
+ *   (assistants/browser-hand-back.js), when a turn of the owner's chat with it
+ *   waited (`context.run`, assistants/agent-devices.js waitingRuns): in the chat
+ *   whose turn asked or was refused while that chat still takes turns, else in
+ *   the agent's most recent chat. A routine's or a hook's run, a run without a
+ *   turn and a member's turn on a task get none: the note would start a turn of
+ *   the chat with that chat's rights, which such a run did not have. The message is
  *   delivered once the agent is idle, and never over a message the owner queued
  *   there. It is queued and recorded with an origin of its own
  *   (`device-hand-back`, assistants/queued-messages.js): its turn uses the agent's
@@ -103,9 +107,15 @@ function latestChat(assistants, agentId) {
   return conversation;
 }
 
-/** Queues the note in agent `caller`'s chat. Returns what was queued, or null. */
+// The kinds of run whose chat hears of a hand-back (agent-devices.js waitingRuns).
+const notedRuns = new Set(["owner-turn", "turn"]);
+
+/**
+ * Queues the note in agent `caller`'s chat. Returns what was queued, or null: also
+ * for a caller no chat turn of which waited.
+ */
 export function noteAgentHandBack(assistants, caller, text) {
-  if (!assistants?.store) return null;
+  if (!assistants?.store || !notedRuns.has(caller.context?.run)) return null;
   try {
     const conversation =
       askingChat(assistants, caller.id, caller.context?.conversationId) ??
