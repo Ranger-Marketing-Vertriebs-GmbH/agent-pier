@@ -395,6 +395,11 @@ test("the views close when AgentPier stops", { timeout }, async (t) => {
   assert.equal(await stream.closed, 1001);
   assert.equal(devices.device(device.id).held, false);
   assert.equal(devices.device(device.id).viewers, 0);
+  // The page connects again a second later: while AgentPier stops there is no view.
+  const again = openStream(f, device.id);
+  assert.equal(await again.refused, 503);
+  assert.equal(devices.device(device.id).held, false);
+  assert.equal(devices.device(device.id).viewers, 0);
 });
 
 test(

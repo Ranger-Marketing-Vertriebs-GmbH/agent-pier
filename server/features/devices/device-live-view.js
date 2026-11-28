@@ -108,10 +108,14 @@ export class DeviceLiveView {
   /**
    * Adds a view of device `id` for login session `holder`. Returns `{ close(),
    * visible(shown), take({ move }), handBack(), extend(), input(command) }`.
-   * Throws DEVICE_NOT_FOUND (404) and, with `code: "TOO_MANY_VIEWS"`, when
-   * `maxViewers` views show the device already.
+   * Throws DEVICE_NOT_FOUND (404), with `code: "TOO_MANY_VIEWS"` when
+   * `maxViewers` views show the device already, and DEVICE_UNAVAILABLE (`reason`
+   * DEVICES_SHUTTING_DOWN) once the live view is closed: a page that connects
+   * again while AgentPier stops gets no view and takes nothing over.
    */
   subscribe(id, viewer, { holder = null } = {}) {
+    if (this.closed)
+      throw refusal("DEVICE_UNAVAILABLE", 409, { reason: "DEVICES_SHUTTING_DOWN" });
     // Throws DEVICE_NOT_FOUND.
     this.devices.device(id);
     let stream = this.streams.get(id);
@@ -149,7 +153,10 @@ export class DeviceLiveView {
     stream.stop();
     if (this.streams.get(stream.id) === stream) this.streams.delete(stream.id);
   }
-  /** Ends every stream and takeover and tells the views, whose sockets then close. */
+  /**
+   * Ends every stream and takeover and tells the views, whose sockets then close.
+   * For good: no view is taken afterwards.
+   */
   close() {
     this.closed = true;
     this.unwatch();
