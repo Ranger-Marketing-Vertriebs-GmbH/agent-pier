@@ -76,6 +76,8 @@ export class DeviceLiveView {
    * - `devices`: the DeviceService.
    * - `onHandBack({ device: { id, name }, reason, callers })`: a takeover ended and
    *   these agents and sessions (`[{ kind, id, name, context? }]`) waited for it.
+   *   `reason` is the takeover's (device-takeover.js); "reset" comes once the reset
+   *   that ended it is over.
    * - `frameMs`, `idleFrameMs`, `idleAfter`, `retryMs` (how soon a dropped frame is
    *   tried again), `patienceMs` (how long a frame waits for an empty queue), `captureTimeoutMs`, `frameBytes` (a larger screenshot is not
    *   shown) and the takeover's `leaseMs`, `warnMs`, `graceMs`, `renewMs`,
@@ -100,10 +102,53 @@ export class DeviceLiveView {
     Object.assign(this, { captureTimeoutMs, frameBytes });
     Object.assign(this, { leaseMs, warnMs, graceMs, renewMs, maxInputs }, lease);
     this.streams = new Map();
+    // Device id -> who waited for a takeover that a reset ended, until it is over.
+    this.resets = new Map();
     this.closed = false;
     this.unwatch = devices.onChanged(() => {
       for (const stream of [...this.streams.values()]) stream.refresh();
+      this.settleResets();
     });
+  }
+  /**
+   * A reset ended the takeover of `device`: who waited (`callers`) hears of it when
+   * the reset is over, not while every call still answers DEVICE_BUSY.
+   */
+  afterReset(device, callers) {
+    let resetAt = null;
+    try {
+      resetAt = this.devices.resetAt(device.id);
+    } catch {
+      return;
+    }
+    this.resets.set(device.id, { device, callers, resetAt });
+  }
+  // Announces the resets that are over: as a reset when the device was reset (its
+  // apps and data are gone), as an ordinary end when the reset failed. A device
+  // that is gone meanwhile is nobody's to hear of.
+  settleResets() {
+    for (const [id, { device, callers, resetAt }] of [...this.resets]) {
+      let done;
+      try {
+        if (this.devices.status(id)?.operation) continue;
+        done = this.devices.resetAt(id) !== resetAt;
+      } catch {
+        this.resets.delete(id);
+        continue;
+      }
+      this.resets.delete(id);
+      this.announce({ device, reason: done ? "reset" : "stopped", callers });
+    }
+  }
+  /** Tells `onHandBack`; a failure there never fails what ended the takeover. */
+  announce(event) {
+    try {
+      this.onHandBack?.(event);
+    } catch (error) {
+      console.error(
+        `Android devices: the hand-back could not be announced (${error?.code || "unknown"}).`,
+      );
+    }
   }
   /**
    * Adds a view of device `id` for login session `holder`. Returns `{ close(),
@@ -160,6 +205,7 @@ export class DeviceLiveView {
   close() {
     this.closed = true;
     this.unwatch();
+    this.resets.clear();
     for (const stream of [...this.streams.values()]) {
       stream.takeover.release("shutdown");
       stream.stop();
@@ -244,9 +290,11 @@ class DeviceStream {
     if (status !== "live") {
       // The picture of an earlier run is nobody's to see.
       this.image = this.frame = null;
-      // Nobody is told that a device that is being deleted is theirs again.
+      // Nobody is told that a device that is being deleted is theirs again, and a
+      // reset is told when it is over (DeviceLiveView#afterReset).
       const deleted = !device || device.operation === "delete";
-      this.takeover.release(deleted ? "removed" : "stopped");
+      const reset = device?.operation === "reset";
+      this.takeover.release(deleted ? "removed" : reset ? "reset" : "stopped");
     }
     this.set();
     if (status !== "gone") return this.wake();

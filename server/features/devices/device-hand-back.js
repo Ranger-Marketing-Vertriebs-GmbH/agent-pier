@@ -32,20 +32,36 @@ import { deliveryUuid } from "../assistants/coding-sessions/session-steering.js"
 const named = (device) => JSON.stringify(String(device?.name ?? "").slice(0, 100));
 const next =
   "Continue where you left off. Look at the screen again first (a new UI overview or screenshot): the owner changed what is on it, and element numbers from before no longer count.";
+// After a reset there is nothing to continue on the device itself.
+const nextAfterReset =
+  "It is stopped and available to you again. Start it and set up again what you need on it, then take a new UI overview or screenshot: element numbers from before no longer count.";
 
-// The sentence around the device's name, by why the takeover ended.
+// The sentence around the device's name and what follows it, by why the takeover
+// ended.
 const sentences = {
-  owner: ["The owner has handed the Android device ", " back to you."],
+  owner: ["The owner has handed the Android device ", " back to you.", next],
   other: [
     "The Android device ",
     " is available to you again: the owner no longer uses it.",
+    next,
+  ],
+  reset: [
+    "The owner has reset the Android device ",
+    " while you waited for it: its apps, data and settings are gone.",
+    nextAfterReset,
   ],
 };
 
-/** The note for a takeover of `device` that ended for `reason`. */
+/**
+ * The note for a takeover of `device` that ended for `reason`: "owner" (handed
+ * back), "reset" (a reset ended it, told once the reset is over) or anything else
+ * (the lease ran out, the holder left, the device stopped).
+ */
 export function deviceHandBackNote(device, reason) {
-  const [before, after] = reason === "owner" ? sentences.owner : sentences.other;
-  return `${before}${named(device)}${after} ${next}`;
+  const [before, after, then] = Object.hasOwn(sentences, reason)
+    ? sentences[reason]
+    : sentences.other;
+  return `${before}${named(device)}${after} ${then}`;
 }
 
 // A note at the start of a text, whatever device it names.
@@ -53,8 +69,11 @@ const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const anyName = String.raw`"(?:[^"\\]|\\.)*"`;
 const noteStart = new RegExp(
   `^(?:${Object.values(sentences)
-    .map(([before, after]) => `${literal(before)}${anyName}${literal(after)}`)
-    .join("|")}) ${literal(next)}`,
+    .map(
+      ([before, after, then]) =>
+        `${literal(before)}${anyName}${literal(after)} ${literal(then)}`,
+    )
+    .join("|")})`,
 );
 
 /**

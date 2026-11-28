@@ -152,6 +152,12 @@ test("a hand-back note goes only to who waited, and never over the owner's messa
     deviceHandBackNote({ name: "Pixel" }, "timeout"),
     /available to you again: the owner no longer uses it/,
   );
+  // A reset under the hold: the truth about the device, and nothing to continue on it.
+  const reset = deviceHandBackNote({ name: "Pixel" }, "reset");
+  assert.match(reset, /has reset the Android device "Pixel"/);
+  assert.match(reset, /its apps, data and settings are gone/);
+  assert.match(reset, /It is stopped/);
+  assert.doesNotMatch(reset, /Continue where you left off/);
 });
 
 test("a session's hand-back note is a prompt through the chat delivery, once per takeover", async () => {
@@ -251,7 +257,7 @@ test("the hand-back note's turn uses the device and never manages one", async (t
   assert.equal(joined.origin, null);
   // Only their own words count as written by them (the chat's title).
   assert.equal(withoutHandBackNote(joined.text).trim(), "Reset it when you are done");
-  for (const reason of ["owner", "timeout"])
+  for (const reason of ["owner", "timeout", "reset"])
     assert.equal(
       withoutHandBackNote(deviceHandBackNote({ name: 'A "quoted" one' }, reason)),
       "",
@@ -382,4 +388,19 @@ test("a chat turn that waits still hears of the hand-back after a hook's run was
   view.handBack();
   view.close();
   assert.equal(f.assistants.queued.get(f.chat.id)?.origin, "device-hand-back");
+});
+
+test("a reset under the owner's hold reaches the agent as a note of its own, after the reset", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  f.assign(f.lead(), pixel);
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+  view.take();
+  await f.devices.reset(pixel.id, { caller: owner });
+  view.close();
+  const queued = f.assistants.queued.get(f.chat.id);
+  assert.equal(queued.text, deviceHandBackNote({ name: "Pixel" }, "reset"));
+  assert.equal(queued.origin, "device-hand-back");
 });

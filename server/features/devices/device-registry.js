@@ -171,6 +171,10 @@ export class DeviceRegistry {
     const runtime = this.runtimes.get(id);
     return runtime ? { state: runtime.state, operation: runtime.operation } : null;
   }
+  /** When device `id` was last reset, or null. Throws DEVICE_NOT_FOUND (404). */
+  resetAt(id) {
+    return this.store.get(id).resetAt ?? null;
+  }
   /** The view of one device. Throws DEVICE_NOT_FOUND (404). */
   device(id) {
     return this.#view(this.store.get(id));
