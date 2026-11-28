@@ -36,6 +36,9 @@ const decided = {
   "ssh-access-result": "use",
   "memory-result": "use",
   "coding-start": "use",
+  // AgentPier's note that a device is the agent's again after the owner's takeover:
+  // a queued message the owner did not write (device-hand-back.js).
+  "device-hand-back": "use",
   // AgentPier's own step on the agent's memory.
   "memory-step": "none",
   // Someone else's content (owner-runs.js foreignKinds).

@@ -5,7 +5,9 @@ import {
   announceDeviceHandBack,
   deviceHandBackNote,
   sessionHandBackNote,
+  withoutHandBackNote,
 } from "../../server/features/devices/device-hand-back.js";
+import { dispatchQueued } from "../../server/features/assistants/queued-dispatch.js";
 
 // An agent asks the owner to take a device over (agentpier_device action
 // request_takeover), waits while the owner holds it and hears of the hand-back
@@ -201,4 +203,57 @@ test("a session's hand-back note is a prompt through the chat delivery, once per
   } finally {
     console.error = error;
   }
+});
+
+test("the hand-back note's turn uses the device and never manages one", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  f.assign(f.lead(), pixel, { manage: true, create: true });
+  await f.devices.startDevice(pixel.id, { caller: owner });
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  const view = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+  view.take();
+  view.handBack();
+  view.close();
+  // The note is queued as AgentPier's, not as the owner's message.
+  assert.equal(f.assistants.queued.get(f.chat.id).origin, "device-hand-back");
+  // It goes out through the real dispatch and is recorded with an origin of its own.
+  f.settle();
+  await dispatchQueued(f.assistants, f.chat.id);
+  for (let i = 0; i < 200 && f.assistants.queued.get(f.chat.id); i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(f.assistants.queued.get(f.chat.id), null);
+  const request = f.assistants.ledger.latestRequest(f.chat.id);
+  assert.equal(request.text, deviceHandBackNote({ name: "Pixel" }, "owner"));
+  assert.equal(f.service.store.context(request.id).kind, "device-hand-back");
+  // That turn uses the device ...
+  const turn = (input) => f.invoke(f.lead(), f.chat.runtimeSessionKey, input);
+  assert.ok((await turn({ action: "list" })).devices.some((d) => d.id === pixel.id));
+  // ... and creates, resets and deletes none: the owner wrote no message.
+  for (const input of [
+    { action: "reset", device: "Pixel" },
+    { action: "delete", device: "Pixel" },
+    { action: "create", name: "Second" },
+  ])
+    assert.equal(await f.code(turn(input)), "DEVICE_OWNER_TURN_REQUIRED", input.action);
+  f.settle();
+  // What the owner adds to a waiting note makes it a message of their own.
+  await f.call({ action: "request_takeover", device: "Pixel" });
+  const again = f.services.deviceLiveView.subscribe(pixel.id, viewer(), { holder: "h" });
+  again.take();
+  f.turn("Still working");
+  again.handBack();
+  again.close();
+  assert.equal(f.assistants.queued.get(f.chat.id).origin, "device-hand-back");
+  f.assistants.queue(f.chat.id, { text: "Reset it when you are done" });
+  const joined = f.assistants.queued.get(f.chat.id);
+  assert.equal(joined.origin, null);
+  // Only their own words count as written by them (the chat's title).
+  assert.equal(withoutHandBackNote(joined.text).trim(), "Reset it when you are done");
+  for (const reason of ["owner", "timeout"])
+    assert.equal(
+      withoutHandBackNote(deviceHandBackNote({ name: 'A "quoted" one' }, reason)),
+      "",
+    );
+  assert.equal(withoutHandBackNote("Please reset the device"), "Please reset the device");
 });

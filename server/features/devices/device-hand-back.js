@@ -12,7 +12,11 @@ import { deliveryUuid } from "../assistants/coding-sessions/session-steering.js"
  *   (assistants/browser-hand-back.js): in the chat whose run asked or was refused
  *   while that chat still takes turns, else in the agent's most recent chat;
  *   delivered once the agent is idle, and never over a message the owner queued
- *   there. It goes out like every queued message, as the owner's turn.
+ *   there. It is queued and recorded with an origin of its own
+ *   (`device-hand-back`, assistants/queued-messages.js): its turn uses the agent's
+ *   devices and never creates, resets or deletes one, because the owner wrote no
+ *   message (assistants/agent-device-origin.js). What the owner adds to the waiting
+ *   note makes it their own message.
  * - A coding session gets the note as a prompt through the chat delivery
  *   (chat/chat-delivery.js), the way an agent's late answer reaches a session
  *   (assistants/session-talk/talk-dispatch.js): pasted and submitted, held behind an
@@ -24,12 +28,35 @@ const named = (device) => JSON.stringify(String(device?.name ?? "").slice(0, 100
 const next =
   "Continue where you left off. Look at the screen again first (a new UI overview or screenshot): the owner changed what is on it, and element numbers from before no longer count.";
 
+// The sentence around the device's name, by why the takeover ended.
+const sentences = {
+  owner: ["The owner has handed the Android device ", " back to you."],
+  other: [
+    "The Android device ",
+    " is available to you again: the owner no longer uses it.",
+  ],
+};
+
 /** The note for a takeover of `device` that ended for `reason`. */
 export function deviceHandBackNote(device, reason) {
-  return reason === "owner"
-    ? `The owner has handed the Android device ${named(device)} back to you. ${next}`
-    : `The Android device ${named(device)} is available to you again: the owner no longer uses it. ${next}`;
+  const [before, after] = reason === "owner" ? sentences.owner : sentences.other;
+  return `${before}${named(device)}${after} ${next}`;
 }
+
+// A note at the start of a text, whatever device it names.
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const anyName = String.raw`"(?:[^"\\]|\\.)*"`;
+const noteStart = new RegExp(
+  `^(?:${Object.values(sentences)
+    .map(([before, after]) => `${literal(before)}${anyName}${literal(after)}`)
+    .join("|")}) ${literal(next)}`,
+);
+
+/**
+ * `text` without a note at its start: what the owner added to a waiting note is
+ * their writing, the note is not (assistants/chat-titles.js).
+ */
+export const withoutHandBackNote = (text) => String(text ?? "").replace(noteStart, "");
 
 /** The same for a coding session, marked as AgentPier's, not the user's, words. */
 export const sessionHandBackNote = (device, reason) =>
@@ -83,7 +110,7 @@ export function noteAgentHandBack(assistants, caller, text) {
       askingChat(assistants, caller.id, caller.context?.conversationId) ??
       latestChat(assistants, caller.id);
     if (!conversation || assistants.queued?.get(conversation.id)) return null;
-    return assistants.queue(conversation.id, { text });
+    return assistants.queue(conversation.id, { text }, "device-hand-back");
   } catch (error) {
     failed("an agent")(error);
     return null;

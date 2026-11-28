@@ -150,7 +150,11 @@ after 30 minutes. When you hand the device back, or your lease ends, everyone wh
 asked or was refused meanwhile is told that the device is theirs again and to look at
 the screen anew: an agent through a message in the chat that asked (sent when the
 agent is idle, never over a message you queued there yourself), a coding session
-through a prompt that starts with `[AgentPier]`. Nobody else hears anything.
+through a prompt that starts with `[AgentPier]`. Nobody else hears anything. The
+message to an agent is AgentPier's, not yours: in its turn the agent goes on using
+its devices and creates, resets and deletes none, and the chat shows it as a line
+("An Android device is available to the agent again"), not as a message of yours. If
+you add text to it while it waits, it is sent as your own message.
 
 The device list and an agent's and a session's device choice also show which agents
 and sessions used a device recently (since AgentPier started), so the device an agent
@@ -397,6 +401,7 @@ never on what the agent says:
 | A member's turn on a task of its lead                                                                                                                                                                                                             | what the lead passed on, and its own | no                        |
 | A turn on a forwarded message, on what a restricted user, a team member or a remote host (SSH, SFTP) sent, and a memory step                                                                                                                      | no                                   | no                        |
 | The outcome of something that waited for you (a mail the agent sent, its SSH access proposal, a project-knowledge note that was not saved, a coding request you approved)                                                                         | yes                                  | no                        |
+| AgentPier's note that a device is the agent's again after your takeover ([Watch a device and take it over](#watch-a-device-and-take-it-over)), also when your lease merely ran out                                                                | yes                                  | no                        |
 | A run whose origin AgentPier does not know, and every kind of turn that is not named above                                                                                                                                                        | no                                   | no                        |
 
 An agent that tries to create, reset or delete elsewhere is told to ask you

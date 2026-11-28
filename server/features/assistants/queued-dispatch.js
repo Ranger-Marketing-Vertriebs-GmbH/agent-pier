@@ -41,8 +41,12 @@ export function queuedView(service, conversationId) {
   };
 }
 
-/** Queues (or extends) the owner's message for when the conversation is idle. */
-export function queueMessage(service, conversationId, input) {
+/**
+ * Queues (or extends) the owner's message for when the conversation is idle.
+ * `origin` marks a message AgentPier queues itself (queued-messages.js
+ * queuedOrigins); it is the server's own argument, never part of a request.
+ */
+export function queueMessage(service, conversationId, input, origin = null) {
   const value = validateQueueInput(input);
   const conversation = service.store.getConversation(conversationId);
   if (service.store.getAssistant(conversation.assistantId).archivedAt)
@@ -56,7 +60,7 @@ export function queueMessage(service, conversationId, input) {
   const refusal = queuedCommandRefusal({ text, attachments });
   if (refusal) throw chatProblem(refusal);
   service.attachments.staged(conversationId, value.attachments);
-  service.queued.put(conversationId, value);
+  service.queued.put(conversationId, value, origin);
   retriesOf(service).delete(conversationId);
   service.changed({ conversationId });
   dispatchQueued(service, conversationId).catch(() => {});
@@ -80,10 +84,14 @@ export function takeBackQueued(service, conversationId) {
 
 // A queued message goes out as the turn of the person whose chat it is. A user's
 // keeps when she wrote it: the owner's opt-in counts from there (owner-privacy.js).
-const turnContext = (conversation, message) =>
-  typeof conversation.userId === "string"
-    ? { kind: "user", userId: conversation.userId, writtenAt: message.createdAt }
-    : { kind: "owner" };
+// A message AgentPier queued itself in the owner's chat goes out under its own
+// origin, so that no gate takes it for a turn the owner started.
+const turnContext = (conversation, message) => {
+  if (typeof conversation.userId === "string")
+    return { kind: "user", userId: conversation.userId, writtenAt: message.createdAt };
+  if (message.origin === "device-hand-back") return { kind: "device-hand-back" };
+  return { kind: "owner" };
+};
 const delivery = (message) => ({
   clientRequestId: message.clientRequestId,
   text: message.text,
