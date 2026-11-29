@@ -1,3 +1,4 @@
+import { deviceError } from "../../server/features/devices/device-source.js";
 import { memoryDeviceSource } from "./memory-device-source.js";
 
 /**
@@ -10,6 +11,8 @@ import { memoryDeviceSource } from "./memory-device-source.js";
  * - `gates.ios`: `(record, op, args, options) => promise` that an operation awaits
  *   first; `options.signal` is the call's, which a test's gate may listen to
  * - `ops(name)`: the operations of that kind so far, `[op, args]`
+ * - `exec` refuses DEVICE_NOT_SUPPORTED (after logging it), as the simulator
+ *   source does: a simulator has no adb
  *
  * `answers` may be changed later (`source.answers.screenshot = ...`).
  */
@@ -25,6 +28,10 @@ export function memoryIosSource({ answers = {} } = {}) {
         ? answer(args, options, record)
         : (answer ?? {});
     };
+  source.exec = async (record, args) => {
+    source.log.push(["exec", record.id, args.join(" ")]);
+    throw deviceError("DEVICE_NOT_SUPPORTED", { action: "exec-ios" });
+  };
   source.ios = operation("ios");
   source.iosStream = operation("iosStream");
   source.ops = (name = "ios") =>

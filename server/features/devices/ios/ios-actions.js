@@ -7,6 +7,11 @@ import { refusal } from "../device-registry.js";
  * lifecycle (list, create, start, stop, reset, delete) and request_takeover are
  * the same on every platform and never have one here.
  *
+ * An action without a handler here refuses on an iOS device (DEVICE_NOT_SUPPORTED,
+ * action "<name>-ios"; device-actions.js `handlerFor`): an Android handler never
+ * runs adb on a simulator. The simulator source's `exec` refuses the same way, as a
+ * second guard.
+ *
  * An iOS handler reaches the device through `call.ios(id, op, args, options)` and
  * `call.iosStream(id, op, args, options)`: typed operations of the bridge, on the
  * device's queue (DeviceService#call), never a free command line.
