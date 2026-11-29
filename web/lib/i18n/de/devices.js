@@ -210,6 +210,8 @@ export const devicesCopy = {
     group: "Computer",
     hint: "Ein Computer mit angeschlossenen Android-Telefonen (USB oder kabelloses Debugging) führt AgentPiers Gerätebrücke aus und bietet seine Telefone hier an. Du wählst, welche Telefone Geräte für Agenten und Sessions werden. macOS und Linux; adb lädt die Brücke selbst herunter, sobald du Googles Bedingungen akzeptierst.",
     pair: "+ Computer koppeln",
+    nothingToAdd:
+      "Gerade lässt sich kein Telefon hinzufügen. Schließe eines mit eingeschaltetem USB-Debugging an und bestätige seine Abfrage, oder kopple zuerst einen Computer.",
     empty:
       "Noch kein Computer ist gekoppelt. Kopple einen mit „Computer koppeln“, um die Android-Telefone daran zu nutzen.",
     states: {

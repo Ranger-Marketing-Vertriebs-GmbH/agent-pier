@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import ConfirmDialog from "../../../components/ConfirmDialog.jsx";
 import AsyncForm from "../../../components/AsyncForm.jsx";
 import ErrorMessage from "../../../components/ErrorMessage.jsx";
@@ -61,6 +61,9 @@ export default function BridgesSection({ bridges, devices }) {
   // { kind: "rename" | "unpair" | "retry" | "add", bridge, phone? }
   const [asking, setAsking] = useState(null);
   const [error, setError] = useState("");
+  // ⌘K "Add phone" found nothing to add: said here, with the group in view.
+  const [nothing, setNothing] = useState(false);
+  const section = useRef(null);
   const list = bridges.bridges;
   const ready = !!bridges.view;
   usePageAction(bridgePairAction, () => setPairing(true), ready);
@@ -70,8 +73,13 @@ export default function BridgesSection({ bridges, devices }) {
     .find(({ phone }) => foundPhoneView(phone, devices).addable);
   usePageAction(
     phoneAddAction,
-    () => addable && setAsking({ kind: "add", ...addable }),
-    !!addable,
+    () => {
+      if (addable) return setAsking({ kind: "add", ...addable });
+      setNothing(true);
+      section.current?.scrollIntoView({ block: "start" });
+      section.current?.focus({ preventScroll: true });
+    },
+    ready,
   );
   const act = (kind, bridge) => {
     setError("");
@@ -88,7 +96,12 @@ export default function BridgesSection({ bridges, devices }) {
     : [];
   const kit = bridges.kit;
   return (
-    <section id={bridgesSection} aria-labelledby="devices-bridges-label">
+    <section
+      id={bridgesSection}
+      aria-labelledby="devices-bridges-label"
+      ref={section}
+      tabIndex={-1}
+    >
       <GroupLabel
         id="devices-bridges-label"
         hint={text.hint}
@@ -96,6 +109,11 @@ export default function BridgesSection({ bridges, devices }) {
       >
         {text.group}
       </GroupLabel>
+      {nothing && !addable && (
+        <p className="field-description" role="status">
+          {text.nothingToAdd}
+        </p>
+      )}
       {!ready && <ErrorMessage error={bridges.error} />}
       {!ready && !bridges.error && (
         <ListCard labelledBy="devices-bridges-label">

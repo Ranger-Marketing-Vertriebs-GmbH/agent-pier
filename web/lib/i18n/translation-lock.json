@@ -4372,6 +4372,7 @@
   "devices:devicesCopy.bridges.kit.downloading": "de:4a6b174857b7 en:24de6456c188",
   "devices:devicesCopy.bridges.lastSeen": "de:a0605c5ba46b en:b65e22fb5661",
   "devices:devicesCopy.bridges.neverSeen": "de:4c8b7e8ff4e7 en:898569356612",
+  "devices:devicesCopy.bridges.nothingToAdd": "de:1d79f71ea6ea en:10124efb05de",
   "devices:devicesCopy.bridges.os.darwin": "de:aed6b7aa2a05 en:aed6b7aa2a05",
   "devices:devicesCopy.bridges.os.linux": "de:4828e60247c1 en:4828e60247c1",
   "devices:devicesCopy.bridges.pair": "de:66ee79fc5e29 en:8394f7d584fa",
