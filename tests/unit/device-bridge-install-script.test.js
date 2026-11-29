@@ -48,6 +48,10 @@ cp "$SERVED/\${url##*/}" "$out"
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.RECORD, JSON.stringify(args) + "\\n");
 if (args[0] === "status") console.log(JSON.stringify({ paired: process.env.PAIRED === "1" }));
+if (args[0] === "autostart" && process.env.RESTART_FAILS === "1") {
+  console.error("Could not restart the autostarted bridge (5).");
+  process.exit(1);
+}
 `,
   );
   const script = path.join(dir, "install.sh");
@@ -56,9 +60,10 @@ if (args[0] === "status") console.log(JSON.stringify({ paired: process.env.PAIRE
     template.replaceAll("__AGENTPIER_BRIDGE_URL__", "http://127.0.0.1:9"),
   );
   const own = path.join(dir, "own");
-  const run = (args, { version = "24.22.1", env = {}, pathDirs = [bin] } = {}) => {
+  const run = (args, { version = "24.22.1", env = {}, pathDirs = [bin], cwd } = {}) => {
     const result = spawnSync("/bin/sh", [script, ...args], {
       encoding: "utf8",
+      cwd,
       env: {
         HOME: dir,
         PATH: [...pathDirs, "/usr/bin", "/bin"].join(":"),
@@ -186,4 +191,27 @@ test("a failed download leaves the installed files as they were", (t) => {
   assert.notEqual(r.status, 0);
   assert.equal(fs.readFileSync(bundle, "utf8"), before);
   assert.ok(!f.record().some((args) => args[0] === "pair"));
+});
+
+test("a relative own home is made absolute in the wrapper", (t) => {
+  const f = fixture(t);
+  const r = f.run(["--pair", "ABCD2345"], {
+    cwd: f.dir,
+    env: { AGENTPIER_DEVICE_BRIDGE_HOME: "rel" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const wrapper = path.join(f.dir, "rel", "bin", "agentpier-device-bridge");
+  assert.ok(
+    fs
+      .readFileSync(wrapper, "utf8")
+      .includes(`export AGENTPIER_DEVICE_BRIDGE_HOME='${f.dir}/rel'`),
+  );
+});
+
+test("an update whose restart fails says so and still names the next step", (t) => {
+  const f = fixture(t);
+  const r = f.run([], { env: { RESTART_FAILS: "1" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /updated but could not be restarted/);
+  assert.match(r.stdout, /Next: make a pairing code in AgentPier/);
 });
