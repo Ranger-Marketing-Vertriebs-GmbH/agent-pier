@@ -5,35 +5,101 @@
 #   curl -fsSL <AgentPier>/bridge/install.sh | sh -s -- --pair <CODE>
 # Without --pair it installs or updates only, and restarts an autostarted bridge.
 # Further arguments go to `agentpier-device-bridge pair` (--accept-plain-http, ...).
-# It needs Node.js 24.22.1 or later (or 26.12.1 or later) and never installs Node.
+# The bridge brings its own Node.js: the official build for this computer, from
+# nodejs.org, which AgentPier pins (version and SHA-256 of each archive, filled in
+# when it serves this script) and which is verified before it is unpacked. A Node
+# already on this computer is neither needed nor used nor changed. No sudo, brew or
+# apt: everything goes below the bridge's own folders. Needs curl, tar and shasum or
+# sha256sum.
 # Everything runs inside main(), so a download cut off midway runs nothing.
+
+NODE_VERSION='__AGENTPIER_BRIDGE_NODE_VERSION__'
+NODE_BASE='__AGENTPIER_BRIDGE_NODE_BASE__'
 
 fail() {
   echo "$1" >&2
   exit 1
 }
 
-# Whether Node version $1 satisfies ^24.22.1 || >=26.12.1.
-node_supported() {
+# The pinned SHA-256 of the Node archive for platform $1.
+node_sum() {
   case "$1" in
-    "" | *[!0-9.]* | *..* | .* | *.) return 1 ;;
+    darwin-arm64) echo '__AGENTPIER_BRIDGE_NODE_SHA256_DARWIN_ARM64__' ;;
+    darwin-x64) echo '__AGENTPIER_BRIDGE_NODE_SHA256_DARWIN_X64__' ;;
+    linux-arm64) echo '__AGENTPIER_BRIDGE_NODE_SHA256_LINUX_ARM64__' ;;
+    linux-x64) echo '__AGENTPIER_BRIDGE_NODE_SHA256_LINUX_X64__' ;;
   esac
-  major=${1%%.*}
-  rest=${1#*.}
-  minor=${rest%%.*}
-  patch=${rest#*.}
-  patch=${patch%%.*}
-  [ "$major" != "$1" ] && [ "$minor" != "$rest" ] || return 1
-  if [ "$major" -gt 26 ]; then return 0; fi
-  if [ "$major" -eq 26 ]; then
-    [ "$minor" -gt 12 ] || { [ "$minor" -eq 12 ] && [ "$patch" -ge 1 ]; }
+}
+
+# This computer as Node names it (darwin-arm64, linux-x64, ...), or a message.
+platform() {
+  os=$(uname -s)
+  machine=$(uname -m)
+  case "$os" in
+    Darwin) os=darwin ;;
+    Linux) os=linux ;;
+    *) os= ;;
+  esac
+  case "$machine" in
+    arm64 | aarch64) machine=arm64 ;;
+    x86_64 | amd64) machine=x64 ;;
+    *) machine= ;;
+  esac
+  # A shell under Rosetta says x86_64 on an Apple silicon Mac.
+  if [ "$os" = darwin ] && [ "$machine" = x64 ] &&
+    [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+    machine=arm64
+  fi
+  if [ -z "$os" ] || [ -z "$machine" ]; then
+    fail "AgentPier's device bridge runs on macOS and Linux, on 64-bit Intel, AMD or ARM processors. This computer is $(uname -s) on $(uname -m)."
+  fi
+  echo "$os-$machine"
+}
+
+# The SHA-256 of file $1.
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d ' ' -f 1
+  else
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+  fi
+}
+
+# Puts the pinned Node for platform $1 at $NODE, unless it is there already. The
+# archive is downloaded and unpacked in a fresh folder beside it and must have the
+# pinned SHA-256; the new node must run and name the pinned version before it is
+# renamed over the old one, so a failure leaves the installed Node as it was.
+install_node() {
+  if [ -x "$NODE" ] && [ "$("$NODE" -p 'process.versions.node' 2>/dev/null || true)" = "$NODE_VERSION" ]; then
+    echo "Node.js $NODE_VERSION is installed already."
     return
   fi
-  if [ "$major" -eq 24 ]; then
-    [ "$minor" -gt 22 ] || { [ "$minor" -eq 22 ] && [ "$patch" -ge 1 ]; }
-    return
+  name=node-v$NODE_VERSION-$1
+  expected=$(node_sum "$1")
+  mkdir -p "$DIR"
+  TEMP=$(mktemp -d "$DIR/.node.XXXXXX")
+  echo "Downloading Node.js $NODE_VERSION for $1 (about 50 MB) ..."
+  case "$NODE_BASE" in
+    https://*) secure="--proto =https --tlsv1.2" ;;
+    *) secure= ;;
+  esac
+  # shellcheck disable=SC2086 # $secure is two words or none.
+  curl -fsSL $secure "$NODE_BASE/v$NODE_VERSION/$name.tar.gz" -o "$TEMP/node.tar.gz" ||
+    fail "Could not download Node.js from $NODE_BASE. Nothing was changed."
+  if [ "$(sha256 "$TEMP/node.tar.gz")" != "$expected" ]; then
+    fail "The Node.js download does not match the checksum AgentPier pins. Nothing was changed."
   fi
-  return 1
+  tar -xzf "$TEMP/node.tar.gz" -C "$TEMP" "$name/bin/node" ||
+    fail "Could not unpack Node.js. Nothing was changed."
+  if [ "$("$TEMP/$name/bin/node" -p 'process.versions.node' 2>/dev/null || true)" != "$NODE_VERSION" ]; then
+    fail "The Node.js build for $1 does not run on this computer. Nothing was changed."
+  fi
+  mkdir -p "$(dirname "$NODE")"
+  mv -f "$TEMP/$name/bin/node" "$NODE"
+  rm -rf "$TEMP"
+  TEMP=
+  # A Node a self-update kept for a rollback is no longer needed.
+  rm -f "$NODE.old"
 }
 
 # $1 as one single-quoted shell word.
@@ -51,24 +117,13 @@ main() {
     CODE=$2
     shift 2
   fi
-  case "$(uname -s)" in
-    Darwin | Linux) ;;
-    *) fail "AgentPier's device bridge runs on macOS and Linux." ;;
-  esac
-  command -v curl >/dev/null 2>&1 || fail "The install needs curl."
-  NODE=$(command -v node 2>/dev/null || true)
-  VERSION=
-  if [ -n "$NODE" ]; then
-    VERSION=$("$NODE" -p 'process.versions.node' 2>/dev/null || true)
+  PLATFORM=$(platform) || exit 1
+  for tool in curl tar; do
+    command -v "$tool" >/dev/null 2>&1 || fail "The install needs $tool."
+  done
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    fail "The install needs shasum or sha256sum."
   fi
-  if ! node_supported "$VERSION"; then
-    fail "AgentPier's device bridge needs Node.js 24.22.1 or later (or 26.12.1 or later). Install it and run this command again."
-  fi
-  # The wrapper names Node by its absolute path: autostart runs with a short PATH.
-  case "$NODE" in
-    /*) ;;
-    *) NODE=$(cd "$(dirname "$NODE")" && pwd)/$(basename "$NODE") ;;
-  esac
   # The same paths as the client's own (client/bridge-home.js). A relative home is
   # made absolute, so the wrapper finds it from any folder.
   if [ -n "${AGENTPIER_DEVICE_BRIDGE_HOME:-}" ]; then
@@ -85,6 +140,11 @@ main() {
     BIN=$HOME/.local/bin
     STATE=$HOME/.config/$NAME
   fi
+  # The bridge's own Node; the wrapper names it by its absolute path.
+  NODE=$DIR/node/bin/node
+  TEMP=
+  trap '[ -z "$TEMP" ] || rm -rf "$TEMP"' EXIT
+  install_node "$PLATFORM"
   mkdir -p "$DIR" "$BIN"
   echo "Downloading AgentPier's device bridge from $URL ..."
   curl -fsSL "$URL/bridge/launcher.mjs" -o "$DIR/launcher.mjs.new"

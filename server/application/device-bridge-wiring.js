@@ -51,7 +51,8 @@ function idleAt(services, bridgeId) {
  * The device bridges of `services`. `config.deviceBridges` replaces what tests
  * replace: options of BridgeStore (`store`), BridgePairing (`pairing`) and BridgeHub
  * (`hub`), such as `now`, `timers` and `pingMs`, and `distDir`, the build the client
- * downloads come from (bridge-files.js; `dist/bridge/` by default).
+ * downloads come from (bridge-files.js; `dist/bridge/` by default), and `node`, the
+ * pin of the bridges' own Node (bridge-node.js; AgentPier's own pin by default).
  */
 export function createDeviceBridges(services) {
   const { config } = services;
@@ -61,12 +62,15 @@ export function createDeviceBridges(services) {
   const pairing = new BridgePairing({ store, changed, ...options.pairing });
   const files = bridgeFiles({
     distDir: options.distDir ?? path.join(projectDir, "dist", "bridge"),
+    node: options.node,
   });
   const hub = new BridgeHub({
     store,
     changed,
     // The version a bridge reached at `origin` updates to: the bundle served there.
     target: (origin) => files.bundle(origin)?.hash ?? null,
+    // The Node a bridge with its own Node updates to.
+    node: () => files.node(),
     idle: (bridgeId) => idleAt(services, bridgeId),
     // A found phone names the device the owner added it as.
     deviceIdOf: (bridgeId, identity) =>

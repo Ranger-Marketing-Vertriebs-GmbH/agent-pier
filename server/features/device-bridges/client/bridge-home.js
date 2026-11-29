@@ -38,6 +38,7 @@ export function bridgeHome(env = process.env, { platform = process.platform } = 
       updateRequest: path.join(dir, "update-request.json"),
       cache: path.join(dir, "cache"),
       install: path.join(dir, "install"),
+      node: path.join(dir, "install", "node", "bin", "node"),
       bin: path.join(dir, "bin", BRIDGE_COMMAND),
       log: path.join(dir, "device-bridge.log"),
       launchAgent: path.join(dir, "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`),
@@ -55,6 +56,8 @@ export function bridgeHome(env = process.env, { platform = process.platform } = 
     updateRequest: path.join(configDir, "update-request.json"),
     cache: path.join(home, ".cache", BRIDGE_COMMAND),
     install: path.join(home, ".local", "share", BRIDGE_COMMAND),
+    // The bridge's own Node (install.sh, bridge-node.js).
+    node: path.join(home, ".local", "share", BRIDGE_COMMAND, "node", "bin", "node"),
     bin: path.join(home, ".local", "bin", BRIDGE_COMMAND),
     // On Linux the systemd journal keeps what the bridge writes.
     log:

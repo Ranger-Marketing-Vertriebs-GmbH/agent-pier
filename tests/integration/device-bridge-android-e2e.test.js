@@ -5,6 +5,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
+import { fakeNodeDist } from "../helpers/fake-node-dist.js";
 import { buildDeviceBridge } from "../helpers/device-bridge-build.js";
 import {
   bridgeComputer,
@@ -33,8 +34,13 @@ const errorOf = (result) => JSON.parse(result.content[0].text);
 async function phoneOverBridge(t, { host = null } = {}) {
   const distDir = await buildDeviceBridge();
   const kit = fakeKit();
+  const node = (await fakeNodeDist(t)).add("26.12.1");
   const f = await applicationFixture(t, {
-    deviceBridges: { distDir, kit: { manifest: kit.manifest, fetchImpl: kit.fetchImpl } },
+    deviceBridges: {
+      distDir,
+      node,
+      kit: { manifest: kit.manifest, fetchImpl: kit.fetchImpl },
+    },
     ...(host && { network: { enabled: true, bind: "0.0.0.0", hosts: [host] } }),
   });
   const place = bridgeComputer(t);

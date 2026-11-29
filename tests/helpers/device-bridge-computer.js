@@ -7,7 +7,9 @@ import { bridgeHome } from "../../server/features/device-bridges/client/bridge-h
 
 // A bridge computer for end-to-end tests of the built client: a temp folder as its
 // HOME with its own AGENTPIER_DEVICE_BRIDGE_HOME, which has no autostart, so nothing
-// reaches launchd, systemd or the real ~/.config. `env` adds variables.
+// reaches launchd, systemd or the real ~/.config. Its PATH has no Node: the bridge
+// brings its own (install.sh; serve one with fake-node-dist.js). `env` adds
+// variables.
 export function bridgeComputer(t, env = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bridge-e2e-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -16,7 +18,7 @@ export function bridgeComputer(t, env = {}) {
     AGENTPIER_DEVICE_BRIDGE_HOME: path.join(dir, "own"),
     // Never the default adb port, which a real bridge on this computer may hold.
     AGENTPIER_DEVICE_BRIDGE_ADB_PORT: String(20000 + Math.floor(Math.random() * 20000)),
-    PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+    PATH: "/usr/bin:/bin",
     ...env,
   };
   return { dir, env: full, home: bridgeHome(full) };

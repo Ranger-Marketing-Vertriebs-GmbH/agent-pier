@@ -7,6 +7,8 @@ import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
 import { buildDeviceBridge } from "../helpers/device-bridge-build.js";
 import { bridgeFiles } from "../../server/features/device-bridges/bridge-files.js";
+import { bridgeNodePin } from "../../server/features/device-bridges/bridge-node.js";
+import { toolchainManifest } from "../../server/features/mcp-packages/toolchain-manifest.js";
 
 // The files a bridge computer downloads: the bundle with AgentPier's URL filled in,
 // the launcher as written and the install script, under the machine-path rule.
@@ -108,4 +110,54 @@ test("an origin with a quote is never filled into the install script", async () 
   const files = bridgeFiles({ distDir });
   assert.throws(() => files.installScript("http://x'; rm -rf ~; '"), /origin/);
   assert.throws(() => files.bundle('http://x"+process.exit()+"'), /origin/);
+});
+
+test("install.sh and /bridge/node.json carry the pinned Node, AgentPier's own pin by default", async (t) => {
+  const distDir = await buildDeviceBridge();
+  const files = bridgeFiles({ distDir });
+  const pin = toolchainManifest.node;
+  const script = files.installScript("http://127.0.0.1:4380");
+  assert.ok(script.includes(`NODE_VERSION='${pin.version}'`));
+  assert.ok(script.includes("NODE_BASE='https://nodejs.org/dist'"));
+  for (const sum of Object.values(pin.checksums)) assert.ok(script.includes(`'${sum}'`));
+  assert.doesNotMatch(script, /__AGENTPIER_BRIDGE_/);
+  assert.deepEqual(JSON.parse(files.nodeManifest()).archives["linux-arm64"], {
+    url: `https://nodejs.org/dist/v${pin.version}/node-v${pin.version}-linux-arm64.tar.gz`,
+    sha256: pin.checksums["linux-arm64"],
+  });
+  // Served: an injected pin, as JSON, to anyone (it holds no secret).
+  const node = {
+    version: "26.13.0",
+    baseUrl: "http://127.0.0.1:9/dist",
+    checksums: Object.fromEntries(
+      Object.keys(pin.checksums).map((p) => [p, "a".repeat(64)]),
+    ),
+  };
+  const f = await applicationFixture(t, { deviceBridges: { distDir, node } });
+  const response = await fetch(`${f.url}/bridge/node.json`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /^application\/json/);
+  const body = await response.json();
+  assert.equal(body.version, "26.13.0");
+  assert.equal(
+    body.archives["darwin-x64"].url,
+    "http://127.0.0.1:9/dist/v26.13.0/node-v26.13.0-darwin-x64.tar.gz",
+  );
+});
+
+test("a Node pin that could change install.sh's meaning is refused", () => {
+  const checksums = Object.fromEntries(
+    ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"].map((p) => [
+      p,
+      "a".repeat(64),
+    ]),
+  );
+  for (const bad of [
+    { version: "26.13.0'; rm -rf ~; '", checksums },
+    { baseUrl: "http://192.168.1.2/dist", checksums },
+    { baseUrl: "https://nodejs.org/dist' x", checksums },
+    { checksums: { ...checksums, "linux-x64": "nope" } },
+  ])
+    assert.throws(() => bridgeNodePin(bad), { code: "DEVICE_BRIDGE_NODE_PIN_INVALID" });
+  assert.equal(bridgeNodePin({ checksums }).baseUrl, "https://nodejs.org/dist");
 });
