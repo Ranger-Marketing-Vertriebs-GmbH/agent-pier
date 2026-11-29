@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -10,6 +11,7 @@ import {
   readConfig,
 } from "../../server/features/device-bridges/client/bridge-home.js";
 import { androidManifest } from "../../server/features/devices/android-manifest.js";
+import { applicationFixture } from "./application.js";
 import { launcher } from "./fake-android-sdk.js";
 import { until } from "./live-hub-subscriber.js";
 
@@ -162,4 +164,70 @@ export async function fakeBridge(t, f, { phones = [], name = "Desk Mac" } = {}) 
     fs.rmSync(dir, { recursive: true, force: true });
   });
   return bridge;
+}
+
+/** The pinned scrcpy server as the fake device runs it, and a fetch that serves it. */
+export function fakeKit() {
+  const manifest = structuredClone(androidManifest);
+  const { version } = manifest.scrcpy;
+  const bytes = Buffer.from(`fake-scrcpy-server ${version}\n`);
+  const url = `https://github.com/Genymobile/scrcpy/releases/download/v${version}/scrcpy-server-v${version}`;
+  const file = {
+    url,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    size: bytes.length,
+    file: "scrcpy-server",
+    files: 1,
+    expandedBytes: bytes.length,
+  };
+  manifest.scrcpy.archives = { "darwin-arm64": file, "linux-x64": file };
+  const requests = [];
+  const fetchImpl = async (target) => {
+    requests.push(target);
+    return target === url ? new Response(bytes) : new Response("no", { status: 404 });
+  };
+  return { manifest, fetchImpl, requests };
+}
+
+export const pixel = Object.freeze({
+  serial: "PIXEL7USB",
+  state: "device",
+  serialno: "PIXEL7SERIAL",
+  model: "Pixel 7",
+  manufacturer: "Google",
+  release: "16",
+  sdk: "36",
+  transport: "usb",
+});
+
+/**
+ * An application with a paired, online fake bridge whose phone `pixel` is found:
+ * `{ f, bridge, kit, add(body), found() }`. `add` is the owner's POST of a phone.
+ */
+export async function bridgeApp(t, { phones = [pixel], app = {} } = {}) {
+  const kit = fakeKit();
+  const f = await applicationFixture(t, {
+    ...app,
+    deviceBridges: {
+      kit: { manifest: kit.manifest, fetchImpl: kit.fetchImpl },
+      ...app.deviceBridges,
+    },
+  });
+  const bridge = await fakeBridge(t, f, { phones });
+  await bridge.start().online();
+  const { hub } = f.application.deviceBridges;
+  if (phones.length)
+    await until(() => hub.found(bridge.bridgeId).length === phones.length, 10_000);
+  const add = async (body) => {
+    const response = await f.request(`/api/devices/bridges/${bridge.bridgeId}/phones`, {
+      method: "POST",
+      body,
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const found = () =>
+    f.application.deviceBridges
+      .view()
+      .bridges.find((entry) => entry.id === bridge.bridgeId).found;
+  return { f, bridge, kit, hub, add, found };
 }

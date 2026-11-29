@@ -70,7 +70,7 @@ test("the owner makes a code, a claim shows on the topic, and the link shows onl
   const live = subscribe(f.application.live, "devices.bridges");
   t.after(() => live.stop());
   const first = await live.next((frame) => frame.type === "snapshot");
-  assert.deepEqual(first.data, { bridges: [], codes: [] });
+  assert.deepEqual(first.data, { bridges: [], codes: [], kit: { state: "absent" } });
 
   const made = await post(f, "/api/devices/bridges/pairing");
   assert.equal(made.status, 201);
@@ -296,6 +296,7 @@ test("the route inventory lists the bridges routes", async (t) => {
     "PATCH /api/devices/bridges/:id",
     "DELETE /api/devices/bridges/:id",
     "POST /api/devices/bridges/:id/update",
+    "POST /api/devices/bridges/:id/phones",
   ])
     assert.ok(keys.includes(expected), expected);
 });

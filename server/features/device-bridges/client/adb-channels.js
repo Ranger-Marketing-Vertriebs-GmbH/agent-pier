@@ -32,7 +32,13 @@ import { BLOB_MAX_BYTES } from "./blob-cache.js";
  * command says. The serial must be one the bridge's adb lists as ready
  * (DEVICE_PHONE_DISCONNECTED otherwise).
  */
-const BLOB = /^blob:([0-9a-f]{64})(?::([\w.-]{1,100}))?$/;
+const BLOB = /^blob:([0-9a-f]{64})(?::(.+))?$/s;
+// A file name of its own: no folder, no control character, not `.` or `..`.
+export const plainName = (name) =>
+  typeof name === "string" &&
+  Buffer.byteLength(name) <= 255 &&
+  !/[/\u0000-\u001f\u007f]/.test(name) &&
+  !/^\.\.?$/.test(name);
 const MAX_ARGS = 64;
 const MAX_ARG_BYTES = 32_768;
 const KILL_MS = 1000;
@@ -66,7 +72,8 @@ export function checkArgs(args) {
   const blobAt = (at) => {
     const match = BLOB.exec(args[at] ?? "");
     if (!match) throw refused();
-    const name = match[2] && !/^\.+$/.test(match[2]) ? match[2] : match[1];
+    if (match[2] !== undefined && !plainName(match[2])) throw refused();
+    const name = match[2] ?? match[1];
     return { sha256: match[1], name, at };
   };
   if (verb === "push" && args.length === 3) {

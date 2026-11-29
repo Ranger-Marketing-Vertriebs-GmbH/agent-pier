@@ -58,6 +58,8 @@ const sentences = (w) => ({
     "A phone cannot do this: it cannot be created, reset or deleted from here, and its grant is for use only. Use the phone as it is; ask the owner if it needs a reset.",
   DEVICE_LOCKED: `Nothing was tapped, swiped or typed: the phone is locked; ask the owner to unlock it, or wake it with ${w.key} and look at the screen again.`,
   DEVICE_BRIDGE_PHONE_ADDED: `This phone is already a device. Call ${w.list} for the devices you may use.`,
+  DEVICE_BRIDGE_PHONE_NOT_FOUND:
+    "The phone's computer does not see this phone right now, or the phone has not allowed USB debugging there yet. Ask the owner.",
   DEVICE_LIMIT_TOTAL:
     "The owner's limit of devices is reached. Delete a device of your own, or ask the owner.",
   DEVICE_LIMIT_RUNNING:
@@ -100,6 +102,23 @@ const sentences = (w) => ({
   DEVICE_START_CANCELLED: "The start was cancelled because the device was stopped.",
   DEVICE_STOP_FAILED: "The device did not stop. Try again.",
 });
+// DEVICE_UNAVAILABLE of a phone of a device bridge, by its `reason`: the computer
+// it is plugged into is away, or the phone is.
+const phoneAway = (w) => ({
+  DEVICE_BRIDGE_OFFLINE: `This phone is not reachable: the computer it is connected to is not connected to AgentPier right now (asleep, off its network, or its bridge stopped). A call that was running was ended. Do not retry at once: call ${w.list} again in a while to see whether it is back, or tell the owner.`,
+  DEVICE_PHONE_DISCONNECTED: `This phone is not reachable: its computer is online but does not see the phone (unplugged, or wireless debugging dropped). Do not retry at once: call ${w.list} again in a while, or ask the owner to plug it in.`,
+  DEVICE_PHONE_UNAUTHORIZED:
+    "This phone has not allowed USB debugging for its computer. Ask the owner to unlock the phone and confirm the prompt; nothing works on it until then.",
+  DEVICE_BRIDGE_ADB_UNAVAILABLE:
+    "adb cannot run on the computer this phone is connected to, so the phone cannot be used now. Tell the owner.",
+  DEVICE_BRIDGE_OUTDATED:
+    "The computer this phone is connected to runs an outdated device bridge, so the phone cannot be used until the owner updates it. Tell the owner.",
+  DEVICE_BRIDGE_UNPAIRED:
+    "The computer this phone was connected to was unpaired, so the phone is no longer a device. Do not use it again.",
+});
+const phoneReasons = Object.fromEntries(
+  Object.keys(AUDIENCES).map((name) => [name, phoneAway(AUDIENCES[name])]),
+);
 const byAudience = Object.fromEntries(
   Object.entries(AUDIENCES).map(([name, words]) => [name, sentences(words)]),
 );
@@ -126,12 +145,17 @@ export const deviceCode = (code) =>
 export function deviceToolMessage(error, audience = "session") {
   const code = error?.code;
   const texts = Object.hasOwn(byAudience, audience) ? byAudience[audience] : messages;
+  const away = Object.hasOwn(phoneReasons, audience)
+    ? phoneReasons[audience]
+    : phoneReasons.session;
   const known =
     code === "DEVICE_HELD" && error.note === false
       ? HELD_WITHOUT_NOTE
-      : Object.hasOwn(texts, code)
-        ? texts[code]
-        : null;
+      : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
+        ? away[error.reason]
+        : Object.hasOwn(texts, code)
+          ? texts[code]
+          : null;
   const base =
     known ?? `The device call was refused (${deviceCode(code) ? code : "UNKNOWN"}).`;
   const extra = [

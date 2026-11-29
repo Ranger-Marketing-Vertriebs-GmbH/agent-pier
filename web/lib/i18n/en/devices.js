@@ -167,6 +167,20 @@ export const devicesCopy = {
     invalid: "Enter 1 to 20 devices in total and 1 to 5 running at once.",
     save: "Save limits",
   },
+  // Why a device bridge cannot serve phones (its hello's `capabilities.android.problem`,
+  // client/adb-tools.js); `version` is the pinned platform-tools version.
+  adbProblems: {
+    ADB_TERMS_NOT_ACCEPTED: (version) =>
+      `This computer has no adb of the version AgentPier uses, and Google's terms for its platform tools were not accepted at pairing. Pair again with --accept-android-terms, or install platform-tools ${version}.`,
+    ADB_PLATFORM_UNSUPPORTED: (version) =>
+      `Google offers no pinned platform tools for this computer. Install platform-tools ${version} there, so that adb is on its PATH.`,
+    ADB_VERSION_MISMATCH: (version) =>
+      `The adb on this computer is not of the version AgentPier uses, and none can be downloaded for it. Install platform-tools ${version} there.`,
+    ADB_DOWNLOAD_FAILED:
+      "The bridge could not download Google's platform tools. It tries again at its next start.",
+    ADB_SERVER_FAILED:
+      "The bridge's own adb server did not start. Another program may use its port (47680); restart the bridge.",
+  },
   codes: {
     DEVICE_NOT_FOUND: "This device no longer exists.",
     DEVICE_NAME_INVALID: "Enter a name of 1 to 40 characters.",
@@ -185,6 +199,18 @@ export const devicesCopy = {
       "This AgentPier has no device bridge build to offer. Build AgentPier again, then try once more.",
     DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
       "This computer runs a development build of the bridge, which does not update itself.",
+    DEVICE_BRIDGE_OUTDATED:
+      "The computer runs an old version of the device bridge that this AgentPier no longer works with. Update the bridge on that computer.",
+    DEVICE_BRIDGE_ADB_UNAVAILABLE:
+      "adb cannot run on the computer this phone is connected to. That computer's entry says why.",
+    DEVICE_PHONE_UNAUTHORIZED:
+      "The phone has not allowed USB debugging for this computer yet. Unlock the phone and confirm the prompt.",
+    DEVICE_PHONE_DISCONNECTED:
+      "The computer does not see this phone right now. Check the cable, or the phone's wireless debugging.",
+    DEVICE_BRIDGE_PHONE_NOT_FOUND:
+      "The computer does not see this phone right now, or the phone has not allowed USB debugging yet. Plug it in, confirm the prompt on the phone, then try again.",
+    DEVICE_BRIDGE_KIT_FAILED:
+      "AgentPier could not download scrcpy's server for phones, so phones show pictures instead of video and take plain letters only. It tries again at the next pairing or restart.",
     DEVICE_BRIDGE_PHONE_ADDED: "This phone is already added as a device.",
     DEVICE_BRIDGE_UNPAIRED:
       "The computer this phone was connected to was unpaired, so the phone is no longer a device here.",

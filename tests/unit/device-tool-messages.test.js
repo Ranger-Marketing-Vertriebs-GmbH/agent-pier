@@ -140,3 +140,30 @@ test("a phone's refusals say what a phone cannot do", () => {
     /wake it with agentpier_device \(action key\)/,
   );
 });
+
+test("a phone that is away says whether its computer or the phone itself is gone", () => {
+  const offline = deviceToolMessage({
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICE_BRIDGE_OFFLINE",
+  });
+  assert.match(offline, /the computer it is connected to is not connected to AgentPier/);
+  assert.match(offline, /Reason: DEVICE_BRIDGE_OFFLINE\.$/);
+  const unplugged = deviceToolMessage(
+    { code: "DEVICE_UNAVAILABLE", reason: "DEVICE_PHONE_DISCONNECTED" },
+    "agent",
+  );
+  assert.match(unplugged, /its computer is online but does not see the phone/);
+  assert.match(unplugged, /agentpier_device \(action list\)/);
+  for (const reason of [
+    "DEVICE_PHONE_UNAUTHORIZED",
+    "DEVICE_BRIDGE_ADB_UNAVAILABLE",
+    "DEVICE_BRIDGE_OUTDATED",
+    "DEVICE_BRIDGE_UNPAIRED",
+  ])
+    assert.match(deviceToolMessage({ code: "DEVICE_UNAVAILABLE", reason }), /phone/);
+  // An emulator's reason keeps the host's sentence.
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_UNAVAILABLE", reason: "DEVICES_NOT_INSTALLED" }),
+    /not available on this host/,
+  );
+});

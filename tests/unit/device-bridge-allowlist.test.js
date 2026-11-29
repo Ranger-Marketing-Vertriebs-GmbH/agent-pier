@@ -27,6 +27,11 @@ test("shell, exec-out, a push of a blob and an install of a blob are allowed", (
     at: 2,
   });
   assert.equal(checkArgs(["install", `blob:${sha}`]).blob.name, sha);
+  // A name of the caller's own, spaces and umlauts included.
+  assert.equal(
+    checkArgs(["push", `blob:${sha}:my notes ü.txt`, "/sdcard/"]).blob.name,
+    "my notes ü.txt",
+  );
 });
 
 test("pull, forward, reverse, root, disable-verity, emu and a push from a path of the bridge computer are refused", () => {
@@ -40,6 +45,8 @@ test("pull, forward, reverse, root, disable-verity, emu and a push from a path o
     ["push", "/etc/passwd", "/sdcard/"],
     ["push", `blob:${sha}`, "relative/path"],
     ["push", `blob:${sha}:../../x`, "/sdcard/"],
+    ["push", `blob:${sha}:..`, "/sdcard/"],
+    ["push", `blob:${sha}:a\nb`, "/sdcard/"],
     ["install", "/Users/ann/app.apk"],
     ["install", "-g", `blob:${sha}`],
     ["shell"],

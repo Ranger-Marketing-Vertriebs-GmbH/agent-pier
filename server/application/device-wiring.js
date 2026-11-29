@@ -14,6 +14,7 @@ import { DeviceLiveView } from "../features/devices/device-live-view.js";
 import { DeviceScrcpy } from "../features/devices/device-scrcpy.js";
 import { DeviceTyping } from "../features/devices/device-typing.js";
 import { DeviceService } from "../features/devices/device-service.js";
+import { BridgeSource } from "../features/devices/bridge-source.js";
 import { EmulatorSource } from "../features/devices/emulator-source.js";
 import {
   deviceInstallationChanged,
@@ -53,6 +54,7 @@ function auditDevice(audit, { action, device, caller }) {
     "device.reset": { action: "device.reset", resourceType: "device" },
     "device.deleted": { action: "device.deleted", resourceType: "device" },
     "device.forgotten": { action: "device.forgotten", resourceType: "device" },
+    "device.added": { action: "device.added", resourceType: "device" },
   }[action];
   if (!row) return;
   append(audit, {
@@ -148,6 +150,9 @@ export function createDevices(services) {
     sdk,
     ...source,
   });
+  // The phones of paired device bridges; the hub attaches itself later
+  // (device-bridge-wiring.js), and the phone kit brings their scrcpy server.
+  const bridge = new BridgeSource({ kit: () => services.deviceBridges?.kit ?? null });
   // A phone is granted for use only, whatever the owner's form asked.
   const isPhone = (id) => !!devices?.isPhone(id);
   const grants = new SessionDeviceGrants({ dataDir: config.dataDir, isPhone });
@@ -160,7 +165,7 @@ export function createDevices(services) {
   devices = new DeviceService({
     dataDir: config.dataDir,
     sdk,
-    sources: { emulator, ...extraSources },
+    sources: { emulator, bridge, ...extraSources },
     changed: () => devicesChanged(services.live),
     audit: (entry) => auditDevice(services.audit, entry),
     creatorExists: (creator) =>
@@ -244,6 +249,8 @@ export function connectDevices(services, { mount, whenListening }) {
   mount(sessionDevicesRoutes(services));
   mount(agentDevicesRoutes(services));
   whenListening.push(() => startDevices(services));
+  // scrcpy's server for phones, while a bridge is paired (phone-kit.js).
+  whenListening.push(() => services.deviceBridges?.ensureKit());
 }
 
 /**

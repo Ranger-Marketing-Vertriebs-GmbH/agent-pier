@@ -22,15 +22,20 @@ import { deviceError } from "./device-source.js";
  * bridge refuses is DEVICE_ADB_FAILED with the bridge's code as `detail`.
  */
 const stderrBytes = 65536;
-const NAME = /^[\w.-]{1,100}$/;
+// A name the bridge accepts (client/adb-channels.js plainName).
+const plainName = (name) =>
+  Buffer.byteLength(name) <= 255 &&
+  !/[/\u0000-\u001f\u007f]/.test(name) &&
+  !/^\.\.?$/.test(name);
 
 /** The error a failed channel or request of the link stands for. */
 export function linkFailure(error) {
   if (error?.code === "DEVICE_UNAVAILABLE") return error;
   if (error?.code === "DEVICE_PHONE_DISCONNECTED")
     return deviceError("DEVICE_UNAVAILABLE", { reason: "DEVICE_PHONE_DISCONNECTED" });
-  if (error?.code === "DEVICE_BRIDGE_TIMEOUT") return deviceError("DEVICE_ADB_TIMEOUT");
-  if (error?.code === "DEVICE_ADB_TIMEOUT") return deviceError("DEVICE_ADB_TIMEOUT");
+  // The link's own wait for an answer (the bridge's DEVICE_BRIDGE_TIMEOUT), or adb's.
+  if (typeof error?.code === "string" && error.code.endsWith("_TIMEOUT"))
+    return deviceError("DEVICE_ADB_TIMEOUT");
   const detail =
     typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code)
       ? [error.code, error.detail].filter(Boolean).join(": ")
@@ -64,9 +69,7 @@ export class BridgeAdb {
   // The name a blob keeps on the bridge: the file's own when it is plain.
   #blobArg(sha256, file) {
     const name = path.basename(file);
-    return NAME.test(name) && !/^\.+$/.test(name)
-      ? `blob:${sha256}:${name}`
-      : `blob:${sha256}`;
+    return name && plainName(name) ? `blob:${sha256}:${name}` : `blob:${sha256}`;
   }
 
   // Makes sure the bridge has the bytes of host file `file`; resolves their hash.
