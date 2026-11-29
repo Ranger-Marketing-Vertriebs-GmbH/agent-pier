@@ -407,9 +407,15 @@ test("a newly pinned Node is fetched, verified and swapped, the bridge restarts 
     new RegExp(`with Node ${NODE_B.replaceAll(".", "\\.")}; restarting`),
   );
   assert.equal(b.view().update.state, "current");
-  await until(() => readJson(b.place.home.update)?.state === "ok", LONG);
-  // Passed: the old Node is gone, and no download or temp folder is left.
-  assert.equal(fs.existsSync(`${b.place.home.node}.old`), false);
+  // Passed: the state says ok and the old Node goes right after it (two steps, so
+  // a loaded runner may see the first without the second).
+  await until(
+    () =>
+      readJson(b.place.home.update)?.state === "ok" &&
+      !fs.existsSync(`${b.place.home.node}.old`),
+    LONG,
+  );
+  // No download or temp folder is left.
   assert.deepEqual(fs.readdirSync(path.dirname(b.place.home.node)), ["node"]);
   assert.deepEqual(fs.readdirSync(b.place.home.install).sort(), [
     "agentpier-device-bridge.mjs",
