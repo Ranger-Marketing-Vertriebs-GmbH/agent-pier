@@ -69,7 +69,11 @@ export class BlobCache {
     const hash = createHash("sha256");
     let received = 0;
     try {
-      for await (const chunk of readable) {
+      // Not destroyed at the end: Node 26 destroys what a `for await` read to its
+      // end, and a channel's stream that is destroyed closes the channel without
+      // a code, ahead of the upload's answer.
+      const chunks = readable.iterator?.({ destroyOnReturn: false }) ?? readable;
+      for await (const chunk of chunks) {
         received += chunk.length;
         if (received > size) throw bridgeError("DEVICE_BRIDGE_BLOB_INVALID");
         hash.update(chunk);
