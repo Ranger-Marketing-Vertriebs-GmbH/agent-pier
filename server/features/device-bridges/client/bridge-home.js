@@ -114,7 +114,7 @@ export const writeConfig = (home, value, options) =>
   writeJson(home.config, value, options);
 
 /** Whether process `pid` lives (and may be signalled by us). */
-function alive(pid) {
+export function alive(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
@@ -133,6 +133,29 @@ export function readState(home) {
 
 export function writeState(home, value) {
   writeJson(home.state, { ...value, pid: process.pid });
+}
+
+/** Notes that this process's bridge ended, so no later start takes it for running. */
+export function clearState(home) {
+  writeJson(home.state, { online: false });
+}
+
+/** The pid of another live bridge process of this home, or null. */
+export function runningCopy(home) {
+  const pid = readJson(home.state)?.pid;
+  return pid !== process.pid && alive(pid) ? pid : null;
+}
+
+/**
+ * Keeps the macOS log (launchd's stdout and stderr) small: one over `limit` bytes
+ * becomes `<log>.1` at a start. The run that rotates it still writes to the old file,
+ * which launchd opened; the next start writes a fresh one.
+ */
+export function rotateLog(home, limit = 5 * 1024 * 1024) {
+  if (!home.log) return;
+  try {
+    if (fs.statSync(home.log).size > limit) fs.renameSync(home.log, `${home.log}.1`);
+  } catch {}
 }
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
