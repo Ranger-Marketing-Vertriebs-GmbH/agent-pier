@@ -7,7 +7,7 @@ import { autostart } from "./autostart.js";
 import * as api from "./bridge-api.js";
 import { runLink } from "./bridge-link.js";
 import { probationMs, updateHandlers } from "./bridge-updater.js";
-import { serveUpdateRequests, updateCommand } from "./update-command.js";
+import { isBridgeProcess, serveUpdateRequests, updateCommand } from "./update-command.js";
 import {
   BRIDGE_COMMAND,
   bridgeHome,
@@ -315,8 +315,10 @@ async function start(c) {
     return EXIT.failed;
   }
   // Two copies of one pairing would replace each other's link over and over.
+  // A pid in state.json may belong to another program by now (a power loss left
+  // it there and the system reused it): only a `start` of this bundle holds back.
   const other = runningCopy(c.home);
-  if (other) {
+  if (other && (c.isBridgeProcess ?? isBridgeProcess)(other, c.self)) {
     c.err(
       `The bridge already runs (process ${other}). Stop it first, or see: ${BRIDGE_COMMAND} status\n`,
     );

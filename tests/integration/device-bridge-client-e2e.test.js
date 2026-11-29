@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import dns from "node:dns/promises";
 import fs from "node:fs";
+import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
 import { buildDeviceBridge } from "../helpers/device-bridge-build.js";
 import { until } from "../helpers/live-hub-subscriber.js";
@@ -42,6 +43,12 @@ async function pairConnectUnpair(t, f, place, command, url) {
   assert.equal(hello.node, process.versions.node);
   assert.equal(hello.autoUpdate, true);
   assert.equal(hello.hash, served);
+  // A second start of the same home sees the running bridge (by its command line).
+  // The bundle itself, not the launcher, which would retry the refusal.
+  const bundle = path.join(place.home.install, "agentpier-device-bridge.mjs");
+  const second = await run(t, process.execPath, [bundle, "start"], place.env).done;
+  assert.equal(second.code, 1, second.stdout + second.stderr);
+  assert.match(second.stderr, /The bridge already runs \(process \d+\)/);
   const status = await run(t, place.home.bin, ["status", "--json"], place.env).done;
   assert.equal(status.code, 0, status.stderr);
   assert.deepEqual(
