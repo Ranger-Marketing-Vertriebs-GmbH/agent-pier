@@ -404,7 +404,16 @@ export class DeviceRegistry {
    */
   ownerInput(id) {
     const runtime = this.runtimes.get(id);
+    if (runtime) runtime.ownerInputAt = this.now();
     if (runtime?.state === "running") runtime.lastUse = this.now();
+  }
+  /**
+   * When the owner last gave input to device `id` (over its video or as a call of
+   * theirs), or 0: what a tool remembered of a phone's lock screen before that is
+   * stale (phone-lock.js).
+   */
+  ownerInputAt(id) {
+    return this.runtimes.get(id)?.ownerInputAt ?? 0;
   }
   /**
    * Whether an adb call on device `id` would run at once: it runs, has no reset or

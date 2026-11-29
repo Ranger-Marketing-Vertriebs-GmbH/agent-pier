@@ -211,6 +211,8 @@ export const devicesCopy = {
       "The computer does not see this phone right now, or the phone has not allowed USB debugging yet. Plug it in, confirm the prompt on the phone, then try again.",
     DEVICE_BRIDGE_KIT_FAILED:
       "AgentPier could not download scrcpy's server for phones, so phones show pictures instead of video and take plain letters only. It tries again at the next pairing or restart.",
+    DEVICE_LOCKED:
+      "The phone is locked, so nothing was tapped, swiped or typed. Unlock it, then try again.",
     DEVICE_BRIDGE_PHONE_ADDED: "This phone is already added as a device.",
     DEVICE_BRIDGE_UNPAIRED:
       "The computer this phone was connected to was unpaired, so the phone is no longer a device here.",

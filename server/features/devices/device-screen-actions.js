@@ -11,6 +11,7 @@ import {
   tapCommand,
 } from "./device-input.js";
 import { refusal } from "./device-registry.js";
+import { refuseWhenLocked } from "./phone-lock.js";
 import { typingRoute } from "./device-typing.js";
 import { OVERVIEW_WAITS } from "./overview-helper.js";
 import { overviewOf } from "./ui-overview.js";
@@ -165,7 +166,8 @@ export const screenActions = {
     return { ...result, ...(read.settled === false && { settled: false }) };
   },
   async tap(input, call) {
-    const { id } = call.device(input.device);
+    const device = call.device(input.device);
+    const { id } = device;
     const byElement = input.element !== undefined;
     if (byElement === (input.x !== undefined || input.y !== undefined))
       throw invalid("element or x and y");
@@ -176,11 +178,14 @@ export const screenActions = {
     const at = byElement
       ? call.actions.target(call.caller, id, input.element)
       : point(input.x, input.y);
+    // A locked phone gets nothing: the tap would land on its lock screen.
+    await refuseWhenLocked(call, device);
     await command(call, id, input.longPress ? longPressCommand(at) : tapCommand(at));
     return { ...(input.longPress ? { longPressed: at } : { tapped: at }) };
   },
   async swipe(input, call) {
-    const { id } = call.device(input.device);
+    const device = call.device(input.device);
+    const { id } = device;
     const coordinates = ["x1", "y1", "x2", "y2"].map((name) => input[name]);
     const given = coordinates.filter((value) => value !== undefined).length;
     if ((input.scroll !== undefined) === given > 0 || (given && given < 4))
@@ -192,6 +197,7 @@ export const screenActions = {
     const [from, to] = given
       ? [point(input.x1, input.y1), point(input.x2, input.y2)]
       : scrollPoints(input.scroll, await screenSize(call, id));
+    await refuseWhenLocked(call, device);
     await command(call, id, swipeCommand(from, to, ms), { timeoutMs: 15000 });
     return { swiped: { from, to } };
   },
@@ -202,10 +208,11 @@ export const screenActions = {
     return { pressed: input.key, count };
   },
   async type(input, call) {
-    const { id } = call.device(input.device);
+    const device = call.device(input.device);
     // The text is checked before a stopped device is booted for it.
     typingRoute(input.text);
-    return call.type(id, input.text);
+    await refuseWhenLocked(call, device);
+    return call.type(device.id, input.text);
   },
   // Nothing happens on the device: the request shows in the owner's views until
   // they take the device over, and the caller hears of the hand-back

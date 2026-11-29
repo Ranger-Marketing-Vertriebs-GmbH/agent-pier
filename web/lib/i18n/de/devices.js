@@ -214,6 +214,8 @@ export const devicesCopy = {
       "Der Computer sieht dieses Telefon gerade nicht, oder das Telefon hat USB-Debugging noch nicht erlaubt. Schließe es an, bestätige die Abfrage auf dem Telefon und versuche es dann noch einmal.",
     DEVICE_BRIDGE_KIT_FAILED:
       "AgentPier konnte den scrcpy-Server für Telefone nicht herunterladen. Telefone zeigen deshalb Bilder statt Video und nehmen nur einfache Buchstaben an. AgentPier versucht es beim nächsten Koppeln oder Neustart wieder.",
+    DEVICE_LOCKED:
+      "Das Telefon ist gesperrt, deshalb wurde nichts getippt, gewischt oder eingegeben. Entsperre es und versuche es dann noch einmal.",
     DEVICE_BRIDGE_PHONE_ADDED: "Dieses Telefon ist schon als Gerät hinzugefügt.",
     DEVICE_BRIDGE_UNPAIRED:
       "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",

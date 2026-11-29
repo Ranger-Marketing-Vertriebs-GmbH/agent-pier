@@ -120,6 +120,8 @@ export class DeviceActions {
     }
     // "<kind>:<caller id>:<device id>" -> the targets of that caller's last overview.
     this.overviews = new Map();
+    // Device id -> whether its phone was locked a moment ago (phone-lock.js).
+    this.locks = new Map();
     // The devices whose screen was read at rest since they started and since the
     // last action that loads a screen.
     this.rested = new Set();

@@ -31,6 +31,7 @@ export const slots = Object.freeze(["starting", "running", "stopping"]);
  * - `diskBytes`: its size as last measured, or null
  * - `presence`: `{ online, reason }` as the source of a device it does not start (a
  *   phone) last reported it, or null
+ * - `ownerInputAt`: when the owner last gave input to it, or 0
  */
 export function newRuntime(record) {
   return {
@@ -48,6 +49,7 @@ export function newRuntime(record) {
     pending: 0,
     diskBytes: null,
     presence: null,
+    ownerInputAt: 0,
   };
 }
 
