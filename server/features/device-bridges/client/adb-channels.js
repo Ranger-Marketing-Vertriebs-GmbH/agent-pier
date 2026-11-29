@@ -19,6 +19,8 @@ import { BLOB_MAX_BYTES } from "./blob-cache.js";
  *   stream 0 both ways.
  * - `upload { sha256, size }`: the bytes of a file on stream 2 into the blob cache
  *   (blob-cache.js), answered `exit { code: 0 }` once they match.
+ *   At most two run at once (DEVICE_BRIDGE_BUSY), and never more bytes at once
+ *   than the cache holds (DEVICE_BRIDGE_BLOB_TOO_LARGE).
  * - The request `blob.has { sha256 }` answers `{ has }`.
  *
  * What a command may be (`checkArgs`), so AgentPier cannot make the bridge read or
@@ -42,6 +44,8 @@ export const plainName = (name) =>
 const MAX_ARGS = 64;
 const MAX_ARG_BYTES = 32_768;
 const KILL_MS = 1000;
+// Uploads at once per bridge; AgentPier sends at most this many (bridge-adb.js).
+export const MAX_UPLOADS = 2;
 const BUFFERED_BYTES = 1 << 20;
 
 const refused = () => bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
@@ -100,6 +104,11 @@ export function adbChannels({
   log = () => {},
 }) {
   const temp = path.join(cache.dir, "..", "run");
+  // Staging folders an earlier run left (it ended during a command).
+  fs.rmSync(temp, { recursive: true, force: true });
+  // Uploads under way, and the bytes they announced.
+  let uploads = 0;
+  let inFlight = 0;
   const ready = (serial) => {
     if (typeof serial !== "string" || tracker.stateOf(serial) !== "device")
       throw bridgeError("DEVICE_PHONE_DISCONNECTED");
@@ -219,17 +228,28 @@ export function adbChannels({
       size > BLOB_MAX_BYTES
     )
       throw bridgeError("DEVICE_BRIDGE_BLOB_INVALID");
+    if (uploads >= MAX_UPLOADS) throw bridgeError("DEVICE_BRIDGE_BUSY");
+    if (inFlight + size > cache.capBytes)
+      throw bridgeError("DEVICE_BRIDGE_BLOB_TOO_LARGE");
+    uploads++;
+    inFlight += size;
     const input = channel.stream(2);
     quiet(input);
-    cache.write(sha256, size, input).then(
-      () => channel.exitWith({ code: 0 }).catch(() => {}),
-      (error) =>
-        channel.close(
-          error?.code?.startsWith?.("DEVICE_BRIDGE_")
-            ? error.code
-            : "DEVICE_BRIDGE_BLOB_INVALID",
-        ),
-    );
+    cache
+      .write(sha256, size, input)
+      .then(
+        () => channel.exitWith({ code: 0 }).catch(() => {}),
+        (error) =>
+          channel.close(
+            error?.code?.startsWith?.("DEVICE_BRIDGE_")
+              ? error.code
+              : "DEVICE_BRIDGE_BLOB_INVALID",
+          ),
+      )
+      .finally(() => {
+        uploads--;
+        inFlight -= size;
+      });
   }
 
   return {
