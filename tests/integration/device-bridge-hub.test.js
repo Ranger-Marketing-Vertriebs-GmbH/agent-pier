@@ -38,7 +38,7 @@ const hello = (extra = {}) => ({
 
 // A real HTTP server with the bridge WebSocket, a store with two paired bridges and
 // a hub whose ping and hello timers move only with `clock.advance`.
-async function hubFixture(t, { helloMs } = {}) {
+async function hubFixture(t, { helloMs, network } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-hub-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const writes = [];
@@ -63,7 +63,11 @@ async function hubFixture(t, { helloMs } = {}) {
     ...(helloMs ? { helloMs } : {}),
     log: (line) => logs.push(line),
   });
-  const config = { port: 0, network: { enabled: false } };
+  const config = {
+    port: 0,
+    network: { enabled: !!network },
+    networkHosts: new Set(network ?? []),
+  };
   const server = http.createServer((_req, res) => res.writeHead(404).end());
   const wss = attachBridgeWebSocket(server, {
     bridges: () => ({ store, hub }),
@@ -359,4 +363,25 @@ test("the end of a link notes the last contact although a write was made just be
   client.ws.terminate();
   await until(() => !hub.online(one.id));
   assert.ok(store.get(one.id).lastSeenAt > first);
+});
+
+test("a plain ws:// link over a configured network host is accepted with that origin", async (t) => {
+  const { hub, connect, config, one } = await hubFixture(t, { network: [] });
+  const host = `bridge-host.lan:${config.port}`;
+  config.networkHosts.add(host);
+  const client = connect(token(1), {
+    headers: { authorization: `Bearer ${token(1)}`, host },
+  });
+  await client.opened;
+  client.send(hello());
+  await client.next("welcome");
+  assert.equal(hub.connection(one.id).origin, `http://${host}`);
+  // A host the network mode does not list is refused.
+  const stray = connect(token(1), {
+    headers: {
+      authorization: `Bearer ${token(1)}`,
+      host: `elsewhere.lan:${config.port}`,
+    },
+  });
+  await assert.rejects(stray.opened, { status: 403, body: "DEVICE_BRIDGE_FORBIDDEN" });
 });

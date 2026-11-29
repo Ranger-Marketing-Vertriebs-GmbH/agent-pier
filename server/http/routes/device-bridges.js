@@ -10,9 +10,9 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *
  * - `GET /devices/bridges` answers `{ bridges, codes }`.
  * - `POST /devices/bridges/pairing` makes a pairing code and answers `201 { id, code,
- *   expiresAt, url, command }`: `url` is the AgentPier address the bridge reaches
- *   on the branch the owner's own request came in on, `command` the one-step
- *   install. The code is in this answer only.
+ *   expiresAt, url, command, addresses }`: `addresses` lists every address a bridge
+ *   could use now with its one-step install (pairingAddresses), `url` and `command`
+ *   are the one to offer first. The code is in this answer only.
  * - `PATCH /devices/bridges/:id` renames a bridge (`{ name }`) and answers its view.
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
  *   phones are forgotten; `204`.
@@ -23,8 +23,40 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
 const record = (value) =>
   !!value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
-export function installCommand(url, code) {
-  return `curl -fsSL ${url}/bridge/install.sh | sh -s -- --pair ${code}`;
+/** The one-step install; plain http over the network needs the client's consent. */
+export function installCommand(url, code, { plainHttp = false } = {}) {
+  const consent = plainHttp ? " --accept-plain-http" : "";
+  return `curl -fsSL ${url}/bridge/install.sh | sh -s -- --pair ${code}${consent}`;
+}
+
+/**
+ * Every AgentPier address a bridge computer could use right now, as
+ * `{ url, via, command }`: the Tailscale Serve origin when one is configured, each
+ * network host while network mode is on (plain http), and the loopback address
+ * last. `url` and `command` are the one to offer first: the branch the owner's own
+ * request came in on (`branch`, req.trustBranch) unless that is loopback, else the
+ * first address another computer can reach, else loopback.
+ */
+export function pairingAddresses(branch, req, config, code) {
+  const entry = (url, via) => ({
+    url,
+    via,
+    command: installCommand(url, code, { plainHttp: via === "network" }),
+  });
+  const addresses = [];
+  if (config.remoteUrl)
+    addresses.push(entry(bridgeOrigin("tailscale", req, config), "tailscale"));
+  if (config.network?.enabled)
+    for (const host of config.networkHosts ?? [])
+      addresses.push(entry(`http://${host}`, "network"));
+  addresses.push(entry(bridgeOrigin("local", req, config), "local"));
+  const own = branch === "local" ? null : bridgeOrigin(branch, req, config);
+  const first =
+    addresses.find((address) => address.url === own) ??
+    (own ? entry(own, branch) : null) ??
+    addresses.find((address) => address.via !== "local") ??
+    addresses.at(-1);
+  return { url: first.url, command: first.command, addresses };
 }
 
 export function deviceBridgesRoutes(services) {
@@ -34,9 +66,11 @@ export function deviceBridgesRoutes(services) {
   router.post(
     "/devices/bridges/pairing",
     answering((req, res) => {
-      const url = bridgeOrigin(req.trustBranch, req, services.effectiveConfig());
+      const config = services.effectiveConfig();
       const made = bridges().pairing.createCode();
-      res.status(201).json({ ...made, url, command: installCommand(url, made.code) });
+      res
+        .status(201)
+        .json({ ...made, ...pairingAddresses(req.trustBranch, req, config, made.code) });
     }),
   );
   router.patch(
