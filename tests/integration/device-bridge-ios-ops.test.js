@@ -6,7 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { BlobCache } from "../../server/features/device-bridges/client/blob-cache.js";
-import { bridgeHome } from "../../server/features/device-bridges/client/bridge-home.js";
+import {
+  bridgeHome,
+  writeConfig,
+} from "../../server/features/device-bridges/client/bridge-home.js";
 import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
 import { collect, muxPair } from "../helpers/device-bridge-link.js";
 import { zip } from "../helpers/fake-android-sdk.js";
@@ -19,7 +22,7 @@ import { until } from "../helpers/live-hub-subscriber.js";
 const timeout = 60_000;
 const APP = "com.example.Demo";
 
-async function bridgeMac(t, { simulators = [], booted = true } = {}) {
+async function bridgeMac(t, { simulators = [], booted = true, apps = true } = {}) {
   const fake = fakeXcode(t);
   const found = fake.simulator({
     name: "Owner's iPhone",
@@ -30,6 +33,8 @@ async function bridgeMac(t, { simulators = [], booted = true } = {}) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { PATH: process.env.PATH, HOME: dir, ...fake.env };
   const home = bridgeHome({ AGENTPIER_DEVICE_BRIDGE_HOME: path.join(dir, "own") });
+  // The owner's consent on the Mac to install and launch apps.
+  writeConfig(home, { url: "http://127.0.0.1:1", name: "Mac", simulatorApps: apps });
   const logs = [];
   const ios = await startIos({
     home,
@@ -75,7 +80,22 @@ async function bridgeMac(t, { simulators = [], booted = true } = {}) {
       return [];
     }
   };
-  return { fake, ios, found, server, lists, ask, channel, blob, created, home, logs };
+  const consent = (value) =>
+    writeConfig(home, { url: "http://127.0.0.1:1", name: "Mac", simulatorApps: value });
+  return {
+    fake,
+    ios,
+    found,
+    server,
+    lists,
+    ask,
+    channel,
+    blob,
+    created,
+    home,
+    logs,
+    consent,
+  };
 }
 
 const codeOf = (code) => (error) => error?.code === code;
@@ -591,5 +611,41 @@ test(
         error.code === "DEVICE_BRIDGE_IOS_UNAVAILABLE" &&
         error.detail === "XCODE_MISSING",
     );
+  },
+);
+
+test(
+  "without the owner's consent on the Mac, apps are neither installed nor launched, and the capability says so",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t, { apps: false });
+    assert.equal(mac.ios.capabilities()["ios-simulator"].apps, false);
+    mac.fake.addApp(mac.found, { CFBundleIdentifier: APP, CFBundleExecutable: "Demo" });
+    mac.fake.addApp(mac.found, {
+      CFBundleIdentifier: "com.apple.mobilesafari",
+      CFBundleDisplayName: "Safari",
+      ApplicationType: "System",
+    });
+    const good = await mac.blob(await appZip(["iPhoneSimulator"]));
+    await assert.rejects(
+      mac.ask("ios.install", { udid: mac.found, blob: good }),
+      codeOf("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
+    );
+    await assert.rejects(
+      mac.ask("ios.launch", { udid: mac.found, bundleId: APP }),
+      codeOf("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
+    );
+    assert.ok(
+      !mac.fake.simctlCalls().some((args) => ["install", "launch"].includes(args[0])),
+    );
+    // A system app launches.
+    await mac.ask("ios.launch", { udid: mac.found, bundleId: "com.apple.mobilesafari" });
+    // The owner turns it on (agentpier-device-bridge ios apps on): it applies at once.
+    mac.consent(true);
+    assert.deepEqual(await mac.ask("ios.install", { udid: mac.found, blob: good }), {
+      bundleId: APP,
+    });
+    await mac.ask("ios.launch", { udid: mac.found, bundleId: APP });
+    assert.equal(mac.ios.capabilities()["ios-simulator"].apps, true);
   },
 );

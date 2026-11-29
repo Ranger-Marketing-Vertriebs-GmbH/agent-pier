@@ -29,6 +29,7 @@ const ios = {
     },
   ],
   wda: { version: "16.15.3", state: "absent" },
+  apps: true,
   problem: null,
 };
 const hello = (capabilities) => ({ t: "hello", protocol: 1, capabilities });
@@ -86,6 +87,7 @@ test("helloSummary drops malformed iOS entries, other families and unknown probl
           ...ios.deviceTypes,
         ],
         wda: { version: 7, state: "flying" },
+        apps: "yes",
         problem: "SOMETHING_NEW",
       },
     }),
@@ -97,6 +99,7 @@ test("helloSummary drops malformed iOS entries, other families and unknown probl
   );
   assert.deepEqual(summary.deviceTypes, ios.deviceTypes);
   assert.deepEqual(summary.wda, { version: null, state: "absent" });
+  assert.equal(summary.apps, false);
   assert.equal(summary.problem, null);
   // A problem AgentPier knows is kept.
   assert.equal(

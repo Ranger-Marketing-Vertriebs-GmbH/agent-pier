@@ -303,6 +303,12 @@ export function simulatorOps({
       return { apps };
     },
 
+    /** "user" or "system" for an app the simulator has, else null. */
+    async appType(udid, bundleId) {
+      const { apps } = await this.apps({ udid, all: true });
+      return apps.find((app) => app.bundleId === bundleId)?.type ?? null;
+    },
+
     async install({ udid, blob }) {
       if (!cache.has(blob)) throw bridgeError("DEVICE_BRIDGE_BLOB_MISSING");
       fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });

@@ -653,3 +653,35 @@ test("start merges the phones' and the simulators' capabilities and routes chann
     ["ios", "link-1"],
   ]);
 });
+
+test("ios apps on|off writes the simulator apps consent, and pair --allow-simulator-apps sets it", async (t) => {
+  const c = cli(t, { answers: claimed() });
+  assert.equal((await c.run(["ios", "apps", "on"])).code, 1, "not paired");
+  const paired = await c.run([
+    "pair",
+    "abcd-efgh",
+    "--url",
+    "https://ap.example",
+    "--no-autostart",
+    "--allow-simulator-apps",
+  ]);
+  assert.equal(paired.code, 0, paired.err);
+  assert.equal(readConfig(c.home).simulatorApps, true);
+  const off = await c.run(["ios", "apps", "off"]);
+  assert.equal(off.code, 0);
+  assert.equal(readConfig(c.home).simulatorApps, false);
+  assert.match(off.out, /no longer installs or launches apps/);
+  const on = await c.run(["ios", "apps", "on"]);
+  assert.equal(on.code, 0);
+  assert.equal(readConfig(c.home).simulatorApps, true);
+  assert.match(on.out, /run as your user on this Mac/);
+  assert.equal((await c.run(["ios", "apps", "maybe"])).code, 2);
+  assert.equal((await c.run(["ios", "nothing"])).code, 2);
+  // A pairing again with the same AgentPier keeps the consent.
+  assert.equal(
+    (await c.run(["pair", "abcd-efgh", "--url", "https://ap.example", "--no-autostart"]))
+      .code,
+    0,
+  );
+  assert.equal(readConfig(c.home).simulatorApps, true);
+});

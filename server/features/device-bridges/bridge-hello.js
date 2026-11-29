@@ -8,7 +8,8 @@
  * - `"ios-simulator": { xcode: { version, build } | null, runtimes: [{ id, name,
  *   version }], deviceTypes: [{ id, name, family }], wda: { version, state },
  *   problem }` (client/ios/ios.js), only from a Mac. At most 8 runtimes and 40
- *   device types, iPhone and iPad only; what is over a bound or malformed is
+ *   device types, iPhone and iPad only; `apps`: the owner allowed on the Mac that
+ *   apps are installed and launched (client/ios/ios.js); what is over a bound or malformed is
  *   dropped. `wda.state` is absent, downloading, building, ready or failed. A
  *   problem AgentPier does not know is kept as null.
  * A capability the bridge does not report is null.
@@ -89,6 +90,8 @@ function iosSummary(ios) {
       version: short(wda.version, 20),
       state: WDA_STATES.includes(wda.state) ? wda.state : "absent",
     },
+    // The owner allowed on the Mac that apps are installed and launched.
+    apps: ios.apps === true,
     problem: IOS_PROBLEMS.includes(ios.problem) ? ios.problem : null,
   };
 }

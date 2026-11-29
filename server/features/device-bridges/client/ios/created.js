@@ -12,6 +12,12 @@ import { randomBytes } from "node:crypto";
  * before the create is answered, so a bridge that ends in between still knows the
  * simulator is its own. Unpairing keeps the simulators and this list: deleting
  * cannot be undone, and the owner deletes them in Xcode if they want to.
+ *
+ * The file is read once, at the start; afterwards the list in memory is the record,
+ * so what another program of the owner's user (a simulator app) writes to the file
+ * while the bridge runs counts for nothing and is overwritten at the next change.
+ * Such a program could still edit it while the bridge is stopped: that residual
+ * risk is why apps need the owner's consent on the Mac (ios.js).
  */
 export const iosHome = (home) => path.join(path.dirname(home.config), "ios");
 

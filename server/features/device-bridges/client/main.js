@@ -43,7 +43,7 @@ export const EXIT = Object.freeze({
 const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
 
   pair <CODE> [--name NAME] [--url URL] [--accept-plain-http]
-       [--accept-android-terms] [--no-autostart] [--yes]
+       [--accept-android-terms] [--allow-simulator-apps] [--no-autostart] [--yes]
                        Pair this computer with AgentPier (Devices › Computers)
   start                Connect and serve until stopped
   status [--json]      Show the pairing, the connection and autostart
@@ -56,6 +56,9 @@ const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
   adb pair <host:port> <code> | connect <host:port> | disconnect | devices
                        Pair or connect a phone for wireless debugging with the
                        bridge's own adb, or list its phones
+  ios apps on|off      Let AgentPier install and launch apps on this Mac's
+                       iOS Simulators, or not (off by default: an app runs as
+                       your user on this Mac)
   unpair               Unpair this computer
   version              Show this build
 `;
@@ -66,6 +69,7 @@ const OPTIONS = {
     url: { type: "string" },
     "accept-plain-http": { type: "boolean" },
     "accept-android-terms": { type: "boolean" },
+    "allow-simulator-apps": { type: "boolean" },
     "no-autostart": { type: "boolean" },
     yes: { type: "boolean", short: "y" },
   },
@@ -241,6 +245,9 @@ async function pair(c, positionals, flags) {
     ...(flags["accept-android-terms"] || (same && previous.androidTerms)
       ? { androidTerms: true }
       : {}),
+    ...(flags["allow-simulator-apps"] || (same && previous.simulatorApps === true)
+      ? { simulatorApps: true }
+      : {}),
   });
   if (plain)
     c.err(
@@ -409,6 +416,25 @@ async function unpairCommand(c) {
   return EXIT.ok;
 }
 
+// `ios apps on|off`: the owner's consent on this Mac (client/ios/ios.js
+// simulatorAppsAllowed); a running bridge reads it at every use.
+function ios(c, positionals) {
+  if (positionals[0] !== "apps") throw new Usage("Say: ios apps on|off");
+  const wanted = onOff(positionals.slice(1));
+  const config = readConfig(c.home);
+  if (!config) {
+    c.err(`${NOT_PAIRED}\n`);
+    return EXIT.failed;
+  }
+  writeConfig(c.home, { ...config, simulatorApps: wanted });
+  c.out(
+    wanted
+      ? "AgentPier may install and launch apps on this Mac's iOS Simulators. They run as your user on this Mac.\n"
+      : "AgentPier no longer installs or launches apps on this Mac's iOS Simulators (system apps still open).\n",
+  );
+  return EXIT.ok;
+}
+
 function version(c) {
   const hash = ownHash(c);
   const url = servedBy(c.bakedUrl);
@@ -428,6 +454,7 @@ function adb(c, positionals) {
 
 const COMMANDS = {
   adb,
+  ios,
   pair,
   start,
   status,

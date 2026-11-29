@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { bridgeError } from "../../protocol/frames.js";
 import { BlobCache } from "../blob-cache.js";
+import { readConfig } from "../bridge-home.js";
 import { CreatedSimulators, iosHome } from "./created.js";
 import { REQUESTS, iosChannels } from "./ios-channels.js";
 import { runTool, simctl as makeSimctl, simulatorSet } from "./simctl.js";
@@ -31,6 +32,19 @@ import { xcodeStatus } from "./xcode.js";
  * - Unpairing keeps the simulators this bridge created (created.js).
  * - `stop()` and `stopNow()` end the tracker and what still runs.
  */
+/**
+ * Whether the owner allowed on this Mac that apps are installed on its simulators
+ * and launched (config `simulatorApps`: `agentpier-device-bridge ios apps on`, or
+ * `pair --allow-simulator-apps`). A simulator app runs as the owner's user on the
+ * Mac, so the consent lives here and not in AgentPier, which the bridge does not
+ * trust with it. Off unless the owner said so (SIMULATOR_APPS_DEFAULT).
+ */
+export const SIMULATOR_APPS_DEFAULT = false;
+export const simulatorAppsAllowed = (config) =>
+  typeof config?.simulatorApps === "boolean"
+    ? config.simulatorApps
+    : SIMULATOR_APPS_DEFAULT;
+
 export async function startIos({
   home,
   env = process.env,
@@ -71,11 +85,20 @@ export async function startIos({
             runtimes: status.runtimes,
             deviceTypes: status.deviceTypes,
             wda: { version: null, state: "absent" },
+            apps: appsAllowed(),
             problem: status.problem,
           },
         }
       : {};
 
+  // Read at every use: `ios apps on|off` applies to a running bridge at once.
+  function appsAllowed() {
+    try {
+      return simulatorAppsAllowed(readConfig(home));
+    } catch {
+      return SIMULATOR_APPS_DEFAULT;
+    }
+  }
   let link = null;
   let parts = null;
   const send = (list) => {
@@ -111,7 +134,12 @@ export async function startIos({
         ...(spawn && { spawn }),
         log,
       });
-      parts = { tracker, ops, created, ...iosChannels({ ops, tracker, created }) };
+      parts = {
+        tracker,
+        ops,
+        created,
+        ...iosChannels({ ops, tracker, created, appsAllowed }),
+      };
     } catch (error) {
       status = { ...status, problem: "IOS_SETUP_FAILED" };
       log(
