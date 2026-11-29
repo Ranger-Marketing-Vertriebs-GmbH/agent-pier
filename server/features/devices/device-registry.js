@@ -341,6 +341,24 @@ export class DeviceRegistry {
     return records.map((record) => record.id);
   }
   /**
+   * What goes on with each phone of bridge `bridgeId`, for whether the bridge is idle
+   * (device-bridges/bridge-idle.js): `[{ id, held, viewers, pending, current,
+   * lastUse }]`.
+   */
+  bridgeActivity(bridgeId) {
+    return this.store.phonesOf(bridgeId).map((record) => {
+      const runtime = this.runtimes.get(record.id);
+      return {
+        id: record.id,
+        held: !!runtime?.hold,
+        viewers: runtime?.viewers ?? 0,
+        pending: runtime?.pending ?? 0,
+        current: !!runtime?.current,
+        lastUse: runtime?.lastUse ?? record.lastUsedAt ?? null,
+      };
+    });
+  }
+  /**
    * The owner holds device `id` for `ms`: other callers are refused meanwhile, and
    * the device is neither stopped for another nor by the idle stop before its cap.
    * A call of an agent or a session that runs on the device right now is ended (its

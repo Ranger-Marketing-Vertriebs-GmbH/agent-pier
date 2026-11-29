@@ -236,7 +236,9 @@ test("the topic never carries a token, a token hash or a code", async (t) => {
       assert.notEqual(item, token);
       assert.notEqual(item, made.code);
       assert.notEqual(item, open.code);
-      assert.doesNotMatch(item, /^[0-9a-f]{64}$/, key);
+      // Bundle versions are public (X-AgentPier-Bridge-Hash); nothing else is a hash.
+      if (!["hash", "target", "failedHash"].includes(key))
+        assert.doesNotMatch(item, /^[0-9a-f]{64}$/, key);
     }
 });
 

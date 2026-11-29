@@ -1,0 +1,252 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { WebSocket } from "ws";
+import { BridgeStore } from "../../server/features/device-bridges/bridge-store.js";
+import {
+  BridgeHub,
+  BUNDLE_PATH,
+} from "../../server/features/device-bridges/bridge-hub.js";
+import { tokenHash } from "../../server/features/device-bridges/bridge-pairing.js";
+import { attachBridgeWebSocket } from "../../server/http/bridge-websocket.js";
+import { manualTimers } from "../helpers/manual-timers.js";
+import { until } from "../helpers/live-hub-subscriber.js";
+
+// When the hub asks a bridge to update (bridge-hub.js), and what the view says about
+// it, over a real WebSocket with a scripted client. The target hash and whether the
+// bridge is idle are injected; time moves only with `clock.advance`.
+const A = "a".repeat(64);
+const B = "b".repeat(64);
+const C = "c".repeat(64);
+const secret = `token-${"1".padStart(37, "0")}`;
+
+async function fixture(t, { idle = () => -Infinity } = {}) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-updates-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const store = new BridgeStore({ dataDir });
+  const bridge = store.create({ name: "One", tokenHash: tokenHash(secret), origin: "" });
+  const clock = manualTimers();
+  const state = { target: B, idle, origins: [] };
+  let changes = 0;
+  const hub = new BridgeHub({
+    store,
+    timers: clock.timers,
+    now: clock.now,
+    changed: () => changes++,
+    target: (origin) => {
+      state.origins.push(origin);
+      return state.target;
+    },
+    idle: (id) => state.idle(id, clock.now()),
+    log: () => {},
+  });
+  const config = { port: 0, network: { enabled: false }, networkHosts: new Set() };
+  const server = http.createServer((_req, res) => res.writeHead(404).end());
+  const wss = attachBridgeWebSocket(server, {
+    bridges: () => ({ store, hub }),
+    effective: () => config,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  config.port = server.address().port;
+  const clients = [];
+  t.after(async () => {
+    for (const client of clients) client.ws.terminate();
+    hub.close();
+    await new Promise((resolve) => wss.close(resolve));
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  // A client that says hello with `fields` and answers update requests with `answer`.
+  const greeted = async (fields = {}, answer = () => ({ t: "answer" })) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${config.port}/bridge/connect`, {
+      headers: { authorization: `Bearer ${secret}` },
+    });
+    const messages = [];
+    const client = {
+      ws,
+      messages,
+      updates: () => messages.filter((m) => m.t === "update"),
+    };
+    clients.push(client);
+    ws.on("message", (data) => {
+      const message = JSON.parse(data.toString());
+      messages.push(message);
+      if (message.t === "update")
+        ws.send(JSON.stringify({ ...answer(message), id: message.id }));
+    });
+    client.closed = new Promise((resolve) => ws.on("close", resolve));
+    await new Promise((resolve) => ws.on("open", resolve));
+    ws.send(
+      JSON.stringify({
+        t: "hello",
+        protocol: 1,
+        hash: A,
+        url: `http://127.0.0.1:${config.port}`,
+        autoUpdate: true,
+        update: { state: "ok" },
+        ...fields,
+      }),
+    );
+    await until(() => messages.some((m) => m.t === "welcome"), 3000);
+    return client;
+  };
+  const update = () => hub.view().find((entry) => entry.id === bridge.id).update;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  return {
+    hub,
+    bridge,
+    clock,
+    state,
+    greeted,
+    update,
+    settle,
+    changes: () => changes,
+    origin: () => `http://127.0.0.1:${config.port}`,
+  };
+}
+
+test("an idle bridge on another hash is asked to update after its welcome, against its own origin", async (t) => {
+  const f = await fixture(t);
+  const client = await f.greeted();
+  await until(() => client.updates().length === 1, 3000);
+  assert.equal(client.messages[0].t, "welcome");
+  assert.deepEqual((({ t, hash, url }) => ({ t, hash, url }))(client.updates()[0]), {
+    t: "update",
+    hash: B,
+    url: BUNDLE_PATH,
+  });
+  assert.equal(BUNDLE_PATH, "/bridge/agentpier-device-bridge.mjs");
+  assert.ok(f.state.origins.every((origin) => origin === f.origin()));
+  await f.settle();
+  assert.deepEqual(f.update(), {
+    state: "updating",
+    hash: A,
+    target: B,
+    failedHash: null,
+    problem: null,
+    probation: false,
+  });
+  // Asked once per target and link, whatever changes follow.
+  f.hub.offerUpdates();
+  await f.settle();
+  assert.equal(client.updates().length, 1);
+  // The bridge restarts on the new version: its next hello says so.
+  client.ws.close();
+  await client.closed;
+  assert.equal(f.update().state, "updating");
+  const next = await f.greeted({ hash: B, update: { state: "probation" } });
+  await f.settle();
+  assert.equal(next.updates().length, 0);
+  assert.equal(f.update().state, "current");
+  assert.equal(f.update().probation, true);
+});
+
+test("a busy bridge is announced the update as soon as its last device becomes idle, without a reconnect", async (t) => {
+  let busy = true;
+  const f = await fixture(t, { idle: () => (busy ? null : -Infinity) });
+  const client = await f.greeted();
+  await f.settle();
+  assert.equal(client.updates().length, 0);
+  assert.equal(f.update().state, "outdated");
+  busy = false;
+  const before = f.changes();
+  f.hub.offerUpdates();
+  await until(() => client.updates().length === 1, 3000);
+  assert.ok(f.changes() > before, "the view changes when the update is asked");
+  assert.equal(f.update().state, "updating");
+});
+
+test("a bridge busy only through recent use is asked when that use is old enough", async (t) => {
+  const f = await fixture(t, { idle: () => 90_000 });
+  const client = await f.greeted();
+  await f.settle();
+  assert.equal(client.updates().length, 0);
+  // In steps, so the client's pongs arrive between the hub's pings.
+  for (let i = 0; i < 9; i++) {
+    await f.clock.advance(9_900);
+    await f.settle();
+  }
+  assert.equal(client.updates().length, 0);
+  await f.clock.advance(1000);
+  await until(() => client.updates().length === 1, 3000);
+});
+
+test("a bridge busy for another reason is looked at again after a minute", async (t) => {
+  let busy = true;
+  const f = await fixture(t, { idle: () => (busy ? null : -Infinity) });
+  const client = await f.greeted();
+  await f.settle();
+  busy = false;
+  await f.clock.advance(60_000);
+  await until(() => client.updates().length === 1, 3000);
+});
+
+test("a bridge with autoUpdate false is shown manual and never announced", async (t) => {
+  const f = await fixture(t);
+  const client = await f.greeted({ autoUpdate: false });
+  f.hub.offerUpdates();
+  await f.settle();
+  assert.equal(client.updates().length, 0);
+  assert.equal(f.update().state, "manual");
+});
+
+test("a hash that failed is shown failed and not announced again", async (t) => {
+  const f = await fixture(t);
+  const client = await f.greeted({ update: { state: "failed", failedHash: B } });
+  f.hub.offerUpdates();
+  await f.settle();
+  assert.equal(client.updates().length, 0);
+  assert.equal(f.update().state, "failed");
+  assert.equal(f.update().failedHash, B);
+  // A newer AgentPier is offered again.
+  f.state.target = C;
+  f.hub.offerUpdates();
+  await until(() => client.updates().length === 1, 3000);
+  assert.equal(client.updates()[0].hash, C);
+});
+
+test("a refused update is shown with its code and not asked again on that link", async (t) => {
+  const f = await fixture(t);
+  const client = await f.greeted({}, () => ({
+    t: "failed",
+    code: "DEVICE_BRIDGE_UPDATE_HASH_MISMATCH",
+  }));
+  await until(() => f.update().problem !== null, 3000);
+  assert.equal(f.update().state, "outdated");
+  assert.equal(f.update().problem, "DEVICE_BRIDGE_UPDATE_HASH_MISMATCH");
+  f.hub.offerUpdates();
+  await f.settle();
+  assert.equal(client.updates().length, 1);
+  // Auto-update turned off since the hello, or the hash failed meanwhile.
+  for (const [code, state] of [
+    ["DEVICE_BRIDGE_UPDATE_OFF", "manual"],
+    ["DEVICE_BRIDGE_UPDATE_FAILED_BEFORE", "failed"],
+  ]) {
+    client.ws.close();
+    await client.closed;
+    const other = await f.greeted({}, () => ({ t: "failed", code }));
+    await until(() => f.update().problem === code, 3000);
+    assert.equal(f.update().state, state);
+    other.ws.close();
+    await other.closed;
+  }
+});
+
+test("a client of an older protocol major is asked to update too", async (t) => {
+  const f = await fixture(t);
+  const client = await f.greeted({ protocol: 0 });
+  await until(() => client.updates().length === 1, 3000);
+});
+
+test("without a hash (a development build) or a build there is nothing to compare", async (t) => {
+  const f = await fixture(t);
+  const client = await f.greeted({ hash: undefined });
+  await f.settle();
+  assert.equal(client.updates().length, 0);
+  assert.equal(f.update().state, null);
+  f.state.target = null;
+  assert.equal(f.update().state, null);
+});

@@ -166,7 +166,15 @@ test("a hello is welcomed and the bridge is listed online with what it said", as
       android: { adb: { version: "1.0.41", origin: "system" }, problem: null },
     },
     autoUpdate: true,
-    update: { state: "current", failedHash: null },
+    // Without a build to compare with (no target), the state is unknown.
+    update: {
+      state: null,
+      hash: "a".repeat(64),
+      target: null,
+      failedHash: null,
+      problem: null,
+      probation: false,
+    },
   });
   assert.equal(typeof view.lastSeenAt, "number");
   // A hello sent as a request is answered with the welcome's fields.

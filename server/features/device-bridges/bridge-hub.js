@@ -1,3 +1,4 @@
+import { BRIDGE_BUNDLE } from "./bridge-files.js";
 import { Mux } from "./protocol/mux.js";
 import {
   CLOSE,
@@ -23,9 +24,42 @@ import {
  * - A client of an older protocol major stays connected and is listed as outdated
  *   (`protocol.outdated`); within a major, capabilities decide.
  *
+ * Self-update: a bridge runs the version whose hash its hello names; AgentPier's
+ * is `target(origin)`, the hash of the bundle it serves at the origin the link came
+ * in on (bridge-files.js), which is what the bridge downloads from its paired URL.
+ * The hub asks a bridge to update with the request `{ t: "update", hash, url }`
+ * (`url` is the bundle's path) when
+ * - its hash differs from the target, and it has one (a development build has none),
+ * - its hello says `autoUpdate`,
+ * - the target is not the hash that failed on it (`update.failedHash`),
+ * - the target was not asked of this link before, and
+ * - it is idle (`idle(bridgeId)`, bridge-idle.js `bridgeIdleAt`): at the hello, or
+ *   later at the first change that makes it idle (`offerUpdates()`, called on every
+ *   change of the devices), or when its last use is `busyMs` old (one timer for the
+ *   earliest such time; a bridge busy for another reason is looked at again after
+ *   `recheckMs`, besides every change).
+ * The request goes to a bridge of any protocol major, so an outdated one can catch
+ * up. The bridge answers `{}` once the new version is in place and exits to be
+ * restarted on it, or refuses with a code (DEVICE_BRIDGE_UPDATE_*).
+ *
+ * The view's `update` is `{ state, hash, target, failedHash, problem, probation }`,
+ * `state` one of
+ * - `current`: the bridge runs the target (`probation`: its first minute);
+ * - `updating`: asked to update, until its next hello;
+ * - `outdated`: another hash, and it waits to be idle, or refused the update for a
+ *   reason that may pass (`problem`, say a failed download);
+ * - `failed`: the target is the hash that failed on it and was rolled back;
+ * - `manual`: auto-update is off on that computer;
+ * or null when nothing can be compared (no build, or a development build).
+ *
  * `changed()` hears every change of the view; `onConnection` listeners hear a link
  * that said hello (`connection`) and its end (`null`).
  */
+export const BUNDLE_PATH = `/bridge/${BRIDGE_BUNDLE}`;
+const REFUSED_STATES = {
+  DEVICE_BRIDGE_UPDATE_OFF: "manual",
+  DEVICE_BRIDGE_UPDATE_FAILED_BEFORE: "failed",
+};
 const OFFLINE_REASONS = {
   [CLOSE.unpaired]: "DEVICE_BRIDGE_UNPAIRED",
 };
@@ -89,6 +123,10 @@ export class BridgeHub {
   #links = new Map();
   #known = new Map();
   #listeners = new Set();
+  // Bridge id -> `{ hash, problem }`: the update it was asked for since its last
+  // hello, and the code it refused it with.
+  #offers = new Map();
+  #recheck = null;
   constructor({
     store,
     now = Date.now,
@@ -97,6 +135,10 @@ export class BridgeHub {
     pingMs = 30_000,
     helloMs = 10_000,
     closeGraceMs = 1000,
+    target = () => null,
+    idle = () => -Infinity,
+    recheckMs = 60_000,
+    updateTimeoutMs = 300_000,
     log = (line) => console.error(line),
   }) {
     Object.assign(this, {
@@ -107,6 +149,10 @@ export class BridgeHub {
       pingMs,
       helloMs,
       closeGraceMs,
+      target,
+      idle,
+      recheckMs,
+      updateTimeoutMs,
       log,
     });
   }
@@ -122,6 +168,7 @@ export class BridgeHub {
       ended: false,
       ping: null,
       helloTimer: null,
+      offered: new Set(),
     };
     link.mux = new Mux({
       side: "server",
@@ -196,7 +243,8 @@ export class BridgeHub {
   view() {
     return this.store.list().map((bridge) => {
       const live = this.connection(bridge.id);
-      const hello = live?.hello ?? this.#known.get(bridge.id) ?? null;
+      const known = this.#known.get(bridge.id);
+      const hello = live?.hello ?? known?.hello ?? null;
       return {
         id: bridge.id,
         name: bridge.name,
@@ -215,7 +263,7 @@ export class BridgeHub {
           : null,
         capabilities: hello?.capabilities ?? null,
         autoUpdate: hello?.autoUpdate ?? null,
-        update: hello?.update ?? null,
+        update: hello ? this.#update(bridge.id, hello, known.origin) : null,
       };
     });
   }
@@ -223,11 +271,102 @@ export class BridgeHub {
   /** Forgets what the last hello of an unpaired bridge said. */
   forget(bridgeId) {
     this.#known.delete(bridgeId);
+    this.#offers.delete(bridgeId);
   }
 
   /** Every link closes with 1001 (the server stops). */
   close() {
+    this.timers.clearTimeout(this.#recheck);
+    this.#recheck = null;
     for (const link of [...this.#links.values()]) this.#end(link, CLOSE.stopping);
+  }
+
+  /** Asks every bridge that may update now to do so (the devices changed). */
+  offerUpdates() {
+    for (const link of this.#links.values()) this.#offer(link);
+  }
+
+  #targetOf(origin) {
+    try {
+      return sha(this.target(origin));
+    } catch (error) {
+      this.log(`Device bridge update: no target (${error?.code || "error"})`);
+      return null;
+    }
+  }
+
+  // The update state of the bridge whose last hello is `hello`, reached at `origin`.
+  #update(bridgeId, hello, origin) {
+    const target = this.#targetOf(origin);
+    const offer = this.#offers.get(bridgeId);
+    const base = {
+      hash: hello.hash,
+      target,
+      failedHash: hello.update.failedHash,
+      problem: offer?.hash === target ? offer.problem : null,
+      probation: hello.update.state === "probation",
+    };
+    let state = null;
+    if (!hello.hash || !target) state = null;
+    else if (hello.hash === target) state = "current";
+    else if (hello.update.failedHash === target) state = "failed";
+    else if (hello.autoUpdate === false) state = "manual";
+    else if (offer?.hash === target)
+      state = offer.problem ? (REFUSED_STATES[offer.problem] ?? "outdated") : "updating";
+    else state = "outdated";
+    return { state, ...base };
+  }
+
+  // Asks the bridge of `link` to update when everything above allows it now, or
+  // looks again when it may.
+  #offer(link) {
+    if (!link.hello || link.ended) return;
+    const { state, target } = this.#update(link.id, link.hello, link.origin);
+    if (state !== "outdated" || link.offered.has(target)) return;
+    const at = this.idle(link.id);
+    const now = this.now();
+    if (at === null || at > now) {
+      this.#later(at ?? now + this.recheckMs);
+      return;
+    }
+    link.offered.add(target);
+    const offer = { hash: target, problem: null };
+    this.#offers.set(link.id, offer);
+    this.log(`Device bridge ${link.id}: asked to update to ${target.slice(0, 12)}`);
+    link.mux
+      .request(
+        { t: "update", hash: target, url: BUNDLE_PATH },
+        {
+          timeoutMs: this.updateTimeoutMs,
+        },
+      )
+      .then(
+        () => {},
+        (error) => {
+          // A link that ended meanwhile may have swapped and restarted: its next
+          // hello tells.
+          if (link.ended || this.#offers.get(link.id) !== offer) return;
+          offer.problem = code(error?.code) ?? "DEVICE_BRIDGE_UPDATE_FAILED";
+          this.log(`Device bridge ${link.id}: refused the update (${offer.problem})`);
+          this.changed();
+        },
+      );
+    this.changed();
+  }
+
+  // One timer for the earliest time a bridge may become idle.
+  #later(at) {
+    if (this.#recheck && this.#recheck.at <= at) return;
+    this.timers.clearTimeout(this.#recheck?.timer);
+    const timer = this.timers.setTimeout(
+      () => {
+        this.#recheck = null;
+        this.offerUpdates();
+      },
+      Math.max(0, at - this.now()),
+    );
+    timer?.unref?.();
+    this.#recheck = { at, timer };
   }
 
   #hello(link, message) {
@@ -237,11 +376,15 @@ export class BridgeHub {
     }
     this.timers.clearTimeout(link.helloTimer);
     link.hello = helloSummary(message);
-    this.#known.set(link.id, link.hello);
+    this.#known.set(link.id, { hello: link.hello, origin: link.origin });
+    // A new hello ends what an earlier one was asked: it tells how that went.
+    this.#offers.delete(link.id);
     this.#seen(link);
     const welcome = { bridgeId: link.id, protocol: PROTOCOL_MAJOR };
     this.#tell(link.id, this.connection(link.id));
     this.changed();
+    // After the welcome, which a hello sent as a request gets as its answer.
+    setImmediate(() => this.#offer(link));
     // A hello sent as a request is answered; otherwise the welcome is its own message.
     if (message.id !== undefined) return welcome;
     link.mux.send({ t: "welcome", ...welcome });

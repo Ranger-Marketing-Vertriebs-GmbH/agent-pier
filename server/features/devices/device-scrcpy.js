@@ -90,6 +90,13 @@ export class DeviceScrcpy {
   available(id) {
     return !this.closed && !!this.server(id) && !!this.devices.transport(id);
   }
+  /** Whether device `id` has a session that is up or starting (a video or typing). */
+  active(id) {
+    if (this.videos.has(id)) return true;
+    for (const starting of this.starts) if (starting.id === id) return true;
+    for (const session of this.sessions) if (session.deviceId === id) return true;
+    return false;
+  }
   #runs(id) {
     const status = this.devices.status(id);
     return status?.state === "running" && !status.operation;
