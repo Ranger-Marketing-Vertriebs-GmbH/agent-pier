@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { autostart } from "./autostart.js";
 import * as api from "./bridge-api.js";
 import { runLink } from "./bridge-link.js";
+import { startAndroid } from "./android.js";
 import { probationMs, updateHandlers } from "./bridge-updater.js";
 import { isBridgeProcess, serveUpdateRequests, updateCommand } from "./update-command.js";
 import {
@@ -355,6 +356,17 @@ async function start(c) {
     log,
     restart: () => restarting.abort(),
   });
+  // Phones: adb, the bridge's own adb server and the channels to them (android.js).
+  const android = await (c.startAndroid ?? startAndroid)({
+    home: c.home,
+    env: c.env,
+    config,
+    platform: c.platform,
+    arch: c.arch ?? process.arch,
+    fetch: c.fetch,
+    log,
+  });
+  c.onExit?.(() => android.stopNow());
   // The `update` command asks this process through update-request.json.
   let linked = null;
   const unlisten = serveUpdateRequests({
@@ -368,12 +380,19 @@ async function start(c) {
     home: c.home,
     config,
     autostart: c.autostart,
-    hello: (current) => helloFields(c, current, hash),
-    handlers: { messages: { update: updates.update } },
+    hello: (current) => ({
+      ...helloFields(c, current, hash),
+      capabilities: android.capabilities(),
+    }),
+    handlers: {
+      open: android.open,
+      messages: { update: updates.update, ...android.messages },
+    },
     onWelcome: (link) => {
       linked = link;
       link.ended.then(() => linked === link && (linked = null));
       updates.welcomed(link);
+      android.welcomed(link);
     },
     WebSocketImpl: c.WebSocketImpl,
     fetch: c.fetch,
@@ -383,6 +402,7 @@ async function start(c) {
     restart: restarting.signal,
   });
   unlisten?.();
+  await android.stop();
   return result === "updated" ? EXIT.updated : EXIT.ok;
 }
 

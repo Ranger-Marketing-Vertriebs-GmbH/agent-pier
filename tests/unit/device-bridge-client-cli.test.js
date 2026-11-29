@@ -59,6 +59,19 @@ function cli(t, { answers = {}, tty = false, ask } = {}) {
       ask: ask ?? (async () => "n"),
       hostname: () => "studio.local",
       bakedUrl: "__AGENTPIER_BRIDGE_URL__",
+      // No adb here: phones are android.js's own tests'.
+      startAndroid: async () => ({
+        capabilities: () => ({
+          android: { adb: null, problem: "ADB_TERMS_NOT_ACCEPTED" },
+        }),
+        open: () => {
+          throw Object.assign(new Error("no"), { code: "DEVICE_BRIDGE_UNSUPPORTED" });
+        },
+        messages: {},
+        welcomed: () => {},
+        stop: async () => {},
+        stopNow: () => {},
+      }),
       ...extra,
     });
     return { code, out, err };
