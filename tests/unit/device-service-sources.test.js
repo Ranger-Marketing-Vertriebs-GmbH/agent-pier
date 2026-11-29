@@ -290,3 +290,69 @@ test("a source says whether its devices count", () => {
   delete source.counted;
   assert.throws(() => assertSource(source), /lacks: counted/);
 });
+
+test("reset of a phone refuses with DEVICE_NOT_SUPPORTED, even for the owner", async (t) => {
+  const { service, phones, phone } = fixture(t);
+  const pixel = phone();
+  await assert.rejects(service.reset(pixel.id, { caller: owner }), {
+    code: "DEVICE_NOT_SUPPORTED",
+    action: "reset",
+    status: 409,
+  });
+  assert.deepEqual(phones.calls("reset"), []);
+  assert.equal(service.device(pixel.id).operation, null);
+});
+
+test("the owner's delete forgets a phone and nothing reaches the source", async (t) => {
+  const { service, phones, phone, audited } = fixture(t);
+  const pixel = phone();
+  const removed = [];
+  service.onRemoved((id) => removed.push(id));
+  await service.remove(pixel.id, { caller: owner });
+  assert.deepEqual(removed, [pixel.id]);
+  assert.throws(() => service.device(pixel.id), { code: "DEVICE_NOT_FOUND" });
+  assert.deepEqual(phones.calls("remove"), []);
+  assert.deepEqual(phones.calls("stop"), []);
+  assert.deepEqual(audited.at(-1), {
+    action: "device.forgotten",
+    device: { id: pixel.id, name: pixel.name },
+    caller: { kind: "owner" },
+  });
+});
+
+test("an agent's delete of a phone refuses with DEVICE_NOT_SUPPORTED", async (t) => {
+  const grants = [];
+  const { service, phone } = fixture(t, { grants });
+  const pixel = phone();
+  const unassigned = phone();
+  grants.push({ kind: "agent", id: "a1", deviceId: pixel.id, manage: true });
+  const agent = { kind: "agent", id: "a1" };
+  // Before the permission: the refusal names the cause, even without a grant.
+  for (const id of [pixel.id, unassigned.id]) {
+    await assert.rejects(service.remove(id, { caller: agent }), {
+      code: "DEVICE_NOT_SUPPORTED",
+      action: "delete",
+    });
+    await assert.rejects(service.reset(id, { caller: agent }), {
+      code: "DEVICE_NOT_SUPPORTED",
+      action: "reset",
+    });
+  }
+  assert.equal(service.store.list().length, 2);
+  // A grant for a phone is for use only, whatever it says.
+  assert.deepEqual(service.permission(agent, pixel.id), { use: true, manage: false });
+  assert.deepEqual(
+    service.devicesFor(agent).map(({ id, manage }) => [id, manage]),
+    [[pixel.id, false]],
+  );
+});
+
+test("nothing creates a device on a source of phones", async (t) => {
+  const { service, phones } = fixture(t);
+  await assert.rejects(
+    service.create({ name: "Phone", creator: { kind: "owner" }, source: "bridge" }),
+    { code: "DEVICE_NOT_SUPPORTED", action: "create" },
+  );
+  assert.deepEqual(phones.calls("create"), []);
+  assert.deepEqual(service.store.list(), []);
+});

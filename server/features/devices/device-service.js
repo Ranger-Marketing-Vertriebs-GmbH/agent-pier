@@ -4,6 +4,9 @@ import { admit } from "./device-admission.js";
 import { DeviceRegistry, refusal } from "./device-registry.js";
 import { failureOf } from "./device-runtime.js";
 
+// What a phone cannot do: `action` is "create", "reset" or "delete".
+const unsupported = (action) => refusal("DEVICE_NOT_SUPPORTED", 409, { action });
+
 /*
  * Android devices as the rest of AgentPier uses them. This is their lifecycle:
  * create, start, stop, reset, delete, adb calls, the idle stop, and what happens at
@@ -122,6 +125,7 @@ export class DeviceService extends DeviceRegistry {
    * idle device's stop or the reclaim of a start, and what it throws refuses it.
    */
   async create({ name, creator, source = "emulator", admit = null }) {
+    if (this.sources[source]?.counted === false) throw unsupported("create");
     this.#open({ source });
     return this.admission.run(async () => {
       await this.ready;
@@ -294,9 +298,11 @@ export class DeviceService extends DeviceRegistry {
   }
   /**
    * Returns device `id` to the factory state on the pinned image; id, name and
-   * assignments stay. Needs `manage`. Resolves the device's view.
+   * assignments stay. Needs `manage`. Resolves the device's view. A phone has no
+   * factory state of AgentPier's: DEVICE_NOT_SUPPORTED.
    */
   async reset(id, { caller } = {}) {
+    if (!this.counted(this.store.get(id))) throw unsupported("reset");
     await this.#operate(id, caller, "reset", async (record, runtime) => {
       try {
         const { image } = await this.sourceOf(record).reset(record);
@@ -309,8 +315,19 @@ export class DeviceService extends DeviceRegistry {
     });
     return this.device(id);
   }
-  /** Deletes device `id` with everything on it. Needs `manage`. */
+  /**
+   * Deletes device `id` with everything on it. Needs `manage`. A phone is only
+   * forgotten, by the owner alone (DEVICE_NOT_SUPPORTED for anyone else): its record
+   * goes, and nothing reaches the phone.
+   */
   async remove(id, { caller } = {}) {
+    if (!this.counted(this.store.get(id))) {
+      if (caller?.kind !== "owner") throw unsupported("delete");
+      return this.#operate(id, caller, "delete", (record) => {
+        this.forget(record);
+        this.audited("device.forgotten", record, caller);
+      });
+    }
     await this.#operate(id, caller, "delete", async (record, runtime) => {
       try {
         await this.sourceOf(record).remove(record);

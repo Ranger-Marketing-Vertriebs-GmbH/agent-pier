@@ -29,19 +29,21 @@ const detail = (value) =>
   ["string", "number"].includes(typeof value) ? value : undefined;
 const record = (value) =>
   !!value && typeof value === "object" && !Array.isArray(value) ? value : {};
+const actions = ["create", "reset", "delete", "shell-ios"];
 const refusal = (code, status = 409) => Object.assign(Error(code), { code, status });
 
 function refuse(res, error) {
   if (!stable.test(error?.code || "")) throw error;
   const { code } = error;
-  // Only these three properties are ever read from the error; JSON leaves out the
-  // ones that are undefined.
+  // Only these properties are ever read from the error; JSON leaves out the ones
+  // that are undefined. `action` names what a phone cannot do (DEVICE_NOT_SUPPORTED).
   const body = {
     code,
     error: code,
     reason: detail(error.reason),
     image: detail(error.image),
     exitCode: detail(error.exitCode),
+    action: actions.includes(error.action) ? error.action : undefined,
   };
   res.status([400, 403, 404, 409].includes(error.status) ? error.status : 409).json(body);
 }

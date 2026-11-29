@@ -417,3 +417,21 @@ test("a damaged file is kept aside and logged once, before a change replaces it"
   // Nothing was written over the file that has no copy.
   assert.equal(fs.readFileSync(file, "utf8"), "{ again");
 });
+
+test("an agent grant with manage true on a phone is stored as manage false", (t) => {
+  const { grants, open } = fixture(t);
+  grants.isPhone = (id) => id === A;
+  grants.set(ONE, {
+    devices: [
+      { deviceId: A, manage: true },
+      { deviceId: B, manage: true },
+    ],
+    create: false,
+  });
+  const expected = [
+    { deviceId: A, manage: false },
+    { deviceId: B, manage: true },
+  ];
+  assert.deepEqual(grants.grantsOf(ONE), expected);
+  assert.deepEqual(open().grants.grantsOf(ONE), expected);
+});

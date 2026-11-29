@@ -3,8 +3,9 @@
  * "session", id }` or `{ kind: "agent", id }`. The owner may do everything; a
  * creator may use and manage its own device; anyone else needs a grant, which the
  * features that assign devices (sessions, agents, team members) answer through a
- * registered resolver. `manage` is the permission to reset and delete. While the
- * owner holds a device (`ownerHold`), nobody else acts on it.
+ * registered resolver. `manage` is the permission to reset and delete, which nobody
+ * but the owner has for a phone. While the owner holds a device (`ownerHold`),
+ * nobody else acts on it.
  *
  * A caller may carry `admit()`: the device service calls it when the caller's turn
  * on a device comes, after the grant was checked again, and a throw refuses the
@@ -54,7 +55,10 @@ export class DeviceAccess {
     const granted = ask(this.resolvers[caller.kind], caller.id).filter(
       (grant) => grant.deviceId === record.id,
     );
-    return { use: granted.length > 0, manage: granted.some((grant) => grant.manage) };
+    return {
+      use: granted.length > 0,
+      manage: record.kind !== "phone" && granted.some((grant) => grant.manage),
+    };
   }
 }
 

@@ -37,7 +37,8 @@ export const resources = new Set([
   "mail",
   // Session and agent previews: open, close, expiry (audit-preview-details.js).
   "preview",
-  // Android devices: created, reset, deleted (audit-device-details.js). Their SDK is
+  // Android devices: created, reset, deleted, and a phone forgotten
+  // (audit-device-details.js). Their SDK is
   // the tool `android-devices`.
   "device",
   // Sign-ins at the workspace: sign-in, failed sign-in, lockout, sign-out and the
@@ -50,6 +51,8 @@ export const verbs = new Set([
   "created",
   "updated",
   "deleted",
+  // A phone of a device bridge the owner removed: its record goes, the phone stays.
+  "forgotten",
   "started",
   "ended",
   "stopped",

@@ -407,3 +407,34 @@ test("a host that cannot run devices starts, says why and stops cleanly", async 
   await f.dispose();
   assert.deepEqual(spawned, []);
 });
+
+test("a phone is never reset, and the owner's delete forgets it", async (t) => {
+  const { f, devices } = await devicesApp(t);
+  // No source of phones is wired yet: the record alone stands for an added phone.
+  const phone = devices.store.addPhone({
+    name: "Pixel 8",
+    bridgeId: "b-000000000001",
+    identity: "37211FDJH00ABC",
+    model: "Pixel 8",
+  });
+  const at = `/api/devices/${phone.id}`;
+  assert.deepEqual(
+    await json(await post(f, `${at}/reset`)),
+    refused("DEVICE_NOT_SUPPORTED", 409, { action: "reset" }),
+  );
+  const view = await (await f.request("/api/devices")).json();
+  assert.deepEqual(view.counts, { total: 0, running: 0, phones: 1 });
+  assert.deepEqual(
+    [view.devices[0].kind, view.devices[0].image, view.devices[0].place],
+    ["phone", null, { kind: "bridge", id: "b-000000000001" }],
+  );
+  const removed = await f.request(at, { method: "DELETE" });
+  assert.equal(removed.status, 204);
+  assert.deepEqual((await (await f.request("/api/devices")).json()).devices, []);
+  const [row] = audited(f, "device.forgotten");
+  assert.deepEqual(
+    [row?.resourceId, row?.source, row?.details],
+    [phone.id, "user", { caller: "owner" }],
+  );
+  assert.deepEqual(audited(f, "device.deleted"), []);
+});

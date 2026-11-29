@@ -83,8 +83,19 @@ const areaShape = (area) =>
     : null;
 
 export class AgentDeviceGrants {
-  /** `now()` and `log(line)` are for a damaged file (grant-file.js); tests replace them. */
-  constructor({ dataDir, agent, eligible = () => true, now, log }) {
+  /**
+   * `now()` and `log(line)` are for a damaged file (grant-file.js); tests replace
+   * them. `isPhone(deviceId)` says whether a device is a phone.
+   */
+  constructor({
+    dataDir,
+    agent,
+    eligible = () => true,
+    now,
+    log,
+    isPhone = () => false,
+  }) {
+    this.isPhone = isPhone;
     this.dataDir = path.resolve(dataDir);
     this.root = devicePaths(dataDir).root;
     this.file = path.join(this.root, "agent-grants.json");
@@ -151,7 +162,9 @@ export class AgentDeviceGrants {
         typeof entry.manage !== "boolean"
       )
         throw invalid();
-      return { deviceId: entry.deviceId, manage: entry.manage };
+      // A phone is granted for use only (device-access.js).
+      const manage = entry.manage && !this.isPhone(entry.deviceId);
+      return { deviceId: entry.deviceId, manage };
     });
     if (new Set(devices.map((entry) => entry.deviceId)).size !== devices.length)
       throw invalid();

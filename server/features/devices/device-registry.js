@@ -47,7 +47,7 @@ export class DeviceRegistry {
    * - `sdk`: the AndroidSdk (`available()`, `manifest`); `sources`: `{ emulator }`.
    * - `changed()`: the view changed (the live topic is signalled).
    * - `audit({ action, device: { id, name }, caller })` hears `device.created`,
-   *   `device.reset` and `device.deleted`.
+   *   `device.reset`, `device.deleted` and `device.forgotten` (a phone).
    * - `creatorExists(creator)`: whether a device's agent or session still exists.
    * - `timers` and `store` are replaced in tests.
    */
