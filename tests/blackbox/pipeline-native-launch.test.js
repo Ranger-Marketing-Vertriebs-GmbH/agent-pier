@@ -47,12 +47,16 @@ for (const providerId of [null, "openrouter", "zai", "zai-coding-plan"])
           nativeId = randomUUID();
         await fs.writeFile(
           cli,
-          `#!${process.execPath}\nconst fs=require('node:fs');const args=process.argv.slice(2);if(args.includes('--version')){console.log('${fixtureCliVersion(tool)}');process.exit(0)}let prompt='';process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},JSON.stringify({args,prompt,memory:!!process.env.AGENTPIER_MEMORY_CAPABILITY_FILE,keyRotated:Object.values(process.env).includes("synthetic-rotated-key")}));const event=${JSON.stringify(tool)}==='codex'?{type:'thread.started',thread_id:${JSON.stringify(nativeId)}}:${JSON.stringify(tool)}==='claude'?{type:'system',session_id:${JSON.stringify(nativeId)}}:{type:'step_start',sessionID:${JSON.stringify(nativeId)}};console.log(JSON.stringify(event));console.log(JSON.stringify(${JSON.stringify(tool)}==='codex'?{type:'turn.completed',usage:{input_tokens:12,output_tokens:3}}:${JSON.stringify(tool)}==='claude'?{type:'result',session_id:${JSON.stringify(nativeId)},is_error:false,usage:{input_tokens:12,output_tokens:3}}:{type:'step_finish',sessionID:${JSON.stringify(nativeId)},part:{reason:'stop',tokens:{input:12,output:3}}}));});`,
+          `#!${process.execPath}\nconst fs=require('node:fs');const args=process.argv.slice(2);if(args.includes('--version')){console.log('2.1.329');process.exit(0)}let prompt='';process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},JSON.stringify({args,prompt,memory:!!process.env.AGENTPIER_MEMORY_CAPABILITY_FILE,keyRotated:Object.values(process.env).includes("synthetic-rotated-key")}));const event=${JSON.stringify(tool)}==='codex'?{type:'thread.started',thread_id:${JSON.stringify(nativeId)}}:${JSON.stringify(tool)}==='claude'?{type:'system',session_id:${JSON.stringify(nativeId)}}:{type:'step_start',sessionID:${JSON.stringify(nativeId)}};console.log(JSON.stringify(event));console.log(JSON.stringify(${JSON.stringify(tool)}==='codex'?{type:'turn.completed',usage:{input_tokens:12,output_tokens:3}}:${JSON.stringify(tool)}==='claude'?{type:'result',session_id:${JSON.stringify(nativeId)},is_error:false,usage:{input_tokens:12,output_tokens:3}}:{type:'step_finish',sessionID:${JSON.stringify(nativeId)},part:{reason:'stop',tokens:{input:12,output:3}}}));});`,
           { mode: 0o700 },
         );
         const command = application.accounts.command.bind(application.accounts);
+        // The launch gets the version handed in and does not ask the fixture for it.
         application.accounts.command = (id, _binaries, login, launchMode, options) =>
-          command(id, { [tool]: cli }, login, launchMode, options);
+          command(id, { [tool]: cli }, login, launchMode, {
+            ...options,
+            cliVersion: fixtureCliVersion(tool),
+          });
         const connection = providerId
           ? application.providerConnections.create({
               name: "Pipeline connection",
