@@ -159,7 +159,7 @@ test("create, start, stop, reset and delete answer the documented status codes",
   assert.deepEqual(snapshot.data, await (await f.request("/api/devices")).json());
   assert.deepEqual(snapshot.data.availability, { available: true, reason: null });
   assert.deepEqual(snapshot.data.settings, { maxDevices: 5, maxRunning: 2 });
-  assert.deepEqual(snapshot.data.counts, { total: 0, running: 0 });
+  assert.deepEqual(snapshot.data.counts, { total: 0, running: 0, phones: 0 });
 
   const created = await post(f, "/api/devices", { name: "  Pixel  " });
   assert.equal(created.status, 201);

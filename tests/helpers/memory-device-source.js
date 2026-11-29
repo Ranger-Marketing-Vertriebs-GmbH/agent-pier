@@ -27,9 +27,31 @@ export function deferred() {
  * - `answer`: `(record, args, options) => result` for an adb call; without one, or
  *   when it answers nothing, the call echoes its arguments
  * - `image`: what `reset` answers; `unavailable`: what `availability()` answers
+ *   (or else `sdk.available()`, as the emulator source does)
  * - `exit(id, result)`: the device ends by itself, as a crashed emulator does
+ *
+ * `counted` (default true) is the contract's flag. With `kind: "phone"` the source
+ * stands for phones of a bridge: a device is there only after `present(id, { online,
+ * reason })` said so (which `onPresence` hears), `availability(record)` answers its
+ * absence's reason (DEVICE_BRIDGE_OFFLINE before anything was said), and `start`
+ * resolves at once while it is there. `scrcpy` is what `scrcpyServer()` answers;
+ * without it the source has no such method.
  */
-export function memoryDeviceSource({ image = "android-36-google_apis-r7" } = {}) {
+export function memoryDeviceSource({
+  image = "android-36-google_apis-r7",
+  counted = true,
+  kind = "emulator",
+  scrcpy = null,
+  sdk = null,
+} = {}) {
+  const phones = kind === "phone";
+  // id -> { online, reason } of a phone.
+  const presence = new Map();
+  const absence = (record) => {
+    const known = presence.get(record?.id);
+    if (known?.online) return null;
+    return known?.reason ?? "DEVICE_BRIDGE_OFFLINE";
+  };
   const states = new Map();
   const log = [];
   const active = { start: 0, exec: 0 };
@@ -55,8 +77,13 @@ export function memoryDeviceSource({ image = "android-36-google_apis-r7" } = {})
     image,
     answer: null,
     unavailable: null,
+    counted,
     onExit: null,
-    availability: () => source.unavailable,
+    onPresence: null,
+    availability: (record) =>
+      source.unavailable ??
+      sdk?.available() ??
+      (phones && record ? absence(record) : null),
     async create(record) {
       log.push(["create", record.id, record.image]);
       set(record.id, "stopped");
@@ -64,6 +91,12 @@ export function memoryDeviceSource({ image = "android-36-google_apis-r7" } = {})
     start(record, { signal } = {}) {
       log.push(["start", record.id]);
       return during("start", async () => {
+        if (phones) {
+          const reason = absence(record);
+          if (reason) throw deviceError("DEVICE_UNAVAILABLE", { reason });
+          set(record.id, "running");
+          return { serial: `memory-${record.id}` };
+        }
         set(record.id, "starting");
         let abort;
         const aborted = new Promise((_, reject) => {
@@ -132,11 +165,18 @@ export function memoryDeviceSource({ image = "android-36-google_apis-r7" } = {})
         [...states].map(([id, state]) => state !== "stopped" && source.stop({ id })),
       );
     },
+    present(id, { online, reason = null }) {
+      log.push(["present", id, online, reason]);
+      presence.set(id, { online, reason: online ? null : reason });
+      set(id, online ? "running" : "stopped");
+      source.onPresence?.(id, { online, reason: online ? null : reason });
+    },
     exit(id, result = { code: 1, signal: null }) {
       set(id, "stopped");
       source.onExit?.(id, result);
     },
     calls: (name) => log.filter(([call]) => call === name).map(([, id]) => id),
   };
+  if (scrcpy) source.scrcpyServer = () => scrcpy;
   return assertSource(source);
 }

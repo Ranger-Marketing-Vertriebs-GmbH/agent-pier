@@ -21,6 +21,10 @@ test("a device is created within the limit of devices and shown in the view", as
     id: first.id,
     name: "One",
     source: "emulator",
+    kind: "emulator",
+    platform: "android",
+    place: { kind: "host" },
+    presence: null,
     state: "stopped",
     operation: null,
     failure: null,
@@ -51,7 +55,7 @@ test("a device is created within the limit of devices and shown in the view", as
   assert.deepEqual(service.view(), {
     availability: { available: true, reason: null },
     settings: { maxDevices: 5, maxRunning: 2 },
-    counts: { total: 5, running: 0 },
+    counts: { total: 5, running: 0, phones: 0 },
     devices: service.view().devices,
   });
   assert.deepEqual(

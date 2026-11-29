@@ -20,8 +20,15 @@ import { DeviceStore } from "./device-store.js";
  *
  * Nothing here starts, stops or changes a device: that is the lifecycle in
  * device-service.js, whose class extends this one and is what the rest of AgentPier
- * uses. The methods without a caller outside (`runtimeOf`, `sourceOf`, `signal`,
- * `audited`, `live`, `measure`, `running`, `forget`) are there for it.
+ * uses. The methods without a caller outside (`runtimeOf`, `sourceOf`, `counted`,
+ * `signal`, `audited`, `live`, `measure`, `running`, `forget`) are there for it.
+ *
+ * What a source reports by itself is noted here: a device that ended while it ran
+ * (`onExit`), and whether a device it does not start (a phone of a bridge) is there
+ * (`onPresence`). Only devices of a source with `counted: true` (AgentPier's own
+ * emulators) take part in the limits, the idle stop, the SDK's in-use checks and the
+ * removal of every device; a phone runs while it is there and is stopped, with the
+ * reason in `presence`, while it is not.
  */
 /** A refusal with a stable `code`, an HTTP `status` and further fields. */
 export const refusal = (code, status = 409, extra = {}) =>
@@ -62,8 +69,11 @@ export class DeviceRegistry {
     Object.assign(this, { dataDir, sdk, now, changed, audit, creatorExists, timers });
     this.store = store;
     this.sources = {};
-    for (const [name, source] of Object.entries(sources))
+    for (const [name, source] of Object.entries(sources)) {
       this.sources[name] = assertSource(source);
+      source.onExit = (id) => this.#exited(id);
+      source.onPresence = (id, presence) => this.#present(id, presence);
+    }
     const { maxDevices, maxRunning } = readDeviceSettings(dataDir);
     this.limits = { maxDevices, maxRunning };
     // id -> what is known about a device in memory.
@@ -83,6 +93,47 @@ export class DeviceRegistry {
     const source = this.sources[record.source];
     if (!source) throw refusal("DEVICE_UNAVAILABLE", 409, { reason: "DEVICE_SOURCE" });
     return source;
+  }
+  /** Whether the device of `record` takes part in the limits (an emulator). */
+  counted(record) {
+    return this.sources[record.source]?.counted === true;
+  }
+  /** Whether device `id` is a phone (of a bridge). */
+  isPhone(id) {
+    return this.store
+      .list()
+      .some((record) => record.id === id && record.kind === "phone");
+  }
+  /** Null or a reason code: why the device of `record` cannot run now (its source's). */
+  availabilityOf(record) {
+    return this.sourceOf(record).availability(record);
+  }
+  #exited(id) {
+    const runtime = this.runtimes.get(id);
+    if (runtime?.state !== "running") return;
+    runtime.state = "failed";
+    runtime.failure = { code: "DEVICE_EXITED", at: this.now() };
+    this.signal();
+  }
+  // A device that is not started is there or not: it runs while it is there. When it
+  // goes, the owner's hold ends ("offline") and the call that runs on it fails at
+  // once; the calls that wait find it unavailable at their turn.
+  #present(id, { online, reason = null } = {}) {
+    let record;
+    try {
+      record = this.store.get(id);
+    } catch {
+      return;
+    }
+    const runtime = this.runtimeOf(record);
+    runtime.presence = { online: !!online, reason: online ? null : reason };
+    runtime.state = online ? "running" : "stopped";
+    runtime.failure = null;
+    if (!online) {
+      runtime.hold?.end("offline");
+      runtime.current?.end(refusal("DEVICE_UNAVAILABLE", 409, { reason }));
+    }
+    this.signal();
   }
   /** Tells everyone that the view changed. */
   signal() {
@@ -131,6 +182,7 @@ export class DeviceRegistry {
       slots.includes(state) || (state === "failed" && this.live(record));
     return this.store
       .list()
+      .filter((record) => this.counted(record))
       .map((record) => [record, this.runtimeOf(record)])
       .filter(([record, runtime]) => live(record, runtime))
       .map(([{ id }, { state, lastUse, viewers, hold, pending }]) => {
@@ -159,7 +211,11 @@ export class DeviceRegistry {
     return {
       availability: { available: !reason, reason },
       settings: this.settings(),
-      counts: { total: devices.length, running: this.running().length },
+      counts: {
+        total: devices.filter((record) => this.counted(record)).length,
+        running: this.running().length,
+        phones: devices.filter((record) => record.kind === "phone").length,
+      },
       devices: devices.map((record) => this.#view(record)),
     };
   }
@@ -205,7 +261,8 @@ export class DeviceRegistry {
   }
   /** The system images the devices were made with; an update keeps them. */
   imagesInUse() {
-    return [...new Set(this.store.list().map((record) => record.image))];
+    const records = this.store.list().filter((record) => this.counted(record));
+    return [...new Set(records.map((record) => record.image))];
   }
 
   /** `{ use, manage }` of `caller` for device `id`. Throws DEVICE_NOT_FOUND (404). */

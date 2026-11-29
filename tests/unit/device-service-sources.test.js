@@ -1,0 +1,292 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { manualTimers } from "../helpers/manual-timers.js";
+import { memoryDeviceSource } from "../helpers/memory-device-source.js";
+import { DeviceService } from "../../server/features/devices/device-service.js";
+import { assertSource } from "../../server/features/devices/device-source.js";
+import { writeDeviceSettings } from "../../server/features/devices/device-settings.js";
+
+// The device service over two sources: AgentPier's emulators, which count toward
+// the limits, and the phones of a bridge, which do not and whose state follows
+// their presence.
+const image = "android-36-google_apis-r7";
+const owner = { kind: "owner" };
+const session = { kind: "session", id: "s1", name: "Fix login" };
+
+// An adb call that runs until its signal aborts, as a killed adb does.
+const hanging = (_record, _args, { signal } = {}) =>
+  new Promise((_, reject) =>
+    signal?.addEventListener("abort", () =>
+      reject(Object.assign(Error("cancelled"), { code: "DEVICE_ADB_CANCELLED" })),
+    ),
+  );
+
+function fixture(t, { settings, grants = [] } = {}) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "device-sources-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  if (settings) writeDeviceSettings(dataDir, settings);
+  const clock = manualTimers();
+  const sdk = {
+    reason: null,
+    available: () => sdk.reason,
+    manifest: { image: { id: image } },
+  };
+  const emulators = memoryDeviceSource({ image, sdk });
+  const phones = memoryDeviceSource({ image, counted: false, kind: "phone" });
+  const audited = [];
+  const service = new DeviceService({
+    dataDir,
+    sdk,
+    sources: { emulator: emulators, bridge: phones },
+    now: clock.now,
+    timers: clock.timers,
+    audit: (entry) => audited.push(entry),
+  });
+  service.registerGrants("session", (id) =>
+    grants.filter((grant) => grant.kind === "session" && grant.id === id),
+  );
+  service.registerGrants("agent", (id) =>
+    grants.filter((grant) => grant.kind === "agent" && grant.id === id),
+  );
+  let number = 0;
+  const phone = (online = true) => {
+    number++;
+    const record = service.store.addPhone({
+      name: `Phone ${number}`,
+      bridgeId: "b-000000000001",
+      identity: `SERIAL${number}`,
+      model: "Pixel 8",
+    });
+    if (online) phones.present(record.id, { online: true });
+    return record;
+  };
+  const emulator = (name) =>
+    service.create({ name, creator: { kind: "owner", name: "" } });
+  return { dataDir, clock, emulators, phones, sdk, service, audited, phone, emulator };
+}
+
+test("a phone does not take a running slot", async (t) => {
+  const { service, phone, emulator } = fixture(t, {
+    settings: { maxDevices: 2, maxRunning: 1 },
+  });
+  const pixel = phone();
+  const running = await emulator("Running");
+  await service.startDevice(running.id, { caller: owner });
+  const answer = await service.adb(pixel.id, ["shell", "echo", "hi"], { caller: owner });
+  assert.equal(answer.stdout, "shell echo hi\n");
+  assert.deepEqual(
+    service.running().map(({ id }) => id),
+    [running.id],
+  );
+  assert.equal(service.device(pixel.id).state, "running");
+  assert.deepEqual(service.view().counts, { total: 1, running: 1, phones: 1 });
+  assert.equal(service.inUse(), true);
+  await service.stopDevice(running.id, { caller: owner });
+  // A phone that is there does not keep the SDK from changing.
+  assert.equal(service.inUse(), false);
+});
+
+test("the idle sweep never stops a phone", async (t) => {
+  const { clock, service, phones, phone, emulator } = fixture(t);
+  const pixel = phone();
+  const idle = await emulator("Idle");
+  await service.startDevice(idle.id, { caller: owner });
+  await service.adb(pixel.id, ["shell", "true"], { caller: owner });
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.equal(service.device(idle.id).state, "stopped");
+  assert.equal(service.device(pixel.id).state, "running");
+  assert.deepEqual(phones.calls("stop"), []);
+});
+
+test("availability is the device's source's", async (t) => {
+  const { sdk, service, phone, emulator } = fixture(t);
+  const made = await emulator("Made before");
+  sdk.reason = "DEVICES_NOT_INSTALLED";
+  const pixel = phone();
+  assert.deepEqual(
+    await service
+      .adb(pixel.id, ["shell", "true"], { caller: owner })
+      .then(({ code }) => code),
+    0,
+  );
+  await assert.rejects(service.adb(made.id, ["shell", "true"], { caller: owner }), {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICES_NOT_INSTALLED",
+  });
+  // The view's availability stays the emulators': the install card keeps its meaning.
+  assert.deepEqual(service.view().availability, {
+    available: false,
+    reason: "DEVICES_NOT_INSTALLED",
+  });
+  assert.equal(service.availabilityOf(service.store.get(pixel.id)), null);
+  assert.equal(
+    service.availabilityOf(service.store.get(made.id)),
+    "DEVICES_NOT_INSTALLED",
+  );
+  assert.equal(service.isPhone(pixel.id), true);
+  assert.equal(service.isPhone(made.id), false);
+  assert.equal(service.isPhone("d-000000000000"), false);
+});
+
+test("removeAll removes emulators only", async (t) => {
+  const { service, phones, emulators, phone, emulator } = fixture(t);
+  const pixel = phone();
+  const made = await emulator("Made");
+  // A call on a phone that waits does not hold up an uninstall.
+  phones.gates.exec = hanging;
+  service.adb(pixel.id, ["shell", "sleep"], { caller: owner }).catch(() => {});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(service.imagesInUse(), [image]);
+  await service.removeAll();
+  assert.deepEqual(
+    service.store.list().map(({ id }) => id),
+    [pixel.id],
+  );
+  assert.deepEqual(emulators.calls("remove"), [made.id]);
+  assert.deepEqual(phones.calls("remove"), []);
+  assert.deepEqual(service.imagesInUse(), []);
+});
+
+test("create counts emulators only toward maxDevices", async (t) => {
+  const { service, phone, emulator } = fixture(t, {
+    settings: { maxDevices: 1, maxRunning: 1 },
+  });
+  phone();
+  phone(false);
+  await emulator("First");
+  await assert.rejects(emulator("Second"), { code: "DEVICE_LIMIT_TOTAL" });
+  assert.deepEqual(service.view().counts, { total: 1, running: 0, phones: 2 });
+});
+
+test("presence drives a phone's state", async (t) => {
+  const grants = [];
+  const { service, phones, phone } = fixture(t, { grants });
+  const pixel = phone(false);
+  grants.push({ kind: "session", id: "s1", deviceId: pixel.id, manage: false });
+  const view = () => service.device(pixel.id);
+  assert.equal(view().state, "stopped");
+  assert.equal(view().presence, null);
+  phones.present(pixel.id, { online: true });
+  assert.equal(view().state, "running");
+  assert.deepEqual(view().presence, { online: true, reason: null });
+  // A call that runs when the computer goes away ends at once.
+  phones.gates.exec = hanging;
+  const waiting = service.adb(pixel.id, ["shell", "sleep", "60"], { caller: session });
+  const queued = service.adb(pixel.id, ["shell", "true"], { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  phones.present(pixel.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  assert.equal(view().state, "stopped");
+  assert.deepEqual(view().presence, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  const offline = { code: "DEVICE_UNAVAILABLE", reason: "DEVICE_BRIDGE_OFFLINE" };
+  await assert.rejects(waiting, offline);
+  await assert.rejects(queued, offline);
+  await assert.rejects(
+    service.adb(pixel.id, ["shell", "true"], { caller: owner }),
+    offline,
+  );
+  // Back again: the same device, the same id.
+  phones.gates.exec = null;
+  phones.present(pixel.id, { online: true });
+  assert.equal(
+    (await service.adb(pixel.id, ["shell", "true"], { caller: owner })).code,
+    0,
+  );
+  // Presence of a device without a record changes nothing.
+  phones.present("d-000000000000", { online: true });
+});
+
+test("an owner's call on a phone also ends when the phone goes away", async (t) => {
+  const { service, phones, phone } = fixture(t);
+  const pixel = phone();
+  phones.gates.exec = hanging;
+  const call = service.adb(pixel.id, ["shell", "sleep"], { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  phones.present(pixel.id, { online: false, reason: "DEVICE_PHONE_DISCONNECTED" });
+  await assert.rejects(call, {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICE_PHONE_DISCONNECTED",
+  });
+});
+
+test("an owner hold ends with reason offline when the phone goes away", async (t) => {
+  const fixtureGrants = [];
+  const { service, phones, phone } = fixture(t, { grants: fixtureGrants });
+  const pixel = phone();
+  fixtureGrants.push({ kind: "session", id: "s1", deviceId: pixel.id, manage: false });
+  const ended = [];
+  service.hold(pixel.id, {
+    ms: 60000,
+    onEnd: (reason, waiting) => ended.push([reason, waiting]),
+  });
+  await assert.rejects(service.adb(pixel.id, ["shell", "true"], { caller: session }), {
+    code: "DEVICE_HELD",
+  });
+  phones.present(pixel.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  assert.deepEqual(
+    ended.map(([reason, waiting]) => [
+      reason,
+      waiting.map(({ kind, id }) => `${kind}:${id}`),
+    ]),
+    [["offline", ["session:s1"]]],
+  );
+  assert.equal(service.heldUntil(pixel.id), null);
+});
+
+test("stopDevice on a phone is a no-op and startDevice refuses with the presence reason", async (t) => {
+  const { service, phones, phone } = fixture(t);
+  const pixel = phone();
+  assert.equal((await service.stopDevice(pixel.id, { caller: owner })).state, "running");
+  assert.deepEqual(phones.calls("stop"), []);
+  phones.present(pixel.id, { online: false, reason: "DEVICE_PHONE_UNAUTHORIZED" });
+  await assert.rejects(service.startDevice(pixel.id, { caller: owner }), {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICE_PHONE_UNAUTHORIZED",
+  });
+  // A refused start leaves the phone stopped, not failed.
+  assert.equal(service.device(pixel.id).state, "stopped");
+  assert.equal(service.device(pixel.id).failure, null);
+  phones.present(pixel.id, { online: true });
+  assert.equal((await service.startDevice(pixel.id, { caller: owner })).state, "running");
+});
+
+test("a phone's view says what it is and where", async (t) => {
+  const { service, phone, emulator } = fixture(t);
+  const pixel = phone();
+  const made = await emulator("Made");
+  const views = Object.fromEntries(service.view().devices.map((view) => [view.id, view]));
+  const pick = ({ kind, platform, place, presence, image: shown, source }) => ({
+    kind,
+    platform,
+    place,
+    presence,
+    image: shown,
+    source,
+  });
+  assert.deepEqual(pick(views[pixel.id]), {
+    kind: "phone",
+    platform: "android",
+    place: { kind: "bridge", id: "b-000000000001" },
+    presence: { online: true, reason: null },
+    image: null,
+    source: "bridge",
+  });
+  assert.deepEqual(pick(views[made.id]), {
+    kind: "emulator",
+    platform: "android",
+    place: { kind: "host" },
+    presence: null,
+    image: { id: image, current: true },
+    source: "emulator",
+  });
+});
+
+test("a source says whether its devices count", () => {
+  const source = memoryDeviceSource();
+  assert.equal(assertSource(source), source);
+  delete source.counted;
+  assert.throws(() => assertSource(source), /lacks: counted/);
+});

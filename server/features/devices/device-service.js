@@ -50,8 +50,6 @@ export class DeviceService extends DeviceRegistry {
   }) {
     super(registry);
     Object.assign(this, { idleMs, idleCapMs, busyMs, sweepMs });
-    for (const source of Object.values(this.sources))
-      source.onExit = (id, result) => this.#exited(id, result);
     this.admission = new SyncQueue();
     this.sweepTimer = null;
     this.closed = false;
@@ -69,13 +67,13 @@ export class DeviceService extends DeviceRegistry {
       })
       .finally(() => runtime.pending--);
   }
-  // Nothing begins while every device is being removed.
-  #open() {
-    if (this.removing)
+  // Nothing begins on an emulator while every one is being removed.
+  #open(record = { source: "emulator" }) {
+    if (this.removing && this.counted(record))
       throw refusal("DEVICE_UNAVAILABLE", 409, { reason: "DEVICES_OPERATION_RUNNING" });
   }
-  #usable() {
-    const reason = this.closed ? "DEVICES_SHUTTING_DOWN" : this.availability();
+  #usable(record) {
+    const reason = this.closed ? "DEVICES_SHUTTING_DOWN" : this.availabilityOf(record);
     if (reason) throw refusal("DEVICE_UNAVAILABLE", 409, { reason });
   }
   // While the owner holds a device, nobody else acts on it; who was refused hears
@@ -98,8 +96,9 @@ export class DeviceService extends DeviceRegistry {
   // the runtime.
   #enter(id, caller, need, { held = true } = {}) {
     if (!this.permission(caller, id)[need]) throw refusal("DEVICE_FORBIDDEN", 403);
-    this.#open();
-    const runtime = this.runtimeOf(this.store.get(id));
+    const record = this.store.get(id);
+    this.#open(record);
+    const runtime = this.runtimeOf(record);
     if (held) this.#free(runtime, caller);
     if (runtime.operation) throw refusal("DEVICE_BUSY");
     return runtime;
@@ -123,13 +122,13 @@ export class DeviceService extends DeviceRegistry {
    * idle device's stop or the reclaim of a start, and what it throws refuses it.
    */
   async create({ name, creator, source = "emulator", admit = null }) {
-    this.#open();
+    this.#open({ source });
     return this.admission.run(async () => {
       await this.ready;
-      this.#usable();
+      this.#usable({ source });
       admit?.();
-      if (this.store.list().length >= this.limits.maxDevices)
-        throw refusal("DEVICE_LIMIT_TOTAL");
+      const counted = this.store.list().filter((record) => this.counted(record));
+      if (counted.length >= this.limits.maxDevices) throw refusal("DEVICE_LIMIT_TOTAL");
       const record = this.store.add({
         name,
         creator,
@@ -156,7 +155,7 @@ export class DeviceService extends DeviceRegistry {
       if (signal.aborted) throw refusal("DEVICE_START_CANCELLED");
     };
     cancelled();
-    this.#usable();
+    this.#usable(this.store.get(id));
     for (;;) {
       const decision = admit({
         running: this.running(),
@@ -189,8 +188,11 @@ export class DeviceService extends DeviceRegistry {
     if (runtime.state === "running") return;
     const boot = new AbortController();
     runtime.boot = boot;
+    // A device that is not counted (a phone) takes no slot: it runs while it is there.
+    const counted = this.counted(record);
     try {
-      await this.admission.run(() => this.#admit(id, boot.signal));
+      if (counted) await this.admission.run(() => this.#admit(id, boot.signal));
+      else this.#usable(record);
       try {
         const { signal } = boot;
         const started = await this.sourceOf(record).start(record, { signal });
@@ -201,7 +203,7 @@ export class DeviceService extends DeviceRegistry {
           ...(started?.provisioned && { provisioned: true }),
         });
       } catch (error) {
-        const cancelled = error?.code === "DEVICE_START_CANCELLED";
+        const cancelled = error?.code === "DEVICE_START_CANCELLED" || !counted;
         runtime.state = cancelled ? "stopped" : "failed";
         runtime.failure = cancelled
           ? null
@@ -255,10 +257,11 @@ export class DeviceService extends DeviceRegistry {
   /**
    * Stops device `id` after the calls that wait for it; a boot in progress is
    * aborted (its start rejects with DEVICE_START_CANCELLED). A device whose earlier
-   * stop failed is stopped again. Resolves its view.
+   * stop failed is stopped again. Resolves its view. A phone is not stopped.
    */
   async stopDevice(id, { caller } = {}) {
     const runtime = this.#enter(id, caller, "use");
+    if (!this.counted(this.store.get(id))) return this.device(id);
     runtime.boot?.abort();
     await this.#enqueue(runtime, () => {
       this.#turn(id, caller, "use", runtime);
@@ -322,8 +325,10 @@ export class DeviceService extends DeviceRegistry {
   // Throws while a device holds a slot, has an operation, or has calls that wait.
   #idle() {
     if (this.inUse()) throw refusal("DEVICES_IN_USE");
-    for (const runtime of this.runtimes.values())
-      if (runtime.operation || runtime.pending) throw refusal("DEVICE_BUSY");
+    for (const record of this.store.list()) {
+      const runtime = this.counted(record) && this.runtimes.get(record.id);
+      if (runtime && (runtime.operation || runtime.pending)) throw refusal("DEVICE_BUSY");
+    }
   }
   /**
    * Deletes every device, before the SDK is removed. Throws DEVICES_IN_USE while one
@@ -343,6 +348,7 @@ export class DeviceService extends DeviceRegistry {
         // began since.
         this.#idle();
         for (const record of this.store.list()) {
+          if (!this.counted(record)) continue;
           await this.sourceOf(record).remove(record);
           this.forget(record);
           this.audited("device.deleted", record, { kind: "owner" });
@@ -406,20 +412,22 @@ export class DeviceService extends DeviceRegistry {
       };
       touch();
       if (use) this.#used(runtime, caller);
-      // What ends this call when the owner takes the device.
-      const taken = caller?.kind === "owner" ? null : new AbortController();
-      const signal =
-        taken && options.signal
-          ? AbortSignal.any([options.signal, taken.signal])
-          : (taken?.signal ?? options.signal);
-      const current = taken && { yield: () => taken.abort() };
-      if (current) runtime.current = current;
+      // What ends this call: the owner takes the device (DEVICE_HELD, not for the
+      // owner's own calls), or the device goes away (DEVICE_UNAVAILABLE).
+      const ended = new AbortController();
+      const signal = options.signal
+        ? AbortSignal.any([options.signal, ended.signal])
+        : ended.signal;
+      const current = { owner: caller?.kind === "owner", end: (why) => ended.abort(why) };
+      runtime.current = current;
       try {
         return await work({ ...this.#transport(record, signal), signal });
       } catch (error) {
-        if (taken?.signal.aborted && !options.signal?.aborted) {
-          if (runtime.hold) remember(runtime.hold.waiting, caller);
-          throw refusal("DEVICE_HELD");
+        if (ended.signal.aborted && !options.signal?.aborted) {
+          const why = ended.signal.reason;
+          if (why?.code === "DEVICE_HELD" && runtime.hold)
+            remember(runtime.hold.waiting, caller);
+          throw why;
         }
         throw error;
       } finally {
@@ -478,7 +486,8 @@ export class DeviceService extends DeviceRegistry {
    */
   hold(id, options) {
     const handle = super.hold(id, options);
-    this.runtimes.get(id)?.current?.yield();
+    const current = this.runtimes.get(id)?.current;
+    if (current && !current.owner) current.end(refusal("DEVICE_HELD"));
     return handle;
   }
   /**
@@ -493,18 +502,12 @@ export class DeviceService extends DeviceRegistry {
     );
   }
 
-  #exited(id) {
-    const runtime = this.runtimes.get(id);
-    if (runtime?.state !== "running") return;
-    runtime.state = "failed";
-    runtime.failure = { code: "DEVICE_EXITED", at: this.now() };
-    this.signal();
-  }
   /** Stops every running device that was not used for too long. */
   async sweep() {
     const now = this.now();
     await Promise.all(
       this.store.list().map((record) => {
+        if (!this.counted(record)) return;
         const runtime = this.runtimeOf(record);
         if (runtime.state !== "running" || runtime.pending || runtime.operation) return;
         const kept = runtime.viewers > 0 || runtime.hold;
