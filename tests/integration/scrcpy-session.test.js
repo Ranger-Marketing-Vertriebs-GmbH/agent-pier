@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { fakeDeviceService } from "../helpers/fake-device-service.js";
 import { waitUntil } from "../helpers/fake-android-sdk.js";
 import { fakeConfig, fakeDeviceName } from "../fixtures/fake-scrcpy-server.mjs";
-import { startScrcpy } from "../../server/features/devices/scrcpy-session.js";
+import {
+  MAX_SESSIONS,
+  startScrcpy,
+} from "../../server/features/devices/scrcpy-session.js";
 import { SCRCPY_REMOTE } from "../../server/features/devices/scrcpy-protocol.js";
 
 // A scrcpy session (scrcpy-session.js) against the fake server on a fake device, as
@@ -241,6 +244,30 @@ test("a session ends with its device, with a packet too large and with its child
   await big.over;
   assert.deepEqual(ends, ["protocol"]);
   await big.exited;
+  // Session packets without end are not the protocol either: a few are forwarded,
+  // then the session ends. A restart of the encoder or a turn of the screen sends
+  // one each, and both are rare.
+  f.fake.behaviour({ scrcpy: { bigFrame: 0, sessions: 5000 } });
+  const sized = [];
+  const flood = await f.start({
+    video: true,
+    onVideo: (event) => event.type === "session" && sized.push(event),
+    onEnd: (reason) => ends.push(reason),
+  });
+  flood.resetVideo();
+  await flood.over;
+  assert.equal(ends.pop(), "protocol");
+  assert.ok(sized.length <= MAX_SESSIONS + 1, String(sized.length));
+  assert.equal(MAX_SESSIONS, 40);
+  await flood.exited;
+  // As many as the encoder's restarts make of them are fine.
+  f.fake.behaviour({ scrcpy: { sessions: 0 } });
+  const calm = await f.start({ video: true, onEnd: (reason) => ends.push(reason) });
+  for (let n = 0; n < 12; n++) calm.resetVideo();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(calm.ended, false);
+  await calm.close();
+  assert.equal(ends.pop(), "closed");
   f.fake.behaviour({ scrcpy: {} });
 
   // The child is killed: the session ends by itself.

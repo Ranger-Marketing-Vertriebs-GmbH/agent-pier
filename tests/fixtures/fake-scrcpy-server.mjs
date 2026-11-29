@@ -25,11 +25,12 @@
 // - It ends when a socket closes.
 //
 // `behaviour.json` may hold `scrcpy: { startMs, silent, noAck, pasteBlocked,
-// pasteMs, frames, bigFrame, garbage, width, height }`: listen only after
+// pasteMs, frames, bigFrame, sessions, garbage, width, height }`: listen only after
 // `startMs`; never listen (`silent`); never acknowledge; a focused field that
 // refuses pasted text; how long a paste takes (default 5 ms); `frames` further
 // frames right after the first key frame, each `frameBytes` long; a packet that
-// claims `bigFrame` bytes in place of a reset's answer; `garbage` instead of the dummy byte; another screen.
+// claims `bigFrame` bytes, or `sessions` session packets at once, in place of a
+// reset's answer; `garbage` instead of the dummy byte; another screen.
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -218,7 +219,11 @@ export async function fakeScrcpyServer({
           buffer = buffer.subarray(14 + length);
         } else if (type === 17) {
           note({ type: "resetVideo" });
-          if (behaviour.bigFrame) {
+          if (behaviour.sessions) {
+            videoSocket?.write(
+              Buffer.concat(Array.from({ length: behaviour.sessions }, session)),
+            );
+          } else if (behaviour.bigFrame) {
             const head = Buffer.alloc(12);
             head.writeUInt32BE(behaviour.bigFrame, 8);
             videoSocket?.write(head);
