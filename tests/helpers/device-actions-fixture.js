@@ -41,6 +41,8 @@ export function actionsFixture(t, { limits, callTimeoutMs, ...options } = {}) {
     ...(callTimeoutMs && { callTimeoutMs }),
     limits: { ...ACTION_LIMITS, ...limits },
   });
+  // Why the fast overview did not answer is a test's to ask for (`actions.screen`).
+  actions.screen.log = () => {};
   const area = path.join(f.dataDir, "..", `area-${path.basename(f.dataDir)}`);
   fs.mkdirSync(path.join(area, "build"), { recursive: true });
   fs.writeFileSync(path.join(area, "build", "app.apk"), "apk bytes");

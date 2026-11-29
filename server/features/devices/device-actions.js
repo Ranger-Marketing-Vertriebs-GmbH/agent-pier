@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { appActions } from "./device-app-actions.js";
 import { coordinate } from "./device-input.js";
+import { DeviceOverview } from "./device-overview.js";
 import { devicePaths } from "./device-paths.js";
 import { refusal } from "./device-registry.js";
 import { screenActions } from "./device-screen-actions.js";
@@ -52,7 +53,8 @@ import { DeviceTyping } from "./device-typing.js";
  * What every action keeps to:
  * - It talks to the device through `DeviceService#adb` only, which queues the calls
  *   of one device, starts a stopped device and waits for its boot; `type` beyond
- *   ASCII is one such call too (`DeviceService#call`, device-typing.js).
+ *   ASCII is one such call too (`DeviceService#call`, device-typing.js), and so
+ *   is the read of the screen for `ui` (device-overview.js).
  * - No host shell is involved: adb gets an argument array, and what is meant for
  *   the device's shell is one checked or quoted string (device-input.js).
  * - Its result is bounded, and a refusal carries a stable code and at most a short
@@ -89,7 +91,8 @@ export class DeviceActions {
   /**
    * `devices` is the DeviceService; `dataDir` AgentPier's data folder, which holds
    * the private copies of travelling files and is itself no part of any area;
-   * `typing` types text on a device (device-typing.js).
+   * `typing` types text on a device (device-typing.js); `screen` reads the nodes
+   * of a device's screen (device-overview.js).
    */
   constructor({
     devices,
@@ -97,8 +100,9 @@ export class DeviceActions {
     callTimeoutMs = 140000,
     limits = ACTION_LIMITS,
     typing = new DeviceTyping({ devices }),
+    screen = new DeviceOverview({ devices }),
   }) {
-    Object.assign(this, { devices, dataDir, callTimeoutMs, limits, typing });
+    Object.assign(this, { devices, dataDir, callTimeoutMs, limits, typing, screen });
     this.transfers = path.join(devicePaths(dataDir).run, "transfers");
     // What an earlier process left of a transfer it did not finish. A folder that
     // cannot be changed fails the transfers (`staged`), not the server's start.
@@ -243,6 +247,7 @@ export class DeviceActions {
       adb,
       shell: (id, command, options) => adb(id, ["shell", command], options),
       type: (id, text) => this.typing.type(id, text, { caller, signal }),
+      nodes: (id, wait) => this.screen.read(id, { caller, signal, wait }),
     };
     const work = Promise.resolve().then(() =>
       handler(input && typeof input === "object" ? input : {}, call),

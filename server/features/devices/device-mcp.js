@@ -80,7 +80,7 @@ export const deviceTools = {
   ),
   device_ui: tool(
     "ui",
-    `List what is on the device's screen as numbered elements: type, text, description, bounds [left,top][right,bottom] and whether an element is clickable, long-clickable, scrollable, editable, checked or focused. Use an element's number with device_tap. Take a new overview after the screen changed; numbers of an earlier one may point elsewhere. Takes about 2 to 3 s. ${untrusted}`,
+    `List what is on the device's screen as numbered elements: type, text, description, bounds [left,top][right,bottom] and whether an element is clickable, long-clickable, scrollable, editable, checked or focused. Use an element's number with device_tap. Take a new overview after the screen changed; numbers of an earlier one may point elsewhere. wait: short (default) gives a changing screen up to half a second, idle waits for a second without change (up to 10 s, after something loads), none reads at once; settled: false means it was still changing. ${untrusted}`,
   ),
   device_tap: tool(
     "tap",
