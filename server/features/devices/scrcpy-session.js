@@ -57,14 +57,24 @@ const outputBytes = 4096;
  */
 export const MAX_SESSIONS = 40;
 export const SESSION_WINDOW_MS = 10000;
+/**
+ * How much video a session may hold back until its owner takes it (`hold`): more
+ * than a start can bring at the video's bit rate. A stream that sends more ends
+ * the session ("protocol").
+ */
+export const MAX_HELD_BYTES = 8 * 2 ** 20;
 const failed = (detail, extra = {}) =>
   deviceError("DEVICE_HELPER_FAILED", { ...(detail && { detail }), ...extra });
 // What app_process prints when the file it should run is not there.
 const noFile = /ClassNotFoundException|Could not find or load|No such file/i;
 
 export class ScrcpySession {
-  constructor({ child, video, onVideo, onEnd, killMs }) {
+  constructor({ child, video, onVideo, onEnd, killMs, hold = false }) {
     Object.assign(this, { child, video, onVideo, onEnd, killMs });
+    // The video events that wait for `deliver()`, or null when they are told as
+    // they come.
+    this.held = hold ? [] : null;
+    this.heldBytes = 0;
     this.sockets = [];
     this.control = null;
     /** The size of the current video session, the last config packet, the device's name. */
@@ -125,10 +135,36 @@ export class ScrcpySession {
       this.screen = { width: event.width, height: event.height };
     } else if (event.type === "config") this.config = event.data;
     else if (event.type === "codec") return;
+    if (this.held) {
+      // Not handed over yet (see `deliver`).
+      this.heldBytes += event.data?.length ?? 12;
+      if (this.heldBytes > MAX_HELD_BYTES) return this.end("protocol");
+      this.held.push(event);
+      return;
+    }
+    this.#tell(event);
+  }
+  #tell(event) {
     try {
       this.onVideo?.(event);
     } catch {
       // A listener's failure is not the session's.
+    }
+  }
+  /**
+   * Hands the video over: what came so far is told to `onVideo` in its order,
+   * and everything after it as it comes. A session started with `hold` tells
+   * nothing before this. The server sends the video as soon as its first socket
+   * is taken, while the control socket is still being dialled, so without it a
+   * listener would get packets of a session that is not up, that nobody can
+   * touch through, and that may still fail.
+   */
+  deliver() {
+    const held = this.held;
+    this.held = null;
+    for (const event of held ?? []) {
+      if (this.ended) return;
+      this.#tell(event);
     }
   }
   onDeviceMessage(event) {
@@ -268,6 +304,10 @@ export async function pushServer(transport, file, { timeoutMs = 5000, signal } =
  *   session that was up.
  * - `timeoutMs`: how long the start may take in all; `retryMs`: between two dials;
  *   `killMs`: how long the child may outlive its sockets; `signal` aborts the start.
+ * - `hold`: `onVideo` hears nothing until the caller calls `session.deliver()`,
+ *   which it does once the session is up and registered as its own; then it hears
+ *   everything, from the first event on. Without it events are told as they come,
+ *   the first ones before this function resolves.
  * - `onSession(session)`: hears of the session as soon as its child runs, before it
  *   is up, for a caller that ends or awaits it meanwhile (`end()`, `exited`).
  *
@@ -286,6 +326,7 @@ export async function startScrcpy({
   signal,
   scid = newScid(),
   onSession = null,
+  hold = false,
 }) {
   const cancelled = () => {
     if (signal?.aborted) throw deviceError("DEVICE_ADB_CANCELLED");
@@ -303,6 +344,7 @@ export async function startScrcpy({
     onVideo,
     onEnd: (reason) => up && onEnd?.(reason),
     killMs,
+    hold,
   });
   onSession?.(session);
   const abort = () => session.end("cancelled");
