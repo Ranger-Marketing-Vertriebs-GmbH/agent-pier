@@ -10,7 +10,7 @@ AgentPier installs Codex, Claude Code and OpenCode through their official native
 
 The update arguments and installer scripts come from each CLI's definition (`updateArgs`, `nativeInstaller`) in `server/features/clis/<id>/definition.js`; see [coding CLIs](coding-clis.md).
 
-Codex's `update` subcommand is verified in CLI 0.169.1 (`codex update --help`). The [Codex installation guide](https://learn.chatgpt.com/docs/codex/cli) also documents rerunning its standalone installer. See the official [Claude Code update guide](https://code.claude.com/docs/en/setup) and [OpenCode upgrade reference](https://opencode.ai/docs/cli/#upgrade).
+Codex's `update` subcommand is verified in CLI 0.172.0 (`codex update --help`). The [Codex installation guide](https://learn.chatgpt.com/docs/codex/cli) also documents rerunning its standalone installer. See the official [Claude Code update guide](https://code.claude.com/docs/en/setup) and [OpenCode upgrade reference](https://opencode.ai/docs/cli/#upgrade).
 
 Updates run with the AgentPier server user's home, using the native executable rather than an account-specific profile. Account credentials and conversations are preserved. Existing sessions keep running; use [Reload & resume](session-reload.md) when you want an existing session to use the new version. An AgentPier application release is separate from a CLI update.
 
@@ -46,11 +46,11 @@ UI updates are available for native installations in the server home and AgentPi
 
 AgentPier starts sessions with a CLI it installed itself only when that CLI is at or above its minimum version:
 
-| CLI         | Minimum   | Verified with                                                                                                                                                                                                           |
-| ----------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | `0.169.1` | `/model` and effort pickers with short key hints and the idle composer footer (captures in `tests/fixtures/models`), MCP entries and the brokered MCP login ([qualification](cli-mcp-qualification.md)), `codex update` |
-| Claude Code | `2.1.329` | Redrawn `/model` picker with **More models**, onboarding theme dialog, activity hooks and plan approval (`AGENTPIER_CLI_HOOK_CONTRACT=1`), MCP entries and login ([qualification](cli-mcp-qualification.md))            |
-| OpenCode    | `1.19.6`  | MCP entries and login ([qualification](cli-mcp-qualification.md))                                                                                                                                                       |
+| CLI         | Minimum   | Verified with                                                                                                                                                                                                                                                                                                 |
+| ----------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex       | `0.172.0` | `/model` and effort pickers with short key hints and the idle composer footer (captures in `tests/fixtures/models`), MCP entries and the brokered MCP login ([qualification](cli-mcp-qualification.md)), `codex update`, and the native activity, reload and account-transfer checks of [testing](testing.md) |
+| Claude Code | `2.1.329` | Redrawn `/model` picker with **More models**, onboarding theme dialog, activity hooks and plan approval (`AGENTPIER_CLI_HOOK_CONTRACT=1`), MCP entries and login ([qualification](cli-mcp-qualification.md))                                                                                                  |
+| OpenCode    | `1.19.6`  | MCP entries and login ([qualification](cli-mcp-qualification.md))                                                                                                                                                                                                                                             |
 
 AgentPier supports each CLI from its minimum to the current release, covered by the real-CLI contract tests (for example `AGENTPIER_CLI_HOOK_CONTRACT=1` for Claude Code's hooks). A change that adapts AgentPier to a new CLI release raises that CLI's minimum to the release it was verified with and removes the handling of older layouts in the same change; the minimums are reviewed at every AgentPier release. Releases below a minimum are not known to be broken, but AgentPier no longer reads their older screens and hooks. A prerelease of a minimum (for example `2.1.329-beta.1`) counts as that version.
 
