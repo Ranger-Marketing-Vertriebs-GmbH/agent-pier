@@ -20,6 +20,7 @@ import {
 } from "./device-paths.js";
 import { deviceError } from "./device-source.js";
 import { reclaimLeftovers } from "./emulator-leftovers.js";
+import { CHROME_ACCESSIBILITY } from "./overview-helper.js";
 
 /*
  * The device source for Google's Android Emulator (the contract is in
@@ -54,14 +55,16 @@ const wrapper = ["-c", 'umask 077; exec "$@"', "sh"];
 const gibibyte = 2 ** 30;
 // Once per factory state: Chrome's first-run screens are turned off (its
 // command-line file, read on a debuggable image, and the notification permission it
-// would ask for), and so is Android's "pasted from your clipboard" note, which would
-// show on every text typed through the clipboard (device-typing.js).
+// would ask for), Chrome keeps a page's accessibility tree, which the UI overview
+// reads (CHROME_ACCESSIBILITY, overview-helper.js), and Android's "pasted from your
+// clipboard" note is off, which would show on every text typed through the
+// clipboard (device-typing.js).
 const firstBootSteps = [
   ["shell", "settings put secure clipboard_show_access_notifications 0"],
   [
     "shell",
-    "echo 'chrome --disable-fre --no-default-browser-check --no-first-run'" +
-      " > /data/local/tmp/chrome-command-line",
+    "echo 'chrome --disable-fre --no-default-browser-check --no-first-run " +
+      `${CHROME_ACCESSIBILITY}' > /data/local/tmp/chrome-command-line`,
   ],
   ["shell", "pm", "grant", "com.android.chrome", "android.permission.POST_NOTIFICATIONS"],
 ];
