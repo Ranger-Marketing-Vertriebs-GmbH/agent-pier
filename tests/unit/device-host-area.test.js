@@ -304,7 +304,15 @@ test("nothing is written outside the area, through a link or over one", async (t
     ".",
   ])
     await assert.rejects(f.write(requested), outside, requested);
-  await assert.rejects(f.write("no-such-folder/file.txt"), missing);
+  // A missing folder is named, so the caller creates it instead of looking for a file.
+  await assert.rejects(
+    f.write("no-such-folder/deeper/file.txt"),
+    (error) =>
+      missing(error) &&
+      error.detail ===
+        "The folder no-such-folder/deeper does not exist on the host. Create it first, or pick a folder that exists.",
+  );
+  await assert.rejects(f.write("../no-such-folder/file.txt"), outside);
   assert.equal(fs.readFileSync(path.join(f.root, "secret.txt"), "utf8"), "the secret");
   assert.equal(fs.existsSync(path.join(f.root, "escaped.txt")), false);
   assert.equal(fs.existsSync(path.join(f.root, "new.txt")), false);

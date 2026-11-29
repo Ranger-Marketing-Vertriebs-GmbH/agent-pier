@@ -489,7 +489,8 @@ must lie inside the session's working folder (its project folder or worktree):
 - The file is then opened from the folder's root without following any link, so a
   name that was swapped for a link after the check fails instead of leading out.
 - A pulled file replaces a regular file of the same name; a link or a folder in its
-  place is refused, never followed.
+  place is refused, never followed. Its folder must exist: a missing one is refused
+  with `DEVICE_FILE_NOT_FOUND` and a detail that names the folder.
 - A pulled file is read on the device as one stream of at most 50 MB (the output of
   the device's `cat`), so a path that names a folder, or a file that keeps growing,
   never fills the host's disk; a folder is refused (`DEVICE_FILE_NOT_FOUND`). A call

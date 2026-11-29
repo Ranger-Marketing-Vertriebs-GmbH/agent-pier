@@ -68,6 +68,23 @@ function real(target) {
   }
 }
 
+// The real folder a file at `absolute` is written into. A folder that does not exist
+// is named (relative to the area), so a caller knows to create it rather than to look
+// for a file; one outside the area is refused as such.
+function parentOf(root, absolute) {
+  const wanted = path.dirname(absolute);
+  try {
+    return real(wanted);
+  } catch (error) {
+    if (error?.code !== "DEVICE_FILE_NOT_FOUND") throw error;
+    if (!within(root, wanted)) throw outside();
+    const name = path.relative(root, wanted).split(path.sep).join("/");
+    throw refusal("DEVICE_FILE_NOT_FOUND", 404, {
+      detail: `The folder ${name} does not exist on the host. Create it first, or pick a folder that exists.`,
+    });
+  }
+}
+
 /** The area that the folder at `folder` is now: `{ path, dev, ino }`. Throws without one. */
 export const areaOf = (folder) => folderIdentity(folder);
 
@@ -111,7 +128,7 @@ export function locate(area, requested, { parent = false, protectedRoots = [] } 
   const absolute = path.resolve(root, requested);
   const name = path.basename(absolute);
   if (!name || absolute === path.parse(absolute).root) throw outside();
-  const folder = parent ? real(path.dirname(absolute)) : path.dirname(real(absolute));
+  const folder = parent ? parentOf(root, absolute) : path.dirname(real(absolute));
   const target = parent ? path.join(folder, name) : real(absolute);
   if (!within(root, target) || target === root) throw outside();
   const dirs = protectedDirs(protectedRoots, outside);
