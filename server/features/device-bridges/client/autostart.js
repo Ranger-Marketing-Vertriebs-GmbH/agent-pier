@@ -12,7 +12,9 @@ import { LAUNCH_AGENT_LABEL, SYSTEMD_UNIT } from "./bridge-home.js";
  *
  * `status()` is "on" while the plist or unit file exists, "off" otherwise, and
  * "unsupported" on any other system. `off({ stop })` removes the file; with `stop`
- * it also stops a running bridge. The bridge itself turns autostart off without
+ * it also stops a running bridge. Without the file it does nothing at all, so a
+ * home of its own (AGENTPIER_DEVICE_BRIDGE_HOME) never switches off the autostart of
+ * the computer's real installation. The bridge itself turns autostart off without
  * `stop` when AgentPier unpaired it: it is exiting anyway, with 0.
  */
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -156,6 +158,7 @@ export function autostart({
         }
       },
       async off({ stop = true } = {}) {
+        if (!fs.existsSync(home.launchAgent)) return;
         if (stop) await ignore(run("launchctl", ["bootout", job]));
         fs.rmSync(home.launchAgent, { force: true });
       },
@@ -174,6 +177,7 @@ export function autostart({
         await systemctl("restart", SYSTEMD_UNIT);
       },
       async off({ stop = true } = {}) {
+        if (!fs.existsSync(home.systemdUnit)) return;
         await ignore(systemctl("disable", ...(stop ? ["--now"] : []), SYSTEMD_UNIT));
         fs.rmSync(home.systemdUnit, { force: true });
         await ignore(systemctl("daemon-reload"));

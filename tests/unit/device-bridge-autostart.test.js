@@ -115,6 +115,15 @@ test("off() on macOS removes the plist and stops the agent only when asked", asy
   ]);
 });
 
+test("off() without a plist or unit of this home calls neither launchctl nor systemctl", async (t) => {
+  for (const platform of ["darwin", "linux"]) {
+    const { auto, calls } = fixture(t, platform);
+    await auto.off({ stop: true });
+    await auto.off({ stop: false });
+    assert.deepEqual(calls, [], platform);
+  }
+});
+
 test("the Linux unit restarts on failure only", async (t) => {
   const { auto, home, calls } = fixture(t, "linux");
   await auto.on();
