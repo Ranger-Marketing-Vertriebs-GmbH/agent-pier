@@ -70,11 +70,12 @@ test("connecting sets the services, mounts the routes and starts nothing", async
   assert.equal(typeof services.agentDeviceGrants.grantsOf, "function");
   assert.equal(typeof services.deviceActions.run, "function");
   assert.equal(typeof services.deviceBridges.view, "function");
-  assert.deepEqual(services.deviceBridges.view(), { bridges: [], codes: [] });
+  assert.deepEqual(services.deviceBridges.view(), { bridges: [], codes: [], kit: { state: "absent" } });
   // The bridges' routes, the devices' routes and the sessions' and the agents'
   // device routes.
   assert.equal(mounted.length, 4);
-  assert.equal(whenListening.length, 1);
+  // The devices start, and the phone kit is fetched while a bridge is paired.
+  assert.equal(whenListening.length, 2);
   await listen();
   assert.deepEqual(services.devices.view().availability, {
     available: true,

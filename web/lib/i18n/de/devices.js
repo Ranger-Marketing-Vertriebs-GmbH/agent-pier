@@ -170,6 +170,20 @@ export const devicesCopy = {
     invalid: "Gib 1 bis 20 Geräte insgesamt und 1 bis 5 gleichzeitig laufende Geräte an.",
     save: "Limits speichern",
   },
+  // Why a device bridge cannot serve phones (its hello's `capabilities.android.problem`,
+  // client/adb-tools.js); `version` is the pinned platform-tools version.
+  adbProblems: {
+    ADB_TERMS_NOT_ACCEPTED: (version) =>
+      `Dieser Computer hat kein adb in der Version, die AgentPier nutzt, und Googles Bedingungen für die Platform-Tools wurden beim Koppeln nicht akzeptiert. Kopple erneut mit --accept-android-terms oder installiere die Platform-Tools ${version}.`,
+    ADB_PLATFORM_UNSUPPORTED: (version) =>
+      `Google bietet für diesen Computer keine festgelegten Platform-Tools an. Installiere dort die Platform-Tools ${version}, sodass adb im PATH liegt.`,
+    ADB_VERSION_MISMATCH: (version) =>
+      `Das adb auf diesem Computer hat nicht die Version, die AgentPier nutzt, und für ihn lässt sich keines herunterladen. Installiere dort die Platform-Tools ${version}.`,
+    ADB_DOWNLOAD_FAILED:
+      "Die Brücke konnte Googles Platform-Tools nicht herunterladen. Sie versucht es bei ihrem nächsten Start wieder.",
+    ADB_SERVER_FAILED:
+      "Der eigene adb-Server der Brücke ist nicht gestartet. Vielleicht nutzt ein anderes Programm seinen Port (47680); starte die Brücke neu.",
+  },
   codes: {
     DEVICE_NOT_FOUND: "Dieses Gerät gibt es nicht mehr.",
     DEVICE_NAME_INVALID: "Gib einen Namen mit 1 bis 40 Zeichen ein.",
@@ -188,6 +202,18 @@ export const devicesCopy = {
       "Dieses AgentPier hat keinen Build der Gerätebrücke zum Anbieten. Baue AgentPier neu und versuche es dann noch einmal.",
     DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
       "Auf diesem Computer läuft ein Entwicklungs-Build der Brücke, der sich nicht selbst aktualisiert.",
+    DEVICE_BRIDGE_OUTDATED:
+      "Auf dem Computer läuft eine alte Version der Gerätebrücke, mit der dieses AgentPier nicht mehr arbeitet. Aktualisiere die Brücke auf diesem Computer.",
+    DEVICE_BRIDGE_ADB_UNAVAILABLE:
+      "Auf dem Computer, an dem dieses Telefon hängt, kann adb nicht laufen. Der Eintrag dieses Computers nennt den Grund.",
+    DEVICE_PHONE_UNAUTHORIZED:
+      "Das Telefon hat USB-Debugging für diesen Computer noch nicht erlaubt. Entsperre das Telefon und bestätige die Abfrage.",
+    DEVICE_PHONE_DISCONNECTED:
+      "Der Computer sieht dieses Telefon gerade nicht. Prüfe das Kabel oder das kabellose Debugging des Telefons.",
+    DEVICE_BRIDGE_PHONE_NOT_FOUND:
+      "Der Computer sieht dieses Telefon gerade nicht, oder das Telefon hat USB-Debugging noch nicht erlaubt. Schließe es an, bestätige die Abfrage auf dem Telefon und versuche es dann noch einmal.",
+    DEVICE_BRIDGE_KIT_FAILED:
+      "AgentPier konnte den scrcpy-Server für Telefone nicht herunterladen. Telefone zeigen deshalb Bilder statt Video und nehmen nur einfache Buchstaben an. AgentPier versucht es beim nächsten Koppeln oder Neustart wieder.",
     DEVICE_BRIDGE_PHONE_ADDED: "Dieses Telefon ist schon als Gerät hinzugefügt.",
     DEVICE_BRIDGE_UNPAIRED:
       "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",

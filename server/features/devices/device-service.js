@@ -249,6 +249,34 @@ export class DeviceService extends DeviceRegistry {
     }
   }
   /**
+   * The owner adds the phone `identity` that bridge `bridgeId` found now as a device
+   * named `name` (its model by default), and resolves its view; it is offered to
+   * nobody until the owner grants it. Throws DEVICE_BRIDGE_PHONE_NOT_FOUND (404)
+   * while the bridge does not see it or it has not allowed USB debugging there,
+   * DEVICE_BRIDGE_PHONE_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
+   */
+  async addPhone({ bridgeId, identity, name }) {
+    return this.admission.run(async () => {
+      await this.ready;
+      const source = this.sources.bridge;
+      const phone =
+        typeof identity === "string" ? source?.found?.(bridgeId, identity) : null;
+      if (!phone || phone.state === "unauthorized")
+        throw refusal("DEVICE_BRIDGE_PHONE_NOT_FOUND", 404);
+      const record = this.store.addPhone({
+        name: name ?? (phone.model || "Phone"),
+        bridgeId,
+        identity,
+        model: phone.model,
+      });
+      this.runtimeOf(record);
+      source.announce?.(record);
+      this.audited("device.added", record, { kind: "owner" });
+      this.signal();
+      return this.device(record.id);
+    });
+  }
+  /**
    * Starts device `id` and resolves its view once it runs. Throws
    * DEVICE_LIMIT_RUNNING when every slot is taken by a device in use, DEVICE_BUSY,
    * DEVICE_FORBIDDEN (403), DEVICE_UNAVAILABLE or the source's start failure.

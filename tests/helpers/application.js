@@ -40,6 +40,10 @@ export const refuseTailscale = () => {
 export const refuseKeychain = async () => {
   throw new Error("Fixtures do not read the keychain.");
 };
+/** Fixtures never fetch scrcpy's server for phones (phone-kit.js) unless a suite gives a fetch. */
+export const refuseKitDownload = async () => {
+  throw new Error("Fixtures do not download the phone kit.");
+};
 /** Brokered CLI logins never start a CLI in a fixture unless a suite opts in as above. */
 export const refuseCliLogin = () => {
   throw new Error("Fixtures do not start coding CLI logins.");
@@ -81,6 +85,10 @@ export async function applicationFixture(t, overrides = {}) {
   configuration.updateCheck ??= false;
   configuration.tailscaleRun ??= refuseTailscale;
   configuration.keychainRun ??= refuseKeychain;
+  configuration.deviceBridges = {
+    ...configuration.deviceBridges,
+    kit: { fetchImpl: refuseKitDownload, ...configuration.deviceBridges?.kit },
+  };
   let cookie = "";
   const root = await fs.realpath(
     await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-blackbox-")),

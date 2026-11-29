@@ -59,6 +59,8 @@ function serverCodes() {
     path.join(root, "application/device-wiring.js"),
     // What the owner's update of a device bridge answers (POST …/bridges/:id/update).
     path.join(root, "features/device-bridges/bridge-hub.js"),
+    // What the topic says of scrcpy's server for phones.
+    path.join(root, "features/device-bridges/phone-kit.js"),
     // The agents' side of the feature: their tool, its gate and what a lead passes on.
     ...["agent-devices.js", "agent-device-origin.js", "member-device-passes.js"].map(
       (name) => path.join(root, "features/assistants", name),
@@ -76,6 +78,8 @@ function serverCodes() {
   );
   for (const match of download.matchAll(/code\("([A-Z0-9_]+)"\)/g))
     codes.add(`DEVICES_${match[1]}`);
+  // The phone kit's download prefix: the topic carries DEVICE_BRIDGE_KIT_FAILED only.
+  codes.delete("DEVICE_BRIDGE_KIT");
   return [...codes].sort();
 }
 

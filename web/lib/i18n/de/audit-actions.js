@@ -46,6 +46,7 @@ export const auditActionCopy = {
     updated: "geändert",
     deleted: "gelöscht",
     forgotten: "vergessen",
+    added: "hinzugefügt",
     started: "gestartet",
     ended: "beendet",
     stopped: "gestoppt",

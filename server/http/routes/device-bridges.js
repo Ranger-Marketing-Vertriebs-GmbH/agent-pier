@@ -20,6 +20,12 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   its view; the topic follows (updating, then current or failed). Refused with
  *   DEVICE_BRIDGE_OFFLINE, DEVICE_BRIDGE_UP_TO_DATE, DEVICE_BRIDGE_UPDATE_FAILED,
  *   DEVICE_BRIDGE_NOT_BUILT or DEVICE_BRIDGE_UPDATE_UNSUPPORTED (409 each).
+ * - `POST /devices/bridges/:id/phones` adds a phone the bridge found (`{ identity,
+ *   name? }`, the name defaults to its model) as a device and answers `201` with
+ *   its device view; it is offered to nobody until the owner grants it. Refused
+ *   with DEVICE_BRIDGE_PHONE_NOT_FOUND (404: not found now, or unauthorized),
+ *   DEVICE_BRIDGE_PHONE_ADDED and DEVICE_NAME_TAKEN (409), DEVICE_NAME_INVALID
+ *   (400). A phone is forgotten with `DELETE /devices/:id` (routes/devices.js).
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
  *   phones are forgotten; `204`.
  *
@@ -90,6 +96,18 @@ export function deviceBridgesRoutes(services) {
     answering((req, res) => {
       const force = record(req.body).force === true;
       res.status(202).json(bridges().requestUpdate(req.params.id, { force }));
+    }),
+  );
+  router.post(
+    "/devices/bridges/:id/phones",
+    answering(async (req, res) => {
+      const { identity, name } = record(req.body);
+      res.status(201).json(
+        await bridges().addPhone(req.params.id, {
+          identity: typeof identity === "string" ? identity : null,
+          ...(name !== undefined && { name }),
+        }),
+      );
     }),
   );
   router.delete(

@@ -9,6 +9,7 @@ import { BridgeHub } from "../features/device-bridges/bridge-hub.js";
 import { bridgeIdleAt } from "../features/device-bridges/bridge-idle.js";
 import { BridgePairing } from "../features/device-bridges/bridge-pairing.js";
 import { BridgeStore } from "../features/device-bridges/bridge-store.js";
+import { PhoneKit } from "../features/device-bridges/phone-kit.js";
 import { deviceBridgesChanged } from "../features/device-bridges/live-topics.js";
 import { CLOSE } from "../features/device-bridges/protocol/constants.js";
 import { deviceBridgesRoutes } from "../http/routes/device-bridges.js";
@@ -74,16 +75,45 @@ export function createDeviceBridges(services) {
   });
   // A bridge that waits to be idle for its update hears of it at the first change.
   services.devices?.onChanged(() => hub.offerUpdates());
+  // The phones of the bridges become devices once the owner adds them
+  // (devices/bridge-source.js); a found phone names its device in the topic.
+  services.devices?.sources?.bridge?.attach?.({
+    hub,
+    bridges: store,
+    phones: (bridgeId) =>
+      services.devices.store
+        .list()
+        .filter(
+          (record) =>
+            record.kind === "phone" &&
+            (bridgeId === undefined || record.bridge.id === bridgeId),
+        ),
+  });
+  services.devices?.onRemoved(() => changed());
+  const kit = new PhoneKit({ dataDir: config.dataDir, changed, ...options.kit });
   const viewOf = (id) => hub.view().find((bridge) => bridge.id === id);
   return {
     store,
     pairing,
     hub,
     files,
+    kit,
+    /** Fetches scrcpy's server for phones while a bridge is paired; never throws. */
+    ensureKit: () => (store.list().length ? kit.ensure() : Promise.resolve()),
+    /**
+     * The owner adds phone `identity` of bridge `id` as a device (DeviceService
+     * #addPhone), audited as `device.added`. Throws DEVICE_BRIDGE_NOT_FOUND (404).
+     */
+    async addPhone(id, { identity, name } = {}) {
+      store.get(id);
+      const device = await services.devices.addPhone({ bridgeId: id, identity, name });
+      changed();
+      return device;
+    },
     /** From when bridge `bridgeId` may restart for an update (bridge-idle.js). */
     idleAt: (bridgeId) => idleAt(services, bridgeId),
     /** What GET /api/devices/bridges and the topic carry. */
-    view: () => ({ bridges: hub.view(), codes: pairing.openCodes() }),
+    view: () => ({ bridges: hub.view(), codes: pairing.openCodes(), kit: kit.status() }),
     /**
      * A computer claims a code (BridgePairing#claim). A re-paired computer's old
      * link, which still runs on the replaced token, closes with 4001.
@@ -91,6 +121,7 @@ export function createDeviceBridges(services) {
     claim(request) {
       const result = pairing.claim(request);
       if (result.replaced) hub.disconnect(result.bridgeId, CLOSE.replaced);
+      kit.ensure();
       audit(
         services,
         result.replaced ? "device-bridge.replaced" : "device-bridge.paired",
