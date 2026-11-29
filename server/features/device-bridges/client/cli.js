@@ -22,6 +22,7 @@ const code = await main(args, {
   self: fileURLToPath(import.meta.url),
   signal: stop.signal,
   // `update` asks a running `start` with SIGUSR2 (update-command.js).
+  onExit: (listener) => process.once("exit", listener),
   onUpdateRequest: (listener) => {
     process.on("SIGUSR2", listener);
     return () => process.off("SIGUSR2", listener);

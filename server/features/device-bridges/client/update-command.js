@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { servedHash } from "./bridge-api.js";
 import {
@@ -18,7 +19,8 @@ import { applyUpdate } from "./bridge-updater.js";
  * - It asks AgentPier which version it serves this computer (a HEAD of the bundle,
  *   X-AgentPier-Bridge-Hash). `--check` only says whether that is another one.
  * - A hash that failed here and was rolled back is refused unless `--force`.
- * - While the bridge runs for this home, the running bridge does the update: the
+ * - While the bridge runs for this home (the pid in state.json, checked with `ps`
+ *   to be a `start` of this bundle), the running bridge does the update: the
  *   command writes update-request.json and sends it SIGUSR2; the bridge answers in
  *   the same file and restarts on the new version (exit 75). It refuses while a
  *   channel to a phone is open, unless `--now`, and while it is not connected.
@@ -79,7 +81,7 @@ export async function updateCommand(c, flags, { running, paired }) {
     c.err(`${REFUSALS.DEVICE_BRIDGE_UPDATE_FAILED_BEFORE}\n`);
     return 1;
   }
-  const pid = runningCopy(c.home);
+  const pid = runningBridge(c);
   if (pid) return askRunning(c, pid, { hash, now: !!flags.now, force: !!flags.force });
   let outcome;
   try {
@@ -111,6 +113,31 @@ export async function updateCommand(c, flags, { running, paired }) {
   }
   c.out(`${done}. Start the bridge with: ${BRIDGE_COMMAND} start\n`);
   return 0;
+}
+
+/**
+ * Whether process `pid` is a bridge running `start` from the file `self`: a pid in
+ * state.json may belong to another program by now (the bridge died without
+ * clearing it, and the system reused the number), which must never be signalled.
+ */
+export function isBridgeProcess(pid, self, run = execFileSync) {
+  if (!self) return false;
+  try {
+    const command = run("ps", ["-o", "command=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+    });
+    return command.includes(self) && /\sstart(\s|$)/.test(command.trim());
+  } catch {
+    return false;
+  }
+}
+
+// The pid of this home's running bridge, or null.
+function runningBridge(c) {
+  const pid = runningCopy(c.home);
+  return pid && (c.isBridgeProcess ?? isBridgeProcess)(pid, c.self) ? pid : null;
 }
 
 // Hands the update to the running bridge `pid` and waits for its answer.
