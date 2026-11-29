@@ -44,7 +44,7 @@ function cli(t, { answers = {}, tty = false, ask } = {}) {
     restart: async () => autostartCalls.push("restart"),
     status: () => "off",
   };
-  const run = async (argv) => {
+  const runWith = async (argv, extra = {}) => {
     let out = "";
     let err = "";
     const code = await main(argv, {
@@ -57,10 +57,12 @@ function cli(t, { answers = {}, tty = false, ask } = {}) {
       ask: ask ?? (async () => "n"),
       hostname: () => "studio.local",
       bakedUrl: "__AGENTPIER_BRIDGE_URL__",
+      ...extra,
     });
     return { code, out, err };
   };
-  return { run, home, requests, autostartCalls, env };
+  const run = (argv) => runWith(argv);
+  return { run, runWith, home, requests, autostartCalls, env };
 }
 const claimed = (bridgeId = "b-0000000000a1") => ({
   "/bridge/claim": { status: 200, body: { token: TOKEN, bridgeId } },
@@ -381,4 +383,72 @@ test("version names the build and the AgentPier it was served by", async (t) => 
   const r = await c.run(["version"]);
   assert.equal(r.code, 0);
   assert.match(r.out, /development build/);
+});
+
+test("pair turns autostart on and waits until the bridge is online", async (t) => {
+  const c = cli(t, { answers: claimed() });
+  // The autostarted bridge comes online a moment later.
+  const deps = (autostart) => ({ autostart, waitOnlineMs: 3000 });
+  let on = 0;
+  const r = await c.runWith(
+    ["pair", "ABCDEFGH", "--url", "https://ap.example"],
+    deps({
+      status: () => "off",
+      on: async () => {
+        on++;
+        setTimeout(
+          () =>
+            writeState(c.home, { online: true, since: 1, bridgeId: "b-0000000000a1" }),
+          300,
+        );
+      },
+    }),
+  );
+  assert.equal(r.code, 0, r.err);
+  assert.equal(on, 1);
+  assert.match(r.out, /Connected\. The bridge starts by itself when you log in\./);
+
+  // Never online: the owner is told where to look, and it fails.
+  const late = cli(t, { answers: claimed() });
+  const never = await late.runWith(["pair", "ABCDEFGH", "--url", "https://ap.example"], {
+    autostart: { status: () => "off", on: async () => {} },
+    waitOnlineMs: 300,
+  });
+  assert.equal(never.code, 1);
+  assert.match(never.err, /not connected yet/);
+  assert.equal(readConfig(late.home).token, TOKEN, "the pairing itself stays");
+
+  // Autostart that cannot be turned on says how to start by hand.
+  const broken = cli(t, { answers: claimed() });
+  const failed = await broken.runWith(
+    ["pair", "ABCDEFGH", "--url", "https://ap.example"],
+    {
+      autostart: {
+        status: () => "off",
+        on: async () => {
+          throw Object.assign(new Error("x"), { code: "AUTOSTART_NOT_INSTALLED" });
+        },
+      },
+    },
+  );
+  assert.equal(failed.code, 1);
+  assert.match(failed.err, /AUTOSTART_NOT_INSTALLED/);
+  assert.match(failed.err, /agentpier-device-bridge start/);
+});
+
+test("autostart on|off and restart use autostart, and on needs a pairing", async (t) => {
+  const c = cli(t);
+  assert.equal((await c.run(["autostart", "on"])).code, 1);
+  writeConfig(c.home, {
+    url: "https://ap.example",
+    token: TOKEN,
+    bridgeId: "b-0000000000a1",
+    name: "Mac",
+  });
+  assert.equal((await c.run(["autostart", "on"])).code, 0);
+  assert.equal((await c.run(["autostart", "off"])).code, 0);
+  // restart only restarts a bridge that autostart runs (status "off" here).
+  assert.equal((await c.run(["autostart", "restart"])).code, 0);
+  assert.deepEqual(c.autostartCalls, ["on", ["off", { stop: true }]]);
+  assert.equal((await c.run(["autostart"])).code, 2);
 });

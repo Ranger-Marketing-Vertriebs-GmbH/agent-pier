@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import { autostart } from "./autostart.js";
 import * as api from "./bridge-api.js";
 import { runLink } from "./bridge-link.js";
 import {
@@ -103,19 +104,12 @@ function context(deps) {
     timers: deps.timers ?? globalThis,
     bakedUrl: deps.bakedUrl ?? BAKED_URL,
     hostname: deps.hostname ?? os.hostname,
-    autostart: deps.autostart ?? unsupportedAutostart,
+    autostart: deps.autostart ?? autostart({ platform, home, env, run: deps.run }),
     out: (text) => stdout.write(text),
     err: (text) => stderr.write(text),
     ask: deps.ask ?? ((question) => askTerminal(question, stdin, stderr)),
   };
 }
-
-const unsupportedAutostart = {
-  status: () => "unsupported",
-  on: async () => {},
-  off: async () => {},
-  restart: async () => {},
-};
 
 async function askTerminal(question, input, output) {
   const prompt = createInterface({ input, output });

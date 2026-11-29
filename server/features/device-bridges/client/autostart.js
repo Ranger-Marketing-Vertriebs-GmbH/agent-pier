@@ -1,0 +1,193 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { LAUNCH_AGENT_LABEL, SYSTEMD_UNIT } from "./bridge-home.js";
+
+/*
+ * Starting the device bridge when the owner logs in: a user LaunchAgent on macOS,
+ * a systemd user unit on Linux. Both run `<installed command> start`, restart it
+ * only after a failure (an exit other than 0, so an unpaired bridge that exits 0
+ * stays stopped) and give it 30 s to stop. `run(command, args)` runs launchctl or
+ * systemctl and is replaced in tests, which never touch the real ones.
+ *
+ * `status()` is "on" while the plist or unit file exists, "off" otherwise, and
+ * "unsupported" on any other system. `off({ stop })` removes the file; with `stop`
+ * it also stops a running bridge. The bridge itself turns autostart off without
+ * `stop` when AgentPier unpaired it: it is exiting anyway, with 0.
+ */
+const fail = (code, message) => Object.assign(new Error(message), { code });
+
+export function runCommand(command, args) {
+  return new Promise((resolve, reject) =>
+    execFile(command, args, { timeout: 30_000 }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
+    ),
+  );
+}
+
+const xml = (text) =>
+  String(text)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+// A double-quoted word in a systemd unit: backslash and quote escaped, and `%`
+// doubled, since systemd expands specifiers there.
+const quoted = (text) =>
+  `"${String(text).replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
+
+function writeFile(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, text, { mode: 0o644 });
+  fs.renameSync(temp, file);
+}
+
+function plist({ home, env, node }) {
+  const variables = {
+    PATH: `${path.dirname(node)}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+    ...(env.AGENTPIER_DEVICE_BRIDGE_HOME
+      ? { AGENTPIER_DEVICE_BRIDGE_HOME: env.AGENTPIER_DEVICE_BRIDGE_HOME }
+      : {}),
+  };
+  const entries = Object.entries(variables)
+    .map(
+      ([key, value]) =>
+        `      <key>${xml(key)}</key>\n      <string>${xml(value)}</string>`,
+    )
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>${LAUNCH_AGENT_LABEL}</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>${xml(home.bin)}</string>
+      <string>start</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+      <key>SuccessfulExit</key>
+      <false/>
+    </dict>
+    <key>ExitTimeOut</key>
+    <integer>30</integer>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>${xml(home.log)}</string>
+    <key>StandardErrorPath</key>
+    <string>${xml(home.log)}</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+${entries}
+    </dict>
+  </dict>
+</plist>
+`;
+}
+
+function unit({ home, env, node }) {
+  const lines = [
+    "[Unit]",
+    "Description=AgentPier device bridge",
+    "",
+    "[Service]",
+    `ExecStart=${quoted(home.bin)} start`,
+    "Restart=on-failure",
+    "RestartSec=5",
+    "TimeoutStopSec=30",
+    `Environment=${quoted(`PATH=${path.dirname(node)}:/usr/local/bin:/usr/bin:/bin`)}`,
+  ];
+  if (env.AGENTPIER_DEVICE_BRIDGE_HOME)
+    lines.push(
+      `Environment=${quoted(`AGENTPIER_DEVICE_BRIDGE_HOME=${env.AGENTPIER_DEVICE_BRIDGE_HOME}`)}`,
+    );
+  lines.push("", "[Install]", "WantedBy=default.target", "");
+  return lines.join("\n");
+}
+
+const needsCommand = (home) => {
+  if (!fs.existsSync(home.bin))
+    throw fail(
+      "AUTOSTART_NOT_INSTALLED",
+      `Autostart runs ${home.bin}, which is not installed. Install the bridge with AgentPier's install command first.`,
+    );
+};
+const ignore = async (promise) => {
+  try {
+    await promise;
+  } catch {}
+};
+
+/** `{ on(), off({ stop }), restart(), status() }` for `platform`. */
+export function autostart({
+  platform = process.platform,
+  home,
+  env = process.env,
+  run = runCommand,
+  uid = process.getuid?.(),
+  node = process.execPath,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  if (platform === "darwin") {
+    const job = `gui/${uid}/${LAUNCH_AGENT_LABEL}`;
+    return {
+      status: () => (fs.existsSync(home.launchAgent) ? "on" : "off"),
+      async on() {
+        needsCommand(home);
+        // launchd opens the log but does not make its folder.
+        fs.mkdirSync(path.dirname(home.log), { recursive: true });
+        writeFile(home.launchAgent, plist({ home, env, node }));
+        // A loaded job is replaced, so it restarts on the new files and config.
+        await ignore(run("launchctl", ["bootout", job]));
+        try {
+          await run("launchctl", ["bootstrap", `gui/${uid}`, home.launchAgent]);
+        } catch {
+          // The old job may still be on its way out.
+          await sleep(1000);
+          await run("launchctl", ["bootstrap", `gui/${uid}`, home.launchAgent]);
+        }
+      },
+      async off({ stop = true } = {}) {
+        if (stop) await ignore(run("launchctl", ["bootout", job]));
+        fs.rmSync(home.launchAgent, { force: true });
+      },
+      restart: () => run("launchctl", ["kickstart", "-k", job]),
+    };
+  }
+  if (platform === "linux") {
+    const systemctl = (...args) => run("systemctl", ["--user", ...args]);
+    return {
+      status: () => (fs.existsSync(home.systemdUnit) ? "on" : "off"),
+      async on() {
+        needsCommand(home);
+        writeFile(home.systemdUnit, unit({ home, env, node }));
+        await systemctl("daemon-reload");
+        await systemctl("enable", SYSTEMD_UNIT);
+        await systemctl("restart", SYSTEMD_UNIT);
+      },
+      async off({ stop = true } = {}) {
+        await ignore(systemctl("disable", ...(stop ? ["--now"] : []), SYSTEMD_UNIT));
+        fs.rmSync(home.systemdUnit, { force: true });
+        await ignore(systemctl("daemon-reload"));
+      },
+      restart: () => systemctl("restart", SYSTEMD_UNIT),
+    };
+  }
+  const unsupported = async () => {
+    throw fail("AUTOSTART_UNSUPPORTED", "Autostart is available on macOS and Linux.");
+  };
+  return {
+    status: () => "unsupported",
+    on: unsupported,
+    off: async () => {},
+    restart: unsupported,
+  };
+}
