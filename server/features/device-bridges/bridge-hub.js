@@ -204,6 +204,9 @@ export class BridgeHub {
     // The client's heartbeat (protocol/frames.js) is answered at once.
     link.mux.onMessage("ping", () => ({}));
     link.mux.onMessage("phones", (message) => this.#phones(link, message.list));
+    link.mux.onMessage("capabilities", (message) =>
+      this.#capabilities(link, message.capabilities),
+    );
     const previous = this.#links.get(bridge.id);
     this.#links.set(bridge.id, link);
     if (previous) this.#end(previous, CLOSE.replaced);
@@ -332,6 +335,20 @@ export class BridgeHub {
     } catch {
       return null;
     }
+  }
+
+  // `{ t: "capabilities" }`: what the bridge can do changed after its hello (its
+  // adb came up after a download); kept as the hello's, and listeners hear it.
+  #capabilities(link, capabilities) {
+    if (!link.hello || link.ended) return;
+    const { capabilities: summary } = helloSummary({
+      protocol: link.hello.protocol,
+      capabilities,
+    });
+    link.hello = { ...link.hello, capabilities: summary };
+    this.#known.set(link.id, { hello: link.hello, origin: link.origin });
+    this.#tell(link.id, this.connection(link.id));
+    this.changed();
   }
 
   // A new list of the phones the bridge of `link` found.

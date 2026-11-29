@@ -261,3 +261,37 @@ test("the bridge's server runs on its private port with its own HOME, replaces o
   assert.equal(await serverVersion(port), null);
   assert.equal(await serverVersion(studioPort), 41);
 });
+
+test("a server of another bridge home on the port is left alone: ADB_PORT_IN_USE", async (t) => {
+  const c = computer(t);
+  const { file } = c.systemAdb(pinned);
+  const port = await freePort();
+  const envOf = (name) =>
+    adbEnvironment({
+      base: { PATH: "/usr/bin:/bin" },
+      home: path.join(c.dir, name),
+      port,
+    });
+  const first = new AdbServer({ adb: file, port, env: envOf("home-one") });
+  await first.start();
+  t.after(() => first.stop());
+  const second = new AdbServer({ adb: file, port, env: envOf("home-two") });
+  await assert.rejects(second.start(), { code: "ADB_PORT_IN_USE" });
+  assert.equal(await serverVersion(port), 41);
+  assert.equal(
+    c.calls().some((call) => call.argv.includes("kill-server")),
+    false,
+  );
+  // A note whose pid runs something else is no claim either.
+  fs.writeFileSync(
+    path.join(path.join(c.dir, "home-two"), "server.json"),
+    JSON.stringify({ pid: process.pid, port }),
+  );
+  await assert.rejects(second.start(), { code: "ADB_PORT_IN_USE" });
+  // The first home's own record lets it replace its leftover.
+  first.child = null;
+  const again = new AdbServer({ adb: file, port, env: envOf("home-one") });
+  await again.start();
+  t.after(() => again.stop());
+  assert.equal(await serverVersion(port), 41);
+});

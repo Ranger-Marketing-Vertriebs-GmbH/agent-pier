@@ -42,6 +42,8 @@ export const MESSAGES = Object.freeze({
   // owner tries a hash again that failed on that bridge.
   update: { hash: "string", url: "string", "manual?": "boolean", "force?": "boolean" },
   phones: { list: "array" },
+  // What the bridge can do changed after its hello (adb set up after a download).
+  capabilities: { capabilities: "object" },
   "blob.has": { id: "id", sha256: "sha256" },
 });
 

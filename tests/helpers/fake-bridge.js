@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
 import { main } from "../../server/features/device-bridges/client/main.js";
+import { startAndroid } from "../../server/features/device-bridges/client/android.js";
 import {
   bridgeHome,
   readConfig,
@@ -40,19 +41,24 @@ const freePort = () =>
     });
   });
 
-export async function fakeBridge(t, f, { phones = [], name = "Desk Mac" } = {}) {
+export async function fakeBridge(
+  t,
+  f,
+  { phones = [], name = "Desk Mac", systemAdb = true, android = null } = {},
+) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fake-bridge-")));
   const state = path.join(dir, "fake-state");
   const sdk = path.join(dir, "sdk");
   fs.mkdirSync(state);
   fs.mkdirSync(path.join(sdk, "platform-tools"), { recursive: true });
-  fs.writeFileSync(
-    path.join(sdk, "platform-tools", "adb"),
-    launcher("fake-adb.mjs", state, {
-      FAKE_ANDROID_ADB: androidManifest.platformTools.version,
-    }),
-    { mode: 0o755 },
-  );
+  if (systemAdb)
+    fs.writeFileSync(
+      path.join(sdk, "platform-tools", "adb"),
+      launcher("fake-adb.mjs", state, {
+        FAKE_ANDROID_ADB: androidManifest.platformTools.version,
+      }),
+      { mode: 0o755 },
+    );
   const adbPort = await freePort();
   const env = {
     HOME: dir,
@@ -78,6 +84,10 @@ export async function fakeBridge(t, f, { phones = [], name = "Desk Mac" } = {}) 
     stdin: { isTTY: false },
     hostname: () => "desk.local",
     WebSocketImpl: TappedWebSocket,
+    // `android` replaces what the Android side downloads with (a manifest and fetch).
+    ...(android && {
+      startAndroid: (options) => startAndroid({ ...options, ...android }),
+    }),
   });
   const phone = (serial, fields) =>
     fs.writeFileSync(path.join(state, `phone-${serial}.json`), JSON.stringify(fields));
