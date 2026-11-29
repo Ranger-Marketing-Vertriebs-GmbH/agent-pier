@@ -458,7 +458,9 @@ test("keys and text become one checked command each", async (t) => {
     [
       ["shell", "input keyevent KEYCODE_BACK"],
       ["shell", "input keyevent KEYCODE_DEL KEYCODE_DEL"],
-      ["shell", "input text 'it'\\''s 100%' && input text 'sure; id'"],
+      // The first ten characters, then the rest (device-typing.js).
+      ["shell", "input text 'it'\\''s 100%' && input text 's'"],
+      ["shell", "input text 'ure; id'"],
     ],
   );
   const before = f.adb.length;

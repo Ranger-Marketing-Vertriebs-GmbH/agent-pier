@@ -716,8 +716,11 @@ test("the owner's input needs the lease and goes through the device's queue", as
     "input swipe 1 2 3 4 300",
     "input swipe 1 2 3 4 50",
     "input keyevent KEYCODE_APP_SWITCH",
-    // One quoted word per piece; `%s` never reaches `input text` as such.
-    "input text 'it'\\''s 100%' && input text 'sure; $(reboot) `id` \\ \"x\"'",
+    // One quoted word per piece; `%s` never reaches `input text` as such. A small
+    // command first, then larger ones (device-typing.js).
+    "input text 'it'\\''s 100%' && input text 's'",
+    "input text 'ure; $(reboot) `id` '",
+    "input text '\\ \"x\"'",
   ]);
   // The owner's input is use of the device.
   assert.equal(service.device(device.id).lastUsedAt, clock.now());
