@@ -1,4 +1,10 @@
-import { callerKey, DeviceAccess, ownerHold, remember } from "./device-access.js";
+import {
+  callerKey,
+  DeviceAccess,
+  manageable,
+  ownerHold,
+  remember,
+} from "./device-access.js";
 import { deviceView, newRuntime, slots } from "./device-runtime.js";
 import { readDeviceSettings, writeDeviceSettings } from "./device-settings.js";
 import { assertSource } from "./device-source.js";
@@ -29,7 +35,9 @@ import { deviceTransport } from "./device-transport.js";
  * (`onPresence`). Only devices of a source with `counted: true` (AgentPier's own
  * emulators) take part in the limits, the idle stop, the SDK's in-use checks and the
  * removal of every device; a phone runs while it is there and is stopped, with the
- * reason in `presence`, while it is not.
+ * reason in `presence`, while it is not. A simulator of a Mac (a source with
+ * `managed: true` and `counted: false`) is there or not as a phone is, and its
+ * presence also says whether it is booted (`state`).
  */
 /** A refusal with a stable `code`, an HTTP `status` and further fields. */
 export const refusal = (code, status = 409, extra = {}) =>
@@ -99,6 +107,23 @@ export class DeviceRegistry {
   counted(record) {
     return this.sources[record.source]?.counted === true;
   }
+  /** Whether the source of the device of `record` creates, starts and stops it. */
+  managed(record) {
+    return this.sources[record.source]?.managed === true;
+  }
+  /**
+   * Whether a grant may let anyone reset and delete device `id` (device-access.js
+   * `manageable`): not a phone, not a simulator AgentPier found. True for an id
+   * without a record: a grant of it manages nothing.
+   */
+  manageable(id) {
+    const record = this.store.list().find((device) => device.id === id);
+    return !record || manageable(record);
+  }
+  /** "android" or "ios": the platform of device `id`. Throws DEVICE_NOT_FOUND (404). */
+  platformOf(id) {
+    return this.store.get(id).platform ?? "android";
+  }
   /** Whether device `id` is a phone (of a bridge). */
   isPhone(id) {
     return this.store
@@ -118,8 +143,11 @@ export class DeviceRegistry {
   }
   // A device that is not started is there or not: it runs while it is there. When it
   // goes, the owner's hold ends ("offline") and the call that runs on it fails at
-  // once; the calls that wait find it unavailable at their turn.
-  #present(id, { online, reason = null } = {}) {
+  // once; the calls that wait find it unavailable at their turn. A simulator's
+  // presence also carries `state`: booted or not, whoever booted it. One that is
+  // shut down under a call ends that call with DEVICE_NOT_RUNNING; while AgentPier
+  // boots or stops it itself, or resets or deletes it, the lifecycle sets its state.
+  #present(id, { online, reason = null, state } = {}) {
     let record;
     try {
       record = this.store.get(id);
@@ -128,8 +156,17 @@ export class DeviceRegistry {
     }
     const runtime = this.runtimeOf(record);
     runtime.presence = { online: !!online, reason: online ? null : reason };
-    runtime.state = online ? "running" : "stopped";
-    runtime.failure = null;
+    const next = online && state !== "stopped" ? "running" : "stopped";
+    const own =
+      this.managed(record) &&
+      (runtime.boot || runtime.operation || runtime.state === "stopping");
+    if (!online || !own) {
+      const was = runtime.state;
+      runtime.state = next;
+      runtime.failure = null;
+      if (online && was === "running" && next === "stopped")
+        runtime.current?.end(refusal("DEVICE_NOT_RUNNING"));
+    }
     if (!online) {
       runtime.hold?.end("offline");
       runtime.current?.end(refusal("DEVICE_UNAVAILABLE", 409, { reason }));
@@ -176,9 +213,10 @@ export class DeviceRegistry {
   }
   /**
    * Null, or why `caller` can reach no device at all now, for the tools' gates: the
-   * emulators' reason (`availability()`, the SDK's) unless `caller` may use a phone,
-   * whose own availability is asked at the call (`availabilityOf`). Without a
-   * `caller`, for the whole host, any phone counts.
+   * emulators' reason (`availability()`, the SDK's) unless `caller` may use a
+   * device of a bridge (a phone or a simulator), whose own availability is asked at
+   * the call (`availabilityOf`). Without a `caller`, for the whole host, any such
+   * device counts.
    */
   reachable(caller = null) {
     const reason = this.availability();
@@ -187,8 +225,7 @@ export class DeviceRegistry {
       .list()
       .some(
         (record) =>
-          record.kind === "phone" &&
-          (!caller || this.access.permission(caller, record).use),
+          !!record.bridge && (!caller || this.access.permission(caller, record).use),
       );
     return phone ? null : reason;
   }
@@ -324,14 +361,15 @@ export class DeviceRegistry {
     for (const listener of this.removed) quiet(() => listener(record.id));
   }
   /**
-   * Forgets every phone of bridge `bridgeId` (it was unpaired), each as the owner's
-   * delete forgets one: a call that runs on it ends with DEVICE_UNAVAILABLE
-   * (DEVICE_BRIDGE_UNPAIRED), a call that waits finds no device, the hold ends,
-   * and whoever hears of removed devices drops it. Nothing reaches a phone.
+   * Forgets every device of bridge `bridgeId` (it was unpaired): its phones and its
+   * simulators, each as the owner's delete forgets a phone: a call that runs on it
+   * ends with DEVICE_UNAVAILABLE (DEVICE_BRIDGE_UNPAIRED), a call that waits finds
+   * no device, the hold ends, and whoever hears of removed devices drops it.
+   * Nothing reaches a phone or the Mac: a simulator AgentPier created there stays.
    * Returns the ids.
    */
   forgetBridge(bridgeId) {
-    const records = this.store.phonesOf(bridgeId);
+    const records = this.store.onBridge(bridgeId);
     for (const record of records) {
       const reason = "DEVICE_BRIDGE_UNPAIRED";
       this.runtimes
@@ -344,12 +382,12 @@ export class DeviceRegistry {
     return records.map((record) => record.id);
   }
   /**
-   * What goes on with each phone of bridge `bridgeId`, for whether the bridge is idle
-   * (device-bridges/bridge-idle.js): `[{ id, held, viewers, pending, current,
-   * lastUse }]`.
+   * What goes on with each device (phone or simulator) of bridge `bridgeId`, for
+   * whether the bridge is idle (device-bridges/bridge-idle.js): `[{ id, held,
+   * viewers, pending, current, lastUse }]`.
    */
   bridgeActivity(bridgeId) {
-    return this.store.phonesOf(bridgeId).map((record) => {
+    return this.store.onBridge(bridgeId).map((record) => {
       const runtime = this.runtimes.get(record.id);
       return {
         id: record.id,

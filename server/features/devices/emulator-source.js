@@ -126,6 +126,7 @@ export class EmulatorSource {
     this.onExit = null;
     // AgentPier's own emulators take part in the limits (device-source.js).
     this.counted = true;
+    this.managed = true;
   }
   runFile(id) {
     return path.join(this.paths.run, `${id}.json`);

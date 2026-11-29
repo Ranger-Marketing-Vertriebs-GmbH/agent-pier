@@ -4,7 +4,8 @@
  * creator may use and manage its own device; anyone else needs a grant, which the
  * features that assign devices (sessions, agents, team members) answer through a
  * registered resolver. `manage` is the permission to reset and delete, which nobody
- * but the owner has for a phone. While the owner holds a device (`ownerHold`),
+ * but the owner has for a phone or a simulator AgentPier found on a Mac
+ * (`manageable`); the creator of a simulator has it for its own. While the owner holds a device (`ownerHold`),
  * nobody else acts on it.
  *
  * A caller may carry `admit()`: the device service calls it when the caller's turn
@@ -13,6 +14,14 @@
  * devices (assistants/agent-devices.js).
  */
 const kinds = ["session", "agent"];
+
+/**
+ * Whether a grant may let anyone reset and delete the device of `record`: not a
+ * phone, and not a simulator that AgentPier did not create (`owned: false`); both
+ * are the owner's own and are only ever forgotten.
+ */
+export const manageable = (record) =>
+  record.kind !== "phone" && !(record.kind === "simulator" && record.owned !== true);
 const none = Object.freeze({ use: false, manage: false });
 const all = Object.freeze({ use: true, manage: true });
 
@@ -57,7 +66,7 @@ export class DeviceAccess {
     );
     return {
       use: granted.length > 0,
-      manage: record.kind !== "phone" && granted.some((grant) => grant.manage),
+      manage: manageable(record) && granted.some((grant) => grant.manage),
     };
   }
 }

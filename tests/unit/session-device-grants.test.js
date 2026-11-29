@@ -440,7 +440,7 @@ test("a damaged file is kept aside and logged once, before a change replaces it"
 test("a session grant with manage true on a phone is stored as manage false", (t) => {
   const { save, grants, open } = fixture(t);
   const session = save(running());
-  grants.isPhone = (id) => id === A;
+  grants.manageable = (id) => id !== A;
   const stored = grants.set(session, {
     devices: [
       { deviceId: A, manage: true },

@@ -36,6 +36,7 @@ export class BridgeSource {
   constructor({ kit = () => null } = {}) {
     this.kit = kit;
     this.counted = false;
+    this.managed = false;
     this.hub = null;
     this.bridges = null;
     this.phones = () => [];

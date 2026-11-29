@@ -62,10 +62,12 @@ export function deviceEligible(session, { userAgent = () => false } = {}) {
 export class SessionDeviceGrants {
   /**
    * `now()` and `log(line)` are for a damaged file (grant-file.js); tests replace
-   * them. `isPhone(deviceId)` says whether a device is a phone.
+   * them. `manageable(deviceId)` says whether a grant may let
+   * its holder reset and delete a device (not a phone, not a simulator AgentPier
+   * found).
    */
-  constructor({ dataDir, now, log, isPhone = () => false }) {
-    this.isPhone = isPhone;
+  constructor({ dataDir, now, log, manageable = () => true }) {
+    this.manageable = manageable;
     this.file = path.join(devicePaths(dataDir).root, "session-grants.json");
     this.sessions = path.join(path.resolve(dataDir), "sessions");
     this.onChange = null;
@@ -132,7 +134,7 @@ export class SessionDeviceGrants {
       )
         throw invalid();
       // A phone is granted for use only (device-access.js).
-      const manage = entry.manage && !this.isPhone(entry.deviceId);
+      const manage = entry.manage && this.manageable(entry.deviceId);
       return { deviceId: entry.deviceId, manage };
     });
     if (new Set(devices.map((entry) => entry.deviceId)).size !== devices.length)

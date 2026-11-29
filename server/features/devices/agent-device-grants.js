@@ -85,7 +85,9 @@ const areaShape = (area) =>
 export class AgentDeviceGrants {
   /**
    * `now()` and `log(line)` are for a damaged file (grant-file.js); tests replace
-   * them. `isPhone(deviceId)` says whether a device is a phone.
+   * them. `manageable(deviceId)` says whether a grant may let
+   * its holder reset and delete a device (not a phone, not a simulator AgentPier
+   * found).
    */
   constructor({
     dataDir,
@@ -93,9 +95,9 @@ export class AgentDeviceGrants {
     eligible = () => true,
     now,
     log,
-    isPhone = () => false,
+    manageable = () => true,
   }) {
-    this.isPhone = isPhone;
+    this.manageable = manageable;
     this.dataDir = path.resolve(dataDir);
     this.root = devicePaths(dataDir).root;
     this.file = path.join(this.root, "agent-grants.json");
@@ -163,7 +165,7 @@ export class AgentDeviceGrants {
       )
         throw invalid();
       // A phone is granted for use only (device-access.js).
-      const manage = entry.manage && !this.isPhone(entry.deviceId);
+      const manage = entry.manage && this.manageable(entry.deviceId);
       return { deviceId: entry.deviceId, manage };
     });
     if (new Set(devices.map((entry) => entry.deviceId)).size !== devices.length)

@@ -153,12 +153,13 @@ export function createDevices(services) {
   // The phones of paired device bridges; the hub attaches itself later
   // (device-bridge-wiring.js), and the phone kit brings their scrcpy server.
   const bridge = new BridgeSource({ kit: () => services.deviceBridges?.kit ?? null });
-  // A phone is granted for use only, whatever the owner's form asked.
-  const isPhone = (id) => !!devices?.isPhone(id);
-  const grants = new SessionDeviceGrants({ dataDir: config.dataDir, isPhone });
+  // A phone, and a simulator AgentPier found on a Mac, is granted for use only,
+  // whatever the owner's form asked.
+  const manageable = (id) => devices?.manageable(id) ?? true;
+  const grants = new SessionDeviceGrants({ dataDir: config.dataDir, manageable });
   const agentGrants = new AgentDeviceGrants({
     dataDir: config.dataDir,
-    isPhone,
+    manageable,
     agent: (id) => storedAgent(services, id),
     eligible: (agent) => deviceAgent(services, agent),
   });

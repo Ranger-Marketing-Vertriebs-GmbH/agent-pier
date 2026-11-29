@@ -420,7 +420,7 @@ test("a damaged file is kept aside and logged once, before a change replaces it"
 
 test("an agent grant with manage true on a phone is stored as manage false", (t) => {
   const { grants, open } = fixture(t);
-  grants.isPhone = (id) => id === A;
+  grants.manageable = (id) => id !== A;
   grants.set(ONE, {
     devices: [
       { deviceId: A, manage: true },

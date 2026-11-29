@@ -27,6 +27,19 @@ import { avdImage, isDeviceId, listAvds, unknownImage } from "./avd-files.js";
  * that changes with Wi-Fi adb. A phone has no image, is never provisioned and is
  * added once per bridge. Its id is from the same `d-<12 hex>` space.
  *
+ * An iOS Simulator of a paired Mac (`addSimulator`) is
+ *
+ *   { id, name, source: "simulator", kind: "simulator", platform: "ios",
+ *     bridge: { id, identity }, owned, model, runtime, creator, image: null,
+ *     provisioned: true, createdAt, lastUsedAt, resetAt }
+ *
+ * `bridge.identity` is the simulator's UDID there; it is null for a moment while
+ * AgentPier creates one, until the bridge names it (`patch(id, { bridge })`).
+ * `owned` is true only for a simulator AgentPier created: only such a one is
+ * erased, deleted or stopped when idle. One that was found on the Mac is added for
+ * use only. `model` is its device type and `runtime` its iOS runtime, as the Mac
+ * names them. Every record without `platform` is Android.
+ *
  * A file that cannot be read as that (cut off, hand-edited, with records that are
  * none) is never simply replaced: every device is a folder of several gigabytes
  * that only its record makes visible and deletable. The file is first kept aside as
@@ -61,8 +74,18 @@ const phoneShape = (record) =>
   bridgeId(record.bridge?.id) &&
   identity(record.bridge.identity);
 
+// What only a simulator of a bridge has; its udid is null while it is created.
+const simulatorShape = (record) =>
+  record.kind === "simulator" &&
+  bridgeId(record.bridge?.id) &&
+  (record.bridge.identity === null || identity(record.bridge.identity)) &&
+  typeof record.owned === "boolean";
 // What each source this version knows needs beyond the basic fields.
-const sources = { emulator: (record) => text(record.image), bridge: phoneShape };
+const sources = {
+  emulator: (record) => text(record.image),
+  bridge: phoneShape,
+  simulator: simulatorShape,
+};
 
 const wellFormed = (record) =>
   isDeviceId(record?.id) &&
@@ -74,6 +97,13 @@ const valid = (record) =>
   wellFormed(record) && known(record) && sources[record.source](record);
 // A record of a later version's source: kept as it is, never read.
 const later = (record) => wellFormed(record) && !known(record);
+const short = (value, length) =>
+  typeof value === "string" ? value.slice(0, length) : "";
+const creatorOf = (creator) => ({
+  kind: creator.kind,
+  id: text(creator.id) ? creator.id : creator.kind,
+  name: text(creator.name) ? creator.name : "",
+});
 
 // Copies the damaged `file` to `target`, for the owner only; never over another.
 function copyAside(file, target) {
@@ -211,11 +241,7 @@ export class DeviceStore {
       id: this.#id(),
       name: stored,
       source,
-      creator: {
-        kind: creator.kind,
-        id: text(creator.id) ? creator.id : creator.kind,
-        name: text(creator.name) ? creator.name : "",
-      },
+      creator: creatorOf(creator),
       image,
       provisioned: false,
       createdAt: this.now(),
@@ -282,6 +308,74 @@ export class DeviceStore {
     return found ? structuredClone(found) : null;
   }
   /**
+   * Adds the iOS Simulator `udid` of bridge `bridgeId` and returns its record:
+   * one the owner found there (`owned: false`), or one AgentPier creates (`owned:
+   * true`, `udid` null until the bridge names it). Throws DEVICE_NAME_INVALID
+   * (400), DEVICE_NAME_TAKEN (409) or DEVICE_BRIDGE_SIMULATOR_ADDED (409) when that
+   * bridge's simulator has a record already.
+   */
+  addSimulator({
+    name,
+    creator,
+    bridgeId: bridge,
+    udid,
+    model = "",
+    runtime = "",
+    owned,
+  }) {
+    const stored = deviceName(name);
+    if (
+      !bridgeId(bridge) ||
+      !(udid === null || identity(udid)) ||
+      typeof owned !== "boolean" ||
+      !creators.includes(creator?.kind)
+    )
+      throw TypeError(
+        "A simulator needs its bridge, its udid there, owned and a creator.",
+      );
+    if (udid !== null && this.simulatorOf(bridge, udid))
+      throw refusal("DEVICE_BRIDGE_SIMULATOR_ADDED", 409);
+    if (this.#taken(stored)) throw refusal("DEVICE_NAME_TAKEN", 409);
+    const record = {
+      id: this.#id(),
+      name: stored,
+      source: "simulator",
+      kind: "simulator",
+      platform: "ios",
+      bridge: { id: bridge, identity: udid },
+      owned,
+      model: short(model, 200),
+      runtime: short(runtime, 200),
+      creator: creatorOf(creator),
+      image: null,
+      provisioned: true,
+      createdAt: this.now(),
+      lastUsedAt: null,
+      resetAt: null,
+    };
+    this.#save([...this.devices, record]);
+    return structuredClone(record);
+  }
+  /** The record of the simulator `udid` of bridge `bridgeId`, or null. */
+  simulatorOf(bridge, udid) {
+    const found = this.devices.find(
+      (device) =>
+        device.source === "simulator" &&
+        device.bridge.id === bridge &&
+        device.bridge.identity === udid,
+    );
+    return found ? structuredClone(found) : null;
+  }
+  /**
+   * The records of every device of bridge `bridgeId`: its phones and its
+   * simulators. Like phonesOf, for one by one through the device service.
+   */
+  onBridge(bridge) {
+    return this.devices
+      .filter((device) => device.bridge && device.bridge.id === bridge)
+      .map((device) => structuredClone(device));
+  }
+  /**
    * The records of every phone of bridge `bridgeId`. They go one by one through the
    * device service (DeviceRegistry#forgetBridge), never all at once here.
    */
@@ -290,11 +384,21 @@ export class DeviceStore {
       .filter((device) => device.source === "bridge" && device.bridge.id === bridge)
       .map((device) => structuredClone(device));
   }
-  /** Changes `name`, `image`, `provisioned`, `lastUsedAt` or `resetAt` of a device. */
+  /**
+   * Changes `name`, `image`, `provisioned`, `lastUsedAt` or `resetAt` of a device,
+   * and `bridge` of a simulator: its udid, at the same bridge.
+   */
   patch(id, changes) {
     const current = this.get(id);
     const next = { ...current };
     for (const [key, value] of Object.entries(changes)) {
+      if (key === "bridge") {
+        if (current.kind !== "simulator" || value?.id !== current.bridge.id)
+          throw TypeError("Only a simulator's udid changes, at the same bridge.");
+        next.bridge = { id: value.id, identity: value.identity };
+        if (!valid(next)) throw TypeError("A simulator's udid is 1 to 100 characters.");
+        continue;
+      }
       if (!changeable.includes(key)) throw TypeError(`A device has no ${key} to change.`);
       next[key] = key === "name" ? deviceName(value) : value;
     }

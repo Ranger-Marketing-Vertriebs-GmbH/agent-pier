@@ -1,11 +1,13 @@
 import { SyncQueue } from "../../lib/sync-queue.js";
-import { callerKey, remember } from "./device-access.js";
+import { callerKey, manageable, remember } from "./device-access.js";
 import { admit } from "./device-admission.js";
+import { addPhone, addSimulator, createDevice, sourceDevices } from "./device-create.js";
 import { DeviceRegistry, refusal } from "./device-registry.js";
 import { failureOf } from "./device-runtime.js";
 import { deviceTransport } from "./device-transport.js";
 
-// What a phone cannot do: `action` is "create", "reset" or "delete".
+// What a phone or a found simulator cannot do: `action` is "create", "reset" or
+// "delete".
 const unsupported = (action) => refusal("DEVICE_NOT_SUPPORTED", 409, { action });
 
 /*
@@ -117,40 +119,22 @@ export class DeviceService extends DeviceRegistry {
   }
 
   /**
-   * Creates a device for `creator` (`{ kind, id, name }`) and returns its view;
-   * nothing boots. Throws DEVICE_UNAVAILABLE (with `reason`;
-   * DEVICES_OPERATION_RUNNING while every device is removed), DEVICE_LIMIT_TOTAL,
-   * DEVICE_NAME_INVALID (400), DEVICE_NAME_TAKEN or a refusal of the source.
-   * `admit()` is asked when the create's turn comes, as a caller's `admit` is for a
-   * call on a device (device-access.js): a create may wait behind another one, an
-   * idle device's stop or the reclaim of a start, and what it throws refuses it.
+   * Creates a device for `creator` (`{ kind, id, name }`) on `source` and returns
+   * its view; nothing boots (device-create.js). `options` are the source's
+   * (`{ bridgeId, deviceType, runtime }` for "simulator"). Throws
+   * DEVICE_NOT_SUPPORTED for a source that does not manage its devices,
+   * DEVICE_UNAVAILABLE (with `reason`; DEVICES_OPERATION_RUNNING while every device
+   * is removed), DEVICE_LIMIT_TOTAL (the host's, for emulators), a refusal of the
+   * source's `admit`, DEVICE_NAME_INVALID (400), DEVICE_NAME_TAKEN or a refusal of
+   * the source's create. `admit()` is asked when the create's turn comes, as a
+   * caller's `admit` is for a call on a device (device-access.js): a create may
+   * wait behind another one, an idle device's stop or the reclaim of a start, and
+   * what it throws refuses it.
    */
-  async create({ name, creator, source = "emulator", admit = null }) {
-    if (this.sources[source]?.counted === false) throw unsupported("create");
-    this.#open({ source });
-    return this.admission.run(async () => {
-      await this.ready;
-      this.#usable({ source });
-      admit?.();
-      const counted = this.store.list().filter((record) => this.counted(record));
-      if (counted.length >= this.limits.maxDevices) throw refusal("DEVICE_LIMIT_TOTAL");
-      const record = this.store.add({
-        name,
-        creator,
-        source,
-        image: this.sdk.manifest.image.id,
-      });
-      try {
-        await this.sourceOf(record).create(record);
-      } catch (error) {
-        this.store.remove(record.id);
-        throw error;
-      }
-      this.runtimeOf(record);
-      await this.measure(record);
-      this.audited("device.created", record, record.creator);
-      this.signal();
-      return this.device(record.id);
+  create(request) {
+    return createDevice(this, request, {
+      open: (record) => this.#open(record),
+      usable: (record) => this.#usable(record),
     });
   }
   // Takes a running slot for device `id`, stopping an idle device when none is free.
@@ -186,6 +170,20 @@ export class DeviceService extends DeviceRegistry {
     runtime.failure = null;
     this.signal();
   }
+  // On the admission queue, for a device of a managed source that is not counted (a
+  // simulator): the source's own limits instead of the host's slots.
+  #admitOwn(id, signal) {
+    if (signal.aborted) throw refusal("DEVICE_START_CANCELLED");
+    const record = this.store.get(id);
+    this.#usable(record);
+    this.sourceOf(record).admit?.(record, "start", {
+      devices: sourceDevices(this, record.source),
+    });
+    const runtime = this.runtimeOf(record);
+    runtime.state = "starting";
+    runtime.failure = null;
+    this.signal();
+  }
   // On the device's queue: boots it unless it runs.
   async #boot(id) {
     const record = this.store.get(id);
@@ -193,10 +191,13 @@ export class DeviceService extends DeviceRegistry {
     if (runtime.state === "running") return;
     const boot = new AbortController();
     runtime.boot = boot;
-    // A device that is not counted (a phone) takes no slot: it runs while it is there.
+    // A device that is not counted takes no slot: a phone runs while it is there, a
+    // simulator is admitted by its source.
     const counted = this.counted(record);
+    const managed = this.managed(record);
     try {
       if (counted) await this.admission.run(() => this.#admit(id, boot.signal));
+      else if (managed) await this.admission.run(() => this.#admitOwn(id, boot.signal));
       else this.#usable(record);
       try {
         const { signal } = boot;
@@ -211,7 +212,9 @@ export class DeviceService extends DeviceRegistry {
           ...(started?.provisioned && { provisioned: true }),
         });
       } catch (error) {
-        const cancelled = error?.code === "DEVICE_START_CANCELLED" || !counted;
+        // A phone, or a simulator that is not there, is stopped, not failed.
+        const away = !counted && (!managed || !!this.availabilityOf(record));
+        const cancelled = error?.code === "DEVICE_START_CANCELLED" || away;
         runtime.state = cancelled ? "stopped" : "failed";
         runtime.failure = cancelled
           ? null
@@ -256,29 +259,17 @@ export class DeviceService extends DeviceRegistry {
    * DEVICE_BRIDGE_PHONE_UNIDENTIFIED for one without a serial number of its own (or
    * one another phone there shares), DEVICE_BRIDGE_PHONE_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
    */
-  async addPhone({ bridgeId, identity, name }) {
-    return this.admission.run(async () => {
-      await this.ready;
-      const source = this.sources.bridge;
-      const phone =
-        typeof identity === "string" ? source?.found?.(bridgeId, identity) : null;
-      if (!phone || phone.state === "unauthorized" || phone.state === "offline")
-        throw refusal("DEVICE_BRIDGE_PHONE_NOT_FOUND", 404);
-      // A phone without a serial number of its own could not be found again.
-      if (phone.state !== "device" || identity.startsWith("serial:"))
-        throw refusal("DEVICE_BRIDGE_PHONE_UNIDENTIFIED");
-      const record = this.store.addPhone({
-        name: name ?? this.store.freeName(phone.model || "Phone"),
-        bridgeId,
-        identity,
-        model: phone.model,
-      });
-      this.runtimeOf(record);
-      source.announce?.(record);
-      this.audited("device.added", record, { kind: "owner" });
-      this.signal();
-      return this.device(record.id);
-    });
+  addPhone(request) {
+    return addPhone(this, request);
+  }
+  /**
+   * The owner adds the simulator `udid` that bridge `bridgeId` lists now as a device
+   * named `name` (its name there by default), for use only, and resolves its view.
+   * Throws DEVICE_BRIDGE_SIMULATOR_NOT_FOUND (404), DEVICE_BRIDGE_SIMULATOR_ADDED,
+   * DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
+   */
+  addSimulator(request) {
+    return addSimulator(this, request);
   }
   /**
    * Starts device `id` and resolves its view once it runs. Throws
@@ -297,11 +288,12 @@ export class DeviceService extends DeviceRegistry {
   /**
    * Stops device `id` after the calls that wait for it; a boot in progress is
    * aborted (its start rejects with DEVICE_START_CANCELLED). A device whose earlier
-   * stop failed is stopped again. Resolves its view. A phone is not stopped.
+   * stop failed is stopped again. Resolves its view. A phone is not stopped; a
+   * simulator is shut down, whoever booted it.
    */
   async stopDevice(id, { caller } = {}) {
     const runtime = this.#enter(id, caller, "use");
-    if (!this.counted(this.store.get(id))) return this.device(id);
+    if (!this.managed(this.store.get(id))) return this.device(id);
     runtime.boot?.abort();
     await this.#enqueue(runtime, () => {
       this.#turn(id, caller, "use", runtime);
@@ -334,12 +326,12 @@ export class DeviceService extends DeviceRegistry {
   }
   /**
    * Returns device `id` to the factory state on the pinned image; id, name and
-   * assignments stay. Needs `manage`. Resolves the device's view. A phone has no
-   * factory state of AgentPier's: DEVICE_NOT_SUPPORTED.
+   * assignments stay. Needs `manage`. Resolves the device's view. A phone, and a
+   * simulator AgentPier found, is not AgentPier's to reset: DEVICE_NOT_SUPPORTED.
    */
   async reset(id, { caller } = {}) {
     // By the record itself: whatever its source, a phone has no files to reset.
-    if (this.store.get(id).kind === "phone") throw unsupported("reset");
+    if (!manageable(this.store.get(id))) throw unsupported("reset");
     await this.#operate(id, caller, "reset", async (record, runtime) => {
       try {
         const { image } = await this.sourceOf(record).reset(record);
@@ -353,13 +345,13 @@ export class DeviceService extends DeviceRegistry {
     return this.device(id);
   }
   /**
-   * Deletes device `id` with everything on it. Needs `manage`. A phone is only
-   * forgotten, by the owner alone (DEVICE_NOT_SUPPORTED for anyone else): its record
-   * goes, and nothing reaches the phone.
+   * Deletes device `id` with everything on it. Needs `manage`. A phone, and a
+   * simulator AgentPier found, is only forgotten, by the owner alone
+   * (DEVICE_NOT_SUPPORTED for anyone else): its record goes, and nothing reaches it.
    */
   async remove(id, { caller } = {}) {
-    // By the record itself: only a phone is forgotten, an emulator always removed.
-    if (this.store.get(id).kind === "phone") {
+    // By the record itself: only those are forgotten, an emulator always removed.
+    if (!manageable(this.store.get(id))) {
       if (caller?.kind !== "owner") throw unsupported("delete");
       return this.#operate(id, caller, "delete", (record) => {
         this.forget(record);
@@ -493,12 +485,16 @@ export class DeviceService extends DeviceRegistry {
       }
     });
   }
-  /** Stops every running device that was not used for too long. */
+  /**
+   * Stops every running device that was not used for too long: the emulators, and
+   * the simulators AgentPier created; never a phone or a simulator it found.
+   */
   async sweep() {
     const now = this.now();
     await Promise.all(
       this.store.list().map((record) => {
-        if (!this.counted(record)) return;
+        const own = this.managed(record) && record.owned === true;
+        if (!this.counted(record) && !own) return;
         const runtime = this.runtimeOf(record);
         if (runtime.state !== "running" || runtime.pending || runtime.operation) return;
         const kept = runtime.viewers > 0 || runtime.hold;
