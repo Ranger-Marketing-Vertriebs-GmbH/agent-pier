@@ -545,8 +545,9 @@ What pasting brings with it:
 - **Only text is put back.** A clipboard that held an image holds nothing afterwards,
   and more than 256 KiB of text is cut.
 - **Android's note "pasted from your clipboard" is turned off** on a device at its
-  first start and again after a reset (`clipboard_show_access_notifications`). A
-  device that was created before this version shows the note until it is reset.
+  first start and again after a reset (`clipboard_show_access_notifications`), and
+  for a device that was created before this version when it is first typed on this
+  way or shown as video.
 - **The keyboard may show it.** The device's keyboard offers the clipboard's content
   as a suggestion above its keys, as it does for anything copied on the device.
 - **Time**, on Apple silicon: a call with text beyond ASCII took 430 to 620 ms, of

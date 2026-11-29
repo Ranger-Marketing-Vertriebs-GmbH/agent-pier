@@ -279,9 +279,20 @@ test("typing uses the control socket of a running video session, which stays", a
 
 test("the file is pushed once per run of a device, and again after a reset wiped it", async (t) => {
   const f = await fixture(t);
+  // A device from before its first boot turned Android's paste note off.
+  f.phone().change((device) => ({ ...device, settings: {} }));
   await f.type("ä");
   await f.type("ö");
   assert.equal(f.pushes(), 1);
+  // With the push the note is turned off, once per run.
+  assert.deepEqual(f.phone().read().settings, {
+    "secure/clipboard_show_access_notifications": "0",
+  });
+  assert.equal(
+    f.fake.calls().filter((call) => /clipboard_show_access/.test(call.argv.join(" ")))
+      .length,
+    2,
+  );
   await f.service.reset(f.device.id, { caller: owner });
   await f.type("ü");
   assert.equal(f.pushes(), 2);
@@ -314,6 +325,18 @@ test("the helpers end with their device and when AgentPier stops", async (t) => 
   const second = await f.scrcpy.openVideo(f.device.id);
   await f.service.remove(f.device.id, { caller: owner });
   await second.over;
+  // A session that was closed while it started is waited for by the next one: a
+  // view that is hidden and shown again at once gets its video.
+  const again = await f.running("Again");
+  const first = f.scrcpy.openVideo(again.id);
+  f.scrcpy.closeVideo(again.id);
+  const next = await f.scrcpy.openVideo(again.id);
+  assert.equal((await first).ended, true);
+  assert.equal(next.ended, false);
+  assert.equal(f.scrcpy.video(again.id), next);
+  f.scrcpy.closeVideo(again.id);
+  await next.over;
+  await f.service.remove(again.id, { caller: owner });
   // The shutdown ends what runs and starts nothing more.
   const other = await f.running("Other");
   f.fake.behaviour({ scrcpy: { noAck: true } });
