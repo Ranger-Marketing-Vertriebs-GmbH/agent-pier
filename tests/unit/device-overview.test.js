@@ -49,17 +49,20 @@ test("the helper is pushed once per run and answers every overview", async (t) =
   const state = device(f);
   const shown = await f.run("ui", { device: "Pixel" });
   assert.deepEqual(shown, wanted);
-  assert.deepEqual(commands(f).slice(1), [
-    `push ${HELPER_FILE} ${HELPER_REMOTE}`,
-    `exec-out ${helperCommand(OVERVIEW_WAITS.short)}`,
-  ]);
-  // Before the push, Chrome's command line gets the switch that keeps a page's
-  // accessibility tree, unless it is there.
-  assert.match(
-    commands(f)[0],
-    /^shell f=\/data\/local\/tmp\/chrome-command-line; grep -qs/,
+  assert.deepEqual(
+    [commands(f)[0], commands(f)[2]],
+    [
+      `push ${HELPER_FILE} ${HELPER_REMOTE}`,
+      `exec-out ${helperCommand(OVERVIEW_WAITS.short)}`,
+    ],
   );
-  assert.match(commands(f)[0], /--force-renderer-accessibility=basic" > "\$f"; }$/);
+  // After the push the file is made the shell user's alone, and Chrome's command
+  // line gets the switch that keeps a page's accessibility tree, unless it is there.
+  assert.match(
+    commands(f)[1],
+    /^shell chmod 600 \/data\/local\/tmp\/agentpier-overview\.dex; f=\/data\/local\/tmp\/chrome-command-line; grep -qs/,
+  );
+  assert.match(commands(f)[1], /--force-renderer-accessibility=basic" > "\$f"; }$/);
   // The answer is read as bytes, within the bounds of the protocol.
   const { options } = f.adb[2];
   assert.equal(options.encoding, "buffer");
@@ -132,7 +135,7 @@ test("a device that lost the file gets it again, once", async (t) => {
     commands(f)
       .slice(before)
       .map((line) => line.split(" ")[0]),
-    ["exec-out", "shell", "push", "exec-out"],
+    ["exec-out", "push", "shell", "exec-out"],
   );
   assert.deepEqual(f.actions.screen.counts, { helper: 2, uiautomator: 0 });
 });
@@ -146,8 +149,8 @@ test("a helper that does not start leaves the device to uiautomator for its run"
   assert.deepEqual(
     commands(f).map((line) => line.split(" ").slice(0, 2).join(" ")),
     [
-      "shell f=/data/local/tmp/chrome-command-line;",
       `push ${HELPER_FILE}`,
+      "shell chmod",
       "exec-out CLASSPATH=/data/local/tmp/agentpier-overview.dex",
       "exec-out uiautomator",
     ],
@@ -174,7 +177,7 @@ test("a helper that does not start leaves the device to uiautomator for its run"
     commands(f)
       .slice(again)
       .map((line) => line.split(" ")[0]),
-    ["shell", "push", "exec-out"],
+    ["push", "shell", "exec-out"],
   );
   assert.equal(f.actions.screen.counts.helper, 1);
 });
