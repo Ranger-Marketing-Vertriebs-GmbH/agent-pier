@@ -423,8 +423,9 @@ test("the first boot turns off Chrome's first-run screens, once", async (t) => {
       "-s",
       serial,
       "shell",
-      "echo 'chrome --disable-fre --no-default-browser-check --no-first-run'" +
-        " > /data/local/tmp/chrome-command-line",
+      // With the switch that keeps a page's accessibility tree for the UI overview.
+      "echo 'chrome --disable-fre --no-default-browser-check --no-first-run " +
+        "--force-renderer-accessibility=basic' > /data/local/tmp/chrome-command-line",
     ],
     [
       "-s",
