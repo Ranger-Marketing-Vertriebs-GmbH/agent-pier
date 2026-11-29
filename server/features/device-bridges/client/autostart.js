@@ -77,6 +77,8 @@ function plist({ home, node }) {
     </array>
     <key>RunAtLoad</key>
     <true/>
+    <!-- KeepAlive tells no exit codes apart: a copy that found the bridge running
+         (exit 76) is started again after ThrottleInterval and so waits for it. -->
     <key>KeepAlive</key>
     <dict>
       <key>SuccessfulExit</key>
@@ -110,6 +112,8 @@ function unit({ home, node }) {
     `ExecStart=${quoted(home.bin)} start`,
     "Restart=on-failure",
     "RestartSec=5",
+    // A copy that found this home's bridge running (main.js EXIT.running) ends.
+    "RestartPreventExitStatus=76",
     "TimeoutStopSec=30",
     `Environment=${quoted(`PATH=${path.dirname(node)}:/usr/local/bin:/usr/bin:/bin`)}`,
   ];
