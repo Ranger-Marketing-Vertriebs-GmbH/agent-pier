@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -490,7 +491,10 @@ test("start refuses while another live process of this home runs the bridge", as
   // The parent of this test process stands in for a running bridge.
   fs.writeFileSync(c.home.state, JSON.stringify({ online: true, pid: process.ppid }));
   let linked = 0;
-  const r = await c.runWith(["start"], { runLink: async () => (linked++, "stopped") });
+  const r = await c.runWith(["start"], {
+    runLink: async () => (linked++, "stopped"),
+    isBridgeProcess: (pid) => pid === process.ppid,
+  });
   assert.equal(r.code, 1);
   assert.match(r.err, new RegExp(`already runs \\(process ${process.ppid}\\)`));
   assert.equal(linked, 0);
@@ -535,4 +539,24 @@ test("a failed restart of the autostarted bridge is said plainly", async (t) => 
   assert.equal(r.code, 1);
   assert.match(r.err, /Could not restart the autostarted bridge \(5\)/);
   assert.doesNotMatch(r.err, /at .*\.js/);
+});
+
+test("start is not held back by another program that got a dead bridge's pid", async (t) => {
+  const c = cli(t);
+  writeConfig(c.home, PAIRED);
+  // After a power loss state.json still names the old pid, which another program
+  // holds now.
+  const stranger = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+    stdio: "ignore",
+  });
+  t.after(() => stranger.kill("SIGKILL"));
+  fs.writeFileSync(c.home.state, JSON.stringify({ online: true, pid: stranger.pid }));
+  let linked = 0;
+  const r = await c.runWith(["start"], {
+    runLink: async () => (linked++, "stopped"),
+    self: "/home/ann/.local/share/agentpier-device-bridge/agentpier-device-bridge.mjs",
+  });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(linked, 1);
+  assert.equal(stranger.exitCode, null);
 });
