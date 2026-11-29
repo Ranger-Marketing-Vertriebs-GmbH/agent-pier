@@ -86,3 +86,15 @@ export function touchCommand(box, screen, action, clientX, clientY) {
 
 /** How many characters the text field sends at once (the server's bound). */
 export const MAX_TYPED = 1000;
+
+/**
+ * `value` as the text field keeps it: at most `max` UTF-16 units, cut between
+ * characters. A browser's own `maxLength` cuts a pasted text in the middle of a
+ * surrogate pair (an emoji), and the half that stays is refused by the server.
+ */
+export function typedText(value, max = MAX_TYPED) {
+  const cut = String(value ?? "").slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  // A high surrogate at the end has lost its other half.
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}

@@ -8,6 +8,7 @@ import {
   gestureCommand,
   gestureOf,
   MAX_TYPED,
+  typedText,
   moved,
   touchCommand,
 } from "../../web/features/devices/view/device-pointer.js";
@@ -168,6 +169,18 @@ test("a touch of a live gesture names its action and the device pixel under the 
   assert.equal(touchCommand(box, null, "down", 1, 1), null);
   // The text field sends what the server takes in one message.
   assert.equal(MAX_TYPED, 1000);
+  // A text is cut to whole characters: never half of an emoji's surrogate pair,
+  // which the device would refuse.
+  assert.equal(typedText("abc"), "abc");
+  assert.equal(typedText("x".repeat(1200)).length, 1000);
+  const emoji = "😀".repeat(600);
+  assert.equal(typedText(`x${emoji}`), `x${"😀".repeat(499)}`);
+  assert.equal(typedText(`x${emoji}`).length, 999);
+  assert.equal(typedText(emoji), "😀".repeat(500));
+  // What a browser's own maxLength leaves of a pasted text: 999 units and a half.
+  assert.equal(typedText(`x${emoji}`.slice(0, 1000)), `x${"😀".repeat(499)}`);
+  assert.equal(typedText("ab😀", 3), "ab");
+  assert.equal(typedText("ab😀", 4), "ab😀");
 });
 
 test("the stream's messages and closes become the view's state", () => {

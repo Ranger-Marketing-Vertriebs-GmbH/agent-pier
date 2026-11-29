@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
-import { MAX_TYPED } from "./device-pointer.js";
+import { typedText } from "./device-pointer.js";
 
 /** The device keys the view offers as buttons, in the tools' names for them. */
 export const deviceKeys = [
@@ -38,7 +38,8 @@ export function DeviceKeys({ input }) {
  * focused there and empties it. Any text is typed (AGENTPIER-510): plain ASCII as
  * keys, everything else through the device's clipboard. What the server refuses (a
  * control character, a missing component) shows beside the screen like every
- * refused input.
+ * refused input. The text is bounded here (`typedText`), not by the input's
+ * `maxLength`, which would cut a pasted emoji in half.
  */
 export function DeviceText({ input }) {
   const { viewer: text } = copy;
@@ -57,13 +58,12 @@ export function DeviceText({ input }) {
           aria-describedby="device-view-text-hint"
           placeholder={text.textPlaceholder}
           value={value}
-          maxLength={MAX_TYPED}
           autoCapitalize="off"
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="send"
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => setValue(typedText(event.target.value))}
         />
         <button type="submit" className="button secondary" disabled={!value}>
           {text.textSend}
