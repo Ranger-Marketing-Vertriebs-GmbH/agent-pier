@@ -395,6 +395,15 @@ test(
       await timed("open URL", () => run("open_url", { url: "https://example.com/" })),
       { opened: "https://example.com/" },
     );
+    // The page itself is part of the overview, and still is well after the five
+    // seconds at which Chrome would drop a page's accessibility tree without the
+    // switch of the device's first boot (overview-helper.js CHROME_ACCESSIBILITY).
+    // (Before the overview whose numbers the taps below use.)
+    const web = (shown) => shown.elements.some((entry) => /^\d+ WebView\b/.test(entry));
+    await overview(web, "the page in Chrome's overview");
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    // (A tree Chrome dropped did not come back for as long as the page stayed.)
+    await overview(web, "the page in the overview seven seconds later");
     const field = / EditText#url_bar /;
     const page = await timed("overview of Chrome", () =>
       overview(
@@ -406,14 +415,6 @@ test(
     );
     assert.ok(page.shown > 0 && page.shown === page.elements.length);
     assert.equal(page.truncated, false);
-    // The page itself is part of the overview, and still is well after the five
-    // seconds at which Chrome would drop a page's accessibility tree without the
-    // switch of the device's first boot (overview-helper.js CHROME_ACCESSIBILITY).
-    const web = (shown) => shown.elements.some((entry) => /^\d+ WebView\b/.test(entry));
-    await overview(web, "the page in Chrome's overview");
-    await new Promise((resolve) => setTimeout(resolve, 7000));
-    const later = await run("ui");
-    assert.ok(web(later), later.elements.join("\n"));
     await assert.rejects(
       run("open_url", { url: "agentpier-contract-nothing://x" }),
       refused("DEVICE_COMMAND_FAILED"),
@@ -426,14 +427,22 @@ test(
     const tapped = await timed("tap by number", () => run("tap", { element: bar }));
     assert.ok(tapped.tapped.x > 0 && tapped.tapped.y > 0);
     // On a device that has just booted Chrome may still load and take the focus back,
-    // and what is typed then goes nowhere. The bar is tapped until it holds the focus.
+    // and what is typed then goes nowhere. The bar is tapped until it holds the focus,
+    // and holds it a moment later too: the overview is read within a third of a
+    // second of the tap, before a page that finishes loading has taken the focus.
+    const barEntry = async () => {
+      const shown = await run("ui", { wait: "idle" }).catch(() => null);
+      return shown?.elements.find((line) => field.test(line)) ?? null;
+    };
     const focusBar = () =>
       until(
         async () => {
-          const shown = await run("ui").catch(() => null);
-          const entry = shown?.elements.find((line) => field.test(line));
+          const entry = await barEntry();
           if (!entry) return false;
-          if (/\bfocused\b/.test(entry)) return true;
+          if (/\bfocused\b/.test(entry)) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            return /\bfocused\b/.test((await barEntry()) ?? "");
+          }
           await run("tap", { element: Number(entry.split(" ")[0]) });
           return false;
         },
@@ -1055,10 +1064,13 @@ test(
       "running",
     );
     await assert.rejects(run("tap", { element: 1 }), refused("DEVICE_ELEMENT_STALE"));
-    // The run from the snapshot has the helper again (pushed anew for the run).
+    // The run from the snapshot has the helper again (pushed anew for the run). Its
+    // first moments may have no window in front yet.
     const helped = screen.counts.helper;
-    assert.ok((await timed("overview after the restart", () => run("ui"))).shown > 0);
-    assert.equal(screen.counts.helper, helped + 1, fallbacks.join("; "));
+    await timed("overview after the restart", () =>
+      overview((shown) => shown.shown > 0, "a screen after the restart"),
+    );
+    assert.ok(screen.counts.helper > helped, fallbacks.join("; "));
     t.diagnostic(
       `overviews: ${screen.counts.helper} by the helper, ${screen.counts.uiautomator} by uiautomator` +
         (fallbacks.length ? ` (${fallbacks.join("; ")})` : ""),

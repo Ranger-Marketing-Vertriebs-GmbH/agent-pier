@@ -276,6 +276,13 @@ test("an assigned device is looked at and operated", { timeout }, async (t) => {
   // With `wait` the helper is told how long the screen may take to come to rest.
   assert.equal((await f.ok("device_ui", { device: "Pixel", wait: "none" })).shown, 30);
   assert.ok(f.adb().some((argv) => /\.Overview 1 0 0$/.test(argv[1] ?? "")));
+  // A helper that declines leaves that overview to uiautomator.
+  f.fake.behaviour({ overview: "no-window" });
+  assert.equal((await f.ok("device_ui", { device: "Pixel" })).shown, 30);
+  assert.ok(
+    f.adb().some((argv) => argv.join(" ") === "exec-out uiautomator dump /dev/tty"),
+  );
+  f.fake.behaviour({ overview: null });
   // Another word is not a call of the tool.
   const odd = await f.call("device_ui", { device: "Pixel", wait: "forever" });
   assert.equal(odd.isError, true);
