@@ -811,8 +811,8 @@ The **Devices** page shows and sets who may use each device, without opening eve
 agent's settings. It writes the same grant as the agent's **Access** tab: one grant,
 two ways to reach it, and a change in one shows in the other at once.
 
-- **Agents may create devices**, on top of the page: **May create devices · n** lists
-  the agents that may create devices, each with a remove button, and ends in the
+- **Agents may create devices**, on top of the page: lists the agents that may create
+  devices under their count ("2 agents"), each with a remove button, and ends in the
   **Add agent** field. It is the switch **Create devices** of each agent's Access
   tab.
 - **Access** below each device's actions: **Agents with access · n** lists the agents

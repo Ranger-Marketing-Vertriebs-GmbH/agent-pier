@@ -11,27 +11,29 @@ const path = (agentId) => `/assistants/${encodeURIComponent(agentId)}/devices`;
  * the live topic `devices.agent-grants` (owner only). `enabled` is false while the
  * page shows no devices: nothing is read then. `save(changes)` stores
  * `[[agent id, access]]` one agent after another through the agent's own route and
- * resolves once the pushed value shows them; it rejects with the refusal in words,
- * after the agents before it were saved.
+ * resolves once the overview is read again after the last of them (a push from an
+ * earlier PUT, read before that, never wins over it: read-stamps.js), so the page
+ * takes no value as its base that shows only some of the agents; it rejects with
+ * the refusal in words, after the agents before it were saved.
  */
 export default function useAgentGrants(enabled = true) {
   const topic = useLiveTopic(enabled ? "devices.agent-grants" : null);
-  const { written } = topic;
+  const { refresh } = topic;
   const save = useCallback(
     async (changes) => {
       try {
         for (const [id, access] of changes) await api(path(id), "PUT", access);
       } catch (error) {
-        await written().catch(() => {});
+        await refresh().catch(() => {});
         throw Object.assign(Error(refusalText(error)), {
           code: error?.code,
           status: error?.status,
         });
       }
-      await written();
+      await refresh();
       return true;
     },
-    [written],
+    [refresh],
   );
   return {
     overview: validGrants(topic.data) ? topic.data : null,

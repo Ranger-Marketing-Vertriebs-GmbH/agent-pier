@@ -348,7 +348,7 @@ export const devicesCopy = {
       "An agent you add here may create its own Android devices with its tool agentpier_device. The same switch is Create devices on the agent's Access tab.",
     createSub:
       "A device an agent creates is its own: it may use, reset and delete it. It counts towards the limit of devices in total. An agent creates devices only in a turn you started with a message of your own.",
-    creators: (count) => `May create devices · ${count}`,
+    agentCount: (count) => `${count} ${count === 1 ? "agent" : "agents"}`,
     agentType: "agent",
     agentList: "Agents",
     noAgents:
