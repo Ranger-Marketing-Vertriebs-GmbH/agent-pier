@@ -187,3 +187,51 @@ test("addSimulator adds a found simulator for use only, once", async (t) => {
   const named = await service.addSimulator({ bridgeId: mac, udid: "UDID-2" });
   assert.equal(named.name, "iPhone 17 Pro 2");
 });
+
+test("a create whose identity cannot be stored deletes what the source created", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  await simulator("First");
+  // The bridge answers a udid another record of that Mac holds already.
+  simulators.created = (record) => ({
+    bridge: { id: record.bridge.id, identity: "UDID-1" },
+  });
+  const removed = [];
+  simulators.remove = async (record) => removed.push(record.bridge.identity);
+  await assert.rejects(simulator("Second"), { code: "DEVICE_BRIDGE_SIMULATOR_ADDED" });
+  assert.deepEqual(removed, ["UDID-1"]);
+  assert.deepEqual(
+    service.store.list().map(({ name }) => name),
+    ["First"],
+  );
+});
+
+test("a simulator record whose create never finished is dropped at start", async (t) => {
+  const { service, simulators } = fixture(t);
+  // What a crash between the record and the bridge's answer leaves.
+  const left = service.store.addSimulator({
+    name: "Unfinished",
+    creator: agent,
+    bridgeId: mac,
+    udid: null,
+    owned: true,
+  });
+  const kept = service.store.addSimulator({
+    name: "Found",
+    creator: owner,
+    bridgeId: mac,
+    udid: "UDID-OWNER",
+    owned: false,
+  });
+  const removed = [];
+  service.onRemoved((id) => removed.push(id));
+  const warn = t.mock.method(console, "warn", () => {});
+  await service.start();
+  t.after(() => service.shutdown({ graceMs: 0 }));
+  assert.deepEqual(removed, [left.id]);
+  assert.deepEqual(
+    service.store.list().map(({ id }) => id),
+    [kept.id],
+  );
+  assert.deepEqual(simulators.calls("remove"), []);
+  assert.match(warn.mock.calls[0].arguments[0], /1 simulator record/);
+});

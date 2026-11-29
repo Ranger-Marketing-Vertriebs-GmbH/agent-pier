@@ -1,7 +1,13 @@
 import { SyncQueue } from "../../lib/sync-queue.js";
 import { callerKey, manageable, remember } from "./device-access.js";
 import { admit } from "./device-admission.js";
-import { addPhone, addSimulator, createDevice, sourceDevices } from "./device-create.js";
+import {
+  addPhone,
+  addSimulator,
+  createDevice,
+  dropUnfinished,
+  sourceDevices,
+} from "./device-create.js";
 import { DeviceRegistry, refusal } from "./device-registry.js";
 import { failureOf } from "./device-runtime.js";
 import { deviceTransport } from "./device-transport.js";
@@ -273,23 +279,11 @@ export class DeviceService extends DeviceRegistry {
     if (missed === "stopped") runtime.booted = false;
     return true;
   }
-  /**
-   * The owner adds the phone `identity` that bridge `bridgeId` found now as a device
-   * named `name` (its model by default), and resolves its view; it is offered to
-   * nobody until the owner grants it. Throws DEVICE_BRIDGE_PHONE_NOT_FOUND (404)
-   * while the bridge does not see it or it has not allowed USB debugging there,
-   * DEVICE_BRIDGE_PHONE_UNIDENTIFIED for one without a serial number of its own (or
-   * one another phone there shares), DEVICE_BRIDGE_PHONE_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
-   */
+  /** The owner adds a phone a bridge found (device-create.js `addPhone`). */
   addPhone(request) {
     return addPhone(this, request);
   }
-  /**
-   * The owner adds the simulator `udid` that bridge `bridgeId` lists now as a device
-   * named `name` (its name there by default), for use only, and resolves its view.
-   * Throws DEVICE_BRIDGE_SIMULATOR_NOT_FOUND (404), DEVICE_BRIDGE_SIMULATOR_ADDED,
-   * DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
-   */
+  /** The owner adds a simulator a Mac lists (device-create.js `addSimulator`). */
   addSimulator(request) {
     return addSimulator(this, request);
   }
@@ -547,6 +541,7 @@ export class DeviceService extends DeviceRegistry {
     const earlier = this.ready;
     const reclaim = async () => {
       await earlier;
+      dropUnfinished(this);
       const records = this.store.list();
       for (const [name, source] of Object.entries(this.sources))
         try {

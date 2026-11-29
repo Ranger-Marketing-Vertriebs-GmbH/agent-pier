@@ -89,11 +89,20 @@ export async function createDevice(
       });
     }
     let record = add();
+    const target = service.sourceOf(record);
+    let patch;
     try {
-      const patch = await service.sourceOf(record).create(record);
+      patch = await target.create(record);
+    } catch (error) {
+      service.store.remove(record.id);
+      throw error;
+    }
+    try {
       if (patch && typeof patch === "object")
         record = service.store.patch(record.id, patch);
     } catch (error) {
+      // What the source created is deleted again: no record would ever name it.
+      await target.remove({ ...record, ...patch }).catch(() => {});
       service.store.remove(record.id);
       throw error;
     }
@@ -103,6 +112,27 @@ export async function createDevice(
     service.signal();
     return service.device(record.id);
   });
+}
+
+/**
+ * At the service's start: the simulator records whose create never finished (the
+ * process ended between the record and the bridge's udid) are dropped; they name
+ * no simulator and would count against the Mac's limit for good. Never throws.
+ */
+export function dropUnfinished(service) {
+  const unfinished = service.store
+    .list()
+    .filter((record) => record.kind === "simulator" && record.bridge.identity === null);
+  for (const record of unfinished)
+    try {
+      service.forget(record);
+    } catch {
+      // The next start tries again.
+    }
+  if (unfinished.length)
+    console.warn(
+      `Android devices: dropped ${unfinished.length} simulator record(s) whose create did not finish.`,
+    );
 }
 
 // A device the owner added: it is offered to nobody until the owner grants it.
@@ -116,7 +146,12 @@ function added(service, record, source) {
 
 /**
  * DeviceService#addPhone: the owner adds the phone `identity` that bridge
- * `bridgeId` found now as a device named `name` (its model by default).
+ * `bridgeId` found now as a device named `name` (its model by default), and
+ * resolves its view; it is offered to nobody until the owner grants it. Throws
+ * DEVICE_BRIDGE_PHONE_NOT_FOUND (404) while the bridge does not see it or it has
+ * not allowed USB debugging there, DEVICE_BRIDGE_PHONE_UNIDENTIFIED for one
+ * without a serial number of its own (or one another phone there shares),
+ * DEVICE_BRIDGE_PHONE_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
  */
 export function addPhone(service, { bridgeId, identity, name }) {
   return service.admission.run(async () => {
@@ -144,6 +179,8 @@ export function addPhone(service, { bridgeId, identity, name }) {
  * `bridgeId` lists now (`source.found(bridgeId, udid) -> { name, model, runtime }
  * | null`, the "simulator" source's) as a device named `name` (its name on the Mac
  * by default), for use only (`owned: false`): AgentPier never erases or deletes it.
+ * Resolves its view. Throws DEVICE_BRIDGE_SIMULATOR_NOT_FOUND (404),
+ * DEVICE_BRIDGE_SIMULATOR_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
  */
 export function addSimulator(service, { bridgeId, udid, name }) {
   return service.admission.run(async () => {
