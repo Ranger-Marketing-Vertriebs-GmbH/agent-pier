@@ -3,7 +3,18 @@ import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { as, chatFixture, sharedAgentOfTwo, userAgent } from "../helpers/user-chats.js";
 import { signedInUser, upgradeStatus } from "../helpers/users.js";
-import { noteBrowserHandBack } from "../../server/features/assistants/browser-hand-back.js";
+import {
+  handBackNotes,
+  noteBrowserHandBack,
+} from "../../server/features/assistants/browser-hand-back.js";
+import { dispatchQueued } from "../../server/features/assistants/queued-dispatch.js";
+import { turnAudience } from "../../server/features/assistants/reminder-audience.js";
+import { directTurn } from "../../server/features/assistants/memory-write-policy.js";
+import {
+  foreignOrigin,
+  restrictedUserTurn,
+} from "../../server/features/assistants/owner-runs.js";
+import { peerTurn } from "../../server/features/assistants/peer-request-rules.js";
 
 const stream = (agentId) => `/api/assistants/${agentId}/browser-stream`;
 const opens = (f, endpoint, cookie) =>
@@ -131,10 +142,124 @@ test("hand-back notes land in the driver's chat", async (t) => {
   const assistants = f.application.assistants;
   assert.ok(noteBrowserHandBack(assistants, agent.id, "owner"));
   assert.ok(assistants.queued.get(benChat.id));
-  // In a user's chat it stays her turn: only the owner's chat records the note
-  // under its own origin (browser-hand-back.js).
-  assert.equal(assistants.queued.get(benChat.id).origin, null);
+  // AgentPier's note, not his message: queued under its own origin, as in the
+  // owner's chat (browser-hand-back.js).
+  assert.equal(assistants.queued.get(benChat.id).origin, "browser-hand-back");
   assert.equal(assistants.queued.get(annaChat.id), null);
+});
+
+// Ends the running turn of `chat` and sends what its queue holds.
+async function finishTurn(f, gateway, chat) {
+  const assistants = f.application.assistants;
+  const request = assistants.ledger.latestRequest(chat.id);
+  const attempt = assistants.ledger.attemptFor(request.id);
+  gateway.runs[attempt.runtimeRunId] = { status: "ok" };
+  await assistants.reconcile();
+  await dispatchQueued(assistants, chat.id);
+  for (let i = 0; i < 200 && assistants.queued.get(chat.id)?.state === "sending"; i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  const sent = assistants.ledger.latestRequest(chat.id);
+  return { request: sent, context: assistants.teams.store.context(sent.id) };
+}
+
+test("the browser note's turn in a user's chat keeps her id, not her own message's rights", async (t) => {
+  const { f, gateway } = await chatFixture(t);
+  const { ben, agent, benChat, drive } = await busyFamily(f);
+  const assistants = f.application.assistants;
+  const store = assistants.store;
+  store.updateAssistant(
+    agent.id,
+    { capabilities: { memory: true, reminders: true, browser: true } },
+    store.getAssistant(agent.id).revision,
+  );
+  drive(benChat);
+  assert.ok(noteBrowserHandBack(assistants, agent.id, "timeout"));
+  const { request, context } = await finishTurn(f, gateway, benChat);
+  assert.equal(request.text, handBackNotes.userTimeout);
+  assert.deepEqual(
+    { kind: context.kind, userId: context.userId, teamAllowed: context.teamAllowed },
+    { kind: "browser-hand-back", userId: ben.user.id, teamAllowed: false },
+  );
+  // Not his own message: no memory written, no reminder or routine listed or
+  // changed, and what is closed to his own turns stays closed.
+  const current = store.getAssistant(agent.id);
+  assert.equal(directTurn(context, current), false);
+  for (const write of [true, false])
+    assert.throws(
+      () => turnAudience(current, benChat, context, write),
+      (error) => error.status === 403,
+    );
+  assert.equal(restrictedUserTurn(context), true);
+  assert.equal(foreignOrigin(context), true);
+  assert.equal(peerTurn(null, { origin: context }), false);
+  // The browser task goes on: his chat's turn reaches the agent's folders like
+  // his own message does (workspace-calls.js).
+  const inv = {
+    attemptId: assistants.ledger.attemptFor(request.id).id,
+    assertCurrent() {},
+  };
+  const ctx = assistants.workflows.context(inv);
+  assert.equal(ctx.conversationId, benChat.id);
+  assert.equal(ctx.origin.kind, "browser-hand-back");
+  // Once he no longer uses the agent, it does not.
+  const members = current.userAccess.members.filter((m) => m.userId !== ben.user.id);
+  const removed = await f.request(`/api/user-agents/${agent.id}/access`, {
+    method: "PUT",
+    body: {
+      userAccess: { mode: "shared", members },
+      revision: store.getAssistant(agent.id).revision,
+    },
+  });
+  assert.equal(removed.status, 200, await removed.clone().text());
+  assert.throws(
+    () => assistants.workflows.context(inv),
+    (error) => error.status === 403,
+  );
+});
+
+test("the browser note shows in her chat as an event line, not her message", async (t) => {
+  const { f, gateway } = await chatFixture(t);
+  const { ben, agent, benChat, drive } = await busyFamily(f);
+  drive(benChat);
+  assert.ok(noteBrowserHandBack(f.application.assistants, agent.id, "owner"));
+  const { request } = await finishTurn(f, gateway, benChat);
+  const history = await (
+    await as(f, ben.cookie)(`/api/me/conversations/${benChat.id}/messages`)
+  ).json();
+  const listed = history.requests.find((r) => r.id === request.id);
+  assert.equal(listed.internal, "browser-hand-back");
+  assert.equal(listed.text, undefined);
+});
+
+test("a browser note waits behind the message already queued in the chat", async (t) => {
+  const { f, gateway } = await chatFixture(t);
+  const { ben, agent, benChat, drive } = await busyFamily(f);
+  const assistants = f.application.assistants;
+  drive(benChat);
+  // His own message waits for the running turn.
+  const queued = await as(f, ben.cookie)(`/api/me/conversations/${benChat.id}/queued`, {
+    method: "POST",
+    body: { text: "And compare the prices" },
+  });
+  assert.equal(queued.status, 200, await queued.clone().text());
+  // The note neither replaces nor joins it, and is not dropped: it waits behind.
+  assert.equal(noteBrowserHandBack(assistants, agent.id, "owner"), null);
+  const waiting = assistants.queued.get(benChat.id);
+  assert.equal(waiting.text, "And compare the prices");
+  assert.equal(waiting.origin, null);
+  // His message goes out first, as his own turn ...
+  const first = await finishTurn(f, gateway, benChat);
+  assert.equal(first.request.text, "And compare the prices");
+  assert.equal(first.context.kind, "user");
+  // ... and the note takes the queue's place, under its own origin.
+  const note = assistants.queued.get(benChat.id);
+  assert.equal(note.text, handBackNotes.user);
+  assert.equal(note.origin, "browser-hand-back");
+  const second = await finishTurn(f, gateway, benChat);
+  assert.equal(second.request.text, handBackNotes.user);
+  assert.equal(second.context.kind, "browser-hand-back");
+  assert.equal(second.context.userId, ben.user.id);
+  assert.equal(assistants.queued.get(benChat.id), null);
 });
 
 test("a user's routine on a shared agent hands the browser to her, not the owner", async (t) => {

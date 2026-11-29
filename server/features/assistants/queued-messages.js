@@ -18,13 +18,15 @@ export const joinedText = (...parts) =>
  * - `device-hand-back`: an Android device is the agent's again
  *   (devices/device-hand-back.js). Its turn uses devices and never creates, resets
  *   or deletes one (agent-device-origin.js).
- * - `browser-hand-back`: the agent's browser is its again after the owner's
+ * - `browser-hand-back`: the agent's browser is its again after the person's
  *   takeover (browser-hand-back.js). Its turn goes on with the agent's work in the
- *   owner's chat (browser, previews, files, devices use-only) and gets nothing that
- *   needs the owner's own message.
+ *   owner's chat (browser, previews, files, devices use-only), or in a restricted
+ *   user's chat with her id (browser and her folders), and gets nothing that needs
+ *   the person's own message.
  *
- * Only the server names an origin, never a request. What the owner adds to such a
- * message makes it their own: `put` without an origin clears it.
+ * Only the server names an origin, never a request. What the person adds to such a
+ * message makes it her own: `put` without an origin clears it. A note never joins a
+ * message of another origin; it waits behind it (queued-notes.js).
  */
 export const queuedOrigins = new Set(["device-hand-back", "browser-hand-back"]);
 

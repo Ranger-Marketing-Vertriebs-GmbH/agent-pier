@@ -118,7 +118,8 @@ export const internalKinds = new Set([
   // AgentPier tells the agent that an Android device is its again after the owner's
   // takeover (devices/device-hand-back.js; queued-messages.js queuedOrigins).
   "device-hand-back",
-  // The same for the agent's browser (browser-hand-back.js), in the owner's chat.
+  // The same for the agent's browser (browser-hand-back.js), in the owner's chat and
+  // in a restricted user's.
   "browser-hand-back",
 ]);
 function hideInternal(messages, requests, contexts, attempts) {

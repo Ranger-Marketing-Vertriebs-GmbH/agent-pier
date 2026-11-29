@@ -258,7 +258,7 @@ test("a browser held by a user agent's user is never called the owner's", async 
   assert.doesNotMatch(browserRefusals.sharedUserControl, /owner/i);
 });
 
-test("handing back queues a note in the agent's latest chat, never over the owner's", (t) => {
+test("handing back queues a note in the agent's latest chat, behind the owner's", (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "hand-back-"));
   const store = new AssistantStore({ dataDir });
   t.after(() => {
@@ -285,18 +285,29 @@ test("handing back queues a note in the agent's latest chat, never over the owne
   const assistants = {
     ledger,
     store,
+    events: new EventEmitter(),
     queued: { get: () => held },
-    queue: (id, input) => queued.push([id, input.text]),
+    queue: (id, input, origin) => queued.push([id, input.text, origin]),
   };
   noteBrowserHandBack(assistants, agent.id, "owner");
   noteBrowserHandBack(assistants, agent.id, "timeout");
   assert.deepEqual(queued, [
-    [latest.id, handBackNotes.owner],
-    [latest.id, handBackNotes.timeout],
+    [latest.id, handBackNotes.owner, "browser-hand-back"],
+    [latest.id, handBackNotes.timeout, "browser-hand-back"],
   ]);
-  held = { text: "owner's own" };
-  noteBrowserHandBack(assistants, agent.id, "owner");
-  assert.equal(queued.length, 2);
+  queued.length = 0;
+  // The owner's own message waits there: the note neither joins nor replaces it,
+  // and goes out once that message has left the queue.
+  held = { text: "owner's own", origin: null, state: "waiting" };
+  assert.equal(noteBrowserHandBack(assistants, agent.id, "owner"), null);
+  assistants.events.emit("conversation", latest.id);
+  assert.equal(queued.length, 0);
+  held = null;
+  assistants.events.emit("conversation", latest.id);
+  assert.deepEqual(queued, [[latest.id, handBackNotes.owner, "browser-hand-back"]]);
+  // Once queued it waits no longer.
+  assistants.events.emit("conversation", latest.id);
+  assert.equal(queued.length, 1);
   // An agent without a chat gets nothing, and nothing throws.
   assert.equal(noteBrowserHandBack(assistants, "nobody", "owner"), null);
 });

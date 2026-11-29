@@ -1,5 +1,6 @@
 import { assistantProblem } from "../assistant-validation.js";
 import { workspaceContext } from "../workspace-calls.js";
+import { restrictedUserTurn } from "../owner-runs.js";
 
 const refused = () => assistantProblem("invalid", 403);
 const live = new Set(["pending", "accepted", "running"]);
@@ -25,7 +26,7 @@ export function sessionContext(w, inv) {
   const wake = inv.attemptId ? wakeContext(w, inv) : null;
   if (wake) return wake;
   const ctx = workspaceContext(w, inv);
-  if (ctx.ownerRun || ctx.origin?.kind === "user" || ctx.origin?.forwarded)
+  if (ctx.ownerRun || restrictedUserTurn(ctx.origin) || ctx.origin?.forwarded)
     throw refused();
   if (ctx.hook) {
     if (!ctx.hook.coding) throw refused();

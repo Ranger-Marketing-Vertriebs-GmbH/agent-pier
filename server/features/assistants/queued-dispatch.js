@@ -84,13 +84,14 @@ export function takeBackQueued(service, conversationId) {
 
 // A queued message goes out as the turn of the person whose chat it is. A user's
 // keeps when she wrote it: the owner's opt-in counts from there (owner-privacy.js).
-// A message AgentPier queued itself in the owner's chat goes out under its own
-// origin (queued-messages.js queuedOrigins), so that no gate takes it for a turn
-// the owner started.
+// A message AgentPier queued itself goes out under its own origin
+// (queued-messages.js queuedOrigins), so that no gate takes it for a turn the person
+// started; in a user's chat it keeps her id (browser-hand-back.js).
 const turnContext = (conversation, message) => {
-  if (typeof conversation.userId === "string")
-    return { kind: "user", userId: conversation.userId, writtenAt: message.createdAt };
-  if (queuedOrigins.has(message.origin)) return { kind: message.origin };
+  const userId = typeof conversation.userId === "string" ? conversation.userId : null;
+  if (queuedOrigins.has(message.origin))
+    return userId ? { kind: message.origin, userId } : { kind: message.origin };
+  if (userId) return { kind: "user", userId, writtenAt: message.createdAt };
   return { kind: "owner" };
 };
 const delivery = (message) => ({

@@ -46,7 +46,11 @@ after the session check by `server/http/socket-access.js`:
   and for a shared agent only while her own turn drives its browser. Otherwise her
   **Browser** page says why: the agent has no browser, nobody's turn used it within
   the last ten minutes, or someone else's turn drives it (the owner's own chat
-  included) or the owner holds it.
+  included) or the owner holds it. When she hands the browser back after taking it
+  over (or leaves it for ten minutes) and the agent had tried it meanwhile, her chat
+  shows an event line and the agent continues its browser task with her folders; it
+  writes no memory and creates or changes no reminder or routine until she writes
+  again ([Agents of restricted users](assistant-gateway.md#agents-of-restricted-users)).
 - `/api/dictation/stream`: dictation through the owner's Deepgram connection; not as a
   turn of [talk mode](assistant-gateway.md#talk-mode), which is the owner's alone.
 - `/api/live`: the live channel. Over it she subscribes only her own `me.*` topics,
