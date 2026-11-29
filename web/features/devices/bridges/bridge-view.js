@@ -40,16 +40,33 @@ export function bridgeProblemText(problem) {
   return text ?? copy.unknownCode(problem);
 }
 
+// What failed of the version AgentPier pins now: the bridge's own build
+// (`failedHash`), its own Node that was rolled back (`failedNode`), or that Node
+// could not be installed there (`nodeRefused`). A refusal of an earlier pin is history.
+function failedParts(update) {
+  const { update: text } = copy.bridges;
+  const parts = [];
+  if (update.target && update.failedHash === update.target) parts.push(text.failed);
+  const pin = update.nodeTarget;
+  if (pin && update.failedNode === pin)
+    parts.push(text.nodeFailed(pin, update.node ?? ""));
+  else if (pin && update.nodeRefused?.version === pin)
+    parts.push(text.nodeRefused(pin, codeText(update.nodeRefused.code)));
+  return parts.length ? parts : [text.failed];
+}
+
 /**
  * The update line of `update` (the topic's `{ state, problem, … }`), or "": the
  * computer updates by itself, waits for its phones, has automatic updates off
- * ("manual") or failed the version AgentPier offers. A refusal of the last request
- * (`problem`) is said instead where it says more.
+ * ("manual") or failed what AgentPier offers: its build, its own Node.js that was
+ * rolled back, or a Node.js it could not install (each said). A refusal of the last
+ * request (`problem`) is said instead where it says more.
  */
 export function updateLabel(update) {
   if (!update || !updateStates.includes(update.state)) return "";
   if (update.problem && update.state !== "updating" && update.state !== "current")
     return codeText(update.problem);
+  if (update.state === "failed") return failedParts(update).join(" ");
   return copy.bridges.update[update.state];
 }
 
@@ -75,6 +92,7 @@ export function bridgeRowView(bridge, { time = (at) => String(at) } = {}) {
         ? text.system(systemName(bridge.os), bridge.arch)
         : systemName(bridge.os),
     );
+  if (bridge.node) details.push(text.node(bridge.node));
   if (!bridge.online)
     details.push(
       Number.isFinite(bridge.lastSeenAt)

@@ -249,7 +249,7 @@ test("the Computers group lists each computer's state, adb and update state", as
   );
   const build = row(computers, "Build box");
   await expect(build.locator(".list-row-status").first()).toHaveText("Offline");
-  await expect(build).toContainText("Linux (x64) · Last seen");
+  await expect(build).toContainText("Linux (x64) · Node.js 24.22.1 · Last seen");
   await expect(build.getByRole("alert")).toContainText("--accept-android-terms");
   await expect(build).toContainText("Automatic updates are off");
   // Offline: nothing to update now.
@@ -699,4 +699,45 @@ test("a refused Update now is said in its computer's row, and the command is a n
   await expect(dialog.getByRole("region", { name: "Pairing command" })).toContainText(
     "--pair ABCD2345",
   );
+});
+
+test("a Node.js the computer could not install is said, and is tried again behind the confirmation", async ({
+  page,
+}) => {
+  const state = await setup(page, {
+    bridges: [
+      bridge({
+        node: "26.10.0",
+        update: {
+          state: "failed",
+          hash: "a",
+          target: "a",
+          failedHash: null,
+          problem: null,
+          node: "26.10.0",
+          nodeTarget: "26.12.1",
+          failedNode: null,
+          nodeRefused: { version: "26.12.1", code: "DEVICE_BRIDGE_UPDATE_NODE_DOWNLOAD" },
+        },
+      }),
+    ],
+  });
+  await open(page);
+  const studio = row(group(page, "Computers"), "Studio Mac");
+  await expect(studio).toContainText("macOS (arm64) · Node.js 26.10.0");
+  await expect(studio).toContainText(
+    "Node.js 26.12.1 could not be installed on this computer. The computer could not download Node.js from nodejs.org.",
+  );
+  await studio
+    .getByRole("button", { name: "Try the update on Studio Mac again …" })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Try the update on “Studio Mac” again?",
+  });
+  await expect(dialog).toContainText("or its Node.js could not be installed");
+  await dialog.getByRole("button", { name: "Try again now" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.requests).toEqual([
+    { method: "POST", path: `/bridges/${bridgeId}/update`, body: { force: true } },
+  ]);
 });

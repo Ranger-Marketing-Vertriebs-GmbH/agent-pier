@@ -203,7 +203,7 @@ export const devicesCopy = {
     ADB_SERVER_FAILED:
       "Der eigene adb-Server der Brücke ist nicht gestartet. Vielleicht nutzt ein anderes Programm seinen Port (47680); starte die Brücke neu.",
     LOCAL_NETWORK_BLOCKED:
-      "macOS lässt die Brücke AgentPier im lokalen Netzwerk nicht erreichen. Erlaube auf diesem Mac die Abfrage, ob „node“ Geräte im lokalen Netzwerk finden darf; hast du sie verpasst, schalte „node“ unter Systemeinstellungen › Datenschutz & Sicherheit › Lokales Netzwerk ein. Die Brücke verbindet sich dann innerhalb von Sekunden von selbst.",
+      "Die Brücke erreicht AgentPier im lokalen Netzwerk nicht, vermutlich blockiert durch den macOS-Datenschutz für das lokale Netzwerk. Erlaube auf diesem Mac die Abfrage, ob „node“ Geräte im lokalen Netzwerk finden darf; hast du sie verpasst, schalte „node“ unter Systemeinstellungen › Datenschutz & Sicherheit › Lokales Netzwerk ein. Die Brücke verbindet sich dann innerhalb von Sekunden von selbst.",
   },
   // Die Computer, die ihre Telefone anbieten (Gerätebrücken, Geräte › Computer).
   bridges: {
@@ -232,14 +232,21 @@ export const devicesCopy = {
         "Eine neue Version der Brücke ist verfügbar. Automatische Aktualisierungen sind auf diesem Computer aus.",
       failed:
         "Die letzte Aktualisierung der Brücke ist auf diesem Computer gescheitert und wurde auf die vorige Version zurückgenommen.",
+      nodeFailed: (version, previous) =>
+        previous
+          ? `Node.js ${version} ist auf diesem Computer gescheitert und wurde auf Node.js ${previous} zurückgenommen.`
+          : `Node.js ${version} ist auf diesem Computer gescheitert und wurde zurückgenommen.`,
+      nodeRefused: (version, reason) =>
+        `Node.js ${version} ließ sich auf diesem Computer nicht installieren. ${reason}`,
     },
+    node: (version) => `Node.js ${version}`,
     updateNow: "Jetzt aktualisieren",
     updateNamed: (name) => `${name} jetzt aktualisieren`,
     updateAgain: "Erneut versuchen …",
     updateAgainNamed: (name) => `Aktualisierung von ${name} erneut versuchen …`,
     retryDialog: {
       title: (name) => `Aktualisierung von „${name}“ erneut versuchen?`,
-      body: "Diese Version ist auf diesem Computer schon einmal gescheitert und wurde zurückgenommen. Scheitert sie wieder, kehrt der Computer erneut zu seiner vorigen Version zurück.",
+      body: "Diese Aktualisierung ist auf diesem Computer schon einmal gescheitert: Sie wurde zurückgenommen, oder ihr Node.js ließ sich nicht installieren. Scheitert sie wieder, behält der Computer die Version, die er jetzt hat.",
       confirm: "Jetzt erneut versuchen",
     },
     rename: "Umbenennen …",
@@ -376,6 +383,18 @@ export const devicesCopy = {
       "Die neue Version war größer, als die Brücke annimmt, deshalb behält der Computer seine Version.",
     DEVICE_BRIDGE_TIMEOUT:
       "Der Computer hat nicht rechtzeitig geantwortet. Versuche es gleich noch einmal.",
+    DEVICE_BRIDGE_UPDATE_NODE_INVALID:
+      "AgentPier hat eine Node.js-Version genannt, die die Brücke nicht annimmt, deshalb behält der Computer sein Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_DOWNLOAD:
+      "Der Computer konnte Node.js nicht von nodejs.org herunterladen. Prüfe seine Verbindung (oder seinen Proxy); er behält sein Node.js bis zur nächsten Version.",
+    DEVICE_BRIDGE_UPDATE_NODE_TOO_LARGE:
+      "Der Node.js-Download war größer, als die Brücke annimmt, deshalb behält der Computer sein Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_HASH_MISMATCH:
+      "Das heruntergeladene Node.js passte nicht zu seiner Prüfsumme und wurde verworfen. Der Computer behält sein Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_UNPACK:
+      "Der Computer konnte Node.js nicht entpacken (volle Festplatte oder fehlende Rechte) und behält sein Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_BROKEN:
+      "Das neue Node.js läuft auf diesem Computer nicht (sein System ist vielleicht zu alt dafür), deshalb behält der Computer sein Node.js.",
     DEVICE_BRIDGE_OUTDATED:
       "Auf dem Computer läuft eine alte Version der Gerätebrücke, mit der dieses AgentPier nicht mehr arbeitet. Aktualisiere die Brücke auf diesem Computer.",
     DEVICE_BRIDGE_ADB_UNAVAILABLE:
