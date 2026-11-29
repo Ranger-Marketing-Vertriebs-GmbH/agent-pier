@@ -1,0 +1,15 @@
+{
+  "sources": {
+    "dev/agentpier/overview/Overview.java": "193d4316c20e3f95456bc0c0810b16f6308ed35fdf971562fd607dbdf80246f1"
+  },
+  "dex": {
+    "sha256": "6c16f41b35f213af33d6a148d3faf1702439e87dcef7763072f8acccb5a73acb",
+    "size": 8748
+  },
+  "toolchain": {
+    "jdk": 21,
+    "r8": "8.9.35",
+    "platform": "android-36",
+    "minApi": 30
+  }
+}
