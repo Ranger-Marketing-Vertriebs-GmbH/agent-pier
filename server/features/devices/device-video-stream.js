@@ -110,6 +110,11 @@ export class DeviceVideo {
       .openVideo(this.stream.id, {
         onVideo: (event) => this.current === attempt && this.#event(event),
         onEnd: () => this.#lost(attempt),
+        // Before the session's first packet reaches a view, it is this video's:
+        // the owner's finger works from the first picture on.
+        onUp: (session) => {
+          if (this.current === attempt) this.session = session;
+        },
       })
       .then(
         (session) => {

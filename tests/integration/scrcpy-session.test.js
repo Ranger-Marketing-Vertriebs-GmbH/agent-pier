@@ -292,3 +292,33 @@ test("a session ends with its device, with a packet too large and with its child
   assert.deepEqual(f.helpers(), []);
   assert.equal(f.service.transport(f.device.id), null);
 });
+
+test("a session started with hold tells its video only when it is handed over, from the first event on", async (t) => {
+  const f = await fixture(t);
+  f.fake.behaviour({ scrcpy: { frames: 3 } });
+  const events = [];
+  const session = await f.start({
+    video: true,
+    hold: true,
+    onVideo: (event) => events.push(event.type),
+  });
+  // The server sent its session, config and frames long before now.
+  await waitUntil(() => session.held.length >= 6, { describe: "the held video" });
+  assert.deepEqual(events, []);
+  assert.deepEqual(session.screen, { width: 720, height: 1600 });
+  session.deliver();
+  assert.deepEqual(events.slice(0, 6), [
+    "session",
+    "config",
+    "frame",
+    "frame",
+    "frame",
+    "frame",
+  ]);
+  assert.equal(session.held, null);
+  // What comes afterwards is told as it comes.
+  const before = events.length;
+  session.resetVideo();
+  await waitUntil(() => events.length >= before + 3, { describe: "the next video" });
+  assert.deepEqual(events.slice(before, before + 3), ["session", "config", "frame"]);
+});

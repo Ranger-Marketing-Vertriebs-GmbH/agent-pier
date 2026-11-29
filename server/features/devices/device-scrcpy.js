@@ -193,12 +193,16 @@ export class DeviceScrcpy {
   }
   /**
    * Opens the video session of device `id`, beside its queue: `onVideo(event)` and
-   * `onEnd(reason)` as startScrcpy takes them. Resolves the session; rejects when
+   * `onEnd(reason)` as startScrcpy takes them. `onUp(session)` hears of the
+   * session once it is up and registered here (`video(id)` answers it), and only
+   * then is its video told to `onVideo`, from the first event on: the server sends
+   * video before the session is up, and nobody gets a packet of a session that
+   * does not count yet. Resolves the session; rejects when
    * the device has one already, does not run, or the server does not come up
    * (DEVICE_HELPER_FAILED, DEVICE_HELPER_TIMEOUT), and with DEVICE_HELPER_FAILED
    * and `cancelled: true` when closeVideo() was called meanwhile.
    */
-  async openVideo(id, { onVideo, onEnd } = {}) {
+  async openVideo(id, { onVideo, onEnd, onUp } = {}) {
     const cancelled = () => deviceError("DEVICE_HELPER_FAILED", { cancelled: true });
     const turn = this.turns.get(id) ?? 0;
     // A session that was closed and is still on its way out (it was starting, or a
@@ -226,6 +230,7 @@ export class DeviceScrcpy {
     try {
       session = await this.#start(id, transport, {
         video: true,
+        hold: true,
         signal: entry.stop.signal,
         onVideo,
         onEnd: (reason) => {
@@ -244,6 +249,8 @@ export class DeviceScrcpy {
       throw cancelled();
     }
     entry.session = session;
+    onUp?.(session);
+    session.deliver?.();
     return session;
   }
   /** The video session of device `id` that is up, or null. */
