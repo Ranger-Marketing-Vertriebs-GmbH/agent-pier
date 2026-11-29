@@ -57,6 +57,8 @@ import {
  *     status,       "live" | "starting" | "stopping" | "stopped" | "failed" |
  *                   "busy" (a reset or delete) | "gone" (deleted; the view ends)
  *     failure,      the device's `{ code, at, reason? }` while it failed
+ *     presence,     a phone's `{ online, reason }` (DEVICE_BRIDGE_OFFLINE while its
+ *                   computer is away), null for an emulator
  *     screen,       { width, height } in device pixels once a frame was read or
  *                   the video named its size
  *     frameMs,      the least time between two frames
@@ -353,6 +355,7 @@ class DeviceStream {
       name: device?.name ?? "",
       status: this.status(device),
       failure: device?.failure ?? null,
+      presence: device?.presence ?? null,
       screen: this.screen && { ...this.screen },
       frameMs: this.live.frameMs,
       control: this.takeover.snapshot(),
