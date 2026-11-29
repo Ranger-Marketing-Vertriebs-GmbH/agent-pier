@@ -24,7 +24,7 @@ const B = "b".repeat(64);
 const C = "c".repeat(64);
 const secret = `token-${"1".padStart(37, "0")}`;
 
-async function fixture(t, { idle = () => -Infinity } = {}) {
+async function fixture(t, { idle = () => -Infinity, hub: hubOptions = {} } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-updates-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const store = new BridgeStore({ dataDir });
@@ -44,6 +44,7 @@ async function fixture(t, { idle = () => -Infinity } = {}) {
     idle: (id) => state.idle(id, clock.now()),
     node: () => state.node,
     log: () => {},
+    ...hubOptions,
   });
   const config = { port: 0, network: { enabled: false }, networkHosts: new Set() };
   const server = http.createServer((_req, res) => res.writeHead(404).end());
@@ -133,6 +134,7 @@ test("an idle bridge on another hash is asked to update after its welcome, again
     node: null,
     nodeTarget: null,
     failedNode: null,
+    nodeRefused: null,
   });
   // Asked once per target and link, whatever changes follow.
   f.hub.offerUpdates();
@@ -465,4 +467,57 @@ test("the owner's request with only the Node differing is sent, and up to date o
   assert.throws(() => f.hub.requestUpdate(f.bridge.id), {
     code: "DEVICE_BRIDGE_UP_TO_DATE",
   });
+});
+
+test("a Node the bridge could not prepare is not offered again until the pin changes", async (t) => {
+  const f = await fixture(t);
+  f.state.node = pin("26.12.1");
+  f.state.target = A;
+  const refused = {
+    ...ownNode,
+    update: {
+      state: "ok",
+      nodeRefused: { version: "26.12.1", code: "DEVICE_BRIDGE_UPDATE_NODE_BROKEN" },
+    },
+  };
+  const client = await f.greeted(refused);
+  await f.settle();
+  assert.equal(client.updates().length, 0);
+  assert.equal(f.update().state, "failed");
+  assert.deepEqual(f.update().nodeRefused, {
+    version: "26.12.1",
+    code: "DEVICE_BRIDGE_UPDATE_NODE_BROKEN",
+  });
+  // A new bundle still is offered; the bridge leaves the refused Node out.
+  client.ws.close();
+  await client.closed;
+  f.state.target = B;
+  const bundle = await f.greeted(refused);
+  await until(() => bundle.updates().length === 1, 3000);
+  bundle.ws.close();
+  await bundle.closed;
+  // Another pinned version is offered.
+  f.state.target = A;
+  f.state.node = pin("26.13.0");
+  const newer = await f.greeted(refused);
+  await until(() => newer.updates().length === 1, 3000);
+  assert.equal(newer.updates()[0].node.version, "26.13.0");
+});
+
+test("an offer with Node waits longer for its answer than the bridge's Node download", async (t) => {
+  const f = await fixture(t, { hub: { updateTimeoutMs: 100 } });
+  f.state.node = pin("26.12.1");
+  // A bundle-only offer that is never answered times out.
+  const silent = () => null;
+  const plain = await f.greeted({ privateNode: false }, silent);
+  await until(() => f.update().problem !== null, 3000);
+  assert.equal(f.update().problem, "DEVICE_BRIDGE_TIMEOUT");
+  plain.ws.close();
+  await plain.closed;
+  // One that carries Node does not, within the same time.
+  const withNode = await f.greeted(ownNode, silent);
+  await until(() => withNode.updates().length === 1, 3000);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(f.update().problem, null);
+  assert.equal(f.update().state, "updating");
 });

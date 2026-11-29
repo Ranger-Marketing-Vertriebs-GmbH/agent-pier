@@ -85,10 +85,13 @@ export async function updateCommand(c, flags, { running, paired }) {
     return 0;
   }
   const state = readJson(c.home.update);
+  // What failed or was refused here is remembered whatever the state says now.
   const failed =
-    state?.state === "failed" &&
+    !!state &&
     (hash === current || state.failed === hash) &&
-    (!node || state.failedNode === node.version);
+    (!node ||
+      state.failedNode === node.version ||
+      state.nodeRefused?.version === node.version);
   if (flags.check) {
     if (hash !== current)
       c.out(`Update available: ${short(hash)} (this computer runs ${short(current)}).\n`);

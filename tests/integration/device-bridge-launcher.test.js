@@ -437,3 +437,30 @@ test("a Node probation whose swap never happened is discarded to ok, and node.ol
   assert.equal(fs.existsSync(`${node}.old`), false);
   assert.equal(fs.existsSync(node), true);
 });
+
+test("a new Node that dies by a crash signal in probation is rolled back; a stop signal is not", async (t) => {
+  for (const signal of ["SEGV", "ABRT"]) {
+    const f = install(t);
+    const node = path.join(path.dirname(f.bundle), "node", "bin", "node");
+    ownNode(f, `${node}.old`, "old");
+    fs.mkdirSync(path.dirname(node), { recursive: true });
+    // The new Node crashes as a broken binary would: killed by the signal itself.
+    fs.writeFileSync(node, `#!/bin/sh\nkill -${signal} $$\n`, { mode: 0o755 });
+    const hash = f.write(f.bundle, f.child("bundle", "process.exit(0);"));
+    fs.writeFileSync(
+      f.update,
+      JSON.stringify({
+        state: "probation",
+        hash,
+        previous: hash,
+        since: Date.now(),
+        node: { version: "26.13.0", previous: "26.12.1" },
+      }),
+    );
+    const result = await f.launcher().exited;
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stderr, /Update Node 26\.13\.0 failed/, signal);
+    assert.match(fs.readFileSync(node, "utf8"), /NODE_LABEL=old/, signal);
+    assert.deepEqual(f.readUpdate(), { state: "failed", failedNode: "26.13.0" });
+  }
+});

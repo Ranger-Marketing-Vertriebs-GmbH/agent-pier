@@ -315,16 +315,17 @@ function helloFields(c, config, hash) {
     // A Node of its own (install.sh), which AgentPier keeps at its pin.
     privateNode: hasOwnNode(c.home),
     autoUpdate: config.autoUpdate !== false,
-    update:
-      typeof update?.state === "string"
-        ? {
-            state: update.state,
-            ...(typeof update.failed === "string" ? { failedHash: update.failed } : {}),
-            ...(typeof update.failedNode === "string"
-              ? { failedNode: update.failedNode }
-              : {}),
-          }
-        : undefined,
+    // What failed or was refused here stays named whatever the state is now.
+    update: update
+      ? {
+          ...(typeof update.state === "string" && { state: update.state }),
+          ...(typeof update.failed === "string" && { failedHash: update.failed }),
+          ...(typeof update.failedNode === "string" && { failedNode: update.failedNode }),
+          ...(typeof update.nodeRefused?.version === "string" && {
+            nodeRefused: update.nodeRefused,
+          }),
+        }
+      : undefined,
   };
 }
 

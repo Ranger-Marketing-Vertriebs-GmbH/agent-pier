@@ -178,6 +178,7 @@ test("a hello is welcomed and the bridge is listed online with what it said", as
       // A bridge on a Node not its own is never asked to update Node.
       nodeTarget: null,
       failedNode: null,
+      nodeRefused: null,
     },
     // No phone found yet.
     found: [],
