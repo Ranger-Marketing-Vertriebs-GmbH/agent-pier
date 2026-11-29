@@ -245,7 +245,7 @@ export const devicesCopy = {
     renameDialog: {
       title: "Computer umbenennen",
       name: "Name",
-      hint: "1 bis 40 Zeichen. Die Telefone behalten ihre eigenen Namen.",
+      hint: "1 bis 64 Zeichen. Die Telefone behalten ihre eigenen Namen.",
       submit: "Namen speichern",
     },
     unpair: "Entkoppeln …",
@@ -348,7 +348,7 @@ export const devicesCopy = {
     DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
       "Auf diesem Computer läuft ein Entwicklungs-Build der Brücke, der sich nicht selbst aktualisiert.",
     DEVICE_BRIDGE_NOT_FOUND: "Dieser Computer ist nicht mehr gekoppelt.",
-    DEVICE_BRIDGE_NAME_INVALID: "Gib einen Namen mit 1 bis 40 Zeichen ein.",
+    DEVICE_BRIDGE_NAME_INVALID: "Gib einen Namen mit 1 bis 64 Zeichen ein.",
     DEVICE_BRIDGE_UPDATE_OFF:
       "Automatische Aktualisierungen sind auf diesem Computer aus. Aktualisiere ihn mit „Jetzt aktualisieren“.",
     DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
