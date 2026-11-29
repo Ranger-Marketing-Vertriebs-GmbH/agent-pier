@@ -9,6 +9,8 @@
 //     ran less than 10 s, so a version that exits 75 at once cannot spin;
 //   - SIGTERM and SIGINT to the launcher (launchd, systemd, Ctrl-C) are forwarded,
 //     and the launcher exits with the child's code: a stop is never a crash;
+//   - exit 76 (this home's bridge runs already, a second `start`) is passed
+//     through at once: retrying would only be refused again;
 //   - another non-zero exit while update.json says `probation` for the hash of the
 //     file that ran rolls back: `.old` is renamed over the file, update.json says
 //     `{ state: "failed", failed: <hash> }`, and after 2 s the old version starts;
@@ -27,6 +29,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const EXIT_UPDATED = 75;
+export const EXIT_RUNNING = 76;
 const NAME = "agentpier-device-bridge";
 const ROLLBACK_WAIT_MS = 2000;
 const CRASH_WAIT_MS = 5000;
@@ -124,6 +127,10 @@ export async function supervise({
       continue;
     }
     if (code === 0) return 0;
+    if (code === EXIT_RUNNING) {
+      log("The bridge runs already; this copy ends.");
+      return EXIT_RUNNING;
+    }
     const probation = signal ? null : onProbation();
     if (probation) {
       const old = `${bundle}.old`;
