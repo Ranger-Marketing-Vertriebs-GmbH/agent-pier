@@ -4366,6 +4366,8 @@
   "devices:devicesCopy.codes.DEVICE_BRIDGE_PHONE_ADDED": "de:47ba4a5b7b62 en:e5b57cc7bc3f",
   "devices:devicesCopy.codes.DEVICE_BRIDGE_UNPAIRED": "de:21f1e41a2695 en:739668146a09",
   "devices:devicesCopy.codes.DEVICE_BRIDGE_UPDATE_FAILED": "de:b37363fcbffa en:1a89d3449f09",
+  "devices:devicesCopy.codes.DEVICE_BRIDGE_UPDATE_IN_USE": "de:0e6e776d7173 en:555e737b3c95",
+  "devices:devicesCopy.codes.DEVICE_BRIDGE_UPDATE_PROBATION": "de:328b7c5f5f04 en:4dd70fd19af8",
   "devices:devicesCopy.codes.DEVICE_BRIDGE_UPDATE_REFUSED": "de:2beab7fd06ea en:9f2f18b70e6a",
   "devices:devicesCopy.codes.DEVICE_BRIDGE_UPDATE_UNSUPPORTED": "de:2d8becd387e0 en:69c7a2b61835",
   "devices:devicesCopy.codes.DEVICE_BRIDGE_UP_TO_DATE": "de:bfcb6b73f1c1 en:05b7c4f19995",

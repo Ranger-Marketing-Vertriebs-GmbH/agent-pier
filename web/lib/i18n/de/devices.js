@@ -180,6 +180,10 @@ export const devicesCopy = {
       "Diese Version ist auf diesem Computer gescheitert und wurde zurückgenommen. Versuche sie nur erneut, wenn du weißt, warum sie scheiterte.",
     DEVICE_BRIDGE_UPDATE_REFUSED:
       "Der Computer hat die Aktualisierung abgelehnt und behält seine Version.",
+    DEVICE_BRIDGE_UPDATE_IN_USE:
+      "Ein Telefon dieses Computers wird gerade benutzt. Er aktualisiert sich, sobald es frei ist.",
+    DEVICE_BRIDGE_UPDATE_PROBATION:
+      "Der Computer erprobt noch seine letzte Aktualisierung. Er aktualisiert sich in einer Minute erneut.",
     DEVICE_BRIDGE_NOT_BUILT:
       "Dieses AgentPier hat keinen Build der Gerätebrücke zum Anbieten. Baue AgentPier neu und versuche es dann noch einmal.",
     DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
