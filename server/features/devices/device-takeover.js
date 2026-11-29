@@ -165,7 +165,8 @@ export class DeviceTakeover {
       // Without a size yet the device would drop it.
       if (!session.touch(action, x, y)) throw dropped();
     } catch {
-      this.finger = null;
+      // The gesture ends here, and the finger leaves the screen where it can.
+      this.lift();
       throw dropped();
     }
     this.finger = action === "up" ? null : { entry, x, y };
@@ -213,7 +214,8 @@ export class DeviceTakeover {
    *   that queue.
    * - The owner's inputs reach the device in the order they were sent: while a
    *   text is under way, whatever follows it (a key over the control socket would
-   *   otherwise overtake it) waits for it, at most `maxBehind` at once.
+   *   otherwise overtake it) waits for it and for what waits already, at most
+   *   `maxBehind` at once.
    * - A touch that is refused as malformed (a point outside a screen that was
    *   rotated meanwhile) ends its gesture: the finger is lifted.
    *
@@ -236,7 +238,9 @@ export class DeviceTakeover {
       throw error;
     }
     if (input.text !== undefined) return this.#text(holder, input.text);
-    if (!this.texts) return this.#send(holder, input, entry);
+    // Nothing under way and nothing waiting: at once. What still waits behind a
+    // text that just ended goes first.
+    if (!this.texts && !this.behind) return this.#send(holder, input, entry);
     if (this.behind >= maxBehind) {
       if (input.touch) this.lift(entry);
       throw refusal("DEVICE_INPUT_DROPPED");

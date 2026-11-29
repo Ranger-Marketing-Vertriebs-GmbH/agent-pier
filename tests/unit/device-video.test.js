@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DeviceVideoPlayer,
+  STALL_RETRY_MS,
   VIDEO_KINDS,
   canDecodeVideo,
   codecOf,
@@ -344,4 +345,42 @@ test("a reset while the decoder's support is asked leaves no decoder of the earl
     scope.made[0].decoded.map((chunk) => chunk.timestamp),
     [2000],
   );
+});
+
+test("a player that waits for a key frame asks again until one came", async () => {
+  const { scope, player, heard, feed } = playing();
+  // The page's timers, driven by hand.
+  const timers = [];
+  scope.setTimeout = (callback, ms) => timers.push({ callback, ms }) - 1;
+  scope.clearTimeout = (id) => (timers[id] = null);
+  const fire = () => timers.splice(0).forEach((timer) => timer?.callback());
+  player.attach(surface());
+  await feed(configured(), key(1));
+  scope.queue = 61;
+  await feed(delta(2));
+  assert.equal(heard.stalls, 1);
+  assert.deepEqual(
+    timers.map((timer) => timer.ms),
+    [STALL_RETRY_MS],
+  );
+  assert.equal(STALL_RETRY_MS, 2000);
+  // The server did not grant the request (it bounds them without a word): the
+  // player asks again, and again.
+  fire();
+  assert.equal(heard.stalls, 2);
+  fire();
+  assert.equal(heard.stalls, 3);
+  // The key frame came: nothing more is asked.
+  scope.queue = 0;
+  await feed(key(3));
+  fire();
+  assert.equal(heard.stalls, 3);
+  assert.equal(timers.filter(Boolean).length, 0);
+  // A reset and a close end the asking as well.
+  scope.queue = 61;
+  await feed(delta(4));
+  assert.equal(heard.stalls, 4);
+  player.reset();
+  fire();
+  assert.equal(heard.stalls, 4);
 });

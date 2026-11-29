@@ -80,7 +80,9 @@ function typed(text, size) {
 }
 
 test("typed text is literal: spaces, quotes and shell metacharacters", () => {
-  assert.deepEqual(typeCommands("hello"), [{ shell: "input text 'hello'", length: 5 }]);
+  assert.deepEqual(typeCommands("hello"), [
+    { shell: "input text 'hello'", length: 5, parts: 1 },
+  ]);
   assert.deepEqual(typed("a b  c"), ["a b  c"]);
   const nasty = "$HOME;`id`\"q\"'x'\\n&|<>(){}[]*?!~#";
   assert.deepEqual(typed(nasty), [nasty]);
@@ -97,7 +99,7 @@ test("`%s` is typed as written, never as the space `input text` makes of it", ()
     for (const piece of pieces) assert.doesNotMatch(piece, /%s/, text);
   }
   assert.deepEqual(typeCommands("100%sure"), [
-    { shell: "input text '100%' && input text 'sure'", length: 8 },
+    { shell: "input text '100%' && input text 'sure'", length: 8, parts: 2 },
   ]);
 });
 

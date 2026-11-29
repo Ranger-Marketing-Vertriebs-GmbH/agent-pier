@@ -70,7 +70,8 @@ export function keyCommand(name, count = 1) {
 
 /**
  * The shell commands that type `value` with the device's own keys, in order:
- * `[{ shell, length }]`, each for at most `size` characters (`length` of them).
+ * `[{ shell, length, parts }]`, each for at most `size` characters (`length` of
+ * them) in `parts` calls of `input text` (more than one where a `%s` is cut).
  * Only printable ASCII (space to `~`) can be typed this way: `input text` sends key
  * events, and the device's key map has none for other characters
  * (DEVICE_TEXT_UNSUPPORTED here; device-typing.js sends such a text through the
@@ -92,6 +93,7 @@ export function typeCommands(value, size = KEY_PIECE) {
         .map((piece) => `input text ${shellWord(piece)}`)
         .join(" && "),
       length: part.length,
+      parts: part.split(/(?<=%)(?=s)/).length,
     });
   }
   return commands;

@@ -95,6 +95,11 @@ const same = (a, b) =>
 // Frames that wait for the decoder before the player gives up on keeping pace and
 // starts anew at a key frame: two seconds of the stream.
 const maxQueue = 60;
+/**
+ * How long a player that asked for a key frame waits before it asks again: the
+ * pace at which the server takes such requests from one view.
+ */
+export const STALL_RETRY_MS = 2000;
 
 /**
  * Decodes the video messages of one connection onto a canvas.
@@ -106,7 +111,8 @@ const maxQueue = 60;
  *   its size; `onError()` hears once that this page cannot decode the stream (the
  *   configuration is not supported, or the decoder failed): the view then asks for
  *   pictures. `onStall()` hears that the decoder fell behind: frames are skipped
- *   until the next key frame, which the view asks for.
+ *   until the next key frame, which the view asks for, and again every
+ *   STALL_RETRY_MS while none came.
  * - `reset()` forgets what was decoded (the device stopped); `close()` ends it.
  */
 export class DeviceVideoPlayer {
@@ -125,6 +131,8 @@ export class DeviceVideoPlayer {
     // Counts the resets: what was asked of the browser for an earlier stream is
     // not used for the next one.
     this.generation = 0;
+    // Asks for a key frame again while the one that was asked for has not come.
+    this.stallTimer = null;
   }
   attach(canvas) {
     this.canvas = canvas || null;
@@ -144,7 +152,25 @@ export class DeviceVideoPlayer {
     this.#end();
     this.onError?.();
   }
+  // The decoder waits for a key frame the view asks for. The server may not
+  // grant a request (it bounds how often a view asks, without a word), so the
+  // view asks again every STALL_RETRY_MS until a key frame came.
+  #stalled() {
+    this.#caughtUp();
+    this.onStall?.();
+    const { setTimeout: later = setTimeout } = this.scope;
+    this.stallTimer = later(() => {
+      this.stallTimer = null;
+      if (!this.closed && !this.failed && this.waitingKey) this.#stalled();
+    }, STALL_RETRY_MS);
+  }
+  #caughtUp() {
+    const { clearTimeout: cancel = clearTimeout } = this.scope;
+    if (this.stallTimer !== null) cancel(this.stallTimer);
+    this.stallTimer = null;
+  }
   #end() {
+    this.#caughtUp();
     try {
       if (this.decoder && this.decoder.state !== "closed") this.decoder.close();
     } catch {
@@ -206,7 +232,7 @@ export class DeviceVideoPlayer {
     if (!key && this.waitingKey) return;
     if (!key && decoder.decodeQueueSize > maxQueue) {
       this.waitingKey = true;
-      this.onStall?.();
+      this.#stalled();
       return;
     }
     let data = message.data;
@@ -216,6 +242,7 @@ export class DeviceVideoPlayer {
       data.set(this.config);
       data.set(message.data, this.config.length);
       this.waitingKey = false;
+      this.#caughtUp();
     }
     decoder.decode(
       new this.scope.EncodedVideoChunk({
