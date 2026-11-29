@@ -94,7 +94,8 @@ const kept = (node) =>
   );
 
 /**
- * The overview of the dump `xml`, or null when it holds no hierarchy:
+ * The overview of `nodes`, the attributes of a screen's nodes in document order as
+ * `dumpNodes` returns them (the fast path, overview-helper.js, delivers the same):
  *
  * - `elements`: the lines, `<n> <Type>[#id] "<text>" [desc="…"] [hint="…"]
  *   [left,top][right,bottom] <flags>`
@@ -102,11 +103,8 @@ const kept = (node) =>
  * - `package` of the window in front, `total` elements found, `shown`, and
  *   `truncated` with a `note` when the list was cut
  */
-export function overview(xml, given = OVERVIEW_LIMITS) {
+export function overviewOf(nodes, given = OVERVIEW_LIMITS) {
   const limits = { ...OVERVIEW_LIMITS, ...given };
-  const source = String(xml ?? "");
-  if (!/<hierarchy\b/.test(source)) return null;
-  const nodes = dumpNodes(source);
   const elements = [];
   const targets = [];
   let total = 0,
@@ -157,4 +155,11 @@ export function overview(xml, given = OVERVIEW_LIMITS) {
       note: `Showing the first ${elements.length} of ${total} elements. Scroll, or narrow the screen down, to see the rest.`,
     }),
   };
+}
+
+/** The overview of the dump `xml` (`overviewOf`), or null when it holds no hierarchy. */
+export function overview(xml, given = OVERVIEW_LIMITS) {
+  const source = String(xml ?? "");
+  if (!/<hierarchy\b/.test(source)) return null;
+  return overviewOf(dumpNodes(source), given);
 }
