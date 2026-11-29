@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { WebSocket } from "ws";
 import { applicationFixture } from "../helpers/application.js";
 import { subscribe, until } from "../helpers/live-hub-subscriber.js";
@@ -73,6 +74,10 @@ test("the owner makes a code, a claim shows on the topic, and the link shows onl
     pairing.command,
     `curl -fsSL ${pairing.url}/bridge/install.sh | sh -s -- --pair ${pairing.code}`,
   );
+  // Neither Tailscale nor network mode: loopback is all there is.
+  assert.deepEqual(pairing.addresses, [
+    { url: pairing.url, via: "local", command: pairing.command },
+  ]);
   await live.next((frame) => frame.data?.codes?.[0]?.id === pairing.id);
 
   const claimed = await claim(f, pairing.code);
@@ -281,4 +286,64 @@ test("the route inventory lists the bridges routes", async (t) => {
     "DELETE /api/devices/bridges/:id",
   ])
     assert.ok(keys.includes(expected), expected);
+});
+
+test("in plain-http network mode the pairing offers the network host and a link over it works", async (t) => {
+  const f = await applicationFixture(t, {
+    network: { enabled: true, bind: "0.0.0.0", hosts: ["bridge-lab.lan"] },
+  });
+  const { port } = new URL(f.url);
+  const host = `bridge-lab.lan:${port}`;
+  const pairing = await (await post(f, "/api/devices/bridges/pairing")).json();
+  // The owner's browser is on loopback, which another computer cannot reach.
+  assert.equal(pairing.addresses.at(-1).via, "local");
+  assert.equal(pairing.addresses.at(-1).url, `http://127.0.0.1:${port}`);
+  assert.ok(
+    pairing.addresses.some(
+      (entry) => entry.via === "network" && entry.url === `http://${host}`,
+    ),
+  );
+  assert.equal(pairing.addresses[0].via, "network");
+  assert.equal(pairing.url, pairing.addresses[0].url);
+  assert.match(pairing.command, / --pair [A-HJ-NP-Z2-9]{8} --accept-plain-http$/);
+  // The bridge claims and connects over the network host with plain http and ws.
+  const claimed = await new Promise((resolve, reject) => {
+    const body = JSON.stringify({ code: pairing.code, name: "Lab" });
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port,
+        path: "/bridge/claim",
+        method: "POST",
+        headers: {
+          host,
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let text = "";
+        res.on("data", (chunk) => (text += chunk));
+        res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text) }));
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+  assert.equal(claimed.status, 200);
+  const { token, bridgeId } = claimed.body;
+  const bridges = f.application.deviceBridges;
+  assert.equal(bridges.store.get(bridgeId).origin, `http://${host}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/bridge/connect`, {
+    headers: { authorization: `Bearer ${token}`, host },
+  });
+  t.after(() => ws.terminate());
+  ws.on("error", () => {});
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("unexpected-response", (_req, res) => reject(new Error(`${res.statusCode}`)));
+  });
+  ws.send(JSON.stringify({ t: "hello", protocol: 1 }));
+  await until(() => bridges.hub.online(bridgeId), 3000);
+  assert.equal(bridges.hub.connection(bridgeId).origin, `http://${host}`);
 });
