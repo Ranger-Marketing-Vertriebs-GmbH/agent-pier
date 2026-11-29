@@ -6,7 +6,8 @@
 //                                     clipboard, settings }
 //   <state>/files-<serial>/…        the device's files, by their device path
 //
-// `behaviour.json` may hold `screenshotPadding` (bytes added to a screenshot). A
+// `behaviour.json` may hold `screenshotPadding` (bytes added to a screenshot) and
+// `overview` (what the overview helper says instead of an answer, e.g. "no-window"). A
 // screenshot shows what happened on the device: once something was typed or an input
 // event arrived, it carries their count, so the picture changes with every input.
 //
@@ -19,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { helperOutput } from "./fake-overview-helper.mjs";
 
 const fixtures = fileURLToPath(new URL("./android/", import.meta.url));
 const system = {
@@ -319,6 +321,30 @@ export function fakeDevice(state, serial) {
       }
       if (args.join(" ") === "uiautomator dump /dev/tty")
         return fs.readFileSync(path.join(fixtures, "ui-dump-settings-search.xml"));
+      // AgentPier's overview helper (fake-overview-helper.mjs): it answers once the
+      // file was pushed; without it the device's shell reports the abort of
+      // app_process, as the real one does.
+      const helper =
+        /^CLASSPATH=(\S+) app_process \/ --nice-name=agentpier-overview dev\.agentpier\.overview\.Overview (\S+) (\S+) (\S+)$/.exec(
+          args.length === 1 ? args[0] : "",
+        );
+      if (helper) {
+        const target = local(helper[1]);
+        if (!target || !fs.existsSync(target)) return Buffer.from("Aborted \n");
+        let said = null;
+        try {
+          said = JSON.parse(
+            fs.readFileSync(path.join(state, "behaviour.json"), "utf8"),
+          ).overview;
+        } catch {
+          // No behaviour.
+        }
+        if (said) return Buffer.from(`agentpier-overview: ${said}\n`);
+        return helperOutput(
+          fs.readFileSync(path.join(fixtures, "ui-dump-settings-search.xml"), "utf8"),
+          helper.slice(2),
+        );
+      }
       return null;
     },
     install(file) {

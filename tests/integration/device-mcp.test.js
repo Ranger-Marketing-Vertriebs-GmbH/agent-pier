@@ -264,6 +264,21 @@ test("an assigned device is looked at and operated", { timeout }, async (t) => {
   assert.equal(shown.package, "com.google.android.settings.intelligence");
   assert.equal(shown.elements[0], '1 ImageButton desc="Back" [0,48][96,192] clickable');
   assert.equal(shown.shown, 30);
+  // The overview helper answered (the fake device has one): it was pushed and run,
+  // and uiautomator was not asked.
+  const screen = f.adb().filter((argv) => ["push", "exec-out"].includes(argv[0]));
+  assert.ok(
+    screen.some((argv) => argv[2] === "/data/local/tmp/agentpier-overview.dex"),
+    JSON.stringify(screen),
+  );
+  assert.ok(screen.some((argv) => /\.Overview 1 150 500$/.test(argv[1])));
+  assert.ok(!screen.some((argv) => argv.includes("uiautomator")));
+  // With `wait` the helper is told how long the screen may take to come to rest.
+  assert.equal((await f.ok("device_ui", { device: "Pixel", wait: "none" })).shown, 30);
+  assert.ok(f.adb().some((argv) => /\.Overview 1 0 0$/.test(argv[1] ?? "")));
+  // Another word is not a call of the tool.
+  const odd = await f.call("device_ui", { device: "Pixel", wait: "forever" });
+  assert.equal(odd.isError, true);
   assert.deepEqual(await f.ok("device_tap", { device: "Pixel", element: 2 }), {
     tapped: { x: 352, y: 120 },
   });

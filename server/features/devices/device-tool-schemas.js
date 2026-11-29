@@ -7,6 +7,7 @@ import {
   MAX_TEXT,
   SCROLLS,
 } from "./device-input.js";
+import { OVERVIEW_WAITS } from "./overview-helper.js";
 
 /*
  * The arguments of each device action (device-actions.js) as a tool takes them, in
@@ -27,6 +28,8 @@ export const deviceFields = Object.freeze({
   x: coordinate,
   y: coordinate,
   longPress: z.boolean(),
+  // How long an overview waits for the screen to come to rest (overview-helper.js).
+  wait: z.enum(Object.keys(OVERVIEW_WAITS)),
   scroll: z.enum(SCROLLS),
   x1: coordinate,
   y1: coordinate,
@@ -62,7 +65,7 @@ const takes = {
   reset: [["device"], []],
   delete: [["device"], []],
   screenshot: [["device"], []],
-  ui: [["device"], []],
+  ui: [["device"], ["wait"]],
   tap: [["device"], ["element", "x", "y", "longPress"]],
   swipe: [["device"], ["scroll", "x1", "y1", "x2", "y2", "durationMs"]],
   key: [["device", "key"], ["count"]],

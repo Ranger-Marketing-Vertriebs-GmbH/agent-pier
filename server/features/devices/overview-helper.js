@@ -65,6 +65,17 @@ export const OVERVIEW_WAITS = Object.freeze({
   idle: Object.freeze({ quietMs: 1000, maxMs: 10000 }),
 });
 
+/**
+ * Chrome's switch that keeps renderer accessibility on, at the level every service
+ * but a screen reader gets. Without it Chrome 133 builds a page's accessibility tree
+ * when a UiAutomation connects and drops it five seconds later, because no
+ * accessibility service is enabled (its "auto-disable"), and it does not build it
+ * again for that page: measured, the overview of a web page listed the page for
+ * five seconds after its first overview and only Chrome's own toolbar afterwards,
+ * with `uiautomator dump` exactly as with the helper.
+ */
+export const CHROME_ACCESSIBILITY = "--force-renderer-accessibility=basic";
+
 const protocolError = (detail) =>
   Object.assign(Error(`overview helper: ${detail}`), {
     code: "OVERVIEW_HELPER_PROTOCOL",

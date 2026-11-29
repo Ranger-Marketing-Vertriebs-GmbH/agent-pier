@@ -10,6 +10,8 @@
 //   adb -s emulator-<n> emu kill
 //   adb -s emulator-<n> shell [-T] <command>
 //   adb -s emulator-<n> exec-out screencap -p | uiautomator dump /dev/tty
+//   adb -s emulator-<n> exec-out CLASSPATH=… app_process / … dev.agentpier.overview.Overview …
+//                                                  the overview helper, once it was pushed
 //   adb -s emulator-<n> install -r <file> | push <file> <path>
 //   adb -s emulator-<n> shell CLASSPATH=… app_process / com.genymobile.scrcpy.Server …
 //                                                  runs fake-scrcpy-server.mjs until it ends

@@ -6,7 +6,9 @@ import { actionsFixture, pngHeader, refused } from "../helpers/device-actions-fi
 import { agent, owner, session } from "../helpers/device-service-fixture.js";
 
 // What a session or an agent does with a device (device-actions.js): who may do
-// what, and the actions for the screen. On a device source in memory.
+// what, and the actions for the screen. On a device source in memory, whose device
+// has no overview helper: the screen is read with uiautomator
+// (device-overview.test.js has the helper).
 const dump = fs.readFileSync(
   new URL("../fixtures/android/ui-dump-settings-search.xml", import.meta.url),
   "utf8",
@@ -264,7 +266,7 @@ test("the overview numbers the elements, and a tap takes a number", async (t) =>
   const pixel = await f.owned("Pixel");
   f.answers((args) => (args[1] === "uiautomator" ? { stdout: dump } : undefined));
   const shown = await f.run("ui", { device: "Pixel" });
-  assert.deepEqual(f.adb[0].args, ["exec-out", "uiautomator", "dump", "/dev/tty"]);
+  assert.deepEqual(f.adb.at(-1).args, ["exec-out", "uiautomator", "dump", "/dev/tty"]);
   assert.deepEqual(Object.keys(shown), [
     "package",
     "elements",
@@ -283,7 +285,7 @@ test("the overview numbers the elements, and a tap takes a number", async (t) =>
       longPressed: { x: 664, y: 120 },
     },
   );
-  assert.deepEqual(commands(f).slice(1), [
+  assert.deepEqual(commands(f).slice(-2), [
     "shell input tap 48 120",
     "shell input swipe 664 120 664 120 800",
   ]);

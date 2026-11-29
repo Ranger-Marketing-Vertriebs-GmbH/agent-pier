@@ -12,7 +12,8 @@ import {
 } from "./device-input.js";
 import { refusal } from "./device-registry.js";
 import { typingRoute } from "./device-typing.js";
-import { overview } from "./ui-overview.js";
+import { OVERVIEW_WAITS } from "./overview-helper.js";
+import { overviewOf } from "./ui-overview.js";
 
 /*
  * The actions of device-actions.js that list and manage devices and that look at
@@ -25,7 +26,8 @@ import { overview } from "./ui-overview.js";
  *   reset       { device }                      needs `manage` or the caller's own device
  *   delete      { device }                      the same
  *   screenshot  { device }                      { image: Buffer, mimeType, width, height }
- *   ui          { device }                      the numbered overview (ui-overview.js)
+ *   ui          { device, wait? }               the numbered overview (ui-overview.js);
+ *                                               `wait`: none, short (default) or idle
  *   tap         { device, element | x, y, longPress? }
  *   swipe       { device, scroll | x1, y1, x2, y2, durationMs? }
  *   key         { device, key, count? }         a name of KEYS
@@ -149,16 +151,14 @@ export const screenActions = {
   },
   async ui(input, call) {
     const { id } = call.device(input.device);
-    // To the terminal, so the dump needs no file on the device.
-    const answer = await call.adb(id, ["exec-out", "uiautomator", "dump", "/dev/tty"], {
-      maxBytes: 4 * 2 ** 20,
-      timeoutMs: 30000,
-    });
-    const shown = answer.truncated ? null : overview(answer.stdout);
-    if (!shown) throw unavailable(answer);
-    const { targets, ...result } = shown;
+    const wait = input.wait ?? "short";
+    // Checked before a stopped device is booted for it.
+    if (!Object.hasOwn(OVERVIEW_WAITS, wait)) throw invalid("wait");
+    const read = await call.nodes(id, wait);
+    const { targets, ...result } = overviewOf(read.nodes);
     call.actions.remember(call.caller, id, targets);
-    return result;
+    // Only said when the screen was still changing as the wait ended.
+    return { ...result, ...(read.settled === false && { settled: false }) };
   },
   async tap(input, call) {
     const { id } = call.device(input.device);
