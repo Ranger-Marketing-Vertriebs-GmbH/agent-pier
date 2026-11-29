@@ -22,7 +22,10 @@ import { until } from "../helpers/live-hub-subscriber.js";
 const timeout = 60_000;
 const APP = "com.example.Demo";
 
-async function bridgeMac(t, { simulators = [], booted = true, apps = true } = {}) {
+async function bridgeMac(
+  t,
+  { simulators = [], booted = true, apps = true, freeBytes } = {},
+) {
   const fake = fakeXcode(t);
   const found = fake.simulator({
     name: "Owner's iPhone",
@@ -41,6 +44,7 @@ async function bridgeMac(t, { simulators = [], booted = true, apps = true } = {}
     env,
     platform: "darwin",
     pollMs: 60_000,
+    ...(freeBytes && { freeBytes }),
     log: (line) => logs.push(line),
   });
   const lists = [];
@@ -649,3 +653,84 @@ test(
     assert.equal(mac.ios.capabilities()["ios-simulator"].apps, true);
   },
 );
+
+const create = (mac, n) =>
+  mac.ask("ios.create", {
+    name: `AgentPier ${n}`,
+    deviceType: IPHONE_17,
+    runtime: IOS_RUNTIME,
+  });
+
+test(
+  "the bridge creates at most 5 simulators and boots at most 3, whatever AgentPier asks",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t);
+    const made = [];
+    for (let n = 0; n < 5; n++) made.push((await create(mac, n)).udid);
+    await assert.rejects(create(mac, 5), codeOf("DEVICE_LIMIT_TOTAL"));
+    assert.equal(mac.created().length, 5);
+    // The owner's own booted one does not count; three of the bridge's boot.
+    for (const udid of made.slice(0, 3)) await mac.ask("ios.boot", { udid });
+    await assert.rejects(
+      mac.ask("ios.boot", { udid: made[3] }),
+      codeOf("DEVICE_LIMIT_RUNNING"),
+    );
+    // One shut down outside AgentPier frees its place.
+    mac.fake.setState(made[0], "Shutdown");
+    await mac.ask("ios.boot", { udid: made[3] });
+    // A deleted one frees a place to create.
+    await mac.ask("ios.delete", { udid: made[4] });
+    await create(mac, 6);
+  },
+);
+
+test(
+  "one install runs at a time, and none starts without room on the disk",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t);
+    const app = await mac.blob(await appZip(["iPhoneSimulator"]));
+    mac.fake.behave({ delayMs: { install: 1500 } });
+    const first = mac.ask("ios.install", { udid: mac.found, blob: app });
+    await until(
+      () => mac.fake.simctlCalls().some((args) => args[0] === "install"),
+      10_000,
+    );
+    await assert.rejects(
+      mac.ask("ios.install", { udid: mac.found, blob: app }),
+      codeOf("DEVICE_BRIDGE_BUSY"),
+    );
+    assert.deepEqual(await first, { bundleId: APP });
+
+    const full = await bridgeMac(t, { freeBytes: () => 1000 });
+    const blob = await full.blob(await appZip(["iPhoneSimulator"]));
+    await assert.rejects(
+      full.ask("ios.install", { udid: full.found, blob }),
+      codeOf("DEVICE_BRIDGE_DISK_FULL"),
+    );
+    assert.deepEqual(fs.readdirSync(path.join(full.home.cache, "ios-run")), []);
+  },
+);
+
+test("at most 4 ios channels are open at once", { timeout }, async (t) => {
+  const mac = await bridgeMac(t);
+  mac.fake.behave({ delayMs: { io: 3000 } });
+  const open = [];
+  for (let n = 0; n < 4; n++)
+    open.push(await mac.server.open("ios", { op: "screenshot", udid: mac.found }));
+  await assert.rejects(
+    mac.server.open("ios", { op: "screenshot", udid: mac.found }),
+    codeOf("DEVICE_BRIDGE_BUSY"),
+  );
+  // A closed one frees its place.
+  open[0].close();
+  let again = null;
+  for (let n = 0; n < 100 && !again; n++)
+    again = await mac.server
+      .open("ios", { op: "screenshot", udid: mac.found })
+      .catch(() => new Promise((resolve) => setTimeout(() => resolve(null), 50)));
+  assert.ok(again, "a place came free");
+  again.close();
+  for (const channel of open) channel.close();
+});

@@ -7,6 +7,7 @@ import path from "node:path";
 import { checkIos } from "../../server/features/device-bridges/client/ios/ios-channels.js";
 import { CreatedSimulators } from "../../server/features/device-bridges/client/ios/created.js";
 import {
+  checkLast,
   checkPredicate,
   openInContainer,
 } from "../../server/features/device-bridges/client/ios/ios-guards.js";
@@ -351,4 +352,11 @@ test("the created list is the bridge's own record: a change to the file while it
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).udids, []);
   assert.equal((fs.statSync(file).mode & 0o777).toString(8), "600");
   assert.equal((fs.statSync(path.dirname(file)).mode & 0o777).toString(8), "700");
+});
+
+test("logs reach back a day at most", () => {
+  for (const last of ["15m", "1d", "24h", "1440m", "86400s", "30s"])
+    assert.equal(checkLast(last), last);
+  for (const last of ["2d", "25h", "1441m", "86401s", "9999d", "0m", "1w", "15"])
+    assert.throws(() => checkLast(last), refusedWith("DEVICE_BRIDGE_VERB_REFUSED"), last);
 });

@@ -33,7 +33,10 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 export const MAX_URL = 2048;
 export const MAX_PREDICATE = 2000;
 const MAX_PATH_BYTES = 1024;
-const LAST = /^[1-9]\d{0,3}[smhd]$/;
+const LAST = /^([1-9]\d{0,4})([smhd])$/;
+const SECONDS = { s: 1, m: 60, h: 3600, d: 86400 };
+// `log show` reaches back a day at most.
+const MAX_LAST_SECONDS = 86400;
 
 const TEXT = String.raw`"[^"\\\u0000-\u001f\u007f]{0,200}"`;
 const TERM = String.raw`(?:(?:subsystem|category|process) == ${TEXT}|messageType == (?:debug|info|default|error|fault))`;
@@ -91,9 +94,10 @@ export function checkPredicate(predicate) {
   return predicate;
 }
 
-/** A `log show --last` span: 1 to 9999 seconds, minutes, hours or days. */
+/** A `log show --last` span in seconds, minutes, hours or days, a day at most. */
 export function checkLast(last = "15m") {
-  if (typeof last !== "string" || !LAST.test(last)) throw refused();
+  const match = typeof last === "string" ? LAST.exec(last) : null;
+  if (!match || Number(match[1]) * SECONDS[match[2]] > MAX_LAST_SECONDS) throw refused();
   return last;
 }
 

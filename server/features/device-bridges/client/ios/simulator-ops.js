@@ -39,6 +39,16 @@ const TIMEOUTS = {
   short: 30_000,
 };
 export const OP_TIMEOUTS = Object.freeze({ ...TIMEOUTS });
+// What the bridge allows itself, whatever AgentPier asks: simulators it created,
+// and of those, booted at once (DEVICE_LIMIT_TOTAL, DEVICE_LIMIT_RUNNING).
+export const MAX_CREATED = 5;
+export const MAX_BOOTED = 3;
+// Room an install leaves on the disk, besides a few times the app's size.
+const INSTALL_RESERVE_BYTES = 1 << 30;
+const freeOnDisk = (dir) => {
+  const stat = fs.statfsSync(dir);
+  return stat.bavail * stat.bsize;
+};
 const MAX_APPS = 300;
 const CRASH_DAYS = 7;
 const CRASH_CANDIDATES = 200;
@@ -69,9 +79,22 @@ export function simulatorOps({
   diagnostics,
   spawn = nodeSpawn,
   now = Date.now,
+  freeBytes = freeOnDisk,
   log = () => {},
 }) {
   const queues = new Map();
+  // The simulators this bridge booted (or is booting), and whether an install runs.
+  const booted = new Set();
+  const booting = new Set();
+  let installing = false;
+  // Running simulators the bridge answers for: those it booted this run, and those
+  // it created (booted by an earlier run, before a restart).
+  const runningOwn = () => {
+    const up = (udid) =>
+      booting.has(udid) || ["booted", "booting"].includes(tracker.get(udid)?.state);
+    for (const udid of booted) if (!up(udid)) booted.delete(udid);
+    return new Set([...booted, ...created.list().filter(up)]).size;
+  };
   const children = new Set();
   // One lifecycle operation at a time per simulator.
   const serial = (udid, work) => {
@@ -202,6 +225,7 @@ export function simulatorOps({
     children,
 
     async create({ name, deviceType, runtime }) {
+      if (created.list().length >= MAX_CREATED) throw bridgeError("DEVICE_LIMIT_TOTAL");
       const output = await call(["create", name, deviceType, runtime], TIMEOUTS.create);
       const udid = output.trim();
       if (!/^[0-9A-F-]{36}$/.test(udid)) throw bridgeError("DEVICE_SIMULATOR_FAILED");
@@ -213,7 +237,18 @@ export function simulatorOps({
     boot: ({ udid }) =>
       serial(udid, async () => {
         if (tracker.get(udid)?.state === "booted") return {};
-        await call(["bootstatus", udid, "-b"], TIMEOUTS.boot, { udid });
+        if (!booted.has(udid) && runningOwn() >= MAX_BOOTED) {
+          // One may have been shut down in Simulator.app since the last poll.
+          await tracker.refresh().catch(() => {});
+          if (runningOwn() >= MAX_BOOTED) throw bridgeError("DEVICE_LIMIT_RUNNING");
+        }
+        booted.add(udid);
+        booting.add(udid);
+        try {
+          await call(["bootstatus", udid, "-b"], TIMEOUTS.boot, { udid });
+        } finally {
+          booting.delete(udid);
+        }
         return refreshed({});
       }),
 
@@ -311,10 +346,15 @@ export function simulatorOps({
 
     async install({ udid, blob }) {
       if (!cache.has(blob)) throw bridgeError("DEVICE_BRIDGE_BLOB_MISSING");
+      if (installing) throw bridgeError("DEVICE_BRIDGE_BUSY");
+      installing = true;
       fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
       const folder = path.join(runDir, randomBytes(8).toString("hex"));
-      fs.mkdirSync(folder, { mode: 0o700 });
       try {
+        const size = fs.statSync(cache.path(blob)).size;
+        if (freeBytes(runDir) < INSTALL_RESERVE_BYTES + 4 * size)
+          throw bridgeError("DEVICE_BRIDGE_DISK_FULL");
+        fs.mkdirSync(folder, { mode: 0o700 });
         let top;
         try {
           top = await extractZip(cache.path(blob), folder, {
@@ -343,6 +383,7 @@ export function simulatorOps({
         return { bundleId };
       } finally {
         fs.rmSync(folder, { recursive: true, force: true });
+        installing = false;
       }
     },
 
