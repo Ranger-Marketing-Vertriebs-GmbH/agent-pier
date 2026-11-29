@@ -49,7 +49,12 @@ test("a video session pushes the server, connects both sockets and delivers the 
   // The file went to the device, and the server was started as specified.
   const calls = f.fake.calls().map((call) => call.argv.slice(2));
   const push = calls.find((argv) => argv[0] === "push");
-  assert.deepEqual(push, ["push", f.sdk.scrcpyServer().file, SCRCPY_REMOTE]);
+  // Under a name of its own first, then renamed: no start reads half a file.
+  assert.deepEqual(push.slice(0, 2), ["push", f.sdk.scrcpyServer().file]);
+  assert.ok(push[2].startsWith(`${SCRCPY_REMOTE}.`) && push[2].endsWith(".tmp"), push[2]);
+  assert.ok(
+    calls.some((argv) => argv.join(" ") === `shell mv -f ${push[2]} ${SCRCPY_REMOTE}`),
+  );
   const [started] = f.helperLog(f.device.id);
   assert.equal(started.type, "start");
   assert.deepEqual(started.options, {

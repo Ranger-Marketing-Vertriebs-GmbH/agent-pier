@@ -899,7 +899,8 @@ and kept in `<data dir>/devices/sdk/scrcpy`. Nothing of scrcpy runs on the host.
   control a device over the video, and sets the clipboard and presses PASTE for
   typing.
 - **How it runs.** AgentPier copies the file to `/data/local/tmp/agentpier-scrcpy-server.jar`
-  on the device (once per run of a device; a reset removes it) and starts it with
+  on the device (once per run of a device and per installed version, under a
+  temporary name that is then renamed; a reset removes it) and starts it with
   `adb shell … app_process`, as the device's `shell` user, with these choices: no
   audio, the device is neither woken nor kept awake, its clipboard is not sent to the
   host by itself, and the server neither deletes its file nor changes device

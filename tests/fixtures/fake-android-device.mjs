@@ -244,6 +244,22 @@ export function fakeDevice(state, serial) {
       // The bytes as they are.
       return { stdout: fs.readFileSync(target), stderr: "", code: 0 };
     }
+    if (name === "mv" && args[0] === "-f" && args.length === 3) {
+      const [from, to] = [local(args[1]), local(args[2])];
+      if (!from || !to || !fs.existsSync(from))
+        return {
+          stdout: "",
+          stderr: `mv: bad '${args[1]}': No such file or directory\n`,
+          code: 1,
+        };
+      fs.renameSync(from, to);
+      return ok();
+    }
+    if (name === "rm" && args[0] === "-f" && args.length === 2) {
+      const target = local(args[1]);
+      if (target) fs.rmSync(target, { force: true });
+      return ok();
+    }
     if (name === "stat") {
       const remote = args.at(-1);
       const target = local(remote);
