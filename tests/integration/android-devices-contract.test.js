@@ -366,6 +366,31 @@ test(
         60000,
         describe,
       );
+    // The overview `uiautomator dump` gives of the same screen, read beside the tools.
+    const slowOverview = async () => {
+      const answer = await service.adb(
+        created.id,
+        ["exec-out", "uiautomator", "dump", "/dev/tty"],
+        { caller: { kind: "owner" }, start: false, maxBytes: 4 * 2 ** 20 },
+      );
+      const { targets: _targets, ...shown } = overviewOfDump(answer.stdout) ?? {};
+      return shown;
+    };
+    // Both paths on a screen at rest: the helper before and after uiautomator, so
+    // the screen did not change between the three.
+    const bothPaths = (wanted, describe) =>
+      until(
+        async () => {
+          const before = await run("ui", { wait: "idle" });
+          const dumped = await slowOverview();
+          const after = await run("ui", { wait: "none" });
+          return wanted(after) && JSON.stringify(before) === JSON.stringify(after)
+            ? { fast: after, dumped }
+            : null;
+        },
+        60000,
+        describe,
+      );
     const numbered = (shown, pattern) =>
       Number(shown.elements.find((entry) => pattern.test(entry)).split(" ")[0]);
 
@@ -395,6 +420,19 @@ test(
       await timed("open URL", () => run("open_url", { url: "https://example.com/" })),
       { opened: "https://example.com/" },
     );
+    // The first overview after the URL waits for a screen at rest by itself. What it
+    // shows on a device that has just booted is recorded, not required: Chrome
+    // starts for the first time here.
+    const first = await timed("first overview after the URL", () =>
+      run("ui").catch((error) => ({ elements: [], refused: error.code })),
+    );
+    t.diagnostic(
+      `first overview after the URL: ${first.refused ?? `${first.shown} elements`}, the page ${
+        first.elements.some((entry) => /^\d+ WebView\b/.test(entry))
+          ? "listed"
+          : "not listed"
+      }${first.settled === false ? ", not settled" : ""}`,
+    );
     // The page itself is part of the overview, and still is well after the five
     // seconds at which Chrome would drop a page's accessibility tree without the
     // switch of the device's first boot (overview-helper.js CHROME_ACCESSIBILITY).
@@ -404,6 +442,10 @@ test(
     await new Promise((resolve) => setTimeout(resolve, 7000));
     // (A tree Chrome dropped did not come back for as long as the page stayed.)
     await overview(web, "the page in the overview seven seconds later");
+    // And the helper lists of the page exactly what `uiautomator dump` lists.
+    const samePage = await bothPaths(web, "a page at rest in Chrome");
+    t.diagnostic(`overview of a page in Chrome: ${samePage.fast.shown} elements`);
+    assert.deepEqual(samePage.fast, samePage.dumped);
     const field = / EditText#url_bar /;
     const page = await timed("overview of Chrome", () =>
       overview(
@@ -670,28 +712,7 @@ test(
     );
     // The overview on a screen at rest: the helper answers, lists exactly what
     // `uiautomator dump` lists, and is the faster of the two.
-    const slowOverview = async () => {
-      const answer = await service.adb(
-        created.id,
-        ["exec-out", "uiautomator", "dump", "/dev/tty"],
-        { caller: ownerCaller, start: false, maxBytes: 4 * 2 ** 20 },
-      );
-      const { targets: _targets, ...shown } = overviewOfDump(answer.stdout) ?? {};
-      return shown;
-    };
-    const same = await until(
-      async () => {
-        const before = await run("ui", { wait: "idle" });
-        const dumped = await slowOverview();
-        const after = await run("ui", { wait: "none" });
-        // The screen did not change between the three.
-        return JSON.stringify(before) === JSON.stringify(after)
-          ? { fast: after, dumped }
-          : null;
-      },
-      60000,
-      "a settings screen at rest",
-    );
+    const same = await bothPaths(() => true, "a settings screen at rest");
     assert.equal(same.fast.package, "com.android.settings");
     assert.ok(same.fast.shown > 10, String(same.fast.shown));
     assert.deepEqual(same.fast, same.dumped);
@@ -701,7 +722,7 @@ test(
     const tookDump = [];
     for (let round = 0; round < 5; round++) {
       tookNone.push(await clocked(() => run("ui", { wait: "none" })));
-      tookShort.push(await clocked(() => run("ui")));
+      tookShort.push(await clocked(() => run("ui", { wait: "short" })));
       tookDump.push(await clocked(slowOverview));
     }
     assert.equal(
