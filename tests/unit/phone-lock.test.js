@@ -18,6 +18,21 @@ const fixture = (name) =>
 
 test("phoneLocked reads each fixture right", () => {
   assert.equal(lockScreenShown(fixture("unlocked")), false);
+  // A Pixel 9 Pro XL on Android 16, unlocked (the relevant lines of its dump).
+  const pixel = fixture("pixel-unlocked");
+  assert.equal(lockScreenShown(pixel), false);
+  assert.equal(
+    lockScreenShown(pixel.replace("isKeyguardShowing=false", "isKeyguardShowing=true")),
+    true,
+  );
+  assert.equal(
+    lockScreenShown(
+      pixel
+        .replace("isKeyguardShowing=false", "isKeyguardShowing=true")
+        .replace("mKeyguardOccluded=false", "mKeyguardOccluded=true"),
+    ),
+    false,
+  );
   assert.equal(lockScreenShown(fixture("locked")), true);
   assert.equal(lockScreenShown(fixture("dreaming")), true);
   assert.equal(lockScreenShown(fixture("legacy-locked")), true);
