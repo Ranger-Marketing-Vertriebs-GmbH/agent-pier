@@ -145,9 +145,10 @@ test("ten failures from one source block that source and leave others and every 
   assert.match(claim(later.code, { source: "tailscale:100.64.0.9" }).bridgeId, /^b-/);
 });
 
-test("100 failures in all answer 429 for everyone and invalidate nothing", async (t) => {
+test("100 failures in all answer 429 to wrong codes and let a right one through", async (t) => {
   const { pairing, claim, clock } = fixture(t);
   const open = pairing.createCode();
+  const kept = pairing.createCode();
   for (let n = 0; n < 100; n++)
     assert.throws(
       () => claim("AAAAAAAA", { source: `network:10.0.${n >> 8}.${n & 255}` }),
@@ -155,17 +156,32 @@ test("100 failures in all answer 429 for everyone and invalidate nothing", async
         code: "DEVICE_BRIDGE_CODE_INVALID",
       },
     );
-  assert.throws(() => claim(open.code, { source: "local" }), {
+  // A wrong code is refused as limited, from any source, while the window is full.
+  assert.throws(
+    () => claim("BBBBBBBB", { source: "local" }),
+    (error) => {
+      assert.equal(error.code, "DEVICE_BRIDGE_RATE_LIMITED");
+      assert.equal(error.retryAfterMs, 10 * MINUTE);
+      return true;
+    },
+  );
+  // A valid, unclaimed code still pairs: the flood locks out no owner.
+  assert.match(claim(open.code, { source: "local" }).bridgeId, /^b-/);
+  assert.deepEqual(
+    Object.fromEntries(
+      pairing.openCodes().map((entry) => [entry.id, entry.claimedBy !== null]),
+    ),
+    { [open.id]: true, [kept.id]: false },
+  );
+  // A spent code counts as wrong.
+  assert.throws(() => claim(open.code, { source: "tailscale:100.64.0.1" }), {
     code: "DEVICE_BRIDGE_RATE_LIMITED",
   });
-  assert.deepEqual(
-    pairing.openCodes().map((entry) => entry.id),
-    [open.id],
-  );
   await clock.advance(10 * MINUTE);
-  // The code expired meanwhile on its own; a new one works for everyone again.
-  const fresh = pairing.createCode();
-  assert.match(claim(fresh.code, { source: "local" }).bridgeId, /^b-/);
+  // After the window a wrong code is a plain refusal again.
+  assert.throws(() => claim("CCCCCCCC", { source: "local" }), {
+    code: "DEVICE_BRIDGE_CODE_INVALID",
+  });
 });
 
 test("an invalid name is refused without spending the code or counting a failure", (t) => {

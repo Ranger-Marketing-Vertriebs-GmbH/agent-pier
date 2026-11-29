@@ -199,6 +199,11 @@ test("seen() writes at most once a minute per bridge", (t) => {
   // Another bridge has its own minute.
   store.seen(two.id, 70_001);
   assert.equal(writes.length, 3);
+  // A forced write (the end of a link) is never held back.
+  store.seen(one.id, 70_500, { force: true });
+  assert.equal(writes.length, 4);
+  assert.equal(store.get(one.id).lastSeenAt, 70_500);
+  writes.length = 3;
   // A removed bridge is not seen.
   store.remove(two.id);
   store.seen(two.id, 500_000);
