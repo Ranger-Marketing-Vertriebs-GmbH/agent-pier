@@ -1,8 +1,187 @@
-import { spawnSync } from "node:child_process";
+// The launcher of AgentPier's device bridge. It never updates itself (install.sh
+// replaces it) and imports nothing but Node's own modules. It runs the bridge,
+// agentpier-device-bridge.mjs beside it, as a child with this process's arguments
+// and streams.
+//
+// - Any command but `start`: the child's exit code is passed through.
+// - `start` is supervised:
+//   - exit 75 ("updated, restart me") restarts at once;
+//   - SIGTERM and SIGINT to the launcher (launchd, systemd, Ctrl-C) are forwarded,
+//     and the launcher exits with the child's code: a stop is never a crash;
+//   - another non-zero exit while update.json says `probation` for the hash of the
+//     file that ran rolls back: `.old` is renamed over the file, update.json says
+//     `{ state: "failed", failed: <hash> }`, and after 2 s the old version starts;
+//   - any other failure, or a death by a signal the launcher did not send, restarts
+//     after 5 s, at most 5 times in 10 minutes; then the launcher exits 1.
+//
+// update.json is `{ state: "probation", hash, previous }`, `{ state: "ok", hash }` or
+// `{ state: "failed", failed }`. One that cannot be read means "start anyway". A
+// probation whose file is still `previous` (the swap never happened) becomes `ok`.
+import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const bundle = path.join(import.meta.dirname, "agentpier-device-bridge.mjs");
-const result = spawnSync(process.execPath, [bundle, ...process.argv.slice(2)], {
-  stdio: "inherit",
-});
-process.exitCode = result.status ?? 1;
+export const EXIT_UPDATED = 75;
+const NAME = "agentpier-device-bridge";
+const ROLLBACK_WAIT_MS = 2000;
+const CRASH_WAIT_MS = 5000;
+const CRASH_LIMIT = 5;
+const CRASH_WINDOW_MS = 10 * 60_000;
+
+/** update.json: the same place as the client's own (client/bridge-home.js). */
+export function updateFile(env = process.env) {
+  if (env.AGENTPIER_DEVICE_BRIDGE_HOME)
+    return path.join(path.resolve(env.AGENTPIER_DEVICE_BRIDGE_HOME), "update.json");
+  return path.join(env.HOME || os.homedir(), ".config", NAME, "update.json");
+}
+
+function readUpdate(file) {
+  try {
+    const value = JSON.parse(fs.readFileSync(file, "utf8"));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUpdate(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  const fd = fs.openSync(temp, "wx", 0o600);
+  try {
+    fs.writeFileSync(fd, `${JSON.stringify(value)}\n`);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(temp, file);
+}
+
+function hashOf(file) {
+  try {
+    return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The supervisor of `start`. `run()` runs the child once and resolves `{ code,
+ * signal, stopped }` (`stopped`: the launcher was told to stop); `sleep(ms)` resolves
+ * early, with true, when the launcher is told to stop meanwhile.
+ */
+export async function supervise({
+  bundle,
+  update,
+  run,
+  sleep,
+  now = Date.now,
+  log = (line) => console.error(`${new Date().toISOString()} ${line}`),
+}) {
+  const crashes = [];
+  const write = (value) => {
+    try {
+      writeUpdate(update, value);
+    } catch (error) {
+      log(`Could not write ${update} (${error?.code || "error"}).`);
+    }
+  };
+  // Whether the file about to run, or that just ran, is an update on probation.
+  const onProbation = () => {
+    const state = readUpdate(update);
+    if (state.state !== "probation") return null;
+    const hash = hashOf(bundle);
+    if (hash && hash === state.hash) return hash;
+    if (hash && hash === state.previous) {
+      write({ state: "ok", hash });
+      log("The announced update was never swapped in; staying on this version.");
+    }
+    return null;
+  };
+  for (;;) {
+    onProbation();
+    const { code, signal, stopped } = await run();
+    if (stopped) return code ?? 0;
+    if (code === EXIT_UPDATED) continue;
+    if (code === 0) return 0;
+    const probation = signal ? null : onProbation();
+    if (probation) {
+      const old = `${bundle}.old`;
+      if (fs.existsSync(old)) {
+        fs.renameSync(old, bundle);
+        log(
+          `Update ${probation.slice(0, 12)} failed (exit ${code}); back to the previous version.`,
+        );
+      } else
+        log(`Update ${probation.slice(0, 12)} failed and no previous version is kept.`);
+      write({ state: "failed", failed: probation });
+      if (await sleep(ROLLBACK_WAIT_MS)) return 0;
+      continue;
+    }
+    const at = now();
+    while (crashes.length && crashes[0] <= at - CRASH_WINDOW_MS) crashes.shift();
+    if (crashes.length >= CRASH_LIMIT) {
+      log(`The bridge failed ${CRASH_LIMIT + 1} times in 10 minutes; giving up.`);
+      return 1;
+    }
+    crashes.push(at);
+    log(`The bridge ended (${signal ?? `exit ${code}`}); restarting in 5 s.`);
+    if (await sleep(CRASH_WAIT_MS)) return 0;
+  }
+}
+
+/** Runs the launcher with `argv` and resolves its exit code. */
+export async function launch(argv, env = process.env) {
+  const bundle = path.join(path.dirname(fileURLToPath(import.meta.url)), `${NAME}.mjs`);
+  let child = null;
+  let stopping = null;
+  const wakers = new Set();
+  const stop = (signal) => {
+    stopping ??= signal;
+    child?.kill(signal);
+    for (const wake of wakers) wake(true);
+  };
+  for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => stop(signal));
+  const run = () =>
+    new Promise((resolve) => {
+      if (stopping) return resolve({ code: 0, signal: null, stopped: true });
+      child = spawn(process.execPath, [bundle, ...argv], { stdio: "inherit", env });
+      child.once("error", (error) => {
+        console.error(`Could not start the bridge (${error?.code || "error"}).`);
+        resolve({ code: 1, signal: null, stopped: !!stopping });
+      });
+      child.once("exit", (code, signal) => {
+        child = null;
+        const status = code ?? 128 + (os.constants.signals[signal] ?? 0);
+        resolve({
+          code: status,
+          signal: code === null ? signal : null,
+          stopped: !!stopping,
+        });
+      });
+    });
+  if (argv[0] !== "start") return (await run()).code;
+  const sleep = (ms) =>
+    new Promise((resolve) => {
+      if (stopping) return resolve(true);
+      const done = (early) => {
+        clearTimeout(timer);
+        wakers.delete(done);
+        resolve(early);
+      };
+      const timer = setTimeout(() => done(false), ms);
+      wakers.add(done);
+    });
+  return supervise({ bundle, update: updateFile(env), run, sleep });
+}
+
+const self = fileURLToPath(import.meta.url);
+let invoked = false;
+try {
+  invoked =
+    !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(self);
+} catch {}
+if (invoked) process.exitCode = await launch(process.argv.slice(2));

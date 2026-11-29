@@ -1,14 +1,26 @@
 // The entry of the device bridge bundle (vite.bridge.config.js): runs a command of
 // main.js with this process's arguments, streams and signals, then exits with its
 // code. Everything testable lives in main.js.
+//
+// SIGTERM and SIGINT stop `start` in order; any other command ends at once. The
+// handlers stay for the whole run: in a terminal, Ctrl-C reaches the launcher and
+// this process together and the launcher forwards it too, so a second signal must
+// not cut `start` short.
+import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { main } from "./main.js";
 
+const args = process.argv.slice(2);
 const stop = new AbortController();
 for (const signal of ["SIGTERM", "SIGINT"])
-  process.once(signal, () => stop.abort(signal));
-const code = await main(process.argv.slice(2), {
+  process.on(signal, () => {
+    if (args[0] === "start") stop.abort(signal);
+    else process.exit(128 + os.constants.signals[signal]);
+  });
+const code = await main(args, {
   self: fileURLToPath(import.meta.url),
   signal: stop.signal,
 });
 process.exitCode = code;
+// Whatever still holds the event loop (a kept-alive socket) does not hold the exit.
+setTimeout(() => process.exit(code), 2000).unref();
