@@ -28,6 +28,17 @@ const greyAt = (page, fx, fy) =>
         .data[0],
     [fx, fy],
   );
+// Whether this browser build decodes the device's H.264 at all. One that does not
+// (a build without the codec, or without WebCodecs) is shown pictures by the view,
+// which the last tests of this file cover; the video itself cannot be tested in it.
+const decodes = (page) =>
+  page.evaluate(
+    async () =>
+      window.isSecureContext &&
+      "VideoDecoder" in window &&
+      (await VideoDecoder.isConfigSupported({ codec: "avc1.42c02a" })).supported === true,
+  );
+const noDecoder = "this browser build decodes no H.264 with WebCodecs";
 const sent = (stub, type) => stub.commands.filter((command) => command.type === type);
 const near = (value, wanted, by) => Math.abs(value - wanted) <= by;
 
@@ -39,6 +50,7 @@ test.describe("English", () => {
   }) => {
     const stub = await deviceView(page, { video: true });
     await page.goto(address);
+    test.skip(!(await decodes(page)), noDecoder);
     // The page is served from loopback: a secure context, with WebCodecs.
     expect(
       await page.evaluate(() => window.isSecureContext && "VideoDecoder" in window),
@@ -80,6 +92,7 @@ test.describe("English", () => {
   }) => {
     const stub = await deviceView(page, { video: true });
     await page.goto(address);
+    test.skip(!(await decodes(page)), noDecoder);
     await expect(screenOf(page)).toBeVisible();
     await page.getByRole("button", { name: "Take over" }).click();
     await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
@@ -200,6 +213,10 @@ test.describe("English", () => {
     // An installation without the helper: the view asks, and pictures come.
     const stub = await deviceView(page);
     await page.goto(address);
+    test.skip(
+      !(await page.evaluate(() => window.isSecureContext && "VideoDecoder" in window)),
+      "this browser has no WebCodecs, so its view asks for no video",
+    );
     await decoded(screenOf(page));
     expect(await tagOf(screenOf(page))).toBe("IMG");
     expect(sent(stub, "video")).toEqual([{ type: "video", wanted: true }]);
@@ -210,6 +227,7 @@ test.describe("English", () => {
   }) => {
     const stub = await deviceView(page, { video: true });
     await page.goto(address);
+    test.skip(!(await decodes(page)), noDecoder);
     await expect(screenOf(page)).toBeVisible();
     await expect.poll(() => greyAt(page, 0.5, 0.5)).toBeGreaterThan(110);
     await page.getByRole("button", { name: "Take over" }).click();
@@ -246,6 +264,7 @@ test.describe("English", () => {
     }) => {
       const stub = await deviceView(page, { video });
       await page.goto(address);
+      test.skip(video && !(await decodes(page)), noDecoder);
       await expect(screenOf(page)).toBeVisible();
       stub.push({ status: "stopped", screen: null });
       await expect(
@@ -269,15 +288,17 @@ test.describe("English", () => {
     });
 
   test.describe("phone", () => {
-    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     test("a finger on the video operates the device and never scrolls the page", async ({
       page,
     }) => {
       const stub = await deviceView(page, { video: true });
       await page.goto(address);
+      test.skip(!(await decodes(page)), noDecoder);
       await expect(screenOf(page)).toBeVisible();
-      await page.getByRole("button", { name: "Take over" }).click();
+      await page.getByRole("button", { name: "Take over" }).tap();
       await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
+      await expect(page.getByRole("group", { name: "Device keys" })).toBeVisible();
       expect(
         await screenOf(page).evaluate((element) => getComputedStyle(element).touchAction),
       ).toBe("none");
@@ -287,7 +308,10 @@ test.describe("English", () => {
         .poll(() => sent(stub, "touch").map((touch) => touch.action))
         .toEqual(["down", "up"]);
       const [down] = sent(stub, "touch");
-      expect(near(down.x, 360, 3) && near(down.y, 800, 5)).toBe(true);
+      // Within one pixel of the page, which is about four of the device here (a
+      // touch is reported in whole page pixels).
+      const pixel = Math.ceil(720 / box.width) + 1;
+      expect(near(down.x, 360, pixel) && near(down.y, 800, pixel)).toBe(true);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -303,6 +327,7 @@ test.describe("German", () => {
   test("das Video und sein Hinweis auf Deutsch", async ({ page }) => {
     await deviceView(page, { video: true });
     await page.goto(address);
+    test.skip(!(await decodes(page)), noDecoder);
     await expect(
       page.getByRole("img", { name: "Bildschirm von Pixel test" }),
     ).toBeVisible();
