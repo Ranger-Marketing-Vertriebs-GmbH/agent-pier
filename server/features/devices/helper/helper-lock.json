@@ -6,6 +6,7 @@
     "sha256": "6c16f41b35f213af33d6a148d3faf1702439e87dcef7763072f8acccb5a73acb",
     "size": 8748
   },
+  "builtWith": "javac 21.0.13.1",
   "toolchain": {
     "jdk": 21,
     "r8": "8.9.35",
