@@ -8,6 +8,7 @@ import { devicePaths } from "./device-paths.js";
 import { refusal } from "./device-registry.js";
 import { screenActions } from "./device-screen-actions.js";
 import { DeviceTyping } from "./device-typing.js";
+import { iosActions } from "./ios/ios-actions.js";
 
 /*
  * What an agent or a coding session does with a device, as one set of actions that
@@ -48,7 +49,9 @@ import { DeviceTyping } from "./device-typing.js";
  * The actions (ACTIONS) and their inputs are documented where they are defined:
  * device-screen-actions.js (list, create, start, stop, reset, delete, screenshot,
  * ui, tap, swipe, key, type, request_takeover) and device-app-actions.js (install, push, pull,
- * app_launch, app_stop, apps, open_url, logs, shell).
+ * app_launch, app_stop, apps, open_url, logs, shell). On an iOS device an action
+ * runs the handler of ios/ios-actions.js where there is one (`handlerFor`); the
+ * lifecycle and request_takeover are shared.
  *
  * What every action keeps to:
  * - It talks to the device through `DeviceService#adb` only, which queues the calls
@@ -91,13 +94,36 @@ export const ACTION_LIMITS = Object.freeze({
 
 const handlers = Object.freeze({ ...screenActions, ...appActions });
 export const ACTIONS = Object.freeze(Object.keys(handlers));
+// The same on every platform: they go through the device service, not the device.
+const SHARED = new Set([
+  "list",
+  "create",
+  "start",
+  "stop",
+  "reset",
+  "delete",
+  "request_takeover",
+]);
+
+/**
+ * The handler of `action` for a device of `platform` ("android" or "ios"): the
+ * one of `ios` (ios/ios-actions.js) for an iOS device where it has one, otherwise
+ * the shared one; null for no such action.
+ */
+export function handlerFor(action, platform, ios = iosActions) {
+  if (!Object.hasOwn(handlers, action)) return null;
+  if (platform === "ios" && !SHARED.has(action) && Object.hasOwn(ios, action))
+    return ios[action];
+  return handlers[action];
+}
 
 export class DeviceActions {
   /**
    * `devices` is the DeviceService; `dataDir` AgentPier's data folder, which holds
    * the private copies of travelling files and is itself no part of any area;
    * `typing` types text on a device (device-typing.js); `screen` reads the nodes
-   * of a device's screen (device-overview.js).
+   * of a device's screen (device-overview.js); `ios` the handlers for iOS devices
+   * (ios/ios-actions.js; tests replace them).
    */
   constructor({
     devices,
@@ -106,8 +132,9 @@ export class DeviceActions {
     limits = ACTION_LIMITS,
     typing = new DeviceTyping({ devices }),
     screen = new DeviceOverview({ devices }),
+    ios = iosActions,
   }) {
-    Object.assign(this, { devices, dataDir, callTimeoutMs, limits, typing, screen });
+    Object.assign(this, { devices, dataDir, callTimeoutMs, limits, typing, screen, ios });
     this.transfers = path.join(devicePaths(dataDir).run, "transfers");
     // What an earlier process left of a transfer it did not finish. A folder that
     // cannot be changed fails the transfers (`staged`), not the server's start.
@@ -245,11 +272,31 @@ export class DeviceActions {
    * (a plain object; `screenshot` answers `{ image: Buffer, mimeType, width,
    * height }`). Throws a refusal with a stable code and status.
    */
+  // The handler of `action` for the device `input.device` names: resolved first, so
+  // its platform chooses. A device the caller cannot reach is the shared handler's
+  // to refuse, in its own order of checks.
+  #handler(action, input, caller, scope) {
+    const shared = handlerFor(action, "android", this.ios);
+    if (!shared || typeof input?.device !== "string") return shared;
+    let platform;
+    try {
+      platform = this.device(caller, input.device, scope).platform;
+    } catch {
+      return shared;
+    }
+    return handlerFor(action, platform, this.ios);
+  }
+
   async run(action, input, context) {
-    const handler = Object.hasOwn(handlers, action) ? handlers[action] : null;
     const caller = context?.caller;
-    if (!handler || !["session", "agent"].includes(caller?.kind) || !caller.id)
+    if (
+      !Object.hasOwn(handlers, action) ||
+      !["session", "agent"].includes(caller?.kind) ||
+      !caller.id
+    )
       throw refusal("DEVICE_FORBIDDEN", 403);
+    const scope = typeof context.scope === "function" ? context.scope : null;
+    const handler = this.#handler(action, input, caller, scope);
     // A caller that is gone before its call began gets nothing done.
     if (context.signal?.aborted) throw refusal("DEVICE_ADB_CANCELLED");
     const controller = new AbortController();
@@ -265,7 +312,19 @@ export class DeviceActions {
     const { signal } = controller;
     const adb = (id, args, options = {}) =>
       this.devices.adb(id, args, { caller, signal, ...options });
-    const scope = typeof context.scope === "function" ? context.scope : null;
+    // A typed operation on an iOS device, under the rules of `adb` (the device's
+    // queue, the hold, the call's signal); `start` and `use` are DeviceService#call's.
+    const operation =
+      (name) =>
+      (id, op, args = {}, { start = true, use = true, ...options } = {}) =>
+        this.devices.call(
+          id,
+          (transport) => {
+            if (!transport[name]) throw refusal("DEVICE_NOT_SUPPORTED", 409, { action });
+            return transport[name](op, args, options);
+          },
+          { caller, signal, start, use },
+        );
     const call = {
       actions: this,
       devices: this.devices,
@@ -281,6 +340,8 @@ export class DeviceActions {
       device: (reference) => this.device(caller, reference, scope),
       adb,
       shell: (id, command, options) => adb(id, ["shell", command], options),
+      ios: operation("ios"),
+      iosStream: operation("iosStream"),
       type: (id, text) => this.typing.type(id, text, { caller, signal }),
       nodes: (id, wait) => this.screen.read(id, { caller, signal, wait }),
     };

@@ -18,6 +18,11 @@ export const AUDIENCES = Object.freeze({
     ui: "device_ui",
     key: "device_key",
     shell: "device_shell",
+    logs: "device_logs",
+    apps: "device_apps",
+    files: "device_push/device_pull",
+    openUrl: "device_open_url",
+    launch: "device_app_launch",
     folder: "your own working folder (a session's project folder or worktree)",
     eligible:
       "Android devices are available to the owner's own interactive coding sessions only.",
@@ -29,6 +34,11 @@ export const AUDIENCES = Object.freeze({
     ui: call("ui"),
     key: call("key"),
     shell: call("shell"),
+    logs: call("logs"),
+    apps: call("apps"),
+    files: `${call("push")}/${call("pull")}`,
+    openUrl: call("open_url"),
+    launch: call("app_launch"),
     folder: "your own workspace",
     eligible:
       "Android devices are available to the owner's own agents only: not to an agent of restricted users and not to an agent with its own Telegram bot for other people.",
@@ -123,6 +133,13 @@ const phoneAway = (w) => ({
   DEVICE_BRIDGE_UNPAIRED:
     "The computer this phone was connected to was unpaired, so the phone is no longer a device. Do not use it again.",
 });
+// DEVICE_NOT_SUPPORTED by its `action`, where it is not what a phone cannot do.
+const unsupported = (w) => ({
+  "shell-ios": `iOS has no shell. Use ${w.logs} (logs and crashes), ${w.apps}, ${w.files} (an app's files), ${w.openUrl} or ${w.launch}.`,
+});
+const unsupportedActions = Object.fromEntries(
+  Object.keys(AUDIENCES).map((name) => [name, unsupported(AUDIENCES[name])]),
+);
 const phoneReasons = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [name, phoneAway(AUDIENCES[name])]),
 );
@@ -155,14 +172,17 @@ export function deviceToolMessage(error, audience = "session") {
   const away = Object.hasOwn(phoneReasons, audience)
     ? phoneReasons[audience]
     : phoneReasons.session;
+  const actions = unsupportedActions[audience] ?? unsupportedActions.session;
   const known =
     code === "DEVICE_HELD" && error.note === false
       ? HELD_WITHOUT_NOTE
-      : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
-        ? away[error.reason]
-        : Object.hasOwn(texts, code)
-          ? texts[code]
-          : null;
+      : code === "DEVICE_NOT_SUPPORTED" && Object.hasOwn(actions, error?.action ?? "")
+        ? actions[error.action]
+        : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
+          ? away[error.reason]
+          : Object.hasOwn(texts, code)
+            ? texts[code]
+            : null;
   const base =
     known ?? `The device call was refused (${deviceCode(code) ? code : "UNKNOWN"}).`;
   const extra = [

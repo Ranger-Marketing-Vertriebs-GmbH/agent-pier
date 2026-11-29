@@ -41,6 +41,13 @@
  *                                 file for its devices, instead of the SDK's
  *   placeName(record)          -> string | null            optional: the name of the
  *                                 place the device is at (a phone's computer)
+ *   ios(record, op, args, options)
+ *                              -> Promise<object>          optional: a typed operation
+ *                                 on an iOS device (a simulator's bridge), with
+ *                                 `options.signal`; never a free command line
+ *   iosStream(record, op, args, options)
+ *                              -> Promise<stream>          optional: the same for an
+ *                                 operation that answers bytes
  *
  * The helper on a device (scrcpy-session.js: the owner's video, typing through the
  * clipboard) needs `spawnOn` and `connect`. A source without them has devices whose
