@@ -123,7 +123,8 @@ export function connectionsHint({ problems, agentsEnabled, cliAccountIds = [] } 
 
 /**
  * Geräte: devices an agent or a session asks the owner to take over, else the running
- * devices. `view` is the device list (GET /api/devices, live topic `devices`).
+ * emulators (a connected phone "runs" too, but uses nothing here). `view` is the
+ * device list (GET /api/devices, live topic `devices`).
  */
 export function devicesHint(view) {
   if (!Array.isArray(view?.devices)) return null;
@@ -131,7 +132,9 @@ export function devicesHint(view) {
     (device) => Array.isArray(device?.takeoverRequests) && device.takeoverRequests.length,
   ).length;
   if (asked > 0) return { kind: "takeovers", count: asked };
-  const running = view.devices.filter((device) => device?.state === "running").length;
+  const running = view.devices.filter(
+    (device) => device?.state === "running" && device.kind !== "phone",
+  ).length;
   return running > 0 ? { kind: "running", count: running } : null;
 }
 

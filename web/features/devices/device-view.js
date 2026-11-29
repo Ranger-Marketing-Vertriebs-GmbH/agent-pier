@@ -443,12 +443,18 @@ export function deviceRowView(
   };
 }
 
-/** Why no device can be created now, or "": the host, the installation, the limit. */
+/**
+ * Why no device can be created now, or "": the host, the installation, the limit.
+ * The limit counts AgentPier's own emulators (`counts.total`), never phones.
+ */
 export function createBlocked(view) {
   if (!view.availability.available)
     return codeText(view.availability.reason || "DEVICE_UNAVAILABLE");
   const { maxDevices } = view.settings;
-  return view.devices.length >= maxDevices ? copy.list.createBlocked(maxDevices) : "";
+  const total = Number.isInteger(view.counts?.total)
+    ? view.counts.total
+    : view.devices.filter((device) => device.kind !== "phone").length;
+  return total >= maxDevices ? copy.list.createBlocked(maxDevices) : "";
 }
 
 /** The limits a draft holds, or null when they are out of range. */

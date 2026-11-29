@@ -15,7 +15,7 @@ there, also before the components are installed; the page then shows the install
 and **Computers** (with the devices once a phone is added), and with components
 **Agents may create devices** on top, the devices with each one's **Access**,
 **Computers**, the limits and below them the components' state with **Update …** and
-**Uninstall …**. In the menu the entry shows how many devices run
+**Uninstall …**. In the menu the entry shows how many emulators run
 ("2 running"), or how many devices an agent or a session asks you to take over
 ("1 takeover request"), which takes precedence. ⌘K finds the page as "Devices",
 "Android devices", "Android", "Emulator", "Phone" or "Handy", the Computers group as

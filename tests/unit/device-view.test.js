@@ -721,6 +721,21 @@ test("a new device needs the installation and room below the limit", () => {
     settings: { maxDevices: 2, maxRunning: 2 },
   });
   assert.match(createBlocked(full), /limit of 2 devices is reached/);
+  // Phones of paired computers do not count towards the limit (counts.total).
+  const phone = (id) =>
+    device({ id, name: id, kind: "phone", source: "bridge", image: null });
+  const emulators = [
+    "d-0000000000e1",
+    "d-0000000000e2",
+    "d-0000000000e3",
+    "d-0000000000e4",
+  ];
+  const mixed = view([
+    ...emulators.map((id) => device({ id, name: id })),
+    phone("d-0000000000p1"),
+  ]);
+  mixed.counts.total = 4;
+  assert.equal(createBlocked(mixed), "");
 });
 
 test("limits are whole numbers within the server's bounds", () => {

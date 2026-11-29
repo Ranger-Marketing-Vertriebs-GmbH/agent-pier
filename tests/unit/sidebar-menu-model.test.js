@@ -245,3 +245,20 @@ test("Agenten shows off, a stopped service or a ready update", () => {
     null,
   );
 });
+
+test("Geräte counts running emulators only, not connected phones", () => {
+  const phone = { state: "running", kind: "phone", takeoverRequests: [] };
+  const emulator = { state: "running", kind: "emulator", takeoverRequests: [] };
+  assert.equal(devicesHint({ devices: [phone] }), null);
+  assert.deepEqual(devicesHint({ devices: [phone, emulator] }), {
+    kind: "running",
+    count: 1,
+  });
+  // A phone that asks for a takeover still counts as a request.
+  assert.deepEqual(
+    devicesHint({
+      devices: [{ ...phone, takeoverRequests: [{ kind: "agent", id: "a", name: "A" }] }],
+    }),
+    { kind: "takeovers", count: 1 },
+  );
+});
