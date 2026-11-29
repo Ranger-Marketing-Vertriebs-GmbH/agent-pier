@@ -22,6 +22,7 @@ test("the constants carry the agreed limits, close codes and major", () => {
     highWater: 1048576,
     channels: 256,
     controlBytes: 65536,
+    requests: 64,
   });
   assert.deepEqual(CLOSE, {
     normal: 1000,

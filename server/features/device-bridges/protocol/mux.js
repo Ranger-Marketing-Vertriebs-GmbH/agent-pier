@@ -38,6 +38,10 @@ function refusal(error, fallback) {
  * - `onOpen(channel, message)` accepts a channel the peer opened; it may return a
  *   promise. A throw or rejection refuses it with the error's `code`.
  * - `side` is "server" (opens odd channels) or "client" (even, unused in stage 1).
+ * - `onError(error)` hears what application code threw where no caller waits: a
+ *   notification handler (sync or async) or a stream consumer's `data` handler.
+ *   Such an error never escapes `receive`; by default it becomes a process
+ *   warning.
  *
  * `receive(frame)` takes text frames as strings and binary frames as bytes; it
  * throws `{ code: "PROTOCOL" }` on a frame that breaks the protocol, and the
@@ -53,7 +57,12 @@ export class Mux {
   #requests = new Map();
   #handlers = new Map();
   #ready = new Set();
-  #armed = false;
+  #onError;
+  #serving = 0;
+  // The one pending scheduler run (an immediate or a drain poll), and whether a
+  // run is going on now; together they keep exactly one scheduler loop alive.
+  #armed = null;
+  #pumping = false;
   #error = null;
   #nextChannel;
   #highestRemote = 0;
@@ -66,16 +75,19 @@ export class Mux {
     onOpen,
     side = "server",
     timers = globalThis,
+    onError = (error) => process.emitWarning(error),
   }) {
     if (typeof send !== "function") throw new TypeError("send is required");
     this.#send = send;
     this.#bufferedAmount = bufferedAmount;
     this.#onOpen = onOpen;
     this.#timers = timers;
+    this.#onError = onError;
     this.side = side;
     this.#nextChannel = side === "client" ? 2 : 1;
     this.#link = {
       control: (message) => this.#control(message),
+      error: (error) => this.#report(error),
       ready: (channel) => {
         if (this.#error || channel.done || !channel.sendable()) return;
         this.#ready.add(channel);
@@ -105,7 +117,7 @@ export class Mux {
       return Promise.reject(error);
     }
     this.#nextChannel += 2;
-    const channel = new Channel(this.#link, ch, kind);
+    const channel = new Channel(this.#link, ch, kind, "opener");
     this.#channels.set(ch, channel);
     return new Promise((resolve, reject) => {
       const timer = this.#timers.setTimeout(() => {
@@ -185,6 +197,8 @@ export class Mux {
     for (const channel of [...this.#channels.values()])
       channel.teardown(error, { graceful: false });
     this.#ready.clear();
+    if (this.#armed?.poll) this.#timers.clearTimeout(this.#armed.poll);
+    this.#armed = null;
   }
 
   // The channel a frame names, null for one that existed and is gone (late
@@ -238,7 +252,7 @@ export class Mux {
       this.#control({ t: "refused", ch, code: "DEVICE_BRIDGE_CHANNELS_EXHAUSTED" });
       return;
     }
-    const channel = new Channel(this.#link, ch, message.kind);
+    const channel = new Channel(this.#link, ch, message.kind, "acceptor");
     this.#channels.set(ch, channel);
     new Promise((resolve) => {
       if (!this.#onOpen) throw bridgeError("DEVICE_BRIDGE_UNSUPPORTED");
@@ -292,10 +306,20 @@ export class Mux {
   #deliver(message) {
     const handler = this.#handlers.get(message.t);
     if (message.id === undefined) {
-      handler?.(message);
+      if (!handler) return;
+      try {
+        Promise.resolve(handler(message)).catch((error) => this.#report(error));
+      } catch (error) {
+        this.#report(error);
+      }
       return;
     }
     const { id } = message;
+    if (this.#serving >= LIMITS.requests) {
+      this.#control({ t: "failed", id, code: "DEVICE_BRIDGE_BUSY" });
+      return;
+    }
+    this.#serving++;
     new Promise((resolve) => {
       if (!handler) throw bridgeError("DEVICE_BRIDGE_UNHANDLED");
       resolve(handler(message));
@@ -316,8 +340,17 @@ export class Mux {
         encodeControl({ t: "failed", id, code: "DEVICE_BRIDGE_ANSWER_INVALID" }),
       )
       .then((text) => {
+        this.#serving--;
         if (!this.#error) this.#write(text);
       });
+  }
+
+  #report(error) {
+    try {
+      this.#onError(error);
+    } catch {
+      // A failing error hook must not turn into a protocol error either.
+    }
   }
 
   #control(message) {
@@ -334,29 +367,37 @@ export class Mux {
     }
   }
 
+  // A write callback inside `sendOne` can make another channel ready while a run
+  // is going on; that run picks it up, so no second loop is started.
   #schedule() {
-    if (this.#armed || this.#error) return;
-    this.#armed = true;
-    this.#timers.setImmediate(() => this.#pump());
+    if (this.#armed || this.#pumping || this.#error) return;
+    this.#armed = { immediate: this.#timers.setImmediate(() => this.#run()) };
+  }
+
+  #run() {
+    this.#armed = null;
+    this.#pumping = true;
+    let next = null;
+    try {
+      next = this.#pump();
+    } finally {
+      this.#pumping = false;
+    }
+    if (next === "drain")
+      this.#armed = { poll: this.#timers.setTimeout(() => this.#run(), DRAIN_POLL_MS) };
+    else if (next === "yield") this.#schedule();
   }
 
   #pump() {
-    this.#armed = false;
     let budget = BURST;
     while (!this.#error && this.#ready.size) {
-      if (this.#bufferedAmount() > LIMITS.highWater) {
-        this.#armed = true;
-        this.#timers.setTimeout(() => this.#pump(), DRAIN_POLL_MS);
-        return;
-      }
-      if (budget-- === 0) {
-        this.#schedule();
-        return;
-      }
+      if (this.#bufferedAmount() > LIMITS.highWater) return "drain";
+      if (budget-- === 0) return "yield";
       const [channel] = this.#ready;
       this.#ready.delete(channel);
       channel.sendOne((frame) => this.#write(frame));
       if (!channel.done && channel.sendable()) this.#ready.add(channel);
     }
+    return null;
   }
 }
