@@ -48,6 +48,17 @@ export const KEY_NAMES = Object.freeze(Object.keys(KEYS));
  */
 export const MAX_KEY_COUNT = 50;
 export const MAX_TEXT = 10000;
+/**
+ * How many characters one command types as keys. `input text` hands all its key
+ * events to Android at once, and Android drops those that still wait after about
+ * ten seconds, while the command ends with 0 all the same (measured on the pinned
+ * emulator: 1,690 of 3,000 characters of one command arrived). A device types 3
+ * to 7 ms a character when its host is idle and 50 to 120 ms on a host with twice
+ * as many busy processes as cores, where commands of 50 characters took up to
+ * 9.8 s and arrived whole, and commands of 100 took 10.2 s and lost characters.
+ * A further command costs about 25 ms.
+ */
+export const KEY_PIECE = 50;
 
 /** The shell command that presses key `name` `count` times. */
 export function keyCommand(name, count = 1) {
@@ -58,21 +69,32 @@ export function keyCommand(name, count = 1) {
 }
 
 /**
- * The shell command that types `value` with the device's own keys. Only printable
- * ASCII (space to `~`) can be typed this way: `input text` sends key events, and
- * the device's key map has none for other characters (DEVICE_TEXT_UNSUPPORTED
- * here; device-typing.js sends such a text through the clipboard instead and never
- * asks for this command). `input text` reads `%s` as a space, so the
- * text is typed in pieces that never contain `%s`; everything else is literal once
- * it is one quoted word.
+ * The shell commands that type `value` with the device's own keys, in order:
+ * `[{ shell, length }]`, each for at most `size` characters (`length` of them).
+ * Only printable ASCII (space to `~`) can be typed this way: `input text` sends key
+ * events, and the device's key map has none for other characters
+ * (DEVICE_TEXT_UNSUPPORTED here; device-typing.js sends such a text through the
+ * clipboard instead and never asks for these commands). `input text` reads `%s` as
+ * a space, so a command types its characters in pieces that never contain `%s`;
+ * everything else is literal once it is one quoted word. The text is cut before
+ * it is quoted, so no cut falls inside the escape of a quote.
  */
-export function typeCommand(value) {
+export function typeCommands(value, size = KEY_PIECE) {
   if (!text(value, MAX_TEXT)) throw invalid("text");
+  if (!Number.isInteger(size) || size < 1) throw invalid("size");
   if (/[^ -~]/.test(value)) throw refusal("DEVICE_TEXT_UNSUPPORTED", 400);
-  return value
-    .split(/(?<=%)(?=s)/)
-    .map((piece) => `input text ${shellWord(piece)}`)
-    .join(" && ");
+  const commands = [];
+  for (let at = 0; at < value.length; at += size) {
+    const part = value.slice(at, at + size);
+    commands.push({
+      shell: part
+        .split(/(?<=%)(?=s)/)
+        .map((piece) => `input text ${shellWord(piece)}`)
+        .join(" && "),
+      length: part.length,
+    });
+  }
+  return commands;
 }
 
 /** Whether `value` is a coordinate a tap or swipe may name: a whole number from 0 to 10000. */

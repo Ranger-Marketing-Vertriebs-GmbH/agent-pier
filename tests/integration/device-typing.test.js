@@ -53,21 +53,15 @@ test("how a text is typed is decided by its characters, and its limits hold", ()
   for (const text of ["Grüße", "naïve", "你好", "😀", "two\nlines", "tab\there", "–"])
     assert.equal(typingRoute(text), "clipboard", text);
   // Control characters other than a line break and a tab, and half a pair.
-  for (const text of [
-    "nul\0",
-    "cr\r",
-    "esc\u001b",
-    "del\u007f",
-    "c1\u0085",
-    "\ud83d",
-    "x\udc00",
-  ])
+  for (const text of ["nul\0", "esc\u001b", "del\u007f", "c1\u0085", "\ud83d", "x\udc00"])
     assert.throws(() => typingRoute(text), {
       code: "DEVICE_TEXT_UNSUPPORTED",
       status: 400,
     });
   for (const text of ["", undefined, 5, null, "x".repeat(MAX_TEXT + 1)])
     assert.throws(() => typingRoute(text), { code: "DEVICE_INPUT_INVALID", status: 400 });
+  // A carriage return is a line break like the others.
+  for (const text of ["cr\r", "crlf\r\n"]) assert.equal(typingRoute(text), "clipboard");
   assert.equal(typingRoute("x".repeat(MAX_TEXT)), "keys");
   assert.equal(typingRoute("ä".repeat(MAX_TEXT)), "clipboard");
   assert.throws(() => typingRoute("x".repeat(1001), MAX_OWNER_TEXT), {
@@ -88,6 +82,55 @@ test("ASCII is typed as keys: no helper, no clipboard, also where pasting is blo
   assert.equal(f.phone().read().clipboard, "the owner's copy");
   assert.deepEqual(f.log(), []);
   assert.equal(f.pushes(), 0);
+});
+
+test("ASCII too long for keys goes through the clipboard and arrives whole", async (t) => {
+  const f = await fixture(t);
+  f.phone().change((device) => ({ ...device, clipboard: "the owner's copy" }));
+  // 200 characters are keys still; one more is pasted.
+  const short = "k".repeat(200);
+  assert.deepEqual(await f.type(short), { typed: 200, via: "keys" });
+  assert.deepEqual(f.log(), []);
+  // Four commands of 50 characters, each a call of adb of its own.
+  assert.equal(
+    f.fake.calls().filter((call) => /input text 'k{50}'$/.test(call.argv.at(-1))).length,
+    4,
+  );
+  let long = "";
+  for (let n = 0; long.length < 3000; n++) long += `${n}. it's 100%sure; `;
+  long = long.slice(0, 3000);
+  f.phone().change((device) => ({ ...device, typed: "" }));
+  assert.deepEqual(await f.type(long), {
+    typed: 3000,
+    via: "clipboard",
+    clipboard: "restored",
+  });
+  assert.equal(f.phone().read().typed, long);
+  assert.equal(f.phone().read().clipboard, "the owner's copy");
+  // Line breaks of every kind are typed as one line break.
+  f.phone().change((device) => ({ ...device, typed: "" }));
+  assert.equal((await f.type("one\r\ntwo\rthree\nfour")).typed, 18);
+  assert.equal(f.phone().read().typed, "one\ntwo\nthree\nfour");
+});
+
+test("without the helper a long ASCII text is typed as keys in commands, up to a bound", async (t) => {
+  const f = await fixture(t, { scrcpy: false });
+  let text = "";
+  for (let n = 0; text.length < 2000; n++) text += `${n}. it's 100%sure; `;
+  text = text.slice(0, 2000);
+  assert.deepEqual(await f.type(text), { typed: 2000, via: "keys" });
+  assert.equal(f.phone().read().typed, text);
+  assert.equal(
+    f.fake.calls().filter((call) => /^input text /.test(call.argv.at(-1))).length,
+    40,
+  );
+  // One character more could not finish inside a call: refused, with a stopped
+  // device left stopped.
+  await f.service.stopDevice(f.device.id, { caller: owner });
+  const calls = f.fake.calls().length;
+  await assert.rejects(f.type(`${text}x`), { code: "DEVICE_TEXT_TOO_LONG", status: 400 });
+  assert.equal(f.service.device(f.device.id).state, "stopped");
+  assert.equal(f.fake.calls().length, calls);
 });
 
 test("text beyond ASCII arrives identically and the clipboard holds again what it held", async (t) => {
@@ -212,11 +255,24 @@ test("typing keeps the rules of the device's queue and of the owner's hold", asy
   );
 });
 
-test("a paste that is not acknowledged is a timeout of its own, and a helper that fails says so", async (t) => {
+test("whatever fails after the paste was sent leaves the text uncertain, and a helper that does not start says so", async (t) => {
   const f = await fixture(t, { typing: { ackTimeoutMs: 150 } });
   f.fake.behaviour({ scrcpy: { noAck: true } });
-  await assert.rejects(f.type(unicode), { code: "DEVICE_TEXT_TIMEOUT" });
+  await assert.rejects(f.type(unicode), { code: "DEVICE_TEXT_UNCERTAIN", status: 409 });
   await waitUntil(() => f.helpers().length === 0, { describe: "the helper's end" });
+  // The helper ends after it took the paste: the text may be in the field (here
+  // it is), so the answer is never that nothing was typed.
+  f.typing.ackTimeoutMs = 5000;
+  f.phone().change((device) => ({ ...device, typed: "" }));
+  const pasting = f.type(unicode);
+  await waitUntil(
+    () => f.log().filter((entry) => entry.type === "setClipboard").length === 2,
+    { describe: "the paste" },
+  );
+  await waitUntil(() => f.phone().read().typed === unicode, { describe: "the text" });
+  for (const pid of f.helpers()) process.kill(pid, "SIGKILL");
+  await assert.rejects(pasting, { code: "DEVICE_TEXT_UNCERTAIN" });
+  f.phone().change((device) => ({ ...device, typed: "" }));
   // The helper does not come up: nothing was typed, by its own code.
   f.fake.behaviour({ scrcpy: { garbage: true } });
   await assert.rejects(f.type(unicode), { code: "DEVICE_HELPER_FAILED" });
@@ -402,8 +458,9 @@ test("the helpers end with their device and when AgentPier stops", async (t) => 
   const other = await f.running("Other");
   f.fake.behaviour({ scrcpy: { noAck: true } });
   const third = await f.scrcpy.openVideo(other.id);
+  // A paste that was sent when the helper ended may or may not have arrived.
   const waiting = assert.rejects(f.typing.type(other.id, unicode, { caller: owner }), {
-    code: "DEVICE_HELPER_FAILED",
+    code: "DEVICE_TEXT_UNCERTAIN",
   });
   await waitUntil(() =>
     f.helperLog(other.id).some((entry) => entry.type === "setClipboard"),

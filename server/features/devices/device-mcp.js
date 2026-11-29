@@ -96,7 +96,7 @@ export const deviceTools = {
   ),
   device_type: tool(
     "type",
-    "Type text (up to 10000 characters) into the focused input field (tap it first). Any text works, line breaks and tabs included; press enter with device_key. Printable ASCII is typed as keys; anything else (umlauts, accents, other scripts, emoji, line breaks) is pasted through the device's clipboard, which is set back afterwards. A field that blocks pasting stays empty and nothing reports it, so check with device_ui that the text arrived. Right after a device's boot an app may still load and take the focus back: read device_ui and check that a field is focused before you type.",
+    "Type text (up to 10000 characters) into the focused input field (tap it first); press enter with device_key. Any text works. Up to 200 characters of printable ASCII are typed as keys; anything else (longer, umlauts, emoji, line breaks, tabs) is pasted through the device's clipboard, which is set back afterwards. The result says what the device took, not where it went: a field that blocks pasting stays empty, and text typed while no field has the focus is lost. Always check with device_ui that the text arrived. For keys in a field that blocks pasting, send parts of up to 200 characters. Right after a boot an app may still take the focus back: check that a field is focused before you type.",
   ),
   device_request_takeover: tool(
     "request_takeover",

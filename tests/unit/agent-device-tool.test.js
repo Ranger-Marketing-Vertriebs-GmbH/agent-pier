@@ -128,8 +128,14 @@ test("the description tells an agent what a session's tools tell a session", () 
   assert.match(description, /10\.0\.2\.2/);
   // Any text can be typed; what goes through the clipboard and what that hides.
   assert.match(description, /type: any text into the focused field/);
-  assert.match(description, /non-ASCII goes via the device clipboard/);
-  assert.match(description, /a field that blocks pasting stays empty: check with ui/);
+  assert.match(
+    description,
+    /non-ASCII or over 200 characters goes via the device clipboard/,
+  );
+  assert.match(
+    description,
+    /a field that blocks pasting stays empty: always check with ui that it arrived/,
+  );
   assert.doesNotMatch(description, /ASCII only/);
   assert.match(description, /check that a field is focused before you type/);
   assert.match(description, /DEVICE_OWNER_TURN_REQUIRED/);
