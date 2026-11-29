@@ -8,6 +8,7 @@ AgentPier is a local workspace for coding CLIs, built with React, Vite, Express,
 - `server/features/` contains backend features; `server/application/` coordinates services, and `server/http/` defines HTTP boundaries.
 - `web/lib/i18n/de/` and `web/lib/i18n/en/` contain matching UI catalogs; import reactive messages from `web/lib/i18n/messages/`. `server/lib/i18n/de/` contains backend messages.
 - `tests/` separates unit, integration, blackbox, property, matrix, and browser suites. Shared fixtures live in `tests/helpers/` and `tests/fixtures/`.
+- `android-helper/` holds the Java source of the on-device overview helper for Android devices; its built file is committed under `server/features/devices/helper/`. After changing the source, rebuild with `node scripts/build-android-helper.mjs` (needs a JDK 21) and commit the result.
 - `public/` holds static assets, `docs/` holds architecture and operating guides, and `scripts/` contains development and release tooling. `dist/` is generated.
 
 ## Build, Test, and Development Commands
