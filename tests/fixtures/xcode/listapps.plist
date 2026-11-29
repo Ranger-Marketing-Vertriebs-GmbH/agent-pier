@@ -1,0 +1,25 @@
+{
+    "com.apple.mobilesafari" =     {
+        ApplicationType = System;
+        Bundle = "file:///Library/Developer/CoreSimulator/Volumes/iOS_23F77/Applications/MobileSafari.app/";
+        CFBundleDisplayName = Safari;
+        CFBundleExecutable = MobileSafari;
+        CFBundleIdentifier = "com.apple.mobilesafari";
+        CFBundleName = Safari;
+        CFBundleVersion = "8623.1.14.10.9";
+        DataContainer = "file:///Users/someone/Library/Developer/CoreSimulator/Devices/X/data/Containers/Data/Application/Y/";
+        GroupContainers =         {
+        };
+        Path = "/Library/Developer/CoreSimulator/Volumes/iOS_23F77/Applications/MobileSafari.app";
+        SBAppTags =         (
+        );
+        Token = <0fbd771c 2735ae01>;
+    };
+    "com.example.Demo" =     {
+        ApplicationType = User;
+        CFBundleDisplayName = "Demo App";
+        CFBundleExecutable = Demo;
+        CFBundleIdentifier = "com.example.Demo";
+        CFBundleName = Demo;
+    };
+}

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { bridgeError } from "../../protocol/frames.js";
+import { parseXmlPlist } from "./plist-xml.js";
 
 /*
  * The Mac's simulator tools as the device bridge runs them: `xcrun simctl`,
@@ -67,9 +68,36 @@ const failed = (answer) =>
   });
 
 /**
+ * The value of property list `text` (any format plutil reads), through
+ * `plutil -convert json`, or `-convert xml1` and plist-xml.js when it holds
+ * what JSON cannot (data, dates). Rejects with DEVICE_SIMULATOR_FAILED.
+ */
+export async function readPlist(text, { run = runTool, env = process.env } = {}) {
+  const { plutil } = xcodeTools(env);
+  const json = await run(plutil, ["-convert", "json", "-o", "-", "-"], {
+    env,
+    input: text,
+  });
+  if (json.code === 0)
+    try {
+      return JSON.parse(json.stdout);
+    } catch {}
+  const xml = await run(plutil, ["-convert", "xml1", "-o", "-", "-"], {
+    env,
+    input: text,
+  });
+  if (xml.code !== 0) throw failed(xml);
+  try {
+    return parseXmlPlist(xml.stdout);
+  } catch {
+    throw failed({ code: 0, stderr: "not a property list" });
+  }
+}
+
+/**
  * simctl for the bridge: `run(args, options)` resolves what `runTool` does,
  * `text(args)` the output, `json(args)` it parsed, and `plist(args)` the output of
- * a command that prints a property list, converted by `plutil -convert json`.
+ * a command that prints a property list, read by `readPlist`.
  * The last three reject with DEVICE_SIMULATOR_FAILED (`exitCode`, `stderr`) when
  * the call fails or prints something else.
  */
@@ -100,14 +128,6 @@ export function simctl({ run = runTool, env = process.env, set = null } = {}) {
     exec: (file, args, options = {}) => run(file, args, { env, ...options }),
     text,
     json: async (args, options) => parse(await text(args, options)),
-    async plist(args, options) {
-      const output = await text(args, options);
-      const converted = await run(tools.plutil, ["-convert", "json", "-o", "-", "-"], {
-        env,
-        input: output,
-      });
-      if (converted.code !== 0) throw failed(converted);
-      return parse(converted.stdout);
-    },
+    plist: async (args, options) => readPlist(await text(args, options), { run, env }),
   };
 }

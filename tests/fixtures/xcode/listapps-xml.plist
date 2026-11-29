@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.mobilesafari</key>
+	<dict>
+		<key>ApplicationType</key>
+		<string>System</string>
+		<key>Bundle</key>
+		<string>file:///Library/Developer/CoreSimulator/Volumes/iOS_23F77/Applications/MobileSafari.app/</string>
+		<key>CFBundleDisplayName</key>
+		<string>Safari</string>
+		<key>CFBundleExecutable</key>
+		<string>MobileSafari</string>
+		<key>CFBundleIdentifier</key>
+		<string>com.apple.mobilesafari</string>
+		<key>CFBundleName</key>
+		<string>Safari</string>
+		<key>CFBundleVersion</key>
+		<string>8623.1.14.10.9</string>
+		<key>DataContainer</key>
+		<string>file:///Users/someone/Library/Developer/CoreSimulator/Devices/X/data/Containers/Data/Application/Y/</string>
+		<key>GroupContainers</key>
+		<dict/>
+		<key>Path</key>
+		<string>/Library/Developer/CoreSimulator/Volumes/iOS_23F77/Applications/MobileSafari.app</string>
+		<key>SBAppTags</key>
+		<array/>
+		<key>Token</key>
+		<data>
+		D713HCc1rgE=
+		</data>
+	</dict>
+	<key>com.example.Demo</key>
+	<dict>
+		<key>ApplicationType</key>
+		<string>User</string>
+		<key>CFBundleDisplayName</key>
+		<string>Demo App</string>
+		<key>CFBundleExecutable</key>
+		<string>Demo</string>
+		<key>CFBundleIdentifier</key>
+		<string>com.example.Demo</string>
+		<key>CFBundleName</key>
+		<string>Demo</string>
+		<key>InstalledAt</key>
+		<date>2026-11-30T08:15:00Z</date>
+		<key>Count</key>
+		<integer>3</integer>
+		<key>Ready</key>
+		<true/>
+		<key>Escaped</key>
+		<string>a &amp; b &lt;c&gt;</string>
+	</dict>
+</dict>
+</plist>
