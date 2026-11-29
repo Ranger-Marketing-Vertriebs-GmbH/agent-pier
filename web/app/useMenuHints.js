@@ -33,7 +33,6 @@ function useMenuHintParts(active) {
     summary: useLiveTopic(on("settings.summary")),
     // Not followed (null) with agents off: the route answers 404 then.
     updates: useLiveTopic(feature.enabled ? on("runtime.updates") : null),
-    devices: useLiveTopic(on("devices")),
   };
 }
 
@@ -49,8 +48,8 @@ function useSourcesOf(parts, active) {
 /**
  * What the menu hints are made of, pushed over the live channel while `active` (the
  * menu is open, or the start page shows): the run counts, page 1 of three run
- * statuses, the connection problems, the settings summary, the Android devices and,
- * with agents on, the agent runtime's update status. Null until each of them has answered the first time;
+ * statuses, the connection problems, the settings summary and, with agents on, the
+ * agent runtime's update status. Null until each of them has answered the first time;
  * on a later open the last sources stay until the new ones are complete, so the
  * hints do not blink out and back.
  */
@@ -92,12 +91,17 @@ export function useHintsOf(sources, state, ready) {
       agentsEnabled,
       cliAccountIds: (state.accounts || []).map((account) => account.id),
     }),
-    devices: devicesHint(sources?.devices),
     settings: settingsHint(sources?.summary),
   };
 }
 
-/** The menu's hints: its sources are pushed while it is open, never polled. */
+/**
+ * The menu's hints: its sources are pushed while it is open, never polled. The menu
+ * alone follows the Android devices (`devices`), by themselves: the start page shows
+ * nothing of them, and the other hints do not wait for them.
+ */
 export default function useMenuHints(open, state, ready) {
-  return useHintsOf(useMenuHintSources(open), state, ready);
+  const hints = useHintsOf(useMenuHintSources(open), state, ready);
+  const devices = useLiveTopic(open ? "devices" : null);
+  return { ...hints, devices: devicesHint(devices.data) };
 }

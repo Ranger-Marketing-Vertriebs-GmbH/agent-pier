@@ -261,12 +261,14 @@ tab and subpage the owner came from.
   goes back to the list first.
 - The Devices area honours `returnTo` on two pages. The device list is linked from an
   agent's Access tab ("Manage Android devices") and returns there. A device's live view
-  (`/devices/<id>`) also returns to a session, an agent chat or a split view: the
+  (`/devices/<id>`) returns only to a session, an agent chat, a split view or an
+  agent's settings: the
   **Android devices in use** strip and the **Take over the device** button of a chat
   wrap its route with `useCrossLink()`, and the view keeps the origin when it drops
   `?takeover=1` from its address. Opened from the device list, the search or its bare
   address the view goes back to the device list.
-- An agent's settings honour `returnTo` only from an agent chat or a split view: the
+- An agent's settings honour `returnTo` only from a chat or team view of that agent or
+  from a split view: the
   settings button in a chat's header (and a pane's menu) carries the chat, the back
   arrow reads "Back to <agent>" and returns to that chat, and the tabs and subpages of
   the settings keep the origin in their address. Opened from the agents hub, the

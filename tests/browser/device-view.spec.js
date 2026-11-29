@@ -559,7 +559,7 @@ test.describe("English", () => {
     await expect(page).toHaveURL(new RegExp(`/devices/${pixel}$`));
     await decoded(picture(page));
     await page
-      .getByRole("button", { name: "Back to Devices", exact: true })
+      .getByRole("button", { name: "Back to the device list", exact: true })
       .first()
       .click();
     await expect(page).toHaveURL(/\/devices$/);

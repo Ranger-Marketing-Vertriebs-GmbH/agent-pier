@@ -92,7 +92,7 @@ export const devicesCopy = {
     summary: (total, maxDevices, running, maxRunning) =>
       `${total} of ${maxDevices} devices, ${running} of ${maxRunning} running`,
     empty: "No devices yet. Create one with “New device”.",
-    emptyNotInstalled: "Install the Android components below to create devices.",
+    emptyNotInstalled: "Install the Android components under Devices to create devices.",
     emptyUnavailable: "This computer cannot run Android devices.",
     states: {
       stopped: "Stopped",
@@ -178,7 +178,7 @@ export const devicesCopy = {
     DEVICE_UNAVAILABLE:
       "Android devices are not available right now. Check the installation under Devices.",
     DEVICE_IMAGE_MISSING:
-      "The system image this needs is not installed. Update the installation below, then try again.",
+      "The system image this needs is not installed. Update the installation under Devices, then try again.",
     DEVICE_DISK_SPACE:
       "There is too little free disk space for another device. Free up space or delete a device.",
     DEVICE_BUSY: "The device is busy with another operation. Try again in a moment.",
@@ -295,8 +295,6 @@ export const devicesCopy = {
   // new-session dialog's choice.
   access: {
     title: "Android devices",
-    // The menu entry and the page that holds everything about Android devices.
-    area: "Devices",
     summary: "Choose the Android devices this session may use.",
     hint: "The session operates an assigned device with its device tools: it starts and stops it, sees and taps its screen, installs apps and runs commands on it. A device reaches the network and the local services of this computer, so assigning one is an act of trust like assigning a shell.",
     scope:

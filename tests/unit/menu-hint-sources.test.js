@@ -31,7 +31,6 @@ test("the sources keep the shape the menu and the start page read", () => {
     problems: loaded({ agentsEnabled: false }),
     summary: loaded({ operations: {} }),
     updates: loaded({ updateAvailable: true }),
-    devices: loaded({ devices: [] }),
   });
   assert.deepEqual(sources, {
     decisions: 2,
@@ -45,7 +44,6 @@ test("the sources keep the shape the menu and the start page read", () => {
     problems: { agentsEnabled: false },
     summary: { operations: {} },
     updates: { updateAvailable: true },
-    devices: { devices: [] },
   });
 });
 
