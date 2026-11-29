@@ -1,10 +1,11 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import PendingRestartNotice from "../PendingRestartNotice.jsx";
 import ErrorMessage from "../../../components/ErrorMessage.jsx";
 import UnderlineTabs from "../../../components/UnderlineTabs.jsx";
 import { assistantSettingsCopy as copy } from "../../../lib/i18n/messages/assistant-settings.js";
 import { routePath } from "../../../app/routes.js";
 import { useReturnScroll } from "../../../app/return-scroll.js";
+import useReturnTarget from "../../../app/useReturnTarget.js";
 import AssistantHeader from "../AssistantHeader.jsx";
 import useAssistants from "../useAssistants.js";
 import { agentRoute, resolveAgentLocation } from "./agent-settings-fields.js";
@@ -37,7 +38,7 @@ const panels = {
 export default function AgentSettingsPage({
   assistant,
   route,
-  navigate,
+  navigate: appNavigate,
   onBack,
   onOpenChat,
   openNavigation,
@@ -45,6 +46,24 @@ export default function AgentSettingsPage({
   error,
 }) {
   const { runtime } = useAssistants();
+  // Opened from the agent's chat (`returnTo`), the back arrow returns to that chat,
+  // and the tabs and subpages of these settings keep that origin in their address.
+  const { returnTo } = route;
+  const navigate = useCallback(
+    (target, ...rest) =>
+      appNavigate(
+        returnTo &&
+          target?.view === "agents" &&
+          target.assistantId === assistant.id &&
+          target.agentSettings &&
+          !target.returnTo
+          ? { ...target, returnTo }
+          : target,
+        ...rest,
+      ),
+    [appNavigate, returnTo, assistant.id],
+  );
+  const returned = useReturnTarget(route, appNavigate);
   const { tab, page, tabs, normalized } = resolveAgentLocation(assistant, route);
   useEffect(() => {
     if (normalized) navigate(agentRoute(assistant.id, tab, page), true, true);
@@ -55,7 +74,10 @@ export default function AgentSettingsPage({
   // Back from a cross-link target (Zugänge, agent service) lands where the owner was.
   useReturnScroll(
     scroller,
-    routePath(agentRoute(assistant.id, tab, page, route.agentHook)),
+    routePath({
+      ...agentRoute(assistant.id, tab, page, route.agentHook),
+      ...(returnTo ? { returnTo } : {}),
+    }),
   );
   const Panel = panels[tab];
   const props = {
@@ -72,8 +94,8 @@ export default function AgentSettingsPage({
         assistant={assistant}
         variant="settings"
         navigate={navigate}
-        onBack={onBack}
-        backLabel={copy.backToAgents}
+        onBack={returned ? returned.back : onBack}
+        backLabel={returned ? returned.label : copy.backToAgents}
         openNavigation={openNavigation}
         navigationOpen={navigationOpen}
         actions={

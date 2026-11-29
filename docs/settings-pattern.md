@@ -175,6 +175,7 @@ Operations adds a **Storage** row that opens the system status clean-up.
 | Agent settings      | `/agents/:id/settings?tab=<tab>&page=<page>`                            | `agentTab` (`overview` / `identity` / `capabilities` / `access` / `team` / `automation` / `channels`; old names `profile`, `work`, `routines`, `telegram` are mapped), `agentPage` (`memory`, `allowlist`, `skills`, `actions`, `projects`, `pipelines`, `ssh`, `github`, `secrets`, `hook`, `telegram-activity`, `telegram-connection`; a page decides the tab). `agentSettingsTab(route)` names the tab, `agentSettingsLocation(route)` the tab of the current page that shows it. `agentTeam` (`team=<id>`, Team tab only) opens that team in the Teams group (`agentTeamRoute()`). |
 | Zugänge             | `/connections?section=<category>&item=<id or new>&step=<step>`          | `section` (`models` / `services` / `mcp-servers` / `ssh` / `secrets` / `github`), `item`, `step` (MCP server wizard and edit steps only, see Wizards); MCP OAuth results keep working. `web/features/connections/routes.js`.                                                                                                                                                                                                                                                                                                                                                           |
 | CLIs and extensions | `/coding/clis?tab=<tab>`, `/coding/clis/extensions/:profile?tab=<kind>` | `codingTab` (`install` / `accounts` / `extensions` / `mcp`), `item` (CLI account), `mcpAuthorization`, `mcpCli`, `mcpPage` (`authorization`, `cli`, `page`), `profileId`, `extensionTab` (`skills` / `plugins` / `marketplaces` / `subagents`); `web/features/coding/routes.js`.                                                                                                                                                                                                                                                                                                       |
+| Devices             | `/devices`, `/devices/<device id>?takeover=1`                           | `deviceId` (a device's live view), `takeover`; `web/features/devices/routes.js`. The former `/settings/devices` addresses are gone, without a redirect.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Moved pages keep their old addresses (`/settings/assistants`, `/settings/ssh`,
 `/settings/mcp`, `/accounts`, `/extensions`, `/plugins`, …): `movedRoute()` in
@@ -258,6 +259,18 @@ tab and subpage the owner came from.
   artifact panel links (an artifact's detail, "Manage in Artifacts") carry the session,
   and the list's back arrow reads "Back to <session>". A phone detail subpage still
   goes back to the list first.
+- The Devices area honours `returnTo` on two pages. The device list is linked from an
+  agent's Access tab ("Manage Android devices") and returns there. A device's live view
+  (`/devices/<id>`) also returns to a session, an agent chat or a split view: the
+  **Android devices in use** strip and the **Take over the device** button of a chat
+  wrap its route with `useCrossLink()`, and the view keeps the origin when it drops
+  `?takeover=1` from its address. Opened from the device list, the search or its bare
+  address the view goes back to the device list.
+- An agent's settings honour `returnTo` only from an agent chat or a split view: the
+  settings button in a chat's header (and a pane's menu) carries the chat, the back
+  arrow reads "Back to <agent>" and returns to that chat, and the tabs and subpages of
+  the settings keep the origin in their address. Opened from the agents hub, the
+  sidebar or any other area, the back arrow stays "Back to agents".
 
 ## Wizards
 

@@ -31,7 +31,10 @@ test.describe("agent chat header", () => {
     );
     expect(Math.round((await header.boundingBox()).height)).toBe(56);
     await header.getByRole("button", { name: "Agent settings", exact: true }).click();
-    await expect(page).toHaveURL(/\/agents\/home\/settings$/);
+    // The settings remember the chat they were opened from (their back arrow).
+    await expect(page).toHaveURL(
+      /\/agents\/home\/settings\?returnTo=%2Fagents%2Fhome%2Fchats%2Fdinner$/,
+    );
     // Settings keep the status line and offer the chat in their own header.
     await expect(header.locator(".assistant-header-status")).toContainText("Ready");
     await header.getByRole("button", { name: "Open chat", exact: true }).click();
