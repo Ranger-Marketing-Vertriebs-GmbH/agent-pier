@@ -443,8 +443,9 @@ Limits of this version, each said to the session when it runs into one:
   pasting stays empty without a word. The Enter key is `device_key`.
 - **The overview takes about 0.3 seconds** and lists at most 150 elements or 16 KB
   ([The overview of the screen](#the-overview-of-the-screen)). It shows the screen of
-  that moment: right after an action that loads something, `wait: "idle"` lets the
-  screen come to rest first. An element's number is valid until the next overview;
+  that moment. After `device_open_url`, `device_app_launch` and a device's start
+  the next overview lets the screen come to rest by itself (about 1.1 s or more);
+  after a tap that loads something, `wait: "idle"` asks for that. An element's number is valid until the next overview;
   after a stop, a restart or a reset of the device it is refused
   (`DEVICE_ELEMENT_STALE`).
 - **Sizes:** up to 200 MB to a device (an APK too), up to 50 MB from it, a
@@ -663,33 +664,45 @@ can do. It reads Android's accessibility tree of the window in front, which is w
   against 1.93 to 2.00 s for `uiautomator dump`.
 
 - **`wait`** says how long the screen may take to come to rest before it is read:
-  - `short`, the default: until no accessibility event arrived for 150 ms, at most
-    500 ms. A list that scrolls reports itself every 100 ms, so this is a list at
-    rest.
+  - `short`: until no accessibility event arrived for 150 ms, at most 500 ms. A
+    list that scrolls reports itself every 100 ms, so this is a list at rest.
   - `idle`: a second without an event, at most 10 s. This is what `uiautomator dump`
-    always did; use it after an action that loads something (about 1.1 s on a
-    screen at rest).
+    always did (about 1.1 s on a screen at rest).
   - `none`: the screen as it is.
+
+  Without `wait` an overview takes `short`, and `idle` once when a screen is likely
+  still arriving: for the first overview after `open_url` or `app_launch` on that
+  device, and for the first one of a device's run. That is kept per device, whoever
+  opened the page and whoever reads; an overview with a `wait` of its own is read
+  as asked, and only one read with `idle` ends the longer default. AgentPier does
+  not know that a tap opened a page: there the caller asks for `idle`, which the
+  tools' descriptions say.
 
   When the wait ended while the screen was still changing, the result says
   `settled: false` and lists the screen as it was then.
 
 - **What differs from before, on purpose.** The overview is of the moment. Read
-  within a second of opening a page, it may list only Chrome's toolbar, because the
-  page's own tree is not there yet (with the default wait in 3 of 30 reads that
-  began 0.7 s after a navigation, and in most reads when a new page was opened every
-  second; never with `uiautomator`, which read a second later). For the same
+  with `short` or `none` within a second of a page opening, it may list only
+  Chrome's toolbar, because the page's own tree is not there yet (with `short` in 3
+  of 30 reads that began 0.7 s after a navigation, and in most reads when a new page
+  was opened every second; never with `uiautomator`, which read a second later).
+  This is why the default is `idle` after `open_url` and `app_launch`. For the same
   reason a field can show as focused right after a tap and lose the focus a moment
   later, when a page that finishes loading takes it back, which the slower read
   never saw. A screen that never rests is now listed instead of refused after ten
   seconds, and a screen reader you enabled on the device keeps running during an
   overview, while `uiautomator` suspends it.
   Everything else is the same list: the same elements, order, bounds, flags, limits
-  and numbering rules.
+  and numbering rules. That includes what is left out: a view that is not visible
+  to the user is skipped by both, and one that lies entirely outside the display
+  gets empty bounds from both (`uiautomator`'s own rule, read in its source) and so
+  never was in the list. On a page of 113 elements that continued below the screen
+  both listed the same lines.
 - **`uiautomator dump` stays as the fallback**, for that one overview when the helper
   ran and declined (no window in front yet, another tool holds the accessibility
-  connection) or answered something that is not its protocol, and for the rest of a
-  device's run when it did not start at all. The server log names the reason once
+  connection), answered something that is not its protocol, or adb failed or
+  brought nothing back (a device that was gone for a moment), and for the rest of a
+  device's run when adb ran the command and the helper did not start. The server log names the reason once
   per device and run ("the fast UI overview did not answer on device … (reason);
   uiautomator is used"); the list an agent gets is the same either way, only slower,
   and `wait` then has no effect.
@@ -1184,9 +1197,11 @@ What this version does not do, and what was read or reasoned rather than tried:
   constructors by reflection, and a device where that fails is read with
   `uiautomator`.
 - **Not tried with the overview:** an enabled screen reader (that it keeps running
-  is read from Android's source), apps that embed a WebView (only Chrome was
-  measured for the five-second loss), Chromium-based browsers a session installs
-  itself (they do not read Chrome's command-line file), a rotated screen, and a
+  is read from Android's source), apps that embed a WebView and Chromium-based browsers a session installs itself
+  (only Chrome was measured for the five-second loss and only Chrome reads the
+  command-line file with the switch, so a page inside another app may drop out of
+  the overview five seconds after its first one; the image holds no such app to
+  measure with), a rotated screen, and a
   window that forbids screen capture. What the helper's connection changes for an
   app is what `uiautomator`'s did: while it reads, the system reports accessibility
   as enabled, which an app can see.

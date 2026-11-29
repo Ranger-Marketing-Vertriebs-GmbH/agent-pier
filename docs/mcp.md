@@ -254,10 +254,12 @@ assigned later needs no reload. `device` is a device's id or its name.
   tools' descriptions and the server instructions say so.
 - **The overview.** `device_ui` is read by a small helper of AgentPier's on the device
   and answers in about 0.3 s ([how it works](devices.md#the-overview-of-the-screen)).
-  `wait` says how long the screen may take to come to rest first: `short` (the
-  default) returns once nothing changed for 150 ms, after 500 ms at the latest;
-  `idle` waits for a second without a change, at most 10 s, for a screen that still
-  loads; `none` reads at once. When the wait ended while the screen was still
+  `wait` says how long the screen may take to come to rest first: `short` returns
+  once nothing changed for 150 ms, after 500 ms at the latest; `idle` waits for a
+  second without a change, at most 10 s, for a screen that still loads; `none`
+  reads at once. Without `wait` it is `short`, and `idle` for the first overview
+  after `device_open_url`, `device_app_launch` or a device's start; after a tap
+  that loads something a session asks for `idle` itself. When the wait ended while the screen was still
   changing, the result carries `settled: false`.
 - **Chrome's first start.** AgentPier turns Chrome's first-run screens off when a device
   is created or reset, so a URL normally opens directly. The descriptions of
