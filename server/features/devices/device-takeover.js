@@ -18,6 +18,9 @@ export const renewMs = 10 * 1000;
 // The owner's inputs that may wait for the device at once; a further one is
 // dropped (DEVICE_INPUT_DROPPED) instead of piling up behind a slow device.
 export const maxInputs = 8;
+// The owner's keys, taps and touches that may wait behind a text that is under way
+// (see `input`); a further one is dropped.
+export const maxBehind = 64;
 
 const ownerCaller = Object.freeze({ kind: "owner" });
 
@@ -52,6 +55,11 @@ export class DeviceTakeover {
     this.grace = null;
     this.renewedAt = 0;
     this.inputs = 0;
+    // The texts under way, what waits behind them, and the chain that keeps the
+    // order (see `input`).
+    this.texts = 0;
+    this.behind = 0;
+    this.order = Promise.resolve();
     // The owner's finger on the video: `{ entry, x, y }` from down to up.
     this.finger = null;
   }
@@ -137,7 +145,10 @@ export class DeviceTakeover {
     if (!finger || (entry && finger.entry !== entry)) return;
     this.finger = null;
     try {
-      this.stream.video.session?.touch("up", finger.x, finger.y);
+      const session = this.stream.video.session;
+      // Where it was, or the nearest point of a screen that was rotated under it.
+      const { width, height } = session?.screen ?? { width: 1, height: 1 };
+      session?.touch("up", Math.min(finger.x, width - 1), Math.min(finger.y, height - 1));
     } catch {
       // The session ended, and the gesture with it.
     }
@@ -200,6 +211,11 @@ export class DeviceTakeover {
    * - A text is typed as the tools type it (device-typing.js), through the
    *   device's queue; a tap, a swipe and a key without video are one command on
    *   that queue.
+   * - The owner's inputs reach the device in the order they were sent: while a
+   *   text is under way, whatever follows it (a key over the control socket would
+   *   otherwise overtake it) waits for it, at most `maxBehind` at once.
+   * - A touch that is refused as malformed (a point outside a screen that was
+   *   rotated meanwhile) ends its gesture: the finger is lifted.
    *
    * Throws DEVICE_NOT_HOLDER (403), DEVICE_INPUT_INVALID (400),
    * DEVICE_TEXT_UNSUPPORTED (400), DEVICE_INPUT_DROPPED while `maxInputs` of the
@@ -209,9 +225,67 @@ export class DeviceTakeover {
    */
   async input(holder, command, entry = null) {
     this.require(holder);
-    const { devices, typing } = this.live;
+    let input;
+    try {
+      input = ownerInput(
+        command,
+        this.stream.video.session?.screen ?? this.stream.screen,
+      );
+    } catch (error) {
+      if (command?.type === "touch") this.lift(entry);
+      throw error;
+    }
+    if (input.text !== undefined) return this.#text(holder, input.text);
+    if (!this.texts) return this.#send(holder, input, entry);
+    if (this.behind >= maxBehind) {
+      if (input.touch) this.lift(entry);
+      throw refusal("DEVICE_INPUT_DROPPED");
+    }
+    this.behind++;
+    const turn = this.order.then(() => {
+      this.behind--;
+      this.require(holder);
+      return this.#send(holder, input, entry);
+    });
+    this.order = turn.catch(() => {});
+    return turn;
+  }
+  #caller(holder) {
+    return { ...ownerCaller, admit: () => this.require(holder) };
+  }
+  // One of the owner's inputs on the device's queue at a time counts against
+  // `maxInputs`; what it changed should show without waiting for the next frame slot.
+  async #queued(work) {
+    if (this.inputs >= this.live.maxInputs) throw refusal("DEVICE_INPUT_DROPPED");
+    this.touch();
+    this.inputs++;
+    try {
+      return await work();
+    } finally {
+      this.inputs--;
+      this.stream.woken();
+    }
+  }
+  #text(holder, text) {
+    return this.#queued(() => {
+      this.texts++;
+      const typed = this.order
+        .then(() =>
+          this.live.typing.type(this.stream.id, text, {
+            caller: this.#caller(holder),
+            start: false,
+            max: MAX_OWNER_TEXT,
+          }),
+        )
+        .finally(() => this.texts--);
+      this.order = typed.catch(() => {});
+      return typed;
+    });
+  }
+  // A touch, a key, a tap or a swipe, now.
+  async #send(holder, input, entry) {
+    const { devices } = this.live;
     const session = this.stream.video.session;
-    const input = ownerInput(command, session?.screen ?? this.stream.screen);
     if (input.touch) return this.#touch(input.touch, session, entry);
     if (input.key && session) {
       try {
@@ -223,30 +297,14 @@ export class DeviceTakeover {
       devices.ownerInput(this.stream.id);
       return;
     }
-    if (this.inputs >= this.live.maxInputs) throw refusal("DEVICE_INPUT_DROPPED");
-    this.touch();
-    this.inputs++;
-    const caller = { ...ownerCaller, admit: () => this.require(holder) };
-    try {
-      if (input.text !== undefined) {
-        await typing.type(this.stream.id, input.text, {
-          caller,
-          start: false,
-          max: MAX_OWNER_TEXT,
-        });
-        return;
-      }
+    await this.#queued(async () => {
       const answer = await devices.adb(this.stream.id, ["shell", input.shell], {
-        caller,
+        caller: this.#caller(holder),
         start: false,
         timeoutMs: input.timeoutMs,
         maxBytes: 16384,
       });
       if (answer.code !== 0) throw commandFailed(answer);
-    } finally {
-      this.inputs--;
-      // What the input changed should show without waiting for the next frame slot.
-      this.stream.woken();
-    }
+    });
   }
 }

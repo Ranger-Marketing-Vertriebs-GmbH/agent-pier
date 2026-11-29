@@ -114,8 +114,17 @@ async function setup(t, options = {}) {
       : null;
   const scrcpy = manualScrcpy();
   const typed = [];
+  // `typing.hold()` makes the texts wait until the function it returns is called.
+  let gate = Promise.resolve();
   const typing = {
+    hold() {
+      let open;
+      gate = new Promise((resolve) => (open = resolve));
+      return open;
+    },
     type: async (id, text, context) => {
+      // Its turn on the device's queue comes; only then is the caller admitted.
+      await gate;
       context.caller.admit?.();
       typed.push({ id, text, start: context.start, max: context.max });
     },
@@ -139,7 +148,7 @@ async function setup(t, options = {}) {
     if (video) view.video(true);
     return { seen, view };
   };
-  return { ...f, device, live, scrcpy, typed, screen, captures, join };
+  return { ...f, device, live, scrcpy, typed, typing, screen, captures, join };
 }
 
 test("the video messages carry their kind first, never the 00 of a picture", () => {
@@ -607,4 +616,80 @@ test("keys go over the control socket while a video runs, and as commands otherw
     service.adb(device.id, ["shell", "id"], { caller: session("s1") }),
     { code: "DEVICE_HELD" },
   );
+});
+
+test("the owner's keys and touches stay behind the text that was sent before them", async (t) => {
+  const { scrcpy, clock, join, typed, typing } = await setup(t);
+  const a = join("h1");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  a.view.take();
+  const { session: video } = scrcpy;
+  const order = [];
+  const sent = (name) => () => order.push(name);
+  // The text is on its way to the device; enter and a tap follow at once.
+  const release = typing.hold();
+  const text = a.view.input({ type: "text", text: "hello" }).then(sent("text"));
+  const enter = a.view.input({ type: "key", key: "enter" }).then(sent("enter"));
+  const down = a.view
+    .input({ type: "touch", action: "down", x: 5, y: 6 })
+    .then(sent("down"));
+  const up = a.view.input({ type: "touch", action: "up", x: 5, y: 6 }).then(sent("up"));
+  await clock.advance(0);
+  assert.deepEqual([typed.length, video.keys, video.touches], [0, [], []]);
+  release();
+  await Promise.all([text, enter, down, up]);
+  assert.deepEqual(order, ["text", "enter", "down", "up"]);
+  assert.deepEqual(
+    [typed.length, video.keys, video.touches],
+    [1, [66], ["down 5 6", "up 5 6"]],
+  );
+  // With no text under way a key is sent at once, as before.
+  a.view.input({ type: "key", key: "back" });
+  assert.deepEqual(video.keys, [66, 4]);
+  // A text that fails holds nothing up, and what waits behind a text is bounded.
+  const open = typing.hold();
+  const failing = a.view.input({ type: "text", text: "second" });
+  const waiting = Array.from({ length: 70 }, () =>
+    a.view.input({ type: "key", key: "back" }).then(
+      () => "sent",
+      (error) => error.code,
+    ),
+  );
+  a.view.handBack();
+  open();
+  await assert.rejects(failing, { code: "DEVICE_NOT_HOLDER" });
+  const outcomes = await Promise.all(waiting);
+  // The lease ended meanwhile: nothing of it reaches the device.
+  assert.equal(outcomes.filter((outcome) => outcome === "DEVICE_NOT_HOLDER").length, 64);
+  assert.equal(
+    outcomes.filter((outcome) => outcome === "DEVICE_INPUT_DROPPED").length,
+    6,
+  );
+  assert.deepEqual(video.keys, [66, 4]);
+});
+
+test("a touch that is refused as malformed lifts the finger that was down", async (t) => {
+  const { scrcpy, clock, join } = await setup(t);
+  const a = join("h1");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  a.view.take();
+  const { session: video } = scrcpy;
+  await a.view.input({ type: "touch", action: "down", x: 700, y: 1500 });
+  // The device was rotated under the finger: where it lifts is outside the screen.
+  scrcpy.emit({ type: "session", width: 1600, height: 720 });
+  await assert.rejects(a.view.input({ type: "touch", action: "up", x: 700, y: 1500 }), {
+    code: "DEVICE_INPUT_INVALID",
+  });
+  // Lifted at the point of the screen that is nearest to where it was.
+  assert.deepEqual(video.touches, ["down 700 1500", "up 700 719"]);
+  await a.view.input({ type: "touch", action: "down", x: 10, y: 20 });
+  await assert.rejects(a.view.input({ type: "touch", action: "up", x: 1600, y: 20 }), {
+    code: "DEVICE_INPUT_INVALID",
+  });
+  assert.deepEqual(video.touches.slice(2), ["down 10 20", "up 10 20"]);
+  // The gesture is over: a further move of it is ignored.
+  await a.view.input({ type: "touch", action: "move", x: 11, y: 20 });
+  assert.equal(video.touches.length, 4);
 });
