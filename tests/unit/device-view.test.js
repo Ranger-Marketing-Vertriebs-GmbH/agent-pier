@@ -93,8 +93,19 @@ function serverCodes() {
     path.join(root, "features/device-bridges/client/bridge-updater.js"),
     "utf8",
   );
-  for (const match of updater.matchAll(/refuse\("([A-Z0-9_]+)"/g))
-    codes.add(`DEVICE_BRIDGE_UPDATE_${match[1]}`);
+  // Every quoted name in a refuse(…) call, also both of a `skipped ? "A" : "B"`.
+  const refused = (text) =>
+    [...text.matchAll(/refuse\(([^)]*)\)/g)].flatMap((call) =>
+      [...call[1].matchAll(/"([A-Z0-9_]+)"/g)].map((name) => name[1]),
+    );
+  for (const name of refused(updater)) codes.add(`DEVICE_BRIDGE_UPDATE_${name}`);
+  // Its own Node that it could not prepare (client/bridge-node.js), the view's
+  // `update.nodeRefused.code`.
+  const node = fs.readFileSync(
+    path.join(root, "features/device-bridges/client/bridge-node.js"),
+    "utf8",
+  );
+  for (const name of refused(node)) codes.add(`DEVICE_BRIDGE_UPDATE_NODE_${name}`);
   codes.add("DEVICE_BRIDGE_TIMEOUT");
   return [...codes].sort();
 }

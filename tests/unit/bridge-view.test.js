@@ -59,21 +59,23 @@ test("a bridge is online, offline or needs an update of its protocol", () => {
   const online = bridgeRowView(bridge());
   assert.equal(online.stateText, "Connected");
   assert.equal(online.tone, "ok");
-  assert.equal(online.sub, "macOS (arm64)");
+  assert.equal(online.sub, "macOS (arm64) · Node.js 24.22.1");
   assert.equal(online.update, "Bridge up to date");
   assert.deepEqual(kinds(online), ["rename", "unpair"]);
   const away = bridgeRowView(bridge({ online: false, os: "linux", arch: "x64" }), {
     time: () => "today 10:00",
   });
   assert.equal(away.stateText, "Offline");
-  assert.equal(away.sub, "Linux (x64) · Last seen today 10:00");
+  assert.equal(away.sub, "Linux (x64) · Node.js 24.22.1 · Last seen today 10:00");
   const old = bridgeRowView(
     bridge({ protocol: { major: 0, supported: false, outdated: true } }),
   );
   assert.equal(old.stateText, "Needs update");
   assert.equal(old.outdated, en.devicesCopy.codes.DEVICE_BRIDGE_OUTDATED);
   assert.equal(old.update, "");
-  const fresh = bridgeRowView(bridge({ online: false, lastSeenAt: null, os: null }));
+  const fresh = bridgeRowView(
+    bridge({ online: false, lastSeenAt: null, os: null, node: null }),
+  );
   assert.equal(fresh.sub, "Not connected yet");
 });
 
@@ -140,6 +142,51 @@ test("the update state decides the update line and Update now", () => {
     en.devicesCopy.codes.DEVICE_BRIDGE_UPDATE_DOWNLOAD,
   );
   assert.equal(updateLabel(null), "");
+  // Its own Node that could not be installed, or that failed and was rolled back:
+  // the bridge's version is current, and the state is "failed" for the Node alone.
+  const nodeState = (extra) =>
+    state("failed", { target: "a", nodeTarget: "26.12.1", node: "26.10.0", ...extra });
+  const refused = view(
+    nodeState({
+      nodeRefused: { version: "26.12.1", code: "DEVICE_BRIDGE_UPDATE_NODE_BROKEN" },
+    }),
+  );
+  assert.equal(
+    refused.update,
+    `Node.js 26.12.1 could not be installed on this computer. ${en.devicesCopy.codes.DEVICE_BRIDGE_UPDATE_NODE_BROKEN}`,
+  );
+  assert.equal(refused.updateTone, "error");
+  assert.deepEqual(kinds(refused), ["retry", "rename", "unpair"]);
+  assert.equal(
+    view(nodeState({ failedNode: "26.12.1" })).update,
+    "Node.js 26.12.1 failed on this computer and was rolled back to Node.js 26.10.0.",
+  );
+  // Both the bridge's version and its Node failed: both are said.
+  const both = view(nodeState({ target: "b", failedHash: "b", failedNode: "26.12.1" }));
+  assert.match(both.update, /^The last bridge update failed/);
+  assert.match(both.update, /Node\.js 26\.12\.1 failed on this computer/);
+  // A Node refusal of an earlier pin is history: not said once the pin moved on.
+  assert.equal(
+    view(
+      state("current", {
+        target: "a",
+        nodeTarget: "26.12.1",
+        node: "26.12.1",
+        nodeRefused: { version: "26.10.0", code: "DEVICE_BRIDGE_UPDATE_NODE_BROKEN" },
+      }),
+    ).update,
+    "Bridge up to date",
+  );
+  assert.match(
+    withLanguage("de", () =>
+      updateLabel(
+        nodeState({
+          nodeRefused: { version: "26.12.1", code: "DEVICE_BRIDGE_UPDATE_NODE_DOWNLOAD" },
+        }),
+      ),
+    ),
+    /^Node\.js 26\.12\.1 ließ sich auf diesem Computer nicht installieren\./,
+  );
   assert.equal(updateLabel({ state: null }), "");
 });
 

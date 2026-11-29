@@ -200,7 +200,7 @@ export const devicesCopy = {
     ADB_SERVER_FAILED:
       "The bridge's own adb server did not start. Another program may use its port (47680); restart the bridge.",
     LOCAL_NETWORK_BLOCKED:
-      "macOS does not let the bridge reach AgentPier on the local network. On that Mac, allow the prompt that “node” may find devices on the local network; if you missed it, turn on “node” under System Settings › Privacy & Security › Local Network. The bridge then connects by itself within seconds.",
+      "The bridge cannot reach AgentPier on the local network, probably blocked by macOS Local Network privacy. On that Mac, allow the prompt that “node” may find devices on the local network; if you missed it, turn on “node” under System Settings › Privacy & Security › Local Network. The bridge then connects by itself within seconds.",
   },
   // The computers that offer their phones (device bridges, Devices › Computers).
   bridges: {
@@ -225,14 +225,21 @@ export const devicesCopy = {
         "A new bridge version is available. Automatic updates are off on this computer.",
       failed:
         "The last bridge update failed on this computer and was rolled back to its earlier version.",
+      nodeFailed: (version, previous) =>
+        previous
+          ? `Node.js ${version} failed on this computer and was rolled back to Node.js ${previous}.`
+          : `Node.js ${version} failed on this computer and was rolled back.`,
+      nodeRefused: (version, reason) =>
+        `Node.js ${version} could not be installed on this computer. ${reason}`,
     },
+    node: (version) => `Node.js ${version}`,
     updateNow: "Update now",
     updateNamed: (name) => `Update ${name} now`,
     updateAgain: "Try again …",
     updateAgainNamed: (name) => `Try the update on ${name} again …`,
     retryDialog: {
       title: (name) => `Try the update on “${name}” again?`,
-      body: "This version failed on this computer before and was rolled back. If it fails again, the computer goes back to its earlier version once more.",
+      body: "This update failed on this computer before: it was rolled back, or its Node.js could not be installed. If it fails again, the computer keeps the version it runs now.",
       confirm: "Try again now",
     },
     rename: "Rename …",
@@ -365,6 +372,18 @@ export const devicesCopy = {
     DEVICE_BRIDGE_UPDATE_TOO_LARGE:
       "The new version was larger than the bridge accepts, so the computer kept its version.",
     DEVICE_BRIDGE_TIMEOUT: "The computer did not answer in time. Try again in a moment.",
+    DEVICE_BRIDGE_UPDATE_NODE_INVALID:
+      "AgentPier named a Node.js build the bridge does not accept, so the computer keeps its Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_DOWNLOAD:
+      "The computer could not download Node.js from nodejs.org. Check its connection (or its proxy); it keeps its Node.js until the next version.",
+    DEVICE_BRIDGE_UPDATE_NODE_TOO_LARGE:
+      "The Node.js download was larger than the bridge accepts, so the computer keeps its Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_HASH_MISMATCH:
+      "The downloaded Node.js did not match its checksum and was discarded. The computer keeps its Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_UNPACK:
+      "The computer could not unpack Node.js (a full disk or missing permissions) and keeps its Node.js.",
+    DEVICE_BRIDGE_UPDATE_NODE_BROKEN:
+      "The new Node.js does not run on this computer (its system may be too old for it), so the computer keeps its Node.js.",
     DEVICE_BRIDGE_OUTDATED:
       "The computer runs an old version of the device bridge that this AgentPier no longer works with. Update the bridge on that computer.",
     DEVICE_BRIDGE_ADB_UNAVAILABLE:
