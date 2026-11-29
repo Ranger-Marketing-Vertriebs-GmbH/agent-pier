@@ -356,3 +356,148 @@ test("nothing creates a device on a source of phones", async (t) => {
   assert.deepEqual(phones.calls("create"), []);
   assert.deepEqual(service.store.list(), []);
 });
+
+test("a phone the source has not reported yet is booted without a running slot", async (t) => {
+  const { service, phones, phone, emulator } = fixture(t, {
+    settings: { maxDevices: 2, maxRunning: 1 },
+  });
+  const pixel = phone(false);
+  const busy = await emulator("Busy");
+  await service.startDevice(busy.id, { caller: owner });
+  // The emulator is in use: a start that needed a slot would be refused.
+  await service.adb(busy.id, ["shell", "true"], { caller: owner });
+  phones.present(pixel.id, { online: true }, { tell: false });
+  assert.equal(service.device(pixel.id).state, "stopped");
+  const answer = await service.adb(pixel.id, ["shell", "true"], { caller: owner });
+  assert.equal(answer.code, 0);
+  assert.deepEqual(phones.calls("start"), [pixel.id]);
+  assert.equal(service.device(pixel.id).state, "running");
+  assert.equal(service.device(busy.id).state, "running");
+  assert.deepEqual(
+    service.running().map(({ id }) => id),
+    [busy.id],
+  );
+});
+
+test("a phone that is not there is refused by its boot and stays stopped, not failed", async (t) => {
+  const { service, phones, phone } = fixture(t);
+  const pixel = phone(false);
+  phones.present(
+    pixel.id,
+    { online: false, reason: "DEVICE_PHONE_UNAUTHORIZED" },
+    { tell: false },
+  );
+  await assert.rejects(service.adb(pixel.id, ["shell", "true"], { caller: owner }), {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICE_PHONE_UNAUTHORIZED",
+  });
+  assert.deepEqual(
+    [service.device(pixel.id).state, service.device(pixel.id).failure],
+    ["stopped", null],
+  );
+  // The source refused the start itself (its reason changed after the check).
+  phones.present(pixel.id, { online: true }, { tell: false });
+  phones.gates.start = async () => {
+    throw Object.assign(Error("gone"), { code: "DEVICE_ADB_FAILED", status: 409 });
+  };
+  await assert.rejects(service.adb(pixel.id, ["shell", "true"], { caller: owner }), {
+    code: "DEVICE_ADB_FAILED",
+  });
+  assert.deepEqual(
+    [service.device(pixel.id).state, service.device(pixel.id).failure],
+    ["stopped", null],
+  );
+});
+
+test("a phone that goes away while it boots is not left running", async (t) => {
+  const { service, phones, phone } = fixture(t);
+  const pixel = phone(false);
+  phones.present(pixel.id, { online: true }, { tell: false });
+  let release;
+  phones.gates.start = () => new Promise((resolve) => (release = resolve));
+  const call = service.adb(pixel.id, ["shell", "true"], { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  phones.present(pixel.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  release();
+  await assert.rejects(call, {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICE_BRIDGE_OFFLINE",
+  });
+  assert.equal(service.device(pixel.id).state, "stopped");
+  assert.deepEqual(service.device(pixel.id).presence, {
+    online: false,
+    reason: "DEVICE_BRIDGE_OFFLINE",
+  });
+  assert.deepEqual(
+    phones.log.filter(([call]) => call === "exec"),
+    [],
+  );
+});
+
+test("a phone record is never removed through a source, even one that counts", async (t) => {
+  const { service, emulators, phone } = fixture(t);
+  // A phone whose record names a source that counts (as a hand-edited file could).
+  const pixel = phone();
+  service.store.devices.find((record) => record.id === pixel.id).source = "emulator";
+  await assert.rejects(service.reset(pixel.id, { caller: owner }), {
+    code: "DEVICE_NOT_SUPPORTED",
+  });
+  await service.remove(pixel.id, { caller: owner });
+  assert.deepEqual(emulators.calls("remove"), []);
+});
+
+test("an emulator record is removed with its files, even when its source is not counted", async (t) => {
+  const { service, emulators, emulator } = fixture(t);
+  const made = await emulator("Made");
+  emulators.counted = false;
+  await service.remove(made.id, { caller: owner });
+  assert.deepEqual(emulators.calls("remove"), [made.id]);
+});
+
+test("forgetBridge forgets every phone of a bridge the way a delete does", async (t) => {
+  const grants = [];
+  const { service, phones, phone, emulator, audited } = fixture(t, { grants });
+  const first = phone();
+  const second = phone(false);
+  const made = await emulator("Made");
+  const other = service.store.addPhone({
+    name: "Elsewhere",
+    bridgeId: "b-000000000002",
+    identity: "OTHER",
+  });
+  grants.push({ kind: "session", id: "s1", deviceId: first.id, manage: false });
+  const removed = [];
+  service.onRemoved((id) => removed.push(id));
+  const ended = [];
+  service.hold(first.id, { ms: 60000, onEnd: (reason) => ended.push(reason) });
+  phones.gates.exec = hanging;
+  const running = service.adb(first.id, ["shell", "sleep"], { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    service.forgetBridge("b-000000000001").sort(),
+    [first.id, second.id].sort(),
+  );
+  await assert.rejects(running, {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICE_BRIDGE_UNPAIRED",
+  });
+  assert.deepEqual(removed.sort(), [first.id, second.id].sort());
+  assert.deepEqual(ended, ["removed"]);
+  assert.deepEqual(
+    service.store
+      .list()
+      .map(({ id }) => id)
+      .sort(),
+    [made.id, other.id].sort(),
+  );
+  assert.equal(service.runtimes.has(first.id), false);
+  assert.deepEqual(
+    audited
+      .filter(({ action }) => action === "device.forgotten")
+      .map(({ device }) => device.id)
+      .sort(),
+    [first.id, second.id].sort(),
+  );
+  assert.deepEqual(phones.calls("remove"), []);
+  assert.deepEqual(service.forgetBridge("b-000000000009"), []);
+});
