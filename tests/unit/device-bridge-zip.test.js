@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import yazl from "yazl";
+import { extractZip } from "../../server/features/device-bridges/client/zip-extract.js";
+
+// The bridge's unzip of Google's platform tools (client/zip-extract.js): nothing it
+// writes lies outside its folder, links and chains of links included.
+function archive(entries) {
+  return new Promise((resolve) => {
+    const zip = new yazl.ZipFile();
+    for (const { name, content = "", link } of entries)
+      zip.addBuffer(Buffer.from(link ?? content), name, {
+        mode: link ? 0o120777 : 0o100644,
+        mtime: new Date(Date.UTC(2026, 0, 1)),
+      });
+    const chunks = [];
+    zip.outputStream.on("data", (chunk) => chunks.push(chunk));
+    zip.outputStream.on("end", () => resolve(Buffer.concat(chunks)));
+    zip.end();
+  });
+}
+
+async function unpack(t, entries) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bridge-zip-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "a.zip");
+  fs.writeFileSync(file, await archive(entries));
+  const dest = path.join(dir, "out", "inner");
+  fs.mkdirSync(dest, { recursive: true });
+  const result = await extractZip(file, dest, { top: "pt" }).then(
+    () => null,
+    (error) => error,
+  );
+  return { dir, dest, result };
+}
+
+test("a chain of links cannot carry a file out of the folder", async (t) => {
+  const { dir, result } = await unpack(t, [
+    { name: "pt/d/e/u", link: "../.." },
+    { name: "pt/d/e/u/v", link: "../../.." },
+    { name: "pt/d/e/u/v/escaped.txt", content: "out" },
+  ]);
+  assert.equal(result?.code, "ARCHIVE_INVALID");
+  const escaped = fs
+    .readdirSync(dir, { recursive: true })
+    .filter((name) => String(name).endsWith("escaped.txt"));
+  assert.deepEqual(escaped, []);
+});
+
+test("a file below a link, or a link that goes through one, is refused", async (t) => {
+  const below = await unpack(t, [
+    { name: "pt/lib", link: "real" },
+    { name: "pt/real/x.txt", content: "x" },
+    { name: "pt/lib/y.txt", content: "y" },
+  ]);
+  assert.equal(below.result?.code, "ARCHIVE_INVALID");
+  const through = await unpack(t, [
+    { name: "pt/a", link: "." },
+    { name: "pt/b", link: "a/../.." },
+  ]);
+  assert.equal(through.result?.code, "ARCHIVE_INVALID");
+  // Inside by its words, but through another link.
+  const chained = await unpack(t, [
+    { name: "pt/a", link: "." },
+    { name: "pt/b", link: "a/x" },
+  ]);
+  assert.equal(chained.result?.code, "ARCHIVE_INVALID");
+});
+
+test("plain files and a link within the folder unpack", async (t) => {
+  const { dest, result } = await unpack(t, [
+    { name: "pt/adb", content: "adb" },
+    { name: "pt/lib/libc++.dylib", content: "lib" },
+    { name: "pt/libc.dylib", link: "lib/libc++.dylib" },
+  ]);
+  assert.equal(result, null);
+  assert.equal(fs.readFileSync(path.join(dest, "pt", "libc.dylib"), "utf8"), "lib");
+});
