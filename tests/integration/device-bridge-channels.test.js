@@ -381,3 +381,32 @@ test(
     assert.equal(fs.readdirSync(pushed).length, 5);
   },
 );
+
+test(
+  "an upload the bridge cannot keep answers with the bridge's code and is logged with its cause",
+  { timeout },
+  async (t) => {
+    const { adb, bridge, host } = await fixture(t);
+    const blobs = path.join(bridge.home.cache, "blobs");
+    fs.chmodSync(blobs, 0o500);
+    t.after(() => fs.existsSync(blobs) && fs.chmodSync(blobs, 0o700));
+    const file = path.join(host, "kept.txt");
+    fs.writeFileSync(file, "cannot be kept");
+    fs.mkdirSync(path.join(bridge.state, "files-phone-PIXEL7SERIAL", "sdcard"), {
+      recursive: true,
+    });
+    await assert.rejects(
+      adb.exec("PIXEL7USB", ["push", file, "/sdcard/"]),
+      (error) =>
+        error.code === "DEVICE_ADB_FAILED" &&
+        error.detail === "DEVICE_BRIDGE_BLOB_WRITE_FAILED",
+    );
+    assert.match(
+      bridge.log(),
+      /Could not keep an uploaded file \(DEVICE_BRIDGE_BLOB_WRITE_FAILED, EACCES\)/,
+    );
+    fs.chmodSync(blobs, 0o700);
+    const again = await adb.exec("PIXEL7USB", ["push", file, "/sdcard/"]);
+    assert.equal(again.code, 0, again.stderr);
+  },
+);
