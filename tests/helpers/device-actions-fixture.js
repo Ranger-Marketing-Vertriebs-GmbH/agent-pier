@@ -55,6 +55,7 @@ export function actionsFixture(t, { limits, callTimeoutMs, ...options } = {}) {
     adb.push({ id: record.id, args, options });
     return handler(args, options, record);
   };
+  f.phones.answer = f.source.answer;
   const allow = { create: false };
   const caller = { ...session("s1"), name: "web checkout" };
   const context = (extra = {}) => ({
@@ -81,6 +82,12 @@ export function actionsFixture(t, { limits, callTimeoutMs, ...options } = {}) {
       ]);
     },
     revoke: (sessionId) => granted.delete(sessionId),
+    /** A phone of a bridge, assigned to `s1` for use. */
+    ownedPhone(name = "Phone") {
+      const device = f.phone(name);
+      this.grant("s1", device.id, false);
+      return device;
+    },
     async owned(name = "Pixel", manage = false) {
       const device = await f.create(name, { ...owner, id: "owner", name: "" });
       this.grant("s1", device.id, manage);

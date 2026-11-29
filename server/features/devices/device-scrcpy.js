@@ -18,8 +18,10 @@ import { pushServer, startScrcpy } from "./scrcpy-session.js";
  * first pushes it, beside the device's queue and bound to no caller; everybody
  * else waits for that one push (a typing call and a video that start together on a
  * fresh device). With the push, Android's note about a pasted clipboard is turned
- * off, for a device that was created before its first boot did that
- * (emulator-source.js).
+ * off, for an emulator that was created before its first boot did that
+ * (emulator-source.js); a phone's settings are its owner's and stay as they are.
+ * The file is the one the device's source brings (a phone's, device-source.js
+ * `scrcpyServer`), else the SDK's.
  *
  * Every session ends when its device no longer runs or is being reset or deleted
  * (the service's change is heard here, beside the session's own end when the
@@ -69,13 +71,24 @@ export class DeviceScrcpy {
     this.unwatch = devices.onChanged(() => this.#follow());
     this.unremoved = devices.onRemoved((id) => this.#drop(id));
   }
-  /** The installed server file, `{ file, version }`, or null (AndroidSdk#scrcpyServer). */
-  server() {
+  /**
+   * The server file for device `id`, `{ file, version }`, or null: its source's
+   * when the source brings one, else the installed one (AndroidSdk#scrcpyServer).
+   */
+  server(id) {
+    let record = null;
+    try {
+      record = id ? this.devices.store.get(id) : null;
+    } catch {
+      // An unknown device has the installed file, if any; nothing runs on it.
+    }
+    const source = record && this.devices.sources[record.source];
+    if (typeof source?.scrcpyServer === "function") return source.scrcpyServer() ?? null;
     return this.sdk?.scrcpyServer?.() ?? null;
   }
-  /** Whether device `id` can have a video session now: the file is installed and it runs. */
+  /** Whether device `id` can have a video session now: the file is there and it runs. */
   available(id) {
-    return !this.closed && !!this.server() && !!this.devices.transport(id);
+    return !this.closed && !!this.server(id) && !!this.devices.transport(id);
   }
   #runs(id) {
     const status = this.devices.status(id);
@@ -105,7 +118,7 @@ export class DeviceScrcpy {
   // One start, which the device's end and close() abort; `options.signal` is the
   // caller's own way to abort it.
   async #start(id, transport, options) {
-    if (this.closed || !this.server()) throw deviceError("DEVICE_HELPER_FAILED");
+    if (this.closed || !this.server(id)) throw deviceError("DEVICE_HELPER_FAILED");
     const stop = new AbortController();
     const signal = options.signal
       ? AbortSignal.any([options.signal, stop.signal])
@@ -133,8 +146,12 @@ export class DeviceScrcpy {
       // Beside the queue and without a caller's signal: it is everybody's.
       const transport = this.devices.transport(id);
       if (!transport) throw deviceError("DEVICE_HELPER_FAILED");
+      const phone = this.devices.isPhone(id);
       const done = (async () => {
-        await transport.exec(["shell", quietPaste], { timeoutMs: 5000 }).catch(() => {});
+        if (!phone)
+          await transport
+            .exec(["shell", quietPaste], { timeoutMs: 5000 })
+            .catch(() => {});
         await this.push(transport, server.file, { timeoutMs: this.options.timeoutMs });
       })();
       push = { key, done };
@@ -156,7 +173,7 @@ export class DeviceScrcpy {
     }
   }
   async #begin(id, transport, options) {
-    const server = this.server();
+    const server = this.server(id);
     const begin = async () => {
       await this.#pushed(id, server, options.signal);
       const session = await this.start({

@@ -229,7 +229,7 @@ export class DeviceTyping {
    */
   async type(id, text, { caller, signal, start = true, max = MAX_TEXT } = {}) {
     // Before the device is asked, or started, for nothing.
-    const plan = typingPlan(text, { helper: !!this.scrcpy.server(), max });
+    const plan = typingPlan(text, { helper: !!this.scrcpy.server(id), max });
     const work =
       plan.via === "keys"
         ? (transport) => this.#keys(plan, transport)
