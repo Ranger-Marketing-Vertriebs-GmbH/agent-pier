@@ -21,6 +21,7 @@ import {
 } from "../features/devices/live-topics.js";
 import { SessionDeviceGrants } from "../features/devices/session-device-grants.js";
 import { attachDeviceWebSocket } from "../http/device-websocket.js";
+import { attachBridgeWebSocket } from "../http/bridge-websocket.js";
 import { agentDevicesRoutes } from "../http/routes/agent-devices.js";
 import { devicesRoutes } from "../http/routes/devices.js";
 import { sessionDevicesRoutes } from "../http/routes/session-devices.js";
@@ -244,13 +245,19 @@ export function connectDevices(services, { mount, whenListening }) {
 
 /**
  * The WebSocket of the owner's device view (/api/devices/:id/stream,
- * http/device-websocket.js) on `server`, as `services.deviceWss`.
+ * http/device-websocket.js) on `server`, as `services.deviceWss`, and the link of
+ * device bridges (/bridge/connect, http/bridge-websocket.js) as
+ * `services.deviceBridgeWss`.
  */
 export function attachDeviceView(server, services, { admit, effective }) {
   services.deviceWss = attachDeviceWebSocket(server, {
     live: () => services.deviceLiveView || null,
     login: services.identity,
     admit,
+    effective,
+  });
+  services.deviceBridgeWss = attachBridgeWebSocket(server, {
+    bridges: () => services.deviceBridges || null,
     effective,
   });
 }

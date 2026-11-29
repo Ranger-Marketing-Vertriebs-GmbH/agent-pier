@@ -120,6 +120,7 @@ export function createShutdown({ services, wss, server }) {
       services.assistantChatWss,
       services.browserWss,
       services.deviceWss,
+      services.deviceBridgeWss,
       services.liveWss,
     ])
       if (socketServer) await new Promise((resolve) => socketServer.close(resolve));

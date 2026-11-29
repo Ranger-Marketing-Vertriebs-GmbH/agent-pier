@@ -15,6 +15,9 @@ export const browserPath = /^\/api\/assistants\/([A-Za-z0-9_-]{1,100})\/browser-
 export const devicePath = /^\/api\/devices\/(d-[0-9a-f]{12})\/stream$/;
 export const dictationPath = /^\/api\/dictation\/stream$/;
 export const livePath = /^\/api\/live$/;
+// A device bridge's link (bridge-websocket.js): a machine path outside /api with
+// its own token, like the MCP endpoint and agent hooks.
+export const bridgePath = /^\/bridge\/connect$/;
 
 export const socketPaths = [
   { kind: "terminal", pattern: terminalPath },
@@ -24,6 +27,7 @@ export const socketPaths = [
   { kind: "device", pattern: devicePath },
   { kind: "dictation", pattern: dictationPath },
   { kind: "live", pattern: livePath },
+  { kind: "bridge", pattern: bridgePath },
 ];
 
 /** Whether another attacher than the terminal one handles this upgrade path. */

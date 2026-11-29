@@ -140,9 +140,9 @@ export function encodeData(channel, stream, payload) {
  * `payload` is a view into `frame`, not a copy; the channel copies what it keeps.
  *
  * A data frame is at most HEADER_BYTES + LIMITS.frameBytes (65541) bytes and a
- * control frame at most LIMITS.controlBytes, so the server's WebSocket must set
- * `maxPayload` to a little above that (PR 3 uses 70 KiB); a larger message is
- * refused by `ws` before it is buffered. Node's WebSocket client has no such
+ * control frame at most LIMITS.controlBytes, so the server's WebSocket sets
+ * `maxPayload` to the larger of the two (bridge-websocket.js BRIDGE_MAX_PAYLOAD); a
+ * larger message is refused by `ws` before it is buffered. Node's WebSocket client has no such
  * option; the client relies on the server never sending more.
  */
 export function decodeData(frame) {
