@@ -68,7 +68,7 @@ test("a sent message leaves the field and shows before the server answers", asyn
   const state = await setup(page);
   const field = page.getByRole("textbox", { name: "Message" });
   await field.fill("What is for dinner?");
-  await field.press("Enter");
+  await page.getByRole("button", { name: "Send" }).click();
   await expect.poll(() => state.posted.length).toBe(1);
   await expect(field).toHaveValue("");
   await expect(page.locator(".assistant-message")).toHaveCount(2);
@@ -100,7 +100,7 @@ test("a refused message comes back into the field with the same delivery key", a
   const state = await setup(page);
   const field = page.getByRole("textbox", { name: "Message" });
   await field.fill("What is for dinner?");
-  await field.press("Enter");
+  await page.getByRole("button", { name: "Send" }).click();
   await expect.poll(() => state.posted.length).toBe(1);
   await expect(field).toHaveValue("");
   state.answer({ status: 503, json: { error: "The agent service is not ready." } });
@@ -108,7 +108,7 @@ test("a refused message comes back into the field with the same delivery key", a
   await expect(page.locator(".assistant-message")).toHaveCount(1);
   await expect(page.getByText("The agent service is not ready.")).toBeVisible();
   // A retry is the same delivery, so the server never sends it twice.
-  await field.press("Enter");
+  await page.getByRole("button", { name: "Send" }).click();
   await expect.poll(() => state.posted.length).toBe(2);
   expect(state.posted[1].clientRequestId).toBe(state.posted[0].clientRequestId);
   state.answer({ status: 503, json: { error: "The agent service is not ready." } });
