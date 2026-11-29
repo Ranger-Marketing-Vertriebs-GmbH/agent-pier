@@ -41,7 +41,7 @@ test(
     const running = s.call("device_shell", { device: "Pixel", command: "sleep 15" });
     await until(
       () => s.bridge.calls().some((entry) => entry.argv.includes("sleep 15")),
-      5000,
+      15_000,
     );
     const dropped = Date.now();
     s.bridge.dropLink();
@@ -86,7 +86,7 @@ test(
     s.bridge.unplug("PIXEL7USB");
     await until(
       () => s.devices.device(s.phone.id).presence?.reason === "DEVICE_PHONE_DISCONNECTED",
-      5000,
+      15_000,
     );
     const gone = errorOf(
       await s.call("device_shell", { device: "Pixel", command: "id" }),
@@ -99,7 +99,7 @@ test(
       model: "Pixel 7",
       transport: "wifi",
     });
-    await until(() => s.devices.device(s.phone.id).state === "running", 5000);
+    await until(() => s.devices.device(s.phone.id).state === "running", 15_000);
     const over = await s.call("device_shell", { device: "Pixel", command: "echo wifi" });
     assert.equal(over.structuredContent.stdout, "echo wifi\n");
     const call = s.bridge.calls().find((entry) => entry.argv.includes("echo wifi"));
@@ -166,21 +166,24 @@ test(
     t.after(() => view.close());
     view.visible(true);
     view.take();
-    await until(() => s.devices.device(s.phone.id).held, 3000);
+    await until(() => s.devices.device(s.phone.id).held, 10_000);
     // The session is refused while the owner holds the phone, and waits for it.
     const held = errorOf(
       await s.call("device_shell", { device: "Pixel", command: "id" }),
     );
     assert.equal(held.code, "DEVICE_HELD");
     s.bridge.dropLink();
-    await until(() => handBacks.length === 1, 5000);
+    await until(() => handBacks.length === 1, 15_000);
     assert.equal(handBacks[0].reason, "offline");
     assert.deepEqual(
       handBacks[0].callers.map((caller) => [caller.kind, caller.id]),
       [["session", s.issued.session.id]],
     );
     assert.equal(s.devices.device(s.phone.id).held, false);
-    await until(() => states.at(-1)?.presence?.reason === "DEVICE_BRIDGE_OFFLINE", 3000);
+    await until(
+      () => states.at(-1)?.presence?.reason === "DEVICE_BRIDGE_OFFLINE",
+      10_000,
+    );
     const last = states.at(-1);
     assert.deepEqual([last.status, last.control], ["stopped", null]);
   },

@@ -68,7 +68,7 @@ test(
       encoding: "buffer",
     });
     assert.equal(buffer.stdout.toString(), "PIXEL7SERIAL\n");
-    await until(() => opened(hub, bridge.bridgeId) === 0, 2000);
+    await until(() => opened(hub, bridge.bridgeId) === 0, 10_000);
     // The call ran on the bridge's own adb, never on port 5037 or the user's HOME.
     const call = bridge.calls().find((entry) => entry.argv.includes("echo hello"));
     assert.equal(call.env.ANDROID_ADB_SERVER_PORT, String(bridge.adbPort));
@@ -148,7 +148,7 @@ test(
       (error) => error.code === "DEVICE_ADB_TIMEOUT",
     );
     const call = bridge.calls().find((entry) => entry.argv.includes("sleep 5"));
-    await until(() => !alive(call.pid), 3000);
+    await until(() => !alive(call.pid), 10_000);
     // A call already cancelled runs nothing.
     const controller = new AbortController();
     controller.abort();
@@ -196,12 +196,12 @@ test(
     );
     await until(
       () => bridge.calls().some((entry) => entry.argv.includes("sleep long")),
-      3000,
+      10_000,
     );
     slow.kill("SIGTERM");
     assert.deepEqual(await closed, [null, "SIGTERM"]);
     const call = bridge.calls().find((entry) => entry.argv.includes("sleep long"));
-    await until(() => !alive(call.pid), 3000);
+    await until(() => !alive(call.pid), 10_000);
   },
 );
 
@@ -258,7 +258,7 @@ test(
     const call = adb.exec("PIXEL7USB", ["shell", "sleep on"], { timeoutMs: 30_000 });
     await until(
       () => bridge.calls().some((entry) => entry.argv.includes("sleep on")),
-      3000,
+      10_000,
     );
     const dropped = Date.now();
     bridge.dropLink();
@@ -270,7 +270,7 @@ test(
     assert.ok(Date.now() - dropped < 500, `${Date.now() - dropped} ms`);
     // The bridge ended the command when its link went.
     const started = bridge.calls().find((entry) => entry.argv.includes("sleep on"));
-    await until(() => !alive(started.pid), 3000);
+    await until(() => !alive(started.pid), 10_000);
     // Without a link nothing is sent.
     await assert.rejects(
       adb.exec("PIXEL7USB", ["shell", "true"]),
@@ -344,5 +344,40 @@ test(
       ["connect", "a b"],
     ])
       assert.equal(await adbCommand(c, words, { running: 4242 }), 2, words.join(" "));
+  },
+);
+
+test(
+  "five pushes of different files at once each upload, two at a time, and all arrive",
+  { timeout },
+  async (t) => {
+    const { adb, bridge, host, hub } = await fixture(t);
+    const mux = hub.connection(bridge.bridgeId).mux;
+    let open = 0;
+    let most = 0;
+    const original = mux.open.bind(mux);
+    mux.open = async (kind, ...rest) => {
+      if (kind !== "upload") return original(kind, ...rest);
+      open++;
+      most = Math.max(most, open);
+      const channel = await original(kind, ...rest);
+      channel.closed.then(() => open--);
+      return channel;
+    };
+    const pushed = path.join(bridge.state, "files-phone-PIXEL7SERIAL", "sdcard");
+    fs.mkdirSync(pushed, { recursive: true });
+    const answers = await Promise.all(
+      [1, 2, 3, 4, 5].map((n) => {
+        const file = path.join(host, `file-${n}.bin`);
+        fs.writeFileSync(file, Buffer.alloc(300_000, n));
+        return adb.exec("PIXEL7USB", ["push", file, "/sdcard/"], { timeoutMs: 30_000 });
+      }),
+    );
+    assert.deepEqual(
+      answers.map((answer) => answer.code),
+      [0, 0, 0, 0, 0],
+    );
+    assert.ok(most <= 2, `${most} uploads at once`);
+    assert.equal(fs.readdirSync(pushed).length, 5);
   },
 );

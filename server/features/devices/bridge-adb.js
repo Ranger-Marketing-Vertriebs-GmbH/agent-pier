@@ -13,7 +13,7 @@ import { deviceError } from "./device-source.js";
  * A file on AgentPier's host cannot be named to the bridge: `push <file> <remote>`
  * and `install [-r] <file>` become `blob:<sha256>:<name>`. The bridge is asked
  * `blob.has` first and the bytes cross the link (an upload channel) only when it
- * lacks them; one upload per hash at a time.
+ * lacks them; one upload per hash at a time, and at most two at once per bridge.
  *
  * Every channel ends with the call. A link that is gone, or ends during a call,
  * rejects or ends it with DEVICE_UNAVAILABLE and the reason the link gave
@@ -22,6 +22,7 @@ import { deviceError } from "./device-source.js";
  * bridge refuses is DEVICE_ADB_FAILED with the bridge's code as `detail`.
  */
 const stderrBytes = 65536;
+const UPLOADS = 2;
 // A name the bridge accepts (client/adb-channels.js plainName).
 const plainName = (name) =>
   Buffer.byteLength(name) <= 255 &&
@@ -58,6 +59,24 @@ export class BridgeAdb {
     Object.assign(this, { link, offline });
     // `${mux}:${sha256}` -> the upload under way.
     this.uploads = new Map();
+    // Upload channels open now, and the uploads waiting for one: a bridge takes
+    // two at once (client/adb-channels.js MAX_UPLOADS).
+    this.sending = 0;
+    this.queued = [];
+  }
+
+  async #slot() {
+    if (this.sending < UPLOADS) {
+      this.sending++;
+      return;
+    }
+    await new Promise((resolve) => this.queued.push(resolve));
+  }
+
+  #free() {
+    const next = this.queued.shift();
+    if (next) next();
+    else this.sending--;
   }
 
   #mux() {
@@ -83,12 +102,17 @@ export class BridgeAdb {
       const work = (async () => {
         const { has } = await mux.request({ t: "blob.has", sha256 });
         if (has === true) return;
-        const channel = await mux.open("upload", { sha256, size: stat.size });
-        const input = channel.stream(2);
-        input.on("error", () => {});
-        fs.createReadStream(file).pipe(input);
-        await channel.exit;
-        channel.close();
+        await this.#slot();
+        try {
+          const channel = await mux.open("upload", { sha256, size: stat.size });
+          const input = channel.stream(2);
+          input.on("error", () => {});
+          fs.createReadStream(file).pipe(input);
+          await channel.exit;
+          channel.close();
+        } finally {
+          this.#free();
+        }
       })();
       pending = { mux, work };
       this.uploads.set(key, pending);
