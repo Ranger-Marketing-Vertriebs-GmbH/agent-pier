@@ -161,7 +161,6 @@ const untranslated = new Map(
     // own output is English, and nothing of it reaches a browser.
     "server/features/device-bridges/client/autostart.js": [
       "Autostart runs ${home.bin}, which is not installed. Install the bridge with AgentPier's install command first.",
-      "Autostart is available on macOS and Linux.",
     ],
     "server/features/device-bridges/client/bridge-home.js": [
       "That is not a web address.",
