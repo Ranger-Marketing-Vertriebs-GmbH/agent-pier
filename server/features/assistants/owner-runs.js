@@ -1,5 +1,6 @@
 import { assistantProblem } from "./assistant-validation.js";
-import { isUserAgent } from "../users/user-access.js";
+import { isUserAgent, memberLevel } from "../users/user-access.js";
+import { queuedOrigins } from "./queued-messages.js";
 
 // The owner decided (AGENTPIER-276, after AGENTPIER-274 for shared files): their own
 // agents are not blocked from their work by the origin of the run. Every run of the
@@ -41,14 +42,29 @@ export const foreignKinds = new Set([
   "member-hook",
   "peer-result",
 ]);
+// A note AgentPier queued itself into a restricted user's chat (queued-messages.js
+// queuedOrigins): its turn keeps her id (queued-dispatch.js turnContext).
+const userNote = (origin) =>
+  queuedOrigins.has(origin?.kind) && typeof origin.userId === "string";
 /**
- * Whether a turn's recorded origin is a restricted user's: her own message, or
- * AgentPier's browser note in her chat (browser-hand-back.js), which keeps her id.
+ * Whether a turn's recorded origin is a restricted user's: her own message, or a
+ * note AgentPier queued into her chat (the browser's hand-back), which keeps her id.
  * What is closed to her own turns stays closed to the note's.
  */
-export const restrictedUserTurn = (origin) =>
-  origin?.kind === "user" ||
-  (origin?.kind === "browser-hand-back" && typeof origin.userId === "string");
+export const restrictedUserTurn = (origin) => origin?.kind === "user" || userNote(origin);
+/**
+ * Whether a bound turn of `conversation` is AgentPier's note in the chat of the
+ * restricted user it names while she still uses `agent` (memberLevel, read live):
+ * the agent goes on with her work, the browser task after a hand-back
+ * (browser-hand-back.js), on her folders and its workspace, never its memory
+ * (memory-write-policy.js turnWrite) or anything else that needs her own message.
+ */
+export const userNoteTurn = (origin, agent, conversation) =>
+  userNote(origin) &&
+  !!agent &&
+  conversation?.assistantId === agent.id &&
+  conversation.userId === origin.userId &&
+  !!memberLevel(agent, origin.userId);
 /** Whether a turn's recorded origin is content from someone else than the owner. */
 export const foreignOrigin = (origin) =>
   !!origin?.forwarded || foreignKinds.has(origin?.kind) || restrictedUserTurn(origin);

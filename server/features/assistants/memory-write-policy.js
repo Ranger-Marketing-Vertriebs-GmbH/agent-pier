@@ -5,9 +5,9 @@ import {
   flushTarget,
 } from "./memory-flushes.js";
 import { inheritsFromLead } from "./native-capabilities.js";
-import { ownMemoryTarget } from "./lead-request-writes.js";
+import { memoryTarget, ownMemoryTarget } from "./lead-request-writes.js";
 import { isShared, memberLevel } from "../users/user-access.js";
-import { ownerRun, ownerTurn } from "./owner-runs.js";
+import { ownerRun, ownerTurn, userNoteTurn } from "./owner-runs.js";
 
 /**
  * A person's own turn: the owner's, his paired Telegram chat's or a restricted
@@ -48,8 +48,31 @@ function ownerChatTurn(bridge, attempt, agent, origin) {
     return false;
   }
 }
+// The chat a bound turn runs in, or null when it is gone.
+function turnChat(bridge, attempt) {
+  try {
+    const { store, ledger } = bridge.assistants;
+    return store.getConversation(ledger.getRequest(attempt.requestId).conversationId);
+  } catch {
+    return null;
+  }
+}
 /**
- * Whether a native write of this bound turn is admitted: a direct turn, any other
+ * Whether AgentPier's note in a restricted user's chat (owner-runs.js userNoteTurn:
+ * the browser's hand-back) may write `path`: what her own turn writes there, apart
+ * from memory (every spelling and link that may reach it, lead-request-writes.js
+ * memoryTarget), which needs her own message.
+ */
+function userNoteWrite(bridge, { attempt, parent, origin }, input) {
+  const root = bridge.assistants.runtime?.paths?.workspaces;
+  return (
+    userNoteTurn(origin, parent, turnChat(bridge, attempt)) &&
+    !memoryTarget(root, input.agentId, input.path)
+  );
+}
+/**
+ * Whether a native write of this bound turn is admitted: a direct turn, AgentPier's
+ * note in a restricted user's chat outside memory (userNoteWrite), any other
  * turn of the owner's own chat that is not someone else's content (ownerChatTurn), a
  * task member's own memory in any turn it works (never the copy of its lead's memory
  * or anything else, member-memory.js), a memory step's own memory, or a task the
@@ -63,6 +86,7 @@ export function turnWrite(bridge, { attempt, parent, origin, current }, input) {
     current &&
     (directTurn(origin, parent) ||
       ownerChatTurn(bridge, attempt, parent, origin) ||
+      userNoteWrite(bridge, { attempt, parent, origin }, input) ||
       (inheritsFromLead(parent) && ownMemoryTarget(root, input.agentId, input.path)) ||
       memoryStepWrite(origin, { agent: parent, root, path: input.path }) ||
       (origin?.kind === "lead-request" &&
@@ -198,6 +222,17 @@ function flushTurn(bridge, input) {
   return turns.length === 1
     ? { attempt: turns[0], key: `flush:${input.runId || input.sessionKey}` }
     : null;
+}
+
+/**
+ * Why the write guard tells the agent a write was refused (team-plugin/tool-guard.js
+ * writeRefusals), as fields of the policy's answer: in a restricted user's chat
+ * `user`, never the owner's text; otherwise none, the owner's.
+ */
+export function writeRefusal(bridge, input) {
+  const bound = flushSessionAgent(input.sessionKey) ? [] : bridge.bound(input.sessionKey);
+  const chat = bound.length === 1 ? turnChat(bridge, bound[0]) : null;
+  return typeof chat?.userId === "string" ? { reason: "user" } : {};
 }
 
 // A memory step writes only its own agent's memory (memoryStepWrite).

@@ -21,12 +21,15 @@ import { queueNote } from "./queued-notes.js";
  * needs the owner's own message: no SSH, SFTP or mail, no reminder or routine, no
  * team or writing member task, no device created, reset or deleted. In a restricted
  * user's chat (her own agent, or a shared agent her turn drove) the turn keeps her
- * id (`{ kind: "browser-hand-back", userId }`, queued-dispatch.js turnContext): her
- * agent goes on with the browser and her project folders while she still uses it
- * (workspace-calls.js), and gets nothing that needs her own message: no memory
- * written, no reminder or routine listed or changed, no goal set; and what is closed
- * to her own turns stays closed (owner-runs.js restrictedUserTurn). What the person
- * adds to the waiting note makes it her own message.
+ * id (`{ kind: "browser-hand-back", userId }`, queued-dispatch.js turnContext):
+ * while she still uses the agent (owner-runs.js userNoteTurn) it goes on as her own
+ * turn would, with the browser, her project folders (workspace-calls.js) and the
+ * workspace files outside memory (memory-write-policy.js turnWrite), and gets
+ * nothing that needs her own message: no memory written, no reminder or routine
+ * listed or changed; what is closed to her own turns stays closed (owner-runs.js
+ * restrictedUserTurn). Both wait for the write guard like a person's own turn
+ * (write-guard-wait.js). What the person adds to the waiting note makes it her own
+ * message.
  */
 export const handBackNotes = {
   owner:

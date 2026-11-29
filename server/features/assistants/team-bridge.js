@@ -6,7 +6,13 @@ import { toolError } from "./tool-errors.js";
 import { guardNeeded } from "./write-guard-wait.js";
 import { writeTools } from "./team-plugin/tool-guard.js";
 import { flushSessionAgent } from "./memory-flushes.js";
-import { flushWrite, memoryStep, noteRefusal, turnWrite } from "./memory-write-policy.js";
+import {
+  flushWrite,
+  memoryStep,
+  noteRefusal,
+  turnWrite,
+  writeRefusal,
+} from "./memory-write-policy.js";
 import { codeModeControl, memoryStepSession, stepPolicy } from "./memory-step-tools.js";
 import { isMemory } from "./lead-request-writes.js";
 import { auditResultWrite, resultTurn } from "./member-result-writes.js";
@@ -306,7 +312,7 @@ export class TeamBridge {
     if (input.runId) confirmFromCall(this.assistants, input.sessionKey, input.runId);
     const settle = (allow) => {
       if (!allow && isMemory(input.path)) noteRefusal(this, input);
-      return { allow };
+      return allow ? { allow } : { allow, ...writeRefusal(this, input) };
     };
     const allow = this.writeAllowed(input);
     return allow instanceof Promise ? allow.then(settle) : settle(allow);

@@ -21,8 +21,8 @@ export const joinedText = (...parts) =>
  * - `browser-hand-back`: the agent's browser is its again after the person's
  *   takeover (browser-hand-back.js). Its turn goes on with the agent's work in the
  *   owner's chat (browser, previews, files, devices use-only), or in a restricted
- *   user's chat with her id (browser and her folders), and gets nothing that needs
- *   the person's own message.
+ *   user's chat with her id (owner-runs.js userNoteTurn: as her own turn, apart
+ *   from memory), and gets nothing that needs the person's own message.
  *
  * Only the server names an origin, never a request. What the person adds to such a
  * message makes it her own: `put` without an origin clears it. A note never joins a

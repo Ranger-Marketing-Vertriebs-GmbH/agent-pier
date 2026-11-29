@@ -15,6 +15,9 @@ import {
   restrictedUserTurn,
 } from "../../server/features/assistants/owner-runs.js";
 import { peerTurn } from "../../server/features/assistants/peer-request-rules.js";
+import { sessionContext } from "../../server/features/assistants/coding-sessions/session-turns.js";
+import { deviceOrigin } from "../../server/features/assistants/agent-device-origin.js";
+import { writeRefusals } from "../../server/features/assistants/team-plugin/tool-guard.js";
 
 const stream = (agentId) => `/api/assistants/${agentId}/browser-stream`;
 const opens = (f, endpoint, cookie) =>
@@ -192,8 +195,9 @@ test("the browser note's turn in a user's chat keeps her id, not her own message
   assert.equal(restrictedUserTurn(context), true);
   assert.equal(foreignOrigin(context), true);
   assert.equal(peerTurn(null, { origin: context }), false);
+  assert.equal(deviceOrigin(context), false);
   // The browser task goes on: his chat's turn reaches the agent's folders like
-  // his own message does (workspace-calls.js).
+  // his own message does (workspace-calls.js) ...
   const inv = {
     attemptId: assistants.ledger.attemptFor(request.id).id,
     assertCurrent() {},
@@ -201,6 +205,35 @@ test("the browser note's turn in a user's chat keeps her id, not her own message
   const ctx = assistants.workflows.context(inv);
   assert.equal(ctx.conversationId, benChat.id);
   assert.equal(ctx.origin.kind, "browser-hand-back");
+  // ... but starts no coding session, as his own turn starts none.
+  assert.throws(
+    () => sessionContext(assistants.workflows, inv),
+    (error) => error.status === 403,
+  );
+  // Through the real write guard's policy: the agent's workspace files are written
+  // as his own turn writes them, its memory is not, and the refusal names his own
+  // messages, not the owner's, with the chat's note that it was not saved.
+  const bridge = f.application.assistantTeams.bridge;
+  await bridge.start();
+  t.after(() => bridge.close());
+  const write = (target) =>
+    bridge.toolPolicy({
+      agentId: current.runtimeAgentId,
+      sessionKey: benChat.runtimeSessionKey,
+      toolName: "write",
+      path: target,
+    });
+  assert.deepEqual(await write("flights/booking.md"), { allow: true });
+  for (const target of ["MEMORY.md", "memory/2026-11-29.md"])
+    assert.deepEqual(await write(target), { allow: false, reason: "user" }, target);
+  assert.doesNotMatch(writeRefusals.user, /owner/i);
+  const notes = (
+    await (await as(f, ben.cookie)(`/api/me/conversations/${benChat.id}/messages`)).json()
+  ).messages.filter((m) => m.event === "memory-note");
+  assert.deepEqual(
+    notes.map((m) => m.reason),
+    ["automatic"],
+  );
   // Once he no longer uses the agent, it does not.
   const members = current.userAccess.members.filter((m) => m.userId !== ben.user.id);
   const removed = await f.request(`/api/user-agents/${agent.id}/access`, {
@@ -229,6 +262,26 @@ test("the browser note shows in her chat as an event line, not her message", asy
   const listed = history.requests.find((r) => r.id === request.id);
   assert.equal(listed.internal, "browser-hand-back");
   assert.equal(listed.text, undefined);
+});
+
+test("what she adds to the waiting browser note makes it her own message", async (t) => {
+  const { f, gateway } = await chatFixture(t);
+  const { ben, agent, benChat, drive } = await busyFamily(f);
+  const assistants = f.application.assistants;
+  drive(benChat);
+  assert.ok(noteBrowserHandBack(assistants, agent.id, "owner"));
+  const added = await as(f, ben.cookie)(`/api/me/conversations/${benChat.id}/queued`, {
+    method: "POST",
+    body: { text: "Then book the window seat" },
+  });
+  assert.equal(added.status, 200, await added.clone().text());
+  const joined = assistants.queued.get(benChat.id);
+  assert.equal(joined.origin, null);
+  assert.equal(joined.text, `${handBackNotes.user}\nThen book the window seat`);
+  const { request, context } = await finishTurn(f, gateway, benChat);
+  assert.equal(request.text, joined.text);
+  assert.equal(context.kind, "user");
+  assert.equal(context.userId, ben.user.id);
 });
 
 test("a browser note waits behind the message already queued in the chat", async (t) => {
