@@ -73,6 +73,15 @@ export class BridgeSource {
     }
   }
 
+  /** The name of the computer the phone of `record` belongs to, or null. */
+  placeName(record) {
+    try {
+      return this.bridges?.get(record.bridge?.id)?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   /** The phone `identity` the bridge `bridgeId` found now, or null. */
   found(bridgeId, identity) {
     return this.hub?.found(bridgeId).find((phone) => phone.identity === identity) ?? null;

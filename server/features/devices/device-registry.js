@@ -221,6 +221,9 @@ export class DeviceRegistry {
       gone: record.creator.kind !== "owner" && !this.creatorExists(record.creator),
       assignments: this.access.assignments(record.id),
       pinned: this.sdk.manifest.image.id,
+      placeName: record.bridge
+        ? (this.sources[record.source]?.placeName?.(record) ?? null)
+        : null,
     });
   }
   /** What `GET /api/devices` answers and the `devices` topic carries. */

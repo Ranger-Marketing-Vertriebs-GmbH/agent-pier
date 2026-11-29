@@ -79,7 +79,7 @@ test(
         name: "Ann's Pixel",
         kind: "phone",
         platform: "android",
-        place: { kind: "bridge", id: a.bridge.bridgeId },
+        place: { kind: "bridge", id: a.bridge.bridgeId, name: "Desk Mac" },
         state: "running",
         presence: { online: true, reason: null },
         image: null,
