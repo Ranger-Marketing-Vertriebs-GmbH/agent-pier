@@ -11,6 +11,7 @@ import {
 import {
   ensureSdk,
   installedSdk,
+  outdatedSdk,
   pruneImages,
   removeSdk,
   sweepSdk,
@@ -104,6 +105,10 @@ export class AndroidSdk {
   }
   installed() {
     return installedSdk(this.paths, this.manifest, this.key);
+  }
+  // The components that are not the pinned ones, by name.
+  outdated() {
+    return outdatedSdk(this.paths, this.manifest, this.key);
   }
   /**
    * scrcpy's server as installed, `{ file, version }`, or null: not installed (an
@@ -234,7 +239,7 @@ export class AndroidSdk {
       this.notify();
       return this.status();
     }
-    if (this.#blocked(installed.outdated)) throw failure("DEVICES_IN_USE");
+    if (this.#blocked(this.outdated())) throw failure("DEVICES_IN_USE");
     this.#open({ requested: true, terms });
     return this.begin();
   }
@@ -356,10 +361,11 @@ export class AndroidSdk {
     if (this.operation || this.closed || this.problem() || !settings.terms)
       return this.status();
     const installed = this.installed();
-    const without = installed.outdated.filter(
+    const outdated = this.outdated();
+    const without = outdated.filter(
       (name) => !Object.hasOwn(settings.terms.versions, name),
     );
-    const due = installed.outdated.filter((name) => !without.includes(name));
+    const due = outdated.filter((name) => !without.includes(name));
     if (!due.length) {
       // An image no device names any more leaves with the next start.
       if (installed.images.includes(this.manifest.image.id))

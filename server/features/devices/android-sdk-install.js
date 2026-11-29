@@ -88,35 +88,51 @@ function imageIds(paths, abi) {
     .sort();
 }
 
+// One component as installed: its receipt's version (null when it is not usable)
+// and whether it is the pinned one.
+function installedPart(paths, manifest, key, name) {
+  const part = component(paths, manifest, key, name);
+  const stored = receipt(part.directory);
+  const needed =
+    part.executable ??
+    (part.archive?.file && path.join(part.directory, part.archive.file));
+  const usable = stored && (!needed || regularFile(needed));
+  return {
+    version: usable ? stored.version : null,
+    pinned: !!usable && !!part.archive && stored.sha256 === part.archive.sha256,
+  };
+}
+
+/**
+ * The components below `paths` that are not the pinned ones (missing, unusable or
+ * another version), by their names in the manifest.
+ */
+export const outdatedSdk = (paths, manifest, key) =>
+  componentsOf(manifest).filter(
+    (name) => !installedPart(paths, manifest, key, name).pinned,
+  );
+
 /**
  * What is installed below `paths`, read from the receipts; nothing is downloaded.
  * `{ emulator, platformTools, scrcpy }` are the installed versions or null, `images`
- * the ids of the installed images, `outdated` names the components that are not the
- * pinned ones (missing or another version), and `current` says that there is none.
- * Devices run without scrcpy's server (`scrcpy: null`); an installation without it
- * is merely not current.
+ * the ids of the installed images, and `current` says that every component is the
+ * pinned one (`outdatedSdk` names those that are not). Devices run without scrcpy's
+ * server (`scrcpy: null`); an installation without it is merely not current.
  */
 export function installedSdk(paths, manifest, key) {
   const installed = {};
-  const outdated = [];
+  let current = true;
   for (const name of componentsOf(manifest)) {
-    const part = component(paths, manifest, key, name);
-    const stored = receipt(part.directory);
-    const needed =
-      part.executable ??
-      (part.archive?.file && path.join(part.directory, part.archive.file));
-    const usable = stored && (!needed || regularFile(needed));
-    if (name !== "image") installed[name] = usable ? stored.version : null;
-    if (!usable || !part.archive || stored.sha256 !== part.archive.sha256)
-      outdated.push(name);
+    const part = installedPart(paths, manifest, key, name);
+    if (name !== "image") installed[name] = part.version;
+    if (!part.pinned) current = false;
   }
   return {
     emulator: installed.emulator,
     platformTools: installed.platformTools,
     scrcpy: installed.scrcpy ?? null,
     images: imageIds(paths, manifest.image.archives?.[key]?.abi),
-    outdated,
-    current: !outdated.length,
+    current,
   };
 }
 
