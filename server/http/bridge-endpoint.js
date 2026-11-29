@@ -4,10 +4,13 @@ import { problem } from "../lib/storage.js";
 import { machineHostBranch } from "./hook-endpoint.js";
 import { sourceKey, viaFunnel } from "./tailscale-request.js";
 import { tokenHash } from "../features/device-bridges/bridge-pairing.js";
+import { BRIDGE_BUNDLE } from "../features/device-bridges/bridge-files.js";
 
 // The machine paths of device bridges on AgentPier's own port, mounted before
-// `authorizeRequest` (which refuses every Authorization header): `POST /bridge/claim`
-// and `POST /bridge/unpair` here, `/bridge/connect` in bridge-websocket.js. They
+// `authorizeRequest` (which refuses every Authorization header): `POST /bridge/claim`,
+// `POST /bridge/unpair`, the downloads (`GET /bridge/install.sh`, `/bridge/launcher.mjs`
+// and `/bridge/agentpier-device-bridge.mjs`) and the token check `GET /bridge/connect`
+// here, the `/bridge/connect` WebSocket in bridge-websocket.js. They
 // follow the rule of the MCP endpoint and agent hooks: the local machine, any
 // tailnet device through Tailscale Serve (tagged ones too, which carry no login) or
 // a configured network host; never Funnel, never a browser, never a token in the
@@ -59,14 +62,40 @@ export function bearer(req) {
     : null;
 }
 
+// What a bridge downloads, by path: the file's content type and its text for the
+// origin it was fetched from (bridge-files.js). The bundle also carries its hash.
+const downloads = {
+  "/bridge/install.sh": {
+    type: "text/x-shellscript; charset=utf-8",
+    text: (files, origin) => files.installScript(origin),
+  },
+  "/bridge/launcher.mjs": {
+    type: "text/javascript; charset=utf-8",
+    text: (files) => files.launcher(),
+  },
+  [`/bridge/${BRIDGE_BUNDLE}`]: {
+    type: "text/javascript; charset=utf-8",
+    text: (files, origin) => files.bundle(origin),
+  },
+};
+const posts = new Set(["/bridge/claim", "/bridge/unpair"]);
+
 const record = (value) =>
   !!value && typeof value === "object" && !Array.isArray(value) ? value : null;
 
 /**
- * The middleware for `/bridge/claim` and `/bridge/unpair`; other `/bridge` paths
- * pass on. `services.deviceBridges` (device-bridge-wiring.js) claims and unpairs.
- * In front: the transport check and at most `requestLimit` requests a minute per
- * source; behind it, the pairing's own failure limits.
+ * The middleware for every `/bridge` path but the WebSocket upgrade; any other path
+ * there answers 404. `services.deviceBridges` (device-bridge-wiring.js) claims,
+ * unpairs and holds the files (`files`, bridge-files.js). In front: the transport
+ * check and at most `requestLimit` requests a minute per source; behind it, the
+ * pairing's own failure limits.
+ *
+ * - The downloads answer `Cache-Control: no-cache`, the bundle with its hash in
+ *   `X-AgentPier-Bridge-Hash`, or `503 DEVICE_BRIDGE_NOT_BUILT` before a build.
+ *   They carry no secret and also answer a browser, but never Funnel.
+ * - `GET /bridge/connect` without an upgrade tells a client why its WebSocket was
+ *   refused, which Node's WebSocket does not report: `401` for an unknown token,
+ *   `426` for a known one.
  */
 export function bridgeEndpoint(
   services,
@@ -79,18 +108,24 @@ export function bridgeEndpoint(
     if (body === null) res.status(status).end();
     else res.status(status).json(body);
   };
-  const ours = (req) => req.path === "/bridge/claim" || req.path === "/bridge/unpair";
+  const ours = (req) => bridgePaths.test(req.path);
   router.use((req, res, next) => {
     if (!ours(req)) return next();
-    if (req.method !== "POST")
+    const fetched = Object.hasOwn(downloads, req.path) || req.path === "/bridge/connect";
+    if (!fetched && !posts.has(req.path))
+      return reply(res, 404, { error: "DEVICE_BRIDGE_PATH_UNKNOWN" });
+    const allowed = fetched ? ["GET", "HEAD"] : ["POST"];
+    if (!allowed.includes(req.method))
       return reply(
         res,
         405,
         { error: "DEVICE_BRIDGE_METHOD_NOT_ALLOWED" },
-        { Allow: "POST" },
+        { Allow: allowed.join(", ") },
       );
     try {
-      req.bridgeBranch = authorizeBridgeTransport(req, effective());
+      req.bridgeBranch = authorizeBridgeTransport(req, effective(), {
+        browsers: Object.hasOwn(downloads, req.path),
+      });
     } catch {
       return reply(res, 403, { error: "DEVICE_BRIDGE_FORBIDDEN" });
     }
@@ -110,6 +145,34 @@ export function bridgeEndpoint(
         res.status(429).json({ error: "DEVICE_BRIDGE_RATE_LIMITED" }),
     }),
   );
+  router.get("/bridge/connect", (req, res) => {
+    const token = bearer(req);
+    const known = token && services.deviceBridges.store.byTokenHash(tokenHash(token));
+    if (!known) return reply(res, 401, { error: "DEVICE_BRIDGE_UNAUTHORIZED" });
+    reply(
+      res,
+      426,
+      { error: "DEVICE_BRIDGE_UPGRADE_REQUIRED" },
+      { Upgrade: "websocket" },
+    );
+  });
+  for (const [route, download] of Object.entries(downloads))
+    router.get(route, (req, res) => {
+      const origin = bridgeOrigin(req.bridgeBranch, req, effective());
+      let text;
+      try {
+        text = download.text(services.deviceBridges.files, origin);
+      } catch (error) {
+        console.error(`Device bridge download failed: ${error?.code || "unknown error"}`);
+        return reply(res, 503, { error: "DEVICE_BRIDGE_UNAVAILABLE" });
+      }
+      if (text === null) return reply(res, 503, { error: "DEVICE_BRIDGE_NOT_BUILT" });
+      const bundle = typeof text === "object";
+      res.setHeader("Content-Type", download.type);
+      res.setHeader("Cache-Control", "no-cache");
+      if (bundle) res.setHeader("X-AgentPier-Bridge-Hash", text.hash);
+      res.status(200).send(bundle ? text.text : text);
+    });
   const json = express.json({ limit: maxBody, strict: true });
   router.post("/bridge/claim", json, (req, res) => {
     const body = record(req.body);

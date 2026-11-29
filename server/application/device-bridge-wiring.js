@@ -3,12 +3,15 @@
 // `devices.bridges`. The machine paths are mounted by the app (http/bridge-endpoint.js,
 // before the request check) and by attachDeviceView (http/bridge-websocket.js); both
 // read `services.deviceBridges`.
+import path from "node:path";
+import { bridgeFiles } from "../features/device-bridges/bridge-files.js";
 import { BridgeHub } from "../features/device-bridges/bridge-hub.js";
 import { BridgePairing } from "../features/device-bridges/bridge-pairing.js";
 import { BridgeStore } from "../features/device-bridges/bridge-store.js";
 import { deviceBridgesChanged } from "../features/device-bridges/live-topics.js";
 import { CLOSE } from "../features/device-bridges/protocol/constants.js";
 import { deviceBridgesRoutes } from "../http/routes/device-bridges.js";
+import { projectDir } from "../lib/config.js";
 
 const failed = (what) => (error) =>
   console.error(`AgentPier could not ${what}: ${error?.code || "unknown error"}`);
@@ -32,7 +35,8 @@ function audit(services, action, bridgeId, source) {
 /**
  * The device bridges of `services`. `config.deviceBridges` replaces what tests
  * replace: options of BridgeStore (`store`), BridgePairing (`pairing`) and BridgeHub
- * (`hub`), such as `now`, `timers` and `pingMs`.
+ * (`hub`), such as `now`, `timers` and `pingMs`, and `distDir`, the build the client
+ * downloads come from (bridge-files.js; `dist/bridge/` by default).
  */
 export function createDeviceBridges(services) {
   const { config } = services;
@@ -41,11 +45,15 @@ export function createDeviceBridges(services) {
   const store = new BridgeStore({ dataDir: config.dataDir, ...options.store });
   const pairing = new BridgePairing({ store, changed, ...options.pairing });
   const hub = new BridgeHub({ store, changed, ...options.hub });
+  const files = bridgeFiles({
+    distDir: options.distDir ?? path.join(projectDir, "dist", "bridge"),
+  });
   const viewOf = (id) => hub.view().find((bridge) => bridge.id === id);
   return {
     store,
     pairing,
     hub,
+    files,
     /** What GET /api/devices/bridges and the topic carry. */
     view: () => ({ bridges: hub.view(), codes: pairing.openCodes() }),
     /**
