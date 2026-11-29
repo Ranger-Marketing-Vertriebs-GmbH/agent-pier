@@ -206,6 +206,7 @@ test("the stream's messages and closes become the view's state", () => {
     name: "Pixel",
     status: "live",
     failure: null,
+    presence: null,
     screen,
     control: { held: true, mine: true, warning: false, expiresAt: 5000 },
     takeoverRequests: [{ kind: "agent", id: "a", name: "Home", reason: "Sign in" }],
@@ -488,4 +489,24 @@ test("a device's row says who holds it until when, who watches and who used it",
     ]),
     "session s9, X",
   );
+});
+
+test("a phone's presence reaches the view's state", () => {
+  const view = streamReducer(idleStream, {
+    type: "state",
+    state: {
+      name: "Pixel 9",
+      status: "stopped",
+      presence: { online: false, reason: "DEVICE_BRIDGE_OFFLINE" },
+    },
+  });
+  assert.deepEqual(view.state.presence, {
+    online: false,
+    reason: "DEVICE_BRIDGE_OFFLINE",
+  });
+  const odd = streamReducer(idleStream, {
+    type: "state",
+    state: { name: "Emu", status: "live", presence: { online: "yes" } },
+  });
+  assert.equal(odd.state.presence, null);
 });

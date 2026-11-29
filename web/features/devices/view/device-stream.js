@@ -31,6 +31,15 @@ function shownState(state) {
     name: typeof state?.name === "string" ? state.name : "",
     status: statuses.includes(state?.status) ? state.status : "failed",
     failure: state?.failure && typeof state.failure === "object" ? state.failure : null,
+    // A phone's `{ online, reason }` (its computer may be away), null for an emulator.
+    presence:
+      state?.presence && typeof state.presence.online === "boolean"
+        ? {
+            online: state.presence.online,
+            reason:
+              typeof state.presence.reason === "string" ? state.presence.reason : null,
+          }
+        : null,
     screen:
       Number.isInteger(screen?.width) && Number.isInteger(screen?.height)
         ? { width: screen.width, height: screen.height }

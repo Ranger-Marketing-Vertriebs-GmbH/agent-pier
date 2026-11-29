@@ -611,6 +611,62 @@ test.describe("English", () => {
     expect(inputs(stub)).toEqual([]);
   });
 
+  test("a phone view shows the offline line and ends a takeover with its reason", async ({
+    page,
+  }) => {
+    const phone = {
+      kind: "phone",
+      source: "bridge",
+      image: null,
+      place: { kind: "bridge", id: "b-0000000000a1", name: "Studio Mac" },
+      presence: { online: true, reason: null },
+    };
+    const stub = await deviceView(page, { name: "Pixel 9", listed: phone });
+    stub.push({ presence: { online: true, reason: null } });
+    await page.goto(address);
+    await decoded(picture(page, "Pixel 9"));
+    await expect(
+      page.getByText(
+        "While the phone is locked, agents cannot tap, swipe or type on it.",
+      ),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Take over" }).click();
+    await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
+    await shoot(page, "view-phone-held-en");
+    // The computer goes away: the hold ends, and the view says why.
+    stub.list({
+      state: "stopped",
+      presence: { online: false, reason: "DEVICE_BRIDGE_OFFLINE" },
+    });
+    stub.push({
+      status: "stopped",
+      screen: null,
+      presence: { online: false, reason: "DEVICE_BRIDGE_OFFLINE" },
+      control: { held: false, mine: false },
+    });
+    await expect(page.getByRole("alert")).toHaveText(
+      "Takeover ended: the computer disconnected.",
+    );
+    await expect(
+      page.getByRole("status").filter({ hasText: "Not connected" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("The computer of this phone is not connected."),
+    ).toBeVisible();
+    // A phone is never started from here.
+    await expect(page.getByRole("button", { name: "Start device" })).toHaveCount(0);
+    await shoot(page, "view-phone-offline-en");
+    // Back again: the line goes.
+    stub.push({
+      status: "live",
+      screen: { width: 720, height: 1600 },
+      presence: { online: true, reason: null },
+    });
+    await expect(
+      page.getByText("Takeover ended: the computer disconnected."),
+    ).toHaveCount(0);
+  });
+
   test.describe("phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
