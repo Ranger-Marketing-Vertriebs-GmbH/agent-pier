@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -12,7 +13,11 @@ import {
   probationMs,
   updateHandlers,
 } from "../../server/features/device-bridges/client/bridge-updater.js";
-import { serveUpdateRequests } from "../../server/features/device-bridges/client/update-command.js";
+import {
+  isBridgeProcess,
+  serveUpdateRequests,
+  updateCommand,
+} from "../../server/features/device-bridges/client/update-command.js";
 import {
   bridgeHome,
   readJson,
@@ -299,4 +304,57 @@ test("a manual update runs with auto-update off, and force tries a failed hash a
   });
   assert.equal(await f.apply({ manual: true, force: true }), "applied");
   assert.equal(fs.readFileSync(f.self, "utf8"), NEW);
+});
+
+test("the update command never signals a process that only reuses the bridge's old pid", async (t) => {
+  const f = await fixture(t, (req, res) => {
+    res.writeHead(200, { "x-agentpier-bridge-hash": sha(NEW) });
+    res.end(req.method === "HEAD" ? undefined : NEW);
+  });
+  // Some other program now has the pid state.json still names.
+  const stranger = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+    stdio: "ignore",
+  });
+  t.after(() => stranger.kill("SIGKILL"));
+  writeJson(f.home.state, {
+    online: true,
+    pid: stranger.pid,
+    bridgeId: "b-000000000001",
+  });
+  const signalled = [];
+  let out = "";
+  const c = {
+    home: f.home,
+    fetch: globalThis.fetch,
+    self: f.self,
+    autostart: { status: () => "unsupported" },
+    out: (text) => (out += text),
+    err: (text) => (out += text),
+    timers: globalThis,
+    kill: (pid, signal) => signalled.push([pid, signal]),
+    updateWaitMs: 2000,
+  };
+  const paired = () => true;
+  assert.equal(await updateCommand(c, {}, { running: sha(OLD), paired }), 0, out);
+  assert.deepEqual(signalled, []);
+  assert.equal(stranger.exitCode, null);
+  // It was taken for no bridge, so the command swapped the file itself.
+  assert.equal(fs.readFileSync(f.self, "utf8"), NEW);
+  assert.match(out, /Start the bridge with/);
+});
+
+test("a bridge process is told by its command line", () => {
+  const self =
+    "/home/ann/.local/share/agentpier-device-bridge/agentpier-device-bridge.mjs";
+  const ps = (line) => () => `${line}\n`;
+  assert.equal(isBridgeProcess(1, self, ps(`/usr/bin/node ${self} start`)), true);
+  assert.equal(isBridgeProcess(1, self, ps(`/usr/bin/node ${self} status`)), false);
+  assert.equal(isBridgeProcess(1, self, ps("/usr/bin/vim notes.txt")), false);
+  assert.equal(
+    isBridgeProcess(1, self, () => {
+      throw new Error("no such process");
+    }),
+    false,
+  );
+  assert.equal(isBridgeProcess(1, null, ps(`node x start`)), false);
 });

@@ -13,6 +13,7 @@ import {
   bridgeHome,
   checkUrl,
   plainHttpRemote,
+  clearState,
   readConfig,
   readJson,
   readState,
@@ -322,6 +323,13 @@ async function start(c) {
     return EXIT.failed;
   }
   rotateLog(c.home);
+  // A bridge that dies without ending its link leaves no pid that another program
+  // may get next (cli.js: at the process's exit).
+  c.onExit?.(() => {
+    try {
+      if (readJson(c.home.state)?.pid === process.pid) clearState(c.home);
+    } catch {}
+  });
   // The file this process runs does not change while it runs.
   const hash = ownHash(c);
   const log = (line) => c.err(`${new Date().toISOString()} ${line}\n`);
