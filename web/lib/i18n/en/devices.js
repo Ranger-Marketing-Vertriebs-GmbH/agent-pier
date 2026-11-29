@@ -236,8 +236,10 @@ export const devicesCopy = {
       "This text cannot be typed: it contains control characters other than a line break or a tab.",
     DEVICE_TEXT_COMPONENT_MISSING:
       "Text beyond plain ASCII (umlauts, accents, emoji, line breaks) needs the scrcpy server, which is not installed yet. Update the Android components under Settings › General › Android devices. Plain ASCII can be typed meanwhile.",
-    DEVICE_TEXT_TIMEOUT:
-      "The device did not confirm the pasted text in time. It may or may not have arrived: look at the screen before you send it again.",
+    DEVICE_TEXT_TOO_LONG:
+      "This text is too long to type as keys: without the scrcpy server, which is not installed yet, at most 2,000 characters of plain ASCII can be typed at once. Send it in parts, or update the Android components under Settings › General › Android devices.",
+    DEVICE_TEXT_UNCERTAIN:
+      "The device did not confirm the text. It may have arrived in full, in part or not at all: look at the screen before you send it again.",
     DEVICE_HELPER_FAILED:
       "The helper on the device (the scrcpy server) did not start or stopped. Try again; if it keeps failing, stop the device and start it again.",
     DEVICE_HELPER_TIMEOUT:
@@ -412,7 +414,7 @@ export const devicesCopy = {
     textPlaceholder: "Type text, then press Enter",
     textSend: "Send",
     textHint:
-      "Goes to the field that is focused on the device. Text beyond plain ASCII (umlauts, emoji) is pasted through the device's clipboard; a field that blocks pasting stays empty.",
+      "Goes to the field that is focused on the device. Longer text and text beyond plain ASCII (umlauts, emoji) is pasted through the device's clipboard; a field that blocks pasting stays empty.",
     requests: {
       label: "Takeover requests",
       agent: (name) => `Agent ${name} asks you to take this device over.`,

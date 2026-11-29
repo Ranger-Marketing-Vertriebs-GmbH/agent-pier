@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fc from "fast-check";
 import {
+  KEY_PIECE,
   MAX_TEXT,
   KEYS,
   KEY_NAMES,
@@ -20,7 +21,7 @@ import {
   shellWord,
   swipeCommand,
   tapCommand,
-  typeCommand,
+  typeCommands,
   url,
 } from "../../server/features/devices/device-input.js";
 
@@ -63,21 +64,23 @@ test("property: no printable text escapes its shell word", () => {
   );
 });
 
-// What the shell hands to `input text`, piece by piece.
-function typed(text) {
-  const command = typeCommand(text);
-  const pieces = command.split(" && ").map((part) => {
-    assert.match(part, /^input text '/);
-    const [input, verb, ...rest] = words(part);
-    assert.deepEqual([input, verb], ["input", "text"]);
-    assert.equal(rest.length, 1, "one argument per call");
-    return rest[0];
+// What the shell hands to `input text`, piece by piece, over every command.
+function typed(text, size) {
+  return typeCommands(text, size).flatMap(({ shell, length }) => {
+    const pieces = shell.split(" && ").map((part) => {
+      assert.match(part, /^input text '/);
+      const [input, verb, ...rest] = words(part);
+      assert.deepEqual([input, verb], ["input", "text"]);
+      assert.equal(rest.length, 1, "one argument per call");
+      return rest[0];
+    });
+    assert.equal(pieces.join("").length, length);
+    return pieces;
   });
-  return pieces;
 }
 
 test("typed text is literal: spaces, quotes and shell metacharacters", () => {
-  assert.equal(typeCommand("hello"), "input text 'hello'");
+  assert.deepEqual(typeCommands("hello"), [{ shell: "input text 'hello'", length: 5 }]);
   assert.deepEqual(typed("a b  c"), ["a b  c"]);
   const nasty = "$HOME;`id`\"q\"'x'\\n&|<>(){}[]*?!~#";
   assert.deepEqual(typed(nasty), [nasty]);
@@ -93,10 +96,49 @@ test("`%s` is typed as written, never as the space `input text` makes of it", ()
     assert.equal(pieces.join(""), text);
     for (const piece of pieces) assert.doesNotMatch(piece, /%s/, text);
   }
-  assert.equal(typeCommand("100%sure"), "input text '100%' && input text 'sure'");
+  assert.deepEqual(typeCommands("100%sure"), [
+    { shell: "input text '100%' && input text 'sure'", length: 8 },
+  ]);
 });
 
-test("property: typed text arrives whole and without `%s` in any piece", () => {
+test("a long text is typed as commands of a few characters each", () => {
+  // Android drops key events that wait longer than about ten seconds, so no
+  // command sends more than a slow device takes in well under that.
+  assert.equal(KEY_PIECE, 50);
+  const text = "0123456789".repeat(12);
+  const commands = typeCommands(text);
+  assert.deepEqual(
+    commands.map(({ length }) => length),
+    [50, 50, 20],
+  );
+  assert.equal(commands[0].shell, `input text '${text.slice(0, 50)}'`);
+  assert.equal(typed(text).join(""), text);
+  // The cut never falls between `%` and `s` so that a piece would hold `%s`:
+  // such a pair is two words of one command, or the ends of two commands.
+  const pair = `${"x".repeat(49)}%s${"y".repeat(49)}%`;
+  assert.deepEqual(
+    typeCommands(pair).map(({ shell, length }) => [shell, length]),
+    [
+      [`input text '${"x".repeat(49)}%'`, 50],
+      [`input text 's${"y".repeat(49)}'`, 50],
+      ["input text '%'", 1],
+    ],
+  );
+  assert.deepEqual(
+    typeCommands("a%sb%sc", 4).map(({ shell }) => shell),
+    ["input text 'a%' && input text 'sb'", "input text '%' && input text 'sc'"],
+  );
+  // A quote is escaped inside its piece, whatever the cut.
+  assert.deepEqual(
+    typeCommands("it's", 2).map(({ shell }) => shell),
+    ["input text 'it'", "input text ''\\''s'"],
+  );
+  assert.deepEqual(typed("it's", 2), ["it", "'s"]);
+  for (const size of [0, -1, 1.5, "5"])
+    assert.throws(() => typeCommands("abc", size), refused("DEVICE_INPUT_INVALID"));
+});
+
+test("property: typed text arrives whole, in bounded commands, without `%s` in any piece", () => {
   fc.assert(
     fc.property(
       fc.string({
@@ -104,23 +146,30 @@ test("property: typed text arrives whole and without `%s` in any piece", () => {
         minLength: 1,
         maxLength: 40,
       }),
-      (text) => {
-        const pieces = typed(text);
+      fc.integer({ min: 1, max: 9 }),
+      (text, size) => {
+        const commands = typeCommands(text, size);
+        const pieces = typed(text, size);
         assert.equal(pieces.join(""), text);
-        assert.ok(pieces.every((piece) => !piece.includes("%s")));
+        assert.ok(pieces.every((piece) => piece.length && !piece.includes("%s")));
+        assert.ok(commands.every(({ length }) => length >= 1 && length <= size));
+        assert.equal(
+          commands.reduce((sum, { length }) => sum + length, 0),
+          text.length,
+        );
       },
     ),
-    { numRuns: 60 },
+    { numRuns: 120 },
   );
 });
 
-test("the key command takes printable ASCII only, up to the text limit", () => {
+test("the key commands take printable ASCII only, up to the text limit", () => {
   for (const text of ["Grüße", "naïve", "😀", "tab\there", "line\nbreak", "\u007f"])
-    assert.throws(() => typeCommand(text), refused("DEVICE_TEXT_UNSUPPORTED"), text);
-  assert.throws(() => typeCommand(""), refused("DEVICE_INPUT_INVALID", "text"));
-  assert.throws(() => typeCommand("x".repeat(10001)), refused("DEVICE_INPUT_INVALID"));
-  assert.throws(() => typeCommand(undefined), refused("DEVICE_INPUT_INVALID"));
-  assert.equal(typeCommand("x".repeat(10000)).length, 10013);
+    assert.throws(() => typeCommands(text), refused("DEVICE_TEXT_UNSUPPORTED"), text);
+  assert.throws(() => typeCommands(""), refused("DEVICE_INPUT_INVALID", "text"));
+  assert.throws(() => typeCommands("x".repeat(10001)), refused("DEVICE_INPUT_INVALID"));
+  assert.throws(() => typeCommands(undefined), refused("DEVICE_INPUT_INVALID"));
+  assert.equal(typeCommands("x".repeat(10000)).length, 200);
   assert.equal(MAX_TEXT, 10000);
 });
 

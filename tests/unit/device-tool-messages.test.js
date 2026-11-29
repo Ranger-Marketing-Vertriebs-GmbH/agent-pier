@@ -67,10 +67,23 @@ test("a sentence says what to do, and carries the detail of its refusal", () => 
     deviceToolMessage({ code: "DEVICE_TEXT_COMPONENT_MISSING" }, "agent"),
     /agentpier_device \(action key\)/,
   );
+  // Whatever failed after the text was sent: never "nothing was typed".
+  const uncertain = deviceToolMessage({
+    code: "DEVICE_TEXT_UNCERTAIN",
+    detail: "The first 100 of 400 characters were typed.",
+  });
   assert.match(
-    deviceToolMessage({ code: "DEVICE_TEXT_TIMEOUT" }),
-    /may or may not have arrived\. Look at the screen with device_ui/,
+    uncertain,
+    /in full, in part or not at all\. Look at the screen with device_ui/,
   );
+  assert.match(uncertain, /type only what is missing/);
+  assert.match(uncertain, /Detail: The first 100 of 400 characters were typed\.$/);
+  assert.doesNotMatch(uncertain, /nothing was typed/i);
+  // Too long for keys: how long a part may be, and who brings the component.
+  const long = deviceToolMessage({ code: "DEVICE_TEXT_TOO_LONG" });
+  assert.match(long, /at most 2000 characters of printable ASCII per call/);
+  assert.match(long, /Nothing was typed\. Send the text in parts/);
+  assert.match(long, /Settings › General › Android devices/);
   for (const code of ["DEVICE_HELPER_FAILED", "DEVICE_HELPER_TIMEOUT"])
     assert.match(deviceToolMessage({ code }), /nothing was typed/);
   assert.match(

@@ -173,7 +173,7 @@ agents and sessions wait. Without input it returns to them in 9:41", counting do
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The screen         | On the video your pointer is the finger on the device: it goes down, moves and lifts as you do it, so a drag scrolls while you drag and a hold is a long press. On pictures (see below) a click or tap taps; pressing for half a second is a long press (sent while you still hold); dragging at least 10 pixels is one swipe from where you began to where you let go, as long as your drag took |
 | **Device keys**    | **Back**, **Home**, **App switch**, **Enter**, **Delete**, **Power**, **Volume up**, **Volume down**, beside the screen                                                                                                                                                                                                                                                                           |
-| **Text to type**   | Type and press Enter (or **Send**): the text goes to the field that is focused on the device, up to 1000 characters at once. Any text works; what is not plain ASCII is pasted through the device's clipboard ([Typing](#typing))                                                                                                                                                                 |
+| **Text to type**   | Type and press Enter (or **Send**): the text goes to the field that is focused on the device, up to 1000 characters at once. Any text works; what is not plain ASCII, or longer than 200 characters, is pasted through the device's clipboard ([Typing](#typing))                                                                                                                                 |
 | **Extend**         | Shown with the warning in the lease's last minute ("Your control ends in 0:42"): renews the lease to ten minutes. Any input renews it too                                                                                                                                                                                                                                                         |
 | **Hand back**      | Gives the device back to agents and sessions                                                                                                                                                                                                                                                                                                                                                      |
 | **Take over here** | Shown when another of your logins controls the device: moves control to this view                                                                                                                                                                                                                                                                                                                 |
@@ -273,7 +273,9 @@ may be half done), and calls that waited do not run.
   keys the tools know (tab, menu, the direction keys, escape, search); the view has
   buttons for the eight named above. Typing takes any text, as the tools' does
   ([Typing](#typing)). While the video runs, your touches and keys go to the device
-  at once, over the video's own connection and beside the tools' queue. On pictures
+  at once, over the video's own connection and beside the tools' queue, and in the
+  order you sent them: a key or a touch that follows a text waits until the text is
+  typed. On pictures
   each input is one command on the device: measured through the view, a tap took
   105 to 118 ms, a text of 30 characters 182 to 267 ms and a key 36 to 46 ms (the
   bare adb command takes 20 to 40 ms). Input sent faster than the
@@ -429,7 +431,7 @@ What a session can do with an assigned device:
 Limits of this version, each said to the session when it runs into one:
 
 - **Typing takes any text, up to 10,000 characters** ([Typing](#typing)): what is
-  not plain ASCII goes through the device's clipboard, and a field that blocks
+  not plain ASCII, or longer than 200 characters, goes through the device's clipboard, and a field that blocks
   pasting stays empty without a word. The Enter key is `device_key`.
 - **The overview takes 2 to 3 seconds** and lists at most 150 elements or 16 KB. An
   element's number is valid until the next overview; after a stop, a restart or a
@@ -523,10 +525,12 @@ permissions (SSH, secrets, pipelines) browse pages you do not control.
 One function types for the agents' and sessions' `type` and for your text field in a
 takeover, into the field that is focused on the device:
 
-- **Printable ASCII (space to `~`) is typed as keys**, with the device's own
-  `input text`. Nothing else on the device changes, and it works in every field.
-- **Everything else is pasted**: umlauts, accents, other scripts, emoji, line breaks
-  and tabs have no key on the device's keyboard map. AgentPier reads the device's
+- **Up to 200 characters of printable ASCII (space to `~`) are typed as keys**, with
+  the device's own `input text`. Nothing else on the device changes, and it works in
+  every field. Keys are slow: 3 to 7 ms a character on an idle host.
+- **Everything else is pasted**: a longer text, and umlauts, accents, other scripts,
+  emoji, line breaks and tabs, which have no key on the device's keyboard map. Every
+  kind of line break (`\r\n`, a lone `\r`) is typed as one. AgentPier reads the device's
   clipboard, sets it to the text, presses PASTE, waits 300 ms and sets the clipboard
   back to what it held. The text arrives exactly as written; checked on the pinned
   emulator with `Grüße aus Köln – 你好 😀 "quotes" ñ` in a native field (the search of
@@ -536,7 +540,27 @@ takeover, into the field that is focused on the device:
   (`DEVICE_TEXT_UNSUPPORTED`), and nothing is typed. Keys such as Escape and Delete
   are `device_key`.
 - **Length:** 10,000 characters per call for the tools, 1000 for the text field of the
-  view (its message to the server is bounded). An emoji counts as two.
+  view (its message to the server is bounded). An emoji counts as two. A field with a
+  limit of its own keeps what it takes: Chrome's address bar holds 5,000 characters.
+- **What a call answers as typed is what the device took.** Android drops key events
+  that wait longer than about ten seconds, and `input text` still reports success:
+  of 3,000 characters sent as one command, 1,690 arrived. So keys are sent as commands
+  of 50 characters, each with 8 seconds: a command that ended in time was typed in full
+  (measured on a host with twice as many busy processes as cores, where a character
+  took 50 to 120 ms: commands of 50 took up to 9.8 s and arrived whole, commands of 100
+  took 10.2 s and lost characters). A command that does not end in time, or a text
+  whose keys take longer than 60 seconds in all, ends the call with
+  `DEVICE_TEXT_UNCERTAIN`, which says how many characters were typed for certain. The
+  same code answers when anything fails after a paste was sent. It never means that
+  nothing was typed: look at the field first.
+- **A call cannot see where the text went.** Text typed while no field has the focus is
+  lost, and an app that still loads can take the focus back between the tap and the
+  text. The tools' descriptions say to read the overview before typing and afterwards.
+- **Without the scrcpy server** (an installation of an earlier version until its
+  update) only printable ASCII can be typed, as keys, and at most 2,000 characters per
+  call (about 12 s on an idle host); a longer text is refused with
+  `DEVICE_TEXT_TOO_LONG` and is sent in parts, and other text with
+  `DEVICE_TEXT_COMPONENT_MISSING`. Both name the update.
 
 What pasting brings with it:
 
@@ -544,7 +568,8 @@ What pasting brings with it:
   refuse pasted text (some password and confirmation fields do); the device reports
   nothing, so the call answers like one that worked. The tools' descriptions tell an
   agent and a session to check with the overview, and you see it on the screen.
-  Plain ASCII is not affected: it is typed as keys.
+  Plain ASCII of up to 200 characters is not affected: it is typed as keys, so a longer
+  text for such a field is sent in parts of that size.
 - **The device's clipboard is used.** It is set back after 300 ms, because the app
   reads the clipboard a moment after the PASTE key is sent, not when it is sent: set
   back at once, the field got the earlier clipboard instead of the text in every
@@ -568,10 +593,10 @@ What pasting brings with it:
   which 300 ms are the pause, and 307 to 335 ms while a video of the device runs
   (the helper is running already). Thirty such calls in a row put every text into
   the field and left the clipboard as it was (and ten more in the contract test).
-  Plain ASCII takes 0.16 s for 30 characters, 2.8 s for 1000 and 10.8 s for 10,000,
-  since each character is a key. It needs [the scrcpy server](#the-scrcpy-server);
-  without it such text is refused (`DEVICE_TEXT_COMPONENT_MISSING`) and names the
-  update.
+  A paste takes the same time whatever its length: 430 ms for 100 and for 3,000
+  characters of ASCII, 550 to 710 ms on a loaded host. Keys take 0.16 s for 30
+  characters and 1.2 s for 200. Pasting needs
+  [the scrcpy server](#the-scrcpy-server).
 
 ## Devices for agents
 
@@ -983,7 +1008,9 @@ log and the installer's result.
 | `DEVICE_PATH_OUTSIDE`, `DEVICE_FILE_NOT_FOUND`, `DEVICE_FILE_TOO_LARGE`            | A file for a device was outside the session's working folder, missing, or larger than 200 MB (to a device) or 50 MB (from it). `DEVICE_PATH_OUTSIDE` also when the working folder itself was moved or replaced since the session started: reload the session.                                                                              |
 | `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`          | A text with a control character other than a line break and a tab, an element number of an outdated overview, or a malformed argument. The session or agent is told what to do instead.                                                                                                                                                    |
 | `DEVICE_TEXT_COMPONENT_MISSING`                                                    | Text beyond plain ASCII was to be typed, and the scrcpy server is not installed. Update the components under **Settings › General › Android devices**; plain ASCII is typed meanwhile.                                                                                                                                                     |
-| `DEVICE_TEXT_TIMEOUT`, `DEVICE_HELPER_FAILED`, `DEVICE_HELPER_TIMEOUT`             | The device did not confirm a pasted text (it may or may not have arrived: look at the screen), or the scrcpy server did not start on the device or stopped (nothing was typed). Try again; if it keeps failing, stop the device and start it again.                                                                                        |
+| `DEVICE_TEXT_UNCERTAIN`                                                            | The device did not confirm a text: it may have arrived in full, in part or not at all (a paste that was not acknowledged, keys the device did not take in time). Look at the field before typing again.                                                                                                                                    |
+| `DEVICE_TEXT_TOO_LONG`                                                             | More than 2,000 characters of plain ASCII were to be typed while the scrcpy server is not installed. Send the text in parts, or update the components under **Settings › General › Android devices**.                                                                                                                                      |
+| `DEVICE_HELPER_FAILED`, `DEVICE_HELPER_TIMEOUT`                                    | The scrcpy server did not start on the device (nothing was typed). Try again; if it keeps failing, stop the device and start it again.                                                                                                                                                                                                     |
 | `DEVICE_COMMAND_FAILED`, `DEVICE_SCREEN_UNAVAILABLE`, `DEVICE_CALL_TIMEOUT`        | The device refused an action (the session gets its words), did not deliver its screen, or a call took longer than 140 seconds.                                                                                                                                                                                                             |
 | `DEVICE_ASSIGNMENT_INVALID`, `DEVICE_SESSION_INELIGIBLE`                           | An assignment named a device that no longer exists, or a session that cannot be given devices (see [Devices for coding sessions](#devices-for-coding-sessions)).                                                                                                                                                                           |
 | `DEVICE_AGENT_INELIGIBLE`, `DEVICE_RUN_FORBIDDEN`, `DEVICE_OWNER_TURN_REQUIRED`    | An agent that cannot be given devices, a run that gets none, or a create, reset or delete outside a turn you started (see [Devices for agents](#devices-for-agents)).                                                                                                                                                                      |

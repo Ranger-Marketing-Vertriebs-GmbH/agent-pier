@@ -129,13 +129,15 @@ test(
     assert.match(deviceTools.device_shell.description, /never on the host/);
     // Any text is typed; what goes through the clipboard, and what that hides.
     const typing = deviceTools.device_type.description;
-    assert.match(typing, /Any text works, line breaks and tabs included/);
+    assert.match(typing, /Any text works/);
+    assert.match(typing, /Up to 200 characters of printable ASCII are typed as keys/);
     assert.match(typing, /pasted through the device's clipboard, which is set back/);
-    assert.match(
-      typing,
-      /A field that blocks pasting stays empty and nothing reports it/,
-    );
-    assert.match(typing, /check with device_ui that the text arrived/);
+    // The result is no proof of where the text went.
+    assert.match(typing, /what the device took, not where it went/);
+    assert.match(typing, /a field that blocks pasting stays empty/);
+    assert.match(typing, /text typed while no field has the focus is lost/);
+    assert.match(typing, /Always check with device_ui that the text arrived/);
+    assert.match(typing, /send parts of up to 200 characters/);
     assert.doesNotMatch(typing, /ASCII only/);
     // Right after a boot an app may still take the focus back.
     assert.match(deviceTools.device_type.description, /check that a field is focused/);

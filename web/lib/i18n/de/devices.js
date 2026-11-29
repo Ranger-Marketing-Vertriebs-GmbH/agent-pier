@@ -241,8 +241,10 @@ export const devicesCopy = {
       "Dieser Text lässt sich nicht tippen: Er enthält Steuerzeichen außer Zeilenumbruch und Tabulator.",
     DEVICE_TEXT_COMPONENT_MISSING:
       "Text über einfaches ASCII hinaus (Umlaute, Akzente, Emoji, Zeilenumbrüche) braucht den scrcpy-Server, der noch nicht installiert ist. Aktualisiere die Android-Komponenten unter Einstellungen › Allgemein › Android-Geräte. Einfaches ASCII lässt sich solange tippen.",
-    DEVICE_TEXT_TIMEOUT:
-      "Das Gerät hat den eingefügten Text nicht rechtzeitig bestätigt. Er kann angekommen sein oder nicht: Sieh auf den Bildschirm, bevor du ihn noch einmal sendest.",
+    DEVICE_TEXT_TOO_LONG:
+      "Dieser Text ist zu lang, um ihn als Tasten zu tippen: Ohne den scrcpy-Server, der noch nicht installiert ist, lassen sich höchstens 2.000 Zeichen einfaches ASCII auf einmal tippen. Sende ihn in Teilen oder aktualisiere die Android-Komponenten unter Einstellungen › Allgemein › Android-Geräte.",
+    DEVICE_TEXT_UNCERTAIN:
+      "Das Gerät hat den Text nicht bestätigt. Er kann ganz, teilweise oder gar nicht angekommen sein: Sieh auf den Bildschirm, bevor du ihn noch einmal sendest.",
     DEVICE_HELPER_FAILED:
       "Der Helfer auf dem Gerät (der scrcpy-Server) ist nicht gestartet oder hat sich beendet. Versuche es noch einmal; wenn es weiter fehlschlägt, stoppe das Gerät und starte es neu.",
     DEVICE_HELPER_TIMEOUT:
@@ -423,7 +425,7 @@ export const devicesCopy = {
     textPlaceholder: "Text eingeben, dann Enter drücken",
     textSend: "Senden",
     textHint:
-      "Geht an das Feld, das auf dem Gerät den Fokus hat. Text über einfaches ASCII hinaus (Umlaute, Emoji) wird über die Zwischenablage des Geräts eingefügt; ein Feld, das Einfügen sperrt, bleibt leer.",
+      "Geht an das Feld, das auf dem Gerät den Fokus hat. Längerer Text und Text über einfaches ASCII hinaus (Umlaute, Emoji) wird über die Zwischenablage des Geräts eingefügt; ein Feld, das Einfügen sperrt, bleibt leer.",
     requests: {
       label: "Übernahme-Anfragen",
       agent: (name) => `Agent ${name} bittet dich, dieses Gerät zu übernehmen.`,
