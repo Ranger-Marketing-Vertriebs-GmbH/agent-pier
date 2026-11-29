@@ -459,3 +459,23 @@ test("what was logged of a device is forgotten with its run, also when no push w
   await f.run("ui", { device: "Pixel" });
   assert.equal(logs.length, 2);
 });
+
+test("a phone's Chrome command line is never written", async (t) => {
+  const f = actionsFixture(t);
+  const phone = f.ownedPhone("Phone");
+  device(f);
+  assert.deepEqual(await f.run("ui", { device: "Phone" }), wanted);
+  await f.run("ui", { device: "Phone" });
+  const sent = f.adb
+    .filter(({ id }) => id === phone.id)
+    .map(({ args }) => args.join(" "));
+  assert.ok(sent.some((line) => line.startsWith("push ")));
+  assert.deepEqual(
+    sent.filter((line) => line.includes("chrome-command-line")),
+    [],
+  );
+  // An emulator still gets it.
+  await f.owned("Pixel");
+  await f.run("ui", { device: "Pixel" });
+  assert.ok(commands(f).some((line) => line.includes("chrome-command-line")));
+});

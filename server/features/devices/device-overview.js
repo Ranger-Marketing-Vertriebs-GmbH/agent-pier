@@ -127,7 +127,9 @@ export class DeviceOverview {
     if (this.broken.has(id)) throw failure("not-started");
     const run = async () => {
       if (!this.pushed.has(id)) await this.#push(id, exec);
-      if (!this.switched.has(id)) await this.#switch(id, exec);
+      // A phone's Chrome is its owner's: its command line is never written.
+      if (!this.switched.has(id) && !this.devices.isPhone(id))
+        await this.#switch(id, exec);
       return exec(["exec-out", helperCommand(wait)], {
         encoding: "buffer",
         maxBytes: HELPER_LIMITS.bytes + 64,
