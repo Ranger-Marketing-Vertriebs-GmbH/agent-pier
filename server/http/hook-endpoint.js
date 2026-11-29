@@ -15,24 +15,22 @@ const bodyTimeout = 15000;
 const loopbackAddresses = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
 
 /**
- * The host branch a hook request arrived on: `local` (loopback, local host, no proxy
- * markers), `tailscale` (loopback from Tailscale Serve on the configured remote host;
- * no identity needed, tagged nodes send none) or `network` (network mode host without
- * Tailscale markers). Browsers, Funnel and query tokens are refused with 403. A Host
- * no branch accepts is refused with `code` HOOK_HOST_MISMATCH, so a stale address
- * (after a move) can be told apart from a wrong secret.
+ * The host branch a machine request arrived on: `local` (loopback, local host, no
+ * proxy markers; `localHosts` adds hosts such as the dev server's), `tailscale`
+ * (loopback from Tailscale Serve on the configured remote host; no identity needed,
+ * tagged nodes send none) or `network` (network mode host without Tailscale markers).
+ * Proxy markers outside their branch are refused with 403; a Host no branch accepts
+ * gives null. Funnel and browsers are the caller's to refuse.
  */
-export function authorizeHookTransport(req, config) {
+export function machineHostBranch(req, config, { localHosts = [] } = {}) {
   const headers = req.headers;
-  if (viaFunnel(headers))
-    throw problem("Hooks are not reachable through Tailscale Funnel.", 403);
-  if (headers.origin !== undefined || headers["sec-fetch-site"] !== undefined)
-    throw problem("Hooks do not accept browser requests.", 403);
-  if (new URL(req.url || "/", "http://hook").searchParams.has("token"))
-    throw problem("Hook secrets are accepted only in the Authorization header.", 403);
   const host = headers.host;
   const loopback = loopbackAddresses.includes(req.socket.remoteAddress);
-  const local = new Set([`127.0.0.1:${config.port}`, `localhost:${config.port}`]);
+  const local = new Set([
+    `127.0.0.1:${config.port}`,
+    `localhost:${config.port}`,
+    ...localHosts,
+  ]);
   const names = Object.keys(headers);
   const tailscaleMarkers = names.some((key) => key.startsWith("tailscale-"));
   if (loopback && local.has(host)) {
@@ -51,6 +49,25 @@ export function authorizeHookTransport(req, config) {
       throw problem("Proxy requests require the configured remote host.", 403);
     return "network";
   }
+  return null;
+}
+
+/**
+ * The host branch a hook request arrived on (machineHostBranch). Browsers, Funnel
+ * and query tokens are refused with 403. A Host no branch accepts is refused with
+ * `code` HOOK_HOST_MISMATCH, so a stale address (after a move) can be told apart
+ * from a wrong secret.
+ */
+export function authorizeHookTransport(req, config) {
+  const headers = req.headers;
+  if (viaFunnel(headers))
+    throw problem("Hooks are not reachable through Tailscale Funnel.", 403);
+  if (headers.origin !== undefined || headers["sec-fetch-site"] !== undefined)
+    throw problem("Hooks do not accept browser requests.", 403);
+  if (new URL(req.url || "/", "http://hook").searchParams.has("token"))
+    throw problem("Hook secrets are accepted only in the Authorization header.", 403);
+  const branch = machineHostBranch(req, config);
+  if (branch) return branch;
   throw Object.assign(
     problem("Hooks require the local, Tailscale or configured network host.", 403),
     { code: "HOOK_HOST_MISMATCH" },

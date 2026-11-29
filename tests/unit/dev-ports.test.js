@@ -131,12 +131,14 @@ test("vite.config.js serves and proxies on the derived ports only for the dev se
     proxy: {
       "/api": { target: "http://127.0.0.1:4380", ws: true },
       "/auth": { target: "http://127.0.0.1:4380" },
+      "/bridge": { target: "http://127.0.0.1:4380", ws: true },
     },
   });
   const leased = devServer({ AGENTPIER_PORT: "20110", AGENTPIER_PORT_COUNT: "3" });
   assert.equal(leased.port, 20111);
   assert.equal(leased.proxy["/api"].target, "http://127.0.0.1:20110");
   assert.equal(leased.proxy["/auth"].target, "http://127.0.0.1:20110");
+  assert.equal(leased.proxy["/bridge"].target, "http://127.0.0.1:20110");
   const saved = process.env.AGENTPIER_PORT_COUNT;
   process.env.AGENTPIER_PORT_COUNT = "1";
   try {
