@@ -50,8 +50,10 @@ const row = (patch, options = {}) =>
 function serverCodes() {
   const root = fileURLToPath(new URL("../../server/", import.meta.url));
   const files = [
+    // The sources: the folder also holds the built overview helper (`helper/`).
     ...fs
       .readdirSync(path.join(root, "features/devices"))
+      .filter((name) => name.endsWith(".js"))
       .map((name) => path.join(root, "features/devices", name)),
     path.join(root, "http/routes/devices.js"),
     path.join(root, "http/device-websocket.js"),
