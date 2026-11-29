@@ -10,7 +10,8 @@
 //   - SIGTERM and SIGINT to the launcher (launchd, systemd, Ctrl-C) are forwarded,
 //     and the launcher exits with the child's code: a stop is never a crash;
 //   - exit 76 (this home's bridge runs already, a second `start`) is passed
-//     through at once: retrying would only be refused again;
+//     through at once: retrying would only be refused again (systemd does not
+//     restart it, launchd does after its throttle; client/autostart.js);
 //   - another non-zero exit while update.json says `probation` for the hash of the
 //     file that ran rolls back: `.old` is renamed over the file, update.json says
 //     `{ state: "failed", failed: <hash> }`, and after 2 s the old version starts;

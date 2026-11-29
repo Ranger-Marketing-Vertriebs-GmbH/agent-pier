@@ -132,6 +132,8 @@ test("the Linux unit restarts on failure only", async (t) => {
   assert.match(unit, new RegExp(`^ExecStart="${home.bin}" start$`, "m"));
   assert.match(unit, /^Restart=on-failure$/m);
   assert.match(unit, /^RestartSec=5$/m);
+  // A second start that found the bridge running (exit 76) is not restarted.
+  assert.match(unit, /^RestartPreventExitStatus=76$/m);
   assert.match(unit, /^WantedBy=default\.target$/m);
   assert.match(
     unit,
