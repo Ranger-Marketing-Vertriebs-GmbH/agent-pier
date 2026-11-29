@@ -25,6 +25,8 @@ const probePaths = (conversationId) => ({
   device: "/api/devices/d-0123456789ab/stream",
   dictation: "/api/dictation/stream",
   live: "/api/live",
+  // A device bridge's link takes no login and refuses every browser request.
+  bridge: "/bridge/connect",
 });
 
 async function ownerConversation(f) {
@@ -81,6 +83,8 @@ test("users are refused on every socket path", async (t) => {
     const endpoint = probes[kind];
     assert.match(endpoint, pattern, kind);
     if (admitted.has(kind)) assert.equal(await opens(f, endpoint, cookie), true, kind);
+    else if (kind === "bridge")
+      assert.equal(await upgradeStatus(f, endpoint, cookie), 403, kind);
     else assert.equal(await upgradeStatus(f, endpoint, cookie), 404, kind);
   }
 });

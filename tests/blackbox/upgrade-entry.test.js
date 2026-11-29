@@ -121,8 +121,14 @@ test("every socket path answers an upgrade without a login", async (t) => {
     device: "/api/devices/d-0123456789ab/stream",
     dictation: "/api/dictation/stream?talk=%",
     live: "/api/live",
+    bridge: "/bridge/connect",
   };
   assert.deepEqual(socketPaths.map((p) => p.kind).sort(), Object.keys(probes).sort());
+  // A device bridge's link needs its token, not a login.
   for (const [kind, target] of Object.entries(probes))
-    assert.equal((await rawUpgrade(f, target)).status, 403, kind);
+    assert.equal(
+      (await rawUpgrade(f, target)).status,
+      kind === "bridge" ? 401 : 403,
+      kind,
+    );
 });
