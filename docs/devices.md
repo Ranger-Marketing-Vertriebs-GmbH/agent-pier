@@ -1098,8 +1098,9 @@ and `device_request_takeover` work unchanged, and you watch and take the phone o
 in its live view. The differences:
 
 - **No create, reset or delete.** Those answer `DEVICE_NOT_SUPPORTED`: a phone is
-  yours to add and remove. `device_start` and `device_stop` do nothing; a phone runs
-  while it is connected.
+  yours to add and remove. A phone runs while it is connected: `device_stop` does
+  nothing, and `device_start` answers at once, or `DEVICE_UNAVAILABLE` with the reason
+  while the phone or its computer is away.
 - **Nothing is set up on it.** AgentPier changes no setting on a phone (no clipboard
   notices, no Chrome flags); the scrcpy server and the overview helper run from
   `/data/local/tmp` only while they are needed, as on an emulator. AgentPier fetches
