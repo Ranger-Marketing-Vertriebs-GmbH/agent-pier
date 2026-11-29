@@ -2,7 +2,10 @@ import { subpage } from "../../settings/settings-navigation.js";
 
 // Where a device's live view is opened from (docs/devices.md "Watch a device and take
 // it over"): the device list, ⌘K, the strip of an agent chat or a session, and the
-// take-over link an agent or a session writes into its chat.
+// take-over link an agent or a session writes into its chat. The strip and the link
+// wrap the route with `useCrossLink()`, so the view's back arrow returns to that chat
+// (`returnTo`, web/app/routes.js); from the list, ⌘K or its bare address it leads to
+// the device list.
 
 /** The device list (/settings/devices). */
 export const devicesRoute = () => subpage("devices");

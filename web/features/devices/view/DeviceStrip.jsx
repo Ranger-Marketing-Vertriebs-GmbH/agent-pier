@@ -2,6 +2,7 @@ import React from "react";
 import ListCard from "../../../components/ListCard.jsx";
 import ListRow from "../../../components/ListRow.jsx";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
+import { useCrossLink } from "../../../app/cross-link.js";
 import RouteLink from "../../assistants/RouteLink.jsx";
 import { devicesInUse } from "../device-view.js";
 import useAgentDevices from "../useAgentDevices.js";
@@ -11,9 +12,11 @@ import "../../previews/previews.css";
 
 // One row per device: its name, what it is doing here, and the way to its view. A
 // device whose agent or session asks for a takeover opens with **Take over** in
-// focus; taking over is the owner's click in the view.
+// focus; taking over is the owner's click in the view. The view's back arrow returns
+// to the chat or session the strip is on.
 function DeviceStripRows({ devices, navigate }) {
   const { viewer: text } = copy;
+  const crossLink = useCrossLink();
   return (
     <ListCard label={text.strip.label}>
       {devices.map((device) => {
@@ -32,7 +35,7 @@ function DeviceStripRows({ devices, navigate }) {
           >
             <RouteLink
               className={`button compact ${asks ? "primary" : "secondary"}`}
-              route={deviceViewRoute(device.id, { takeover: asks })}
+              route={crossLink(deviceViewRoute(device.id, { takeover: asks }))}
               navigate={navigate}
               aria-label={
                 asks ? text.takeOverNamed(device.name) : text.openNamed(device.name)

@@ -159,7 +159,10 @@ export function readRoute(location) {
   const settingsRoute = readSettingsRoute(pathname, location.search);
   if (settingsRoute)
     return settingsRoute.view === "settings"
-      ? canonicalRoute({ ...settingsRoute, ...readReturnTo(location.search) })
+      ? canonicalRoute({
+          ...settingsRoute,
+          ...readReturnTo(location.search, returnPage(settingsRoute)),
+        })
       : settingsRoute;
   const pipelineRoute = readPipelineRoute(pathname, location.search);
   if (pipelineRoute) return pipelineRoute;
@@ -235,7 +238,8 @@ export function readRoute(location) {
 // page is opened from a session's artifact panel and returns only to sessions. Both
 // name the page that renders a route (`screenRoute`): the agents hub's Runtime tab
 // acts as the agent service settings. Coding honours `returnTo` on its Accounts and
-// AgentPier-als-MCP tabs.
+// AgentPier-als-MCP tabs. A device's live view (/settings/devices/<id>) is opened from
+// a session's or an agent's chat and from a split view, and returns to those as well.
 const returnOrigins = new Set([
   "agents",
   "settings",
@@ -259,8 +263,16 @@ const agentsRuntime = (route) =>
   !route.assistantId &&
   !route.creating;
 const artifactReturnOrigins = new Set(["workspace"]);
-const originsFor = (view) =>
-  view === "artifacts" ? artifactReturnOrigins : returnOrigins;
+const deviceReturnOrigins = new Set([...returnOrigins, "workspace", "split"]);
+// The page of a route whose origins differ from the common ones.
+const returnPage = (route) =>
+  route.view === "settings" && route.deviceId ? "device" : route.view;
+const originsFor = (page) =>
+  page === "artifacts"
+    ? artifactReturnOrigins
+    : page === "device"
+      ? deviceReturnOrigins
+      : returnOrigins;
 const screenView = (route) => screenRoute(route).view;
 const codingReturnTabs = new Set(["accounts", "mcp"]);
 const honoursReturnTo = (route) => {
@@ -288,6 +300,7 @@ function parseOrigin(value, depth, origins = returnOrigins) {
     const inner = parseOrigin(
       new URLSearchParams(parts.search).get(returnParam),
       depth - 1,
+      originsFor(returnPage(origin)),
     );
     if (inner) origin.returnTo = routePath(inner);
   }
@@ -296,13 +309,14 @@ function parseOrigin(value, depth, origins = returnOrigins) {
 
 /**
  * `{ returnTo }` with the canonical origin path of a valid `returnTo`, else `{}`.
- * `view` is the page that honours it (its allowed origins).
+ * `page` is the page that honours it (its allowed origins): a view, or "device" for a
+ * device's live view.
  */
-export function readReturnTo(search, view) {
+export function readReturnTo(search, page) {
   const origin = parseOrigin(
     new URLSearchParams(search).get(returnParam),
     returnDepth,
-    originsFor(view),
+    originsFor(page),
   );
   return origin ? { returnTo: routePath(origin) } : {};
 }
@@ -310,7 +324,7 @@ export function readReturnTo(search, view) {
 /** The route a page opened through a cross-link leads back to, or null. */
 export function returnRoute(route) {
   return route?.returnTo
-    ? parseOrigin(route.returnTo, returnDepth, originsFor(route.view))
+    ? parseOrigin(route.returnTo, returnDepth, originsFor(returnPage(route)))
     : null;
 }
 
@@ -328,7 +342,7 @@ export function crossLinkRoute(target, origin) {
   const moved = canonicalRoute(target);
   const { returnTo } = readReturnTo(
     `?${new URLSearchParams({ returnTo: routePath(origin) })}`,
-    moved.view,
+    returnPage(moved),
   );
   return returnTo ? { ...moved, returnTo } : target;
 }

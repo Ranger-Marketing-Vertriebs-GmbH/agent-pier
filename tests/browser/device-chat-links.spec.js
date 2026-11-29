@@ -10,7 +10,8 @@ import { device, installed, view } from "../helpers/devices-fixture.js";
 // strip under an agent chat's header and beside a session's previews
 // (`agent.devices:<id>`, `session.devices:<id>`: `usedAt`, `takeoverRequested`), and
 // the take-over link they write into the chat, which is a button to the device's
-// view. Set AGENTPIER_SCREENSHOT_DIR to keep a screenshot of the strip.
+// view. The view's back arrow returns to that chat (`returnTo` in the link's address);
+// from the device list it returns to the list. Set AGENTPIER_SCREENSHOT_DIR to keep a screenshot of the strip.
 const shots = process.env.AGENTPIER_SCREENSHOT_DIR;
 async function shoot(page, name) {
   if (!shots) return;
@@ -58,6 +59,8 @@ const copy = {
     screen: "Screen of Pixel test",
     running: "Running",
     stopped: "Stopped",
+    backAgent: "Back to Home assistant",
+    backSession: "Back to Session shop",
   },
   de: {
     strip: "Android-Geräte in Benutzung",
@@ -72,9 +75,18 @@ const copy = {
     screen: "Bildschirm von Pixel test",
     running: "Läuft",
     stopped: "Gestoppt",
+    backAgent: "Zurück zu Home assistant",
+    backSession: "Zurück zu Session shop",
   },
 };
 const link = `[Take over the device](agentpier:device-takeover/${pixel})`;
+// The address of a device's view opened from `origin`, as the links carry it.
+const viewPath = (id, origin, takeover = false) =>
+  `/settings/devices/${id}?${takeover ? "takeover=1&" : ""}${new URLSearchParams({ returnTo: origin })}`;
+const viewUrl = (id, origin) => baseURL + viewPath(id, origin);
+const agentChatPath = "/agents/home/chats/dinner";
+const sessionPath = "/sessions/shop/chat";
+const back = (page, name) => page.getByRole("button", { name, exact: true });
 
 async function agentChat(page, language, use) {
   const state = await chatFixture(page, {
@@ -132,15 +144,15 @@ for (const language of ["en", "de"])
     await expect(strip).not.toContainText("Never used");
     await expect(strip.getByRole("link", { name: text.open("Tablet") })).toHaveAttribute(
       "href",
-      `/settings/devices/${tablet}`,
+      viewPath(tablet, agentChatPath),
     );
     await expect(
       strip.getByRole("link", { name: text.takeOver("Pixel test") }),
-    ).toHaveAttribute("href", `/settings/devices/${pixel}?takeover=1`);
+    ).toHaveAttribute("href", viewPath(pixel, agentChatPath, true));
     // The agent's link is a button; the same text in the owner's own message is not.
     const answer = page.locator(".assistant-message.assistant");
     const button = answer.getByRole("link", { name: text.link });
-    await expect(button).toHaveAttribute("href", `/settings/devices/${pixel}?takeover=1`);
+    await expect(button).toHaveAttribute("href", viewPath(pixel, agentChatPath, true));
     await expect(button).toHaveClass(/button/);
     await expect(page.locator(".assistant-message.user a.button")).toHaveCount(0);
     await expect(page.locator(`.assistant-message.user a[href*="${pixel}"]`)).toHaveCount(
@@ -154,7 +166,8 @@ for (const language of ["en", "de"])
     if (language === "en") await shoot(page, "strip-agent-chat-desktop-en");
     // The button opens the view, which takes the device over.
     await button.click();
-    await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}`));
+    // The address drops the take-over request and keeps the chat it came from.
+    await expect(page).toHaveURL(viewUrl(pixel, agentChatPath));
     await decoded(page.getByRole("img", { name: text.screen }));
     // The link only leads to the view: taking over is the owner's own click there.
     const take = page.getByRole("button", { name: text.take, exact: true });
@@ -166,6 +179,10 @@ for (const language of ["en", "de"])
     expect(stub.commands.filter((command) => command.type === "take")).toEqual([
       { type: "take" },
     ]);
+    // The back arrow names the agent and returns to its chat.
+    await back(page, text.backAgent).click();
+    await expect(page).toHaveURL(baseURL + agentChatPath);
+    await expect(page.getByText("The shop asks for your password.")).toBeVisible();
   });
 
 test("the strip's Open only watches, and a chat without a device in use shows no strip", async ({
@@ -180,10 +197,15 @@ test("the strip's Open only watches, and a chat without a device in use shows no
   // The latest use first.
   await expect(strip.locator(".list-row").nth(0)).toContainText("Pixel test");
   await strip.getByRole("link", { name: copy.en.open("Pixel test") }).click();
-  await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}$`));
+  await expect(page).toHaveURL(viewUrl(pixel, agentChatPath));
   await decoded(page.getByRole("img", { name: copy.en.screen }));
   await expect(page.getByText(copy.en.watching)).toBeVisible();
   expect(stub.commands.filter((command) => command.type === "take")).toEqual([]);
+  // Back from the strip's view leads to the chat as well, also after a reload.
+  await page.reload();
+  await back(page, copy.en.backAgent).click();
+  await expect(page).toHaveURL(baseURL + agentChatPath);
+  await expect(page.getByRole("region", { name: copy.en.strip })).toBeVisible();
   state.use = {};
   await page.goto(baseURL + "/agents/home/chats/dinner");
   await expect(page.getByText("The shop asks for your password.")).toBeVisible();
@@ -280,22 +302,20 @@ for (const language of ["en", "de"])
     await expect(rows.nth(1)).toContainText(text.inUse);
     await expect(
       section.getByRole("link", { name: text.open("Tablet") }),
-    ).toHaveAttribute("href", `/settings/devices/${tablet}`);
+    ).toHaveAttribute("href", viewPath(tablet, sessionPath));
     await expect(
       section.getByRole("link", { name: text.takeOver("Pixel test") }),
-    ).toHaveAttribute("href", `/settings/devices/${pixel}?takeover=1`);
+    ).toHaveAttribute("href", viewPath(pixel, sessionPath, true));
     if (language === "en") await shoot(page, "strip-session-desktop-en");
     // The session's link is a button to the view; the user's own text is not.
     const buttons = page
       .locator(".message-content")
       .getByRole("link", { name: text.link });
     await expect(buttons).toHaveCount(1);
-    await expect(buttons).toHaveAttribute(
-      "href",
-      `/settings/devices/${pixel}?takeover=1`,
-    );
+    await expect(buttons).toHaveAttribute("href", viewPath(pixel, sessionPath, true));
     await buttons.click();
-    await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}`));
+    // The address drops the take-over request and keeps the session it came from.
+    await expect(page).toHaveURL(viewUrl(pixel, sessionPath));
     await decoded(page.getByRole("img", { name: text.screen }));
     // The link only leads to the view: taking over is the owner's own click there.
     const take = page.getByRole("button", { name: text.take, exact: true });
@@ -307,7 +327,56 @@ for (const language of ["en", "de"])
     expect(stub.commands.filter((command) => command.type === "take")).toEqual([
       { type: "take" },
     ]);
+    // The back arrow names the session and returns to its chat.
+    await back(page, text.backSession).click();
+    await expect(page).toHaveURL(baseURL + sessionPath);
+    await expect(page.getByText("The app asks for a code only you have.")).toBeVisible();
   });
+
+test("a session's strip and a link opened in a new tab return to the session", async ({
+  page,
+  context,
+}) => {
+  await session(context, page, "en", { [pixel]: { usedAt: 1795000000000 } });
+  await page.goto(baseURL + sessionPath);
+  const section = page.locator(".session-devices-strip");
+  await section.locator("summary").click();
+  await section.getByRole("link", { name: copy.en.open("Pixel test") }).click();
+  await expect(page).toHaveURL(viewUrl(pixel, sessionPath));
+  await back(page, copy.en.backSession).click();
+  await expect(page).toHaveURL(baseURL + sessionPath);
+  // The take-over button's own address, as a new tab loads it.
+  const href = await page
+    .locator(".message-content")
+    .getByRole("link", { name: copy.en.link })
+    .getAttribute("href");
+  await page.goto(baseURL + href);
+  await expect(page).toHaveURL(viewUrl(pixel, sessionPath));
+  await back(page, copy.en.backSession).click();
+  await expect(page).toHaveURL(baseURL + sessionPath);
+});
+
+test("the view opened from the device list or by its address returns to the list", async ({
+  page,
+  context,
+}) => {
+  await session(context, page, "en", {});
+  await page.goto(`${baseURL}/settings/devices`);
+  const row = page.getByRole("group", { name: "Pixel test", exact: true });
+  const open = row.getByRole("link", { name: copy.en.open("Pixel test") });
+  await expect(open).toHaveAttribute("href", `/settings/devices/${pixel}`);
+  await open.click();
+  await expect(page).toHaveURL(`${baseURL}/settings/devices/${pixel}`);
+  await back(page, "Back to Android devices").click();
+  await expect(page).toHaveURL(`${baseURL}/settings/devices`);
+  // Its bare address, with the take-over request, and one with a foreign origin.
+  for (const query of ["?takeover=1", "?returnTo=%2F%2Fevil.example%2Fsessions%2Fshop"]) {
+    await page.goto(`${baseURL}/settings/devices/${pixel}${query}`);
+    await expect(page).toHaveURL(`${baseURL}/settings/devices/${pixel}`);
+    await back(page, "Back to Android devices").click();
+    await expect(page).toHaveURL(`${baseURL}/settings/devices`);
+  }
+});
 
 test("a session that used no device shows no devices section", async ({
   page,

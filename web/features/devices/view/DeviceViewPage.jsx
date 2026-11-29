@@ -66,9 +66,11 @@ function LeaseText({ sentence, seconds }) {
  * **Start device**. `takeover` (from ?takeover=1, an agent's or session's take-over
  * link) never takes over by itself: it brings the owner to the view, leaves the
  * address at once, and puts the focus on **Take over** as soon as that button is
- * there. Taking over is always the owner's own click.
+ * there. Taking over is always the owner's own click. Opened from a session, an agent
+ * chat or a split view (`returnTo` in `frame.route`, see device-view-route.js), the
+ * back arrow returns there, else to the device list; `sessions` names a session.
  */
-export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
+export default function DeviceViewPage({ frame, deviceId, takeover = false, sessions }) {
   const { viewer: text } = copy;
   const devices = useDevices();
   const stream = useDeviceStream(deviceId);
@@ -89,11 +91,13 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
   // or a later visit only watches.
   const [asked, setAsked] = useState(takeover);
   const go = frame.go;
+  // The page the view was opened from stays in the address.
+  const returnTo = frame.route?.returnTo;
   useEffect(() => {
     if (!takeover) return;
     setAsked(true);
-    go(deviceViewRoute(deviceId), true);
-  }, [takeover, go, deviceId]);
+    go({ ...deviceViewRoute(deviceId), ...(returnTo ? { returnTo } : {}) }, true);
+  }, [takeover, go, deviceId, returnTo]);
   // It shows the owner where to take over, once: the button gets the focus when it
   // is there. Nothing is sent for it.
   const takeButton = useRef(null);
@@ -124,7 +128,12 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false }) {
         ? text.noPicture
         : (text[status] ?? text.statuses[status]);
   return (
-    <SubpageFrame frame={frame} title={name} parent={{ label: copy.title, back }}>
+    <SubpageFrame
+      frame={frame}
+      title={name}
+      parent={{ label: copy.title, back }}
+      sessions={sessions}
+    >
       <div className={`device-view${mine ? " controlling" : ""}`}>
         <div className="device-view-bar">
           <span role="status">

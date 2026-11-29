@@ -175,3 +175,94 @@ test("appPathParts accepts only same-origin app paths", () => {
   assert.equal(withoutReturnParam("?tab=work&returnTo=%2Fx"), "?tab=work");
   assert.equal(withoutReturnParam("?returnTo=%2Fx"), "");
 });
+
+// A device's live view (/settings/devices/<id>) is opened from a session's or an
+// agent's chat (the strip, the take-over button) and returns there.
+const pixel = "d-0000000000a1";
+const deviceView = (takeover = false) => ({
+  view: "settings",
+  settingsSection: "devices",
+  settingsTab: "general",
+  deviceId: pixel,
+  ...(takeover ? { takeover: true } : {}),
+});
+
+test("a device's live view returns to the session, agent chat or split view it was opened from", () => {
+  for (const [origin, address] of [
+    [{ view: "workspace", sessionId: "shop", mode: "reader" }, "/sessions/shop/chat"],
+    [{ view: "workspace", sessionId: "shop", mode: null }, "/sessions/shop"],
+    [
+      { view: "agents", assistantId: "home", conversationId: "dinner" },
+      "/agents/home/chats/dinner",
+    ],
+    [{ view: "agents", assistantId: "home", agentMain: true }, "/agents/home"],
+    [{ view: "split", viewId: "v1" }, "/views/v1"],
+  ]) {
+    for (const takeover of [false, true]) {
+      const target = crossLinkRoute(deviceView(takeover), origin);
+      assert.equal(target.returnTo, address);
+      // The real address carries it, beside ?takeover=1: a new tab returns as well.
+      const path = routePath(target);
+      assert.equal(
+        path,
+        `/settings/devices/${pixel}?${takeover ? "takeover=1&" : ""}${new URLSearchParams({ returnTo: address })}`,
+      );
+      const reloaded = read(path);
+      assert.equal(reloaded.deviceId, pixel);
+      assert.equal(reloaded.takeover, takeover ? true : undefined);
+      assert.equal(reloaded.returnTo, address);
+      assert.equal(routePath(returnRoute(reloaded)), address);
+      // The view drops the take-over request from its address and keeps the origin.
+      const watching = { ...deviceView(), returnTo: reloaded.returnTo };
+      assert.equal(
+        routePath(watching),
+        `/settings/devices/${pixel}?${new URLSearchParams({ returnTo: address })}`,
+      );
+      assert.equal(routePath(returnRoute(read(routePath(watching)))), address);
+    }
+  }
+});
+
+test("a device's live view opened from the list, the search or its address has no origin", () => {
+  const list = { view: "settings", settingsSection: "devices", settingsTab: "general" };
+  assert.deepEqual(crossLinkRoute(deviceView(), list), deviceView());
+  assert.deepEqual(crossLinkRoute(deviceView(true), list), deviceView(true));
+  assert.equal(crossLinkRoute(deviceView(), null).returnTo, undefined);
+  assert.equal(read(`/settings/devices/${pixel}`).returnTo, undefined);
+  assert.equal(returnRoute(read(`/settings/devices/${pixel}?takeover=1`)), null);
+});
+
+test("only a device's live view returns to a session; foreign values are dropped there too", () => {
+  const session = "/sessions/shop/chat";
+  // The device list and the other settings pages keep their own origins.
+  assert.equal(read(withReturn("/settings/devices", session)).returnTo, undefined);
+  assert.equal(read(withReturn("/settings/notifications", session)).returnTo, undefined);
+  assert.equal(
+    crossLinkRoute(
+      { view: "settings", settingsSection: "devices" },
+      { view: "workspace", sessionId: "shop", mode: "reader" },
+    ).returnTo,
+    undefined,
+  );
+  for (const value of [
+    "https://evil.example/sessions/shop",
+    "//evil.example/sessions/shop",
+    "/\\evil.example",
+    "javascript:alert(1)",
+    "/sessions/../api/state",
+    "/sessions/bad id/chat",
+    "/api/state",
+    "/artifacts",
+    "/nowhere",
+  ]) {
+    const route = read(withReturn(`/settings/devices/${pixel}`, value));
+    assert.equal(route.returnTo, undefined, value);
+    assert.equal(routePath(route), `/settings/devices/${pixel}`, value);
+  }
+  // Rebuilt from the parsed origin, never echoed.
+  assert.equal(
+    read(withReturn(`/settings/devices/${pixel}`, "/sessions/shop/chat?evil=<x>#frag"))
+      .returnTo,
+    session,
+  );
+});
