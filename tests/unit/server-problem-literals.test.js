@@ -157,6 +157,17 @@ const untranslated = new Map(
       "Craft Anything did not answer ${method}.",
       "Craft Anything answered with an error.",
     ],
+    // The device bridge client runs on another computer; it is a native CLI whose
+    // own output is English, and nothing of it reaches a browser.
+    "server/features/device-bridges/client/autostart.js": [
+      "Autostart runs ${home.bin}, which is not installed. Install the bridge with AgentPier's install command first.",
+      "Autostart is available on macOS and Linux.",
+    ],
+    "server/features/device-bridges/client/bridge-home.js": [
+      "That is not a web address.",
+      "AgentPier's address is http(s)://host[:port].",
+      "Plain http to another computer needs consent.",
+    ],
     // Only machine tokens receive this answer.
     "server/http/security.js": [
       "Machine tokens are accepted only at the MCP, hook and device bridge endpoints.",
