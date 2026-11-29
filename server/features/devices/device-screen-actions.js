@@ -41,9 +41,18 @@ import { overviewOf } from "./ui-overview.js";
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 // A device as its user sees it in a result.
+// A phone (`kind: "phone"`) names the computer it is plugged into and whether it is
+// there now; `reason` says why not.
 const summary = (caller, device) => ({
   id: device.id,
   name: device.name,
+  kind: device.kind ?? "emulator",
+  ...(device.kind === "phone" && {
+    computer: device.place?.name ?? null,
+    connected: device.presence?.online === true,
+    ...(device.presence?.online === false &&
+      device.presence.reason && { reason: device.presence.reason }),
+  }),
   state: device.state,
   // Created by this caller: it may reset and delete it without a grant.
   own: device.creator.kind === caller.kind && device.creator.id === caller.id,

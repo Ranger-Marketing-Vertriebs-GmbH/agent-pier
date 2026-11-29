@@ -87,17 +87,24 @@ export function failureOf(error, fallback, at) {
  *   device since AgentPier started, the latest first; `at` is refreshed at most
  *   once a minute per caller.
  * - `kind`: "emulator" or "phone"; `platform`: "android"; `place`: `{ kind: "host" }`
- *   or `{ kind: "bridge", id }` for a phone of a bridge; `presence`: `{ online,
+ *   or `{ kind: "bridge", id, name }` for a phone of a bridge (`name`: the
+ *   computer's, null once it is unpaired); `presence`: `{ online,
  *   reason }` of a phone, or null; `image`: null for a phone, which has none.
  */
-export function deviceView(record, runtime, { live, gone, assignments, pinned }) {
+export function deviceView(
+  record,
+  runtime,
+  { live, gone, assignments, pinned, placeName = null },
+) {
   return {
     id: record.id,
     name: record.name,
     source: record.source,
     kind: record.kind ?? "emulator",
     platform: record.platform ?? "android",
-    place: record.bridge ? { kind: "bridge", id: record.bridge.id } : { kind: "host" },
+    place: record.bridge
+      ? { kind: "bridge", id: record.bridge.id, name: placeName }
+      : { kind: "host" },
     presence: runtime.presence,
     state: runtime.state,
     operation: runtime.operation,

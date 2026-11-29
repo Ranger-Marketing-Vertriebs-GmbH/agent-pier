@@ -39,6 +39,8 @@
  *   close({ graceMs })         -> Promise<void>            stops every device; bounded
  *   scrcpyServer()             -> { file, version } | null optional: the scrcpy server
  *                                 file for its devices, instead of the SDK's
+ *   placeName(record)          -> string | null            optional: the name of the
+ *                                 place the device is at (a phone's computer)
  *
  * The helper on a device (scrcpy-session.js: the owner's video, typing through the
  * clipboard) needs `spawnOn` and `connect`. A source without them has devices whose

@@ -109,6 +109,21 @@ async function phoneOverBridge(t, { host = null } = {}) {
     assert.equal(result.isError, undefined, `${name} ${JSON.stringify(result.content)}`);
     return result.structuredContent;
   };
+  // devices_list names a phone's kind, its computer and whether it is there.
+  const computer = f.application.deviceBridges.store.get(bridgeId).name;
+  assert.deepEqual((await ok("devices_list")).devices, [
+    {
+      id: phone.id,
+      name: "Pixel",
+      kind: "phone",
+      computer,
+      connected: true,
+      state: "running",
+      own: false,
+      manage: false,
+      held: false,
+    },
+  ]);
   assert.deepEqual(
     await ok("device_shell", { device: "Pixel", command: "getprop ro.product.model" }),
     {
@@ -161,6 +176,9 @@ async function phoneOverBridge(t, { host = null } = {}) {
       "DEVICE_PHONE_DISCONNECTED",
     10_000,
   );
+  const listed = (await ok("devices_list")).devices[0];
+  assert.equal(listed.connected, false);
+  assert.equal(listed.reason, "DEVICE_PHONE_DISCONNECTED");
   const away = errorOf(await call("device_shell", { device: "Pixel", command: "id" }));
   assert.equal(away.code, "DEVICE_UNAVAILABLE");
   assert.match(away.error, /its computer is online but does not see the phone/);

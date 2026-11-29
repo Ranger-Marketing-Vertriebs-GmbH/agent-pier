@@ -269,7 +269,8 @@ test("a phone's view says what it is and where", async (t) => {
   assert.deepEqual(pick(views[pixel.id]), {
     kind: "phone",
     platform: "android",
-    place: { kind: "bridge", id: "b-000000000001" },
+    // The fake source names no computer.
+    place: { kind: "bridge", id: "b-000000000001", name: null },
     presence: { online: true, reason: null },
     image: null,
     source: "bridge",
