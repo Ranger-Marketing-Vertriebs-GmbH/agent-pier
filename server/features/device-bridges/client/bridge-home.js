@@ -9,7 +9,7 @@ import path from "node:path";
  * - config.json `{ url, token, bridgeId, name, autoUpdate?, acceptPlainHttp?,
  *   androidTerms? }`: the pairing. After an unpair it keeps `{ url, name,
  *   unpaired: true, ... }` without the token, so a later `pair` knows the address.
- * - state.json `{ online, since, bridgeId, pid }`: written by the running bridge, read
+ * - state.json `{ online, since, bridgeId, hash, pid }`: written by the running bridge, read
  *   by `status` and `pair`.
  * - update.json: the self-update state the launcher reads (launcher.mjs).
  * - update-request.json `{ id, hash, now, force, result? }`: an `update` command's

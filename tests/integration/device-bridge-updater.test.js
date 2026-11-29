@@ -387,3 +387,45 @@ test("an update AgentPier offers by itself waits while a phone channel is open",
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(restarts.length, 1);
 });
+
+test("the update command compares with the running bridge and waits for no second request", async (t) => {
+  const f = await fixture(t, (req, res) => {
+    res.writeHead(200, { "x-agentpier-bridge-hash": sha(NEW) });
+    res.end(req.method === "HEAD" ? undefined : NEW);
+  });
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+    stdio: "ignore",
+  });
+  t.after(() => other.kill("SIGKILL"));
+  const signalled = [];
+  let out = "";
+  const c = {
+    home: f.home,
+    fetch: globalThis.fetch,
+    self: f.self,
+    autostart: { status: () => "unsupported" },
+    out: (text) => (out += text),
+    err: (text) => (out += text),
+    timers: globalThis,
+    kill: (pid, signal) => signalled.push([pid, signal]),
+    isBridgeProcess: () => true,
+    updateWaitMs: 1000,
+  };
+  const paired = () => true;
+  // The running bridge already runs what AgentPier serves, whatever the file says.
+  writeJson(f.home.state, { online: true, pid: other.pid, hash: sha(NEW) });
+  assert.equal(await updateCommand(c, {}, { running: sha(OLD), paired }), 0);
+  assert.match(out, /Up to date/);
+  assert.deepEqual(signalled, []);
+  // Another update command's request is still open.
+  writeJson(f.home.state, { online: true, pid: other.pid, hash: sha(OLD) });
+  writeJson(f.home.updateRequest, { id: "x", hash: sha(NEW), at: Date.now() });
+  out = "";
+  assert.equal(await updateCommand(c, {}, { running: sha(OLD), paired }), 1);
+  assert.match(out, /Another update is under way/);
+  assert.deepEqual(signalled, []);
+  // An old one that was never answered does not block.
+  writeJson(f.home.updateRequest, { id: "x", hash: sha(NEW), at: Date.now() - 600_000 });
+  assert.equal(await updateCommand(c, {}, { running: sha(OLD), paired }), 1);
+  assert.deepEqual(signalled, [[other.pid, "SIGUSR2"]]);
+});

@@ -271,16 +271,24 @@ function dial(options) {
       if (welcomed) return;
       welcomed = true;
       try {
-        writeState(home, { online: true, since: now(), bridgeId: message.bridgeId });
+        writeState(home, {
+          online: true,
+          since: now(),
+          bridgeId: message.bridgeId,
+          // The version this process runs, for the `update` command.
+          ...(typeof said.hash === "string" && { hash: said.hash }),
+        });
       } catch (error) {
         log(`Could not write the bridge state (${why(error)}).`);
       }
       log(`Connected to ${config.url} as ${message.bridgeId}.`);
       onWelcome?.(link, message);
     });
+    let said = {};
     ws.onopen = () => {
       opened = true;
-      mux.send({ ...hello(config), t: "hello", protocol: PROTOCOL_MAJOR });
+      said = hello(config);
+      mux.send({ ...said, t: "hello", protocol: PROTOCOL_MAJOR });
       heartbeat();
     };
     ws.onmessage = (event) => {

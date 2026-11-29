@@ -68,14 +68,20 @@ export async function updateCommand(c, flags, { running, paired }) {
     return 1;
   }
   const { hash } = served;
-  if (hash === running) {
-    c.out(`Up to date (${short(running)}).\n`);
+  // What runs counts: a running bridge says its version in state.json; the file
+  // here may differ from it.
+  const pid = runningBridge(c);
+  const said = pid ? readJson(c.home.state)?.hash : null;
+  const current =
+    typeof said === "string" && /^[0-9a-f]{64}$/.test(said) ? said : running;
+  if (hash === current) {
+    c.out(`Up to date (${short(current)}).\n`);
     return 0;
   }
   const state = readJson(c.home.update);
   const failed = state?.state === "failed" && state.failed === hash;
   if (flags.check) {
-    c.out(`Update available: ${short(hash)} (this computer runs ${short(running)}).\n`);
+    c.out(`Update available: ${short(hash)} (this computer runs ${short(current)}).\n`);
     if (failed) c.out(`${REFUSALS.DEVICE_BRIDGE_UPDATE_FAILED_BEFORE}\n`);
     return 0;
   }
@@ -83,7 +89,6 @@ export async function updateCommand(c, flags, { running, paired }) {
     c.err(`${REFUSALS.DEVICE_BRIDGE_UPDATE_FAILED_BEFORE}\n`);
     return 1;
   }
-  const pid = runningBridge(c);
   if (pid) return askRunning(c, pid, { hash, now: !!flags.now, force: !!flags.force });
   let outcome;
   try {
@@ -144,8 +149,14 @@ function runningBridge(c) {
 
 // Hands the update to the running bridge `pid` and waits for its answer.
 async function askRunning(c, pid, request) {
+  const wait = c.updateWaitMs ?? WAIT_MS;
+  const open = readJson(c.home.updateRequest);
+  if (open && !open.result && Number.isFinite(open.at) && Date.now() - open.at < wait) {
+    c.err("Another update is under way. Wait for it to finish.\n");
+    return 1;
+  }
   const id = randomBytes(8).toString("hex");
-  writeJson(c.home.updateRequest, { id, ...request });
+  writeJson(c.home.updateRequest, { id, at: Date.now(), ...request });
   try {
     (c.kill ?? process.kill)(pid, "SIGUSR2");
   } catch (error) {
@@ -155,7 +166,7 @@ async function askRunning(c, pid, request) {
   c.out(
     `Asked the running bridge (process ${pid}) to update to ${short(request.hash)}…\n`,
   );
-  const deadline = Date.now() + (c.updateWaitMs ?? WAIT_MS);
+  const deadline = Date.now() + wait;
   while (Date.now() < deadline) {
     const answer = readJson(c.home.updateRequest);
     if (answer?.id === id && answer.result) {
