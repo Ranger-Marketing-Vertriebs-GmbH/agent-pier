@@ -55,6 +55,8 @@ const env = {
   AGENTPIER_DEVICE_BRIDGE_HOME: path.join(computer, "home"),
   AGENTPIER_DEVICE_BRIDGE_ADB_PORT: String(port),
   ANDROID_HOME: path.dirname(sdk),
+  // Never this Mac's own simulators (client/ios/ios.js).
+  AGENTPIER_DEVICE_BRIDGE_IOS: "off",
 };
 const plain = new URL(values.url).protocol === "http:";
 const paired = await main(

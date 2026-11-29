@@ -1,0 +1,189 @@
+import fs from "node:fs";
+import path from "node:path";
+import { bridgeError } from "../../protocol/frames.js";
+import { UDID } from "./simulator-tracker.js";
+
+/*
+ * What AgentPier may ask of a bridge's simulators, checked on the bridge whatever
+ * the server sent (ios-channels.js): typed values only, never a free simctl
+ * argument, and files only inside one app's data container.
+ *
+ * A value of the wrong shape is DEVICE_BRIDGE_VERB_REFUSED. A container path that
+ * leaves the container (`..`, a link anywhere on the way, anything outside after
+ * realpath) is DEVICE_PATH_OUTSIDE.
+ *
+ * A log predicate is the server's grammar only (ios-input.js builds it):
+ *
+ *   term      subsystem == "<text>" | category == "<text>" | process == "<text>"
+ *             | messageType == debug|info|default|error|fault
+ *   group     term | ( term (AND|OR term)* )
+ *   predicate group (AND|OR group)*
+ *
+ * `<text>` has no quote, backslash or control character and at most 200
+ * characters; the predicate at most 2000.
+ */
+const refused = () => bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
+const outside = () => bridgeError("DEVICE_PATH_OUTSIDE");
+
+export const BUNDLE_ID = /^[A-Za-z0-9.-]{1,200}$/;
+const RUNTIME_ID = /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[\w.-]{1,40}$/;
+const DEVICE_TYPE_ID = /^com\.apple\.CoreSimulator\.SimDeviceType\.[\w.-]{1,100}$/;
+const URL_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+export const MAX_URL = 2048;
+export const MAX_PREDICATE = 2000;
+const MAX_PATH_BYTES = 1024;
+const LAST = /^[1-9]\d{0,3}[smhd]$/;
+
+const TEXT = String.raw`"[^"\\\u0000-\u001f\u007f]{0,200}"`;
+const TERM = String.raw`(?:(?:subsystem|category|process) == ${TEXT}|messageType == (?:debug|info|default|error|fault))`;
+const JOIN = String.raw` (?:AND|OR) `;
+const GROUP = String.raw`(?:${TERM}|\(${TERM}(?:${JOIN}${TERM})*\))`;
+const PREDICATE = new RegExp(String.raw`^${GROUP}(?:${JOIN}${GROUP})*$`);
+
+/** Throws unless `udid` has a simulator's shape. */
+export function checkUdid(udid) {
+  if (typeof udid !== "string" || !UDID.test(udid)) throw refused();
+  return udid;
+}
+
+export function checkBundleId(bundleId) {
+  if (typeof bundleId !== "string" || !BUNDLE_ID.test(bundleId)) throw refused();
+  return bundleId;
+}
+
+/** `{ name, deviceType, runtime }` of `ios.create`. */
+export function checkCreate({ name, deviceType, runtime }) {
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.length > 64 ||
+    CONTROL.test(name) ||
+    typeof deviceType !== "string" ||
+    !DEVICE_TYPE_ID.test(deviceType) ||
+    typeof runtime !== "string" ||
+    !RUNTIME_ID.test(runtime)
+  )
+    throw refused();
+  return { name, deviceType, runtime };
+}
+
+export function checkUrl(url) {
+  if (
+    typeof url !== "string" ||
+    url.length > MAX_URL ||
+    !URL_SCHEME.test(url) ||
+    CONTROL.test(url)
+  )
+    throw refused();
+  return url;
+}
+
+/** The predicate, or null for none; throws unless it is the server's grammar. */
+export function checkPredicate(predicate) {
+  if (predicate === undefined || predicate === null || predicate === "") return null;
+  if (
+    typeof predicate !== "string" ||
+    predicate.length > MAX_PREDICATE ||
+    !PREDICATE.test(predicate)
+  )
+    throw refused();
+  return predicate;
+}
+
+/** A `log show --last` span: 1 to 9999 seconds, minutes, hours or days. */
+export function checkLast(last = "15m") {
+  if (typeof last !== "string" || !LAST.test(last)) throw refused();
+  return last;
+}
+
+/** A byte limit of at most `max`. */
+export function checkMaxBytes(maxBytes, max) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > max) throw refused();
+  return maxBytes;
+}
+
+/** The parts of a path inside a container; a leading `/` is the container's root. */
+function partsOf(devicePath) {
+  if (
+    typeof devicePath !== "string" ||
+    Buffer.byteLength(devicePath) > MAX_PATH_BYTES ||
+    devicePath.includes("\0") ||
+    CONTROL.test(devicePath) ||
+    devicePath.endsWith("/")
+  )
+    throw outside();
+  const parts = devicePath.split("/").filter(Boolean);
+  if (!parts.length || parts.some((part) => part === ".." || part === "."))
+    throw outside();
+  return parts;
+}
+
+const inside = (root, target) =>
+  target === root || target.startsWith(`${root}${path.sep}`);
+
+/**
+ * Opens file `devicePath` inside folder `container`: for reading, or with `write`
+ * for writing (made, or emptied), its missing folders made. No step on the way
+ * may be a link, and the file is opened with O_NOFOLLOW. Resolves `{ fd, file }`.
+ * Throws DEVICE_PATH_OUTSIDE, or DEVICE_FILE_NOT_FOUND for a file to read that is
+ * not there (or is not a file).
+ */
+export function openInContainer(container, devicePath, { write = false } = {}) {
+  const parts = partsOf(devicePath);
+  let root;
+  try {
+    root = fs.realpathSync(container);
+  } catch {
+    throw bridgeError("DEVICE_APP_NOT_INSTALLED");
+  }
+  let current = root;
+  for (const part of parts.slice(0, -1)) {
+    const next = path.join(current, part);
+    let stat = null;
+    try {
+      stat = fs.lstatSync(next);
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw outside();
+    }
+    if (stat?.isSymbolicLink()) throw outside();
+    if (!stat) {
+      if (!write) throw bridgeError("DEVICE_FILE_NOT_FOUND");
+      fs.mkdirSync(next, { mode: 0o755 });
+    } else if (!stat.isDirectory())
+      throw write ? outside() : bridgeError("DEVICE_FILE_NOT_FOUND");
+    current = next;
+  }
+  const file = path.join(current, parts.at(-1));
+  const { O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(
+      file,
+      write ? O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW : O_RDONLY | O_NOFOLLOW,
+      0o644,
+    );
+  } catch (error) {
+    if (error?.code === "ELOOP") throw outside();
+    if (error?.code === "ENOENT" || error?.code === "EISDIR")
+      throw bridgeError(write ? "DEVICE_PATH_OUTSIDE" : "DEVICE_FILE_NOT_FOUND");
+    throw outside();
+  }
+  // The folder the file lies in, as the system resolves it now, is still inside.
+  let parent;
+  try {
+    parent = fs.realpathSync(current);
+  } catch {
+    parent = null;
+  }
+  const stat = fs.fstatSync(fd);
+  if (!parent || !inside(root, parent)) {
+    fs.closeSync(fd);
+    throw outside();
+  }
+  if (!stat.isFile()) {
+    fs.closeSync(fd);
+    throw write ? outside() : bridgeError("DEVICE_FILE_NOT_FOUND");
+  }
+  return { fd, file, size: stat.size };
+}

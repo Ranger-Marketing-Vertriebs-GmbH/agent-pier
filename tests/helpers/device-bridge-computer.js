@@ -19,6 +19,8 @@ export function bridgeComputer(t, env = {}) {
     // Never the default adb port, which a real bridge on this computer may hold.
     AGENTPIER_DEVICE_BRIDGE_ADB_PORT: String(20000 + Math.floor(Math.random() * 20000)),
     PATH: "/usr/bin:/bin",
+    // Never this Mac's own simulators (client/ios/ios.js).
+    AGENTPIER_DEVICE_BRIDGE_IOS: "off",
     ...env,
   };
   return { dir, env: full, home: bridgeHome(full) };

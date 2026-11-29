@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { bridgeError } from "../protocol/frames.js";
-import { BLOB_MAX_BYTES } from "./blob-cache.js";
+import { blobUploads } from "./blob-uploads.js";
 
 /*
  * The channels AgentPier opens to reach the phones of a device bridge
@@ -17,13 +17,9 @@ import { BLOB_MAX_BYTES } from "./blob-cache.js";
  * - `connect { serial, service }`: a stream to `localabstract:<name>` on the phone
  *   through the bridge's adb server (host:transport, then the service), piped on
  *   stream 0 both ways.
- * - `upload { sha256, size }`: the bytes of a file on stream 2 into the blob cache
- *   (blob-cache.js), answered `exit { code: 0 }` once they match.
- *   At most two run at once (DEVICE_BRIDGE_BUSY), and never more bytes at once
- *   than the cache holds (DEVICE_BRIDGE_BLOB_TOO_LARGE). A blob that cannot be kept
- *   closes the channel with its code (DEVICE_BRIDGE_BLOB_INVALID, _DISK_FULL,
- *   _BLOB_WRITE_FAILED), which AgentPier names, and is logged with its cause.
- * - The request `blob.has { sha256 }` answers `{ has }`.
+ * - `upload { sha256, size }` and the request `blob.has { sha256 }`: the files
+ *   AgentPier sends into the blob cache (blob-uploads.js; `uploads`, which the
+ *   bridge shares with its simulators).
  *
  * What a command may be (`checkArgs`), so AgentPier cannot make the bridge read or
  * change the computer it runs on: `shell …` and `exec-out …` (run on the phone),
@@ -46,8 +42,7 @@ export const plainName = (name) =>
 const MAX_ARGS = 64;
 const MAX_ARG_BYTES = 32_768;
 const KILL_MS = 1000;
-// Uploads at once per bridge; AgentPier sends at most this many (bridge-adb.js).
-export const MAX_UPLOADS = 2;
+export { MAX_UPLOADS } from "./blob-uploads.js";
 const BUFFERED_BYTES = 1 << 20;
 
 const refused = () => bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
@@ -104,13 +99,11 @@ export function adbChannels({
   tracker,
   spawn = nodeSpawn,
   log = () => {},
+  uploads = blobUploads({ cache, log }),
 }) {
   const temp = path.join(cache.dir, "..", "run");
   // Staging folders an earlier run left (it ended during a command).
   fs.rmSync(temp, { recursive: true, force: true });
-  // Uploads under way, and the bytes they announced.
-  let uploads = 0;
-  let inFlight = 0;
   const ready = (serial) => {
     if (typeof serial !== "string" || tracker.stateOf(serial) !== "device")
       throw bridgeError("DEVICE_PHONE_DISCONNECTED");
@@ -222,43 +215,6 @@ export function adbChannels({
     socket.resume();
   }
 
-  function upload(channel, message) {
-    const { sha256, size } = message;
-    if (
-      typeof sha256 !== "string" ||
-      !Number.isSafeInteger(size) ||
-      size > BLOB_MAX_BYTES
-    )
-      throw bridgeError("DEVICE_BRIDGE_BLOB_INVALID");
-    if (uploads >= MAX_UPLOADS) throw bridgeError("DEVICE_BRIDGE_BUSY");
-    if (inFlight + size > cache.capBytes)
-      throw bridgeError("DEVICE_BRIDGE_BLOB_TOO_LARGE");
-    uploads++;
-    inFlight += size;
-    const input = channel.stream(2);
-    quiet(input);
-    cache
-      .write(sha256, size, input)
-      .then(
-        () => channel.exitWith({ code: 0 }).catch(() => {}),
-        (error) => {
-          // The channel's own end (the link went) is no failure of the cache.
-          if (channel.done) return;
-          const code = error?.code?.startsWith?.("DEVICE_BRIDGE_")
-            ? error.code
-            : "DEVICE_BRIDGE_BLOB_WRITE_FAILED";
-          log(
-            `Could not keep an uploaded file (${code}${code === error?.code ? "" : `, ${error?.code || error?.name || "error"}`}).`,
-          );
-          channel.close(code);
-        },
-      )
-      .finally(() => {
-        uploads--;
-        inFlight -= size;
-      });
-  }
-
   return {
     /** The Mux's onOpen (bridge-link.js `handlers.open`). */
     open(channel, message) {
@@ -269,12 +225,12 @@ export function adbChannels({
         case "connect":
           return connect(channel, message);
         case "upload":
-          return upload(channel, message);
+          return uploads.open(channel, message);
         default:
           throw bridgeError("DEVICE_BRIDGE_UNSUPPORTED");
       }
     },
     /** `blob.has { sha256 }` -> `{ has }`. */
-    blobHas: (message) => ({ has: cache.has(message.sha256) }),
+    blobHas: (message) => uploads.has(message),
   };
 }

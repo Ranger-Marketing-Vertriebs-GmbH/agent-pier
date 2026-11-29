@@ -26,7 +26,13 @@ function install(t) {
   const installDir = path.join(dir, "install");
   fs.mkdirSync(installDir);
   fs.copyFileSync(source, path.join(installDir, "launcher.mjs"));
-  const env = { HOME: dir, AGENTPIER_DEVICE_BRIDGE_HOME: dir, PATH: process.env.PATH };
+  const env = {
+    HOME: dir,
+    AGENTPIER_DEVICE_BRIDGE_HOME: dir,
+    PATH: process.env.PATH,
+    // Never this Mac's own simulators (client/ios/ios.js).
+    AGENTPIER_DEVICE_BRIDGE_IOS: "off",
+  };
   const bundle = path.join(installDir, "agentpier-device-bridge.mjs");
   const runs = path.join(dir, "runs.log");
   // A child: `body` runs after it noted its start as `label`.

@@ -47,6 +47,24 @@ export const MESSAGES = Object.freeze({
   "blob.has": { id: "id", sha256: "sha256" },
   // The iOS Simulators a bridge on a Mac finds (client/ios/simulator-tracker.js).
   simulators: { list: "array" },
+  // What AgentPier asks a bridge's simulators (client/ios/ios-channels.js).
+  "ios.create": { id: "id", name: "string", deviceType: "string", runtime: "string" },
+  "ios.boot": { id: "id", udid: "string" },
+  "ios.shutdown": { id: "id", udid: "string" },
+  "ios.erase": { id: "id", udid: "string" },
+  "ios.delete": { id: "id", udid: "string" },
+  "ios.launch": { id: "id", udid: "string", bundleId: "string" },
+  "ios.terminate": { id: "id", udid: "string", bundleId: "string" },
+  "ios.openurl": { id: "id", udid: "string", url: "string" },
+  "ios.apps": { id: "id", udid: "string", "all?": "boolean" },
+  "ios.install": { id: "id", udid: "string", blob: "sha256" },
+  "ios.push": {
+    id: "id",
+    udid: "string",
+    bundleId: "string",
+    path: "string",
+    blob: "sha256",
+  },
 });
 
 const integer = (value, min, max) =>
