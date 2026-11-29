@@ -164,6 +164,8 @@ test("a hello is welcomed and the bridge is listed online with what it said", as
     protocol: { major: 1, supported: true, outdated: false },
     capabilities: {
       android: { adb: { version: "1.0.41", origin: "system" }, problem: null },
+      // A bridge that reports no iOS (this one said nothing of it).
+      "ios-simulator": null,
     },
     autoUpdate: true,
     // Without a build to compare with (no target), the state is unknown.
