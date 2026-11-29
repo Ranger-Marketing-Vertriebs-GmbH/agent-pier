@@ -307,9 +307,14 @@ test("an update refused while a phone is in use or on probation is offered again
     );
     await until(() => f.update().problem === code, 3000);
     assert.equal(f.update().state, "outdated");
-    await f.clock.advance(60_000);
+    // In steps, so the client's pongs arrive between the hub's pings.
+    for (let i = 0; i < 6; i++) {
+      await f.clock.advance(10_000);
+      await f.settle();
+    }
     await until(() => client.updates().length === 2, 3000);
     await f.settle();
+    assert.equal(f.hub.online(f.bridge.id), true);
     assert.equal(f.update().state, "updating");
   }
 });
