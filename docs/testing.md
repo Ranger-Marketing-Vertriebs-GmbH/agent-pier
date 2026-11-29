@@ -211,11 +211,19 @@ process is left. The second runs every device action once through the device ser
 a screenshot, the UI overview, a tap by number, text with shell metacharacters typed
 into Chrome's address bar and read back, a text with umlauts, CJK and an emoji typed
 through the clipboard and read back (and ten more, after which the clipboard must hold
-what it held before), keys, a scroll, a URL, apps, a file pushed and
+what it held before), 3,000 characters of ASCII through the clipboard and 600 as keys
+without the scrcpy server, each compared with the field character for character, keys,
+a scroll, a URL, apps, a file pushed and
 pulled, an APK pulled from the device and installed, shell commands and logs; then the
 owner's view: pictures, the device's video (its size, a config packet, a key frame,
 at least 30 frames in six seconds of a moving screen, a joiner's key frame), a list
-dragged with live touches, and text from the owner's text field. Both together take about three minutes on an Apple silicon Mac. It needs
+dragged with live touches, and text from the owner's text field. Every typing step
+focuses Chrome's address bar anew, types and reads the bar back, up to four times: a
+call cannot see where its text went, and Chrome can take the focus back between the tap
+and the text. An attempt that did not arrive is reported as a diagnostic with what the
+bar held and what had the focus (`mCurrentFocus`), the attempts each step needed are
+reported at the end, and a step that never arrives fails the test. Both together take
+about four minutes on an Apple silicon Mac. It needs
 macOS arm64 or Linux x64 with a usable `/dev/kvm`, about 14 GB of disk and one
 emulator's worth of free memory (4 GB), and is reported as skipped without its variable:
 
