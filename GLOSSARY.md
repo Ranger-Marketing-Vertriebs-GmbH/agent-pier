@@ -218,16 +218,28 @@ See above. Belongs to nono, not to AgentPier.
 
 **Android device** (short: device):
 An emulated Android phone on the AgentPier host, with a name, a creator and its own
-state on disk. It is created, started, stopped, reset and deleted; agents and sessions
-use it through adb.
+state on disk, or a real phone the owner added from a paired computer. An emulator is
+created, started, stopped, reset and deleted; a phone is added and removed. Agents and
+sessions use either through adb.
 _Avoid_: Emulator (that is the program a device runs in), AVD, phone, virtual device.
 
 **Device source**:
-The only code that knows how a device comes to exist and run. The emulator source is
-the first; a real phone would be another.
+The only code that knows how a device comes to exist and run: `emulator` for
+AgentPier's own emulators, `bridge` for the phones of paired computers.
 _Avoid_: Backend, driver, provider.
 
 **Android components**:
 The pinned Android Emulator, platform tools and system image that AgentPier downloads
 from Google into its data directory; what "installed" means for Android devices.
 _Avoid_: SDK (in the interface), Android Studio.
+
+**Device bridge**:
+The program (`agentpier-device-bridge`) on a paired Mac or Linux computer that connects
+to AgentPier and runs adb for the Android phones plugged into it; the interface calls
+the paired computers **Computers**.
+_Avoid_: agentpier-bridge (that is the Claude Code mod), agent, relay.
+
+**Found phone**:
+A phone a device bridge sees. It is offered to nobody until the owner adds it, which
+makes it an Android device.
+_Avoid_: Device (before it is added).

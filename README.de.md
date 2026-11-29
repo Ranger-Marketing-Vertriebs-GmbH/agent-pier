@@ -120,8 +120,11 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   leitender Agent kann ein Gerät für eine Aufgabe an ein Teammitglied weitergeben. Du
   siehst einem Gerät live zu, einen Klick vom Chat des Agenten oder von der Session
   entfernt, und übernimmst es, um selbst zu tippen, zu wischen und Text einzugeben,
-  auch wenn ein Agent oder eine Session dich darum bittet
-  ([Android-Geräte](docs/devices.md), auf Englisch).
+  auch wenn ein Agent oder eine Session dich darum bittet. Echte Android-Telefone gehen
+  genauso: Schließe eines an einen Mac oder Linux-Computer an, kopple diesen Computer
+  unter **Geräte › Computer** mit einem Befehl und füge das Telefon für Agenten und
+  Sessions hinzu ([Android-Geräte](docs/devices.md),
+  [Telefone an anderen Computern](docs/devices.md#phones-on-other-computers), auf Englisch).
 - **Secrets:** benannte Geheimnisse, etwa API-Tokens, die du Agenten und
   Coding-Sessions als Datei zuweist, nie als Umgebungsvariable
   ([Secrets](docs/secrets.md), auf Englisch).
@@ -302,7 +305,7 @@ nicht im Schlüsselbund, damit Sandbox-Sessions sie nutzen können
 ([Details](docs/sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)). Die Anmeldung schützt den Web-Arbeitsbereich;
 [Fernzugriff](docs/remote-access.md) erklärt Tailscale Serve und den Netzwerkmodus.
 Über Tailscale antworten die Seiten nur Geräten mit Tailscale-Anmeldung aus deinem
-Tailnet; der MCP-Endpunkt und Agent-Hooks bedienen auch getaggte Geräte. Tailscale
+Tailnet; der MCP-Endpunkt, Agent-Hooks und Gerätebrücken bedienen auch getaggte Geräte. Tailscale
 Funnel wird überall abgewiesen.
 [Benutzer](docs/users.md), die du anlegst, erreichen nur ihre eigene Oberfläche und
 die Chats ihrer Agenten, nie deinen Arbeitsbereich, deine Dateien oder Einstellungen;
