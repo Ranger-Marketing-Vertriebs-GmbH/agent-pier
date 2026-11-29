@@ -22,12 +22,12 @@ export function fixture(t, { dataDir, ...options } = {}) {
   const folder = dataDir || fs.mkdtempSync(path.join(os.tmpdir(), "device-service-"));
   if (!dataDir) t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const clock = manualTimers();
-  const source = memoryDeviceSource({ image: fixtureImage });
   const sdk = {
     reason: null,
     available: () => sdk.reason,
     manifest: { image: { id: fixtureImage } },
   };
+  const source = memoryDeviceSource({ image: fixtureImage, sdk });
   const signals = { count: 0, peak: 0 };
   const audited = [];
   const service = new DeviceService({

@@ -25,9 +25,12 @@ export const slots = Object.freeze(["starting", "running", "stopping"]);
  *   by caller key: `{ kind, id, name, reason, at, timer, context? }`
  * - `users`: the agents and sessions that used the device since this process
  *   started, by caller key, newest last: `{ kind, id, name, at }`
- * - `current`: `{ yield() }` while an adb call of an agent or a session runs; the
- *   owner's hold ends that call (device-service.js)
+ * - `current`: `{ owner, end(error) }` while an adb call runs: the owner's hold ends
+ *   a call of an agent or a session with DEVICE_HELD, a phone that goes away any
+ *   call with DEVICE_UNAVAILABLE (device-service.js)
  * - `diskBytes`: its size as last measured, or null
+ * - `presence`: `{ online, reason }` as the source of a device it does not start (a
+ *   phone) last reported it, or null
  */
 export function newRuntime(record) {
   return {
@@ -44,6 +47,7 @@ export function newRuntime(record) {
     queue: new SyncQueue(),
     pending: 0,
     diskBytes: null,
+    presence: null,
   };
 }
 
@@ -80,19 +84,29 @@ export function failureOf(error, fallback, at) {
  * - `recentUsers`: `[{ kind, id, name, at }]`, the agents and sessions that used the
  *   device since AgentPier started, the latest first; `at` is refreshed at most
  *   once a minute per caller.
+ * - `kind`: "emulator" or "phone"; `platform`: "android"; `place`: `{ kind: "host" }`
+ *   or `{ kind: "bridge", id }` for a phone of a bridge; `presence`: `{ online,
+ *   reason }` of a phone, or null; `image`: null for a phone, which has none.
  */
 export function deviceView(record, runtime, { live, gone, assignments, pinned }) {
   return {
     id: record.id,
     name: record.name,
     source: record.source,
+    kind: record.kind ?? "emulator",
+    platform: record.platform ?? "android",
+    place: record.bridge ? { kind: "bridge", id: record.bridge.id } : { kind: "host" },
+    presence: runtime.presence,
     state: runtime.state,
     operation: runtime.operation,
     failure: runtime.failure,
     live,
     creator: { ...record.creator, gone },
     assignments,
-    image: { id: record.image, current: record.image === pinned },
+    image:
+      record.image === null
+        ? null
+        : { id: record.image, current: record.image === pinned },
     diskBytes: runtime.diskBytes,
     held: !!runtime.hold,
     hold: runtime.hold ? { until: runtime.hold.until, by: runtime.hold.by } : null,

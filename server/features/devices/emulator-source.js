@@ -124,6 +124,8 @@ export class EmulatorSource {
     this.closed = false;
     /** Called for a device that ended by itself while running: `(id, { code, signal })`. */
     this.onExit = null;
+    // AgentPier's own emulators take part in the limits (device-source.js).
+    this.counted = true;
   }
   runFile(id) {
     return path.join(this.paths.run, `${id}.json`);
