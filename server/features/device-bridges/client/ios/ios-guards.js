@@ -124,12 +124,20 @@ const inside = (root, target) =>
 
 /**
  * Opens file `devicePath` inside folder `container`: for reading, or with `write`
- * for writing (made, or emptied), its missing folders made. No step on the way
- * may be a link, and the file is opened with O_NOFOLLOW. Resolves `{ fd, file }`.
- * Throws DEVICE_PATH_OUTSIDE, or DEVICE_FILE_NOT_FOUND for a file to read that is
- * not there (or is not a file).
+ * for writing (made, or emptied once checked), its missing folders made. No step on
+ * the way may be a link, the file is opened with O_NOFOLLOW and O_NONBLOCK (a FIFO
+ * never blocks the bridge), and it must be a regular file with one link (a hard
+ * link could name a file outside), the same file the path names after the open,
+ * in a folder that still resolves inside. A file this call made and then refused
+ * is removed again. `beforeOpen` is a test's hook between the walk and the open.
+ * Resolves `{ fd, file, size }`. Throws DEVICE_PATH_OUTSIDE, or
+ * DEVICE_FILE_NOT_FOUND for a file to read that is not there (or is not a file).
  */
-export function openInContainer(container, devicePath, { write = false } = {}) {
+export function openInContainer(
+  container,
+  devicePath,
+  { write = false, beforeOpen } = {},
+) {
   const parts = partsOf(devicePath);
   let root;
   try {
@@ -155,35 +163,54 @@ export function openInContainer(container, devicePath, { write = false } = {}) {
     current = next;
   }
   const file = path.join(current, parts.at(-1));
-  const { O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = fs.constants;
+  beforeOpen?.();
+  const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const missing = () =>
+    bridgeError(write ? "DEVICE_PATH_OUTSIDE" : "DEVICE_FILE_NOT_FOUND");
   let fd;
+  let made = false;
+  const open = (flags) => fs.openSync(file, flags | O_NOFOLLOW | O_NONBLOCK, 0o644);
   try {
-    fd = fs.openSync(
-      file,
-      write ? O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW : O_RDONLY | O_NOFOLLOW,
-      0o644,
-    );
+    if (!write) fd = open(O_RDONLY);
+    else
+      try {
+        fd = open(O_WRONLY);
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+        fd = open(O_WRONLY | O_CREAT | O_EXCL);
+        made = true;
+      }
   } catch (error) {
-    if (error?.code === "ELOOP") throw outside();
-    if (error?.code === "ENOENT" || error?.code === "EISDIR")
-      throw bridgeError(write ? "DEVICE_PATH_OUTSIDE" : "DEVICE_FILE_NOT_FOUND");
+    if (error?.code === "ENOENT" || error?.code === "EISDIR") throw missing();
+    // ELOOP (a link), ENXIO (a FIFO nobody reads), anything else.
     throw outside();
   }
-  // The folder the file lies in, as the system resolves it now, is still inside.
+  const refuse = (error) => {
+    const stat = fs.fstatSync(fd);
+    fs.closeSync(fd);
+    if (made) {
+      // Only the file this call made, if the path still names it.
+      try {
+        const now = fs.lstatSync(file);
+        if (now.ino === stat.ino && now.dev === stat.dev) fs.unlinkSync(file);
+      } catch {}
+    }
+    throw error;
+  };
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile()) refuse(write ? outside() : bridgeError("DEVICE_FILE_NOT_FOUND"));
+  if (stat.nlink !== 1) refuse(outside());
+  // The path still names this file, in a folder that resolves inside.
+  let named;
   let parent;
   try {
+    named = fs.lstatSync(file);
     parent = fs.realpathSync(current);
   } catch {
-    parent = null;
+    refuse(outside());
   }
-  const stat = fs.fstatSync(fd);
-  if (!parent || !inside(root, parent)) {
-    fs.closeSync(fd);
-    throw outside();
-  }
-  if (!stat.isFile()) {
-    fs.closeSync(fd);
-    throw write ? outside() : bridgeError("DEVICE_FILE_NOT_FOUND");
-  }
-  return { fd, file, size: stat.size };
+  if (named.ino !== stat.ino || named.dev !== stat.dev || !inside(root, parent))
+    refuse(outside());
+  if (write) fs.ftruncateSync(fd, 0);
+  return { fd, file, size: write ? 0 : stat.size };
 }

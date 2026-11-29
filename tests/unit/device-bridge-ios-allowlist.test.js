@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -202,5 +203,101 @@ test("a container path with .., through a link or to a folder is refused", (t) =
   assert.throws(
     () => openInContainer(container, "Documents/new"),
     refusedWith("DEVICE_FILE_NOT_FOUND"),
+  );
+});
+
+function containerFixture(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ios-guards-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const container = path.join(dir, "container");
+  const elsewhere = path.join(dir, "elsewhere");
+  fs.mkdirSync(path.join(container, "Documents"), { recursive: true });
+  fs.mkdirSync(elsewhere);
+  const secret = path.join(elsewhere, "secret.txt");
+  fs.writeFileSync(secret, "the owner's");
+  return { dir, container, elsewhere, secret };
+}
+
+test("a hard link in the container to a file outside is neither read nor overwritten", (t) => {
+  const { container, secret } = containerFixture(t);
+  fs.linkSync(secret, path.join(container, "Documents", "hard.txt"));
+  assert.throws(
+    () => openInContainer(container, "Documents/hard.txt"),
+    refusedWith("DEVICE_PATH_OUTSIDE"),
+  );
+  assert.throws(
+    () => openInContainer(container, "Documents/hard.txt", { write: true }),
+    refusedWith("DEVICE_PATH_OUTSIDE"),
+  );
+  // Not emptied by the refused write.
+  assert.equal(fs.readFileSync(secret, "utf8"), "the owner's");
+});
+
+test("a write empties an existing file only after it was checked", (t) => {
+  const { container } = containerFixture(t);
+  const file = path.join(container, "Documents", "old.txt");
+  fs.writeFileSync(file, "old content");
+  const opened = openInContainer(container, "Documents/old.txt", { write: true });
+  fs.writeSync(opened.fd, "new");
+  fs.closeSync(opened.fd);
+  assert.equal(fs.readFileSync(file, "utf8"), "new");
+});
+
+test("a folder swapped for a link after the walk is refused, and nothing is left outside", (t) => {
+  const { container, elsewhere, secret } = containerFixture(t);
+  const swap = () => {
+    fs.rmSync(path.join(container, "Documents"), { recursive: true });
+    fs.symlinkSync(elsewhere, path.join(container, "Documents"));
+  };
+  assert.throws(
+    () => openInContainer(container, "Documents/secret.txt", { beforeOpen: swap }),
+    refusedWith("DEVICE_PATH_OUTSIDE"),
+  );
+  fs.rmSync(path.join(container, "Documents"));
+  fs.mkdirSync(path.join(container, "Documents"));
+  assert.throws(
+    () =>
+      openInContainer(container, "Documents/new.txt", { write: true, beforeOpen: swap }),
+    refusedWith("DEVICE_PATH_OUTSIDE"),
+  );
+  assert.deepEqual(fs.readdirSync(elsewhere), ["secret.txt"]);
+  fs.rmSync(path.join(container, "Documents"));
+  fs.mkdirSync(path.join(container, "Documents"));
+  assert.throws(
+    () =>
+      openInContainer(container, "Documents/secret.txt", {
+        write: true,
+        beforeOpen: swap,
+      }),
+    refusedWith("DEVICE_PATH_OUTSIDE"),
+  );
+  assert.equal(fs.readFileSync(secret, "utf8"), "the owner's");
+});
+
+test("a FIFO in the container is refused at once, for reading and writing", (t) => {
+  const { container } = containerFixture(t);
+  execFileSync("mkfifo", [path.join(container, "Documents", "pipe")]);
+  // In a child process: a blocking open would hang it, not the test runner.
+  const guards = new URL(
+    "../../server/features/device-bridges/client/ios/ios-guards.js",
+    import.meta.url,
+  ).href;
+  const script = `
+    const { openInContainer } = await import(${JSON.stringify(guards)});
+    const codes = [];
+    for (const write of [false, true]) {
+      try { openInContainer(${JSON.stringify(container)}, "Documents/pipe", { write }); codes.push("opened"); }
+      catch (error) { codes.push(error.code); }
+    }
+    console.log(codes.join(","));`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    timeout: 10_000,
+    encoding: "utf8",
+  });
+  assert.equal(child.signal, null, "the open blocked");
+  assert.equal(
+    child.stdout.trim(),
+    "DEVICE_FILE_NOT_FOUND,DEVICE_PATH_OUTSIDE",
+    child.stderr,
   );
 });
