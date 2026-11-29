@@ -1,7 +1,7 @@
 // Measures a phone of a device bridge through a disposable AgentPier (AGENTPIER-515):
 //
 //   node scripts/measure-device-bridge.mjs --port <n> --host <bind address> [--rounds 30]
-//        [--video-ms 10000] [--scrcpy-server <file>]
+//        [--video-ms 10000] [--scrcpy-server <file>] [--adb-port 47690]
 //
 // It starts AgentPier with a temporary data folder on `--host` (network mode for any
 // address but loopback; never port 4380), prints the pairing command for a bridge
@@ -30,6 +30,8 @@ const { values } = parseArgs({
     "video-ms": { type: "string", default: "10000" },
     "scrcpy-server": { type: "string" },
     "wait-ms": { type: "string", default: String(15 * 60_000) },
+    // The bridge computer's adb port for the measurement, beside its paired bridge's.
+    "adb-port": { type: "string", default: "47690" },
   },
 });
 const port = Number(values.port);
@@ -44,6 +46,16 @@ if (!Number.isInteger(rounds) || rounds < 1) {
   process.exit(2);
 }
 const host = values.host;
+const adbPortAsked = Number(values["adb-port"]);
+if (
+  !Number.isInteger(adbPortAsked) ||
+  adbPortAsked < 1024 ||
+  adbPortAsked > 65535 ||
+  adbPortAsked === 5037
+) {
+  console.error("--adb-port is a free port from 1024 to 65535, not 5037.");
+  process.exit(2);
+}
 const loopback = /^(?:127\.\d+\.\d+\.\d+|localhost|::1)$/.test(host);
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "measure-bridge-")));
 const home = path.join(root, "home");
@@ -88,9 +100,10 @@ const plain = loopback ? "" : " --accept-plain-http";
 console.log(`Disposable AgentPier at ${url}`);
 console.log(`Pairing code: ${code}`);
 console.log(
-  `On the bridge computer (stop its own paired bridge first):\n` +
-    `  AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure agentpier-device-bridge pair ${code} --url ${url}${plain} --accept-android-terms --no-autostart\n` +
-    `  AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure agentpier-device-bridge start`,
+  `On the bridge computer (stop its own paired bridge first: both would claim the phone):\n` +
+    `  export AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure AGENTPIER_DEVICE_BRIDGE_ADB_PORT=${adbPortAsked}\n` +
+    `  agentpier-device-bridge pair ${code} --url ${url}${plain} --accept-android-terms --no-autostart\n` +
+    `  agentpier-device-bridge start`,
 );
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

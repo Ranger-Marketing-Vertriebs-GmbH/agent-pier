@@ -14,6 +14,8 @@ export function bridgeComputer(t, env = {}) {
   const full = {
     HOME: dir,
     AGENTPIER_DEVICE_BRIDGE_HOME: path.join(dir, "own"),
+    // Never the default adb port, which a real bridge on this computer may hold.
+    AGENTPIER_DEVICE_BRIDGE_ADB_PORT: String(20000 + Math.floor(Math.random() * 20000)),
     PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
     ...env,
   };

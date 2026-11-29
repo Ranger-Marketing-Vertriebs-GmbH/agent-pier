@@ -35,7 +35,9 @@ import {
  *
  * Exit codes: 0 done, 1 failed, 2 usage, 75 updated (restart me; launcher.mjs),
  * 76 `start` found this home's bridge running already (the launcher passes it on
- * and does not try again).
+ * and does not try again; the systemd unit does not restart it either, while
+ * launchd, which tells no exit codes apart, starts it again after its 10 s
+ * throttle, so an autostarted copy waits for one started by hand).
  */
 export const BAKED_URL = "__AGENTPIER_BRIDGE_URL__";
 export const EXIT = Object.freeze({
