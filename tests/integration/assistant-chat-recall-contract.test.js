@@ -67,11 +67,20 @@ test(
           .at(-1),
       };
     };
-    const search = (agentId, label) =>
-      turn(agentId, label, "What did we say?", {
-        name: "sessions_search",
-        arguments: { query: secret },
-      });
+    // OpenClaw answers a search that raced a session's own write with "scope
+    // changed while reading; retry the request": the search is asked again, as an
+    // agent would.
+    const search = async (agentId, label) => {
+      for (let round = 1; ; round++) {
+        const answer = await turn(agentId, `${label}-${round}`, "What did we say?", {
+          name: "sessions_search",
+          arguments: { query: secret },
+        });
+        if (round >= 4 || !/scope changed while reading/.test(answer.result || ""))
+          return answer;
+        t.diagnostic(`search asked again (${round}): ${answer.result}`);
+      }
+    };
     const history = (agentId, label, sessionKey) =>
       turn(agentId, label, "Read it.", {
         name: "sessions_history",
