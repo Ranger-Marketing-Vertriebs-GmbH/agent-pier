@@ -56,6 +56,8 @@ test(
         CODEX_HOME: path.join(root, accountId),
         PATH: process.env.PATH,
       }),
+      // The fixture's auth.json is a file already; no credential store override.
+      credentialArgs: () => [],
     };
     const histories = [];
     t.after(async () => {
@@ -88,7 +90,8 @@ test(
           originator: "codex_cli_rs",
           cli_version: "0.153.4",
           source: "cli",
-          model_provider: "openai",
+          // Codex 0.172.0 refuses a resume that changes the thread's model provider.
+          model_provider: "fixture",
           history_mode: "paginated",
         },
       },

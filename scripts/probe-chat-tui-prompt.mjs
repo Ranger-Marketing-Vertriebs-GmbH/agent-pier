@@ -137,7 +137,11 @@ export async function probePromptSpike({
             `${endpoint}/${body.deliveryId}?scope=${encodeURIComponent(scope)}`,
           )
         ).json(),
-      (r) => r.status === "handed-off",
+      // Native acceptance may already have confirmed the handoff. A composer that
+      // is unreadable at this size counts as starting while the pane is younger than
+      // the startup window (native-prompt.js, 120 s), and is delivered after it.
+      (r) => ["handed-off", "accepted"].includes(r.status),
+      150_000,
     );
     await waitFor(
       () => provider.events,

@@ -197,7 +197,8 @@ trust_level="trusted"
           submit: true,
         },
       });
-      assert.equal((await delivery.json()).status, "handed-off");
+      // The request bridge may confirm the turn before the response is written.
+      assert.ok(["handed-off", "accepted"].includes((await delivery.json()).status));
       await waitForScreen("Synthetic response complete: AP_PROBE_AFTER_RELOAD");
       const afterRecords = await records();
       assert.equal(observeCodex({}, afterRecords).context.limitTokens, expectedWindow);
