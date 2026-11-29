@@ -672,8 +672,15 @@ test("Android devices and New device are the owner's; a user's search holds neit
   const page = flat(searchEntries(owners, "android")).find(
     (item) => item.group === "pages",
   );
-  assert.equal(page.id, "page:settings-devices");
-  assert.equal(routePath(page.target.route), "/settings/devices");
+  assert.equal(page.id, "page:devices");
+  assert.equal(routePath(page.target.route), "/devices");
+  // The menu entry's own name finds it first, in both languages.
+  for (const query of ["Devices", "Geräte"])
+    assert.equal(
+      flat(searchEntries(owners, query)).find((item) => item.group === "pages").id,
+      "page:devices",
+      query,
+    );
   const action = flat(searchEntries(owners, "new device")).find(
     (item) => item.group === "actions",
   );
@@ -696,7 +703,7 @@ test("Android devices and New device are the owner's; a user's search holds neit
   assert.equal(routePath(agentHit.target.route), "/agents/ops/settings?tab=access");
   assert.equal(
     flat(searchEntries(withAgent, "android")).find((item) => item.group === "pages").id,
-    "page:settings-devices",
+    "page:devices",
   );
   // A device's live view is one entry per device, opening its view.
   const withDevice = buildSearchIndex({
@@ -708,9 +715,9 @@ test("Android devices and New device are the owner's; a user's search holds neit
     (item) => item.id === "device:d-0000000000a1:view",
   );
   assert.equal(viewHit.group, "pages");
-  assert.equal(routePath(viewHit.target.route), "/settings/devices/d-0000000000a1");
+  assert.equal(routePath(viewHit.target.route), "/devices/d-0000000000a1");
   // Devices are the owner's: users get 404 on the routes and no entry here.
   const users = buildUserSearchIndex({ agents: [{ id: "mine", name: "Mine" }] });
-  for (const query of ["android", "new device", "Handy", "emulator"])
+  for (const query of ["android", "new device", "Handy", "emulator", "Geräte"])
     assert.equal(flat(searchEntries(users, query)).length, 0, query);
 });

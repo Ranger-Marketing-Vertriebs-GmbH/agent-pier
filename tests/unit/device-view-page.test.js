@@ -24,10 +24,7 @@ import {
   waitsUntilShown,
 } from "../../web/features/devices/view/device-stream.js";
 import { takeoverDeviceId } from "../../web/features/devices/view/device-takeover-href.js";
-import {
-  deviceViewRoute,
-  devicesRoute,
-} from "../../web/features/devices/view/device-view-route.js";
+import { deviceViewRoute, devicesRoute } from "../../web/features/devices/routes.js";
 import { takeoverUrl } from "../../web/features/assistants/browser/takeover-link.js";
 import {
   deviceRowView,
@@ -370,35 +367,33 @@ test("the lease counts down in whole seconds and never below zero", () => {
 });
 
 test("a device's view has its own address below the device list", () => {
-  assert.equal(routePath(devicesRoute()), "/settings/devices");
-  assert.equal(routePath(deviceViewRoute(id)), `/settings/devices/${id}`);
+  assert.equal(routePath(devicesRoute()), "/devices");
+  assert.equal(routePath(deviceViewRoute(id)), `/devices/${id}`);
   assert.equal(
     routePath(deviceViewRoute(id, { takeover: true })),
-    `/settings/devices/${id}?takeover=1`,
+    `/devices/${id}?takeover=1`,
   );
   const read = (pathname, search = "") => readRoute({ pathname, search, hash: "" });
-  const view = read(`/settings/devices/${id}`);
-  assert.equal(view.view, "settings");
-  assert.equal(view.settingsSection, "devices");
-  assert.equal(view.settingsTab, "general");
-  assert.equal(view.deviceId, id);
-  assert.equal(view.takeover, undefined);
-  assert.equal(read(`/settings/devices/${id}`, "?takeover=1").takeover, true);
-  assert.equal(read(`/settings/devices/${id}`, "?takeover=yes").takeover, undefined);
+  assert.deepEqual(read(`/devices/${id}`), { view: "devices", deviceId: id });
+  assert.deepEqual(read(`/devices/${id}/`), { view: "devices", deviceId: id });
+  assert.equal(read(`/devices/${id}`, "?takeover=1").takeover, true);
+  assert.equal(read(`/devices/${id}`, "?takeover=yes").takeover, undefined);
   assert.equal(
-    routePath(read(`/settings/devices/${id}`, "?takeover=1")),
-    `/settings/devices/${id}?takeover=1`,
+    routePath(read(`/devices/${id}`, "?takeover=1")),
+    `/devices/${id}?takeover=1`,
   );
   // The list keeps its address and knows no device.
-  assert.equal(read("/settings/devices").deviceId, undefined);
-  assert.equal(read("/settings/devices", "?takeover=1").takeover, undefined);
-  // No other id, and no page below another section.
+  assert.deepEqual(read("/devices"), { view: "devices" });
+  assert.deepEqual(read("/devices", "?takeover=1"), { view: "devices" });
+  // No other id, nothing below a view, and nothing of it under Settings any more.
   for (const pathname of [
-    "/settings/devices/pixel",
-    "/settings/devices/d-00000000000",
-    "/settings/devices/d-0000000000A1",
+    "/devices/pixel",
+    "/devices/d-00000000000",
+    "/devices/d-0000000000A1",
+    `/devices/${id}/more`,
+    "/settings/devices",
+    `/settings/devices/${id}`,
     `/settings/backups/${id}`,
-    `/settings/devices/${id}/more`,
   ])
     assert.equal(read(pathname).view, "missing", pathname);
 });

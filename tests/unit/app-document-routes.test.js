@@ -38,7 +38,8 @@ const addresses = [
   "/settings",
   ...[...settingsSections].map((section) => `/settings/${section}`),
   // A device's live view, also as the take-over link of a chat opens it.
-  "/settings/devices/d-0123456789ab",
+  "/devices",
+  "/devices/d-0123456789ab",
   "/pipelines",
   ...["runs", "definitions", "profiles", "verification", "queue"].flatMap((tab) => [
     `/pipelines/${tab}`,

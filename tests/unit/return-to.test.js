@@ -176,13 +176,11 @@ test("appPathParts accepts only same-origin app paths", () => {
   assert.equal(withoutReturnParam("?returnTo=%2Fx"), "");
 });
 
-// A device's live view (/settings/devices/<id>) is opened from a session's or an
-// agent's chat (the strip, the take-over button) and returns there.
+// A device's live view (/devices/<id>) is opened from a session's or an agent's chat
+// (the strip, the take-over button) and returns there.
 const pixel = "d-0000000000a1";
 const deviceView = (takeover = false) => ({
-  view: "settings",
-  settingsSection: "devices",
-  settingsTab: "general",
+  view: "devices",
   deviceId: pixel,
   ...(takeover ? { takeover: true } : {}),
 });
@@ -205,18 +203,16 @@ test("a device's live view returns to the session, agent chat or split view it w
       const path = routePath(target);
       assert.equal(
         path,
-        `/settings/devices/${pixel}?${takeover ? "takeover=1&" : ""}${new URLSearchParams({ returnTo: address })}`,
+        `/devices/${pixel}?${takeover ? "takeover=1&" : ""}${new URLSearchParams({ returnTo: address })}`,
       );
       const reloaded = read(path);
-      assert.equal(reloaded.deviceId, pixel);
-      assert.equal(reloaded.takeover, takeover ? true : undefined);
-      assert.equal(reloaded.returnTo, address);
+      assert.deepEqual(reloaded, target);
       assert.equal(routePath(returnRoute(reloaded)), address);
       // The view drops the take-over request from its address and keeps the origin.
       const watching = { ...deviceView(), returnTo: reloaded.returnTo };
       assert.equal(
         routePath(watching),
-        `/settings/devices/${pixel}?${new URLSearchParams({ returnTo: address })}`,
+        `/devices/${pixel}?${new URLSearchParams({ returnTo: address })}`,
       );
       assert.equal(routePath(returnRoute(read(routePath(watching)))), address);
     }
@@ -224,26 +220,36 @@ test("a device's live view returns to the session, agent chat or split view it w
 });
 
 test("a device's live view opened from the list, the search or its address has no origin", () => {
-  const list = { view: "settings", settingsSection: "devices", settingsTab: "general" };
+  const list = { view: "devices" };
   assert.deepEqual(crossLinkRoute(deviceView(), list), deviceView());
   assert.deepEqual(crossLinkRoute(deviceView(true), list), deviceView(true));
   assert.equal(crossLinkRoute(deviceView(), null).returnTo, undefined);
-  assert.equal(read(`/settings/devices/${pixel}`).returnTo, undefined);
-  assert.equal(returnRoute(read(`/settings/devices/${pixel}?takeover=1`)), null);
+  assert.deepEqual(read(`/devices/${pixel}`), deviceView());
+  assert.equal(returnRoute(read(`/devices/${pixel}?takeover=1`)), null);
 });
 
 test("only a device's live view returns to a session; foreign values are dropped there too", () => {
   const session = "/sessions/shop/chat";
-  // The device list and the other settings pages keep their own origins.
-  assert.equal(read(withReturn("/settings/devices", session)).returnTo, undefined);
+  // The device list returns to an agent's Access tab, which links it, not to a session.
+  assert.equal(read(withReturn("/devices", session)).returnTo, undefined);
   assert.equal(read(withReturn("/settings/notifications", session)).returnTo, undefined);
   assert.equal(
     crossLinkRoute(
-      { view: "settings", settingsSection: "devices" },
+      { view: "devices" },
       { view: "workspace", sessionId: "shop", mode: "reader" },
     ).returnTo,
     undefined,
   );
+  const access = {
+    view: "agents",
+    assistantId: "home",
+    agentSettings: true,
+    agentTab: "access",
+  };
+  const list = crossLinkRoute({ view: "devices" }, access);
+  assert.equal(routePath(list), withReturn("/devices", routePath(access)));
+  assert.deepEqual(read(routePath(list)), list);
+  assert.deepEqual(returnRoute(list), access);
   for (const value of [
     "https://evil.example/sessions/shop",
     "//evil.example/sessions/shop",
@@ -255,14 +261,24 @@ test("only a device's live view returns to a session; foreign values are dropped
     "/artifacts",
     "/nowhere",
   ]) {
-    const route = read(withReturn(`/settings/devices/${pixel}`, value));
+    const route = read(withReturn(`/devices/${pixel}`, value));
     assert.equal(route.returnTo, undefined, value);
-    assert.equal(routePath(route), `/settings/devices/${pixel}`, value);
+    assert.equal(routePath(route), `/devices/${pixel}`, value);
   }
   // Rebuilt from the parsed origin, never echoed.
   assert.equal(
-    read(withReturn(`/settings/devices/${pixel}`, "/sessions/shop/chat?evil=<x>#frag"))
-      .returnTo,
+    read(withReturn(`/devices/${pixel}`, "/sessions/shop/chat?evil=<x>#frag")).returnTo,
     session,
   );
+});
+
+test("the devices' former addresses under Settings are gone, without a redirect", () => {
+  for (const address of [
+    "/settings/devices",
+    `/settings/devices/${pixel}`,
+    `/settings/devices/${pixel}?takeover=1`,
+    "/devices/pixel",
+    `/devices/${pixel}/x`,
+  ])
+    assert.deepEqual(read(address), { view: "missing" }, address);
 });

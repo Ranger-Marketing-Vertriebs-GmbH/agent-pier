@@ -7,6 +7,7 @@ import {
   agentsHint,
   clisHint,
   connectionsHint,
+  devicesHint,
   hintText,
   hintTone,
   menuArea,
@@ -25,7 +26,10 @@ test("the menu lists exactly the entries of variant A in Arbeiten and Einrichten
   assert.deepEqual(
     menuGroups.map((group) => [group.id, group.entries.map((entry) => entry.id)]),
     [
-      ["work", ["overview", "projects", "craft", "pipelines", "files", "artifacts"]],
+      [
+        "work",
+        ["overview", "projects", "craft", "pipelines", "files", "artifacts", "devices"],
+      ],
       ["setup", ["agents", "clis", "connections", "settings"]],
     ],
   );
@@ -48,6 +52,9 @@ test("every route marks the area it belongs to, old addresses their new place", 
     ["/pipelines", "pipelines"],
     ["/files", "files"],
     ["/artifacts", "artifacts"],
+    ["/devices", "devices"],
+    ["/devices/d-0000000000a1?takeover=1", "devices"],
+    ["/settings/devices", ""],
     ["/craft", "craft"],
     ["/craft/0b8c1f7e-3d2a-4c5b-9e6f-7a8b9c0d1e2f", "craft"],
     ["/agents", "agents"],
@@ -101,6 +108,46 @@ test("hints appear only when their source reports something", () => {
   assert.equal(hintTone(projectsHint({ decisions: 1 })), "warn");
   assert.equal(text(pipelinesHint(3), enApp), "3 running");
   assert.equal(text(projectsHint({ decisions: 1 }), enApp), "1 decision");
+});
+
+test("Geräte shows the running devices, and a waiting takeover request before them", () => {
+  const device = (state, takeoverRequests = []) => ({ state, takeoverRequests });
+  const asks = [{ kind: "agent", id: "home", name: "Home", reason: "" }];
+  // Nothing runs and nobody asks: no hint, also without components (no devices).
+  assert.equal(devicesHint({ devices: [] }), null);
+  assert.equal(devicesHint({ devices: [device("stopped"), device("failed")] }), null);
+  const running = devicesHint({
+    devices: [
+      device("running"),
+      device("running"),
+      device("starting"),
+      device("stopped"),
+    ],
+  });
+  assert.deepEqual(running, { kind: "running", count: 2 });
+  assert.equal(text(running), "2 läuft");
+  assert.equal(text(running, enApp), "2 running");
+  assert.equal(hintTone(running), "neutral");
+  // A request takes precedence; devices are counted, not requests.
+  const asked = devicesHint({
+    devices: [
+      device("running", [...asks, ...asks]),
+      device("running"),
+      device("stopped"),
+    ],
+  });
+  assert.deepEqual(asked, { kind: "takeovers", count: 1 });
+  assert.equal(text(asked), "1 Übernahme-Anfrage");
+  assert.equal(text(asked, enApp), "1 takeover request");
+  assert.equal(hintTone(asked), "warn");
+  const two = devicesHint({
+    devices: [device("running", asks), device("stopped", asks)],
+  });
+  assert.equal(text(two), "2 Übernahme-Anfragen");
+  assert.equal(text(two, enApp), "2 takeover requests");
+  // An unknown or failed source is no hint, never a zero.
+  for (const unknown of [undefined, null, {}, { devices: null }, "x"])
+    assert.equal(devicesHint(unknown), null);
 });
 
 test("a failed or unknown source shows no hint, never a zero", () => {

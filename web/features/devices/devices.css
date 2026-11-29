@@ -1,4 +1,10 @@
-/* Settings › General › Android devices. Tokens only (docs/ui-guide.md). */
+/* The Devices area (menu › Devices). Tokens only (docs/ui-guide.md). */
+@media (max-width: 700px) {
+  /* The page header carries the sidebar button, as on the other areas. */
+  .app:has(.devices-shell) .mobile-header {
+    display: none;
+  }
+}
 .devices-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

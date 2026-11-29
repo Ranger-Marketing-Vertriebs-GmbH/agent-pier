@@ -15,7 +15,7 @@ async function shoot(page, name) {
   fs.mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: path.join(shots, `devices-scrcpy-ui-${name}.png`) });
 }
-const address = `${baseURL}/settings/devices/${pixel}`;
+const address = `${baseURL}/devices/${pixel}`;
 const screenOf = (page) => page.getByRole("img", { name: "Screen of Pixel test" });
 const tagOf = (locator) => locator.evaluate((element) => element.tagName);
 // The grey the canvas shows at the fractions `fx`, `fy` of the screen.

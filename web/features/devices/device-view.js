@@ -1,6 +1,6 @@
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
 
-// What Settings › General › Android devices shows of the values the server reports:
+// What the Devices area (menu › Devices) shows of the values the server reports:
 // the installation (GET /api/devices/installation, live topic `devices.installation`)
 // and the devices (GET /api/devices, live topic `devices`). Pure, so every state is
 // tested without a browser.
@@ -187,16 +187,6 @@ export function installationView(status, bytes, { running = 0 } = {}) {
     note: status.requested ? text.requested : "",
     actions: [{ ...install, hint: text.installHint(download) }],
   };
-}
-
-/** The installation in one word for the row on Settings › General: `{ tone, text }`. */
-export function featureState(status) {
-  const { featureStates: text } = copy;
-  if (working.includes(status.state)) return { tone: "working", text: text.working };
-  if (!status.available) return { tone: "idle", text: text.unavailable };
-  if (status.state === "installed") return { tone: "ok", text: text.installed };
-  if (status.state === "failed") return { tone: "error", text: text.failed };
-  return { tone: "idle", text: text.absent };
 }
 
 const tones = {

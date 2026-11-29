@@ -16,7 +16,7 @@ import { readDeviceSettings, writeDeviceSettings } from "./device-settings.js";
  * release-install.mjs), in the style of tools/craft-provisioning.js: it leaves a
  * request in `<data>/devices/settings.json` and downloads nothing. The server
  * installs the pinned components at its next start (AndroidSdk#resume), resumably
- * and with its progress in Settings › General › Android devices.
+ * and with its progress under Devices in the menu.
  *
  * The option counts as accepting Google's terms, so the step prints them with what
  * will be downloaded. It never throws and never fails an installation.
@@ -122,7 +122,7 @@ export async function provisionAndroidDevices({
       [
         "Android devices: AgentPier downloads these components from " +
           `${downloadSources(manifest).join(", ")} at its next start ` +
-          `(${gigabytes(downloadBytes(manifest, key))}; Settings › General › Android devices shows the progress):`,
+          `(${gigabytes(downloadBytes(manifest, key))}; Devices in AgentPier's menu shows the progress):`,
         `  Android Emulator ${versions.emulator}, platform tools ${versions.platformTools}, ` +
           `system image ${versions.image}` +
           (versions.scrcpy ? `, scrcpy server ${versions.scrcpy}` : ""),
@@ -131,7 +131,7 @@ export async function provisionAndroidDevices({
           (licence) => `  ${licence.name}: ${licence.url}`,
         ),
         "By passing --with-android-devices you accept these terms. AgentPier redistributes " +
-          "none of these files; remove them again in Settings › General › Android devices.",
+          "none of these files; remove them again under Devices in AgentPier's menu.",
       ].join("\n"),
     );
     // An earlier acceptance stays when it names every component; one that does not

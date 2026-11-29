@@ -1,10 +1,10 @@
 import { devicesCopy } from "../../lib/i18n/messages/devices.js";
 import { deviceCreateAction } from "./device-actions.js";
-import { deviceViewRoute } from "./view/device-view-route.js";
+import { deviceViewRoute, devicesRoute } from "./routes.js";
 
-// The ⌘K entries of Settings › General › Android devices (web/app/search-entries.js
-// builds them into the index): the page, its groups, "New device" and each device's
-// live view.
+// The ⌘K entries of the Devices area (menu › Devices; web/app/search-entries.js builds
+// them into the index): the page, its groups, "New device" and each device's live
+// view. The page was Settings › General › Android devices: that name stays an alias.
 
 // Words people type for it, in both languages; not labels, so not in the catalogs.
 // Every word of a query must be in one of them, so the usual pairs are listed too.
@@ -15,6 +15,9 @@ const words = [
   "Android Telefon",
   "Android Smartphone",
   "adb",
+  // Where the page was until it got its own menu entry.
+  "Settings General Android devices",
+  "Einstellungen Allgemein Android-Geräte",
 ];
 const createWords = [
   "New Android device",
@@ -26,16 +29,22 @@ const createWords = [
   "Neues Telefon",
 ];
 
-/** `general` is the label path "Settings › General"; `route` the page's route. */
-export function devicePageEntries(pageEntry, bilingual, general, route) {
-  const page = [...general, bilingual(() => devicesCopy.title)];
+/** The label path of the Devices page: "Devices". */
+export const devicesPath = (bilingual) => [bilingual(() => devicesCopy.area)];
+
+/** `menu` is the label path "Menu › Work" of the page's menu entry. */
+export function devicePageEntries(pageEntry, bilingual, menu) {
+  const route = devicesRoute();
   return [
     pageEntry(
-      "settings-devices",
-      () => devicesCopy.title,
-      general,
+      "devices",
+      () => devicesCopy.area,
+      menu,
       { route },
       {
+        suggested: true,
+        // Its former name, "Android devices".
+        aliases: [() => devicesCopy.title],
         extra: words,
       },
     ),
@@ -43,24 +52,26 @@ export function devicePageEntries(pageEntry, bilingual, general, route) {
       ["installation", () => devicesCopy.installation.group],
       ["list", () => devicesCopy.list.group],
       ["limits", () => devicesCopy.limits.group],
-    ].map(([id, label]) => pageEntry(`settings-devices-${id}`, label, page, { route })),
+    ].map(([id, label]) =>
+      pageEntry(`devices-${id}`, label, devicesPath(bilingual), { route }),
+    ),
   ];
 }
 
 /** "New device": opens the page and its dialog (usePageAction in DevicesPage.jsx). */
-export const deviceActionEntries = (action, path, route) => [
+export const deviceActionEntries = (action, path) => [
   action(
     "new-device",
     () => devicesCopy.search.newDevice,
     path,
-    { route, pending: deviceCreateAction },
+    { route: devicesRoute(), pending: deviceCreateAction },
     { extra: createWords },
   ),
 ];
 
 /**
  * "Live view of <device>" ("Live-Ansicht von <device>") for each device, which opens
- * its view (/settings/devices/<id>), as an agent's browser has its entry. `devices`
+ * its view (/devices/<id>), as an agent's browser has its entry. `devices`
  * is the device list (empty on a host without devices), `path` the label path of the
  * devices page, `helpers` search-labels.js' `bilingual`, `join` and `same`.
  */

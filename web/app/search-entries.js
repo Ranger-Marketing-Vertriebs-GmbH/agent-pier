@@ -10,7 +10,6 @@ import { assistantSemanticMemoryCopy } from "../lib/i18n/messages/assistant-sema
 import { codingPageCopy } from "../lib/i18n/messages/coding.js";
 import { commonCopy } from "../lib/i18n/messages/common.js";
 import { craftAnythingCopy } from "../lib/i18n/messages/craft-anything.js";
-import { devicesCopy } from "../lib/i18n/messages/devices.js";
 import { craftCopy } from "../lib/i18n/messages/craft.js";
 import { connectionsAreaCopy } from "../lib/i18n/messages/connections-area.js";
 import { extensionsHubCopy } from "../lib/i18n/messages/extensions.js";
@@ -36,6 +35,7 @@ import {
   deviceActionEntries,
   devicePageEntries,
   deviceViewEntries,
+  devicesPath,
 } from "../features/devices/device-search-entries.js";
 import { connectionSections, connectionsRoute } from "../features/connections/routes.js";
 import { projectsRoute } from "../features/projects/routes.js";
@@ -167,6 +167,7 @@ export function pageEntries() {
     }),
     area("files", menuWork, { route: { view: "files" } }),
     area("artifacts", menuWork, { route: { view: "artifacts" } }),
+    ...devicePageEntries(pageEntry, bilingual, menuWork),
     // "Agenten" stays findable with agents off: it leads to "Agenten aktivieren".
     area(
       "agents",
@@ -333,7 +334,6 @@ export function pageEntries() {
         id === "directory" ? { aliases: [alias("defaultFolder")] } : undefined,
       ),
     ),
-    ...devicePageEntries(pageEntry, bilingual, general, settingsRoute("devices")),
     ...["diagnostics", "backups", "updates", "audit"].map((section) =>
       pageEntry(
         `settings-${section}`,
@@ -481,15 +481,7 @@ export function actionEntries() {
         },
       ),
     ),
-    ...deviceActionEntries(
-      action,
-      join(
-        bilingual(text.settings),
-        bilingual(() => operationsCopy.groups.general),
-        bilingual(() => devicesCopy.title),
-      ),
-      settingsRoute("devices"),
-    ),
+    ...deviceActionEntries(action, join(...devicesPath(bilingual))),
     ...projectActionEntries(action, bilingual(text.projects), bilingual),
     ...areaActionEntries(action),
     action(
@@ -556,15 +548,11 @@ export function buildSearchIndex({
 }) {
   return [
     ...pageEntries(),
-    ...deviceViewEntries(
-      devices,
-      join(
-        bilingual(text.settings),
-        bilingual(() => operationsCopy.groups.general),
-        bilingual(() => devicesCopy.title),
-      ),
-      { bilingual, join, same },
-    ),
+    ...deviceViewEntries(devices, join(...devicesPath(bilingual)), {
+      bilingual,
+      join,
+      same,
+    }),
     ...areaPageEntries(),
     ...surfaceSearchEntries(runtimes, pageEntry, bilingual),
     ...agentEntries(agents, { devicesAvailable }),

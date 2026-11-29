@@ -258,8 +258,7 @@ den scrcpy-Server (734 KB) von `github.com` (leitet auf
 `release-assets.githubusercontent.com` weiter). Die
 Option gilt als Zustimmung zu Googles Bedingungen, die der Installer ausgibt. Es gibt den
 Emulator nur für Linux x64; auf arm64 meldet der Installer `unavailable`. Den Fortschritt,
-die Geräte und die Fehlersuche nach Fehlercode zeigt **Einstellungen › Allgemein ›
-Android-Geräte** ([Android-Geräte](devices.md), auf Englisch).
+die Geräte und die Fehlersuche nach Fehlercode zeigt **Geräte** im Menü ([Android-Geräte](devices.md), auf Englisch).
 
 - **KVM.** Der Emulator braucht `/dev/kvm`, les- und schreibbar für den Benutzer, unter
   dem AgentPier läuft. Fehlt die Datei, ist die Hardware-Virtualisierung in der Firmware

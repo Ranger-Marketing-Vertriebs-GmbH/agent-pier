@@ -65,6 +65,8 @@ export const sidebarCopy = {
     cliUpdates: (count) => (count === 1 ? "1 Update" : `${count} Updates`),
     problems: (count) => (count === 1 ? "1 Problem" : `${count} Probleme`),
     appUpdate: "Update verfügbar",
+    takeovers: (count) =>
+      count === 1 ? "1 Übernahme-Anfrage" : `${count} Übernahme-Anfragen`,
   },
 };
 export const sidebarGroupCopy = {

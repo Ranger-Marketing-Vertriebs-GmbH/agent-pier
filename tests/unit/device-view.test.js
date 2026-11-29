@@ -9,7 +9,6 @@ import {
   codeText,
   createBlocked,
   deviceRowView,
-  featureState,
   helperMissing,
   installationView,
   readLimits,
@@ -30,7 +29,7 @@ import {
   view,
 } from "../helpers/devices-fixture.js";
 
-// What Settings › General › Android devices shows of each state the server reports
+// What the Devices area shows of each state the server reports
 // (device-view.js), in English.
 setLanguage("en");
 const bytes = (value) => `${(value / 2 ** 30).toFixed(1)} GB`;
@@ -371,23 +370,6 @@ test("a failed installation says why and offers another attempt", () => {
   );
 });
 
-test("the settings row names the installation in one word", () => {
-  assert.deepEqual(featureState(installation()), { tone: "idle", text: "Not installed" });
-  assert.deepEqual(featureState(installed()), { tone: "ok", text: "Installed" });
-  assert.deepEqual(featureState(installation({ state: "unpacking" })), {
-    tone: "working",
-    text: "Installing",
-  });
-  assert.deepEqual(featureState(installation({ state: "failed" })), {
-    tone: "error",
-    text: "Failed",
-  });
-  assert.deepEqual(
-    featureState(installation({ available: false, reason: "DEVICES_KVM_MISSING" })),
-    { tone: "idle", text: "Not available" },
-  );
-});
-
 test("a stopped device can start, be reset and be deleted", () => {
   assert.deepEqual(row(), {
     tone: "idle",
@@ -697,7 +679,7 @@ test("a device on an earlier system image says what that means", () => {
       },
     }),
   });
-  assert.match(behind.note, /only be reset once the installation above is up to date/);
+  assert.match(behind.note, /only be reset once the installation below is up to date/);
   assert.deepEqual(
     behind.actions.map(({ kind, disabled }) => [kind, disabled]),
     [

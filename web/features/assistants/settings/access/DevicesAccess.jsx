@@ -7,7 +7,6 @@ import ListRow, { unknownValue } from "../../../../components/ListRow.jsx";
 import ReferenceRow from "../../../../components/ReferenceRow.jsx";
 import { routePath } from "../../../../app/routes.js";
 import { useCrossLink } from "../../../../app/cross-link.js";
-import { commonCopy } from "../../../../lib/i18n/messages/common.js";
 import { devicesCopy } from "../../../../lib/i18n/messages/devices.js";
 import DeviceGrantFields from "../../../devices/DeviceGrantFields.jsx";
 import {
@@ -17,7 +16,7 @@ import {
   orderedDraft,
   passedDevices,
 } from "../../../devices/agent-device-access.js";
-import { subpage } from "../../../settings/settings-navigation.js";
+import { devicesRoute } from "../../../devices/routes.js";
 import "../../../devices/device-grants.css";
 
 /**
@@ -42,7 +41,7 @@ export default function DevicesAccess({
   const { access, error } = devices;
   const blocked = access ? agentAccessBlocked(access) : "";
   const passed = access && !blocked ? passedDevices(access) : [];
-  const page = crossLink(subpage("devices"));
+  const page = crossLink(devicesRoute());
   return (
     <section id="agent-access-devices" aria-labelledby={id}>
       <GroupLabel id={id} hint={copy.hint}>
@@ -94,7 +93,7 @@ export default function DevicesAccess({
           <ReferenceRow
             title={copy.manage}
             sub=""
-            linkLabel={commonCopy.settings}
+            linkLabel={devicesCopy.area}
             href={routePath(page)}
             onOpen={() => navigate(page)}
           />

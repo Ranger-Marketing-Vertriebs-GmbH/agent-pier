@@ -1,6 +1,6 @@
 // What the menu hints and the start page are made of, from their live topics: the
 // run counts, page 1 of three run statuses, the connection problems, the settings
-// summary and the agent runtime's update status. Pure: Node tests import it.
+// summary, the agent runtime's update status and the Android devices. Pure: Node tests import it.
 
 /** The run lists the start page's pipelines card shows, by source key. */
 export const MENU_HINT_RUN_TOPICS = Object.freeze({
@@ -48,7 +48,7 @@ export function startRunSources(parts) {
 
 /**
  * The sources from the useLiveTopic results `parts` ({counts, decisions, failed,
- * running, problems, summary, updates}; a part that is not followed is null). Null
+ * running, problems, summary, updates, devices}; a part that is not followed is null). Null
  * until every followed part has answered; a part that failed is null, never a zero.
  */
 export function menuHintSources(parts) {
@@ -68,5 +68,6 @@ export function menuHintSources(parts) {
     problems: data("problems"),
     summary: data("summary"),
     updates: data("updates"),
+    devices: data("devices"),
   };
 }

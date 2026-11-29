@@ -206,10 +206,10 @@ test("the Access tab assigns devices to an agent and saves them with the tab", a
   expect(state.updates).toEqual([]);
   await expect(saveBar(page)).toHaveCount(0);
   await expect(manage).toBeChecked();
-  // The devices themselves are managed in Settings.
+  // The devices themselves are managed on the Devices page.
   await expect(
     devices.getByRole("link", { name: /Manage Android devices/ }),
-  ).toHaveAttribute("href", /^\/settings\/devices/);
+  ).toHaveAttribute("href", /^\/devices\?returnTo=%2Fagents%2F/);
 
   // Taking a device away again is a change of the same draft.
   await devices.getByRole("button", { name: "Remove Tablet" }).click();

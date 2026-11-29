@@ -36,7 +36,7 @@ export async function fulfillDormantAssistantRequest(route) {
     await route.fulfill({ json: noViews });
     return true;
   }
-  // Settings › General shows the state of the Android devices installation (the
+  // The Devices page shows the state of the Android devices installation (the
   // live topic `devices.installation`): not installed in a fixture.
   if (path === "/api/devices/installation") {
     await route.fulfill({ json: installation() });

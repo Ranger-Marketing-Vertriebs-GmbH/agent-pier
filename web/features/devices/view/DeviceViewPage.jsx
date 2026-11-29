@@ -3,14 +3,14 @@ import ErrorMessage from "../../../components/ErrorMessage.jsx";
 import StatusChip from "../../../components/StatusChip.jsx";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
 import RouteLink from "../../assistants/RouteLink.jsx";
-import { SubpageFrame } from "../../settings/SettingsFrame.jsx";
+import DevicesFrame from "../DevicesFrame.jsx";
 import { codeText, userNames } from "../device-view.js";
 import useDevices from "../useDevices.js";
 import { DeviceKeys, DeviceText } from "./DeviceControls.jsx";
 import DeviceScreen from "./DeviceScreen.jsx";
 import DeviceTakeoverRequests from "./DeviceTakeoverRequests.jsx";
 import { leaseClock, leaseSeconds } from "./device-stream.js";
-import { deviceViewRoute, devicesRoute } from "./device-view-route.js";
+import { deviceViewRoute, devicesRoute } from "../routes.js";
 import useDeviceStream from "./useDeviceStream.js";
 import "../devices.css";
 import "./device-view.css";
@@ -55,7 +55,7 @@ function LeaseText({ sentence, seconds }) {
 }
 
 /**
- * The owner's live view of one device (/settings/devices/<id>), in the manner of the
+ * The owner's live view of one device (/devices/<id>), in the manner of the
  * agent browser's (AgentBrowserView.jsx): the screen as the device's video, or from
  * the stream's pictures where this page cannot decode video, the device's state in
  * words, and the takeover. While the owner holds the device, agents and sessions
@@ -67,7 +67,7 @@ function LeaseText({ sentence, seconds }) {
  * link) never takes over by itself: it brings the owner to the view, leaves the
  * address at once, and puts the focus on **Take over** as soon as that button is
  * there. Taking over is always the owner's own click. Opened from a session, an agent
- * chat or a split view (`returnTo` in `frame.route`, see device-view-route.js), the
+ * chat or a split view (`returnTo` in `frame.route`, see ../routes.js), the
  * back arrow returns there, else to the device list; `sessions` names a session.
  */
 export default function DeviceViewPage({ frame, deviceId, takeover = false, sessions }) {
@@ -115,7 +115,6 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
     setFailure("");
     devices.start(deviceId).catch((error) => setFailure(error.message));
   };
-  const back = () => go(devicesRoute());
   // What the connection has to say: a problem of its own (an alert), else its state.
   const linkAlert = Boolean(text.links[stream.error]);
   const linkText = text.links[stream.error] ?? text.links[stream.link] ?? "";
@@ -128,12 +127,7 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
         ? text.noPicture
         : (text[status] ?? text.statuses[status]);
   return (
-    <SubpageFrame
-      frame={frame}
-      title={name}
-      parent={{ label: copy.title, back }}
-      sessions={sessions}
-    >
+    <DevicesFrame frame={frame} title={name} view sessions={sessions}>
       <div className={`device-view${mine ? " controlling" : ""}`}>
         <div className="device-view-bar">
           <span role="status">
@@ -258,6 +252,6 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
           </p>
         )}
       </div>
-    </SubpageFrame>
+    </DevicesFrame>
   );
 }

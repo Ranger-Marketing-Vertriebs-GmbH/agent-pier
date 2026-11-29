@@ -50,6 +50,7 @@ const SessionWorkspace = lazy(() => import("../features/sessions/SessionWorkspac
 const PipelinePage = lazy(() => import("../features/pipelines/PipelinePage.jsx"));
 const ArtifactsPage = lazy(() => import("../features/artifacts/ArtifactsPage.jsx"));
 const CraftPage = lazy(() => import("../features/craft/CraftPage.jsx"));
+const DevicesArea = lazy(() => import("../features/devices/DevicesArea.jsx"));
 const FilesPage = lazy(() => import("../features/files/FilesPage.jsx"));
 const ControlRoom = lazy(() => import("../features/autopilot/ControlRoom.jsx"));
 const InboxPage = lazy(() => import("../features/inbox/InboxPage.jsx"));
@@ -411,6 +412,22 @@ function Application() {
                   }
                 >
                   <FilesPage route={route} navigate={navigate} />
+                </Suspense>
+              ) : view === "devices" ? (
+                <Suspense
+                  fallback={
+                    <p className="loading" role="status">
+                      {copy.workspaceLoading}
+                    </p>
+                  }
+                >
+                  <DevicesArea
+                    route={route}
+                    navigate={navigate}
+                    sessions={state.sessions}
+                    openNavigation={openNavigation}
+                    navigationOpen={mobileNav}
+                  />
                 </Suspense>
               ) : view === "settings" ? (
                 <Settings

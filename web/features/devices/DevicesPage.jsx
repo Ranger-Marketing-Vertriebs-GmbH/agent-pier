@@ -11,8 +11,8 @@ import { locale } from "../../lib/i18n/index.js";
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
 import useTabDraft from "../../lib/settings/useTabDraft.js";
 import useUnsavedChangesGuard from "../../lib/settings/useUnsavedChangesGuard.js";
-import { SubpageFrame } from "../settings/SettingsFrame.jsx";
-import { staysOn } from "../settings/settings-navigation.js";
+import { screenOf } from "../../app/route-screens.js";
+import DevicesFrame from "./DevicesFrame.jsx";
 import DeviceCreateDialog from "./DeviceCreateDialog.jsx";
 import DeviceInstallCard from "./DeviceInstallCard.jsx";
 import DeviceRows from "./DeviceRows.jsx";
@@ -21,13 +21,18 @@ import { createBlocked, readLimits } from "./device-view.js";
 import useDevices from "./useDevices.js";
 import "./devices.css";
 
-const stays = staysOn("devices");
+// For useUnsavedChangesGuard: navigations that keep the limits' draft on screen.
+const stays = (request) => {
+  const next = screenOf(request?.next);
+  return next?.view === "devices" && !next.deviceId;
+};
 const limitKeys = ["maxDevices", "maxRunning"];
 
 /**
- * Settings › General › Android devices (/settings/devices), owner only: the
- * installation of the emulator components, the devices with their lifecycle, and the
- * two limits. State follows the live topics (useDevices.js); only the limits are a
+ * Devices (menu › Devices, /devices), owner only: everything about Android devices.
+ * Without the emulator components it shows their installation; with them the devices
+ * with their lifecycle, the two limits, and the components' state with their update
+ * and removal. State follows the live topics (useDevices.js); only the limits are a
  * draft with a save bar, everything else acts at once behind its confirmation.
  */
 export default function DevicesPage({ frame }) {
@@ -54,15 +59,19 @@ export default function DevicesPage({ frame }) {
     },
   ];
   const save = () => draft.save(steps);
-  const sheet = useUnsavedChangesGuard({ draft, tab: copy.title, save, stays });
+  const sheet = useUnsavedChangesGuard({ draft, tab: copy.area, save, stays });
   const blocked = view ? createBlocked(view) : "";
   // ⌘K "New device" opens the dialog once the page knows that a device can be made.
   usePageAction(deviceCreateAction, () => setCreating(true), !!view && !blocked);
   const bytes = (value) => formatBytes(value, locale);
+  // Components are there (also outdated ones, or while they are removed).
+  const installed = !!status?.installed;
+  const installation = status && (
+    <DeviceInstallCard status={status} view={view} devices={devices} bytes={bytes} />
+  );
   return (
-    <SubpageFrame
+    <DevicesFrame
       frame={frame}
-      title={copy.title}
       bar={
         <SaveBar
           draft={draft}
@@ -76,15 +85,8 @@ export default function DevicesPage({ frame }) {
         <p className="devices-intro">{copy.intro}</p>
         {devices.loading && !status && !view && <p role="status">{copy.loading}</p>}
         <ErrorMessage error={!status || !view ? devices.error : ""} />
-        {status && (
-          <DeviceInstallCard
-            status={status}
-            view={view}
-            devices={devices}
-            bytes={bytes}
-          />
-        )}
-        {view && (
+        {!installed && installation}
+        {view && (installed || !status) && (
           <DeviceRows
             view={view}
             status={status}
@@ -95,7 +97,7 @@ export default function DevicesPage({ frame }) {
             navigate={frame.go}
           />
         )}
-        {view && (
+        {view && (installed || !status) && (
           <section aria-labelledby="devices-limits">
             <GroupLabel id="devices-limits">{copy.limits.group}</GroupLabel>
             <ListCard labelledBy="devices-limits">
@@ -123,11 +125,12 @@ export default function DevicesPage({ frame }) {
             <p className="field-description">{copy.limits.idle}</p>
           </section>
         )}
+        {installed && installation}
       </div>
       {creating && (
         <DeviceCreateDialog create={devices.create} close={() => setCreating(false)} />
       )}
       <UnsavedChangesSheet {...sheet} />
-    </SubpageFrame>
+    </DevicesFrame>
   );
 }

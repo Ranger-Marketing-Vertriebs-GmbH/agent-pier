@@ -3,7 +3,7 @@ import Icon from "../../../components/Icon.jsx";
 import { useAppNavigate, useCrossLink } from "../../../app/cross-link.js";
 import { routePath } from "../../../app/routes.js";
 import { isPlainClick } from "../../../components/link-click.js";
-import { deviceViewRoute } from "./device-view-route.js";
+import { deviceViewRoute } from "../routes.js";
 
 /**
  * The take-over link of a device in a chat (`agentpier:device-takeover/<device id>`,

@@ -23,6 +23,7 @@ import {
 import { codingRoutePath, readCodingRoute } from "../features/coding/routes.js";
 import { agentsHubQuery, readAgentsHubQuery } from "../features/assistants/hub-routes.js";
 import { craftRoutePath, readCraftRoute } from "../features/craft/routes.js";
+import { devicesRoutePath, readDevicesRoute } from "../features/devices/routes.js";
 import { canonicalRoute, movedRoute } from "./route-redirects.js";
 import { screenRoute } from "./route-screens.js";
 export { canonicalRoute } from "./route-redirects.js";
@@ -159,15 +160,17 @@ export function readRoute(location) {
   const settingsRoute = readSettingsRoute(pathname, location.search);
   if (settingsRoute)
     return settingsRoute.view === "settings"
-      ? canonicalRoute({
-          ...settingsRoute,
-          ...readReturnTo(location.search, returnPage(settingsRoute)),
-        })
+      ? canonicalRoute({ ...settingsRoute, ...readReturnTo(location.search) })
       : settingsRoute;
   const pipelineRoute = readPipelineRoute(pathname, location.search);
   if (pipelineRoute) return pipelineRoute;
   const craft = readCraftRoute(pathname);
   if (craft) return craft;
+  const devices = readDevicesRoute(pathname, location.search);
+  if (devices)
+    return devices.view === "devices"
+      ? { ...devices, ...readReturnTo(location.search, returnPage(devices)) }
+      : devices;
   const artifacts = /^\/artifacts(?:\/([^/]+))?$/.exec(pathname);
   if (artifacts && (!artifacts[1] || idPattern.test(artifacts[1])))
     return {
@@ -238,7 +241,8 @@ export function readRoute(location) {
 // page is opened from a session's artifact panel and returns only to sessions. Both
 // name the page that renders a route (`screenRoute`): the agents hub's Runtime tab
 // acts as the agent service settings. Coding honours `returnTo` on its Accounts and
-// AgentPier-als-MCP tabs. A device's live view (/settings/devices/<id>) is opened from
+// AgentPier-als-MCP tabs. The Devices area honours it on the list (linked from an
+// agent's Access tab) and on a device's live view (/devices/<id>), which is opened from
 // a session's or an agent's chat and from a split view, and returns to those as well.
 const returnOrigins = new Set([
   "agents",
@@ -254,6 +258,7 @@ const returnTargets = new Set([
   "connections",
   "coding",
   "artifacts",
+  "devices",
 ]);
 // The agents hub honours `returnTo` only on its Runtime tab (the former agent service
 // settings); the other tabs, the wizard and agent pages keep their own navigation.
@@ -266,7 +271,7 @@ const artifactReturnOrigins = new Set(["workspace"]);
 const deviceReturnOrigins = new Set([...returnOrigins, "workspace", "split"]);
 // The page of a route whose origins differ from the common ones.
 const returnPage = (route) =>
-  route.view === "settings" && route.deviceId ? "device" : route.view;
+  route.view === "devices" && route.deviceId ? "device" : route.view;
 const originsFor = (page) =>
   page === "artifacts"
     ? artifactReturnOrigins
@@ -427,6 +432,7 @@ function basePath(route) {
   if (route.view === "connections") return connectionsRoutePath(route);
   if (route.view === "coding") return codingRoutePath(route);
   if (route.view === "craft") return craftRoutePath(route);
+  if (route.view === "devices") return devicesRoutePath(route);
   return `/${route.view}`;
 }
 export function defaultSessionMode(session, mobile) {

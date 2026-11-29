@@ -535,7 +535,7 @@ export async function fixture(page, { account, session } = {}) {
     // Wide pages follow the split views; fixtures have none.
     if (path === "/api/views" && method === "GET")
       return route.fulfill({ json: noViews });
-    // Settings › General shows the state of the Android devices installation.
+    // The Devices page shows the state of the Android devices installation.
     if (path === "/api/devices/installation" && method === "GET")
       return route.fulfill({ json: installation() });
     // Session views, the new-session dialog and the search ask whether this host

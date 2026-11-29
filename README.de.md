@@ -111,7 +111,7 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   angemeldeten Besitzer ([Vorschauen](docs/previews.md), auf Englisch).
 - **Android-Geräte:** emulierte Android-Telefone auf dem Host (Googles Android
   Emulator, macOS mit Apple Silicon und Linux x64 mit KVM), mit einem Klick installiert
-  und unter **Einstellungen › Allgemein › Android-Geräte** angelegt, gestartet,
+  und unter **Geräte** im Menü angelegt, gestartet,
   zurückgesetzt und gelöscht, innerhalb der Limits, die du setzt. Coding-Sessions,
   denen du ein Gerät zuweist (in **Neue Session** oder in der Session unter
   **Android-Geräte**), und Agenten, denen du eines zuweist (in den Einstellungen des

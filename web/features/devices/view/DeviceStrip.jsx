@@ -7,7 +7,7 @@ import RouteLink from "../../assistants/RouteLink.jsx";
 import { devicesInUse } from "../device-view.js";
 import useAgentDevices from "../useAgentDevices.js";
 import useSessionDevices, { useAssignableDevices } from "../useSessionDevices.js";
-import { deviceViewRoute } from "./device-view-route.js";
+import { deviceViewRoute } from "../routes.js";
 import "../../previews/previews.css";
 
 // One row per device: its name, what it is doing here, and the way to its view. A

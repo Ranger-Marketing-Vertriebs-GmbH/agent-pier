@@ -76,7 +76,7 @@ request in `<data dir>/devices/settings.json`, and the next server start downloa
 pinned Android Emulator, platform tools and one system image from `dl.google.com`
 (about 2.3 GB, 6 GB unpacked) and the scrcpy server (734 KB, Apache License 2.0) from
 `github.com`, which redirects to `release-assets.githubusercontent.com`, resumably and
-with its progress under **Settings › General › Android devices**. The scrcpy server is
+with its progress under **Devices** in the menu. The scrcpy server is
 what a device's video view and typing beyond ASCII run on
 ([Android devices](devices.md#the-scrcpy-server)); a host that reaches Google but not
 GitHub gets devices without the two. The option counts as accepting Google's terms for its
@@ -87,7 +87,7 @@ are macOS on Apple silicon and Linux x64 with KVM (see
 [Linux](linux.md#optional-android-geräte)); on any other host the result reports
 `androidDevices.status` as `unavailable` with the reason, nothing is written and the
 installation goes on. Otherwise the status is `requested` or `installed`. Remove the
-components, and with them every device, under **Settings › General › Android devices**
+components, and with them every device, under **Devices** in the menu
 ([Android devices](devices.md)).
 
 After an interruption, run the same command again. A matching existing setup is
