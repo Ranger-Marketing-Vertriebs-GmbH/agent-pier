@@ -174,6 +174,7 @@ export const devicesCopy = {
     DEVICE_NOT_FOUND: "Dieses Gerät gibt es nicht mehr.",
     DEVICE_NAME_INVALID: "Gib einen Namen mit 1 bis 40 Zeichen ein.",
     DEVICE_NAME_TAKEN: "Ein anderes Gerät hat diesen Namen schon. Wähle einen anderen.",
+    DEVICE_BRIDGE_PHONE_ADDED: "Dieses Telefon ist schon als Gerät hinzugefügt.",
     DEVICE_LIMIT_TOTAL:
       "Das Limit der Geräte insgesamt ist erreicht. Lösche ein Gerät oder erhöhe das Limit.",
     DEVICE_LIMIT_RUNNING:

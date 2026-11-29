@@ -339,3 +339,137 @@ test("a write is atomic: a failure leaves the file and the store as they were", 
   store.add({ name: "Third", creator: owner, image });
   assert.equal(read().devices.length, 3);
 });
+
+// A phone a device bridge offers (device-bridges): a record without an image.
+const phone = {
+  name: "Pixel 8",
+  bridgeId: "b-000000000001",
+  identity: "37211FDJH00ABC",
+  model: "Pixel 8",
+};
+
+test("addPhone keeps a phone without an image and refuses a second record for the same bridge and identity", (t) => {
+  const { dataDir, read } = fixture(t);
+  const store = new DeviceStore({ dataDir, now: () => 1900 });
+  const record = store.addPhone(phone);
+  assert.match(record.id, /^d-[a-f0-9]{12}$/);
+  assert.deepEqual(record, {
+    id: record.id,
+    name: "Pixel 8",
+    source: "bridge",
+    kind: "phone",
+    platform: "android",
+    bridge: { id: "b-000000000001", identity: "37211FDJH00ABC" },
+    model: "Pixel 8",
+    creator: { kind: "owner", id: "owner", name: "" },
+    image: null,
+    provisioned: true,
+    createdAt: 1900,
+    lastUsedAt: null,
+    resetAt: null,
+  });
+  assert.equal(store.get(record.id).image, null);
+  assert.deepEqual(read().devices, [record]);
+  assert.deepEqual(store.phoneOf("b-000000000001", "37211FDJH00ABC"), record);
+  assert.equal(store.phoneOf("b-000000000001", "other"), null);
+  assert.equal(store.phoneOf("b-000000000002", "37211FDJH00ABC"), null);
+  assert.throws(() => store.addPhone({ ...phone, name: "Another name" }), {
+    code: "DEVICE_BRIDGE_PHONE_ADDED",
+    status: 409,
+  });
+  // The same phone on another bridge is another record.
+  store.addPhone({ ...phone, name: "Pixel 8 at work", bridgeId: "b-000000000002" });
+  assert.equal(store.list().length, 2);
+  for (const wrong of [
+    { bridgeId: "b-1" },
+    { bridgeId: "B-000000000001" },
+    { identity: "" },
+    { identity: "x".repeat(101) },
+    { identity: 7 },
+  ])
+    assert.throws(
+      () => store.addPhone({ ...phone, name: "Wrong", ...wrong }),
+      TypeError,
+      JSON.stringify(wrong),
+    );
+  assert.throws(() => store.addPhone({ ...phone, name: "" }), {
+    code: "DEVICE_NAME_INVALID",
+  });
+});
+
+test("a phone record survives a reload and is not counted as damaged", (t) => {
+  const { dataDir } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  const emulator = store.add({ name: "Emulator", creator: owner, image });
+  const record = store.addPhone(phone);
+  const logged = [];
+  const again = new DeviceStore({ dataDir, log: (line) => logged.push(line) });
+  assert.equal(again.damaged, false);
+  assert.deepEqual(logged, []);
+  assert.deepEqual(again.list(), [emulator, record]);
+  // An emulator record still needs its image, a phone record its bridge.
+  assert.equal(emulator.kind, undefined);
+});
+
+test("records of a bridge that are none count as damaged", (t) => {
+  const { dataDir, file } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  const record = store.addPhone(phone);
+  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+  const broken = [
+    { ...record, id: "d-000000000001", name: "No kind", kind: undefined },
+    { ...record, id: "d-000000000002", name: "No bridge", bridge: null },
+    {
+      ...record,
+      id: "d-000000000003",
+      name: "Bad bridge",
+      bridge: { id: "bridge", identity: "x" },
+    },
+    {
+      ...record,
+      id: "d-000000000004",
+      name: "No identity",
+      bridge: { id: "b-000000000001", identity: "" },
+    },
+  ];
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...stored, devices: [...stored.devices, ...broken] }),
+  );
+  const again = new DeviceStore({ dataDir, log: () => {} });
+  assert.deepEqual(again.list(), [record]);
+});
+
+test("removeBridge removes only that bridge's phones", (t) => {
+  const { dataDir } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  const emulator = store.add({ name: "Emulator", creator: owner, image });
+  const first = store.addPhone(phone);
+  const second = store.addPhone({ ...phone, name: "Pixel 7", identity: "OTHER" });
+  const elsewhere = store.addPhone({
+    ...phone,
+    name: "Elsewhere",
+    bridgeId: "b-000000000002",
+  });
+  assert.deepEqual(
+    store.removeBridge("b-000000000001").sort(),
+    [first.id, second.id].sort(),
+  );
+  assert.deepEqual(store.list(), [emulator, elsewhere]);
+  assert.deepEqual(new DeviceStore({ dataDir }).list(), [emulator, elsewhere]);
+  assert.deepEqual(store.removeBridge("b-000000000009"), []);
+});
+
+test("names stay unique across emulators and phones", (t) => {
+  const { dataDir } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  store.add({ name: "Pixel 8", creator: owner, image });
+  assert.throws(() => store.addPhone(phone), { code: "DEVICE_NAME_TAKEN", status: 409 });
+  const record = store.addPhone({ ...phone, name: "My phone" });
+  assert.throws(() => store.add({ name: "MY PHONE", creator: owner, image }), {
+    code: "DEVICE_NAME_TAKEN",
+  });
+  assert.throws(() => store.patch(record.id, { name: "pixel 8" }), {
+    code: "DEVICE_NAME_TAKEN",
+  });
+});

@@ -54,6 +54,7 @@ const sentences = (w) => ({
   DEVICE_NOT_RUNNING: `The device is not running. Start it with ${w.start}.`,
   DEVICE_NAME_INVALID: "A device name has 1 to 40 characters.",
   DEVICE_NAME_TAKEN: "Another device already has this name. Choose a different one.",
+  DEVICE_BRIDGE_PHONE_ADDED: `This phone is already a device. Call ${w.list} for the devices you may use.`,
   DEVICE_LIMIT_TOTAL:
     "The owner's limit of devices is reached. Delete a device of your own, or ask the owner.",
   DEVICE_LIMIT_RUNNING:
