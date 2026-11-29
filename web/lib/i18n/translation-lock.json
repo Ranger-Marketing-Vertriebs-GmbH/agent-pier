@@ -2991,6 +2991,7 @@
   "audit-actions:auditActionCopy.verbs.told": "de:e0e8254740ae en:1fcc08c77339",
   "audit-actions:auditActionCopy.verbs.unpaired": "de:828df347efba en:83c7b858da47",
   "audit-actions:auditActionCopy.verbs.unsubscribed": "de:792f1958a2f0 en:621e19700fdc",
+  "audit-actions:auditActionCopy.verbs.update-requested": "de:60cc4d08315c en:dcdb8b41c391",
   "audit-actions:auditActionCopy.verbs.updated": "de:1abf4a5e175e en:27eb5e51506c",
   "autopilot-actions:autopilotActionsCopy.allowMerge": "de:d478b294673f en:77034595e94f",
   "autopilot-actions:autopilotActionsCopy.brief": "de:b517d4029d9b en:ac40ae1e8d41",

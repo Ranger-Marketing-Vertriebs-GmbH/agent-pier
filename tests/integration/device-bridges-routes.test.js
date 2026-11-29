@@ -392,7 +392,7 @@ test("the owner asks an online bridge to update: 202 and the topic shows it upda
   assert.equal(message.manual, true);
   assert.equal(message.force, true);
   await live.next((frame) => bridgesOf(frame)?.[0]?.update?.state === "updating");
-  const [row] = audited(f, "device-bridge.updated");
+  const [row] = audited(f, "device-bridge.update-requested");
   assert.equal(row.resourceId, bridgeId);
   assert.equal(row.source, "user");
 });

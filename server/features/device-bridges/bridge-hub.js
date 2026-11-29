@@ -45,7 +45,8 @@ import {
  * The view's `update` is `{ state, hash, target, failedHash, problem, probation }`,
  * `state` one of
  * - `current`: the bridge runs the target (`probation`: its first minute);
- * - `updating`: asked to update, until its next hello;
+ * - `updating`: asked to update, until its next hello (or until the link ends
+ *   before the bridge confirmed the new version is in place);
  * - `outdated`: another hash, and it waits to be idle, or refused the update for a
  *   reason that may pass (`problem`, say a failed download; a phone in use or a
  *   version still on probation is offered again after `recheckMs`);
@@ -355,16 +356,22 @@ export class BridgeHub {
     if (!target) throw refused("DEVICE_BRIDGE_NOT_BUILT");
     if (!link.hello.hash) throw refused("DEVICE_BRIDGE_UPDATE_UNSUPPORTED");
     if (link.hello.hash === target) throw refused("DEVICE_BRIDGE_UP_TO_DATE");
+    const view = () => this.view().find((bridge) => bridge.id === bridgeId);
+    // Already under way on this link: asking again would only make it refuse as busy.
+    const pending = this.#offers.get(bridgeId);
+    if (pending?.link === link && pending.hash === target && !pending.problem)
+      return view();
     if (link.hello.update.failedHash === target && !force)
       throw refused("DEVICE_BRIDGE_UPDATE_FAILED");
     this.#send(link, target, { manual: true, ...(force && { force: true }) });
-    return this.view().find((bridge) => bridge.id === bridgeId);
+    return view();
   }
 
   // Sends the update request for `target` on `link` and notes its answer.
   #send(link, target, extra = {}) {
     link.offered.add(target);
-    const offer = { hash: target, problem: null };
+    // `accepted`: the bridge answered that the new version is in place.
+    const offer = { hash: target, problem: null, accepted: false, link };
     this.#offers.set(link.id, offer);
     this.log(
       `Device bridge ${link.id}: asked to update to ${target.slice(0, 12)}` +
@@ -376,7 +383,9 @@ export class BridgeHub {
         { timeoutMs: this.updateTimeoutMs },
       )
       .then(
-        () => {},
+        () => {
+          offer.accepted = true;
+        },
         (error) => {
           // A link that ended meanwhile may have swapped and restarted: its next
           // hello tells.
@@ -486,6 +495,10 @@ export class BridgeHub {
     link.mux.close(offline(OFFLINE_REASONS[link.reason]));
     const current = this.#links.get(link.id) === link;
     if (current) this.#links.delete(link.id);
+    // An update this link never confirmed is not under way any more.
+    const offer = this.#offers.get(link.id);
+    if (offer?.link === link && !offer.accepted && !offer.problem)
+      this.#offers.delete(link.id);
     if (link.hello) {
       // The last contact is written now, whatever the once-a-minute rule says.
       this.#seen(link, { force: true });

@@ -90,5 +90,6 @@ export const auditActionCopy = {
     paired: "gekoppelt",
     replaced: "neu gekoppelt",
     unpaired: "entkoppelt",
+    "update-requested": "zum Aktualisieren aufgefordert",
   },
 };
