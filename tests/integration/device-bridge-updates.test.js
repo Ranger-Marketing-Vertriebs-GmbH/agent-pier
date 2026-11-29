@@ -297,3 +297,19 @@ test("the owner's request is refused offline, up to date, for a failed hash and 
   await f.greeted({ hash: undefined });
   refused("DEVICE_BRIDGE_UPDATE_UNSUPPORTED");
 });
+
+test("an update refused while a phone is in use or on probation is offered again later", async (t) => {
+  for (const code of ["DEVICE_BRIDGE_UPDATE_IN_USE", "DEVICE_BRIDGE_UPDATE_PROBATION"]) {
+    const f = await fixture(t);
+    let refusals = 1;
+    const client = await f.greeted({}, () =>
+      refusals-- > 0 ? { t: "failed", code } : { t: "answer" },
+    );
+    await until(() => f.update().problem === code, 3000);
+    assert.equal(f.update().state, "outdated");
+    await f.clock.advance(60_000);
+    await until(() => client.updates().length === 2, 3000);
+    await f.settle();
+    assert.equal(f.update().state, "updating");
+  }
+});

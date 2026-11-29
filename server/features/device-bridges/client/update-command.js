@@ -38,6 +38,8 @@ const REFUSALS = {
     "The bridge is not connected to AgentPier right now. Try again once it is.",
   DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
     "This version failed here before and was rolled back. Run the command again with --force to try it anyway.",
+  DEVICE_BRIDGE_UPDATE_PROBATION:
+    "The last update is still on trial. Try again in a minute, or with --force to replace it now.",
   DEVICE_BRIDGE_UPDATE_HASH_MISMATCH:
     "The download did not match the version AgentPier named. Nothing was changed.",
   DEVICE_BRIDGE_UPDATE_TOO_LARGE: "The download was too large. Nothing was changed.",

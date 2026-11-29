@@ -298,3 +298,29 @@ test("a stop during the wait between restarts ends the launcher at once", async 
   });
   assert.deepEqual([code, runs], [0, 1]);
 });
+
+test("a probation older than ten minutes is kept, not rolled back by a later crash", async (t) => {
+  const f = install(t);
+  fs.writeFileSync(`${f.bundle}.old`, "old");
+  const hash = f.write(f.bundle, "new");
+  const probation = { state: "probation", hash, previous: "c".repeat(64), since: 0 };
+  fs.writeFileSync(f.update, JSON.stringify(probation));
+  // It ran eleven minutes (never connected, say), then crashed.
+  const run = supervised([1, 0], {
+    bundle: f.bundle,
+    update: f.update,
+    duration: () => 11 * 60_000,
+  });
+  assert.equal(await run.done, 0);
+  assert.equal(fs.readFileSync(f.bundle, "utf8"), "new");
+  assert.deepEqual(f.readUpdate(), { state: "ok", hash });
+  // A young one still rolls back.
+  fs.writeFileSync(f.update, JSON.stringify({ ...probation, since: 0 }));
+  const young = supervised([1, 0], {
+    bundle: f.bundle,
+    update: f.update,
+    duration: () => 60_000,
+  });
+  assert.equal(await young.done, 0);
+  assert.deepEqual(f.readUpdate(), { state: "failed", failed: hash });
+});

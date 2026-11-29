@@ -47,7 +47,8 @@ import {
  * - `current`: the bridge runs the target (`probation`: its first minute);
  * - `updating`: asked to update, until its next hello;
  * - `outdated`: another hash, and it waits to be idle, or refused the update for a
- *   reason that may pass (`problem`, say a failed download);
+ *   reason that may pass (`problem`, say a failed download; a phone in use or a
+ *   version still on probation is offered again after `recheckMs`);
  * - `failed`: the target is the hash that failed on it and was rolled back;
  * - `manual`: auto-update is off on that computer;
  * or null when nothing can be compared (no build, or a development build).
@@ -56,6 +57,11 @@ import {
  * that said hello (`connection`) and its end (`null`).
  */
 export const BUNDLE_PATH = `/bridge/${BRIDGE_BUNDLE}`;
+// Refusals that pass by themselves: the offer is made again after `recheckMs`.
+const PASSING = new Set([
+  "DEVICE_BRIDGE_UPDATE_IN_USE",
+  "DEVICE_BRIDGE_UPDATE_PROBATION",
+]);
 const REFUSED_STATES = {
   DEVICE_BRIDGE_UPDATE_OFF: "manual",
   DEVICE_BRIDGE_UPDATE_FAILED_BEFORE: "failed",
@@ -377,6 +383,10 @@ export class BridgeHub {
           if (link.ended || this.#offers.get(link.id) !== offer) return;
           offer.problem = code(error?.code) ?? "DEVICE_BRIDGE_UPDATE_REFUSED";
           this.log(`Device bridge ${link.id}: refused the update (${offer.problem})`);
+          if (PASSING.has(offer.problem) && !extra.manual) {
+            link.offered.delete(target);
+            this.#later(this.now() + this.recheckMs);
+          }
           this.changed();
         },
       );
