@@ -277,6 +277,7 @@ function dial(options) {
           bridgeId: message.bridgeId,
           // The version this process runs, for the `update` command.
           ...(typeof said.hash === "string" && { hash: said.hash }),
+          ...(typeof said.node === "string" && { node: said.node }),
         });
       } catch (error) {
         log(`Could not write the bridge state (${why(error)}).`);

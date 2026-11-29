@@ -4,6 +4,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
+import { fakeNodeDist } from "../helpers/fake-node-dist.js";
 import { buildDeviceBridge } from "../helpers/device-bridge-build.js";
 import { until } from "../helpers/live-hub-subscriber.js";
 import {
@@ -18,7 +19,9 @@ import { readConfig } from "../../server/features/device-bridges/client/bridge-h
 // launcher and bundle as processes, the link, and the unpair from AgentPier. The
 // computer's home is a temp folder (AGENTPIER_DEVICE_BRIDGE_HOME), which has no
 // autostart, so nothing reaches launchd, systemd or the real ~/.config, and the
-// pairing command runs exactly as the owner copies it.
+// pairing command runs exactly as the owner copies it. The computer has no Node on
+// its PATH: install.sh brings the pinned one, from a local stand-in for nodejs.org.
+const PINNED = "26.12.1";
 
 // Pairs with `command`, starts the bridge and checks what AgentPier sees, then
 // unpairs from AgentPier and expects the bridge to stop for good.
@@ -40,13 +43,21 @@ async function pairConnectUnpair(t, f, place, command, url) {
   assert.equal(origin, url);
   assert.equal(hello.url, url);
   assert.equal(hello.os, process.platform);
-  assert.equal(hello.node, process.versions.node);
+  // The bridge runs on the Node install.sh brought, and says so.
+  assert.equal(hello.node, PINNED);
+  assert.equal(hello.privateNode, true);
+  // On the pinned Node and the served bundle, AgentPier has nothing to update.
+  const view = f.application.deviceBridges.hub
+    .view()
+    .find((b) => b.id === config.bridgeId);
+  assert.equal(view.update.state, "current");
+  assert.equal(view.update.nodeTarget, PINNED);
   assert.equal(hello.autoUpdate, true);
   assert.equal(hello.hash, served);
   // A second start of the same home sees the running bridge (by its command line).
   // The bundle itself, not the launcher, which would retry the refusal.
   const bundle = path.join(place.home.install, "agentpier-device-bridge.mjs");
-  const second = await run(t, process.execPath, [bundle, "start"], place.env).done;
+  const second = await run(t, place.home.node, [bundle, "start"], place.env).done;
   assert.equal(second.code, 76, second.stdout + second.stderr);
   assert.match(second.stderr, /The bridge already runs \(process \d+\)/);
   const status = await run(t, place.home.bin, ["status", "--json"], place.env).done;
@@ -78,7 +89,8 @@ async function pairConnectUnpair(t, f, place, command, url) {
 
 test("the pairing command installs, pairs and connects the built client, and an unpair in AgentPier stops it", async (t) => {
   const distDir = await buildDeviceBridge();
-  const f = await applicationFixture(t, { deviceBridges: { distDir } });
+  const node = (await fakeNodeDist(t)).add(PINNED);
+  const f = await applicationFixture(t, { deviceBridges: { distDir, node } });
   const place = bridgeComputer(t);
   const pairing = await pairingCommand(f);
   assert.equal(
@@ -87,7 +99,7 @@ test("the pairing command installs, pairs and connects the built client, and an 
   );
   await pairConnectUnpair(t, f, place, pairing.command, f.url);
   const installed = fs.readdirSync(place.home.install).sort();
-  assert.deepEqual(installed, ["agentpier-device-bridge.mjs", "launcher.mjs"]);
+  assert.deepEqual(installed, ["agentpier-device-bridge.mjs", "launcher.mjs", "node"]);
 });
 
 test("in plain-HTTP network mode the client pairs and connects over the LAN address with consent", async (t) => {
@@ -99,8 +111,9 @@ test("in plain-HTTP network mode the client pairs and connects over the LAN addr
     return;
   }
   const distDir = await buildDeviceBridge();
+  const node = (await fakeNodeDist(t)).add(PINNED);
   const f = await applicationFixture(t, {
-    deviceBridges: { distDir },
+    deviceBridges: { distDir, node },
     network: { enabled: true, bind: "0.0.0.0", hosts: [host] },
   });
   const url = `http://${host}:${new URL(f.url).port}`;

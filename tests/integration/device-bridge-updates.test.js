@@ -11,6 +11,7 @@ import {
   BUNDLE_PATH,
 } from "../../server/features/device-bridges/bridge-hub.js";
 import { tokenHash } from "../../server/features/device-bridges/bridge-pairing.js";
+import { bridgeNodePin } from "../../server/features/device-bridges/bridge-node.js";
 import { attachBridgeWebSocket } from "../../server/http/bridge-websocket.js";
 import { manualTimers } from "../helpers/manual-timers.js";
 import { until } from "../helpers/live-hub-subscriber.js";
@@ -29,7 +30,7 @@ async function fixture(t, { idle = () => -Infinity } = {}) {
   const store = new BridgeStore({ dataDir });
   const bridge = store.create({ name: "One", tokenHash: tokenHash(secret), origin: "" });
   const clock = manualTimers();
-  const state = { target: B, idle, origins: [] };
+  const state = { target: B, idle, origins: [], node: null };
   let changes = 0;
   const hub = new BridgeHub({
     store,
@@ -41,6 +42,7 @@ async function fixture(t, { idle = () => -Infinity } = {}) {
       return state.target;
     },
     idle: (id) => state.idle(id, clock.now()),
+    node: () => state.node,
     log: () => {},
   });
   const config = { port: 0, network: { enabled: false }, networkHosts: new Set() };
@@ -128,6 +130,9 @@ test("an idle bridge on another hash is asked to update after its welcome, again
     failedHash: null,
     problem: null,
     probation: false,
+    node: null,
+    nodeTarget: null,
+    failedNode: null,
   });
   // Asked once per target and link, whatever changes follow.
   f.hub.offerUpdates();
@@ -339,4 +344,125 @@ test("the owner's request while the same update is under way changes nothing", a
   assert.deepEqual(again.update, first.update);
   await f.settle();
   assert.equal(client.updates().length, 1);
+});
+
+// The bridge's own Node (bridge-node.js): pinned at 26.12.1 with made-up sums.
+const pin = (version) =>
+  bridgeNodePin({
+    version,
+    baseUrl: "https://nodejs.org/dist",
+    checksums: {
+      "darwin-arm64": "1".repeat(64),
+      "darwin-x64": "2".repeat(64),
+      "linux-arm64": "3".repeat(64),
+      "linux-x64": "4".repeat(64),
+    },
+  });
+const ownNode = { privateNode: true, os: "linux", arch: "arm64", node: "26.12.0" };
+
+test("a bridge with its own Node on another version is asked for the pinned Node, with its system's archive", async (t) => {
+  const f = await fixture(t);
+  f.state.node = pin("26.12.1");
+  f.state.target = A;
+  const client = await f.greeted(ownNode);
+  await until(() => client.updates().length === 1, 3000);
+  const [asked] = client.updates();
+  assert.equal(asked.hash, A);
+  assert.deepEqual(asked.node, {
+    version: "26.12.1",
+    url: "https://nodejs.org/dist/v26.12.1/node-v26.12.1-linux-arm64.tar.gz",
+    sha256: "3".repeat(64),
+  });
+  await f.settle();
+  assert.equal(f.update().state, "updating");
+  assert.equal(f.update().nodeTarget, "26.12.1");
+  f.hub.offerUpdates();
+  await f.settle();
+  assert.equal(client.updates().length, 1, "asked once per target and Node");
+  client.ws.close();
+  await client.closed;
+  // Back on the pinned Node, with the same bundle: current.
+  const next = await f.greeted({ ...ownNode, node: "26.12.1" });
+  await f.settle();
+  assert.equal(next.updates().length, 0);
+  assert.equal(f.update().state, "current");
+});
+
+test("a bridge without its own Node is never asked for Node, and a system without a pinned archive neither", async (t) => {
+  const f = await fixture(t);
+  f.state.node = pin("26.12.1");
+  f.state.target = A;
+  const plain = await f.greeted({ ...ownNode, privateNode: false });
+  await f.settle();
+  assert.equal(plain.updates().length, 0);
+  assert.equal(f.update().state, "current");
+  assert.equal(f.update().nodeTarget, null);
+  plain.ws.close();
+  await plain.closed;
+  const other = await f.greeted({ ...ownNode, arch: "riscv64" });
+  await f.settle();
+  assert.equal(other.updates().length, 0);
+  assert.equal(f.update().state, "current");
+  // A bundle update to such a bridge carries no Node.
+  other.ws.close();
+  await other.closed;
+  f.state.target = B;
+  const bundleOnly = await f.greeted({ ...ownNode, privateNode: false });
+  await until(() => bundleOnly.updates().length === 1, 3000);
+  assert.equal(bundleOnly.updates()[0].node, undefined);
+});
+
+test("a Node version that failed is shown failed and not offered again, while a new bundle still is", async (t) => {
+  const f = await fixture(t);
+  f.state.node = pin("26.12.1");
+  f.state.target = A;
+  const failed = { ...ownNode, update: { state: "failed", failedNode: "26.12.1" } };
+  const client = await f.greeted(failed);
+  await f.settle();
+  assert.equal(client.updates().length, 0);
+  assert.equal(f.update().state, "failed");
+  assert.equal(f.update().failedNode, "26.12.1");
+  // The owner may force it.
+  assert.throws(() => f.hub.requestUpdate(f.bridge.id), {
+    code: "DEVICE_BRIDGE_UPDATE_FAILED",
+  });
+  f.hub.requestUpdate(f.bridge.id, { force: true });
+  await until(() => client.updates().length === 1, 3000);
+  assert.equal(client.updates()[0].force, true);
+  assert.equal(client.updates()[0].node.version, "26.12.1");
+  client.ws.close();
+  await client.closed;
+  // A new bundle is offered, with the Node the request names; the bridge skips a
+  // Node that failed there (client/bridge-updater.js).
+  f.state.target = B;
+  const again = await f.greeted(failed);
+  await until(() => again.updates().length === 1, 3000);
+  assert.equal(again.updates()[0].hash, B);
+  // A pin of another version is offered at once.
+  again.ws.close();
+  await again.closed;
+  f.state.node = pin("26.13.0");
+  f.state.target = A;
+  const newer = await f.greeted(failed);
+  await until(() => newer.updates().length === 1, 3000);
+  assert.equal(newer.updates()[0].node.version, "26.13.0");
+});
+
+test("the owner's request with only the Node differing is sent, and up to date once both match", async (t) => {
+  const f = await fixture(t, { idle: () => null });
+  f.state.node = pin("26.12.1");
+  f.state.target = A;
+  const client = await f.greeted({ ...ownNode, autoUpdate: false });
+  await f.settle();
+  assert.equal(f.update().state, "manual");
+  f.hub.requestUpdate(f.bridge.id);
+  await until(() => client.updates().length === 1, 3000);
+  assert.equal(client.updates()[0].manual, true);
+  assert.equal(client.updates()[0].node.version, "26.12.1");
+  client.ws.close();
+  await client.closed;
+  await f.greeted({ ...ownNode, node: "26.12.1" });
+  assert.throws(() => f.hub.requestUpdate(f.bridge.id), {
+    code: "DEVICE_BRIDGE_UP_TO_DATE",
+  });
 });

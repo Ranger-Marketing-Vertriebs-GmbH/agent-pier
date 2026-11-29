@@ -174,6 +174,10 @@ test("a hello is welcomed and the bridge is listed online with what it said", as
       failedHash: null,
       problem: null,
       probation: false,
+      node: "24.22.1",
+      // A bridge on a Node not its own is never asked to update Node.
+      nodeTarget: null,
+      failedNode: null,
     },
     // No phone found yet.
     found: [],

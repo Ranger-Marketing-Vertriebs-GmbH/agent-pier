@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { servedHash } from "./bridge-api.js";
+import { servedHash, servedNode } from "./bridge-api.js";
 import {
   BRIDGE_COMMAND,
   BUNDLE_FILE,
@@ -10,6 +10,7 @@ import {
   writeJson,
 } from "./bridge-home.js";
 import { applyUpdate } from "./bridge-updater.js";
+import { hasOwnNode } from "./bridge-node.js";
 
 /*
  * `agentpier-device-bridge update [--check] [--now] [--force]`: the owner updates
@@ -17,8 +18,9 @@ import { applyUpdate } from "./bridge-updater.js";
  * (bridge-updater.js: the same fetch, checks, swap, probation and rollback).
  *
  * - It asks AgentPier which version it serves this computer (a HEAD of the bundle,
- *   X-AgentPier-Bridge-Hash). `--check` only says whether that is another one.
- * - A hash that failed here and was rolled back is refused unless `--force`.
+ *   X-AgentPier-Bridge-Hash) and, for a bridge with its own Node, which Node it
+ *   pins (`/bridge/node.json`). `--check` only says whether either is another one.
+ * - A hash or Node that failed here and was rolled back is refused unless `--force`.
  * - While the bridge runs for this home (the pid in state.json, checked with `ps`
  *   to be a `start` of this bundle), the running bridge does the update: the
  *   command writes update-request.json and sends it SIGUSR2; the bridge answers in
@@ -68,20 +70,30 @@ export async function updateCommand(c, flags, { running, paired }) {
     return 1;
   }
   const { hash } = served;
-  // What runs counts: a running bridge says its version in state.json; the file
-  // here may differ from it.
+  // What runs counts: a running bridge says its version and Node in state.json; the
+  // files here may differ from them.
   const pid = runningBridge(c);
-  const said = pid ? readJson(c.home.state)?.hash : null;
+  const told = pid ? readJson(c.home.state) : null;
   const current =
-    typeof said === "string" && /^[0-9a-f]{64}$/.test(said) ? said : running;
-  if (hash === current) {
+    typeof told?.hash === "string" && /^[0-9a-f]{64}$/.test(told.hash)
+      ? told.hash
+      : running;
+  const runningNode = typeof told?.node === "string" ? told.node : process.versions.node;
+  const node = await nodeOffer(c, runningNode);
+  if (hash === current && !node) {
     c.out(`Up to date (${short(current)}).\n`);
     return 0;
   }
   const state = readJson(c.home.update);
-  const failed = state?.state === "failed" && state.failed === hash;
+  const failed =
+    state?.state === "failed" &&
+    (hash === current || state.failed === hash) &&
+    (!node || state.failedNode === node.version);
   if (flags.check) {
-    c.out(`Update available: ${short(hash)} (this computer runs ${short(current)}).\n`);
+    if (hash !== current)
+      c.out(`Update available: ${short(hash)} (this computer runs ${short(current)}).\n`);
+    if (node)
+      c.out(`Node.js ${node.version} available (this computer runs ${runningNode}).\n`);
     if (failed) c.out(`${REFUSALS.DEVICE_BRIDGE_UPDATE_FAILED_BEFORE}\n`);
     return 0;
   }
@@ -89,7 +101,13 @@ export async function updateCommand(c, flags, { running, paired }) {
     c.err(`${REFUSALS.DEVICE_BRIDGE_UPDATE_FAILED_BEFORE}\n`);
     return 1;
   }
-  if (pid) return askRunning(c, pid, { hash, now: !!flags.now, force: !!flags.force });
+  if (pid)
+    return askRunning(c, pid, {
+      hash,
+      ...(node && { node }),
+      now: !!flags.now,
+      force: !!flags.force,
+    });
   let outcome;
   try {
     outcome = await applyUpdate({
@@ -101,6 +119,7 @@ export async function updateCommand(c, flags, { running, paired }) {
       running,
       manual: true,
       force: !!flags.force,
+      node,
       fetch: c.fetch,
     });
   } catch (error) {
@@ -110,7 +129,7 @@ export async function updateCommand(c, flags, { running, paired }) {
   const done =
     outcome === "restart"
       ? `Version ${short(hash)} is installed already`
-      : `Updated to ${short(hash)}`;
+      : `Updated to ${short(hash)}${node ? ` with Node.js ${node.version}` : ""}`;
   if (c.autostart.status() === "on") {
     try {
       await c.autostart.restart();
@@ -120,6 +139,16 @@ export async function updateCommand(c, flags, { running, paired }) {
   }
   c.out(`${done}. Start the bridge with: ${BRIDGE_COMMAND} start\n`);
   return 0;
+}
+
+// The pinned Node for this computer when the bridge has its own and runs another
+// version (`{ version, url, sha256 }`), or null.
+async function nodeOffer(c, runningNode) {
+  if (!hasOwnNode(c.home)) return null;
+  const pin = await servedNode(c.fetch, readConfig(c.home).url);
+  const archive = pin?.archives?.[`${c.platform}-${c.arch ?? process.arch}`];
+  if (!archive || pin.version === runningNode) return null;
+  return { version: pin.version, url: archive.url, sha256: archive.sha256 };
 }
 
 /**
@@ -171,7 +200,10 @@ async function askRunning(c, pid, request) {
     const answer = readJson(c.home.updateRequest);
     if (answer?.id === id && answer.result) {
       if (answer.result.ok) {
-        c.out(`Updated to ${short(request.hash)}; the bridge restarts on it.\n`);
+        const withNode = request.node ? ` with Node.js ${request.node.version}` : "";
+        c.out(
+          `Updated to ${short(request.hash)}${withNode}; the bridge restarts on it.\n`,
+        );
         return 0;
       }
       c.err(`${refusal(answer.result.code)}\n`);
@@ -210,6 +242,7 @@ export function serveUpdateRequests({ home, listen, link, update, log }) {
         {
           hash: request.hash,
           url: BUNDLE_ROUTE,
+          ...(request.node && { node: request.node }),
           manual: true,
           force: request.force === true,
         },
