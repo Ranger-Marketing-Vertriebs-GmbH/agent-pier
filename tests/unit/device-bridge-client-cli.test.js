@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -451,4 +452,87 @@ test("autostart on|off and restart use autostart, and on needs a pairing", async
   assert.equal((await c.run(["autostart", "restart"])).code, 0);
   assert.deepEqual(c.autostartCalls, ["on", ["off", { stop: true }]]);
   assert.equal((await c.run(["autostart"])).code, 2);
+});
+
+test("pair in a separate home leaves autostart alone and says so", async (t) => {
+  const c = cli(t, { answers: claimed() });
+  const calls = [];
+  // The real autostart with a recording `run`: a separate home must call nothing.
+  const r = await c.runWith(["pair", "ABCDEFGH", "--url", "https://ap.example"], {
+    autostart: undefined,
+    run: async (command, args) => calls.push([command, args]),
+  });
+  assert.equal(r.code, 0, r.err);
+  assert.match(
+    r.out,
+    /own home \(AGENTPIER_DEVICE_BRIDGE_HOME\), so it has no autostart/,
+  );
+  assert.match(r.out, /agentpier-device-bridge start/);
+  const on = await c.runWith(["autostart", "on"], {
+    autostart: undefined,
+    run: async (command, args) => calls.push([command, args]),
+  });
+  assert.equal(on.code, 1);
+  assert.match(on.err, /own home/);
+  assert.deepEqual(calls, []);
+});
+
+const PAIRED = {
+  url: "https://ap.example",
+  token: TOKEN,
+  bridgeId: "b-0000000000a1",
+  name: "Mac",
+};
+
+test("start refuses while another live process of this home runs the bridge", async (t) => {
+  const c = cli(t);
+  writeConfig(c.home, PAIRED);
+  // The parent of this test process stands in for a running bridge.
+  fs.writeFileSync(c.home.state, JSON.stringify({ online: true, pid: process.ppid }));
+  let linked = 0;
+  const r = await c.runWith(["start"], { runLink: async () => (linked++, "stopped") });
+  assert.equal(r.code, 1);
+  assert.match(r.err, new RegExp(`already runs \\(process ${process.ppid}\\)`));
+  assert.equal(linked, 0);
+  // A dead one, or none named, does not hold a start back.
+  fs.writeFileSync(c.home.state, JSON.stringify({ online: false, pid: 2 ** 22 + 17 }));
+  assert.equal((await c.runWith(["start"], { runLink: async () => "stopped" })).code, 0);
+  fs.writeFileSync(c.home.state, JSON.stringify({ online: false }));
+  assert.equal((await c.runWith(["start"], { runLink: async () => "stopped" })).code, 0);
+});
+
+test("start hashes its own file once, and says updated with 75", async (t) => {
+  const c = cli(t);
+  writeConfig(c.home, PAIRED);
+  const self = path.join(path.dirname(c.home.config), "bundle.mjs");
+  fs.writeFileSync(self, "one");
+  const hashes = [];
+  const r = await c.runWith(["start"], {
+    self,
+    bakedUrl: "https://ap.example",
+    runLink: async ({ hello, config }) => {
+      hashes.push(hello(config).hash);
+      fs.writeFileSync(self, "two");
+      hashes.push(hello(config).hash);
+      return "updated";
+    },
+  });
+  assert.equal(r.code, 75);
+  assert.equal(hashes[0], createHash("sha256").update("one").digest("hex"));
+  assert.equal(hashes[1], hashes[0]);
+});
+
+test("a failed restart of the autostarted bridge is said plainly", async (t) => {
+  const c = cli(t);
+  const r = await c.runWith(["autostart", "restart"], {
+    autostart: {
+      status: () => "on",
+      restart: async () => {
+        throw Object.assign(new Error("kickstart failed"), { code: 5 });
+      },
+    },
+  });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /Could not restart the autostarted bridge \(5\)/);
+  assert.doesNotMatch(r.err, /at .*\.js/);
 });

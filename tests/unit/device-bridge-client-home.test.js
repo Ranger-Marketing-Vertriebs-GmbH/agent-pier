@@ -8,6 +8,9 @@ import {
   checkUrl,
   readConfig,
   readState,
+  clearState,
+  rotateLog,
+  runningCopy,
   writeConfig,
   writeState,
 } from "../../server/features/device-bridges/client/bridge-home.js";
@@ -138,4 +141,30 @@ test("checkUrl accepts https, loopback http, and other http only with consent", 
     "",
   ])
     assert.throws(() => checkUrl(url), { code: "URL_INVALID" }, url);
+});
+
+test("a state naming another live process is a running copy; a cleared one is none", (t) => {
+  const home = tempHome(t);
+  assert.equal(runningCopy(home), null);
+  writeState(home, { online: false });
+  assert.equal(runningCopy(home), null, "this process is not another copy");
+  fs.writeFileSync(home.state, JSON.stringify({ online: true, pid: process.ppid }));
+  assert.equal(runningCopy(home), process.ppid);
+  clearState(home);
+  assert.equal(runningCopy(home), null);
+  assert.deepEqual(JSON.parse(fs.readFileSync(home.state, "utf8")), { online: false });
+});
+
+test("a log over the limit becomes .1 at a start", (t) => {
+  const home = tempHome(t);
+  fs.mkdirSync(path.dirname(home.log), { recursive: true });
+  fs.writeFileSync(home.log, "x".repeat(20));
+  rotateLog(home, 50);
+  assert.equal(fs.readFileSync(home.log, "utf8").length, 20, "small logs stay");
+  fs.appendFileSync(home.log, "y".repeat(40));
+  rotateLog(home, 50);
+  assert.equal(fs.existsSync(home.log), false);
+  assert.equal(fs.readFileSync(`${home.log}.1`, "utf8").length, 60);
+  rotateLog(home, 50);
+  rotateLog({ ...home, log: null });
 });

@@ -14,6 +14,8 @@ import {
   readConfig,
   readJson,
   readState,
+  rotateLog,
+  runningCopy,
   writeConfig,
 } from "./bridge-home.js";
 
@@ -104,7 +106,7 @@ function context(deps) {
     timers: deps.timers ?? globalThis,
     bakedUrl: deps.bakedUrl ?? BAKED_URL,
     hostname: deps.hostname ?? os.hostname,
-    autostart: deps.autostart ?? autostart({ platform, home, env, run: deps.run }),
+    autostart: deps.autostart ?? autostart({ platform, home, run: deps.run }),
     out: (text) => stdout.write(text),
     err: (text) => stderr.write(text),
     ask: deps.ask ?? ((question) => askTerminal(question, stdin, stderr)),
@@ -234,7 +236,11 @@ async function pair(c, positionals, flags) {
 /** Turns autostart on and waits up to `waitOnlineMs` (15 s) for the link. */
 async function startByItself(c, bridgeId) {
   if (c.autostart.status() === "unsupported") {
-    c.out(`Autostart is not available here. Start it with: ${BRIDGE_COMMAND} start\n`);
+    c.out(
+      c.home.overridden
+        ? `This bridge has its own home (AGENTPIER_DEVICE_BRIDGE_HOME), so it has no autostart. Start it with: ${BRIDGE_COMMAND} start\n`
+        : `Autostart is not available here. Start it with: ${BRIDGE_COMMAND} start\n`,
+    );
     return EXIT.ok;
   }
   try {
@@ -264,10 +270,10 @@ async function startByItself(c, bridgeId) {
 }
 
 /** What the hello says besides the protocol (bridge-link.js). */
-function helloFields(c, config) {
+function helloFields(c, config, hash) {
   const update = readJson(c.home.update);
   return {
-    hash: ownHash(c) ?? undefined,
+    hash: hash ?? undefined,
     url: config.url,
     name: config.name,
     os: c.platform,
@@ -296,11 +302,22 @@ async function start(c) {
     c.err(`The paired address ${config.url} is not usable. Pair again.\n`);
     return EXIT.failed;
   }
+  // Two copies of one pairing would replace each other's link over and over.
+  const other = runningCopy(c.home);
+  if (other) {
+    c.err(
+      `The bridge already runs (process ${other}). Stop it first, or see: ${BRIDGE_COMMAND} status\n`,
+    );
+    return EXIT.failed;
+  }
+  rotateLog(c.home);
+  // The file this process runs does not change while it runs.
+  const hash = ownHash(c);
   const result = await (c.runLink ?? runLink)({
     home: c.home,
     config,
     autostart: c.autostart,
-    hello: (current) => helloFields(c, current),
+    hello: (current) => helloFields(c, current, hash),
     WebSocketImpl: c.WebSocketImpl,
     fetch: c.fetch,
     timers: c.timers,
@@ -349,15 +366,26 @@ const onOff = (positionals) => {
 async function autostartCommand(c, positionals) {
   // `restart` is install.sh's: it restarts an autostarted bridge on the new files.
   if (positionals.length === 1 && positionals[0] === "restart") {
-    if (c.autostart.status() === "on") {
+    if (c.autostart.status() !== "on") return EXIT.ok;
+    try {
       await c.autostart.restart();
-      c.out("Restarted the bridge on the new version.\n");
+    } catch (error) {
+      c.err(
+        `Could not restart the autostarted bridge (${error?.code || "error"}); ` +
+          "it runs the new version from its next start.\n",
+      );
+      return EXIT.failed;
     }
+    c.out("Restarted the bridge on the new version.\n");
     return EXIT.ok;
   }
   const wanted = onOff(positionals);
   if (c.autostart.status() === "unsupported") {
-    c.err("Autostart is available on macOS and Linux with systemd only.\n");
+    c.err(
+      c.home.overridden
+        ? "A bridge with its own home (AGENTPIER_DEVICE_BRIDGE_HOME) has no autostart.\n"
+        : "Autostart is available on macOS and Linux with systemd only.\n",
+    );
     return EXIT.failed;
   }
   if (!wanted) {
