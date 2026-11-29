@@ -122,6 +122,9 @@ export class DeviceVideoPlayer {
     // A decoded frame that waits for the canvas.
     this.held = null;
     this.work = Promise.resolve();
+    // Counts the resets: what was asked of the browser for an earlier stream is
+    // not used for the next one.
+    this.generation = 0;
   }
   attach(canvas) {
     this.canvas = canvas || null;
@@ -178,8 +181,11 @@ export class DeviceVideoPlayer {
     const codec = codecOf(data);
     const { VideoDecoder } = this.scope;
     const init = { codec, optimizeForLatency: true };
+    const { generation } = this;
     const supported = codec && (await VideoDecoder.isConfigSupported(init)).supported;
-    if (this.closed || this.failed) return;
+    // Closed, failed or reset while the browser was asked: this config packet
+    // belongs to a stream that is over.
+    if (this.closed || this.failed || this.generation !== generation) return;
     if (!supported) return this.#fail();
     this.#end();
     this.config = data.slice();
@@ -221,6 +227,7 @@ export class DeviceVideoPlayer {
   }
   /** Forgets the stream so far: the next one starts with its own config and key frame. */
   reset() {
+    this.generation++;
     this.#end();
     this.config = this.size = null;
     this.waitingKey = true;

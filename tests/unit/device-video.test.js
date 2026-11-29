@@ -310,3 +310,38 @@ test("a reset forgets the stream, and a closed player decodes nothing", async ()
   assert.equal(scope.made[1].state, "closed");
   assert.equal(heard.errors, 0);
 });
+
+test("a reset while the decoder's support is asked leaves no decoder of the earlier stream", async () => {
+  const { scope, player, heard } = playing();
+  player.attach(surface());
+  // The answer to isConfigSupported is held back.
+  let answer;
+  scope.VideoDecoder.isConfigSupported = (init) => {
+    scope.asked.push(init);
+    return new Promise((resolve) => (answer = () => resolve({ supported: true })));
+  };
+  player.push(configured());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(scope.asked.length, 1);
+  // The device stopped meanwhile: what comes next is a new stream.
+  player.reset();
+  answer();
+  await player.work;
+  assert.deepEqual(scope.made, []);
+  assert.equal(player.config, null);
+  // Its key frame is not decoded with the earlier stream's parameters.
+  player.push(key(1));
+  await player.work;
+  assert.deepEqual(scope.made, []);
+  assert.deepEqual(heard, { frames: [], errors: 0, stalls: 0 });
+  // The new stream's own config and key frame play.
+  scope.VideoDecoder.isConfigSupported = async () => ({ supported: true });
+  player.push(configured());
+  player.push(key(2));
+  await player.work;
+  assert.equal(scope.made.length, 1);
+  assert.deepEqual(
+    scope.made[0].decoded.map((chunk) => chunk.timestamp),
+    [2000],
+  );
+});
