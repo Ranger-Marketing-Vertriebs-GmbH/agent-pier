@@ -63,6 +63,11 @@ import { DeviceTyping } from "./device-typing.js";
  *   that carries it would time out; a boot that takes longer goes on, and the next
  *   call finds the device running.
  *
+ * An overview without a `wait` of the caller's waits the short moment, and the
+ * long one (`idle`) when the device's screen is likely still arriving: after
+ * `open_url` and `app_launch`, and for the first overview of a run of the device
+ * (`defaultWait`). That is known per device, not per caller.
+ *
  * The numbering of a device's last UI overview is remembered per caller, so a tap
  * can name an element by its number. It is forgotten as soon as the device is no
  * longer running or is reset or removed: a number from before a restart is refused
@@ -115,8 +120,14 @@ export class DeviceActions {
     }
     // "<kind>:<caller id>:<device id>" -> the targets of that caller's last overview.
     this.overviews = new Map();
+    // The devices whose screen was read at rest since they started and since the
+    // last action that loads a screen.
+    this.rested = new Set();
     devices.onChanged(() => this.#expire());
-    devices.onRemoved((id) => this.#forget(id));
+    devices.onRemoved((id) => {
+      this.#forget(id);
+      this.rested.delete(id);
+    });
   }
   #forget(deviceId) {
     for (const key of this.overviews.keys())
@@ -125,12 +136,34 @@ export class DeviceActions {
   // An overview is of the screen of one run of a device. Heard on every change of
   // the device view, so it reads what the service knows in memory and builds no view.
   #expire() {
-    for (const id of new Set(
-      [...this.overviews.keys()].map((key) => key.split(":")[2]),
-    )) {
+    for (const id of new Set([
+      ...[...this.overviews.keys()].map((key) => key.split(":")[2]),
+      ...this.rested,
+    ])) {
       const status = this.devices.status(id);
-      if (status?.state !== "running" || status.operation) this.#forget(id);
+      if (status?.state !== "running" || status.operation) {
+        this.#forget(id);
+        this.rested.delete(id);
+      }
     }
+  }
+  /** An action began to load a screen on device `deviceId` (a URL, an app). */
+  loading(deviceId) {
+    this.rested.delete(deviceId);
+  }
+  /**
+   * How long an overview of device `deviceId` waits when its caller does not say
+   * (a name of OVERVIEW_WAITS): "idle" for the first one of a run and after
+   * `loading`, "short" otherwise.
+   */
+  defaultWait(deviceId) {
+    return this.rested.has(deviceId) ? "short" : "idle";
+  }
+  /** The screen of device `deviceId` was read after the long wait. */
+  rest(deviceId) {
+    this.rested.add(deviceId);
+    // The device may have stopped while its screen was read.
+    this.#expire();
   }
   #key(caller, deviceId) {
     return `${caller.kind}:${caller.id}:${deviceId}`;

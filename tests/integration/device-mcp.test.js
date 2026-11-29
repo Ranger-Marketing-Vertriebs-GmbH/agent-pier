@@ -271,8 +271,12 @@ test("an assigned device is looked at and operated", { timeout }, async (t) => {
     screen.some((argv) => argv[2] === "/data/local/tmp/agentpier-overview.dex"),
     JSON.stringify(screen),
   );
-  assert.ok(screen.some((argv) => /\.Overview 1 150 500$/.test(argv[1])));
+  // The first overview of the device's run waits for a screen at rest, the next
+  // one the short moment.
+  assert.ok(screen.some((argv) => /\.Overview 1 1000 10000$/.test(argv[1])));
   assert.ok(!screen.some((argv) => argv.includes("uiautomator")));
+  assert.equal((await f.ok("device_ui", { device: "Pixel" })).shown, 30);
+  assert.ok(f.adb().some((argv) => /\.Overview 1 150 500$/.test(argv[1] ?? "")));
   // With `wait` the helper is told how long the screen may take to come to rest.
   assert.equal((await f.ok("device_ui", { device: "Pixel", wait: "none" })).shown, 30);
   assert.ok(f.adb().some((argv) => /\.Overview 1 0 0$/.test(argv[1] ?? "")));
