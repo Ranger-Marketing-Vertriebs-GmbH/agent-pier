@@ -4355,6 +4355,7 @@
   "devices:devicesCopy.codes.DEVICE_AGENT_INELIGIBLE": "de:f9bc396f01bf en:79826ed0e21e",
   "devices:devicesCopy.codes.DEVICE_ASSIGNMENT_INVALID": "de:0cec1cb0e618 en:de545decaca8",
   "devices:devicesCopy.codes.DEVICE_BOOT_TIMEOUT": "de:c48754058d83 en:5dd178bbd8ee",
+  "devices:devicesCopy.codes.DEVICE_BRIDGE_PHONE_ADDED": "de:47ba4a5b7b62 en:e5b57cc7bc3f",
   "devices:devicesCopy.codes.DEVICE_BUSY": "de:7f63850610b7 en:d072284be691",
   "devices:devicesCopy.codes.DEVICE_CALL_TIMEOUT": "de:11178f4b54d0 en:3379462a2038",
   "devices:devicesCopy.codes.DEVICE_COMMAND_FAILED": "de:b5c6c2b8e90c en:2e10f370e4b4",

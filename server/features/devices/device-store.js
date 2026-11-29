@@ -13,7 +13,19 @@ import { avdImage, isDeviceId, listAvds, unknownImage } from "./avd-files.js";
  *
  * and holds no runtime state: whether a device runs is the service's knowledge
  * (device-service.js). `image` is the system image the device was made with or last
- * reset to; `provisioned` says that its first-boot steps ran.
+ * reset to; `provisioned` says that its first-boot steps ran. Such a record has no
+ * `kind` and is read as an emulator.
+ *
+ * A phone that a device bridge offers and the owner added (`addPhone`) is
+ *
+ *   { id, name, source: "bridge", kind: "phone", platform: "android",
+ *     bridge: { id, identity }, model, creator: { kind: "owner", ... },
+ *     image: null, provisioned: true, createdAt, lastUsedAt, resetAt: null }
+ *
+ * `bridge.id` is the bridge's id (`b-<12 hex>`) and `bridge.identity` what the
+ * phone calls itself there (`ro.serialno`), never the adb serial it is reached by:
+ * that changes with Wi-Fi adb. A phone has no image, is never provisioned and is
+ * added once per bridge. Its id is from the same `d-<12 hex>` space.
  *
  * A file that cannot be read as that (cut off, hand-edited, with records that are
  * none) is never simply replaced: every device is a folder of several gigabytes
@@ -36,11 +48,19 @@ export function deviceName(value) {
   return name;
 }
 
+const bridgeId = (value) => typeof value === "string" && /^b-[0-9a-f]{12}$/.test(value);
+const identity = (value) => text(value) && value.length <= 100;
+// What only a phone of a bridge has; any other record needs its image.
+const phoneShape = (record) =>
+  record.kind === "phone" &&
+  bridgeId(record.bridge?.id) &&
+  identity(record.bridge.identity);
+
 const valid = (record) =>
   isDeviceId(record?.id) &&
   text(record.name) &&
   text(record.source) &&
-  text(record.image) &&
+  (record.source === "bridge" ? phoneShape(record) : text(record.image)) &&
   creators.includes(record.creator?.kind);
 
 // Copies the damaged `file` to `target`, for the owner only; never over another.
@@ -150,6 +170,12 @@ export class DeviceStore {
     if (!found) throw refusal("DEVICE_NOT_FOUND", 404);
     return structuredClone(found);
   }
+  #id() {
+    let id;
+    do id = `d-${randomBytes(6).toString("hex")}`;
+    while (this.devices.some((device) => device.id === id));
+    return id;
+  }
   /**
    * Adds a device and returns its record. Throws DEVICE_NAME_INVALID (400) or
    * DEVICE_NAME_TAKEN (409, names are unique without regard to case).
@@ -159,11 +185,8 @@ export class DeviceStore {
     if (this.#taken(stored)) throw refusal("DEVICE_NAME_TAKEN", 409);
     if (!creators.includes(creator?.kind) || !text(image) || !text(source))
       throw TypeError("A device needs a creator, an image and a source.");
-    let id;
-    do id = `d-${randomBytes(6).toString("hex")}`;
-    while (this.devices.some((device) => device.id === id));
     const record = {
-      id,
+      id: this.#id(),
       name: stored,
       source,
       creator: {
@@ -179,6 +202,53 @@ export class DeviceStore {
     };
     this.#save([...this.devices, record]);
     return structuredClone(record);
+  }
+  /**
+   * Adds the phone `identity` of bridge `bridgeId` for the owner and returns its
+   * record. Throws DEVICE_NAME_INVALID (400), DEVICE_NAME_TAKEN (409) or
+   * DEVICE_BRIDGE_PHONE_ADDED (409) when that bridge's phone has a record already.
+   */
+  addPhone({ name, bridgeId: bridge, identity: phone, model = "" }) {
+    const stored = deviceName(name);
+    if (!bridgeId(bridge) || !identity(phone))
+      throw TypeError("A phone needs its bridge's id and its identity there.");
+    if (this.phoneOf(bridge, phone)) throw refusal("DEVICE_BRIDGE_PHONE_ADDED", 409);
+    if (this.#taken(stored)) throw refusal("DEVICE_NAME_TAKEN", 409);
+    const record = {
+      id: this.#id(),
+      name: stored,
+      source: "bridge",
+      kind: "phone",
+      platform: "android",
+      bridge: { id: bridge, identity: phone },
+      model: typeof model === "string" ? model.slice(0, 100) : "",
+      creator: { kind: "owner", id: "owner", name: "" },
+      image: null,
+      provisioned: true,
+      createdAt: this.now(),
+      lastUsedAt: null,
+      resetAt: null,
+    };
+    this.#save([...this.devices, record]);
+    return structuredClone(record);
+  }
+  /** The record of the phone `identity` of bridge `bridgeId`, or null. */
+  phoneOf(bridge, phone) {
+    const found = this.devices.find(
+      (device) =>
+        device.source === "bridge" &&
+        device.bridge.id === bridge &&
+        device.bridge.identity === phone,
+    );
+    return found ? structuredClone(found) : null;
+  }
+  /** Removes the records of every phone of bridge `bridgeId`; returns their ids. */
+  removeBridge(bridge) {
+    const ids = this.devices
+      .filter((device) => device.source === "bridge" && device.bridge.id === bridge)
+      .map((device) => device.id);
+    if (ids.length) this.#save(this.devices.filter((device) => !ids.includes(device.id)));
+    return ids;
   }
   /** Changes `name`, `image`, `provisioned`, `lastUsedAt` or `resetAt` of a device. */
   patch(id, changes) {
