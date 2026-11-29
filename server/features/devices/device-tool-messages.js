@@ -137,6 +137,11 @@ const phoneAway = (w) => ({
 const unsupported = (w) => ({
   "shell-ios": `iOS has no shell. Use ${w.logs} (logs and crashes), ${w.apps}, ${w.files} (an app's files), ${w.openUrl} or ${w.launch}.`,
 });
+// What a phone or a found simulator cannot do; any other action has a generic
+// sentence, and one an iOS device lacks a handler for says so.
+const phoneActions = new Set(["create", "reset", "delete"]);
+const IOS_MISSING = "This tool is not available on iOS simulators yet.";
+const NOT_SUPPORTED = "This device does not support this action.";
 const unsupportedActions = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [name, unsupported(AUDIENCES[name])]),
 );
@@ -176,8 +181,14 @@ export function deviceToolMessage(error, audience = "session") {
   const known =
     code === "DEVICE_HELD" && error.note === false
       ? HELD_WITHOUT_NOTE
-      : code === "DEVICE_NOT_SUPPORTED" && Object.hasOwn(actions, error?.action ?? "")
-        ? actions[error.action]
+      : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
+        ? Object.hasOwn(actions, error.action)
+          ? actions[error.action]
+          : error.action.endsWith("-ios")
+            ? IOS_MISSING
+            : phoneActions.has(error.action)
+              ? texts[code]
+              : NOT_SUPPORTED
         : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
           ? away[error.reason]
           : Object.hasOwn(texts, code)

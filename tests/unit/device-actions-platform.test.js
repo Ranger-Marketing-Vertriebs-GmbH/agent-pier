@@ -119,7 +119,9 @@ test("handlerFor picks the iOS handler only for an iOS device and an action it h
   const own = { shell: () => "ios shell" };
   assert.equal(handlerFor("shell", "ios", own), own.shell);
   assert.notEqual(handlerFor("shell", "android", own), own.shell);
-  assert.equal(typeof handlerFor("logs", "ios", own), "function");
+  assert.equal(handlerFor("logs", "android", own), handlerFor("logs", "android"));
+  // On iOS an action without a handler of its own fails closed, never adb.
+  assert.notEqual(handlerFor("logs", "ios", own), handlerFor("logs", "android"));
   assert.equal(handlerFor("nothing", "ios", own), null);
   // The lifecycle and the takeover are the same on every platform.
   for (const action of [
@@ -200,4 +202,42 @@ test("the transport of a source with iOS operations binds them to the record and
   const android = deviceTransport(memoryDeviceSource(), record);
   assert.equal(android.ios, null);
   assert.equal(android.iosStream, null);
+});
+
+test("an action without an iOS handler refuses on an iOS device and runs nothing", async (t) => {
+  const { simulators, iphone, run } = fixture(t);
+  for (const [action, input] of [
+    ["screenshot", {}],
+    ["logs", {}],
+    ["tap", { x: 1, y: 2 }],
+    ["install", { path: "app.zip" }],
+  ])
+    await assert.rejects(run(action, { device: iphone.id, ...input }), {
+      code: "DEVICE_NOT_SUPPORTED",
+      action: `${action}-ios`,
+    });
+  assert.deepEqual(
+    simulators.log.filter(([call]) => ["exec", "ios", "start"].includes(call)),
+    [],
+  );
+  // A device the caller may not use is refused as such first.
+  await assert.rejects(run("screenshot", { device: "d-000000000000" }), {
+    code: "DEVICE_NOT_FOUND",
+  });
+});
+
+test("DEVICE_NOT_SUPPORTED names what is missing: an iOS tool, a phone's limits, or the device", () => {
+  assert.equal(
+    deviceToolMessage({ code: "DEVICE_NOT_SUPPORTED", action: "screenshot-ios" }),
+    "This tool is not available on iOS simulators yet.",
+  );
+  for (const action of ["create", "reset", "delete", undefined])
+    assert.match(
+      deviceToolMessage({ code: "DEVICE_NOT_SUPPORTED", action }),
+      /cannot be created, reset or deleted/,
+    );
+  assert.equal(
+    deviceToolMessage({ code: "DEVICE_NOT_SUPPORTED", action: "something" }),
+    "This device does not support this action.",
+  );
 });

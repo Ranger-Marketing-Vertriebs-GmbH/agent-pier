@@ -105,16 +105,24 @@ const SHARED = new Set([
   "request_takeover",
 ]);
 
+// An action an iOS device has no handler for yet: it fails closed, after the
+// caller's grant was checked, and never reaches adb.
+const notOnIos = (action) =>
+  async function (input, call) {
+    call.device(input.device);
+    throw refusal("DEVICE_NOT_SUPPORTED", 409, { action: `${action}-ios` });
+  };
+
 /**
  * The handler of `action` for a device of `platform` ("android" or "ios"): the
- * one of `ios` (ios/ios-actions.js) for an iOS device where it has one, otherwise
- * the shared one; null for no such action.
+ * shared one for the lifecycle and request_takeover, and on iOS the one of `ios`
+ * (ios/ios-actions.js), or one that refuses DEVICE_NOT_SUPPORTED (action
+ * "<action>-ios") where it has none; null for no such action.
  */
 export function handlerFor(action, platform, ios = iosActions) {
   if (!Object.hasOwn(handlers, action)) return null;
-  if (platform === "ios" && !SHARED.has(action) && Object.hasOwn(ios, action))
-    return ios[action];
-  return handlers[action];
+  if (platform !== "ios" || SHARED.has(action)) return handlers[action];
+  return Object.hasOwn(ios, action) ? ios[action] : notOnIos(action);
 }
 
 export class DeviceActions {
