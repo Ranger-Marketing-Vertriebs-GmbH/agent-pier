@@ -13,7 +13,7 @@ async function fixture(page, configure = () => {}) {
       installed: true,
       path: "/bin/codex",
       version: null,
-      minimumVersion: "0.169.1",
+      minimumVersion: "0.172.0",
       versionStatus: "unknown",
     },
     {
