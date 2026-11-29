@@ -224,8 +224,10 @@ export async function applyUpdate({
 
 /**
  * The bridge's handlers for self-update on its link (bridge-link.js): the `update`
- * request, and the probation timer after each welcome. `exit()` is called once the
- * new version is in place; the link then ends and the process exits 75.
+ * request, and the probation timer after each welcome. `restart(link)` is called once
+ * the new version is in place (main.js: a process-wide restart, so a link that
+ * dropped during the download does not keep the old version running); the process
+ * then exits 75.
  */
 export function updateHandlers({
   home,
@@ -236,6 +238,7 @@ export function updateHandlers({
   probation = PROBATION_MS,
   log,
   apply = applyUpdate,
+  restart = (link) => link.finish("updated"),
 }) {
   let busy = false;
   return {
@@ -259,15 +262,16 @@ export function updateHandlers({
             ? `Version ${message.hash.slice(0, 12)} is installed already; restarting on it.`
             : `Updated to ${message.hash.slice(0, 12)}; restarting.`,
         );
-        // After the answer went out.
-        setImmediate(() => link.finish("updated"));
+        // After the answer went out; whether or not that link still stands.
+        setImmediate(() => restart(link));
         return {};
       } catch (error) {
-        busy = false;
         log(
           `Update to ${String(message.hash).slice(0, 12)} refused (${error?.code || "error"}).`,
         );
         throw error;
+      } finally {
+        busy = false;
       }
     },
     welcomed(link) {

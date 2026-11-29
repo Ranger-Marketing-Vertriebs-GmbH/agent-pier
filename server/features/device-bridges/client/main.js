@@ -325,6 +325,8 @@ async function start(c) {
   // The file this process runs does not change while it runs.
   const hash = ownHash(c);
   const log = (line) => c.err(`${new Date().toISOString()} ${line}\n`);
+  // A swapped-in update restarts the process, whatever link is current then.
+  const restarting = new AbortController();
   const updates = updateHandlers({
     home: c.home,
     self: c.self,
@@ -333,6 +335,7 @@ async function start(c) {
     timers: c.timers,
     probation: probationMs(c.env),
     log,
+    restart: () => restarting.abort(),
   });
   // The `update` command asks this process through update-request.json.
   let linked = null;
@@ -359,6 +362,7 @@ async function start(c) {
     timers: c.timers,
     log,
     signal: c.signal,
+    restart: restarting.signal,
   });
   unlisten?.();
   return result === "updated" ? EXIT.updated : EXIT.ok;
