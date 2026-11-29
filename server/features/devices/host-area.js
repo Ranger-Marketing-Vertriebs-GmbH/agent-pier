@@ -126,6 +126,10 @@ export function locate(area, requested, { parent = false, protectedRoots = [] } 
   };
 }
 
+/** A located file's path relative to its area's root, with forward slashes. */
+const relativePath = (place) =>
+  place.folder ? `${place.folder}/${place.name}` : place.name;
+
 /**
  * Where a file `requested` would be written in `area` (`locate` of its folder).
  * Throws DEVICE_PATH_OUTSIDE when a link or a folder has that name already: it is
@@ -154,8 +158,8 @@ async function opened(native, place) {
 
 /**
  * Copies the file `requested` of `area` to the new private file `target`, at most
- * `maxBytes`. Resolves `{ bytes, name }`. Throws DEVICE_PATH_OUTSIDE,
- * DEVICE_FILE_NOT_FOUND or DEVICE_FILE_TOO_LARGE; `target` does not exist then.
+ * `maxBytes`. Resolves `{ bytes, name, path }`, `path` relative to the area's root.
+ * Throws DEVICE_PATH_OUTSIDE, DEVICE_FILE_NOT_FOUND or DEVICE_FILE_TOO_LARGE; `target` does not exist then.
  */
 export async function copyIn({ area, requested, target, maxBytes, protectedRoots }) {
   const place = locate(area, requested, { protectedRoots });
@@ -191,7 +195,7 @@ export async function copyIn({ area, requested, target, maxBytes, protectedRoots
       if (bytes > maxBytes) throw tooLarge(maxBytes);
       fs.writeSync(output, chunk);
     }
-    return { bytes, name: place.name };
+    return { bytes, name: place.name, path: relativePath(place) };
   } catch (error) {
     if (output !== null) {
       fs.closeSync(output);
@@ -207,7 +211,7 @@ export async function copyIn({ area, requested, target, maxBytes, protectedRoots
 
 /**
  * Writes the private file `source` (at most `maxBytes`) to `requested` in `area`,
- * replacing a regular file of that name. Resolves `{ bytes, name }`. Throws
+ * replacing a regular file of that name. Resolves `{ bytes, name, path }`. Throws
  * DEVICE_PATH_OUTSIDE (also for a link or folder in its place),
  * DEVICE_FILE_NOT_FOUND (its folder does not exist) or DEVICE_FILE_TOO_LARGE. Once
  * `signal` has aborted nothing is written any more (DEVICE_ADB_CANCELLED): the file
@@ -288,7 +292,7 @@ export async function copyOut({
       newName: place.name,
     });
     created = null;
-    return { bytes, name: place.name };
+    return { bytes, name: place.name, path: relativePath(place) };
   } catch (error) {
     throw translate(error);
   } finally {

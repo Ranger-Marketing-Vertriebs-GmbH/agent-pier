@@ -325,7 +325,7 @@ test("an APK of the area is installed from a private copy", async (t) => {
     return { stdout: "Performing Streamed Install\nSuccess\n" };
   });
   assert.deepEqual(await f.run("install", { device: "Pixel", path: "build/app.apk" }), {
-    installed: "app.apk",
+    installed: "build/app.apk",
     bytes: 9,
   });
   assert.deepEqual(f.adb[0].args.slice(0, 2), ["install", "-r"]);
@@ -482,7 +482,7 @@ test("a file comes from the device into the area, bounded", async (t) => {
       devicePath: remote,
       path: "build/pulled.txt",
     }),
-    { pulled: "pulled.txt", bytes: 15 },
+    { pulled: "build/pulled.txt", bytes: 15 },
   );
   assert.equal(
     fs.readFileSync(path.join(f.area, "build", "pulled.txt"), "utf8"),

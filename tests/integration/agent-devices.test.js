@@ -429,7 +429,7 @@ test("files travel between a device and the agent's own workspace only", async (
   f.answers((args) => (args[0] === "install" ? { stdout: "Success\n" } : undefined));
   assert.deepEqual(
     await f.call({ action: "install", device: "Pixel", path: "build/app.apk" }),
-    { installed: "app.apk", bytes: 9 },
+    { installed: "build/app.apk", bytes: 9 },
   );
   // adb read a private copy, never a path of the workspace.
   const installed = f.adb.find(({ args }) => args[0] === "install");
@@ -467,7 +467,7 @@ test("files travel between a device and the agent's own workspace only", async (
       devicePath: "/sdcard/Download/a.txt",
       path: "build/a.txt",
     }),
-    { pulled: "a.txt", bytes: 5 },
+    { pulled: "build/a.txt", bytes: 5 },
   );
   assert.equal(fs.readFileSync(path.join(workspace, "build", "a.txt"), "utf8"), "hello");
   // The workspace replaced by another folder is no longer the agent's area.

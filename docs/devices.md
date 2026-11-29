@@ -480,6 +480,11 @@ must lie inside the session's working folder (its project folder or worktree):
   that ended at its time limit, or whose session is gone, writes nothing afterwards.
 - adb never gets a path of the folder: AgentPier copies the file to or from a private
   folder below `<data dir>/devices/run/transfers` and removes that copy afterwards.
+- The answer names the file relative to the working folder, with forward slashes and
+  with links resolved, never as a path of the host: `device_pull` answers
+  `{"pulled":"build/log.txt","bytes":…}` and `device_install`
+  `{"installed":"build/app.apk","bytes":…}`. `device_push` answers the path on the
+  device (`{"pushed":"/sdcard/Download/notes.txt","bytes":…}`).
 
 When the working folder itself changed:
 

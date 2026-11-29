@@ -398,7 +398,7 @@ test("files travel only inside the session's working folder", { timeout }, async
   assert.deepEqual(
     await f.ok("device_install", { device: "Pixel", path: "build/demo.apk" }),
     {
-      installed: "demo.apk",
+      installed: "build/demo.apk",
       bytes: 26,
     },
   );
@@ -423,7 +423,7 @@ test("files travel only inside the session's working folder", { timeout }, async
       devicePath: "/sdcard/Download/my notes.txt",
       path: "build/back.txt",
     }),
-    { pulled: "back.txt", bytes: 13 },
+    { pulled: "build/back.txt", bytes: 13 },
   );
   assert.equal(
     fs.readFileSync(path.join(project, "build", "back.txt"), "utf8"),

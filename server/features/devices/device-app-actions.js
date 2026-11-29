@@ -60,13 +60,13 @@ const whole = (value, name, min, max, fallback) => {
 
 /**
  * The private copy of the file `requested` of the caller's area that adb reads,
- * below `folder`: `{ file, within, bytes, name }`. It has the file's own name in a
+ * below `folder`: `{ file, within, bytes, name, relative }`. It has the file's own name in a
  * folder of its own (`within`), so adb names it as the caller did, and a file pushed
  * onto a folder of the device keeps that name.
  */
 async function privateCopy(call, folder, requested) {
   const first = path.join(folder, "payload");
-  const { bytes, name } = await copyIn({
+  const copied = await copyIn({
     area: await area(call),
     requested,
     target: first,
@@ -75,9 +75,11 @@ async function privateCopy(call, folder, requested) {
   });
   const within = path.join(folder, "named");
   fs.mkdirSync(within, { mode: 0o700 });
+  const { bytes, name } = copied;
   const file = path.join(within, name);
   fs.renameSync(first, file);
-  return { file, within, bytes, name };
+  // `relative`: the file's path in the caller's area, as the answer names it.
+  return { file, within, bytes, name, relative: copied.path };
 }
 
 export const appActions = {
@@ -85,7 +87,11 @@ export const appActions = {
     const { id } = call.device(input.device);
     const requested = hostPath(input.path);
     return call.actions.staged(async (folder) => {
-      const { file, within, bytes, name } = await privateCopy(call, folder, requested);
+      const { file, within, bytes, name, relative } = await privateCopy(
+        call,
+        folder,
+        requested,
+      );
       // adb installs only a file whose name ends in `.apk`.
       if (!/\.apk$/i.test(name)) throw invalid("path");
       const answer = await call.adb(id, ["install", "-r", file], {
@@ -94,7 +100,7 @@ export const appActions = {
       });
       if (answer.code !== 0 || !/^Success\b/m.test(answer.stdout))
         throw commandFailed(scrubbed(answer, within), "The installation failed.");
-      return { installed: name, bytes };
+      return { installed: relative, bytes };
     });
   },
   async push(input, call) {
@@ -148,7 +154,8 @@ export const appActions = {
       if (answer.truncated) throw refusal("DEVICE_FILE_TOO_LARGE", 400, { limit });
       if (answer.code !== 0)
         throw refusal("DEVICE_FILE_NOT_FOUND", 404, { detail: brief(answer.stderr) });
-      const { bytes, name } = await copyOut({
+      // The answer names the file relative to the caller's area, never the host's path.
+      const written = await copyOut({
         area: into,
         requested,
         source: staged,
@@ -157,7 +164,7 @@ export const appActions = {
         // A call that ended at its deadline, or whose caller is gone, writes nothing.
         signal: call.signal,
       });
-      return { pulled: name, bytes };
+      return { pulled: written.path, bytes: written.bytes };
     });
   },
 
