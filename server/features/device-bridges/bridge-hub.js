@@ -1,4 +1,5 @@
 import { BRIDGE_BUNDLE } from "./bridge-files.js";
+import { capabilitiesUpdate, code, helloSummary, sha } from "./bridge-hello.js";
 import { foundView, phoneList, routeOf } from "./bridge-phones.js";
 import { PASSING, pinnedNode, updateState } from "./bridge-update-state.js";
 import { Mux } from "./protocol/mux.js";
@@ -55,66 +56,6 @@ const offline = (reason = "DEVICE_BRIDGE_OFFLINE") =>
     status: 409,
     reason,
   });
-
-const short = (value, length = 40) =>
-  typeof value === "string" ? value.slice(0, length) : null;
-const version = (value) =>
-  typeof value === "string" && /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(value) ? value : null;
-const sha = (value) =>
-  typeof value === "string" && /^[0-9a-f]{64}$/.test(value) ? value : null;
-const code = (value) =>
-  typeof value === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(value) ? value : null;
-const object = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
-
-/** What the hub keeps of a hello: bounded strings and known shapes only. */
-export function helloSummary(message) {
-  const android = object(object(message.capabilities).android);
-  const adb = object(android.adb);
-  const update = object(message.update);
-  return {
-    protocol: message.protocol,
-    hash: sha(message.hash),
-    url: short(message.url, 300),
-    os: short(message.os),
-    arch: short(message.arch),
-    node: short(message.node),
-    privateNode: message.privateNode === true,
-    autoUpdate: typeof message.autoUpdate === "boolean" ? message.autoUpdate : null,
-    update: {
-      state:
-        typeof update.state === "string" && /^[a-z-]{1,20}$/.test(update.state)
-          ? update.state
-          : null,
-      failedHash: sha(update.failedHash),
-      failedNode: version(update.failedNode),
-      nodeRefused:
-        version(object(update.nodeRefused).version) !== null
-          ? {
-              version: version(update.nodeRefused.version),
-              code: code(update.nodeRefused.code),
-            }
-          : null,
-    },
-    capabilities: {
-      android:
-        Object.keys(android).length === 0
-          ? null
-          : {
-              adb:
-                typeof adb.version === "string"
-                  ? {
-                      version: short(adb.version),
-                      origin: ["system", "bundled"].includes(adb.origin)
-                        ? adb.origin
-                        : null,
-                    }
-                  : null,
-              problem: code(android.problem),
-            },
-    },
-  };
-}
 
 export class BridgeHub {
   #links = new Map();
@@ -325,13 +266,13 @@ export class BridgeHub {
 
   // `{ t: "capabilities" }`: what the bridge can do changed after its hello (its
   // adb came up after a download); kept as the hello's, and listeners hear it.
+  // Each side of the bridge names only its own key (bridge-hello.js).
   #capabilities(link, capabilities) {
     if (!link.hello || link.ended) return;
-    const { capabilities: summary } = helloSummary({
-      protocol: link.hello.protocol,
-      capabilities,
-    });
-    link.hello = { ...link.hello, capabilities: summary };
+    link.hello = {
+      ...link.hello,
+      capabilities: capabilitiesUpdate(link.hello.capabilities, capabilities),
+    };
     this.#known.set(link.id, { hello: link.hello, origin: link.origin });
     this.#tell(link.id, this.connection(link.id));
     this.changed();
