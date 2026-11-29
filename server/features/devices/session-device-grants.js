@@ -60,8 +60,12 @@ export function deviceEligible(session, { userAgent = () => false } = {}) {
 }
 
 export class SessionDeviceGrants {
-  /** `now()` and `log(line)` are for a damaged file (grant-file.js); tests replace them. */
-  constructor({ dataDir, now, log }) {
+  /**
+   * `now()` and `log(line)` are for a damaged file (grant-file.js); tests replace
+   * them. `isPhone(deviceId)` says whether a device is a phone.
+   */
+  constructor({ dataDir, now, log, isPhone = () => false }) {
+    this.isPhone = isPhone;
     this.file = path.join(devicePaths(dataDir).root, "session-grants.json");
     this.sessions = path.join(path.resolve(dataDir), "sessions");
     this.onChange = null;
@@ -127,7 +131,9 @@ export class SessionDeviceGrants {
         typeof entry.manage !== "boolean"
       )
         throw invalid();
-      return { deviceId: entry.deviceId, manage: entry.manage };
+      // A phone is granted for use only (device-access.js).
+      const manage = entry.manage && !this.isPhone(entry.deviceId);
+      return { deviceId: entry.deviceId, manage };
     });
     if (new Set(devices.map((entry) => entry.deviceId)).size !== devices.length)
       throw invalid();

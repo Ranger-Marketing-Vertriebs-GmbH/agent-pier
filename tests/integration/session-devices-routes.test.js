@@ -443,3 +443,38 @@ test("a change of a session's devices is an audit row", { timeout }, async (t) =
   assert.equal(text.includes("Pixel"), false);
   assert.equal(text.includes(pixel.id), false);
 });
+
+test("a phone is granted to a session for use only", { timeout }, async (t) => {
+  const a = await sessionDevicesApp(t);
+  const pixel = await a.device("Pixel");
+  const phone = a.devices.store.addPhone({
+    name: "Pixel 8",
+    bridgeId: "b-000000000001",
+    identity: "37211FDJH00ABC",
+    model: "Pixel 8",
+  });
+  const session = await a.launch();
+  const saved = await json(
+    await a.assign(session, {
+      devices: [
+        { deviceId: pixel.id, manage: true },
+        { deviceId: phone.id, manage: true },
+      ],
+      create: false,
+    }),
+  );
+  assert.equal(saved.status, 200);
+  assert.deepEqual(
+    saved.body.devices.map(({ id, assigned, manage }) => [id, assigned, manage]),
+    [
+      [pixel.id, true, true],
+      [phone.id, true, false],
+    ],
+  );
+  assert.deepEqual(a.f.application.sessionDeviceGrants.get(session).devices, [
+    { deviceId: pixel.id, manage: true },
+    { deviceId: phone.id, manage: false },
+  ]);
+  const caller = { kind: "session", id: session.id };
+  assert.deepEqual(a.devices.permission(caller, phone.id), { use: true, manage: false });
+});

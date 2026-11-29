@@ -436,3 +436,23 @@ test("a damaged file is kept aside and logged once, before a change replaces it"
   // Nothing was written over the file that has no copy.
   assert.equal(fs.readFileSync(file, "utf8"), "{ again");
 });
+
+test("a session grant with manage true on a phone is stored as manage false", (t) => {
+  const { save, grants, open } = fixture(t);
+  const session = save(running());
+  grants.isPhone = (id) => id === A;
+  const stored = grants.set(session, {
+    devices: [
+      { deviceId: A, manage: true },
+      { deviceId: B, manage: true },
+    ],
+    create: false,
+  });
+  const expected = [
+    { deviceId: A, manage: false },
+    { deviceId: B, manage: true },
+  ];
+  assert.deepEqual(stored.devices, expected);
+  assert.deepEqual(grants.grantsOf(session.id), expected);
+  assert.deepEqual(open().grants.grantsOf(session.id), expected);
+});

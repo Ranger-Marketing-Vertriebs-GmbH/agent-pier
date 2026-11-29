@@ -123,3 +123,20 @@ test("a sentence says what to do, and carries the detail of its refusal", () => 
   assert.equal(deviceCode("PREVIEW_DISABLED"), false);
   assert.equal(deviceCode(undefined), false);
 });
+
+test("a phone's refusals say what a phone cannot do", () => {
+  const unsupported = deviceToolMessage({
+    code: "DEVICE_NOT_SUPPORTED",
+    action: "reset",
+  });
+  assert.match(unsupported, /phone/);
+  assert.match(unsupported, /reset/);
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_LOCKED" }),
+    /the phone is locked; ask the owner to unlock it, or wake it with device_key/,
+  );
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_LOCKED" }, "agent"),
+    /wake it with agentpier_device \(action key\)/,
+  );
+});

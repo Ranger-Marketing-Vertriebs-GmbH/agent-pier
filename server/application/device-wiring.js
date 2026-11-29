@@ -50,6 +50,7 @@ function auditDevice(audit, { action, device, caller }) {
     "device.created": { action: "device.created", resourceType: "device" },
     "device.reset": { action: "device.reset", resourceType: "device" },
     "device.deleted": { action: "device.deleted", resourceType: "device" },
+    "device.forgotten": { action: "device.forgotten", resourceType: "device" },
   }[action];
   if (!row) return;
   append(audit, {
@@ -143,9 +144,12 @@ export function createDevices(services) {
     sdk,
     ...source,
   });
-  const grants = new SessionDeviceGrants({ dataDir: config.dataDir });
+  // A phone is granted for use only, whatever the owner's form asked.
+  const isPhone = (id) => !!devices?.isPhone(id);
+  const grants = new SessionDeviceGrants({ dataDir: config.dataDir, isPhone });
   const agentGrants = new AgentDeviceGrants({
     dataDir: config.dataDir,
+    isPhone,
     agent: (id) => storedAgent(services, id),
     eligible: (agent) => deviceAgent(services, agent),
   });

@@ -1,5 +1,6 @@
-// Android devices (application/device-wiring.js): who created, reset or deleted a
-// device, and the stable code of a failed SDK installation. Never a device name.
+// Android devices (application/device-wiring.js): who created, reset, deleted or
+// forgot a device, and the stable code of a failed SDK installation. Never a device
+// name.
 const callers = ["owner", "session", "agent"];
 
 export function deviceAuditDetails(details, event) {
