@@ -18,6 +18,7 @@ import {
   AccountStore,
   cleanEnvironment,
 } from "../../server/features/accounts/account-store.js";
+import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 const mac = { platform: "darwin", exists: () => true };
 const flagValues = (args, flag) =>
@@ -333,7 +334,7 @@ for (const tool of ["claude", "codex", "opencode"])
       false,
       "default",
       {
-        cliVersion: "99.0.0",
+        cliVersion: fixtureCliVersion(tool),
       },
     );
     const sandbox = new NonoSandbox({

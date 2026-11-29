@@ -45,6 +45,9 @@ export async function apiError(response) {
   // The outdated CLI behind a refused launch: { tool, found, required }.
   if (data.updateRequired && typeof data.updateRequired === "object")
     error.updateRequired = data.updateRequired;
+  // A CLI of a release line AgentPier does not work with: { tool, found, minimum }.
+  if (data.versionUnsupported && typeof data.versionUnsupported === "object")
+    error.versionUnsupported = data.versionUnsupported;
   // Confirmations the server still needs, such as raising an agent's shell level.
   if (Array.isArray(data.required))
     error.required = data.required.filter((item) => typeof item === "string");

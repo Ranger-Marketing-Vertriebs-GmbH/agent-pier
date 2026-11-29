@@ -279,10 +279,14 @@ export class SessionReload {
           });
         } catch (error) {
           this.pending.delete(id);
-          // An outdated CLI names its update instead of the generic failure.
+          // An outdated or unsupported CLI names itself instead of the generic failure.
           await this.save(session, {
             state: "failed",
-            error: error?.code === "CLI_UPDATE_REQUIRED" ? error.message : failureMessage,
+            error: ["CLI_UPDATE_REQUIRED", "CLI_VERSION_UNSUPPORTED"].includes(
+              error?.code,
+            )
+              ? error.message
+              : failureMessage,
           });
         }
       }

@@ -7,6 +7,8 @@ import { codingCliIds } from "../../../server/features/clis/catalog.js";
 const CLI_UPDATES = [...codingCliIds(), "nono"];
 
 export const updateRequired = (tool) => tool.versionStatus === "update-required";
+// A release line AgentPier does not work with (OpenCode 2): no session starts with it.
+export const unsupported = (tool) => tool.versionStatus === "unsupported";
 // The managed tools with their own dialog: it installs, changes, updates and removes
 // them, so the generic installer is never offered for them.
 export const DIALOG_TOOLS = ["rea", "craft-anything"];

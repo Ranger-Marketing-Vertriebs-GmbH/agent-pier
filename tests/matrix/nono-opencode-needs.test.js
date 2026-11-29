@@ -11,6 +11,7 @@ import {
   INSTALLATION_ROOT,
 } from "../../server/features/nono/nono-launch.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 /**
  * What a managed OpenCode account needs inside a sandbox, through a real nono and
@@ -78,7 +79,7 @@ function managedAccount(t) {
       { opencode: command },
       false,
       "default",
-      { cliVersion: "99.0.0" },
+      { cliVersion: fixtureCliVersion("opencode") },
     );
     return { ...composed, args, env: { ...composed.env, ...env } };
   };

@@ -4,6 +4,8 @@ import {
   dialogUpdate,
   splitToolActions,
   toolActions,
+  unsupported,
+  updateRequired,
 } from "../../web/features/dashboard/tool-actions.js";
 
 const ids = (actions) => actions.map((action) => action.id);
@@ -46,6 +48,22 @@ test("a CLI below its minimum version updates first, in warning tone", () => {
       more: ["start"],
     },
   );
+});
+
+test("an unsupported release line keeps its actions; the update is not marked required", () => {
+  const tool = {
+    id: "opencode",
+    installed: true,
+    versionStatus: "unsupported",
+    version: "2.4.2",
+  };
+  assert.equal(unsupported(tool), true);
+  assert.equal(updateRequired(tool), false);
+  assert.equal(unsupported({ ...tool, versionStatus: "ok" }), false);
+  assert.deepEqual(toolActions(tool), [
+    { id: "start" },
+    { id: "update", browser: false, required: false },
+  ]);
 });
 
 test("utilities: gh opens its credentials, nono updates, Chromium updates or removes", () => {

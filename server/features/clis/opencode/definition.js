@@ -13,6 +13,9 @@ const definition = {
   },
   updateArgs: ["upgrade", "--method", "curl"],
   minVersion: "1.19.6",
+  // OpenCode 2 is another integration (its own installer, plugin API, session storage
+  // and background service): AgentPier starts no session with it (docs/cli-updates.md).
+  unsupportedFrom: "2.0.0",
   launchModes: { default: [], auto: ["--auto"] },
   defaultLaunchMode: "auto",
   unattendedModes: ["auto"],

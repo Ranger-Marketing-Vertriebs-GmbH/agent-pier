@@ -7,6 +7,7 @@ import { ProviderConnections } from "../../server/features/providers/provider-co
 import { ProviderAccess } from "../../server/features/providers/provider-access.js";
 import { ProviderCatalog } from "../../server/features/providers/provider-catalog.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 for (const providerId of ["openrouter", "zai", "zai-coding-plan"])
   for (const tool of ["codex", "claude", "opencode"])
     test(`${providerId} central connection resolves ${tool} native configuration and verified model context`, async (t) => {
@@ -37,7 +38,13 @@ for (const providerId of ["openrouter", "zai", "zai-coding-plan"])
       };
       const { account } = access.resolve(body);
       const executable = path.join(dataDir, "version-fixture");
-      fs.writeFileSync(executable, "#!/bin/sh\nprintf '2.2.0\\n'\n", { mode: 0o755 });
+      fs.writeFileSync(
+        executable,
+        `#!/bin/sh\nprintf '${fixtureCliVersion(tool)}\\n'\n`,
+        {
+          mode: 0o755,
+        },
+      );
       const launch = await accounts.command(account.id, { [tool]: executable });
       assert.equal(launch.provider.modelId, model.modelId);
       assert.equal(launch.provider.contextTokens, model.contextTokens);

@@ -8,6 +8,7 @@ import { ProviderCatalog } from "../../server/features/providers/provider-catalo
 import { ProviderAccess } from "../../server/features/providers/provider-access.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { parse as parseToml } from "smol-toml";
+import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 const model = (modelId, contextTokens) => ({
   modelId,
@@ -47,8 +48,13 @@ function setup(t, { apiKey } = {}) {
     endpoint,
     ...(apiKey ? { apiKey } : {}),
   });
-  const executable = path.join(dataDir, "version-fixture");
-  fs.writeFileSync(executable, "#!/bin/sh\nprintf '2.2.0\\n'\n", { mode: 0o755 });
+  const executable = (tool) => {
+    const file = path.join(dataDir, `version-fixture-${tool}`);
+    fs.writeFileSync(file, `#!/bin/sh\nprintf '${fixtureCliVersion(tool)}\\n'\n`, {
+      mode: 0o755,
+    });
+    return file;
+  };
   const resolve = (tool, providerModelId = "qwen3") =>
     access.resolve({ tool, providerConnectionId: connection.id, providerModelId })
       .account;
@@ -65,7 +71,7 @@ for (const tool of ["claude", "codex", "opencode"])
       accounts.endpointFor(account),
       accounts.providerConnections.record(connection.id).endpoint,
     );
-    const launch = await accounts.command(account.id, { [tool]: executable });
+    const launch = await accounts.command(account.id, { [tool]: executable(tool) });
     assert.equal(launch.provider.modelChangeRequiresRestart, true);
     assert.equal(launch.provider.assumedContextTokens, 32768);
     assert.equal(JSON.stringify(launch.args).includes("endpoint-private-key"), false);
@@ -85,7 +91,7 @@ for (const tool of ["claude", "codex", "opencode"])
     }
     const switched = await accounts.command(
       account.id,
-      { [tool]: executable },
+      { [tool]: executable(tool) },
       false,
       "default",
       { modelId: "llama" },
@@ -94,7 +100,7 @@ for (const tool of ["claude", "codex", "opencode"])
     assert.equal(switched.provider.assumedContextTokens, 65536);
     await assert.rejects(
       async () =>
-        accounts.command(account.id, { [tool]: executable }, false, "default", {
+        accounts.command(account.id, { [tool]: executable(tool) }, false, "default", {
           modelId: "unknown",
         }),
       { status: 409 },
@@ -108,9 +114,12 @@ test("endpoint environment survives a removed connection; launch refuses it", as
   const env = accounts.environment(account.id);
   assert.ok(env.CLAUDE_CONFIG_DIR);
   assert.equal(env.ANTHROPIC_BASE_URL, undefined);
-  await assert.rejects(async () => accounts.command(account.id, { claude: executable }), {
-    status: 404,
-  });
+  await assert.rejects(
+    async () => accounts.command(account.id, { claude: executable("claude") }),
+    {
+      status: 404,
+    },
+  );
 });
 
 test("endpointFor ignores catalog accounts and rejects endpoint accounts without a connection", async (t) => {
