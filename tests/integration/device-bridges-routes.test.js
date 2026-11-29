@@ -78,6 +78,11 @@ test("the owner makes a code, a claim shows on the topic, and the link shows onl
   const origin = new URL(f.url);
   assert.equal(pairing.url, `http://127.0.0.1:${origin.port}`);
   assert.match(pairing.code, /^[A-HJ-NP-Z2-9]{8}$/);
+  // How long the code is valid, by the server's clock: the dialog counts down from it.
+  assert.ok(
+    pairing.expiresInMs > 590_000 && pairing.expiresInMs <= 600_000,
+    String(pairing.expiresInMs),
+  );
   assert.equal(
     pairing.command,
     `curl -fsSL ${pairing.url}/bridge/install.sh | sh -s -- --pair ${pairing.code}`,

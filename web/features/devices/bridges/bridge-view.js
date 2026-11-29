@@ -149,29 +149,38 @@ export const defaultPhoneName = (phone) =>
   String(phone?.model || phone?.identity || "").slice(0, 40);
 
 /**
- * Where a pairing stands: "waiting" for the computer, "paired" (it claimed the code
- * and has not connected yet), "connected", or "expired". `codes` and `bridges` are
- * the topic's; `made` is the answer of the pairing request (`{ id, expiresAt }`);
- * `listed` says whether the topic has shown the code since (a code the topic no
- * longer lists ran out, or AgentPier restarted).
+ * Where a pairing stands: `{ state, bridge, claimedBy }`, `state` "waiting" for the
+ * computer, "paired" (it claimed the code and has not connected yet), "connected",
+ * or "expired". `codes` and `bridges` are the topic's; `made` is the answer of the
+ * pairing request with `deadline`, the local time it runs out (receipt time plus
+ * the server's `expiresInMs`, so a skewed clock does not matter; `expiresAt` without
+ * it). `listed` says whether the topic has shown the code since (a code it no longer
+ * lists ran out, or AgentPier restarted); `claimed` is the bridge that claimed it,
+ * once seen: the topic prunes a claimed code after 10 minutes, and the dialog keeps
+ * following that bridge.
  */
 export function pairingState(
   codes,
   made,
   bridges,
-  { now = Date.now(), listed = true } = {},
+  { now = Date.now(), listed = true, claimed = null } = {},
 ) {
   const entry = (Array.isArray(codes) ? codes : []).find((code) => code.id === made?.id);
-  if (entry?.claimedBy) {
+  const claimedBy = entry?.claimedBy ?? claimed;
+  if (claimedBy) {
     const bridge = (Array.isArray(bridges) ? bridges : []).find(
-      (item) => item.id === entry.claimedBy,
+      (item) => item.id === claimedBy,
     );
-    return { state: bridge?.online ? "connected" : "paired", bridge: bridge ?? null };
+    return {
+      state: bridge?.online ? "connected" : "paired",
+      bridge: bridge ?? null,
+      claimedBy,
+    };
   }
-  const expiresAt = entry?.expiresAt ?? made?.expiresAt;
-  if ((!entry && listed) || !Number.isFinite(expiresAt) || now >= expiresAt)
-    return { state: "expired", bridge: null };
-  return { state: "waiting", bridge: null };
+  const deadline = made?.deadline ?? made?.expiresAt;
+  if ((!entry && listed) || !Number.isFinite(deadline) || now >= deadline)
+    return { state: "expired", bridge: null, claimedBy: null };
+  return { state: "waiting", bridge: null, claimedBy: null };
 }
 
 /** How long a code has left, as "m:ss". */

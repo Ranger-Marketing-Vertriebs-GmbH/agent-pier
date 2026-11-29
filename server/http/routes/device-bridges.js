@@ -10,7 +10,8 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *
  * - `GET /devices/bridges` answers `{ bridges, codes }`.
  * - `POST /devices/bridges/pairing` makes a pairing code and answers `201 { id, code,
- *   expiresAt, url, command, addresses }`: `addresses` lists every address a bridge
+ *   expiresAt, expiresInMs, url, command, addresses }` (`expiresInMs`: how long the
+ *   code is valid from now by the server's clock, which the dialog counts down from): `addresses` lists every address a bridge
  *   could use now with its one-step install (pairingAddresses), `url` and `command`
  *   are the one to offer first. The code is in this answer only.
  * - `PATCH /devices/bridges/:id` renames a bridge (`{ name }`) and answers its view.
@@ -79,10 +80,13 @@ export function deviceBridgesRoutes(services) {
     "/devices/bridges/pairing",
     answering((req, res) => {
       const config = services.effectiveConfig();
-      const made = bridges().pairing.createCode();
-      res
-        .status(201)
-        .json({ ...made, ...pairingAddresses(req.trustBranch, req, config, made.code) });
+      const { pairing } = bridges();
+      const made = pairing.createCode();
+      res.status(201).json({
+        ...made,
+        expiresInMs: Math.max(0, made.expiresAt - pairing.now()),
+        ...pairingAddresses(req.trustBranch, req, config, made.code),
+      });
     }),
   );
   router.patch(
