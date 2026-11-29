@@ -69,6 +69,17 @@ export async function fixtureStep(label, action, { after = slowStepMs } = {}) {
 }
 
 /** Owns one temporary app, its private tmux socket and every fixture it launches. */
+const unreachableNodePin = {
+  version: "0.0.1",
+  baseUrl: "http://127.0.0.1:9/no-node-in-tests",
+  checksums: Object.fromEntries(
+    ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"].map((p) => [
+      p,
+      "0".repeat(64),
+    ]),
+  ),
+};
+
 export async function applicationFixture(t, overrides = {}) {
   const {
     authenticateFixture = true,
@@ -88,6 +99,9 @@ export async function applicationFixture(t, overrides = {}) {
   configuration.deviceBridges = {
     ...configuration.deviceBridges,
     kit: { fetchImpl: refuseKitDownload, ...configuration.deviceBridges?.kit },
+    // A bridge's own Node never comes from nodejs.org in a test: one that runs the
+    // served install.sh passes a local stand-in (fake-node-dist.js).
+    node: configuration.deviceBridges?.node ?? unreachableNodePin,
   };
   let cookie = "";
   const root = await fs.realpath(

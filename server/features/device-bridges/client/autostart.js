@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { LAUNCH_AGENT_LABEL, SYSTEMD_UNIT } from "./bridge-home.js";
+import { nodePath } from "./bridge-node.js";
 
 /*
  * Starting the device bridge when the owner logs in: a user LaunchAgent on macOS,
@@ -140,7 +141,8 @@ export function autostart({
   home,
   run = runCommand,
   uid = process.getuid?.(),
-  node = process.execPath,
+  // The bridge's own Node (install.sh), whose folder leads the PATH.
+  node = home.node ? nodePath(home) : process.execPath,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   if (home.overridden)

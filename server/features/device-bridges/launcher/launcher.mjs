@@ -1,7 +1,10 @@
 // The launcher of AgentPier's device bridge. It never updates itself (install.sh
 // replaces it) and imports nothing but Node's own modules. It runs the bridge,
 // agentpier-device-bridge.mjs beside it, as a child with this process's arguments
-// and streams.
+// and streams, on the bridge's own Node, node/bin/node beside it (install.sh;
+// client/bridge-node.js), or on the Node running the launcher when there is none.
+// The child gets that Node by its path at each start, so a self-update of Node
+// takes effect at the next start; the launcher itself runs on until it is restarted.
 //
 // - Any command but `start`: the child's exit code is passed through.
 // - `start` is supervised:
@@ -13,15 +16,20 @@
 //     through at once: retrying would only be refused again (systemd does not
 //     restart it, launchd does after its throttle; client/autostart.js);
 //   - another non-zero exit while update.json says `probation` for the hash of the
-//     file that ran rolls back: `.old` is renamed over the file, update.json says
-//     `{ state: "failed", failed: <hash> }`, and after 2 s the old version starts;
+//     file that ran rolls back: `.old` is renamed over the file (and, when the update
+//     swapped Node, node/bin/node.old over node/bin/node), update.json says
+//     `{ state: "failed", failed: <hash>, failedNode: <version> }` (naming what was
+//     swapped), and after 2 s the old version starts;
 //   - any other failure, or a death by a signal the launcher did not send, restarts
 //     after 5 s, at most 5 times in 10 minutes; then the launcher exits 1.
 //
-// update.json is `{ state: "probation", hash, previous, since }`, `{ state: "ok", hash
-// }` or `{ state: "failed", failed }`. A probation more than 10 minutes after
-// `since` (when the update was swapped in) counts as passed. One that cannot be read means "start anyway". A
-// probation whose file is still `previous` (the swap never happened) becomes `ok`.
+// update.json is `{ state: "probation", hash, previous, since, node? }`, `{ state:
+// "ok", hash }` or `{ state: "failed", failed?, failedNode? }`; `node` is `{ version,
+// previous }` when the update swaps Node too. A probation more than 10 minutes after
+// `since` (when the update was swapped in) counts as passed. One that cannot be read
+// means "start anyway". A probation whose swap never happened (the file is still
+// `previous`, and Node, if named, is still the one node.old links to) becomes `ok`.
+// Whenever a probation ends as `ok`, node.old goes: only a rollback needs it.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -70,6 +78,16 @@ function writeUpdate(file, value) {
   fs.renameSync(temp, file);
 }
 
+// Whether `node` was swapped for a new one: node.old, made as a hard link to the old
+// Node before the swap, is another file now.
+function nodeSwapped(node) {
+  try {
+    return fs.statSync(node).ino !== fs.statSync(`${node}.old`).ino;
+  } catch {
+    return false;
+  }
+}
+
 function hashOf(file) {
   try {
     return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -86,6 +104,7 @@ function hashOf(file) {
 export async function supervise({
   bundle,
   update,
+  node = path.join(path.dirname(bundle), "node", "bin", "node"),
   run,
   sleep,
   now = Date.now,
@@ -99,24 +118,52 @@ export async function supervise({
       log(`Could not write ${update} (${error?.code || "error"}).`);
     }
   };
-  // Whether the file about to run, or that just ran, is an update on probation.
+  const passed = (hash) => {
+    write({ state: "ok", hash });
+    fs.rmSync(`${node}.old`, { force: true });
+  };
+  // The update on probation that the file about to run, or that just ran, belongs
+  // to: `{ hash, bundle, node }` (what it swapped), or null.
   const onProbation = () => {
     const state = readUpdate(update);
     if (state.state !== "probation") return null;
     const hash = hashOf(bundle);
-    if (hash && hash === state.hash && Number.isFinite(state.since)) {
-      if (now() - state.since > PROBATION_LIMIT_MS) {
-        write({ state: "ok", hash });
-        log("The update ran ten minutes; keeping it.");
-        return null;
-      }
-    }
-    if (hash && hash === state.hash) return hash;
-    if (hash && hash === state.previous) {
-      write({ state: "ok", hash });
+    if (!hash || (hash !== state.hash && hash !== state.previous)) return null;
+    const swapped = {
+      hash: state.hash,
+      bundle: hash === state.hash && state.hash !== state.previous,
+      node:
+        typeof state.node?.version === "string" && nodeSwapped(node)
+          ? state.node.version
+          : null,
+    };
+    if (!swapped.bundle && !swapped.node) {
+      passed(hash);
       log("The announced update was never swapped in; staying on this version.");
+      return null;
     }
-    return null;
+    if (Number.isFinite(state.since) && now() - state.since > PROBATION_LIMIT_MS) {
+      passed(hash);
+      log("The update ran ten minutes; keeping it.");
+      return null;
+    }
+    return swapped;
+  };
+  // Puts back what the failed update `swapped` replaced; whether all of it came back.
+  const rollBack = (swapped) => {
+    let restored = true;
+    const back = (to, what) => {
+      try {
+        if (!fs.existsSync(`${to}.old`)) return (restored = false);
+        fs.renameSync(`${to}.old`, to);
+      } catch (error) {
+        restored = false;
+        log(`Could not restore the previous ${what} (${error?.code || "error"}).`);
+      }
+    };
+    if (swapped.bundle) back(bundle, "version");
+    if (swapped.node) back(node, "Node");
+    return restored;
   };
   for (;;) {
     onProbation();
@@ -134,22 +181,24 @@ export async function supervise({
     }
     const probation = signal ? null : onProbation();
     if (probation) {
-      const old = `${bundle}.old`;
-      let restored = false;
-      try {
-        if (fs.existsSync(old)) {
-          fs.renameSync(old, bundle);
-          restored = true;
-        }
-      } catch (error) {
-        log(`Could not restore the previous version (${error?.code || "error"}).`);
-      }
+      const restored = rollBack(probation);
+      const what =
+        [
+          probation.bundle && probation.hash.slice(0, 12),
+          probation.node && `Node ${probation.node}`,
+        ]
+          .filter(Boolean)
+          .join(" with ") || "";
       log(
         restored
-          ? `Update ${probation.slice(0, 12)} failed (exit ${code}); back to the previous version.`
-          : `Update ${probation.slice(0, 12)} failed and no previous version could be restored; run the install command again.`,
+          ? `Update ${what} failed (exit ${code}); back to the previous version.`
+          : `Update ${what} failed and the previous version could not be restored; run the install command again.`,
       );
-      write({ state: "failed", failed: probation });
+      write({
+        state: "failed",
+        ...(probation.bundle && { failed: probation.hash }),
+        ...(probation.node && { failedNode: probation.node }),
+      });
       if (await sleep(ROLLBACK_WAIT_MS)) return 0;
       continue;
     }
@@ -167,7 +216,9 @@ export async function supervise({
 
 /** Runs the launcher with `argv` and resolves its exit code. */
 export async function launch(argv, env = process.env) {
-  const bundle = path.join(path.dirname(fileURLToPath(import.meta.url)), `${NAME}.mjs`);
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const bundle = path.join(dir, `${NAME}.mjs`);
+  const node = path.join(dir, "node", "bin", "node");
   let child = null;
   let stopping = null;
   const wakers = new Set();
@@ -180,7 +231,8 @@ export async function launch(argv, env = process.env) {
   const run = () =>
     new Promise((resolve) => {
       if (stopping) return resolve({ code: 0, signal: null, stopped: true });
-      child = spawn(process.execPath, [bundle, ...argv], { stdio: "inherit", env });
+      const runtime = fs.existsSync(node) ? node : process.execPath;
+      child = spawn(runtime, [bundle, ...argv], { stdio: "inherit", env });
       child.once("error", (error) => {
         console.error(`Could not start the bridge (${error?.code || "error"}).`);
         resolve({ code: 1, signal: null, stopped: !!stopping });
@@ -207,7 +259,7 @@ export async function launch(argv, env = process.env) {
       const timer = setTimeout(() => done(false), ms);
       wakers.add(done);
     });
-  return supervise({ bundle, update: updateFile(env), run, sleep });
+  return supervise({ bundle, update: updateFile(env), node, run, sleep });
 }
 
 const self = fileURLToPath(import.meta.url);

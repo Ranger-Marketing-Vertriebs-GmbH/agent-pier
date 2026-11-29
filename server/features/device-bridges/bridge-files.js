@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { NODE_PLATFORMS, bridgeNodePin } from "./bridge-node.js";
 
 /*
  * The files a device bridge computer downloads from AgentPier (vite.bridge.config.js
@@ -9,7 +10,14 @@ import path from "node:path";
  * - the client bundle, with `__AGENTPIER_BRIDGE_URL__` replaced by the origin it was
  *   fetched from, so the client knows where to pair and connect;
  * - the launcher, as written (it never updates itself and names no URL);
- * - the install script, from install.sh.in with the same placeholder filled in.
+ * - the install script, from install.sh.in with the same placeholder filled in, and
+ *   the Node pin (bridge-node.js): `__AGENTPIER_BRIDGE_NODE_VERSION__`,
+ *   `__AGENTPIER_BRIDGE_NODE_BASE__` and `__AGENTPIER_BRIDGE_NODE_SHA256_<PLATFORM>__`;
+ * - the Node pin as JSON (`nodeManifest()`, `GET /bridge/node.json`), which the
+ *   `update` command reads.
+ *
+ * `node` is the pin's options, or a function answering them (tests change the pin
+ * while AgentPier runs); `node()` answers the checked pin.
  *
  * A client's version is the SHA-256 of the exact bundle text it was served, so each
  * origin (loopback, Tailscale Serve, a network host) has its own hash. Hashes are
@@ -43,7 +51,13 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
  * installScript(origin) -> text | null }` over the build in `distDir`; null while it
  * is missing (no `npm run build` yet).
  */
-export function bridgeFiles({ distDir }) {
+export function bridgeFiles({ distDir, node: nodeOptions = {} }) {
+  let pinned = null;
+  const node = () => {
+    const options = typeof nodeOptions === "function" ? nodeOptions() : nodeOptions;
+    if (pinned?.options !== options) pinned = { options, pin: bridgeNodePin(options) };
+    return pinned.pin;
+  };
   const file = (name) => path.join(distDir, name);
   const read = (name) => {
     try {
@@ -76,7 +90,21 @@ export function bridgeFiles({ distDir }) {
     launcher: () => read("launcher.mjs"),
     installScript(origin) {
       checked(origin);
-      return read("install.sh.in")?.replaceAll(BRIDGE_PLACEHOLDER, origin) ?? null;
+      const template = read("install.sh.in");
+      if (template === null) return null;
+      const pin = node();
+      let text = template
+        .replaceAll(BRIDGE_PLACEHOLDER, origin)
+        .replaceAll("__AGENTPIER_BRIDGE_NODE_VERSION__", pin.version)
+        .replaceAll("__AGENTPIER_BRIDGE_NODE_BASE__", pin.baseUrl);
+      for (const platform of NODE_PLATFORMS)
+        text = text.replaceAll(
+          `__AGENTPIER_BRIDGE_NODE_SHA256_${platform.toUpperCase().replace("-", "_")}__`,
+          pin.checksums[platform],
+        );
+      return text;
     },
+    node,
+    nodeManifest: () => `${JSON.stringify(node().manifest())}\n`,
   };
 }

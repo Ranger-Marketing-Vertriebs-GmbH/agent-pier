@@ -74,6 +74,11 @@ const downloads = {
     type: "text/javascript; charset=utf-8",
     text: (files) => files.launcher(),
   },
+  // The Node pin for the bridge's own Node (bridge-node.js), for `update`.
+  "/bridge/node.json": {
+    type: "application/json; charset=utf-8",
+    text: (files) => files.nodeManifest(),
+  },
   [`/bridge/${BRIDGE_BUNDLE}`]: {
     type: "text/javascript; charset=utf-8",
     text: (files, origin) => files.bundle(origin),

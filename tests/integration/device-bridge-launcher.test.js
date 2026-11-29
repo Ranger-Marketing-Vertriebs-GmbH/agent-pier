@@ -335,3 +335,105 @@ test("a probation older than ten minutes is kept, not rolled back by a later cra
   assert.equal(await young.done, 0);
   assert.deepEqual(f.readUpdate(), { state: "failed", failed: hash });
 });
+
+// The bridge's own Node beside the launcher (node/bin/node): a shell script named
+// `label` that runs the test's Node, or one that fails before the bundle runs.
+function ownNode(f, file, label, { crash = false } = {}) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    crash
+      ? "#!/bin/sh\necho 'new Node crashes' >&2\nexit 3\n"
+      : `#!/bin/sh\nNODE_LABEL=${label} exec '${process.execPath}' "$@"\n`,
+    { mode: 0o755 },
+  );
+}
+
+test("the launcher runs the bridge on its own Node, and a Node that fails in probation is rolled back", async (t) => {
+  const f = install(t);
+  const node = path.join(path.dirname(f.bundle), "node", "bin", "node");
+  // The update swapped Node only: node.old is the previous one, the bundle is as it was.
+  ownNode(f, `${node}.old`, "old");
+  ownNode(f, node, "new", { crash: true });
+  const hash = f.write(
+    f.bundle,
+    f.child(
+      "bundle",
+      "fs.appendFileSync(process.env.LABELS, process.env.NODE_LABEL + '\\n');",
+    ),
+  );
+  const labels = path.join(f.dir, "labels.log");
+  f.env.LABELS = labels;
+  const probation = {
+    state: "probation",
+    hash,
+    previous: hash,
+    since: Date.now(),
+    node: { version: "26.13.0", previous: "26.12.1" },
+  };
+  fs.writeFileSync(f.update, JSON.stringify(probation));
+  const result = await f.launcher().exited;
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(
+    result.stderr,
+    /Update Node 26\.13\.0 failed \(exit 3\); back to the previous version/,
+  );
+  // The bundle ran once, on the restored Node.
+  assert.deepEqual(fs.readFileSync(labels, "utf8").trim().split("\n"), ["old"]);
+  assert.match(fs.readFileSync(node, "utf8"), /NODE_LABEL=old/);
+  assert.equal(fs.existsSync(`${node}.old`), false);
+  // Only Node is named failed: the bundle did not change.
+  assert.deepEqual(f.readUpdate(), { state: "failed", failedNode: "26.13.0" });
+});
+
+test("a failed update of the bundle and Node together restores both", async (t) => {
+  const f = install(t);
+  const node = path.join(path.dirname(f.bundle), "node", "bin", "node");
+  ownNode(f, `${node}.old`, "old");
+  ownNode(f, node, "new");
+  const previous = f.write(`${f.bundle}.old`, f.child("old", "process.exit(0);"));
+  const hash = f.write(f.bundle, f.child("new", "process.exit(1);"));
+  fs.writeFileSync(
+    f.update,
+    JSON.stringify({
+      state: "probation",
+      hash,
+      previous,
+      since: Date.now(),
+      node: { version: "26.13.0", previous: "26.12.1" },
+    }),
+  );
+  const result = await f.launcher().exited;
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(sha(fs.readFileSync(f.bundle, "utf8")), previous);
+  assert.match(fs.readFileSync(node, "utf8"), /NODE_LABEL=old/);
+  assert.deepEqual(f.readUpdate(), {
+    state: "failed",
+    failed: hash,
+    failedNode: "26.13.0",
+  });
+});
+
+test("a Node probation whose swap never happened is discarded to ok, and node.old goes", async (t) => {
+  const f = install(t);
+  const node = path.join(path.dirname(f.bundle), "node", "bin", "node");
+  ownNode(f, node, "same");
+  // The hard link the client makes before its rename: the same file.
+  fs.linkSync(node, `${node}.old`);
+  const hash = f.write(f.bundle, f.child("v", "process.exit(0);"));
+  fs.writeFileSync(
+    f.update,
+    JSON.stringify({
+      state: "probation",
+      hash,
+      previous: hash,
+      since: Date.now(),
+      node: { version: "26.13.0", previous: "26.12.1" },
+    }),
+  );
+  const result = await f.launcher().exited;
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(f.readUpdate(), { state: "ok", hash });
+  assert.equal(fs.existsSync(`${node}.old`), false);
+  assert.equal(fs.existsSync(node), true);
+});
