@@ -482,7 +482,7 @@ test("macOS's Local Network block is named once in the log and in the state, unt
     name: "Mac",
   };
   const hint =
-    /macOS does not let this bridge reach http:\/\/192\.168\.1\.20:4380 on the local network\. Allow "node" in System Settings › Privacy & Security › Local Network/;
+    /Cannot reach http:\/\/192\.168\.1\.20:4380 \(EHOSTUNREACH\): probably blocked by macOS Local Network privacy\. Allow "node" in System Settings › Privacy & Security › Local Network/;
   const { home } = tempHome(t);
   const { FakeSocket } = fakeSockets();
   const stop = new AbortController();
@@ -548,4 +548,35 @@ test("macOS's Local Network block is named once in the log and in the state, unt
     halt.abort();
     await elsewhere.done;
   }
+});
+
+test("a local network name counts by the address the failed connection was to", async (t) => {
+  const { home } = tempHome(t);
+  const stop = new AbortController();
+  const run = start(
+    home,
+    {
+      url: "http://agentpier.lan:4380",
+      token: "T".repeat(43),
+      bridgeId: "b-0000000000c1",
+      name: "Mac",
+    },
+    {
+      WebSocketImpl: fakeSockets().FakeSocket,
+      fetch: async () => {
+        throw Object.assign(new TypeError("fetch failed"), {
+          cause: { code: "EHOSTUNREACH", address: "192.168.178.20", port: 4380 },
+        });
+      },
+      signal: stop.signal,
+      platform: "darwin",
+    },
+  );
+  await afterBackoff(run, 0);
+  assert.equal(readState(home).problem, "LOCAL_NETWORK_BLOCKED");
+  assert.ok(
+    run.logs.some((line) => /probably blocked by macOS Local Network privacy/.test(line)),
+  );
+  stop.abort();
+  await run.done;
 });

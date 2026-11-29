@@ -72,6 +72,7 @@ sha256() {
 install_node() {
   if [ -x "$NODE" ] && [ "$("$NODE" -p 'process.versions.node' 2>/dev/null || true)" = "$NODE_VERSION" ]; then
     echo "Node.js $NODE_VERSION is installed already."
+    rm -f "$NODE.old"
     return
   fi
   name=node-v$NODE_VERSION-$1
@@ -143,7 +144,13 @@ main() {
   # The bridge's own Node; the wrapper names it by its absolute path.
   NODE=$DIR/node/bin/node
   TEMP=
+  # The temp folder goes however the script ends; one an earlier run left when it
+  # was cut off goes first.
   trap '[ -z "$TEMP" ] || rm -rf "$TEMP"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  rm -rf "$DIR"/.node.??????
   install_node "$PLATFORM"
   mkdir -p "$DIR" "$BIN"
   echo "Downloading AgentPier's device bridge from $URL ..."

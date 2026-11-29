@@ -144,6 +144,7 @@ export async function runLink({
         platform,
         url: current.url,
         cause: check.cause,
+        address: check.address,
       });
       if (blockedNow !== blocked) {
         if (blockedNow && !hinted) log(localNetworkHint(current.url));

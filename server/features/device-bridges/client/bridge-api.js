@@ -19,7 +19,10 @@ async function call(fetchImpl, base, route, init, timeoutMs = TIMEOUT_MS) {
     });
   } catch (error) {
     const cause = error?.cause?.code || error?.name || "error";
-    return { status: 0, error: "UNREACHABLE", cause };
+    // The address a failed connection went to (a name's resolved address).
+    const address =
+      typeof error?.cause?.address === "string" ? error.cause.address : undefined;
+    return { status: 0, error: "UNREACHABLE", cause, ...(address && { address }) };
   }
   let body = null;
   try {

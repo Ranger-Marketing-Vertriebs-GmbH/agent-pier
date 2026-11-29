@@ -139,6 +139,10 @@ export async function prepareNode({
   exec = run,
 }) {
   fs.mkdirSync(home.install, { recursive: true });
+  // A temp folder of an update whose process died meanwhile (one runs at a time).
+  for (const name of fs.readdirSync(home.install))
+    if (/^\.node-[0-9a-f]{12}$/.test(name))
+      fs.rmSync(path.join(home.install, name), { recursive: true, force: true });
   const dir = path.join(home.install, `.node-${randomBytes(6).toString("hex")}`);
   fs.mkdirSync(dir, { mode: 0o700 });
   const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });

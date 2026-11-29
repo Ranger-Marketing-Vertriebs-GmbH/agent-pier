@@ -343,7 +343,7 @@ test("status --json prints { paired, url, name, online, autostart, autoupdate, u
   const said = await c.run(["status"]);
   assert.match(
     said.out,
-    /Problem: macOS blocks the local network for this bridge\. Allow "node" in System Settings › Privacy & Security › Local Network\./,
+    /Problem: AgentPier is unreachable, probably blocked by macOS Local Network privacy\. Allow "node" in System Settings › Privacy & Security › Local Network\./,
   );
 });
 
