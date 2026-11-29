@@ -349,6 +349,27 @@ export const devicesCopy = {
     manage: "Android-Geräte verwalten",
     saveLabel: "Geräte speichern",
   },
+  // Die Freigaben der Agenten auf der Seite Geräte: der Zugriff jedes Geräts und
+  // „Agenten dürfen Geräte anlegen“. Dieselben Freigaben wie im Tab Zugriffe eines
+  // Agenten.
+  grants: {
+    createGroup: "Agenten dürfen Geräte anlegen",
+    createHint:
+      "Ein Agent, den du hier hinzufügst, darf mit seinem Tool agentpier_device eigene Android-Geräte anlegen. Derselbe Schalter ist Geräte anlegen im Tab Zugriffe des Agenten.",
+    createSub:
+      "Ein Gerät, das ein Agent anlegt, gehört ihm: Er darf es nutzen, zurücksetzen und löschen. Es zählt zum Limit der Geräte insgesamt. Geräte anlegen kann ein Agent nur in einem Turn, den du mit einer eigenen Nachricht gestartet hast.",
+    creators: (count) => `Dürfen Geräte anlegen · ${count}`,
+    agentType: "Agent",
+    agentList: "Agenten",
+    noAgents:
+      "Noch kann kein Agent Geräte bekommen. Hier stehen deine eigenen Agenten; Agenten eingeschränkter Benutzer, archivierte Agenten und Agenten mit eigenem Telegram-Bot für andere Personen stehen hier nicht.",
+    access: "Zugriff",
+    allowed: (count) => `Agenten mit Zugriff · ${count}`,
+    own: "hat dieses Gerät angelegt",
+    manage: (name) => `${name} darf zurücksetzen und löschen`,
+    save: "Zugriff speichern",
+    step: "Zugriff der Agenten",
+  },
   viewer: {
     open: "Öffnen",
     openNamed: (name) => `Live-Ansicht von ${name} öffnen`,

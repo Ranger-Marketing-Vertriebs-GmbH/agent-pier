@@ -5,7 +5,9 @@
 // a download); AndroidSdk signals it per component, phase and percent. Nothing is
 // sampled. Every change of the devices also reaches `session.devices:<session id>`
 // (session-device-access.js), the devices one session may use, and
-// `agent.devices:<agent id>` (agent-device-access.js), the devices one agent may use.
+// `agent.devices:<agent id>` (agent-device-access.js), the devices one agent may use,
+// and `devices.agent-grants` (agent-device-access.js), every agent's grant for the
+// Devices page.
 //
 // `devices` and `agent.devices` also depend on what the agents' own stores hold,
 // which the device service never hears of: whether an agent can be given devices at
@@ -90,5 +92,6 @@ export function devicesChanged(hub) {
   hub?.invalidate("devices");
   hub?.invalidate("session.devices");
   hub?.invalidate("agent.devices");
+  hub?.invalidate("devices.agent-grants");
 }
 export const deviceInstallationChanged = (hub) => hub?.invalidate("devices.installation");

@@ -340,6 +340,26 @@ export const devicesCopy = {
     manage: "Manage Android devices",
     saveLabel: "Save devices",
   },
+  // The agents' grants on the Devices page: each device's Access block and "Agents
+  // may create devices". The same grants as an agent's Access tab.
+  grants: {
+    createGroup: "Agents may create devices",
+    createHint:
+      "An agent you add here may create its own Android devices with its tool agentpier_device. The same switch is Create devices on the agent's Access tab.",
+    createSub:
+      "A device an agent creates is its own: it may use, reset and delete it. It counts towards the limit of devices in total. An agent creates devices only in a turn you started with a message of your own.",
+    creators: (count) => `May create devices · ${count}`,
+    agentType: "agent",
+    agentList: "Agents",
+    noAgents:
+      "No agent can be given devices yet. Your own agents are listed here; agents of restricted users, archived agents and agents with their own Telegram bot for other people are not.",
+    access: "Access",
+    allowed: (count) => `Agents with access · ${count}`,
+    own: "created this device",
+    manage: (name) => `${name} may reset and delete`,
+    save: "Save access",
+    step: "Agents' access",
+  },
   viewer: {
     open: "Open",
     openNamed: (name) => `Open the live view of ${name}`,

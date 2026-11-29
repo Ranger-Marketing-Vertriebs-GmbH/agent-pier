@@ -6156,7 +6156,8 @@ in the tool allow list of each of the owner's agents, in the Gateway's global li
 and in the routine and hook caps, with the next apply after the update; an agent
 without an assigned device has the tool and an empty list. Nothing changes on a host
 without the Android components, and no agent has a device until the owner assigns
-one under **Agents › <agent> › Access › Android devices**.
+one under **Agents › <agent> › Access › Android devices** or on the **Devices**
+page.
 
 The same **Upgrade notes** need a sentence on downgrade safety: this version adds
 the column `origin` to the agents' queue table (`queued_messages`), and builds

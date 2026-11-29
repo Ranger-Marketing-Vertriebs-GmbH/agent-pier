@@ -5,6 +5,8 @@ import { deviceViewRoute, devicesRoute } from "./routes.js";
 // The ⌘K entries of the Devices area (menu › Devices; web/app/search-entries.js builds
 // them into the index): the page, its groups, "New device" and each device's live
 // view. The page was Settings › General › Android devices: that name stays an alias.
+// Its agent groups (each device's Access, "Agents may create devices") are found by
+// the words people use for an agent's device access too.
 
 // Words people type for it, in both languages; not labels, so not in the catalogs.
 // Every word of a query must be in one of them, so the usual pairs are listed too.
@@ -29,6 +31,16 @@ const createWords = [
   "Neues Telefon",
 ];
 
+// Words for the agents' access on the page, in both languages.
+const accessWords = [
+  "Agent device access",
+  "Assign device to agent",
+  "Agents Android devices",
+  "Agent Gerätezugriff",
+  "Gerät Agent zuweisen",
+  "Agenten Android-Geräte",
+];
+
 /** The label path of the Devices page: "Devices". */
 export const devicesPath = (bilingual) => [bilingual(() => devicesCopy.area)];
 
@@ -51,9 +63,17 @@ export function devicePageEntries(pageEntry, bilingual, menu) {
     ...[
       ["installation", () => devicesCopy.installation.group],
       ["list", () => devicesCopy.list.group],
+      ["agents", () => devicesCopy.grants.createGroup, accessWords],
+      ["access", () => devicesCopy.grants.access, accessWords],
       ["limits", () => devicesCopy.limits.group],
-    ].map(([id, label]) =>
-      pageEntry(`devices-${id}`, label, devicesPath(bilingual), { route }),
+    ].map(([id, label, extra]) =>
+      pageEntry(
+        `devices-${id}`,
+        label,
+        devicesPath(bilingual),
+        { route },
+        extra ? { extra } : undefined,
+      ),
     ),
   ];
 }

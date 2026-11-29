@@ -4,7 +4,10 @@ import { devicesApp } from "../helpers/devices-app.js";
 import { openLive } from "../helpers/live-socket.js";
 import { signedInUser } from "../helpers/users.js";
 import { liveGate } from "../../server/application/live-wiring.js";
-import { agentDevicesTopic } from "../../server/features/devices/agent-device-access.js";
+import {
+  agentDevicesTopic,
+  agentGrantsTopic,
+} from "../../server/features/devices/agent-device-access.js";
 import { userMayWatch } from "../../server/http/route-access.js";
 
 // The owner assigns Android devices to an agent (routes/agent-devices.js), on an
@@ -389,5 +392,127 @@ test(
       name: "Scout",
       gone: true,
     });
+  },
+);
+
+test(
+  "the Devices page reads every agent's grant and writes it through the agent's route",
+  { timeout },
+  async (t) => {
+    const a = await fixture(t);
+    const pixel = await a.device("Pixel");
+    const scout = a.agent("Scout");
+    const home = a.agent("Home");
+    a.agent("Her agent", {
+      userAccess: { mode: "own", members: [{ userId: "user-1", level: "chat" }] },
+    });
+    const overview = async () => {
+      const response = await a.f.request("/api/devices/agent-grants");
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      return response.json();
+    };
+    // Only agents that can be given devices, by name; nothing granted yet.
+    assert.deepEqual(await overview(), {
+      agents: [
+        { id: home.id, name: "Home", ...none },
+        { id: scout.id, name: "Scout", ...none },
+      ],
+    });
+    // A grant made on the agent's route is the page's, and the other way round.
+    await a.assign(scout, {
+      devices: [{ deviceId: pixel.id, manage: true }],
+      create: false,
+    });
+    await a.assign(home, { devices: [], create: true });
+    assert.deepEqual((await overview()).agents, [
+      { id: home.id, name: "Home", devices: [], create: true },
+      {
+        id: scout.id,
+        name: "Scout",
+        devices: [{ deviceId: pixel.id, manage: true }],
+        create: false,
+      },
+    ]);
+    assert.deepEqual(a.grants.get(scout.id), {
+      devices: [{ deviceId: pixel.id, manage: true }],
+      create: false,
+    });
+    // An archived agent leaves the list; its grant is kept.
+    const archived = await a.f.request(`/api/assistants/${scout.id}/archive`, {
+      method: "POST",
+      body: { revision: a.store.getAssistant(scout.id).revision },
+    });
+    assert.equal(archived.status, 200);
+    assert.deepEqual(
+      (await overview()).agents.map((agent) => agent.id),
+      [home.id],
+    );
+    assert.equal(a.grants.get(scout.id).devices.length, 1);
+  },
+);
+
+test(
+  "every agent's grant is the owner's alone and pushed on every change",
+  { timeout },
+  async (t) => {
+    const a = await fixture(t);
+    const pixel = await a.device("Pixel");
+    const scout = a.agent();
+    assert.equal((await fetch(`${a.f.url}/api/devices/agent-grants`)).status, 401);
+    const { cookie } = await signedInUser(a.f);
+    const hers = await a.f.request("/api/devices/agent-grants", { headers: { cookie } });
+    assert.equal(hers.status, 404);
+    // A restricted user cannot change a grant from the Devices page either: the
+    // page writes through the agent's route, which refuses her (see above).
+    const put = await a.f.request(a.route(scout), {
+      method: "PUT",
+      headers: { cookie },
+      body: { devices: [{ deviceId: pixel.id, manage: true }], create: true },
+    });
+    assert.equal(put.status, 404);
+    assert.deepEqual(a.grants.get(scout.id), none);
+    const topic = agentGrantsTopic(a.f.application);
+    assert.equal(topic.authorize({ role: "owner" }), true);
+    assert.equal(topic.authorize({ role: "user" }), false);
+    assert.equal(topic.authorize(null), false);
+    assert.equal(liveGate({ role: "user" }, topic.name), false);
+    assert.equal(userMayWatch(topic.name), false);
+    const live = openLive(a.f);
+    t.after(() => live.ws.close());
+    await live.next((frame) => frame.type === "hello");
+    const name = "devices.agent-grants";
+    live.send({ op: "sub", topic: name });
+    const start = await live.next((frame) => frame.topic === name);
+    assert.deepEqual(start.data.agents[0].devices, []);
+    const granted = live.next(
+      (frame) => frame.topic === name && frame.data?.agents[0]?.devices.length === 1,
+      5000,
+    );
+    await a.assign(scout, {
+      devices: [{ deviceId: pixel.id, manage: false }],
+      create: false,
+    });
+    assert.deepEqual((await granted).data.agents[0].devices, [
+      { deviceId: pixel.id, manage: false },
+    ]);
+    // A new agent is listed at once (the agents' change event).
+    const listed = live.next(
+      (frame) => frame.topic === name && frame.data?.agents.length === 2,
+      5000,
+    );
+    a.agent("Another");
+    a.f.application.assistants.changed();
+    await listed;
+    // A deleted device leaves no grant on the page.
+    const dropped = live.next(
+      (frame) =>
+        frame.topic === name &&
+        frame.data?.agents.every((agent) => agent.devices.length === 0),
+      5000,
+    );
+    await a.f.request(`/api/devices/${pixel.id}`, { method: "DELETE" });
+    await dropped;
+    live.ws.close();
   },
 );

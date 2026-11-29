@@ -187,6 +187,14 @@ test("the operations and artifact topics name their routes at their former polls
   );
   assert.equal(topicInfo("devices:x"), null);
   assert.equal(topicInfo("devices.installation:x"), null);
+  // Every agent's device grant, for the Devices page.
+  const grants = topicInfo("devices.agent-grants");
+  assert.equal(grants.path(), "/devices/agent-grants");
+  assert.deepEqual(
+    [grants.mode, grants.interval, grants.sampled],
+    ["state", 5000, false],
+  );
+  assert.equal(topicInfo("devices.agent-grants:x"), null);
   const views = topicInfo("views");
   assert.equal(views.path(), "/views");
   assert.deepEqual([views.mode, views.interval], ["state", 30000]);

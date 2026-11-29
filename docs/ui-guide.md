@@ -207,7 +207,11 @@ after it, as the **Berechtigungen** / **Permissions** of a session's Android dev
 An agent's **Android devices** group on its Access tab is the same fields, stacked,
 with the heading "Für diesen Agenten erlaubt · n" / "Allowed for this agent · n"
 (`web/features/assistants/settings/access/DevicesAccess.jsx`); there the choice is a
-field of the tab's draft and saves with the tab's `SaveBar`.
+field of the tab's draft and saves with the tab's `SaveBar`. The **Devices** page turns
+it around: each device's **Access** block is a stacked picker over the agents with one
+"<agent> may reset and delete" switch per added agent, and **Agents may create
+devices** one over the agents alone (`web/features/devices/DeviceAgentGrants.jsx`),
+both saved with the page's `SaveBar`.
 
 - **Split** (above the phone breakpoint): on the left a search field ("SSH-Zugänge
   durchsuchen" / "Search SSH accesses"), the count "n von m" / "n of m" and one 36px row

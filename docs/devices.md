@@ -8,10 +8,12 @@ device with the takeover.
 
 Everything is under **Devices** in the sidebar **Menu** (group **Work**, `/devices`),
 for the owner only: the installation, update and removal of the Android components,
-the devices, their limits and each device's live view. The entry is always there, also
+the devices, which agents may use and create them, their limits and each device's
+live view. The entry is always there, also
 before the components are installed; the page then shows the installation only, and
-with components the devices, the limits and below them the components' state with
-**Update …** and **Uninstall …**. In the menu the entry shows how many devices run
+with components **Agents may create devices** on top, the devices with each one's
+**Access**, the limits and below them the components' state with **Update …** and
+**Uninstall …**. In the menu the entry shows how many devices run
 ("2 running"), or how many devices an agent or a session asks you to take over
 ("1 takeover request"), which takes precedence. ⌘K finds the page as "Devices",
 "Android devices", "Android", "Emulator", "Phone" or "Handy", and offers **New
@@ -122,8 +124,10 @@ a running device shows none). Agents and sessions are named as they are called n
 and delete)" where you allowed it. A team member that uses the device because its
 lead passed it on reads "agent Scout (passed on by Home for a task)"; that entry
 leaves the row when the task has ended. A device with more than three assignments
-names three and counts the rest ("and 2 more"). The full choice is in each agent's
-**Access** tab and in each session's **Android devices** dialog. A device that failed shows the reason in words; see
+names three and counts the rest ("and 2 more"). Below its actions each device has an
+**Access** block for your agents
+([Grant agents access on the Devices page](#grant-agents-access-on-the-devices-page)); a
+session's choice is in that session's **Android devices** dialog. A device that failed shows the reason in words; see
 [Troubleshooting](#troubleshooting).
 
 Resources, measured with the pinned emulator:
@@ -762,7 +766,10 @@ agent's call ends after 110 seconds as a whole (a session's after 140), also whi
 device is still booting, which then goes on; so an agent's `shell` takes a `timeoutMs`
 of at most 100000 (a session's 120000). A screenshot reaches the agent's model as an image.
 
-You assign devices in the agent's settings, **Agents › <agent> › Access › Android
+You assign devices in two places that set the same grant: per device on the
+**Devices** page
+([Grant agents access on the Devices page](#grant-agents-access-on-the-devices-page)),
+or per agent in the agent's settings, **Agents › <agent> › Access › Android
 devices**, at the end of the tab's groups (in the search, ⌘K / Ctrl+K, as "<agent> ·
 Android devices"). The group shows while the Android components are installed and
 this host can run devices:
@@ -797,6 +804,39 @@ member has the same group as the one thing you set on its Access tab, with its o
 The tool is offered to your agents while the components are installed and the host
 can run devices; an agent without a device has the tool and an empty list. An
 assignment needs no restart of the agent.
+
+### Grant agents access on the Devices page
+
+The **Devices** page shows and sets who may use each device, without opening every
+agent's settings. It writes the same grant as the agent's **Access** tab: one grant,
+two ways to reach it, and a change in one shows in the other at once.
+
+- **Agents may create devices**, on top of the page: **May create devices · n** lists
+  the agents that may create devices, each with a remove button, and ends in the
+  **Add agent** field. It is the switch **Create devices** of each agent's Access
+  tab.
+- **Access** below each device's actions: **Agents with access · n** lists the agents
+  that may use the device, with a remove button each, and ends in **Add agent**. The
+  agent that created the device is listed with "created this device" and cannot be
+  taken away. **Permissions** holds one switch "<agent> may reset and delete" per
+  added agent, off unless you turn it on.
+
+Only agents that can be given devices are listed ([Which agents](#which-agents)); a
+kept grant of an agent that cannot is not shown here and stays as it is. Without such
+an agent the page says so and shows no **Access** block. Coding sessions are not
+here: a session's grant belongs to that session and is set in its **Android devices**
+dialog.
+
+The choice is a draft of the page, saved together with the limits by the bar at the
+bottom (**Save access**, **Save limits**, or **Save** when both changed). The save
+sends each changed agent's whole grant through `PUT /api/assistants/:id/devices`, the
+route of the agent's Access tab, so the server checks the owner, the agent and every
+device as it does there and audits each agent's change as `assistant.updated` with
+`kind: "device-grants"`. The page reads every agent's grant with `GET
+/api/devices/agent-grants` (owner only) and follows the live topic
+`devices.agent-grants`; a grant changed elsewhere while you edit offers **Reload** or
+**Overwrite anyway** in the bar. ⌘K finds it as "Agents may create devices" and
+"Devices › Access", also as "assign device to agent".
 
 ### Which agents
 

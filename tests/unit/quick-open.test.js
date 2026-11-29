@@ -555,6 +555,12 @@ test("the owner finds semantic memory search on Runtime; a user's search holds n
   );
   // It is the owner's installation-wide setting: users never see it.
   const users = buildUserSearchIndex({ agents: [{ id: "mine", name: "Mine" }] });
+  assert.equal(
+    flat(searchEntries(users, "Agents may create devices")).some((item) =>
+      item.id.startsWith("page:devices"),
+    ),
+    false,
+  );
   assert.equal(flat(searchEntries(users, "semantic memory")).length, 0);
 });
 
@@ -685,6 +691,12 @@ test("Android devices and New device are the owner's; a user's search holds neit
     (item) => item.group === "actions",
   );
   assert.equal(action.id, "action:new-device");
+  // The agents' access on the page opens the page, in both languages.
+  for (const query of ["Agents may create devices", "Agenten dürfen Geräte anlegen"]) {
+    const hit = flat(searchEntries(owners, query)).find((item) => item.group === "pages");
+    assert.equal(hit.id, "page:devices-agents", query);
+    assert.equal(routePath(hit.target.route), "/devices", query);
+  }
   // Choosing it requests the page's dialog, which the page takes once it is ready.
   requestPageAction(action.target.pending, 1000);
   assert.equal(takePageAction("device-create", 1500), true);

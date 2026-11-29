@@ -10,6 +10,7 @@ import {
   pinned,
   view,
 } from "../helpers/devices-fixture.js";
+import { addGrant } from "../helpers/grant-picker.js";
 import { isLiveStubRequest } from "../helpers/live-stub.js";
 import { openMenu } from "../helpers/navigation.js";
 import { settingsBar } from "../helpers/settings.js";
@@ -109,13 +110,38 @@ const agentText = {
 
 // The routes as the server answers them (server/http/routes/devices.js). `state.next`
 // replaces one answer: `{ status, json }`, or a function that waits (a held request).
-async function setup(page, { status = installed(), devices = [], shown } = {}) {
+// `agents` is GET /api/devices/agent-grants; a PUT of an agent's devices
+// (/api/assistants/:id/devices) is recorded in `state.grantPuts` and stored there.
+async function setup(
+  page,
+  { status = installed(), devices = [], shown, agents = [] } = {},
+) {
   const state = await operationsFixture(page);
   Object.assign(state, {
     installation: status,
     view: shown ?? view(devices),
+    agents: { agents },
+    grantPuts: [],
     requests: [],
     next: null,
+  });
+  await page.route(/\/api\/assistants\/[^/]+\/devices$/, (route) => {
+    const request = route.request();
+    if (request.method() !== "PUT") return route.fulfill({ status: 404, json: {} });
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[3]);
+    const body = request.postDataJSON();
+    state.grantPuts.push({ id, body });
+    if (state.next) {
+      const next = state.next;
+      state.next = null;
+      return route.fulfill(next);
+    }
+    state.agents = {
+      agents: state.agents.agents.map((agent) =>
+        agent.id === id ? { ...agent, ...body } : agent,
+      ),
+    };
+    return route.fulfill({ json: {} });
   });
   const counted = () => {
     const list = state.view.devices;
@@ -146,7 +172,12 @@ async function setup(page, { status = installed(), devices = [], shown } = {}) {
     const target = new URL(request.url()).pathname.slice("/api/devices".length);
     if (method === "GET")
       return route.fulfill({
-        json: target === "/installation" ? state.installation : state.view,
+        json:
+          target === "/installation"
+            ? state.installation
+            : target === "/agent-grants"
+              ? state.agents
+              : state.view,
       });
     if (isLiveStubRequest(request)) return route.fulfill({ status: 404, json: {} });
     const body = request.postData() ? request.postDataJSON() : null;
@@ -706,6 +737,107 @@ test("the limits are a draft with a save bar", async ({ page }) => {
   await expect(total).toHaveValue("8");
 });
 
+// Agents as the Devices page grants them (docs/devices.md#devices-for-agents): the
+// same grants as an agent's Access tab, saved through its route.
+const grantDevices = () => [
+  device({ name: "Pixel test" }),
+  device({
+    id: "d-0000000000b2",
+    name: "Agent scratch",
+    creator: { kind: "agent", id: "home", name: "Home", gone: false },
+  }),
+];
+const grantAgents = () => [
+  { id: "home", name: "Home", create: false, devices: [] },
+  {
+    id: "ops",
+    name: "Ops watch",
+    create: true,
+    devices: [{ deviceId: "d-0000000000b2", manage: false }],
+  },
+];
+
+test("agents get a device and the right to create devices from the page", async ({
+  page,
+}) => {
+  const state = await setup(page, { devices: grantDevices(), agents: grantAgents() });
+  await open(page);
+  const creators = group(page, "Agents may create devices");
+  await expect(creators).toContainText("May create devices · 1");
+  await expect(creators).toContainText("Ops watch");
+  const pixel = row(page, "Pixel test");
+  const pixelAccess = pixel.getByRole("group", { name: "Access", exact: true });
+  await expect(pixelAccess).toContainText("Agents with access · 0");
+  // The agent that created a device has it anyway, and no switch for it.
+  const scratch = row(page, "Agent scratch").getByRole("group", {
+    name: "Access",
+    exact: true,
+  });
+  await expect(scratch).toContainText("Agents with access · 2");
+  await expect(scratch).toContainText("created this device");
+  await expect(scratch.getByRole("switch")).toHaveCount(1);
+  await expect(settingsBar(page)).toHaveCount(0);
+  await shoot(page, "agent-grants");
+
+  // Home gets Pixel with reset and delete, and may create devices.
+  await addGrant(pixelAccess, "Add agent", "Home");
+  await expect(pixelAccess).toContainText("Agents with access · 1");
+  await pixelAccess.getByRole("switch", { name: "Home may reset and delete" }).check();
+  await addGrant(creators, "Add agent", "Home");
+  await expect(creators).toContainText("May create devices · 2");
+  await shoot(page, "agent-grants-draft");
+  const save = settingsBar(page).getByRole("button", { name: "Save access" });
+  await save.click();
+  await expect(settingsBar(page)).toHaveCount(0);
+  expect(state.grantPuts).toEqual([
+    {
+      id: "home",
+      body: { devices: [{ deviceId: "d-0000000000a1", manage: true }], create: true },
+    },
+  ]);
+  expect(state.requests).toEqual([]);
+  await expect(pixelAccess).toContainText("Agents with access · 1");
+
+  // Taking a grant away sends the agent's whole grant without it.
+  await creators.getByRole("button", { name: "Remove Ops watch" }).click();
+  await scratch.getByRole("button", { name: "Remove Ops watch" }).click();
+  await save.click();
+  await expect(settingsBar(page)).toHaveCount(0);
+  expect(state.grantPuts.at(-1)).toEqual({
+    id: "ops",
+    body: { devices: [], create: false },
+  });
+
+  // A refusal stays in the bar with the draft.
+  await addGrant(pixelAccess, "Add agent", "Ops watch");
+  state.next = refusal("DEVICE_AGENT_INELIGIBLE");
+  await save.click();
+  await expect(settingsBar(page).getByRole("alert")).toContainText("agent");
+  await expect(pixelAccess).toContainText("Agents with access · 2");
+});
+
+test("the limits and the agents' access save together", async ({ page }) => {
+  const state = await setup(page, { devices: grantDevices(), agents: grantAgents() });
+  await open(page);
+  await group(page, "Limits")
+    .getByRole("spinbutton", { name: "Devices in total" })
+    .fill("8");
+  await addGrant(group(page, "Agents may create devices"), "Add agent", "Home");
+  await settingsBar(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(settingsBar(page)).toHaveCount(0);
+  expect(sent(state, "PUT", "/settings")).toHaveLength(1);
+  expect(state.grantPuts).toEqual([{ id: "home", body: { devices: [], create: true } }]);
+});
+
+test("without agents the page says so and shows no Access block", async ({ page }) => {
+  await setup(page, { devices: grantDevices() });
+  await open(page);
+  await expect(group(page, "Agents may create devices")).toContainText(
+    "No agent can be given devices yet.",
+  );
+  await expect(page.getByRole("group", { name: "Access", exact: true })).toHaveCount(0);
+});
+
 test("uninstalling names the devices it deletes and waits while one runs", async ({
   page,
   liveStub,
@@ -821,13 +953,14 @@ test("the menu entry counts the running devices, and a takeover request comes fi
   await expect(hint).toHaveText("1 takeover request");
   await expect(hint).toHaveClass(/warn/);
   await shoot(page, "menu-hint-desktop-en", "devices-menu-");
-  // The page with devices: the list, the limits, and the components' state below.
+  // The page with devices: "Agents may create devices" on top, the list, the
+  // limits, and the components' state below.
   await page.keyboard.press("Escape");
   await expect(group(page, "Devices")).toBeVisible();
   const order = await page
     .locator(".devices-page > section")
     .evaluateAll((sections) => sections.map((section) => section.getAttribute("id")));
-  expect(order.at(0)).toBe("devices-list");
+  expect(order.slice(0, 2)).toEqual(["devices-agents", "devices-list"]);
   expect(order.at(-1)).toBe("devices-installation");
   await shoot(page, "page-with-devices-desktop-en", "devices-menu-");
 });
@@ -854,6 +987,24 @@ test.describe("in German", () => {
     ).toBeEnabled();
     await expect(group(page, "Limits")).toContainText("Gleichzeitig laufende Geräte");
     await expect(group(page, "Geräte")).toContainText("1 von 5 Geräten, 0 von 2 laufen");
+  });
+  test("the agents' access reads in German", async ({ page }) => {
+    await setup(page, { devices: grantDevices(), agents: grantAgents() });
+    await open(page);
+    const creators = group(page, "Agenten dürfen Geräte anlegen");
+    await expect(creators).toContainText("Dürfen Geräte anlegen · 1");
+    const access = row(page, "Pixel test").getByRole("group", {
+      name: "Zugriff",
+      exact: true,
+    });
+    await addGrant(access, "Agent hinzufügen", "Home");
+    await expect(access).toContainText("Agenten mit Zugriff · 1");
+    await expect(
+      access.getByRole("switch", { name: "Home darf zurücksetzen und löschen" }),
+    ).toBeVisible();
+    await expect(
+      settingsBar(page).getByRole("button", { name: "Zugriff speichern" }),
+    ).toBeVisible();
   });
   test("a row names agents and a lead's pass in German", async ({ page }) => {
     await setup(page, { devices: agentDevices() });
@@ -919,6 +1070,25 @@ test.describe("on a phone", () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await team.scrollIntoViewIfNeeded();
     await shoot(page, "device-page-agents-phone", "devices-pr3-ui-");
+  });
+  test("each device's Access block fits the screen", async ({ page }) => {
+    await setup(page, { devices: grantDevices(), agents: grantAgents() });
+    await open(page);
+    const access = row(page, "Pixel test").getByRole("group", {
+      name: "Access",
+      exact: true,
+    });
+    await addGrant(access, "Add agent", "Home");
+    await expect(access.getByRole("switch")).toHaveCount(1);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shoot(page, "phone-agent-grants");
+    await access.scrollIntoViewIfNeeded();
+    await shoot(page, "phone-agent-grants-access");
   });
   test("rows wrap, actions are reachable and dialogs are sheets", async ({ page }) => {
     await setup(page, {

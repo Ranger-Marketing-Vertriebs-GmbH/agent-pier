@@ -104,6 +104,49 @@ export function setAgentDeviceAccess(services, agent, input) {
   return agentDeviceAccess(services, agent);
 }
 
+/**
+ * What `GET /api/devices/agent-grants` answers and the live topic
+ * `devices.agent-grants` (owner only) carries: every agent that can be given devices
+ * now (deviceAgent), by name, with the owner's grant as `PUT
+ * /api/assistants/:id/devices` takes it, for the Devices page:
+ *
+ *   { agents: [{ id, name, create, devices: [{ deviceId, manage }] }] }
+ *
+ * The same store as the agent's Access tab (agent-device-grants.js), only read per
+ * agent; the page writes through that agent's route. An agent that cannot be given
+ * devices is not listed (its kept grant counts for nothing), and without agents the
+ * list is empty.
+ */
+export function agentGrantsOverview(services) {
+  const { agentDeviceGrants: grants } = services;
+  const store = services.assistants?.store;
+  const agents = store ? store.listAssistants() : [];
+  return {
+    agents: agents
+      .filter((agent) => deviceAgent(services, agent))
+      .map((agent) => {
+        const { devices, create } = grants.get(agent.id);
+        const name = typeof agent.name === "string" ? agent.name : "";
+        return { id: agent.id, name, create, devices };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+  };
+}
+
+/** The topic definition of `devices.agent-grants` for LiveHub#define. */
+export function agentGrantsTopic(services) {
+  return {
+    name: "devices.agent-grants",
+    mode: "state",
+    authorize: (principal) => principal?.role === "owner",
+    scopeKey: () => "owner",
+    read: () => agentGrantsOverview(services),
+    // Every grant change signals the devices (devicesChanged); which agents are
+    // listed follows the agents' own changes (live-topics.js).
+    watch: agentChangeWatch(services),
+  };
+}
+
 /** The topic definition of `agent.devices` for LiveHub#define. */
 export function agentDevicesTopic(services) {
   return {
