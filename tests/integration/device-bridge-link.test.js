@@ -9,11 +9,15 @@ import { applicationFixture } from "../helpers/application.js";
 import { manualTimers } from "../helpers/manual-timers.js";
 import { until } from "../helpers/live-hub-subscriber.js";
 import { main } from "../../server/features/device-bridges/client/main.js";
-import { runLink } from "../../server/features/device-bridges/client/bridge-link.js";
+import {
+  markUnpaired,
+  runLink,
+} from "../../server/features/device-bridges/client/bridge-link.js";
 import {
   bridgeHome,
   readConfig,
   readState,
+  writeConfig,
 } from "../../server/features/device-bridges/client/bridge-home.js";
 
 // The client's link against a whole application (or, for timing, a fake socket),
@@ -42,7 +46,11 @@ async function pairedHome(t, f, place = tempHome(t)) {
 }
 
 // A run of the link with its dials counted, its log kept and autostart recorded.
-function start(home, config, { WebSocketImpl = WebSocket, fetch, signal } = {}) {
+function start(
+  home,
+  config,
+  { WebSocketImpl = WebSocket, fetch, signal, random = () => 0 } = {},
+) {
   const clock = manualTimers();
   const dials = [];
   const logs = [];
@@ -64,6 +72,7 @@ function start(home, config, { WebSocketImpl = WebSocket, fetch, signal } = {}) 
     now: clock.now,
     log: (line) => logs.push(line),
     signal,
+    random,
   });
   return { done, clock, dials, logs, autostart };
 }
@@ -76,9 +85,12 @@ async function freePort() {
   return port;
 }
 
-// Waits until the link sleeps on its backoff timer, then moves time `ms` on.
+// Waits until the link sleeps on a backoff it had not slept on at the last call (it
+// logs each one), then moves time `ms` on.
 async function afterBackoff(run, ms) {
-  await until(() => run.clock.pending() > 0, 5000);
+  const waits = () => run.logs.filter((line) => /trying again in/.test(line)).length;
+  await until(() => waits() > (run.waited ?? 0), 5000);
+  run.waited = waits();
   await run.clock.advance(ms);
 }
 
@@ -148,12 +160,13 @@ function fakeSockets() {
     send(text) {
       sent.push(JSON.parse(text));
       const message = sent.at(-1);
-      if (message.t !== "hello") return;
+      if (message.t !== "hello" || this.mode === "mute") return;
       setImmediate(() => {
         this.onmessage?.({
           data: JSON.stringify({ t: "welcome", bridgeId: "b-0000000000c1", protocol: 1 }),
         });
         if (this.mode === "welcome") setImmediate(() => this.#closed(1006));
+        if (this.mode === "replaced") setImmediate(() => this.#closed(4001));
       });
     }
     close(code) {
@@ -330,4 +343,124 @@ test("pairing again while the bridge runs switches it to the new token, not to u
   assert.deepEqual(run.autostart, []);
   stop.abort();
   assert.equal(await run.done, "stopped");
+});
+
+const fakeConfig = {
+  url: "https://ap.example",
+  token: "T".repeat(43),
+  bridgeId: "b-0000000000c1",
+  name: "Mac",
+};
+
+test("a 401 that is not AgentPier's is a network failure, not an unpairing", async (t) => {
+  const { home } = tempHome(t);
+  writeConfig(home, fakeConfig);
+  const { FakeSocket } = fakeSockets();
+  const stop = new AbortController();
+  const checks = [];
+  // Say a router with a login now answers at the paired LAN address.
+  const router = async (url) => {
+    checks.push(String(url));
+    return new Response("<html>login</html>", { status: 401 });
+  };
+  const run = start(home, fakeConfig, {
+    WebSocketImpl: FakeSocket,
+    fetch: router,
+    signal: stop.signal,
+  });
+  await afterBackoff(run, 2000);
+  await until(() => run.dials.length === 2);
+  assert.equal(checks.length >= 1, true);
+  assert.equal(readConfig(home).token, fakeConfig.token);
+  assert.deepEqual(run.autostart, []);
+  stop.abort();
+  assert.equal(await run.done, "stopped");
+});
+
+test("a link replaced by another copy (4001) keeps backing off", async (t) => {
+  const { home } = tempHome(t);
+  const { FakeSocket } = fakeSockets();
+  FakeSocket.mode = "replaced";
+  const stop = new AbortController();
+  const run = start(home, fakeConfig, { WebSocketImpl: FakeSocket, signal: stop.signal });
+  await until(() => run.dials.length === 1);
+  for (const gap of [2000, 4000, 8000]) {
+    const before = run.dials.length;
+    await afterBackoff(run, gap - 1);
+    assert.equal(run.dials.length, before, `still waiting before ${gap} ms`);
+    await run.clock.advance(1);
+    await until(() => run.dials.length === before + 1);
+  }
+  stop.abort();
+  assert.equal(await run.done, "stopped");
+});
+
+test("reconnect waits carry up to 20 % jitter", async (t) => {
+  const { home } = tempHome(t);
+  const { FakeSocket } = fakeSockets();
+  const stop = new AbortController();
+  const run = start(home, fakeConfig, {
+    WebSocketImpl: FakeSocket,
+    fetch: unreachable,
+    signal: stop.signal,
+    random: () => 0.999,
+  });
+  await until(() => run.dials.length === 1);
+  await afterBackoff(run, 2398);
+  assert.equal(run.dials.length, 1);
+  await run.clock.advance(1);
+  await until(() => run.dials.length === 2);
+  assert.ok(run.logs.some((line) => /trying again in 2\.4 s/.test(line)));
+  stop.abort();
+  await run.done;
+});
+
+test("an open socket that never gets its welcome ends after the heartbeat", async (t) => {
+  const { home } = tempHome(t);
+  const { FakeSocket, sent } = fakeSockets();
+  FakeSocket.mode = "mute";
+  const stop = new AbortController();
+  const run = start(home, fakeConfig, { WebSocketImpl: FakeSocket, signal: stop.signal });
+  await until(() => sent.some((message) => message.t === "hello"));
+  await run.clock.advance(30_000);
+  assert.equal(sent.at(-1).t, "ping");
+  await run.clock.advance(10_000);
+  await afterBackoff(run, 2000);
+  await until(() => run.dials.length === 2);
+  assert.equal(readState(home).online, false);
+  stop.abort();
+  assert.equal(await run.done, "stopped");
+});
+
+test("an unpairing drops only the token that was refused", async (t) => {
+  const { home } = tempHome(t);
+  const offs = [];
+  const autostart = { off: async (options) => offs.push(options) };
+  // Paired again with a new token meanwhile: nothing changes.
+  writeConfig(home, { ...fakeConfig, token: "N".repeat(43) });
+  await markUnpaired(home, autostart, () => {}, fakeConfig.token);
+  assert.equal(readConfig(home).token, "N".repeat(43));
+  assert.deepEqual(offs, []);
+  // The refused token itself: dropped, autostart off.
+  writeConfig(home, fakeConfig);
+  await markUnpaired(home, autostart, () => {}, fakeConfig.token);
+  assert.deepEqual(readConfig(home), {
+    url: fakeConfig.url,
+    name: "Mac",
+    unpaired: true,
+  });
+  assert.deepEqual(offs, [{ stop: false }]);
+});
+
+test("a stopped link leaves no process named in the state", async (t) => {
+  const { home } = tempHome(t);
+  const { FakeSocket } = fakeSockets();
+  FakeSocket.mode = "silent";
+  const stop = new AbortController();
+  const run = start(home, fakeConfig, { WebSocketImpl: FakeSocket, signal: stop.signal });
+  await until(() => readState(home).online);
+  assert.equal(readState(home).pid, process.pid);
+  stop.abort();
+  await run.done;
+  assert.deepEqual(JSON.parse(fs.readFileSync(home.state, "utf8")), { online: false });
 });
