@@ -1070,7 +1070,9 @@ once for the bridge even if Android Studio was allowed before. Until you confirm
 the phone says "Allow USB debugging on the phone: unlock it and confirm the prompt for
 this computer." and cannot be added.
 
-**Add phone …** (⌘K: "Add phone", "Telefon hinzufügen") names the phone by its model,
+**Add phone …** (⌘K: "Add phone", "Telefon hinzufügen", which opens the first phone
+that can be added, or brings **Computers** into view and says why none can) names the
+phone by its model,
 says what giving it away means, and adds it with **Offer to agents and sessions**:
 
 > Agents and sessions you give this phone to reach everything on it: all apps, all

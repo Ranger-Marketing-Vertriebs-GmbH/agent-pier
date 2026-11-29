@@ -207,6 +207,8 @@ export const devicesCopy = {
     group: "Computers",
     hint: "A computer with Android phones plugged in (USB, or wireless debugging) runs AgentPier's device bridge and offers its phones here. You choose which phones become devices for agents and sessions. macOS and Linux; the bridge downloads adb itself once you accept Google's terms.",
     pair: "+ Pair a computer",
+    nothingToAdd:
+      "No phone can be added right now. Plug one in with USB debugging on and confirm its prompt, or pair a computer first.",
     empty:
       "No computer is paired yet. Pair one with “Pair a computer” to use the Android phones plugged into it.",
     states: { online: "Connected", offline: "Offline", "needs-update": "Needs update" },

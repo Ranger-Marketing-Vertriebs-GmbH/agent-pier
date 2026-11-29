@@ -631,3 +631,33 @@ test("a skewed browser clock still shows a valid code, and a claim is followed a
   await expect(dialog.getByText(/^Connected: Studio Mac/)).toBeVisible();
   await expect(dialog.getByText("This code expired. Make a new one.")).toHaveCount(0);
 });
+
+test("⌘K Add phone with no phone to add brings the Computers group into view and says so", async ({
+  page,
+}) => {
+  await setup(page, {
+    bridges: [bridge({ found: [found({ state: "unauthorized" })] })],
+  });
+  await page.route(
+    /\/api\/(pipelines|pipeline-profiles|projects|views|connections)\b/,
+    (route) => route.fulfill({ status: 404, json: { error: "Not in this fixture" } }),
+  );
+  await page.goto(baseURL + "/settings");
+  await page
+    .getByRole("button", { name: /^Search/ })
+    .first()
+    .click();
+  const search = page.getByRole("dialog", { name: "Search" });
+  await search.getByRole("combobox").fill("add phone");
+  await search
+    .getByRole("option", { name: /Add phone/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/devices$/);
+  const computers = group(page, "Computers");
+  await expect(computers.getByRole("status")).toHaveText(
+    "No phone can be added right now. Plug one in with USB debugging on and confirm its prompt, or pair a computer first.",
+  );
+  await expect(computers).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
