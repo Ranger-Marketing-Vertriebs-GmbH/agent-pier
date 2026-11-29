@@ -12,7 +12,9 @@ import { refusal } from "./device-registry.js";
  *
  * A tap, a swipe or a text on a locked phone would land on the lock screen, so the
  * tools refuse them with DEVICE_LOCKED and tap nothing; a key stays allowed, so an
- * agent can wake the screen. The owner's own input in a takeover is never refused.
+ * agent can wake the screen, and a swipe opens a lock screen that needs no more
+ * (`secure=false`). An app shown over the lock screen (`occluded=true`: the
+ * camera, an alarm, a call) counts as unlocked. The owner's own input in a takeover is never refused.
  * An answer is kept for `ttlMs` (1 s) per device, and the owner's input since then
  * makes it stale (the owner may have unlocked the phone).
  */
@@ -25,15 +27,36 @@ const MARKERS = [
   /KeyguardController[^\n]*\n(?:[ \t]+[^\n]*\n){0,5}?[ \t]+mKeyguardShowing=true\b/,
 ];
 
-/** Whether the text of `dumpsys window` says that the lock screen shows. */
-export const lockScreenShown = (text) =>
-  MARKERS.some((marker) => marker.test(String(text)));
+// An app shown over the lock screen (the camera, an alarm, a call, an app that
+// shows when locked) takes input as on an unlocked phone.
+const OCCLUDED = [/\boccluded=true\b/, /\bmOccluded=true\b/, /\bOccluded=true\b/];
+// A lock screen that a swipe opens (no PIN, pattern or password).
+const SECURE = [/\bsecure=true\b/, /\bmIsSecure=true\b/];
+const INSECURE = [/\bsecure=false\b/, /\bmIsSecure=false\b/];
 
 /**
- * Whether the phone behind `exec(args, options)` (an adb call on it) is locked now.
- * `cache` (a Map) keeps each `key`'s answer for `ttlMs`, unless the owner gave
- * input since (`since`, a time). An answer that cannot be read counts as unlocked:
- * the tool then runs as it would on an emulator.
+ * What `dumpsys window` says of the lock screen: `{ locked, secure }`. `locked`:
+ * it shows and no app is shown over it; `secure`: it needs more than a swipe
+ * (true when that cannot be told).
+ */
+export function lockState(text) {
+  const words = String(text);
+  const shown = MARKERS.some((marker) => marker.test(words));
+  const occluded = OCCLUDED.some((marker) => marker.test(words));
+  const secure =
+    SECURE.some((marker) => marker.test(words)) ||
+    !INSECURE.some((marker) => marker.test(words));
+  return { locked: shown && !occluded, secure };
+}
+
+/** Whether the text of `dumpsys window` says that the lock screen is in the way. */
+export const lockScreenShown = (text) => lockState(text).locked;
+
+/**
+ * The lock screen of the phone behind `exec(args, options)` (an adb call on it)
+ * now: `{ locked, secure }`. `cache` (a Map) keeps each `key`'s answer for
+ * `ttlMs`, unless the owner gave input since (`since`, a time). An answer that
+ * cannot be read counts as unlocked: the tool then runs as it would on an emulator.
  */
 export async function phoneLocked(
   exec,
@@ -41,21 +64,26 @@ export async function phoneLocked(
 ) {
   const known = cache.get(key);
   const at = now();
-  if (known && at - known.at < ttlMs && known.at >= since) return known.locked;
+  if (known && at - known.at < ttlMs && known.at >= since) return known.state;
   const answer = await exec(["shell", "dumpsys window"], {
     timeoutMs: 10000,
     maxBytes: 4 << 20,
   });
-  const locked = answer?.code === 0 && lockScreenShown(answer.stdout);
-  cache.set(key, { at, locked });
+  const state =
+    answer?.code === 0 ? lockState(answer.stdout) : { locked: false, secure: true };
+  cache.set(key, { at, state });
   if (cache.size > 64) cache.delete(cache.keys().next().value);
-  return locked;
+  return state;
 }
 
-/** Refuses an input of a tool on device `device` (its view) while it is a locked phone. */
-export async function refuseWhenLocked(call, device) {
+/**
+ * Refuses an input of a tool on device `device` (its view) while it is a locked
+ * phone. A swipe (`swipe: true`) is let through a lock screen that a swipe opens,
+ * so an agent can open it.
+ */
+export async function refuseWhenLocked(call, device, { swipe = false } = {}) {
   if (device?.kind !== "phone") return;
-  const locked = await phoneLocked(
+  const { locked, secure } = await phoneLocked(
     (args, options) => call.adb(device.id, args, options),
     {
       key: device.id,
@@ -63,5 +91,7 @@ export async function refuseWhenLocked(call, device) {
       since: call.devices.ownerInputAt?.(device.id) ?? 0,
     },
   );
-  if (locked) throw refusal("DEVICE_LOCKED");
+  if (locked && !(swipe && !secure)) throw refusal("DEVICE_LOCKED");
+  // The swipe may unlock it: the next input asks again.
+  if (locked) call.actions.locks.delete(device.id);
 }
