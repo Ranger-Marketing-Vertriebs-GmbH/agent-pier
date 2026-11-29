@@ -23,9 +23,11 @@ test("the committed helper is the file its lock names, built from these sources"
   const lock = JSON.parse(fs.readFileSync(path.join(root, helper.lock), "utf8"));
   assert.deepEqual(
     lock,
-    lockOf(root, HELPER_FILE),
+    lockOf(root, HELPER_FILE, lock.builtWith),
     "run node scripts/build-android-helper.mjs after changing android-helper/",
   );
+  // The compiler that built the file is on record, for a build that differs.
+  assert.match(lock.builtWith, /^javac 21\.\d+/);
   assert.deepEqual(sources(path.join(root, helper.source)), [
     "dev/agentpier/overview/Overview.java",
   ]);

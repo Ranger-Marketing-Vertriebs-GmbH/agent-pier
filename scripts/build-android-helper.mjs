@@ -20,10 +20,13 @@ import { isMainModule } from "../server/lib/is-main-module.js";
 //
 // The build needs a JDK 21 (`JAVA_HOME`, or `javac` and `java` on the PATH) and two
 // pinned downloads from Google, checked by size and SHA-256 and kept in `--cache`
-// (default: a folder in the system's temporary directory): the Android 16 platform,
+// (default: `.cache/android-helper` in the repository, which Git ignores): the
+// Android 16 platform,
 // for its `android.jar`, and R8, whose D8 turns the classes into a dex file. javac
 // and D8 are deterministic for the same versions, and a dex file is given to
-// `app_process` as it is, so no archive with timestamps is involved.
+// `app_process` as it is, so no archive with timestamps is involved. The lock
+// records the javac that built the file (`builtWith`): should another 21.x ever
+// produce other bytes, `--check` names both versions instead of blaming the sources.
 const root = path.resolve(import.meta.dirname, "..");
 export const helper = {
   source: "android-helper/src",
@@ -59,14 +62,18 @@ export function sources(folder) {
     .sort();
 }
 
-/** What the lock says of the sources in `repo` and the built file `dex`. */
-export function lockOf(repo, dex) {
+/**
+ * What the lock says of the sources in `repo` and the built file `dex`, which
+ * `builtWith` (`javac -version`) compiled.
+ */
+export function lockOf(repo, dex, builtWith) {
   const folder = path.join(repo, helper.source);
   return {
     sources: Object.fromEntries(
       sources(folder).map((name) => [name, sha256(path.join(folder, name))]),
     ),
     dex: { sha256: sha256(dex), size: fs.statSync(dex).size },
+    builtWith,
     toolchain: {
       jdk: helper.jdk,
       r8: helper.r8.version,
@@ -94,12 +101,16 @@ function java(name) {
   return home ? path.join(home, "bin", name) : name;
 }
 
-/** Builds the dex file into the new folder `work` and returns its path. */
-export async function build({ cache, work }) {
-  const version = execFileSync(java("javac"), ["-version"], {
+/** What `javac -version` prints, e.g. "javac 21.0.13". */
+export const javacVersion = () =>
+  execFileSync(java("javac"), ["-version"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+
+/** Builds the dex file into the new folder `work` and returns its path. */
+export async function build({ cache, work }) {
+  const version = javacVersion();
   if (!new RegExp(`^javac ${helper.jdk}\\.`).test(version))
     throw Error(`A JDK ${helper.jdk} is required; found "${version}".`);
   fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
@@ -153,35 +164,61 @@ async function main(args) {
   const check = args.includes("--check");
   const at = args.indexOf("--cache");
   const cache =
-    at >= 0
-      ? path.resolve(args[at + 1])
-      : path.join(os.tmpdir(), "agentpier-android-helper");
+    at >= 0 ? path.resolve(args[at + 1]) : path.join(root, ".cache", "android-helper");
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-helper-build-"));
   try {
     const built = await build({ cache, work });
     const output = path.join(root, helper.output);
     const lockFile = path.join(root, helper.lock);
-    const fresh = lockOf(root, built);
+    const fresh = lockOf(root, built, javacVersion());
     if (check) {
       const committed = JSON.parse(fs.readFileSync(lockFile, "utf8"));
-      const same =
-        sha256(output) === fresh.dex.sha256 &&
-        JSON.stringify(committed) === JSON.stringify(fresh);
-      if (!same) {
-        console.error(
-          `The committed ${helper.output} or its lock is not what the sources build ` +
-            `(fresh build: ${fresh.dex.sha256}). Run node scripts/build-android-helper.mjs ` +
-            "and commit the result.",
+      const text = (value) => JSON.stringify(value);
+      const problems = [];
+      // The lock must describe the committed sources and file, whoever builds.
+      if (text(committed.sources) !== text(fresh.sources))
+        problems.push(
+          "A source changed since the committed file was built: run " +
+            "node scripts/build-android-helper.mjs and commit the result.",
         );
+      if (
+        sha256(output) !== committed.dex.sha256 ||
+        text(committed.toolchain) !== text(fresh.toolchain)
+      )
+        problems.push(
+          `${helper.lock} does not describe the committed ${helper.output} or the ` +
+            "pinned toolchain: rebuild and commit both.",
+        );
+      // Same sources, other bytes: the compiler is what differs.
+      if (!problems.length && fresh.dex.sha256 !== committed.dex.sha256)
+        problems.push(
+          committed.builtWith === fresh.builtWith
+            ? `The same sources and ${fresh.builtWith} built other bytes ` +
+                `(${fresh.dex.sha256}) than the committed file ` +
+                `(${committed.dex.sha256}): the build is not reproducible here.`
+            : `The committed file was built with "${committed.builtWith}"; this build ` +
+                `used "${fresh.builtWith}" and produced other bytes (${fresh.dex.sha256} ` +
+                `instead of ${committed.dex.sha256}). The sources are unchanged: ` +
+                "rebuild with this JDK and commit the file and its lock, or build " +
+                "with the recorded one.",
+        );
+      if (problems.length) {
+        console.error(problems.join("\n"));
         process.exitCode = 1;
       } else
-        console.log(`${helper.output} is what the sources build (${fresh.dex.sha256}).`);
+        console.log(
+          `${helper.output} is what the sources build (${fresh.dex.sha256}, ` +
+            `committed with "${committed.builtWith}", checked with "${fresh.builtWith}").`,
+        );
       return;
     }
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.copyFileSync(built, output);
     fs.writeFileSync(lockFile, JSON.stringify(fresh, null, 2) + "\n");
-    console.log(`Wrote ${helper.output} (${fresh.dex.size} bytes, ${fresh.dex.sha256}).`);
+    console.log(
+      `Wrote ${helper.output} (${fresh.dex.size} bytes, ${fresh.dex.sha256}, ` +
+        `built with "${fresh.builtWith}").`,
+    );
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

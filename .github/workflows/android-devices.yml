@@ -29,7 +29,9 @@ jobs:
   # The committed server/features/devices/helper/agentpier-overview.dex must be what
   # android-helper/ builds with the pinned platform and R8
   # (scripts/build-android-helper.mjs). The runner's own Temurin 21 compiles it; no
-  # dependency of the repository is installed.
+  # dependency of the repository is installed. Should its 21.x ever build other bytes
+  # than the javac recorded in helper-lock.json, the step fails and names both
+  # versions. Not a required check.
   helper:
     name: Android overview helper (fresh build equals the committed file)
     runs-on: ubuntu-24.04
