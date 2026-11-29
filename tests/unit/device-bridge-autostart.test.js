@@ -33,6 +33,8 @@ function fixture(t, platform, { fail = () => false, override = false } = {}) {
     uid: 501,
     node: "/opt/homebrew/Cellar/node/24.22.1/bin/node",
     sleep: async () => {},
+    // Never the real detached script: it would drive the computer's launchd.
+    detach: (script, args) => calls.push(["detach", args]),
   });
   return { auto, home, calls, dir };
 }
@@ -100,7 +102,8 @@ test("off() on macOS removes the plist and stops the agent only when asked", asy
   await auto.on();
   calls.length = 0;
   await auto.off({ stop: false });
-  assert.deepEqual(calls, []);
+  // From inside the job it is unloaded only after the bridge ended.
+  assert.deepEqual(calls, [["detach", ["gui/501/dev.agentpier.device-bridge"]]]);
   assert.equal(fs.existsSync(home.launchAgent), false);
   assert.equal(auto.status(), "off");
   await auto.on();
@@ -213,4 +216,35 @@ test("paths with XML or systemd specials are escaped", async (t) => {
   const linux = bridgeHome({ HOME: dir }, { platform: "linux" });
   const unit = fs.readFileSync(linux.systemdUnit, "utf8");
   assert.ok(unit.includes('bridge-auto-<&\\"%%$$HOME'), unit);
+});
+
+test("the detached script waits while the job runs, then boots it out", async (t) => {
+  const { BOOTOUT_LATER } =
+    await import("../../server/features/device-bridges/client/autostart.js");
+  const { execFile } = await import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-bootout-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // A stand-in launchctl: "running" for its first two prints, then not.
+  const log = path.join(dir, "calls");
+  fs.writeFileSync(
+    path.join(dir, "launchctl"),
+    `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\n` +
+      `if [ "$1" = print ]; then n=$(grep -c '^print' ${JSON.stringify(log)}); ` +
+      `[ "$n" -le 2 ] && echo "state = running" || echo "state = not running"; fi\n`,
+    { mode: 0o755 },
+  );
+  await new Promise((resolve, reject) =>
+    execFile(
+      "/bin/sh",
+      ["-c", BOOTOUT_LATER, "sh", "gui/501/test.job"],
+      { env: { PATH: `${dir}:/bin:/usr/bin` } },
+      (error) => (error ? reject(error) : resolve()),
+    ),
+  );
+  assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), [
+    "print gui/501/test.job",
+    "print gui/501/test.job",
+    "print gui/501/test.job",
+    "bootout gui/501/test.job",
+  ]);
 });
