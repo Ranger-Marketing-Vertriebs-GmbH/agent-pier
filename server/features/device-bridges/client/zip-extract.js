@@ -17,6 +17,10 @@ const invalid = () =>
     code: "ARCHIVE_INVALID",
   });
 
+// `relative` and every folder above it, shortest first.
+const prefixes = (relative) =>
+  relative.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+
 function entryPath(name, top) {
   if (name.includes("\\") || name.startsWith("/") || name.includes("\0")) return null;
   const parts = name.split("/").filter(Boolean);
@@ -32,6 +36,19 @@ export function extractZip(file, dest, { top, maxFiles = 1000, maxBytes = 2 ** 3
       (error, zip) => {
         if (error) return reject(invalid());
         let count = 0;
+        // The links unpacked so far, by their path below `dest`.
+        const links = new Set();
+        let real;
+        try {
+          fs.mkdirSync(dest, { recursive: true, mode: 0o755 });
+          real = fs.realpathSync(dest);
+        } catch {
+          return reject(invalid());
+        }
+        const inside = (folder) => {
+          const resolved = fs.realpathSync(folder);
+          return resolved === real || resolved.startsWith(`${real}${path.sep}`);
+        };
         let bytes = 0;
         let failed = false;
         const fail = (cause) => {
@@ -48,12 +65,14 @@ export function extractZip(file, dest, { top, maxFiles = 1000, maxBytes = 2 ** 3
           const kind = mode & 0o170000;
           bytes += entry.uncompressedSize;
           if (!relative || ++count > maxFiles || bytes > maxBytes) return fail();
+          if (prefixes(relative).some((prefix) => links.has(prefix))) return fail();
           const target = path.join(dest, relative);
           if (entry.fileName.endsWith("/")) {
             fs.mkdirSync(target, { recursive: true, mode: 0o755 });
             return zip.readEntry();
           }
           fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
+          if (!inside(path.dirname(target))) return fail();
           zip.openReadStream(entry, async (streamError, stream) => {
             if (streamError) return fail(streamError);
             try {
@@ -66,10 +85,22 @@ export function extractZip(file, dest, { top, maxFiles = 1000, maxBytes = 2 ** 3
                 );
                 if (
                   link.startsWith("/") ||
-                  !(resolved === top || resolved.startsWith(`${top}/`))
+                  !(resolved === top || resolved.startsWith(`${top}/`)) ||
+                  // Lexically inside, but through a link it may lead anywhere.
+                  link
+                    .split("/")
+                    .reduce(
+                      (walked, part) => [
+                        ...walked,
+                        path.posix.normalize(path.posix.join(walked.at(-1), part)),
+                      ],
+                      [path.posix.dirname(relative)],
+                    )
+                    .some((step) => links.has(step))
                 )
                   return fail();
                 fs.symlinkSync(link, target);
+                links.add(relative);
               } else {
                 await pipeline(
                   stream,
