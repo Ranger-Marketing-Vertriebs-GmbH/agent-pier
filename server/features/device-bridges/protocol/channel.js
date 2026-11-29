@@ -1,8 +1,12 @@
 import { Duplex } from "node:stream";
-import { LIMITS, STREAMS } from "./constants.js";
+import { LIMITS, STREAMS, WRITES } from "./constants.js";
 import { bridgeError, encodeData, protocolError } from "./frames.js";
 
 const noop = () => {};
+// Payloads below this are copied into a shared buffer per stream, so tiny frames
+// cost their bytes and not a Buffer (and a pinned socket chunk) each.
+const SMALL_BYTES = 4096;
+const COALESCE_BYTES = 16384;
 
 function settled() {
   let resolve;
@@ -31,10 +35,16 @@ export class Channel {
   #done = false;
   #tearing = false;
 
-  constructor(link, id, kind) {
+  #writes;
+  #reads;
+
+  /** `role` is "opener" or "acceptor"; with `kind` it fixes who writes which stream. */
+  constructor(link, id, kind, role) {
     this.#link = link;
     this.id = id;
     this.kind = kind;
+    this.#writes = WRITES[kind][role];
+    this.#reads = WRITES[kind][role === "opener" ? "acceptor" : "opener"];
     this.exit = this.#exit.promise;
     this.closed = this.#closed.promise;
     this.#streams = STREAMS.map((n) => this.#makeStream(n));
@@ -57,11 +67,11 @@ export class Channel {
   }
 
   /**
-   * The accepting side's answer that its process ended: ends streams 0 and 1,
-   * waits until their bytes are on the wire, then sends `exit`.
+   * The accepting side's answer that its process ended: ends the streams this
+   * end writes, waits until their bytes are on the wire, then sends `exit`.
    */
   async exitWith({ code = null, signal = null } = {}) {
-    await Promise.all([0, 1].map((n) => this.#finished(n)));
+    await Promise.all(this.#writes.map((n) => this.#finished(n)));
     if (!this.#done) this.#link.control({ t: "exit", ch: this.id, code, signal });
   }
 
@@ -79,6 +89,7 @@ export class Channel {
       // From the peer: bytes waiting for the consumer, and what the peer may
       // still send (it never exceeds the window).
       queue: [],
+      tail: null,
       allowance: LIMITS.windowBytes,
       pushed: 0,
       granted: 0,
@@ -98,7 +109,8 @@ export class Channel {
       read: () => this.#pull(state),
       write: (chunk, _encoding, callback) => this.#write(state, chunk, callback),
       final: (callback) => {
-        if (!this.#done) this.#link.control({ t: "eof", ch: this.id, stream: n });
+        if (!this.#done && this.#writes.includes(n))
+          this.#link.control({ t: "eof", ch: this.id, stream: n });
         callback();
       },
       destroy: (error, callback) => {
@@ -123,20 +135,57 @@ export class Channel {
     this.#deliver(state);
   }
 
+  // In flowing mode `push` runs the consumer's `data` handler right here, inside
+  // `receive`. A consumer that throws loses its channel, never the link.
   #deliver(state) {
-    while (state.wanting && state.queue.length) {
-      const chunk = state.queue.shift();
-      state.pushed += chunk.length;
-      state.wanting = state.duplex.push(chunk);
-    }
-    if (state.wanting && !state.queue.length && state.eof && !state.ended) {
-      state.ended = true;
-      state.duplex.push(null);
+    try {
+      while (state.wanting) {
+        if (!state.queue.length) this.#flushTail(state);
+        if (!state.queue.length) break;
+        const chunk = state.queue.shift();
+        state.pushed += chunk.length;
+        state.wanting = state.duplex.push(chunk);
+      }
+      if (state.wanting && !state.queue.length && state.eof && !state.ended) {
+        state.ended = true;
+        state.duplex.push(null);
+      }
+    } catch (error) {
+      this.#link.error(error);
+      this.close("DEVICE_BRIDGE_CONSUMER_FAILED");
     }
   }
 
+  #enqueue(state, payload) {
+    if (payload.length < SMALL_BYTES) {
+      let { tail } = state;
+      if (!tail || tail.used + payload.length > tail.buffer.length) {
+        this.#flushTail(state);
+        tail = state.tail = { buffer: Buffer.allocUnsafe(COALESCE_BYTES), used: 0 };
+      }
+      payload.copy(tail.buffer, tail.used);
+      tail.used += payload.length;
+      return;
+    }
+    this.#flushTail(state);
+    // A view much smaller than its socket chunk would keep the whole chunk alive.
+    const pins = payload.byteLength * 2 < payload.buffer.byteLength;
+    state.queue.push(pins ? Buffer.from(payload) : payload);
+  }
+
+  #flushTail(state) {
+    const { tail } = state;
+    state.tail = null;
+    if (!tail?.used) return;
+    const bytes = tail.buffer.subarray(0, tail.used);
+    state.queue.push(tail.used * 2 < tail.buffer.length ? Buffer.from(bytes) : bytes);
+  }
+
   #write(state, chunk, callback) {
-    if (this.#done || !chunk.length) return callback();
+    if (!this.#writes.includes(state.n))
+      return callback(bridgeError("DEVICE_BRIDGE_STREAM_READ_ONLY"));
+    if (this.#done) return callback(bridgeError("DEVICE_BRIDGE_CHANNEL_CLOSED"));
+    if (!chunk.length) return callback();
     state.pending = { chunk, offset: 0, callback };
     this.#link.ready(this);
   }
@@ -176,18 +225,26 @@ export class Channel {
     }
   }
 
+  #peerWrites(n, what) {
+    if (!this.#reads.includes(n))
+      throw protocolError(`${what} on stream ${n} of ${this.kind} channel ${this.id}`);
+    return this.#streams[n];
+  }
+
   data(n, payload) {
-    const state = this.#streams[n];
+    const state = this.#peerWrites(n, "data");
     if (state.eof) throw protocolError(`data after eof on channel ${this.id}`);
     if (payload.length > state.allowance)
       throw protocolError(`channel ${this.id} stream ${n} sent beyond its credit`);
     if (!payload.length) return;
     state.allowance -= payload.length;
-    state.queue.push(payload);
+    this.#enqueue(state, payload);
     this.#deliver(state);
   }
 
   credit(n, bytes) {
+    if (!this.#writes.includes(n))
+      throw protocolError(`credit on stream ${n} of ${this.kind} channel ${this.id}`);
     const state = this.#streams[n];
     if (state.credit + bytes > LIMITS.windowBytes)
       throw protocolError(`channel ${this.id} stream ${n} got credit beyond its window`);
@@ -196,7 +253,7 @@ export class Channel {
   }
 
   eof(n) {
-    const state = this.#streams[n];
+    const state = this.#peerWrites(n, "eof");
     state.eof = true;
     this.#deliver(state);
   }
@@ -217,12 +274,16 @@ export class Channel {
     this.#tearing = true;
     this.#link.forget(this);
     for (const state of this.#streams) {
-      state.pending?.callback();
+      // After a plain close from the peer a write in progress fails, as later
+      // writes do; a local close or failure destroys the stream instead.
+      const pending = state.pending;
       state.pending = null;
       if (graceful && !error) {
+        pending?.callback(bridgeError("DEVICE_BRIDGE_CHANNEL_CLOSED"));
         state.eof = true;
         this.#deliver(state);
       } else {
+        pending?.callback();
         const heard = error && state.duplex.listenerCount("error") > 0;
         state.duplex.destroy(heard ? error : undefined);
       }

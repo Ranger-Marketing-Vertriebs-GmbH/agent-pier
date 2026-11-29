@@ -43,6 +43,9 @@ export const LIMITS = Object.freeze({
   highWater: 1048576,
   channels: 256,
   controlBytes: 65536,
+  // Requests from the peer that may be in progress at once; more are answered
+  // `{ t: "failed", code: "DEVICE_BRIDGE_BUSY" }`.
+  requests: 64,
 });
 
 export const HEADER_BYTES = 5;
@@ -52,6 +55,16 @@ export const STREAM = Object.freeze({ data: 0, stdout: 0, stderr: 1, stdin: 2 })
 export const STREAMS = Object.freeze([0, 1, 2]);
 
 export const CHANNEL_KINDS = Object.freeze(["exec", "spawn", "connect", "upload"]);
+
+// The streams each end of a channel writes, by kind. Data on any other stream,
+// or credit and eof for it, is a protocol error, so a peer cannot park bytes on
+// a stream nobody reads. An upload's bytes travel on stdin; its answer is `exit`.
+export const WRITES = Object.freeze({
+  exec: Object.freeze({ opener: [2], acceptor: [0, 1] }),
+  spawn: Object.freeze({ opener: [2], acceptor: [0, 1] }),
+  connect: Object.freeze({ opener: [0], acceptor: [0] }),
+  upload: Object.freeze({ opener: [2], acceptor: [] }),
+});
 
 // How often the link scheduler looks at the socket's buffer while it is above
 // LIMITS.highWater (lab-bridge does the same).
