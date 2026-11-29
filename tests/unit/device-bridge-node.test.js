@@ -85,6 +85,16 @@ test("prepareNode verifies, unpacks and tries the Node, and leaves nothing behin
   assert.ok(fs.statSync(ready.file).isFile());
   ready.cleanup();
   assert.deepEqual(fs.readdirSync(p.home.install), []);
+  // A temp folder an update left when its process died goes at the next one.
+  fs.mkdirSync(path.join(p.home.install, ".node-0123456789ab"));
+  (
+    await prepareNode({
+      home: p.home,
+      offer: local("26.13.0", sums["darwin-arm64"]),
+      fetch: p.fetch,
+    })
+  ).cleanup();
+  assert.deepEqual(fs.readdirSync(p.home.install), []);
 
   for (const [given, code] of [
     [local("26.13.0", "e".repeat(64)), "DEVICE_BRIDGE_UPDATE_NODE_HASH_MISMATCH"],
@@ -141,6 +151,27 @@ test("only an unreachable local network address on macOS counts as the Local Net
     "[2001:db8::1]",
   ])
     assert.equal(localHost(host), false, host);
+  // A name on the local network counts by the address it was resolved to.
+  for (const url of ["http://agentpier.lan:4380", "http://fritz.box"])
+    assert.equal(
+      localNetworkBlocked({
+        platform: "darwin",
+        url,
+        cause: "EHOSTUNREACH",
+        address: "192.168.178.20",
+      }),
+      true,
+      url,
+    );
+  assert.equal(
+    localNetworkBlocked({
+      platform: "darwin",
+      url: "http://agentpier.lan",
+      cause: "EHOSTUNREACH",
+      address: "100.64.0.9",
+    }),
+    false,
+  );
   const lan = "http://192.168.1.20:4380";
   assert.equal(
     localNetworkBlocked({ platform: "darwin", url: lan, cause: "EHOSTUNREACH" }),

@@ -147,10 +147,21 @@ test("install.sh keeps an installed Node of the pinned version and replaces anot
   const f = fixture(t);
   assert.equal(f.run([]).status, 0);
   fs.rmSync(path.join(f.dir, "curl.log"));
+  // A rollback copy left by a self-update, and the temp folder of an install that
+  // was cut off, go as well.
+  fs.writeFileSync(`${f.node}.old`, "old");
+  fs.mkdirSync(path.join(f.own, "install", ".node.AbC123"));
+  fs.writeFileSync(path.join(f.own, "install", ".node.AbC123", "node.tar.gz"), "x");
   const again = f.run([]);
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stdout, /Node\.js 26\.12\.1 is installed already/);
   assert.ok(!f.curls().some((url) => url.endsWith(".tar.gz")));
+  assert.deepEqual(fs.readdirSync(path.dirname(f.node)), ["node"]);
+  assert.deepEqual(fs.readdirSync(path.join(f.own, "install")).sort(), [
+    "agentpier-device-bridge.mjs",
+    "launcher.mjs",
+    "node",
+  ]);
   // A new pin: the Node is replaced, and a rollback copy of a self-update goes.
   fs.writeFileSync(`${f.node}.old`, "old");
   f.pin("26.13.0");
@@ -315,4 +326,18 @@ test("an update whose restart fails says so and still names the next step", (t) 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /updated but could not be restarted/);
   assert.match(r.stdout, /Next: make a pairing code in AgentPier/);
+});
+
+test("install.sh removes its temp folder when it is interrupted", (t) => {
+  const f = fixture(t);
+  // A curl that hangs up the script while the Node archive downloads.
+  fs.writeFileSync(
+    path.join(f.bin, "curl"),
+    '#!/bin/sh\ncase "$*" in *.tar.gz*) kill -HUP $PPID; sleep 1 ;; esac\nexit 1\n',
+    { mode: 0o755 },
+  );
+  const r = f.run([]);
+  assert.notEqual(r.status, 0);
+  const install = path.join(f.own, "install");
+  assert.deepEqual(fs.existsSync(install) ? fs.readdirSync(install) : [], []);
 });

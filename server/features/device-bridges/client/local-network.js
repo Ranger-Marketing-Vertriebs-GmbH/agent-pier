@@ -10,8 +10,9 @@ import net from "node:net";
  * it (docs/architecture.md).
  *
  * The link (bridge-link.js) asks `localNetworkBlocked` after a failed dial whose
- * token check could not reach AgentPier; the bridge then logs LOCAL_NETWORK_HINT
- * once and notes LOCAL_NETWORK_BLOCKED in state.json, which `status` shows.
+ * token check could not reach AgentPier; the bridge then logs the hint once and
+ * notes LOCAL_NETWORK_BLOCKED in state.json, which `status` shows. The block is
+ * only probable: a LAN computer that sleeps gives the same error.
  */
 export const LOCAL_NETWORK_BLOCKED = "LOCAL_NETWORK_BLOCKED";
 
@@ -38,9 +39,15 @@ export function localHost(hostname) {
   return privateAddress(host) || host === "local" || host.endsWith(".local");
 }
 
-/** Whether a failure to reach `url` with `cause` looks like macOS's block. */
-export function localNetworkBlocked({ platform, url, cause }) {
+/**
+ * Whether a failure to reach `url` with `cause` looks like macOS's block: the URL's
+ * host, or the address the failed connection went to (`address`, so a name such as
+ * agentpier.lan or fritz.box counts), is on the local network. Only probably: a
+ * sleeping or absent computer on the LAN gives EHOSTUNREACH too.
+ */
+export function localNetworkBlocked({ platform, url, cause, address }) {
   if (platform !== "darwin" || cause !== "EHOSTUNREACH") return false;
+  if (typeof address === "string" && address) return localHost(address);
   try {
     return localHost(new URL(url).hostname);
   } catch {
@@ -50,14 +57,15 @@ export function localNetworkBlocked({ platform, url, cause }) {
 
 /** The one-time hint in the log. */
 export const localNetworkHint = (url) =>
-  `macOS does not let this bridge reach ${url} on the local network. Allow "node" in ` +
-  `${SETTING}; the bridge connects by itself once it may. A bridge started from an ` +
+  `Cannot reach ${url} (EHOSTUNREACH): probably blocked by macOS Local Network ` +
+  `privacy. Allow "node" in ${SETTING}; the bridge connects by itself once it may. ` +
+  "(Or the computer at that address is asleep or gone.) A bridge started from an " +
   "SSH session loses the local network when that session ends: start it with " +
   "autostart instead.";
 
 /** What `status` says about a problem state.json names. */
 export function problemText(code) {
   if (code === LOCAL_NETWORK_BLOCKED)
-    return `macOS blocks the local network for this bridge. Allow "node" in ${SETTING}.`;
+    return `AgentPier is unreachable, probably blocked by macOS Local Network privacy. Allow "node" in ${SETTING}.`;
   return code;
 }
