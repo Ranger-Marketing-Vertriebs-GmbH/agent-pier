@@ -3,7 +3,7 @@ export const devicesCopy = {
   // The menu entry and the page that holds everything about Android devices.
   area: "Devices",
   intro:
-    "Android phones that run on this computer in Google's Android Emulator, for agents and sessions to test apps and websites on. A running device uses about 3 to 6 GB of memory.",
+    "Android phones for agents and sessions to test apps and websites on: emulated ones that run on this computer in Google's Android Emulator (a running one uses about 3 to 6 GB of memory), and real phones plugged into a computer you pair under Computers.",
   loading: "Loading Android devices …",
   installation: {
     group: "Installation",
@@ -137,6 +137,19 @@ export const devicesCopy = {
     actionsLabel: (name) => `Actions for ${name}`,
     createBlocked: (maxDevices) =>
       `The limit of ${maxDevices} devices is reached. Delete a device or raise the limit below.`,
+    // A real phone of a paired computer (a device bridge).
+    phoneOn: (computer) => `Phone on ${computer}`,
+    phoneOnUnknown: "Phone on a computer that is no longer paired",
+    phoneStates: { online: "Connected", offline: "Not connected" },
+    phoneUseOnly:
+      "Agents and sessions may use this phone; it is never reset or deleted here.",
+    remove: "Remove …",
+    removeNamed: (name) => `Remove ${name} …`,
+  },
+  removePhoneDialog: {
+    title: (name) => `Remove phone “${name}”?`,
+    body: "The phone is no longer a device here: agents and sessions lose it, and its grants are deleted. Nothing on the phone itself changes. It stays under its computer, where you can add it again.",
+    confirm: "Remove now",
   },
   createDialog: {
     title: "New device",
@@ -186,6 +199,126 @@ export const devicesCopy = {
       "The bridge could not download Google's platform tools. It tries again at its next start.",
     ADB_SERVER_FAILED:
       "The bridge's own adb server did not start. Another program may use its port (47680); restart the bridge.",
+    LOCAL_NETWORK_BLOCKED:
+      "macOS does not let the bridge reach AgentPier on the local network. On that Mac, allow the prompt that “node” may find devices on the local network; if you missed it, turn on “node” under System Settings › Privacy & Security › Local Network. The bridge then connects by itself within seconds.",
+  },
+  // The computers that offer their phones (device bridges, Devices › Computers).
+  bridges: {
+    group: "Computers",
+    hint: "A computer with Android phones plugged in (USB, or wireless debugging) runs AgentPier's device bridge and offers its phones here. You choose which phones become devices for agents and sessions. macOS and Linux; the bridge downloads adb itself once you accept Google's terms.",
+    pair: "+ Pair a computer",
+    empty:
+      "No computer is paired yet. Pair one with “Pair a computer” to use the Android phones plugged into it.",
+    states: { online: "Connected", offline: "Offline", "needs-update": "Needs update" },
+    os: { darwin: "macOS", linux: "Linux" },
+    system: (os, arch) => `${os} (${arch})`,
+    lastSeen: (time) => `Last seen ${time}`,
+    neverSeen: "Not connected yet",
+    update: {
+      current: "Bridge up to date",
+      updating: "Updating the bridge …",
+      outdated:
+        "A new bridge version is waiting until no phone of this computer is in use.",
+      manual:
+        "A new bridge version is available. Automatic updates are off on this computer.",
+      failed:
+        "The last bridge update failed on this computer and was rolled back to its earlier version.",
+    },
+    updateNow: "Update now",
+    updateNamed: (name) => `Update ${name} now`,
+    updateAgain: "Try again …",
+    updateAgainNamed: (name) => `Try the update on ${name} again …`,
+    retryDialog: {
+      title: (name) => `Try the update on “${name}” again?`,
+      body: "This version failed on this computer before and was rolled back. If it fails again, the computer goes back to its earlier version once more.",
+      confirm: "Try again now",
+    },
+    rename: "Rename …",
+    renameNamed: (name) => `Rename ${name} …`,
+    renameDialog: {
+      title: "Rename computer",
+      name: "Name",
+      hint: "1 to 40 characters. The phones keep their own names.",
+      submit: "Save name",
+    },
+    unpair: "Unpair …",
+    unpairNamed: (name) => `Unpair ${name} …`,
+    unpairDialog: {
+      title: (name) => `Unpair “${name}”?`,
+      body: "The computer can no longer connect: its bridge stops and turns its autostart off. Pair it again to use it.",
+      phones: (names) =>
+        `These phones are forgotten as devices, and agents and sessions lose them: ${names}.`,
+      confirm: "Unpair",
+    },
+    kit: {
+      downloading:
+        "AgentPier is downloading scrcpy's server for phones from GitHub (Apache License 2.0).",
+    },
+    found: {
+      label: (name) => `Phones on ${name}`,
+      empty:
+        "No phone found. Plug one in with USB debugging on, or connect one for wireless debugging (agentpier-device-bridge adb connect).",
+      offlineEmpty: "The phones show once the computer is connected.",
+      add: "Add phone …",
+      addNamed: (name) => `Add ${name} …`,
+      added: (name) => `Added as ${name}`,
+      android: (version) => `Android ${version}`,
+      transports: { usb: "USB", wifi: "Wi-Fi" },
+      reasons: {
+        unauthorized:
+          "Allow USB debugging on the phone: unlock it and confirm the prompt for this computer.",
+        offline:
+          "adb reports the phone as offline. Unplug it and plug it in again, or turn USB debugging off and on.",
+        unidentified: "The phone reports no usable serial number, so it cannot be added.",
+        ambiguous:
+          "Another phone on this computer reports the same serial number, so AgentPier cannot tell them apart. Connect only one of them.",
+      },
+    },
+  },
+  pairDialog: {
+    title: "Pair a computer",
+    intro:
+      "Pair the computer your Android phone is plugged into (macOS or Linux). The bridge runs there as your user and needs no administrator rights.",
+    step1: "1. On that computer, run this command in a terminal:",
+    step2:
+      "2. It installs the bridge, pairs it with this code and starts it by itself, also after every login.",
+    address: "Address the computer uses",
+    via: {
+      tailscale: "Tailscale",
+      network: "LAN (plain HTTP)",
+      local: "This computer",
+    },
+    plainHttp:
+      "This address is not encrypted: the bridge's token travels unencrypted on your local network. Use it only on a network you trust, or reach AgentPier over Tailscale.",
+    terms: (version) =>
+      `Let the bridge download Google's Android SDK Platform-Tools ${version} (adb) on that computer. I accept Google's terms:`,
+    termsOff: (version) =>
+      `Without this, the bridge uses an adb ${version} already on that computer, or serves no phones.`,
+    commandLabel: "Pairing command",
+    copied: "Copy command",
+    steps: "Step by step",
+    stepsHint:
+      "To read the script before it runs: download it, run it (it installs only), then pair.",
+    expires: (clock) => `The code is valid for ${clock}.`,
+    states: {
+      waiting: "Waiting for the computer …",
+      paired: (name) => `Paired: ${name}. Waiting for it to connect …`,
+      connected: (name) => `Connected: ${name}. Its phones show under Computers.`,
+      expired: "This code expired. Make a new one.",
+    },
+    making: "Making a pairing code …",
+    again: "Make a new code",
+    done: "Done",
+  },
+  addPhoneDialog: {
+    title: (name) => `Add phone “${name}”?`,
+    warning:
+      "Agents and sessions you give this phone to reach everything on it: all apps, all files and a shell. Add only a phone you mean to share with them.",
+    name: "Name",
+    hint: "1 to 40 characters. Then give the phone to agents and sessions under its Access, or in a session's Android devices.",
+    useOnly:
+      "A phone is never reset or deleted from AgentPier: agents and sessions may only use it.",
+    submit: "Offer to agents and sessions",
   },
   codes: {
     DEVICE_NOT_FOUND: "This device no longer exists.",
@@ -205,6 +338,31 @@ export const devicesCopy = {
       "This AgentPier has no device bridge build to offer. Build AgentPier again, then try once more.",
     DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
       "This computer runs a development build of the bridge, which does not update itself.",
+    DEVICE_BRIDGE_NOT_FOUND: "This computer is no longer paired.",
+    DEVICE_BRIDGE_NAME_INVALID: "Enter a name of 1 to 40 characters.",
+    DEVICE_BRIDGE_UPDATE_OFF:
+      "Automatic updates are off on this computer. Update it with “Update now”.",
+    DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
+      "This version failed on this computer before, so it was not tried again.",
+    DEVICE_BRIDGE_UPDATE_BUSY: "The computer is already updating. Wait a moment.",
+    DEVICE_BRIDGE_UPDATE_CURRENT: "This computer already runs the current version.",
+    DEVICE_BRIDGE_UPDATE_DEVELOPMENT:
+      "This computer runs a development build of the bridge, which does not update itself.",
+    DEVICE_BRIDGE_UPDATE_DOWNLOAD:
+      "The computer could not download the new version from AgentPier. It tries again later; check its connection.",
+    DEVICE_BRIDGE_UPDATE_HASH_INVALID:
+      "The update request was malformed, so the computer kept its version.",
+    DEVICE_BRIDGE_UPDATE_HASH_MISMATCH:
+      "The downloaded version did not match its checksum and was discarded. It is tried again later.",
+    DEVICE_BRIDGE_UPDATE_INVALID:
+      "The update request was malformed, so the computer kept its version.",
+    DEVICE_BRIDGE_UPDATE_URL:
+      "The update request named an address the computer does not accept, so it kept its version.",
+    DEVICE_BRIDGE_UPDATE_SWAP:
+      "The computer could not put the new version in place (a full disk or missing permissions) and kept its version.",
+    DEVICE_BRIDGE_UPDATE_TOO_LARGE:
+      "The new version was larger than the bridge accepts, so the computer kept its version.",
+    DEVICE_BRIDGE_TIMEOUT: "The computer did not answer in time. Try again in a moment.",
     DEVICE_BRIDGE_OUTDATED:
       "The computer runs an old version of the device bridge that this AgentPier no longer works with. Update the bridge on that computer.",
     DEVICE_BRIDGE_ADB_UNAVAILABLE:
@@ -362,6 +520,7 @@ export const devicesCopy = {
     busy: "Saving …",
     saved: "Saved.",
     own: "created by this session",
+    phone: "a real phone: use only",
     permissions: "Permissions",
     manage: (name) => `Reset and delete “${name}”`,
     create: "Create devices",
@@ -446,6 +605,10 @@ export const devicesCopy = {
     stopping: "The device is stopping.",
     busy: "The device is being reset or deleted. Its screen returns when that is done.",
     gone: "This device was deleted.",
+    phoneOffline: "The computer of this phone is not connected.",
+    phoneLocked:
+      "While the phone is locked, agents cannot tap, swipe or type on it. Unlock it here or on the phone.",
+    takeoverOffline: "Takeover ended: the computer disconnected.",
     backToList: "Back to the device list",
     noPicture: "Waiting for the first picture of the screen …",
     start: "Start device",
@@ -502,6 +665,8 @@ export const devicesCopy = {
     },
   },
   search: {
+    pairComputer: "Pair a computer",
+    addPhone: "Add phone",
     newDevice: "New device",
     sessionDevices: "Android devices",
   },

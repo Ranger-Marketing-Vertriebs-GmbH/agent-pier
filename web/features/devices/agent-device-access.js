@@ -1,6 +1,6 @@
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
 import { codeText } from "./device-view.js";
-import { accessDraft, noAccess, prunedDraft } from "./session-device-access.js";
+import { accessDraft, hasPhone, noAccess, prunedDraft } from "./session-device-access.js";
 
 // The Android devices of one agent as the owner chooses them in the agent's Access
 // tab (GET/PUT /api/assistants/:id/devices, live topic `agent.devices:<id>`). The
@@ -29,7 +29,8 @@ export const agentAccessBody = (draft, access) =>
  * (its reason in words), or this agent cannot be given any.
  */
 export function agentAccessBlocked(access) {
-  if (!access.availability.available)
+  // Without emulators a phone of a paired computer can still be given.
+  if (!access.availability.available && !hasPhone(access))
     return codeText(access.availability.reason || "DEVICE_UNAVAILABLE");
   return access.eligible ? "" : codeText("DEVICE_AGENT_INELIGIBLE");
 }

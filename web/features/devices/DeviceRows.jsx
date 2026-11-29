@@ -26,13 +26,24 @@ const styles = { start: "secondary", stop: "secondary" };
 // the owner to take it over, and its actions as buttons below (**Open** leads to its
 // live view), which wrap on a phone and keep their 44px targets; below them its
 // Access block (`access`: the agents and the page's draft of their grants).
-function DeviceRow({ device, view, status, devices, bytes, ask, navigate, access }) {
+function DeviceRow({
+  device,
+  view,
+  status,
+  devices,
+  bytes,
+  ask,
+  navigate,
+  access,
+  bridges,
+}) {
   const [error, setError] = useState("");
   const shown = deviceRowView(device, {
     availability: view.availability,
     installation: status,
     bytes,
     time: clock,
+    bridges,
   });
   const open = (takeover = false) => (
     <RouteLink
@@ -48,12 +59,14 @@ function DeviceRow({ device, view, status, devices, bytes, ask, navigate, access
       {takeover ? copy.viewer.takeOver : copy.viewer.open}
     </RouteLink>
   );
-  const waiting = (kind) => devices.pending.has(`${kind}:${device.id}`);
+  // Removing a phone is the device's delete on the server.
+  const waiting = (kind) =>
+    devices.pending.has(`${kind === "remove" ? "delete" : kind}:${device.id}`);
   // One request per device at a time: the server runs them one after another anyway.
   const busy = ["start", "stop", "reset", "delete"].some(waiting);
   const run = (kind) => {
     setError("");
-    if (kind === "reset" || kind === "delete") return ask({ kind, device });
+    if (["reset", "delete", "remove"].includes(kind)) return ask({ kind, device });
     return void devices[kind](device.id).catch((failure) => setError(failure.message));
   };
   const hints = [...new Set(shown.actions.map((action) => action.hint).filter(Boolean))];
@@ -117,7 +130,8 @@ function DeviceRow({ device, view, status, devices, bytes, ask, navigate, access
 /**
  * The devices group: one row per device and "New device". Reset and delete ask first;
  * their dialogs stay open with the busy state until the server is done (a running
- * device is stopped first, which can take half a minute).
+ * device is stopped first, which can take half a minute). A phone of a paired
+ * computer (`bridges`, to name it) is removed instead, behind its own question.
  */
 export default function DeviceRows({
   view,
@@ -128,6 +142,7 @@ export default function DeviceRows({
   onCreate,
   navigate,
   access,
+  bridges = [],
 }) {
   const [asking, setAsking] = useState(null);
   const { list: text } = copy;
@@ -138,7 +153,9 @@ export default function DeviceRows({
       : text.emptyUnavailable
     : text.empty;
   const target = asking?.device;
-  const dialog = asking && copy[`${asking.kind}Dialog`];
+  const dialog =
+    asking &&
+    copy[asking.kind === "remove" ? "removePhoneDialog" : `${asking.kind}Dialog`];
   return (
     <section id={devicesListSection} aria-labelledby="devices-list-label">
       <GroupLabel
@@ -161,17 +178,21 @@ export default function DeviceRows({
                 ask={setAsking}
                 navigate={navigate}
                 access={access}
+                bridges={bridges}
               />
             ))}
           </ListCard>
-          <p className="field-description">
-            {text.summary(
-              counts.total,
-              settings.maxDevices,
-              counts.running,
-              settings.maxRunning,
-            )}
-          </p>
+          {/* The limits count AgentPier's own emulators only. */}
+          {view.availability.available && (
+            <p className="field-description">
+              {text.summary(
+                counts.total,
+                settings.maxDevices,
+                counts.running,
+                settings.maxRunning,
+              )}
+            </p>
+          )}
         </>
       ) : (
         <p className="devices-empty">{empty}</p>
@@ -188,7 +209,7 @@ export default function DeviceRows({
           destructive
           onCancel={() => setAsking(null)}
           onConfirm={async () => {
-            await devices[asking.kind](target.id);
+            await devices[asking.kind === "remove" ? "delete" : asking.kind](target.id);
             setAsking(null);
           }}
         />

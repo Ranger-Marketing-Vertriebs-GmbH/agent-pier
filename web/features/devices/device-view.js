@@ -300,6 +300,63 @@ function creatorText(creator) {
 }
 
 /**
+ * Where a phone `device` is and whether it is there: `{ place, tone, presenceText,
+ * reason }`, the computer named from `bridges` (the topic `devices.bridges`) or the
+ * device's own `place.name`; `reason` says why it is not there.
+ */
+export function phonePlace(device, bridges = []) {
+  const { list: text } = copy;
+  const id = device?.place?.id;
+  const bridge = (Array.isArray(bridges) ? bridges : []).find((entry) => entry.id === id);
+  const name = bridge?.name ?? device?.place?.name ?? "";
+  const online = device?.presence?.online === true;
+  const reason = online ? "" : (device?.presence?.reason ?? "DEVICE_BRIDGE_OFFLINE");
+  return {
+    place: name ? text.phoneOn(name) : text.phoneOnUnknown,
+    tone: online ? "ok" : "idle",
+    presenceText: online ? text.phoneStates.online : text.phoneStates.offline,
+    reason: reason ? codeText(reason) : "",
+  };
+}
+
+// A real phone of a paired computer: it is there or not, is never started, stopped,
+// reset or deleted here, and is removed (forgotten) instead.
+function phoneRowView(device, { bridges, time }) {
+  const { list: text } = copy;
+  const shown = phonePlace(device, bridges);
+  const assigned = assignmentText(device.assignments);
+  const used = userNames(device.recentUsers);
+  const details = [
+    shown.place,
+    ...(assigned ? [assigned] : []),
+    ...(device.hold && Number.isFinite(device.hold.until) && time
+      ? [text.heldUntil(time(device.hold.until))]
+      : device.held || device.hold
+        ? [text.held]
+        : []),
+    ...(device.viewers > 0 ? [text.viewers(device.viewers)] : []),
+    ...(used ? [text.recentUsers(used)] : []),
+  ];
+  return {
+    tone: shown.tone,
+    stateText: shown.presenceText,
+    sub: details.join(" · "),
+    details,
+    note: shown.reason,
+    alert: "",
+    actions: [
+      {
+        kind: "remove",
+        label: text.remove,
+        name: text.removeNamed(device.name),
+        disabled: false,
+        hint: "",
+      },
+    ],
+  };
+}
+
+/**
  * The view of one `device`: `{ tone, stateText, sub, details, note, alert, actions }`.
  * `details` are the lines under the name (creator, who it is assigned to, and for a
  * device that is not running its size on disk; `bytes(n)` formats the size; that the
@@ -311,11 +368,14 @@ function creatorText(creator) {
  * failed device whose process still lives (`device.live`, a stop that did not end
  * it) offers the stop again instead of a start, which could not work.
  * `availability` is the view's, `installation` the installation status (or null).
+ * A phone (`kind: "phone"`) shows where it is and whether it is there (`bridges`:
+ * the paired computers) and offers only `remove`.
  */
 export function deviceRowView(
   device,
-  { availability, installation = null, bytes, time = null },
+  { availability, installation = null, bytes, time = null, bridges = [] },
 ) {
+  if (device.kind === "phone") return phoneRowView(device, { bridges, time });
   const { list: text } = copy;
   const state = deviceStates.includes(device.state) ? device.state : "failed";
   const operation = Object.hasOwn(operations, device.operation ?? "")

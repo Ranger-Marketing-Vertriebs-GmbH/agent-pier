@@ -1050,3 +1050,50 @@ test("New device is an action that opens the dialog on the devices page", () => 
     assert.equal(action.target.pending, "device-create", query);
   }
 });
+
+test("the Computers group of the devices page is found as Computers and as Bridges", () => {
+  const group = index.find((entry) => entry.id === "page:devices-bridges");
+  assert.deepEqual(group.label, { de: "Computer", en: "Computers" });
+  assert.equal(group.path.en, "Devices › Computers");
+  assert.equal(group.path.de, "Geräte › Computer");
+  assert.equal(pathOf(group), "/devices");
+  for (const query of [
+    "Bridges",
+    "Device bridge",
+    "Gerätebrücke",
+    "Brücke",
+    "Phone on another computer",
+    "Handy an anderem Computer",
+    "Devices Computers",
+    "Geräte Computer",
+  ]) {
+    const hit = results(query).find((item) => item.group === "pages");
+    assert.equal(hit?.id, "page:devices-bridges", query);
+  }
+});
+
+test("Pair a computer and Add phone are actions that open their dialogs on the devices page", () => {
+  for (const [queries, id, pending] of [
+    [
+      ["Pair a computer", "Computer koppeln", "pair bridge", "Gerätebrücke koppeln"],
+      "action:pair-computer",
+      "device-bridge-pair",
+    ],
+    [
+      ["Add phone", "Telefon hinzufügen", "Handy hinzufügen", "add real phone"],
+      "action:add-phone",
+      "device-phone-add",
+    ],
+  ])
+    for (const query of queries) {
+      const action = results(query).find((item) => item.group === "actions");
+      assert.equal(action?.id, id, query);
+      assert.equal(pathOf(action), "/devices", query);
+      assert.equal(action.target.pending, pending, query);
+    }
+  // Both languages name them.
+  const pair = index.find((entry) => entry.id === "action:pair-computer");
+  assert.deepEqual(pair.label, { de: "Computer koppeln", en: "Pair a computer" });
+  const add = index.find((entry) => entry.id === "action:add-phone");
+  assert.deepEqual(add.label, { de: "Telefon hinzufügen", en: "Add phone" });
+});

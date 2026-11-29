@@ -158,3 +158,8 @@ test("a save sends only the agents the owner touched, whatever changed elsewhere
     ["a1"],
   );
 });
+
+test("a phone of a paired computer has no reset and delete switch for any agent", () => {
+  const draft = grantsDraft(overview);
+  assert.deepEqual(deviceManageRows(draft, agents, { ...pixel, kind: "phone" }), []);
+});

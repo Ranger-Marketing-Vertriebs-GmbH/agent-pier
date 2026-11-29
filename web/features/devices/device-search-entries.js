@@ -1,10 +1,15 @@
 import { devicesCopy } from "../../lib/i18n/messages/devices.js";
-import { deviceCreateAction } from "./device-actions.js";
+import {
+  bridgePairAction,
+  deviceCreateAction,
+  phoneAddAction,
+} from "./device-actions.js";
 import { deviceViewRoute, devicesRoute } from "./routes.js";
 
 // The ⌘K entries of the Devices area (menu › Devices; web/app/search-entries.js builds
 // them into the index): the page, its groups, "New device" and each device's live
-// view. The page was Settings › General › Android devices: that name stays an alias.
+// view, the Computers group with "Pair a computer" and "Add phone". The page was
+// Settings › General › Android devices: that name stays an alias.
 // Its agent groups (each device's Access, "Agents may create devices") are found by
 // the words people use for an agent's device access too.
 
@@ -29,6 +34,41 @@ const createWords = [
   "Neues Android Handy",
   "Neues Handy",
   "Neues Telefon",
+];
+
+// Words for the Computers group (paired computers, device bridges), both languages.
+const bridgeWords = [
+  "Bridges",
+  "Device bridge",
+  "Device bridges",
+  // Not "Phone on …": "phone" alone stays the page's own word.
+  "Another computer phone",
+  "Real phone",
+  "USB phone",
+  "Brücke",
+  "Gerätebrücke",
+  "Anderer Computer Handy",
+  "Anderer Computer Telefon",
+  "Echtes Telefon",
+];
+const pairWords = [
+  "Pair computer",
+  "Pair bridge",
+  "Pair device bridge",
+  "Connect phone computer",
+  "Brücke koppeln",
+  "Gerätebrücke koppeln",
+  "Computer verbinden",
+];
+const addPhoneWords = [
+  "Add phone",
+  "Add Android phone",
+  "Add real phone",
+  "Offer phone to agents",
+  "Handy hinzufügen",
+  "Telefon hinzufügen",
+  "Echtes Telefon hinzufügen",
+  "Android-Telefon hinzufügen",
 ];
 
 // Words for the agents' access on the page, in both languages.
@@ -66,6 +106,7 @@ export function devicePageEntries(pageEntry, bilingual, menu) {
       ["agents", () => devicesCopy.grants.createGroup, accessWords],
       ["access", () => devicesCopy.grants.access, accessWords],
       ["limits", () => devicesCopy.limits.group],
+      ["bridges", () => devicesCopy.bridges.group, bridgeWords],
     ].map(([id, label, extra]) =>
       pageEntry(
         `devices-${id}`,
@@ -78,8 +119,26 @@ export function devicePageEntries(pageEntry, bilingual, menu) {
   ];
 }
 
-/** "New device": opens the page and its dialog (usePageAction in DevicesPage.jsx). */
+/**
+ * "New device", "Pair a computer" and "Add phone": each opens the page and its
+ * dialog (usePageAction in DevicesPage.jsx and bridges/BridgesSection.jsx; "Add
+ * phone" opens the first phone a computer found that can be added).
+ */
 export const deviceActionEntries = (action, path) => [
+  action(
+    "pair-computer",
+    () => devicesCopy.search.pairComputer,
+    path,
+    { route: devicesRoute(), pending: bridgePairAction },
+    { extra: pairWords },
+  ),
+  action(
+    "add-phone",
+    () => devicesCopy.search.addPhone,
+    path,
+    { route: devicesRoute(), pending: phoneAddAction },
+    { extra: addPhoneWords },
+  ),
   action(
     "new-device",
     () => devicesCopy.search.newDevice,

@@ -3,7 +3,7 @@ export const devicesCopy = {
   // Der Menüeintrag und die Seite, auf der alles zu Android-Geräten liegt.
   area: "Geräte",
   intro:
-    "Android-Telefone, die auf diesem Rechner in Googles Android Emulator laufen, damit Agenten und Sessions Apps und Websites darauf testen können. Ein laufendes Gerät braucht etwa 3 bis 6 GB Arbeitsspeicher.",
+    "Android-Telefone, auf denen Agenten und Sessions Apps und Websites testen: emulierte, die auf diesem Rechner in Googles Android Emulator laufen (ein laufendes braucht etwa 3 bis 6 GB Arbeitsspeicher), und echte Telefone an einem Computer, den du unter Computer koppelst.",
   loading: "Android-Geräte werden geladen …",
   installation: {
     group: "Installation",
@@ -140,6 +140,19 @@ export const devicesCopy = {
     actionsLabel: (name) => `Aktionen für ${name}`,
     createBlocked: (maxDevices) =>
       `Das Limit von ${maxDevices} Geräten ist erreicht. Lösche ein Gerät oder erhöhe unten das Limit.`,
+    // Ein echtes Telefon eines gekoppelten Computers (einer Gerätebrücke).
+    phoneOn: (computer) => `Telefon an ${computer}`,
+    phoneOnUnknown: "Telefon an einem Computer, der nicht mehr gekoppelt ist",
+    phoneStates: { online: "Verbunden", offline: "Nicht verbunden" },
+    phoneUseOnly:
+      "Agenten und Sessions dürfen dieses Telefon benutzen; es wird hier nie zurückgesetzt oder gelöscht.",
+    remove: "Entfernen …",
+    removeNamed: (name) => `${name} entfernen …`,
+  },
+  removePhoneDialog: {
+    title: (name) => `Telefon „${name}“ entfernen?`,
+    body: "Das Telefon ist hier kein Gerät mehr: Agenten und Sessions verlieren es, und seine Freigaben werden gelöscht. Auf dem Telefon selbst ändert sich nichts. Es bleibt unter seinem Computer, wo du es wieder hinzufügen kannst.",
+    confirm: "Jetzt entfernen",
   },
   createDialog: {
     title: "Neues Gerät",
@@ -189,6 +202,132 @@ export const devicesCopy = {
       "Die Brücke konnte Googles Platform-Tools nicht herunterladen. Sie versucht es bei ihrem nächsten Start wieder.",
     ADB_SERVER_FAILED:
       "Der eigene adb-Server der Brücke ist nicht gestartet. Vielleicht nutzt ein anderes Programm seinen Port (47680); starte die Brücke neu.",
+    LOCAL_NETWORK_BLOCKED:
+      "macOS lässt die Brücke AgentPier im lokalen Netzwerk nicht erreichen. Erlaube auf diesem Mac die Abfrage, ob „node“ Geräte im lokalen Netzwerk finden darf; hast du sie verpasst, schalte „node“ unter Systemeinstellungen › Datenschutz & Sicherheit › Lokales Netzwerk ein. Die Brücke verbindet sich dann innerhalb von Sekunden von selbst.",
+  },
+  // Die Computer, die ihre Telefone anbieten (Gerätebrücken, Geräte › Computer).
+  bridges: {
+    group: "Computer",
+    hint: "Ein Computer mit angeschlossenen Android-Telefonen (USB oder kabelloses Debugging) führt AgentPiers Gerätebrücke aus und bietet seine Telefone hier an. Du wählst, welche Telefone Geräte für Agenten und Sessions werden. macOS und Linux; adb lädt die Brücke selbst herunter, sobald du Googles Bedingungen akzeptierst.",
+    pair: "+ Computer koppeln",
+    empty:
+      "Noch kein Computer ist gekoppelt. Kopple einen mit „Computer koppeln“, um die Android-Telefone daran zu nutzen.",
+    states: {
+      online: "Verbunden",
+      offline: "Offline",
+      "needs-update": "Braucht Aktualisierung",
+    },
+    os: { darwin: "macOS", linux: "Linux" },
+    system: (os, arch) => `${os} (${arch})`,
+    lastSeen: (time) => `Zuletzt gesehen ${time}`,
+    neverSeen: "Noch nicht verbunden",
+    update: {
+      current: "Brücke aktuell",
+      updating: "Die Brücke wird aktualisiert …",
+      outdated:
+        "Eine neue Version der Brücke wartet, bis kein Telefon dieses Computers benutzt wird.",
+      manual:
+        "Eine neue Version der Brücke ist verfügbar. Automatische Aktualisierungen sind auf diesem Computer aus.",
+      failed:
+        "Die letzte Aktualisierung der Brücke ist auf diesem Computer gescheitert und wurde auf die vorige Version zurückgenommen.",
+    },
+    updateNow: "Jetzt aktualisieren",
+    updateNamed: (name) => `${name} jetzt aktualisieren`,
+    updateAgain: "Erneut versuchen …",
+    updateAgainNamed: (name) => `Aktualisierung auf ${name} erneut versuchen …`,
+    retryDialog: {
+      title: (name) => `Aktualisierung auf „${name}“ erneut versuchen?`,
+      body: "Diese Version ist auf diesem Computer schon einmal gescheitert und wurde zurückgenommen. Scheitert sie wieder, kehrt der Computer erneut zu seiner vorigen Version zurück.",
+      confirm: "Jetzt erneut versuchen",
+    },
+    rename: "Umbenennen …",
+    renameNamed: (name) => `${name} umbenennen …`,
+    renameDialog: {
+      title: "Computer umbenennen",
+      name: "Name",
+      hint: "1 bis 40 Zeichen. Die Telefone behalten ihre eigenen Namen.",
+      submit: "Namen speichern",
+    },
+    unpair: "Entkoppeln …",
+    unpairNamed: (name) => `${name} entkoppeln …`,
+    unpairDialog: {
+      title: (name) => `„${name}“ entkoppeln?`,
+      body: "Der Computer kann sich nicht mehr verbinden: Seine Brücke beendet sich und schaltet ihren Autostart aus. Kopple ihn erneut, um ihn zu nutzen.",
+      phones: (names) =>
+        `Diese Telefone werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}.`,
+      confirm: "Entkoppeln",
+    },
+    kit: {
+      downloading:
+        "AgentPier lädt den scrcpy-Server für Telefone von GitHub herunter (Apache License 2.0).",
+    },
+    found: {
+      label: (name) => `Telefone an ${name}`,
+      empty:
+        "Kein Telefon gefunden. Schließe eines mit eingeschaltetem USB-Debugging an oder verbinde eines über kabelloses Debugging (agentpier-device-bridge adb connect).",
+      offlineEmpty: "Die Telefone erscheinen, sobald der Computer verbunden ist.",
+      add: "Telefon hinzufügen …",
+      addNamed: (name) => `${name} hinzufügen …`,
+      added: (name) => `Hinzugefügt als ${name}`,
+      android: (version) => `Android ${version}`,
+      transports: { usb: "USB", wifi: "WLAN" },
+      reasons: {
+        unauthorized:
+          "Erlaube USB-Debugging auf dem Telefon: Entsperre es und bestätige die Abfrage für diesen Computer.",
+        offline:
+          "adb meldet das Telefon als offline. Stecke es aus und wieder ein, oder schalte USB-Debugging aus und wieder ein.",
+        unidentified:
+          "Das Telefon meldet keine brauchbare Seriennummer und kann deshalb nicht hinzugefügt werden.",
+        ambiguous:
+          "Ein anderes Telefon an diesem Computer meldet dieselbe Seriennummer, deshalb kann AgentPier die beiden nicht unterscheiden. Schließe nur eines davon an.",
+      },
+    },
+  },
+  pairDialog: {
+    title: "Computer koppeln",
+    intro:
+      "Kopple den Computer, an dem dein Android-Telefon angeschlossen ist (macOS oder Linux). Die Brücke läuft dort unter deinem Benutzer und braucht keine Administratorrechte.",
+    step1: "1. Führe auf diesem Computer im Terminal diesen Befehl aus:",
+    step2:
+      "2. Er installiert die Brücke, koppelt sie mit diesem Code und startet sie von selbst, auch nach jeder Anmeldung.",
+    address: "Adresse, die der Computer nutzt",
+    via: {
+      tailscale: "Tailscale",
+      network: "LAN (unverschlüsseltes HTTP)",
+      local: "Dieser Computer",
+    },
+    plainHttp:
+      "Diese Adresse ist nicht verschlüsselt: Das Token der Brücke geht unverschlüsselt durch dein lokales Netzwerk. Nutze sie nur in einem Netzwerk, dem du vertraust, oder erreiche AgentPier über Tailscale.",
+    terms: (version) =>
+      `Die Brücke darf Googles Android SDK Platform-Tools ${version} (adb) auf diesem Computer herunterladen. Ich akzeptiere Googles Bedingungen:`,
+    termsOff: (version) =>
+      `Ohne das nutzt die Brücke ein adb ${version}, das schon auf diesem Computer liegt, oder bietet keine Telefone an.`,
+    commandLabel: "Befehl zum Koppeln",
+    copied: "Befehl kopieren",
+    steps: "Schritt für Schritt",
+    stepsHint:
+      "Um das Skript vor dem Ausführen zu lesen: Lade es herunter, führe es aus (es installiert nur) und kopple dann.",
+    expires: (clock) => `Der Code gilt noch ${clock}.`,
+    states: {
+      waiting: "Wartet auf den Computer …",
+      paired: (name) => `Gekoppelt: ${name}. Wartet, bis er sich verbindet …`,
+      connected: (name) =>
+        `Verbunden: ${name}. Seine Telefone erscheinen unter Computer.`,
+      expired: "Dieser Code ist abgelaufen. Erzeuge einen neuen.",
+    },
+    making: "Code zum Koppeln wird erzeugt …",
+    again: "Neuen Code erzeugen",
+    done: "Fertig",
+  },
+  addPhoneDialog: {
+    title: (name) => `Telefon „${name}“ hinzufügen?`,
+    warning:
+      "Agenten und Sessions, denen du dieses Telefon gibst, erreichen alles darauf: alle Apps, alle Dateien und eine Shell. Füge nur ein Telefon hinzu, das du mit ihnen teilen willst.",
+    name: "Name",
+    hint: "1 bis 40 Zeichen. Gib das Telefon danach unter seinem Zugriff an Agenten oder in den Android-Geräten einer Session.",
+    useOnly:
+      "Ein Telefon wird von AgentPier nie zurückgesetzt oder gelöscht: Agenten und Sessions dürfen es nur benutzen.",
+    submit: "Agenten und Sessions anbieten",
   },
   codes: {
     DEVICE_NOT_FOUND: "Dieses Gerät gibt es nicht mehr.",
@@ -208,6 +347,33 @@ export const devicesCopy = {
       "Dieses AgentPier hat keinen Build der Gerätebrücke zum Anbieten. Baue AgentPier neu und versuche es dann noch einmal.",
     DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
       "Auf diesem Computer läuft ein Entwicklungs-Build der Brücke, der sich nicht selbst aktualisiert.",
+    DEVICE_BRIDGE_NOT_FOUND: "Dieser Computer ist nicht mehr gekoppelt.",
+    DEVICE_BRIDGE_NAME_INVALID: "Gib einen Namen mit 1 bis 40 Zeichen ein.",
+    DEVICE_BRIDGE_UPDATE_OFF:
+      "Automatische Aktualisierungen sind auf diesem Computer aus. Aktualisiere ihn mit „Jetzt aktualisieren“.",
+    DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
+      "Diese Version ist auf diesem Computer schon einmal gescheitert und wurde deshalb nicht erneut versucht.",
+    DEVICE_BRIDGE_UPDATE_BUSY:
+      "Der Computer aktualisiert sich bereits. Warte einen Moment.",
+    DEVICE_BRIDGE_UPDATE_CURRENT: "Dieser Computer hat schon die aktuelle Version.",
+    DEVICE_BRIDGE_UPDATE_DEVELOPMENT:
+      "Dieser Computer führt eine Entwicklungsversion der Brücke aus, die sich nicht selbst aktualisiert.",
+    DEVICE_BRIDGE_UPDATE_DOWNLOAD:
+      "Der Computer konnte die neue Version nicht von AgentPier herunterladen. Er versucht es später wieder; prüfe seine Verbindung.",
+    DEVICE_BRIDGE_UPDATE_HASH_INVALID:
+      "Die Anfrage zur Aktualisierung war fehlerhaft, deshalb behält der Computer seine Version.",
+    DEVICE_BRIDGE_UPDATE_HASH_MISMATCH:
+      "Die heruntergeladene Version passte nicht zu ihrer Prüfsumme und wurde verworfen. Sie wird später erneut versucht.",
+    DEVICE_BRIDGE_UPDATE_INVALID:
+      "Die Anfrage zur Aktualisierung war fehlerhaft, deshalb behält der Computer seine Version.",
+    DEVICE_BRIDGE_UPDATE_URL:
+      "Die Anfrage zur Aktualisierung nannte eine Adresse, die der Computer nicht annimmt, deshalb behält er seine Version.",
+    DEVICE_BRIDGE_UPDATE_SWAP:
+      "Der Computer konnte die neue Version nicht einsetzen (volle Festplatte oder fehlende Rechte) und behält seine Version.",
+    DEVICE_BRIDGE_UPDATE_TOO_LARGE:
+      "Die neue Version war größer, als die Brücke annimmt, deshalb behält der Computer seine Version.",
+    DEVICE_BRIDGE_TIMEOUT:
+      "Der Computer hat nicht rechtzeitig geantwortet. Versuche es gleich noch einmal.",
     DEVICE_BRIDGE_OUTDATED:
       "Auf dem Computer läuft eine alte Version der Gerätebrücke, mit der dieses AgentPier nicht mehr arbeitet. Aktualisiere die Brücke auf diesem Computer.",
     DEVICE_BRIDGE_ADB_UNAVAILABLE:
@@ -371,6 +537,7 @@ export const devicesCopy = {
     busy: "Wird gespeichert …",
     saved: "Gespeichert.",
     own: "von dieser Session angelegt",
+    phone: "ein echtes Telefon: nur benutzen",
     permissions: "Berechtigungen",
     manage: (name) => `„${name}“ zurücksetzen und löschen`,
     create: "Geräte anlegen",
@@ -458,6 +625,10 @@ export const devicesCopy = {
     stopping: "Das Gerät stoppt.",
     busy: "Das Gerät wird zurückgesetzt oder gelöscht. Sein Bildschirm erscheint danach wieder.",
     gone: "Dieses Gerät wurde gelöscht.",
+    phoneOffline: "Der Computer dieses Telefons ist nicht verbunden.",
+    phoneLocked:
+      "Solange das Telefon gesperrt ist, können Agenten darauf weder tippen noch wischen noch Text eingeben. Entsperre es hier oder am Telefon.",
+    takeoverOffline: "Übernahme beendet: Der Computer hat die Verbindung verloren.",
     backToList: "Zurück zur Geräteliste",
     noPicture: "Wartet auf das erste Bild des Bildschirms …",
     start: "Gerät starten",
@@ -514,6 +685,8 @@ export const devicesCopy = {
     },
   },
   search: {
+    pairComputer: "Computer koppeln",
+    addPhone: "Telefon hinzufügen",
     newDevice: "Neues Gerät",
     sessionDevices: "Android-Geräte",
   },

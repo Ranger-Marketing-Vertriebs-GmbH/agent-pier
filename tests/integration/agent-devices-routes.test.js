@@ -55,6 +55,7 @@ test("GET and PUT answer an agent's device access", { timeout }, async (t) => {
   const row = (device, extra = {}) => ({
     id: device.id,
     name: device.name,
+    kind: "emulator",
     state: "stopped",
     creator,
     assigned: false,
@@ -106,6 +107,7 @@ test("GET and PUT answer an agent's device access", { timeout }, async (t) => {
     {
       id: own.id,
       name: "Own",
+      kind: "emulator",
       state: "stopped",
       creator: { kind: "agent", id: scout.id, name: "Scout", gone: false },
       assigned: false,

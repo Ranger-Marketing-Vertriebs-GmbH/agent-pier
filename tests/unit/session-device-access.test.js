@@ -211,3 +211,19 @@ test("the dialog says in words why it offers no choice", () => {
     ),
   );
 });
+
+test("a phone is granted for use only and can be given on a host without emulators", () => {
+  const phone = { id: "d-0000000000p1", name: "Pixel", kind: "phone", own: false };
+  const draft = { devices: [{ deviceId: phone.id, manage: false }], create: false };
+  assert.deepEqual(manageRows(draft, [phone]), []);
+  assert.deepEqual(deviceGrantEntries([phone]), [
+    { id: phone.id, name: "Pixel", locked: false, notes: ["a real phone: use only"] },
+  ]);
+  const access = {
+    availability: { available: false, reason: "DEVICES_NOT_INSTALLED" },
+    eligible: true,
+    devices: [phone],
+  };
+  assert.equal(accessBlocked(access), "");
+  assert.notEqual(accessBlocked({ ...access, devices: [] }), "");
+});

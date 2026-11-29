@@ -28,6 +28,7 @@ test("GET and PUT answer a session's device access", { timeout }, async (t) => {
   const row = (device, extra = {}) => ({
     id: device.id,
     name: device.name,
+    kind: "emulator",
     state: "stopped",
     creator,
     assigned: false,

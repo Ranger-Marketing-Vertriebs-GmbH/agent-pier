@@ -733,3 +733,56 @@ test("Android devices and New device are the owner's; a user's search holds neit
   for (const query of ["android", "new device", "Handy", "emulator", "Geräte"])
     assert.equal(flat(searchEntries(users, query)).length, 0, query);
 });
+
+test("a host with only phones of paired computers still offers a session's devices", async () => {
+  const { assignableDevices } =
+    await import("../../web/features/devices/session-device-access.js");
+  const phone = { id: "d-0000000000p1", name: "Pixel", kind: "phone" };
+  const emulator = { id: "d-0000000000e1", name: "Emu", kind: "emulator" };
+  const unavailable = { available: false, reason: "DEVICES_NOT_INSTALLED" };
+  assert.deepEqual(
+    assignableDevices({ availability: unavailable, devices: [emulator, phone] }),
+    [phone],
+  );
+  assert.equal(
+    assignableDevices({ availability: unavailable, devices: [emulator] }),
+    null,
+  );
+  assert.deepEqual(
+    assignableDevices({ availability: { available: true }, devices: [emulator, phone] }),
+    [emulator, phone],
+  );
+  // So the session's "Android devices" action shows (SearchDialog: devicesAvailable).
+  const workspace = {
+    ...sources,
+    workspace: {
+      ...sources.workspace,
+      sessions: [
+        { id: "s1", name: "Phone work", tool: "claude", cwd: "/x", status: "running" },
+      ],
+    },
+  };
+  const devicesAvailable = Boolean(
+    assignableDevices({ availability: unavailable, devices: [phone] }),
+  );
+  assert.ok(
+    workspaceEntries(workspace, { devicesAvailable }).some(
+      (item) => item.id === "session:s1:devices",
+    ),
+  );
+});
+
+test("Pair a computer and Add phone wait for the devices page to take them", () => {
+  const index = buildSearchIndex({ agentsEnabled: false });
+  for (const [id, kind] of [
+    ["action:pair-computer", "device-bridge-pair"],
+    ["action:add-phone", "device-phone-add"],
+  ]) {
+    const action = index.find((entry) => entry.id === id);
+    assert.equal(action.target.pending, kind);
+    assert.equal(routePath(action.target.route), "/devices");
+    requestPageAction(kind, 1000);
+    assert.equal(takePageAction("device-create", 1001), false);
+    assert.equal(takePageAction(kind, 2000), true);
+  }
+});

@@ -177,7 +177,9 @@ async function setup(
             ? state.installation
             : target === "/agent-grants"
               ? state.agents
-              : state.view,
+              : target === "/bridges"
+                ? { bridges: [], codes: [], kit: { state: "absent" } }
+                : state.view,
       });
     if (isLiveStubRequest(request)) return route.fulfill({ status: 404, json: {} });
     const body = request.postData() ? request.postDataJSON() : null;
