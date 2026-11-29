@@ -184,6 +184,7 @@ test("a hello is welcomed and the bridge is listed online with what it said", as
     },
     // No phone found yet.
     found: [],
+    simulators: [],
   });
   assert.equal(typeof view.lastSeenAt, "number");
   // A hello sent as a request is answered with the welcome's fields.

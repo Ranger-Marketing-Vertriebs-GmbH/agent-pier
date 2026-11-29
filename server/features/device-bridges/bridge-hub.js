@@ -1,6 +1,7 @@
 import { BRIDGE_BUNDLE } from "./bridge-files.js";
 import { capabilitiesUpdate, code, helloSummary, sha } from "./bridge-hello.js";
 import { foundView, phoneList, routeOf } from "./bridge-phones.js";
+import { simulatorList, simulatorView } from "./bridge-simulators.js";
 import { PASSING, pinnedNode, updateState } from "./bridge-update-state.js";
 import { Mux } from "./protocol/mux.js";
 import {
@@ -41,6 +42,12 @@ import {
  * serial that phone is reached by (USB first), and the view's `found` lists them
  * with the device each was added as (`deviceIdOf(bridgeId, identity)`).
  *
+ * Simulators: a bridge on a Mac reports the iOS Simulators it finds the same way
+ * (`{ t: "simulators", list }`, bridge-simulators.js): `simulators(bridgeId)`
+ * answers the latest list, `onSimulators` listeners hear each new one (`[]` when
+ * the link ended), and the view's `simulators` lists them with the device each
+ * is (`simulatorIdOf(bridgeId, udid)`).
+ *
  * `changed()` hears every change of the view; `onConnection` listeners hear a link
  * that said hello (`connection`) and its end (`null`); `onPhones` listeners hear
  * every new list of a bridge (`(bridgeId, list)`, `[]` when its link ended).
@@ -62,6 +69,7 @@ export class BridgeHub {
   #known = new Map();
   #listeners = new Set();
   #phoneListeners = new Set();
+  #simulatorListeners = new Set();
   // Bridge id -> `{ hash, problem }`: the update it was asked for since its last
   // hello, and the code it refused it with.
   #offers = new Map();
@@ -82,6 +90,7 @@ export class BridgeHub {
     // An offer with Node waits beyond the bridge's 10-minute archive download.
     nodeUpdateTimeoutMs = 15 * 60_000,
     deviceIdOf = () => null,
+    simulatorIdOf = () => null,
     log = (line) => console.error(line),
   }) {
     Object.assign(this, {
@@ -99,6 +108,7 @@ export class BridgeHub {
       updateTimeoutMs,
       nodeUpdateTimeoutMs,
       deviceIdOf,
+      simulatorIdOf,
       log,
     });
   }
@@ -116,6 +126,7 @@ export class BridgeHub {
       helloTimer: null,
       offered: new Set(),
       phones: [],
+      simulators: [],
     };
     link.mux = new Mux({
       side: "server",
@@ -131,6 +142,7 @@ export class BridgeHub {
     // The client's heartbeat (protocol/frames.js) is answered at once.
     link.mux.onMessage("ping", () => ({}));
     link.mux.onMessage("phones", (message) => this.#phones(link, message.list));
+    link.mux.onMessage("simulators", (message) => this.#simulators(link, message.list));
     link.mux.onMessage("capabilities", (message) =>
       this.#capabilities(link, message.capabilities),
     );
@@ -195,6 +207,17 @@ export class BridgeHub {
     return this.connection(bridgeId) ? this.#links.get(bridgeId).phones : [];
   }
 
+  /** `listener(bridgeId, simulators)`; returns its removal. */
+  onSimulators(listener) {
+    this.#simulatorListeners.add(listener);
+    return () => this.#simulatorListeners.delete(listener);
+  }
+
+  /** The simulators the online bridge `bridgeId` found (bridge-simulators.js). */
+  simulators(bridgeId) {
+    return this.connection(bridgeId) ? this.#links.get(bridgeId).simulators : [];
+  }
+
   /** The adb serial phone `identity` of bridge `bridgeId` is reached by, or null. */
   route(bridgeId, identity) {
     return routeOf(this.found(bridgeId).find((phone) => phone.identity === identity));
@@ -234,6 +257,9 @@ export class BridgeHub {
         found: this.found(bridge.id).map((phone) =>
           foundView(phone, this.#deviceId(bridge.id, phone.identity)),
         ),
+        simulators: this.simulators(bridge.id).map((simulator) =>
+          simulatorView(simulator, this.#simulatorId(bridge.id, simulator.udid)),
+        ),
       };
     });
   }
@@ -264,6 +290,14 @@ export class BridgeHub {
     }
   }
 
+  #simulatorId(bridgeId, udid) {
+    try {
+      return this.simulatorIdOf(bridgeId, udid) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   // `{ t: "capabilities" }`: what the bridge can do changed after its hello (its
   // adb came up after a download); kept as the hello's, and listeners hear it.
   // Each side of the bridge names only its own key (bridge-hello.js).
@@ -287,12 +321,24 @@ export class BridgeHub {
   }
 
   #tellPhones(bridgeId, phones) {
-    for (const listener of [...this.#phoneListeners]) {
+    this.#tellAll(this.#phoneListeners, bridgeId, phones, "phone");
+  }
+
+  // A new list of the simulators the bridge of `link` found.
+  #simulators(link, list) {
+    if (!link.hello || link.ended) return;
+    link.simulators = simulatorList(list);
+    this.#tellAll(this.#simulatorListeners, link.id, link.simulators, "simulator");
+    this.changed();
+  }
+
+  #tellAll(listeners, bridgeId, list, what) {
+    for (const listener of [...listeners]) {
       try {
-        listener(bridgeId, phones);
+        listener(bridgeId, list);
       } catch (error) {
         this.log(
-          `Device bridge ${bridgeId}: a phone listener failed (${error?.code || "error"})`,
+          `Device bridge ${bridgeId}: a ${what} listener failed (${error?.code || "error"})`,
         );
       }
     }
@@ -514,6 +560,8 @@ export class BridgeHub {
       this.#seen(link, { force: true });
       this.#tell(link.id, null);
       if (current && link.phones.length) this.#tellPhones(link.id, []);
+      if (current && link.simulators.length)
+        this.#tellAll(this.#simulatorListeners, link.id, [], "simulator");
     }
     if (current || link.hello) this.changed();
   }
