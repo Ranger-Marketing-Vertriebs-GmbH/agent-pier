@@ -150,7 +150,17 @@ test("a pending request of the installer installs at the start, recorded as the 
   t.after(() => shutdownDevices(services));
   services.androidSdk.save({
     requested: true,
-    terms: { acceptedAt: 1, by: "installer", versions: {} },
+    // As the installer option records them: every component by its name.
+    terms: {
+      acceptedAt: 1,
+      by: "installer",
+      versions: {
+        emulator: fake.manifest.emulator.version,
+        platformTools: fake.manifest.platformTools.version,
+        image: fake.manifest.image.id,
+        scrcpy: fake.manifest.scrcpy.version,
+      },
+    },
   });
   await listen();
   assert.notEqual(services.androidSdk.operation, null);
