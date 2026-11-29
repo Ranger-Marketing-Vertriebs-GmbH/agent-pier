@@ -221,7 +221,8 @@ An emulated Android phone on the AgentPier host, with a name, a creator and its 
 state on disk, or a real phone the owner added from a paired computer. An emulator is
 created, started, stopped, reset and deleted; a phone is added and removed. Agents and
 sessions use either through adb.
-_Avoid_: Emulator (that is the program a device runs in), AVD, phone, virtual device.
+_Avoid_: Emulator (that is the program a device runs in), AVD, virtual device. "Phone"
+names the kind of device that is a real phone.
 
 **Device source**:
 The only code that knows how a device comes to exist and run: `emulator` for

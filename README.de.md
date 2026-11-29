@@ -120,7 +120,7 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   leitender Agent kann ein Gerät für eine Aufgabe an ein Teammitglied weitergeben. Du
   siehst einem Gerät live zu, einen Klick vom Chat des Agenten oder von der Session
   entfernt, und übernimmst es, um selbst zu tippen, zu wischen und Text einzugeben,
-  auch wenn ein Agent oder eine Session dich darum bittet. Echte Android-Telefone gehen
+  auch wenn ein Agent oder eine Session dich darum bittet. Echte Android-Telefone funktionieren
   genauso: Schließe eines an einen Mac oder Linux-Computer an, kopple diesen Computer
   unter **Geräte › Computer** mit einem Befehl und füge das Telefon für Agenten und
   Sessions hinzu ([Android-Geräte](docs/devices.md),
