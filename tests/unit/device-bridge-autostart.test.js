@@ -63,6 +63,8 @@ test("on() writes a plist with KeepAlive SuccessfulExit false and boots it out b
     /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>\s*<\/dict>/,
   );
   assert.match(plist, /<key>ExitTimeOut<\/key>\s*<integer>30<\/integer>/);
+  // Background would throttle its I/O (screen and APK streams).
+  assert.match(plist, /<key>ProcessType<\/key>\s*<string>Standard<\/string>/);
   assert.match(
     plist,
     new RegExp(`<key>StandardOutPath</key>\\s*<string>${home.log}</string>`),
@@ -75,7 +77,6 @@ test("on() writes a plist with KeepAlive SuccessfulExit false and boots it out b
     plist,
     /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/Cellar\/node\/24\.22\.1\/bin:\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin<\/string>/,
   );
-  assert.ok(!plist.includes("AGENTPIER_DEVICE_BRIDGE_HOME"));
   assert.equal(auto.status(), "on");
   assert.deepEqual(fs.readdirSync(path.dirname(home.launchAgent)), [
     "dev.agentpier.device-bridge.plist",
@@ -159,21 +160,19 @@ test("the Linux unit restarts on failure only", async (t) => {
   ]);
 });
 
-test("an own home is carried into the unit and the plist", async (t) => {
-  const mac = fixture(t, "darwin", { override: true });
-  await mac.auto.on();
-  assert.match(
-    fs.readFileSync(mac.home.launchAgent, "utf8"),
-    new RegExp(
-      `<key>AGENTPIER_DEVICE_BRIDGE_HOME</key>\\s*<string>${mac.dir}/own</string>`,
-    ),
-  );
-  const linux = fixture(t, "linux", { override: true });
-  await linux.auto.on();
-  assert.match(
-    fs.readFileSync(linux.home.systemdUnit, "utf8"),
-    new RegExp(`^Environment="AGENTPIER_DEVICE_BRIDGE_HOME=${linux.dir}/own"$`, "m"),
-  );
+test("a separate home never drives the real installation", async (t) => {
+  for (const platform of ["darwin", "linux"]) {
+    const { auto, home, calls } = fixture(t, platform, { override: true });
+    assert.equal(auto.status(), "unsupported", platform);
+    await assert.rejects(auto.on(), { code: "AUTOSTART_SEPARATE_HOME" });
+    await assert.rejects(auto.restart(), { code: "AUTOSTART_SEPARATE_HOME" });
+    await auto.off({ stop: true });
+    await auto.off({ stop: false });
+    // No command at all, so none names the label or unit the computer's own uses.
+    assert.deepEqual(calls, [], platform);
+    assert.equal(fs.existsSync(home.launchAgent), false);
+    assert.equal(fs.existsSync(home.systemdUnit), false);
+  }
 });
 
 test("autostart needs the installed command, and other systems have none", async (t) => {
@@ -187,7 +186,9 @@ test("autostart needs the installed command, and other systems have none", async
 });
 
 test("paths with XML or systemd specials are escaped", async (t) => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-auto-<&"%')));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-auto-<&"%$HOME')),
+  );
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const platform of ["darwin", "linux"]) {
     const env = { HOME: dir };
@@ -206,8 +207,8 @@ test("paths with XML or systemd specials are escaped", async (t) => {
   }
   const darwin = bridgeHome({ HOME: dir }, { platform: "darwin" });
   const plist = fs.readFileSync(darwin.launchAgent, "utf8");
-  assert.ok(plist.includes("bridge-auto-&lt;&amp;&quot;%"));
+  assert.ok(plist.includes("bridge-auto-&lt;&amp;&quot;%$HOME"));
   const linux = bridgeHome({ HOME: dir }, { platform: "linux" });
   const unit = fs.readFileSync(linux.systemdUnit, "utf8");
-  assert.ok(unit.includes('bridge-auto-<&\\"%%'), unit);
+  assert.ok(unit.includes('bridge-auto-<&\\"%%$$HOME'), unit);
 });
