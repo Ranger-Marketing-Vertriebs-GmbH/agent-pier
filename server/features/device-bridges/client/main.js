@@ -4,6 +4,7 @@ import os from "node:os";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import * as api from "./bridge-api.js";
+import { runLink } from "./bridge-link.js";
 import {
   BRIDGE_COMMAND,
   bridgeHome,
@@ -268,13 +269,51 @@ async function startByItself(c, bridgeId) {
   return EXIT.failed;
 }
 
+/** What the hello says besides the protocol (bridge-link.js). */
+function helloFields(c, config) {
+  const update = readJson(c.home.update);
+  return {
+    hash: ownHash(c) ?? undefined,
+    url: config.url,
+    name: config.name,
+    os: c.platform,
+    arch: process.arch,
+    node: process.versions.node,
+    autoUpdate: config.autoUpdate !== false,
+    update:
+      typeof update?.state === "string"
+        ? {
+            state: update.state,
+            ...(typeof update.failed === "string" ? { failedHash: update.failed } : {}),
+          }
+        : undefined,
+  };
+}
+
 async function start(c) {
   const config = readConfig(c.home);
   if (!paired(config)) {
     c.out(`${NOT_PAIRED}\n`);
     return EXIT.ok;
   }
-  return c.runLink(c, config);
+  try {
+    checkUrl(config.url, { acceptPlainHttp: config.acceptPlainHttp === true });
+  } catch {
+    c.err(`The paired address ${config.url} is not usable. Pair again.\n`);
+    return EXIT.failed;
+  }
+  const result = await (c.runLink ?? runLink)({
+    home: c.home,
+    config,
+    autostart: c.autostart,
+    hello: (current) => helloFields(c, current),
+    WebSocketImpl: c.WebSocketImpl,
+    fetch: c.fetch,
+    timers: c.timers,
+    log: (line) => c.err(`${new Date().toISOString()} ${line}\n`),
+    signal: c.signal,
+  });
+  return result === "updated" ? EXIT.updated : EXIT.ok;
 }
 
 function status(c, _positionals, flags) {

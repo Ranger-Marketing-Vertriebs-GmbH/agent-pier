@@ -385,3 +385,14 @@ test("a plain ws:// link over a configured network host is accepted with that or
   });
   await assert.rejects(stray.opened, { status: 403, body: "DEVICE_BRIDGE_FORBIDDEN" });
 });
+
+test("the client's own ping request is answered", async (t) => {
+  const f = await hubFixture(t);
+  const client = await f.greeted(token(1));
+  client.send({ t: "ping", id: 7 });
+  await until(() => client.messages.some((m) => m.t === "answer" && m.id === 7), 3000);
+  assert.deepEqual(
+    client.messages.find((m) => m.id === 7),
+    { t: "answer", id: 7 },
+  );
+});

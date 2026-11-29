@@ -17,6 +17,7 @@ import {
  * - A second link of the same bridge replaces the first, which closes with 4001.
  * - Heartbeat: every `pingMs` (30 s) the server pings; a link that sent no pong
  *   since the last ping is terminated (the client sees 1006; the reason is 4408).
+ *   The client sends its own `ping` request, which is answered with `{}`.
  * - When a link ends, every channel and request on it fails with DEVICE_UNAVAILABLE
  *   and the reason DEVICE_BRIDGE_OFFLINE (DEVICE_BRIDGE_UNPAIRED after an unpair).
  * - A client of an older protocol major stays connected and is listed as outdated
@@ -133,6 +134,8 @@ export class BridgeHub {
         ),
     });
     link.mux.onMessage("hello", (message) => this.#hello(link, message));
+    // The client's heartbeat (protocol/frames.js) is answered at once.
+    link.mux.onMessage("ping", () => ({}));
     const previous = this.#links.get(bridge.id);
     this.#links.set(bridge.id, link);
     if (previous) this.#end(previous, CLOSE.replaced);
