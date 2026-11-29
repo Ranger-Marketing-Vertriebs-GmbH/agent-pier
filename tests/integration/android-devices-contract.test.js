@@ -13,6 +13,7 @@ import {
   DeviceLiveView,
   FRAME_MS,
 } from "../../server/features/devices/device-live-view.js";
+import { DeviceOverview } from "../../server/features/devices/device-overview.js";
 import { DeviceScrcpy } from "../../server/features/devices/device-scrcpy.js";
 import { DeviceService } from "../../server/features/devices/device-service.js";
 import {
@@ -24,6 +25,7 @@ import { hostProblem } from "../../server/features/devices/device-availability.j
 import { DEVICE_PORTS } from "../../server/features/devices/device-paths.js";
 import { EmulatorSource } from "../../server/features/devices/emulator-source.js";
 import { areaOf } from "../../server/features/devices/host-area.js";
+import { overview as overviewOfDump } from "../../server/features/devices/ui-overview.js";
 import { tcpListeners } from "../../server/lib/tcp-listeners.js";
 
 // The tests with Google's real emulator and adb. In the first a device is created,
@@ -32,7 +34,9 @@ import { tcpListeners } from "../../server/lib/tcp-listeners.js";
 // In the second every device action (device-actions.js) runs once on a real device,
 // through the device service, as a session's tools call them; text beyond ASCII is
 // typed through the clipboard, and the owner's view shows the device's video and
-// operates it with live touches, both with the pinned scrcpy server.
+// operates it with live touches, both with the pinned scrcpy server. The UI overview
+// is read by AgentPier's own helper on the device, lists what `uiautomator dump`
+// lists, and both are timed.
 //
 //   node scripts/android-device-assets.mjs --root <data folder>
 //   AGENTPIER_ANDROID_CONTRACT_SDK=<data folder> node --test tests/integration/android-devices-contract.test.js
@@ -191,7 +195,7 @@ test(
     assert.match(await shell("wm", "density"), /320/);
     assert.match(
       await shell("cat", "/data/local/tmp/chrome-command-line"),
-      /--disable-fre/,
+      /--disable-fre .*--force-renderer-accessibility=basic/,
     );
     // Android's note about a pasted clipboard is off (typing uses the clipboard).
     assert.equal(
@@ -308,7 +312,13 @@ test(
     const onPiece = ({ characters, ms }) =>
       t.diagnostic(`keys: ${characters} characters in ${ms} ms`);
     const typing = new DeviceTyping({ devices: service, scrcpy, onPiece });
-    const actions = new DeviceActions({ devices: service, dataDir, typing });
+    // Why the overview helper did not answer, if it ever does not.
+    const fallbacks = [];
+    const screen = new DeviceOverview({
+      devices: service,
+      log: (text) => fallbacks.push(text),
+    });
+    const actions = new DeviceActions({ devices: service, dataDir, typing, screen });
     const area = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "device-contract-")),
     );
@@ -396,6 +406,14 @@ test(
     );
     assert.ok(page.shown > 0 && page.shown === page.elements.length);
     assert.equal(page.truncated, false);
+    // The page itself is part of the overview, and still is well after the five
+    // seconds at which Chrome would drop a page's accessibility tree without the
+    // switch of the device's first boot (overview-helper.js CHROME_ACCESSIBILITY).
+    const web = (shown) => shown.elements.some((entry) => /^\d+ WebView\b/.test(entry));
+    await overview(web, "the page in Chrome's overview");
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    const later = await run("ui");
+    assert.ok(web(later), later.elements.join("\n"));
     await assert.rejects(
       run("open_url", { url: "agentpier-contract-nothing://x" }),
       refused("DEVICE_COMMAND_FAILED"),
@@ -640,6 +658,56 @@ test(
     await overview(
       (shown) => shown.package === "com.android.settings",
       "the settings in front",
+    );
+    // The overview on a screen at rest: the helper answers, lists exactly what
+    // `uiautomator dump` lists, and is the faster of the two.
+    const slowOverview = async () => {
+      const answer = await service.adb(
+        created.id,
+        ["exec-out", "uiautomator", "dump", "/dev/tty"],
+        { caller: ownerCaller, start: false, maxBytes: 4 * 2 ** 20 },
+      );
+      const { targets: _targets, ...shown } = overviewOfDump(answer.stdout) ?? {};
+      return shown;
+    };
+    const same = await until(
+      async () => {
+        const before = await run("ui", { wait: "idle" });
+        const dumped = await slowOverview();
+        const after = await run("ui", { wait: "none" });
+        // The screen did not change between the three.
+        return JSON.stringify(before) === JSON.stringify(after)
+          ? { fast: after, dumped }
+          : null;
+      },
+      60000,
+      "a settings screen at rest",
+    );
+    assert.equal(same.fast.package, "com.android.settings");
+    assert.ok(same.fast.shown > 10, String(same.fast.shown));
+    assert.deepEqual(same.fast, same.dumped);
+    const answered = { ...screen.counts };
+    const tookNone = [];
+    const tookShort = [];
+    const tookDump = [];
+    for (let round = 0; round < 5; round++) {
+      tookNone.push(await clocked(() => run("ui", { wait: "none" })));
+      tookShort.push(await clocked(() => run("ui")));
+      tookDump.push(await clocked(slowOverview));
+    }
+    assert.equal(
+      screen.counts.helper - answered.helper,
+      10,
+      `the helper answered every overview (${fallbacks.join("; ")})`,
+    );
+    assert.equal(screen.counts.uiautomator, answered.uiautomator);
+    t.diagnostic(`overview, helper without a wait: ${spread(tookNone)}`);
+    t.diagnostic(`overview, helper with the short wait (default): ${spread(tookShort)}`);
+    t.diagnostic(`overview, uiautomator dump: ${spread(tookDump)}`);
+    const median = (values) => [...values].sort((x, y) => x - y)[values.length >> 1];
+    assert.ok(
+      median(tookShort) < median(tookDump),
+      `${median(tookShort)} ms against ${median(tookDump)} ms`,
     );
     assert.deepEqual(await run("app_stop", { package: "com.android.settings" }), {
       stopped: "com.android.settings",
@@ -987,6 +1055,14 @@ test(
       "running",
     );
     await assert.rejects(run("tap", { element: 1 }), refused("DEVICE_ELEMENT_STALE"));
+    // The run from the snapshot has the helper again (pushed anew for the run).
+    const helped = screen.counts.helper;
+    assert.ok((await timed("overview after the restart", () => run("ui"))).shown > 0);
+    assert.equal(screen.counts.helper, helped + 1, fallbacks.join("; "));
+    t.diagnostic(
+      `overviews: ${screen.counts.helper} by the helper, ${screen.counts.uiautomator} by uiautomator` +
+        (fallbacks.length ? ` (${fallbacks.join("; ")})` : ""),
+    );
     const id = created.id;
     assert.deepEqual(await run("delete"), { deleted: { id, name: created.name } });
     created = null;
