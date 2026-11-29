@@ -177,6 +177,10 @@ export const devicesCopy = {
       "This version failed on this computer and was rolled back. Try it again only if you know why it failed.",
     DEVICE_BRIDGE_UPDATE_REFUSED:
       "The computer refused the update and keeps its version.",
+    DEVICE_BRIDGE_UPDATE_IN_USE:
+      "A phone of this computer is in use. It updates once the phone is free.",
+    DEVICE_BRIDGE_UPDATE_PROBATION:
+      "The computer is still trying out its last update. It updates again in a minute.",
     DEVICE_BRIDGE_NOT_BUILT:
       "This AgentPier has no device bridge build to offer. Build AgentPier again, then try once more.",
     DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
