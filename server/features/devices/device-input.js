@@ -49,14 +49,14 @@ export const KEY_NAMES = Object.freeze(Object.keys(KEYS));
 export const MAX_KEY_COUNT = 50;
 export const MAX_TEXT = 10000;
 /**
- * How many characters one command types as keys. `input text` hands all its key
- * events to Android at once, and Android drops those that still wait after about
- * ten seconds, while the command ends with 0 all the same (measured on the pinned
- * emulator: 1,690 of 3,000 characters of one command arrived). A device types 3
- * to 7 ms a character when its host is idle and 50 to 120 ms on a host with twice
- * as many busy processes as cores, where commands of 50 characters took up to
+ * How many characters one command types as keys at most. `input text` hands all
+ * its key events to Android at once, and Android drops those that still wait after
+ * about ten seconds, while the command ends with 0 all the same (measured on the
+ * pinned emulator: 1,690 of 3,000 characters of one command arrived). On a host
+ * with twice as many busy processes as cores, commands of 50 characters took up to
  * 9.8 s and arrived whole, and commands of 100 took 10.2 s and lost characters.
- * A further command costs about 25 ms.
+ * device-typing.js sizes each command below this bound by how fast the device
+ * types at that moment, and has the paces that were measured.
  */
 export const KEY_PIECE = 50;
 

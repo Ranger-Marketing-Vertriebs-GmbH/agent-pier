@@ -4,9 +4,13 @@ import {
   DeviceTyping,
   KEYS_BUDGET_MS,
   KEYS_MAX,
+  KEYS_PIECE_FIRST,
+  KEYS_PIECE_MIN,
+  KEYS_PIECE_TARGET_MS,
   KEYS_PIECE_TIMEOUT_MS,
   KEYS_TEXT_MAX,
   MAX_TEXT,
+  nextPiece,
   typedText,
   typingPlan,
 } from "../../server/features/devices/device-typing.js";
@@ -18,8 +22,8 @@ import { KEY_PIECE } from "../../server/features/devices/device-input.js";
 const ascii = (length) => "0123456789".repeat(Math.ceil(length / 10)).slice(0, length);
 
 test("the thresholds are the measured ones", () => {
-  // One command of keys per 50 characters; up to 200 characters as keys when the
-  // clipboard could do it; 2000 at most where it cannot.
+  // At most 50 characters per command of keys; up to 200 characters as keys when
+  // the clipboard could do it; 2000 at most where it cannot.
   assert.deepEqual(
     [KEY_PIECE, KEYS_MAX, KEYS_TEXT_MAX, MAX_TEXT],
     [50, 200, 2000, 10000],
@@ -28,6 +32,50 @@ test("the thresholds are the measured ones", () => {
   // and a whole text of keys inside the shortest deadline of a tool call (110 s),
   // a boot included.
   assert.deepEqual([KEYS_PIECE_TIMEOUT_MS, KEYS_BUDGET_MS], [8000, 60000]);
+  // The first command is small on every device, and the following ones aim at
+  // three seconds each.
+  assert.deepEqual(
+    [KEYS_PIECE_FIRST, KEYS_PIECE_MIN, KEYS_PIECE_TARGET_MS],
+    [10, 5, 3000],
+  );
+});
+
+test("a command of keys is sized by how fast the last one was typed", () => {
+  assert.equal(nextPiece(), 10);
+  // A quick device: twice as many each time, up to 50.
+  assert.equal(nextPiece(10, 70), 20);
+  assert.equal(nextPiece(20, 120), 40);
+  assert.equal(nextPiece(40, 250), 50);
+  assert.equal(nextPiece(50, 300), 50);
+  assert.equal(nextPiece(10, 0), 20);
+  // GitHub's Linux runner right after a boot: 245 ms a character.
+  assert.equal(nextPiece(10, 2450), 12);
+  assert.equal(nextPiece(12, 2940), 12);
+  // Later, at 34 ms a character: 88 would fit, 50 is the most.
+  assert.equal(nextPiece(12, 408), 24);
+  assert.equal(nextPiece(48, 1632), 50);
+  // A device that slows down gets smaller commands at once, never under five.
+  assert.equal(nextPiece(50, 6000), 25);
+  assert.equal(nextPiece(25, 7500), 10);
+  assert.equal(nextPiece(10, 7900), 5);
+  assert.equal(nextPiece(5, 7900), 5);
+  // One quick command after a slow one is no reason to send more: the slower of
+  // the last two paces counts.
+  assert.equal(nextPiece(5, 733, 668), 5);
+  assert.equal(nextPiece(5, 733), 10);
+  assert.equal(nextPiece(10, 1918, 20), 15);
+  // Whatever the pace, the next command is estimated at three seconds or less
+  // unless it is the smallest one.
+  for (const [size, took] of [
+    [10, 100],
+    [10, 2500],
+    [33, 4100],
+    [50, 7999],
+  ]) {
+    const next = nextPiece(size, took);
+    assert.ok(next === 5 || (next * took) / size <= 3000, `${size} ${took}`);
+    assert.ok(next >= 5 && next <= 50 && next <= 2 * size);
+  }
 });
 
 test("line breaks of every kind are typed as one line break", () => {
@@ -52,21 +100,21 @@ test("short ASCII is typed as keys, long ASCII through the clipboard where it ca
     const plan = typingPlan(text, { helper });
     assert.equal(plan.via, "keys");
     assert.equal(plan.text, text);
-    return plan.commands.map(({ length }) => length);
+    assert.deepEqual(Object.keys(plan), ["text", "via"]);
   };
   // With scrcpy's server: keys up to the threshold (no clipboard side effect, and
   // a field that refuses pasted text takes them), the clipboard beyond it.
-  assert.deepEqual(keys("hello", true), [5]);
-  assert.deepEqual(keys(ascii(KEYS_MAX), true), [50, 50, 50, 50]);
+  keys("hello", true);
+  keys(ascii(KEYS_MAX), true);
   assert.deepEqual(typingPlan(ascii(KEYS_MAX + 1), { helper: true }), {
     text: ascii(KEYS_MAX + 1),
     via: "clipboard",
   });
   assert.equal(typingPlan(ascii(MAX_TEXT), { helper: true }).via, "clipboard");
   assert.equal(typingPlan("Grüße", { helper: true }).via, "clipboard");
-  // Without it: keys in commands of 50, up to what finishes inside a call.
-  assert.deepEqual(keys(ascii(KEYS_MAX + 1), false), [50, 50, 50, 50, 1]);
-  assert.equal(keys(ascii(KEYS_TEXT_MAX), false).length, 40);
+  // Without it: keys, up to what finishes inside a call.
+  keys(ascii(KEYS_MAX + 1), false);
+  keys(ascii(KEYS_TEXT_MAX), false);
   assert.throws(() => typingPlan(ascii(KEYS_TEXT_MAX + 1), { helper: false }), {
     code: "DEVICE_TEXT_TOO_LONG",
     status: 400,
@@ -97,7 +145,13 @@ test("short ASCII is typed as keys, long ASCII through the clipboard where it ca
 
 // A device whose `input text` commands are answered by the test: `answer(shell,
 // options, n)` resolves the adb answer of the n-th command or throws; each takes
-// `took` ms of the clock.
+// `took` ms of the clock, or `took(characters)`. `ran` holds each command's
+// shell, time limit and how many characters it types.
+const typedBy = (shell) =>
+  shell
+    .split(" && ")
+    .map((part) => part.slice("input text '".length, -1).replaceAll("'\\''", "'"))
+    .join("");
 function byHand({ answer = () => ({ code: 0 }), took = 0, helper = false, signal } = {}) {
   const ran = [];
   let now = 0;
@@ -107,18 +161,21 @@ function byHand({ answer = () => ({ code: 0 }), took = 0, helper = false, signal
         signal,
         exec: async ([verb, shell], options) => {
           assert.equal(verb, "shell");
-          ran.push({ shell, timeoutMs: options.timeoutMs });
-          now += took;
+          const { length } = typedBy(shell);
+          ran.push({ shell, timeoutMs: options.timeoutMs, length });
+          now += typeof took === "function" ? took(length) : took;
           return answer(shell, options, ran.length);
         },
       }).then((value) => ({ value, context })),
   };
+  const pieces = [];
   const typing = new DeviceTyping({
     devices,
     scrcpy: { server: () => (helper ? { file: "f", version: "5.0.1" } : null) },
     now: () => now,
+    onPiece: (piece) => pieces.push(piece),
   });
-  return { typing, ran };
+  return { typing, ran, pieces, clock: () => now };
 }
 
 test("keys are typed command by command inside one call, and answer what was typed", async () => {
@@ -129,14 +186,15 @@ test("keys are typed command by command inside one call, and answer what was typ
   assert.deepEqual(value, { typed: text.length, via: "keys" });
   // One call on the device's queue, as the caller, for all of it.
   assert.deepEqual(context, { caller, signal: undefined, start: false });
+  // A small command first, then twice as many each time while the device is
+  // quick, up to fifty.
   assert.deepEqual(
-    f.ran.map(({ shell }) => shell),
-    [
-      `input text '${ascii(50)}'`,
-      `input text '${ascii(120).slice(50, 100)}'`,
-      `input text '${ascii(120).slice(100)} it'\\''s 100%' && input text 'sure'`,
-    ],
+    f.ran.map(({ length }) => length),
+    [10, 20, 40, 50, 14],
   );
+  assert.equal(f.ran.map(({ shell }) => typedBy(shell)).join(""), text);
+  assert.equal(f.ran[0].shell, `input text '${ascii(10)}'`);
+  assert.equal(f.ran[4].shell, "input text ' it'\\''s 100%' && input text 'sure'");
   // Each command has the time after which its keys can no longer be trusted.
   assert.ok(f.ran.every(({ timeoutMs }) => timeoutMs === KEYS_PIECE_TIMEOUT_MS));
 });
@@ -153,7 +211,7 @@ test("a command of keys that does not finish in time makes the text uncertain, n
   await assert.rejects(slow.typing.type("d1", ascii(400)), (error) => {
     assert.equal(error.code, "DEVICE_TEXT_UNCERTAIN");
     assert.equal(error.status, 409);
-    assert.match(error.detail, /^The first 100 of 400 characters were typed/);
+    assert.match(error.detail, /^The first 30 of 400 characters were typed/);
     return true;
   });
   // Nothing more was sent after it.
@@ -164,11 +222,16 @@ test("a command of keys that does not finish in time makes the text uncertain, n
   const crawling = byHand({ took: 7000 });
   await assert.rejects(crawling.typing.type("d1", ascii(2000)), (error) => {
     assert.equal(error.code, "DEVICE_TEXT_UNCERTAIN");
-    // Nine commands of 7 s fit into 60 s; the ninth ended after 63 s.
-    assert.match(error.detail, /^The first 450 of 2000 characters were typed/);
+    // Nine commands of 7 s fit into 60 s; the ninth ended after 63 s. After the
+    // first, each is as small as a command gets.
+    assert.match(error.detail, /^The first 50 of 2000 characters were typed/);
     return true;
   });
   assert.equal(crawling.ran.length, 9);
+  assert.deepEqual(
+    crawling.ran.map(({ length }) => length),
+    [10, 5, 5, 5, 5, 5, 5, 5, 5],
+  );
   // The last command's time is what was left of the whole.
   assert.equal(crawling.ran[8].timeoutMs, 4000);
 
@@ -183,7 +246,7 @@ test("a command of keys that does not finish in time makes the text uncertain, n
   const later = byHand({ answer: (_s, _o, n) => ({ code: n === 2 ? 1 : 0 }) });
   await assert.rejects(later.typing.type("d1", ascii(120)), (error) => {
     assert.equal(error.code, "DEVICE_TEXT_UNCERTAIN");
-    assert.match(error.detail, /^The first 50 of 120 characters were typed/);
+    assert.match(error.detail, /^The first 10 of 120 characters were typed/);
     return true;
   });
 });
@@ -275,4 +338,38 @@ test("a paste that is not acknowledged sets the clipboard back when it can, and 
     detail: "The text may still be in the device's clipboard.",
   });
   assert.equal(gone.calls.length, 1);
+});
+
+test("a device too slow for one command of 49 characters types them in smaller ones", async () => {
+  // GitHub's Linux runner in its first seconds with Chrome: a start of `input`
+  // of 400 ms and 245 ms a character. All 49 at once would take 12.4 s, longer
+  // than a command may; sized by the pace, each stays near three seconds.
+  const slow = byHand({ took: (characters) => 400 + 245 * characters });
+  const text = "a b %s|100%sure $HOME;`id`\"q\"'x'\\n&<>(){}*?!~# -d";
+  assert.equal(text.length, 49);
+  const { value } = await slow.typing.type("d1", text);
+  assert.deepEqual(value, { typed: 49, via: "keys" });
+  assert.equal(slow.ran.map(({ shell }) => typedBy(shell)).join(""), text);
+  assert.deepEqual(
+    slow.ran.map(({ length }) => length),
+    [10, 10, 10, 10, 9],
+  );
+  // What was typed is told command by command, with its time.
+  assert.deepEqual(slow.pieces, [
+    { characters: 10, ms: 2850 },
+    { characters: 10, ms: 2850 },
+    { characters: 10, ms: 2850 },
+    { characters: 10, ms: 2850 },
+    { characters: 9, ms: 2605 },
+  ]);
+  assert.ok(slow.pieces.every(({ ms }) => ms < KEYS_PIECE_TIMEOUT_MS));
+  assert.equal(slow.clock(), 14005);
+  // The same device later, at 34 ms a character: the commands grow again.
+  const later = byHand({ took: (characters) => 300 + 34 * characters });
+  await later.typing.type("d1", ascii(600));
+  assert.deepEqual(
+    later.ran.map(({ length }) => length).slice(0, 5),
+    [10, 20, 40, 50, 50],
+  );
+  assert.ok(later.clock() < 30000, String(later.clock()));
 });

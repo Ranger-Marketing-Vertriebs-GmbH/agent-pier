@@ -91,11 +91,13 @@ test("ASCII too long for keys goes through the clipboard and arrives whole", asy
   const short = "k".repeat(200);
   assert.deepEqual(await f.type(short), { typed: 200, via: "keys" });
   assert.deepEqual(f.log(), []);
-  // Four commands of 50 characters, each a call of adb of its own.
-  assert.equal(
-    f.fake.calls().filter((call) => /input text 'k{50}'$/.test(call.argv.at(-1))).length,
-    4,
-  );
+  // Several commands, each a call of adb of its own: a small one first, then
+  // larger ones while the device is quick, none of more than 50 characters.
+  const commands = f.fake
+    .calls()
+    .map((call) => /^input text '(k+)'$/.exec(call.argv.at(-1))?.[1].length)
+    .filter(Boolean);
+  assert.deepEqual(commands, [10, 20, 40, 50, 50, 30]);
   let long = "";
   for (let n = 0; long.length < 3000; n++) long += `${n}. it's 100%sure; `;
   long = long.slice(0, 3000);
@@ -122,7 +124,7 @@ test("without the helper a long ASCII text is typed as keys in commands, up to a
   assert.equal(f.phone().read().typed, text);
   assert.equal(
     f.fake.calls().filter((call) => /^input text /.test(call.argv.at(-1))).length,
-    40,
+    42,
   );
   // One character more could not finish inside a call: refused, with a stopped
   // device left stopped.

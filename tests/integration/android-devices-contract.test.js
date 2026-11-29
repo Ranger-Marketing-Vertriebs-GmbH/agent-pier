@@ -304,7 +304,10 @@ test(
     });
     const service = new DeviceService({ dataDir, sdk, sources: { emulator: source } });
     const scrcpy = new DeviceScrcpy({ devices: service, sdk });
-    const typing = new DeviceTyping({ devices: service, scrcpy });
+    // Every command of keys with its time: how fast this host's device types.
+    const onPiece = ({ characters, ms }) =>
+      t.diagnostic(`keys: ${characters} characters in ${ms} ms`);
+    const typing = new DeviceTyping({ devices: service, scrcpy, onPiece });
     const actions = new DeviceActions({ devices: service, dataDir, typing });
     const area = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "device-contract-")),
@@ -589,10 +592,11 @@ test(
     );
     assert.equal(await clipboard("OWNER COPIED THIS"), "OWNER COPIED THIS");
     // Without scrcpy's server the same function types ASCII as keys, in commands
-    // of 50 characters, and what it answers as typed arrived.
+    // of at most 50 characters, and what it answers as typed arrived.
     const keysOnly = new DeviceTyping({
       devices: service,
       scrcpy: { server: () => null },
+      onPiece,
     });
     const sixHundred = ascii(600);
     assert.deepEqual(

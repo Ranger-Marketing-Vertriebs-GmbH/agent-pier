@@ -1,5 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { commandFailed, invalid, MAX_TEXT, typeCommands } from "./device-input.js";
+import {
+  commandFailed,
+  invalid,
+  KEY_PIECE,
+  MAX_TEXT,
+  typeCommands,
+} from "./device-input.js";
 import { refusal } from "./device-registry.js";
 import { DeviceScrcpy } from "./device-scrcpy.js";
 
@@ -13,13 +19,29 @@ import { DeviceScrcpy } from "./device-scrcpy.js";
  *
  * - Keys: the device's own `input text`. Key events, no side effect, and they
  *   work in a field that refuses pasted text. Printable ASCII only (space to `~`),
- *   and slow: 3 to 7 ms a character on an idle host. Android drops key events
- *   that wait longer than about ten seconds while `input text` still ends with 0,
- *   so a text is typed as commands of KEY_PIECE characters (device-input.js has
- *   the measurements), each with KEYS_PIECE_TIMEOUT_MS: a command that ended in
+ *   and slow. Android drops key events that wait longer than about ten seconds
+ *   while `input text` still ends with 0, so a text is typed as several commands
+ *   (device-input.js), each with KEYS_PIECE_TIMEOUT_MS: a command that ended in
  *   time was typed in full (the slowest that arrived whole took 9.8 s, the fastest
  *   that lost characters 10.1 s), one that did not makes the text uncertain. The
  *   commands are one call on the device's queue and have KEYS_BUDGET_MS together.
+ *
+ *   How fast a device types differs by a factor of fifty and changes within a
+ *   minute, so the commands are sized as the call goes (`nextPiece`):
+ *
+ *     macOS on Apple silicon, idle                  3 to 7 ms a character
+ *     the same with 32 busy processes on 16 cores   50 to 120 ms
+ *     GitHub's Linux runner (2 cores, KVM)          34 ms (600 characters in 20 s)
+ *     the same in its first seconds with Chrome     150 to 245 ms (49 characters
+ *                                                   in 7.4 to 12 s, six runs)
+ *
+ *   One command of 49 characters therefore took longer than its 8 s on the
+ *   runner, and before commands had a time of their own the same text was lost
+ *   there now and then. The first command types KEYS_PIECE_FIRST characters
+ *   (2.5 s at the slowest pace seen), and each further one as many as the last
+ *   two's slower pace puts at KEYS_PIECE_TARGET_MS, at most twice the last and between
+ *   KEYS_PIECE_MIN and KEY_PIECE. A command of `input` starts in 25 ms on the
+ *   Mac and 150 to 450 ms on the runner; that is part of the measured pace.
  * - Clipboard: scrcpy's server (scrcpy-session.js) reads the device's clipboard,
  *   sets it to the text and presses PASTE, and after `settleMs` sets it back to
  *   what it held. Any text, in one piece, in about half a second whatever its
@@ -38,7 +60,7 @@ import { DeviceScrcpy } from "./device-scrcpy.js";
  *                                                   server
  *                                                   DEVICE_TEXT_COMPONENT_MISSING
  *
- * KEYS_MAX is 200: such a text takes about 1.2 s as keys, three times the
+ * KEYS_MAX is 200: such a text takes about 1.2 s as keys on an idle Mac, three times the
  * clipboard's time, and keeps the clipboard and its side effects out of the
  * ordinary short input (a search word, a name, a password field that refuses a
  * paste). KEYS_TEXT_MAX is 2,000: about 12 s on an idle host, and inside
@@ -107,6 +129,28 @@ export const KEYS_TEXT_MAX = 2000;
  * drops key events that still wait.
  */
 export const KEYS_PIECE_TIMEOUT_MS = 8000;
+/** How many characters the first command of a text types, whatever the device. */
+export const KEYS_PIECE_FIRST = 10;
+/** The fewest characters a command types (a command costs a start of `input`). */
+export const KEYS_PIECE_MIN = 5;
+/** How long a command of keys should take, as far as the last one's pace tells. */
+export const KEYS_PIECE_TARGET_MS = 3000;
+
+/**
+ * How many characters the next command of keys types, after one of `size`
+ * characters took `tookMs`: as many as take KEYS_PIECE_TARGET_MS at that pace, at
+ * most twice `size` (one quick command is no promise), never fewer than
+ * KEYS_PIECE_MIN or more than KEY_PIECE. `earlierPace` is the pace of the command
+ * before that one (ms a character): the slower of the two counts, because a
+ * loaded device types in fits and starts (10 characters in 1.9 s, then 15 in
+ * 6.8 s). Without a command so far (`size` 0): KEYS_PIECE_FIRST.
+ */
+export function nextPiece(size = 0, tookMs = 0, earlierPace = 0) {
+  if (!size) return KEYS_PIECE_FIRST;
+  const pace = Math.max(Math.max(tookMs, 1) / size, earlierPace);
+  const fits = Math.floor(KEYS_PIECE_TARGET_MS / pace);
+  return Math.max(KEYS_PIECE_MIN, Math.min(KEY_PIECE, 2 * size, fits));
+}
 /**
  * How long all commands of one text may take: inside the shortest deadline of a
  * tool call (110 s for an agent, 140 s for a session), a boot included.
@@ -138,8 +182,8 @@ export function typingRoute(text, max = MAX_TEXT) {
 }
 
 /**
- * How `text` is typed (see above): `{ text, via: "keys", commands }` with the
- * commands of device-input.js, or `{ text, via: "clipboard" }`; `text` is what is
+ * How `text` is typed (see above): `{ text, via: "keys" }` or
+ * `{ text, via: "clipboard" }`; `text` is what is
  * typed (`typedText`). `helper` says whether scrcpy's server is installed. Throws
  * what `typingRoute` throws, DEVICE_TEXT_TOO_LONG (400) and
  * DEVICE_TEXT_COMPONENT_MISSING.
@@ -149,7 +193,7 @@ export function typingPlan(text, { helper, max = MAX_TEXT } = {}) {
   const ascii = typingRoute(value, max) === "keys";
   if (ascii && (value.length <= KEYS_MAX || !helper)) {
     if (value.length > KEYS_TEXT_MAX) throw refusal("DEVICE_TEXT_TOO_LONG", 400);
-    return { text: value, via: "keys", commands: typeCommands(value) };
+    return { text: value, via: "keys" };
   }
   if (!helper) throw refusal("DEVICE_TEXT_COMPONENT_MISSING");
   return { text: value, via: "clipboard" };
@@ -159,7 +203,8 @@ export class DeviceTyping {
   /**
    * `devices` is the DeviceService, `scrcpy` the DeviceScrcpy; `settleMs`,
    * `ackTimeoutMs`, `pieceTimeoutMs`, `budgetMs`, `now` and `wait(ms, signal)` are
-   * replaced in tests.
+   * replaced in tests. `onPiece({ characters, ms })` hears of every command of keys
+   * that was typed (the contract test reports them).
    */
   constructor({
     devices,
@@ -169,10 +214,11 @@ export class DeviceTyping {
     pieceTimeoutMs = KEYS_PIECE_TIMEOUT_MS,
     budgetMs = KEYS_BUDGET_MS,
     now = Date.now,
+    onPiece = null,
     wait = (ms, signal) => delay(ms, null, { signal }),
   }) {
     Object.assign(this, { devices, scrcpy, settleMs, ackTimeoutMs, wait });
-    Object.assign(this, { pieceTimeoutMs, budgetMs, now });
+    Object.assign(this, { pieceTimeoutMs, budgetMs, now, onPiece });
   }
   /**
    * Types `text` on device `id` for `caller` and resolves `{ typed, via }`: the
@@ -190,16 +236,21 @@ export class DeviceTyping {
         : (transport) => this.#paste(id, plan.text, transport);
     return this.devices.call(id, work, { caller, signal, start });
   }
-  // The commands of `plan`, one after the other, each in its own time.
-  async #keys({ text, commands }, transport) {
+  // The text as commands of keys, one after the other, each in its own time and
+  // sized by the pace of the one before.
+  async #keys({ text }, transport) {
     const from = this.now();
     let typed = 0;
+    let size = nextPiece();
+    let pace = 0;
     const uncertain = (rest) =>
       refusal("DEVICE_TEXT_UNCERTAIN", 409, {
         detail: `The first ${typed} of ${text.length} characters were typed. ${rest}`,
       });
-    for (const command of commands) {
-      const left = this.budgetMs - (this.now() - from);
+    while (typed < text.length) {
+      const [command] = typeCommands(text.slice(typed, typed + size), size);
+      const at = this.now();
+      const left = this.budgetMs - (at - from);
       if (left <= 0)
         throw uncertain(
           "The device is too slow for the rest in one call; nothing of it was sent.",
@@ -228,6 +279,10 @@ export class DeviceTyping {
         );
       }
       typed += command.length;
+      const ms = this.now() - at;
+      this.onPiece?.({ characters: command.length, ms });
+      size = nextPiece(command.length, ms, pace);
+      pace = ms / command.length;
     }
     return { typed, via: "keys" };
   }

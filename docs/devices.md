@@ -545,11 +545,16 @@ takeover, into the field that is focused on the device:
   limit of its own keeps what it takes: Chrome's address bar holds 5,000 characters.
 - **What a call answers as typed is what the device took.** Android drops key events
   that wait longer than about ten seconds, and `input text` still reports success:
-  of 3,000 characters sent as one command, 1,690 arrived. So keys are sent as commands
-  of 50 characters, each with 8 seconds: a command that ended in time was typed in full
+  of 3,000 characters sent as one command, 1,690 arrived. So keys are sent as several
+  commands, each with 8 seconds: a command that ended in time was typed in full
   (measured on a host with twice as many busy processes as cores, where a character
   took 50 to 120 ms: commands of 50 took up to 9.8 s and arrived whole, commands of 100
-  took 10.2 s and lost characters). A command that does not end in time, or a text
+  took 10.2 s and lost characters). How fast a device types differs widely: 3 to 7 ms a
+  character on an idle Apple silicon Mac, 34 ms on GitHub's Linux runner, and 150 to
+  245 ms there in the first seconds after a boot while Chrome still loads (49 characters
+  took 7.4 to 12 s). So the first command types 10 characters, and each further one as
+  many as the slower pace of the last two puts at 3 seconds, at most twice the last and between 5
+  and 50. A command that does not end in time, or a text
   whose keys take longer than 60 seconds in all, ends the call with
   `DEVICE_TEXT_UNCERTAIN`, which says how many characters were typed for certain. The
   same code answers when the device refuses a command that types a `%s` (two commands in
