@@ -137,6 +137,8 @@ const ROOT_ALLOWED = {
   "server/features/tools/native-installer.js": "nono install dir, not a coding CLI",
   "server/features/assistants/assistant-provider-endpoint.js": ".local host suffix",
   "server/lib/i18n/de/scripts.js": "message text",
+  "server/features/device-bridges/client/bridge-home.js":
+    "the device bridge client's own folders on the bridge computer, not a coding CLI",
 };
 
 const ROOT_PATTERN =
