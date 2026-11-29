@@ -2,7 +2,13 @@ import { Mux } from "../protocol/mux.js";
 import { CLOSE, PROTOCOL_MAJOR } from "../protocol/constants.js";
 import { bridgeError } from "../protocol/frames.js";
 import { checkToken } from "./bridge-api.js";
-import { linkUrl, readConfig, writeConfig, writeState } from "./bridge-home.js";
+import {
+  clearState,
+  linkUrl,
+  readConfig,
+  writeConfig,
+  writeState,
+} from "./bridge-home.js";
 
 /*
  * The device bridge's link to AgentPier: dial `/bridge/connect` with the token,
@@ -10,17 +16,22 @@ import { linkUrl, readConfig, writeConfig, writeState } from "./bridge-home.js";
  *
  * - The WebSocket is Node's own (no Origin header). Its address follows the paired
  *   URL: wss:// for https, ws:// for http.
- * - Backoff between dials: 2, 4, 8, 16, then 30 s; back to 2 s after a welcome. A
- *   link replaced by another one of the same token (4001) waits too, so two copies
- *   never ping-pong faster than that.
- * - Heartbeat: every `heartbeatMs` (30 s) a `ping` request; no answer within
- *   `heartbeatTimeoutMs` (10 s) ends the link, as a dead network would.
+ * - Backoff between dials: 2, 4, 8, 16, then 30 s, each plus up to 20 % jitter;
+ *   back to 2 s after a welcome, except when the link was replaced by another one
+ *   of the same token (4001): two copies then back off further each time instead
+ *   of knocking each other off every 2 s.
+ * - Heartbeat: from the open, every `heartbeatMs` (30 s) a `ping` request; no answer
+ *   within `heartbeatTimeoutMs` (10 s) ends the link, as a dead network would. So
+ *   an open socket that never gets its welcome ends too.
  * - Unpaired: close code 4003, or a refused handshake whose token AgentPier no
- *   longer knows (checkToken answers 401). The config keeps the address but drops
- *   the token, autostart goes off, and the link resolves "unpaired" and never
- *   dials again. A config re-paired meanwhile (a new token) is used instead.
+ *   longer knows (checkToken answers 401 DEVICE_BRIDGE_UNAUTHORIZED; any other 401,
+ *   say a router with a login now at that address, is a network failure). The
+ *   config keeps the address but drops the token, autostart goes off, and the link
+ *   resolves "unpaired" and never dials again. A config re-paired meanwhile (a new
+ *   token) is used instead.
  * - Each dial reads the config again, so a re-pair or `autoupdate` is picked up.
- * - state.json says online from the welcome to the end of the link.
+ * - state.json names this process while it runs (so a second `start` refuses) and
+ *   says online from the welcome to the end of the link; at the end it names none.
  *
  * Hooks for later parts: `hello()` adds fields to the hello (hash, update state,
  * capabilities); `handlers.open(channel, message, link)` accepts channels the server
@@ -50,6 +61,7 @@ export async function runLink({
   signal,
   heartbeatMs = 30_000,
   heartbeatTimeoutMs = 10_000,
+  random = Math.random,
 }) {
   let current = config;
   let delay = BACKOFF_MS.first;
@@ -70,11 +82,17 @@ export async function runLink({
       }
       signal?.addEventListener("abort", done, { once: true });
     });
+  const finished = (result) => {
+    try {
+      clearState(home);
+    } catch {}
+    return result;
+  };
   offline();
   for (;;) {
-    if (signal?.aborted) return "stopped";
+    if (signal?.aborted) return finished("stopped");
     const latest = readConfig(home);
-    if (latest?.unpaired) return "unpaired";
+    if (latest?.unpaired) return finished("unpaired");
     if (paired(latest)) current = latest;
     const outcome = await dial({
       config: current,
@@ -90,15 +108,12 @@ export async function runLink({
       heartbeatMs,
       heartbeatTimeoutMs,
     });
-    if (outcome.result) {
-      offline();
-      return outcome.result;
-    }
-    if (outcome.welcomed) delay = BACKOFF_MS.first;
+    if (outcome.result) return finished(outcome.result);
+    if (outcome.welcomed && outcome.code !== CLOSE.replaced) delay = BACKOFF_MS.first;
     let gone = outcome.code === CLOSE.unpaired;
     if (!outcome.opened && !signal?.aborted) {
       const check = await checkToken(fetch, current.url, current.token);
-      gone = check.status === 401;
+      gone = check.status === 401 && check.error === "DEVICE_BRIDGE_UNAUTHORIZED";
       if (check.status === 403)
         log(`AgentPier at ${current.url} refused this computer's address (403).`);
     }
@@ -109,27 +124,31 @@ export async function runLink({
         current = fresh;
         continue;
       }
-      await markUnpaired(home, autostart, log);
-      offline();
+      await markUnpaired(home, autostart, log, current.token);
       log(
         `AgentPier at ${current.url} unpaired this computer. The bridge stops and does ` +
           "not start by itself any more. Pair again with: agentpier-device-bridge pair <code>",
       );
-      return "unpaired";
+      return finished("unpaired");
     }
-    if (signal?.aborted) return "stopped";
+    if (signal?.aborted) return finished("stopped");
+    const wait = delay + Math.floor(random() * delay * 0.2);
     log(
       `${outcome.opened ? `Disconnected (${outcome.code})` : `Could not connect to ${current.url}`}; ` +
-        `trying again in ${delay / 1000} s.`,
+        `trying again in ${Math.round(wait / 100) / 10} s.`,
     );
-    await sleep(delay);
+    await sleep(wait);
     delay = Math.min(delay * 2, BACKOFF_MS.max);
   }
 }
 
-/** Drops the token (keeping the address and settings) and turns autostart off. */
-async function markUnpaired(home, autostart, log) {
+/**
+ * Drops the refused token (keeping the address and settings) and turns autostart
+ * off. A config that holds another token by now was paired again and stays.
+ */
+export async function markUnpaired(home, autostart, log, refused) {
   const config = readConfig(home);
+  if (paired(config) && config.token !== refused) return;
   if (config && !config.unpaired) {
     const { token: _token, bridgeId: _id, ...kept } = config;
     try {
@@ -237,12 +256,12 @@ function dial(options) {
         log(`Could not write the bridge state (${why(error)}).`);
       }
       log(`Connected to ${config.url} as ${message.bridgeId}.`);
-      heartbeat();
       onWelcome?.(link, message);
     });
     ws.onopen = () => {
       opened = true;
       mux.send({ ...hello(config), t: "hello", protocol: PROTOCOL_MAJOR });
+      heartbeat();
     };
     ws.onmessage = (event) => {
       try {
