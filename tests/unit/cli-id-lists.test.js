@@ -139,6 +139,7 @@ const ROOT_ALLOWED = {
   "server/lib/i18n/de/scripts.js": "message text",
   "server/features/device-bridges/client/bridge-home.js":
     "the device bridge client's own folders on the bridge computer, not a coding CLI",
+  "server/features/device-bridges/client/local-network.js": ".local host suffix",
 };
 
 const ROOT_PATTERN =
