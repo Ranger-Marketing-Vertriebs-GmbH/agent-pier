@@ -440,7 +440,7 @@ test("records of a bridge that are none count as damaged", (t) => {
   assert.deepEqual(again.list(), [record]);
 });
 
-test("removeBridge removes only that bridge's phones", (t) => {
+test("phonesOf lists only that bridge's phones", (t) => {
   const { dataDir } = fixture(t);
   const store = new DeviceStore({ dataDir });
   const emulator = store.add({ name: "Emulator", creator: owner, image });
@@ -451,13 +451,12 @@ test("removeBridge removes only that bridge's phones", (t) => {
     name: "Elsewhere",
     bridgeId: "b-000000000002",
   });
-  assert.deepEqual(
-    store.removeBridge("b-000000000001").sort(),
-    [first.id, second.id].sort(),
-  );
-  assert.deepEqual(store.list(), [emulator, elsewhere]);
-  assert.deepEqual(new DeviceStore({ dataDir }).list(), [emulator, elsewhere]);
-  assert.deepEqual(store.removeBridge("b-000000000009"), []);
+  assert.deepEqual(store.phonesOf("b-000000000001"), [first, second]);
+  assert.deepEqual(store.phonesOf("b-000000000002"), [elsewhere]);
+  assert.deepEqual(store.phonesOf("b-000000000009"), []);
+  // Listing removes nothing, and what it hands out is a copy.
+  store.phonesOf("b-000000000001")[0].name = "changed";
+  assert.deepEqual(store.list(), [emulator, first, second, elsewhere]);
 });
 
 test("names stay unique across emulators and phones", (t) => {

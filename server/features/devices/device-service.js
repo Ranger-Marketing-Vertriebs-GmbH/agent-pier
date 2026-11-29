@@ -201,6 +201,9 @@ export class DeviceService extends DeviceRegistry {
       try {
         const { signal } = boot;
         const started = await this.sourceOf(record).start(record, { signal });
+        // A phone that went away while it was asked for is not there.
+        const gone = !counted && this.availabilityOf(record);
+        if (gone) throw refusal("DEVICE_UNAVAILABLE", 409, { reason: gone });
         runtime.state = "running";
         runtime.lastUse = this.now();
         this.store.patch(id, {
@@ -303,7 +306,8 @@ export class DeviceService extends DeviceRegistry {
    * factory state of AgentPier's: DEVICE_NOT_SUPPORTED.
    */
   async reset(id, { caller } = {}) {
-    if (!this.counted(this.store.get(id))) throw unsupported("reset");
+    // By the record itself: whatever its source, a phone has no files to reset.
+    if (this.store.get(id).kind === "phone") throw unsupported("reset");
     await this.#operate(id, caller, "reset", async (record, runtime) => {
       try {
         const { image } = await this.sourceOf(record).reset(record);
@@ -322,7 +326,8 @@ export class DeviceService extends DeviceRegistry {
    * goes, and nothing reaches the phone.
    */
   async remove(id, { caller } = {}) {
-    if (!this.counted(this.store.get(id))) {
+    // By the record itself: only a phone is forgotten, an emulator always removed.
+    if (this.store.get(id).kind === "phone") {
       if (caller?.kind !== "owner") throw unsupported("delete");
       return this.#operate(id, caller, "delete", (record) => {
         this.forget(record);

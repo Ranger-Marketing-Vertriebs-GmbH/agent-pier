@@ -242,13 +242,14 @@ export class DeviceStore {
     );
     return found ? structuredClone(found) : null;
   }
-  /** Removes the records of every phone of bridge `bridgeId`; returns their ids. */
-  removeBridge(bridge) {
-    const ids = this.devices
+  /**
+   * The records of every phone of bridge `bridgeId`. They go one by one through the
+   * device service (DeviceRegistry#forgetBridge), never all at once here.
+   */
+  phonesOf(bridge) {
+    return this.devices
       .filter((device) => device.source === "bridge" && device.bridge.id === bridge)
-      .map((device) => device.id);
-    if (ids.length) this.#save(this.devices.filter((device) => !ids.includes(device.id)));
-    return ids;
+      .map((device) => structuredClone(device));
   }
   /** Changes `name`, `image`, `provisioned`, `lastUsedAt` or `resetAt` of a device. */
   patch(id, changes) {

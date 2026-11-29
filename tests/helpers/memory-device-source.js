@@ -34,8 +34,10 @@ export function deferred() {
  * stands for phones of a bridge: a device is there only after `present(id, { online,
  * reason })` said so (which `onPresence` hears), `availability(record)` answers its
  * absence's reason (DEVICE_BRIDGE_OFFLINE before anything was said), and `start`
- * resolves at once while it is there. `scrcpy` is what `scrcpyServer()` answers;
- * without it the source has no such method.
+ * resolves while it is there, after `gates.start`. `present(id, presence, { tell:
+ * false })` changes what the source knows without reporting it, as a source that
+ * has not got round to it yet. `scrcpy` is what `scrcpyServer()` answers; without
+ * it the source has no such method.
  */
 export function memoryDeviceSource({
   image = "android-36-google_apis-r7",
@@ -94,6 +96,7 @@ export function memoryDeviceSource({
         if (phones) {
           const reason = absence(record);
           if (reason) throw deviceError("DEVICE_UNAVAILABLE", { reason });
+          await source.gates.start?.(record);
           set(record.id, "running");
           return { serial: `memory-${record.id}` };
         }
@@ -165,11 +168,11 @@ export function memoryDeviceSource({
         [...states].map(([id, state]) => state !== "stopped" && source.stop({ id })),
       );
     },
-    present(id, { online, reason = null }) {
+    present(id, { online, reason = null }, { tell = true } = {}) {
       log.push(["present", id, online, reason]);
       presence.set(id, { online, reason: online ? null : reason });
       set(id, online ? "running" : "stopped");
-      source.onPresence?.(id, { online, reason: online ? null : reason });
+      if (tell) source.onPresence?.(id, { online, reason: online ? null : reason });
     },
     exit(id, result = { code: 1, signal: null }) {
       set(id, "stopped");

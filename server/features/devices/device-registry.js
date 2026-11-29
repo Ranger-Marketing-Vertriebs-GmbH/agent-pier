@@ -303,6 +303,26 @@ export class DeviceRegistry {
     for (const listener of this.removed) quiet(() => listener(record.id));
   }
   /**
+   * Forgets every phone of bridge `bridgeId` (it was unpaired), each as the owner's
+   * delete forgets one: a call that runs on it ends with DEVICE_UNAVAILABLE
+   * (DEVICE_BRIDGE_UNPAIRED), a call that waits finds no device, the hold ends,
+   * and whoever hears of removed devices drops it. Nothing reaches a phone.
+   * Returns the ids.
+   */
+  forgetBridge(bridgeId) {
+    const records = this.store.phonesOf(bridgeId);
+    for (const record of records) {
+      const reason = "DEVICE_BRIDGE_UNPAIRED";
+      this.runtimes
+        .get(record.id)
+        ?.current?.end(refusal("DEVICE_UNAVAILABLE", 409, { reason }));
+      this.forget(record);
+      this.audited("device.forgotten", record, { kind: "owner" });
+    }
+    if (records.length) this.signal();
+    return records.map((record) => record.id);
+  }
+  /**
    * The owner holds device `id` for `ms`: other callers are refused meanwhile, and
    * the device is neither stopped for another nor by the idle stop before its cap.
    * A call of an agent or a session that runs on the device right now is ended (its
