@@ -27,10 +27,18 @@ import {
  * only: it is a native CLI's own output, like adb's. The token never appears in
  * output or logs.
  *
- * Exit codes: 0 done, 1 failed, 2 usage, 75 updated (restart me; launcher.mjs).
+ * Exit codes: 0 done, 1 failed, 2 usage, 75 updated (restart me; launcher.mjs),
+ * 76 `start` found this home's bridge running already (the launcher passes it on
+ * and does not try again).
  */
 export const BAKED_URL = "__AGENTPIER_BRIDGE_URL__";
-export const EXIT = Object.freeze({ ok: 0, failed: 1, usage: 2, updated: 75 });
+export const EXIT = Object.freeze({
+  ok: 0,
+  failed: 1,
+  usage: 2,
+  updated: 75,
+  running: 76,
+});
 
 const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
 
@@ -322,7 +330,7 @@ async function start(c) {
     c.err(
       `The bridge already runs (process ${other}). Stop it first, or see: ${BRIDGE_COMMAND} status\n`,
     );
-    return EXIT.failed;
+    return EXIT.running;
   }
   rotateLog(c.home);
   // A bridge that dies without ending its link leaves no pid that another program

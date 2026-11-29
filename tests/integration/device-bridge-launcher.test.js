@@ -84,6 +84,17 @@ test("exit 75 restarts the child", async (t) => {
   assert.equal(f.started().length, 2);
 });
 
+test("exit 76 (the bridge runs already) is passed through without a retry", async (t) => {
+  const f = install(t);
+  f.write(f.bundle, f.child("v", "process.exit(76);"));
+  const { exited } = f.launcher();
+  const ended = await exited;
+  assert.equal(ended.code, 76);
+  assert.equal(f.started().length, 1);
+  assert.match(ended.stderr, /runs already/);
+  assert.doesNotMatch(ended.stderr, /restarting/);
+});
+
 // supervise with a clock that moves only by what the runs and waits take.
 function supervised(results, { duration = () => 0, bundle, update } = {}) {
   let clock = 0;

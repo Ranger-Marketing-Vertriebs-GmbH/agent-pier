@@ -495,7 +495,8 @@ test("start refuses while another live process of this home runs the bridge", as
     runLink: async () => (linked++, "stopped"),
     isBridgeProcess: (pid) => pid === process.ppid,
   });
-  assert.equal(r.code, 1);
+  // Its own code: the launcher passes it on instead of retrying.
+  assert.equal(r.code, 76);
   assert.match(r.err, new RegExp(`already runs \\(process ${process.ppid}\\)`));
   assert.equal(linked, 0);
   // A dead one, or none named, does not hold a start back.

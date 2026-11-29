@@ -47,7 +47,7 @@ async function pairConnectUnpair(t, f, place, command, url) {
   // The bundle itself, not the launcher, which would retry the refusal.
   const bundle = path.join(place.home.install, "agentpier-device-bridge.mjs");
   const second = await run(t, process.execPath, [bundle, "start"], place.env).done;
-  assert.equal(second.code, 1, second.stdout + second.stderr);
+  assert.equal(second.code, 76, second.stdout + second.stderr);
   assert.match(second.stderr, /The bridge already runs \(process \d+\)/);
   const status = await run(t, place.home.bin, ["status", "--json"], place.env).done;
   assert.equal(status.code, 0, status.stderr);
