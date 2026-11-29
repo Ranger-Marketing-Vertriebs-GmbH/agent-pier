@@ -12,6 +12,7 @@ import { ProviderCatalog } from "../../server/features/providers/provider-catalo
 import { ProviderAccess } from "../../server/features/providers/provider-access.js";
 import { statusArgs } from "../../server/features/accounts/auth-status.js";
 import { resumeLaunch } from "../../server/application/session-reload-launch.js";
+import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 // Oracle for the CLI-definition refactor: launch lines and per-account
 // environments recorded from the tree before any per-CLI knowledge moved.
@@ -22,7 +23,6 @@ const MODES = {
   opencode: ["default", "auto"],
   shell: ["default"],
 };
-const CLI_VERSION = "2.2.0";
 const SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
 function scrub(value, root) {
@@ -57,7 +57,7 @@ async function record(root, accounts, account, mode, login) {
     { [account.tool]: executable },
     login,
     mode,
-    { cliVersion: CLI_VERSION },
+    { cliVersion: fixtureCliVersion(account.tool) },
   );
   return {
     command: scrub(launch.command, root),
@@ -98,7 +98,7 @@ async function recordProviders(root, accounts, connections, catalog, result) {
       false,
       "default",
       {
-        cliVersion: CLI_VERSION,
+        cliVersion: fixtureCliVersion(account.tool),
         ...(modelId ? { modelId } : {}),
       },
     );

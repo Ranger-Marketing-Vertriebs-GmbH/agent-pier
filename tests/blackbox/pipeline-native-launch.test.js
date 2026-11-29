@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { applicationFixture } from "../helpers/application.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { hangGuard } from "../helpers/hang-guard.js";
+import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 // A turn ends after four Node.js processes started one after another (launcher, group
 // keeper, its watchdog, the CLI), the owned group's 1 s TERM grace and tmux reaping the
@@ -46,7 +47,7 @@ for (const providerId of [null, "openrouter", "zai", "zai-coding-plan"])
           nativeId = randomUUID();
         await fs.writeFile(
           cli,
-          `#!${process.execPath}\nconst fs=require('node:fs');const args=process.argv.slice(2);if(args.includes('--version')){console.log('2.1.329');process.exit(0)}let prompt='';process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},JSON.stringify({args,prompt,memory:!!process.env.AGENTPIER_MEMORY_CAPABILITY_FILE,keyRotated:Object.values(process.env).includes("synthetic-rotated-key")}));const event=${JSON.stringify(tool)}==='codex'?{type:'thread.started',thread_id:${JSON.stringify(nativeId)}}:${JSON.stringify(tool)}==='claude'?{type:'system',session_id:${JSON.stringify(nativeId)}}:{type:'step_start',sessionID:${JSON.stringify(nativeId)}};console.log(JSON.stringify(event));console.log(JSON.stringify(${JSON.stringify(tool)}==='codex'?{type:'turn.completed',usage:{input_tokens:12,output_tokens:3}}:${JSON.stringify(tool)}==='claude'?{type:'result',session_id:${JSON.stringify(nativeId)},is_error:false,usage:{input_tokens:12,output_tokens:3}}:{type:'step_finish',sessionID:${JSON.stringify(nativeId)},part:{reason:'stop',tokens:{input:12,output:3}}}));});`,
+          `#!${process.execPath}\nconst fs=require('node:fs');const args=process.argv.slice(2);if(args.includes('--version')){console.log('${fixtureCliVersion(tool)}');process.exit(0)}let prompt='';process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},JSON.stringify({args,prompt,memory:!!process.env.AGENTPIER_MEMORY_CAPABILITY_FILE,keyRotated:Object.values(process.env).includes("synthetic-rotated-key")}));const event=${JSON.stringify(tool)}==='codex'?{type:'thread.started',thread_id:${JSON.stringify(nativeId)}}:${JSON.stringify(tool)}==='claude'?{type:'system',session_id:${JSON.stringify(nativeId)}}:{type:'step_start',sessionID:${JSON.stringify(nativeId)}};console.log(JSON.stringify(event));console.log(JSON.stringify(${JSON.stringify(tool)}==='codex'?{type:'turn.completed',usage:{input_tokens:12,output_tokens:3}}:${JSON.stringify(tool)}==='claude'?{type:'result',session_id:${JSON.stringify(nativeId)},is_error:false,usage:{input_tokens:12,output_tokens:3}}:{type:'step_finish',sessionID:${JSON.stringify(nativeId)},part:{reason:'stop',tokens:{input:12,output:3}}}));});`,
           { mode: 0o700 },
         );
         const command = application.accounts.command.bind(application.accounts);

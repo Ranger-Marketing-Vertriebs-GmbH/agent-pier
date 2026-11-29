@@ -125,7 +125,11 @@ test("the tool list reports version, minimum and state for each installed coding
   const root = directory(t);
   const tools = await withCliVersions(
     [
-      { id: "codex", installed: true, path: cli(root, "codex", "echo 0.169.1") },
+      {
+        id: "codex",
+        installed: true,
+        path: cli(root, "codex", `echo ${MINIMUM_CLI_VERSIONS.codex}`),
+      },
       { id: "claude", installed: true, path: cli(root, "claude", "echo 2.1.100") },
       { id: "opencode", installed: true, path: cli(root, "opencode", "exit 2") },
       { id: "shell", installed: true, path: "/bin/sh" },
@@ -148,7 +152,7 @@ test("the tool list reports version, minimum and state for each installed coding
     [
       {
         id: "codex",
-        version: "0.169.1",
+        version: MINIMUM_CLI_VERSIONS.codex,
         minimumVersion: MINIMUM_CLI_VERSIONS.codex,
         versionStatus: "ok",
         managedInstall: false,
@@ -226,7 +230,7 @@ test("a started session records the CLI version it launched with", async (t) => 
   const current = cli(
     f.root,
     "current-codex",
-    '[ "$1" = "--version" ] && { echo "codex-cli 0.169.1"; exit 0; }\nexec sleep 30',
+    `[ "$1" = "--version" ] && { echo "codex-cli ${MINIMUM_CLI_VERSIONS.codex}"; exit 0; }\nexec sleep 30`,
   );
   const original = f.application.accounts.command.bind(f.application.accounts);
   f.application.accounts.command = (id, _binaries, login, mode, options) =>
@@ -237,7 +241,10 @@ test("a started session records the CLI version it launched with", async (t) => 
   });
   assert.equal(response.status, 201, await response.clone().text());
   const session = await response.json();
-  assert.equal((await f.application.sessions.get(session.id)).cliVersion, "0.169.1");
+  assert.equal(
+    (await f.application.sessions.get(session.id)).cliVersion,
+    MINIMUM_CLI_VERSIONS.codex,
+  );
 });
 
 test("a login with an outdated managed CLI is refused with update_required", async (t) => {
@@ -259,4 +266,42 @@ test("a login with an outdated managed CLI is refused with update_required", asy
     required: MINIMUM_CLI_VERSIONS.codex,
   });
   assert.deepEqual(await f.application.sessions.list(), []);
+});
+
+test("OpenCode 2 is refused however it was installed, with a typed problem and nothing started", async (t) => {
+  const f = await applicationFixture(t);
+  // An external copy (Homebrew-style path) and one where the official installer puts it.
+  for (const location of ["opt/homebrew/bin/opencode", ".opencode/bin/opencode"]) {
+    const two = cli(f.home, location, 'echo "opencode v2.4.2"');
+    const original = f.application.accounts.command.bind(f.application.accounts);
+    f.application.accounts.command = (id, _binaries, login, mode, options) =>
+      original(id, { opencode: two }, login, mode, options);
+    const response = await f.request("/api/sessions", {
+      method: "POST",
+      body: { accountId: "local-opencode", cwd: f.home, agentbus: false },
+    });
+    assert.equal(response.status, 409, location);
+    const body = await response.json();
+    assert.equal(body.code, "CLI_VERSION_UNSUPPORTED");
+    assert.deepEqual(body.versionUnsupported, {
+      tool: "opencode",
+      found: "2.4.2",
+      minimum: MINIMUM_CLI_VERSIONS.opencode,
+      unsupportedFrom: "2.0.0",
+    });
+    f.application.accounts.command = original;
+  }
+  assert.deepEqual(await f.application.sessions.list(), []);
+  const [tool] = await withCliVersions(
+    [
+      {
+        id: "opencode",
+        installed: true,
+        path: cli(f.home, "bin/opencode", "echo 'opencode v2.4.2'"),
+      },
+    ],
+    { probe: createCliVersionProbe(), wait: true },
+  );
+  assert.equal(tool.versionStatus, "unsupported");
+  assert.equal(tool.version, "2.4.2");
 });

@@ -12,6 +12,7 @@ import {
   parseCliVersion,
   requireCliVersion,
 } from "../../server/features/tools/cli-version.js";
+import { cliDefinition } from "../../server/features/clis/catalog.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 
 function directory(t) {
@@ -164,11 +165,54 @@ test("an unknown version warns without blocking, a current one passes", async ()
     },
   );
   assert.equal(
-    (await requireCliVersion("codex", "/opt/codex", { version: "0.169.1" }))
-      .versionStatus,
+    (
+      await requireCliVersion("codex", "/opt/codex", {
+        version: MINIMUM_CLI_VERSIONS.codex,
+      })
+    ).versionStatus,
     "ok",
   );
   assert.equal(cliVersionStatus("opencode", "1.0.0").versionStatus, "update-required");
+});
+
+test("a release line AgentPier does not work with is refused however it was installed", async () => {
+  assert.equal(cliDefinition("opencode").unsupportedFrom, "2.0.0");
+  // "opencode v2.4.2" is what OpenCode 2 prints for --version.
+  assert.equal(parseCliVersion("opencode v2.4.2\n"), "2.4.2");
+  assert.deepEqual(cliVersionStatus("opencode", "2.4.2"), {
+    version: "2.4.2",
+    minimumVersion: MINIMUM_CLI_VERSIONS.opencode,
+    versionStatus: "unsupported",
+  });
+  assert.equal(cliVersionStatus("opencode", "2.0.0").versionStatus, "unsupported");
+  assert.equal(cliVersionStatus("opencode", "1.99.9").versionStatus, "ok");
+  // Codex and Claude Code name no such line: any newer release stays supported.
+  assert.equal(cliVersionStatus("codex", "9.0.0").versionStatus, "ok");
+  assert.equal(cliVersionStatus("claude", "9.0.0").versionStatus, "ok");
+  for (const managed of [true, false])
+    await assert.rejects(
+      requireCliVersion("opencode", "/opt/opencode", { version: "2.4.2", managed }),
+      (error) => {
+        assert.equal(error.status, 409);
+        assert.equal(error.code, "CLI_VERSION_UNSUPPORTED");
+        assert.deepEqual(error.versionUnsupported, {
+          tool: "opencode",
+          found: "2.4.2",
+          minimum: MINIMUM_CLI_VERSIONS.opencode,
+          unsupportedFrom: "2.0.0",
+        });
+        assert.equal(
+          error.message,
+          serverMessages.tools.cliVersionUnsupported(
+            "OpenCode",
+            "2.4.2",
+            MINIMUM_CLI_VERSIONS.opencode,
+            "2.0.0",
+          ),
+        );
+        return true;
+      },
+    );
 });
 
 test("a failed probe is cached for the same binary and retried after it changes", async (t) => {
@@ -219,12 +263,12 @@ test("concurrent probes of one binary share a single --version run", async (t) =
 test("the tool list never waits for a probe in flight", async (t) => {
   const root = directory(t);
   const file = path.join(root, "codex");
-  cli(file, "codex-cli 0.169.1");
+  cli(file, `codex-cli ${MINIMUM_CLI_VERSIONS.codex}`);
   let finish;
   const probe = createCliVersionProbe({
     run: () =>
       new Promise((resolve) => {
-        finish = () => resolve("codex-cli 0.169.1");
+        finish = () => resolve(`codex-cli ${MINIMUM_CLI_VERSIONS.codex}`);
       }),
   });
   const tool = { id: "codex", installed: true, path: file };
@@ -237,5 +281,5 @@ test("the tool list never waits for a probe in flight", async (t) => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   const [known] = await withCliVersions([tool], { probe });
   assert.equal(known.versionStatus, "ok");
-  assert.equal(known.version, "0.169.1");
+  assert.equal(known.version, MINIMUM_CLI_VERSIONS.codex);
 });

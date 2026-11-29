@@ -18,6 +18,7 @@ import { secretsCopy } from "../../lib/i18n/messages/secrets.js";
 import useLaunchAccess from "./useLaunchAccess.js";
 import LaunchAccessFields from "./LaunchAccessFields.jsx";
 import CliVersionNotice from "../tools/CliVersionNotice.jsx";
+import { refusedCli } from "../tools/cli-refusal.js";
 import StopSignIn, { signInOf } from "./StopSignIn.jsx";
 import { connectionCopy } from "../../lib/i18n/messages/connections.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
@@ -222,7 +223,7 @@ export default function LaunchDialog({
                   again,
                   session: name.trim() ? { ...session, name: name.trim() } : session,
                 }).catch((error) => {
-                  if (error.updateRequired) setRefused(error.updateRequired);
+                  if (refusedCli(error)) setRefused(refusedCli(error));
                   setSignIn(signInOf(error));
                   // Already started elsewhere: the next submit starts it again.
                   if (startRefusal(error) === "started") setAgain(true);
@@ -260,8 +261,9 @@ export default function LaunchDialog({
                     })
                   : api("/sessions", "POST", body)
               ).catch((error) => {
-                // An outdated CLI keeps the dialog open with its update action.
-                if (error.updateRequired) setRefused(error.updateRequired);
+                // An outdated CLI keeps the dialog open with its update action, an
+                // unsupported one with what to install.
+                if (refusedCli(error)) setRefused(refusedCli(error));
                 setSignIn(signInOf(error));
                 throw error;
               });

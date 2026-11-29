@@ -9122,6 +9122,8 @@
   "tools:toolInstallerCopy.startingInstallation": "de:3ba8095243a3 en:d64b58948676",
   "tools:toolInstallerCopy.toolInstallDetailsText": "de:caddc5d9aa54 en:5b7632c8f718",
   "tools:toolInstallerCopy.toolInstallReason": "de:5921f3700a0b en:8033bd3d4e83",
+  "tools:toolInstallerCopy.unsupportedBadge": "de:9b91e37a3496 en:74e8477e28e0",
+  "tools:toolInstallerCopy.unsupportedNotice": "de:b813885419e3 en:c011b7a6439e",
   "tools:toolInstallerCopy.updateBrowser": "de:4015a6b1770f en:fdac9245b322",
   "tools:toolInstallerCopy.updateCli": "de:0fee3992ba19 en:8076dabaf8b8",
   "tools:toolInstallerCopy.updateDescription": "de:9344381f66f0 en:320c9cbfd1ae",

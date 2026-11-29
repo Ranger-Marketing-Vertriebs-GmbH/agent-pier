@@ -51,6 +51,7 @@ export function registerResponses(app) {
     res.status(status).json({
       ...(error.code === "MEMORY_DISCOVERY_CONFIG" ||
       error.code === "CLI_UPDATE_REQUIRED" ||
+      error.code === "CLI_VERSION_UNSUPPORTED" ||
       /^(?:(?:AUTOPILOT|SSH|SECRET|ARTIFACT|PREVIEW|PROJECT_GROUP|VIEW|PIPELINE|TICKET_RULES|MCP_CLI|MCP_PACKAGE|MCP_DIRECTORY|USER|DEVICES?)_[A-Z_]+|CHAT_(?:ARCHIVED|MAIN|BUSY|COMMAND|COMMAND_QUEUED|CONFIRM|COMPACT_NOTHING|COMPACT_FAILED|HINT_FAILED)|TASK_STOP_[A-Z_]+|PROJECT_DELETING|PROJECT_DELETE_(?:STALE|BLOCKED|REFUSED|ABORTED|NAME|NOT_FAILED)|PROJECT_FOLDER_REAPPEARED|PROJECT_NOT_FOUND|PROJECT_SESSIONS_UNREADABLE|SESSION_LOGIN_OPEN|LOGIN_(?:USERNAME|PASSWORD)_INVALID)$/.test(
         error.code || "",
       )
@@ -63,6 +64,10 @@ export function registerResponses(app) {
       // Which CLI is too old, its version and the minimum (cli-version.js).
       ...(error.code === "CLI_UPDATE_REQUIRED" && error.updateRequired
         ? { updateRequired: error.updateRequired }
+        : {}),
+      // Which CLI is of a release line AgentPier does not work with (cli-version.js).
+      ...(error.code === "CLI_VERSION_UNSUPPORTED" && error.versionUnsupported
+        ? { versionUnsupported: error.versionUnsupported }
         : {}),
       // Why a run cannot be sent back to a stage (return-blocks.js).
       ...(error.code === "PIPELINE_RETURN_BLOCKED" && typeof error.reason === "string"

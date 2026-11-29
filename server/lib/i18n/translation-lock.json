@@ -2063,6 +2063,7 @@
   "tools.cliInstalledElsewhere": "de:15e06f9a6881 en:94f2418248d3",
   "tools.cliUpdateRequired": "de:2e19ee90e6a1 en:fbab0e9a58b1",
   "tools.cliUpdated": "de:22bdd77d5897 en:686ca2625c6f",
+  "tools.cliVersionUnsupported": "de:dc719f1611ca en:c4449dd03c6d",
   "tools.directInstallPlatformNotice": "de:34f93f9f5542 en:9bb8e430a640",
   "tools.downloadHttpFailed": "de:270346575d56 en:e7b36e56b358",
   "tools.downloadTooLarge": "de:9ae022686603 en:050597e9a33b",

@@ -54,6 +54,7 @@ home, or the owning service (for example the `ProviderHistory` instance for `his
 | `nativeInstaller`                | `{ url, shell, args, directory }` of the official install script                                                                              |
 | `updateArgs`                     | Arguments of the CLI's own update command                                                                                                     |
 | `minVersion`                     | Minimum version for sessions (see [CLI updates](cli-updates.md#minimum-cli-versions))                                                         |
+| `unsupportedFrom`                | Optional: first release AgentPier does not work with, refused however installed (OpenCode `2.0.0`, [CLI updates](cli-updates.md#opencode-2))  |
 | `launchModes`                    | `{ mode: args }`; `default` is always present                                                                                                 |
 | `defaultLaunchMode`              | The mode new accounts start in                                                                                                                |
 | `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                               |

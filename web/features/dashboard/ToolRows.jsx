@@ -16,6 +16,7 @@ import {
   dialogUpdate,
   splitToolActions,
   toolActions,
+  unsupported,
   updateRequired,
 } from "./tool-actions.js";
 import {
@@ -26,6 +27,8 @@ import {
 
 // "Update required · 2.1.100 · Requires 2.1.329 or later", as the full grid says it.
 function stateLine(tool) {
+  if (unsupported(tool))
+    return [toolInstallerCopy.unsupportedBadge, tool.version].filter(Boolean).join(" · ");
   if (updateRequired(tool))
     return [
       toolInstallerCopy.updateRequiredBadge,
@@ -44,7 +47,8 @@ function stateLine(tool) {
 function ToolRow({ tool, effects }) {
   const menu = useRowMenu();
   const { primary, more } = splitToolActions(toolActions(tool));
-  const outdated = updateRequired(tool) || !!tool.binding || dialogUpdate(tool);
+  const outdated =
+    updateRequired(tool) || unsupported(tool) || !!tool.binding || dialogUpdate(tool);
   return (
     <li className={`start-tool ${tool.installed ? "" : "unavailable"}`}>
       <ProviderMark tool={tool.id} size="row" />

@@ -10,6 +10,9 @@ export const toolInstallerCopy = {
   chromeForTesting: "Google's Chrome for Testing, version pinned in AgentPier",
   chromiumInstallationDescription:
     "AgentPier downloads the browser itself, checks its size and SHA-256 and keeps it in its own folder. No Homebrew, no administrator rights.",
+  unsupportedBadge: "Not supported",
+  unsupportedNotice: (name, found, minimum) =>
+    `${name} ${found} is not supported yet: AgentPier works with ${name} from ${minimum}, but not with this newer major version. Install a supported version to start a session.`,
   updateRequiredNotice: (name, found, required) =>
     `${name} ${found} is older than the minimum version ${required}. Update the CLI to start a session.`,
   versionUnknownNotice: (name) =>
