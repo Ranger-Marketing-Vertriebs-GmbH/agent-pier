@@ -13,9 +13,20 @@
  *   start for a view with a key frame: a view that joins a running session gets
  *   the size and config known so far and asks for a key frame, and so does a view
  *   that could not take a packet (its socket's backlog is full: the packet is
- *   dropped for it, never queued). Asking restarts the encoder for everyone
- *   (RESET_VIDEO; the encoder's own key frames come only about every 20 s), so the
- *   requests of all views are one, at most every `keyFrameMs`.
+ *   dropped for it, never queued).
+ * - Asking restarts the encoder for everyone (RESET_VIDEO; the encoder's own key
+ *   frames come only about every 20 s), so one view must not do it at will:
+ *   - a view asks only once its backlog has drained (`viewer.drained()`): until
+ *     then a key frame would be lost for it like the packets before;
+ *   - each view asks at most every `keyFrameMs`, and after every ask that follows
+ *     its last one closely it waits twice as long, up to `keyMaxMs`. A view that
+ *     did not ask for more than twice its wait starts at `keyFrameMs` again;
+ *   - the requests of all views are one reset, at most every `keyFrameMs`.
+ * - A view that took no key frame for `videoStallMs` after it lost a packet is
+ *   shown pictures (it is "parked": no view of the video, so a session whose only
+ *   view it was ends). After `videoRetryMs` it is tried with video again, once its
+ *   backlog has drained. The page needs no word of it: a picture that arrives
+ *   while it showed video is shown, and so is video again.
  *
  * A view takes video as binary messages (`viewer.video(bytes)`, false when it was
  * dropped). Their first byte is never 0, which is what a picture frame starts with
@@ -62,10 +73,15 @@ export class DeviceVideo {
     this.configBytes = null;
     this.lastReset = -Infinity;
     this.keyTimer = null;
+    this.parkTimer = null;
+  }
+  // Whether `entry` asks for video now: visible, able to decode it, not parked.
+  #asks(entry) {
+    return entry.visible && entry.video && !entry.parked;
   }
   /** Whether `entry` is shown video rather than pictures. */
   serves(entry) {
-    return entry.visible && entry.video && this.usable;
+    return this.#asks(entry) && this.usable;
   }
   #viewers() {
     return [...this.stream.viewers].filter((entry) => this.serves(entry));
@@ -73,7 +89,7 @@ export class DeviceVideo {
   /** The views or the device changed: the session starts or ends accordingly. */
   sync() {
     const { live, stream } = this;
-    const asked = [...stream.viewers].some((entry) => entry.visible && entry.video);
+    const asked = [...stream.viewers].some((entry) => this.#asks(entry));
     const before = this.usable;
     this.usable =
       asked &&
@@ -107,7 +123,8 @@ export class DeviceVideo {
     this.keyTimer = null;
     this.current = this.session = this.sizeBytes = this.configBytes = null;
     this.lastReset = -Infinity;
-    for (const entry of this.stream.viewers) entry.needsKey = true;
+    for (const entry of this.stream.viewers)
+      Object.assign(entry, { needsKey: true, asking: false, lostAt: null });
   }
   #close() {
     this.stream.takeover.lift();
@@ -130,10 +147,11 @@ export class DeviceVideo {
     stream.videoChanged();
   }
   // One packet to one view; a view that cannot take it starts anew at a key frame.
+  // The caller plans the request (#plan) when it is through with its views.
   #send(entry, bytes) {
     if (entry.viewer.video?.(bytes)) return true;
-    entry.needsKey = true;
-    this.#needKey();
+    entry.needsKey = entry.asking = true;
+    entry.lostAt ??= this.live.now();
     return false;
   }
   #event(event) {
@@ -153,37 +171,115 @@ export class DeviceVideo {
       );
       for (const entry of this.#viewers()) {
         if (entry.needsKey && !event.key) continue;
-        if (this.#send(entry, bytes) && event.key) entry.needsKey = false;
+        if (this.#send(entry, bytes) && event.key)
+          Object.assign(entry, { needsKey: false, asking: false, lostAt: null });
       }
     }
+    this.#plan();
   }
   /** `entry` became a view of the video: it starts at the next key frame. */
   join(entry) {
     entry.needsKey = true;
     if (!this.current || !this.serves(entry)) return;
     for (const bytes of [this.sizeBytes, this.configBytes])
-      if (bytes && !this.#send(entry, bytes)) return;
+      if (bytes && !this.#send(entry, bytes)) return this.#plan();
     // A session that is still starting begins with a key frame by itself.
-    if (this.sizeBytes) this.#needKey();
+    if (this.sizeBytes) entry.asking = true;
+    this.#plan();
   }
-  // A view needs a key frame: one reset for all of them, at most every keyFrameMs.
-  #needKey() {
-    const { live } = this;
-    if (this.keyTimer || !this.session) return;
-    const wait = this.lastReset + live.keyFrameMs - live.now();
-    const reset = () => {
-      this.keyTimer = null;
-      if (!this.session || !this.#viewers().some((entry) => entry.needsKey)) return;
-      this.lastReset = live.now();
+  #drained(entry) {
+    return entry.viewer.drained?.() ?? true;
+  }
+  // The views that ask for a key frame: who may ask now, who is parked, and when
+  // to look again (see the head of this file).
+  #plan() {
+    const { live, stream } = this;
+    live.timers.clearTimeout(this.keyTimer);
+    this.keyTimer = null;
+    if (!this.current) return;
+    const now = live.now();
+    const asking = [];
+    const stalled = [];
+    let next = Infinity;
+    for (const entry of stream.viewers) {
+      if (!entry.asking || !this.serves(entry)) continue;
+      if (entry.lostAt !== null) {
+        if (now - entry.lostAt >= live.videoStallMs) {
+          stalled.push(entry);
+          continue;
+        }
+        next = Math.min(next, entry.lostAt + live.videoStallMs);
+      }
+      const due = Math.max(
+        entry.askedAt + entry.keyWait,
+        this.lastReset + live.keyFrameMs,
+      );
+      // Not yet, no session to ask yet, or still behind: looked at again later.
+      if (now < due) next = Math.min(next, due);
+      else if (!this.session || !this.#drained(entry))
+        next = Math.min(next, now + live.keyFrameMs);
+      else asking.push(entry);
+    }
+    if (asking.length) {
+      this.lastReset = now;
+      for (const entry of asking) {
+        entry.keyWait =
+          now - entry.askedAt > 2 * entry.keyWait
+            ? live.keyFrameMs
+            : Math.min(2 * entry.keyWait, live.keyMaxMs);
+        entry.askedAt = now;
+        // Asked again when this key frame does not reach it either.
+        next = Math.min(next, now + entry.keyWait);
+      }
       try {
         this.session.resetVideo();
       } catch {
         // The session ended; its end is heard.
       }
-    };
-    if (wait <= 0) return reset();
-    this.keyTimer = live.timers.setTimeout(reset, wait);
-    this.keyTimer?.unref?.();
+    }
+    if (next < Infinity) {
+      this.keyTimer = live.timers.setTimeout(() => this.#plan(), next - now);
+      this.keyTimer?.unref?.();
+    }
+    // Last: parking the only view of the video ends the session, and this plan.
+    for (const entry of stalled) this.#park(entry);
+  }
+  // `entry` stalled: pictures for it until it is tried again.
+  #park(entry) {
+    const { live, stream } = this;
+    Object.assign(entry, { parked: true, asking: false, lostAt: null, needsKey: true });
+    entry.parkedUntil = live.now() + live.videoRetryMs;
+    this.#parole();
+    // The next picture is sent even when the screen did not change since the last.
+    stream.image = null;
+    stream.videoChanged();
+  }
+  // The parked views whose time is over are views of the video again, when their
+  // backlog has drained; the others wait once more.
+  #parole() {
+    const { live, stream } = this;
+    live.timers.clearTimeout(this.parkTimer);
+    this.parkTimer = null;
+    const now = live.now();
+    const back = [];
+    let next = Infinity;
+    for (const entry of stream.viewers) {
+      if (!entry.parked) continue;
+      if (now >= entry.parkedUntil) {
+        if (this.#drained(entry)) {
+          entry.parked = false;
+          back.push(entry);
+          continue;
+        }
+        entry.parkedUntil = now + live.videoRetryMs;
+      }
+      next = Math.min(next, entry.parkedUntil);
+    }
+    if (next < Infinity) {
+      this.parkTimer = live.timers.setTimeout(() => this.#parole(), next - now);
+      this.parkTimer?.unref?.();
+    }
+    for (const entry of back) if (entry.visible) stream.joined(entry);
   }
   /** The device no longer runs, or the stream ends: no session, and no wait for a retry. */
   stop() {
@@ -191,6 +287,10 @@ export class DeviceVideo {
     this.retryTimer = null;
     this.retryAt = -Infinity;
     this.usable = false;
+    // The next run of the device is a new try for every view.
+    this.live.timers.clearTimeout(this.parkTimer);
+    this.parkTimer = null;
+    for (const entry of this.stream.viewers) entry.parked = false;
     if (this.current) this.#close();
   }
 }

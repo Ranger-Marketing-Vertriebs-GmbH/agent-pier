@@ -623,6 +623,42 @@ test(
 );
 
 test(
+  "a view that switches between video and pictures without end starts few helpers",
+  { timeout },
+  async (t) => {
+    const a = await app(t);
+    const { f, device, fake } = a;
+    await a.start();
+    const helpers = () =>
+      fake
+        .calls()
+        .filter((call) => call.argv.some((word) => word.includes("scrcpy.Server")));
+    const stream = openStream(f, device.id);
+    await stream.until(() => stream.states.length > 0, "the first state");
+    // Each change of the only view starts or ends a server on the device.
+    for (let n = 0; n < 30; n++) {
+      stream.send({ type: "video", wanted: true });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      stream.send({ type: "video", wanted: false });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    await stream.until(() => stream.frames.length > 0, "a picture");
+    // A short burst is taken, the rest is dropped without a word; pictures are
+    // always granted, so the view ends with them.
+    assert.ok(helpers().length <= 8, String(helpers().length));
+    assert.deepEqual(stream.errors, []);
+    // After a pause it gets video again; none came meanwhile.
+    stream.video.length = 0;
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    assert.equal(stream.video.length, 0);
+    stream.send({ type: "video", wanted: true });
+    await stream.until(() => stream.video.some((bytes) => bytes[0] === 3), "the video");
+    stream.ws.close();
+    await stream.closed;
+  },
+);
+
+test(
   "an installation without the helper shows pictures to a view that asks for video",
   { timeout },
   async (t) => {

@@ -26,6 +26,15 @@ const moveBurst = 60,
 // their own, bounded together by the inputs that may wait (device-takeover.js).
 const inputBurst = 20,
   inputRate = 10;
+// A view asks for video when it connects, when its decoder fell behind and after
+// a pause; each time may start a server on the device or restart the encoder for
+// every view. More than a short burst is dropped without a word. Asking for
+// pictures (the decoder failed) is always granted.
+const videoBurst = 6,
+  videoRate = 0.5;
+// A view counts as caught up (`drained`) below this backlog: a quarter of what
+// drops video packets, and more than a picture that was just written.
+const videoDrained = videoBacklog / 4;
 const inputTypes = new Set(OWNER_INPUT_TYPES);
 /**
  * Why the server closes a view, as the page tells them apart (web
@@ -96,7 +105,9 @@ export function personalDeviceState(state, holder) {
  *                                 pictures, or (false, after a decoder error)
  *                                 pictures again; sent again with true, it starts
  *                                 anew at a key frame. A view that never says so
- *                                 gets pictures, as before video existed
+ *                                 gets pictures, as before video existed. Asked
+ *                                 for more often than a burst of 6 and one every
+ *                                 2 s, video is not granted (no word of it)
  *   { type: "touch", action, x, y }   the holder's finger on the video: "down",
  *                                 "move" or "up" at a device pixel
  *   { type: "take", move? }       take the device over (`move`: from the owner's
@@ -167,6 +178,16 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
       moves -= 1;
       return true;
     };
+    let videos = videoBurst,
+      asked = Date.now();
+    const allowVideo = () => {
+      const now = Date.now();
+      videos = Math.min(videoBurst, videos + ((now - asked) / 1000) * videoRate);
+      asked = now;
+      if (videos < 1) return false;
+      videos -= 1;
+      return true;
+    };
     const close = (why) => ws.close(DEVICE_CLOSE[why], why);
     const open = () => ws.readyState === WebSocket.OPEN;
     const send = (message) => open() && ws.send(JSON.stringify(message));
@@ -195,6 +216,7 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
             ws.send(bytes, { binary: true });
             return true;
           },
+          drained: () => open() && ws.bufferedAmount < videoDrained,
           end: (reason) =>
             close(["gone", "hidden"].includes(reason) ? reason : "stopping"),
         },
@@ -251,8 +273,10 @@ export function attachDeviceWebSocket(server, { live, login, admit, effective })
           return await subscription.input(command);
         }
         if (type === "visible") subscription.visible(command.visible === true);
-        else if (type === "video") subscription.video(command.wanted === true);
-        else if (type === "take") subscription.take({ move: command.move === true });
+        else if (type === "video") {
+          const wanted = command.wanted === true;
+          if (!wanted || allowVideo()) subscription.video(wanted);
+        } else if (type === "take") subscription.take({ move: command.move === true });
         else if (type === "extend") subscription.extend();
         else if (type === "handBack") subscription.handBack();
         else close("protocol");
