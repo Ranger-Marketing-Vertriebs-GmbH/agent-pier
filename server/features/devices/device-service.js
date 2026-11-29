@@ -3,6 +3,7 @@ import { callerKey, remember } from "./device-access.js";
 import { admit } from "./device-admission.js";
 import { DeviceRegistry, refusal } from "./device-registry.js";
 import { failureOf } from "./device-runtime.js";
+import { deviceTransport } from "./device-transport.js";
 
 // What a phone cannot do: `action` is "create", "reset" or "delete".
 const unsupported = (action) => refusal("DEVICE_NOT_SUPPORTED", 409, { action });
@@ -438,7 +439,8 @@ export class DeviceService extends DeviceRegistry {
       const current = { owner: caller?.kind === "owner", end: (why) => ended.abort(why) };
       runtime.current = current;
       try {
-        return await work({ ...this.#transport(record, signal), signal });
+        const source = this.sourceOf(record);
+        return await work({ ...deviceTransport(source, record, signal), signal });
       } catch (error) {
         if (ended.signal.aborted && !options.signal?.aborted) {
           const why = ended.signal.reason;
@@ -453,72 +455,6 @@ export class DeviceService extends DeviceRegistry {
       }
     });
   }
-  // How a caller reaches the running device of `record`: `signal` ends its commands.
-  #transport(record, signal) {
-    const source = this.sourceOf(record);
-    const bound = (name) =>
-      typeof source[name] === "function"
-        ? (...args) => source[name](record, ...args)
-        : null;
-    return {
-      exec: (args, options = {}) =>
-        source.exec(record, args, {
-          ...options,
-          signal:
-            signal && options.signal
-              ? AbortSignal.any([signal, options.signal])
-              : (signal ?? options.signal),
-        }),
-      spawnOn: bound("spawnOn"),
-      connect: bound("connect"),
-    };
-  }
-  /**
-   * How the owner's video reaches the running device `id`, beside its queue
-   * (`{ exec, spawnOn, connect }` as in `call()`): the stream neither waits for
-   * tool calls nor holds them up, and it is no use of the device. Null while the
-   * device does not run or is being reset or deleted, and for a source that cannot
-   * run the helper.
-   */
-  transport(id) {
-    const runtime = this.runtimes.get(id);
-    if (!runtime || runtime.state !== "running" || runtime.operation) return null;
-    const transport = this.#transport(this.store.get(id));
-    return transport.spawnOn && transport.connect ? transport : null;
-  }
-  /**
-   * The owner's input reached device `id` beside its queue (a touch or a key over
-   * the video session's control socket): it counts as use, like an input that ran
-   * as a command.
-   */
-  ownerInput(id) {
-    const runtime = this.runtimes.get(id);
-    if (runtime?.state === "running") runtime.lastUse = this.now();
-  }
-  /**
-   * DeviceRegistry#hold, and: a call of an agent or a session that runs on the
-   * device right now is ended (its caller reads DEVICE_HELD and waits for the
-   * hand-back), so the owner's first input does not wait for it. What that call had
-   * begun on the device may be half done (a file half copied, a command killed).
-   */
-  hold(id, options) {
-    const handle = super.hold(id, options);
-    const current = this.runtimes.get(id)?.current;
-    if (current && !current.owner) current.end(refusal("DEVICE_HELD"));
-    return handle;
-  }
-  /**
-   * Whether an adb call on device `id` would run at once: it runs, has no reset or
-   * delete, and nothing runs or waits on its queue. The owner's view reads the
-   * screen only then, so a frame never waits in front of a tool call.
-   */
-  quiet(id) {
-    const runtime = this.runtimes.get(id);
-    return (
-      !!runtime && runtime.state === "running" && !runtime.operation && !runtime.pending
-    );
-  }
-
   /** Stops every running device that was not used for too long. */
   async sweep() {
     const now = this.now();
