@@ -182,7 +182,10 @@ export class DeviceScrcpy {
     // Stopped, reset or closed while it started.
     if (this.closed || options.signal.aborted || !this.#runs(id)) {
       session.end("device");
-      throw deviceError("DEVICE_HELPER_FAILED");
+      // The caller's own abort keeps its name (#start tells the two apart).
+      throw deviceError(
+        options.signal.aborted ? "DEVICE_ADB_CANCELLED" : "DEVICE_HELPER_FAILED",
+      );
     }
     this.sessions.add(session);
     session.over.then(() => this.sessions.delete(session));
