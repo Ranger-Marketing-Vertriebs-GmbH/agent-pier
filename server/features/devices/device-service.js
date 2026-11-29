@@ -206,6 +206,8 @@ export class DeviceService extends DeviceRegistry {
         const gone = !counted && this.availabilityOf(record);
         if (gone) throw refusal("DEVICE_UNAVAILABLE", 409, { reason: gone });
         runtime.state = "running";
+        runtime.booted = true;
+        runtime.missed = null;
         runtime.lastUse = this.now();
         this.store.patch(id, {
           lastUsedAt: runtime.lastUse,
@@ -219,6 +221,12 @@ export class DeviceService extends DeviceRegistry {
         runtime.failure = cancelled
           ? null
           : failureOf(error, "DEVICE_START_FAILED", this.now());
+        // A simulator that came up all the same was booted by AgentPier.
+        if (managed && !counted && !away && runtime.missed === "running") {
+          this.#caughtUp(runtime);
+          runtime.booted = true;
+        }
+        runtime.missed = null;
         throw error;
       } finally {
         this.signal();
@@ -248,8 +256,22 @@ export class DeviceService extends DeviceRegistry {
       // left on its queue (an uninstall would be refused while there is).
       runtime.state = failure ? "failed" : "stopped";
       runtime.failure = failure;
+      if (!failure || !this.#caughtUp(runtime)) runtime.missed = null;
+      if (runtime.state === "stopped") runtime.booted = false;
       this.signal();
     }
+  }
+  // What a simulator's presence reported while AgentPier's own operation on it ran
+  // (`missed`, device-registry.js), applied once that operation failed. Returns
+  // whether there was one.
+  #caughtUp(runtime) {
+    const missed = runtime.missed;
+    runtime.missed = null;
+    if (!missed) return false;
+    runtime.state = missed;
+    runtime.failure = null;
+    if (missed === "stopped") runtime.booted = false;
+    return true;
   }
   /**
    * The owner adds the phone `identity` that bridge `bridgeId` found now as a device
@@ -320,6 +342,8 @@ export class DeviceService extends DeviceRegistry {
   }
   // After a source operation that stops the device itself.
   #settle(record, runtime) {
+    // A simulator's own report, when one came meanwhile, is the latest word.
+    if (this.#caughtUp(runtime)) return;
     const { state } = this.sourceOf(record).state(record);
     runtime.state = state;
     if (state === "stopped") runtime.failure = null;
@@ -487,15 +511,17 @@ export class DeviceService extends DeviceRegistry {
   }
   /**
    * Stops every running device that was not used for too long: the emulators, and
-   * the simulators AgentPier created; never a phone or a simulator it found.
+   * the simulators AgentPier created and booted itself; never a phone, a simulator
+   * it found, or one the owner booted outside AgentPier.
    */
   async sweep() {
     const now = this.now();
     await Promise.all(
       this.store.list().map((record) => {
-        const own = this.managed(record) && record.owned === true;
-        if (!this.counted(record) && !own) return;
+        // A simulator AgentPier created and booted; never one booted outside it.
         const runtime = this.runtimeOf(record);
+        const own = this.managed(record) && record.owned === true && runtime.booted;
+        if (!this.counted(record) && !own) return;
         if (runtime.state !== "running" || runtime.pending || runtime.operation) return;
         const kept = runtime.viewers > 0 || runtime.hold;
         if (now - (runtime.lastUse ?? 0) < (kept ? this.idleCapMs : this.idleMs)) return;

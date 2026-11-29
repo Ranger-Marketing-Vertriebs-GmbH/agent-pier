@@ -145,8 +145,11 @@ export class DeviceRegistry {
   // goes, the owner's hold ends ("offline") and the call that runs on it fails at
   // once; the calls that wait find it unavailable at their turn. A simulator's
   // presence also carries `state`: booted or not, whoever booted it. One that is
-  // shut down under a call ends that call with DEVICE_NOT_RUNNING; while AgentPier
-  // boots or stops it itself, or resets or deletes it, the lifecycle sets its state.
+  // shut down under a call ends that call with DEVICE_NOT_RUNNING. A change made
+  // outside AgentPier counts as use and makes the simulator no longer one AgentPier
+  // booted (`booted`: the idle stop leaves it alone). While AgentPier boots or
+  // stops it itself, or resets or deletes it, the lifecycle sets its state; what
+  // presence said meanwhile is kept (`missed`) for when that operation fails.
   #present(id, { online, reason = null, state } = {}) {
     let record;
     try {
@@ -157,13 +160,18 @@ export class DeviceRegistry {
     const runtime = this.runtimeOf(record);
     runtime.presence = { online: !!online, reason: online ? null : reason };
     const next = online && state !== "stopped" ? "running" : "stopped";
+    const managed = this.managed(record);
     const own =
-      this.managed(record) &&
-      (runtime.boot || runtime.operation || runtime.state === "stopping");
+      managed && !!(runtime.boot || runtime.operation || runtime.state === "stopping");
+    if (managed) runtime.missed = own && online ? next : null;
     if (!online || !own) {
       const was = runtime.state;
       runtime.state = next;
       runtime.failure = null;
+      if (managed && was !== next) {
+        runtime.booted = false;
+        if (next === "running") runtime.lastUse = this.now();
+      }
       if (online && was === "running" && next === "stopped")
         runtime.current?.end(refusal("DEVICE_NOT_RUNNING"));
     }

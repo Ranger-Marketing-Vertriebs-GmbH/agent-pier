@@ -778,3 +778,67 @@ test("a simulator makes the tools reachable as a phone does", async (t) => {
   assert.equal(service.reachable(), null);
   assert.equal(service.reachable(session), "DEVICES_NOT_INSTALLED");
 });
+
+test("the idle sweep leaves an owned simulator alone that was booted outside AgentPier", async (t) => {
+  const { clock, service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ owned: true, state: "stopped" });
+  await clock.advance(service.idleMs + 1);
+  // The owner boots it in Simulator.app: that is use of it, and not AgentPier's boot.
+  simulators.present(iphone.id, { online: true, state: "running" });
+  assert.equal(service.device(iphone.id).lastUsedAt, clock.now());
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.equal(service.device(iphone.id).state, "running");
+  assert.deepEqual(simulators.calls("stop"), []);
+  // One AgentPier booted is stopped when idle, until it is booted outside again.
+  simulators.present(iphone.id, { online: true, state: "stopped" });
+  await service.startDevice(iphone.id, { caller: owner });
+  simulators.present(iphone.id, { online: true, state: "stopped" });
+  simulators.present(iphone.id, { online: true, state: "running" });
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.deepEqual(simulators.calls("stop"), []);
+  // A report of the same state after AgentPier's own boot keeps it AgentPier's.
+  await service.stopDevice(iphone.id, { caller: owner });
+  await service.startDevice(iphone.id, { caller: owner });
+  simulators.present(iphone.id, { online: true, state: "running" });
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.deepEqual(simulators.calls("stop"), [iphone.id, iphone.id]);
+  assert.equal(service.device(iphone.id).state, "stopped");
+});
+
+test("a presence that arrives during a boot that fails is applied when the boot ends", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ owned: true, state: "stopped" });
+  let fail;
+  simulators.gates.start = () => new Promise((_, reject) => (fail = reject));
+  const booting = service.startDevice(iphone.id, { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  // The simulator came up after all; the bridge reports it once, on the change.
+  simulators.onPresence(iphone.id, { online: true, reason: null, state: "running" });
+  assert.equal(service.device(iphone.id).state, "starting");
+  fail(deviceError("DEVICE_BOOT_TIMEOUT"));
+  await assert.rejects(booting, { code: "DEVICE_BOOT_TIMEOUT" });
+  assert.deepEqual(
+    [service.device(iphone.id).state, service.device(iphone.id).failure],
+    ["running", null],
+  );
+  // It was AgentPier's boot: it stops when idle.
+  await service.stopDevice(iphone.id, { caller: owner });
+  assert.equal(service.device(iphone.id).state, "stopped");
+});
+
+test("a presence that arrives during a reset that fails is applied when the reset ends", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ owned: true, state: "running" });
+  await service.adb(iphone.id, ["noop"], { caller: owner }).catch(() => {});
+  let fail;
+  simulators.gates.stop = () => new Promise((_, reject) => (fail = reject));
+  const resetting = service.reset(iphone.id, { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  simulators.onPresence(iphone.id, { online: true, reason: null, state: "stopped" });
+  fail(deviceError("DEVICE_STOP_FAILED"));
+  await assert.rejects(resetting, { code: "DEVICE_STOP_FAILED" });
+  assert.equal(service.device(iphone.id).state, "stopped");
+});
