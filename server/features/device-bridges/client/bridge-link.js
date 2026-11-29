@@ -1,0 +1,260 @@
+import { Mux } from "../protocol/mux.js";
+import { CLOSE, PROTOCOL_MAJOR } from "../protocol/constants.js";
+import { bridgeError } from "../protocol/frames.js";
+import { checkToken } from "./bridge-api.js";
+import { linkUrl, readConfig, writeConfig, writeState } from "./bridge-home.js";
+
+/*
+ * The device bridge's link to AgentPier: dial `/bridge/connect` with the token,
+ * say hello, keep the link alive, and dial again after it ends.
+ *
+ * - The WebSocket is Node's own (no Origin header). Its address follows the paired
+ *   URL: wss:// for https, ws:// for http.
+ * - Backoff between dials: 2, 4, 8, 16, then 30 s; back to 2 s after a welcome. A
+ *   link replaced by another one of the same token (4001) waits too, so two copies
+ *   never ping-pong faster than that.
+ * - Heartbeat: every `heartbeatMs` (30 s) a `ping` request; no answer within
+ *   `heartbeatTimeoutMs` (10 s) ends the link, as a dead network would.
+ * - Unpaired: close code 4003, or a refused handshake whose token AgentPier no
+ *   longer knows (checkToken answers 401). The config keeps the address but drops
+ *   the token, autostart goes off, and the link resolves "unpaired" and never
+ *   dials again. A config re-paired meanwhile (a new token) is used instead.
+ * - Each dial reads the config again, so a re-pair or `autoupdate` is picked up.
+ * - state.json says online from the welcome to the end of the link.
+ *
+ * Hooks for later parts: `hello()` adds fields to the hello (hash, update state,
+ * capabilities); `handlers.open(channel, message, link)` accepts channels the server
+ * opens; `handlers.messages[type](message, link)` hears application messages;
+ * `onWelcome(link, welcome)` runs after each welcome; `link.finish("updated")` ends
+ * the link and resolves runLink with that result (a self-update).
+ */
+export const BACKOFF_MS = Object.freeze({ first: 2000, max: 30_000 });
+
+const paired = (config) =>
+  !!config && !config.unpaired && typeof config.token === "string";
+const why = (error) => error?.code || error?.name || "error";
+
+/** Resolves "unpaired", "stopped" or what a handler passed to `link.finish`. */
+export async function runLink({
+  home,
+  config,
+  autostart,
+  hello = () => ({}),
+  handlers = {},
+  onWelcome,
+  WebSocketImpl = globalThis.WebSocket,
+  fetch = globalThis.fetch,
+  timers = globalThis,
+  now = Date.now,
+  log = (line) => console.error(line),
+  signal,
+  heartbeatMs = 30_000,
+  heartbeatTimeoutMs = 10_000,
+}) {
+  let current = config;
+  let delay = BACKOFF_MS.first;
+  const offline = () => {
+    try {
+      writeState(home, { online: false });
+    } catch (error) {
+      log(`Could not write the bridge state (${why(error)}).`);
+    }
+  };
+  const sleep = (ms) =>
+    new Promise((resolve) => {
+      const timer = timers.setTimeout(done, ms);
+      function done() {
+        signal?.removeEventListener("abort", done);
+        timers.clearTimeout(timer);
+        resolve();
+      }
+      signal?.addEventListener("abort", done, { once: true });
+    });
+  offline();
+  for (;;) {
+    if (signal?.aborted) return "stopped";
+    const latest = readConfig(home);
+    if (latest?.unpaired) return "unpaired";
+    if (paired(latest)) current = latest;
+    const outcome = await dial({
+      config: current,
+      home,
+      hello,
+      handlers,
+      onWelcome,
+      WebSocketImpl,
+      timers,
+      now,
+      log,
+      signal,
+      heartbeatMs,
+      heartbeatTimeoutMs,
+    });
+    if (outcome.result) {
+      offline();
+      return outcome.result;
+    }
+    if (outcome.welcomed) delay = BACKOFF_MS.first;
+    let gone = outcome.code === CLOSE.unpaired;
+    if (!outcome.opened && !signal?.aborted) {
+      const check = await checkToken(fetch, current.url, current.token);
+      gone = check.status === 401;
+      if (check.status === 403)
+        log(`AgentPier at ${current.url} refused this computer's address (403).`);
+    }
+    if (gone) {
+      const fresh = readConfig(home);
+      if (paired(fresh) && fresh.token !== current.token) {
+        log("Paired again meanwhile; connecting with the new pairing.");
+        current = fresh;
+        continue;
+      }
+      await markUnpaired(home, autostart, log);
+      offline();
+      log(
+        `AgentPier at ${current.url} unpaired this computer. The bridge stops and does ` +
+          "not start by itself any more. Pair again with: agentpier-device-bridge pair <code>",
+      );
+      return "unpaired";
+    }
+    if (signal?.aborted) return "stopped";
+    log(
+      `${outcome.opened ? `Disconnected (${outcome.code})` : `Could not connect to ${current.url}`}; ` +
+        `trying again in ${delay / 1000} s.`,
+    );
+    await sleep(delay);
+    delay = Math.min(delay * 2, BACKOFF_MS.max);
+  }
+}
+
+/** Drops the token (keeping the address and settings) and turns autostart off. */
+async function markUnpaired(home, autostart, log) {
+  const config = readConfig(home);
+  if (config && !config.unpaired) {
+    const { token: _token, bridgeId: _id, ...kept } = config;
+    try {
+      writeConfig(home, { ...kept, unpaired: true });
+    } catch (error) {
+      log(`Could not note the unpairing in the config (${why(error)}).`);
+    }
+  }
+  try {
+    // The running bridge is itself what autostart started: it exits 0 by itself,
+    // so autostart is only switched off, not asked to stop it.
+    await autostart?.off({ stop: false });
+  } catch (error) {
+    log(`Could not turn autostart off (${why(error)}).`);
+  }
+}
+
+/**
+ * One link, from the dial to its end. Resolves `{ opened, welcomed, code }`, or
+ * `{ result }` when it was stopped (`signal`) or finished by a handler.
+ */
+function dial(options) {
+  const { config, home, hello, handlers, onWelcome, WebSocketImpl, timers, now, log } =
+    options;
+  const { signal, heartbeatMs, heartbeatTimeoutMs } = options;
+  return new Promise((resolve) => {
+    let opened = false;
+    let welcomed = false;
+    let settled = false;
+    let beat = null;
+    const ws = new WebSocketImpl(linkUrl(config.url), {
+      headers: { authorization: `Bearer ${config.token}` },
+    });
+    ws.binaryType = "arraybuffer";
+    const mux = new Mux({
+      side: "client",
+      send: (frame) => {
+        if (ws.readyState === 1) ws.send(frame);
+      },
+      bufferedAmount: () => ws.bufferedAmount,
+      onOpen: handlers.open
+        ? (channel, message) => handlers.open(channel, message, link)
+        : undefined,
+      timers: {
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
+        setImmediate: timers.setImmediate ?? globalThis.setImmediate,
+        clearImmediate: timers.clearImmediate ?? globalThis.clearImmediate,
+      },
+      onError: (error) => log(`A bridge handler failed (${why(error)}).`),
+    });
+    const settle = (outcome) => {
+      if (settled) return;
+      settled = true;
+      timers.clearTimeout(beat);
+      signal?.removeEventListener("abort", stop);
+      mux.close(bridgeError("DEVICE_BRIDGE_OFFLINE"));
+      if (welcomed)
+        try {
+          writeState(home, { online: false });
+        } catch {}
+      resolve(outcome);
+    };
+    // Ends the link without waiting for the peer's close frame: a dead peer never
+    // sends one.
+    const end = (code, outcome) => {
+      try {
+        ws.close(code);
+      } catch {}
+      settle(outcome);
+    };
+    const link = {
+      mux,
+      config,
+      /** Ends the link; runLink resolves `result`. */
+      finish: (result) => end(CLOSE.normal, { result }),
+    };
+    function stop() {
+      end(CLOSE.normal, { result: "stopped" });
+    }
+    if (signal?.aborted) return stop();
+    signal?.addEventListener("abort", stop, { once: true });
+    const heartbeat = () => {
+      beat = timers.setTimeout(() => {
+        mux.request({ t: "ping" }, { timeoutMs: heartbeatTimeoutMs }).then(
+          () => !settled && heartbeat(),
+          (error) => {
+            if (settled) return;
+            // Any answer, even a refusal, proves the link lives.
+            if (error?.code !== "DEVICE_BRIDGE_TIMEOUT") return heartbeat();
+            log("AgentPier stopped answering; reconnecting.");
+            end(CLOSE.normal, { opened, welcomed, code: 1006 });
+          },
+        );
+      }, heartbeatMs);
+    };
+    for (const [type, handler] of Object.entries(handlers.messages ?? {}))
+      mux.onMessage(type, (message) => handler(message, link));
+    mux.onMessage("welcome", (message) => {
+      if (welcomed) return;
+      welcomed = true;
+      try {
+        writeState(home, { online: true, since: now(), bridgeId: message.bridgeId });
+      } catch (error) {
+        log(`Could not write the bridge state (${why(error)}).`);
+      }
+      log(`Connected to ${config.url} as ${message.bridgeId}.`);
+      heartbeat();
+      onWelcome?.(link, message);
+    });
+    ws.onopen = () => {
+      opened = true;
+      mux.send({ ...hello(config), t: "hello", protocol: PROTOCOL_MAJOR });
+    };
+    ws.onmessage = (event) => {
+      try {
+        mux.receive(
+          typeof event.data === "string" ? event.data : Buffer.from(event.data),
+        );
+      } catch (error) {
+        log(`AgentPier sent a frame this bridge does not understand (${why(error)}).`);
+        end(CLOSE.protocol, { opened, welcomed, code: CLOSE.protocol });
+      }
+    };
+    ws.onerror = () => {};
+    ws.onclose = (event) => settle({ opened, welcomed, code: event.code });
+  });
+}

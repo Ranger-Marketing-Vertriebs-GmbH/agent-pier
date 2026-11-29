@@ -33,6 +33,10 @@ export const MESSAGES = Object.freeze({
     "capabilities?": "object",
   },
   welcome: { bridgeId: "string", protocol: "major" },
+  // The client's own heartbeat, sent as a request: Node's WebSocket answers the
+  // server's pings but cannot see them, so without an answer it would never notice
+  // a link that died silently (a laptop asleep, a dropped network).
+  ping: {},
   update: { hash: "string", url: "string" },
   phones: { list: "array" },
   "blob.has": { id: "id", sha256: "sha256" },
