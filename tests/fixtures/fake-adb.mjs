@@ -321,9 +321,34 @@ async function client() {
     await ensureServer();
     process.exit(0);
   }
-  if (!["devices", "shell", "emu", "exec-out", "install", "push"].includes(command))
+  if (
+    ![
+      "devices",
+      "shell",
+      "emu",
+      "exec-out",
+      "install",
+      "push",
+      "pair",
+      "connect",
+      "disconnect",
+    ].includes(command)
+  )
     stop(`adb: unknown command ${command ?? ""}`.trimEnd());
   await ensureServer();
+  // Wireless debugging, as far as the words go: nothing is paired or connected.
+  if (command === "pair") {
+    console.log(`Successfully paired to ${rest[0]} [guid=adb-FAKE-guid]`);
+    process.exit(0);
+  }
+  if (command === "connect") {
+    console.log(`connected to ${rest[0]}`);
+    process.exit(0);
+  }
+  if (command === "disconnect") {
+    console.log(rest[0] ? `disconnected ${rest[0]}` : "disconnected everything");
+    process.exit(0);
+  }
   const running = emulators();
   if (command === "devices") {
     console.log("List of devices attached");

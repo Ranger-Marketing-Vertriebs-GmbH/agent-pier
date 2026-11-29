@@ -6,9 +6,14 @@ import { parseArgs } from "node:util";
 import { autostart } from "./autostart.js";
 import * as api from "./bridge-api.js";
 import { runLink } from "./bridge-link.js";
-import { startAndroid } from "./android.js";
+import { adbCommand, startAndroid } from "./android.js";
 import { probationMs, updateHandlers } from "./bridge-updater.js";
-import { isBridgeProcess, serveUpdateRequests, updateCommand } from "./update-command.js";
+import {
+  isBridgeProcess,
+  runningBridge,
+  serveUpdateRequests,
+  updateCommand,
+} from "./update-command.js";
 import {
   BRIDGE_COMMAND,
   bridgeHome,
@@ -54,6 +59,9 @@ const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
                        Update the bridge now (--check: only say whether one
                        is available; --now: even while a phone is in use;
                        --force: try a version again that failed here)
+  adb pair <host:port> <code> | connect <host:port> | disconnect | devices
+                       Pair or connect a phone for wireless debugging with the
+                       bridge's own adb, or list its phones
   unpair               Unpair this computer
   version              Show this build
 `;
@@ -534,7 +542,12 @@ function update(c, positionals, flags) {
   return updateCommand(c, flags, { running: ownHash(c), paired });
 }
 
+function adb(c, positionals) {
+  return adbCommand(c, positionals, { running: runningBridge(c) });
+}
+
 const COMMANDS = {
+  adb,
   pair,
   start,
   status,

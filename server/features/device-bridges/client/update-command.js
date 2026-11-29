@@ -141,8 +141,8 @@ export function isBridgeProcess(pid, self, run = execFileSync) {
   }
 }
 
-// The pid of this home's running bridge, or null.
-function runningBridge(c) {
+/** The pid of this home's running bridge, or null. */
+export function runningBridge(c) {
   const pid = runningCopy(c.home);
   return pid && (c.isBridgeProcess ?? isBridgeProcess)(pid, c.self) ? pid : null;
 }
