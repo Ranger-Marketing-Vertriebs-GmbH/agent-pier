@@ -10,6 +10,7 @@ import {
 } from "./adb-tools.js";
 import { PhoneTracker } from "./adb-tracker.js";
 import { BlobCache } from "./blob-cache.js";
+import { readConfig } from "./bridge-home.js";
 
 /*
  * The Android side of a running device bridge (`start`, main.js): adb found or
@@ -134,4 +135,61 @@ export async function startAndroid({
       server?.stopNow();
     },
   };
+}
+
+// What `agentpier-device-bridge adb` may run on the bridge's own adb server: pairing
+// and connecting a phone for wireless debugging, and the list of its phones.
+const ADB_VERBS = {
+  pair: [2, 2],
+  connect: [1, 1],
+  disconnect: [0, 1],
+  devices: [0, 0],
+};
+const ADDRESS = /^[\w.:[\]-]{1,100}$/;
+
+/**
+ * `agentpier-device-bridge adb pair <host:port> <code> | connect <host:port> |
+ * disconnect [<host:port>] | devices`: the bridge's adb (its own keys, server and
+ * port), so a phone paired for wireless debugging here is the bridge's phone. The
+ * bridge must run (its server holds the phones). Resolves the exit code.
+ */
+export async function adbCommand(c, positionals, { running, run = runFile } = {}) {
+  const [verb, ...rest] = positionals;
+  const arity = ADB_VERBS[verb];
+  if (
+    !arity ||
+    rest.length < arity[0] ||
+    rest.length > arity[1] ||
+    !rest.every((word) => ADDRESS.test(word))
+  ) {
+    c.err(
+      "Usage: agentpier-device-bridge adb pair <host:port> <code> | connect <host:port> | disconnect [<host:port>] | devices\n",
+    );
+    return 2;
+  }
+  if (!running) {
+    c.err("The bridge is not running. Start it first: agentpier-device-bridge start\n");
+    return 1;
+  }
+  const config = readConfig(c.home);
+  const tools = await adbTools({
+    home: c.home,
+    env: c.env,
+    platform: c.platform,
+    fetch: c.fetch,
+    acceptTerms: config?.androidTerms === true,
+  });
+  if (tools.problem) {
+    c.err(`adb is not usable here (${tools.problem}).\n`);
+    return 1;
+  }
+  const port = adbPort(c.env);
+  const env = adbEnvironment({ base: c.env, home: adbHome(c.home), port });
+  const answer = await run(tools.adb, ["-P", String(port), verb, ...rest], {
+    env,
+    timeoutMs: 60_000,
+  });
+  if (answer.stdout) c.out(answer.stdout);
+  if (answer.stderr) c.err(answer.stderr);
+  return answer.code === 0 ? 0 : 1;
 }

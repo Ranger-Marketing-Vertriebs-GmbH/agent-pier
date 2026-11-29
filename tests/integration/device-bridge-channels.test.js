@@ -300,3 +300,49 @@ test(
     );
   },
 );
+
+test(
+  "the adb command pairs a phone for wireless debugging with the bridge's own adb, and only while the bridge runs",
+  { timeout },
+  async (t) => {
+    const { bridge } = await fixture(t);
+    const { adbCommand } =
+      await import("../../server/features/device-bridges/client/android.js");
+    let out = "";
+    let err = "";
+    const c = {
+      home: bridge.home,
+      env: bridge.env,
+      platform: process.platform,
+      fetch: globalThis.fetch,
+      out: (text) => (out += text),
+      err: (text) => (err += text),
+    };
+    assert.equal(
+      await adbCommand(c, ["pair", "192.168.1.20:37099", "123456"], { running: 4242 }),
+      0,
+    );
+    assert.match(out, /Successfully paired to 192\.168\.1\.20:37099/);
+    const call = bridge.calls().find((entry) => entry.argv.includes("pair"));
+    assert.deepEqual(call.argv, [
+      "-P",
+      String(bridge.adbPort),
+      "pair",
+      "192.168.1.20:37099",
+      "123456",
+    ]);
+    assert.equal(call.env.HOME, path.join(path.dirname(bridge.home.config), "adb"));
+    out = "";
+    assert.equal(await adbCommand(c, ["devices"], { running: 4242 }), 0);
+    assert.match(out, /PIXEL7USB\tdevice/);
+    assert.equal(await adbCommand(c, ["devices"], { running: null }), 1);
+    assert.match(err, /not running/);
+    for (const words of [
+      ["shell", "id"],
+      ["pair", "x"],
+      ["kill-server"],
+      ["connect", "a b"],
+    ])
+      assert.equal(await adbCommand(c, words, { running: 4242 }), 2, words.join(" "));
+  },
+);
