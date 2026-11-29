@@ -112,7 +112,7 @@ tool for all projects, source accounts and provider connections, including resou
 added later. There are no permission submenus. Uncheck it to launch without access.
 The working directory is registered as a project when access is enabled.
 
-[Autopilot order sessions](autopilot-orders.md) use a grant scoped to their project and configured pipeline profiles. The read-only `autopilot_policy` tool returns the owner’s execution, pause and merge decisions for the calling order session. The grant checks the order’s execution policy before a pipeline starts. Start receipts follow the order through explicit session recovery.
+[Autopilot order sessions](autopilot-orders.md) use a grant scoped to their project and configured pipeline profiles. The session tool `autopilot_attach` accepts a title, brief and request ID for an explicit Composer commission. It uses the calling session and its Git project. Reading and starting runs in that project must be allowed. Identical retries return the same order, including after restart. While linked, the session uses order-scoped pipeline access within its original grant. Removing the completed order restores its ordinary session grant. The read-only `autopilot_policy` tool returns the owner’s execution, pause and merge decisions for the calling order session. The grant checks the order’s execution policy before a pipeline starts. Start receipts follow the order through explicit session recovery.
 
 AgentPier injects `agentpier_session` as a native stdio MCP into that session's
 launch configuration. No global MCP configuration, browser OAuth callback or SSH
@@ -195,7 +195,7 @@ them in AgentPier ([Craft Anything](craft.md)).
 ### Publishing private artifacts
 
 Hosted sessions with AgentPier tools enabled, and the session of an
-[Autopilot order](autopilot-orders.md), also receive `artifact_publish` and
+[Autopilot order](autopilot-orders.md) started from the Control Room, also receive `artifact_publish` and
 `artifacts_list`. Publish HTML, images or static bundles from the session working
 directory and return the private viewer URL to the owner. Updates use the existing
 artifact ID with a new request ID. Artifact ownership uses the authenticated
@@ -206,7 +206,7 @@ backup limits.
 ### Previews of local servers
 
 Sessions with full access, and the session of an
-[Autopilot order](autopilot-orders.md), also receive `preview_open`, `preview_close` and
+[Autopilot order](autopilot-orders.md) started from the Control Room, also receive `preview_open`, `preview_close` and
 `preview_list`. They hand the owner a link to a web server the session runs on a local
 port (a dev server or the local end of an SSH tunnel), opened through AgentPier. The
 tools are off while previews are disabled (`PREVIEW_DISABLED`), exist only for the

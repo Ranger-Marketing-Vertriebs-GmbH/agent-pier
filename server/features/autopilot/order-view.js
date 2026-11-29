@@ -150,7 +150,7 @@ export async function orderView(
   if (runs.some((r) => r.resolution === "unavailable")) limits.add("runUnavailable");
   if (!session) limits.add("sessionUnmapped");
   const workspace = ref.managed && ref.resources?.workspace;
-  if (!workspace) limits.add("worktreeUnmapped");
+  if (!workspace && !ref.attachedCwd) limits.add("worktreeUnmapped");
   const requests =
     session?.status === "running"
       ? (services.requests?.listAll() ?? [])
@@ -194,7 +194,8 @@ export async function orderView(
     sourceId: string(doc.id),
     projectName: ref.projectRoot ? path.basename(ref.projectRoot) : null,
     projectRoot: ref.projectRoot,
-    worktree: workspace?.cwd ?? null,
+    attachedSession: Boolean(ref.attachedCwd),
+    worktree: ref.attachedCwd ?? workspace?.cwd ?? null,
     branch: workspace?.branch ?? null,
     cleanup: Boolean(ref.cleanup),
     requests,

@@ -169,6 +169,7 @@ export function mcpHttpRouter({ mcpAccess, mcpTools }) {
               [
                 "run_start",
                 "queue_add",
+                "autopilot_attach",
                 "artifact_publish",
                 "preview_open",
                 "craft_rebuild_start",

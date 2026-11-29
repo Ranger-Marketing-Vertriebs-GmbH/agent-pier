@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { connect, issue } from "../helpers/session-mcp.js";
 import { scanFolderProcesses } from "../../server/features/projects/folder-processes.js";
 import { test, expect } from "../helpers/browser-test.js";
 import { controlRoomFixture, plan } from "./autopilot-fixture.js";
@@ -207,6 +208,47 @@ test("two orders keep their own sessions, decisions, batch plan and run history"
     ).toBeVisible();
     await expect(page.getByText("Depends on", { exact: true })).toBeVisible();
     await withinViewport(page);
+  } finally {
+    for (const cleanup of cleanups.reverse()) await cleanup();
+  }
+});
+
+test("a Composer commission appears live and keeps the originating chat on removal", async ({
+  page,
+}, testInfo) => {
+  const cleanups = [];
+  try {
+    const f = await controlRoomFixture(page, cleanups);
+    const issued = await issue({ ...f, project: f.repo }, { choices: true });
+    const client = await connect({ after: (fn) => cleanups.push(fn) }, f, issued);
+    await page.goto(f.url + "/control-room");
+    await expect(page.getByRole("button", { name: "New order" })).toBeVisible();
+    const args = {
+      title: "Review import retries",
+      brief: "Plan the retry policy for failed imports.",
+      requestId: "retries",
+    };
+    const receipt = await client.callTool({ name: "autopilot_attach", arguments: args });
+    expect(receipt.isError).toBeFalsy();
+    const order = await f.application.autopilot.orders.get(
+      receipt.structuredContent.orderId,
+    );
+    await page.getByRole("link", { name: new RegExp(args.title) }).click();
+    await expect(page.getByRole("link", { name: "Open session" })).toHaveAttribute(
+      "href",
+      `/sessions/${issued.session.id}/chat`,
+    );
+    f.progress(order, { status: "completed" });
+    await page.getByRole("button", { name: "Remove order" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(
+      "Your original session, branch and working directory stay available.",
+    );
+    await page.screenshot({ path: testInfo.outputPath("composer-attached-order.png") });
+    await dialog.getByLabel("Enter the order title to confirm").fill(args.title);
+    await dialog.getByRole("button", { name: "Remove order" }).click();
+    await expect(page).toHaveURL(f.url + "/control-room");
+    expect((await f.application.sessions.get(issued.session.id)).status).toBe("running");
   } finally {
     for (const cleanup of cleanups.reverse()) await cleanup();
   }

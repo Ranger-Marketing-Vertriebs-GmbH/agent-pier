@@ -10,7 +10,10 @@ export const orderGrantId = (orderId) => orderGrantPrefix + orderId;
 // session grant and to an Autopilot order's session, whose pipeline grant stays limited
 // to the order's project.
 export const sessionToolsGrant = (grant) =>
-  Boolean(grant?.allResources || grant?.id?.startsWith(orderGrantPrefix));
+  Boolean(
+    grant?.allResources ||
+    (grant?.id?.startsWith(orderGrantPrefix) && grant.sessionTools !== false),
+  );
 
 export class StartRequests {
   constructor(dataDir) {

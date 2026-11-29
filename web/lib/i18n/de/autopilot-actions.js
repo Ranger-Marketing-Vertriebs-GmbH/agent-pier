@@ -29,6 +29,9 @@ export const autopilotActionsCopy = {
   removeTitle: (title) => `„${title}“ entfernen?`,
   removeEffect:
     "Auftragsbeschreibung, Fortschritt, Autopilot-Session sowie deren Branch und Worktree werden entfernt. Pipeline-Läufe und Pull-Request-Verlauf bleiben verfügbar.",
+  removeAttachedEffect:
+    "Auftrag und Fortschritt werden entfernt. Deine ursprüngliche Session, der Branch und das Arbeitsverzeichnis bleiben erhalten.",
+  recoverAttachedHint: "Setze den Auftrag in seiner ursprünglichen Session fort.",
   stopFirst:
     "Stoppe vor dem Entfernen die Autopilot-Session. Der Worktree muss sauber sein und seine Commits müssen im Basisbranch enthalten sein.",
   typeTitle: "Zum Bestätigen den Auftragstitel eingeben",

@@ -51,7 +51,7 @@ function RecoveryDialog({ order, state, confirm, close }) {
   return (
     <ConfirmDialog
       title={copy.recover}
-      body={copy.recoveryHint}
+      body={order.attachedSession ? copy.recoverAttachedHint : copy.recoveryHint}
       confirmLabel={copy.recover}
       onCancel={close}
       onConfirm={() =>
@@ -77,7 +77,11 @@ function RemoveDialog({ order, confirm, close }) {
     <ConfirmDialog
       destructive
       title={copy.removeTitle(order.title)}
-      body={[copy.removeEffect, copy.stopFirst]}
+      body={
+        order.attachedSession
+          ? copy.removeAttachedEffect
+          : [copy.removeEffect, copy.stopFirst]
+      }
       confirmLabel={order.cleanup ? copy.finishRemoval : copy.remove}
       confirmDisabled={name !== order.title}
       onCancel={close}

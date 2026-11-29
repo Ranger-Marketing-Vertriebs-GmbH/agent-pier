@@ -16,6 +16,8 @@ export const autopilot = Object.freeze({
     "Installiere die aktuelle mitgelieferte Version von agentpier-composer im ausgewählten CLI-Profil.",
   sessionRecoveryRequired:
     "Die zugeordnete Composer-Session fehlt. Stelle die Session aus dem gespeicherten Auftrag wieder her.",
+  sessionAlreadyLinked:
+    "Diese Session ist bereits mit einem anderen Composer-Auftrag verknüpft.",
   sessionUnavailable:
     "Prüfe den Zustand der Composer-Session und setze sie über die Session-Ansicht fort.",
   worktreeBusy:

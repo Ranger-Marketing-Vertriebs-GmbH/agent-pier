@@ -57,6 +57,7 @@ const protectedReference = new Set([
   "commonDir",
   "filename",
   "managed",
+  "attachedCwd",
   "requestId",
   "receipt",
   "initial",
@@ -364,7 +365,7 @@ export class OrderStore {
     return this.#read(current, project);
   }
 
-  async create(projectId, initial, { selection, baseBranch } = {}) {
+  async create(projectId, initial, { selection, baseBranch, attachment } = {}) {
     const project = await this.#project(projectId);
     if (!project) throw orderError("projectUnavailable");
     if (
@@ -379,6 +380,14 @@ export class OrderStore {
     return withOrderLock(() => {
       const state = this.#state();
       const { requestId, ...fields } = initial;
+      if (attachment) {
+        // Check the live session capability again after project discovery, directly
+        // before reserving both the order and the session in one register write.
+        attachment.authorize();
+        const bound = this.sessionOrder(attachment.sessionId);
+        if (bound && (bound.requestId !== requestId || bound.cleanup))
+          throw orderError("sessionAlreadyLinked");
+      }
       if (
         Object.values(state.removed).some(
           (r) => r.projectId === projectId && r.requestId === requestId,
@@ -412,6 +421,15 @@ export class OrderStore {
           managed: true,
           requestId,
           receipt,
+          ...(attachment && {
+            attachedCwd: attachment.cwd,
+            resources: {
+              sessionId: attachment.sessionId,
+              sessionConfirmed: true,
+              delivered: true,
+            },
+            started: true,
+          }),
           selection,
           baseBranch,
           initial: document,

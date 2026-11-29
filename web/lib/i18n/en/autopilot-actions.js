@@ -29,6 +29,9 @@ export const autopilotActionsCopy = {
   removeTitle: (title) => `Remove “${title}”?`,
   removeEffect:
     "This removes the order brief and progress, the Autopilot session, and its branch and worktree. Pipeline runs and pull request history stay available.",
+  removeAttachedEffect:
+    "This removes the order brief and progress. Your original session, branch and working directory stay available.",
+  recoverAttachedHint: "Continue the order in its original session.",
   stopFirst:
     "Stop the Autopilot session before removing the order. The worktree must be clean and its commits merged into the base branch.",
   typeTitle: "Enter the order title to confirm",
