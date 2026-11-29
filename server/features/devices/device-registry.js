@@ -3,6 +3,7 @@ import { deviceView, newRuntime, slots } from "./device-runtime.js";
 import { readDeviceSettings, writeDeviceSettings } from "./device-settings.js";
 import { assertSource } from "./device-source.js";
 import { DeviceStore } from "./device-store.js";
+import { deviceTransport } from "./device-transport.js";
 
 /*
  * The devices as AgentPier knows them at one moment: their records
@@ -304,6 +305,10 @@ export class DeviceRegistry {
   /**
    * The owner holds device `id` for `ms`: other callers are refused meanwhile, and
    * the device is neither stopped for another nor by the idle stop before its cap.
+   * A call of an agent or a session that runs on the device right now is ended (its
+   * caller reads DEVICE_HELD and waits for the hand-back), so the owner's first
+   * input does not wait for it; what that call had begun may be half done (a file
+   * half copied, a command killed).
    * `by` names the holder in the view; `onEnd(reason, waiting)` hears the hold's end
    * with the agents and sessions that asked for it or were refused during it
    * (device-access.js `ownerHold`). Returns `{ release(reason), extend(ms), until }`;
@@ -311,13 +316,50 @@ export class DeviceRegistry {
    */
   hold(id, { ms, by, onEnd } = {}) {
     const runtime = this.runtimeOf(this.store.get(id));
-    return ownerHold(runtime, ms, {
+    const handle = ownerHold(runtime, ms, {
       now: this.now,
       timers: this.timers,
       changed: () => this.signal(),
       by,
       onEnd,
     });
+    if (runtime.current && !runtime.current.owner)
+      runtime.current.end(refusal("DEVICE_HELD"));
+    return handle;
+  }
+  /**
+   * How the owner's video reaches the running device `id`, beside its queue
+   * (`{ exec, spawnOn, connect }`, device-transport.js): the stream neither waits
+   * for tool calls nor holds them up, and it is no use of the device. Null while the
+   * device does not run or is being reset or deleted, and for a source that cannot
+   * run the helper.
+   */
+  transport(id) {
+    const runtime = this.runtimes.get(id);
+    if (!runtime || runtime.state !== "running" || runtime.operation) return null;
+    const record = this.store.get(id);
+    const transport = deviceTransport(this.sourceOf(record), record);
+    return transport.spawnOn && transport.connect ? transport : null;
+  }
+  /**
+   * The owner's input reached device `id` beside its queue (a touch or a key over
+   * the video session's control socket): it counts as use, like an input that ran
+   * as a command.
+   */
+  ownerInput(id) {
+    const runtime = this.runtimes.get(id);
+    if (runtime?.state === "running") runtime.lastUse = this.now();
+  }
+  /**
+   * Whether an adb call on device `id` would run at once: it runs, has no reset or
+   * delete, and nothing runs or waits on its queue. The owner's view reads the
+   * screen only then, so a frame never waits in front of a tool call.
+   */
+  quiet(id) {
+    const runtime = this.runtimes.get(id);
+    return (
+      !!runtime && runtime.state === "running" && !runtime.operation && !runtime.pending
+    );
   }
   /**
    * `caller` (an agent or a session that may use device `id`) asks the owner to

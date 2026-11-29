@@ -38,8 +38,7 @@ export const resources = new Set([
   // Session and agent previews: open, close, expiry (audit-preview-details.js).
   "preview",
   // Android devices: created, reset, deleted, and a phone forgotten
-  // (audit-device-details.js). Their SDK is
-  // the tool `android-devices`.
+  // (audit-device-details.js). Their SDK is the tool `android-devices`.
   "device",
   // Sign-ins at the workspace: sign-in, failed sign-in, lockout, sign-out and the
   // owner's setup (audit-login-details.js).
