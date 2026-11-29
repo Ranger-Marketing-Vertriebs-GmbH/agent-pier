@@ -420,15 +420,113 @@ test(
         "the address bar to hold the focus",
       );
     await focusBar();
+    // What the address bar holds, character for character, from the device's own
+    // description of its screen (an overview line cuts a long text).
+    const ownerCaller = { kind: "owner" };
+    const fromXml = (value) =>
+      value
+        .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, "&");
+    const ownerShell = async (args, options = {}) =>
+      (
+        await service.adb(created.id, args, {
+          caller: ownerCaller,
+          start: false,
+          timeoutMs: 30000,
+          maxBytes: 8 * 2 ** 20,
+          ...options,
+        })
+      ).stdout;
+    const barText = async () => {
+      const shown = await ownerShell([
+        "exec-out",
+        "uiautomator",
+        "dump",
+        "/dev/tty",
+      ]).catch(() => "");
+      // `text` stands right before `resource-id`, in the quotes its value does not
+      // hold (the one in use is an entity), and may hold a `>` as it is.
+      const found = shown.match(
+        / text=(?:"([^"]*)"|'([^']*)') resource-id="[^"]*url_bar"/,
+      );
+      const held = found?.[1] ?? found?.[2];
+      return held === undefined ? null : fromXml(held);
+    };
+    const differsAt = (got, wanted) => {
+      let same = 0;
+      while (same < got.length && got[same] === wanted[same]) same++;
+      return same;
+    };
+    /**
+     * One typing step: the bar is focused anew (Chrome then selects what it holds,
+     * so the text replaces it), `typeIt()` types, and the bar is read back until it
+     * holds `wanted`, character for character (or until `arrived(held)` says so). `type` answers as soon as the device
+     * took the text; where the text went it cannot see. Chrome may take the focus
+     * back between the tap and the text (it still loads after a boot, or shows
+     * something of its own), and what is typed then goes elsewhere: Android's
+     * doing, which a caller meets by reading the screen. So a step is tried up to
+     * four times, and each attempt that did not arrive is recorded with what the
+     * bar held and what had the focus. No attempt arriving fails the test.
+     */
+    const typingSteps = [];
+    const typedIntoBar = async (
+      name,
+      wanted,
+      typeIt,
+      { arrived = (got) => got === wanted } = {},
+    ) => {
+      const attempts = 4;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        await run("key", { key: "escape" });
+        await focusBar();
+        const result = await typeIt();
+        let got = null;
+        for (const end = Date.now() + contractTimeout(15000); ;) {
+          got = await barText();
+          if ((got !== null && arrived(got)) || Date.now() > end) break;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        if (got !== null && arrived(got)) {
+          typingSteps.push({ name, attempt });
+          t.diagnostic(`typing step "${name}": arrived in attempt ${attempt}`);
+          return result;
+        }
+        const focused = await ownerShell(["shell", "dumpsys window | grep mCurrentFocus"])
+          .then((out) => out.trim())
+          .catch((error) => `unknown (${error.code})`);
+        const line = (await run("ui").catch(() => null))?.elements.find((entry) =>
+          field.test(entry),
+        );
+        t.diagnostic(
+          `typing step "${name}": attempt ${attempt} did not arrive. The bar holds ${
+            got === null
+              ? "nothing readable"
+              : `${got.length} of ${wanted.length} characters`
+          }${got ? `, equal up to ${differsAt(got, wanted)}` : ""}; its line: ${
+            line?.slice(0, 300) ?? "none"
+          }; ${focused || "no current focus reported"}`,
+        );
+      }
+      assert.fail(
+        `typing step "${name}": the text did not arrive in ${attempts} attempts`,
+      );
+    };
     const text = "a b %s|100%sure $HOME;`id`\"q\"'x'\\n&<>(){}*?!~# -d";
     // As an overview line quotes it.
     const quoted = (value) => JSON.stringify(value).slice(1, -1);
     const holds = (value) => (shown) =>
       shown.elements.some((entry) => field.test(entry) && entry.includes(quoted(value)));
-    assert.deepEqual(await timed("type", () => run("type", { text })), {
-      typed: text.length,
-      via: "keys",
-    });
+    assert.deepEqual(
+      await typedIntoBar("ASCII as keys", text, () =>
+        timed("type", () => run("type", { text })),
+      ),
+      { typed: text.length, via: "keys" },
+    );
+    // The overview shows it as the agents and sessions read it.
     await overview(holds(text), "the typed text in the address bar");
     await timed("key", () => run("key", { key: "delete", count: 3 }));
     await overview(
@@ -437,7 +535,6 @@ test(
     );
     // Text beyond ASCII goes through the device's clipboard and arrives identically.
     // The clipboard holds something of the owner's, which it holds again afterwards.
-    const ownerCaller = { kind: "owner" };
     const clipboard = (text) =>
       service.call(
         created.id,
@@ -452,44 +549,69 @@ test(
         { caller: ownerCaller },
       );
     await clipboard("OWNER COPIED THIS");
-    // The bar is left and focused anew: Chrome then selects what it holds, so the
-    // next text replaces it.
-    await run("key", { key: "escape" });
-    await focusBar();
     const unicode = 'Grüße aus Köln – 你好 😀 "quotes" ñ';
     assert.deepEqual(
-      await timed("type beyond ASCII", () => run("type", { text: unicode })),
+      await typedIntoBar("beyond ASCII", unicode, () =>
+        timed("type beyond ASCII", () => run("type", { text: unicode })),
+      ),
       {
         typed: unicode.length,
         via: "clipboard",
         clipboard: "restored",
       },
     );
-    await overview(
-      (shown) => holds(unicode)(shown) && !holds("OWNER")(shown),
-      "the text beyond ASCII in the address bar",
-    );
     // Ten more, one after another: each must reach the field, none the clipboard's
     // earlier content, whose turn would come if it were set back too early.
     const pieces = Array.from({ length: 10 }, (_, n) => `ü${n}€`);
-    const took = [];
-    for (const piece of pieces)
-      took.push(await clocked(() => run("type", { text: piece })));
-    t.diagnostic(
-      `type beyond ASCII, 10 calls (pause ${PASTE_SETTLE_MS} ms each): ${spread(took)}`,
-    );
-    const filled = await overview(
-      (shown) => holds(unicode)(shown),
-      "the address bar after ten more texts",
-    );
-    const barText = filled.elements.find((entry) => field.test(entry));
-    const arrived = pieces.filter((piece) => barText.includes(piece)).length;
-    t.diagnostic(
-      `clipboard set back after the paste: the field got the text in ${arrived} of 10 calls`,
-    );
-    assert.equal(arrived, 10, barText);
-    assert.doesNotMatch(barText, /OWNER COPIED/);
+    await typedIntoBar("ten texts beyond ASCII", pieces.join(""), async () => {
+      const took = [];
+      for (const piece of pieces)
+        took.push(await clocked(() => run("type", { text: piece })));
+      t.diagnostic(
+        `type beyond ASCII, 10 calls (pause ${PASTE_SETTLE_MS} ms each): ${spread(took)}`,
+      );
+    });
     assert.equal(await clipboard("OWNER COPIED THIS"), "OWNER COPIED THIS");
+    // A long ASCII text: 3,000 characters, far more than Android takes as keys in
+    // one go (it drops key events that waited about ten seconds, and `input text`
+    // still reports success). It goes through the clipboard and arrives whole.
+    const ascii = (length) => {
+      let made = "";
+      for (let n = 0; made.length < length; n++) made += `${n}.`;
+      return made.slice(0, length);
+    };
+    const long = ascii(3000);
+    assert.deepEqual(
+      await typedIntoBar("3,000 characters of ASCII", long, () =>
+        timed("type 3,000 characters of ASCII", () => run("type", { text: long })),
+      ),
+      { typed: 3000, via: "clipboard", clipboard: "restored" },
+    );
+    assert.equal(await clipboard("OWNER COPIED THIS"), "OWNER COPIED THIS");
+    // Without scrcpy's server the same function types ASCII as keys, in commands
+    // of 50 characters, and what it answers as typed arrived.
+    const keysOnly = new DeviceTyping({
+      devices: service,
+      scrcpy: { server: () => null },
+    });
+    const sixHundred = ascii(600);
+    assert.deepEqual(
+      await typedIntoBar("600 characters of ASCII as keys", sixHundred, () =>
+        timed("type 600 characters as keys", () =>
+          keysOnly.type(created.id, sixHundred, { caller }),
+        ),
+      ),
+      { typed: 600, via: "keys" },
+    );
+    await assert.rejects(
+      keysOnly.type(created.id, ascii(2001), { caller }),
+      refused("DEVICE_TEXT_TOO_LONG"),
+    );
+    // The device's clipboard takes the longest text whole (a field may keep less:
+    // Chrome's address bar holds 5,000 characters).
+    const longest = ascii(10000);
+    await clipboard(longest);
+    assert.equal(await clipboard("OWNER COPIED THIS"), longest);
     // A control character is still refused, with nothing typed.
     await assert.rejects(
       run("type", { text: "bell \u0007" }),
@@ -802,42 +924,50 @@ test(
       .find((entry) => field.test(entry))
       .match(/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/)
       .map(Number);
-    // The session gives the bar the focus (see above); the owner then types into it.
-    await focusBar();
-    view.take();
-    assert.equal(service.device(created.id).held, true);
-    await assert.rejects(run("ui"), refused("DEVICE_HELD"));
-    const tapMs = await clocked(() =>
-      view.input({
-        type: "tap",
-        x: Math.round((left + right) / 2),
-        y: Math.round((top + bottom) / 2),
-      }),
-    );
+    // The session gives the bar the focus (see above); the owner then takes the
+    // device, taps the bar and types into it, and hands the device back. A typing
+    // step like the others: tried again when the focus was elsewhere.
     const typed = 'owner\'s %s "takeover" $HOME;`id`';
-    const textMs = await clocked(() => view.input({ type: "text", text: typed }));
-    const keyMs = await clocked(() => view.input({ type: "key", key: "delete" }));
-    t.diagnostic(`takeover input: tap ${tapMs} ms, text ${textMs} ms, key ${keyMs} ms`);
-    // The owner's text field types any text as well.
     // (No blank in front: Chrome's address bar trims a pasted text.)
     const beyond = "Köln 你好 😀";
-    const beyondMs = await clocked(() => view.input({ type: "text", text: beyond }));
-    t.diagnostic(`takeover input: text beyond ASCII ${beyondMs} ms`);
-    assert.equal(view.handBack(), true);
-    assert.equal(service.device(created.id).held, false);
+    let takeovers = 0;
+    await typedIntoBar(
+      "the owner's text in a takeover",
+      typed.slice(0, -1) + beyond,
+      async () => {
+        takeovers++;
+        view.take();
+        assert.equal(service.device(created.id).held, true);
+        await assert.rejects(run("ui"), refused("DEVICE_HELD"));
+        const tapMs = await clocked(() =>
+          view.input({
+            type: "tap",
+            x: Math.round((left + right) / 2),
+            y: Math.round((top + bottom) / 2),
+          }),
+        );
+        const textMs = await clocked(() => view.input({ type: "text", text: typed }));
+        const keyMs = await clocked(() => view.input({ type: "key", key: "delete" }));
+        t.diagnostic(
+          `takeover input: tap ${tapMs} ms, text ${textMs} ms, key ${keyMs} ms`,
+        );
+        // The owner's text field types any text as well.
+        const beyondMs = await clocked(() => view.input({ type: "text", text: beyond }));
+        t.diagnostic(`takeover input: text beyond ASCII ${beyondMs} ms`);
+        assert.equal(view.handBack(), true);
+        assert.equal(service.device(created.id).held, false);
+      },
+      // The owner's tap puts the cursor into what the bar held, so the text is
+      // found in it, character for character.
+      { arrived: (held) => held.includes(typed.slice(0, -1) + beyond) },
+    );
+    // Each takeover was announced to the session that was refused during it.
     assert.deepEqual(
       handBacks.map(({ reason, callers }) => [reason, callers.map((c) => c.id)]),
-      [["owner", ["contract"]]],
+      Array.from({ length: takeovers }, () => ["owner", ["contract"]]),
     );
-    // What the owner typed is on the device, character for character.
-    const shownText = typed.slice(0, -1) + beyond;
-    await overview(
-      (shown) =>
-        shown.elements.some(
-          (entry) => field.test(entry) && entry.includes(quoted(shownText)),
-        ),
-      "the owner's text in the address bar",
-    );
+    const needed = typingSteps.map(({ name, attempt }) => `${name}: ${attempt}`);
+    t.diagnostic(`typing steps and the attempts each needed: ${needed.join("; ")}`);
     await run("key", { key: "escape" });
     await run("key", { key: "home" });
     view.close();
