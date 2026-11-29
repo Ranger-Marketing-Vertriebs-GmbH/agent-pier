@@ -76,14 +76,63 @@ test("commands other than start pass the exit code through", async (t) => {
   assert.deepEqual(f.started().length, 1);
 });
 
-test("exit 75 restarts the child at once", async (t) => {
+test("exit 75 restarts the child", async (t) => {
   const f = install(t);
   f.write(f.bundle, f.child("v", "process.exit(runs === 1 ? 75 : 0);"));
-  const begun = Date.now();
   const { exited } = f.launcher();
   assert.equal((await exited).code, 0);
   assert.equal(f.started().length, 2);
-  assert.ok(Date.now() - begun < 1800, "no wait before the restart");
+});
+
+// supervise with a clock that moves only by what the runs and waits take.
+function supervised(results, { duration = () => 0, bundle, update } = {}) {
+  let clock = 0;
+  const waits = [];
+  const logs = [];
+  let index = 0;
+  const done = supervise({
+    bundle: bundle ?? "/nonexistent/agentpier-device-bridge.mjs",
+    update: update ?? "/nonexistent/update.json",
+    run: async () => {
+      clock += duration(index);
+      return { code: results[index++], signal: null, stopped: false };
+    },
+    sleep: async (ms) => {
+      waits.push(ms);
+      clock += ms;
+      return false;
+    },
+    now: () => clock,
+    log: (line) => logs.push(line),
+  });
+  return { done, waits, logs, runs: () => index };
+}
+
+test("an exit 75 after a long run restarts at once, a quick one after 5 s", async () => {
+  const long = supervised([75, 0], { duration: () => 60_000 });
+  assert.equal(await long.done, 0);
+  assert.deepEqual(long.waits, []);
+  // A version that exits 75 at once cannot spin.
+  const quick = supervised([75, 75, 75, 0], { duration: () => 100 });
+  assert.equal(await quick.done, 0);
+  assert.deepEqual(quick.waits, [5000, 5000, 5000]);
+});
+
+test("a rollback whose rename fails is logged, marked failed and goes on", async (t) => {
+  const f = install(t);
+  const hash = f.write(f.bundle, "new");
+  // A folder in place of .old cannot be renamed over the file.
+  fs.mkdirSync(`${f.bundle}.old`);
+  fs.writeFileSync(
+    f.update,
+    JSON.stringify({ state: "probation", hash, previous: "c".repeat(64) }),
+  );
+  const run = supervised([1, 0], { bundle: f.bundle, update: f.update });
+  assert.equal(await run.done, 0);
+  assert.equal(run.runs(), 2);
+  assert.deepEqual(f.readUpdate(), { state: "failed", failed: hash });
+  assert.ok(run.logs.some((line) => /Could not restore the previous version/.test(line)));
+  assert.ok(run.logs.some((line) => /run the install command again/.test(line)));
 });
 
 test("a crash in probation rolls back and records the hash as failed", async (t) => {

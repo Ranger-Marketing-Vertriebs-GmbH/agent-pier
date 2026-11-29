@@ -5,7 +5,8 @@
 //
 // - Any command but `start`: the child's exit code is passed through.
 // - `start` is supervised:
-//   - exit 75 ("updated, restart me") restarts at once;
+//   - exit 75 ("updated, restart me") restarts at once, or after 5 s when the child
+//     ran less than 10 s, so a version that exits 75 at once cannot spin;
 //   - SIGTERM and SIGINT to the launcher (launchd, systemd, Ctrl-C) are forwarded,
 //     and the launcher exits with the child's code: a stop is never a crash;
 //   - another non-zero exit while update.json says `probation` for the hash of the
@@ -30,6 +31,7 @@ const ROLLBACK_WAIT_MS = 2000;
 const CRASH_WAIT_MS = 5000;
 const CRASH_LIMIT = 5;
 const CRASH_WINDOW_MS = 10 * 60_000;
+const QUICK_UPDATE_MS = 10_000;
 
 /** update.json: the same place as the client's own (client/bridge-home.js). */
 export function updateFile(env = process.env) {
@@ -103,20 +105,31 @@ export async function supervise({
   };
   for (;;) {
     onProbation();
+    const began = now();
     const { code, signal, stopped } = await run();
     if (stopped) return code ?? 0;
-    if (code === EXIT_UPDATED) continue;
+    if (code === EXIT_UPDATED) {
+      if (now() - began < QUICK_UPDATE_MS && (await sleep(CRASH_WAIT_MS))) return 0;
+      continue;
+    }
     if (code === 0) return 0;
     const probation = signal ? null : onProbation();
     if (probation) {
       const old = `${bundle}.old`;
-      if (fs.existsSync(old)) {
-        fs.renameSync(old, bundle);
-        log(
-          `Update ${probation.slice(0, 12)} failed (exit ${code}); back to the previous version.`,
-        );
-      } else
-        log(`Update ${probation.slice(0, 12)} failed and no previous version is kept.`);
+      let restored = false;
+      try {
+        if (fs.existsSync(old)) {
+          fs.renameSync(old, bundle);
+          restored = true;
+        }
+      } catch (error) {
+        log(`Could not restore the previous version (${error?.code || "error"}).`);
+      }
+      log(
+        restored
+          ? `Update ${probation.slice(0, 12)} failed (exit ${code}); back to the previous version.`
+          : `Update ${probation.slice(0, 12)} failed and no previous version could be restored; run the install command again.`,
+      );
       write({ state: "failed", failed: probation });
       if (await sleep(ROLLBACK_WAIT_MS)) return 0;
       continue;
