@@ -54,6 +54,14 @@ test(
     );
     const missing = await a.add({ identity: "NOPE" });
     assert.equal(missing.status, 404);
+    // A phone without a serial number of its own is found, but cannot be added.
+    a.bridge.phone("NOSERIAL01", { state: "device", transport: "usb", model: "Cheap" });
+    await until(() => a.found().some((phone) => phone.state === "unidentified"), 10_000);
+    const unidentified = await a.add({ identity: "serial:NOSERIAL01" });
+    assert.deepEqual(
+      [unidentified.status, unidentified.body.code],
+      [409, "DEVICE_BRIDGE_PHONE_UNIDENTIFIED"],
+    );
 
     const added = await a.add({ identity: "PIXEL7SERIAL", name: "Ann's Pixel" });
     assert.equal(added.status, 201, JSON.stringify(added.body));
@@ -220,11 +228,17 @@ test(
     assert.equal(a.found()[0].identity, "PIXEL7SERIAL");
     const [row] = a.f.application.audit.list({ action: "device.forgotten" }).events;
     assert.equal(row.resourceId, phone.id);
-    // Added again, it is a new device.
+    // Added again, it is a new device named after its model; a name another device
+    // has gets a number.
+    a.f.application.devices.store.addPhone({
+      name: "Pixel 7",
+      bridgeId: "b-0000000000ff",
+      identity: "OTHER",
+    });
     const again = await a.add({ identity: "PIXEL7SERIAL" });
     assert.equal(again.status, 201);
     assert.notEqual(again.body.id, phone.id);
-    assert.equal(again.body.name, "Pixel 7");
+    assert.equal(again.body.name, "Pixel 7 2");
   },
 );
 

@@ -179,6 +179,12 @@ export const devicesCopy = {
       `Google bietet für diesen Computer keine festgelegten Platform-Tools an. Installiere dort die Platform-Tools ${version}, sodass adb im PATH liegt.`,
     ADB_VERSION_MISMATCH: (version) =>
       `Das adb auf diesem Computer hat nicht die Version, die AgentPier nutzt, und für ihn lässt sich keines herunterladen. Installiere dort die Platform-Tools ${version}.`,
+    ADB_PORT_IN_USE:
+      "Den adb-Port der Brücke nutzt ein anderes Programm, zum Beispiel eine zweite Brücke auf diesem Computer. Gib dieser Brücke mit AGENTPIER_DEVICE_BRIDGE_ADB_PORT einen anderen Port oder beende die andere.",
+    ADB_DOWNLOADING:
+      "Die Brücke lädt gerade Googles Platform-Tools herunter. Telefone werden angeboten, sobald sie bereitstehen.",
+    ADB_SETUP_FAILED:
+      "Die Brücke konnte ihre Ordner für adb nicht anlegen (volle Festplatte oder fehlende Rechte). Sieh in ihr Protokoll und starte sie neu.",
     ADB_DOWNLOAD_FAILED:
       "Die Brücke konnte Googles Platform-Tools nicht herunterladen. Sie versucht es bei ihrem nächsten Start wieder.",
     ADB_SERVER_FAILED:
@@ -216,6 +222,10 @@ export const devicesCopy = {
       "AgentPier konnte den scrcpy-Server für Telefone nicht herunterladen. Telefone zeigen deshalb Bilder statt Video und nehmen nur einfache Buchstaben an. AgentPier versucht es beim nächsten Koppeln oder Neustart wieder.",
     DEVICE_LOCKED:
       "Das Telefon ist gesperrt, deshalb wurde nichts getippt, gewischt oder eingegeben. Entsperre es und versuche es dann noch einmal.",
+    DEVICE_PHONE_AMBIGUOUS:
+      "Ein anderes Telefon an diesem Computer meldet dieselbe Seriennummer, deshalb kann AgentPier die beiden nicht unterscheiden. Schließe nur eines davon an.",
+    DEVICE_BRIDGE_PHONE_UNIDENTIFIED:
+      "Dieses Telefon meldet keine brauchbare Seriennummer, oder ein anderes Telefon am Computer meldet dieselbe. Es lässt sich deshalb nicht hinzufügen. Schließe nur eines dieser Telefone an oder nimm ein anderes.",
     DEVICE_BRIDGE_PHONE_ADDED: "Dieses Telefon ist schon als Gerät hinzugefügt.",
     DEVICE_BRIDGE_UNPAIRED:
       "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",

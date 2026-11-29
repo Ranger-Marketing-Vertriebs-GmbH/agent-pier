@@ -14,7 +14,12 @@
  *   is `serial:<transport serial>` with state `unauthorized`, unless its identity
  *   is still known from before on that serial.
  * - `state` is `device` when any serial is, else `unauthorized` or `offline`.
- * - `transport` is `usb` when adb names a USB path, else `wifi`. Emulators on the
+ * - An identity read that fails is tried again (1, 2, 4, 8 s) while the transport
+ *   is ready; after five failures, or at once for a blank serial number, the phone
+ *   is `serial:<transport serial>` with state `unidentified`. Two phones of one
+ *   transport that report the same serial number are one entry with state
+ *   `ambiguous`: neither can be told apart, so neither is offered.
+ * - `transport` is `usb` when adb names a USB path (`usb:`), else `wifi`. Emulators on the
  *   bridge computer (`emulator-<n>`) are left out: AgentPier's emulators run on
  *   its own host.
  *
@@ -24,8 +29,6 @@
 import { readMessages } from "./adb-wire.js";
 
 const SERIAL = /^[\w.:-]{1,100}$/;
-const WIFI =
-  /^(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}$|^\[[0-9a-f:]+\]:\d{1,5}$|\._adb(?:-tls-connect)?\._tcp/i;
 
 /** The transports of one `host:track-devices-l` message: `[{ serial, state, usb }]`. */
 export function parseListing(body) {
@@ -37,7 +40,6 @@ export function parseListing(body) {
       serial,
       state,
       usb: fields.some((field) => field.startsWith("usb:")),
-      wifi: WIFI.test(serial),
     }))
     .filter((entry) => !entry.serial.startsWith("emulator-"));
 }
@@ -68,8 +70,14 @@ export class PhoneTracker {
     timers = globalThis,
     throttleMs = 500,
     retryMs = 1000,
+    identityRetryMs = 1000,
+    identityTries = 5,
   }) {
     Object.assign(this, { open, exec, onChange, log, timers, throttleMs, retryMs });
+    Object.assign(this, { identityRetryMs, identityTries });
+    // Transport serial -> failed identity reads, and the timer of the next one.
+    this.tries = new Map();
+    this.waits = new Map();
     this.transports = [];
     // Transport serial -> { identity, model, manufacturer, android, sdk }.
     this.identities = new Map();
@@ -91,6 +99,8 @@ export class PhoneTracker {
     this.stopped = true;
     this.timers.clearTimeout(this.retry);
     this.timers.clearTimeout(this.pending);
+    for (const timer of this.waits.values()) this.timers.clearTimeout(timer);
+    this.waits.clear();
     this.socket?.destroy();
     this.socket = null;
   }
@@ -126,26 +136,38 @@ export class PhoneTracker {
     const present = new Set(transports.map((entry) => entry.serial));
     for (const serial of this.identities.keys())
       if (!present.has(serial)) this.identities.delete(serial);
+    for (const serial of [...this.tries.keys()])
+      if (!present.has(serial)) {
+        this.tries.delete(serial);
+        this.timers.clearTimeout(this.waits.get(serial));
+        this.waits.delete(serial);
+      }
     for (const entry of transports)
-      if (entry.state === "device" && !this.identities.has(entry.serial))
+      if (
+        entry.state === "device" &&
+        !this.identities.has(entry.serial) &&
+        !this.waits.has(entry.serial) &&
+        (this.tries.get(entry.serial) ?? 0) < this.identityTries
+      )
         this.#ask(entry.serial);
     this.#changed();
   }
 
+  // Reads who the phone on `serial` is; a read that fails is tried again with a
+  // growing pause while the transport stays ready, and after `identityTries` the
+  // phone is listed as unidentified. A blank or unusable serial number is final.
   async #ask(serial) {
     if (this.asking.has(serial)) return;
     this.asking.add(serial);
+    let final = false;
     try {
       const answer = await this.exec(serial, ["shell", "getprop"]);
       const props = parseProps(answer?.stdout);
       const identity = props["ro.serialno"];
-      if (
-        answer?.code === 0 &&
-        identity &&
-        identity.length <= 90 &&
-        SERIAL.test(identity)
-      ) {
-        if (this.transports.some((entry) => entry.serial === serial))
+      const read = answer?.code === 0 && typeof identity === "string";
+      if (read && identity.length <= 90 && SERIAL.test(identity)) {
+        final = true;
+        if (this.#present(serial))
           this.identities.set(serial, {
             identity,
             model: short(props["ro.product.model"]),
@@ -153,13 +175,49 @@ export class PhoneTracker {
             android: short(props["ro.build.version.release"], 20),
             sdk: Number.parseInt(props["ro.build.version.sdk"], 10) || null,
           });
-      } else this.log(`Could not tell which phone ${serial} is.`);
+      } else if (read) {
+        final = true;
+        this.#unidentified(serial, "its serial number is blank or unusable");
+      }
     } catch {
-      // Asked again with the next change of the list.
+      // Tried again below.
     } finally {
       this.asking.delete(serial);
+      if (!final) this.#again(serial);
       this.#changed();
     }
+  }
+
+  #present(serial, state = null) {
+    return this.transports.some(
+      (entry) => entry.serial === serial && (!state || entry.state === state),
+    );
+  }
+
+  #unidentified(serial, why) {
+    if (!this.#present(serial)) return;
+    this.log(`Could not tell which phone ${serial} is (${why}).`);
+    this.identities.set(serial, { identity: `serial:${serial}`, unidentified: true });
+  }
+
+  #again(serial) {
+    const tries = (this.tries.get(serial) ?? 0) + 1;
+    this.tries.set(serial, tries);
+    if (tries >= this.identityTries)
+      return this.#unidentified(serial, "it did not answer");
+    const timer = this.timers.setTimeout(
+      () => {
+        this.waits.delete(serial);
+        if (
+          !this.stopped &&
+          this.#present(serial, "device") &&
+          !this.identities.has(serial)
+        )
+          this.#ask(serial);
+      },
+      this.identityRetryMs * 2 ** (tries - 1),
+    );
+    this.waits.set(serial, timer);
   }
 
   /** The phones as the bridge reports them. */
@@ -178,15 +236,22 @@ export class PhoneTracker {
         android: known?.android ?? "",
         sdk: known?.sdk ?? null,
       };
-      phone.serials.push({
-        serial: entry.serial,
-        transport: entry.usb || !entry.wifi ? "usb" : "wifi",
-        state: entry.state,
-      });
+      const transport = entry.usb ? "usb" : "wifi";
+      // Two phones of one transport with one serial number (cheap phones share
+      // one): which is which cannot be told, so neither is merged into the other.
+      if (phone.serials.some((other) => other.transport === transport))
+        phone.ambiguous = true;
+      phone.serials.push({ serial: entry.serial, transport, state: entry.state });
       if ((rank[entry.state] ?? 3) < (rank[phone.state] ?? 3)) phone.state = entry.state;
+      if (known?.unidentified && phone.state === "device") phone.unidentified = true;
       phones.set(identity, phone);
     }
-    return [...phones.values()].sort((a, b) => a.identity.localeCompare(b.identity));
+    return [...phones.values()]
+      .map(({ ambiguous, unidentified, ...phone }) => ({
+        ...phone,
+        state: ambiguous ? "ambiguous" : unidentified ? "unidentified" : phone.state,
+      }))
+      .sort((a, b) => a.identity.localeCompare(b.identity));
   }
 
   /** The state adb reports for transport `serial` now, or null. */

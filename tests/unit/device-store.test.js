@@ -472,3 +472,18 @@ test("names stay unique across emulators and phones", (t) => {
     code: "DEVICE_NAME_TAKEN",
   });
 });
+
+test("freeName gives a phone's model as a name no device has", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "device-store-name-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new DeviceStore({ dataDir: dir });
+  assert.equal(store.freeName("Pixel\u0007 7\n Pro"), "Pixel 7 Pro");
+  assert.equal(store.freeName(""), "Phone");
+  store.addPhone({ name: "Pixel 7", bridgeId: "b-000000000001", identity: "A" });
+  store.addPhone({ name: "pixel 7 2", bridgeId: "b-000000000001", identity: "B" });
+  assert.equal(store.freeName("Pixel 7"), "Pixel 7 3");
+  const long = "x".repeat(60);
+  assert.equal(store.freeName(long), "x".repeat(40));
+  store.addPhone({ name: "x".repeat(40), bridgeId: "b-000000000001", identity: "C" });
+  assert.equal(store.freeName(long), `${"x".repeat(38)} 2`);
+});
