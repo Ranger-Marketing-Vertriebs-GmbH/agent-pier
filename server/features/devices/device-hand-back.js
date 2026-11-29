@@ -50,6 +50,12 @@ const sentences = {
     " is available to you again: the owner no longer uses it.",
     next,
   ],
+  // The phone (or the computer it hangs on) went away while the owner held it.
+  offline: [
+    "The Android device ",
+    " went offline while the owner used it: the phone or the computer it is connected to disconnected.",
+    "Do not retry now. Wait a while and list your devices again to see whether it is back, or tell the owner that the phone is offline.",
+  ],
   reset: [
     "The owner has reset the Android device ",
     " while you waited for it: its apps, data and settings are gone.",
@@ -59,8 +65,9 @@ const sentences = {
 
 /**
  * The note for a takeover of `device` that ended for `reason`: "owner" (handed
- * back), "reset" (a reset ended it, told once the reset is over) or anything else
- * (the lease ran out, the holder left, the device stopped).
+ * back), "reset" (a reset ended it, told once the reset is over), "offline" (a
+ * phone went away) or anything else (the lease ran out, the holder left, the device
+ * stopped).
  */
 export function deviceHandBackNote(device, reason) {
   const [before, after, then] = Object.hasOwn(sentences, reason)
