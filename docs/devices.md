@@ -1027,12 +1027,15 @@ rename it in its row.
 On macOS 15 and later, a bridge paired by a **LAN address** must be allowed to use the
 local network. The first time the bridge tries the LAN, macOS asks whether "node" may
 find devices on the local network: **on the bridge Mac, allow the prompt.** If you
-missed it, the computer's row says that AgentPier is probably blocked by macOS Local
-Network privacy
-(`LOCAL_NETWORK_BLOCKED`): turn on **node** under **System Settings › Privacy &
-Security › Local Network**. Either way the running bridge connects by itself within
-seconds; no restart is needed. Until then it gets `EHOSTUNREACH` for every LAN
-address.
+missed it, AgentPier shows the computer as **Offline**, and on the bridge Mac
+`agentpier-device-bridge status` and the bridge's log say that AgentPier is probably
+blocked by macOS Local Network privacy (`LOCAL_NETWORK_BLOCKED`): turn on **node**
+under **System Settings › Privacy & Security › Local Network**. Either way the running
+bridge connects by itself within seconds; no restart is needed. Until then it gets
+`EHOSTUNREACH` for every LAN address. The permission belongs to the bridge's own Node
+at `~/.local/share/agentpier-device-bridge/node/bin/node`: a permission given to
+another Node on that Mac does not count, and reinstalling the bridge's Node in the same
+place kept it (macOS 26.5).
 
 A bridge paired by its Tailscale address is expected not to need this permission,
 since Tailscale traffic does not count as the local network; this was not verified
@@ -1129,6 +1132,23 @@ in its live view. The differences:
   AgentPier host's loopback (`10.0.2.2` is an emulator's).
 - **No limits.** Phones do not count towards **Devices in total** or **Devices running
   at once**, and never stop by themselves.
+
+### Speed over a LAN
+
+Measured with a Pixel 9 Pro XL (Android 16) on USB at a Mac mini (Apple silicon, macOS
+26.5), paired by its LAN address over plain HTTP with AgentPier on another Mac, both on
+one home network, through a session's device tools:
+
+| Call                              | Time                                  |
+| --------------------------------- | ------------------------------------- |
+| `device_shell` (`true`, 20 calls) | 46 to 100 ms, median 75 ms            |
+| `device_key`, `device_open_url`   | about 0.2 s                           |
+| `device_ui`                       | about 1.8 s                           |
+| `device_screenshot` (1008 × 2244) | 0.6 to 1.9 s                          |
+| `device_pull` of a 49.7 MB APK    | about 1.8 s                           |
+| `device_install` of the same APK  | about 5 s, also when already uploaded |
+
+Across Tailscale it was not measured.
 
 ### When a computer or a phone is away
 
