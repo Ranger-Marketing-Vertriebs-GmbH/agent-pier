@@ -91,13 +91,14 @@ function imageIds(paths, abi) {
 /**
  * What is installed below `paths`, read from the receipts; nothing is downloaded.
  * `{ emulator, platformTools, scrcpy }` are the installed versions or null, `images`
- * the ids of the installed images, and `current` says that every component is the
- * pinned one. Devices run without scrcpy's server (`scrcpy: null`); an installation
- * without it is merely not current.
+ * the ids of the installed images, `outdated` names the components that are not the
+ * pinned ones (missing or another version), and `current` says that there is none.
+ * Devices run without scrcpy's server (`scrcpy: null`); an installation without it
+ * is merely not current.
  */
 export function installedSdk(paths, manifest, key) {
   const installed = {};
-  let current = true;
+  const outdated = [];
   for (const name of componentsOf(manifest)) {
     const part = component(paths, manifest, key, name);
     const stored = receipt(part.directory);
@@ -107,14 +108,15 @@ export function installedSdk(paths, manifest, key) {
     const usable = stored && (!needed || regularFile(needed));
     if (name !== "image") installed[name] = usable ? stored.version : null;
     if (!usable || !part.archive || stored.sha256 !== part.archive.sha256)
-      current = false;
+      outdated.push(name);
   }
   return {
     emulator: installed.emulator,
     platformTools: installed.platformTools,
     scrcpy: installed.scrcpy ?? null,
     images: imageIds(paths, manifest.image.archives?.[key]?.abi),
-    current,
+    outdated,
+    current: !outdated.length,
   };
 }
 
@@ -240,8 +242,9 @@ async function check(part, directory, { manifest, key, run, env, signal }) {
  * DEVICES_DOWNLOAD_*, DEVICES_CHECKSUM_MISMATCH, DEVICES_DISK_SPACE,
  * DEVICES_ARCHIVE_INVALID, DEVICES_SDK_UNUSABLE (with `detail.missing` where `ldd`
  * names libraries) or DEVICES_INSTALL_FAILED. A partial download stays for the next
- * call. `run` and `unpack` are the process runner and the unpacker; tests replace
- * them.
+ * call. `without` names components that are left as they are (AndroidSdk#resume:
+ * one whose terms the owner has not accepted). `run` and `unpack` are the process
+ * runner and the unpacker; tests replace them.
  */
 export async function ensureSdk({
   paths,
@@ -254,10 +257,11 @@ export async function ensureSdk({
   signal = new AbortController().signal,
   onProgress = () => {},
   keepImages = [],
+  without = [],
 }) {
-  const parts = componentsOf(manifest).map((name) =>
-    component(paths, manifest, key, name),
-  );
+  const parts = componentsOf(manifest)
+    .filter((name) => !without.includes(name))
+    .map((name) => component(paths, manifest, key, name));
   if (parts.some((part) => !part.archive)) throw failure("DEVICES_PLATFORM_UNSUPPORTED");
   try {
     ensureDeviceFolders(paths);
@@ -344,7 +348,8 @@ export async function ensureSdk({
         await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});
       }
     }
-    // Everything pinned is installed: what is left of earlier downloads is not needed.
+    // Everything asked for is installed: what is left of earlier downloads is not
+    // needed.
     for (const name of fs.readdirSync(paths.downloads))
       await fsp.rm(path.join(paths.downloads, name), { recursive: true, force: true });
     pruneImages(paths, [manifest.image.id, ...keepImages]);

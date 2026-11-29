@@ -113,7 +113,12 @@ test("the flag stores the request and the terms, and says what is downloaded und
 test("the flag asks again after a failed installation and keeps other settings", async (t) => {
   const dataDir = folder(t);
   fs.mkdirSync(path.join(dataDir, "devices"), { mode: 0o700 });
-  const terms = { acceptedAt: 5, by: "owner", versions: { emulator: "1" } };
+  // An acceptance that names every component stays the owner's.
+  const terms = {
+    acceptedAt: 5,
+    by: "owner",
+    versions: { emulator: "1", platformTools: "1", image: "1", scrcpy: "1" },
+  };
   fs.writeFileSync(
     file(dataDir),
     JSON.stringify({
@@ -135,6 +140,58 @@ test("the flag asks again after a failed installation and keeps other settings",
     [settings.maxDevices, settings.requested, settings.failure, settings.terms],
     [9, true, null, terms],
   );
+});
+
+test("the flag accepts the terms of a component the earlier acceptance does not name", async (t) => {
+  // An installation of an AgentPier version before scrcpy's server: the option
+  // prints its licence, so the acceptance is renewed and names it.
+  const fake = await fakeAndroidSdk();
+  t.after(() => fake.cleanup());
+  await installFakeSdk(fake.dataDir, fake.manifest, { scrcpy: false });
+  const earlier = {
+    acceptedAt: 5,
+    by: "owner",
+    versions: { emulator: "37.3.10", platformTools: "37.0.3", image: "android-36" },
+  };
+  fs.writeFileSync(
+    file(fake.dataDir),
+    JSON.stringify({ requested: true, terms: earlier, maxRunning: 3 }),
+  );
+  const host = { ...fake.host, manifest: fake.manifest, problem: usable };
+  const out = printer();
+  assert.deepEqual(
+    await provisionAndroidDevices({
+      dataDir: fake.dataDir,
+      enable: true,
+      ...host,
+      now: () => 99,
+      ...out,
+    }),
+    { status: "requested" },
+  );
+  assert.match(out.text(), /scrcpy server 5\.0\.1/);
+  const settings = readDeviceSettings(fake.dataDir);
+  assert.deepEqual(settings.terms, {
+    acceptedAt: 99,
+    by: "installer",
+    versions: {
+      emulator: fake.manifest.emulator.version,
+      platformTools: fake.manifest.platformTools.version,
+      image: fake.manifest.image.id,
+      scrcpy: "5.0.1",
+    },
+  });
+  assert.deepEqual([settings.requested, settings.maxRunning], [true, 3]);
+  // Without the option nothing changes: the earlier acceptance stays as it is.
+  fs.writeFileSync(
+    file(fake.dataDir),
+    JSON.stringify({ requested: true, terms: earlier }),
+  );
+  assert.deepEqual(
+    await provisionAndroidDevices({ dataDir: fake.dataDir, ...host, print: () => {} }),
+    { status: "installed" },
+  );
+  assert.deepEqual(readDeviceSettings(fake.dataDir).terms, earlier);
 });
 
 test("a host that cannot run devices is told why and nothing is written", async (t) => {

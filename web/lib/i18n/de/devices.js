@@ -48,7 +48,7 @@ export const devicesCopy = {
     updatePending:
       "Diese AgentPier-Version nutzt neuere Komponenten. Aktualisiere sie hier, sonst werden sie beim nächsten Start von AgentPier aktualisiert, solange kein Gerät läuft.",
     helperPending:
-      "Der scrcpy-Server ist noch nicht installiert. Bis dahin zeigt die Ansicht eines Geräts Bilder statt Video, und auf einem Gerät lässt sich nur einfacher ASCII-Text tippen. Aktualisiere hier, sonst wird er beim nächsten Start von AgentPier installiert, solange kein Gerät läuft.",
+      "Der scrcpy-Server ist noch nicht installiert. Bis dahin zeigt die Ansicht eines Geräts Bilder statt Video, und auf einem Gerät lässt sich nur einfacher ASCII-Text tippen. Aktualisiere hier, um ihn zu installieren; der Dialog nennt seine Lizenz. Von selbst installiert AgentPier ihn nicht.",
     requested:
       "Die Installation wurde vom Installer angefordert und beginnt mit dem nächsten Start von AgentPier. Du kannst sie auch hier starten.",
     install: "Installieren …",

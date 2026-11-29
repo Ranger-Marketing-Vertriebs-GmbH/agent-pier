@@ -30,13 +30,23 @@ import { readDeviceSettings, writeDeviceSettings } from "./device-settings.js";
  * operation live in `devices/settings.json` (device-settings.js). A marker left by a
  * process that ended is an interrupted installation (`recover`).
  *
- * The owner accepts Google's terms once, with the pinned versions recorded. A later
- * release that pins other versions updates without asking again (`resume`, at
- * server start): emulator and platform tools in place, a new image beside the old
- * one, which stays while a device record names it (`imagesInUse`). An update runs
- * only while no device runs (`inUse`). scrcpy's server, added to the pin later, comes
- * to an existing installation the same way; until then devices work without it.
+ * The owner accepts the components' terms once, with the pinned versions recorded
+ * per component. A later release that pins other versions of those components
+ * updates without asking again (`resume`, at server start): emulator and platform
+ * tools in place, a new image beside the old one, which stays while a device record
+ * names it (`imagesInUse`). Such an update runs only while no device runs (`inUse`).
+ *
+ * A component the recorded acceptance does not name is never fetched by a start:
+ * scrcpy's server, added to the pin later, is another party's file from another
+ * host under another licence. An existing installation gets it when the owner
+ * updates (`install`, whose dialog lists the licences) or runs the installer option
+ * again (device-provisioning.js prints them); until then devices work without it.
+ * An update that only brings scrcpy's server replaces neither the emulator nor adb
+ * and runs beside running devices, which use the new file from their next helper
+ * start (device-scrcpy.js pushes it again).
  */
+// Replaced under a running device without harm: one file that is copied to a device.
+const beside = ["scrcpy"];
 const failure = (code, status = 409, detail) =>
   Object.assign(Error(code), { code, status, ...(detail && { detail }) });
 const diskFull = (error) => ["ENOSPC", "EDQUOT"].includes(error?.code);
@@ -200,7 +210,7 @@ export class AndroidSdk {
    * status() at once; the work continues in the background and reports through
    * `changed()`. Throws a host code, DEVICES_TERMS_REQUIRED (400) unless
    * `acceptTerms` is true, DEVICES_OPERATION_RUNNING, DEVICES_IN_USE when an update
-   * would replace the emulator under a running device, or DEVICES_DISK_SPACE or
+   * would replace the emulator, adb or the image while a device runs, or DEVICES_DISK_SPACE or
    * DEVICES_INSTALL_FAILED when the settings cannot be written (no job runs then).
    */
   install({ acceptTerms, by = "owner" } = {}) {
@@ -218,17 +228,23 @@ export class AndroidSdk {
         ...(this.manifest.scrcpy && { scrcpy: this.manifest.scrcpy.version }),
       },
     };
-    if (this.installed().current) {
+    const installed = this.installed();
+    if (installed.current) {
       this.#open({ requested: true, terms, failure: null });
       this.notify();
       return this.status();
     }
-    if (this.inUse()) throw failure("DEVICES_IN_USE");
+    if (this.#blocked(installed.outdated)) throw failure("DEVICES_IN_USE");
     this.#open({ requested: true, terms });
     return this.begin();
   }
-  // The background installation; the caller made sure nothing else runs.
-  begin() {
+  // A device runs, and installing `components` would replace what it runs on.
+  #blocked(components) {
+    return components.some((name) => !beside.includes(name)) && this.inUse();
+  }
+  // The background installation of every component but `without`; the caller made
+  // sure nothing else runs.
+  begin({ without = [] } = {}) {
     const controller = new AbortController();
     const operation = {
       kind: "install",
@@ -259,6 +275,7 @@ export class AndroidSdk {
       signal: controller.signal,
       onProgress,
       keepImages: this.imagesInUse(),
+      without,
     })
       .then(
         () => this.save({ operation: null, failure: null }),
@@ -329,23 +346,30 @@ export class AndroidSdk {
   /**
    * At server start, after recover(): continues a request that is still pending (the
    * installer option's, or one a shutdown interrupted) and brings an installed SDK
-   * to a newer pin, without asking for the terms again. Nothing happens on a host
-   * that cannot run devices, without accepted terms, or while a device runs.
+   * to a newer pin, without asking for the terms again. A component the accepted
+   * terms do not name is left out (see above). Nothing happens on a host that
+   * cannot run devices, without accepted terms, or while a device runs on what
+   * would be replaced.
    */
   resume() {
     const settings = this.settings();
     if (this.operation || this.closed || this.problem() || !settings.terms)
       return this.status();
     const installed = this.installed();
-    if (installed.current) {
+    const without = installed.outdated.filter(
+      (name) => !Object.hasOwn(settings.terms.versions, name),
+    );
+    const due = installed.outdated.filter((name) => !without.includes(name));
+    if (!due.length) {
       // An image no device names any more leaves with the next start.
-      pruneImages(this.paths, [this.manifest.image.id, ...this.imagesInUse()]);
+      if (installed.images.includes(this.manifest.image.id))
+        pruneImages(this.paths, [this.manifest.image.id, ...this.imagesInUse()]);
       return this.status();
     }
     const behind = this.usable(installed);
     const pending = settings.requested && !settings.failure;
-    if ((!behind && !pending) || this.inUse()) return this.status();
-    return this.begin();
+    if ((!behind && !pending) || this.#blocked(due)) return this.status();
+    return this.begin({ without });
   }
   /** Stops a running job for a shutdown; an installation continues at the next start. */
   async close() {

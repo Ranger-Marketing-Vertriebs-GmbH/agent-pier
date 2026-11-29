@@ -57,10 +57,16 @@ async function fixture(t, { platform, ...options } = {}) {
   return { sdk, create, state, partials };
 }
 const refusal = (code, status = 409) => ({ code, status });
-const terms = (by = "owner") => ({
+// What an AgentPier version before scrcpy's server stored; `more` adds to it.
+const terms = (by = "owner", more = {}) => ({
   acceptedAt: 5,
   by,
-  versions: { emulator: "37.3.10", platformTools: "37.0.3", image: "android-36" },
+  versions: {
+    emulator: "37.3.10",
+    platformTools: "37.0.3",
+    image: "android-36",
+    ...more,
+  },
 });
 
 test("the status of a host without the SDK names what would be installed", async (t) => {
@@ -405,7 +411,10 @@ test("a removal the last process did not finish is completed", async (t) => {
 test("a restart installs a pending request without asking for the terms", async (t) => {
   const { sdk, create, state } = await fixture(t);
   // What the installer option leaves: a request with the terms it printed.
-  writeDeviceSettings(sdk.dataDir, { requested: true, terms: terms("installer") });
+  writeDeviceSettings(sdk.dataDir, {
+    requested: true,
+    terms: terms("installer", { scrcpy: "5.0.1" }),
+  });
   const android = create();
   android.recover();
   assert.equal(android.resume().state, "downloading");
@@ -583,12 +592,19 @@ test("an installation of an earlier version works without scrcpy's server until 
   assert.equal(behind.state, "installed");
   assert.equal(behind.pinned.scrcpy, "5.0.1");
   assert.equal(behind.installed.scrcpy, null);
-  // While a device runs nothing is fetched; afterwards the start brings it, without
-  // asking for the terms again.
-  assert.equal(android.resume().state, "installed");
+  // No start brings it, with or without a running device: the owner has not seen
+  // its licence. The accepted terms name three components.
+  for (running of [true, false]) {
+    assert.equal(android.resume().state, "installed");
+    assert.equal(android.operation, null);
+  }
   assert.deepEqual(sdk.fetchImpl.requests, []);
-  running = false;
-  const started = android.resume();
+  assert.equal(android.status().installed.scrcpy, null);
+  assert.equal(readDeviceSettings(sdk.dataDir).terms.versions.scrcpy, undefined);
+  // The owner's update installs it, also while a device runs: it replaces neither
+  // the emulator nor adb.
+  running = true;
+  const started = android.install({ acceptTerms: true });
   assert.equal(started.updating, true);
   await state(android, "installed");
   assert.deepEqual(
@@ -600,11 +616,48 @@ test("an installation of an earlier version works without scrcpy's server until 
     file: sdk.paths.scrcpyServer,
     version: "5.0.1",
   });
-  assert.deepEqual(android.status().terms, {
-    accepted: true,
-    acceptedAt: 5,
-    by: "owner",
-  });
+  // The acceptance now names it, and a later start keeps it at its pin by itself.
+  assert.equal(readDeviceSettings(sdk.dataDir).terms.versions.scrcpy, "5.0.1");
+  running = false;
+  sdk.fetchImpl.requests.length = 0;
+  const later = await sdk.pin({ scrcpy: "5.1.0" });
+  const next = create({ manifest: later, inUse: () => running });
+  assert.equal(next.resume().updating, true);
+  await state(next, "installed");
+  assert.deepEqual(
+    sdk.fetchImpl.requests.map((request) => request.url),
+    [later.scrcpy.archives["linux-x64"].url],
+  );
+  assert.equal(next.scrcpyServer().version, "5.1.0");
+});
+
+test("a start leaves a component out that the accepted terms do not name, and updates the others", async (t) => {
+  const { sdk, create, state } = await fixture(t);
+  await installFakeSdk(sdk.dataDir, sdk.manifest, { scrcpy: false });
+  writeDeviceSettings(sdk.dataDir, { requested: true, terms: terms() });
+  const later = await sdk.pin({ emulator: "37.4.1", build: "17000000" });
+  let running = true;
+  const android = create({ manifest: later, inUse: () => running });
+  android.recover();
+  // The emulator is replaced only while no device runs, for the owner as well.
+  assert.equal(android.resume().state, "installed");
+  assert.throws(() => android.install({ acceptTerms: true }), refusal("DEVICES_IN_USE"));
+  assert.deepEqual(sdk.fetchImpl.requests, []);
+  running = false;
+  assert.equal(android.resume().updating, true);
+  await state(android, "installed");
+  assert.deepEqual(
+    sdk.fetchImpl.requests.map((request) => request.url),
+    [later.emulator.archives["linux-x64"].url],
+  );
+  assert.equal(android.status().installed.emulator, "37.4.1");
+  assert.equal(android.status().installed.scrcpy, null);
+  assert.equal(android.status().failure, null);
+  // Nothing more at the next start; scrcpy's server still waits for the owner.
+  sdk.fetchImpl.requests.length = 0;
+  assert.equal(android.resume().state, "installed");
+  assert.equal(android.operation, null);
+  assert.deepEqual(sdk.fetchImpl.requests, []);
 });
 
 test("a failed fetch of scrcpy's server leaves the devices usable and says so", async (t) => {
