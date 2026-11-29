@@ -39,7 +39,9 @@ import {
  * Guards: the udid must be one the tracker lists (DEVICE_SIMULATOR_MISSING, after
  * one fresh read); app, file and screen operations need it booted
  * (DEVICE_NOT_RUNNING); erase and delete need the bridge's own word that it created
- * it (DEVICE_SIMULATOR_NOT_OWNED), whatever the server asked.
+ * it (DEVICE_SIMULATOR_NOT_OWNED), whatever the server asked. At most
+ * MAX_IOS_CHANNELS (4) `ios` channels are open at once (DEVICE_BRIDGE_BUSY); the
+ * limits on creating, booting and installing are simulator-ops.js's.
  *
  * Apps: a simulator app is a plain process of the owner's user on this Mac, so
  * installing one and launching one that is not a system app needs the owner's
@@ -62,6 +64,8 @@ const OWNED = new Set(["ios.erase", "ios.delete"]);
 const MAX_LOG_BYTES = 16 << 20;
 const MAX_CRASH_BYTES = 16 << 20;
 const MAX_CRASHES = 5;
+// `ios` channels open at once per bridge (DEVICE_BRIDGE_BUSY beyond).
+export const MAX_IOS_CHANNELS = 4;
 export const REQUESTS = Object.freeze([
   "ios.create",
   "ios.boot",
@@ -178,11 +182,18 @@ export function iosChannels({ ops, tracker, created, appsAllowed }) {
       async (message) => ops[type.slice(4)](await checkIos(type, message, context)),
     ]),
   );
+  let open = 0;
   return {
     messages,
     async open(channel, message) {
       if (channel.kind !== "ios" || !CHANNEL_OPS.includes(message.op))
         throw bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
+      if (open >= MAX_IOS_CHANNELS) throw bridgeError("DEVICE_BRIDGE_BUSY");
+      open++;
+      channel.closed.then(
+        () => open--,
+        () => open--,
+      );
       const args = await checkIos(message.op, message, context);
       return ops[message.op](channel, args);
     },

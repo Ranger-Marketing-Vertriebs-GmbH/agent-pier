@@ -54,6 +54,7 @@ export async function startIos({
   cache: sharedCache = null,
   timers = globalThis,
   pollMs,
+  freeBytes,
   log = () => {},
 }) {
   const off = env.AGENTPIER_DEVICE_BRIDGE_IOS === "off";
@@ -132,6 +133,7 @@ export async function startIos({
           env.AGENTPIER_DEVICE_BRIDGE_DIAGNOSTICS ||
           path.join(env.HOME || os.homedir(), "Library", "Logs", "DiagnosticReports"),
         ...(spawn && { spawn }),
+        ...(freeBytes && { freeBytes }),
         log,
       });
       parts = {
