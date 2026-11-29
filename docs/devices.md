@@ -628,7 +628,8 @@ can do. It reads Android's accessibility tree of the window in front, which is w
 - **A small helper of AgentPier's reads it** (AGENTPIER-509): one Java class, 9 KB as
   a dex file, part of AgentPier itself. At the first overview of each run of a device
   AgentPier copies it to `/data/local/tmp/agentpier-overview.dex` (about 15 ms; a
-  reset removes it), and for every overview it starts it once with
+  reset removes it) and makes it readable and writable for the `shell` user only,
+  and for every overview it starts it once with
   `adb exec-out … app_process`, as the device's `shell` user. The helper connects to
   the accessibility service the way `uiautomator` does, prints the tree and ends.
   **Nothing of it runs between two overviews**, and nothing is installed.

@@ -41,9 +41,12 @@ import { dumpNodes } from "./ui-overview.js";
  * (emulator-source.js; CHROME_ACCESSIBILITY in overview-helper.js says why).
  */
 const chromeFile = "/data/local/tmp/chrome-command-line";
-// Adds the switch to the first line of Chrome's command-line file unless it is
-// there. A running Chrome reads the file at its next start.
-const chromeAccessible =
+// After the push: the helper file is the shell user's alone (adb leaves a pushed
+// file writable for everyone), and the switch is added to the first line of
+// Chrome's command-line file unless it is there. A running Chrome reads the file at
+// its next start.
+const afterPush =
+  `chmod 600 ${HELPER_REMOTE}; ` +
   `f=${chromeFile}; grep -qs -e --force-renderer-accessibility "$f" || ` +
   `{ l=$(head -n 1 "$f" 2>/dev/null); echo "\${l:-chrome} ${CHROME_ACCESSIBILITY}" > "$f"; }`;
 
@@ -98,9 +101,9 @@ export class DeviceOverview {
     }
   }
   async #push(id, exec) {
-    await exec(["shell", chromeAccessible], { timeoutMs: 5000 }).catch(() => {});
     const answer = await exec(["push", this.file, HELPER_REMOTE], { timeoutMs: 10000 });
     if (answer.code !== 0) throw failure("push", brief(answer.stderr, 120));
+    await exec(["shell", afterPush], { timeoutMs: 5000 }).catch(() => {});
     this.pushed.add(id);
   }
   async #helper(id, exec, wait) {
