@@ -1,4 +1,5 @@
 import { BRIDGE_BUNDLE } from "./bridge-files.js";
+import { foundView, phoneList, routeOf } from "./bridge-phones.js";
 import { Mux } from "./protocol/mux.js";
 import {
   CLOSE,
@@ -54,8 +55,15 @@ import {
  * - `manual`: auto-update is off on that computer;
  * or null when nothing can be compared (no build, or a development build).
  *
+ * Phones: an online bridge reports the phones it finds (`{ t: "phones", list }`,
+ * bridge-phones.js). The hub keeps the latest list of each link and forgets it when
+ * the link ends; `found(bridgeId)` answers it, `route(bridgeId, identity)` the adb
+ * serial that phone is reached by (USB first), and the view's `found` lists them
+ * with the device each was added as (`deviceIdOf(bridgeId, identity)`).
+ *
  * `changed()` hears every change of the view; `onConnection` listeners hear a link
- * that said hello (`connection`) and its end (`null`).
+ * that said hello (`connection`) and its end (`null`); `onPhones` listeners hear
+ * every new list of a bridge (`(bridgeId, list)`, `[]` when its link ended).
  */
 export const BUNDLE_PATH = `/bridge/${BRIDGE_BUNDLE}`;
 // Refusals that pass by themselves: the offer is made again after `recheckMs`.
@@ -131,6 +139,7 @@ export class BridgeHub {
   #links = new Map();
   #known = new Map();
   #listeners = new Set();
+  #phoneListeners = new Set();
   // Bridge id -> `{ hash, problem }`: the update it was asked for since its last
   // hello, and the code it refused it with.
   #offers = new Map();
@@ -147,6 +156,7 @@ export class BridgeHub {
     idle = () => -Infinity,
     recheckMs = 60_000,
     updateTimeoutMs = 300_000,
+    deviceIdOf = () => null,
     log = (line) => console.error(line),
   }) {
     Object.assign(this, {
@@ -161,6 +171,7 @@ export class BridgeHub {
       idle,
       recheckMs,
       updateTimeoutMs,
+      deviceIdOf,
       log,
     });
   }
@@ -177,6 +188,7 @@ export class BridgeHub {
       ping: null,
       helloTimer: null,
       offered: new Set(),
+      phones: [],
     };
     link.mux = new Mux({
       side: "server",
@@ -191,6 +203,7 @@ export class BridgeHub {
     link.mux.onMessage("hello", (message) => this.#hello(link, message));
     // The client's heartbeat (protocol/frames.js) is answered at once.
     link.mux.onMessage("ping", () => ({}));
+    link.mux.onMessage("phones", (message) => this.#phones(link, message.list));
     const previous = this.#links.get(bridge.id);
     this.#links.set(bridge.id, link);
     if (previous) this.#end(previous, CLOSE.replaced);
@@ -241,6 +254,22 @@ export class BridgeHub {
     return () => this.#listeners.delete(listener);
   }
 
+  /** `listener(bridgeId, phones)`; returns its removal. */
+  onPhones(listener) {
+    this.#phoneListeners.add(listener);
+    return () => this.#phoneListeners.delete(listener);
+  }
+
+  /** The phones the online bridge `bridgeId` found, as bridge-phones.js keeps them. */
+  found(bridgeId) {
+    return this.connection(bridgeId) ? this.#links.get(bridgeId).phones : [];
+  }
+
+  /** The adb serial phone `identity` of bridge `bridgeId` is reached by, or null. */
+  route(bridgeId, identity) {
+    return routeOf(this.found(bridgeId).find((phone) => phone.identity === identity));
+  }
+
   /** Closes the link of `bridgeId` with `closeCode` (4003 after an unpair). */
   disconnect(bridgeId, closeCode = CLOSE.normal) {
     const link = this.#links.get(bridgeId);
@@ -272,6 +301,9 @@ export class BridgeHub {
         capabilities: hello?.capabilities ?? null,
         autoUpdate: hello?.autoUpdate ?? null,
         update: hello ? this.#update(bridge.id, hello, known.origin) : null,
+        found: this.found(bridge.id).map((phone) =>
+          foundView(phone, this.#deviceId(bridge.id, phone.identity)),
+        ),
       };
     });
   }
@@ -292,6 +324,34 @@ export class BridgeHub {
   /** Asks every bridge that may update now to do so (the devices changed). */
   offerUpdates() {
     for (const link of this.#links.values()) this.#offer(link);
+  }
+
+  #deviceId(bridgeId, identity) {
+    try {
+      return this.deviceIdOf(bridgeId, identity) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  // A new list of the phones the bridge of `link` found.
+  #phones(link, list) {
+    if (!link.hello || link.ended) return;
+    link.phones = phoneList(list);
+    this.#tellPhones(link.id, link.phones);
+    this.changed();
+  }
+
+  #tellPhones(bridgeId, phones) {
+    for (const listener of [...this.#phoneListeners]) {
+      try {
+        listener(bridgeId, phones);
+      } catch (error) {
+        this.log(
+          `Device bridge ${bridgeId}: a phone listener failed (${error?.code || "error"})`,
+        );
+      }
+    }
   }
 
   #targetOf(origin) {
@@ -503,6 +563,7 @@ export class BridgeHub {
       // The last contact is written now, whatever the once-a-minute rule says.
       this.#seen(link, { force: true });
       this.#tell(link.id, null);
+      if (current && link.phones.length) this.#tellPhones(link.id, []);
     }
     if (current || link.hello) this.changed();
   }

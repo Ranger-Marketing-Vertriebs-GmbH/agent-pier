@@ -67,6 +67,9 @@ export function createDeviceBridges(services) {
     // The version a bridge reached at `origin` updates to: the bundle served there.
     target: (origin) => files.bundle(origin)?.hash ?? null,
     idle: (bridgeId) => idleAt(services, bridgeId),
+    // A found phone names the device the owner added it as.
+    deviceIdOf: (bridgeId, identity) =>
+      services.devices?.store.phoneOf(bridgeId, identity)?.id ?? null,
     ...options.hub,
   });
   // A bridge that waits to be idle for its update hears of it at the first change.
