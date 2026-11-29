@@ -77,6 +77,7 @@ const phoneShape = (record) =>
 // What only a simulator of a bridge has; its udid is null while it is created.
 const simulatorShape = (record) =>
   record.kind === "simulator" &&
+  record.platform === "ios" &&
   bridgeId(record.bridge?.id) &&
   (record.bridge.identity === null || identity(record.bridge.identity)) &&
   typeof record.owned === "boolean";
@@ -397,6 +398,9 @@ export class DeviceStore {
           throw TypeError("Only a simulator's udid changes, at the same bridge.");
         next.bridge = { id: value.id, identity: value.identity };
         if (!valid(next)) throw TypeError("A simulator's udid is 1 to 100 characters.");
+        const holder = next.bridge.identity && this.simulatorOf(value.id, value.identity);
+        if (holder && holder.id !== id)
+          throw refusal("DEVICE_BRIDGE_SIMULATOR_ADDED", 409);
         continue;
       }
       if (!changeable.includes(key)) throw TypeError(`A device has no ${key} to change.`);

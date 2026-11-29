@@ -571,6 +571,13 @@ test("a simulator AgentPier creates gets its udid by a patch and survives a relo
   });
   assert.equal(patched.bridge.identity, "UDID-1");
   assert.deepEqual(store.simulatorOf("b-000000000001", "UDID-1"), patched);
+  // A udid another record of that bridge holds is refused.
+  const second = store.list().find((device) => device.name === "Second");
+  assert.throws(
+    () =>
+      store.patch(second.id, { bridge: { id: "b-000000000001", identity: "UDID-1" } }),
+    { code: "DEVICE_BRIDGE_SIMULATOR_ADDED", status: 409 },
+  );
   // The bridge of a record never changes, and its udid is a udid.
   for (const bridge of [
     { id: "b-000000000002", identity: "UDID-1" },
@@ -598,6 +605,8 @@ test("records of a simulator that are none count as damaged", (t) => {
   const broken = [
     { ...record, id: "d-000000000001", name: "No kind", kind: undefined },
     { ...record, id: "d-000000000002", name: "No owned", owned: undefined },
+    { ...record, id: "d-000000000005", name: "No platform", platform: undefined },
+    { ...record, id: "d-000000000006", name: "Android", platform: "android" },
     { ...record, id: "d-000000000003", name: "No bridge", bridge: null },
     {
       ...record,
