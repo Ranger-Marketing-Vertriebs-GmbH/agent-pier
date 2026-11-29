@@ -32,6 +32,10 @@ export const slots = Object.freeze(["starting", "running", "stopping"]);
  * - `presence`: `{ online, reason }` as the source of a device it does not start (a
  *   phone) last reported it, or null
  * - `ownerInputAt`: when the owner last gave input to it, or 0
+ * - `booted`: a simulator runs because AgentPier booted it (the idle stop may shut
+ *   it down); false once a change outside AgentPier was reported
+ * - `missed`: the state a simulator's presence reported while AgentPier's own
+ *   boot, stop, reset or delete ran, or null; applied when that operation fails
  */
 export function newRuntime(record) {
   return {
@@ -50,6 +54,8 @@ export function newRuntime(record) {
     diskBytes: null,
     presence: null,
     ownerInputAt: 0,
+    booted: false,
+    missed: null,
   };
 }
 
