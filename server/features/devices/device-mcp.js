@@ -148,13 +148,20 @@ function eligibleSession(services, context) {
   return session && sessionDeviceEligible(services, session) ? session : null;
 }
 
+// The device service's caller for the session of `context`.
+const sessionCaller = (context) => ({ kind: "session", id: context?.sessionId });
+
 /**
- * The tools for the context of a session that may use devices, while devices can
- * run on this host; none otherwise.
+ * The tools for the context of a session that may use devices, while it can reach
+ * one: devices can run on this host, or the session has a phone; none otherwise.
  */
 export function deviceToolEntries(_grant, context, services) {
   const { devices } = services;
-  if (!devices || devices.availability() || !eligibleSession(services, context))
+  if (
+    !devices ||
+    devices.reachable(sessionCaller(context)) ||
+    !eligibleSession(services, context)
+  )
     return [];
   return Object.entries(deviceTools);
 }
@@ -174,8 +181,9 @@ export async function callDeviceTool(services, name, input, context) {
     const parsed = deviceTools[name].schema.safeParse(input);
     if (!parsed.success) throw refusal("DEVICE_INPUT_INVALID", 400);
     if (!devices || !actions || !grants) throw refusal("DEVICE_UNAVAILABLE");
-    // Offered at the session's start and uninstalled since, or never offered.
-    const reason = devices.availability();
+    // Offered at the session's start and uninstalled since, or never offered. A
+    // phone's own availability is asked at the call.
+    const reason = devices.reachable(sessionCaller(context));
     if (reason) throw refusal("DEVICE_UNAVAILABLE", 409, { reason });
     const session =
       services.sessionMcp?.grantFor(context?.sessionId) &&

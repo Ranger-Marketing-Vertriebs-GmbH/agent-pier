@@ -120,6 +120,8 @@ function storedAgent(services, id) {
 export function createDevices(services) {
   const { config } = services;
   const { source = {}, service = {}, view = {}, ...shared } = config.androidDevices ?? {};
+  // Further device sources beside the emulator (tests give phones of a bridge).
+  const { sources: extraSources = {}, ...serviceOptions } = service;
   const { manifest, host } = shared;
   let devices = null;
   // The job whose end is still to be recorded.
@@ -156,14 +158,14 @@ export function createDevices(services) {
   devices = new DeviceService({
     dataDir: config.dataDir,
     sdk,
-    sources: { emulator },
+    sources: { emulator, ...extraSources },
     changed: () => devicesChanged(services.live),
     audit: (entry) => auditDevice(services.audit, entry),
     creatorExists: (creator) =>
       creator.kind === "session"
         ? grants.exists(creator.id)
         : creator.kind !== "agent" || agentGrants.exists(creator.id),
-    ...service,
+    ...serviceOptions,
   });
   devices.registerGrants("session", (id) => grants.grantsOf(id));
   devices.registerAssignments("session", (id) => grants.assignmentsOf(id));

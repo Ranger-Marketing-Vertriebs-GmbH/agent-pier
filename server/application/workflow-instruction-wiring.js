@@ -48,7 +48,8 @@ export function workflowInstructionWiring(workflows) {
     // the assistants (services.js).
     craftAvailable: () => craftAvailable(workflows.s),
     // agentpier_device (agent-devices.js), read late for the same reason: while the
-    // Android components are installed and this host can run devices.
-    devicesAvailable: () => !!workflows.s.devices && !workflows.s.devices.availability(),
+    // Android components are installed and this host can run devices, or a phone
+    // was added (whose grants and presence each call asks).
+    devicesAvailable: () => !!workflows.s.devices && !workflows.s.devices.reachable(),
   };
 }

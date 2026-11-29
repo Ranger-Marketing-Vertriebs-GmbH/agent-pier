@@ -501,3 +501,22 @@ test("forgetBridge forgets every phone of a bridge the way a delete does", async
   assert.deepEqual(phones.calls("remove"), []);
   assert.deepEqual(service.forgetBridge("b-000000000009"), []);
 });
+
+test("a caller reaches a device while the SDK can run one or it may use a phone", async (t) => {
+  const grants = [];
+  const { service, sdk, phone } = fixture(t, { grants });
+  assert.equal(service.reachable(), null);
+  assert.equal(service.reachable(session), null);
+  sdk.reason = "DEVICES_NOT_INSTALLED";
+  // Emulators only: the SDK's reason, as before.
+  assert.equal(service.reachable(), "DEVICES_NOT_INSTALLED");
+  assert.equal(service.reachable(session), "DEVICES_NOT_INSTALLED");
+  const pixel = phone(false);
+  // Any phone makes the host's tools reachable; a caller needs one it may use.
+  assert.equal(service.reachable(), null);
+  assert.equal(service.reachable(session), "DEVICES_NOT_INSTALLED");
+  assert.equal(service.reachable(owner), null);
+  grants.push({ kind: "session", id: "s1", deviceId: pixel.id, manage: false });
+  // Whether the phone is there is the call's question, not the gate's.
+  assert.equal(service.reachable(session), null);
+});

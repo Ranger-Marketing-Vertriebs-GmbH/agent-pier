@@ -175,6 +175,8 @@ export const devicesCopy = {
     DEVICE_NAME_INVALID: "Gib einen Namen mit 1 bis 40 Zeichen ein.",
     DEVICE_NAME_TAKEN: "Ein anderes Gerät hat diesen Namen schon. Wähle einen anderen.",
     DEVICE_BRIDGE_PHONE_ADDED: "Dieses Telefon ist schon als Gerät hinzugefügt.",
+    DEVICE_BRIDGE_UNPAIRED:
+      "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",
     DEVICE_NOT_SUPPORTED:
       "Ein Telefon kann hier nicht erstellt, zurückgesetzt oder gelöscht werden. Entferne es, um es zu vergessen; das Telefon selbst bleibt, wie es ist.",
     DEVICE_LIMIT_TOTAL:
