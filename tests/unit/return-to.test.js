@@ -194,6 +194,12 @@ test("a device's live view returns to the session, agent chat or split view it w
       "/agents/home/chats/dinner",
     ],
     [{ view: "agents", assistantId: "home", agentMain: true }, "/agents/home"],
+    [{ view: "agents", assistantId: "home", teamId: "t1" }, "/agents/home/teams/t1"],
+    // An agent's settings: its Access tab leads to the devices.
+    [
+      { view: "agents", assistantId: "home", agentSettings: true, agentTab: "access" },
+      "/agents/home/settings?tab=access",
+    ],
     [{ view: "split", viewId: "v1" }, "/views/v1"],
   ]) {
     for (const takeover of [false, true]) {
@@ -260,6 +266,14 @@ test("only a device's live view returns to a session; foreign values are dropped
     "/api/state",
     "/artifacts",
     "/nowhere",
+    // Pages that never link a live view are no origin of it, unlike of the list.
+    "/settings/users",
+    "/settings",
+    "/agents",
+    "/agents?tab=runtime",
+    "/agents/home/browser",
+    "/connections",
+    "/coding/clis",
   ]) {
     const route = read(withReturn(`/devices/${pixel}`, value));
     assert.equal(route.returnTo, undefined, value);
@@ -293,11 +307,8 @@ test("an agent's settings return to the chat they were opened from", () => {
       "/agents/home/chats/dinner",
     ],
     [{ view: "agents", assistantId: "home", agentMain: true }, "/agents/home"],
-    // Another agent's chat (a mention) and a split view's pane lead back as well.
-    [
-      { view: "agents", assistantId: "ops", conversationId: "c1" },
-      "/agents/ops/chats/c1",
-    ],
+    // A team's view in the agent's chat and a split view's pane lead back as well.
+    [{ view: "agents", assistantId: "home", teamId: "t1" }, "/agents/home/teams/t1"],
     [{ view: "split", viewId: "v1" }, "/views/v1"],
   ]) {
     const target = crossLinkRoute(agentSettings, origin);
@@ -327,6 +338,9 @@ test("an agent's settings opened from the hub or another area keep the hub as th
     { view: "agents", agentsTab: "teams" },
     { view: "agents", assistantId: "home", agentSettings: true, agentTab: "access" },
     { view: "agents", assistantId: "home", agentBrowser: true },
+    // Another agent's chat is no origin of this agent's settings.
+    { view: "agents", assistantId: "ops", conversationId: "c1" },
+    { view: "agents", assistantId: "ops", teamId: "t1" },
     { view: "settings", settingsSection: "users" },
     { view: "connections" },
     { view: "workspace", sessionId: "s1", mode: "reader" },
@@ -338,6 +352,9 @@ test("an agent's settings opened from the hub or another area keep the hub as th
     "/agents?tab=teams",
     "/agents/home/settings",
     "/agents/home/browser",
+    "/agents/ops/chats/c1",
+    "/agents/ops/teams/t1",
+    "/agents/ops",
     "/settings/users",
     "/sessions/s1/chat",
     "//evil.example/agents/home/chats/c1",

@@ -368,13 +368,13 @@ test("the view opened from the device list or by its address returns to the list
   await expect(open).toHaveAttribute("href", `/devices/${pixel}`);
   await open.click();
   await expect(page).toHaveURL(`${baseURL}/devices/${pixel}`);
-  await back(page, "Back to Devices").click();
+  await back(page, "Back to the device list").click();
   await expect(page).toHaveURL(`${baseURL}/devices`);
   // Its bare address, with the take-over request, and one with a foreign origin.
   for (const query of ["?takeover=1", "?returnTo=%2F%2Fevil.example%2Fsessions%2Fshop"]) {
     await page.goto(`${baseURL}/devices/${pixel}${query}`);
     await expect(page).toHaveURL(`${baseURL}/devices/${pixel}`);
-    await back(page, "Back to Devices").click();
+    await back(page, "Back to the device list").click();
     await expect(page).toHaveURL(`${baseURL}/devices`);
   }
 });

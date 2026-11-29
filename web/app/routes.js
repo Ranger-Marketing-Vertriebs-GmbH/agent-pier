@@ -119,7 +119,7 @@ export function readRoute(location) {
                     agentSettings: true,
                     ...readAgentSettingsQuery(location.search),
                     // Opened from the agent's chat, back returns to that chat.
-                    ...readReturnTo(location.search, "agent-settings"),
+                    ...readReturnTo(location.search, `agent-settings:${agent[1]}`),
                   }),
     };
   if (pathname === "/connections")
@@ -276,32 +276,40 @@ const agentsRuntime = (route) =>
   !route.creating;
 const agentSettingsPage = (route) =>
   route.view === "agents" && !!route.assistantId && route.agentSettings === true;
-// An agent's chat: one of its chats, or its own address, which opens the main chat.
+// An agent's chat: one of its chats, a team's view in its parent chat, or its own
+// address, which opens the main chat.
 const agentChat = (route) =>
   route.view === "agents" &&
   !!route.assistantId &&
-  (!!route.conversationId || route.agentMain === true);
+  (!!route.conversationId || !!route.teamId || route.agentMain === true);
 const artifactReturnOrigins = new Set(["workspace"]);
-const deviceReturnOrigins = new Set([...returnOrigins, "workspace", "split"]);
-// The page of a route whose origins differ from the common ones.
+const agentSettingsKey = "agent-settings:";
+// The page of a route whose origins differ from the common ones: a device's live
+// view, or the settings of one agent (the key names the agent).
 const returnPage = (route) =>
   route.view === "devices" && route.deviceId
     ? "device"
     : agentSettingsPage(route)
-      ? "agent-settings"
+      ? agentSettingsKey + route.assistantId
       : route.view;
-const originsFor = (page) =>
-  page === "artifacts"
-    ? artifactReturnOrigins
-    : page === "device"
-      ? deviceReturnOrigins
-      : returnOrigins;
-// Whether `page` may lead back to the route `origin`.
+// Whether `page` may lead back to the route `origin`. A device's live view returns to
+// a session, a split view, an agent chat, or an agent's settings (its Access tab
+// links the device list, whose rows open the view). An agent's settings return to a
+// chat of that agent or to a split view.
 const allowedOrigin = (page, origin) => {
   const screen = screenRoute(origin);
-  return page === "agent-settings"
-    ? agentChat(screen) || screen.view === "split"
-    : originsFor(page).has(screen.view);
+  if (page === "device")
+    return (
+      ["workspace", "split"].includes(screen.view) ||
+      agentChat(screen) ||
+      agentSettingsPage(screen)
+    );
+  if (page?.startsWith(agentSettingsKey))
+    return (
+      screen.view === "split" ||
+      (agentChat(screen) && screen.assistantId === page.slice(agentSettingsKey.length))
+    );
+  return (page === "artifacts" ? artifactReturnOrigins : returnOrigins).has(screen.view);
 };
 const screenView = (route) => screenRoute(route).view;
 const codingReturnTabs = new Set(["accounts", "mcp"]);
@@ -341,7 +349,7 @@ function parseOrigin(value, depth, page) {
 /**
  * `{ returnTo }` with the canonical origin path of a valid `returnTo`, else `{}`.
  * `page` is the page that honours it (its allowed origins): a view, "device" for a
- * device's live view, or "agent-settings".
+ * device's live view, or "agent-settings:<agent id>".
  */
 export function readReturnTo(search, page) {
   const origin = parseOrigin(

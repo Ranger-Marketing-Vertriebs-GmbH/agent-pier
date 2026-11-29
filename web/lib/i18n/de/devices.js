@@ -92,7 +92,8 @@ export const devicesCopy = {
     summary: (total, maxDevices, running, maxRunning) =>
       `${total} von ${maxDevices} Geräten, ${running} von ${maxRunning} laufen`,
     empty: "Noch keine Geräte. Lege eines mit „Neues Gerät“ an.",
-    emptyNotInstalled: "Installiere unten die Android-Komponenten, um Geräte anzulegen.",
+    emptyNotInstalled:
+      "Installiere die Android-Komponenten unter Geräte, um Geräte anzulegen.",
     emptyUnavailable: "Auf diesem Rechner können keine Android-Geräte laufen.",
     states: {
       stopped: "Gestoppt",
@@ -180,7 +181,7 @@ export const devicesCopy = {
     DEVICE_UNAVAILABLE:
       "Android-Geräte sind gerade nicht verfügbar. Prüfe die Installation unter Geräte.",
     DEVICE_IMAGE_MISSING:
-      "Das dafür nötige System-Image ist nicht installiert. Aktualisiere unten die Installation und versuche es dann erneut.",
+      "Das dafür nötige System-Image ist nicht installiert. Aktualisiere die Installation unter Geräte und versuche es dann erneut.",
     DEVICE_DISK_SPACE:
       "Für ein weiteres Gerät ist zu wenig Speicherplatz frei. Gib Speicherplatz frei oder lösche ein Gerät.",
     DEVICE_BUSY:
@@ -303,8 +304,6 @@ export const devicesCopy = {
   // im Dialog für eine neue Session.
   access: {
     title: "Android-Geräte",
-    // Der Menüeintrag und die Seite, auf der alles zu Android-Geräten liegt.
-    area: "Geräte",
     summary: "Wähle die Android-Geräte, die diese Session nutzen darf.",
     hint: "Die Session bedient ein zugewiesenes Gerät mit ihren Geräte-Tools: Sie startet und stoppt es, sieht und tippt auf seinen Bildschirm, installiert Apps und führt Befehle darauf aus. Ein Gerät erreicht das Netzwerk und die lokalen Dienste dieses Rechners; ein Gerät zuzuweisen ist deshalb ein Vertrauensschritt wie eine Shell zuzuweisen.",
     scope:

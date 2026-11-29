@@ -2,7 +2,6 @@ import React from "react";
 import SettingsShell from "../../components/SettingsShell.jsx";
 import useReturnTarget from "../../app/useReturnTarget.js";
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
-import { settingsHubCopy } from "../../lib/i18n/messages/settings.js";
 import { devicesRoute } from "./routes.js";
 
 /**
@@ -23,7 +22,7 @@ export default function DevicesFrame({
 }) {
   const returned = useReturnTarget(frame.route, frame.go, sessions);
   const back = returned ?? {
-    label: settingsHubCopy.backTo(copy.area),
+    label: copy.viewer.backToList,
     back: () => frame.go(devicesRoute()),
   };
   const leading = view || returned ? "back" : "menu";
