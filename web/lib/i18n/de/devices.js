@@ -414,10 +414,13 @@ export const devicesCopy = {
     DEVICE_BRIDGE_PHONE_UNIDENTIFIED:
       "Dieses Telefon meldet keine brauchbare Seriennummer, oder ein anderes Telefon am Computer meldet dieselbe. Es lässt sich deshalb nicht hinzufügen. Schließe nur eines dieser Telefone an oder nimm ein anderes.",
     DEVICE_BRIDGE_PHONE_ADDED: "Dieses Telefon ist schon als Gerät hinzugefügt.",
+    DEVICE_BRIDGE_SIMULATOR_ADDED: "Dieser Simulator ist schon als Gerät hinzugefügt.",
+    DEVICE_BRIDGE_SIMULATOR_NOT_FOUND:
+      "Der Mac führt diesen Simulator gerade nicht. Vielleicht wurde er dort gelöscht; lade die Liste neu und versuche es noch einmal.",
     DEVICE_BRIDGE_UNPAIRED:
       "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",
     DEVICE_NOT_SUPPORTED:
-      "Ein Telefon kann hier nicht erstellt, zurückgesetzt oder gelöscht werden. Entferne es, um es zu vergessen; das Telefon selbst bleibt, wie es ist.",
+      "Ein Telefon oder ein Simulator, den AgentPier nicht erstellt hat, kann hier nicht erstellt, zurückgesetzt oder gelöscht werden. Entferne es, um es zu vergessen; das Telefon oder der Simulator selbst bleibt, wie es ist.",
     DEVICE_LIMIT_TOTAL:
       "Das Limit der Geräte insgesamt ist erreicht. Lösche ein Gerät oder erhöhe das Limit.",
     DEVICE_LIMIT_RUNNING:

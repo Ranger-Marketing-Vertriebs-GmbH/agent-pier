@@ -38,15 +38,28 @@ export function deferred() {
  * false })` changes what the source knows without reporting it, as a source that
  * has not got round to it yet. `scrcpy` is what `scrcpyServer()` answers; without
  * it the source has no such method.
+ *
+ * With `kind: "simulator"` it stands for the iOS Simulators of a bridge: not
+ * counted but `managed` (the source creates, starts and stops them). A device is
+ * there only after `present(id, { online, reason, state })` said so, as a phone,
+ * and `state` ("running" or "stopped") says whether it is booted; `start` boots it
+ * while it is there, `stop` shuts it down. `create` answers what `created(record)`
+ * answers, by default the patch `{ bridge: { id, identity: "UDID-<n>" } }`.
+ * `refuse(record, intent, context)`, when set, is what `admit` runs (its throw
+ * refuses a create or a start); `admitted` lists `[intent, id, context]`.
+ * `managed` defaults to false for phones and true otherwise.
  */
 export function memoryDeviceSource({
   image = "android-36-google_apis-r7",
   counted = true,
   kind = "emulator",
+  managed = kind !== "phone",
   scrcpy = null,
   sdk = null,
 } = {}) {
-  const phones = kind === "phone";
+  const simulators = kind === "simulator";
+  const phones = kind === "phone" || simulators;
+  let udids = 0;
   // id -> { online, reason } of a phone.
   const presence = new Map();
   const absence = (record) => {
@@ -80,15 +93,28 @@ export function memoryDeviceSource({
     answer: null,
     unavailable: null,
     counted,
+    managed,
+    created: (record) =>
+      simulators
+        ? { bridge: { id: record.bridge.id, identity: `UDID-${++udids}` } }
+        : null,
+    refuse: null,
+    admitted: [],
     onExit: null,
     onPresence: null,
     availability: (record) =>
       source.unavailable ??
       sdk?.available() ??
-      (phones && record ? absence(record) : null),
+      (phones && record?.id ? absence(record) : null),
     async create(record) {
       log.push(["create", record.id, record.image]);
+      await source.gates.create?.(record);
       set(record.id, "stopped");
+      return source.created(record) ?? undefined;
+    },
+    admit(record, intent, context) {
+      source.admitted.push([intent, record.id ?? null, context]);
+      source.refuse?.(record, intent, context);
     },
     start(record, { signal } = {}) {
       log.push(["start", record.id]);
@@ -97,6 +123,7 @@ export function memoryDeviceSource({
           const reason = absence(record);
           if (reason) throw deviceError("DEVICE_UNAVAILABLE", { reason });
           await source.gates.start?.(record);
+          if (simulators) presence.get(record.id).state = "running";
           set(record.id, "running");
           return { serial: `memory-${record.id}` };
         }
@@ -129,6 +156,8 @@ export function memoryDeviceSource({
       set(record.id, "stopping");
       await source.gates.stop?.(record);
       set(record.id, "stopped");
+      if (simulators && presence.has(record.id))
+        presence.get(record.id).state = "stopped";
     },
     async reset(record) {
       await source.stop(record);
@@ -168,11 +197,16 @@ export function memoryDeviceSource({
         [...states].map(([id, state]) => state !== "stopped" && source.stop({ id })),
       );
     },
-    present(id, { online, reason = null }, { tell = true } = {}) {
+    present(id, { online, reason = null, state }, { tell = true } = {}) {
       log.push(["present", id, online, reason]);
-      presence.set(id, { online, reason: online ? null : reason });
-      set(id, online ? "running" : "stopped");
-      if (tell) source.onPresence?.(id, { online, reason: online ? null : reason });
+      const told = {
+        online,
+        reason: online ? null : reason,
+        ...(state && { state }),
+      };
+      presence.set(id, { ...told });
+      set(id, online && (state ?? "running") === "running" ? "running" : "stopped");
+      if (tell) source.onPresence?.(id, told);
     },
     exit(id, result = { code: 1, signal: null }) {
       set(id, "stopped");

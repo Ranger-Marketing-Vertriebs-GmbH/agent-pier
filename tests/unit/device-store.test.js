@@ -488,15 +488,153 @@ test("freeName gives a phone's model as a name no device has", (t) => {
   assert.equal(store.freeName(long), `${"x".repeat(38)} 2`);
 });
 
-// A record of a kind a later version adds (the iOS Simulator): well formed, but of a
-// source this version does not know. It is kept in the file and nowhere else.
+// An iOS Simulator of a paired Mac (device bridge stage 2): found there and added
+// for use only, or created by AgentPier (its udid comes from the bridge after the
+// record exists).
 const simulator = {
+  name: "iPhone 17",
+  creator: owner,
+  bridgeId: "b-000000000001",
+  udid: "6C7A5E1B-0F1D-4C55-9C1B-3E0E4D2B1A11",
+  model: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+  runtime: "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+  owned: false,
+};
+
+test("addSimulator keeps a found simulator with owned false and refuses a second one for the same bridge and udid", (t) => {
+  const { dataDir, read } = fixture(t);
+  const store = new DeviceStore({ dataDir, now: () => 1900 });
+  const record = store.addSimulator(simulator);
+  assert.deepEqual(record, {
+    id: record.id,
+    name: "iPhone 17",
+    source: "simulator",
+    kind: "simulator",
+    platform: "ios",
+    bridge: { id: "b-000000000001", identity: simulator.udid },
+    owned: false,
+    model: simulator.model,
+    runtime: simulator.runtime,
+    creator: owner,
+    image: null,
+    provisioned: true,
+    createdAt: 1900,
+    lastUsedAt: null,
+    resetAt: null,
+  });
+  assert.deepEqual(read().devices, [record]);
+  assert.deepEqual(store.simulatorOf("b-000000000001", simulator.udid), record);
+  assert.equal(store.simulatorOf("b-000000000002", simulator.udid), null);
+  assert.throws(() => store.addSimulator({ ...simulator, name: "Another name" }), {
+    code: "DEVICE_BRIDGE_SIMULATOR_ADDED",
+    status: 409,
+  });
+  // The same udid at another Mac is another record.
+  store.addSimulator({ ...simulator, name: "At work", bridgeId: "b-000000000002" });
+  assert.throws(
+    () => store.addSimulator({ ...simulator, name: "iphone 17", udid: "X" }),
+    {
+      code: "DEVICE_NAME_TAKEN",
+    },
+  );
+  for (const wrong of [
+    { bridgeId: "b-1" },
+    { udid: "" },
+    { udid: "x".repeat(101) },
+    { owned: "yes" },
+    { creator: { kind: "stranger" } },
+  ])
+    assert.throws(
+      () => store.addSimulator({ ...simulator, name: "Wrong", ...wrong }),
+      TypeError,
+      JSON.stringify(wrong),
+    );
+});
+
+test("a simulator AgentPier creates gets its udid by a patch and survives a reload", (t) => {
+  const { dataDir } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  const agent = { kind: "agent", id: "a1", name: "Tester" };
+  const record = store.addSimulator({
+    ...simulator,
+    creator: agent,
+    udid: null,
+    owned: true,
+  });
+  assert.deepEqual(record.bridge, { id: "b-000000000001", identity: null });
+  assert.equal(record.owned, true);
+  assert.deepEqual(record.creator, agent);
+  // Two created simulators may wait for their udid at once.
+  store.addSimulator({ ...simulator, name: "Second", udid: null, owned: true });
+  const patched = store.patch(record.id, {
+    bridge: { id: "b-000000000001", identity: "UDID-1" },
+  });
+  assert.equal(patched.bridge.identity, "UDID-1");
+  assert.deepEqual(store.simulatorOf("b-000000000001", "UDID-1"), patched);
+  // The bridge of a record never changes, and its udid is a udid.
+  for (const bridge of [
+    { id: "b-000000000002", identity: "UDID-1" },
+    { id: "b-000000000001", identity: "" },
+    null,
+  ])
+    assert.throws(() => store.patch(record.id, { bridge }), TypeError);
+  const emulator = store.add({ name: "Emulator", creator: owner, image });
+  assert.throws(
+    () => store.patch(emulator.id, { bridge: { id: "b-000000000001", identity: "x" } }),
+    TypeError,
+  );
+  const logged = [];
+  const again = new DeviceStore({ dataDir, log: (line) => logged.push(line) });
+  assert.equal(again.damaged, false);
+  assert.deepEqual(logged, []);
+  assert.deepEqual(again.get(record.id), patched);
+});
+
+test("records of a simulator that are none count as damaged", (t) => {
+  const { dataDir, file } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  const record = store.addSimulator(simulator);
+  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+  const broken = [
+    { ...record, id: "d-000000000001", name: "No kind", kind: undefined },
+    { ...record, id: "d-000000000002", name: "No owned", owned: undefined },
+    { ...record, id: "d-000000000003", name: "No bridge", bridge: null },
+    {
+      ...record,
+      id: "d-000000000004",
+      name: "Bad udid",
+      bridge: { id: "b-000000000001", identity: "" },
+    },
+  ];
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...stored, devices: [...stored.devices, ...broken] }),
+  );
+  const again = new DeviceStore({ dataDir, log: () => {} });
+  assert.deepEqual(again.list(), [record]);
+});
+
+test("onBridge lists a bridge's phones and simulators, phonesOf its phones only", (t) => {
+  const { dataDir } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  store.add({ name: "Emulator", creator: owner, image });
+  const pixel = store.addPhone(phone);
+  const iphone = store.addSimulator(simulator);
+  store.addSimulator({ ...simulator, name: "Elsewhere", bridgeId: "b-000000000002" });
+  assert.deepEqual(store.onBridge("b-000000000001"), [pixel, iphone]);
+  assert.deepEqual(store.phonesOf("b-000000000001"), [pixel]);
+  assert.equal(store.phoneOf("b-000000000001", simulator.udid), null);
+});
+
+// A record of a kind a later version adds (a watch, say): well formed, but of a
+// source this version does not know. It is kept in the file and nowhere else.
+const laterKind = {
   id: "d-00000000005e",
-  name: "iPhone 16",
-  source: "simulator",
-  kind: "simulator",
-  platform: "ios",
-  simulator: { udid: "8C1F3D2A-0000-4000-8000-000000000001", runtime: "iOS-18-2" },
+  name: "Apple Watch",
+  source: "watch",
+  kind: "watch",
+  platform: "watchos",
+  watch: { udid: "8C1F3D2A-0000-4000-8000-000000000001", runtime: "watchOS-11-2" },
   creator: { kind: "session", id: "s1", name: "Fix login" },
   image: null,
   provisioned: true,
@@ -505,9 +643,9 @@ const simulator = {
   resetAt: null,
   later: { nested: [1, "two", { three: null }] },
 };
-const keptRecord = (read) => read().devices.find((device) => device.id === simulator.id);
+const keptRecord = (read) => read().devices.find((device) => device.id === laterKind.id);
 
-// The file of an emulator, a phone and a simulator, as a later version wrote it.
+// The file of an emulator, a phone and a watch, as a later version wrote it.
 function laterFile(t) {
   const files = fixture(t);
   const store = new DeviceStore({ dataDir: files.dataDir, now: () => 1700 });
@@ -515,7 +653,7 @@ function laterFile(t) {
   const added = store.addPhone(phone);
   fs.writeFileSync(
     files.file,
-    JSON.stringify({ version: 1, devices: [emulator, simulator, added] }),
+    JSON.stringify({ version: 1, devices: [emulator, laterKind, added] }),
   );
   return { ...files, emulator, phone: added };
 }
@@ -527,26 +665,26 @@ test("a record of a source this version does not know is kept in the file, uncha
   assert.equal(store.damaged, false);
   assert.deepEqual(asides(file), []);
   assert.deepEqual(store.list(), [emulator, added]);
-  assert.throws(() => store.get(simulator.id), { code: "DEVICE_NOT_FOUND" });
-  assert.throws(() => store.patch(simulator.id, { name: "x" }), {
+  assert.throws(() => store.get(laterKind.id), { code: "DEVICE_NOT_FOUND" });
+  assert.throws(() => store.patch(laterKind.id, { name: "x" }), {
     code: "DEVICE_NOT_FOUND",
   });
-  assert.throws(() => store.remove(simulator.id), { code: "DEVICE_NOT_FOUND" });
+  assert.throws(() => store.remove(laterKind.id), { code: "DEVICE_NOT_FOUND" });
   // One line with the count, never the record.
   assert.equal(logged.length, 1);
   assert.match(logged[0], /\b1 record/);
-  assert.doesNotMatch(logged[0], /iPhone|simulator|d-00000000005e|8C1F3D2A/);
+  assert.doesNotMatch(logged[0], /Watch|watch|d-00000000005e|8C1F3D2A/);
   // Every rewrite keeps it, byte-equal as JSON.
-  const before = JSON.stringify(simulator);
+  const before = JSON.stringify(laterKind);
   store.patch(emulator.id, { name: "Renamed", lastUsedAt: 1900 });
   assert.equal(JSON.stringify(keptRecord(read)), before);
   const other = store.add({ name: "Second", creator: owner, image });
-  assert.notEqual(other.id, simulator.id);
+  assert.notEqual(other.id, laterKind.id);
   store.remove(added.id);
   assert.equal(JSON.stringify(keptRecord(read)), before);
   assert.deepEqual(
     read().devices.map((device) => device.id),
-    [emulator.id, other.id, simulator.id],
+    [emulator.id, other.id, laterKind.id],
   );
   // And so does the next process.
   const again = new DeviceStore({ dataDir, log: () => {} });
@@ -565,10 +703,10 @@ test("records that are none still damage the file; one of an unknown source surv
   const stored = read();
   const broken = [
     // No source, no name, no creator, a bad id: none of them is well formed.
-    { ...simulator, id: "d-000000000061", source: undefined },
-    { ...simulator, id: "d-000000000062", name: "" },
-    { ...simulator, id: "d-000000000063", creator: null },
-    { ...simulator, id: "../../etc" },
+    { ...laterKind, id: "d-000000000061", source: undefined },
+    { ...laterKind, id: "d-000000000062", name: "" },
+    { ...laterKind, id: "d-000000000063", creator: null },
+    { ...laterKind, id: "../../etc" },
     // A known source still needs its own fields.
     { ...emulator, id: "d-000000000064", name: "No image", image: null },
   ];
@@ -580,36 +718,36 @@ test("records that are none still damage the file; one of an unknown source surv
   const store = new DeviceStore({ dataDir, now: () => 5000, log: (l) => logged.push(l) });
   assert.deepEqual(asides(file), ["devices.json.damaged-5000"]);
   assert.equal(store.list().length, 2);
-  assert.equal(JSON.stringify(keptRecord(read)), JSON.stringify(simulator));
+  assert.equal(JSON.stringify(keptRecord(read)), JSON.stringify(laterKind));
   assert.equal(read().devices.length, 3);
   assert.equal(logged.length, 2);
   // A device folder of the kept record's id is not recovered as a second record.
-  fs.writeFileSync(file, JSON.stringify({ version: 1, devices: [simulator, "text"] }));
-  avd(dataDir, simulator.id);
+  fs.writeFileSync(file, JSON.stringify({ version: 1, devices: [laterKind, "text"] }));
+  avd(dataDir, laterKind.id);
   const later = new DeviceStore({ dataDir, now: () => 6000, log: () => {} });
   assert.deepEqual(later.list(), []);
-  assert.deepEqual(read().devices, [simulator]);
+  assert.deepEqual(read().devices, [laterKind]);
 });
 
 test("the device service leaves a record of an unknown source alone", async (t) => {
   const { dataDir, read, emulator, phone: added } = laterFile(t);
-  const before = JSON.stringify(simulator);
+  const before = JSON.stringify(laterKind);
   const { service, source, phones, clock } = serviceFixture(t, { dataDir });
   const ids = (devices) => devices.map((device) => device.id);
   await service.start();
   assert.deepEqual(ids(service.view().devices), [emulator.id, added.id]);
   assert.deepEqual(service.view().counts, { total: 1, running: 0, phones: 1 });
   assert.deepEqual(service.imagesInUse(), [image]);
-  assert.throws(() => service.device(simulator.id), { code: "DEVICE_NOT_FOUND" });
-  assert.throws(() => service.permission({ kind: "session", id: "s1" }, simulator.id), {
+  assert.throws(() => service.device(laterKind.id), { code: "DEVICE_NOT_FOUND" });
+  assert.throws(() => service.permission({ kind: "session", id: "s1" }, laterKind.id), {
     code: "DEVICE_NOT_FOUND",
   });
   // Its creator sees nothing of it, and a grant of it resolves to nothing.
-  service.registerGrants("agent", () => [{ deviceId: simulator.id, manage: true }]);
+  service.registerGrants("agent", () => [{ deviceId: laterKind.id, manage: true }]);
   assert.deepEqual(service.devicesFor({ kind: "session", id: "s1" }), []);
   assert.deepEqual(service.devicesFor({ kind: "agent", id: "a1" }), []);
-  assert.equal(service.isPhone(simulator.id), false);
-  await assert.rejects(service.startDevice(simulator.id, { caller: owner }), {
+  assert.equal(service.isPhone(laterKind.id), false);
+  await assert.rejects(service.startDevice(laterKind.id, { caller: owner }), {
     code: "DEVICE_NOT_FOUND",
   });
   // The sweep and removing every device pass it by.
@@ -624,7 +762,7 @@ test("the device service leaves a record of an unknown source alone", async (t) 
   );
   for (const log of [source.log, phones.log])
     assert.equal(
-      log.some((entry) => entry.flat(2).includes(simulator.id)),
+      log.some((entry) => entry.flat(2).includes(laterKind.id)),
       false,
     );
   assert.equal(JSON.stringify(keptRecord(read)), before);

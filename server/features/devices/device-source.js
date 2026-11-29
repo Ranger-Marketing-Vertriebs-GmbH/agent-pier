@@ -50,12 +50,19 @@
  * `source.onExit = (id, { code, signal }) => {}`. An exit that answers a `start`
  * (rejected with DEVICE_EXITED) or a `stop` is not reported there.
  *
- * A source whose devices are not counted (phones) does not boot them: a device is
+ * A source whose devices are not managed (phones) does not boot them: a device is
  * there or not, and the source reports each change through `source.onPresence =
- * (id, { online, reason }) => {}`. Such a device runs while it is there and is
+ * (id, { online, reason, state? }) => {}`. Such a device runs while it is there and is
  * stopped otherwise; `availability(record)` then answers `reason`, `start` resolves
  * at once while it is there, and `stop` is never asked. Its records are added and
  * forgotten by the owner, never created, reset or removed through the source.
+ *
+ * A managed source whose devices are not counted (the simulators of a Mac) reports
+ * presence too, with `state` ("running" or "stopped": booted or not, whoever did
+ * it), and starts and stops its devices on request. Its devices take no host slot
+ * and count toward no host limit (`admit` has the source's own). A device that
+ * shuts down outside AgentPier ends the call that runs on it with
+ * DEVICE_NOT_RUNNING.
  *
  * Refusals are errors with a stable `code` and an HTTP `status` (409):
  * DEVICE_UNAVAILABLE (with `reason`: a host code, DEVICES_NOT_INSTALLED,
@@ -89,10 +96,14 @@ export function deviceError(code, extra = {}) {
   return Object.assign(Error(code), { code, status: 409, ...extra });
 }
 
-/** Throws unless `source` has every method and `counted` of the contract. Returns it. */
+/**
+ * Throws unless `source` has every method, `counted` and `managed` of the
+ * contract. Returns it.
+ */
 export function assertSource(source) {
   const missing = SOURCE_METHODS.filter((name) => typeof source?.[name] !== "function");
   if (typeof source?.counted !== "boolean") missing.push("counted");
+  if (typeof source?.managed !== "boolean") missing.push("managed");
   if (missing.length)
     throw TypeError(`A device source lacks: ${missing.join(", ") || "everything"}.`);
   return source;

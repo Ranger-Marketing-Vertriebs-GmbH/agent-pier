@@ -6,7 +6,10 @@ import path from "node:path";
 import { manualTimers } from "../helpers/manual-timers.js";
 import { memoryDeviceSource } from "../helpers/memory-device-source.js";
 import { DeviceService } from "../../server/features/devices/device-service.js";
-import { assertSource } from "../../server/features/devices/device-source.js";
+import {
+  assertSource,
+  deviceError,
+} from "../../server/features/devices/device-source.js";
 import { writeDeviceSettings } from "../../server/features/devices/device-settings.js";
 
 // The device service over two sources: AgentPier's emulators, which count toward
@@ -36,11 +39,12 @@ function fixture(t, { settings, grants = [] } = {}) {
   };
   const emulators = memoryDeviceSource({ image, sdk });
   const phones = memoryDeviceSource({ image, counted: false, kind: "phone" });
+  const simulators = memoryDeviceSource({ counted: false, kind: "simulator" });
   const audited = [];
   const service = new DeviceService({
     dataDir,
     sdk,
-    sources: { emulator: emulators, bridge: phones },
+    sources: { emulator: emulators, bridge: phones, simulator: simulators },
     now: clock.now,
     timers: clock.timers,
     audit: (entry) => audited.push(entry),
@@ -65,7 +69,38 @@ function fixture(t, { settings, grants = [] } = {}) {
   };
   const emulator = (name) =>
     service.create({ name, creator: { kind: "owner", name: "" } });
-  return { dataDir, clock, emulators, phones, sdk, service, audited, phone, emulator };
+  // An iOS Simulator of a Mac: found there (`owned: false`) or created by
+  // AgentPier, there and booted (`state`) or not.
+  const simulator = ({
+    owned = false,
+    online = true,
+    state = "running",
+    bridge,
+  } = {}) => {
+    number++;
+    const record = service.store.addSimulator({
+      name: `iPhone ${number}`,
+      creator: { kind: "owner" },
+      bridgeId: bridge ?? "b-000000000001",
+      udid: `UDID-${number}`,
+      owned,
+    });
+    if (online) simulators.present(record.id, { online: true, state });
+    return record;
+  };
+  return {
+    dataDir,
+    clock,
+    emulators,
+    phones,
+    simulators,
+    sdk,
+    service,
+    audited,
+    phone,
+    emulator,
+    simulator,
+  };
 }
 
 test("a phone does not take a running slot", async (t) => {
@@ -285,11 +320,14 @@ test("a phone's view says what it is and where", async (t) => {
   });
 });
 
-test("a source says whether its devices count", () => {
+test("a source says whether its devices count and whether it manages them", () => {
   const source = memoryDeviceSource();
   assert.equal(assertSource(source), source);
   delete source.counted;
   assert.throws(() => assertSource(source), /lacks: counted/);
+  const other = memoryDeviceSource();
+  delete other.managed;
+  assert.throws(() => assertSource(other), /lacks: managed/);
 });
 
 test("reset of a phone refuses with DEVICE_NOT_SUPPORTED, even for the owner", async (t) => {
@@ -520,4 +558,223 @@ test("a caller reaches a device while the SDK can run one or it may use a phone"
   grants.push({ kind: "session", id: "s1", deviceId: pixel.id, manage: false });
   // Whether the phone is there is the call's question, not the gate's.
   assert.equal(service.reachable(session), null);
+});
+
+test("source.admit refuses a start with DEVICE_LIMIT_RUNNING and the start does not reach the source", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ owned: true, state: "stopped" });
+  assert.equal(service.device(iphone.id).state, "stopped");
+  simulators.refuse = (record, intent) => {
+    if (intent === "start")
+      throw deviceError("DEVICE_LIMIT_RUNNING", { place: record.bridge.id });
+  };
+  await assert.rejects(service.startDevice(iphone.id, { caller: owner }), {
+    code: "DEVICE_LIMIT_RUNNING",
+    place: "b-000000000001",
+  });
+  assert.deepEqual(simulators.calls("start"), []);
+  assert.deepEqual(
+    [service.device(iphone.id).state, service.device(iphone.id).failure],
+    ["stopped", null],
+  );
+  // Admitted, it boots, and takes no host slot.
+  simulators.refuse = null;
+  await service.startDevice(iphone.id, { caller: owner });
+  assert.deepEqual(simulators.calls("start"), [iphone.id]);
+  assert.equal(service.device(iphone.id).state, "running");
+  assert.deepEqual(service.running(), []);
+  const [intent, id, context] = simulators.admitted.at(-1);
+  assert.deepEqual([intent, id], ["start", iphone.id]);
+  assert.deepEqual(
+    context.devices.map(({ record, state }) => [record.id, state]),
+    [[iphone.id, "stopped"]],
+  );
+});
+
+test("two starts are admitted one after the other, each seeing the other's boot", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const first = simulator({ owned: true, state: "stopped" });
+  const second = simulator({ owned: true, state: "stopped" });
+  simulators.refuse = (_record, intent, { devices }) => {
+    const live = devices.filter(({ state }) => ["starting", "running"].includes(state));
+    if (intent === "start" && live.length >= 1) throw deviceError("DEVICE_LIMIT_RUNNING");
+  };
+  let release;
+  simulators.gates.start = () => new Promise((resolve) => (release = resolve));
+  const booting = service.startDevice(first.id, { caller: owner });
+  const refused = service.startDevice(second.id, { caller: owner });
+  await assert.rejects(refused, { code: "DEVICE_LIMIT_RUNNING" });
+  release();
+  await booting;
+  assert.deepEqual(simulators.calls("start"), [first.id]);
+});
+
+test("a simulator that fails to boot while it is there is failed, and stopped when it is gone", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ owned: true, state: "stopped" });
+  simulators.gates.start = async () => {
+    throw deviceError("DEVICE_BOOT_TIMEOUT");
+  };
+  await assert.rejects(service.startDevice(iphone.id, { caller: owner }), {
+    code: "DEVICE_BOOT_TIMEOUT",
+  });
+  assert.equal(service.device(iphone.id).state, "failed");
+  assert.equal(service.device(iphone.id).failure.code, "DEVICE_BOOT_TIMEOUT");
+  simulators.present(
+    iphone.id,
+    { online: false, reason: "DEVICE_SIMULATOR_MISSING" },
+    { tell: false },
+  );
+  await assert.rejects(service.startDevice(iphone.id, { caller: owner }), {
+    code: "DEVICE_UNAVAILABLE",
+    reason: "DEVICE_SIMULATOR_MISSING",
+  });
+});
+
+test("stopDevice shuts a simulator down, found or owned", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const found = simulator();
+  await service.adb(found.id, ["noop"], { caller: owner });
+  await service.stopDevice(found.id, { caller: owner });
+  assert.deepEqual(simulators.calls("stop"), [found.id]);
+  assert.equal(service.device(found.id).state, "stopped");
+});
+
+test("the idle sweep stops an owned simulator and never a found one", async (t) => {
+  const { clock, service, simulators, simulator } = fixture(t);
+  const owned = simulator({ owned: true, state: "stopped" });
+  const found = simulator({ state: "stopped" });
+  await service.startDevice(owned.id, { caller: owner });
+  await service.startDevice(found.id, { caller: owner });
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.equal(service.device(owned.id).state, "stopped");
+  assert.equal(service.device(found.id).state, "running");
+  assert.deepEqual(simulators.calls("stop"), [owned.id]);
+});
+
+test("presence with state stopped keeps an online simulator stopped, and with state running makes it running", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ state: "stopped" });
+  assert.deepEqual(
+    [service.device(iphone.id).state, service.device(iphone.id).presence],
+    ["stopped", { online: true, reason: null }],
+  );
+  simulators.present(iphone.id, { online: true, state: "running" });
+  assert.equal(service.device(iphone.id).state, "running");
+  simulators.present(iphone.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  assert.equal(service.device(iphone.id).state, "stopped");
+  // Without a state, presence alone is what it was for a phone: there is running.
+  simulators.present(iphone.id, { online: true });
+  assert.equal(service.device(iphone.id).state, "running");
+});
+
+test("a call that runs when the simulator is shut down outside AgentPier ends with DEVICE_NOT_RUNNING", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const iphone = simulator();
+  simulators.gates.exec = hanging;
+  const running = service.adb(iphone.id, ["sleep"], { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  simulators.present(iphone.id, { online: true, state: "stopped" });
+  await assert.rejects(running, { code: "DEVICE_NOT_RUNNING" });
+  assert.equal(service.device(iphone.id).state, "stopped");
+});
+
+test("presence during a boot of AgentPier's own does not undo it", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ owned: true, state: "stopped" });
+  let release;
+  simulators.gates.start = () => new Promise((resolve) => (release = resolve));
+  const booting = service.startDevice(iphone.id, { caller: owner });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(service.device(iphone.id).state, "starting");
+  // The bridge's poll still sees it shut down.
+  simulators.present(iphone.id, { online: true, state: "stopped" }, { tell: false });
+  simulators.onPresence(iphone.id, { online: true, reason: null, state: "stopped" });
+  assert.equal(service.device(iphone.id).state, "starting");
+  release();
+  await booting;
+  assert.equal(service.device(iphone.id).state, "running");
+});
+
+test("a grant with manage true on a found simulator gives manage false, on an owned one manage true", async (t) => {
+  const grants = [];
+  const { service, simulators, simulator } = fixture(t, { grants });
+  const found = simulator();
+  const owned = simulator({ owned: true });
+  const agent = { kind: "agent", id: "a1" };
+  for (const device of [found, owned])
+    grants.push({ kind: "agent", id: "a1", deviceId: device.id, manage: true });
+  assert.deepEqual(service.permission(agent, found.id), { use: true, manage: false });
+  assert.deepEqual(service.permission(agent, owned.id), { use: true, manage: true });
+  assert.equal(service.manageable(found.id), false);
+  assert.equal(service.manageable(owned.id), true);
+  assert.equal(service.platformOf(found.id), "ios");
+  // Nobody resets or deletes a found simulator; only the owner forgets it.
+  await assert.rejects(service.reset(found.id, { caller: agent }), {
+    code: "DEVICE_NOT_SUPPORTED",
+    action: "reset",
+  });
+  await assert.rejects(service.reset(found.id, { caller: owner }), {
+    code: "DEVICE_NOT_SUPPORTED",
+  });
+  await assert.rejects(service.remove(found.id, { caller: agent }), {
+    code: "DEVICE_NOT_SUPPORTED",
+    action: "delete",
+  });
+  await service.remove(found.id, { caller: owner });
+  assert.throws(() => service.device(found.id), { code: "DEVICE_NOT_FOUND" });
+  assert.deepEqual(simulators.calls("remove"), []);
+  assert.deepEqual(simulators.calls("reset"), []);
+  // An owned one is erased and deleted through its source.
+  await service.reset(owned.id, { caller: agent });
+  assert.deepEqual(simulators.calls("reset"), [owned.id]);
+  await service.remove(owned.id, { caller: agent });
+  assert.deepEqual(simulators.calls("remove"), [owned.id]);
+});
+
+test("manageable and platformOf read the record", async (t) => {
+  const { service, phone, emulator } = fixture(t);
+  const pixel = phone();
+  const made = await emulator("Made");
+  assert.equal(service.manageable(pixel.id), false);
+  assert.equal(service.manageable(made.id), true);
+  // A device that is not there is no reason to keep a grant from managing it.
+  assert.equal(service.manageable("d-000000000000"), true);
+  assert.equal(service.platformOf(made.id), "android");
+  assert.equal(service.platformOf(pixel.id), "android");
+  assert.throws(() => service.platformOf("d-000000000000"), { code: "DEVICE_NOT_FOUND" });
+});
+
+test("forgetBridge and bridgeActivity cover a bridge's simulators", async (t) => {
+  const { service, simulators, phone, simulator } = fixture(t);
+  const pixel = phone();
+  const iphone = simulator({ owned: true });
+  const elsewhere = simulator({ bridge: "b-000000000002" });
+  assert.deepEqual(
+    service
+      .bridgeActivity("b-000000000001")
+      .map(({ id }) => id)
+      .sort(),
+    [pixel.id, iphone.id].sort(),
+  );
+  assert.deepEqual(
+    service.forgetBridge("b-000000000001").sort(),
+    [pixel.id, iphone.id].sort(),
+  );
+  // Nothing reaches the Mac: what AgentPier created there stays.
+  assert.deepEqual(simulators.calls("remove"), []);
+  assert.deepEqual(
+    service.store.list().map(({ id }) => id),
+    [elsewhere.id],
+  );
+});
+
+test("a simulator makes the tools reachable as a phone does", async (t) => {
+  const { service, sdk, simulator } = fixture(t);
+  sdk.reason = "DEVICES_NOT_INSTALLED";
+  assert.equal(service.reachable(), "DEVICES_NOT_INSTALLED");
+  simulator({ online: false });
+  assert.equal(service.reachable(), null);
+  assert.equal(service.reachable(session), "DEVICES_NOT_INSTALLED");
 });

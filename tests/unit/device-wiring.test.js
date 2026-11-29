@@ -315,3 +315,28 @@ test("a bridge waits for its update while a phone of it is watched, and hears of
   services.devices.watch(phone.id);
   assert.equal(bridges.idleAt("b-000000000002"), -Infinity);
 });
+
+test("a grant may manage neither a phone nor a found simulator, but an owned simulator", async (t) => {
+  const { start } = await fixture(t);
+  const { services } = start();
+  const store = services.devices.store;
+  const bridgeId = "b-000000000001";
+  const phone = store.addPhone({ name: "Pixel", bridgeId, identity: "SERIAL1" });
+  const simulator = (name, owned) =>
+    store.addSimulator({
+      name,
+      creator: owner,
+      bridgeId,
+      udid: `UDID-${name}`,
+      owned,
+    });
+  const found = simulator("Found", false);
+  const owned = simulator("Owned", true);
+  for (const grants of [services.sessionDeviceGrants, services.agentDeviceGrants])
+    assert.deepEqual(
+      [phone, found, owned, { id: "d-000000000000" }].map(({ id }) =>
+        grants.manageable(id),
+      ),
+      [false, false, true, true],
+    );
+});
