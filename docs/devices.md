@@ -1074,6 +1074,12 @@ instead.
   behind a confirmation (`update --force` on the computer).
 - **`agentpier-device-bridge status`** says whether the bridge is paired and
   connected and whether its autostart is on; `version` names the build.
+- **Apps on a Mac's iOS Simulators.** An app on a simulator runs as your user on
+  that Mac, so the bridge installs apps and launches apps other than the system
+  ones only when you allowed it on that Mac: `agentpier-device-bridge ios apps on`
+  (or `--allow-simulator-apps` when pairing; `ios apps off` takes it back). Until
+  then it refuses them, and opens only `http` and `https` links. A running bridge
+  follows the setting at once.
 
 ### Add a phone
 

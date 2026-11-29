@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkIos } from "../../server/features/device-bridges/client/ios/ios-channels.js";
+import { CreatedSimulators } from "../../server/features/device-bridges/client/ios/created.js";
 import {
   checkPredicate,
   openInContainer,
@@ -24,6 +25,9 @@ const known = {
 const context = {
   simulator: async (udid) => known[udid] ?? null,
   owned: (udid) => udid === OWN,
+  appsAllowed: () => true,
+  appType: async (_udid, bundleId) =>
+    bundleId.startsWith("com.apple.") ? "system" : "user",
 };
 const refusedWith = (code) => (error) => error?.code === code;
 
@@ -300,4 +304,51 @@ test("a FIFO in the container is refused at once, for reading and writing", (t) 
     "DEVICE_FILE_NOT_FOUND,DEVICE_PATH_OUTSIDE",
     child.stderr,
   );
+});
+
+test("without the owner's consent on the Mac, installs and launches of non-system apps are refused", async () => {
+  const off = { ...context, appsAllowed: () => false };
+  await assert.rejects(
+    checkIos("ios.install", { udid: FOUND, blob: "a".repeat(64) }, off),
+    refusedWith("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
+  );
+  await assert.rejects(
+    checkIos("ios.launch", { udid: FOUND, bundleId: "com.example.App" }, off),
+    refusedWith("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
+  );
+  // A system app (Safari, Settings) still launches.
+  assert.equal(
+    (
+      await checkIos(
+        "ios.launch",
+        { udid: FOUND, bundleId: "com.apple.mobilesafari" },
+        off,
+      )
+    ).bundleId,
+    "com.apple.mobilesafari",
+  );
+  // A custom scheme would open an installed app: only http and https then.
+  await assert.rejects(
+    checkIos("ios.openurl", { udid: FOUND, url: "myapp://open" }, off),
+    refusedWith("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
+  );
+  assert.equal(
+    (await checkIos("ios.openurl", { udid: FOUND, url: "https://example.com" }, off)).url,
+    "https://example.com",
+  );
+});
+
+test("the created list is the bridge's own record: a change to the file while it runs counts for nothing", (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ios-created-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "ios", "created.json");
+  const created = new CreatedSimulators(file);
+  created.add(OWN);
+  // Another program of the owner's user (a simulator app) adds the owner's own.
+  fs.writeFileSync(file, JSON.stringify({ udids: [OWN, FOUND] }));
+  assert.equal(created.has(FOUND), false);
+  created.remove(OWN);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).udids, []);
+  assert.equal((fs.statSync(file).mode & 0o777).toString(8), "600");
+  assert.equal((fs.statSync(path.dirname(file)).mode & 0o777).toString(8), "700");
 });
