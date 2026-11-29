@@ -1,10 +1,32 @@
+# Excerpt of `adb shell dumpsys window` on a Pixel 9 Pro XL, Android 16,
+# unlocked (secure keyguard), 2026-11-29: the keyguard, occlusion, dream and
+# power lines only; everything else was left out.
 WINDOW MANAGER POLICY STATE (dumpsys window policy)
     mKeyguardOccluded=false mKeyguardOccludedChanged=false mPendingKeyguardOccluded=false
+    mAllowLockscreenWhenOnDisplays=false mLockScreenTimeout=30000 mLockScreenTimerActive=false
     KeyguardServiceDelegate
       showing=false
+      inputRestricted=false
       occluded=false
+      secure=true
+      dreaming=false
+      systemIsReady=true
       deviceHasKeyguard=true
+      enabled=true
+      offReason=OFF_BECAUSE_OF_TIMEOUT
+      currentUser=-10000
+      bootCompleted=true
+      screenState=SCREEN_STATE_ON
+      interactiveState=INTERACTIVE_STATE_AWAKE
       KeyguardStateMonitor
         mIsShowing=false
+        mSimSecure=false
+        mInputRestricted=false
+        mTrusted=false
+        mCurrentUserId=0
+
+  DisplayPolicy
+    mAwake=true mScreenOnEarly=true mScreenOnFully=true
+    mKeyguardDrawComplete=true mWindowManagerDrawComplete=true
     mShowingDream=false mDreamingLockscreen=false
     isKeyguardShowing=false

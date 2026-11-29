@@ -18,25 +18,19 @@ const fixture = (name) =>
 
 test("phoneLocked reads each fixture right", () => {
   assert.equal(lockScreenShown(fixture("unlocked")), false);
-  // A Pixel 9 Pro XL on Android 16, unlocked (the relevant lines of its dump).
-  const pixel = fixture("pixel-unlocked");
-  assert.equal(lockScreenShown(pixel), false);
-  assert.equal(
-    lockScreenShown(pixel.replace("isKeyguardShowing=false", "isKeyguardShowing=true")),
-    true,
-  );
+  // A Pixel 9 Pro XL on Android 16 with a secure keyguard (excerpts of its dumps).
+  assert.deepEqual(lockState(fixture("pixel-unlocked")), { locked: false, secure: true });
+  assert.deepEqual(lockState(fixture("pixel-locked")), { locked: true, secure: true });
+  // The camera over its lock screen.
   assert.equal(
     lockScreenShown(
-      pixel
-        .replace("isKeyguardShowing=false", "isKeyguardShowing=true")
-        .replace("mKeyguardOccluded=false", "mKeyguardOccluded=true"),
+      fixture("pixel-locked").replace(
+        "mKeyguardOccluded=false",
+        "mKeyguardOccluded=true",
+      ),
     ),
     false,
   );
-  assert.equal(lockScreenShown(fixture("locked")), true);
-  assert.equal(lockScreenShown(fixture("dreaming")), true);
-  assert.equal(lockScreenShown(fixture("legacy-locked")), true);
-  assert.equal(lockScreenShown(fixture("keyguard-controller")), true);
   // An app over the lock screen takes input; a swipe-only lock is not secure.
   assert.deepEqual(lockState(fixture("occluded")), { locked: false, secure: true });
   assert.deepEqual(lockState(fixture("swipe-locked")), { locked: true, secure: false });

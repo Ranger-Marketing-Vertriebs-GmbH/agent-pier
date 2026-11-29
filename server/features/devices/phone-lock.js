@@ -7,8 +7,8 @@ import { refusal } from "./device-registry.js";
  * `isStatusBarKeyguard=true` (older), `mDreamingLockscreen=true` (a screen saver
  * over the lock screen), `KeyguardServiceDelegate … showing=true` and
  * `KeyguardStateMonitor … mIsShowing=true`, `isKeyguardShowing=true` (Android 16
- * on a Pixel prints these) and `KeyguardController … mKeyguardShowing=true`. The fixtures in tests/fixtures/android/
- * stand for them until the owner's own phone gives real ones.
+ * on a Pixel prints these) and `KeyguardController … mKeyguardShowing=true`. `dumpsys-window-pixel-*.txt` in tests/fixtures/android/ are excerpts of a
+ * Pixel 9 Pro XL on Android 16; the other fixtures stand for older layouts.
  *
  * A tap, a swipe or a text on a locked phone would land on the lock screen, so the
  * tools refuse them with DEVICE_LOCKED and tap nothing; a key stays allowed, so an
