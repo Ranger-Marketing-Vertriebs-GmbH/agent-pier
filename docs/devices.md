@@ -1,23 +1,26 @@
 # Android devices
 
 Android devices are emulated Android phones that run on the AgentPier host, in Google's
-Android Emulator. They exist so that agents and coding sessions can test apps and
-websites on a phone. This version provides the installation, the devices and their
-lifecycle, the tools for coding sessions and for agents, and your own live view of a
-device with the takeover.
+Android Emulator, and real Android phones plugged into a computer you pair with
+AgentPier ([phones on other computers](#phones-on-other-computers)). They exist so that
+agents and coding sessions can test apps and websites on a phone. This version provides
+the installation, the devices and their lifecycle, the tools for coding sessions and
+for agents, and your own live view of a device with the takeover.
 
 Everything is under **Devices** in the sidebar **Menu** (group **Work**, `/devices`),
 for the owner only: the installation, update and removal of the Android components,
 the devices, which agents may use and create them, their limits and each device's
-live view. The entry is always there, also
-before the components are installed; the page then shows the installation only, and
-with components **Agents may create devices** on top, the devices with each one's
-**Access**, the limits and below them the components' state with **Update …** and
+live view, and the computers whose phones you add (**Computers**). The entry is always
+there, also before the components are installed; the page then shows the installation
+and **Computers** (with the devices once a phone is added), and with components
+**Agents may create devices** on top, the devices with each one's **Access**,
+**Computers**, the limits and below them the components' state with **Update …** and
 **Uninstall …**. In the menu the entry shows how many devices run
 ("2 running"), or how many devices an agent or a session asks you to take over
 ("1 takeover request"), which takes precedence. ⌘K finds the page as "Devices",
-"Android devices", "Android", "Emulator", "Phone" or "Handy", and offers **New
-device**.
+"Android devices", "Android", "Emulator", "Phone" or "Handy", the Computers group as
+"Computers", "Bridges" or "Gerätebrücke", and offers **New device**, **Pair a
+computer** and **Add phone**.
 
 In earlier versions the page was **Settings › General › Android devices**
 (`/settings/devices`). Nothing of it is left in Settings, and the old addresses are not
@@ -954,6 +957,241 @@ are refused, and adb only ever sees a private copy. For an agent:
 - Project folders are not part of it: a file from a project is copied into the
   workspace first.
 
+## Phones on other computers
+
+A real Android phone can be a device too. Plug it into a Mac or a Linux computer (USB,
+or wireless debugging), pair that computer with AgentPier once, and add the phone under
+**Devices › Computers**. The computer runs AgentPier's **device bridge**
+(`agentpier-device-bridge`), a small program that connects to AgentPier and runs adb
+for it; the phone then works through the same device tools, grants, live view and
+takeover as an emulator. The computer can be any Mac or Linux machine that reaches
+AgentPier; nothing about the phone is offered to an agent or a session until you add
+it and give it to them.
+
+The device bridge is not the Claude Code mod of the same family name
+(`agentpier-bridge`, [native chat delivery](native-chat-delivery.md)); the two have
+nothing in common.
+
+### Pair a computer
+
+1. On **Devices**, under **Computers**, choose **+ Pair a computer** (⌘K: "Pair a
+   computer", "Computer koppeln"). The dialog makes a pairing code at once: eight
+   characters, valid for 10 minutes and for one computer; the dialog counts down.
+2. Choose the address the computer uses, when there is more than one: **Tailscale**
+   (the Tailscale Serve address, encrypted), **LAN (plain HTTP)** (each address of the
+   network mode) or **This computer** (loopback, for a bridge on the AgentPier host).
+   The address you opened AgentPier on is chosen first. A LAN address says so in red:
+   the bridge's token travels **unencrypted** on your local network, and the command
+   carries `--accept-plain-http`, without which the bridge refuses plain HTTP to
+   another computer. Prefer Tailscale where you have it
+   ([remote access](remote-access.md)).
+3. Tick **Let the bridge download Google's Android SDK Platform-Tools … I accept
+   Google's terms** to let the bridge download adb on that computer. The tick adds
+   `--accept-android-terms` to the command; without it the bridge downloads nothing
+   from Google and uses an adb of the pinned version (37.0.3) that is already on that
+   computer, or offers no phones (the computer's row then says so).
+4. Run the command in a terminal on that computer, as the user who should own the
+   bridge (no `sudo`). It looks like this:
+
+   ```sh
+   curl -fsSL https://agentpier.example.ts.net/bridge/install.sh | sh -s -- --pair ABCD2345 --accept-android-terms
+   ```
+
+   It installs the bridge into `~/.local/share/agentpier-device-bridge` with the
+   command `~/.local/bin/agentpier-device-bridge`, pairs it with the code, turns on
+   its autostart and waits until it is connected. **Step by step** in the dialog shows
+   the same as three commands, for reading the script before it runs: download
+   `install.sh`, run it (without `--pair` it installs only), then
+   `agentpier-device-bridge pair <code> --url <address> …`.
+
+5. The dialog follows by itself: **Paired: <name>** once the computer claimed the
+   code, **Connected: <name>** once its bridge is online. A code that ran out (or one
+   made before AgentPier restarted; codes live in memory only) says "This code
+   expired. Make a new one." with **Make a new code**.
+
+The bridge needs Node.js 24.22.1 or later (or 26.12.1 or later) on that computer, and
+`curl`; the script checks both and installs no Node itself. The computer gets its name
+from its host name; rename it in its row.
+
+### macOS: allow the bridge on the local network
+
+On macOS 15 and later, a bridge paired by a **LAN address** must be allowed to use the
+local network. The first time the bridge tries the LAN, macOS asks whether "node" may
+find devices on the local network: **on the bridge Mac, allow the prompt.** If you
+missed it, the computer's row says that macOS blocks the bridge
+(`LOCAL_NETWORK_BLOCKED`): turn on **node** under **System Settings › Privacy &
+Security › Local Network**. Either way the running bridge connects by itself within
+seconds; no restart is needed. Until then it gets `EHOSTUNREACH` for every LAN
+address.
+
+A bridge paired by its Tailscale address is expected not to need this permission,
+since Tailscale traffic does not count as the local network; this was not verified
+yet. A bridge started from an SSH session is no help either way: macOS grants Local
+Network access to the logged-in user's processes, and a bridge started by hand over
+SSH loses its LAN access when that SSH session ends. Let the autostart run it
+instead.
+
+### Autostart, its own home, updates
+
+- **Autostart.** Pairing turns it on: a LaunchAgent `dev.agentpier.device-bridge` on
+  macOS (`~/Library/LaunchAgents`, log in `~/Library/Logs/agentpier-device-bridge.log`)
+  and a systemd user unit `agentpier-device-bridge` on Linux (log: `journalctl --user
+-u agentpier-device-bridge`). The bridge starts at every login and again after a
+  crash. `agentpier-device-bridge autostart off` turns it off; `--no-autostart` at
+  pairing leaves it off, and `agentpier-device-bridge start` runs the bridge in the
+  terminal instead. On Linux, a bridge that should run without a login needs
+  `loginctl enable-linger <user>`.
+- **Its own home.** `AGENTPIER_DEVICE_BRIDGE_HOME=<folder>` keeps everything of a
+  bridge (config, token, cache, adb keys, program) in that folder, for a second bridge
+  on the same computer or a test; such a bridge has no autostart. A second bridge needs
+  its own adb port too (`AGENTPIER_DEVICE_BRIDGE_ADB_PORT`, 47680 by default).
+- **Updates.** A bridge updates itself when AgentPier does: it downloads the new
+  version from its paired address, checks it and restarts on it, once none of its
+  phones is in use; a version that fails within its first minute is rolled back and
+  not tried again. The computer's row says **Bridge up to date**, **Updating the
+  bridge …**, that a new version waits until no phone is in use, or that the last
+  update failed and was rolled back. `agentpier-device-bridge autoupdate off` stops
+  the automatic updates; the row then says that a new version is available, and
+  **Update now** updates it anyway, as does `agentpier-device-bridge update` on that
+  computer (`--check` only says whether one is available, `--now` updates while a
+  phone is in use). After a failed update **Try again …** offers that version again
+  behind a confirmation (`update --force` on the computer).
+- **`agentpier-device-bridge status`** says whether the bridge is paired and
+  connected and whether its autostart is on; `version` names the build.
+
+### Add a phone
+
+Turn on **USB debugging** on the phone (Settings › About phone, tap **Build number**
+seven times, then Settings › System › Developer options) and plug it in. It appears
+in the computer's row under **Phones on <computer>** with its model, Android version
+and how it is connected. The first time, the phone asks whether to allow USB
+debugging from this computer: the bridge has its own adb keys, so the prompt comes
+once for the bridge even if Android Studio was allowed before. Until you confirm it,
+the phone says "Allow USB debugging on the phone: unlock it and confirm the prompt for
+this computer." and cannot be added.
+
+**Add phone …** (⌘K: "Add phone", "Telefon hinzufügen") names the phone by its model,
+says what giving it away means, and adds it with **Offer to agents and sessions**:
+
+> Agents and sessions you give this phone to reach everything on it: all apps, all
+> files and a shell. Add only a phone you mean to share with them.
+
+The phone is then a device in the **Devices** list ("Phone on <computer>",
+**Connected** or **Not connected**), offered to nobody until you give it to an agent
+(its **Access** on this page, or the agent's **Access › Android devices**) or to a
+coding session (**Android devices** in the session). A phone is always granted for
+use only: there is no "may reset and delete" for it. **Remove …** forgets it as a
+device and deletes its grants; nothing on the phone changes, and it stays under its
+computer to add again. Phones that cannot be told apart (two that report the same
+serial number) or report none are listed with the reason and cannot be added.
+
+### What agents and sessions can do with a phone
+
+The same as with an emulator: `devices_list` (and an agent's `list`) names it with
+`kind: "phone"`, its `computer` and whether it is `connected`; `device_ui`,
+`device_screenshot`, `device_tap`, `device_swipe`, `device_key`, `device_type`,
+`device_install`, `device_push`, `device_pull`, `device_app_launch`,
+`device_app_stop`, `device_apps`, `device_open_url`, `device_logs`, `device_shell`
+and `device_request_takeover` work unchanged, and you watch and take the phone over
+in its live view. The differences:
+
+- **No create, reset or delete.** Those answer `DEVICE_NOT_SUPPORTED`: a phone is
+  yours to add and remove. `device_start` and `device_stop` do nothing; a phone runs
+  while it is connected.
+- **Nothing is set up on it.** AgentPier changes no setting on a phone (no clipboard
+  notices, no Chrome flags); the scrcpy server and the overview helper run from
+  `/data/local/tmp` only while they are needed, as on an emulator. AgentPier fetches
+  scrcpy's server for phones itself once a computer is paired (from GitHub, Apache
+  License 2.0); without it a phone's view shows pictures and only plain ASCII is
+  typed.
+- **Locked.** While the lock screen shows, `device_tap`, `device_swipe` and
+  `device_type` answer `DEVICE_LOCKED` and touch nothing; `device_key` still works, so
+  an agent can wake the screen, and a swipe opens a lock screen that needs no PIN. The
+  agent asks you with `device_request_takeover`; unlock the phone in its live view or
+  on the phone itself. Your own input in a takeover is never refused.
+- **Its own network.** A phone reaches the network of the place it is in, not the
+  AgentPier host's loopback (`10.0.2.2` is an emulator's).
+- **No limits.** Phones do not count towards **Devices in total** or **Devices running
+  at once**, and never stop by themselves.
+
+### When a computer or a phone is away
+
+A computer that sleeps, loses its network or is shut down shows **Offline** with when
+it was last seen. Its phones show **Not connected** with the reason, a call on one
+answers `DEVICE_UNAVAILABLE` (`DEVICE_BRIDGE_OFFLINE`) at once instead of hanging, and
+a takeover ends with "Takeover ended: the computer disconnected." When the computer is
+back, its phones return with the same ids and grants within about 30 seconds. An
+unplugged phone answers `DEVICE_PHONE_DISCONNECTED`; plugged in again (USB or Wi-Fi) it
+is the same device.
+
+### Wireless debugging
+
+A phone paired for wireless debugging with the bridge's own adb works without a cable,
+and the same phone on USB and Wi-Fi at once is one device that prefers USB:
+
+1. On the phone: Developer options › **Wireless debugging** › **Pair device with
+   pairing code**.
+2. On the computer: `agentpier-device-bridge adb pair <ip:port> <code>`, then
+   `agentpier-device-bridge adb connect <ip:port>` with the address the Wireless
+   debugging screen shows. `adb disconnect` and `adb devices` work the same way.
+
+A pairing made with Android Studio's or the system's adb does not count: the bridge
+has its own keys.
+
+### Android Studio beside the bridge
+
+The bridge runs its own adb server on a private port (47680, never adb's 5037) with its
+own keys in `~/.config/agentpier-device-bridge/adb`. It never stops, replaces or asks
+another adb server, so Android Studio keeps its own. Two adb servers on one USB phone
+can disturb each other; when a phone flaps between connected and not, close Android
+Studio's adb (`adb kill-server`) while the bridge uses the phone.
+
+### Unpair
+
+**Unpair …** in the computer's row asks first and names the phones that are forgotten
+with it. The computer can no longer connect: its bridge stops, turns its autostart off
+and ends its adb server, so the phone is free for other tools. `agentpier-device-bridge
+unpair` on the computer does the same from there. To remove the program, delete
+`~/.local/share/agentpier-device-bridge`, `~/.local/bin/agentpier-device-bridge`,
+`~/.config/agentpier-device-bridge` and `~/.cache/agentpier-device-bridge`.
+
+### Troubleshooting a computer
+
+The computer's row says in words why its bridge serves no phones (its hello's adb
+problem):
+
+| Problem                    | Meaning and what to do                                                                                                                                                                                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADB_TERMS_NOT_ACCEPTED`   | No adb of the pinned version there, and Google's terms were not accepted at pairing. Pair again with the terms ticked (`--accept-android-terms`), or install platform-tools 37.0.3 there.                              |
+| `ADB_DOWNLOADING`          | The bridge is downloading the platform tools. Phones show once they are in place.                                                                                                                                      |
+| `ADB_DOWNLOAD_FAILED`      | The download from Google failed. The bridge tries again at its next start.                                                                                                                                             |
+| `ADB_PLATFORM_UNSUPPORTED` | Google offers no pinned platform tools for that computer (an Intel Mac, Linux on arm64). Install platform-tools 37.0.3 there, so that `adb` is on its `PATH` or below `$ANDROID_HOME`.                                 |
+| `ADB_VERSION_MISMATCH`     | The computer's adb is of another version and none can be downloaded for it. Install platform-tools 37.0.3 there.                                                                                                       |
+| `ADB_PORT_IN_USE`          | Another program uses the bridge's adb port (47680), for example a second bridge home. Give one of them another port with `AGENTPIER_DEVICE_BRIDGE_ADB_PORT`, or stop it.                                               |
+| `ADB_SERVER_FAILED`        | The bridge's own adb server did not start. Restart the bridge (`agentpier-device-bridge autostart restart`).                                                                                                           |
+| `ADB_SETUP_FAILED`         | The bridge could not prepare its adb folders (a full disk, missing permissions). Check its log and restart it.                                                                                                         |
+| `LOCAL_NETWORK_BLOCKED`    | macOS blocks the bridge on the local network. Allow the prompt for "node", or turn on **node** under **System Settings › Privacy & Security › Local Network** ([above](#macos-allow-the-bridge-on-the-local-network)). |
+
+- **The computer stays Offline after pairing.** Run `agentpier-device-bridge status`
+  there and read its log (above). A computer paired by a LAN address needs AgentPier's
+  network mode on, and on macOS the Local Network permission. "Paired, but not
+  connected yet" from the install command means the same.
+- **Needs update.** The bridge speaks a protocol this AgentPier no longer does. Run
+  the pairing command again on that computer, or `curl -fsSL <address>/bridge/install.sh | sh`
+  there to update it in place.
+- **A phone is found but never ready.** Unlock it and confirm the USB debugging prompt;
+  for an offline phone unplug it, plug it in again, or turn USB debugging off and on.
+
+### Where a bridge keeps its files
+
+On the computer: the config with the token (`~/.config/agentpier-device-bridge/config.json`,
+mode 0600), its state and update files and the adb keys in the same folder, the cache
+(platform tools and files on their way to a phone) in `~/.cache/agentpier-device-bridge`,
+and the program in `~/.local/share/agentpier-device-bridge`. On the AgentPier host:
+`<data dir>/devices/bridges.json` (the paired computers and the SHA-256 of each token,
+never the token) and `<data dir>/devices/bridges/scrcpy-server`. **`bridges.json` is
+not part of backups**: after a restore, pair each computer again and add its phones.
+
 ## Limits and automatic stop
 
 Two limits, both under **Limits** on the page:
@@ -975,8 +1213,9 @@ since its last saved state is lost.
 Decided for the first version (AGENTPIER-508), each with the ticket that would change
 it:
 
-- **Android only, Google's emulator only.** No iOS Simulator (AGENTPIER-512), no real
-  phones and no other backends such as Cuttlefish or redroid (AGENTPIER-511). Those
+- **Android only: Google's emulator and real Android phones on a paired computer.** No
+  iOS Simulator or iPhone (AGENTPIER-512), no other backends such as Cuttlefish or
+  redroid (AGENTPIER-511). Those
   two might be lighter or bring a live view of their own on Linux, but are Linux-only
   and were not measured. Inside AgentPier a device comes from an exchangeable source
   whose devices end up as adb serials, so such a source needs no change to the tools.
@@ -995,8 +1234,9 @@ it:
   could list every window and wait for a named element; neither is built.
 - **Your own agents and sessions only.** Not the agents of restricted users
   (AGENTPIER-513), not pipeline and other headless sessions (AGENTPIER-516).
-- **Devices on this host only.** Devices on another host through a bridge client are
-  a later idea (AGENTPIER-515).
+- **Bridges on macOS and Linux only, for phones only.** No Windows computer, no
+  emulator on a bridge computer, and no debugger attached through a bridge
+  (AGENTPIER-515).
 - **No assignment per project**, no devices in [backups](backups.md).
 - **One device per agent or session automatically, or a throwaway device per task,**
   were considered and not built: the first costs gigabytes of disk and memory per

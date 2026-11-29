@@ -106,8 +106,10 @@ and agents that work as a team.
   start apps, open URLs and read logs through their AgentPier tools; a lead agent can
   pass a device on to a team member for a task. You watch a device live, one click
   from the agent's chat or the session, and take it over to tap, swipe and type
-  yourself, also when an agent or a session asks you to
-  ([Android devices](docs/devices.md)).
+  yourself, also when an agent or a session asks you to. Real Android phones work the
+  same way: plug one into a Mac or Linux computer, pair that computer under **Devices ›
+  Computers** with one command, and add the phone for agents and sessions to use
+  ([Android devices](docs/devices.md), [phones on other computers](docs/devices.md#phones-on-other-computers)).
 - **Secrets:** named secrets, such as API tokens, that you grant to agents and coding
   sessions as a file, never as an environment variable ([secrets](docs/secrets.md)).
 - **Email for agents:** IMAP/SMTP mailboxes (Gmail with an app password, or any other)
@@ -263,7 +265,7 @@ keychain item, so sandboxed sessions can use it
 ([details](docs/sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)). The login protects the web workspace;
 [remote access](docs/remote-access.md) explains Tailscale Serve and the network mode.
 Over Tailscale, the pages answer only devices signed in to your tailnet; the MCP
-endpoint and agent hooks also serve tagged devices. Tailscale Funnel is refused
+endpoint, agent hooks and device bridges also serve tagged devices. Tailscale Funnel is refused
 everywhere.
 [Users](docs/users.md) you add reach only their own app and their agents' chats, never
 your workspace, files or settings; the operating-system user and its data stay yours.
