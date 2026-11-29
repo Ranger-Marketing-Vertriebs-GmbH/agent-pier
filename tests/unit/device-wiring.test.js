@@ -287,3 +287,26 @@ test("device audit rows name the caller's kind and never the device's name", asy
   assert.equal(other.name, "Other");
   assert.match(errors.mock.calls[0].arguments[0], /SQLITE_FULL/);
 });
+
+test("a bridge waits for its update while a phone of it is watched, and hears of every change", async (t) => {
+  const { start } = await fixture(t);
+  const { services } = start();
+  const bridges = services.deviceBridges;
+  const bridgeId = "b-000000000001";
+  assert.equal(bridges.idleAt(bridgeId), -Infinity);
+  let offers = 0;
+  bridges.hub.offerUpdates = () => offers++;
+  const phone = services.devices.store.addPhone({
+    name: "Pixel",
+    bridgeId,
+    identity: "SERIAL1",
+  });
+  const unwatch = services.devices.watch(phone.id);
+  assert.ok(offers >= 1, "a change of the devices looks at the bridges again");
+  assert.equal(bridges.idleAt(bridgeId), null);
+  unwatch();
+  assert.notEqual(bridges.idleAt(bridgeId), null);
+  // Another bridge's phones do not count.
+  services.devices.watch(phone.id);
+  assert.equal(bridges.idleAt("b-000000000002"), -Infinity);
+});

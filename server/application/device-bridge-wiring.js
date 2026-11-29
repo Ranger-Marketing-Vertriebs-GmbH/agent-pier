@@ -6,6 +6,7 @@
 import path from "node:path";
 import { bridgeFiles } from "../features/device-bridges/bridge-files.js";
 import { BridgeHub } from "../features/device-bridges/bridge-hub.js";
+import { bridgeIdleAt } from "../features/device-bridges/bridge-idle.js";
 import { BridgePairing } from "../features/device-bridges/bridge-pairing.js";
 import { BridgeStore } from "../features/device-bridges/bridge-store.js";
 import { deviceBridgesChanged } from "../features/device-bridges/live-topics.js";
@@ -32,6 +33,19 @@ function audit(services, action, bridgeId, source) {
   }
 }
 
+// From when the phones of `bridgeId` let it restart for an update (bridge-idle.js).
+function idleAt(services, bridgeId) {
+  const { devices, deviceScrcpy } = services;
+  const activity = devices?.bridgeActivity?.(bridgeId) ?? [];
+  return bridgeIdleAt({
+    devices: activity.map((device) => ({
+      ...device,
+      helper: !!deviceScrcpy?.active?.(device.id),
+    })),
+    ...(Number.isFinite(devices?.busyMs) && { busyMs: devices.busyMs }),
+  });
+}
+
 /**
  * The device bridges of `services`. `config.deviceBridges` replaces what tests
  * replace: options of BridgeStore (`store`), BridgePairing (`pairing`) and BridgeHub
@@ -44,16 +58,27 @@ export function createDeviceBridges(services) {
   const changed = () => deviceBridgesChanged(services.live);
   const store = new BridgeStore({ dataDir: config.dataDir, ...options.store });
   const pairing = new BridgePairing({ store, changed, ...options.pairing });
-  const hub = new BridgeHub({ store, changed, ...options.hub });
   const files = bridgeFiles({
     distDir: options.distDir ?? path.join(projectDir, "dist", "bridge"),
   });
+  const hub = new BridgeHub({
+    store,
+    changed,
+    // The version a bridge reached at `origin` updates to: the bundle served there.
+    target: (origin) => files.bundle(origin)?.hash ?? null,
+    idle: (bridgeId) => idleAt(services, bridgeId),
+    ...options.hub,
+  });
+  // A bridge that waits to be idle for its update hears of it at the first change.
+  services.devices?.onChanged(() => hub.offerUpdates());
   const viewOf = (id) => hub.view().find((bridge) => bridge.id === id);
   return {
     store,
     pairing,
     hub,
     files,
+    /** From when bridge `bridgeId` may restart for an update (bridge-idle.js). */
+    idleAt: (bridgeId) => idleAt(services, bridgeId),
     /** What GET /api/devices/bridges and the topic carry. */
     view: () => ({ bridges: hub.view(), codes: pairing.openCodes() }),
     /**
