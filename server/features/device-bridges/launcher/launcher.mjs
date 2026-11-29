@@ -15,8 +15,9 @@
 //   - any other failure, or a death by a signal the launcher did not send, restarts
 //     after 5 s, at most 5 times in 10 minutes; then the launcher exits 1.
 //
-// update.json is `{ state: "probation", hash, previous }`, `{ state: "ok", hash }` or
-// `{ state: "failed", failed }`. One that cannot be read means "start anyway". A
+// update.json is `{ state: "probation", hash, previous, since }`, `{ state: "ok", hash
+// }` or `{ state: "failed", failed }`. A probation more than 10 minutes after
+// `since` (when the update was swapped in) counts as passed. One that cannot be read means "start anyway". A
 // probation whose file is still `previous` (the swap never happened) becomes `ok`.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -32,6 +33,9 @@ const CRASH_WAIT_MS = 5000;
 const CRASH_LIMIT = 5;
 const CRASH_WINDOW_MS = 10 * 60_000;
 const QUICK_UPDATE_MS = 10_000;
+// A version that ran this long since its swap is kept, connected or not: a probation
+// that never passed (AgentPier unreachable) does not hang over it for ever.
+export const PROBATION_LIMIT_MS = 10 * 60_000;
 
 /** update.json: the same place as the client's own (client/bridge-home.js). */
 export function updateFile(env = process.env) {
@@ -96,6 +100,13 @@ export async function supervise({
     const state = readUpdate(update);
     if (state.state !== "probation") return null;
     const hash = hashOf(bundle);
+    if (hash && hash === state.hash && Number.isFinite(state.since)) {
+      if (now() - state.since > PROBATION_LIMIT_MS) {
+        write({ state: "ok", hash });
+        log("The update ran ten minutes; keeping it.");
+        return null;
+      }
+    }
     if (hash && hash === state.hash) return hash;
     if (hash && hash === state.previous) {
       write({ state: "ok", hash });

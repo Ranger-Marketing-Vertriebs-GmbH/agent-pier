@@ -16,8 +16,11 @@ import { readConfig, readJson, writeJson } from "./bridge-home.js";
  *   module), before anything is written.
  * - The swap: `<file>.new` written and fsynced, the running file copied to
  *   `<file>.old` and fsynced, update.json set to `{ state: "probation", hash,
- *   previous }`, then `.new` renamed over the file. A step that fails before the
- *   rename leaves the file and update.json as they were.
+ *   previous, since }`, then `.new` renamed over the file. A step that fails before
+ *   the rename leaves the file and update.json as they were. A version still on
+ *   probation is not replaced unless forced, so `.old` stays the good one.
+ * - AgentPier's own offer is refused while a channel to a phone is open
+ *   (DEVICE_BRIDGE_UPDATE_IN_USE, offered again later); the owner's is not.
  * - The bridge then ends its link and exits 75; the launcher starts the new file.
  *   Until it has held a welcomed link for `probationMs` (60 s) it is on probation:
  *   an exit other than 0 or 75 rolls it back and update.json names it `failed`,
@@ -176,6 +179,9 @@ export async function applyUpdate({
   const before = readJson(home.update);
   if (before?.state === "failed" && before.failed === hash && !force)
     throw refuse("FAILED_BEFORE");
+  // A swap now would copy the version on trial over the known-good `.old`.
+  if (before?.state === "probation" && before.hash === running && !force)
+    throw refuse("PROBATION");
   if (fileHash(self) === hash) return "restart";
   const bytes = await download(fetchImpl, config.url, route, config.token, limit);
   if (sha256(bytes) !== hash) throw refuse("HASH_MISMATCH");
@@ -201,7 +207,13 @@ export async function applyUpdate({
     }
     fs.copyFileSync(self, old);
     fsyncFile(old);
-    writeJson(home.update, { state: "probation", hash, previous: running });
+    writeJson(home.update, {
+      state: "probation",
+      hash,
+      previous: running,
+      since: Date.now(),
+    });
+    fsyncDir(path.dirname(home.update));
     try {
       fs.renameSync(fresh, self);
       swapped = true;
@@ -244,6 +256,8 @@ export function updateHandlers({
   return {
     async update(message, link) {
       if (busy) throw refuse("BUSY");
+      // AgentPier's own offer waits while a phone is in use; the owner's does not.
+      if (message.manual !== true && link.mux?.openChannels > 0) throw refuse("IN_USE");
       busy = true;
       try {
         const outcome = await apply({

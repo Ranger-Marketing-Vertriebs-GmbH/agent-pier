@@ -82,11 +82,9 @@ test("an update is fetched with the token, checked and swapped in on probation",
   assert.equal(fs.readFileSync(`${f.self}.old`, "utf8"), OLD);
   assert.equal(fs.existsSync(`${f.self}.new`), false);
   assert.equal(fs.statSync(f.self).mode & 0o777, 0o644);
-  assert.deepEqual(readJson(f.home.update), {
-    state: "probation",
-    hash: sha(NEW),
-    previous: sha(OLD),
-  });
+  const { since, ...probation } = readJson(f.home.update);
+  assert.deepEqual(probation, { state: "probation", hash: sha(NEW), previous: sha(OLD) });
+  assert.ok(Math.abs(since - Date.now()) < 60_000, "the probation notes when it began");
   // A minute connected later the version is kept.
   assert.equal(passProbation(f.home, sha(OLD)), false);
   assert.equal(passProbation(f.home, sha(NEW)), true);
@@ -357,4 +355,35 @@ test("a bridge process is told by its command line", () => {
     false,
   );
   assert.equal(isBridgeProcess(1, null, ps(`node x start`)), false);
+});
+
+test("a version on probation is not replaced unless forced, so .old stays the good one", async (t) => {
+  const f = await fixture(t, body(NEW));
+  writeJson(f.home.update, { state: "probation", hash: sha(OLD), previous: sha("x") });
+  await assert.rejects(f.apply({ manual: true }), {
+    code: "DEVICE_BRIDGE_UPDATE_PROBATION",
+  });
+  assert.equal(f.requests.length, 0);
+  assert.equal(await f.apply({ force: true }), "applied");
+});
+
+test("an update AgentPier offers by itself waits while a phone channel is open", async (t) => {
+  const f = await fixture(t, body(NEW));
+  const restarts = [];
+  const handlers = updateHandlers({
+    home: f.home,
+    self: f.self,
+    running: sha(OLD),
+    log: () => {},
+    restart: () => restarts.push(1),
+  });
+  const link = { config: f.config, mux: { openChannels: 1 } };
+  await assert.rejects(handlers.update({ hash: sha(NEW), url: ROUTE }, link), {
+    code: "DEVICE_BRIDGE_UPDATE_IN_USE",
+  });
+  assert.equal(f.requests.length, 0);
+  // The owner's own request does not wait.
+  await handlers.update({ hash: sha(NEW), url: ROUTE, manual: true }, link);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(restarts.length, 1);
 });
