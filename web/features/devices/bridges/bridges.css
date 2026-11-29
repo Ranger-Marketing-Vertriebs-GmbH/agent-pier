@@ -1,0 +1,72 @@
+/* The Computers group of the Devices page and its dialogs (BridgesSection.jsx).
+   Tokens only (docs/ui-guide.md). */
+/* The phones a computer found: inside its row, below its actions. */
+.bridge-found {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0 14px var(--space-3);
+}
+.bridge-found-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.bridge-phone {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.bridge-phone .device-row-actions {
+  padding-top: 0;
+}
+.bridge-phone .devices-note,
+.bridge-phone .device-row-actions {
+  background: var(--panel);
+}
+.bridge-found-empty {
+  padding: 0 14px var(--space-3);
+}
+/* The pairing dialog: address, terms, command and state, one below the other. */
+.bridge-pairing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bridge-pairing > *,
+.bridge-pairing .learn-more-body > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.bridge-pairing p {
+  margin: 0;
+}
+/* The command wraps, so all of it is in view to read and to copy by hand. */
+.bridge-pairing .code-block {
+  margin: 0;
+}
+.bridge-pairing .code-block > .code-block-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bridge-pairing .learn-more-body {
+  display: grid;
+  gap: var(--space-2);
+}
+.bridge-warning,
+.bridge-kit {
+  border-radius: var(--radius-md);
+}
+.bridge-pairing-state {
+  font-weight: var(--font-weight-medium);
+}
+.bridge-pairing-state.ok {
+  color: var(--success);
+}
+.bridge-pairing a {
+  color: var(--accent-text);
+  text-decoration: underline;
+}

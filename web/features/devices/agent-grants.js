@@ -101,7 +101,8 @@ export const withDeviceManage = (draft, deviceId, id, manage) =>
  */
 export const deviceManageRows = (draft, agents, device) =>
   agents
-    .filter((agent) => !creatorOf(device, agent.id))
+    // A phone is for use only: nobody resets or deletes it.
+    .filter((agent) => device?.kind !== "phone" && !creatorOf(device, agent.id))
     .map((agent) => ({
       id: agent.id,
       name: agent.name,

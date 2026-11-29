@@ -1,0 +1,255 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setLanguage, withLanguage } from "../../web/lib/i18n/index.js";
+import {
+  addressLabel,
+  bridgeProblemText,
+  bridgeRowView,
+  bridgeStatus,
+  countdown,
+  defaultPhoneName,
+  foundPhoneView,
+  pairCommand,
+  pairingState,
+  pairSteps,
+  plainHttp,
+  updateLabel,
+  validBridges,
+} from "../../web/features/devices/bridges/bridge-view.js";
+import { androidManifest } from "../../server/features/devices/android-manifest.js";
+import { liveTopics } from "../../web/lib/live/live-topics.js";
+import * as de from "../../web/lib/i18n/de/devices.js";
+import * as en from "../../web/lib/i18n/en/devices.js";
+
+setLanguage("en");
+
+// A bridge as GET /api/devices/bridges reports it (bridge-hub.js view()).
+const bridge = (patch = {}) => ({
+  id: "b-000000000001",
+  name: "Studio Mac",
+  online: true,
+  createdAt: 1795000000000,
+  lastSeenAt: 1795000100000,
+  os: "darwin",
+  arch: "arm64",
+  node: "24.22.1",
+  protocol: { major: 1, supported: true, outdated: false },
+  capabilities: { android: { adb: "bundled", problem: null } },
+  autoUpdate: true,
+  update: { state: "current", hash: "a", target: "a", failedHash: null, problem: null },
+  found: [],
+  ...patch,
+});
+const kinds = (shown) => shown.actions.map((action) => action.kind);
+
+test("the topic and its route are known, and other shapes are not shown", () => {
+  assert.equal(liveTopics["devices.bridges"].path(), "/devices/bridges");
+  assert.ok(validBridges({ bridges: [bridge()], codes: [], kit: null }));
+  for (const value of [null, {}, { bridges: [] }, { bridges: [{ id: 1 }], codes: [] }])
+    assert.equal(validBridges(value), false);
+});
+
+test("a bridge is online, offline or needs an update of its protocol", () => {
+  assert.equal(bridgeStatus(bridge()), "online");
+  assert.equal(bridgeStatus(bridge({ online: false })), "offline");
+  assert.equal(
+    bridgeStatus(bridge({ protocol: { major: 0, supported: false, outdated: true } })),
+    "needs-update",
+  );
+  const online = bridgeRowView(bridge());
+  assert.equal(online.stateText, "Connected");
+  assert.equal(online.tone, "ok");
+  assert.equal(online.sub, "macOS (arm64)");
+  assert.equal(online.update, "Bridge up to date");
+  assert.deepEqual(kinds(online), ["rename", "unpair"]);
+  const away = bridgeRowView(bridge({ online: false, os: "linux", arch: "x64" }), {
+    time: () => "today 10:00",
+  });
+  assert.equal(away.stateText, "Offline");
+  assert.equal(away.sub, "Linux (x64) · Last seen today 10:00");
+  const old = bridgeRowView(
+    bridge({ protocol: { major: 0, supported: false, outdated: true } }),
+  );
+  assert.equal(old.stateText, "Needs update");
+  assert.equal(old.outdated, en.devicesCopy.codes.DEVICE_BRIDGE_OUTDATED);
+  assert.equal(old.update, "");
+  const fresh = bridgeRowView(bridge({ online: false, lastSeenAt: null, os: null }));
+  assert.equal(fresh.sub, "Not connected yet");
+});
+
+test("adb problems are said in words, a download in progress as a note", () => {
+  const version = androidManifest.platformTools.version;
+  const terms = bridgeRowView(
+    bridge({
+      capabilities: { android: { adb: null, problem: "ADB_TERMS_NOT_ACCEPTED" } },
+    }),
+  );
+  assert.equal(terms.problem, en.devicesCopy.adbProblems.ADB_TERMS_NOT_ACCEPTED(version));
+  assert.match(terms.problem, /--accept-android-terms/);
+  assert.equal(terms.note, "");
+  const downloading = bridgeRowView(
+    bridge({ capabilities: { android: { adb: null, problem: "ADB_DOWNLOADING" } } }),
+  );
+  assert.equal(downloading.problem, "");
+  assert.equal(downloading.note, en.devicesCopy.adbProblems.ADB_DOWNLOADING);
+  // macOS's Local Network permission, from the bridge itself.
+  assert.match(bridgeProblemText("LOCAL_NETWORK_BLOCKED"), /Local Network/);
+  assert.match(
+    withLanguage("de", () => bridgeProblemText("LOCAL_NETWORK_BLOCKED")),
+    /Lokales Netzwerk/,
+  );
+  assert.equal(
+    bridgeProblemText("ADB_SOMETHING_NEW"),
+    "Something went wrong (ADB_SOMETHING_NEW).",
+  );
+  // Every problem has a text in both languages.
+  assert.deepEqual(
+    Object.keys(de.devicesCopy.adbProblems).sort(),
+    Object.keys(en.devicesCopy.adbProblems).sort(),
+  );
+});
+
+test("the update state decides the update line and Update now", () => {
+  const view = (update, patch = {}) => bridgeRowView(bridge({ update, ...patch }));
+  const state = (name, extra = {}) => ({
+    state: name,
+    hash: "a",
+    target: "b",
+    failedHash: null,
+    problem: null,
+    ...extra,
+  });
+  assert.equal(view(state("updating")).update, "Updating the bridge …");
+  assert.deepEqual(kinds(view(state("updating"))), ["rename", "unpair"]);
+  // Auto-update off: available, and the owner may update it now.
+  const manual = view(state("manual"), { autoUpdate: false });
+  assert.match(manual.update, /Automatic updates are off/);
+  assert.deepEqual(kinds(manual), ["update", "rename", "unpair"]);
+  const waiting = view(state("outdated"));
+  assert.match(waiting.update, /waiting until no phone/);
+  assert.deepEqual(kinds(waiting), ["update", "rename", "unpair"]);
+  // A failed version is tried again only behind a confirmation (retry → force).
+  const failed = view(state("failed", { failedHash: "b" }));
+  assert.equal(failed.updateTone, "error");
+  assert.deepEqual(kinds(failed), ["retry", "rename", "unpair"]);
+  // Offline: nothing to update now.
+  assert.deepEqual(kinds(view(state("manual"), { online: false })), ["rename", "unpair"]);
+  // A refusal says more than the state.
+  assert.equal(
+    updateLabel(state("outdated", { problem: "DEVICE_BRIDGE_UPDATE_DOWNLOAD" })),
+    en.devicesCopy.codes.DEVICE_BRIDGE_UPDATE_DOWNLOAD,
+  );
+  assert.equal(updateLabel(null), "");
+  assert.equal(updateLabel({ state: null }), "");
+});
+
+test("found phones: only a ready one that is not added can be added", () => {
+  const phone = (patch = {}) => ({
+    identity: "4A1B",
+    state: "device",
+    model: "Pixel 9 Pro XL",
+    manufacturer: "Google",
+    android: "16",
+    sdk: 36,
+    transport: "usb",
+    transports: ["usb", "wifi"],
+    deviceId: null,
+    ...patch,
+  });
+  const ready = foundPhoneView(phone());
+  assert.equal(ready.label, "Google Pixel 9 Pro XL");
+  assert.equal(ready.sub, "Android 16 · USB + Wi-Fi");
+  assert.equal(ready.addable, true);
+  assert.equal(ready.reason, "");
+  assert.equal(defaultPhoneName(phone()), "Pixel 9 Pro XL");
+  const added = foundPhoneView(phone({ deviceId: "d-0000000000a1" }), [
+    { id: "d-0000000000a1", name: "Test Pixel" },
+  ]);
+  assert.equal(added.addable, false);
+  assert.equal(added.added, "Added as Test Pixel");
+  for (const state of ["unauthorized", "offline", "unidentified", "ambiguous"]) {
+    const shown = foundPhoneView(phone({ state, model: "", manufacturer: "" }));
+    assert.equal(shown.addable, false, state);
+    assert.equal(shown.reason, en.devicesCopy.bridges.found.reasons[state], state);
+    assert.equal(shown.label, "4A1B", state);
+  }
+  assert.match(
+    foundPhoneView(phone({ state: "unauthorized" })).reason,
+    /Allow USB debugging/,
+  );
+});
+
+test("a pairing waits, is paired, connected or expired, and counts down", () => {
+  const made = { id: "p-00000001", expiresAt: 1_000_600_000 };
+  const now = 1_000_000_000;
+  const code = (patch = {}) => ({
+    id: made.id,
+    expiresAt: made.expiresAt,
+    claimedBy: null,
+    ...patch,
+  });
+  assert.equal(pairingState([code()], made, [], { now }).state, "waiting");
+  // Not listed yet: just made.
+  assert.equal(pairingState([], made, [], { now, listed: false }).state, "waiting");
+  // Listed before and gone now: it ran out, or AgentPier restarted.
+  assert.equal(pairingState([], made, [], { now }).state, "expired");
+  assert.equal(
+    pairingState([code()], made, [], { now: made.expiresAt }).state,
+    "expired",
+  );
+  const claimed = [code({ claimedBy: "b-000000000001" })];
+  const paired = pairingState(claimed, made, [bridge({ online: false })], { now });
+  assert.equal(paired.state, "paired");
+  assert.equal(paired.bridge.name, "Studio Mac");
+  assert.equal(pairingState(claimed, made, [bridge()], { now }).state, "connected");
+  // A claimed code past its expiry still says what happened.
+  assert.equal(
+    pairingState(claimed, made, [bridge()], { now: made.expiresAt + 1 }).state,
+    "connected",
+  );
+  assert.equal(countdown(made.expiresAt, now), "10:00");
+  assert.equal(countdown(made.expiresAt, made.expiresAt - 61_000), "1:01");
+  assert.equal(countdown(made.expiresAt, made.expiresAt + 5), "0:00");
+});
+
+test("the command carries the plain-HTTP consent from the server and Google's terms from the dialog", () => {
+  const lan = {
+    url: "http://192.168.1.20:4380",
+    via: "network",
+    command:
+      "curl -fsSL http://192.168.1.20:4380/bridge/install.sh | sh -s -- --pair ABCD2345 --accept-plain-http",
+  };
+  const tailnet = {
+    url: "https://host.tail1.ts.net",
+    via: "tailscale",
+    command:
+      "curl -fsSL https://host.tail1.ts.net/bridge/install.sh | sh -s -- --pair ABCD2345",
+  };
+  const local = { url: "http://127.0.0.1:4380", via: "local", command: "x" };
+  assert.equal(plainHttp(lan), true);
+  assert.equal(plainHttp(tailnet), false);
+  assert.equal(plainHttp(local), false);
+  assert.equal(addressLabel(lan), "LAN (plain HTTP)");
+  assert.equal(addressLabel(tailnet), "Tailscale");
+  assert.equal(addressLabel(local), "This computer");
+  assert.equal(
+    withLanguage("de", () => addressLabel(local)),
+    "Dieser Computer",
+  );
+  assert.equal(pairCommand(tailnet), tailnet.command);
+  assert.equal(
+    pairCommand(lan, { terms: true }),
+    `${lan.command} --accept-android-terms`,
+  );
+  const steps = pairSteps(lan, "ABCD2345", { terms: true });
+  assert.equal(steps.length, 3);
+  assert.match(
+    steps[0],
+    /^curl -fsSL http:\/\/192\.168\.1\.20:4380\/bridge\/install\.sh -o /,
+  );
+  assert.equal(
+    steps[2],
+    "~/.local/bin/agentpier-device-bridge pair ABCD2345 --url http://192.168.1.20:4380 --accept-plain-http --accept-android-terms",
+  );
+  assert.doesNotMatch(pairSteps(tailnet, "ABCD2345")[2], /--accept/);
+});

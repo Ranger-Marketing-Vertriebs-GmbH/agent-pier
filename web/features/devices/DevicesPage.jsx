@@ -17,6 +17,8 @@ import { AgentCreators } from "./DeviceAgentGrants.jsx";
 import DeviceCreateDialog from "./DeviceCreateDialog.jsx";
 import DeviceInstallCard from "./DeviceInstallCard.jsx";
 import DeviceRows from "./DeviceRows.jsx";
+import BridgesSection from "./bridges/BridgesSection.jsx";
+import useBridges from "./bridges/useBridges.js";
 import { deviceCreateAction } from "./device-actions.js";
 import { grantsDraft, grantsStep } from "./agent-grants.js";
 import { createBlocked, readLimits } from "./device-view.js";
@@ -40,21 +42,28 @@ const saveLabel = (changed) =>
 
 /**
  * Devices (menu › Devices, /devices), owner only: everything about Android devices.
- * Without the emulator components it shows their installation; with them the devices
- * with their lifecycle and each one's Access block, "Agents may create devices", the
- * two limits, and the components' state with their update and removal. State follows
- * the live topics (useDevices.js, useAgentGrants.js); the limits and the agents'
- * access are a draft with a save bar, everything else acts at once behind its
- * confirmation.
+ * The devices with their lifecycle and each one's Access block, and the Computers
+ * group (the paired computers whose phones can be added, bridges/), show on every
+ * host. Without the emulator components it shows their installation first; with
+ * them "Agents may create devices", the two limits, and the components' state with
+ * their update and removal. State follows the live topics (useDevices.js,
+ * useAgentGrants.js, useBridges.js); the limits and the agents' access are a draft
+ * with a save bar, everything else acts at once behind its confirmation.
  */
 export default function DevicesPage({ frame }) {
   const devices = useDevices();
+  const bridges = useBridges();
   const { view, status } = devices;
   const [creating, setCreating] = useState(false);
   // Components are there (also outdated ones, or while they are removed).
   const installed = !!status?.installed;
-  const listed = !!view && (installed || !status);
-  const grants = useAgentGrants(listed && view.availability.available);
+  const listed = !!view;
+  const emulators = listed && view.availability.available;
+  const phones = listed && view.devices.some((device) => device.kind === "phone");
+  // The device list shows once the components are there, or while it lists a phone.
+  const emulatorList = listed && (installed || !status);
+  const shownList = emulatorList || (listed && view.devices.length > 0);
+  const grants = useAgentGrants(emulators || phones);
   const { overview } = grants;
   const draft = useTabDraft({
     server: view
@@ -112,7 +121,7 @@ export default function DevicesPage({ frame }) {
         {devices.loading && !status && !view && <p role="status">{copy.loading}</p>}
         <ErrorMessage error={!status || !view ? devices.error : ""} />
         {!installed && installation}
-        {listed && view.availability.available && (
+        {emulators && (
           <AgentCreators
             grants={grants}
             draft={access.draft}
@@ -120,7 +129,7 @@ export default function DevicesPage({ frame }) {
             disabled={access.disabled}
           />
         )}
-        {listed && (
+        {shownList && (
           <DeviceRows
             view={view}
             status={status}
@@ -130,9 +139,11 @@ export default function DevicesPage({ frame }) {
             onCreate={() => setCreating(true)}
             navigate={frame.go}
             access={access}
+            bridges={bridges.bridges}
           />
         )}
-        {listed && (
+        {listed && <BridgesSection bridges={bridges} devices={view.devices} />}
+        {emulatorList && (
           <section aria-labelledby="devices-limits">
             <GroupLabel id="devices-limits">{copy.limits.group}</GroupLabel>
             <ListCard labelledBy="devices-limits">

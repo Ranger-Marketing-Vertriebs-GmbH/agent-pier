@@ -1,0 +1,72 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import api from "../../../lib/api.js";
+import useLiveTopic from "../../../lib/live/useLiveTopic.js";
+import { refusalText } from "../device-view.js";
+import { validBridges } from "./bridge-view.js";
+
+const worded = (error) =>
+  Object.assign(Error(refusalText(error)), { code: error?.code, status: error?.status });
+
+/**
+ * The owner's paired computers (device bridges), their found phones and the open
+ * pairing codes: the live topic `devices.bridges`, so a claim, a connection, a
+ * plugged-in phone or an update shows without a request. The actions send one
+ * request each and resolve once the topic shows their result; they reject with the
+ * refusal in words. `pending` holds the keys of the running ones (`pair`,
+ * `update:<id>`, `rename:<id>`, `unpair:<id>`, `add:<id>:<identity>`).
+ */
+export default function useBridges() {
+  const topic = useLiveTopic("devices.bridges");
+  const [pending, setPending] = useState(() => new Set());
+  const locks = useRef(new Set());
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const refresh = topic.refresh;
+  const run = useCallback(
+    async (key, request) => {
+      if (locks.current.has(key)) return undefined;
+      locks.current.add(key);
+      setPending(new Set(locks.current));
+      try {
+        const answer = await request();
+        await refresh();
+        return answer;
+      } catch (error) {
+        await refresh().catch(() => {});
+        throw worded(error);
+      } finally {
+        locks.current.delete(key);
+        if (alive.current) setPending(new Set(locks.current));
+      }
+    },
+    [refresh],
+  );
+  const bridge = (id) => `/devices/bridges/${encodeURIComponent(id)}`;
+  const data = validBridges(topic.data) ? topic.data : null;
+  return {
+    view: data,
+    bridges: data?.bridges ?? [],
+    codes: data?.codes ?? [],
+    kit: data?.kit ?? null,
+    loading: topic.loading,
+    error: topic.error,
+    pending,
+    refresh,
+    pair: () => run("pair", () => api("/devices/bridges/pairing", "POST", {})),
+    rename: (id, name) => run(`rename:${id}`, () => api(bridge(id), "PATCH", { name })),
+    unpair: (id) => run(`unpair:${id}`, () => api(bridge(id), "DELETE")),
+    update: (id, { force = false } = {}) =>
+      run(`update:${id}`, () =>
+        api(`${bridge(id)}/update`, "POST", force ? { force: true } : {}),
+      ),
+    addPhone: (id, identity, name) =>
+      run(`add:${id}:${identity}`, () =>
+        api(`${bridge(id)}/phones`, "POST", { identity, ...(name ? { name } : {}) }),
+      ),
+  };
+}

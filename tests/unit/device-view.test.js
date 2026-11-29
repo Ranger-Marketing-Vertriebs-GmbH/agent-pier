@@ -61,6 +61,10 @@ function serverCodes() {
     path.join(root, "features/device-bridges/bridge-hub.js"),
     // What the topic says of scrcpy's server for phones.
     path.join(root, "features/device-bridges/phone-kit.js"),
+    // The owner's routes of the bridges (rename, unpair, add a phone).
+    path.join(root, "features/device-bridges/bridge-store.js"),
+    path.join(root, "http/routes/device-bridges.js"),
+    path.join(root, "application/device-bridge-wiring.js"),
     // The agents' side of the feature: their tool, its gate and what a lead passes on.
     ...["agent-devices.js", "agent-device-origin.js", "member-device-passes.js"].map(
       (name) => path.join(root, "features/assistants", name),
@@ -80,6 +84,16 @@ function serverCodes() {
     codes.add(`DEVICES_${match[1]}`);
   // The phone kit's download prefix: the topic carries DEVICE_BRIDGE_KIT_FAILED only.
   codes.delete("DEVICE_BRIDGE_KIT");
+  // A bridge's refusal of an update, which the topic shows as the update's problem
+  // (client/bridge-updater.js builds them from a prefix), and a request to the
+  // bridge that it did not answer in time (protocol/mux.js).
+  const updater = fs.readFileSync(
+    path.join(root, "features/device-bridges/client/bridge-updater.js"),
+    "utf8",
+  );
+  for (const match of updater.matchAll(/refuse\("([A-Z0-9_]+)"/g))
+    codes.add(`DEVICE_BRIDGE_UPDATE_${match[1]}`);
+  codes.add("DEVICE_BRIDGE_TIMEOUT");
   return [...codes].sort();
 }
 
@@ -735,4 +749,50 @@ test("values of another shape are not shown, and both topics have a route", () =
   assert.equal(validDevices(null), false);
   assert.equal(liveTopics.devices.path(), "/devices");
   assert.equal(liveTopics["devices.installation"].path(), "/devices/installation");
+});
+
+test("a phone of a paired computer names it, says whether it is there, and is only removed", () => {
+  const phone = (patch = {}) =>
+    row(
+      {
+        id: "d-0000000000p1",
+        name: "Pixel 9",
+        source: "bridge",
+        kind: "phone",
+        image: null,
+        diskBytes: null,
+        place: { kind: "bridge", id: "b-000000000001", name: "Studio Mac" },
+        presence: { online: true, reason: null },
+        state: "running",
+        ...patch,
+      },
+      { bridges: [{ id: "b-000000000001", name: "Desk Mac" }] },
+    );
+  const here = phone();
+  assert.equal(here.stateText, "Connected");
+  assert.equal(here.tone, "ok");
+  // The computer's current name from the topic, before the device's own copy.
+  assert.equal(here.details[0], "Phone on Desk Mac");
+  assert.deepEqual(kinds(here), ["remove"]);
+  assert.equal(here.note, "");
+  const away = phone({
+    state: "stopped",
+    presence: { online: false, reason: "DEVICE_BRIDGE_OFFLINE" },
+  });
+  assert.equal(away.stateText, "Not connected");
+  assert.equal(away.tone, "idle");
+  assert.equal(away.note, en.devicesCopy.codes.DEVICE_BRIDGE_OFFLINE);
+  assert.deepEqual(kinds(away), ["remove"]);
+  // A phone whose computer was unpaired and left no name.
+  const orphan = deviceRowView(
+    device({
+      kind: "phone",
+      image: null,
+      place: { kind: "bridge", id: "b-000000000009", name: null },
+      presence: { online: false, reason: "DEVICE_BRIDGE_UNPAIRED" },
+    }),
+    { availability: { available: false, reason: "DEVICES_NOT_INSTALLED" }, bytes },
+  );
+  assert.equal(orphan.details[0], en.devicesCopy.list.phoneOnUnknown);
+  assert.equal(orphan.note, en.devicesCopy.codes.DEVICE_BRIDGE_UNPAIRED);
 });

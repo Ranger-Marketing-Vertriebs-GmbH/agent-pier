@@ -92,7 +92,10 @@ export const deviceGrantEntries = (devices, ownNote = copy.access.own) =>
     id: device.id,
     name: device.name,
     locked: device.own === true,
-    notes: device.own ? [ownNote] : [],
+    notes: [
+      ...(device.own ? [ownNote] : []),
+      ...(device.kind === "phone" ? [copy.access.phone] : []),
+    ],
   }));
 
 /**
@@ -101,13 +104,35 @@ export const deviceGrantEntries = (devices, ownNote = copy.access.own) =>
  */
 export function manageRows(draft, devices) {
   const granted = new Map(draft.devices.map((entry) => [entry.deviceId, entry.manage]));
-  return devices
-    .filter((device) => granted.has(device.id) && !device.own)
-    .map((device) => ({
-      id: device.id,
-      name: device.name,
-      manage: granted.get(device.id) === true,
-    }));
+  return (
+    devices
+      // A phone is for use only: nobody resets or deletes it.
+      .filter(
+        (device) => granted.has(device.id) && !device.own && device.kind !== "phone",
+      )
+      .map((device) => ({
+        id: device.id,
+        name: device.name,
+        manage: granted.get(device.id) === true,
+      }))
+  );
+}
+
+/** Whether `access` lists a phone of a paired computer. */
+export const hasPhone = (access) =>
+  (Array.isArray(access?.devices) ? access.devices : []).some(
+    (device) => device?.kind === "phone",
+  );
+
+/**
+ * The devices of the device view `view` that can be given now, or null for none:
+ * every device while the host runs emulators, else the phones of paired computers.
+ */
+export function assignableDevices(view) {
+  if (!view) return null;
+  if (view.availability.available) return view.devices;
+  const phones = view.devices.filter((device) => device.kind === "phone");
+  return phones.length ? phones : null;
 }
 
 /** What the new-session dialog's summary line says of the draft, or "". */
@@ -126,7 +151,8 @@ export function launchSummary(draft) {
  * (its reason in words), or this session cannot be given any.
  */
 export function accessBlocked(access) {
-  if (!access.availability.available)
+  // Without emulators a phone of a paired computer can still be given.
+  if (!access.availability.available && !hasPhone(access))
     return codeText(access.availability.reason || "DEVICE_UNAVAILABLE");
   return access.eligible ? "" : codeText("DEVICE_SESSION_INELIGIBLE");
 }

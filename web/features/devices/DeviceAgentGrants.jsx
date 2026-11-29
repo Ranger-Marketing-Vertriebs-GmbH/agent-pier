@@ -60,8 +60,8 @@ export function AgentCreators({ grants, draft, onChange, disabled }) {
 
 /**
  * The Access block of one device: the agents that may use it, and per agent
- * "Reset and delete". The agent that created the device has it anyway. Shown while
- * there is an agent to choose.
+ * "Reset and delete". The agent that created the device has it anyway; a phone is
+ * for use only and has no such switch. Shown while there is an agent to choose.
  */
 export function DeviceAgentAccess({ device, agents, draft, onChange, disabled }) {
   const { grants: copy } = devicesCopy;
@@ -86,6 +86,9 @@ export function DeviceAgentAccess({ device, agents, draft, onChange, disabled })
         disabled={disabled}
         emptyText={copy.noAgents}
       >
+        {device.kind === "phone" && (
+          <p className="field-description">{devicesCopy.list.phoneUseOnly}</p>
+        )}
         {rows.length > 0 && (
           <div className="device-grant-permissions">
             <GroupLabel as="h3" id={`${id}-permissions`}>

@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import api from "../../lib/api.js";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
 import { refusalText, validDevices } from "./device-view.js";
-import { validAccess } from "./session-device-access.js";
+import { assignableDevices, validAccess } from "./session-device-access.js";
 
 const path = (sessionId) => `/sessions/${encodeURIComponent(sessionId)}/devices`;
 
@@ -40,10 +40,11 @@ export default function useSessionDevices(sessionId) {
 /**
  * The devices a new session can be given, or null while this host offers none: the
  * device view (live topic `devices`) once the Android components are installed and
- * the host can run devices. A restricted user's read is refused, so it stays null.
+ * the host can run devices; without them the phones of paired computers alone. A
+ * restricted user's read is refused, so it stays null.
  */
 export function useAssignableDevices(enabled = true) {
   const topic = useLiveTopic(enabled ? "devices" : null);
   const view = validDevices(topic.data) ? topic.data : null;
-  return view?.availability.available ? view.devices : null;
+  return assignableDevices(view);
 }
