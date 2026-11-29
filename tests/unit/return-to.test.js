@@ -282,3 +282,84 @@ test("the devices' former addresses under Settings are gone, without a redirect"
   ])
     assert.deepEqual(read(address), { view: "missing" }, address);
 });
+
+// An agent's settings are opened from the settings button in its chat's header.
+const agentSettings = { view: "agents", assistantId: "home", agentSettings: true };
+
+test("an agent's settings return to the chat they were opened from", () => {
+  for (const [origin, address] of [
+    [
+      { view: "agents", assistantId: "home", conversationId: "dinner" },
+      "/agents/home/chats/dinner",
+    ],
+    [{ view: "agents", assistantId: "home", agentMain: true }, "/agents/home"],
+    // Another agent's chat (a mention) and a split view's pane lead back as well.
+    [
+      { view: "agents", assistantId: "ops", conversationId: "c1" },
+      "/agents/ops/chats/c1",
+    ],
+    [{ view: "split", viewId: "v1" }, "/views/v1"],
+  ]) {
+    const target = crossLinkRoute(agentSettings, origin);
+    assert.equal(target.returnTo, address);
+    const path = routePath(target);
+    assert.equal(path, withReturn("/agents/home/settings", address));
+    assert.deepEqual(read(path), target);
+    assert.equal(routePath(returnRoute(read(path))), address);
+    // A tab and a subpage of the settings keep the origin in their address.
+    const tab = {
+      ...agentSettings,
+      agentTab: "access",
+      agentPage: "ssh",
+      returnTo: address,
+    };
+    assert.equal(
+      routePath(tab),
+      `/agents/home/settings?tab=access&page=ssh&${new URLSearchParams({ returnTo: address })}`,
+    );
+    assert.equal(routePath(returnRoute(read(routePath(tab)))), address);
+  }
+});
+
+test("an agent's settings opened from the hub or another area keep the hub as their back", () => {
+  for (const origin of [
+    { view: "agents" },
+    { view: "agents", agentsTab: "teams" },
+    { view: "agents", assistantId: "home", agentSettings: true, agentTab: "access" },
+    { view: "agents", assistantId: "home", agentBrowser: true },
+    { view: "settings", settingsSection: "users" },
+    { view: "connections" },
+    { view: "workspace", sessionId: "s1", mode: "reader" },
+    null,
+  ])
+    assert.equal(crossLinkRoute(agentSettings, origin), agentSettings);
+  for (const value of [
+    "/agents",
+    "/agents?tab=teams",
+    "/agents/home/settings",
+    "/agents/home/browser",
+    "/settings/users",
+    "/sessions/s1/chat",
+    "//evil.example/agents/home/chats/c1",
+    "https://evil.example/agents/home",
+    "/agents/home/chats/bad id",
+  ]) {
+    const route = read(withReturn("/agents/home/settings?tab=access", value));
+    assert.equal(route.returnTo, undefined, value);
+    assert.equal(returnRoute({ ...agentSettings, returnTo: value }), null, value);
+    assert.equal(routePath(route), "/agents/home/settings?tab=access", value);
+  }
+  assert.equal(returnRoute(read("/agents/home/settings")), null);
+});
+
+test("a cross-link from settings opened in a chat leads back to the settings, then to the chat", () => {
+  const chat = { view: "agents", assistantId: "home", conversationId: "dinner" };
+  const settings = { ...crossLinkRoute(agentSettings, chat), agentTab: "channels" };
+  const speech = crossLinkRoute(
+    { view: "accounts", section: "services", item: "speech" },
+    settings,
+  );
+  const back = returnRoute(read(routePath(speech)));
+  assert.deepEqual(back, settings);
+  assert.deepEqual(returnRoute(back), chat);
+});

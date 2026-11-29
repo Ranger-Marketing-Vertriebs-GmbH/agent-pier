@@ -16,6 +16,7 @@ import "./assistant-shell.css";
 import "./assistant-pane.css";
 import StatusDot from "../../components/StatusDot.jsx";
 import { viewsCopy } from "../../lib/i18n/messages/views.js";
+import { useCrossLink } from "../../app/cross-link.js";
 import { RowMenu, useRowMenu } from "../extensions/RowMenu.jsx";
 
 // One bar for the agent chat and its settings (handoff 1d, 2e, 2f). Below 701px it
@@ -86,8 +87,12 @@ export default function AssistantHeader({
     : assistant.model.modelId;
   const shell = shellLevel(assistant);
   const Heading = pane ? "h2" : "h1";
+  // From a chat (or a split view's pane) the settings' back arrow returns here.
+  const crossLink = useCrossLink();
   const openSettings = () =>
-    navigate({ view: "agents", assistantId: assistant.id, agentSettings: true });
+    navigate(
+      crossLink({ view: "agents", assistantId: assistant.id, agentSettings: true }),
+    );
   const browserEntry =
     !settings && !assistant.browserRunning && browserOffered(assistant);
   const browserLabel = assistantBrowserCopy.entryOpen(assistant.name);
