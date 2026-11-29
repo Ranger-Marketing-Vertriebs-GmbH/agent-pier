@@ -1,16 +1,10 @@
 export const devicesCopy = {
   title: "Android-Geräte",
+  // Der Menüeintrag und die Seite, auf der alles zu Android-Geräten liegt.
+  area: "Geräte",
   intro:
     "Android-Telefone, die auf diesem Rechner in Googles Android Emulator laufen, damit Agenten und Sessions Apps und Websites darauf testen können. Ein laufendes Gerät braucht etwa 3 bis 6 GB Arbeitsspeicher.",
   loading: "Android-Geräte werden geladen …",
-  featureSub: "Emulierte Android-Telefone für Agenten und Sessions.",
-  featureStates: {
-    installed: "Installiert",
-    absent: "Nicht installiert",
-    working: "Wird installiert",
-    failed: "Fehlgeschlagen",
-    unavailable: "Nicht verfügbar",
-  },
   installation: {
     group: "Installation",
     label: "Android Emulator, Platform Tools, System-Image und scrcpy-Server",
@@ -98,7 +92,7 @@ export const devicesCopy = {
     summary: (total, maxDevices, running, maxRunning) =>
       `${total} von ${maxDevices} Geräten, ${running} von ${maxRunning} laufen`,
     empty: "Noch keine Geräte. Lege eines mit „Neues Gerät“ an.",
-    emptyNotInstalled: "Installiere oben die Android-Komponenten, um Geräte anzulegen.",
+    emptyNotInstalled: "Installiere unten die Android-Komponenten, um Geräte anzulegen.",
     emptyUnavailable: "Auf diesem Rechner können keine Android-Geräte laufen.",
     states: {
       stopped: "Gestoppt",
@@ -133,7 +127,7 @@ export const devicesCopy = {
     imageOutdated:
       "Dieses Gerät nutzt ein früheres System-Image. Es startet weiterhin; beim Zurücksetzen wechselt es auf das aktuelle Image.",
     imageOutdatedBlocked:
-      "Dieses Gerät nutzt ein früheres System-Image. Es startet weiterhin, lässt sich aber erst zurücksetzen, wenn die Installation oben aktuell ist.",
+      "Dieses Gerät nutzt ein früheres System-Image. Es startet weiterhin, lässt sich aber erst zurücksetzen, wenn die Installation unten aktuell ist.",
     start: "Starten",
     stop: "Stoppen",
     reset: "Zurücksetzen …",
@@ -184,9 +178,9 @@ export const devicesCopy = {
     DEVICE_LIMIT_RUNNING:
       "Das Limit gleichzeitig laufender Geräte ist erreicht, und jedes laufende Gerät wird gerade genutzt. Stoppe ein Gerät oder erhöhe das Limit.",
     DEVICE_UNAVAILABLE:
-      "Android-Geräte sind gerade nicht verfügbar. Prüfe oben die Installation.",
+      "Android-Geräte sind gerade nicht verfügbar. Prüfe die Installation unter Geräte.",
     DEVICE_IMAGE_MISSING:
-      "Das dafür nötige System-Image ist nicht installiert. Aktualisiere oben die Installation und versuche es dann erneut.",
+      "Das dafür nötige System-Image ist nicht installiert. Aktualisiere unten die Installation und versuche es dann erneut.",
     DEVICE_DISK_SPACE:
       "Für ein weiteres Gerät ist zu wenig Speicherplatz frei. Gib Speicherplatz frei oder lösche ein Gerät.",
     DEVICE_BUSY:
@@ -240,9 +234,9 @@ export const devicesCopy = {
     DEVICE_TEXT_UNSUPPORTED:
       "Dieser Text lässt sich nicht tippen: Er enthält Steuerzeichen außer Zeilenumbruch und Tabulator.",
     DEVICE_TEXT_COMPONENT_MISSING:
-      "Text über einfaches ASCII hinaus (Umlaute, Akzente, Emoji, Zeilenumbrüche) braucht den scrcpy-Server, der noch nicht installiert ist. Aktualisiere die Android-Komponenten unter Einstellungen › Allgemein › Android-Geräte. Einfaches ASCII lässt sich solange tippen.",
+      "Text über einfaches ASCII hinaus (Umlaute, Akzente, Emoji, Zeilenumbrüche) braucht den scrcpy-Server, der noch nicht installiert ist. Aktualisiere die Android-Komponenten unter Geräte. Einfaches ASCII lässt sich solange tippen.",
     DEVICE_TEXT_TOO_LONG:
-      "Dieser Text ist zu lang, um ihn als Tasten zu tippen: Ohne den scrcpy-Server, der noch nicht installiert ist, lassen sich höchstens 2.000 Zeichen einfaches ASCII auf einmal tippen. Sende ihn in Teilen oder aktualisiere die Android-Komponenten unter Einstellungen › Allgemein › Android-Geräte.",
+      "Dieser Text ist zu lang, um ihn als Tasten zu tippen: Ohne den scrcpy-Server, der noch nicht installiert ist, lassen sich höchstens 2.000 Zeichen einfaches ASCII auf einmal tippen. Sende ihn in Teilen oder aktualisiere die Android-Komponenten unter Geräte.",
     DEVICE_TEXT_UNCERTAIN:
       "Das Gerät hat den Text nicht bestätigt. Er kann ganz, teilweise oder gar nicht angekommen sein: Sieh auf den Bildschirm, bevor du ihn noch einmal sendest.",
     DEVICE_HELPER_FAILED:
@@ -309,14 +303,15 @@ export const devicesCopy = {
   // im Dialog für eine neue Session.
   access: {
     title: "Android-Geräte",
+    // Der Menüeintrag und die Seite, auf der alles zu Android-Geräten liegt.
+    area: "Geräte",
     summary: "Wähle die Android-Geräte, die diese Session nutzen darf.",
     hint: "Die Session bedient ein zugewiesenes Gerät mit ihren Geräte-Tools: Sie startet und stoppt es, sieht und tippt auf seinen Bildschirm, installiert Apps und führt Befehle darauf aus. Ein Gerät erreicht das Netzwerk und die lokalen Dienste dieses Rechners; ein Gerät zuzuweisen ist deshalb ein Vertrauensschritt wie eine Shell zuzuweisen.",
     scope:
       "Zuweisungen bleiben, solange es die Session gibt, auch über einen Stopp und ein Neuladen. Ein Gerät, das die Session angelegt hat, gehört ihr: Sie darf es immer nutzen, zurücksetzen und löschen.",
     grantType: "Android-Gerät",
     listLabel: "Android-Geräte",
-    empty:
-      "Noch keine Geräte. Lege eines unter Einstellungen › Allgemein › Android-Geräte an.",
+    empty: "Noch keine Geräte. Lege eines unter Geräte an.",
     busy: "Wird gespeichert …",
     saved: "Gespeichert.",
     own: "von dieser Session angelegt",
@@ -386,7 +381,7 @@ export const devicesCopy = {
     stopping: "Das Gerät stoppt.",
     busy: "Das Gerät wird zurückgesetzt oder gelöscht. Sein Bildschirm erscheint danach wieder.",
     gone: "Dieses Gerät wurde gelöscht.",
-    backToList: "Zurück zu Android-Geräte",
+    backToList: "Zurück zur Geräteliste",
     noPicture: "Wartet auf das erste Bild des Bildschirms …",
     start: "Gerät starten",
     startPending: "Startet …",

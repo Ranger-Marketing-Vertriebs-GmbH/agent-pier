@@ -931,7 +931,7 @@ test("an OpenClaw agent's model behaviour is found on its Identity tab", () => {
     assert.equal(results(query, users).length, 0, query);
 });
 
-test("Android devices is found by the words people type and opens its page", () => {
+test("Devices is found by its name, its former name and the words people type", () => {
   for (const language of ["de", "en"]) {
     const previous = getLanguage();
     setLanguage(language);
@@ -947,32 +947,43 @@ test("Android devices is found by the words people type and opens its page", () 
         "Android Handy",
         "Android devices",
         "Android-Geräte",
+        // The menu entry's name, and where the page was before it had one.
+        "Devices",
+        "Geräte",
+        "Settings Android devices",
+        "Einstellungen Android-Geräte",
+        "Einstellungen Allgemein Android-Geräte",
       ]) {
         const page = results(query).find((item) => item.group === "pages");
-        assert.equal(page?.id, "page:settings-devices", `${language} ${query}`);
-        assert.equal(pathOf(page), "/settings/devices", `${language} ${query}`);
+        assert.equal(page?.id, "page:devices", `${language} ${query}`);
+        assert.equal(pathOf(page), "/devices", `${language} ${query}`);
       }
     } finally {
       setLanguage(previous);
     }
   }
-  const page = index.find((entry) => entry.id === "page:settings-devices");
+  const page = index.find((entry) => entry.id === "page:devices");
+  assert.deepEqual(page.label, { de: "Geräte", en: "Devices" });
   assert.deepEqual(page.path, {
-    de: "Einstellungen › Allgemein › Android-Geräte",
-    en: "Settings › General › Android devices",
+    de: "Menü › Arbeiten › Geräte",
+    en: "Menu › Work › Devices",
   });
+  // Its former name stays an alias in both languages.
+  assert.deepEqual(page.aliases, [{ de: "Android-Geräte", en: "Android devices" }]);
+  assert.ok(!index.some((entry) => entry.id.startsWith("page:settings-devices")));
   // Its groups are found under the page, each in both languages.
   for (const [id, de, en] of [
     ["installation", "Installation", "Installation"],
     ["list", "Geräte", "Devices"],
     ["limits", "Limits", "Limits"],
   ]) {
-    const group = index.find((entry) => entry.id === `page:settings-devices-${id}`);
+    const group = index.find((entry) => entry.id === `page:devices-${id}`);
     assert.deepEqual(group.label, { de, en });
-    assert.equal(group.path.en, `Settings › General › Android devices › ${en}`);
-    assert.equal(pathOf(group), "/settings/devices");
+    assert.equal(group.path.en, `Devices › ${en}`);
+    assert.equal(group.path.de, `Geräte › ${de}`);
+    assert.equal(pathOf(group), "/devices");
   }
-  assert.equal(pathOf(first("Android limits")), "/settings/devices");
+  assert.equal(pathOf(first("Devices limits")), "/devices");
 });
 
 test("each device's live view is found by the device's name, in both languages", () => {
@@ -987,10 +998,10 @@ test("each device's live view is found by the device's name, in both languages",
     en: "Live view of Shop Pixel",
   });
   assert.deepEqual(view.path, {
-    de: "Einstellungen › Allgemein › Android-Geräte › Shop Pixel › Live-Ansicht",
-    en: "Settings › General › Android devices › Shop Pixel › Live view",
+    de: "Geräte › Shop Pixel › Live-Ansicht",
+    en: "Devices › Shop Pixel › Live view",
   });
-  assert.equal(pathOf(view), "/settings/devices/d-0000000000a1");
+  assert.equal(pathOf(view), "/devices/d-0000000000a1");
   for (const query of ["shop pixel", "Live view shop", "Live-Ansicht Shop Pixel"]) {
     const hit = searchEntries(withDevices, query)
       .flatMap((group) => group.items)
@@ -998,11 +1009,11 @@ test("each device's live view is found by the device's name, in both languages",
     assert.equal(hit?.id, "device:d-0000000000a1:view", query);
   }
   // The page itself stays the first answer to its own name.
-  for (const query of ["android", "Android devices", "Android-Geräte"]) {
+  for (const query of ["android", "Android devices", "Android-Geräte", "Devices"]) {
     const hit = searchEntries(withDevices, query)
       .flatMap((group) => group.items)
       .find((item) => item.group === "pages");
-    assert.equal(hit?.id, "page:settings-devices", query);
+    assert.equal(hit?.id, "page:devices", query);
   }
   // Without devices there is no such entry.
   assert.equal(
@@ -1015,7 +1026,7 @@ test("New device is an action that opens the dialog on the devices page", () => 
   for (const query of ["New device", "Neues Gerät", "new android phone", "Neues Handy"]) {
     const action = results(query).find((item) => item.group === "actions");
     assert.equal(action?.id, "action:new-device", query);
-    assert.equal(pathOf(action), "/settings/devices", query);
+    assert.equal(pathOf(action), "/devices", query);
     assert.equal(action.target.pending, "device-create", query);
   }
 });

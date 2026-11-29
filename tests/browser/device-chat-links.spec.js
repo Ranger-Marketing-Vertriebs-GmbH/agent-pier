@@ -82,7 +82,7 @@ const copy = {
 const link = `[Take over the device](agentpier:device-takeover/${pixel})`;
 // The address of a device's view opened from `origin`, as the links carry it.
 const viewPath = (id, origin, takeover = false) =>
-  `/settings/devices/${id}?${takeover ? "takeover=1&" : ""}${new URLSearchParams({ returnTo: origin })}`;
+  `/devices/${id}?${takeover ? "takeover=1&" : ""}${new URLSearchParams({ returnTo: origin })}`;
 const viewUrl = (id, origin) => baseURL + viewPath(id, origin);
 const agentChatPath = "/agents/home/chats/dinner";
 const sessionPath = "/sessions/shop/chat";
@@ -327,6 +327,7 @@ for (const language of ["en", "de"])
     expect(stub.commands.filter((command) => command.type === "take")).toEqual([
       { type: "take" },
     ]);
+    if (language === "en") await shoot(page, "view-from-session-desktop-en");
     // The back arrow names the session and returns to its chat.
     await back(page, text.backSession).click();
     await expect(page).toHaveURL(baseURL + sessionPath);
@@ -361,20 +362,20 @@ test("the view opened from the device list or by its address returns to the list
   context,
 }) => {
   await session(context, page, "en", {});
-  await page.goto(`${baseURL}/settings/devices`);
+  await page.goto(`${baseURL}/devices`);
   const row = page.getByRole("group", { name: "Pixel test", exact: true });
   const open = row.getByRole("link", { name: copy.en.open("Pixel test") });
-  await expect(open).toHaveAttribute("href", `/settings/devices/${pixel}`);
+  await expect(open).toHaveAttribute("href", `/devices/${pixel}`);
   await open.click();
-  await expect(page).toHaveURL(`${baseURL}/settings/devices/${pixel}`);
-  await back(page, "Back to Android devices").click();
-  await expect(page).toHaveURL(`${baseURL}/settings/devices`);
+  await expect(page).toHaveURL(`${baseURL}/devices/${pixel}`);
+  await back(page, "Back to Devices").click();
+  await expect(page).toHaveURL(`${baseURL}/devices`);
   // Its bare address, with the take-over request, and one with a foreign origin.
   for (const query of ["?takeover=1", "?returnTo=%2F%2Fevil.example%2Fsessions%2Fshop"]) {
-    await page.goto(`${baseURL}/settings/devices/${pixel}${query}`);
-    await expect(page).toHaveURL(`${baseURL}/settings/devices/${pixel}`);
-    await back(page, "Back to Android devices").click();
-    await expect(page).toHaveURL(`${baseURL}/settings/devices`);
+    await page.goto(`${baseURL}/devices/${pixel}${query}`);
+    await expect(page).toHaveURL(`${baseURL}/devices/${pixel}`);
+    await back(page, "Back to Devices").click();
+    await expect(page).toHaveURL(`${baseURL}/devices`);
   }
 });
 

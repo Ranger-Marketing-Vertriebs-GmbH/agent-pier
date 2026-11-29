@@ -8,6 +8,7 @@ import { assistantCopy } from "../lib/i18n/messages/assistants.js";
 import { codingPageCopy } from "../lib/i18n/messages/coding.js";
 import { commonCopy } from "../lib/i18n/messages/common.js";
 import { craftCopy } from "../lib/i18n/messages/craft.js";
+import { devicesCopy } from "../lib/i18n/messages/devices.js";
 import { connectionsAreaCopy } from "../lib/i18n/messages/connections-area.js";
 import { filesCopy } from "../lib/i18n/messages/files.js";
 import { inboxCopy } from "../lib/i18n/messages/inbox.js";
@@ -38,6 +39,7 @@ export const text = {
   pipelines: () => pipelineCopy.title,
   files: () => filesCopy.tab,
   artifacts: () => artifactCopy.title,
+  devices: () => devicesCopy.area,
   agents: () => assistantCopy.title,
   clis: () => codingPageCopy.title,
   connections: () => connectionsAreaCopy.title,

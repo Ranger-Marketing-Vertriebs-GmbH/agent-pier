@@ -18,6 +18,8 @@ export const menuGroups = [
       { id: "pipelines", icon: "refresh" },
       { id: "files", icon: "history" },
       { id: "artifacts", icon: "file" },
+      // Android devices; shown without their components too: the page installs them.
+      { id: "devices", icon: "phone" },
     ],
   },
   {
@@ -38,6 +40,7 @@ const areaViews = {
   pipelines: "pipelines",
   files: "files",
   artifacts: "artifacts",
+  devices: "devices",
   coding: "clis",
   connections: "connections",
   settings: "settings",
@@ -118,6 +121,20 @@ export function connectionsHint({ problems, agentsEnabled, cliAccountIds = [] } 
   return count > 0 ? { kind: "problems", count } : null;
 }
 
+/**
+ * Geräte: devices an agent or a session asks the owner to take over, else the running
+ * devices. `view` is the device list (GET /api/devices, live topic `devices`).
+ */
+export function devicesHint(view) {
+  if (!Array.isArray(view?.devices)) return null;
+  const asked = view.devices.filter(
+    (device) => Array.isArray(device?.takeoverRequests) && device.takeoverRequests.length,
+  ).length;
+  if (asked > 0) return { kind: "takeovers", count: asked };
+  const running = view.devices.filter((device) => device?.state === "running").length;
+  return running > 0 ? { kind: "running", count: running } : null;
+}
+
 /** Einstellungen: a newer AgentPier release found by the last update check. */
 export const settingsHint = (summary) =>
   summary?.operations?.updates?.available ? { kind: "appUpdate" } : null;
@@ -131,6 +148,7 @@ const warnKinds = new Set([
   "cliUpdates",
   "problems",
   "appUpdate",
+  "takeovers",
 ]);
 export const hintTone = (hint) => (warnKinds.has(hint?.kind) ? "warn" : "neutral");
 

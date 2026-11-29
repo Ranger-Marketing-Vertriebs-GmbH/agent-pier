@@ -52,13 +52,13 @@ test("every routed area and its tabs have a search entry", () => {
     ...codingTabs
       .filter((tab) => !["install", "extensions"].includes(tab))
       .map((tab) => `/coding/clis?tab=${tab}`),
+    "/devices",
     "/connections",
     ...connectionSections.map((section) => `/connections?section=${section}`),
     "/settings",
     "/settings/notifications",
     "/settings/users",
     "/settings/remote",
-    "/settings/devices",
     "/settings?tab=operations",
   ];
   for (const path of expected) assert.ok(has(path), path);
@@ -107,9 +107,9 @@ test("every settings group inside a page has a search entry (en and de)", () => 
     ["Defaults", "Voreinstellungen"],
     ["System status", "Systemstatus"],
     ["ChatGPT for agents", "ChatGPT für Agenten"],
-    // Settings › General › Android devices
-    ["Android devices", "Android-Geräte"],
+    // Devices (its page, its installation and its list)
     ["Devices", "Geräte"],
+    ["Installation", "Installation"],
     ["Limits", "Limits"],
   ];
   for (const [en, de] of groups) {

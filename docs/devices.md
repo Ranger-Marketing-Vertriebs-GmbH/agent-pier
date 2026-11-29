@@ -6,9 +6,20 @@ websites on a phone. This version provides the installation, the devices and the
 lifecycle, the tools for coding sessions and for agents, and your own live view of a
 device with the takeover.
 
-Everything is under **Settings › General › Android devices** (`/settings/devices`), for
-the owner only. ⌘K finds the page as "Android", "Emulator", "Phone" or "Handy", and
-offers **New device**.
+Everything is under **Devices** in the sidebar **Menu** (group **Work**, `/devices`),
+for the owner only: the installation, update and removal of the Android components,
+the devices, their limits and each device's live view. The entry is always there, also
+before the components are installed; the page then shows the installation only, and
+with components the devices, the limits and below them the components' state with
+**Update …** and **Uninstall …**. In the menu the entry shows how many devices run
+("2 running"), or how many devices an agent or a session asks you to take over
+("1 takeover request"), which takes precedence. ⌘K finds the page as "Devices",
+"Android devices", "Android", "Emulator", "Phone" or "Handy", and offers **New
+device**.
+
+In earlier versions the page was **Settings › General › Android devices**
+(`/settings/devices`). Nothing of it is left in Settings, and the old addresses are not
+redirected.
 
 ## Supported hosts
 
@@ -131,9 +142,9 @@ You can watch a running device and operate it yourself, for example to sign in t
 app, enter a code or solve a check an agent cannot solve.
 
 **Where it opens.** Every device has a live view of its own at
-`/settings/devices/<device id>`:
+`/devices/<device id>`:
 
-- **Open** in the device's row under **Settings › General › Android devices**.
+- **Open** in the device's row under **Devices**.
 - The search (⌘K / Ctrl+K) as "Live view of <device>".
 - **Android devices in use** under the header of an agent's chat, and beside
   **Previews** in a coding session: one row per device the agent or the session used
@@ -163,7 +174,7 @@ fit without scrolling):
 | **Not running**            | **Start device**. Opening the view never starts a device                                                    |
 | **Failed**                 | The reason in words ([Troubleshooting](#troubleshooting)) and **Start device**                              |
 | **Being reset or deleted** | That its screen returns when that is done                                                                   |
-| **Deleted**                | "This device was deleted." and **Back to Android devices**; also for an address whose device does not exist |
+| **Deleted**                | "This device was deleted." and **Back to the device list**; also for an address whose device does not exist |
 
 Beside the state the view names who used the device recently ("Recently used by agent
 Home, session Checkout"). When the connection drops, the view says so and connects
@@ -771,7 +782,7 @@ this host can run devices:
   can assign it to the member yourself as well. There is no switch that forbids a
   lead to pass devices on.
 - The text below says in short which runs use a device (see [Which runs](#which-runs)),
-  and **Manage Android devices** opens **Settings › General › Android devices**.
+  and **Manage Android devices** opens **Devices**.
 
 The choice is part of the Access tab's draft: **Save agent** in the bar at the bottom
 stores it together with the tab's other changes, and it applies at once, without a
@@ -1154,9 +1165,9 @@ log and the installer's result.
 | `DEVICE_TRANSFER_UNAVAILABLE`                                                      | AgentPier could not create its private folder for a file on its way to or from a device (`<data dir>/devices/run/transfers`): the data folder is not writable for the service user. Check its owner and permissions.                                                                                                                       |
 | `DEVICE_PATH_OUTSIDE`, `DEVICE_FILE_NOT_FOUND`, `DEVICE_FILE_TOO_LARGE`            | A file for a device was outside the session's working folder, missing, or larger than 200 MB (to a device) or 50 MB (from it). `DEVICE_PATH_OUTSIDE` also when the working folder itself was moved or replaced since the session started: reload the session.                                                                              |
 | `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`          | A text with a control character other than a line break and a tab, an element number of an outdated overview, or a malformed argument. The session or agent is told what to do instead.                                                                                                                                                    |
-| `DEVICE_TEXT_COMPONENT_MISSING`                                                    | Text beyond plain ASCII was to be typed, and the scrcpy server is not installed. Update the components under **Settings › General › Android devices**; plain ASCII is typed meanwhile.                                                                                                                                                     |
+| `DEVICE_TEXT_COMPONENT_MISSING`                                                    | Text beyond plain ASCII was to be typed, and the scrcpy server is not installed. Update the components under **Devices**; plain ASCII is typed meanwhile.                                                                                                                                                                                  |
 | `DEVICE_TEXT_UNCERTAIN`                                                            | The device did not confirm a text: it may have arrived in full, in part or not at all (a paste that was not acknowledged, keys the device did not take in time). Look at the field before typing again.                                                                                                                                    |
-| `DEVICE_TEXT_TOO_LONG`                                                             | More than 2,000 characters of plain ASCII were to be typed while the scrcpy server is not installed. Send the text in parts, or update the components under **Settings › General › Android devices**.                                                                                                                                      |
+| `DEVICE_TEXT_TOO_LONG`                                                             | More than 2,000 characters of plain ASCII were to be typed while the scrcpy server is not installed. Send the text in parts, or update the components under **Devices**.                                                                                                                                                                   |
 | `DEVICE_HELPER_FAILED`, `DEVICE_HELPER_TIMEOUT`                                    | The scrcpy server did not start on the device (nothing was typed). Try again; if it keeps failing, stop the device and start it again.                                                                                                                                                                                                     |
 | `DEVICE_COMMAND_FAILED`, `DEVICE_SCREEN_UNAVAILABLE`, `DEVICE_CALL_TIMEOUT`        | The device refused an action (the session gets its words), did not deliver its screen, or a call took longer than 140 seconds.                                                                                                                                                                                                             |
 | `DEVICE_ASSIGNMENT_INVALID`, `DEVICE_SESSION_INELIGIBLE`                           | An assignment named a device that no longer exists, or a session that cannot be given devices (see [Devices for coding sessions](#devices-for-coding-sessions)).                                                                                                                                                                           |

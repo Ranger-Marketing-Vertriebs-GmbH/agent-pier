@@ -61,7 +61,7 @@ test("a sentence says what to do, and carries the detail of its refusal", () => 
   // The component is missing: who to tell, where, and what still works.
   const missing = deviceToolMessage({ code: "DEVICE_TEXT_COMPONENT_MISSING" });
   assert.match(missing, /Nothing was typed/);
-  assert.match(missing, /Settings › General › Android devices/);
+  assert.match(missing, /under Devices\b/);
   assert.match(missing, /type printable ASCII only and press enter with device_key/);
   assert.match(
     deviceToolMessage({ code: "DEVICE_TEXT_COMPONENT_MISSING" }, "agent"),
@@ -83,7 +83,7 @@ test("a sentence says what to do, and carries the detail of its refusal", () => 
   const long = deviceToolMessage({ code: "DEVICE_TEXT_TOO_LONG" });
   assert.match(long, /at most 2000 characters of printable ASCII per call/);
   assert.match(long, /Nothing was typed\. Send the text in parts/);
-  assert.match(long, /Settings › General › Android devices/);
+  assert.match(long, /under Devices\b/);
   for (const code of ["DEVICE_HELPER_FAILED", "DEVICE_HELPER_TIMEOUT"])
     assert.match(deviceToolMessage({ code }), /nothing was typed/);
   assert.match(

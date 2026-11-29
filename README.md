@@ -99,7 +99,7 @@ and agents that work as a team.
   ([previews](docs/previews.md)).
 - **Android devices:** emulated Android phones on the host (Google's Android Emulator,
   macOS on Apple silicon and Linux x64 with KVM), installed with one click and created,
-  started, reset and deleted under **Settings › General › Android devices**, within
+  started, reset and deleted under **Devices** in the menu, within
   limits you set. Coding sessions you assign a device to (in **New session** or under
   **Android devices** in the session) and agents you assign one to (in the agent's
   settings under **Access › Android devices**) look at it, operate it, install and

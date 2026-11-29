@@ -153,7 +153,7 @@ for (const locale of ["de-DE", "en-GB"]) {
         name: t("Funktionen", "Features"),
         exact: true,
       });
-      await expect(features.getByRole("link")).toHaveCount(2);
+      await expect(features.getByRole("link")).toHaveCount(1);
       const agentsRow = features.getByRole("link").first();
       await expect(agentsRow).toHaveAttribute("href", "/agents?tab=runtime");
       await expect(agentsRow).toContainText(
@@ -163,10 +163,8 @@ for (const locale of ["de-DE", "en-GB"]) {
         ),
       );
       await expect(agentsRow).toContainText(t("Aus", "Off"));
-      const devicesRow = features.getByRole("link").last();
-      await expect(devicesRow).toHaveAttribute("href", "/settings/devices");
-      await expect(devicesRow).toContainText(t("Android-Geräte", "Android devices"));
-      await expect(devicesRow).toContainText(t("Nicht installiert", "Not installed"));
+      // Android devices have their own menu entry: nothing of them is in Settings.
+      await expect(features).not.toContainText(t("Android-Geräte", "Android devices"));
       await runtime.click();
       await expect(page).toHaveURL(/\/agents\?tab=runtime&returnTo=%2Fsettings$/);
       await expect(

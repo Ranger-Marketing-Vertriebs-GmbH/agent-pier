@@ -1,16 +1,10 @@
 export const devicesCopy = {
   title: "Android devices",
+  // The menu entry and the page that holds everything about Android devices.
+  area: "Devices",
   intro:
     "Android phones that run on this computer in Google's Android Emulator, for agents and sessions to test apps and websites on. A running device uses about 3 to 6 GB of memory.",
   loading: "Loading Android devices …",
-  featureSub: "Emulated Android phones for agents and sessions.",
-  featureStates: {
-    installed: "Installed",
-    absent: "Not installed",
-    working: "Installing",
-    failed: "Failed",
-    unavailable: "Not available",
-  },
   installation: {
     group: "Installation",
     label: "Android Emulator, platform tools, system image and scrcpy server",
@@ -98,7 +92,7 @@ export const devicesCopy = {
     summary: (total, maxDevices, running, maxRunning) =>
       `${total} of ${maxDevices} devices, ${running} of ${maxRunning} running`,
     empty: "No devices yet. Create one with “New device”.",
-    emptyNotInstalled: "Install the Android components above to create devices.",
+    emptyNotInstalled: "Install the Android components below to create devices.",
     emptyUnavailable: "This computer cannot run Android devices.",
     states: {
       stopped: "Stopped",
@@ -131,7 +125,7 @@ export const devicesCopy = {
     imageOutdated:
       "This device uses an earlier system image. It still starts; a reset moves it to the current image.",
     imageOutdatedBlocked:
-      "This device uses an earlier system image. It still starts, but it can only be reset once the installation above is up to date.",
+      "This device uses an earlier system image. It still starts, but it can only be reset once the installation below is up to date.",
     start: "Start",
     stop: "Stop",
     reset: "Reset …",
@@ -182,9 +176,9 @@ export const devicesCopy = {
     DEVICE_LIMIT_RUNNING:
       "The limit of devices running at once is reached and every running device is in use. Stop a device or raise the limit.",
     DEVICE_UNAVAILABLE:
-      "Android devices are not available right now. Check the installation above.",
+      "Android devices are not available right now. Check the installation under Devices.",
     DEVICE_IMAGE_MISSING:
-      "The system image this needs is not installed. Update the installation above, then try again.",
+      "The system image this needs is not installed. Update the installation below, then try again.",
     DEVICE_DISK_SPACE:
       "There is too little free disk space for another device. Free up space or delete a device.",
     DEVICE_BUSY: "The device is busy with another operation. Try again in a moment.",
@@ -235,9 +229,9 @@ export const devicesCopy = {
     DEVICE_TEXT_UNSUPPORTED:
       "This text cannot be typed: it contains control characters other than a line break or a tab.",
     DEVICE_TEXT_COMPONENT_MISSING:
-      "Text beyond plain ASCII (umlauts, accents, emoji, line breaks) needs the scrcpy server, which is not installed yet. Update the Android components under Settings › General › Android devices. Plain ASCII can be typed meanwhile.",
+      "Text beyond plain ASCII (umlauts, accents, emoji, line breaks) needs the scrcpy server, which is not installed yet. Update the Android components under Devices. Plain ASCII can be typed meanwhile.",
     DEVICE_TEXT_TOO_LONG:
-      "This text is too long to type as keys: without the scrcpy server, which is not installed yet, at most 2,000 characters of plain ASCII can be typed at once. Send it in parts, or update the Android components under Settings › General › Android devices.",
+      "This text is too long to type as keys: without the scrcpy server, which is not installed yet, at most 2,000 characters of plain ASCII can be typed at once. Send it in parts, or update the Android components under Devices.",
     DEVICE_TEXT_UNCERTAIN:
       "The device did not confirm the text. It may have arrived in full, in part or not at all: look at the screen before you send it again.",
     DEVICE_HELPER_FAILED:
@@ -301,13 +295,15 @@ export const devicesCopy = {
   // new-session dialog's choice.
   access: {
     title: "Android devices",
+    // The menu entry and the page that holds everything about Android devices.
+    area: "Devices",
     summary: "Choose the Android devices this session may use.",
     hint: "The session operates an assigned device with its device tools: it starts and stops it, sees and taps its screen, installs apps and runs commands on it. A device reaches the network and the local services of this computer, so assigning one is an act of trust like assigning a shell.",
     scope:
       "Assignments stay while the session exists, also through a stop and a reload. A device the session created is its own: it may always use, reset and delete it.",
     grantType: "Android device",
     listLabel: "Android devices",
-    empty: "No devices yet. Create one under Settings › General › Android devices.",
+    empty: "No devices yet. Create one under Devices.",
     busy: "Saving …",
     saved: "Saved.",
     own: "created by this session",
@@ -375,7 +371,7 @@ export const devicesCopy = {
     stopping: "The device is stopping.",
     busy: "The device is being reset or deleted. Its screen returns when that is done.",
     gone: "This device was deleted.",
-    backToList: "Back to Android devices",
+    backToList: "Back to the device list",
     noPicture: "Waiting for the first picture of the screen …",
     start: "Start device",
     startPending: "Starting …",

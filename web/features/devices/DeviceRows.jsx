@@ -10,7 +10,7 @@ import { locale } from "../../lib/i18n/index.js";
 import RouteLink from "../assistants/RouteLink.jsx";
 import { deviceRowView } from "./device-view.js";
 import DeviceTakeoverRequests from "./view/DeviceTakeoverRequests.jsx";
-import { deviceViewRoute } from "./view/device-view-route.js";
+import { deviceViewRoute } from "./routes.js";
 import "./view/device-view.css";
 
 // The moment a hold ends, as a time of day.

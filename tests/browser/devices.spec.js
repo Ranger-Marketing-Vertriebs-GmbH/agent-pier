@@ -11,12 +11,13 @@ import {
   view,
 } from "../helpers/devices-fixture.js";
 import { isLiveStubRequest } from "../helpers/live-stub.js";
-import { settingsBar, settingsRow } from "../helpers/settings.js";
+import { openMenu } from "../helpers/navigation.js";
+import { settingsBar } from "../helpers/settings.js";
 import { operationsFixture } from "./operations-fixture.js";
 
 test.use({ locale: "en-GB" });
 
-// Settings › General › Android devices: each state the server reports (the live
+// Devices (menu › Devices, /devices): the menu entry with its hint, each state the server reports (the live
 // topics `devices` and `devices.installation`, read from their routes here and pushed
 // per change), the installation with its terms, the devices' lifecycle behind their
 // confirmations, and the limits. Set AGENTPIER_SCREENSHOT_DIR to keep a screenshot
@@ -212,7 +213,7 @@ const refusal = (code, extra = {}, status = 409) => ({
   status,
   json: { code, error: code, ...extra },
 });
-const open = (page) => page.goto(baseURL + "/settings/devices");
+const open = (page) => page.goto(baseURL + "/devices");
 const group = (page, name) => page.getByRole("region", { name, exact: true });
 const row = (page, name) => page.getByRole("group", { name, exact: true });
 const sent = (state, method, target) =>
@@ -237,7 +238,7 @@ test("a host that cannot run devices says why and offers no installation", async
     }),
   });
   await open(page);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Android devices");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Devices");
   const install = group(page, "Installation");
   await expect(install.locator(".list-row-status")).toHaveText("Not available");
   await expect(install.getByRole("alert")).toContainText(
@@ -245,9 +246,9 @@ test("a host that cannot run devices says why and offers no installation", async
   );
   await expect(install.getByRole("alert")).toContainText("kvm group");
   await expect(install.getByRole("button")).toHaveCount(0);
-  const list = group(page, "Devices");
-  await expect(list).toContainText("This computer cannot run Android devices.");
-  await expect(list.getByRole("button", { name: "+ New device" })).toBeDisabled();
+  // Without components the page is the installation alone.
+  await expect(group(page, "Devices")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "+ New device" })).toHaveCount(0);
   // Missing virtualization reads differently.
   await shoot(page, "unavailable");
 });
@@ -261,9 +262,7 @@ test("installing asks with the terms, then shows the pushed progress", async ({
   const install = group(page, "Installation");
   await expect(install.locator(".list-row-status")).toHaveText("Not installed");
   await expect(install).toContainText("2.2 GB to download, 5.5 GB on disk");
-  await expect(group(page, "Devices")).toContainText(
-    "Install the Android components above to create devices.",
-  );
+  await expect(group(page, "Devices")).toHaveCount(0);
   await shoot(page, "not-installed");
 
   await install.getByRole("button", { name: "Install …" }).click();
@@ -666,7 +665,7 @@ test("a new device is created by name, from the page and from the search", async
   const search = page.getByRole("dialog", { name: "Search" });
   await search.getByRole("combobox").fill("new device");
   await search.getByRole("option", { name: /New device/ }).click();
-  await expect(page).toHaveURL(/\/settings\/devices$/);
+  await expect(page).toHaveURL(/\/devices$/);
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
@@ -750,22 +749,87 @@ test("uninstalling names the devices it deletes and waits while one runs", async
   await expect(install.locator(".list-row-status")).toHaveText("Not installed");
 });
 
-test("Settings › General links the page with the installation's state", async ({
+const menuEntry = (page, name) =>
+  page.locator("#sidebar-menu").getByRole("button", { name, exact: true });
+
+test("the menu's Devices entry shows without components and leads to the installation", async ({
   page,
 }) => {
-  const state = await setup(page, { devices: [device()] });
+  const state = await setup(page, { status: installation() });
   await page.goto(baseURL + "/settings");
-  const link = settingsRow(page, "Android devices");
-  await expect(link).toHaveAttribute("href", "/settings/devices");
-  await expect(link).toContainText("Emulated Android phones for agents and sessions.");
-  await expect(link).toContainText("Installed");
-  await link.click();
-  await expect(page).toHaveURL(/\/settings\/devices$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Android devices");
-  // Back leads to the General tab.
-  await page.getByRole("button", { name: "Back to General" }).click();
-  await expect(page).toHaveURL(/\/settings$/);
+  // Nothing of it is left in Settings.
+  await expect(page.getByRole("link", { name: /Android devices/ })).toHaveCount(0);
+  await openMenu(page);
+  const entry = menuEntry(page, "Devices");
+  await expect(entry).toBeVisible();
+  // Nothing runs and nobody asks: no hint, never a zero.
+  await expect(entry.locator(".sidebar-menu-hint")).toHaveCount(0);
+  await shoot(page, "menu-entry-desktop-en", "devices-menu-");
+  await entry.click();
+  await expect(page).toHaveURL(baseURL + "/devices");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Devices");
+  // Without components the page is the installation: no list, no limits.
+  const install = group(page, "Installation");
+  await expect(install.locator(".list-row-status")).toHaveText("Not installed");
+  await expect(install.getByRole("button", { name: "Install …" })).toBeEnabled();
+  await expect(group(page, "Devices")).toHaveCount(0);
+  await expect(group(page, "Limits")).toHaveCount(0);
+  await shoot(page, "page-not-installed-desktop-en", "devices-menu-");
+  // The entry marks the area, also on a device's view.
+  await openMenu(page);
+  await expect(menuEntry(page, "Devices")).toHaveAttribute("aria-current", "page");
   expect(state.requests).toEqual([]);
+});
+
+test("the old addresses under Settings are gone", async ({ page }) => {
+  await setup(page, { devices: [device()] });
+  for (const address of ["/settings/devices", "/settings/devices/d-0000000000a1"]) {
+    await page.goto(baseURL + address);
+    await expect(
+      page.getByText("Page not found", { exact: false }).first(),
+    ).toBeVisible();
+    await expect(page).toHaveURL(baseURL + address);
+  }
+});
+
+test("the menu entry counts the running devices, and a takeover request comes first", async ({
+  page,
+  liveStub,
+}) => {
+  const asks = [{ kind: "agent", id: "home", name: "Home", reason: "Sign in", at: 1 }];
+  const state = await setup(page, {
+    devices: [
+      device({ state: "running" }),
+      device({ id: "d-0000000000b2", name: "Tablet", state: "running" }),
+      device({ id: "d-0000000000c3", name: "Idle" }),
+    ],
+  });
+  await page.goto(baseURL + "/devices");
+  await expect(row(page, "Tablet")).toBeVisible();
+  await openMenu(page);
+  const hint = menuEntry(page, "Devices").locator(".sidebar-menu-hint");
+  await expect(hint).toHaveText("2 running");
+  await expect(hint).toHaveClass(/neutral/);
+  // A pushed change shows while the menu is open: a device asks for a takeover.
+  state.view = {
+    ...state.view,
+    devices: state.view.devices.map((entry) =>
+      entry.name === "Tablet" ? { ...entry, takeoverRequests: asks } : entry,
+    ),
+  };
+  await liveStub.pushRest("devices");
+  await expect(hint).toHaveText("1 takeover request");
+  await expect(hint).toHaveClass(/warn/);
+  await shoot(page, "menu-hint-desktop-en", "devices-menu-");
+  // The page with devices: the list, the limits, and the components' state below.
+  await page.keyboard.press("Escape");
+  await expect(group(page, "Devices")).toBeVisible();
+  const order = await page
+    .locator(".devices-page > section")
+    .evaluateAll((sections) => sections.map((section) => section.getAttribute("id")));
+  expect(order.at(0)).toBe("devices-list");
+  expect(order.at(-1)).toBe("devices-installation");
+  await shoot(page, "page-with-devices-desktop-en", "devices-menu-");
 });
 
 test.describe("in German", () => {
@@ -775,7 +839,7 @@ test.describe("in German", () => {
       devices: [device({ state: "failed", failure: { code: "DEVICE_EXITED", at: 1 } })],
     });
     await open(page);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Android-Geräte");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Geräte");
     const install = group(page, "Installation");
     await expect(install.locator(".list-row-status")).toHaveText("Installiert");
     await expect(install.getByRole("button", { name: "Deinstallieren …" })).toBeEnabled();

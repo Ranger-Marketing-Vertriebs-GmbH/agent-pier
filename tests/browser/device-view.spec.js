@@ -4,7 +4,7 @@ import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 import { decoded, deviceView, pixel } from "../helpers/device-view-fixture.js";
 
-// The owner's live view of a device (/settings/devices/<id>, DeviceViewPage.jsx)
+// The owner's live view of a device (/devices/<id>, DeviceViewPage.jsx)
 // against a stubbed device stream: every state in words, the picture, the takeover
 // with its lease, the input commands in device pixels, refusals, takeover requests
 // and the device list's side of it. Set AGENTPIER_SCREENSHOT_DIR to keep
@@ -15,7 +15,7 @@ async function shoot(page, name) {
   fs.mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: path.join(shots, `devices-pr4-ui-${name}.png`) });
 }
-const address = `${baseURL}/settings/devices/${pixel}`;
+const address = `${baseURL}/devices/${pixel}`;
 const picture = (page, name = "Pixel test") =>
   page.getByRole("img", { name: `Screen of ${name}` });
 // What the page sent besides its own housekeeping (whether it is shown, and that it
@@ -163,8 +163,8 @@ test.describe("English", () => {
     await expect(page.getByText("This device was deleted.")).toBeVisible();
     await expect(picture(page)).toHaveCount(0);
     const connects = stub.connects;
-    await page.getByRole("link", { name: "Back to Android devices" }).click();
-    await expect(page).toHaveURL(/\/settings\/devices$/);
+    await page.getByRole("link", { name: "Back to the device list" }).click();
+    await expect(page).toHaveURL(/\/devices$/);
     expect(stub.connects).toBe(connects);
     // A device that does not exist: the list knows none, the stream never opens,
     // and after one look at the devices it is not tried again.
@@ -172,12 +172,12 @@ test.describe("English", () => {
     page.on("websocket", (ws) => {
       if (ws.url().includes("/api/devices/d-00000000dead/stream")) sockets.push(ws);
     });
-    await page.goto(`${baseURL}/settings/devices/d-00000000dead`);
+    await page.goto(`${baseURL}/devices/d-00000000dead`);
     await expect(page.getByText("This device was deleted.")).toBeVisible();
     await expect.poll(() => sockets.length).toBe(1);
     await page.waitForTimeout(3500);
     expect(sockets.length).toBe(1);
-    await page.goto(`${baseURL}/settings/devices/not-a-device`);
+    await page.goto(`${baseURL}/devices/not-a-device`);
     await expect(page.getByText("Pixel test")).toHaveCount(0);
   });
 
@@ -537,7 +537,7 @@ test.describe("English", () => {
         recentUsers: [{ kind: "agent", id: "home", name: "Home", at: 1795000000000 }],
       },
     });
-    await page.goto(`${baseURL}/settings/devices`);
+    await page.goto(`${baseURL}/devices`);
     const row = page.getByRole("group", { name: "Pixel test", exact: true });
     await expect(row).toContainText(/You control this device until (14:32|0?2:32\sPM)/);
     await expect(row).toContainText("2 open views");
@@ -548,7 +548,7 @@ test.describe("English", () => {
     await shoot(page, "list-hold-request-desktop-en");
     await expect(
       asked.getByRole("link", { name: "Take over Pixel test" }),
-    ).toHaveAttribute("href", `/settings/devices/${pixel}?takeover=1`);
+    ).toHaveAttribute("href", `/devices/${pixel}?takeover=1`);
     await asked.getByRole("button", { name: /^Dismiss the takeover requests/ }).click();
     await expect
       .poll(() => stub.requests)
@@ -556,13 +556,13 @@ test.describe("English", () => {
     await expect(asked).toHaveCount(0);
     // Open leads to the view, and back to the list.
     await row.getByRole("link", { name: "Open the live view of Pixel test" }).click();
-    await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}$`));
+    await expect(page).toHaveURL(new RegExp(`/devices/${pixel}$`));
     await decoded(picture(page));
     await page
-      .getByRole("button", { name: /Android devices/ })
+      .getByRole("button", { name: "Back to Devices", exact: true })
       .first()
       .click();
-    await expect(page).toHaveURL(/\/settings\/devices$/);
+    await expect(page).toHaveURL(/\/devices$/);
   });
 
   test("a take-over link opens the view with Take over in focus, and never takes over by itself", async ({
@@ -574,7 +574,7 @@ test.describe("English", () => {
       page.getByText("Start the device first. You can take it over once it runs."),
     ).toBeVisible();
     // The address drops the request at once, so a reload or a later visit only watches.
-    await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}$`));
+    await expect(page).toHaveURL(new RegExp(`/devices/${pixel}$`));
     expect(stub.requests).toEqual([]);
     expect(inputs(stub)).toEqual([]);
     stub.push({ status: "live", screen: { width: 720, height: 1600 } });
@@ -599,7 +599,7 @@ test.describe("English", () => {
     await expect(
       page.getByRole("button", { name: "Take over", exact: true }),
     ).toBeFocused();
-    await expect(page).toHaveURL(new RegExp(`/settings/devices/${pixel}$`));
+    await expect(page).toHaveURL(new RegExp(`/devices/${pixel}$`));
     await page.waitForTimeout(400);
     expect(inputs(stub)).toEqual([]);
     // Another of the owner's logins holds it: moving control here is a click too.
