@@ -58,8 +58,10 @@ async function servedBuild(t) {
 // starts the bridge. `network` pairs over a plain-HTTP network host instead.
 async function bringUp(t, { autoUpdate = true, network = null } = {}) {
   const build = await servedBuild(t);
+  // What the hub decides, from its log: each update it asks for.
+  const hubLog = [];
   const f = await applicationFixture(t, {
-    deviceBridges: { distDir: build.distDir },
+    deviceBridges: { distDir: build.distDir, hub: { log: (line) => hubLog.push(line) } },
     ...(network && { network: { enabled: true, bind: "0.0.0.0", hosts: [network] } }),
   });
   const place = bridgeComputer(t, {
@@ -100,6 +102,8 @@ async function bringUp(t, { autoUpdate = true, network = null } = {}) {
     view,
     bundle,
     served,
+    /** The updates the hub asked this bridge for, so far. */
+    offers: () => hubLog.filter((line) => line.includes(`${id}: asked to update`)),
     /** What the bridge logged that it updated to, so far. */
     updates: () => bridge.output().match(/Updated to [0-9a-f]{12}/g) ?? [],
     /** An AgentPier restart, as far as the link sees it. */
@@ -108,6 +112,9 @@ async function bringUp(t, { autoUpdate = true, network = null } = {}) {
     async reconnected(predicate = () => true) {
       await until(() => !hub.online(id), LONG);
       await until(() => hub.online(id) && predicate(hub.connection(id).hello), LONG);
+      // The hub decides about an update right after the welcome (bridge-hub.js).
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
     },
   };
 }
@@ -180,10 +187,11 @@ test("a new bundle that crashes during its probation is rolled back, and the old
   assert.equal(b.view().update.target, crash);
   assert.match(b.bridge.output(), /failed \(exit 3\); back to the previous version/);
   // Neither on this link nor on the next one.
+  assert.equal(b.offers().length, 1);
   b.hub.offerUpdates();
   b.restart();
   await b.reconnected();
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(b.offers().length, 1);
   assert.equal(b.updates().length, 1);
   assert.equal(fs.readFileSync(b.bundle, "utf8"), A);
   assert.equal(b.view().update.state, "failed");
@@ -221,7 +229,7 @@ test("autoupdate off: nothing is fetched, nothing is swapped, and the view shows
   b.build.serve(textB);
   b.restart();
   await b.reconnected();
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.deepEqual(b.offers(), []);
   assert.deepEqual(
     (({ state, hash, target }) => ({ state, hash, target }))(b.view().update),
     { state: "manual", hash: sha(A), target: sha(b.served(textB)) },
@@ -240,7 +248,7 @@ async function manualBridgeWithB(t) {
   b.build.serve(textB);
   b.restart();
   await b.reconnected();
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.deepEqual(b.offers(), []);
   assert.equal(b.view().update.state, "manual");
   assert.equal(fs.readFileSync(b.bundle, "utf8"), A);
   return { ...b, A, B: b.served(textB) };
@@ -282,7 +290,9 @@ test("with auto-update off the update command checks, then hands the update to t
   assert.match(update.stdout, /the bridge restarts on it/);
   await b.reconnected((hello) => hello.hash === sha(b.B));
   assert.equal(fs.readFileSync(b.bundle, "utf8"), b.B);
-  assert.equal(readJson(b.place.home.update).state, "probation");
+  // It came back on trial; by now the 2 s may have passed already.
+  assert.equal(b.hub.connection(b.id).hello.update.state, "probation");
+  assert.ok(["probation", "ok"].includes(readJson(b.place.home.update).state));
   const current = await run(t, b.place.home.bin, ["update", "--check"], b.place.env).done;
   assert.match(current.stdout, /Up to date/);
 });
