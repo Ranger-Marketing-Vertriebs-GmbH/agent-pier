@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { LAUNCH_AGENT_LABEL, SYSTEMD_UNIT } from "./bridge-home.js";
@@ -21,9 +21,39 @@ import { nodePath } from "./bridge-node.js";
  * LaunchAgent label and the unit name are the computer's, so turning one on, off or
  * restarting it would drive the real installation. There `status()` is
  * "unsupported", `on` and `restart` refuse and `off` does nothing. The bridge itself turns autostart off without
- * `stop` when AgentPier unpaired it: it is exiting anyway, with 0.
+ * `stop` when AgentPier unpaired it: it is exiting anyway, with 0. On macOS it
+ * then leaves a detached script (BOOTOUT_LATER) that unloads the job once the
+ * bridge has ended, so `launchctl print` no longer lists it.
  */
 const fail = (code, message) => Object.assign(new Error(message), { code });
+
+/**
+ * The shell script that unloads LaunchAgent job `$1` once it no longer runs: the
+ * bridge that AgentPier unpaired cannot boot out its own job while it runs in it
+ * (that would stop it before it exited 0), so it leaves this behind, outside its
+ * process group, and launchd forgets the job a moment after the exit instead of
+ * at the next logout. It waits at most 60 s.
+ */
+export const BOOTOUT_LATER = [
+  "i=0",
+  'while [ "$i" -lt 120 ] && launchctl print "$1" 2>/dev/null | grep -q "state = running"; do',
+  "  sleep 0.5",
+  "  i=$((i + 1))",
+  "done",
+  'launchctl bootout "$1" 2>/dev/null',
+  "exit 0",
+].join("\n");
+
+/** Runs `script` with `args` detached from this process (its own session). */
+export function detachScript(script, args) {
+  const child = spawn("/bin/sh", ["-c", script, "sh", ...args], {
+    detached: true,
+    stdio: "ignore",
+    env: { PATH: "/bin:/usr/bin:/usr/sbin:/sbin" },
+  });
+  child.on("error", () => {});
+  child.unref();
+}
 
 export function runCommand(command, args) {
   return new Promise((resolve, reject) =>
@@ -144,6 +174,7 @@ export function autostart({
   // The bridge's own Node (install.sh), whose folder leads the PATH.
   node = home.node ? nodePath(home) : process.execPath,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  detach = detachScript,
 }) {
   if (home.overridden)
     return unsupportedAutostart(
@@ -172,6 +203,8 @@ export function autostart({
       async off({ stop = true } = {}) {
         if (!fs.existsSync(home.launchAgent)) return;
         if (stop) await ignore(run("launchctl", ["bootout", job]));
+        // From inside the job: it is unloaded once this process has ended.
+        else detach(BOOTOUT_LATER, [job]);
         fs.rmSync(home.launchAgent, { force: true });
       },
       restart: () => run("launchctl", ["kickstart", "-k", job]),
