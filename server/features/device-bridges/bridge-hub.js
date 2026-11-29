@@ -95,9 +95,19 @@ export class BridgeHub {
     changed = () => {},
     pingMs = 30_000,
     helloMs = 10_000,
+    closeGraceMs = 1000,
     log = (line) => console.error(line),
   }) {
-    Object.assign(this, { store, now, timers, changed, pingMs, helloMs, log });
+    Object.assign(this, {
+      store,
+      now,
+      timers,
+      changed,
+      pingMs,
+      helloMs,
+      closeGraceMs,
+      log,
+    });
   }
 
   /** Takes over the open socket `ws` of `bridge` (a store record) reached at `origin`. */
@@ -235,9 +245,9 @@ export class BridgeHub {
     return undefined;
   }
 
-  #seen(link) {
+  #seen(link, options) {
     try {
-      this.store.seen(link.id, this.now());
+      this.store.seen(link.id, this.now(), options);
     } catch (error) {
       this.log(
         `Device bridge ${link.id}: could not note the last contact (${error?.code || "error"})`,
@@ -265,10 +275,16 @@ export class BridgeHub {
     link.ping?.unref?.();
   }
 
-  // Closes the socket with `closeCode` and ends the link at once.
+  // Closes the socket with `closeCode` and ends the link at once. A peer that does
+  // not answer the close frame within `closeGraceMs` (a laptop asleep, a dropped
+  // network) is terminated, so neither the link nor a shutdown waits for it. The
+  // timer is a real one: it bounds the process's own exit.
   #end(link, closeCode) {
     if (link.ended) return;
     link.reason = closeCode;
+    const kill = setTimeout(() => link.ws.terminate(), this.closeGraceMs);
+    kill.unref?.();
+    link.ws.once("close", () => clearTimeout(kill));
     try {
       link.ws.close(closeCode);
     } catch {
@@ -286,7 +302,8 @@ export class BridgeHub {
     const current = this.#links.get(link.id) === link;
     if (current) this.#links.delete(link.id);
     if (link.hello) {
-      this.#seen(link);
+      // The last contact is written now, whatever the once-a-minute rule says.
+      this.#seen(link, { force: true });
       this.#tell(link.id, null);
     }
     if (current || link.hello) this.changed();

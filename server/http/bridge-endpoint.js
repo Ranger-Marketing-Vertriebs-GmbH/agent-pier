@@ -68,7 +68,11 @@ const record = (value) =>
  * In front: the transport check and at most `requestLimit` requests a minute per
  * source; behind it, the pairing's own failure limits.
  */
-export function bridgeEndpoint(services, effective, { requestLimit = 60 } = {}) {
+export function bridgeEndpoint(
+  services,
+  effective,
+  { requestLimit = 60, bodyTimeoutMs = 15000 } = {},
+) {
   const router = express.Router();
   const reply = (res, status, body, headers = {}) => {
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
@@ -90,6 +94,8 @@ export function bridgeEndpoint(services, effective, { requestLimit = 60 } = {}) 
     } catch {
       return reply(res, 403, { error: "DEVICE_BRIDGE_FORBIDDEN" });
     }
+    // The whole body must arrive in time, as for hooks.
+    req.setTimeout(bodyTimeoutMs, () => req.destroy());
     next();
   });
   router.use(
@@ -138,7 +144,12 @@ export function bridgeEndpoint(services, effective, { requestLimit = 60 } = {}) 
     const bridges = services.deviceBridges;
     const bridge = token ? bridges.store.byTokenHash(tokenHash(token)) : null;
     if (!bridge) return reply(res, 401, { error: "DEVICE_BRIDGE_UNAUTHORIZED" });
-    bridges.unpair(bridge.id, { by: "bridge" });
+    try {
+      bridges.unpair(bridge.id, { by: "bridge" });
+    } catch (error) {
+      console.error(`Device bridge unpair failed: ${error?.code || "unknown error"}`);
+      return reply(res, 503, { error: "DEVICE_BRIDGE_UNAVAILABLE" });
+    }
     reply(res, 204, null);
   });
   // A body over the cap or that is no JSON.

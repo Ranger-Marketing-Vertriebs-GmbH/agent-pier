@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import express from "express";
@@ -16,7 +17,7 @@ const networkHost = "192.168.1.20:4380";
 // The middleware inside a real HTTP server in front of the app's own request check,
 // with a real store and pairing, and `post` for requests from loopback with any
 // Host and headers.
-async function endpoint(t, { network = false, requestLimit } = {}) {
+async function endpoint(t, { network = false, requestLimit, bodyTimeoutMs } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-endpoint-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const store = new BridgeStore({ dataDir });
@@ -32,6 +33,8 @@ async function endpoint(t, { network = false, requestLimit } = {}) {
       return pairing.claim(args);
     },
     unpair: (id, how) => {
+      if (deviceBridges.failUnpair)
+        throw Object.assign(new Error("EIO"), { code: "EIO" });
       store.remove(id);
       unpaired.push({ id, ...how });
     },
@@ -43,7 +46,9 @@ async function endpoint(t, { network = false, requestLimit } = {}) {
     networkHosts: new Set([networkHost]),
   };
   const app = express();
-  app.use(bridgeEndpoint({ deviceBridges }, () => config, { requestLimit }));
+  app.use(
+    bridgeEndpoint({ deviceBridges }, () => config, { requestLimit, bodyTimeoutMs }),
+  );
   app.use((req, res, next) => {
     try {
       authorizeRequest(req, config);
@@ -93,7 +98,7 @@ async function endpoint(t, { network = false, requestLimit } = {}) {
       req.end(method === "GET" ? undefined : payload);
     });
   };
-  return { store, pairing, post, config, local, unpaired, claims };
+  return { store, pairing, post, config, local, unpaired, claims, deviceBridges };
 }
 
 test("claim over loopback answers a token once", async (t) => {
@@ -281,4 +286,35 @@ test("a request with Authorization elsewhere is still refused", async (t) => {
   }
   // Without it, other paths pass on to the app.
   assert.equal((await post("", { method: "GET", path: "/bridge/other" })).status, 418);
+});
+
+test("an unpair that fails answers 503 and leaves the bridge", async (t) => {
+  const { store, pairing, post, deviceBridges } = await endpoint(t);
+  const { token, bridgeId } = (await post({ code: pairing.createCode().code, name: "x" }))
+    .body;
+  deviceBridges.failUnpair = true;
+  const r = await post("", {
+    path: "/bridge/unpair",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.deepEqual([r.status, r.body], [503, { error: "DEVICE_BRIDGE_UNAVAILABLE" }]);
+  assert.equal(store.get(bridgeId).id, bridgeId);
+});
+
+test("a claim whose body never arrives is cut off after the body timeout", async (t) => {
+  const { config } = await endpoint(t, { bodyTimeoutMs: 100 });
+  const started = Date.now();
+  const closed = await new Promise((resolve, reject) => {
+    const socket = net.connect(config.port, "127.0.0.1", () =>
+      socket.write(
+        `POST /bridge/claim HTTP/1.1\r\nHost: 127.0.0.1:${config.port}\r\n` +
+          "Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
+      ),
+    );
+    socket.on("data", () => {});
+    socket.on("error", () => {});
+    socket.on("close", () => resolve(Date.now() - started));
+    setTimeout(() => reject(new Error("the claim was not cut off")), 3000).unref();
+  });
+  assert.ok(closed < 2000, `${closed} ms`);
 });

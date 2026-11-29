@@ -183,11 +183,14 @@ export class BridgeStore {
   rename(id, name) {
     return this.#update(id, { name: bridgeName(name) });
   }
-  /** The bridge was connected at `at`; written at most once a minute per bridge. */
-  seen(id, at = this.now()) {
+  /**
+   * The bridge was connected at `at`; written at most once a minute per bridge
+   * unless `force` (the end of a link, whose time must not be a minute stale).
+   */
+  seen(id, at = this.now(), { force = false } = {}) {
     const found = this.bridges.find((bridge) => bridge.id === id);
-    if (!found) return;
-    if (found.lastSeenAt !== null && at - found.lastSeenAt < SEEN_MS) return;
+    if (!found || found.lastSeenAt === at) return;
+    if (!force && found.lastSeenAt !== null && at - found.lastSeenAt < SEEN_MS) return;
     this.#update(id, { lastSeenAt: at });
   }
   /** Unpairs `id`: its record goes and its id is never handed out again. */

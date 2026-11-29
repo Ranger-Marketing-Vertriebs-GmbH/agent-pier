@@ -117,7 +117,20 @@ async function hubFixture(t, { helloMs } = {}) {
     await client.next("welcome");
     return client;
   };
-  return { store, hub, clock, changes, logs, writes, connect, greeted, one, two, config };
+  return {
+    store,
+    hub,
+    clock,
+    changes,
+    logs,
+    writes,
+    connect,
+    greeted,
+    one,
+    two,
+    config,
+    wss,
+  };
 }
 
 test("a hello is welcomed and the bridge is listed online with what it said", async (t) => {
@@ -319,4 +332,31 @@ test("the terminal attacher leaves /bridge/connect to its own handler", () => {
   assert.equal(ownSocketPath("/bridge/connect"), true);
   assert.equal(ownSocketPath("/bridge/connect/x"), false);
   assert.equal(ownSocketPath("/api/bridge/connect"), false);
+});
+
+test("a peer that never answers the close frame is terminated, so a shutdown ends", async (t) => {
+  const { hub, greeted, wss, one } = await hubFixture(t);
+  const client = await greeted(token(1));
+  const [socket] = [...wss.clients];
+  // A laptop that went to sleep: it reads nothing more, so it never answers.
+  client.ws._socket.pause();
+  const started = Date.now();
+  const serverClosed = new Promise((resolve) => socket.once("close", resolve));
+  hub.close();
+  assert.equal(hub.online(one.id), false);
+  await serverClosed;
+  const took = Date.now() - started;
+  assert.ok(took >= 900 && took < 3000, `${took} ms`);
+  // With no client left, the socket server closes at once.
+  await new Promise((resolve) => wss.close(resolve));
+});
+
+test("the end of a link notes the last contact although a write was made just before", async (t) => {
+  const { hub, greeted, one, store } = await hubFixture(t);
+  const client = await greeted(token(1));
+  const first = store.get(one.id).lastSeenAt;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  client.ws.terminate();
+  await until(() => !hub.online(one.id));
+  assert.ok(store.get(one.id).lastSeenAt > first);
 });

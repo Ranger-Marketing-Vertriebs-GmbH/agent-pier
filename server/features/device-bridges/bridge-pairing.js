@@ -14,9 +14,10 @@ import { bridgeName } from "./bridge-store.js";
  * the bridge that claimed it, for 10 minutes after the claim; never the code.
  *
  * A wrong code names no code, so failures are counted per source instead (10 in 10
- * minutes block that source) and in all (100 in 10 minutes block everyone); both
- * answer DEVICE_BRIDGE_RATE_LIMITED (429, `retryAfterMs`) and neither ever
- * invalidates an open code.
+ * minutes block that source before its code is looked at) and in all (while 100
+ * failed in 10 minutes, every wrong code is refused as limited, but a valid,
+ * unclaimed one still pairs). Both answer DEVICE_BRIDGE_RATE_LIMITED (429,
+ * `retryAfterMs`) and neither ever invalidates an open code.
  *
  * `replaces` is the token the computer held before. When it still names a bridge,
  * that bridge keeps its id (and so its phones and their grants) under the new
@@ -93,17 +94,22 @@ export class BridgePairing {
    * DEVICE_BRIDGE_CODE_INVALID (400) or DEVICE_BRIDGE_RATE_LIMITED (429).
    */
   claim({ code, name, replaces, source, origin }) {
-    const wait = Math.max(this.all.blocked("all"), this.sources.blocked(source));
-    if (wait > 0)
-      throw refusal("DEVICE_BRIDGE_RATE_LIMITED", 429, { retryAfterMs: wait });
+    const limited = (wait) =>
+      refusal("DEVICE_BRIDGE_RATE_LIMITED", 429, { retryAfterMs: wait });
+    const waitHere = this.sources.blocked(source);
+    if (waitHere > 0) throw limited(waitHere);
     const named = bridgeName(name);
     this.#prune();
     const typed = normalizeCode(code);
     const key = typed && sha256(typed);
     const entry = key && this.#codes.get(key);
     if (!entry || entry.claimedBy) {
+      // While the window of all failures is full, a wrong code is refused as
+      // limited; a right one still pairs, so a flood never locks the owner out.
+      const waitAll = this.all.blocked("all");
       this.sources.fail(source);
       this.all.fail("all");
+      if (waitAll > 0) throw limited(waitAll);
       throw refusal("DEVICE_BRIDGE_CODE_INVALID", 400);
     }
     const token = randomBytes(32).toString("base64url");
