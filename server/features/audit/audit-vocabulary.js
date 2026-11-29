@@ -41,7 +41,7 @@ export const resources = new Set([
   // (audit-device-details.js). Their SDK is the tool `android-devices`.
   "device",
   // Paired computers that offer phones (device-bridge-wiring.js): paired, re-paired
-  // (replaced) and unpaired, by the bridge's id only.
+  // (replaced), unpaired and asked by the owner to update, by the bridge's id only.
   "device-bridge",
   // Sign-ins at the workspace: sign-in, failed sign-in, lockout, sign-out and the
   // owner's setup (audit-login-details.js).
@@ -112,4 +112,6 @@ export const verbs = new Set([
   "paired",
   "replaced",
   "unpaired",
+  // The owner asked a device bridge to update now.
+  "update-requested",
 ]);

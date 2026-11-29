@@ -98,11 +98,11 @@ export function createDeviceBridges(services) {
     },
     /**
      * The owner asks bridge `id` to update now (BridgeHub#requestUpdate), audited as
-     * `device-bridge.updated`.
+     * `device-bridge.update-requested`.
      */
     requestUpdate(id, { force = false } = {}) {
       const view = hub.requestUpdate(id, { force });
-      audit(services, "device-bridge.updated", id, "user");
+      audit(services, "device-bridge.update-requested", id, "user");
       return view;
     },
     rename(id, name) {

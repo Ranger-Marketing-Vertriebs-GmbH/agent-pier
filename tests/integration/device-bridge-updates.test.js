@@ -74,8 +74,8 @@ async function fixture(t, { idle = () => -Infinity } = {}) {
     ws.on("message", (data) => {
       const message = JSON.parse(data.toString());
       messages.push(message);
-      if (message.t === "update")
-        ws.send(JSON.stringify({ ...answer(message), id: message.id }));
+      const reply = message.t === "update" ? answer(message) : null;
+      if (reply) ws.send(JSON.stringify({ ...reply, id: message.id }));
     });
     client.closed = new Promise((resolve) => ws.on("close", resolve));
     await new Promise((resolve) => ws.on("open", resolve));
@@ -312,4 +312,26 @@ test("an update refused while a phone is in use or on probation is offered again
     await f.settle();
     assert.equal(f.update().state, "updating");
   }
+});
+
+test("a bridge that went away before answering is not shown updating", async (t) => {
+  const f = await fixture(t);
+  const client = await f.greeted({}, () => null);
+  await until(() => client.updates().length === 1, 3000);
+  assert.equal(f.update().state, "updating");
+  client.ws.close();
+  await client.closed;
+  await until(() => !f.hub.online(f.bridge.id), 3000);
+  assert.equal(f.update().state, "outdated");
+});
+
+test("the owner's request while the same update is under way changes nothing", async (t) => {
+  const f = await fixture(t, { idle: () => null });
+  const client = await f.greeted({}, () => null);
+  const first = f.hub.requestUpdate(f.bridge.id);
+  await until(() => client.updates().length === 1, 3000);
+  const again = f.hub.requestUpdate(f.bridge.id);
+  assert.deepEqual(again.update, first.update);
+  await f.settle();
+  assert.equal(client.updates().length, 1);
 });

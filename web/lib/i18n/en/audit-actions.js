@@ -89,5 +89,6 @@ export const auditActionCopy = {
     paired: "paired",
     replaced: "re-paired",
     unpaired: "unpaired",
+    "update-requested": "asked to update",
   },
 };
