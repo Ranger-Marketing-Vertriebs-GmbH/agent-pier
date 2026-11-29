@@ -146,7 +146,9 @@ async function setup(t, options = {}) {
     const seen = viewer();
     const view = live.subscribe(device.id, seen, { holder });
     if (video) view.video(true);
-    return { seen, view };
+    // How many texts of the owner's are under way on this device.
+    const takeoverTexts = () => live.streams.get(device.id).takeover.texts;
+    return { seen, view, takeoverTexts };
   };
   return { ...f, device, live, scrcpy, typed, typing, screen, captures, join };
 }
@@ -727,4 +729,89 @@ test("a screen that changes its size over and over reaches the views a few times
   });
   await clock.advance(250);
   assert.deepEqual(a.seen.states.at(-1).screen, { width: 1600, height: 720 });
+});
+
+test("the retry of a failed video is not skipped by a timer that fires a moment early", async (t) => {
+  const { scrcpy, clock, join, live } = await setup(t);
+  // A clock that still reads one millisecond less when the timer fires, as
+  // Node's timers do now and then.
+  let early = 0;
+  live.now = () => clock.now() - early;
+  scrcpy.fail = true;
+  const a = join("h1");
+  await clock.advance(0);
+  assert.equal(scrcpy.opened, 1);
+  scrcpy.fail = false;
+  early = 1;
+  await clock.advance(live.videoRetryMs);
+  assert.equal(scrcpy.opened, 2);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  assert.deepEqual(a.seen.kinds(), ["size", "config", "key"]);
+});
+
+test("a view that joined and gets no key frame is shown pictures after a while, too", async (t) => {
+  const { scrcpy, clock, join, live } = await setup(t);
+  join("h1");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  // It joins a running session and asks; the encoder never answers.
+  const late = join("h2");
+  assert.equal(scrcpy.session.resets, 1);
+  assert.deepEqual(late.seen.kinds(), ["size", "config"]);
+  await clock.advance(live.videoStallMs - 1);
+  assert.equal(late.seen.frames.length, 0);
+  await clock.advance(400);
+  assert.ok(late.seen.frames.length >= 1);
+  // It asked a few times meanwhile, ever more rarely, and no more from here on.
+  const asked = scrcpy.session.resets;
+  assert.ok(asked >= 3 && asked <= 5, String(asked));
+  await clock.advance(5000);
+  assert.equal(scrcpy.session.resets, asked);
+});
+
+test("what waits behind a text goes before an input that comes when the text has ended", async (t) => {
+  const { scrcpy, clock, join, typing } = await setup(t);
+  const a = join("h1");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  a.view.take();
+  const { session: video } = scrcpy;
+  // Enter is sent in the moment the text has ended: no text is under way any
+  // more, and the keys that waited for it have not all had their turn yet.
+  const release = typing.hold();
+  const text = a.view.input({ type: "text", text: "hello" });
+  const keys = ["dpad_up", "dpad_down", "dpad_left", "dpad_right", "tab", "escape"].map(
+    (key) => a.view.input({ type: "key", key }),
+  );
+  release();
+  // Tried at every step of the hand-over from the text to what waits behind it.
+  let enter = null;
+  for (let step = 0; step < 50 && !enter; step++) {
+    if (!a.takeoverTexts()) enter = a.view.input({ type: "key", key: "enter" });
+    else await Promise.resolve();
+  }
+  await Promise.all([text, ...keys, enter]);
+  assert.deepEqual(video.keys, [19, 20, 21, 22, 61, 111, 66]);
+});
+
+test("a touch that is refused when its turn comes lifts the finger that was down", async (t) => {
+  const { scrcpy, clock, join, typing } = await setup(t);
+  const a = join("h1");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  a.view.take();
+  const { session: video } = scrcpy;
+  await a.view.input({ type: "touch", action: "down", x: 700, y: 100 });
+  // A move waits behind a text; the screen turns before its turn comes.
+  const release = typing.hold();
+  const text = a.view.input({ type: "text", text: "hello" });
+  const move = a.view.input({ type: "touch", action: "move", x: 710, y: 1500 });
+  scrcpy.emit({ type: "session", width: 1600, height: 720 });
+  release();
+  await text;
+  await assert.rejects(move, { code: "DEVICE_INPUT_DROPPED" });
+  // Lifted at the nearest point of the screen, not left down.
+  assert.deepEqual(video.touches, ["down 700 100", "up 700 100"]);
+  await a.view.input({ type: "touch", action: "up", x: 5, y: 5 });
+  assert.equal(video.touches.length, 2);
 });

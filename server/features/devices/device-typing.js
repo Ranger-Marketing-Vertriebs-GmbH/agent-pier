@@ -83,8 +83,10 @@ import { DeviceScrcpy } from "./device-scrcpy.js";
  * components), DEVICE_TEXT_TOO_LONG (400; more than KEYS_TEXT_MAX characters of
  * ASCII while it is not installed), DEVICE_TEXT_UNCERTAIN (the text may have
  * arrived in full, in part or not at all: a command of keys did not end in time or
- * failed after others, the keys' time was over, or anything failed after the
- * paste was sent; `detail` says how far the keys came), DEVICE_HELPER_FAILED and
+ * failed after others or in a command of several `input text`, the keys' time
+ * was over, or anything failed after the paste was sent; `detail` says how far
+ * the keys came, or that the pasted text may still be in the device's clipboard
+ * when it could not be set back), DEVICE_HELPER_FAILED and
  * DEVICE_HELPER_TIMEOUT (the server did not start: nothing was typed),
  * DEVICE_COMMAND_FAILED (the device refused the first keys: nothing was typed),
  * and what the device service throws. A call that is ended while it types (the
@@ -216,9 +218,14 @@ export class DeviceTyping {
         );
       }
       if (answer.code !== 0) {
-        // The device refused the very first keys: nothing was typed.
-        if (!typed) throw commandFailed(answer);
-        throw uncertain(`The device refused the next ${command.length}.`);
+        // The device refused the very first keys: nothing was typed. A command of
+        // several `input text` may have typed its first ones before it failed.
+        if (!typed && command.parts === 1) throw commandFailed(answer);
+        throw uncertain(
+          command.parts === 1
+            ? `The device refused the next ${command.length}.`
+            : `The device refused part of the next ${command.length}; some of them may have arrived.`,
+        );
       }
       typed += command.length;
     }
@@ -232,12 +239,28 @@ export class DeviceTyping {
       const options = { timeoutMs: this.ackTimeoutMs, signal: transport.signal };
       const { previous } = await control.session
         .setClipboard(text, { ...options, paste: true, read: true })
-        .catch((error) => {
+        .catch(async (error) => {
           // Ended with its call: the device service says why. Anything else
           // happened after the paste was sent: the server did not acknowledge it,
           // or ended. Whether the text arrived nobody knows.
           if (transport.signal?.aborted) throw error;
-          throw refusal("DEVICE_TEXT_UNCERTAIN", 409);
+          // The clipboard may hold the text now. It is set back, after the pause
+          // a paste needs, when what it held was read and the server still runs.
+          let restored = false;
+          if (error?.previous !== undefined && !control.session.ended)
+            try {
+              await this.wait(this.settleMs, transport.signal);
+              await control.session.setClipboard(error.previous ?? "", options);
+              restored = true;
+            } catch {
+              // Not possible: the detail says so.
+            }
+          if (transport.signal?.aborted) throw error;
+          throw refusal("DEVICE_TEXT_UNCERTAIN", 409, {
+            ...(!restored && {
+              detail: "The text may still be in the device's clipboard.",
+            }),
+          });
         });
       // The text is on its way into the field. Whatever happens now, the call
       // typed it; the clipboard is set back only after the whole pause.

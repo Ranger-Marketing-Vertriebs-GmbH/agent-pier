@@ -141,6 +141,9 @@ export class DeviceVideo {
     live.timers.clearTimeout(this.retryTimer);
     this.retryTimer = live.timers.setTimeout(() => {
       this.retryTimer = null;
+      // The timer is the wait: a clock that reads a moment less when it fires (a
+      // timer may come a millisecond early) must not skip the try.
+      this.retryAt = -Infinity;
       stream.videoChanged();
     }, live.videoRetryMs);
     this.retryTimer?.unref?.();
@@ -183,8 +186,13 @@ export class DeviceVideo {
     if (!this.current || !this.serves(entry)) return;
     for (const bytes of [this.sizeBytes, this.configBytes])
       if (bytes && !this.#send(entry, bytes)) return this.#plan();
-    // A session that is still starting begins with a key frame by itself.
-    if (this.sizeBytes) entry.asking = true;
+    // A session that is still starting begins with a key frame by itself. One
+    // that runs is asked, and a view that gets none in `videoStallMs` is shown
+    // pictures like one that lost a packet.
+    if (this.sizeBytes) {
+      entry.asking = true;
+      entry.lostAt ??= this.live.now();
+    }
     this.#plan();
   }
   #drained(entry) {

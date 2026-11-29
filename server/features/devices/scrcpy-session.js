@@ -175,7 +175,8 @@ export class ScrcpySession {
    * sent without waiting for the app). With `read` the clipboard is asked for first,
    * in the same breath: the server handles its messages in order, so the text it
    * held before (`previous`; null when it held none) arrives before the
-   * acknowledgement. Rejects with DEVICE_HELPER_TIMEOUT after `timeoutMs`,
+   * acknowledgement (a rejection carries it as `previous` when it was read;
+   * undefined otherwise). Rejects with DEVICE_HELPER_TIMEOUT after `timeoutMs`,
    * DEVICE_HELPER_FAILED when the session ends, DEVICE_ADB_CANCELLED when `signal`
    * aborts.
    */
@@ -193,7 +194,8 @@ export class ScrcpySession {
         if (!this.waiting.delete(sequence)) return;
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);
-        if (error) reject(error);
+        // What the clipboard held, when that was read before the call failed.
+        if (error) reject(Object.assign(error, { previous: call.previous }));
         else resolve({ previous: call.previous ?? null });
       };
       this.waiting.set(sequence, call);

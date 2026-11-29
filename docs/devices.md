@@ -218,7 +218,8 @@ connects.
   which loses frames rather than falling behind. Asking restarts the device's encoder
   for every view, so a view asks only once it has caught up, and ever more rarely when
   it keeps asking (from once a second down to once in 16 seconds). A view that cannot
-  take the video for 10 seconds is shown pictures and tried with video again after 30
+  take the video for 10 seconds, or joined and got no key frame in that time, is shown
+  pictures and tried with video again after 30
   seconds; the other views are not disturbed. Up to eight views of one device are
   open at once, hidden ones included; a hidden one gives its place to a further view
   (above).
@@ -551,8 +552,12 @@ takeover, into the field that is focused on the device:
   took 10.2 s and lost characters). A command that does not end in time, or a text
   whose keys take longer than 60 seconds in all, ends the call with
   `DEVICE_TEXT_UNCERTAIN`, which says how many characters were typed for certain. The
-  same code answers when anything fails after a paste was sent. It never means that
-  nothing was typed: look at the field first.
+  same code answers when the device refuses a command that types a `%s` (two commands in
+  one, of which the first may have run), and when anything fails after a paste was sent.
+  After a paste that was not acknowledged the clipboard is set back when what it held
+  was read and the helper still runs; otherwise the answer says that the text may still
+  be in the device's clipboard. The code never means that nothing was typed: look at the
+  field first.
 - **A call cannot see where the text went.** Text typed while no field has the focus is
   lost, and an app that still loads can take the focus back between the tap and the
   text. The tools' descriptions say to read the overview before typing and afterwards.

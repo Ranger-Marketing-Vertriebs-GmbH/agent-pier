@@ -205,3 +205,74 @@ test("a call that is ended while it types keeps the reason it was ended for", as
   });
   assert.equal(f.ran.length, 2);
 });
+
+test("a first command of several `input text` that fails may have typed some of them", async () => {
+  // `100%sure` is two calls in one command: the first may have run.
+  const split = byHand({ answer: () => ({ code: 1, stderr: "Error: no input" }) });
+  await assert.rejects(split.typing.type("d1", "100%sure"), (error) => {
+    assert.equal(error.code, "DEVICE_TEXT_UNCERTAIN");
+    assert.match(error.detail, /^The first 0 of 8 characters were typed\./);
+    assert.match(error.detail, /some of them may have arrived/);
+    return true;
+  });
+  // One call that fails typed nothing.
+  const whole = byHand({ answer: () => ({ code: 1, stderr: "Error: no input" }) });
+  await assert.rejects(whole.typing.type("d1", "100% sure"), {
+    code: "DEVICE_COMMAND_FAILED",
+  });
+});
+
+// A device with scrcpy's server whose control socket is answered by the test.
+function pasting({ acks, ended = false }) {
+  const calls = [];
+  const session = {
+    ended,
+    setClipboard: async (text, options) => {
+      calls.push({ text, paste: !!options.paste });
+      const answer = acks.shift();
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+  const waits = [];
+  const typing = new DeviceTyping({
+    devices: { call: (id, work) => work({ spawnOn() {}, connect() {} }) },
+    scrcpy: {
+      server: () => ({ file: "f", version: "5.0.1" }),
+      borrow: async () => ({ session, release() {} }),
+    },
+    wait: async (ms) => waits.push(ms),
+  });
+  return { typing, calls, waits };
+}
+const timeout = (previous) =>
+  Object.assign(Error("timeout"), { code: "DEVICE_HELPER_TIMEOUT", previous });
+
+test("a paste that is not acknowledged sets the clipboard back when it can, and says when it cannot", async () => {
+  // What the clipboard held was read: it is set back after the pause.
+  const back = pasting({ acks: [timeout("OWNER"), { previous: null }] });
+  await assert.rejects(back.typing.type("d1", "Grüße"), (error) => {
+    assert.equal(error.code, "DEVICE_TEXT_UNCERTAIN");
+    assert.equal(error.detail, undefined);
+    return true;
+  });
+  assert.deepEqual(back.calls, [
+    { text: "Grüße", paste: true },
+    { text: "OWNER", paste: false },
+  ]);
+  assert.deepEqual(back.waits, [300]);
+  // It was not read, the server ended, or setting it back fails as well.
+  for (const acks of [[timeout(undefined)], [timeout("OWNER"), timeout(undefined)]]) {
+    const kept = pasting({ acks });
+    await assert.rejects(kept.typing.type("d1", "Grüße"), {
+      code: "DEVICE_TEXT_UNCERTAIN",
+      detail: "The text may still be in the device's clipboard.",
+    });
+  }
+  const gone = pasting({ acks: [timeout("OWNER")], ended: true });
+  await assert.rejects(gone.typing.type("d1", "Grüße"), {
+    code: "DEVICE_TEXT_UNCERTAIN",
+    detail: "The text may still be in the device's clipboard.",
+  });
+  assert.equal(gone.calls.length, 1);
+});
