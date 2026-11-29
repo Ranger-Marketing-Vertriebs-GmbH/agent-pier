@@ -462,9 +462,14 @@ test.describe("English", () => {
         await expect(field).toHaveValue("");
         await expect(
           page.getByText(
-            /Text beyond plain ASCII .* is pasted through the device's clipboard/,
+            /text beyond plain ASCII .* is pasted through the device's clipboard/,
           ),
         ).toBeVisible();
+        // The field keeps 1000 characters and never half an emoji: a text that
+        // would end in the middle of one loses it.
+        await field.fill(`${"x".repeat(999)}😀 and more`);
+        await expect(field).toHaveValue("x".repeat(999));
+        await field.fill("");
         expect(await fits(page)).toBe(true);
       });
     });
