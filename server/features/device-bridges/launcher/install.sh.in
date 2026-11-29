@@ -1,8 +1,115 @@
 #!/bin/sh
+# Installs or updates AgentPier's device bridge on this computer (macOS or Linux).
+# AgentPier fills in its own address when it serves this script. Run it as its
+# pairing dialog shows:
+#   curl -fsSL <AgentPier>/bridge/install.sh | sh -s -- --pair <CODE>
+# Without --pair it installs or updates only, and restarts an autostarted bridge.
+# Further arguments go to `agentpier-device-bridge pair` (--accept-plain-http, ...).
+# It needs Node.js 24.22.1 or later (or 26.12.1 or later) and never installs Node.
+# Everything runs inside main(), so a download cut off midway runs nothing.
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+# Whether Node version $1 satisfies ^24.22.1 || >=26.12.1.
+node_supported() {
+  case "$1" in
+    "" | *[!0-9.]* | *..* | .* | *.) return 1 ;;
+  esac
+  major=${1%%.*}
+  rest=${1#*.}
+  minor=${rest%%.*}
+  patch=${rest#*.}
+  patch=${patch%%.*}
+  [ "$major" != "$1" ] && [ "$minor" != "$rest" ] || return 1
+  if [ "$major" -gt 26 ]; then return 0; fi
+  if [ "$major" -eq 26 ]; then
+    [ "$minor" -gt 12 ] || { [ "$minor" -eq 12 ] && [ "$patch" -ge 1 ]; }
+    return
+  fi
+  if [ "$major" -eq 24 ]; then
+    [ "$minor" -gt 22 ] || { [ "$minor" -eq 22 ] && [ "$patch" -ge 1 ]; }
+    return
+  fi
+  return 1
+}
+
+# $1 as one single-quoted shell word.
+quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
 main() {
   set -eu
   URL='__AGENTPIER_BRIDGE_URL__'
-  echo "$URL"
+  NAME=agentpier-device-bridge
+  CODE=
+  if [ "${1:-}" = "--pair" ]; then
+    [ $# -ge 2 ] || fail "--pair needs the code AgentPier shows."
+    CODE=$2
+    shift 2
+  fi
+  case "$(uname -s)" in
+    Darwin | Linux) ;;
+    *) fail "AgentPier's device bridge runs on macOS and Linux." ;;
+  esac
+  command -v curl >/dev/null 2>&1 || fail "The install needs curl."
+  NODE=$(command -v node 2>/dev/null || true)
+  VERSION=
+  if [ -n "$NODE" ]; then
+    VERSION=$("$NODE" -p 'process.versions.node' 2>/dev/null || true)
+  fi
+  if ! node_supported "$VERSION"; then
+    fail "AgentPier's device bridge needs Node.js 24.22.1 or later (or 26.12.1 or later). Install it and run this command again."
+  fi
+  # The wrapper names Node by its absolute path: autostart runs with a short PATH.
+  case "$NODE" in
+    /*) ;;
+    *) NODE=$(cd "$(dirname "$NODE")" && pwd)/$(basename "$NODE") ;;
+  esac
+  # The same paths as the client's own (client/bridge-home.js).
+  if [ -n "${AGENTPIER_DEVICE_BRIDGE_HOME:-}" ]; then
+    DIR=$AGENTPIER_DEVICE_BRIDGE_HOME/install
+    BIN=$AGENTPIER_DEVICE_BRIDGE_HOME/bin
+    STATE=$AGENTPIER_DEVICE_BRIDGE_HOME
+  else
+    DIR=$HOME/.local/share/$NAME
+    BIN=$HOME/.local/bin
+    STATE=$HOME/.config/$NAME
+  fi
+  mkdir -p "$DIR" "$BIN"
+  echo "Downloading AgentPier's device bridge from $URL ..."
+  curl -fsSL "$URL/bridge/launcher.mjs" -o "$DIR/launcher.mjs.new"
+  curl -fsSL "$URL/bridge/$NAME.mjs" -o "$DIR/$NAME.mjs.new"
+  mv -f "$DIR/launcher.mjs.new" "$DIR/launcher.mjs"
+  mv -f "$DIR/$NAME.mjs.new" "$DIR/$NAME.mjs"
+  # A fresh install starts without an earlier self-update's probation or rollback.
+  rm -f "$DIR/$NAME.mjs.old" "$STATE/update.json"
+  WRAPPER=$BIN/$NAME
+  {
+    echo '#!/bin/sh'
+    if [ -n "${AGENTPIER_DEVICE_BRIDGE_HOME:-}" ]; then
+      echo "export AGENTPIER_DEVICE_BRIDGE_HOME=$(quote "$AGENTPIER_DEVICE_BRIDGE_HOME")"
+    fi
+    echo "exec $(quote "$NODE") $(quote "$DIR/launcher.mjs") \"\$@\""
+  } >"$WRAPPER.new"
+  chmod 755 "$WRAPPER.new"
+  mv -f "$WRAPPER.new" "$WRAPPER"
+  echo "Installed $WRAPPER"
+  case ":$PATH:" in
+    *":$BIN:"*) ;;
+    *) echo "To run $NAME by name, add $BIN to your PATH." ;;
+  esac
+  if [ -n "$CODE" ]; then
+    exec "$WRAPPER" pair "$CODE" "$@"
+  fi
+  # An update: an autostarted bridge restarts on the new files.
+  "$WRAPPER" autostart restart
+  if ! "$WRAPPER" status --json | grep -q '"paired":true'; then
+    echo "Next: make a pairing code in AgentPier (Devices › Computers) and run: $NAME pair <code>"
+  fi
 }
 
 main "$@"
