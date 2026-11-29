@@ -67,6 +67,14 @@ export function protocolError(detail) {
   });
 }
 
+/** An error with a stable code (and an optional short detail) for callers and the wire. */
+export function bridgeError(code, detail) {
+  return Object.assign(new Error(detail ? `${code}: ${detail}` : code), {
+    code,
+    ...(detail ? { detail } : {}),
+  });
+}
+
 /** Throws `{ code: "PROTOCOL" }` unless `message` fits its type's field table. */
 export function checkControl(message) {
   if (!object(message)) throw protocolError("a control message must be an object");
