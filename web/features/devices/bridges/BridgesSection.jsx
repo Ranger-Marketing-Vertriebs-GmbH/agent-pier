@@ -60,7 +60,8 @@ export default function BridgesSection({ bridges, devices }) {
   const [pairing, setPairing] = useState(false);
   // { kind: "rename" | "unpair" | "retry" | "add", bridge, phone? }
   const [asking, setAsking] = useState(null);
-  const [error, setError] = useState("");
+  // A refused action of a row, said in that row: `{ id, message }`.
+  const [error, setError] = useState(null);
   // ⌘K "Add phone" found nothing to add: said here, with the group in view.
   const [nothing, setNothing] = useState(false);
   const section = useRef(null);
@@ -82,9 +83,11 @@ export default function BridgesSection({ bridges, devices }) {
     ready,
   );
   const act = (kind, bridge) => {
-    setError("");
+    setError(null);
     if (kind === "update")
-      return void bridges.update(bridge.id).catch((failure) => setError(failure.message));
+      return void bridges
+        .update(bridge.id)
+        .catch((failure) => setError({ id: bridge.id, message: failure.message }));
     setAsking({ kind, bridge });
   };
   const close = () => setAsking(null);
@@ -130,12 +133,12 @@ export default function BridgesSection({ bridges, devices }) {
               devices={devices}
               pending={bridges.pending}
               act={act}
+              error={error?.id === bridge.id ? error.message : ""}
               onAdd={(phone) => setAsking({ kind: "add", bridge, phone })}
             />
           ))}
         </ListCard>
       )}
-      <ErrorMessage error={error} />
       {ready && list.length > 0 && kit?.state === "downloading" && (
         <p className="field-description" role="status">
           {text.kit.downloading}

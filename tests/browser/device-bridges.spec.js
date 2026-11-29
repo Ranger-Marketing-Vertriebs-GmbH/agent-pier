@@ -149,6 +149,11 @@ async function setup(page, { bridges = [], devices = [], shown, agents = [] } = 
       return route.fulfill({ status: 201, json: added });
     }
     if (/^\/bridges\/[^/]+\/update$/.test(target)) {
+      if (state.updateRefusal)
+        return route.fulfill({
+          status: 409,
+          json: { code: state.updateRefusal, error: state.updateRefusal },
+        });
       state.bridges = {
         ...state.bridges,
         bridges: state.bridges.bridges.map((entry) => ({
@@ -660,4 +665,38 @@ test("⌘K Add phone with no phone to add brings the Computers group into view a
   );
   await expect(computers).toBeFocused();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a refused Update now is said in its computer's row, and the command is a named region", async ({
+  page,
+}) => {
+  const state = await setup(page, {
+    bridges: [
+      bridge({
+        autoUpdate: false,
+        update: {
+          state: "manual",
+          hash: "a",
+          target: "b",
+          failedHash: null,
+          problem: null,
+        },
+      }),
+      bridge({ id: "b-0000000000b2", name: "Build box" }),
+    ],
+  });
+  state.updateRefusal = "DEVICE_BRIDGE_OFFLINE";
+  await open(page);
+  const computers = group(page, "Computers");
+  const studio = row(computers, "Studio Mac");
+  await studio.getByRole("button", { name: "Update Studio Mac now" }).click();
+  await expect(studio.getByRole("alert")).toHaveText(
+    "The computer is not connected to AgentPier right now.",
+  );
+  await expect(row(computers, "Build box").getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "+ Pair a computer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pair a computer" });
+  await expect(dialog.getByRole("region", { name: "Pairing command" })).toContainText(
+    "--pair ABCD2345",
+  );
 });

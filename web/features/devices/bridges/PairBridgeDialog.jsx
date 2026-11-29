@@ -169,13 +169,14 @@ export default function PairBridgeDialog({ bridges, close }) {
           {!terms && <p className="field-description">{text.termsOff(version)}</p>}
           <p>{text.step1}</p>
           {open ? (
-            <CodeBlock
-              copyText={pairCommand(address, { terms })}
-              copyLabel={text.copied}
-              aria-label={text.commandLabel}
-            >
-              {pairCommand(address, { terms })}
-            </CodeBlock>
+            <div role="region" aria-label={text.commandLabel}>
+              <CodeBlock
+                copyText={pairCommand(address, { terms })}
+                copyLabel={text.copied}
+              >
+                {pairCommand(address, { terms })}
+              </CodeBlock>
+            </div>
           ) : null}
           <p>{text.step2}</p>
           {open && (

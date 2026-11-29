@@ -1,4 +1,5 @@
 import React, { useId } from "react";
+import ErrorMessage from "../../../components/ErrorMessage.jsx";
 import ListRow from "../../../components/ListRow.jsx";
 import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
@@ -72,7 +73,7 @@ function FoundPhones({ bridge, devices, onAdd, pending }) {
  * again …** for a version that failed, **Rename …**, **Unpair …**); below them the
  * phones it found. `act(kind, bridge)` runs or asks for an action.
  */
-export function BridgeRow({ bridge, devices, pending, act, onAdd }) {
+export function BridgeRow({ bridge, devices, pending, act, onAdd, error = "" }) {
   const shown = bridgeRowView(bridge, { time: moment });
   const busy = (kind) =>
     pending.has(`${kind === "retry" ? "update" : kind}:${bridge.id}`);
@@ -112,6 +113,7 @@ export function BridgeRow({ bridge, devices, pending, act, onAdd }) {
           </button>
         ))}
       </div>
+      <ErrorMessage error={error} />
       <FoundPhones bridge={bridge} devices={devices} onAdd={onAdd} pending={pending} />
     </div>
   );
