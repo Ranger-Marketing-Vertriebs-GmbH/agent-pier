@@ -59,6 +59,8 @@ function serverCodes() {
     path.join(root, "application/device-wiring.js"),
     // What the owner's update of a device bridge answers (POST …/bridges/:id/update).
     path.join(root, "features/device-bridges/bridge-hub.js"),
+    // The refusals after which the hub offers an update again.
+    path.join(root, "features/device-bridges/bridge-update-state.js"),
     // What the topic says of scrcpy's server for phones.
     path.join(root, "features/device-bridges/phone-kit.js"),
     // The owner's routes of the bridges (rename, unpair, add a phone).

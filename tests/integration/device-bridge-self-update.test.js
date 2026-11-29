@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
+import { fakeNodeDist } from "../helpers/fake-node-dist.js";
 import { buildDeviceBridge } from "../helpers/device-bridge-build.js";
 import {
   bridgeComputer,
@@ -29,10 +31,13 @@ import { CLOSE } from "../../server/features/device-bridges/protocol/constants.j
 // a random port that serves bundle A and then B from its own copy of the build. An
 // AgentPier update is a server restart, which ends every link with 1001; the test
 // does the same with the hub. The computer has its own home (no autostart) and a
-// probation of 2 s instead of 60 s.
+// probation of 2 s instead of 60 s. Its Node is its own, from a local stand-in for
+// nodejs.org (fake-node-dist.js) whose pin the test changes as AgentPier would.
 const PROBATION_MS = 2000;
 const LONG = 40_000;
 const sha = (text) => createHash("sha256").update(text).digest("hex");
+const NODE_A = "26.12.1";
+const NODE_B = "26.13.0";
 
 async function servedBuild(t) {
   const built = await buildDeviceBridge();
@@ -58,10 +63,16 @@ async function servedBuild(t) {
 // starts the bridge. `network` pairs over a plain-HTTP network host instead.
 async function bringUp(t, { autoUpdate = true, network = null } = {}) {
   const build = await servedBuild(t);
+  const dist = await fakeNodeDist(t);
+  let nodePin = dist.add(NODE_A);
   // What the hub decides, from its log: each update it asks for.
   const hubLog = [];
   const f = await applicationFixture(t, {
-    deviceBridges: { distDir: build.distDir, hub: { log: (line) => hubLog.push(line) } },
+    deviceBridges: {
+      distDir: build.distDir,
+      node: () => nodePin,
+      hub: { log: (line) => hubLog.push(line) },
+    },
     ...(network && { network: { enabled: true, bind: "0.0.0.0", hosts: [network] } }),
   });
   const place = bridgeComputer(t, {
@@ -102,6 +113,14 @@ async function bringUp(t, { autoUpdate = true, network = null } = {}) {
     view,
     bundle,
     served,
+    dist,
+    /** Pins `version` of the stand-in's Node from now on (fakeNodeArchives options). */
+    pinNode: (version, options) => (nodePin = dist.add(version, options)),
+    /** The Node version the bridge's own Node says it is. */
+    nodeVersion: () =>
+      execFileSync(place.home.node, ["-p", "process.versions.node"], {
+        encoding: "utf8",
+      }).trim(),
     /** The updates the hub asked this bridge for, so far. */
     offers: () => hubLog.filter((line) => line.includes(`${id}: asked to update`)),
     /** What the bridge logged that it updated to, so far. */
@@ -369,4 +388,103 @@ test("a link that drops while the update downloads still restarts on the new ver
     build.original.replaceAll(BRIDGE_PLACEHOLDER, f.url),
   );
   assert.doesNotMatch(err, /BUSY/);
+});
+
+test("a newly pinned Node is fetched, verified and swapped, the bridge restarts on it, and it passes its probation", async (t) => {
+  const b = await bringUp(t);
+  const A = b.served(b.build.original);
+  assert.equal(b.hub.connection(b.id).hello.node, NODE_A);
+  assert.equal(b.view().update.state, "current");
+  b.pinNode(NODE_B);
+  b.restart();
+  await b.reconnected((hello) => hello.node === NODE_B);
+  assert.equal(b.nodeVersion(), NODE_B);
+  // The bundle stayed as it was; the probation names Node.
+  assert.equal(fs.readFileSync(b.bundle, "utf8"), A);
+  assert.equal(b.hub.connection(b.id).hello.hash, sha(A));
+  assert.match(
+    b.bridge.output(),
+    new RegExp(`with Node ${NODE_B.replaceAll(".", "\\.")}; restarting`),
+  );
+  assert.equal(b.view().update.state, "current");
+  await until(() => readJson(b.place.home.update)?.state === "ok", LONG);
+  // Passed: the old Node is gone, and no download or temp folder is left.
+  assert.equal(fs.existsSync(`${b.place.home.node}.old`), false);
+  assert.deepEqual(fs.readdirSync(path.dirname(b.place.home.node)), ["node"]);
+  assert.deepEqual(fs.readdirSync(b.place.home.install).sort(), [
+    "agentpier-device-bridge.mjs",
+    "launcher.mjs",
+    "node",
+  ]);
+  assert.equal(b.dist.requests.filter((route) => route.includes(`v${NODE_B}`)).length, 1);
+  assert.equal(b.offers().length, 1);
+});
+
+test("a new Node that crashes during its probation is rolled back, and is never offered again", async (t) => {
+  const b = await bringUp(t);
+  b.pinNode(NODE_B, { crash: true });
+  b.restart();
+  await b.reconnected((hello) => hello.update.failedNode === NODE_B);
+  const hello = b.hub.connection(b.id).hello;
+  assert.equal(hello.node, NODE_A);
+  assert.equal(b.nodeVersion(), NODE_A);
+  assert.equal(fs.existsSync(`${b.place.home.node}.old`), false);
+  assert.deepEqual(readJson(b.place.home.update), {
+    state: "failed",
+    failedNode: NODE_B,
+  });
+  assert.match(
+    b.bridge.output(),
+    /Update Node 26\.13\.0 failed \(exit 3\); back to the previous version/,
+  );
+  assert.equal(b.view().update.state, "failed");
+  assert.equal(b.view().update.failedNode, NODE_B);
+  b.hub.offerUpdates();
+  b.restart();
+  await b.reconnected();
+  assert.equal(b.offers().length, 1);
+  assert.equal(b.nodeVersion(), NODE_A);
+});
+
+test("a Node archive that does not match the pin is refused and nothing is swapped", async (t) => {
+  const b = await bringUp(t);
+  const pin = b.pinNode(NODE_B);
+  for (const platform of Object.keys(pin.checksums))
+    pin.checksums[platform] = "e".repeat(64);
+  b.restart();
+  await b.reconnected();
+  await until(() => b.view().update.problem !== null, LONG);
+  assert.equal(b.view().update.problem, "DEVICE_BRIDGE_UPDATE_NODE_HASH_MISMATCH");
+  assert.equal(b.view().update.state, "outdated");
+  assert.equal(b.bridge.child.exitCode, null, "the bridge keeps running");
+  assert.equal(b.nodeVersion(), NODE_A);
+  assert.equal(readJson(b.place.home.update), null);
+  assert.deepEqual(fs.readdirSync(path.dirname(b.place.home.node)), ["node"]);
+  assert.deepEqual(fs.readdirSync(b.place.home.install).sort(), [
+    "agentpier-device-bridge.mjs",
+    "launcher.mjs",
+    "node",
+  ]);
+});
+
+test("with auto-update off the update command brings the pinned Node", async (t) => {
+  const b = await bringUp(t, { autoUpdate: false });
+  b.pinNode(NODE_B);
+  b.restart();
+  await b.reconnected();
+  assert.equal(b.view().update.state, "manual");
+  const check = await run(t, b.place.home.bin, ["update", "--check"], b.place.env).done;
+  assert.equal(check.code, 0, check.stderr);
+  assert.match(
+    check.stdout,
+    /Node\.js 26\.13\.0 available \(this computer runs 26\.12\.1\)/,
+  );
+  assert.doesNotMatch(check.stdout, /Update available/);
+  const update = await run(t, b.place.home.bin, ["update"], b.place.env).done;
+  assert.equal(update.code, 0, update.stdout + update.stderr);
+  assert.match(update.stdout, /with Node\.js 26\.13\.0; the bridge restarts on it/);
+  await b.reconnected((hello) => hello.node === NODE_B);
+  assert.equal(b.nodeVersion(), NODE_B);
+  const current = await run(t, b.place.home.bin, ["update", "--check"], b.place.env).done;
+  assert.match(current.stdout, /Up to date/);
 });

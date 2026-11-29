@@ -8,6 +8,7 @@ import * as api from "./bridge-api.js";
 import { runLink } from "./bridge-link.js";
 import { adbCommand, startAndroid } from "./android.js";
 import { probationMs, updateHandlers } from "./bridge-updater.js";
+import { hasOwnNode } from "./bridge-node.js";
 import {
   isBridgeProcess,
   runningBridge,
@@ -310,12 +311,17 @@ function helloFields(c, config, hash) {
     os: c.platform,
     arch: process.arch,
     node: process.versions.node,
+    // A Node of its own (install.sh), which AgentPier keeps at its pin.
+    privateNode: hasOwnNode(c.home),
     autoUpdate: config.autoUpdate !== false,
     update:
       typeof update?.state === "string"
         ? {
             state: update.state,
             ...(typeof update.failed === "string" ? { failedHash: update.failed } : {}),
+            ...(typeof update.failedNode === "string"
+              ? { failedNode: update.failedNode }
+              : {}),
           }
         : undefined,
   };

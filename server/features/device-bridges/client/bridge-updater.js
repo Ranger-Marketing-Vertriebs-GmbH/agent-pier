@@ -4,6 +4,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { bridgeError } from "../protocol/frames.js";
 import { readConfig, readJson, writeJson } from "./bridge-home.js";
+import {
+  checkNodeOffer,
+  dropOldNode,
+  hasOwnNode,
+  prepareNode,
+  swapNode,
+} from "./bridge-node.js";
 
 /*
  * The device bridge updates itself when AgentPier asks (`{ t: "update", hash, url }`,
@@ -25,6 +32,14 @@ import { readConfig, readJson, writeJson } from "./bridge-home.js";
  *   Until it has held a welcomed link for `probationMs` (60 s) it is on probation:
  *   an exit other than 0 or 75 rolls it back and update.json names it `failed`,
  *   a hash that is never tried again. After that minute update.json says `ok`.
+ *
+ * - A request may name the pinned Node too (`node: { version, url, sha256 }`,
+ *   bridge-node.js). A bridge with its own Node on another version fetches,
+ *   verifies, unpacks and tries it before the swap, and swaps it together with the
+ *   bundle under one probation (update.json `node: { version, previous }`): a
+ *   failure in probation rolls back both, and update.json names what failed
+ *   (`failed`, `failedNode`). A request whose bundle is current updates Node alone.
+ *   What failed here before is skipped unless forced.
  *
  * Refusals are DEVICE_BRIDGE_UPDATE_* codes, which the request answers with.
  */
@@ -57,11 +72,15 @@ export function probationMs(env = process.env) {
     : PROBATION_MS;
 }
 
-/** Notes that the running version `hash` passed its probation (update.json `ok`). */
+/**
+ * Notes that the running version `hash` passed its probation (update.json `ok`);
+ * the Node kept for a rollback goes.
+ */
 export function passProbation(home, hash) {
   const state = readJson(home.update);
   if (state?.state !== "probation" || !hash || state.hash !== hash) return false;
   writeJson(home.update, { state: "ok", hash });
+  dropOldNode(home);
   return true;
 }
 
@@ -149,12 +168,13 @@ function fsyncDir(dir) {
 
 /**
  * Updates the running bundle `self` (whose hash is `running`) to `hash`, fetched
- * from `route` on the paired `config.url`. Resolves "applied" (swapped, on
- * probation), or "restart" when the file there already is that version (install.sh
- * ran meanwhile). Throws a DEVICE_BRIDGE_UPDATE_* refusal; nothing is swapped then.
- * An update the owner asked for by hand (`manual`: the `update` command, or
- * AgentPier's owner route) also runs with auto-update off; `force` tries a hash
- * again that failed here.
+ * from `route` on the paired `config.url`, and the bridge's own Node (running
+ * `nodeVersion`) to `node` when the request names another one. Resolves "applied"
+ * (swapped, on probation), or "restart" when the files there already are that
+ * version (install.sh ran meanwhile). Throws a DEVICE_BRIDGE_UPDATE_* refusal;
+ * nothing is swapped then. An update the owner asked for by hand (`manual`: the
+ * `update` command, or AgentPier's owner route) also runs with auto-update off;
+ * `force` tries a hash or Node again that failed here.
  */
 export async function applyUpdate({
   home,
@@ -165,65 +185,130 @@ export async function applyUpdate({
   running,
   manual = false,
   force = false,
+  node: offer = null,
+  nodeVersion = process.versions.node,
+  platform = `${process.platform}-${process.arch}`,
   fetch: fetchImpl = globalThis.fetch,
-  node = process.execPath,
   limit = MAX_BUNDLE_BYTES,
-  check = (bytes) => syntaxCheck(node, bytes),
+  check = (bytes) => syntaxCheck(process.execPath, bytes),
+  prepare = prepareNode,
 }) {
   if (typeof hash !== "string" || !HASH.test(hash)) throw refuse("HASH_INVALID");
   if (!self || !running) throw refuse("DEVELOPMENT", "a development build");
-  if (hash === running) throw refuse("CURRENT");
   // What the owner said last counts: `autoupdate off` while the bridge runs.
   const latest = readConfig(home) ?? config;
-  if (latest.autoUpdate === false && !manual) throw refuse("OFF");
   const before = readJson(home.update);
-  if (before?.state === "failed" && before.failed === hash && !force)
-    throw refuse("FAILED_BEFORE");
+  const failed = before?.state === "failed" ? before : {};
+  let bundleDue = hash !== running;
+  let nodeDue = !!offer && hasOwnNode(home) && offer?.version !== nodeVersion;
+  const nodeOffer = nodeDue ? checkNodeOffer(offer, platform) : null;
+  // What failed here before is left out, unless forced.
+  const skipped =
+    !force &&
+    ((bundleDue && failed.failed === hash) ||
+      (nodeDue && failed.failedNode === nodeOffer.version));
+  if (!force && failed.failed === hash) bundleDue = false;
+  if (!force && nodeDue && failed.failedNode === nodeOffer.version) nodeDue = false;
+  if (!bundleDue && !nodeDue) throw refuse(skipped ? "FAILED_BEFORE" : "CURRENT");
+  if (latest.autoUpdate === false && !manual) throw refuse("OFF");
   // A swap now would copy the version on trial over the known-good `.old`.
   if (before?.state === "probation" && before.hash === running && !force)
     throw refuse("PROBATION");
-  if (fileHash(self) === hash) return "restart";
-  const bytes = await download(fetchImpl, config.url, route, config.token, limit);
-  if (sha256(bytes) !== hash) throw refuse("HASH_MISMATCH");
-  try {
-    await check(bytes);
-  } catch {
-    throw refuse("INVALID", "node --check failed");
+  if (!nodeDue && fileHash(self) === hash) return "restart";
+  let bytes = null;
+  if (bundleDue) {
+    bytes = await download(fetchImpl, config.url, route, config.token, limit);
+    if (sha256(bytes) !== hash) throw refuse("HASH_MISMATCH");
+    try {
+      await check(bytes);
+    } catch {
+      throw refuse("INVALID", "node --check failed");
+    }
   }
+  const prepared = nodeDue
+    ? await prepare({ home, offer: nodeOffer, fetch: fetchImpl })
+    : null;
+  try {
+    swap({
+      home,
+      self,
+      hash: bundleDue ? hash : running,
+      running,
+      bytes,
+      before,
+      prepared,
+      nodeVersion,
+      nodeOffer,
+    });
+  } finally {
+    prepared?.cleanup();
+  }
+  return "applied";
+}
+
+// The swap of the checked `bytes` (null: the bundle stays) and the `prepared` Node
+// (null: Node stays) under one probation.
+function swap({
+  home,
+  self,
+  hash,
+  running,
+  bytes,
+  before,
+  prepared,
+  nodeVersion,
+  nodeOffer,
+}) {
   const fresh = `${self}.new`;
   const old = `${self}.old`;
   let swapped = false;
   try {
-    fs.rmSync(fresh, { force: true });
-    const mode = fs.statSync(self).mode & 0o777;
-    const fd = fs.openSync(fresh, "wx", mode);
-    try {
-      // The same mode as the file it replaces, whatever the umask says.
-      fs.fchmodSync(fd, mode);
-      fs.writeFileSync(fd, bytes);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
+    // A node.old left from before would be taken for this update's rollback copy.
+    if (prepared) dropOldNode(home);
+    if (bytes) {
+      fs.rmSync(fresh, { force: true });
+      const mode = fs.statSync(self).mode & 0o777;
+      const fd = fs.openSync(fresh, "wx", mode);
+      try {
+        // The same mode as the file it replaces, whatever the umask says.
+        fs.fchmodSync(fd, mode);
+        fs.writeFileSync(fd, bytes);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.copyFileSync(self, old);
+      fsyncFile(old);
     }
-    fs.copyFileSync(self, old);
-    fsyncFile(old);
     writeJson(home.update, {
       state: "probation",
       hash,
       previous: running,
       since: Date.now(),
+      ...(prepared && { node: { version: nodeOffer.version, previous: nodeVersion } }),
     });
     fsyncDir(path.dirname(home.update));
     try {
-      fs.renameSync(fresh, self);
+      if (bytes) fs.renameSync(fresh, self);
+      swapped = !!bytes;
+      if (prepared) swapNode(home, prepared.file);
       swapped = true;
     } catch (error) {
-      // The probation would name a file that never came: put update.json back.
+      // The probation would name what never came: put update.json back, or keep it
+      // for the bundle alone when only Node could not be swapped.
       try {
-        if (before) writeJson(home.update, before);
+        if (swapped)
+          writeJson(home.update, {
+            state: "probation",
+            hash,
+            previous: running,
+            since: Date.now(),
+          });
+        else if (before) writeJson(home.update, before);
         else fs.rmSync(home.update, { force: true });
       } catch {}
-      throw error;
+      dropOldNode(home);
+      if (!swapped) throw error;
     }
     fsyncDir(path.dirname(self));
   } catch (error) {
@@ -269,12 +354,18 @@ export function updateHandlers({
           running,
           manual: message.manual === true,
           force: message.force === true,
+          node: message.node ?? null,
           fetch,
         });
+        const withNode =
+          typeof message.node?.version === "string" &&
+          message.node.version !== process.versions.node
+            ? ` with Node ${message.node.version}`
+            : "";
         log(
           outcome === "restart"
             ? `Version ${message.hash.slice(0, 12)} is installed already; restarting on it.`
-            : `Updated to ${message.hash.slice(0, 12)}; restarting.`,
+            : `Updated to ${message.hash.slice(0, 12)}${withNode}; restarting.`,
         );
         // After the answer went out; whether or not that link still stands.
         setImmediate(() => restart(link));

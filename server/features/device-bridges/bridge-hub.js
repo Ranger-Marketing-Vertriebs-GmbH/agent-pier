@@ -1,5 +1,6 @@
 import { BRIDGE_BUNDLE } from "./bridge-files.js";
 import { foundView, phoneList, routeOf } from "./bridge-phones.js";
+import { PASSING, pinnedNode, updateState } from "./bridge-update-state.js";
 import { Mux } from "./protocol/mux.js";
 import {
   CLOSE,
@@ -25,35 +26,13 @@ import {
  * - A client of an older protocol major stays connected and is listed as outdated
  *   (`protocol.outdated`); within a major, capabilities decide.
  *
- * Self-update: a bridge runs the version whose hash its hello names; AgentPier's
- * is `target(origin)`, the hash of the bundle it serves at the origin the link came
- * in on (bridge-files.js), which is what the bridge downloads from its paired URL.
- * The hub asks a bridge to update with the request `{ t: "update", hash, url }`
- * (`url` is the bundle's path) when
- * - its hash differs from the target, and it has one (a development build has none),
- * - its hello says `autoUpdate`,
- * - the target is not the hash that failed on it (`update.failedHash`),
- * - the target was not asked of this link before, and
- * - it is idle (`idle(bridgeId)`, bridge-idle.js `bridgeIdleAt`): at the hello, or
- *   later at the first change that makes it idle (`offerUpdates()`, called on every
- *   change of the devices), or when its last use is `busyMs` old (one timer for the
- *   earliest such time; a bridge busy for another reason is looked at again after
- *   `recheckMs`, besides every change).
- * The request goes to a bridge of any protocol major, so an outdated one can catch
- * up. The bridge answers `{}` once the new version is in place and exits to be
- * restarted on it, or refuses with a code (DEVICE_BRIDGE_UPDATE_*).
- *
- * The view's `update` is `{ state, hash, target, failedHash, problem, probation }`,
- * `state` one of
- * - `current`: the bridge runs the target (`probation`: its first minute);
- * - `updating`: asked to update, until its next hello (or until the link ends
- *   before the bridge confirmed the new version is in place);
- * - `outdated`: another hash, and it waits to be idle, or refused the update for a
- *   reason that may pass (`problem`, say a failed download; a phone in use or a
- *   version still on probation is offered again after `recheckMs`);
- * - `failed`: the target is the hash that failed on it and was rolled back;
- * - `manual`: auto-update is off on that computer;
- * or null when nothing can be compared (no build, or a development build).
+ * Self-update: which bridge is due for which update, and the view's `update`, are
+ * decided in bridge-update-state.js; the hub asks a due bridge once it is idle
+ * (`idle(bridgeId)`, bridge-idle.js `bridgeIdleAt`): at the hello, or later at the
+ * first change that makes it idle (`offerUpdates()`, called on every change of the
+ * devices), or when its last use is `busyMs` old (one timer for the earliest such
+ * time; a bridge busy for another reason is looked at again after `recheckMs`,
+ * besides every change). It never asks one link twice for the same thing.
  *
  * Phones: an online bridge reports the phones it finds (`{ t: "phones", list }`,
  * bridge-phones.js). The hub keeps the latest list of each link and forgets it when
@@ -66,15 +45,6 @@ import {
  * every new list of a bridge (`(bridgeId, list)`, `[]` when its link ended).
  */
 export const BUNDLE_PATH = `/bridge/${BRIDGE_BUNDLE}`;
-// Refusals that pass by themselves: the offer is made again after `recheckMs`.
-const PASSING = new Set([
-  "DEVICE_BRIDGE_UPDATE_IN_USE",
-  "DEVICE_BRIDGE_UPDATE_PROBATION",
-]);
-const REFUSED_STATES = {
-  DEVICE_BRIDGE_UPDATE_OFF: "manual",
-  DEVICE_BRIDGE_UPDATE_FAILED_BEFORE: "failed",
-};
 const OFFLINE_REASONS = {
   [CLOSE.unpaired]: "DEVICE_BRIDGE_UNPAIRED",
 };
@@ -88,6 +58,8 @@ const offline = (reason = "DEVICE_BRIDGE_OFFLINE") =>
 
 const short = (value, length = 40) =>
   typeof value === "string" ? value.slice(0, length) : null;
+const version = (value) =>
+  typeof value === "string" && /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(value) ? value : null;
 const sha = (value) =>
   typeof value === "string" && /^[0-9a-f]{64}$/.test(value) ? value : null;
 const code = (value) =>
@@ -107,6 +79,7 @@ export function helloSummary(message) {
     os: short(message.os),
     arch: short(message.arch),
     node: short(message.node),
+    privateNode: message.privateNode === true,
     autoUpdate: typeof message.autoUpdate === "boolean" ? message.autoUpdate : null,
     update: {
       state:
@@ -114,6 +87,7 @@ export function helloSummary(message) {
           ? update.state
           : null,
       failedHash: sha(update.failedHash),
+      failedNode: version(update.failedNode),
     },
     capabilities: {
       android:
@@ -153,6 +127,7 @@ export class BridgeHub {
     helloMs = 10_000,
     closeGraceMs = 1000,
     target = () => null,
+    node = () => null,
     idle = () => -Infinity,
     recheckMs = 60_000,
     updateTimeoutMs = 300_000,
@@ -168,6 +143,7 @@ export class BridgeHub {
       helloMs,
       closeGraceMs,
       target,
+      node,
       idle,
       recheckMs,
       updateTimeoutMs,
@@ -303,7 +279,7 @@ export class BridgeHub {
           : null,
         capabilities: hello?.capabilities ?? null,
         autoUpdate: hello?.autoUpdate ?? null,
-        update: hello ? this.#update(bridge.id, hello, known.origin) : null,
+        update: hello ? this.#update(bridge.id, hello, known.origin).view : null,
         found: this.found(bridge.id).map((phone) =>
           foundView(phone, this.#deviceId(bridge.id, phone.identity)),
         ),
@@ -380,41 +356,37 @@ export class BridgeHub {
     }
   }
 
-  // The update state of the bridge whose last hello is `hello`, reached at `origin`.
   #update(bridgeId, hello, origin) {
-    const target = this.#targetOf(origin);
-    const offer = this.#offers.get(bridgeId);
-    const base = {
-      hash: hello.hash,
-      target,
-      failedHash: hello.update.failedHash,
-      problem: offer?.hash === target ? offer.problem : null,
-      probation: hello.update.state === "probation",
-    };
-    let state = null;
-    if (!hello.hash || !target) state = null;
-    else if (hello.hash === target) state = "current";
-    else if (offer?.hash === target && !offer.problem) state = "updating";
-    else if (hello.update.failedHash === target) state = "failed";
-    else if (hello.autoUpdate === false) state = "manual";
-    else if (offer?.hash === target) state = REFUSED_STATES[offer.problem] ?? "outdated";
-    else state = "outdated";
-    return { state, ...base };
+    return updateState({
+      hello,
+      target: this.#targetOf(origin),
+      pinned: this.#nodeOf(hello),
+      offer: this.#offers.get(bridgeId),
+    });
+  }
+
+  #nodeOf(hello) {
+    try {
+      return pinnedNode(this.node(), hello);
+    } catch (error) {
+      this.log(`Device bridge update: no Node pin (${error?.code || "error"})`);
+      return null;
+    }
   }
 
   // Asks the bridge of `link` to update when everything above allows it now, or
   // looks again when it may.
   #offer(link) {
     if (!link.hello || link.ended) return;
-    const { state, target } = this.#update(link.id, link.hello, link.origin);
-    if (state !== "outdated" || link.offered.has(target)) return;
+    const due = this.#update(link.id, link.hello, link.origin);
+    if (due.view.state !== "outdated" || link.offered.has(due.key)) return;
     const at = this.idle(link.id);
     const now = this.now();
     if (at === null || at > now) {
       this.#later(at ?? now + this.recheckMs);
       return;
     }
-    this.#send(link, target);
+    this.#send(link, due);
   }
 
   /**
@@ -429,34 +401,37 @@ export class BridgeHub {
     this.store.get(bridgeId);
     const link = this.#links.get(bridgeId);
     if (!link?.hello || link.ended) throw refused("DEVICE_BRIDGE_OFFLINE");
-    const target = this.#targetOf(link.origin);
-    if (!target) throw refused("DEVICE_BRIDGE_NOT_BUILT");
+    if (!this.#targetOf(link.origin)) throw refused("DEVICE_BRIDGE_NOT_BUILT");
     if (!link.hello.hash) throw refused("DEVICE_BRIDGE_UPDATE_UNSUPPORTED");
-    if (link.hello.hash === target) throw refused("DEVICE_BRIDGE_UP_TO_DATE");
+    const due = this.#update(link.id, link.hello, link.origin);
+    if (due.view.state === "current") throw refused("DEVICE_BRIDGE_UP_TO_DATE");
     const view = () => this.view().find((bridge) => bridge.id === bridgeId);
     // Already under way on this link: asking again would only make it refuse as busy.
     const pending = this.#offers.get(bridgeId);
-    if (pending?.link === link && pending.hash === target && !pending.problem)
+    if (pending?.link === link && pending.key === due.key && !pending.problem)
       return view();
-    if (link.hello.update.failedHash === target && !force)
+    if (due.view.state === "failed" && !force)
       throw refused("DEVICE_BRIDGE_UPDATE_FAILED");
-    this.#send(link, target, { manual: true, ...(force && { force: true }) });
+    this.#send(link, due, { manual: true, ...(force && { force: true }) });
     return view();
   }
 
-  // Sends the update request for `target` on `link` and notes its answer.
-  #send(link, target, extra = {}) {
-    link.offered.add(target);
+  // Sends the update request `due` (#update) on `link` and notes its answer.
+  #send(link, due, extra = {}) {
+    const { key, node } = due;
+    const { target } = due.view;
+    link.offered.add(key);
     // `accepted`: the bridge answered that the new version is in place.
-    const offer = { hash: target, problem: null, accepted: false, link };
+    const offer = { hash: target, key, problem: null, accepted: false, link };
     this.#offers.set(link.id, offer);
     this.log(
       `Device bridge ${link.id}: asked to update to ${target.slice(0, 12)}` +
+        (node ? ` with Node ${node.version}` : "") +
         (extra.manual ? " (by the owner)" : ""),
     );
     link.mux
       .request(
-        { t: "update", hash: target, url: BUNDLE_PATH, ...extra },
+        { t: "update", hash: target, url: BUNDLE_PATH, ...(node && { node }), ...extra },
         { timeoutMs: this.updateTimeoutMs },
       )
       .then(
@@ -470,7 +445,7 @@ export class BridgeHub {
           offer.problem = code(error?.code) ?? "DEVICE_BRIDGE_UPDATE_REFUSED";
           this.log(`Device bridge ${link.id}: refused the update (${offer.problem})`);
           if (PASSING.has(offer.problem) && !extra.manual) {
-            link.offered.delete(target);
+            link.offered.delete(key);
             this.#later(this.now() + this.recheckMs);
           }
           this.changed();

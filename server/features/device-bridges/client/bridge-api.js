@@ -89,3 +89,25 @@ export async function servedHash(fetchImpl, url, token) {
     return { status: 0, hash: null, cause: error?.cause?.code || error?.name || "error" };
   }
 }
+
+/**
+ * `GET /bridge/node.json`: the Node AgentPier pins for bridges (server
+ * bridge-node.js), `{ version, archives: { <platform>: { url, sha256 } } }`, or null.
+ */
+export async function servedNode(fetchImpl, url) {
+  try {
+    const response = await fetchImpl(new URL("/bridge/node.json", url), {
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (response.status !== 200) return null;
+    const body = await response.json();
+    return typeof body?.version === "string" &&
+      body.archives &&
+      typeof body.archives === "object"
+      ? body
+      : null;
+  } catch {
+    return null;
+  }
+}
