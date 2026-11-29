@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { autostart } from "./autostart.js";
 import * as api from "./bridge-api.js";
 import { runLink } from "./bridge-link.js";
+import { probationMs, updateHandlers } from "./bridge-updater.js";
 import {
   BRIDGE_COMMAND,
   bridgeHome,
@@ -313,15 +314,27 @@ async function start(c) {
   rotateLog(c.home);
   // The file this process runs does not change while it runs.
   const hash = ownHash(c);
+  const log = (line) => c.err(`${new Date().toISOString()} ${line}\n`);
+  const updates = updateHandlers({
+    home: c.home,
+    self: c.self,
+    running: hash,
+    fetch: c.fetch,
+    timers: c.timers,
+    probation: probationMs(c.env),
+    log,
+  });
   const result = await (c.runLink ?? runLink)({
     home: c.home,
     config,
     autostart: c.autostart,
     hello: (current) => helloFields(c, current, hash),
+    handlers: { messages: { update: updates.update } },
+    onWelcome: (link) => updates.welcomed(link),
     WebSocketImpl: c.WebSocketImpl,
     fetch: c.fetch,
     timers: c.timers,
-    log: (line) => c.err(`${new Date().toISOString()} ${line}\n`),
+    log,
     signal: c.signal,
   });
   return result === "updated" ? EXIT.updated : EXIT.ok;
