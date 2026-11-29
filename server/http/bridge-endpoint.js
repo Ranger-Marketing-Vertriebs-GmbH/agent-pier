@@ -10,11 +10,12 @@ import { BRIDGE_BUNDLE } from "../features/device-bridges/bridge-files.js";
 // `authorizeRequest` (which refuses every Authorization header): `POST /bridge/claim`,
 // `POST /bridge/unpair`, the downloads (`GET /bridge/install.sh`, `/bridge/launcher.mjs`
 // and `/bridge/agentpier-device-bridge.mjs`) and the token check `GET /bridge/connect`
-// here, the `/bridge/connect` WebSocket in bridge-websocket.js. They
-// follow the rule of the MCP endpoint and agent hooks: the local machine, any
-// tailnet device through Tailscale Serve (tagged ones too, which carry no login) or
-// a configured network host; never Funnel, never a browser, never a token in the
-// query. Error bodies are machine codes and are not localized.
+// here, the `/bridge/connect` WebSocket in bridge-websocket.js. They follow the rule
+// of the MCP endpoint and agent hooks: the local machine, any tailnet device through
+// Tailscale Serve (tagged ones too, which carry no login) or a configured network
+// host; never Funnel, never a token in the query, and never a browser, except for
+// the downloads, which hold no secret. Error bodies are machine codes and are not
+// localized.
 export const bridgePaths = /^\/bridge(?:\/|$)/;
 const maxBody = 4096;
 
@@ -92,7 +93,9 @@ const record = (value) =>
  *
  * - The downloads answer `Cache-Control: no-cache`, the bundle with its hash in
  *   `X-AgentPier-Bridge-Hash`, or `503 DEVICE_BRIDGE_NOT_BUILT` before a build.
- *   They carry no secret and also answer a browser, but never Funnel.
+ *   They carry no secret, so they answer a browser too (on purpose: the owner may
+ *   open the script to read it); they send no CORS headers, and Funnel is still
+ *   refused.
  * - `GET /bridge/connect` without an upgrade tells a client why its WebSocket was
  *   refused, which Node's WebSocket does not report: `401` for an unknown token,
  *   `426` for a known one.

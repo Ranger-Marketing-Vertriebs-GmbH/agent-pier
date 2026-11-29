@@ -16,8 +16,9 @@ import {
 // The whole way a bridge computer goes, with the built client: the pairing command
 // the owner copies (the served install.sh through real curl and sh), the wrapper,
 // launcher and bundle as processes, the link, and the unpair from AgentPier. The
-// computer's home is a temp folder (AGENTPIER_DEVICE_BRIDGE_HOME) and autostart is
-// left off, so nothing reaches launchd, systemd or the real ~/.config.
+// computer's home is a temp folder (AGENTPIER_DEVICE_BRIDGE_HOME), which has no
+// autostart, so nothing reaches launchd, systemd or the real ~/.config, and the
+// pairing command runs exactly as the owner copies it.
 
 function computer(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bridge-e2e-")));
@@ -34,9 +35,16 @@ function computer(t) {
 // this process.
 function exec(t, file, args, env) {
   const child = spawn(file, args, { env, stdio: ["ignore", "pipe", "pipe"] });
-  t.after(
-    () => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"),
-  );
+  // SIGTERM first: the launcher forwards it, so the bridge child never outlives a
+  // failed test; SIGKILL only if it does not end.
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const ended = new Promise((resolve) => child.once("exit", resolve));
+    child.kill("SIGTERM");
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    await ended;
+    clearTimeout(timer);
+  });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -56,10 +64,10 @@ async function pairingCommand(f) {
 // Pairs with `command`, starts the bridge and checks what AgentPier sees, then
 // unpairs from AgentPier and expects the bridge to stop for good.
 async function pairConnectUnpair(t, f, place, command, url) {
-  const install = await exec(t, "/bin/sh", ["-c", `${command} --no-autostart`], place.env)
-    .done;
+  const install = await exec(t, "/bin/sh", ["-c", command], place.env).done;
   assert.equal(install.code, 0, install.stdout + install.stderr);
   assert.match(install.stdout, new RegExp(`Paired as "[^"]+" with ${url}\\.`));
+  assert.match(install.stdout, /has no autostart/);
   const config = readConfig(place.home);
   assert.equal(config.url, url);
   assert.equal(fs.statSync(place.home.config).mode & 0o777, 0o600);
@@ -82,7 +90,8 @@ async function pairConnectUnpair(t, f, place, command, url) {
     (({ paired, url: at, online, autostart }) => ({ paired, at, online, autostart }))(
       JSON.parse(status.stdout),
     ),
-    { paired: true, at: url, online: true, autostart: "off" },
+    // A separate home has no autostart: it never drives the computer's real one.
+    { paired: true, at: url, online: true, autostart: "unsupported" },
   );
 
   const removed = await f.request(`/api/devices/bridges/${config.bridgeId}`, {
@@ -138,8 +147,7 @@ test("in plain-HTTP network mode the client pairs and connects over the LAN addr
   // Without the consent the client refuses plain http to another computer.
   const place = computer(t);
   const bare = offered.command.replace(/ --accept-plain-http$/, "");
-  const refused = await exec(t, "/bin/sh", ["-c", `${bare} --no-autostart`], place.env)
-    .done;
+  const refused = await exec(t, "/bin/sh", ["-c", bare], place.env).done;
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /--accept-plain-http/);
   assert.equal(readConfig(place.home), null);

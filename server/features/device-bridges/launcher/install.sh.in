@@ -69,8 +69,14 @@ main() {
     /*) ;;
     *) NODE=$(cd "$(dirname "$NODE")" && pwd)/$(basename "$NODE") ;;
   esac
-  # The same paths as the client's own (client/bridge-home.js).
+  # The same paths as the client's own (client/bridge-home.js). A relative home is
+  # made absolute, so the wrapper finds it from any folder.
   if [ -n "${AGENTPIER_DEVICE_BRIDGE_HOME:-}" ]; then
+    case "$AGENTPIER_DEVICE_BRIDGE_HOME" in
+      /*) ;;
+      *) AGENTPIER_DEVICE_BRIDGE_HOME=$(pwd)/$AGENTPIER_DEVICE_BRIDGE_HOME ;;
+    esac
+    export AGENTPIER_DEVICE_BRIDGE_HOME
     DIR=$AGENTPIER_DEVICE_BRIDGE_HOME/install
     BIN=$AGENTPIER_DEVICE_BRIDGE_HOME/bin
     STATE=$AGENTPIER_DEVICE_BRIDGE_HOME
@@ -106,8 +112,10 @@ main() {
     exec "$WRAPPER" pair "$CODE" "$@"
   fi
   # An update: an autostarted bridge restarts on the new files.
-  "$WRAPPER" autostart restart
-  if ! "$WRAPPER" status --json | grep -q '"paired":true'; then
+  if ! "$WRAPPER" autostart restart; then
+    echo "The bridge was updated but could not be restarted; it runs the new version from its next start." >&2
+  fi
+  if ! "$WRAPPER" status --json 2>/dev/null | grep -q '"paired":true'; then
     echo "Next: make a pairing code in AgentPier (Devices › Computers) and run: $NAME pair <code>"
   fi
 }
