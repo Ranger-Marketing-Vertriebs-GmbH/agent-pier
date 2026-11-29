@@ -49,7 +49,7 @@ async function pairedHome(t, f, place = tempHome(t)) {
 function start(
   home,
   config,
-  { WebSocketImpl = WebSocket, fetch, signal, random = () => 0 } = {},
+  { WebSocketImpl = WebSocket, fetch, signal, random = () => 0, platform } = {},
 ) {
   const clock = manualTimers();
   const dials = [];
@@ -73,6 +73,7 @@ function start(
     log: (line) => logs.push(line),
     signal,
     random,
+    ...(platform && { platform }),
   });
   return { done, clock, dials, logs, autostart };
 }
@@ -463,4 +464,88 @@ test("a stopped link leaves no process named in the state", async (t) => {
   stop.abort();
   await run.done;
   assert.deepEqual(JSON.parse(fs.readFileSync(home.state, "utf8")), { online: false });
+});
+
+test("macOS's Local Network block is named once in the log and in the state, until a welcome", async (t) => {
+  let reachable = false;
+  const hostUnreachable = async () => {
+    // A known token at AgentPier answers 426 without an upgrade.
+    if (reachable) return new Response("{}", { status: 426 });
+    throw Object.assign(new TypeError("fetch failed"), {
+      cause: { code: "EHOSTUNREACH" },
+    });
+  };
+  const config = {
+    url: "http://192.168.1.20:4380",
+    token: "T".repeat(43),
+    bridgeId: "b-0000000000c1",
+    name: "Mac",
+  };
+  const hint =
+    /macOS does not let this bridge reach http:\/\/192\.168\.1\.20:4380 on the local network\. Allow "node" in System Settings › Privacy & Security › Local Network/;
+  const { home } = tempHome(t);
+  const { FakeSocket } = fakeSockets();
+  const stop = new AbortController();
+  const run = start(home, config, {
+    WebSocketImpl: FakeSocket,
+    fetch: hostUnreachable,
+    signal: stop.signal,
+    platform: "darwin",
+  });
+  for (const gap of [2000, 4000]) {
+    const before = run.dials.length;
+    await afterBackoff(run, gap);
+    await until(() => run.dials.length === before + 1);
+  }
+  await afterBackoff(run, 0);
+  assert.equal(run.logs.filter((line) => hint.test(line)).length, 1, run.logs.join("\n"));
+  assert.deepEqual(readState(home), { online: false, problem: "LOCAL_NETWORK_BLOCKED" });
+  // It never gives up: dial after dial, the hint is not repeated.
+  for (const gap of [8000, 16000, 30000, 30000]) {
+    const before = run.dials.length;
+    await run.clock.advance(gap);
+    await until(() => run.dials.length === before + 1);
+    await afterBackoff(run, 0);
+  }
+  assert.equal(run.logs.filter((line) => hint.test(line)).length, 1);
+  assert.equal(readState(home).problem, "LOCAL_NETWORK_BLOCKED");
+  // Allowed in System Settings: AgentPier answers again, and the problem goes at
+  // once, before any welcome.
+  reachable = true;
+  await run.clock.advance(30000);
+  await until(() => readState(home).problem === undefined);
+  assert.deepEqual(readState(home), { online: false });
+  // The next dial is welcomed (and, with this fake socket, lost again at once).
+  FakeSocket.mode = "welcome";
+  await afterBackoff(run, 0);
+  await run.clock.advance(30000);
+  await until(() => run.logs.some((line) => /^Connected to /.test(line)));
+  assert.equal(readState(home).problem, undefined);
+  stop.abort();
+  assert.equal(await run.done, "stopped");
+
+  // Neither on Linux nor for an address outside the local network.
+  reachable = false;
+  for (const [platform, url] of [
+    ["linux", config.url],
+    ["darwin", "https://ap.example"],
+  ]) {
+    const other = tempHome(t);
+    const halt = new AbortController();
+    const elsewhere = start(
+      other.home,
+      { ...config, url },
+      {
+        WebSocketImpl: fakeSockets().FakeSocket,
+        fetch: hostUnreachable,
+        signal: halt.signal,
+        platform,
+      },
+    );
+    await afterBackoff(elsewhere, 0);
+    assert.ok(!elsewhere.logs.some((line) => /Local Network/.test(line)), platform);
+    assert.deepEqual(readState(other.home), { online: false });
+    halt.abort();
+    await elsewhere.done;
+  }
 });

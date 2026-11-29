@@ -9,8 +9,9 @@ import path from "node:path";
  * - config.json `{ url, token, bridgeId, name, autoUpdate?, acceptPlainHttp?,
  *   androidTerms? }`: the pairing. After an unpair it keeps `{ url, name,
  *   unpaired: true, ... }` without the token, so a later `pair` knows the address.
- * - state.json `{ online, since, bridgeId, hash, pid }`: written by the running bridge, read
- *   by `status` and `pair`.
+ * - state.json `{ online, since, bridgeId, hash, node, pid, problem? }`: written by
+ *   the running bridge, read by `status` and `pair`. `problem` names why it cannot
+ *   connect when it knows (LOCAL_NETWORK_BLOCKED, bridge-link.js).
  * - update.json: the self-update state the launcher reads (launcher.mjs).
  * - update-request.json `{ id, hash, now, force, result? }`: an `update` command's
  *   request to the running bridge, and its answer (update-command.js).
@@ -131,10 +132,18 @@ export function alive(pid) {
   }
 }
 
-/** What the running bridge last wrote; `online` only while its process lives. */
+/**
+ * What the running bridge last wrote; `online` only while its process lives, and
+ * its `problem` only then too.
+ */
 export function readState(home) {
   const state = readJson(home.state);
-  if (!state || state.online !== true || !alive(state.pid)) return { online: false };
+  if (!state || !alive(state.pid)) return { online: false };
+  if (state.online !== true)
+    return {
+      online: false,
+      ...(typeof state.problem === "string" && { problem: state.problem }),
+    };
   return state;
 }
 

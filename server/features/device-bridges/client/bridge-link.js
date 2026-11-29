@@ -9,6 +9,11 @@ import {
   writeConfig,
   writeState,
 } from "./bridge-home.js";
+import {
+  LOCAL_NETWORK_BLOCKED,
+  localNetworkBlocked,
+  localNetworkHint,
+} from "./local-network.js";
 
 /*
  * The device bridge's link to AgentPier: dial `/bridge/connect` with the token,
@@ -32,6 +37,10 @@ import {
  * - Each dial reads the config again, so a re-pair or `autoupdate` is picked up.
  * - state.json names this process while it runs (so a second `start` refuses) and
  *   says online from the welcome to the end of the link; at the end it names none.
+ * - On macOS, a dial to a local network address whose token check fails with
+ *   EHOSTUNREACH is Local Network privacy (local-network.js): the hint is logged
+ *   once, and state.json says `problem: LOCAL_NETWORK_BLOCKED` until AgentPier
+ *   answers again; the link never stops dialing for it.
  *
  * Hooks for later parts: `hello()` adds fields to the hello (hash, update state,
  * capabilities); `handlers.open(channel, message, link)` accepts channels the server
@@ -66,8 +75,11 @@ export async function runLink({
   heartbeatMs = 30_000,
   heartbeatTimeoutMs = 10_000,
   random = Math.random,
+  platform = process.platform,
 }) {
   let current = config;
+  let hinted = false;
+  let blocked = false;
   let delay = BACKOFF_MS.first;
   const offline = () => {
     try {
@@ -119,10 +131,33 @@ export async function runLink({
     if (outcome.result) return finished(outcome.result);
     if (restart?.aborted && !signal?.aborted) return finished("updated");
     if (outcome.welcomed && outcome.code !== CLOSE.replaced) delay = BACKOFF_MS.first;
+    // A welcome wrote the state afresh.
+    if (outcome.welcomed) blocked = false;
     let gone = outcome.code === CLOSE.unpaired;
     if (!outcome.opened && !signal?.aborted) {
       const check = await checkToken(fetch, current.url, current.token);
       gone = check.status === 401 && check.error === "DEVICE_BRIDGE_UNAUTHORIZED";
+      // The block ends the moment the owner allows "node", without a restart: the
+      // link keeps dialing with its backoff, and the problem goes as soon as
+      // AgentPier answers again (here, or at the next welcome).
+      const blockedNow = localNetworkBlocked({
+        platform,
+        url: current.url,
+        cause: check.cause,
+      });
+      if (blockedNow !== blocked) {
+        if (blockedNow && !hinted) log(localNetworkHint(current.url));
+        hinted ||= blockedNow;
+        blocked = blockedNow;
+        try {
+          writeState(home, {
+            online: false,
+            ...(blocked && { problem: LOCAL_NETWORK_BLOCKED }),
+          });
+        } catch (error) {
+          log(`Could not write the bridge state (${why(error)}).`);
+        }
+      }
       if (check.status === 403)
         log(`AgentPier at ${current.url} refused this computer's address (403).`);
     }
