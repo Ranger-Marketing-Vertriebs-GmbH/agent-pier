@@ -12,6 +12,8 @@ import path from "node:path";
  * - state.json `{ online, since, bridgeId, pid }`: written by the running bridge, read
  *   by `status` and `pair`.
  * - update.json: the self-update state the launcher reads (launcher.mjs).
+ * - update-request.json `{ id, hash, now, force, result? }`: an `update` command's
+ *   request to the running bridge, and its answer (update-command.js).
  *
  * Every file is written atomically with mode 0600 in a folder of mode 0700: the
  * config holds the token. `AGENTPIER_DEVICE_BRIDGE_HOME=<dir>` puts every path below
@@ -33,6 +35,7 @@ export function bridgeHome(env = process.env, { platform = process.platform } = 
       config: path.join(dir, "config.json"),
       state: path.join(dir, "state.json"),
       update: path.join(dir, "update.json"),
+      updateRequest: path.join(dir, "update-request.json"),
       cache: path.join(dir, "cache"),
       install: path.join(dir, "install"),
       bin: path.join(dir, "bin", BRIDGE_COMMAND),
@@ -49,6 +52,7 @@ export function bridgeHome(env = process.env, { platform = process.platform } = 
     config: path.join(configDir, "config.json"),
     state: path.join(configDir, "state.json"),
     update: path.join(configDir, "update.json"),
+    updateRequest: path.join(configDir, "update-request.json"),
     cache: path.join(home, ".cache", BRIDGE_COMMAND),
     install: path.join(home, ".local", "share", BRIDGE_COMMAND),
     bin: path.join(home, ".local", "bin", BRIDGE_COMMAND),

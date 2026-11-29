@@ -14,6 +14,12 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   could use now with its one-step install (pairingAddresses), `url` and `command`
  *   are the one to offer first. The code is in this answer only.
  * - `PATCH /devices/bridges/:id` renames a bridge (`{ name }`) and answers its view.
+ * - `POST /devices/bridges/:id/update` asks an online bridge to update to the
+ *   version AgentPier serves now, idle or not and with its auto-update off too
+ *   (`{ force: true }` tries a hash again that failed there), and answers `202` with
+ *   its view; the topic follows (updating, then current or failed). Refused with
+ *   DEVICE_BRIDGE_OFFLINE, DEVICE_BRIDGE_UP_TO_DATE, DEVICE_BRIDGE_UPDATE_FAILED,
+ *   DEVICE_BRIDGE_NOT_BUILT or DEVICE_BRIDGE_UPDATE_UNSUPPORTED (409 each).
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
  *   phones are forgotten; `204`.
  *
@@ -77,6 +83,13 @@ export function deviceBridgesRoutes(services) {
     "/devices/bridges/:id",
     answering((req, res) => {
       res.json(bridges().rename(req.params.id, record(req.body).name));
+    }),
+  );
+  router.post(
+    "/devices/bridges/:id/update",
+    answering((req, res) => {
+      const force = record(req.body).force === true;
+      res.status(202).json(bridges().requestUpdate(req.params.id, { force }));
     }),
   );
   router.delete(

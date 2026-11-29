@@ -2,7 +2,8 @@
 // main.js with this process's arguments, streams and signals, then exits with its
 // code. Everything testable lives in main.js.
 //
-// SIGTERM and SIGINT stop `start` in order; any other command ends at once. The
+// SIGTERM and SIGINT stop `start` in order; any other command ends at once. SIGUSR2
+// to a running `start` is the `update` command's request. The
 // handlers stay for the whole run: in a terminal, Ctrl-C reaches the launcher and
 // this process together and the launcher forwards it too, so a second signal must
 // not cut `start` short.
@@ -20,6 +21,11 @@ for (const signal of ["SIGTERM", "SIGINT"])
 const code = await main(args, {
   self: fileURLToPath(import.meta.url),
   signal: stop.signal,
+  // `update` asks a running `start` with SIGUSR2 (update-command.js).
+  onUpdateRequest: (listener) => {
+    process.on("SIGUSR2", listener);
+    return () => process.off("SIGUSR2", listener);
+  },
 });
 process.exitCode = code;
 // Whatever still holds the event loop (a kept-alive socket) does not hold the exit.

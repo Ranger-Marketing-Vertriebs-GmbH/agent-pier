@@ -250,3 +250,50 @@ test("without a hash (a development build) or a build there is nothing to compar
   f.state.target = null;
   assert.equal(f.update().state, null);
 });
+
+test("the owner's request sends the update to a busy bridge with auto-update off, marked manual", async (t) => {
+  const f = await fixture(t, { idle: () => null });
+  const client = await f.greeted({ autoUpdate: false });
+  await f.settle();
+  assert.equal(f.update().state, "manual");
+  const view = f.hub.requestUpdate(f.bridge.id);
+  assert.equal(view.update.state, "updating");
+  await until(() => client.updates().length === 1, 3000);
+  const [sent] = client.updates();
+  assert.deepEqual(
+    (({ hash, url, manual, force }) => ({ hash, url, manual, force }))(sent),
+    { hash: B, url: BUNDLE_PATH, manual: true, force: undefined },
+  );
+  await f.settle();
+  assert.equal(f.update().state, "updating");
+});
+
+test("the owner's request is refused offline, up to date, for a failed hash and without a build", async (t) => {
+  const f = await fixture(t);
+  const refused = (code, options) =>
+    assert.throws(() => f.hub.requestUpdate(f.bridge.id, options), { code, status: 409 });
+  assert.throws(() => f.hub.requestUpdate("b-0000000000ff"), {
+    code: "DEVICE_BRIDGE_NOT_FOUND",
+  });
+  refused("DEVICE_BRIDGE_OFFLINE");
+  let client = await f.greeted({ hash: B });
+  refused("DEVICE_BRIDGE_UP_TO_DATE");
+  client.ws.close();
+  await client.closed;
+  client = await f.greeted({ update: { state: "failed", failedHash: B } });
+  refused("DEVICE_BRIDGE_UPDATE_FAILED");
+  f.state.target = null;
+  refused("DEVICE_BRIDGE_NOT_BUILT");
+  f.state.target = B;
+  // With force the failed hash is tried again.
+  assert.equal(
+    f.hub.requestUpdate(f.bridge.id, { force: true }).update.state,
+    "updating",
+  );
+  await until(() => client.updates().length === 1, 3000);
+  assert.equal(client.updates()[0].force, true);
+  client.ws.close();
+  await client.closed;
+  await f.greeted({ hash: undefined });
+  refused("DEVICE_BRIDGE_UPDATE_UNSUPPORTED");
+});
