@@ -47,7 +47,7 @@ test("a file of the area is copied, by a relative or an absolute path", async (t
   const target = f.target();
   assert.deepEqual(
     await copyIn({ area: f.pin, requested: "build/app.apk", target, maxBytes: 1000 }),
-    { bytes: 9, name: "app.apk" },
+    { bytes: 9, name: "app.apk", path: "build/app.apk" },
   );
   assert.equal(fs.readFileSync(target, "utf8"), "apk bytes");
   assert.equal(fs.statSync(target).mode & 0o777, 0o600);
@@ -83,8 +83,16 @@ test("a link out of the area is refused; a link inside it is followed", async (t
   fs.symlinkSync("app.apk", path.join(f.area, "build", "latest.apk"));
   await assert.rejects(f.read("leak.apk"), outside);
   await assert.rejects(f.read("up/secret.txt"), outside);
-  assert.deepEqual(await f.read("out/app.apk"), { bytes: 9, name: "app.apk" });
-  assert.deepEqual(await f.read("build/latest.apk"), { bytes: 9, name: "app.apk" });
+  assert.deepEqual(await f.read("out/app.apk"), {
+    bytes: 9,
+    name: "app.apk",
+    path: "build/app.apk",
+  });
+  assert.deepEqual(await f.read("build/latest.apk"), {
+    bytes: 9,
+    name: "app.apk",
+    path: "build/app.apk",
+  });
   // A second name for a file may lead anywhere: a hard link is never read.
   fs.linkSync(path.join(f.root, "secret.txt"), path.join(f.area, "hard.apk"));
   await assert.rejects(f.read("hard.apk"), outside);
@@ -247,13 +255,24 @@ test("a file is written into the area and replaces a regular file", async (t) =>
   assert.deepEqual(await f.write("build/pulled.txt", "from the device"), {
     bytes: 15,
     name: "pulled.txt",
+    // Relative to the area, with forward slashes, never the host's path.
+    path: "build/pulled.txt",
   });
   const written = path.join(f.area, "build", "pulled.txt");
   assert.equal(fs.readFileSync(written, "utf8"), "from the device");
   assert.equal(fs.statSync(written).mode & 0o777, 0o600);
   await f.write("build/pulled.txt", "again");
   assert.equal(fs.readFileSync(written, "utf8"), "again");
-  await f.write(path.join(f.area, "top.txt"), "at the root");
+  assert.deepEqual(await f.write(path.join(f.area, "top.txt"), "at the root"), {
+    bytes: 11,
+    name: "top.txt",
+    path: "top.txt",
+  });
+  assert.equal(
+    (await f.write("./build/../build//pulled.txt", "x")).path,
+    "build/pulled.txt",
+  );
+  await f.write("build/pulled.txt", "again");
   assert.equal(fs.readFileSync(path.join(f.area, "top.txt"), "utf8"), "at the root");
   // No temporary file stays behind.
   assert.deepEqual(fs.readdirSync(path.join(f.area, "build")).sort(), [
