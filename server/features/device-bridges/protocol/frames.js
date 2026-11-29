@@ -45,6 +45,8 @@ export const MESSAGES = Object.freeze({
   // What the bridge can do changed after its hello (adb set up after a download).
   capabilities: { capabilities: "object" },
   "blob.has": { id: "id", sha256: "sha256" },
+  // The iOS Simulators a bridge on a Mac finds (client/ios/simulator-tracker.js).
+  simulators: { list: "array" },
 });
 
 const integer = (value, min, max) =>
