@@ -307,6 +307,7 @@ test("status --json prints { paired, url, name, online, autostart, autoupdate, u
     autostart: "off",
     autoupdate: true,
     update: null,
+    problem: null,
   });
   writeConfig(c.home, {
     url: "https://ap.example",
@@ -326,12 +327,24 @@ test("status --json prints { paired, url, name, online, autostart, autoupdate, u
     autostart: "off",
     autoupdate: false,
     update: { state: "ok", hash: "a".repeat(64) },
+    problem: null,
   });
   assert.ok(!paired.out.includes(TOKEN));
   const text = await c.run(["status"]);
   assert.equal(text.code, 0);
   assert.match(text.out, /Paired with https:\/\/ap\.example as "Mac"/);
   assert.match(text.out, /Connected: yes/);
+  assert.doesNotMatch(text.out, /Problem:/);
+  // A running bridge that macOS keeps off the local network says so.
+  writeState(c.home, { online: false, problem: "LOCAL_NETWORK_BLOCKED" });
+  const blocked = await c.run(["status", "--json"]);
+  assert.equal(JSON.parse(blocked.out).problem, "LOCAL_NETWORK_BLOCKED");
+  assert.equal(JSON.parse(blocked.out).online, false);
+  const said = await c.run(["status"]);
+  assert.match(
+    said.out,
+    /Problem: macOS blocks the local network for this bridge\. Allow "node" in System Settings › Privacy & Security › Local Network\./,
+  );
 });
 
 test("autoupdate on|off writes the config", async (t) => {

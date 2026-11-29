@@ -9,6 +9,7 @@ import { runLink } from "./bridge-link.js";
 import { adbCommand, startAndroid } from "./android.js";
 import { probationMs, updateHandlers } from "./bridge-updater.js";
 import { hasOwnNode } from "./bridge-node.js";
+import { problemText } from "./local-network.js";
 import {
   isBridgeProcess,
   runningBridge,
@@ -429,6 +430,7 @@ function status(c, _positionals, flags) {
     url: config?.url ?? null,
     name: config?.name ?? null,
     online: paired(config) && readState(c.home).online,
+    problem: (paired(config) && readState(c.home).problem) || null,
     autostart: c.autostart.status(),
     autoupdate: config?.autoUpdate !== false,
     update: readJson(c.home.update),
@@ -447,6 +449,7 @@ function status(c, _positionals, flags) {
     `Autostart: ${value.autostart}`,
     `Auto-update: ${value.autoupdate ? "on" : "off"}`,
     `Update: ${value.update?.state ?? "-"}`,
+    ...(value.problem ? [`Problem: ${problemText(value.problem)}`] : []),
   ];
   c.out(`${lines.join("\n")}\n`);
   return EXIT.ok;
