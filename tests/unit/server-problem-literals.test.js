@@ -157,8 +157,10 @@ const untranslated = new Map(
       "Craft Anything did not answer ${method}.",
       "Craft Anything answered with an error.",
     ],
-    // Only MCP machine tokens receive this answer.
-    "server/http/security.js": ["Machine tokens are accepted only at the MCP endpoint."],
+    // Only machine tokens receive this answer.
+    "server/http/security.js": [
+      "Machine tokens are accepted only at the MCP, hook and device bridge endpoints.",
+    ],
     // SSH command helper for coding agents; agents always read English.
     "server/ssh.mjs": [
       "Usage: ssh.mjs --data-dir DIR --session ID --access ID [-- remote command]",

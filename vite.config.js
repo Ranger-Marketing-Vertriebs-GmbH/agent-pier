@@ -18,6 +18,8 @@ export function devServer(env = process.env) {
     proxy: {
       "/api": { target, ws: true },
       "/auth": { target },
+      // The machine paths of device bridges (server/http/bridge-endpoint.js).
+      "/bridge": { target, ws: true },
     },
   };
 }
