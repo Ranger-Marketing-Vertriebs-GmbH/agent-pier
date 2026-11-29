@@ -123,9 +123,8 @@ export function titleFromTurn(service, conversation, context) {
 }
 
 // A note AgentPier queued into the chat (browser-hand-back.js) is not the person's
-// writing: only what she appended to it may name the chat. In the owner's chat it is
-// their turn only once they appended to it, like a device's note
-// (devices/device-hand-back.js); in a user's chat it goes out as her turn.
+// writing: only what she appended to it may name the chat. It is her turn only once
+// she appended to it, like a device's note (devices/device-hand-back.js).
 function writtenText(text) {
   let rest = typeof text === "string" ? text.trimStart() : "";
   for (const note of Object.values(handBackNotes))

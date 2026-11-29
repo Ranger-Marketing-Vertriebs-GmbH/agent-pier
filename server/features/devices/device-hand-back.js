@@ -1,5 +1,6 @@
 import { sessionScope } from "../chat/chat-delivery.js";
 import { deliveryUuid } from "../assistants/coding-sessions/session-steering.js";
+import { queueNote } from "../assistants/queued-notes.js";
 
 /*
  * Tells the agents and coding sessions that waited for a device that it is theirs
@@ -17,10 +18,9 @@ import { deliveryUuid } from "../assistants/coding-sessions/session-steering.js"
  *   the chat with that chat's rights, which such a run did not have. The message is
  *   delivered once the agent is idle. A chat holds one queued message: a further
  *   device's note joins the device note that waits there (one message that names
- *   every device, each once), and never a message of another origin. While the
- *   owner's own message waits there, the note is kept in memory and takes the
- *   queue's place when that message has left it (sent, or taken back), so it goes
- *   out after it; a restart forgets a note that waited so. It is queued and
+ *   every device, each once), and never a message of another origin. While another
+ *   message waits there, the note waits in memory behind it
+ *   (assistants/queued-notes.js); a restart forgets a note that waited so. It is queued and
  *   recorded with an origin of its own
  *   (`device-hand-back`, assistants/queued-messages.js): its turn uses the agent's
  *   devices and never creates, resets or deletes one, because the owner wrote no
@@ -135,53 +135,6 @@ function latestChat(assistants, agentId) {
 // The kinds of run whose chat hears of a hand-back (agent-devices.js waitingRuns).
 const notedRuns = new Set(["owner-turn", "turn"]);
 const origin = "device-hand-back";
-// How many chats may have a note waiting behind another message at once.
-const maxLater = 50;
-
-// The notes that wait in memory behind another queued message, per agents service:
-// conversation id -> the notes, one per line.
-const later = new WeakMap();
-const lines = (text) => String(text ?? "").split("\n");
-const joined = (text, note) =>
-  lines(text).includes(note) ? text : [text, note].filter(Boolean).join("\n");
-
-// Queues `text` in the chat when the queue takes it there now: the place is free,
-// or a device note waits in it, which `text` joins. False while another message
-// holds the place.
-function queueNote(assistants, conversationId, text) {
-  const waiting = assistants.queued?.get(conversationId);
-  if (!waiting) return assistants.queue(conversationId, { text }, origin);
-  if (waiting.origin !== origin || waiting.state !== "waiting") return false;
-  const missing = lines(text).filter((note) => !lines(waiting.text).includes(note));
-  if (!missing.length) return waiting;
-  return assistants.queue(conversationId, { text: missing.join("\n") }, origin);
-}
-
-// Keeps `text` for the chat until the message that holds its queue has left it:
-// every change of that chat tries again (AssistantService#changed).
-function queueLater(assistants, conversationId, text) {
-  let waiting = later.get(assistants);
-  if (!waiting) {
-    waiting = new Map();
-    later.set(assistants, waiting);
-    assistants.events?.on?.("conversation", (id) => {
-      const note = waiting.get(id);
-      if (note === undefined) return;
-      try {
-        if (queueNote(assistants, id, note) === false) return;
-      } catch (error) {
-        // The chat takes no message any more (archived, deleted, too long).
-        failed("an agent")(error);
-      }
-      // Queued, or never to be: either way it waits no longer. Deleted after the
-      // queueing, whose own change of the chat finds the note still there and its
-      // lines already in the queue.
-      waiting.delete(id);
-    });
-  }
-  waiting.set(conversationId, joined(waiting.get(conversationId), text));
-  while (waiting.size > maxLater) waiting.delete(waiting.keys().next().value);
-}
 
 /**
  * Queues the note in agent `caller`'s chat. Returns what was queued, or null: also
@@ -195,10 +148,7 @@ export function noteAgentHandBack(assistants, caller, text) {
       askingChat(assistants, caller.id, caller.context?.conversationId) ??
       latestChat(assistants, caller.id);
     if (!conversation) return null;
-    const queued = queueNote(assistants, conversation.id, text);
-    if (queued !== false) return queued;
-    queueLater(assistants, conversation.id, text);
-    return null;
+    return queueNote(assistants, conversation.id, text, origin, failed("an agent"));
   } catch (error) {
     failed("an agent")(error);
     return null;

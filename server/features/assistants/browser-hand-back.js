@@ -1,26 +1,32 @@
 import { isUserAgent } from "../users/user-access.js";
 import { agentPerson } from "./reminder-audience.js";
 import { mainConversation } from "./routine-targets.js";
+import { queueNote } from "./queued-notes.js";
 
 /**
  * Tells the agent its browser is back (browser-takeover.js): a queued message in the
  * chat whose turn drove the browser (or else the driver's main chat, or the agent's
  * most recent chat), delivered once the agent is idle, so a run that
- * stopped while the owner held the browser continues. Sent only when the agent was
- * refused during the lease (never to wake an old chat), and never over a message
- * the owner queued there. In English, like the tool guard's refusals the agent read.
+ * stopped while the person held the browser continues. Sent only when the agent was
+ * refused during the lease (never to wake an old chat). While another message waits
+ * in that chat's queue, the note waits behind it and goes out after it
+ * (queued-notes.js). In English, like the tool guard's refusals the agent read.
  *
- * The owner wrote nothing, also when their lease merely ran out: in the owner's own
- * chat the note is queued and recorded with an origin of its own
- * (`browser-hand-back`, queued-messages.js queuedOrigins). Its turn goes on with the
- * agent's work there like any turn of that chat that is not someone else's content
+ * The person wrote nothing, also when her lease merely ran out: the note is queued
+ * and recorded with an origin of its own (`browser-hand-back`, queued-messages.js
+ * queuedOrigins). In the owner's own chat its turn goes on with the agent's work
+ * there like any turn of that chat that is not someone else's content
  * (owner-runs.js ownerTurn: the browser, previews, files, projects, goals) and uses
  * the agent's Android devices (agent-device-origin.js), and it gets nothing that
  * needs the owner's own message: no SSH, SFTP or mail, no reminder or routine, no
- * team or writing member task, no device created, reset or deleted. What the owner
- * adds to the waiting note makes it their own message. In a user's chat the note
- * still goes out as that user's turn (queued-dispatch.js turnContext): her rights
- * there come from her membership, which a kind of AgentPier's own would not carry.
+ * team or writing member task, no device created, reset or deleted. In a restricted
+ * user's chat (her own agent, or a shared agent her turn drove) the turn keeps her
+ * id (`{ kind: "browser-hand-back", userId }`, queued-dispatch.js turnContext): her
+ * agent goes on with the browser and her project folders while she still uses it
+ * (workspace-calls.js), and gets nothing that needs her own message: no memory
+ * written, no reminder or routine listed or changed, no goal set; and what is closed
+ * to her own turns stays closed (owner-runs.js restrictedUserTurn). What the person
+ * adds to the waiting note makes it her own message.
  */
 export const handBackNotes = {
   owner:
@@ -33,7 +39,7 @@ export const handBackNotes = {
     "The browser is back with you: your user has not used it for a while. Continue the browser task where you left off.",
 };
 
-// The origin the note is queued and recorded with in the owner's chat.
+// The origin the note is queued and recorded with.
 export const browserHandBackOrigin = "browser-hand-back";
 
 /** The note for `reason` ("owner" or "timeout") to the person who held the browser. */
@@ -76,17 +82,18 @@ function drivingChat(assistants, id) {
   }
 }
 
+/** Queues the note for agent `id`: what was queued, or null (also behind another message). */
 export function noteBrowserHandBack(assistants, id, reason) {
   let conversation = drivingChat(assistants, id) ?? driverChat(assistants, id);
   if (conversation === undefined) conversation = latestChat(assistants, id);
   if (!conversation) return null;
   try {
-    if (assistants.queued?.get(conversation.id)) return null;
     const person = typeof conversation.userId === "string" ? conversation.userId : null;
-    return assistants.queue(
+    return queueNote(
+      assistants,
       conversation.id,
-      { text: handBackNote(reason, person) },
-      person === null ? browserHandBackOrigin : null,
+      handBackNote(reason, person),
+      browserHandBackOrigin,
     );
   } catch {
     return null;

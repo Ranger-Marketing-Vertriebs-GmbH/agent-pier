@@ -12,6 +12,7 @@ import { isLeadRoutine } from "./lead-routines.js";
 import { mainConversation } from "./routine-targets.js";
 import { taskRunTimeoutMinutes } from "./team-policy.js";
 import { loopGuard } from "./agent-loop-guard.js";
+import { restrictedUserTurn } from "./owner-runs.js";
 
 // A team member's questions and tasks for a sibling of the same lead. They are
 // `lead-request` records under the lead (parentAssistantId) with `fromMemberId`, so
@@ -97,7 +98,9 @@ const handled = (service, origin) => {
 export function peerTurn(_service, caller) {
   return (
     !!caller.routine ||
-    (!caller.origin?.forwarded && !["memory-step", "user"].includes(caller.origin?.kind))
+    (!caller.origin?.forwarded &&
+      caller.origin?.kind !== "memory-step" &&
+      !restrictedUserTurn(caller.origin))
   );
 }
 

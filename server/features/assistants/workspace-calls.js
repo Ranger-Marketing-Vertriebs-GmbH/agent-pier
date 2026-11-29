@@ -7,7 +7,7 @@ import { withExcerpts } from "../memory/memory-search.js";
 import { taskWritable } from "./lead-request-store.js";
 import { workflowDefinitions } from "./team-plugin/workflow-tools.js";
 import { resultTurn } from "./member-result-writes.js";
-import { isUserAgent } from "../users/user-access.js";
+import { isUserAgent, memberLevel } from "../users/user-access.js";
 import { directTurn } from "./memory-write-policy.js";
 import { userAgentLocked } from "../users/user-agent-lock.js";
 import { ownerTurn } from "./owner-runs.js";
@@ -31,11 +31,20 @@ const leadTaskActions = new Set([
 // What a routine run reaches: what an owner turn does, apart from cancelling a run.
 const routineRefused = new Set(["coding_cancel"]);
 
+// AgentPier's browser note in a restricted user's chat (browser-hand-back.js): her
+// agent goes on with the browser task on her folders while she still uses it.
+const userBrowserNote = (origin, agent, chat) =>
+  origin?.kind === "browser-hand-back" &&
+  typeof origin.userId === "string" &&
+  origin.userId === chat.userId &&
+  !!memberLevel(agent, origin.userId);
+
 /**
  * The turn context of a workspace call: any turn of the owner's own chat with their
  * agent that is not someone else's content (owner-runs.js: their messages, also from
  * Telegram, check-ins, reminders), a run of that chat without a turn (`ownerRun`),
- * a restricted user's own turn on their agent, a temporary member's team turn
+ * a restricted user's own turn on their agent (also AgentPier's browser note in
+ * her chat, `userBrowserNote`), a temporary member's team turn
  * (team-coding.js), a task the member's lead delegated to it (leadRequestContext), a
  * lead's follow-up on its member's result (`memberResult`: the lead's own folders and
  * projects, never shares) or a hook run (`hook`, agent-hook-workspace.js). Every
@@ -82,11 +91,13 @@ export function workspaceContext(w, inv, { codingStart = false } = {}) {
     origin.kind === "member-result"
       ? resultTurn(w.a, origin.requestId, attempt.id)
       : null;
-  // A restricted user's own turn counts only on an agent they are a user of; a
-  // member's result only as that proven follow-up.
+  // A restricted user's own turn counts only on an agent they are a user of, and so
+  // does AgentPier's browser note in her chat; a member's result only as that proven
+  // follow-up.
   if (
     !memberResult &&
     !directTurn(origin, agent) &&
+    !userBrowserNote(origin, agent, chat) &&
     (origin.kind === "member-result" || !ownerTurn(agent, chat, origin))
   )
     throw assistantProblem("invalid", 403);

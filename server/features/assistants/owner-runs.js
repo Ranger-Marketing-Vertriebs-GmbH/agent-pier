@@ -41,9 +41,17 @@ export const foreignKinds = new Set([
   "member-hook",
   "peer-result",
 ]);
+/**
+ * Whether a turn's recorded origin is a restricted user's: her own message, or
+ * AgentPier's browser note in her chat (browser-hand-back.js), which keeps her id.
+ * What is closed to her own turns stays closed to the note's.
+ */
+export const restrictedUserTurn = (origin) =>
+  origin?.kind === "user" ||
+  (origin?.kind === "browser-hand-back" && typeof origin.userId === "string");
 /** Whether a turn's recorded origin is content from someone else than the owner. */
 export const foreignOrigin = (origin) =>
-  !!origin?.forwarded || foreignKinds.has(origin?.kind);
+  !!origin?.forwarded || foreignKinds.has(origin?.kind) || restrictedUserTurn(origin);
 
 /**
  * Whether a bound turn of `conversation` works for the owner with the agent's

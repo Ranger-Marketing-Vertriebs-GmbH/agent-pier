@@ -3156,21 +3156,23 @@ sign in, solve a check or search, and **Hand back** returns it.
   the browser stops. If the agent was refused during the lease, the end (except at a
   shutdown) queues a note in the agent's most recent chat, in English like the
   refusal: "The owner has handed the browser back to you. Continue the browser task
-  where you left off." It is delivered once the agent is idle; a message the owner
-  queued there already is kept and no note is added. A lease the agent never
+  where you left off." It is delivered once the agent is idle. A message already
+  queued there (the owner's own, or a device's note) keeps its place: the note waits
+  in memory behind it and takes the queue's place once that message has been sent or
+  taken back, so it goes out after it (`queued-notes.js`, shared with the device's
+  note); a restart forgets a note that waited so. A lease the agent never
   noticed wakes no chat. The takeover bar with **Hand back** stays visible whatever
   the picture's state.
-- The owner did not write that note, also when their lease merely ran out. In the
-  owner's own chat it is queued with an origin of its own (`queued_messages.origin`,
-  `queued-messages.js` `queuedOrigins`) and its turn is recorded as
-  `browser-hand-back` instead of `owner` (`queued-dispatch.js` `turnContext`), as a
-  device's note is recorded as `device-hand-back`. The chat shows it as an event
-  line ("The browser is available to the agent again. The agent was told."), not as
-  the owner's message. What the owner adds to the waiting note makes it their own
-  message: the origin is cleared and the joined text goes out as their turn. In a
-  user's chat (her own agent, or a shared agent her turn drove) the note still goes
-  out as her turn (`{ kind: "user", userId }`): her rights there come from her
-  membership, which a kind of AgentPier's own would not carry.
+- The owner did not write that note, also when their lease merely ran out. It is
+  queued with an origin of its own (`queued_messages.origin`, `queued-messages.js`
+  `queuedOrigins`) and its turn is recorded as `browser-hand-back` instead of
+  `owner` (`queued-dispatch.js` `turnContext`), as a device's note is recorded as
+  `device-hand-back`. The chat shows it as an event line ("The browser is available
+  to the agent again. The agent was told."), not as the owner's message. What the
+  owner adds to the waiting note makes it their own message: the origin is cleared
+  and the joined text goes out as their turn. In a restricted user's chat see
+  [Agents of restricted users](#agents-of-restricted-users): the same origin, with
+  her id.
 
   What the `browser-hand-back` turn gets, by gate:
 
@@ -4679,7 +4681,21 @@ answers the unknown-route 404.
   ends ten minutes (the hand-back lease) after her turn's last browser call, or once a
   takeover then in progress ends, and the browser is the owner's again. Open views
   close when it changes hands; the hand-back note goes into the chat whose turn drove the
-  browser, or the driver's main chat once that chat is archived or deleted. Under her
+  browser, or the driver's main chat once that chat is archived or deleted. She did
+  not write that note: its turn is recorded as `{ kind: "browser-hand-back", userId }`
+  (`queued-dispatch.js` `turnContext`) and her chat shows it as an event line, as the
+  owner's does. Her id lets the agent go on with the browser task: the browser follows
+  her chat as before, and her project folders answer the note's turn while she still
+  uses the agent (`workspace-calls.js`, `memberLevel` read live). What needs her own
+  message waits for one: memory is not written (the chat's note says "scheduled and
+  automatic turns cannot change memory"), reminders and routines are neither listed
+  nor changed (`reminder-audience.js`), and every gate closed to her own turns stays
+  closed to the note's (`owner-runs.js` `restrictedUserTurn`: coding sessions, peer
+  tasks, goals). Text she adds to the waiting note makes it her own message.
+  `tests/blackbox/user-browser-access.test.js` pins this. A release that ships this
+  needs **Upgrade notes**: after a user hands back her agent's browser, the agent's
+  next turn no longer counts as her message; it goes on with the browser task, but
+  saves memory or manages reminders and routines only after she writes again. Under her
   opt-in the owner watches her own agent's browser, view-only (`VIEW_ONLY`, also for
   `select` and `follow`: he never moves the tab she sees and types into); a view he
   opened to drive a shared agent closes with 4000 once it becomes her own, and the page
@@ -4804,9 +4820,9 @@ archivedAt, lastActivityAt, busy}` (the owner's also `userId`), the main chat fi
 - Titles: the first written turn (web or Telegram) names the chat, also a chat stored
   before titles existed, which takes its first message, not the turn just written, whitespace collapsed
   and cut at a word to 60 characters (`server/features/assistants/chat-titles.js`).
-  AgentPier's browser hand-back note never names a chat: in the owner's chat its turn
-  is recorded as `browser-hand-back`, no written turn, and where it goes out as the
-  person's turn (a user's chat, or with text the owner added) only the added text counts.
+  AgentPier's browser hand-back note never names a chat: its turn is recorded as
+  `browser-hand-back`, no written turn, and where it goes out as the person's turn
+  (with text she added) only the added text counts.
   `PATCH /api/assistant-conversations/:id` and `PATCH /api/me/conversations/:id` with
   `{title}` set 1 to 80 characters without control or format characters (bidi
   overrides, zero-width spaces; emoji joiners stay), the ones an automatic title drops; `""` brings the
