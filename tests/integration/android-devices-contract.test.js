@@ -469,22 +469,16 @@ test(
     const tapped = await timed("tap by number", () => run("tap", { element: bar }));
     assert.ok(tapped.tapped.x > 0 && tapped.tapped.y > 0);
     // On a device that has just booted Chrome may still load and take the focus back,
-    // and what is typed then goes nowhere. The bar is tapped until it holds the focus,
-    // and holds it a moment later too: the overview is read within a third of a
-    // second of the tap, before a page that finishes loading has taken the focus.
-    const barEntry = async () => {
-      const shown = await run("ui", { wait: "idle" }).catch(() => null);
-      return shown?.elements.find((line) => field.test(line)) ?? null;
-    };
+    // and what is typed then goes nowhere. The bar is tapped until it holds the focus.
+    // (The overview answers within a third of a second, so the focus may still be
+    // taken after it was seen: typedIntoBar below tries a step again then.)
     const focusBar = () =>
       until(
         async () => {
-          const entry = await barEntry();
+          const shown = await run("ui").catch(() => null);
+          const entry = shown?.elements.find((line) => field.test(line));
           if (!entry) return false;
-          if (/\bfocused\b/.test(entry)) {
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-            return /\bfocused\b/.test((await barEntry()) ?? "");
-          }
+          if (/\bfocused\b/.test(entry)) return true;
           await run("tap", { element: Number(entry.split(" ")[0]) });
           return false;
         },
