@@ -38,7 +38,12 @@ async function unpack(t, entries) {
   return { dir, dest, result };
 }
 
-test("a chain of links cannot carry a file out of the folder", async (t) => {
+test("a link entry is refused, whatever it points to, and nothing lands outside", async (t) => {
+  const inside = await unpack(t, [
+    { name: "pt/adb", content: "adb" },
+    { name: "pt/libc.dylib", link: "adb" },
+  ]);
+  assert.equal(inside.result?.code, "ARCHIVE_INVALID");
   const { dir, result } = await unpack(t, [
     { name: "pt/d/e/u", link: "../.." },
     { name: "pt/d/e/u/v", link: "../../.." },
@@ -51,34 +56,36 @@ test("a chain of links cannot carry a file out of the folder", async (t) => {
   assert.deepEqual(escaped, []);
 });
 
-test("a file below a link, or a link that goes through one, is refused", async (t) => {
-  const below = await unpack(t, [
-    { name: "pt/lib", link: "real" },
-    { name: "pt/real/x.txt", content: "x" },
-    { name: "pt/lib/y.txt", content: "y" },
+// yazl itself writes no absolute name and no `..`; a name outside the top folder
+// it does write.
+test("an entry outside the top folder is refused", async (t) => {
+  const { result } = await unpack(t, [
+    { name: "pt/ok", content: "1" },
+    { name: "other/x", content: "2" },
   ]);
-  assert.equal(below.result?.code, "ARCHIVE_INVALID");
-  const through = await unpack(t, [
-    { name: "pt/a", link: "." },
-    { name: "pt/b", link: "a/../.." },
-  ]);
-  assert.equal(through.result?.code, "ARCHIVE_INVALID");
-  // Inside by its words, but through another link.
-  const chained = await unpack(t, [
-    { name: "pt/a", link: "." },
-    { name: "pt/b", link: "a/x" },
-  ]);
-  assert.equal(chained.result?.code, "ARCHIVE_INVALID");
+  assert.equal(result?.code, "ARCHIVE_INVALID");
 });
 
-test("plain files and a link within the folder unpack", async (t) => {
-  const { dest, result } = await unpack(t, [
-    { name: "pt/adb", content: "adb" },
-    { name: "pt/lib/libc++.dylib", content: "lib" },
-    { name: "pt/libc.dylib", link: "lib/libc++.dylib" },
-  ]);
-  assert.equal(result, null);
-  assert.equal(fs.readFileSync(path.join(dest, "pt", "libc.dylib"), "utf8"), "lib");
+test("more entries or bytes than allowed are refused", async (t) => {
+  const many = Array.from({ length: 5 }, (_, n) => ({ name: `pt/f${n}`, content: "x" }));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "bridge-zip-limits-")),
+  );
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "a.zip");
+  fs.writeFileSync(file, await archive(many));
+  await assert.rejects(
+    extractZip(file, path.join(dir, "a"), { top: "pt", maxFiles: 4 }),
+    {
+      code: "ARCHIVE_INVALID",
+    },
+  );
+  await assert.rejects(
+    extractZip(file, path.join(dir, "b"), { top: "pt", maxBytes: 4 }),
+    {
+      code: "ARCHIVE_INVALID",
+    },
+  );
 });
 
 // The layout of Google's platform tools (a folder entry first, a nested folder,
