@@ -10,7 +10,7 @@ import {
 import { overview } from "../../server/features/devices/ui-overview.js";
 import { helperOutput } from "../fixtures/fake-overview-helper.mjs";
 import { actionsFixture, refused } from "../helpers/device-actions-fixture.js";
-import { owner } from "../helpers/device-service-fixture.js";
+import { owner, session } from "../helpers/device-service-fixture.js";
 
 // How the screen is read for the `ui` action (device-overview.js): AgentPier's own
 // helper on the device first, `uiautomator dump` whenever that does not answer. On a
@@ -49,25 +49,31 @@ test("the helper is pushed once per run and answers every overview", async (t) =
   const state = device(f);
   const shown = await f.run("ui", { device: "Pixel" });
   assert.deepEqual(shown, wanted);
+  // Pushed and made the shell user's alone; then the first overview of the run,
+  // which waits for a screen at rest.
   assert.deepEqual(
-    [commands(f)[0], commands(f)[2]],
+    [commands(f)[0], commands(f)[1], commands(f)[3]],
     [
       `push ${HELPER_FILE} ${HELPER_REMOTE}`,
-      `exec-out ${helperCommand(OVERVIEW_WAITS.short)}`,
+      `shell chmod 600 ${HELPER_REMOTE}`,
+      `exec-out ${helperCommand(OVERVIEW_WAITS.idle)}`,
     ],
   );
-  // After the push the file is made the shell user's alone, and Chrome's command
-  // line gets the switch that keeps a page's accessibility tree, unless it is there.
+  // Chrome's command line gets the switch that keeps a page's accessibility tree,
+  // unless it is there.
   assert.match(
-    commands(f)[1],
-    /^shell chmod 600 \/data\/local\/tmp\/agentpier-overview\.dex; f=\/data\/local\/tmp\/chrome-command-line; grep -qs/,
+    commands(f)[2],
+    /^shell f=\/data\/local\/tmp\/chrome-command-line; grep -qs -e --force-renderer-accessibility "\$f" \|\| /,
   );
-  assert.match(commands(f)[1], /--force-renderer-accessibility=basic" > "\$f"; }$/);
+  assert.match(
+    commands(f)[2],
+    /printf '%s\\n' "\$\{l:-chrome\} --force-renderer-accessibility=basic" > "\$f"; \}$/,
+  );
   // The answer is read as bytes, within the bounds of the protocol.
-  const { options } = f.adb[2];
+  const { options } = f.adb[3];
   assert.equal(options.encoding, "buffer");
   assert.ok(options.maxBytes > 4 * 2 ** 20 && options.maxBytes < 5 * 2 ** 20);
-  assert.equal(options.timeoutMs, 12500);
+  assert.equal(options.timeoutMs, 22000);
   assert.deepEqual(await f.run("tap", { device: "Pixel", element: 1 }), {
     tapped: { x: 48, y: 120 },
   });
@@ -90,11 +96,13 @@ test("an overview waits for the screen as long as the caller says", async (t) =>
     await f.run("ui", { device: "Pixel", ...input });
     return helperArgs(f.adb.slice(before).find(({ args }) => isHelper(args)).args);
   };
-  assert.deepEqual(await waits({}), ["1", "150", "500"]);
   assert.deepEqual(await waits({ wait: "short" }), ["1", "150", "500"]);
+  assert.equal(f.adb.at(-1).options.timeoutMs, 12500);
   assert.deepEqual(await waits({ wait: "none" }), ["1", "0", "0"]);
   assert.deepEqual(await waits({ wait: "idle" }), ["1", "1000", "10000"]);
   assert.equal(f.adb.at(-1).options.timeoutMs, 22000);
+  // Without a word: the short moment, once the screen was read at rest.
+  assert.deepEqual(await waits({}), ["1", "150", "500"]);
   // Another word is refused before anything is asked of the device.
   const before = f.adb.length;
   for (const wait of ["long", "", 5, "__proto__", "toString"])
@@ -151,6 +159,7 @@ test("a helper that does not start leaves the device to uiautomator for its run"
     [
       `push ${HELPER_FILE}`,
       "shell chmod",
+      "shell f=/data/local/tmp/chrome-command-line;",
       "exec-out CLASSPATH=/data/local/tmp/agentpier-overview.dex",
       "exec-out uiautomator",
     ],
@@ -177,7 +186,7 @@ test("a helper that does not start leaves the device to uiautomator for its run"
     commands(f)
       .slice(again)
       .map((line) => line.split(" ")[0]),
-    ["push", "shell", "exec-out"],
+    ["push", "shell", "shell", "exec-out"],
   );
   assert.equal(f.actions.screen.counts.helper, 1);
 });
@@ -289,4 +298,164 @@ test("a read that was ended is not tried on the other path", async (t) => {
   assert.equal(commands(f).filter((line) => line.includes("uiautomator")).length, 0);
   assert.deepEqual(f.actions.screen.counts, { helper: 0, uiautomator: 0 });
   assert.equal(f.actions.screen.lastFallback, null);
+});
+
+test("without a word an overview waits longer while a screen is still arriving", async (t) => {
+  const f = actionsFixture(t);
+  const pixel = await f.owned("Pixel");
+  device(f);
+  const waited = async (input = {}, extra) => {
+    const before = f.adb.length;
+    await f.run("ui", { device: "Pixel", ...input }, extra);
+    return helperArgs(f.adb.slice(before).find(({ args }) => isHelper(args)).args)[1];
+  };
+  // The first overview of a run of the device, then the short moment.
+  assert.deepEqual(
+    [await waited(), await waited(), await waited()],
+    ["1000", "150", "150"],
+  );
+  // After a URL or an app was opened: once.
+  for (const [action, input] of [
+    ["open_url", { url: "https://example.com/" }],
+    ["app_launch", { package: "com.example.app", activity: ".Main" }],
+  ]) {
+    await f.run(action, { device: "Pixel", ...input });
+    assert.deepEqual([await waited(), await waited()], ["1000", "150"], action);
+  }
+  // What the caller says holds, and only a read at rest ends the longer wait.
+  await f.run("open_url", { device: "Pixel", url: "https://example.com/" });
+  assert.equal(await waited({ wait: "none" }), "0");
+  assert.equal(await waited({ wait: "short" }), "150");
+  assert.equal(await waited(), "1000");
+  await f.run("open_url", { device: "Pixel", url: "https://example.com/" });
+  assert.equal(await waited({ wait: "idle" }), "1000");
+  assert.equal(await waited(), "150");
+  // It is the device's screen, whoever opened the page and whoever reads it.
+  f.grant("s2", pixel.id);
+  const other = { caller: session("s2") };
+  await f.run("open_url", { device: "Pixel", url: "https://example.com/" }, other);
+  assert.equal(await waited(), "1000");
+  assert.equal(await waited({}, other), "150");
+  // A new run of the device begins with a screen that arrives.
+  await f.run("stop", { device: "Pixel" });
+  device(f);
+  assert.deepEqual([await waited(), await waited()], ["1000", "150"]);
+  // A read that failed was no read at rest.
+  await f.run("open_url", { device: "Pixel", url: "https://example.com/" });
+  f.answers(() => ({ stdout: "" }));
+  await assert.rejects(
+    f.run("ui", { device: "Pixel" }),
+    refused("DEVICE_SCREEN_UNAVAILABLE"),
+  );
+  device(f).pushed = true;
+  assert.equal(await waited(), "1000");
+});
+
+test("an adb that fails for a moment costs one overview, not the device's run", async (t) => {
+  const f = actionsFixture(t);
+  await f.owned("Pixel");
+  const state = device(f);
+  await f.run("ui", { device: "Pixel" });
+  // The device is gone for two calls (adb fails), then once the helper is ended
+  // without a word.
+  const failing = [
+    { code: 1, stdout: Buffer.alloc(0), stderr: "error: closed\n" },
+    { code: 1, stdout: Buffer.alloc(0), stderr: "error: closed\n" },
+    { code: 0, stdout: Buffer.alloc(0) },
+  ];
+  f.answers((args) => {
+    if (isHelper(args))
+      return failing.shift() ?? { stdout: helperOutput(dump, helperArgs(args)) };
+    if (args[1] === "uiautomator") return { stdout: dump };
+    return undefined;
+  });
+  f.actions.screen.log = (text) => state.logs.push(text);
+  const before = f.adb.length;
+  for (let round = 0; round < 3; round++)
+    assert.deepEqual(await f.run("ui", { device: "Pixel" }), wanted);
+  // Each fell back once, without a second push or a second try.
+  assert.deepEqual(
+    commands(f)
+      .slice(before)
+      .map((line) => line.split(" ").slice(0, 2).join(" ")),
+    Array(3)
+      .fill([
+        "exec-out CLASSPATH=/data/local/tmp/agentpier-overview.dex",
+        "exec-out uiautomator",
+      ])
+      .flat(),
+  );
+  assert.deepEqual([...f.actions.screen.broken], []);
+  assert.deepEqual(
+    state.logs.map((line) => /\(([^)]*)\)/.exec(line)[1]),
+    ["adb: error: closed", "no-answer"],
+  );
+  // The helper answers again as soon as adb does.
+  assert.deepEqual(await f.run("ui", { device: "Pixel" }), wanted);
+  assert.deepEqual(f.actions.screen.counts, { helper: 2, uiautomator: 3 });
+  assert.equal(f.adb.at(-1).args[0], "exec-out");
+  assert.ok(isHelper(f.adb.at(-1).args));
+});
+
+test("the file counts as pushed only when it is the shell user's alone", async (t) => {
+  const f = actionsFixture(t);
+  const pixel = await f.owned("Pixel");
+  const logs = [];
+  f.actions.screen.log = (text) => logs.push(text);
+  let chmod = { code: 1, stderr: "chmod: Operation not permitted\n" };
+  let chrome = { code: 1, stderr: "sh: can't create file\n" };
+  f.answers((args) => {
+    if (isPush(args)) return {};
+    if (args[0] === "shell" && args[1].startsWith("chmod ")) return chmod;
+    if (args[0] === "shell" && args[1].startsWith("f=")) return chrome;
+    if (isHelper(args)) return { stdout: helperOutput(dump, helperArgs(args)) };
+    if (args[1] === "uiautomator") return { stdout: dump };
+    return undefined;
+  });
+  const words = (from) =>
+    commands(f)
+      .slice(from)
+      .map(
+        (line) =>
+          line.split(" ")[0] + (line.includes("uiautomator") ? " uiautomator" : ""),
+      );
+  assert.deepEqual(await f.run("ui", { device: "Pixel" }), wanted);
+  assert.deepEqual(words(0), ["push", "shell", "exec-out uiautomator"]);
+  assert.match(logs[0], /\(push: chmod: Operation not permitted\)/);
+  assert.equal(f.actions.screen.pushed.has(pixel.id), false);
+  // Pushed again at the next overview; Chrome's switch may fail without holding
+  // the helper up, and is tried again at the one after.
+  chmod = {};
+  let from = f.adb.length;
+  assert.deepEqual(await f.run("ui", { device: "Pixel" }), wanted);
+  assert.deepEqual(words(from), ["push", "shell", "shell", "exec-out"]);
+  from = f.adb.length;
+  await f.run("ui", { device: "Pixel" });
+  assert.deepEqual(words(from), ["shell", "exec-out"]);
+  chrome = {};
+  from = f.adb.length;
+  await f.run("ui", { device: "Pixel" });
+  await f.run("ui", { device: "Pixel" });
+  assert.deepEqual(words(from), ["shell", "exec-out", "exec-out"]);
+  assert.deepEqual(f.actions.screen.counts, { helper: 4, uiautomator: 1 });
+});
+
+test("what was logged of a device is forgotten with its run, also when no push worked", async (t) => {
+  const f = actionsFixture(t);
+  await f.owned("Pixel");
+  const logs = [];
+  f.actions.screen.log = (text) => logs.push(text);
+  f.answers((args) => {
+    if (isPush(args)) return { code: 1, stderr: "adb: error: failed to copy\n" };
+    if (args[1] === "uiautomator") return { stdout: dump };
+    return undefined;
+  });
+  await f.run("ui", { device: "Pixel" });
+  await f.run("ui", { device: "Pixel" });
+  assert.equal(logs.length, 1);
+  assert.equal(f.actions.screen.logged.size, 1);
+  await f.run("stop", { device: "Pixel" });
+  assert.equal(f.actions.screen.logged.size, 0);
+  await f.run("ui", { device: "Pixel" });
+  assert.equal(logs.length, 2);
 });

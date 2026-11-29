@@ -184,6 +184,8 @@ export const appActions = {
           "The app is not installed or has no launcher activity.",
         );
     }
+    // The next overview gives the app its time (DeviceActions#defaultWait).
+    call.actions.loading(id);
     const answer = await call.shell(id, `am start -n ${shellWord(component)}`);
     if (answer.code !== 0 || /^Error\b/m.test(answer.stderr)) throw commandFailed(answer);
     return { launched: component };
@@ -219,6 +221,8 @@ export const appActions = {
   async open_url(input, call) {
     const { id } = call.device(input.device);
     const target = url(input.url);
+    // The next overview gives the page its time (DeviceActions#defaultWait).
+    call.actions.loading(id);
     const answer = await call.shell(
       id,
       `am start -a android.intent.action.VIEW -d ${shellWord(target)}`,

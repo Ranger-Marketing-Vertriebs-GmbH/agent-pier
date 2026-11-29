@@ -151,10 +151,14 @@ export const screenActions = {
   },
   async ui(input, call) {
     const { id } = call.device(input.device);
-    const wait = input.wait ?? "short";
     // Checked before a stopped device is booted for it.
-    if (!Object.hasOwn(OVERVIEW_WAITS, wait)) throw invalid("wait");
+    if (input.wait !== undefined && !Object.hasOwn(OVERVIEW_WAITS, input.wait))
+      throw invalid("wait");
+    // Without a word of the caller's: the short moment, or the long one while the
+    // screen is likely still arriving (DeviceActions#defaultWait).
+    const wait = input.wait ?? call.actions.defaultWait(id);
     const read = await call.nodes(id, wait);
+    if (wait === "idle") call.actions.rest(id);
     const { targets, ...result } = overviewOf(read.nodes);
     call.actions.remember(call.caller, id, targets);
     // Only said when the screen was still changing as the wait ended.
