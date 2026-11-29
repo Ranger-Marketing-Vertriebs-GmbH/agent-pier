@@ -70,7 +70,8 @@ export function androidDevicesWanted({
  * - `installed`: the pinned components are in place (or, without `enable`, an
  *   earlier pin the server updates by itself);
  * - `requested`: the request and the accepted terms are stored (`terms.by` is
- *   "installer"; terms the owner accepted earlier stay) and the server installs at
+ *   "installer"; terms the owner accepted earlier stay when they name every
+ *   component, else this acceptance replaces them) and the server installs at
  *   its next start; with `enable`, `print` first hears what is downloaded, from
  *   where, and under which licences;
  * - `unavailable`: this host cannot run devices; `message` says why. Nothing is
@@ -133,12 +134,18 @@ export async function provisionAndroidDevices({
           "none of these files; remove them again in Settings › General › Android devices.",
       ].join("\n"),
     );
-    if (settings.requested && settings.terms && !settings.failure)
+    // An earlier acceptance stays when it names every component; one that does not
+    // (scrcpy's server came later) is renewed by this option, which just printed
+    // the terms of them all. The server fetches no component without that.
+    const covered =
+      !!settings.terms &&
+      Object.keys(versions).every((name) => Object.hasOwn(settings.terms.versions, name));
+    if (settings.requested && covered && !settings.failure)
       return { status: "requested" };
     writeDeviceSettings(dataDir, {
       requested: true,
       failure: null,
-      terms: settings.terms ?? { acceptedAt: now(), by: "installer", versions },
+      terms: covered ? settings.terms : { acceptedAt: now(), by: "installer", versions },
     });
     return { status: "requested" };
   } catch (error) {

@@ -40,19 +40,27 @@ installed outside the data directory.
   received. **Cancel installation** stops it and keeps what is downloaded.
 - The installer option `--with-android-devices` requests the same installation; the
   next start of AgentPier downloads it ([installation](installation.md)).
-- A later AgentPier version may pin newer components. They are updated at the next
-  start while no device runs, or with **Update …** on the page. If an update fails, the
-  installed version stays in use and the page shows the failure beside it. A new system
-  image is used for new devices; an existing device keeps its image until it is reset.
+- A later AgentPier version may pin newer versions of the components whose terms
+  were accepted. They are updated at the next start while no device runs, or with
+  **Update …** on the page. If an update fails, the installed version stays in use and
+  the page shows the failure beside it. A new system image is used for new devices; an
+  existing device keeps its image until it is reset.
+- A component that is new to an installation is never downloaded by a start. It is
+  offered on the page and installed when the owner chooses **Update …**, whose dialog
+  lists its licence, or when the installer runs with `--with-android-devices` again,
+  which prints it.
 - **Upgrade note: an installation of an earlier AgentPier version has no scrcpy
   server.** It is offered as an update on this page ("The scrcpy server is not installed
-  yet …", **Update …**) and is installed by itself at the next start of AgentPier while
-  no device runs. Until then devices work as before: the view shows pictures instead
-  of video, and typing takes plain ASCII only (`DEVICE_TEXT_COMPONENT_MISSING` for
-  anything else). The same holds on a host that reaches `dl.google.com` but not
+  yet …", **Update …**) and is installed when the owner chooses it; AgentPier does not
+  download it by itself. Until then devices work as before: the view shows pictures
+  instead of video, and typing takes plain ASCII only (`DEVICE_TEXT_COMPONENT_MISSING`
+  for anything else). An update that brings only the scrcpy server runs while devices
+  are running; it is one file and replaces neither the emulator nor adb. Typing uses it
+  from the next call on, and a view shows video once it is opened or shown again. The
+  three other components install on a host that reaches `dl.google.com` but not
   `github.com` and `release-assets.githubusercontent.com` (GitHub redirects the download
-  there): the three other components install, the page shows the failed update beside
-  them, and **Try again …** fetches the rest.
+  there): the page shows the failed update beside them, and **Try again …** fetches the
+  rest.
 - **Uninstall …** deletes the components **and every device**, after a confirmation
   that names how many devices that is. It is refused while a device starts, runs,
   stops, or is being reset or deleted; while it runs, nothing can be started or
@@ -64,9 +72,11 @@ Google provides its components under the Android Software Development Kit Licens
 Agreement; the arm64 system image used on macOS adds terms of Arm Limited. The scrcpy
 server is Genymobile's, under the Apache License 2.0. The install
 dialog links them, and its confirming button, **Accept and install**, is the acceptance.
-AgentPier stores the time and the pinned versions with it and does not ask again for a
-later version of the same components. The installer option counts as acceptance and
-prints the same terms. AgentPier redistributes none of these files
+AgentPier stores the time and the pinned version of each component with it and does not
+ask again for a later version of the same components. A component the stored acceptance
+does not name (the scrcpy server, for an installation made before it was added) is
+downloaded only after the owner accepted again with **Update …**. The installer option
+counts as acceptance and prints the same terms. AgentPier redistributes none of these files
 ([third-party notices](../THIRD_PARTY_NOTICES.md)).
 
 ## Devices
