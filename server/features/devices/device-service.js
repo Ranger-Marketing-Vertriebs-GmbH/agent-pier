@@ -253,7 +253,8 @@ export class DeviceService extends DeviceRegistry {
    * named `name` (its model by default), and resolves its view; it is offered to
    * nobody until the owner grants it. Throws DEVICE_BRIDGE_PHONE_NOT_FOUND (404)
    * while the bridge does not see it or it has not allowed USB debugging there,
-   * DEVICE_BRIDGE_PHONE_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
+   * DEVICE_BRIDGE_PHONE_UNIDENTIFIED for one without a serial number of its own (or
+   * one another phone there shares), DEVICE_BRIDGE_PHONE_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
    */
   async addPhone({ bridgeId, identity, name }) {
     return this.admission.run(async () => {
@@ -261,10 +262,13 @@ export class DeviceService extends DeviceRegistry {
       const source = this.sources.bridge;
       const phone =
         typeof identity === "string" ? source?.found?.(bridgeId, identity) : null;
-      if (!phone || phone.state === "unauthorized")
+      if (!phone || phone.state === "unauthorized" || phone.state === "offline")
         throw refusal("DEVICE_BRIDGE_PHONE_NOT_FOUND", 404);
+      // A phone without a serial number of its own could not be found again.
+      if (phone.state !== "device" || identity.startsWith("serial:"))
+        throw refusal("DEVICE_BRIDGE_PHONE_UNIDENTIFIED");
       const record = this.store.addPhone({
-        name: name ?? (phone.model || "Phone"),
+        name: name ?? this.store.freeName(phone.model || "Phone"),
         bridgeId,
         identity,
         model: phone.model,

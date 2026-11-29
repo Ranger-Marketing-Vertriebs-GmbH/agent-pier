@@ -7,10 +7,14 @@
  *     manufacturer, android, sdk }
  *
  * `identity` is what the phone calls itself (`ro.serialno`), or `serial:<adb
- * serial>` for one that cannot be asked yet (unauthorized). A found phone is not a
+ * serial>` for one that cannot be asked yet (unauthorized) or that names no
+ * usable serial number (`unidentified`). `ambiguous`: two phones of one transport
+ * report the same serial number. A found phone is not a
  * device: the owner adds it (DeviceService#addPhone), and only then is it offered.
  */
-const STATES = ["device", "unauthorized", "offline"];
+const STATES = ["device", "unauthorized", "offline", "unidentified", "ambiguous"];
+// What a single transport can be in (adb's own states).
+const TRANSPORT_STATES = ["device", "unauthorized", "offline"];
 const TRANSPORTS = ["usb", "wifi"];
 const SERIAL = /^[\w.:-]{1,100}$/;
 const IDENTITY = /^[\w.:-]{1,100}$/;
@@ -27,7 +31,7 @@ function serialsOf(value) {
         entry &&
         SERIAL.test(entry.serial) &&
         TRANSPORTS.includes(entry.transport) &&
-        STATES.includes(entry.state),
+        TRANSPORT_STATES.includes(entry.state),
     )
     .slice(0, MAX_SERIALS)
     .map(({ serial, transport, state }) => ({ serial, transport, state }));
@@ -66,6 +70,8 @@ export function phoneList(list) {
 
 /** The serial a phone is reached by: USB first, then Wi-Fi; null when none is ready. */
 export function routeOf(phone) {
+  // A phone that cannot be told apart from another is reached by neither serial.
+  if (phone?.state === "ambiguous") return null;
   const ready = (phone?.serials ?? []).filter((entry) => entry.state === "device");
   return (
     ready.find((entry) => entry.transport === "usb")?.serial ??

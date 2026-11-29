@@ -176,6 +176,12 @@ export const devicesCopy = {
       `Google offers no pinned platform tools for this computer. Install platform-tools ${version} there, so that adb is on its PATH.`,
     ADB_VERSION_MISMATCH: (version) =>
       `The adb on this computer is not of the version AgentPier uses, and none can be downloaded for it. Install platform-tools ${version} there.`,
+    ADB_PORT_IN_USE:
+      "The bridge's adb port is used by another program, for example a second bridge on this computer. Give this bridge another port with AGENTPIER_DEVICE_BRIDGE_ADB_PORT, or stop the other one.",
+    ADB_DOWNLOADING:
+      "The bridge is downloading Google's platform tools. Phones are offered once they are in place.",
+    ADB_SETUP_FAILED:
+      "The bridge could not prepare its folders for adb (a full disk or missing permissions). Check its log and restart it.",
     ADB_DOWNLOAD_FAILED:
       "The bridge could not download Google's platform tools. It tries again at its next start.",
     ADB_SERVER_FAILED:
@@ -213,6 +219,10 @@ export const devicesCopy = {
       "AgentPier could not download scrcpy's server for phones, so phones show pictures instead of video and take plain letters only. It tries again at the next pairing or restart.",
     DEVICE_LOCKED:
       "The phone is locked, so nothing was tapped, swiped or typed. Unlock it, then try again.",
+    DEVICE_PHONE_AMBIGUOUS:
+      "Another phone on this computer reports the same serial number, so AgentPier cannot tell them apart. Connect only one of them.",
+    DEVICE_BRIDGE_PHONE_UNIDENTIFIED:
+      "This phone reports no usable serial number, or another phone on the computer reports the same one, so it cannot be added. Connect only one such phone, or use another phone.",
     DEVICE_BRIDGE_PHONE_ADDED: "This phone is already added as a device.",
     DEVICE_BRIDGE_UNPAIRED:
       "The computer this phone was connected to was unpaired, so the phone is no longer a device here.",

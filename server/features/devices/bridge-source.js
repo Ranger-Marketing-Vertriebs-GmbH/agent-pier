@@ -15,6 +15,7 @@ import { deviceError } from "./device-source.js";
  *   DEVICE_BRIDGE_OUTDATED         the bridge speaks a protocol AgentPier no longer does
  *   DEVICE_BRIDGE_ADB_UNAVAILABLE  adb cannot run on the bridge (its hello's problem)
  *   DEVICE_PHONE_UNAUTHORIZED      the phone has not allowed USB debugging there
+ *   DEVICE_PHONE_AMBIGUOUS         another phone there reports the same serial number
  *   DEVICE_PHONE_DISCONNECTED      the bridge does not see the phone
  *
  * Every change of a bridge's link or phone list is reported for each of its phones
@@ -93,6 +94,7 @@ export class BridgeSource {
     if (!android || android.problem) return "DEVICE_BRIDGE_ADB_UNAVAILABLE";
     const phone = this.found(bridgeId, record.bridge.identity);
     if (phone?.state === "unauthorized") return "DEVICE_PHONE_UNAUTHORIZED";
+    if (phone?.state === "ambiguous") return "DEVICE_PHONE_AMBIGUOUS";
     if (!this.hub.route(bridgeId, record.bridge.identity))
       return "DEVICE_PHONE_DISCONNECTED";
     return null;

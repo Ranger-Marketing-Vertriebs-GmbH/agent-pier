@@ -204,6 +204,23 @@ export class DeviceStore {
     return structuredClone(record);
   }
   /**
+   * `base` (a phone's model) as a name no device has: control characters out,
+   * at most 40 characters, and " 2", " 3", ... while another device has it.
+   */
+  freeName(base) {
+    const clean =
+      String(base ?? "")
+        .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim() || "Phone";
+    const cut = (text, room) => [...text].slice(0, room).join("").trim();
+    for (let n = 1; ; n++) {
+      const suffix = n === 1 ? "" : ` ${n}`;
+      const name = `${cut(clean, 40 - suffix.length)}${suffix}`;
+      if (!this.#taken(name)) return name;
+    }
+  }
+  /**
    * Adds the phone `identity` of bridge `bridgeId` for the owner and returns its
    * record. Throws DEVICE_NAME_INVALID (400), DEVICE_NAME_TAKEN (409) or
    * DEVICE_BRIDGE_PHONE_ADDED (409) when that bridge's phone has a record already.
