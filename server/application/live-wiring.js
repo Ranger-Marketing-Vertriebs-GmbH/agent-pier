@@ -49,6 +49,7 @@ import {
   devicesTopic,
 } from "../features/devices/live-topics.js";
 import { sessionDevicesTopic } from "../features/devices/session-device-access.js";
+import { deviceBridgesTopic } from "../features/device-bridges/live-topics.js";
 import {
   agentDevicesTopic,
   agentGrantsTopic,
@@ -153,6 +154,7 @@ export function createLiveHub(services, options = {}) {
   hub.define(agentDevicesTopic(services));
   hub.define(agentGrantsTopic(services));
   hub.define(deviceInstallationTopic(services));
+  hub.define(deviceBridgesTopic(services));
   for (const topic of systemStatusTopics(services)) hub.define(topic);
   hub.define(cleanupSummaryTopic(services));
   defineAgentBusTopic(hub, services);

@@ -1,0 +1,109 @@
+// Device bridges on `services`: the store of paired computers, the pairing codes,
+// the hub that holds their links, the owner's routes, audit rows and the live topic
+// `devices.bridges`. The machine paths are mounted by the app (http/bridge-endpoint.js,
+// before the request check) and by attachDeviceView (http/bridge-websocket.js); both
+// read `services.deviceBridges`.
+import { BridgeHub } from "../features/device-bridges/bridge-hub.js";
+import { BridgePairing } from "../features/device-bridges/bridge-pairing.js";
+import { BridgeStore } from "../features/device-bridges/bridge-store.js";
+import { deviceBridgesChanged } from "../features/device-bridges/live-topics.js";
+import { CLOSE } from "../features/device-bridges/protocol/constants.js";
+import { deviceBridgesRoutes } from "../http/routes/device-bridges.js";
+
+const failed = (what) => (error) =>
+  console.error(`AgentPier could not ${what}: ${error?.code || "unknown error"}`);
+
+// An audit row never fails what it records. It names the bridge by its id only:
+// never its token, a code or its name.
+function audit(services, action, bridgeId, source) {
+  try {
+    services.audit?.append({
+      action,
+      resourceType: "device-bridge",
+      resourceId: bridgeId,
+      source,
+      outcome: "success",
+    });
+  } catch (error) {
+    failed("audit a device bridge change")(error);
+  }
+}
+
+/**
+ * The device bridges of `services`. `config.deviceBridges` replaces what tests
+ * replace: options of BridgeStore (`store`), BridgePairing (`pairing`) and BridgeHub
+ * (`hub`), such as `now`, `timers` and `pingMs`.
+ */
+export function createDeviceBridges(services) {
+  const { config } = services;
+  const options = config.deviceBridges ?? {};
+  const changed = () => deviceBridgesChanged(services.live);
+  const store = new BridgeStore({ dataDir: config.dataDir, ...options.store });
+  const pairing = new BridgePairing({ store, changed, ...options.pairing });
+  const hub = new BridgeHub({ store, changed, ...options.hub });
+  const viewOf = (id) => hub.view().find((bridge) => bridge.id === id);
+  return {
+    store,
+    pairing,
+    hub,
+    /** What GET /api/devices/bridges and the topic carry. */
+    view: () => ({ bridges: hub.view(), codes: pairing.openCodes() }),
+    /**
+     * A computer claims a code (BridgePairing#claim). A re-paired computer's old
+     * link, which still runs on the replaced token, closes with 4001.
+     */
+    claim(request) {
+      const result = pairing.claim(request);
+      if (result.replaced) hub.disconnect(result.bridgeId, CLOSE.replaced);
+      audit(
+        services,
+        result.replaced ? "device-bridge.replaced" : "device-bridge.paired",
+        result.bridgeId,
+        "system",
+      );
+      return result;
+    },
+    rename(id, name) {
+      store.rename(id, name);
+      changed();
+      return viewOf(id);
+    },
+    /**
+     * Unpairs bridge `id`, by the owner or by the bridge itself (`by: "bridge"`):
+     * the record goes (its id is never reused), the link closes with 4003 and every
+     * phone of the bridge is forgotten. Throws DEVICE_BRIDGE_NOT_FOUND (404).
+     */
+    unpair(id, { by = "owner" } = {}) {
+      store.remove(id);
+      hub.disconnect(id, CLOSE.unpaired);
+      hub.forget(id);
+      try {
+        services.devices?.forgetBridge(id);
+      } catch (error) {
+        failed("forget the phones of an unpaired device bridge")(error);
+      }
+      audit(services, "device-bridge.unpaired", id, by === "owner" ? "user" : "system");
+      changed();
+    },
+    /** Every link closes with 1001 and the code timer stops. */
+    close() {
+      hub.close();
+      pairing.close();
+    },
+  };
+}
+
+/** Sets `services.deviceBridges` and mounts the owner's routes. */
+export function connectDeviceBridges(services, { mount }) {
+  services.deviceBridges = createDeviceBridges(services);
+  mount(deviceBridgesRoutes(services));
+}
+
+/** For a shutdown, before the devices stop: every bridge link closes. Never throws. */
+export function shutdownDeviceBridges(services) {
+  try {
+    services.deviceBridges?.close();
+  } catch (error) {
+    failed("close the device bridge links")(error);
+  }
+}

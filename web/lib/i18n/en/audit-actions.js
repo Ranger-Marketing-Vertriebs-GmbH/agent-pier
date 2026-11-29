@@ -35,6 +35,7 @@ export const auditActionCopy = {
     mail: "Email",
     preview: "Preview",
     device: "Android device",
+    "device-bridge": "Device bridge",
     login: "Sign-in",
   },
   verbs: {
@@ -85,5 +86,8 @@ export const auditActionCopy = {
     "memory-saved": "memory saved",
     "memory-deleted": "memory deleted",
     reset: "reset",
+    paired: "paired",
+    replaced: "re-paired",
+    unpaired: "unpaired",
   },
 };

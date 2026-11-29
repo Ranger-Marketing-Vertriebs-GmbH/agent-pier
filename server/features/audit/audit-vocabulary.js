@@ -40,6 +40,9 @@ export const resources = new Set([
   // Android devices: created, reset, deleted, and a phone forgotten
   // (audit-device-details.js). Their SDK is the tool `android-devices`.
   "device",
+  // Paired computers that offer phones (device-bridge-wiring.js): paired, re-paired
+  // (replaced) and unpaired, by the bridge's id only.
+  "device-bridge",
   // Sign-ins at the workspace: sign-in, failed sign-in, lockout, sign-out and the
   // owner's setup (audit-login-details.js).
   "login",
@@ -105,4 +108,8 @@ export const verbs = new Set([
   "memory-deleted",
   // An Android device returned to its factory state (device-service.js).
   "reset",
+  // A device bridge paired, re-paired under a new token, or unpaired.
+  "paired",
+  "replaced",
+  "unpaired",
 ]);
