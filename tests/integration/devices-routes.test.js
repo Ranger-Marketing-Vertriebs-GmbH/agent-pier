@@ -426,7 +426,8 @@ test("a phone is never reset, and the owner's delete forgets it", async (t) => {
   assert.deepEqual(view.counts, { total: 0, running: 0, phones: 1 });
   assert.deepEqual(
     [view.devices[0].kind, view.devices[0].image, view.devices[0].place],
-    ["phone", null, { kind: "bridge", id: "b-000000000001" }],
+    // A bridge that is not paired names no computer.
+    ["phone", null, { kind: "bridge", id: "b-000000000001", name: null }],
   );
   const removed = await f.request(at, { method: "DELETE" });
   assert.equal(removed.status, 204);
