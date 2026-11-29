@@ -358,7 +358,7 @@ export const devicesCopy = {
       "Ein Agent, den du hier hinzufügst, darf mit seinem Tool agentpier_device eigene Android-Geräte anlegen. Derselbe Schalter ist Geräte anlegen im Tab Zugriffe des Agenten.",
     createSub:
       "Ein Gerät, das ein Agent anlegt, gehört ihm: Er darf es nutzen, zurücksetzen und löschen. Es zählt zum Limit der Geräte insgesamt. Geräte anlegen kann ein Agent nur in einem Turn, den du mit einer eigenen Nachricht gestartet hast.",
-    creators: (count) => `Dürfen Geräte anlegen · ${count}`,
+    agentCount: (count) => `${count} ${count === 1 ? "Agent" : "Agenten"}`,
     agentType: "Agent",
     agentList: "Agenten",
     noAgents:

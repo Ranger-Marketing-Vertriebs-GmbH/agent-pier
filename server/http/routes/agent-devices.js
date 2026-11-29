@@ -28,10 +28,13 @@ import { answering } from "./devices.js";
  */
 export function agentDevicesRoutes(services) {
   const router = Router();
-  router.get("/devices/agent-grants", (_req, res) => {
-    res.set("Cache-Control", "no-store");
-    res.json(agentGrantsOverview(services));
-  });
+  router.get(
+    "/devices/agent-grants",
+    answering(async (_req, res) => {
+      res.set("Cache-Control", "no-store");
+      res.json(agentGrantsOverview(services));
+    }),
+  );
   router.use("/assistants/:id/devices", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();

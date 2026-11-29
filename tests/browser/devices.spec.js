@@ -763,7 +763,7 @@ test("agents get a device and the right to create devices from the page", async 
   const state = await setup(page, { devices: grantDevices(), agents: grantAgents() });
   await open(page);
   const creators = group(page, "Agents may create devices");
-  await expect(creators).toContainText("May create devices · 1");
+  await expect(creators).toContainText("1 agent");
   await expect(creators).toContainText("Ops watch");
   const pixel = row(page, "Pixel test");
   const pixelAccess = pixel.getByRole("group", { name: "Access", exact: true });
@@ -784,7 +784,7 @@ test("agents get a device and the right to create devices from the page", async 
   await expect(pixelAccess).toContainText("Agents with access · 1");
   await pixelAccess.getByRole("switch", { name: "Home may reset and delete" }).check();
   await addGrant(creators, "Add agent", "Home");
-  await expect(creators).toContainText("May create devices · 2");
+  await expect(creators).toContainText("2 agents");
   await shoot(page, "agent-grants-draft");
   const save = settingsBar(page).getByRole("button", { name: "Save access" });
   await save.click();
@@ -827,6 +827,38 @@ test("the limits and the agents' access save together", async ({ page }) => {
   await expect(settingsBar(page)).toHaveCount(0);
   expect(sent(state, "PUT", "/settings")).toHaveLength(1);
   expect(state.grantPuts).toEqual([{ id: "home", body: { devices: [], create: true } }]);
+});
+
+test("a grant changed elsewhere while editing offers Overwrite anyway", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await setup(page, { devices: grantDevices(), agents: grantAgents() });
+  await open(page);
+  const creators = group(page, "Agents may create devices");
+  await addGrant(creators, "Add agent", "Home");
+  await expect(creators).toContainText("2 agents");
+  // Another tab gives Ops watch the Pixel meanwhile.
+  state.agents = {
+    agents: state.agents.agents.map((agent) =>
+      agent.id === "ops"
+        ? {
+            ...agent,
+            devices: [...agent.devices, { deviceId: "d-0000000000a1", manage: false }],
+          }
+        : agent,
+    ),
+  };
+  await liveStub.pushRest("devices.agent-grants");
+  const overwrite = settingsBar(page).getByRole("button", { name: "Overwrite anyway" });
+  await expect(overwrite).toBeVisible();
+  await overwrite.click();
+  await expect(settingsBar(page)).toHaveCount(0);
+  // Only the agent changed here is sent; Ops watch keeps the change from elsewhere.
+  expect(state.grantPuts).toEqual([{ id: "home", body: { devices: [], create: true } }]);
+  await expect(
+    row(page, "Pixel test").getByRole("group", { name: "Access", exact: true }),
+  ).toContainText("Ops watch");
 });
 
 test("without agents the page says so and shows no Access block", async ({ page }) => {
@@ -992,7 +1024,7 @@ test.describe("in German", () => {
     await setup(page, { devices: grantDevices(), agents: grantAgents() });
     await open(page);
     const creators = group(page, "Agenten dürfen Geräte anlegen");
-    await expect(creators).toContainText("Dürfen Geräte anlegen · 1");
+    await expect(creators).toContainText("1 Agent");
     const access = row(page, "Pixel test").getByRole("group", {
       name: "Zugriff",
       exact: true,

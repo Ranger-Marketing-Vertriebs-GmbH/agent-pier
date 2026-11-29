@@ -137,3 +137,24 @@ test("a save sends each changed agent's whole grant through its route", async ()
   assert.equal(sent.length, 0);
   withLanguage("de", () => assert.equal(step.label, "Zugriff der Agenten"));
 });
+
+test("a save sends only the agents the owner touched, whatever changed elsewhere", () => {
+  // The draft started from `base`; meanwhile another tab gave Home the Pixel and took
+  // Create from it. The owner changed only Scout here.
+  const base = grantsDraft(overview);
+  const values = withCreators(base, [home.id, scout.id]);
+  const elsewhere = {
+    ...base,
+    a2: { devices: [{ deviceId: pixel.id, manage: true }], create: false },
+  };
+  assert.deepEqual(changedGrants(values, base, [pixel, tablet]), [
+    ["a1", { ...base.a1, create: true }],
+  ]);
+  // "Overwrite anyway" keeps Home's change from elsewhere: Home is not sent, also
+  // when the base already follows the newer value for it.
+  const followed = { ...values, a2: elsewhere.a2 };
+  assert.deepEqual(
+    changedGrants(followed, elsewhere, [pixel, tablet]).map(([id]) => id),
+    ["a1"],
+  );
+});

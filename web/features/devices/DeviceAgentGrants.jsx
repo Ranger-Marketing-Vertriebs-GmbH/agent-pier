@@ -46,7 +46,7 @@ export function AgentCreators({ grants, draft, onChange, disabled }) {
           onChange={(ids) => onChange(withCreators(draft, ids))}
           typeLabel={copy.agentType}
           listLabel={copy.agentList}
-          heading={copy.creators(creatorIds(draft, agents).length)}
+          heading={copy.agentCount(creatorIds(draft, agents).length)}
           disabled={disabled}
           emptyText={copy.noAgents}
         />
