@@ -250,7 +250,10 @@ test("conversation and settings share the mockup navigation on desktop and mobil
       .locator(".assistant-header")
       .getByRole("button", { name: "Agent settings", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/agents\/home\/settings$/);
+    // Opened from the chat, the settings carry the chat as their way back.
+    await expect(page).toHaveURL(
+      /\/agents\/home\/settings\?returnTo=%2Fagents%2Fhome%2Fchats%2Fdinner$/,
+    );
     await expect(
       page.getByRole("heading", { name: "Agent service", exact: true }),
     ).toBeVisible();
