@@ -22,6 +22,7 @@ import {
 import { SessionDeviceGrants } from "../features/devices/session-device-grants.js";
 import { attachDeviceWebSocket } from "../http/device-websocket.js";
 import { attachBridgeWebSocket } from "../http/bridge-websocket.js";
+import { connectDeviceBridges, shutdownDeviceBridges } from "./device-bridge-wiring.js";
 import { agentDevicesRoutes } from "../http/routes/agent-devices.js";
 import { devicesRoutes } from "../http/routes/devices.js";
 import { sessionDevicesRoutes } from "../http/routes/session-devices.js";
@@ -223,9 +224,9 @@ export async function startDevices({ devices, androidSdk: sdk }) {
 
 /**
  * Sets `services.devices`, `services.androidSdk`, `services.sessionDeviceGrants`,
- * `services.agentDeviceGrants`, `services.deviceActions`, `services.deviceScrcpy` and
- * `services.deviceLiveView`, mounts the routes and, once the server listens, runs
- * startDevices.
+ * `services.agentDeviceGrants`, `services.deviceActions`, `services.deviceScrcpy`,
+ * `services.deviceLiveView` and `services.deviceBridges`, mounts the routes and,
+ * once the server listens, runs startDevices.
  */
 export function connectDevices(services, { mount, whenListening }) {
   const { devices, sdk, grants, agentGrants, actions, liveView, scrcpy } =
@@ -237,6 +238,8 @@ export function connectDevices(services, { mount, whenListening }) {
   services.agentDeviceGrants = agentGrants;
   services.deviceActions = actions;
   services.deviceLiveView = liveView;
+  // The paired computers whose phones become devices (device-bridge-wiring.js).
+  connectDeviceBridges(services, { mount });
   mount(devicesRoutes(services));
   mount(sessionDevicesRoutes(services));
   mount(agentDevicesRoutes(services));
@@ -268,6 +271,8 @@ export function attachDeviceView(server, services, { admit, effective }) {
  * next start. Never throws.
  */
 export async function shutdownDevices(services) {
+  // The bridge links close first: nothing new reaches a phone while devices stop.
+  shutdownDeviceBridges(services);
   // Every takeover ends without a note and every view closes, before the devices stop.
   try {
     services.deviceLiveView?.close();

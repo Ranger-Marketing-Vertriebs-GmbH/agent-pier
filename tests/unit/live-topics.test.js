@@ -195,6 +195,14 @@ test("the operations and artifact topics name their routes at their former polls
     ["state", 5000, false],
   );
   assert.equal(topicInfo("devices.agent-grants:x"), null);
+  // The paired device bridges and the open pairing codes.
+  const bridges = topicInfo("devices.bridges");
+  assert.equal(bridges.path(), "/devices/bridges");
+  assert.deepEqual(
+    [bridges.mode, bridges.interval, bridges.sampled],
+    ["state", 5000, false],
+  );
+  assert.equal(topicInfo("devices.bridges:x"), null);
   const views = topicInfo("views");
   assert.equal(views.path(), "/views");
   assert.deepEqual([views.mode, views.interval], ["state", 30000]);

@@ -69,8 +69,11 @@ test("connecting sets the services, mounts the routes and starts nothing", async
   assert.equal(typeof services.sessionDeviceGrants.grantsOf, "function");
   assert.equal(typeof services.agentDeviceGrants.grantsOf, "function");
   assert.equal(typeof services.deviceActions.run, "function");
-  // The devices' routes and the sessions' and the agents' device routes.
-  assert.equal(mounted.length, 3);
+  assert.equal(typeof services.deviceBridges.view, "function");
+  assert.deepEqual(services.deviceBridges.view(), { bridges: [], codes: [] });
+  // The bridges' routes, the devices' routes and the sessions' and the agents'
+  // device routes.
+  assert.equal(mounted.length, 4);
   assert.equal(whenListening.length, 1);
   await listen();
   assert.deepEqual(services.devices.view().availability, {

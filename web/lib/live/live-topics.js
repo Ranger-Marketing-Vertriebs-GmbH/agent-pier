@@ -352,6 +352,14 @@ export const liveTopics = Object.freeze({
     path: () => "/devices/agent-grants",
     interval: 5000,
   }),
+  // The paired device bridges and the open pairing codes
+  // (server/features/device-bridges/live-topics.js), pushed on every claim, link,
+  // rename, unpair and code expiry.
+  "devices.bridges": Object.freeze({
+    mode: "state",
+    path: () => "/devices/bridges",
+    interval: 5000,
+  }),
   // The Android devices an agent may use
   // (server/features/devices/agent-device-access.js), pushed on every assignment and
   // every change of a device.
