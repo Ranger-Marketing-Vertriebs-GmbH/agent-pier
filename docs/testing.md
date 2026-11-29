@@ -184,7 +184,10 @@ below the SDK as `processIdentity` does for the native executables. `sdk.launche
 `sdk.calls()`, `sdk.emulators()` and `sdk.servers()` show what the code under test
 started, and `await sdk.cleanup()` in `t.after` returns every pid a fake recorded so the
 test can assert that none is alive. For the device tools the fake adb also answers
-`exec-out screencap -p`, `exec-out uiautomator dump /dev/tty`, `install`, `push`, `pull`
+`exec-out screencap -p`, `exec-out uiautomator dump /dev/tty`, AgentPier's overview
+helper once its file was pushed (`tests/fixtures/fake-overview-helper.mjs` prints the
+same screen in the helper's wire format, written independently of the server's
+parser; `behaviour({ overview: "no-window" })` makes it decline), `install`, `push`, `pull`
 and the shell commands AgentPier builds (`input`, `am`, `pm`, `cmd package`, `logcat`,
 `stat`, `pidof`, `wm size`) as the pinned emulator answered them
 (`tests/fixtures/fake-android-device.mjs`): what was typed, tapped, installed and
@@ -208,7 +211,10 @@ device, boots it cold, stops it, boots it from its snapshot, kills it, boots it 
 again, resets and removes it, and checks that `~/.android` is unchanged, that every
 listening socket of its processes is on loopback and none is port 5037, and that no
 process is left. The second runs every device action once through the device service:
-a screenshot, the UI overview, a tap by number, text with shell metacharacters typed
+a screenshot, the UI overview (read by the helper on the device: its list of a screen
+at rest must be exactly `uiautomator dump`'s, a page in Chrome must still be listed
+seven seconds later, a run from the snapshot must have the helper again, and both
+paths are timed), a tap by number, text with shell metacharacters typed
 into Chrome's address bar and read back, a text with umlauts, CJK and an emoji typed
 through the clipboard and read back (and ten more, after which the clipboard must hold
 what it held before), 3,000 characters of ASCII through the clipboard and 600 as keys

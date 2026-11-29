@@ -61,6 +61,13 @@ installed outside the data directory.
   `github.com` and `release-assets.githubusercontent.com` (GitHub redirects the download
   there): the page shows the failed update beside them, and **Try again …** fetches the
   rest.
+- **Upgrade note: the faster overview needs nothing from you.** Its helper is part of
+  AgentPier itself and is copied to a device at the first overview of each run
+  ([The overview of the screen](#the-overview-of-the-screen)). One thing differs for
+  a device created by an earlier version: Chrome on it starts with the switch that
+  keeps a web page in the overview only after Chrome's next start (stop Chrome in
+  the device's app list, or restart or reset the device); until then a page drops
+  out of the overview five seconds after its first one, as before.
 - **Uninstall …** deletes the components **and every device**, after a confirmation
   that names how many devices that is. It is refused while a device starts, runs,
   stops, or is being reset or deleted; while it runs, nothing can be started or
@@ -434,9 +441,12 @@ Limits of this version, each said to the session when it runs into one:
 - **Typing takes any text, up to 10,000 characters** ([Typing](#typing)): what is
   not plain ASCII, or longer than 200 characters, goes through the device's clipboard, and a field that blocks
   pasting stays empty without a word. The Enter key is `device_key`.
-- **The overview takes 2 to 3 seconds** and lists at most 150 elements or 16 KB. An
-  element's number is valid until the next overview; after a stop, a restart or a
-  reset of the device it is refused (`DEVICE_ELEMENT_STALE`).
+- **The overview takes about 0.3 seconds** and lists at most 150 elements or 16 KB
+  ([The overview of the screen](#the-overview-of-the-screen)). It shows the screen of
+  that moment: right after an action that loads something, `wait: "idle"` lets the
+  screen come to rest first. An element's number is valid until the next overview;
+  after a stop, a restart or a reset of the device it is refused
+  (`DEVICE_ELEMENT_STALE`).
 - **Sizes:** up to 200 MB to a device (an APK too), up to 50 MB from it, a
   screenshot of up to 4 MB, 64 KB of shell or log output (cut, with a note).
 - **Time:** a shell command ends after 30 seconds unless the session asks for more,
@@ -607,6 +617,98 @@ What pasting brings with it:
   characters of ASCII, 550 to 710 ms on a loaded host. Keys take 0.16 s for 30
   characters and 1.2 s for 200. Pasting needs
   [the scrcpy server](#the-scrcpy-server).
+
+## The overview of the screen
+
+`device_ui` (an agent's `ui`) lists what is on the screen as numbered lines an agent
+can read and tap by number: type, id, text, description, bounds and what an element
+can do. It reads Android's accessibility tree of the window in front, which is what
+`uiautomator dump` prints too.
+
+- **A small helper of AgentPier's reads it** (AGENTPIER-509): one Java class, 9 KB as
+  a dex file, part of AgentPier itself. At the first overview of each run of a device
+  AgentPier copies it to `/data/local/tmp/agentpier-overview.dex` (about 15 ms; a
+  reset removes it), and for every overview it starts it once with
+  `adb exec-out … app_process`, as the device's `shell` user. The helper connects to
+  the accessibility service the way `uiautomator` does, prints the tree and ends.
+  **Nothing of it runs between two overviews**, and nothing is installed.
+- **Why not `uiautomator dump`.** It took 1.9 to 2.2 s for every screen of the pinned
+  emulator, whatever was on it: 0.1 s to start, a fixed wait until no accessibility
+  event arrived for 1.0 s (at most 10 s, then it gives up without a list), a few
+  milliseconds to read the tree, and 0.8 s for its runtime to shut down. No option of
+  it changes that: `--compressed`, a file instead of the terminal and `--windows`
+  took the same 1.9 to 2.1 s. The image has no `cmd uiautomator`.
+  `dumpsys activity top` prints an app's views with bounds inside their parent,
+  without any text and without a web page (and took 5 to 10 s on the launcher and
+  in Settings);
+  `dumpsys window` and `dumpsys accessibility` answer in 20 ms and hold no elements
+  at all.
+- **Measured** on the pinned emulator (macOS on Apple silicon, five calls each,
+  median, through adb as AgentPier calls it):
+
+  | Screen                           | Elements | `uiautomator dump` | Helper, `wait: "none"` | Helper, default wait |
+  | -------------------------------- | -------- | ------------------ | ---------------------- | -------------------- |
+  | Launcher                         | 14       | 2.22 s             | 0.13 s                 | 0.28 s               |
+  | Settings                         | 28       | 2.00 s             | 0.12 s                 | 0.27 s               |
+  | Settings while the list is flung | 26 to 30 | 2.04 s             | 0.13 s                 | 0.39 s               |
+  | Chrome, a page with 113 elements | 113      | 2.09 s             | 0.18 s                 | 0.33 s               |
+  | Chrome while a page loads        | varies   | 1.94 s             | 0.12 s                 | 0.29 s               |
+  | Chrome, a page that never rests  | 12       | 1.95 s             | 0.12 s                 | 0.26 s               |
+
+  On the four screens at rest both paths listed exactly the same elements, line for
+  line. Through the device tools themselves (the
+  [contract](testing.md#android-devices) on Settings, five calls each) an overview
+  took 0.11 to 0.15 s without a wait and 0.28 to 0.33 s with the default wait,
+  against 1.93 to 2.00 s for `uiautomator dump`.
+
+- **`wait`** says how long the screen may take to come to rest before it is read:
+  - `short`, the default: until no accessibility event arrived for 150 ms, at most
+    500 ms. A list that scrolls reports itself every 100 ms, so this is a list at
+    rest.
+  - `idle`: a second without an event, at most 10 s. This is what `uiautomator dump`
+    always did; use it after an action that loads something (about 1.1 s on a
+    screen at rest).
+  - `none`: the screen as it is.
+
+  When the wait ended while the screen was still changing, the result says
+  `settled: false` and lists the screen as it was then.
+
+- **What differs from before, on purpose.** The overview is of the moment. Read
+  within a second of opening a page, it may list only Chrome's toolbar, because the
+  page's own tree is not there yet (with the default wait in 3 of 30 reads that
+  began 0.7 s after a navigation, and in most reads when a new page was opened every
+  second; never with `uiautomator`, which read a second later). For the same
+  reason a field can show as focused right after a tap and lose the focus a moment
+  later, when a page that finishes loading takes it back, which the slower read
+  never saw. A screen that never rests is now listed instead of refused after ten
+  seconds, and a screen reader you enabled on the device keeps running during an
+  overview, while `uiautomator` suspends it.
+  Everything else is the same list: the same elements, order, bounds, flags, limits
+  and numbering rules.
+- **`uiautomator dump` stays as the fallback**, for that one overview when the helper
+  ran and declined (no window in front yet, another tool holds the accessibility
+  connection) or answered something that is not its protocol, and for the rest of a
+  device's run when it did not start at all. The server log names the reason once
+  per device and run ("the fast UI overview did not answer on device … (reason);
+  uiautomator is used"); the list an agent gets is the same either way, only slower,
+  and `wait` then has no effect.
+- **A web page stays in the overview.** Chrome builds a page's accessibility tree when
+  such a reader connects, and Chrome 133 drops it five seconds later because no
+  accessibility service is enabled, without building it again for that page:
+  measured with `uiautomator dump`, the overviews of a page listed it for five
+  seconds (236 nodes) and then only Chrome's toolbar (30 nodes), for as long as the
+  page stayed open. A device's first boot now starts Chrome with
+  `--force-renderer-accessibility=basic` (in `/data/local/tmp/chrome-command-line`,
+  beside the switches that turn its first-run screens off), which keeps the tree at
+  the level every reader but a screen reader gets. For a device created earlier
+  AgentPier adds the switch with the helper; Chrome reads it at its next start.
+- **One reader at a time.** Android has one such accessibility connection
+  (`UiAutomation`). The helper holds it for the 20 to 60 ms it reads, plus the wait;
+  `uiautomator dump` held it for two seconds. While an instrumentation test or a
+  `uiautomator` of a session's own shell holds it, neither path can read
+  (`DEVICE_SCREEN_UNAVAILABLE`), as before. This is why the helper does not stay
+  connected: a prototype that did answered in 2 to 60 ms, and blocked every other
+  reader for as long as it lived.
 
 ## Devices for agents
 
@@ -805,11 +907,16 @@ it:
 - **One Android version and one device shape.** Android 16 at 720 × 1600; the larger
   1080 × 2400 was measured and dropped for slower screenshots and more image tokens
   per screenshot.
-- **No program of AgentPier's own on the device.** The video and typing beyond ASCII
-  use the scrcpy server, an unmodified third-party helper that runs only while it is
-  needed ([below](#the-scrcpy-server)); the overview of the screen is `uiautomator`
-  (2 to 3 seconds, AGENTPIER-509). No keyboard app and no accessibility service are
-  installed.
+- **Nothing is installed on the device.** The video and typing beyond ASCII use the
+  scrcpy server, an unmodified third-party helper that runs only while it is needed
+  ([below](#the-scrcpy-server)); the overview of the screen is read by a helper of
+  AgentPier's own that runs for one overview at a time
+  ([The overview of the screen](#the-overview-of-the-screen)). Both are files in
+  `/data/local/tmp` started as the `shell` user. No app, no keyboard app and no
+  accessibility service are installed.
+- **Only the window in front is listed,** as with `uiautomator dump`: not the status
+  bar, the navigation bar, the keyboard or a second window on screen. The helper
+  could list every window and wait for a named element; neither is built.
 - **Your own agents and sessions only.** Not the agents of restricted users
   (AGENTPIER-513), not pipeline and other headless sessions (AGENTPIER-516).
 - **Devices on this host only.** Devices on another host through a bridge client are
@@ -888,6 +995,11 @@ silicon) and Ubuntu 24.04 with KVM.
   each typing call with text beyond ASCII, one `adb shell` child of AgentPier runs
   scrcpy's server inside the device ([The scrcpy server](#the-scrcpy-server)). It
   opens no port on the host: AgentPier reaches it through its own adb server.
+- **The overview helper on a device.** For each overview one `adb exec-out` child of
+  AgentPier runs the helper inside the device for 0.1 to 0.6 s (up to 10 s with
+  `wait: "idle"`); its process there takes about 135 MB while it lives and is gone
+  afterwards. It opens no socket and no port
+  ([The overview of the screen](#the-overview-of-the-screen)).
 - **Processes.** One adb server for all devices
   (`adb -L tcp:localhost:47600 server nodaemon`, a child of AgentPier), and per running
   device the emulator (`qemu-system-…-headless`) with two helpers it starts itself:
@@ -912,8 +1024,9 @@ silicon) and Ubuntu 24.04 with KVM.
   the recommended range [5555,5586]". The ports are outside that range on purpose,
   so that an adb server of yours does not find AgentPier's devices.
 - **The system image** is Google's `google_apis` image for Android 16, a `userdebug`
-  build, with Chrome 133. Chrome's first-run screens are turned off at a device's
-  first start and again after a reset. AgentPier signs no Google account in on a
+  build, with Chrome 133. At a device's first start, and again after a reset,
+  Chrome's first-run screens are turned off and Chrome is told to keep a page's
+  accessibility tree ([The overview of the screen](#the-overview-of-the-screen)). AgentPier signs no Google account in on a
   device and installs no Play Store; what you sign in to yourself in a takeover stays
   on the device until it is reset.
 - **A device on disk** is 3.7 to 4.3 GB after its first start and stop; 2.6 GB of that
@@ -1061,6 +1174,21 @@ What this version does not do, and what was read or reasoned rather than tried:
   run in the workflow `.github/workflows/android-devices.yml`, not by hand. The
   agents' tool was run through the pinned OpenClaw and Hermes on macOS only, on
   devices that are not Google's emulator ([testing](testing.md#android-devices)).
+- **The overview helper** ran on the emulator on macOS (Apple silicon) only. On Linux
+  x64 it runs in the workflow's contract, which was not run for this change; the job
+  that rebuilds the helper there and compares it with the committed file was never
+  run either, and whether another patch release of JDK 21 builds the same bytes is
+  not known (the job then says so, and the fix is a rebuild). Android versions
+  other than the pinned Android 16 were not tried: the helper reaches two hidden
+  constructors by reflection, and a device where that fails is read with
+  `uiautomator`.
+- **Not tried with the overview:** an enabled screen reader (that it keeps running
+  is read from Android's source), apps that embed a WebView (only Chrome was
+  measured for the five-second loss), Chromium-based browsers a session installs
+  itself (they do not read Chrome's command-line file), a rotated screen, and a
+  window that forbids screen capture. What the helper's connection changes for an
+  app is what `uiautomator`'s did: while it reads, the system reports accessibility
+  as enabled, which an app can see.
 - **`netsimd` on Linux** keeps `netsim.ini` in `$XDG_RUNTIME_DIR` (`/run/user/<uid>`);
   only `TMPDIR` is redirected into the data folder. Setting `XDG_RUNTIME_DIR` for the
   emulator was not tried.

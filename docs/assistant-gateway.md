@@ -6020,7 +6020,8 @@ is deleted. The owner's Telegram chat gets a text message with the link, except 
 `request_takeover`, `install`, `push`, `pull`, `app_launch`, `app_stop`, `apps`,
 `open_url`, `logs`, `shell`) and the
 arguments of the session tools of the same names
-([MCP](mcp.md#android-devices-from-sessions)): `device-tool-schemas.js` holds the
+([MCP](mcp.md#android-devices-from-sessions); `ui` takes `wait` since
+AGENTPIER-509, [the overview](devices.md#the-overview-of-the-screen)): `device-tool-schemas.js` holds the
 fields once, the plugin's flat JSON schema (`team-plugin/device-tool.js`) is checked
 against it, and `agent-devices.js` validates each call with the strict schema of its
 action before it runs the shared device action (`devices/device-actions.js`). One
