@@ -344,6 +344,14 @@ export const liveTopics = Object.freeze({
     path: session("devices"),
     interval: 5000,
   }),
+  // Every agent's device grant for the Devices page
+  // (server/features/devices/agent-device-access.js), pushed on every grant change
+  // and every change of the agents.
+  "devices.agent-grants": Object.freeze({
+    mode: "state",
+    path: () => "/devices/agent-grants",
+    interval: 5000,
+  }),
   // The Android devices an agent may use
   // (server/features/devices/agent-device-access.js), pushed on every assignment and
   // every change of a device.

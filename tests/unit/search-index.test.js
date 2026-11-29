@@ -975,6 +975,8 @@ test("Devices is found by its name, its former name and the words people type", 
   for (const [id, de, en] of [
     ["installation", "Installation", "Installation"],
     ["list", "Geräte", "Devices"],
+    ["agents", "Agenten dürfen Geräte anlegen", "Agents may create devices"],
+    ["access", "Zugriff", "Access"],
     ["limits", "Limits", "Limits"],
   ]) {
     const group = index.find((entry) => entry.id === `page:devices-${id}`);
@@ -984,6 +986,24 @@ test("Devices is found by its name, its former name and the words people type", 
     assert.equal(pathOf(group), "/devices");
   }
   assert.equal(pathOf(first("Devices limits")), "/devices");
+  // The agents' access on the page, in both languages and by the usual words.
+  for (const [query, id] of [
+    ["Agents may create devices", "page:devices-agents"],
+    ["Agenten dürfen Geräte anlegen", "page:devices-agents"],
+    ["Devices access", "page:devices-access"],
+    ["Geräte Zugriff", "page:devices-access"],
+    ["assign device to agent", "page:devices-agents"],
+    ["Gerät Agent zuweisen", "page:devices-agents"],
+  ]) {
+    const hit = first(query);
+    assert.ok(
+      ["page:devices-agents", "page:devices-access"].includes(hit?.id),
+      `${query}: ${hit?.id}`,
+    );
+    if (!query.includes("zuweisen") && !query.includes("assign"))
+      assert.equal(hit.id, id, query);
+    assert.equal(pathOf(hit), "/devices", query);
+  }
 });
 
 test("each device's live view is found by the device's name, in both languages", () => {

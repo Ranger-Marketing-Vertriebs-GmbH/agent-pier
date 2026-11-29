@@ -13,11 +13,14 @@ import useTabDraft from "../../lib/settings/useTabDraft.js";
 import useUnsavedChangesGuard from "../../lib/settings/useUnsavedChangesGuard.js";
 import { screenOf } from "../../app/route-screens.js";
 import DevicesFrame from "./DevicesFrame.jsx";
+import { AgentCreators } from "./DeviceAgentGrants.jsx";
 import DeviceCreateDialog from "./DeviceCreateDialog.jsx";
 import DeviceInstallCard from "./DeviceInstallCard.jsx";
 import DeviceRows from "./DeviceRows.jsx";
 import { deviceCreateAction } from "./device-actions.js";
+import { grantsDraft, grantsStep } from "./agent-grants.js";
 import { createBlocked, readLimits } from "./device-view.js";
+import useAgentGrants from "./useAgentGrants.js";
 import useDevices from "./useDevices.js";
 import "./devices.css";
 
@@ -27,21 +30,39 @@ const stays = (request) => {
   return next?.view === "devices" && !next.deviceId;
 };
 const limitKeys = ["maxDevices", "maxRunning"];
+// The bar names what it saves: the limits, the agents' access, or both.
+const saveLabel = (changed) =>
+  changed.every((key) => limitKeys.includes(key))
+    ? copy.limits.save
+    : changed.every((key) => key === "agentGrants")
+      ? copy.grants.save
+      : undefined;
 
 /**
  * Devices (menu › Devices, /devices), owner only: everything about Android devices.
  * Without the emulator components it shows their installation; with them the devices
- * with their lifecycle, the two limits, and the components' state with their update
- * and removal. State follows the live topics (useDevices.js); only the limits are a
- * draft with a save bar, everything else acts at once behind its confirmation.
+ * with their lifecycle and each one's Access block, "Agents may create devices", the
+ * two limits, and the components' state with their update and removal. State follows
+ * the live topics (useDevices.js, useAgentGrants.js); the limits and the agents'
+ * access are a draft with a save bar, everything else acts at once behind its
+ * confirmation.
  */
 export default function DevicesPage({ frame }) {
   const devices = useDevices();
   const { view, status } = devices;
   const [creating, setCreating] = useState(false);
+  // Components are there (also outdated ones, or while they are removed).
+  const installed = !!status?.installed;
+  const listed = !!view && (installed || !status);
+  const grants = useAgentGrants(listed && view.availability.available);
+  const { overview } = grants;
   const draft = useTabDraft({
     server: view
-      ? { maxDevices: view.settings.maxDevices, maxRunning: view.settings.maxRunning }
+      ? {
+          maxDevices: view.settings.maxDevices,
+          maxRunning: view.settings.maxRunning,
+          ...(overview && { agentGrants: grantsDraft(overview) }),
+        }
       : undefined,
   });
   const steps = [
@@ -57,6 +78,7 @@ export default function DevicesPage({ frame }) {
         return devices.saveLimits(limits);
       },
     },
+    grantsStep({ save: grants.save, devices: () => view?.devices ?? [] }),
   ];
   const save = () => draft.save(steps);
   const sheet = useUnsavedChangesGuard({ draft, tab: copy.area, save, stays });
@@ -64,8 +86,12 @@ export default function DevicesPage({ frame }) {
   // ⌘K "New device" opens the dialog once the page knows that a device can be made.
   usePageAction(deviceCreateAction, () => setCreating(true), !!view && !blocked);
   const bytes = (value) => formatBytes(value, locale);
-  // Components are there (also outdated ones, or while they are removed).
-  const installed = !!status?.installed;
+  const access = {
+    agents: overview?.agents ?? [],
+    draft: overview ? draft.values.agentGrants : null,
+    onChange: (next) => draft.set("agentGrants", next),
+    disabled: draft.saving,
+  };
   const installation = status && (
     <DeviceInstallCard status={status} view={view} devices={devices} bytes={bytes} />
   );
@@ -77,7 +103,7 @@ export default function DevicesPage({ frame }) {
           draft={draft}
           onSave={save}
           onOverwrite={() => draft.overwrite(steps)}
-          saveLabel={copy.limits.save}
+          saveLabel={saveLabel(draft.changedKeys)}
         />
       }
     >
@@ -86,7 +112,15 @@ export default function DevicesPage({ frame }) {
         {devices.loading && !status && !view && <p role="status">{copy.loading}</p>}
         <ErrorMessage error={!status || !view ? devices.error : ""} />
         {!installed && installation}
-        {view && (installed || !status) && (
+        {listed && view.availability.available && (
+          <AgentCreators
+            grants={grants}
+            draft={access.draft}
+            onChange={access.onChange}
+            disabled={access.disabled}
+          />
+        )}
+        {listed && (
           <DeviceRows
             view={view}
             status={status}
@@ -95,9 +129,10 @@ export default function DevicesPage({ frame }) {
             blocked={blocked}
             onCreate={() => setCreating(true)}
             navigate={frame.go}
+            access={access}
           />
         )}
-        {view && (installed || !status) && (
+        {listed && (
           <section aria-labelledby="devices-limits">
             <GroupLabel id="devices-limits">{copy.limits.group}</GroupLabel>
             <ListCard labelledBy="devices-limits">

@@ -8,6 +8,7 @@ import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
 import { locale } from "../../lib/i18n/index.js";
 import RouteLink from "../assistants/RouteLink.jsx";
+import { DeviceAgentAccess } from "./DeviceAgentGrants.jsx";
 import { deviceRowView } from "./device-view.js";
 import DeviceTakeoverRequests from "./view/DeviceTakeoverRequests.jsx";
 import { deviceViewRoute } from "./routes.js";
@@ -23,8 +24,9 @@ const styles = { start: "secondary", stop: "secondary" };
 
 // One device: name, state and details, what its image or failure means, who asks
 // the owner to take it over, and its actions as buttons below (**Open** leads to its
-// live view), which wrap on a phone and keep their 44px targets.
-function DeviceRow({ device, view, status, devices, bytes, ask, navigate }) {
+// live view), which wrap on a phone and keep their 44px targets; below them its
+// Access block (`access`: the agents and the page's draft of their grants).
+function DeviceRow({ device, view, status, devices, bytes, ask, navigate, access }) {
   const [error, setError] = useState("");
   const shown = deviceRowView(device, {
     availability: view.availability,
@@ -99,6 +101,15 @@ function DeviceRow({ device, view, status, devices, bytes, ask, navigate }) {
           ))}
       </div>
       <ErrorMessage error={error} />
+      {access && (
+        <DeviceAgentAccess
+          device={device}
+          agents={access.agents}
+          draft={access.draft}
+          onChange={access.onChange}
+          disabled={access.disabled}
+        />
+      )}
     </div>
   );
 }
@@ -116,6 +127,7 @@ export default function DeviceRows({
   blocked,
   onCreate,
   navigate,
+  access,
 }) {
   const [asking, setAsking] = useState(null);
   const { list: text } = copy;
@@ -148,6 +160,7 @@ export default function DeviceRows({
                 bytes={bytes}
                 ask={setAsking}
                 navigate={navigate}
+                access={access}
               />
             ))}
           </ListCard>

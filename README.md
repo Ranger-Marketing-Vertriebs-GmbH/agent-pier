@@ -101,8 +101,8 @@ and agents that work as a team.
   macOS on Apple silicon and Linux x64 with KVM), installed with one click and created,
   started, reset and deleted under **Devices** in the menu, within
   limits you set. Coding sessions you assign a device to (in **New session** or under
-  **Android devices** in the session) and agents you assign one to (in the agent's
-  settings under **Access › Android devices**) look at it, operate it, install and
+  **Android devices** in the session) and agents you assign one to (on the
+  **Devices** page or in the agent's settings under **Access › Android devices**) look at it, operate it, install and
   start apps, open URLs and read logs through their AgentPier tools; a lead agent can
   pass a device on to a team member for a task. You watch a device live, one click
   from the agent's chat or the session, and take it over to tap, swipe and type

@@ -11,3 +11,12 @@
   margin: var(--space-3) 0;
   padding: 0 var(--space-1);
 }
+/* The Access block of a device on the Devices page (DeviceAgentGrants.jsx): inside
+   the device's row, in line with its actions. */
+.device-agent-access {
+  min-width: 0;
+  padding: 0 14px var(--space-3);
+}
+.device-agent-access > .group-label:first-child {
+  margin-top: 0;
+}
