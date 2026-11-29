@@ -37,7 +37,7 @@ import {
  * deliver the dummy byte and the device's name before the session counts as up.
  *
  * Ending, whoever begins it (close(), a socket that closes or fails, bytes that are
- * not the protocol, the child's exit): both sockets are destroyed, which ends the
+ * not the protocol, session packets without end, the child's exit): both sockets are destroyed, which ends the
  * server on the device (closing the control socket does), the child is killed as a
  * backstop if it still runs after `killMs`, every waiting clipboard call is
  * rejected, and `onEnd(reason)` is told once.
@@ -48,6 +48,14 @@ import {
  * (`signal` aborted).
  */
 const outputBytes = 4096;
+/**
+ * How many session packets a video may send within SESSION_WINDOW_MS. The encoder
+ * sends one when it starts, when it is restarted (at most once a second,
+ * device-video-stream.js) and when the screen changes its size; a stream that
+ * sends more is not the protocol, and the session ends ("protocol").
+ */
+export const MAX_SESSIONS = 40;
+export const SESSION_WINDOW_MS = 10000;
 const failed = (detail, extra = {}) =>
   deviceError("DEVICE_HELPER_FAILED", { ...(detail && { detail }), ...extra });
 // What app_process prints when the file it should run is not there.
@@ -68,6 +76,8 @@ export class ScrcpySession {
     this.sequence = 0n;
     // Sequence -> a clipboard call that waits for its acknowledgement.
     this.waiting = new Map();
+    // When the last session packets came, at most MAX_SESSIONS of them.
+    this.sized = [];
     this.exited = new Promise((resolve) => {
       child.once("close", resolve);
       child.once("error", resolve);
@@ -107,9 +117,12 @@ export class ScrcpySession {
     socket.resume();
   }
   onVideoEvent(event) {
-    if (event.type === "session")
+    if (event.type === "session") {
+      const now = Date.now();
+      this.sized = this.sized.filter((at) => now - at < SESSION_WINDOW_MS);
+      if (this.sized.push(now) > MAX_SESSIONS) return this.end("protocol");
       this.screen = { width: event.width, height: event.height };
-    else if (event.type === "config") this.config = event.data;
+    } else if (event.type === "config") this.config = event.data;
     else if (event.type === "codec") return;
     try {
       this.onVideo?.(event);

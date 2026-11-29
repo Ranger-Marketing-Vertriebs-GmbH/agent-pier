@@ -693,3 +693,38 @@ test("a touch that is refused as malformed lifts the finger that was down", asyn
   await a.view.input({ type: "touch", action: "move", x: 11, y: 20 });
   assert.equal(video.touches.length, 4);
 });
+
+test("a screen that changes its size over and over reaches the views a few times a second", async (t) => {
+  const { scrcpy, clock, join, live } = await setup(t);
+  const a = join("h1");
+  const b = join("h2");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  await clock.advance(1000);
+  const states = () => [a.seen.states.length, b.seen.states.length];
+  const before = states();
+  // Twenty turns of the screen in one moment.
+  const turned = { type: "session", width: 1600, height: 720 };
+  for (let n = 0; n < 10; n++) scrcpy.emit(turned, size);
+  // The first is told at once, the rest as one, a moment later.
+  assert.deepEqual(states(), [before[0] + 1, before[1] + 1]);
+  assert.deepEqual(a.seen.states.at(-1).screen, { width: 1600, height: 720 });
+  assert.equal(live.sizeMs, 250);
+  await clock.advance(249);
+  assert.deepEqual(states(), [before[0] + 1, before[1] + 1]);
+  await clock.advance(1);
+  assert.deepEqual(states(), [before[0] + 2, before[1] + 2]);
+  assert.deepEqual(a.seen.states.at(-1).screen, { width: 720, height: 1600 });
+  // The owner's input is checked against the newest size at once, also while the
+  // views have not heard of it yet.
+  a.view.take();
+  scrcpy.emit(turned);
+  assert.deepEqual(a.seen.states.at(-1).screen, { width: 720, height: 1600 });
+  await a.view.input({ type: "touch", action: "down", x: 1000, y: 5 });
+  assert.deepEqual(scrcpy.session.touches, ["down 1000 5"]);
+  await assert.rejects(a.view.input({ type: "touch", action: "move", x: 5, y: 1000 }), {
+    code: "DEVICE_INPUT_INVALID",
+  });
+  await clock.advance(250);
+  assert.deepEqual(a.seen.states.at(-1).screen, { width: 1600, height: 720 });
+});

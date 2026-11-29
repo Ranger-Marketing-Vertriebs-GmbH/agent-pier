@@ -104,7 +104,8 @@ export class DeviceLiveView {
    *   least time between two key frames the views ask for, which grows to
    *   `keyMaxMs` for a view that keeps asking; `videoStallMs`: how long a view may
    *   go without a key frame it can take before it is shown pictures
-   *   (device-video-stream.js).
+   *   (device-video-stream.js); `sizeMs`: the least time between two states that
+   *   tell the views a new size of the video.
    */
   constructor({
     devices,
@@ -124,11 +125,12 @@ export class DeviceLiveView {
     keyFrameMs = 1000,
     keyMaxMs = 16 * keyFrameMs,
     videoStallMs = 10000,
+    sizeMs = 250,
     ...lease
   }) {
     Object.assign(this, { devices, onHandBack, now, timers });
     Object.assign(this, { scrcpy, typing, videoRetryMs, keyFrameMs });
-    Object.assign(this, { keyMaxMs, videoStallMs });
+    Object.assign(this, { keyMaxMs, videoStallMs, sizeMs });
     Object.assign(this, { frameMs, idleFrameMs, idleAfter, retryMs, patienceMs });
     Object.assign(this, { captureTimeoutMs, frameBytes });
     Object.assign(this, { leaseMs, warnMs, graceMs, renewMs, maxInputs }, lease);
@@ -311,6 +313,9 @@ class DeviceStream {
     // Since when a frame has waited for an empty queue.
     this.busySince = null;
     this.sent = null;
+    // When the views last heard of a new size of the video, and the next telling.
+    this.lastSized = -Infinity;
+    this.sizeTimer = null;
     this.takeover = new DeviceTakeover(this);
     this.video = new DeviceVideo(this);
   }
@@ -427,12 +432,28 @@ class DeviceStream {
     if (this.active()) this.wake();
     else this.pause();
   }
-  /** The video names the screen's size. */
+  /**
+   * The video names the screen's size. It counts at once (the owner's input is
+   * checked against it); the views are told at once too, and then at most every
+   * `sizeMs`, however often the size changes.
+   */
   sized(screen) {
     if (this.screen?.width === screen.width && this.screen?.height === screen.height)
       return;
     this.screen = screen;
-    this.set();
+    if (this.sizeTimer) return;
+    const { timers, now, sizeMs } = this.live;
+    const wait = this.lastSized + sizeMs - now();
+    if (wait <= 0) {
+      this.lastSized = now();
+      return this.set();
+    }
+    this.sizeTimer = timers.setTimeout(() => {
+      this.sizeTimer = null;
+      this.lastSized = now();
+      if (!this.stopped) this.set();
+    }, wait);
+    this.sizeTimer?.unref?.();
   }
   // Pictures are read while a visible view is shown pictures.
   active() {
@@ -541,6 +562,8 @@ class DeviceStream {
     this.stopped = true;
     this.video.stop();
     this.pause();
+    this.live.timers.clearTimeout(this.sizeTimer);
+    this.sizeTimer = null;
     this.image = this.frame = null;
   }
 }
