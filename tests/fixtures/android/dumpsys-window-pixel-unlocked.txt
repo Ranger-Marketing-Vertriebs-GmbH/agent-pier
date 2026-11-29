@@ -1,0 +1,10 @@
+WINDOW MANAGER POLICY STATE (dumpsys window policy)
+    mKeyguardOccluded=false mKeyguardOccludedChanged=false mPendingKeyguardOccluded=false
+    KeyguardServiceDelegate
+      showing=false
+      occluded=false
+      deviceHasKeyguard=true
+      KeyguardStateMonitor
+        mIsShowing=false
+    mShowingDream=false mDreamingLockscreen=false
+    isKeyguardShowing=false

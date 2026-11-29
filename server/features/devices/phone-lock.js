@@ -6,15 +6,15 @@ import { refusal } from "./device-registry.js";
  * print while the keyguard shows: `mShowingLockscreen=true` and
  * `isStatusBarKeyguard=true` (older), `mDreamingLockscreen=true` (a screen saver
  * over the lock screen), `KeyguardServiceDelegate … showing=true` and
- * `KeyguardStateMonitor … mIsShowing=true`, and `KeyguardController …
- * mKeyguardShowing=true` (newer layouts). The fixtures in tests/fixtures/android/
+ * `KeyguardStateMonitor … mIsShowing=true`, `isKeyguardShowing=true` (Android 16
+ * on a Pixel prints these) and `KeyguardController … mKeyguardShowing=true`. The fixtures in tests/fixtures/android/
  * stand for them until the owner's own phone gives real ones.
  *
  * A tap, a swipe or a text on a locked phone would land on the lock screen, so the
  * tools refuse them with DEVICE_LOCKED and tap nothing; a key stays allowed, so an
  * agent can wake the screen, and a swipe opens a lock screen that needs no more
- * (`secure=false`). An app shown over the lock screen (`occluded=true`: the
- * camera, an alarm, a call) counts as unlocked. The owner's own input in a takeover is never refused.
+ * (`secure=false`). An app shown over the lock screen (`occluded=true`,
+ * `mKeyguardOccluded=true`: the camera, an alarm, a call) counts as unlocked. The owner's own input in a takeover is never refused.
  * An answer is kept for `ttlMs` (1 s) per device, and the owner's input since then
  * makes it stale (the owner may have unlocked the phone).
  */
@@ -22,6 +22,7 @@ const MARKERS = [
   /\bmShowingLockscreen=true\b/,
   /\bisStatusBarKeyguard=true\b/,
   /\bmDreamingLockscreen=true\b/,
+  /\bisKeyguardShowing=true\b/,
   /KeyguardServiceDelegate[^\n]*\n(?:[ \t]+[^\n]*\n){0,3}?[ \t]+showing=true\b/,
   /KeyguardStateMonitor[^\n]*\n(?:[ \t]+[^\n]*\n){0,3}?[ \t]+mIsShowing=true\b/,
   /KeyguardController[^\n]*\n(?:[ \t]+[^\n]*\n){0,5}?[ \t]+mKeyguardShowing=true\b/,
@@ -29,7 +30,12 @@ const MARKERS = [
 
 // An app shown over the lock screen (the camera, an alarm, a call, an app that
 // shows when locked) takes input as on an unlocked phone.
-const OCCLUDED = [/\boccluded=true\b/, /\bmOccluded=true\b/, /\bOccluded=true\b/];
+const OCCLUDED = [
+  /\boccluded=true\b/,
+  /\bmOccluded=true\b/,
+  /\bOccluded=true\b/,
+  /\bmKeyguardOccluded=true\b/,
+];
 // A lock screen that a swipe opens (no PIN, pattern or password).
 const SECURE = [/\bsecure=true\b/, /\bmIsSecure=true\b/];
 const INSECURE = [/\bsecure=false\b/, /\bmIsSecure=false\b/];
