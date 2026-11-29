@@ -67,3 +67,35 @@ test("at most two uploads at once, never more bytes than the cache holds, and ol
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(third.exits, [{ code: 0 }]);
 });
+
+// Node 26 destroys a stream that a `for await` read to its end; a channel's
+// stream that is destroyed closes its channel without a code, ahead of the
+// upload's answer. That failed every first push and install on a bridge with
+// Node 26 (DEVICE_BRIDGE_CHANNEL_CLOSED) while the blob itself was kept.
+test("writing a blob reads the channel's stream without destroying it", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-blob-read-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cache = new BlobCache({ dir: path.join(dir, "blobs") });
+  const { Duplex } = await import("node:stream");
+  let destroyed = false;
+  const stream = new Duplex({
+    allowHalfOpen: true,
+    readableHighWaterMark: 0,
+    read() {},
+    write(_chunk, _encoding, callback) {
+      callback();
+    },
+    destroy(error, callback) {
+      destroyed = true;
+      callback(error);
+    },
+  });
+  const bytes = Buffer.from("thirty-five bytes of a small note.\n");
+  setImmediate(() => {
+    stream.push(bytes);
+    stream.push(null);
+  });
+  await cache.write(sha(bytes), bytes.length, stream);
+  assert.equal(destroyed, false);
+  assert.equal(cache.has(sha(bytes)), true);
+});
