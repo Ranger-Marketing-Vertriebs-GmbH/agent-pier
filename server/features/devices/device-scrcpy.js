@@ -1,5 +1,5 @@
 import { deviceError } from "./device-source.js";
-import { startScrcpy } from "./scrcpy-session.js";
+import { pushServer, startScrcpy } from "./scrcpy-session.js";
 
 /*
  * The scrcpy sessions of the devices (scrcpy-session.js), for the two things that
@@ -11,11 +11,15 @@ import { startScrcpy } from "./scrcpy-session.js";
  *   socket, the running video session's when there is one, else a control-only
  *   server that lives for that call.
  *
- * The server file is pushed to a device once per run of it (a reset wipes the
- * device, and a stop is a new run for this purpose); a start that finds no file
- * there pushes it and tries once more. With the push, Android's note about a pasted
- * clipboard is turned off, for a device that was created before its first boot did
- * that (emulator-source.js).
+ * The server file is pushed to a device once per run of it and per installed
+ * version (a reset wipes the device, a stop is a new run for this purpose, and an
+ * update of the component under a running device brings another file); a start
+ * that finds no file there pushes it and tries once more. Whoever needs the file
+ * first pushes it, beside the device's queue and bound to no caller; everybody
+ * else waits for that one push (a typing call and a video that start together on a
+ * fresh device). With the push, Android's note about a pasted clipboard is turned
+ * off, for a device that was created before its first boot did that
+ * (emulator-source.js).
  *
  * Every session ends when its device no longer runs or is being reset or deleted
  * (the service's change is heard here, beside the session's own end when the
@@ -37,11 +41,17 @@ const quietPaste = "settings put secure clipboard_show_access_notifications 0";
 export class DeviceScrcpy {
   /**
    * `devices` is the DeviceService; `sdk` its AndroidSdk (`scrcpyServer()`); `start`
-   * is startScrcpy and `options` what it takes besides (`timeoutMs`, `retryMs`,
-   * `killMs`), replaced in tests.
+   * is startScrcpy, `push` pushServer and `options` what a start takes besides
+   * (`timeoutMs`, `retryMs`, `killMs`), replaced in tests.
    */
-  constructor({ devices, sdk = devices.sdk, start = startScrcpy, options = {} }) {
-    Object.assign(this, { devices, sdk, start, options });
+  constructor({
+    devices,
+    sdk = devices.sdk,
+    start = startScrcpy,
+    push = pushServer,
+    options = {},
+  }) {
+    Object.assign(this, { devices, sdk, start, push, options });
     // Device id -> `{ session, wanted, borrowed, stop }` of its video session.
     this.videos = new Map();
     // Device id -> how often its video was closed (see above).
@@ -52,8 +62,9 @@ export class DeviceScrcpy {
     // still runs, up or not: close() ends and awaits them all.
     this.starts = new Set();
     this.children = new Set();
-    // The devices whose current run has the server file.
-    this.pushed = new Set();
+    // Device id -> `{ key, done }`: the push of the server file to its current
+    // run, under way or through; `key` names the file that was pushed.
+    this.pushes = new Map();
     this.closed = false;
     this.unwatch = devices.onChanged(() => this.#follow());
     this.unremoved = devices.onRemoved((id) => this.#drop(id));
@@ -71,7 +82,7 @@ export class DeviceScrcpy {
     return status?.state === "running" && !status.operation;
   }
   #drop(id) {
-    this.pushed.delete(id);
+    this.pushes.delete(id);
     for (const starting of this.starts) if (starting.id === id) starting.stop.abort();
     this.videos.get(id)?.session?.end("device");
     for (const session of this.sessions)
@@ -79,7 +90,7 @@ export class DeviceScrcpy {
   }
   // The devices changed: what no longer runs has no session and no file.
   #follow() {
-    const ids = [...this.pushed, ...this.videos.keys()];
+    const ids = [...this.pushes.keys(), ...this.videos.keys()];
     for (const starting of this.starts) ids.push(starting.id);
     for (const id of new Set(ids)) if (!this.#runs(id)) this.#drop(id);
     for (const session of this.sessions)
@@ -113,20 +124,47 @@ export class DeviceScrcpy {
       this.starts.delete(starting);
     }
   }
+  // The server file is on device `id`: pushed now, by whoever asked first, or
+  // before. A caller that gives up (`signal`) ends its own wait only.
+  async #pushed(id, server, signal) {
+    const key = `${server.version}\0${server.file}`;
+    let push = this.pushes.get(id);
+    if (push?.key !== key) {
+      // Beside the queue and without a caller's signal: it is everybody's.
+      const transport = this.devices.transport(id);
+      if (!transport) throw deviceError("DEVICE_HELPER_FAILED");
+      const done = (async () => {
+        await transport.exec(["shell", quietPaste], { timeoutMs: 5000 }).catch(() => {});
+        await this.push(transport, server.file, { timeoutMs: this.options.timeoutMs });
+      })();
+      push = { key, done };
+      this.pushes.set(id, push);
+      // A push that failed is the next caller's to try again.
+      done.catch(() => this.pushes.get(id) === push && this.pushes.delete(id));
+    }
+    if (!signal) return push.done;
+    let abort;
+    const given = new Promise((_, reject) => {
+      abort = () => reject(deviceError("DEVICE_ADB_CANCELLED"));
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      return await Promise.race([push.done, given]);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
   async #begin(id, transport, options) {
     const server = this.server();
     const begin = async () => {
-      const pushed = this.pushed.has(id);
-      if (!pushed)
-        await transport
-          .exec(["shell", quietPaste], { timeoutMs: 5000, signal: options.signal })
-          .catch(() => {});
+      await this.#pushed(id, server, options.signal);
       const session = await this.start({
         transport,
         file: server.file,
-        pushed,
         ...this.options,
         ...options,
+        pushed: true,
         // Known from its first moment, so that close() can end and await it.
         onSession: (made) => this.#track(made, id),
       });
@@ -138,7 +176,7 @@ export class DeviceScrcpy {
       session = await begin();
     } catch (error) {
       // The file was believed to be there and is not: pushed, and once more.
-      if (!error?.missing || !this.pushed.delete(id)) throw error;
+      if (!error?.missing || !this.pushes.delete(id)) throw error;
       session = await begin();
     }
     // Stopped, reset or closed while it started.
@@ -146,7 +184,6 @@ export class DeviceScrcpy {
       session.end("device");
       throw deviceError("DEVICE_HELPER_FAILED");
     }
-    this.pushed.add(id);
     this.sessions.add(session);
     session.over.then(() => this.sessions.delete(session));
     return session;
@@ -265,7 +302,7 @@ export class DeviceScrcpy {
     for (const entry of this.videos.values()) entry.left();
     this.videos.clear();
     this.turns.clear();
-    this.pushed.clear();
+    this.pushes.clear();
     await Promise.all(children.map((session) => session.exited));
   }
 }

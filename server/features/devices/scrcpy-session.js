@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { brief } from "./device-input.js";
 import { deviceError } from "./device-source.js";
@@ -31,7 +32,7 @@ import {
  *                         AgentPier's own adb server: no forward, no further port
  *
  * Starting: the server file is pushed to the device unless the caller knows it is
- * there (`pushed`; about 20 ms), the server starts as a child (`adb shell …`), and
+ * there (`pushed`; about 20 ms; `pushServer`), the server starts as a child (`adb shell …`), and
  * its socket is dialled every `retryMs` until it listens (adb answers `closed`
  * before; measured about 115 ms on the pinned emulator). The first socket must
  * deliver the dummy byte and the device's name before the session counts as up.
@@ -235,6 +236,26 @@ export class ScrcpySession {
 }
 
 /**
+ * Copies the server `file` to the device behind `transport`: under a name of its
+ * own first, then renamed into place, so a server that is started meanwhile reads
+ * either the earlier file or the whole new one. Rejects with DEVICE_HELPER_FAILED
+ * (`detail` holds a little of what adb said) or what `exec` rejects with.
+ */
+export async function pushServer(transport, file, { timeoutMs = 5000, signal } = {}) {
+  const end = Date.now() + timeoutMs;
+  const exec = (args) =>
+    transport.exec(args, { timeoutMs: Math.max(1, end - Date.now()), signal });
+  const staged = `${SCRCPY_REMOTE}.${randomBytes(4).toString("hex")}.tmp`;
+  let answer = await exec(["push", file, staged]);
+  if (answer.code === 0)
+    answer = await exec(["shell", `mv -f ${staged} ${SCRCPY_REMOTE}`]);
+  if (answer.code === 0) return;
+  // What is left of it is nobody's.
+  await exec(["shell", `rm -f ${staged}`]).catch(() => {});
+  throw failed(brief(answer.stderr || answer.stdout, 200));
+}
+
+/**
  * Starts a server on the device behind `transport` and resolves its ScrcpySession
  * once it is up.
  *
@@ -270,13 +291,7 @@ export async function startScrcpy({
   cancelled();
   const end = Date.now() + timeoutMs;
   const left = () => Math.max(1, end - Date.now());
-  if (!pushed) {
-    const answer = await transport.exec(["push", file, SCRCPY_REMOTE], {
-      timeoutMs: left(),
-      signal,
-    });
-    if (answer.code !== 0) throw failed(brief(answer.stderr || answer.stdout, 200));
-  }
+  if (!pushed) await pushServer(transport, file, { timeoutMs: left(), signal });
   cancelled();
   const child = await transport.spawnOn(["shell", serverCommand({ scid, video })]);
   let up = false;

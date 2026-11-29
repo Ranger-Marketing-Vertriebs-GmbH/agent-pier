@@ -309,6 +309,65 @@ test("the file is pushed once per run of a device, and again after a reset wiped
   assert.equal(f.phone().read().typed, "üßé");
 });
 
+test("a typing call and a video start at once push the file once, under another name first", async (t) => {
+  const f = await fixture(t);
+  // Both find a device whose run has no file yet.
+  const [video] = await Promise.all([
+    f.scrcpy.openVideo(f.device.id),
+    f.type("ä"),
+    f.typing.type(f.device.id, "ö", { caller: owner }),
+  ]);
+  assert.equal(video.ended, false);
+  assert.equal(f.phone().read().typed, "äö");
+  assert.equal(f.pushes(), 1);
+  // Nobody starts a file that is half written: it arrives under a name of its
+  // own and is renamed on the device.
+  const calls = f.fake.calls().map((call) => call.argv.slice(2));
+  const remote = "/data/local/tmp/agentpier-scrcpy-server.jar";
+  const [, , pushedTo] = calls.find((argv) => argv[0] === "push");
+  assert.match(
+    pushedTo,
+    /^\/data\/local\/tmp\/agentpier-scrcpy-server\.jar\.[0-9a-f]{8}\.tmp$/,
+  );
+  assert.equal(
+    calls.filter((argv) => argv.join(" ") === `shell mv -f ${pushedTo} ${remote}`).length,
+    1,
+  );
+  const { existsSync } = await import("node:fs");
+  assert.equal(existsSync(f.phone().local(pushedTo)), false);
+  assert.equal(existsSync(f.phone().local(remote)), true);
+  // The note about a pasted clipboard is turned off once with the push, after
+  // the device's first boot did so.
+  assert.equal(
+    calls.filter((argv) => /clipboard_show_access/.test(argv.join(" "))).length,
+    2,
+  );
+  f.scrcpy.closeVideo(f.device.id);
+  await video.over;
+  await f.type("à");
+  assert.equal(f.pushes(), 1);
+  // The owner updated the component under the running device: its next helper
+  // gets the new file.
+  const installed = f.sdk.scrcpyServer();
+  f.scrcpy.sdk = { scrcpyServer: () => ({ ...installed, version: "5.0.1-next" }) };
+  await f.type("ü");
+  assert.equal(f.pushes(), 2);
+  await f.type("é");
+  assert.equal(f.pushes(), 2);
+});
+
+test("a push that fails is tried again by the next call", async (t) => {
+  const f = await fixture(t);
+  const installed = f.sdk.scrcpyServer();
+  f.scrcpy.sdk = {
+    scrcpyServer: () => ({ ...installed, file: `${installed.file}.missing` }),
+  };
+  await assert.rejects(f.type("ä"), { code: "DEVICE_HELPER_FAILED" });
+  f.scrcpy.sdk = f.sdk;
+  await f.type("ö");
+  assert.equal(f.phone().read().typed, "ö");
+});
+
 test("the helpers end with their device and when AgentPier stops", async (t) => {
   const f = await fixture(t);
   const ends = [];
