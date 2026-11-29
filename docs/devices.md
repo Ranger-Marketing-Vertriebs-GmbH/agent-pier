@@ -133,8 +133,7 @@ app, enter a code or solve a check an agent cannot solve.
 **Where it opens.** Every device has a live view of its own at
 `/settings/devices/<device id>`:
 
-- **Open** in the device's row under **Settings › General › Android devices**; the
-  back arrow of the view returns to the list.
+- **Open** in the device's row under **Settings › General › Android devices**.
 - The search (⌘K / Ctrl+K) as "Live view of <device>".
 - **Android devices in use** under the header of an agent's chat, and beside
   **Previews** in a coding session: one row per device the agent or the session used
@@ -146,6 +145,12 @@ app, enter a code or solve a check an agent cannot solve.
   **Take over** in focus; so does **Take over** in a strip and in the device's row.
   Nothing is taken over by a link: you take the device over with a click (or Enter)
   in the view, and the address of the view never keeps the request.
+
+The back arrow of the view returns to where you opened it: to the session, the agent
+chat or the split view whose strip or **Take over the device** button led there
+("Back to <session or agent>"), also when the link was opened in a new tab. Opened
+from the device list, the search or by its bare address, it returns to the device
+list.
 
 **What the view shows.** The device's name, its state and the screen, scaled to fit
 the window with the device's proportions (on a phone the whole screen and its keys

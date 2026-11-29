@@ -62,6 +62,7 @@ export default function SettingsSubpage({ section, route, state, frame }) {
             frame={frame}
             deviceId={route.deviceId}
             takeover={route.takeover === true}
+            sessions={state?.sessions}
           />
         ) : (
           <DevicesPage frame={frame} />
