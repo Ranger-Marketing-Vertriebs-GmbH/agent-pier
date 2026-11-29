@@ -153,7 +153,7 @@ export async function freeDevicePorts(pairs = 1) {
 }
 
 // A launcher: the fixture runs with the state folder and the version it reports.
-function launcher(fixture, state, variables) {
+export function launcher(fixture, state, variables) {
   // A shebang line is limited (127 bytes on older Linux kernels) and takes one word.
   const node =
     process.execPath.length <= 100 && !/\s/.test(process.execPath)
@@ -170,7 +170,8 @@ function launcher(fixture, state, variables) {
   );
 }
 
-function zip(files) {
+/** A zip archive of `[{ name, content, mode }]`, the same bytes for the same files. */
+export function zip(files) {
   return new Promise((resolve) => {
     const archive = new yazl.ZipFile();
     for (const { name, content, mode } of files)
