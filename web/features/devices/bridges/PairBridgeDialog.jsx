@@ -50,32 +50,46 @@ export default function PairBridgeDialog({ bridges, close }) {
   // Whether the topic listed the code since it was made: a code it no longer lists
   // ran out (or AgentPier restarted), one it did not list yet is just new.
   const listed = useRef(false);
+  // The bridge that claimed the code, once seen: followed after the topic prunes it.
+  const claimed = useRef(null);
+  // Only the latest request's answer applies (a new code, a closed dialog).
+  const attempt = useRef(0);
   const name = useId();
   const pair = bridges.pair;
   const make = () => {
+    const mine = ++attempt.current;
     setError("");
     setMade(null);
     listed.current = false;
+    claimed.current = null;
     pair()
       .then((answer) => {
+        if (mine !== attempt.current || !answer?.code) return;
         setMade(answer);
         setChosen(answer.url);
       })
-      .catch((failure) => setError(failure.message));
+      .catch((failure) => {
+        if (mine === attempt.current) setError(failure.message);
+      });
   };
-  // One code per opening of the dialog.
-  const started = useRef(false);
+  // One code per opening of the dialog; a closed dialog takes no late answer.
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
     make();
+    return () => {
+      attempt.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (made && bridges.codes.some((code) => code.id === made.id)) listed.current = true;
   const now = useNow(!!made);
   const state = made
-    ? pairingState(bridges.codes, made, bridges.bridges, { now, listed: listed.current })
+    ? pairingState(bridges.codes, made, bridges.bridges, {
+        now,
+        listed: listed.current,
+        claimed: claimed.current,
+      })
     : null;
+  if (state?.claimedBy) claimed.current = state.claimedBy;
   const addresses = made?.addresses ?? [];
   const address =
     addresses.find((entry) => entry.url === chosen) ??
@@ -186,7 +200,7 @@ export default function PairBridgeDialog({ bridges, close }) {
           {open && (
             <p className="field-description">
               <span role="timer" aria-live="off">
-                {text.expires(countdown(made.expiresAt, now))}
+                {text.expires(countdown(made.deadline ?? made.expiresAt, now))}
               </span>
             </p>
           )}

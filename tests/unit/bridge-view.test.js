@@ -207,6 +207,21 @@ test("a pairing waits, is paired, connected or expired, and counts down", () => 
     pairingState(claimed, made, [bridge()], { now: made.expiresAt + 1 }).state,
     "connected",
   );
+  // Once claimed, it follows that bridge even after the topic prunes the code.
+  const followed = pairingState([], made, [bridge()], {
+    now: made.expiresAt + 700_000,
+    claimed: "b-000000000001",
+  });
+  assert.equal(followed.state, "connected");
+  assert.equal(followed.claimedBy, "b-000000000001");
+  assert.equal(paired.claimedBy, "b-000000000001");
+  // The local deadline (made on receipt from expiresInMs) decides, not the server's
+  // expiresAt read with a skewed browser clock.
+  const skewed = { id: made.id, expiresAt: now - 3_600_000, deadline: now + 60_000 };
+  assert.equal(
+    pairingState([code({ expiresAt: skewed.expiresAt })], skewed, [], { now }).state,
+    "waiting",
+  );
   assert.equal(countdown(made.expiresAt, now), "10:00");
   assert.equal(countdown(made.expiresAt, made.expiresAt - 61_000), "1:01");
   assert.equal(countdown(made.expiresAt, made.expiresAt + 5), "0:00");

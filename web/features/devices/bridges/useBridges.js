@@ -12,8 +12,10 @@ const worded = (error) =>
  * pairing codes: the live topic `devices.bridges`, so a claim, a connection, a
  * plugged-in phone or an update shows without a request. The actions send one
  * request each and resolve once the topic shows their result; they reject with the
- * refusal in words. `pending` holds the keys of the running ones (`pair`,
- * `update:<id>`, `rename:<id>`, `unpair:<id>`, `add:<id>:<identity>`).
+ * refusal in words. `pending` holds the keys of the running ones (`update:<id>`,
+ * `rename:<id>`, `unpair:<id>`, `add:<id>:<identity>`). `pair` is not locked: each
+ * opening of the pairing dialog wants a code of its own; its answer gets `deadline`,
+ * the local time the code runs out (receipt plus the server's `expiresInMs`).
  */
 export default function useBridges() {
   const topic = useLiveTopic("devices.bridges");
@@ -57,7 +59,21 @@ export default function useBridges() {
     error: topic.error,
     pending,
     refresh,
-    pair: () => run("pair", () => api("/devices/bridges/pairing", "POST", {})),
+    pair: async () => {
+      try {
+        const answer = await api("/devices/bridges/pairing", "POST", {});
+        const received = Date.now();
+        await refresh();
+        return {
+          ...answer,
+          deadline: Number.isFinite(answer?.expiresInMs)
+            ? received + answer.expiresInMs
+            : answer?.expiresAt,
+        };
+      } catch (error) {
+        throw worded(error);
+      }
+    },
     rename: (id, name) => run(`rename:${id}`, () => api(bridge(id), "PATCH", { name })),
     unpair: (id) => run(`unpair:${id}`, () => api(bridge(id), "DELETE")),
     update: (id, { force = false } = {}) =>

@@ -93,10 +93,15 @@ async function setup(page, { bridges = [], devices = [], shown, agents = [] } = 
     const body = request.postData() ? request.postDataJSON() : null;
     state.requests.push({ method, path: target, body });
     if (target === "/bridges/pairing") {
+      // `state.gates` holds one answer back per entry (a promise to wait for).
+      const gate = state.gates?.shift();
+      if (gate) await gate;
       state.pairing = {
         id: "p-0000000a",
         code: "ABCD2345",
-        expiresAt: Date.now() + 600_000,
+        // The browser's clock may be off: the dialog counts from expiresInMs.
+        expiresAt: Date.now() + (state.skew ?? 0) + 600_000,
+        expiresInMs: 600_000,
         url: "https://agentpier.tail1.ts.net",
         command:
           "curl -fsSL https://agentpier.tail1.ts.net/bridge/install.sh | sh -s -- --pair ABCD2345",
@@ -577,4 +582,52 @@ test("⌘K Pair a computer and Add phone open their dialogs", async ({ page }) =
     await dialog.getByRole("button", { name: close, exact: true }).click();
     await expect(dialog).toHaveCount(0);
   }
+});
+
+test("reopening the pairing dialog while its code is on the way takes the newest code only", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  let release;
+  state.gates = [new Promise((resolve) => (release = resolve))];
+  await open(page);
+  await page.getByRole("button", { name: "+ Pair a computer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pair a computer" });
+  await expect(dialog.getByText("Making a pairing code …")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "+ Pair a computer" }).click();
+  await expect(dialog.locator("pre").first()).toContainText("--pair ABCD2345");
+  // The first, late answer changes nothing and shows no error.
+  release();
+  await expect.poll(() => state.requests.length).toBe(2);
+  await page.waitForTimeout(300);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.locator("pre").first()).toContainText("--pair ABCD2345");
+});
+
+test("a skewed browser clock still shows a valid code, and a claim is followed after the code is pruned", async ({
+  page,
+  liveStub,
+}) => {
+  // The server's clock is an hour behind the browser's.
+  const state = await setup(page);
+  state.skew = -3_600_000;
+  await open(page);
+  await page.getByRole("button", { name: "+ Pair a computer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pair a computer" });
+  await expect(dialog.locator("pre").first()).toBeVisible();
+  await expect(dialog.getByRole("timer")).toContainText(/valid for (10:00|9:5\d)/);
+  state.bridges = {
+    ...state.bridges,
+    codes: [{ ...state.bridges.codes[0], claimedBy: bridgeId }],
+    bridges: [bridge()],
+  };
+  await liveStub.reread("devices.bridges");
+  await expect(dialog.getByText(/^Connected: Studio Mac/)).toBeVisible();
+  // Ten minutes after the claim the topic drops the code: still connected.
+  state.bridges = { ...state.bridges, codes: [] };
+  await liveStub.reread("devices.bridges");
+  await page.waitForTimeout(300);
+  await expect(dialog.getByText(/^Connected: Studio Mac/)).toBeVisible();
+  await expect(dialog.getByText("This code expired. Make a new one.")).toHaveCount(0);
 });
