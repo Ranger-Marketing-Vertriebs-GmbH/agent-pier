@@ -420,7 +420,7 @@ export const devicesCopy = {
     DEVICE_BRIDGE_UNPAIRED:
       "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",
     DEVICE_NOT_SUPPORTED:
-      "Ein Telefon oder ein Simulator, den AgentPier nicht erstellt hat, kann hier nicht erstellt, zurückgesetzt oder gelöscht werden. Entferne es, um es zu vergessen; das Telefon oder der Simulator selbst bleibt, wie es ist.",
+      "Ein Telefon oder ein Simulator, den AgentPier nicht erstellt hat, kann hier nicht erstellt, zurückgesetzt oder gelöscht werden. Entferne das Gerät, um es zu vergessen; das Telefon oder der Simulator selbst bleibt, wie es ist.",
     DEVICE_LIMIT_TOTAL:
       "Das Limit der Geräte insgesamt ist erreicht. Lösche ein Gerät oder erhöhe das Limit.",
     DEVICE_LIMIT_RUNNING:
