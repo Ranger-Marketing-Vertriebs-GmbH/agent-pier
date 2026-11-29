@@ -167,7 +167,7 @@ export class OrderResources {
     });
     if (
       session &&
-      (session.cwd !== ctx.resources.workspace?.cwd ||
+      (session.cwd !== (ctx.attachedCwd ?? ctx.resources.workspace?.cwd) ||
         session.id !== id ||
         !isCodingCli(session.tool) ||
         session.purpose ||
@@ -178,7 +178,7 @@ export class OrderResources {
   }
 
   async inspectSession(ctx) {
-    if (!ctx.resources?.workspace || !ctx.resources.sessionId) return null;
+    if (!ctx.resources?.sessionId) return null;
     const session = await this.ownedSession(ctx, ctx.resources.sessionId);
     return session ? { id: session.id, status: session.status } : null;
   }
@@ -195,6 +195,7 @@ export class OrderResources {
       ctx.resources = r;
     };
     let current = await this.ownedSession(ctx, r.sessionId);
+    if (ctx.attachedCwd && !current) throw orderError("sessionUnavailable");
     if (r.workspace) await orderWorkspace(s, ctx, r);
     if (current?.status === "running" && r.delivered && !notify)
       return result(current, r.workspace);
@@ -217,10 +218,11 @@ export class OrderResources {
     if (!current) nativeModelFor(selection, account);
     let skill = composerSkill(s, account);
 
-    if (!r.workspaceId) {
-      await save({ workspaceId: randomUUID(), baseRef: await orderBaseRef(ctx) });
+    if (!ctx.attachedCwd && !r.workspace) {
+      if (!r.workspaceId)
+        await save({ workspaceId: randomUUID(), baseRef: await orderBaseRef(ctx) });
+      await save({ workspace: await orderWorkspace(s, ctx, r) });
     }
-    if (!r.workspace) await save({ workspace: await orderWorkspace(s, ctx, r) });
     if (current?.status === "stopped") {
       const state = await s.reload.status(current.id);
       if (["waiting", "reloading"].includes(state.state))
@@ -232,13 +234,15 @@ export class OrderResources {
           { requestId: randomUUID(), mode: "now" },
           {
             current: (session) =>
-              session.status === "stopped" && session.cwd === r.workspace.cwd,
+              session.status === "stopped" &&
+              session.cwd === (ctx.attachedCwd ?? r.workspace.cwd),
           },
         );
         current = await this.ownedSession(ctx, current.id);
         if (loaded?.state === "failed" || current?.status !== "running")
           throw orderError("sessionUnavailable");
       } else {
+        if (ctx.attachedCwd) throw orderError("sessionUnavailable");
         if (!recover) throw orderError("sessionRecoveryRequired");
         // Keep the old history, and only retire a stopped session which cannot reload.
         await save({
@@ -340,6 +344,7 @@ export class OrderResources {
   }
 
   cleanup(ctx, options) {
+    if (ctx.attachedCwd) return options.begin();
     return cleanupOrderResources(this.services, ctx, options, (id) =>
       this.ownedSession(ctx, id),
     );
@@ -347,5 +352,9 @@ export class OrderResources {
 }
 
 function result(session, workspace) {
-  return { sessionId: session.id, worktree: workspace.cwd, branch: workspace.branch };
+  return {
+    sessionId: session.id,
+    worktree: workspace?.cwd ?? session.cwd,
+    branch: workspace?.branch ?? null,
+  };
 }

@@ -181,6 +181,7 @@ test("the shipped Composer declares the managed-order protocol and its progress 
   const skill = bundled.toString("utf8");
   for (const part of [
     "agentpier-order-contract-v2",
+    "autopilot_attach",
     "scripts/order-progress.mjs",
     "manualPaused",
     "allowMerge",

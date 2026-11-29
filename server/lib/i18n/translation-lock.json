@@ -563,6 +563,7 @@
   "autopilot.requestConflict": "de:9e390b79a748 en:8b5c41fc6682",
   "autopilot.requestRemoved": "de:0bb727dbeee3 en:be1653e9caa6",
   "autopilot.selectionRequired": "de:1783fcc316ff en:2675de237a0a",
+  "autopilot.sessionAlreadyLinked": "de:2ffb042584f6 en:ab4e03c8be6a",
   "autopilot.sessionRecoveryRequired": "de:73afadf247ee en:542fcee4bf63",
   "autopilot.sessionUnavailable": "de:626961ea4a54 en:b1c5d9b68d4b",
   "autopilot.unmanaged": "de:8e02f373eddf en:4cfa19f97cd4",

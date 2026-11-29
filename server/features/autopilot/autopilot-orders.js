@@ -1,3 +1,4 @@
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { nameValue } from "../../lib/storage.js";
 import { gitRef } from "../pipelines/workspace-git.js";
@@ -36,6 +37,28 @@ function active(record) {
   if (record.document.status === "completed") throw orderError("inactive");
 }
 
+function initialOrder(input) {
+  if (
+    typeof input.brief !== "string" ||
+    !input.brief.trim() ||
+    Buffer.byteLength(input.brief) > 65536
+  )
+    throw orderError("invalidOrder", 400);
+  return {
+    requestId: input.requestId,
+    title: nameValue(input.title),
+    brief: input.brief.trim(),
+    status: "draft",
+    planStatus: "draft",
+    batches: [],
+    draftBatches: [],
+    manualPaused: false,
+    allowMerge: false,
+    implementationAuthorized: false,
+    ...policies(input),
+  };
+}
+
 export class AutopilotOrders {
   constructor({ store, resources, view }) {
     Object.assign(this, { store, resources, view });
@@ -66,6 +89,7 @@ export class AutopilotOrders {
         typeof document?.title === "string" && document.title.trim()
           ? document.title.trim()
           : ref.id,
+      attachedCwd: ref.attachedCwd,
       baseBranch: ref.baseBranch,
       selection: ref.selection,
       resources: ref.resources ?? {},
@@ -117,26 +141,10 @@ export class AutopilotOrders {
       typeof input.projectId !== "string" ||
       !input.projectId ||
       typeof input.requestId !== "string" ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(input.requestId) ||
-      typeof input.brief !== "string" ||
-      !input.brief.trim() ||
-      Buffer.byteLength(input.brief) > 65536
+      !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(input.requestId)
     )
       throw orderError("invalidOrder", 400);
-    const initial = {
-      requestId: input.requestId,
-      title: nameValue(input.title),
-      brief: input.brief.trim(),
-      status: "draft",
-      planStatus: "draft",
-      batches: [],
-      draftBatches: [],
-      manualPaused: false,
-      allowMerge: false,
-      implementationAuthorized: false,
-      ...policies(input),
-    };
-    const { ref } = await this.store.create(input.projectId, initial, {
+    const { ref } = await this.store.create(input.projectId, initialOrder(input), {
       selection: checkSelection(input.session),
       baseBranch: input.baseBranch === undefined ? null : gitRef(input.baseBranch),
     });
@@ -157,6 +165,26 @@ export class AutopilotOrders {
     } catch (error) {
       throw Object.assign(error, { orderId: ref.id, autopilotStart: true });
     }
+  }
+
+  async attach(session, projectId, { title, brief, requestId }, authorize) {
+    const initial = initialOrder({
+      title,
+      brief,
+      requestId: `session:${session.id}:${requestId}`,
+    });
+    const { ref, document, limitations } = await this.store.create(projectId, initial, {
+      selection: { tool: session.tool },
+      attachment: { sessionId: session.id, cwd: session.cwd, authorize },
+    });
+    writable({ ref, document, limitations });
+    return {
+      orderId: ref.id,
+      filename: ref.filename,
+      path: path.join(ref.commonDir, "agentpier-composer", ref.filename),
+      node: process.execPath,
+      link: `/control-room/${ref.id}`,
+    };
   }
 
   policy(id, input) {
@@ -187,6 +215,7 @@ export class AutopilotOrders {
       active(record);
       if (input.session !== undefined) {
         // Only an initial or explicitly recovered missing session can choose a profile.
+        if (record.ref.attachedCwd) throw orderError("invalidOrder", 400);
         if (
           record.ref.resources?.sessionId &&
           ((record.ref.resources.sessionConfirmed && !input.recover) ||

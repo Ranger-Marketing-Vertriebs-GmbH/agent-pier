@@ -33,7 +33,7 @@ function refreshOrderHelper(directory, boundary) {
 
 // Seed once per native profile. Existing packages and later deletions belong to
 // the user; a release or another account launch must not replace those choices.
-// The one exception is an unchanged earlier helper with a known defect.
+// Refresh only recognized shipped versions on subsequent launches.
 export function seedBundledSkills(dataDir, target) {
   const file = path.join(dataDir, "bundled-skills.json");
   const state = readJSON(file, {});
@@ -87,18 +87,17 @@ export function seedBundledSkills(dataDir, target) {
     writePrivate(file, state);
   }
   try {
-    refreshOrderHelper(
-      path.join(target.root, "skills", "agentpier-composer"),
-      target.boundary,
-    );
+    const directory = path.join(target.root, "skills", "agentpier-composer");
+    refreshOrderHelper(directory, target.boundary);
+    upgradeStockComposerForOrder(directory, target.boundary);
   } catch {
     // A helper that cannot be read or replaced safely stays; the session still starts.
   }
 }
 
-// Known shipped briefs from before managed orders. Upgrade only on an explicit
-// order launch. A normal session keeps its original installed package.
+// Earlier unmodified briefs can be upgraded to the current order contract.
 const stockComposerBriefs = new Set([
+  "11bbb30c8f85f63efcc6ea724dab66e534ee8e7e3b808706dd7efb8f5e577340",
   "ed0b161525efff2e0aa33d3faa0ae05ee00e48167aeb7b90fd539294363a9a16",
   "25b9a52040566d19d6daecfbc0ed29be60d964692db2423c66202253fdf0bd12",
   "16ed121fe546b1bdee2e5970bd99cb73afa6df1c00c85fce099846a185b08b3f",
@@ -121,7 +120,9 @@ export function upgradeStockComposerForOrder(directory, boundary) {
   const script = packaged("scripts/order-progress.mjs");
   const existing = textFile(helper, boundary);
   if (existing !== script) {
-    if (fs.existsSync(helper)) return;
+    // Earlier managed packages shipped this helper. Its absence there is a
+    // user removal. Only a pre-contract stock package needs a new helper.
+    if (fs.existsSync(helper) || before.includes("agentpier-order-contract-v2")) return;
     atomicText(helper, boundary, "", script);
   }
   atomicText(file, boundary, before, packaged("SKILL.md"));

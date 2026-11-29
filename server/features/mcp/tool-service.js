@@ -1,3 +1,5 @@
+import { orderError } from "../autopilot/order-error.js";
+import { isCodingCli } from "../clis/catalog.js";
 import { autopilotChanged } from "../autopilot/live-topics.js";
 import { storedTokenBudget } from "../pipelines/run-budget.js";
 import {
@@ -64,12 +66,21 @@ export class McpTools {
     }
   }
   list(grant, context) {
+    // Native CLIs may cache this list at launch. Advertise the policy reader
+    // alongside attachment so the same conversation can use it immediately.
+    const sessionAccess = context?.sessionId && context.sessionId === grant.sessionId;
+    const canAttach =
+      sessionAccess &&
+      grant.scopes.includes("runs:read") &&
+      grant.scopes.includes("runs:start");
     return [
       ...Object.entries(toolSchemas).filter(
         ([name, tool]) =>
           grant.scopes.includes(tool.scope) &&
+          (name !== "autopilot_attach" || canAttach) &&
           (name !== "autopilot_policy" ||
-            (grant.sessionId && grant.id.startsWith(orderGrantPrefix))),
+            canAttach ||
+            (sessionAccess && grant.id.startsWith(orderGrantPrefix))),
       ),
       ...artifactToolEntries(grant, context),
       ...previewToolEntries(grant, context),
@@ -120,9 +131,35 @@ export class McpTools {
     const execute = () => {
       const current = resolveGrant ? resolveGrant() : grant;
       requireScope(current, descriptor.scope);
+      if (name === "autopilot_attach") {
+        if (!context?.sessionId || context.sessionId !== current.sessionId)
+          throw orderError("sessionUnavailable", 403);
+        return this.attachOrder(result.data, current, resolveGrant);
+      }
       return this.perform(name, result.data, current, resolveGrant);
     };
     return descriptor.readOnly ? execute() : this.services.mutationBarrier.run(execute);
+  }
+  async attachOrder(input, grant, resolveGrant) {
+    const session = await this.services.sessions.get(grant.sessionId);
+    if (
+      session.status !== "running" ||
+      !isCodingCli(session.tool) ||
+      session.purpose ||
+      session.imported ||
+      session.pipeline
+    )
+      throw orderError("sessionUnavailable", 403);
+    const project = await this.scope(session.cwd);
+    if (project.kind !== "git") throw orderError("projectUnavailable");
+    const authorize = () => {
+      const current = resolveGrant ? resolveGrant() : grant;
+      requireScope(current, "runs:start");
+      requireScope(current, "runs:read");
+      requireResource(current, "projectIds", project.id);
+    };
+    authorize();
+    return this.services.autopilot.orders.attach(session, project.id, input, authorize);
   }
   audit(action, resourceType, resourceId, grant, projectId, extra = {}) {
     this.services.audit.append({

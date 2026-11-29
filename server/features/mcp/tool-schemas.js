@@ -11,6 +11,16 @@ function tool(scope, description, shape, readOnly = true) {
   return { scope, description, schema: z.strictObject(shape), readOnly };
 }
 export const toolSchemas = {
+  autopilot_attach: tool(
+    "runs:start",
+    "Register an explicitly commissioned Composer order in this interactive session. Reuse requestId and the same title and brief on retry. Returns the order ID, file and Control Room link. Never call for questions about Composer.",
+    {
+      requestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/),
+      title: z.string().min(1).max(100),
+      brief: z.string().min(1).max(65536),
+    },
+    false,
+  ),
   autopilot_policy: tool(
     "runs:read",
     "Read the current owner decisions for this interactive Autopilot order before acting.",

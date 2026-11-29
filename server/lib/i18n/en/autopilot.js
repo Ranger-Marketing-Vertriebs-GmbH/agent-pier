@@ -14,6 +14,7 @@ export const autopilot = Object.freeze({
     "Install the current bundled version of agentpier-composer in the selected CLI profile.",
   sessionRecoveryRequired:
     "The linked Composer session is missing. Recover the session from the saved order.",
+  sessionAlreadyLinked: "This session is already linked to another Composer order.",
   sessionUnavailable:
     "Check the Composer session's state and resume it from the session view.",
   worktreeBusy:

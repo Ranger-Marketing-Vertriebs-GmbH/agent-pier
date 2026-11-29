@@ -8,7 +8,10 @@ export function orderActions(order) {
       (limit) => limits.includes(limit),
     );
   const active = writable && order.managed && order.reportedStatus !== "completed";
-  const canStart = active && !limits.includes("sessionOwnershipMismatch");
+  const canStart =
+    active &&
+    !limits.includes("sessionOwnershipMismatch") &&
+    (!order.attachedSession || Boolean(order.session));
   return {
     policy: writable,
     pause: Boolean(active && !order.manualPaused),

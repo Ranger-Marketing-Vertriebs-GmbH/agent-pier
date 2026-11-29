@@ -39,6 +39,14 @@ test("manual pause and stored completion control lifecycle operations", () => {
     orderActions({ ...active, state: "completed", reportedStatus: "merged" }).remove,
     false,
   );
+  const detached = {
+    ...active,
+    attachedSession: true,
+    session: null,
+    manualPaused: true,
+  };
+  assert.equal(orderActions(detached).recover, false);
+  assert.equal(orderActions(detached).resume, false);
   const completed = { ...active, state: "completed", reportedStatus: "completed" };
   assert.deepEqual(orderActions(completed), {
     policy: true,

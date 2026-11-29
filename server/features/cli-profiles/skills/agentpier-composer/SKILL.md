@@ -30,10 +30,25 @@ Batch. Ein ausdrücklich auf Planung oder PR-Prüfung begrenzter Auftrag bleibt 
 Die Freigabe für weitere Batches und die Befugnis, selbst zu mergen, sind getrennt;
 übernimm bereits erteilte Freigaben, ohne sie an jeder Batch-Grenze erneut anzufordern.
 
+## Aus einer interaktiven Session starten
+
+Wenn der Nutzer Composer ausdrücklich für einen Auftrag startet und noch keine
+Auftrags-ID und Datei mitgegeben wurden, rufe als ersten Schritt das Sitzungstool
+`autopilot_attach` mit kurzem Titel, dem beauftragten Umfang als `brief` und einer
+für diesen Auftrag gewählten stabilen `requestId` auf. Wiederhole einen unklaren
+Aufruf mit denselben Werten. Verwende die zurückgegebene `orderId` und `path`
+als Startauftrag, `node` für den Fortschrittshelfer und nenne den Control-Room-Link.
+Setze eine bereits zugeordnete Arbeit mit ihrer ID fort. Bei einem Konflikt oder
+fehlgeschlagener Registrierung kläre den bestehenden Auftrag vor externen Aktionen.
+Fehlt das Tool außerhalb von AgentPier, gilt der bisherige lokale Workflow. In
+AgentPier benenne den fehlenden Sitzungszugriff. Eine Frage zum Skill löst keinen
+Aufruf aus.
+
 ## Verwalteter Autopilot-Auftrag
 
 Der Vertrag `agentpier-order-contract-v2` gilt, wenn AgentPier diese interaktive
-Sitzung ausdrücklich mit Auftrags-ID und Dateipfad eröffnet oder fortsetzt.
+Sitzung mit Auftrags-ID und Dateipfad eröffnet, fortsetzt oder über
+`autopilot_attach` mit dem Auftrag verknüpft.
 Lies genau diese Datei unter `$(git rev-parse --path-format=absolute --git-common-dir)/agentpier-composer/`.
 Lies die Owner-Freigaben mit dem Sitzungstool `autopilot_policy`. Verwende bei
 jeder externen Aktion und insbesondere direkt vor Merge, Auto-Merge oder Queue-Eintrag

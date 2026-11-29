@@ -137,7 +137,7 @@ export class SessionMcp {
       token = randomBytes(32).toString("hex");
     const order = this.services.autopilot?.sessionOrder(id);
     const grant = {
-      id: order ? orderGrantId(order.id) : `session-${id}`,
+      id: order && !order.attachedCwd ? orderGrantId(order.id) : `session-${id}`,
       clientId: `session-${id}`,
       sessionId: id,
       scopes: choices.scopes,
@@ -201,6 +201,13 @@ export class SessionMcp {
   /** Resolves a grant's resources as they are now. */
   current(grant) {
     const order = this.services.autopilot?.sessionOrder(grant.sessionId);
+    if (grant.allResources) {
+      const resources = this.resources();
+      for (const [field, group] of Object.entries(fields))
+        grant[field] = resources[group].map((resource) => resource.id);
+    } else if (!order || order.attachedCwd) {
+      grant.projectIds = reboundProjectIds(grant.projectIds, this.services.memory);
+    }
     if (order || grant.id.startsWith(orderGrantPrefix)) {
       if (
         !order ||
@@ -209,17 +216,17 @@ export class SessionMcp {
         (grant.id.startsWith(orderGrantPrefix) && grant.id !== orderGrantId(order.id))
       )
         throw problem(serverMessages.mcp.sessionAccessRevoked, 403);
+      if (order.attachedCwd) {
+        // A limited session keeps its original limits on previews and artifacts.
+        grant.sessionTools = Boolean(grant.allResources);
+        grant.scopes = grant.scopes.filter((scope) =>
+          ["catalog:read", "runs:read", "runs:start", "runs:publish"].includes(scope),
+        );
+      }
       grant.id = orderGrantId(order.id);
       grant.projectIds = grant.projectIds.filter((id) => id === order.projectId);
       grant.allResources = false;
       grant.ownedRunsOnly = true;
-    } else if (grant.allResources) {
-      const resources = this.resources();
-      for (const [field, group] of Object.entries(fields))
-        grant[field] = resources[group].map((resource) => resource.id);
-    } else {
-      // A plain project folder that became a Git work tree keeps its grant.
-      grant.projectIds = reboundProjectIds(grant.projectIds, this.services.memory);
     }
     return grant;
   }
