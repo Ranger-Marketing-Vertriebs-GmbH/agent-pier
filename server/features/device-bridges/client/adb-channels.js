@@ -20,7 +20,9 @@ import { BLOB_MAX_BYTES } from "./blob-cache.js";
  * - `upload { sha256, size }`: the bytes of a file on stream 2 into the blob cache
  *   (blob-cache.js), answered `exit { code: 0 }` once they match.
  *   At most two run at once (DEVICE_BRIDGE_BUSY), and never more bytes at once
- *   than the cache holds (DEVICE_BRIDGE_BLOB_TOO_LARGE).
+ *   than the cache holds (DEVICE_BRIDGE_BLOB_TOO_LARGE). A blob that cannot be kept
+ *   closes the channel with its code (DEVICE_BRIDGE_BLOB_INVALID, _DISK_FULL,
+ *   _BLOB_WRITE_FAILED), which AgentPier names, and is logged with its cause.
  * - The request `blob.has { sha256 }` answers `{ has }`.
  *
  * What a command may be (`checkArgs`), so AgentPier cannot make the bridge read or
@@ -239,12 +241,17 @@ export function adbChannels({
       .write(sha256, size, input)
       .then(
         () => channel.exitWith({ code: 0 }).catch(() => {}),
-        (error) =>
-          channel.close(
-            error?.code?.startsWith?.("DEVICE_BRIDGE_")
-              ? error.code
-              : "DEVICE_BRIDGE_BLOB_INVALID",
-          ),
+        (error) => {
+          // The channel's own end (the link went) is no failure of the cache.
+          if (channel.done) return;
+          const code = error?.code?.startsWith?.("DEVICE_BRIDGE_")
+            ? error.code
+            : "DEVICE_BRIDGE_BLOB_WRITE_FAILED";
+          log(
+            `Could not keep an uploaded file (${code}${code === error?.code ? "" : `, ${error?.code || error?.name || "error"}`}).`,
+          );
+          channel.close(code);
+        },
       )
       .finally(() => {
         uploads--;
