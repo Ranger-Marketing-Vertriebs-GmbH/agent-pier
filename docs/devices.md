@@ -1009,16 +1009,26 @@ nothing in common.
    made before AgentPier restarted; codes live in memory only) says "This code
    expired. Make a new one." with **Make a new code**.
 
-The bridge needs Node.js 24.22.1 or later (or 26.12.1 or later) on that computer, and
-`curl`; the script checks both and installs no Node itself. The computer gets its name
-from its host name; rename it in its row.
+The bridge brings its own Node.js: the script downloads the official Node.js build
+that AgentPier pins (26.12.1 today) for the computer's system from nodejs.org, checks
+its SHA-256 before it unpacks it, and keeps it in the bridge's install folder
+(`~/.local/share/agentpier-device-bridge/node`). A Node.js already on the computer is
+neither used nor touched, and no administrator rights, Homebrew or package manager are
+needed: the script needs only `sh`, `curl`, `tar` and `shasum` or `sha256sum`. macOS
+on Apple silicon or Intel and Linux on x64 or arm64 are supported. Behind a proxy the
+script's `curl` follows `https_proxy`/`HTTPS_PROXY` by itself; the running bridge
+follows them only with `NODE_USE_ENV_PROXY=1` (with `NO_PROXY` naming AgentPier's
+address) in its LaunchAgent's or unit's environment
+([architecture](architecture.md)). The computer gets its name from its host name;
+rename it in its row.
 
 ### macOS: allow the bridge on the local network
 
 On macOS 15 and later, a bridge paired by a **LAN address** must be allowed to use the
 local network. The first time the bridge tries the LAN, macOS asks whether "node" may
 find devices on the local network: **on the bridge Mac, allow the prompt.** If you
-missed it, the computer's row says that macOS blocks the bridge
+missed it, the computer's row says that AgentPier is probably blocked by macOS Local
+Network privacy
 (`LOCAL_NETWORK_BLOCKED`): turn on **node** under **System Settings › Privacy &
 Security › Local Network**. Either way the running bridge connects by itself within
 seconds; no restart is needed. Until then it gets `EHOSTUNREACH` for every LAN
@@ -1048,7 +1058,10 @@ instead.
 - **Updates.** A bridge updates itself when AgentPier does: it downloads the new
   version from its paired address, checks it and restarts on it, once none of its
   phones is in use; a version that fails within its first minute is rolled back and
-  not tried again. The computer's row says **Bridge up to date**, **Updating the
+  not tried again. Its own Node.js follows AgentPier's pin the same way (downloaded
+  from nodejs.org, SHA-256 checked, rolled back to the previous Node.js when the
+  bridge fails on it); the row names the Node.js version, and says when a new one
+  failed or could not be installed there, with the reason. The computer's row says **Bridge up to date**, **Updating the
   bridge …**, that a new version waits until no phone is in use, or that the last
   update failed and was rolled back. `agentpier-device-bridge autoupdate off` stops
   the automatic updates; the row then says that a new version is available, and
@@ -1163,17 +1176,17 @@ unpair` on the computer does the same from there. To remove the program, delete
 The computer's row says in words why its bridge serves no phones (its hello's adb
 problem):
 
-| Problem                    | Meaning and what to do                                                                                                                                                                                                 |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ADB_TERMS_NOT_ACCEPTED`   | No adb of the pinned version there, and Google's terms were not accepted at pairing. Pair again with the terms ticked (`--accept-android-terms`), or install platform-tools 37.0.3 there.                              |
-| `ADB_DOWNLOADING`          | The bridge is downloading the platform tools. Phones show once they are in place.                                                                                                                                      |
-| `ADB_DOWNLOAD_FAILED`      | The download from Google failed. The bridge tries again at its next start.                                                                                                                                             |
-| `ADB_PLATFORM_UNSUPPORTED` | Google offers no pinned platform tools for that computer (an Intel Mac, Linux on arm64). Install platform-tools 37.0.3 there, so that `adb` is on its `PATH` or below `$ANDROID_HOME`.                                 |
-| `ADB_VERSION_MISMATCH`     | The computer's adb is of another version and none can be downloaded for it. Install platform-tools 37.0.3 there.                                                                                                       |
-| `ADB_PORT_IN_USE`          | Another program uses the bridge's adb port (47680), for example a second bridge home. Give one of them another port with `AGENTPIER_DEVICE_BRIDGE_ADB_PORT`, or stop it.                                               |
-| `ADB_SERVER_FAILED`        | The bridge's own adb server did not start. Restart the bridge (`agentpier-device-bridge autostart restart`).                                                                                                           |
-| `ADB_SETUP_FAILED`         | The bridge could not prepare its adb folders (a full disk, missing permissions). Check its log and restart it.                                                                                                         |
-| `LOCAL_NETWORK_BLOCKED`    | macOS blocks the bridge on the local network. Allow the prompt for "node", or turn on **node** under **System Settings › Privacy & Security › Local Network** ([above](#macos-allow-the-bridge-on-the-local-network)). |
+| Problem                    | Meaning and what to do                                                                                                                                                                                                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADB_TERMS_NOT_ACCEPTED`   | No adb of the pinned version there, and Google's terms were not accepted at pairing. Pair again with the terms ticked (`--accept-android-terms`), or install platform-tools 37.0.3 there.                                                                                                                                    |
+| `ADB_DOWNLOADING`          | The bridge is downloading the platform tools. Phones show once they are in place.                                                                                                                                                                                                                                            |
+| `ADB_DOWNLOAD_FAILED`      | The download from Google failed. The bridge tries again at its next start.                                                                                                                                                                                                                                                   |
+| `ADB_PLATFORM_UNSUPPORTED` | Google offers no pinned platform tools for that computer (an Intel Mac, Linux on arm64). Install platform-tools 37.0.3 there, so that `adb` is on its `PATH` or below `$ANDROID_HOME`.                                                                                                                                       |
+| `ADB_VERSION_MISMATCH`     | The computer's adb is of another version and none can be downloaded for it. Install platform-tools 37.0.3 there.                                                                                                                                                                                                             |
+| `ADB_PORT_IN_USE`          | Another program uses the bridge's adb port (47680), for example a second bridge home. Give one of them another port with `AGENTPIER_DEVICE_BRIDGE_ADB_PORT`, or stop it.                                                                                                                                                     |
+| `ADB_SERVER_FAILED`        | The bridge's own adb server did not start. Restart the bridge (`agentpier-device-bridge autostart restart`).                                                                                                                                                                                                                 |
+| `ADB_SETUP_FAILED`         | The bridge could not prepare its adb folders (a full disk, missing permissions). Check its log and restart it.                                                                                                                                                                                                               |
+| `LOCAL_NETWORK_BLOCKED`    | AgentPier is unreachable on the local network, probably blocked by macOS Local Network privacy (or the computer at that address is asleep or gone). Allow the prompt for "node", or turn on **node** under **System Settings › Privacy & Security › Local Network** ([above](#macos-allow-the-bridge-on-the-local-network)). |
 
 - **The computer stays Offline after pairing.** Run `agentpier-device-bridge status`
   there and read its log (above). A computer paired by a LAN address needs AgentPier's
@@ -1182,6 +1195,10 @@ problem):
 - **Needs update.** The bridge speaks a protocol this AgentPier no longer does. Run
   the pairing command again on that computer, or `curl -fsSL <address>/bridge/install.sh | sh`
   there to update it in place.
+- **A new Node.js could not be installed** (`DEVICE_BRIDGE_UPDATE_NODE_*`): the row says
+  why, say nodejs.org was unreachable (`NODE_DOWNLOAD`, check the computer's proxy) or
+  the build does not run on that system (`NODE_BROKEN`). The bridge keeps its Node.js
+  and is not offered that version again; **Try again …** forces it once more.
 - **A phone is found but never ready.** Unlock it and confirm the USB debugging prompt;
   for an offline phone unplug it, plug it in again, or turn USB debugging off and on.
 
