@@ -463,6 +463,7 @@ export class DeviceService extends DeviceRegistry {
       };
       touch();
       if (use) this.#used(runtime, caller);
+      if (use && caller?.kind === "owner") runtime.ownerInputAt = this.now();
       // What ends this call: the owner takes the device (DEVICE_HELD, not for the
       // owner's own calls), or the device goes away (DEVICE_UNAVAILABLE).
       const ended = new AbortController();

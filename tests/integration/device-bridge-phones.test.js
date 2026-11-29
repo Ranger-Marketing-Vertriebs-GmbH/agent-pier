@@ -227,3 +227,49 @@ test(
     assert.equal(again.body.name, "Pixel 7");
   },
 );
+
+test(
+  "a locked phone refuses taps, swipes and text with DEVICE_LOCKED, takes a key, and the owner's own input",
+  { timeout },
+  async (t) => {
+    const a = await bridgeApp(t, { phones: [{ ...pixel, locked: true }] });
+    const { body: phone } = await a.add({ identity: "PIXEL7SERIAL", name: "Pixel" });
+    const s = await session(t, a, phone.id);
+    const events = () => a.bridge.device("PIXEL7SERIAL")?.events ?? [];
+    for (const [name, args] of [
+      ["device_tap", { device: "Pixel", x: 10, y: 20 }],
+      ["device_swipe", { device: "Pixel", x1: 1, y1: 2, x2: 3, y2: 4 }],
+      ["device_type", { device: "Pixel", text: "hello" }],
+    ]) {
+      const result = await s.call(name, args);
+      assert.equal(result.isError, true, name);
+      const error = errorOf(result);
+      assert.equal(error.code, "DEVICE_LOCKED", name);
+      assert.match(error.error, /the phone is locked/);
+    }
+    assert.deepEqual(events(), []);
+    assert.equal(a.bridge.device("PIXEL7SERIAL")?.typed ?? "", "");
+    // A key may wake it.
+    await s.ok("device_key", { device: "Pixel", key: "power" });
+    assert.deepEqual(events(), ["keyevent KEYCODE_POWER"]);
+    // The owner's takeover is not refused on a locked phone.
+    const live = a.f.application.deviceLiveView;
+    const view = live.subscribe(
+      phone.id,
+      { state() {}, frame() {}, video: () => true, drained: () => true, end() {} },
+      { holder: "owner-login" },
+    );
+    t.after(() => view.close());
+    view.visible(true);
+    view.take();
+    await view.input({ type: "tap", x: 5, y: 6 });
+    assert.deepEqual(events(), ["keyevent KEYCODE_POWER", "tap 5 6"]);
+    view.handBack();
+    // Unlocked, the session's tap goes through (the owner's input made the answer stale).
+    a.bridge.phone("PIXEL7USB", { ...pixel, locked: false });
+    assert.deepEqual(await s.ok("device_tap", { device: "Pixel", x: 7, y: 8 }), {
+      tapped: { x: 7, y: 8 },
+    });
+    assert.deepEqual(events().at(-1), "tap 7 8");
+  },
+);

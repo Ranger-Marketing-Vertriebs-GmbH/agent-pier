@@ -1,0 +1,7 @@
+WINDOW MANAGER POLICY STATE (dumpsys window policy)
+    mSafeMode=false mSystemReady=true mSystemBooted=true
+    mScreenOnEarly=true mScreenOnFully=true
+    mKeyguardDrawComplete=true mWindowManagerDrawComplete=true
+    mShowingLockscreen=true mShowingDream=false mDreamingLockscreen=false
+    isStatusBarKeyguard=true
+    mForceStatusBar=false mForceStatusBarFromKeyguard=false
