@@ -19,7 +19,17 @@ import { startScrcpy } from "./scrcpy-session.js";
  *
  * Every session ends when its device no longer runs or is being reset or deleted
  * (the service's change is heard here, beside the session's own end when the
- * device's adb connection goes), when the device is removed, and at close().
+ * device's adb connection goes), when the device is removed, and at close(). A
+ * start that is under way is ended the same way: by its device, by closeVideo() for
+ * a video session, and by close(), which waits for it.
+ *
+ * Whose the video session is: a device has one view of its video here (the
+ * device's stream), which opens and closes it in any order and at any pace.
+ * closeVideo() therefore ends whatever was asked for before it: the session that is
+ * up, the one that still starts (its start is aborted), and every openVideo() that
+ * still waits for an earlier session to leave (`turns` counts the closes of a
+ * device; an open that sees another number after waiting was taken back). Such an
+ * open rejects with DEVICE_HELPER_FAILED and `cancelled: true`; nothing of it runs.
  */
 // As a device's first boot sets it (emulator-source.js).
 const quietPaste = "settings put secure clipboard_show_access_notifications 0";
@@ -32,10 +42,16 @@ export class DeviceScrcpy {
    */
   constructor({ devices, sdk = devices.sdk, start = startScrcpy, options = {} }) {
     Object.assign(this, { devices, sdk, start, options });
-    // Device id -> `{ session, wanted, borrowed }` of its video session.
+    // Device id -> `{ session, wanted, borrowed, stop }` of its video session.
     this.videos = new Map();
-    // Every session that is up or starting, to end them all at close().
+    // Device id -> how often its video was closed (see above).
+    this.turns = new Map();
+    // Every session that is up, to end them with their device.
     this.sessions = new Set();
+    // Every start under way, `{ id, stop, done }`, and every session whose child
+    // still runs, up or not: close() ends and awaits them all.
+    this.starts = new Set();
+    this.children = new Set();
     // The devices whose current run has the server file.
     this.pushed = new Set();
     this.closed = false;
@@ -56,20 +72,49 @@ export class DeviceScrcpy {
   }
   #drop(id) {
     this.pushed.delete(id);
+    for (const starting of this.starts) if (starting.id === id) starting.stop.abort();
     this.videos.get(id)?.session?.end("device");
     for (const session of this.sessions)
       if (session.deviceId === id) session.end("device");
   }
   // The devices changed: what no longer runs has no session and no file.
   #follow() {
-    for (const id of new Set([...this.pushed, ...this.videos.keys()]))
-      if (!this.#runs(id)) this.#drop(id);
+    const ids = [...this.pushed, ...this.videos.keys()];
+    for (const starting of this.starts) ids.push(starting.id);
+    for (const id of new Set(ids)) if (!this.#runs(id)) this.#drop(id);
     for (const session of this.sessions)
       if (session.deviceId && !this.#runs(session.deviceId)) session.end("device");
   }
+  #track(session, id) {
+    session.deviceId = id;
+    if (this.children.has(session)) return;
+    this.children.add(session);
+    Promise.resolve(session.exited).then(() => this.children.delete(session));
+  }
+  // One start, which the device's end and close() abort; `options.signal` is the
+  // caller's own way to abort it.
   async #start(id, transport, options) {
+    if (this.closed || !this.server()) throw deviceError("DEVICE_HELPER_FAILED");
+    const stop = new AbortController();
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, stop.signal])
+      : stop.signal;
+    const work = this.#begin(id, transport, { ...options, signal }).catch((error) => {
+      // Ended from here, not by the caller: the helper did not start.
+      throw stop.signal.aborted && !options.signal?.aborted
+        ? deviceError("DEVICE_HELPER_FAILED")
+        : error;
+    });
+    const starting = { id, stop, done: work.catch(() => {}) };
+    this.starts.add(starting);
+    try {
+      return await work;
+    } finally {
+      this.starts.delete(starting);
+    }
+  }
+  async #begin(id, transport, options) {
     const server = this.server();
-    if (this.closed || !server) throw deviceError("DEVICE_HELPER_FAILED");
     const begin = async () => {
       const pushed = this.pushed.has(id);
       if (!pushed)
@@ -82,8 +127,10 @@ export class DeviceScrcpy {
         pushed,
         ...this.options,
         ...options,
+        // Known from its first moment, so that close() can end and await it.
+        onSession: (made) => this.#track(made, id),
       });
-      session.deviceId = id;
+      this.#track(session, id);
       return session;
     };
     let session;
@@ -95,7 +142,7 @@ export class DeviceScrcpy {
       session = await begin();
     }
     // Stopped, reset or closed while it started.
-    if (this.closed || !this.#runs(id)) {
+    if (this.closed || options.signal.aborted || !this.#runs(id)) {
       session.end("device");
       throw deviceError("DEVICE_HELPER_FAILED");
     }
@@ -108,25 +155,38 @@ export class DeviceScrcpy {
    * Opens the video session of device `id`, beside its queue: `onVideo(event)` and
    * `onEnd(reason)` as startScrcpy takes them. Resolves the session; rejects when
    * the device has one already, does not run, or the server does not come up
-   * (DEVICE_HELPER_FAILED, DEVICE_HELPER_TIMEOUT).
+   * (DEVICE_HELPER_FAILED, DEVICE_HELPER_TIMEOUT), and with DEVICE_HELPER_FAILED
+   * and `cancelled: true` when closeVideo() was called meanwhile.
    */
   async openVideo(id, { onVideo, onEnd } = {}) {
+    const cancelled = () => deviceError("DEVICE_HELPER_FAILED", { cancelled: true });
+    const turn = this.turns.get(id) ?? 0;
     // A session that was closed and is still on its way out (it was starting, or a
-    // typing call uses its control socket) is waited for.
-    const earlier = this.videos.get(id);
-    if (earlier && !earlier.wanted) await earlier.gone;
+    // typing call uses its control socket) is waited for, unless this open is
+    // taken back meanwhile.
+    for (let earlier; (earlier = this.videos.get(id)) && !earlier.wanted;) {
+      await earlier.gone;
+      if (this.closed || (this.turns.get(id) ?? 0) !== turn) throw cancelled();
+    }
     const transport = this.devices.transport(id);
     if (!transport || this.videos.has(id)) throw deviceError("DEVICE_HELPER_FAILED");
-    const entry = { session: null, wanted: true, borrowed: 0 };
+    const entry = {
+      session: null,
+      wanted: true,
+      borrowed: 0,
+      stop: new AbortController(),
+    };
     entry.gone = new Promise((resolve) => (entry.left = resolve));
     const forget = () => {
       if (this.videos.get(id) === entry) this.videos.delete(id);
       entry.left();
     };
     this.videos.set(id, entry);
+    let session;
     try {
-      entry.session = await this.#start(id, transport, {
+      session = await this.#start(id, transport, {
         video: true,
+        signal: entry.stop.signal,
         onVideo,
         onEnd: (reason) => {
           forget();
@@ -135,11 +195,16 @@ export class DeviceScrcpy {
       });
     } catch (error) {
       forget();
-      throw error;
+      throw entry.wanted ? error : cancelled();
     }
-    // Closed while it started.
-    if (!entry.wanted) entry.session.end("closed");
-    return entry.session;
+    // Closed in the moment it came up.
+    if (!entry.wanted) {
+      session.end("closed");
+      forget();
+      throw cancelled();
+    }
+    entry.session = session;
+    return session;
   }
   /** The video session of device `id` that is up, or null. */
   video(id) {
@@ -147,14 +212,17 @@ export class DeviceScrcpy {
     return session && !session.ended ? session : null;
   }
   /**
-   * Ends the video session of device `id`, once no typing call uses its control
-   * socket any more.
+   * Takes back every openVideo() of device `id` so far: the session that is up
+   * ends once no typing call uses its control socket any more, a start under way is
+   * aborted, and an open that waits for either rejects.
    */
   closeVideo(id) {
+    this.turns.set(id, (this.turns.get(id) ?? 0) + 1);
     const entry = this.videos.get(id);
     if (!entry) return;
     entry.wanted = false;
-    if (!entry.borrowed) entry.session?.end("closed");
+    if (!entry.session) entry.stop.abort();
+    else if (!entry.borrowed) entry.session.end("closed");
   }
   /**
    * A control socket to device `id` for one call on its queue (`transport` and
@@ -180,16 +248,24 @@ export class DeviceScrcpy {
     const session = await this.#start(id, transport, { video: false, signal });
     return { session, release: () => session.end("closed") };
   }
-  /** Ends every session for a shutdown and resolves when their children are gone. */
+  /**
+   * Ends every session for a shutdown, those that still start as well, and
+   * resolves when their children are gone.
+   */
   async close() {
     this.closed = true;
     this.unwatch();
     this.unremoved();
-    const sessions = [...this.sessions];
-    for (const session of sessions) session.end("shutdown");
+    const starts = [...this.starts];
+    for (const starting of starts) starting.stop.abort();
+    for (const session of [...this.children]) session.end("shutdown");
+    await Promise.all(starts.map((starting) => starting.done));
+    const children = [...this.children];
+    for (const session of children) session.end("shutdown");
     for (const entry of this.videos.values()) entry.left();
     this.videos.clear();
+    this.turns.clear();
     this.pushed.clear();
-    await Promise.all(sessions.map((session) => session.exited));
+    await Promise.all(children.map((session) => session.exited));
   }
 }

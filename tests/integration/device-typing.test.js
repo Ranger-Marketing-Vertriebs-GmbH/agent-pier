@@ -329,9 +329,11 @@ test("the helpers end with their device and when AgentPier stops", async (t) => 
   // view that is hidden and shown again at once gets its video.
   const again = await f.running("Again");
   const first = f.scrcpy.openVideo(again.id);
+  first.catch(() => {});
   f.scrcpy.closeVideo(again.id);
   const next = await f.scrcpy.openVideo(again.id);
-  assert.equal((await first).ended, true);
+  // The open that was taken back says so, and owns nothing.
+  await assert.rejects(first, { code: "DEVICE_HELPER_FAILED", cancelled: true });
   assert.equal(next.ended, false);
   assert.equal(f.scrcpy.video(again.id), next);
   f.scrcpy.closeVideo(again.id);

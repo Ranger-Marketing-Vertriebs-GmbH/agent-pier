@@ -232,6 +232,8 @@ export class ScrcpySession {
  *   session that was up.
  * - `timeoutMs`: how long the start may take in all; `retryMs`: between two dials;
  *   `killMs`: how long the child may outlive its sockets; `signal` aborts the start.
+ * - `onSession(session)`: hears of the session as soon as its child runs, before it
+ *   is up, for a caller that ends or awaits it meanwhile (`end()`, `exited`).
  *
  * Rejects as described above; nothing is left running then.
  */
@@ -247,6 +249,7 @@ export async function startScrcpy({
   killMs = 1000,
   signal,
   scid = newScid(),
+  onSession = null,
 }) {
   const cancelled = () => {
     if (signal?.aborted) throw deviceError("DEVICE_ADB_CANCELLED");
@@ -271,8 +274,11 @@ export async function startScrcpy({
     onEnd: (reason) => up && onEnd?.(reason),
     killMs,
   });
+  onSession?.(session);
   const abort = () => session.end("cancelled");
   signal?.addEventListener("abort", abort, { once: true });
+  // Aborted while the child was started: the listener would never hear of it.
+  if (signal?.aborted) abort();
   // Why a start that did not come up failed, from what the server printed.
   const refusal = () => {
     if (signal?.aborted) return deviceError("DEVICE_ADB_CANCELLED");
