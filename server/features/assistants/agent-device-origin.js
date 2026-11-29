@@ -3,7 +3,7 @@ import { isUserAgent } from "../users/user-access.js";
 import { directOwnerTurn, goalTurn } from "./goal-turns.js";
 import { requestKind, requestTerminal, taskWritable } from "./lead-request-store.js";
 import { isLeadRoutine } from "./lead-routines.js";
-import { ownerChat } from "./owner-runs.js";
+import { ownerChat, restrictedUserTurn } from "./owner-runs.js";
 
 /*
  * Which runs of an agent get Android devices, decided by the owner (AGENTPIER-508).
@@ -90,6 +90,10 @@ export function deviceAgent(services, agent) {
  *   only: the work the agent goes on with may need its device, and the owner wrote
  *   nothing.
  *
+ * Both notes count only in the owner's chat: in a restricted user's chat they keep
+ * her id (`userId`, queued-dispatch.js turnContext) and get no device, as her own
+ * turns get none (owner-runs.js restrictedUserTurn).
+ *
  * Not listed, so without a device: `memory-step`, everything foreign
  * (owner-runs.js foreignKinds), `unknown` and a turn without a record.
  */
@@ -115,13 +119,13 @@ const usingKinds = new Set(deviceOriginKinds);
 
 /**
  * Whether a turn's recorded origin lets the turn use devices: one of
- * `deviceOriginKinds` that is not forwarded. A goal turn that hands a result over
+ * `deviceOriginKinds` that is not forwarded and no restricted user's. A goal turn that hands a result over
  * (lead-request-delivery.js goalResult) is judged by that result as well. No record
  * is no permission.
  */
 export function deviceOrigin(origin) {
   if (!origin || typeof origin !== "object" || origin.forwarded) return false;
-  if (!usingKinds.has(origin.kind)) return false;
+  if (!usingKinds.has(origin.kind) || restrictedUserTurn(origin)) return false;
   const result = goalTurn(origin) ? origin.result : null;
   return !result || (usingKinds.has(result?.kind) && !result.forwarded);
 }

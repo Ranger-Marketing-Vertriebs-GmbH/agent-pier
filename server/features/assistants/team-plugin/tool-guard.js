@@ -151,6 +151,8 @@ export const writeRefusals = {
   bootstrap: "Agent instruction files are managed by AgentPier.",
   unauthorized: "This turn is not authorized to change files.",
   owner: "Only the owner's own messages may change files.",
+  // In a restricted user's chat (memory-write-policy.js writeRefusal).
+  user: "Only your user's own messages may change memory or this file.",
 };
 // `ownId`: the agent's own folder below `roots`, by default its OpenClaw workspace id.
 export function classifyWrite(
@@ -410,7 +412,10 @@ export function registerToolGuard(api) {
           ctx.abortSignal,
         ).catch(() => null);
         const policy = response?.ok ? await response.json().catch(() => null) : null;
-        if (policy?.allow !== true) return deny(writeRefusals.owner);
+        if (policy?.allow !== true)
+          return deny(
+            policy?.reason === "user" ? writeRefusals.user : writeRefusals.owner,
+          );
       }
       return undefined;
     },

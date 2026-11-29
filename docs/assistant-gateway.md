@@ -3176,17 +3176,18 @@ sign in, solve a check or search, and **Hand back** returns it.
 
   What the `browser-hand-back` turn gets, by gate:
 
-  | Gate                                            | The note's turn                                                                                                                     |
-  | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-  | Browser, previews, files, projects, goals       | as every turn of the owner's chat that is not someone else's content (`owner-runs.js` `ownerTurn`): the agent goes on with its work |
-  | Android devices (`agent-device-origin.js`)      | use only; create, reset and delete answer `DEVICE_OWNER_TURN_REQUIRED`                                                              |
-  | SSH and SFTP (`agent-ssh-origin.js`)            | class `refused` (`SSH_ORIGIN_REFUSED`), on a `trusted` host too                                                                     |
-  | Mail (`mail/agent-mail-origin.js`)              | class `refused` (`MAIL_ORIGIN_REFUSED`): nothing is read or sent                                                                    |
-  | Reminders and routines (`reminder-audience.js`) | refused: none listed, created, changed or removed                                                                                   |
-  | Teams (`team-store.js`)                         | a proposal waits for the owner's approval; no standing authorization, no `/team` or checkbox                                        |
-  | Lead tasks (`lead-request-store.js`)            | run read-only: no owner proof, no autonomous write                                                                                  |
-  | Peer tasks (`peer-request-rules.js`)            | run read-only, in a member's own chat too                                                                                           |
-  | Goal anchor (`work-goals.js`)                   | a goal set in that turn is anchored to the owner's latest own message in the chat, never to the note                                |
+  | Gate                                                      | The note's turn                                                                                                                     |
+  | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+  | Browser, previews, files, projects, goals                 | as every turn of the owner's chat that is not someone else's content (`owner-runs.js` `ownerTurn`): the agent goes on with its work |
+  | Android devices (`agent-device-origin.js`)                | use only; create, reset and delete answer `DEVICE_OWNER_TURN_REQUIRED`                                                              |
+  | SSH and SFTP (`agent-ssh-origin.js`)                      | class `refused` (`SSH_ORIGIN_REFUSED`), on a `trusted` host too                                                                     |
+  | Mail (`mail/agent-mail-origin.js`)                        | class `refused` (`MAIL_ORIGIN_REFUSED`): nothing is read or sent                                                                    |
+  | Reminders and routines (`reminder-audience.js`)           | refused: none listed, created, changed or removed                                                                                   |
+  | Teams (`team-store.js`)                                   | a proposal waits for the owner's approval; no standing authorization, no `/team` or checkbox                                        |
+  | Lead tasks (`lead-request-store.js`)                      | run read-only: no owner proof, no autonomous write                                                                                  |
+  | Peer tasks (`peer-request-rules.js`)                      | run read-only, in a member's own chat too                                                                                           |
+  | Goal anchor (`work-goals.js`)                             | a goal set in that turn is anchored to the owner's latest own message in the chat, never to the note                                |
+  | Write guard after a Gateway start (`write-guard-wait.js`) | the turn waits for it like the owner's own turn                                                                                     |
 
   `tests/integration/browser-hand-back-origin.test.js` sends the note through the
   real queue and dispatch and pins each row.
@@ -4683,23 +4684,29 @@ answers the unknown-route 404.
   close when it changes hands; the hand-back note goes into the chat whose turn drove the
   browser, or the driver's main chat once that chat is archived or deleted. She did
   not write that note: its turn is recorded as `{ kind: "browser-hand-back", userId }`
-  (`queued-dispatch.js` `turnContext`) and her chat shows it as an event line, as the
-  owner's does. Her id lets the agent go on with the browser task: the browser follows
-  her chat as before, and her project folders answer the note's turn while she still
-  uses the agent (`workspace-calls.js`, `memberLevel` read live). What needs her own
-  message waits for one: memory is not written (the chat's note says "scheduled and
-  automatic turns cannot change memory"), reminders and routines are neither listed
-  nor changed (`reminder-audience.js`), and every gate closed to her own turns stays
-  closed to the note's (`owner-runs.js` `restrictedUserTurn`: coding sessions, peer
-  tasks, goals). Text she adds to the waiting note makes it her own message.
-  `tests/blackbox/user-browser-access.test.js` pins this. A release that ships this
-  needs **Upgrade notes**: after a user hands back her agent's browser, the agent's
-  next turn no longer counts as her message; it goes on with the browser task, but
-  saves memory or manages reminders and routines only after she writes again. Under her
+  (`queued-dispatch.js` `turnContext`; any note AgentPier queues into her chat keeps
+  her id this way) and her chat shows it as an event line, as the owner's does. While
+  she is still one of the agent's users (`memberLevel`, read live), the note's turn
+  (`owner-runs.js` `userNoteTurn`) gets what her own turn gets, apart from what needs
+  her own message:
+
+  | Gate                                                                             | The note's turn in her chat                                                                                                                                                                                                                                |
+  | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Browser (`BrowserLiveView.driver`)                                               | as her own turn: it follows her chat                                                                                                                                                                                                                       |
+  | Project folders (`workspace-calls.js`)                                           | as her own turn, at the level the owner gave the agent                                                                                                                                                                                                     |
+  | Workspace files: write, edit, apply_patch (`memory-write-policy.js` `turnWrite`) | as her own turn, apart from memory                                                                                                                                                                                                                         |
+  | Memory: `MEMORY.md`, `memory/`, the memory flush                                 | refused; the chat notes "scheduled and automatic turns cannot change memory", and the agent reads "Only your user's own messages may change memory or this file." (`tool-guard.js` `writeRefusals.user`, the text of every refused write in a user's chat) |
+  | Reminders and routines (`reminder-audience.js`)                                  | refused: none listed, created, changed or removed                                                                                                                                                                                                          |
+  | Coding sessions, peer tasks, goals, Android devices                              | refused, as for her own turns (`owner-runs.js` `restrictedUserTurn`, `agent-device-origin.js`)                                                                                                                                                             |
+  | Write guard after a Gateway start (`write-guard-wait.js`)                        | the turn waits for it like her own turn, in the owner's chat too                                                                                                                                                                                           |
+
+  Text she adds to the waiting note makes it her own message.
+  `tests/blackbox/user-browser-access.test.js` pins this. Under her
   opt-in the owner watches her own agent's browser, view-only (`VIEW_ONLY`, also for
   `select` and `follow`: he never moves the tab she sees and types into); a view he
   opened to drive a shared agent closes with 4000 once it becomes her own, and the page
   reconnects at once, view-only. His views close (1008) once she turns the opt-in off.
+
 - Push devices belong to one person (`subscriptions.user_id`, data schema 2):
   `/me/notifications…` mirrors the owner's routes for her own devices. A notice with
   `audience: { kind: "user", userId }` reaches only her devices; system notices only the

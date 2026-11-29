@@ -1,6 +1,7 @@
 import { memoryEnabled, personalCapabilities } from "./native-capabilities.js";
 import { textValue, validateSendInput } from "./assistant-validation.js";
 import { directOrigin } from "./memory-write-policy.js";
+import { queuedOrigins } from "./queued-messages.js";
 // After a Gateway (re)start the agents run without write and edit until the team
 // plugin reports its write guard (WRITE_GUARD_PENDING, team-bridge.js). An owner
 // turn admitted in that window would silently lose what it was asked to remember,
@@ -20,8 +21,11 @@ export const guardNeeded = (assistant) =>
   personalCapabilities(assistant).createImages ||
   personalCapabilities(assistant).readPdfs;
 // A person's own turn (the owner's, his Telegram chat's or a user's in her chat)
-// may change memory, so it waits for the guard like the owner's.
-const ownTurn = directOrigin;
+// may change memory, so it waits for the guard like the owner's. So does a hand-back
+// note AgentPier queued (queued-messages.js queuedOrigins), in the owner's chat and
+// in a user's: its turn goes on with the browser or device task the takeover
+// interrupted, whose browser calls the guard would refuse while it is pending.
+const ownTurn = (context) => directOrigin(context) || queuedOrigins.has(context?.kind);
 
 /** AssistantConfig's view of the guard (assistant-graph.js wires it). */
 export function writeGuardWiring({ bridge, nativeReady }) {

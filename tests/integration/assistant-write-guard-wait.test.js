@@ -174,6 +174,22 @@ test("a user's own turn waits for the guard and is noted when read-only", async 
   assert.equal((await f.notes())[0]?.reason, "guard-pending");
 });
 
+test("AgentPier's hand-back notes wait for the guard like a person's own turn", async (t) => {
+  // Their turn goes on with the browser or device task the takeover interrupted,
+  // whose calls the guard would refuse while it is pending: in the owner's chat and,
+  // with her id, in a user's.
+  for (const context of [
+    { kind: "browser-hand-back" },
+    { kind: "device-hand-back" },
+    { kind: "browser-hand-back", userId: "anna" },
+  ]) {
+    const f = await pendingGuardService(t);
+    setTimeout(f.report, 100);
+    f.complete(await f.send(`note-${context.kind}`, context));
+    assert.deepEqual(f.state.applies, [{ guardLive: true }], JSON.stringify(context));
+  }
+});
+
 test("a guard that reports during the apply leaves no read-only note", async (t) => {
   const f = await pendingGuardService(t);
   f.bridge.readyAt = Date.now() - 20000;
