@@ -84,6 +84,23 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
   const mine = control.mine && status === "live";
   const screen = state?.screen ?? stream.frame;
   const seconds = useLeaseSeconds(mine ? control.expiresAt : null);
+  // A phone of a paired computer: it runs while it is there, and is never started.
+  const phone = listed?.kind === "phone" || !!state?.presence;
+  const presence = state?.presence ?? listed?.presence ?? null;
+  const away = phone && presence?.online === false;
+  // A takeover that ended because the phone's computer went away says so.
+  const [cut, setCut] = useState(false);
+  const held = useRef(false);
+  useEffect(() => {
+    if (mine) {
+      held.current = true;
+      setCut(false);
+    } else if (held.current) {
+      held.current = false;
+      if (away) setCut(true);
+    }
+    if (!away) setCut(false);
+  }, [mine, away]);
   const [failure, setFailure] = useState("");
   const send = stream.send;
   const take = (move = false) => send({ type: "take", ...(move ? { move: true } : {}) });
@@ -125,13 +142,19 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
       ? codeText(state?.failure?.code, state?.failure)
       : status === "live"
         ? text.noPicture
-        : (text[status] ?? text.statuses[status]);
+        : away
+          ? text.phoneOffline
+          : (text[status] ?? text.statuses[status]);
   return (
     <DevicesFrame frame={frame} title={name} view sessions={sessions}>
       <div className={`device-view${mine ? " controlling" : ""}`}>
         <div className="device-view-bar">
           <span role="status">
-            <StatusChip tone={tones[status]}>{text.statuses[status]}</StatusChip>
+            <StatusChip tone={tones[status]}>
+              {away && status !== "gone"
+                ? copy.list.phoneStates.offline
+                : text.statuses[status]}
+            </StatusChip>
           </span>
           {users && <span className="device-view-users">{text.recentUsers(users)}</span>}
         </div>
@@ -141,6 +164,16 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
             className={linkAlert ? "devices-alert device-view-note" : "device-view-note"}
           >
             {linkText}
+          </p>
+        )}
+        {cut && (
+          <p role="alert" className="devices-alert device-view-note">
+            {text.takeoverOffline}
+          </p>
+        )}
+        {away && status !== "gone" && presence.reason !== "DEVICE_BRIDGE_OFFLINE" && (
+          <p role="status" className="device-view-note">
+            {codeText(presence.reason)}
           </p>
         )}
         {status !== "gone" && (
@@ -222,7 +255,7 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
           ) : (
             <div className="device-view-empty">
               <p role={status === "failed" ? "alert" : undefined}>{words}</p>
-              {["stopped", "failed"].includes(status) && !listed?.live && (
+              {["stopped", "failed"].includes(status) && !listed?.live && !phone && (
                 <button
                   type="button"
                   className="button primary"
@@ -250,6 +283,9 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
           <p className="field-description">
             {stream.video ? text.gesturesLive : text.gestures}
           </p>
+        )}
+        {phone && status === "live" && (
+          <p className="field-description">{text.phoneLocked}</p>
         )}
       </div>
     </DevicesFrame>
