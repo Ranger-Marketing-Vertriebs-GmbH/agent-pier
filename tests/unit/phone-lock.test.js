@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   lockScreenShown,
+  lockState,
   phoneLocked,
 } from "../../server/features/devices/phone-lock.js";
 
@@ -21,6 +22,12 @@ test("phoneLocked reads each fixture right", () => {
   assert.equal(lockScreenShown(fixture("dreaming")), true);
   assert.equal(lockScreenShown(fixture("legacy-locked")), true);
   assert.equal(lockScreenShown(fixture("keyguard-controller")), true);
+  // An app over the lock screen takes input; a swipe-only lock is not secure.
+  assert.deepEqual(lockState(fixture("occluded")), { locked: false, secure: true });
+  assert.deepEqual(lockState(fixture("swipe-locked")), { locked: true, secure: false });
+  assert.deepEqual(lockState(fixture("locked")), { locked: true, secure: true });
+  // Without a word on it, a lock screen counts as secure.
+  assert.equal(lockState(fixture("legacy-locked")).secure, true);
   // A word far away from its block does not count.
   assert.equal(
     lockScreenShown("KeyguardServiceDelegate\n\n\n\n\n\nother\n  showing=true\n"),
@@ -37,8 +44,8 @@ test("an answer is kept for a second, and the owner's input makes it stale", asy
     return { code: 0, stdout: text };
   };
   const cache = new Map();
-  const ask = (since = 0) =>
-    phoneLocked(exec, { key: "d-1", cache, now: () => clock, since });
+  const ask = async (since = 0) =>
+    (await phoneLocked(exec, { key: "d-1", cache, now: () => clock, since })).locked;
   assert.equal(await ask(), true);
   assert.deepEqual(asked, [["shell", "dumpsys window"]]);
   text = fixture("unlocked");
@@ -55,5 +62,5 @@ test("an answer is kept for a second, and the owner's input makes it stale", asy
   const failing = await phoneLocked(async () => ({ code: 1, stdout: "" }), {
     key: "d-2",
   });
-  assert.equal(failing, false);
+  assert.equal(failing.locked, false);
 });

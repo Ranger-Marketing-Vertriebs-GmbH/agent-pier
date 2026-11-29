@@ -287,3 +287,25 @@ test(
     assert.deepEqual(events().at(-1), "tap 7 8");
   },
 );
+
+test(
+  "a swipe opens a lock screen that needs no more, and an app over the lock screen takes taps",
+  { timeout },
+  async (t) => {
+    const a = await bridgeApp(t, { phones: [{ ...pixel, locked: "swipe-locked" }] });
+    const { body: phone } = await a.add({ identity: "PIXEL7SERIAL", name: "Pixel" });
+    const s = await session(t, a, phone.id);
+    const events = () => a.bridge.device("PIXEL7SERIAL")?.events ?? [];
+    assert.equal(
+      errorOf(await s.call("device_tap", { device: "Pixel", x: 1, y: 1 })).code,
+      "DEVICE_LOCKED",
+    );
+    await s.ok("device_swipe", { device: "Pixel", x1: 360, y1: 1400, x2: 360, y2: 300 });
+    assert.deepEqual(events(), ["swipe 360 1400 360 300 300"]);
+    // The camera over the lock screen: taps reach it.
+    a.bridge.phone("PIXEL7USB", { ...pixel, locked: "occluded" });
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await s.ok("device_tap", { device: "Pixel", x: 5, y: 5 });
+    assert.deepEqual(events().at(-1), "tap 5 5");
+  },
+);

@@ -197,7 +197,7 @@ export const screenActions = {
     const [from, to] = given
       ? [point(input.x1, input.y1), point(input.x2, input.y2)]
       : scrollPoints(input.scroll, await screenSize(call, id));
-    await refuseWhenLocked(call, device);
+    await refuseWhenLocked(call, device, { swipe: true });
     await command(call, id, swipeCommand(from, to, ms), { timeoutMs: 15000 });
     return { swiped: { from, to } };
   },

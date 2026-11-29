@@ -459,9 +459,13 @@ async function onPhone(serial) {
   if (shell.delayMs) await new Promise((resolve) => setTimeout(resolve, shell.delayMs));
   const device = fakeDevice(state, `phone-${found.serialno}`);
   if (command === "shell" && rest.join(" ") === "dumpsys window") {
-    const name = found.locked
-      ? "dumpsys-window-locked.txt"
-      : "dumpsys-window-unlocked.txt";
+    // `locked`: true, false or a fixture's name ("swipe-locked", "occluded").
+    const name =
+      typeof found.locked === "string"
+        ? `dumpsys-window-${found.locked}.txt`
+        : found.locked
+          ? "dumpsys-window-locked.txt"
+          : "dumpsys-window-unlocked.txt";
     process.stdout.write(
       fs.readFileSync(new URL(`./android/${name}`, import.meta.url)),
       () => process.exit(0),
