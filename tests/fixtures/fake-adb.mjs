@@ -24,6 +24,16 @@
 //
 // What a device answers to the calls of the device tools is fake-android-device.mjs.
 //
+// Phones (a device bridge's adb, AGENTPIER-515) are state files `<state>/phone-<serial>.json`
+// `{ state: "device" | "unauthorized" | "offline", serialno, model, manufacturer,
+// release, sdk, transport: "usb" | "wifi", locked? }`; the test writes and removes
+// them. The server then also answers `host:version` (`OKAY`, then `0004` and the
+// version in four hex digits: `behaviour.json` `serverVersion`, 41 by default) and
+// `host:track-devices-l` (`OKAY`, then the device list as adb's long listing, again
+// whenever a phone file changes). A phone's `-s <serial>` calls answer `getprop`
+// from its file and everything else as fake-android-device.mjs's device
+// `phone-<serialno>`, so one phone on USB and on Wi-Fi is one device.
+//
 // Like the real client, a command that needs the server starts a daemonized one when
 // none listens on the port; that daemon ignores SIGTERM and ends only on
 // `kill-server`. The fake never uses adb's default port 5037: without a private port
@@ -119,6 +129,50 @@ const ask = (target, word) =>
     socket.on("close", () => done(text.trim()));
   });
 
+// The phones of the state folder: `[{ serial, state, serialno, model, ... }]`.
+function phones() {
+  return fs
+    .readdirSync(state)
+    .map((name) => /^phone-(.+)\.json$/.exec(name)?.[1])
+    .filter(Boolean)
+    .map((serial) => ({
+      serial,
+      ...readJson(path.join(state, `phone-${serial}.json`), {}),
+    }))
+    .filter((phone) => typeof phone.state === "string")
+    .sort((a, b) => a.serial.localeCompare(b.serial));
+}
+const phoneOf = (serial) => phones().find((phone) => phone.serial === serial) ?? null;
+
+// The long listing of `adb devices -l` / `host:track-devices-l`.
+function listing() {
+  return phones()
+    .map(
+      (phone, index) =>
+        `${phone.serial.padEnd(22)} ${phone.state}` +
+        (phone.transport === "usb" ? " usb:1-1" : "") +
+        (phone.state === "device"
+          ? ` product:${phone.model ?? "phone"} model:${String(phone.model ?? "Phone").replace(/\s/g, "_")} device:fake`
+          : "") +
+        ` transport_id:${index + 1}\n`,
+    )
+    .join("");
+}
+
+// Sends the list now and whenever it changes, until the socket closes.
+function track(socket) {
+  let last = null;
+  const send = () => {
+    const body = listing();
+    if (body === last) return;
+    last = body;
+    socket.write(`${Buffer.byteLength(body).toString(16).padStart(4, "0")}${body}`);
+  };
+  send();
+  const timer = setInterval(send, 50);
+  socket.once("close", () => clearInterval(timer));
+}
+
 const serverModes = ["server", "nodaemon", "fork-server"];
 if (serverModes.includes(command)) {
   const daemon = [command, ...rest].includes("fork-server");
@@ -137,10 +191,21 @@ if (serverModes.includes(command)) {
         if (buffer.length < 4 + length) return;
         const request = buffer.subarray(4, 4 + length).toString();
         buffer = buffer.subarray(4 + length);
+        if (!transport && request === "host:version") {
+          const version = Number(
+            readJson(path.join(state, "behaviour.json"), {}).serverVersion ?? 41,
+          );
+          return socket.end(`OKAY0004${version.toString(16).padStart(4, "0")}`);
+        }
+        if (!transport && request === "host:track-devices-l") {
+          socket.write("OKAY");
+          return track(socket);
+        }
         if (!transport) {
-          const serial = /^host:transport:(emulator-\d+)$/.exec(request)?.[1];
-          const running =
-            serial && alive(readJson(path.join(state, `${serial}.json`), {}).pid ?? -1);
+          const serial = /^host:transport:([\w.:-]+)$/.exec(request)?.[1];
+          const running = serial?.startsWith("emulator-")
+            ? alive(readJson(path.join(state, `${serial}.json`), {}).pid ?? -1)
+            : phoneOf(serial)?.state === "device";
           if (!running) return refuse(socket, `device '${serial ?? ""}' not found`);
           transport = serial;
           socket.write("OKAY");
@@ -264,9 +329,11 @@ async function client() {
     console.log("List of devices attached");
     for (const device of running)
       console.log(`${device.serial}\t${device.booted ? "device" : "offline"}`);
+    for (const phone of phones()) console.log(`${phone.serial}\t${phone.state}`);
     console.log("");
     process.exit(0);
   }
+  if (serial && !serial.startsWith("emulator-")) await onPhone(serial);
   if (!serial && running.length !== 1)
     stop(
       running.length
@@ -332,4 +399,89 @@ async function client() {
     process.stdout.write(shell.stdout ?? `${rest.join(" ")}\n`, () =>
       process.exit(shell.code ?? 0),
     );
+}
+
+// A call on phone `serial`: `getprop` from its file, everything else as its device.
+async function onPhone(serial) {
+  const found = phoneOf(serial);
+  if (!found) stop(`adb: device '${serial}' not found`);
+  if (found.state === "unauthorized")
+    stop(
+      "adb: device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set\n" +
+        "Try 'adb kill-server' if that seems wrong.\n" +
+        "Otherwise check for a confirmation dialog on your device.",
+    );
+  if (found.state !== "device") stop(`adb: device offline`);
+  if (command === "shell" && rest[0] === "-T") rest.shift();
+  const props = {
+    "ro.serialno": found.serialno,
+    "ro.product.model": found.model,
+    "ro.product.manufacturer": found.manufacturer,
+    "ro.build.version.release": found.release,
+    "ro.build.version.sdk": found.sdk,
+  };
+  if (command === "shell" && /^getprop(?: [\w.]+)?$/.test(rest.join(" "))) {
+    const name = rest.join(" ").split(" ")[1];
+    const text = name
+      ? `${props[name] ?? ""}\n`
+      : Object.entries(props)
+          .map(([key, value]) => `[${key}]: [${value ?? ""}]\n`)
+          .join("");
+    process.stdout.write(text, () => process.exit(0));
+    return new Promise(() => {});
+  }
+  const shell = readJson(path.join(state, "behaviour.json"), {}).shell || {};
+  if (shell.delayMs) await new Promise((resolve) => setTimeout(resolve, shell.delayMs));
+  const device = fakeDevice(state, `phone-${found.serialno}`);
+  if (command === "shell" && rest.join(" ") === "dumpsys window") {
+    const name = found.locked
+      ? "dumpsys-window-locked.txt"
+      : "dumpsys-window-unlocked.txt";
+    process.stdout.write(
+      fs.readFileSync(new URL(`./android/${name}`, import.meta.url)),
+      () => process.exit(0),
+    );
+    return new Promise(() => {});
+  }
+  const helper =
+    command === "shell" && rest.length === 1
+      ? /^CLASSPATH=(\S+) app_process \/ com\.genymobile\.scrcpy\.Server (\S+) (.+)$/.exec(
+          rest[0],
+        )
+      : null;
+  if (helper) {
+    await fakeScrcpyServer({
+      state,
+      serial,
+      phone: device,
+      classpath: helper[1],
+      version: helper[2],
+      words: helper[3].split(" "),
+    });
+    process.exit(0);
+  }
+  const answer =
+    command === "shell"
+      ? shell.stdout === undefined && shell.code === undefined && rest.length === 1
+        ? device.shell(rest[0])
+        : null
+      : command === "exec-out"
+        ? ((bytes) => bytes && { stdout: bytes, stderr: "", code: 0 })(
+            device.execOut(rest),
+          )
+        : command === "install"
+          ? device.install(rest.at(-1))
+          : command === "push"
+            ? device.push(rest[0], rest[1])
+            : null;
+  if (answer) {
+    process.stderr.write(answer.stderr);
+    process.stdout.write(answer.stdout, () => process.exit(answer.code));
+  } else if (command !== "shell")
+    stop(`adb: unknown command ${command} ${rest.join(" ")}`);
+  else
+    process.stdout.write(shell.stdout ?? `${rest.join(" ")}\n`, () =>
+      process.exit(shell.code ?? 0),
+    );
+  return new Promise(() => {});
 }
