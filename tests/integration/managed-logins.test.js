@@ -57,6 +57,9 @@ function legacyAccount(store, name) {
   }
 }
 const shimDirectory = (dir) => path.join(dir, "login-shims", "claude");
+// Whether a launch's PATH names this fixture's shims. The test process's own PATH is
+// inherited and may name another AgentPier's shims when the tests run inside a session.
+const shimmed = (launch, dir) => launch.env.PATH.includes(path.join(dir, "login-shims"));
 const first = (env) => env.PATH.split(path.delimiter)[0];
 const credentials = (store, id) =>
   path.join(store.profile(id), "claude", ".credentials.json");
@@ -147,7 +150,7 @@ test("local accounts, other CLIs and other platforms keep their environment", as
     const launch = await store.command(id, {
       [tool]: tool === "shell" ? "/bin/sh" : "/opt/x",
     });
-    assert.equal(launch.env.PATH.includes("login-shims"), false, id);
+    assert.equal(shimmed(launch, dir), false, id);
   }
   assert.deepEqual(calls, [], "no keychain call for them");
   assert.equal(fs.existsSync(path.join(dir, "login-shims")), false);
@@ -155,7 +158,7 @@ test("local accounts, other CLIs and other platforms keep their environment", as
   const linux = setup(t, { platform: "linux" });
   const account = linux.store.create({ tool: "claude", name: "Linux" });
   const launch = await linux.store.command(account.id, { claude: "/opt/claude" });
-  assert.equal(launch.env.PATH.includes("login-shims"), false);
+  assert.equal(shimmed(launch, linux.dir), false);
   assert.deepEqual(linux.calls, []);
   assert.deepEqual(linux.store.hiddenLogins(), {});
 });
@@ -166,7 +169,7 @@ test("an account store without managed logins behaves as before", async (t) => {
   const store = new AccountStore({ dataDir: dir, home: dir });
   const account = store.create({ tool: "claude", name: "Plain" });
   const launch = await store.command(account.id, { claude: "/opt/claude" });
-  assert.equal(launch.env.PATH.includes("login-shims"), false);
+  assert.equal(shimmed(launch, dir), false);
   assert.deepEqual(store.hiddenLogins(), {});
   await store.settleLogins();
   store.remove(account.id);
@@ -263,7 +266,7 @@ test("the application's instance reads the keychain through the configured runne
   store.logins = logins;
   const account = store.create({ tool: "claude", name: "Fixture" });
   const launch = await store.command(account.id, { claude: "/opt/claude" });
-  assert.equal(launch.env.PATH.includes("login-shims"), false);
+  assert.equal(shimmed(launch, dir), false);
 });
 
 test("the dialog and the launch judge a pending account with the same check", async (t) => {

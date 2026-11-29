@@ -192,6 +192,9 @@ async function probeNative(fixture, cleanup) {
             `model_providers.probe={name="probe",base_url="${provider.url}/v1",wire_api="responses",requires_openai_auth=false}`,
             "-m",
             "probe",
+            ...(options.includes("--prompt-spike")
+              ? ["-c", 'approval_policy="on-request"']
+              : []),
           ]
         : tool === "claude"
           ? [...(bound ? [] : ["--bare"]), "--model", "claude-sonnet-4-6"]

@@ -73,7 +73,7 @@ export async function probeNativePayloads({
         nativeText === normalized
           ? "none"
           : tool === "claude"
-            ? "tab-to-four-spaces"
+            ? "tab-to-four-spaces, pasted-content-wrapper"
             : "appended-one-space",
       acceptedAfterNativeNormalization: true,
       paste: 1,

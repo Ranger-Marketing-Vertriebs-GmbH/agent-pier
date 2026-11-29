@@ -31,6 +31,13 @@ export async function createProbeProvider({ permissionProbe = false } = {}) {
               .map((part) => part.text)
               .filter((text) => typeof text === "string"),
       )
+      // Claude Code wraps a bracketed paste of several lines in a pasted_content tag.
+      .map((text) =>
+        text.replace(
+          /^\n\n<pasted_content id="([0-9a-f]{1,16})">\n([\s\S]*)\n<\/pasted_content id="\1">\n$/,
+          "$2",
+        ),
+      )
       .filter((text) => /AP_PROBE_(?:MULTILINE|LONG)/.test(text))
       .map((text) => ({
         marker: text.match(/AP_PROBE_(?:MULTILINE|LONG)/)?.[0],
