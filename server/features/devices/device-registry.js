@@ -175,6 +175,24 @@ export class DeviceRegistry {
     return this.sdk.available();
   }
   /**
+   * Null, or why `caller` can reach no device at all now, for the tools' gates: the
+   * emulators' reason (`availability()`, the SDK's) unless `caller` may use a phone,
+   * whose own availability is asked at the call (`availabilityOf`). Without a
+   * `caller`, for the whole host, any phone counts.
+   */
+  reachable(caller = null) {
+    const reason = this.availability();
+    if (!reason) return null;
+    const phone = this.store
+      .list()
+      .some(
+        (record) =>
+          record.kind === "phone" &&
+          (!caller || this.access.permission(caller, record).use),
+      );
+    return phone ? null : reason;
+  }
+  /**
    * The devices that hold a running slot, as device-admission.js reads them. A
    * device that failed to stop still has its process and counts.
    */

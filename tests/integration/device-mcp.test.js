@@ -5,6 +5,7 @@ import path from "node:path";
 import { fakeDevice } from "../fixtures/fake-android-device.mjs";
 import { sessionDevicesApp } from "../helpers/session-devices-fixture.js";
 import { waitUntil } from "../helpers/fake-android-sdk.js";
+import { memoryDeviceSource } from "../helpers/memory-device-source.js";
 import { connect, issue } from "../helpers/session-mcp.js";
 import { callDeviceTool, deviceTools } from "../../server/features/devices/device-mcp.js";
 
@@ -885,5 +886,51 @@ test(
       },
     });
     assert.equal((await f.access(gone.session)).eligible, false);
+  },
+);
+
+test(
+  "without the Android components a session that has a phone gets the tools and uses it",
+  { timeout },
+  async (t) => {
+    const phones = memoryDeviceSource({ counted: false, kind: "phone" });
+    const a = await sessionDevicesApp(t, {
+      installed: false,
+      options: { service: { sources: { bridge: phones } } },
+    });
+    const phone = a.devices.store.addPhone({
+      name: "Phone",
+      bridgeId: "b-000000000001",
+      identity: "37211FDJH00ABC",
+    });
+    phones.present(phone.id, { online: true });
+    const issued = await issue(a.f);
+    const saved = await a.assign(issued.session, {
+      devices: [{ deviceId: phone.id, manage: false }],
+      create: false,
+    });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const client = await connect(t, a.f, issued);
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    assert.ok(listed.includes("devices_list"));
+    assert.ok(listed.includes("device_shell"));
+    const list = await client.callTool({ name: "devices_list", arguments: {} });
+    assert.deepEqual(
+      list.structuredContent.devices.map((device) => device.name),
+      ["Phone"],
+    );
+    const shell = await client.callTool({
+      name: "device_shell",
+      arguments: { device: phone.id, command: "id" },
+    });
+    assert.equal(shell.isError, undefined, JSON.stringify(shell.content));
+    assert.equal(shell.structuredContent.exitCode, 0);
+    // Another session, without the phone, still has no device tools.
+    const other = await issue(a.f);
+    const without = await connect(t, a.f, other);
+    assert.equal(
+      (await without.listTools()).tools.some((tool) => names.includes(tool.name)),
+      false,
+    );
   },
 );

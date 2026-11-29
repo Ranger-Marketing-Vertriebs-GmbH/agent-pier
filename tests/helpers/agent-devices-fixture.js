@@ -17,6 +17,8 @@ import { toolError } from "../../server/features/assistants/tool-errors.js";
  * - `services` (`devices`, `agentDeviceGrants`, `deviceActions`, `audit.rows`,
  *   `deviceLiveView`, `live.signals`), `source`, and `adb`, the adb calls so far; `answers(handler)`
  *   sets what a device answers
+ * - `phones`, a source of phones of a bridge in memory beside it, and `phone(name)`
+ *   adds a phone of the owner's that is there
  * - `device(name, creator)` creates a device (the owner's by default), and
  *   `assign(agent, device, { manage, create })` is what the owner gave an agent
  * - `call(input, context)`: one agentpier_device call in a fresh turn of the lead's
@@ -29,16 +31,18 @@ import { toolError } from "../../server/features/assistants/tool-errors.js";
 export async function agentDevicesFixture(t) {
   const f = await peers(t);
   const { dataDir } = f;
-  const source = memoryDeviceSource({ image: fixtureImage });
   const sdk = {
     reason: null,
     available: () => sdk.reason,
     manifest: { image: { id: fixtureImage } },
   };
+  // Its emulators are unavailable whenever the SDK is, as the emulator source's.
+  const source = memoryDeviceSource({ image: fixtureImage, sdk });
+  const phones = memoryDeviceSource({ counted: false, kind: "phone" });
   const services = {
     config: {
       dataDir,
-      androidDevices: { service: { sdk, sources: { emulator: source } } },
+      androidDevices: { service: { sdk, sources: { emulator: source, bridge: phones } } },
     },
     assistants: f.assistants,
     audit: { rows: [], append: (row) => services.audit.rows.push(auditEvent(row)) },
@@ -66,6 +70,7 @@ export async function agentDevicesFixture(t) {
     adb.push({ id: record.id, args, options });
     return handler(args, options, record);
   };
+  phones.answer = source.answer;
   const bridge = new TeamBridge({ assistants: f.assistants, teams: f.service });
   await bridge.start();
   t.after(() => bridge.close());
@@ -112,8 +117,18 @@ export async function agentDevicesFixture(t) {
     grants: agentGrants,
     actions,
     source,
+    phones,
     sdk,
     adb,
+    phone(name = "Phone") {
+      const record = devices.store.addPhone({
+        name,
+        bridgeId: "b-000000000001",
+        identity: `PHONE-${name}`,
+      });
+      phones.present(record.id, { online: true });
+      return devices.device(record.id);
+    },
     answers: (next) => (handler = next),
     bridge,
     lead,

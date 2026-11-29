@@ -487,3 +487,36 @@ test("files travel between a device and the agent's own workspace only", async (
     11,
   );
 });
+
+test("without the Android components an agent reaches only the phone assigned to it", async (t) => {
+  const f = await agentDevicesFixture(t);
+  const pixel = await f.device("Pixel");
+  f.assign(f.lead(), pixel);
+  f.sdk.reason = "DEVICES_NOT_INSTALLED";
+  // Only emulators: refused as before, before anything else.
+  const refused = f.call({ action: "list" });
+  assert.equal(await f.code(refused), "DEVICE_UNAVAILABLE");
+  assert.match(
+    await refused.catch((error) => toolError(error).reason),
+    /Reason: DEVICES_NOT_INSTALLED\./,
+  );
+  // A phone of somebody else's grants this agent nothing.
+  const phone = f.phone("Phone");
+  assert.equal(await f.code(f.call({ action: "list" })), "DEVICE_UNAVAILABLE");
+  f.assign(f.lead(), phone);
+  assert.deepEqual(names(await f.call({ action: "list" })), ["Pixel", "Phone"]);
+  const shell = await f.call({ action: "shell", device: "Phone", command: "id" });
+  assert.equal(shell.exitCode, 0);
+  // The emulator stays unavailable, with its own reason.
+  assert.equal(
+    await f.code(f.call({ action: "shell", device: "Pixel", command: "id" })),
+    "DEVICE_UNAVAILABLE",
+  );
+  // A phone that is not there says why.
+  f.phones.present(phone.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  const offline = f.call({ action: "shell", device: "Phone", command: "id" });
+  assert.match(
+    await offline.catch((error) => toolError(error).reason),
+    /Reason: DEVICE_BRIDGE_OFFLINE\./,
+  );
+});

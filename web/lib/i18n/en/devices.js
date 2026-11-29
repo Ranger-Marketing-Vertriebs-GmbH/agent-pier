@@ -172,6 +172,8 @@ export const devicesCopy = {
     DEVICE_NAME_INVALID: "Enter a name of 1 to 40 characters.",
     DEVICE_NAME_TAKEN: "Another device already has this name. Choose a different one.",
     DEVICE_BRIDGE_PHONE_ADDED: "This phone is already added as a device.",
+    DEVICE_BRIDGE_UNPAIRED:
+      "The computer this phone was connected to was unpaired, so the phone is no longer a device here.",
     DEVICE_NOT_SUPPORTED:
       "A phone cannot be created, reset or deleted here. Remove it to forget it; the phone itself stays as it is.",
     DEVICE_LIMIT_TOTAL:

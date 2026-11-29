@@ -147,10 +147,14 @@ export async function invokeDevice(w, inv, input) {
     throw refusal("DEVICE_INPUT_INVALID", 400);
   const { devices, deviceActions: actions, agentDeviceGrants: grants } = s;
   if (!devices || !actions || !grants) throw refusal("DEVICE_UNAVAILABLE");
-  const reason = devices.availability();
+  // No device can run on this host and there is no phone: refused before anything
+  // else, as always; with phones, the agent's own are asked once the run is known.
+  const reason = devices.reachable();
   if (reason) throw refusal("DEVICE_UNAVAILABLE", 409, { reason });
   // The run as it is now; `gate` asks again, for the same run.
   const first = deviceRun(w, inv);
+  const unreachable = devices.reachable({ kind: "agent", id: first.agent.id });
+  if (unreachable) throw refusal("DEVICE_UNAVAILABLE", 409, { reason: unreachable });
   const allowed = (run) => {
     if (managingActions.includes(action) && !run.manage)
       throw refusal("DEVICE_OWNER_TURN_REQUIRED", 403);
