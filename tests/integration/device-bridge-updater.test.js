@@ -1,0 +1,254 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import {
+  MAX_BUNDLE_BYTES,
+  applyUpdate,
+  passProbation,
+  probationMs,
+  updateHandlers,
+} from "../../server/features/device-bridges/client/bridge-updater.js";
+import {
+  bridgeHome,
+  readJson,
+  writeConfig,
+  writeJson,
+} from "../../server/features/device-bridges/client/bridge-home.js";
+
+// The client's fetch, check and swap (bridge-updater.js) against a local HTTP server
+// on a private port, with the bridge's home and install folder in a temp folder.
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+const ROUTE = "/bridge/agentpier-device-bridge.mjs";
+const OLD = 'console.log("A");\n';
+const NEW = 'console.log("B");\n';
+
+async function fixture(t, serve) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-updater-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { AGENTPIER_DEVICE_BRIDGE_HOME: dir, HOME: dir };
+  const home = bridgeHome(env);
+  fs.mkdirSync(home.install, { recursive: true });
+  const self = path.join(home.install, "agentpier-device-bridge.mjs");
+  fs.writeFileSync(self, OLD);
+  fs.chmodSync(self, 0o644);
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push({ url: req.url, authorization: req.headers.authorization });
+    serve(req, res);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const config = { url, token: "t".repeat(43), bridgeId: "b-000000000001", name: "x" };
+  writeConfig(home, config);
+  const apply = (options = {}) =>
+    applyUpdate({
+      home,
+      config,
+      hash: sha(NEW),
+      route: ROUTE,
+      self,
+      running: sha(OLD),
+      ...options,
+    });
+  // Nothing of an update was left behind: the file, update.json and no .new.
+  const untouched = (update = null) => {
+    assert.equal(fs.readFileSync(self, "utf8"), OLD);
+    assert.equal(fs.existsSync(`${self}.new`), false);
+    assert.deepEqual(readJson(home.update), update);
+  };
+  return { dir, home, self, url, config, requests, apply, untouched };
+}
+
+const body = (text) => (_req, res) => res.writeHead(200).end(text);
+
+test("an update is fetched with the token, checked and swapped in on probation", async (t) => {
+  const f = await fixture(t, body(NEW));
+  assert.equal(await f.apply(), "applied");
+  assert.deepEqual(f.requests, [
+    { url: ROUTE, authorization: `Bearer ${f.config.token}` },
+  ]);
+  assert.equal(fs.readFileSync(f.self, "utf8"), NEW);
+  assert.equal(fs.readFileSync(`${f.self}.old`, "utf8"), OLD);
+  assert.equal(fs.existsSync(`${f.self}.new`), false);
+  assert.equal(fs.statSync(f.self).mode & 0o777, 0o644);
+  assert.deepEqual(readJson(f.home.update), {
+    state: "probation",
+    hash: sha(NEW),
+    previous: sha(OLD),
+  });
+  // A minute connected later the version is kept.
+  assert.equal(passProbation(f.home, sha(OLD)), false);
+  assert.equal(passProbation(f.home, sha(NEW)), true);
+  assert.deepEqual(readJson(f.home.update), { state: "ok", hash: sha(NEW) });
+});
+
+test("a hash mismatch is refused and the bridge stays on its version", async (t) => {
+  const f = await fixture(t, body('console.log("C");\n'));
+  await assert.rejects(f.apply(), { code: "DEVICE_BRIDGE_UPDATE_HASH_MISMATCH" });
+  f.untouched();
+});
+
+test("a redirect, even to the same host, is refused and nothing is swapped", async (t) => {
+  const f = await fixture(t, (_req, res) =>
+    res.writeHead(302, { location: "http://example.invalid/evil.mjs" }).end(),
+  );
+  await assert.rejects(f.apply(), {
+    code: "DEVICE_BRIDGE_UPDATE_DOWNLOAD",
+    detail: "HTTP 302",
+  });
+  assert.equal(f.requests.length, 1);
+  f.untouched();
+});
+
+test("a body over 4 MiB is refused, with or without a length", async (t) => {
+  const big = Buffer.alloc(MAX_BUNDLE_BYTES + 1, 0x20);
+  for (const chunked of [false, true]) {
+    const f = await fixture(t, (_req, res) => {
+      if (chunked) {
+        res.writeHead(200);
+        res.write(big.subarray(0, MAX_BUNDLE_BYTES));
+        res.end(big.subarray(MAX_BUNDLE_BYTES));
+      } else res.writeHead(200, { "content-length": big.length }).end(big);
+    });
+    await assert.rejects(f.apply({ hash: sha(big) }), {
+      code: "DEVICE_BRIDGE_UPDATE_TOO_LARGE",
+    });
+    f.untouched();
+  }
+});
+
+test("a file that is not valid JavaScript is refused by node --check", async (t) => {
+  const broken = "export const = ;\n";
+  const f = await fixture(t, body(broken));
+  await assert.rejects(f.apply({ hash: sha(broken) }), {
+    code: "DEVICE_BRIDGE_UPDATE_INVALID",
+  });
+  f.untouched();
+});
+
+test("only the paired origin is fetched from", async (t) => {
+  const f = await fixture(t, body(NEW));
+  for (const route of [
+    "http://example.invalid/bridge/x.mjs",
+    "//example.invalid/x",
+    "/api/x",
+  ])
+    await assert.rejects(f.apply({ route }), { code: "DEVICE_BRIDGE_UPDATE_URL" });
+  assert.equal(f.requests.length, 0);
+  f.untouched();
+});
+
+test("auto-update off, a hash that failed here and the running hash are refused unfetched", async (t) => {
+  const f = await fixture(t, body(NEW));
+  writeConfig(f.home, { ...f.config, autoUpdate: false });
+  await assert.rejects(f.apply(), { code: "DEVICE_BRIDGE_UPDATE_OFF" });
+  writeConfig(f.home, f.config);
+  const failed = { state: "failed", failed: sha(NEW) };
+  writeJson(f.home.update, failed);
+  await assert.rejects(f.apply(), { code: "DEVICE_BRIDGE_UPDATE_FAILED_BEFORE" });
+  await assert.rejects(f.apply({ hash: sha(OLD) }), {
+    code: "DEVICE_BRIDGE_UPDATE_CURRENT",
+  });
+  await assert.rejects(f.apply({ running: null }), {
+    code: "DEVICE_BRIDGE_UPDATE_DEVELOPMENT",
+  });
+  assert.equal(f.requests.length, 0);
+  f.untouched(failed);
+});
+
+test("a version installed meanwhile (install.sh) is only restarted on", async (t) => {
+  const f = await fixture(t, body(NEW));
+  fs.writeFileSync(f.self, NEW);
+  assert.equal(await f.apply(), "restart");
+  assert.equal(f.requests.length, 0);
+  assert.equal(readJson(f.home.update), null);
+});
+
+test("a swap that fails at the rename puts update.json back and leaves no .new", async (t) => {
+  const f = await fixture(t, body(NEW));
+  const before = { state: "ok", hash: sha(OLD) };
+  writeJson(f.home.update, before);
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (String(from).endsWith(".new"))
+      throw Object.assign(new Error("no"), { code: "EIO" });
+    return rename(from, to);
+  });
+  await assert.rejects(f.apply(), { code: "DEVICE_BRIDGE_UPDATE_SWAP", detail: "EIO" });
+  t.mock.restoreAll();
+  f.untouched(before);
+});
+
+test("the update handler answers, then ends the link as updated; a refusal keeps it", async (t) => {
+  const f = await fixture(t, body(NEW));
+  const logs = [];
+  let finished = null;
+  const link = { config: f.config, finish: (result) => (finished = result) };
+  const handlers = updateHandlers({
+    home: f.home,
+    self: f.self,
+    running: sha(OLD),
+    log: (line) => logs.push(line),
+  });
+  await assert.rejects(handlers.update({ hash: sha("other"), url: ROUTE }, link), {
+    code: "DEVICE_BRIDGE_UPDATE_HASH_MISMATCH",
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(finished, null);
+  assert.deepEqual(await handlers.update({ hash: sha(NEW), url: ROUTE }, link), {});
+  assert.equal(finished, null, "the answer goes out before the link ends");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(finished, "updated");
+  assert.ok(logs.every((line) => !line.includes(f.config.token)));
+});
+
+test("probation passes after the time connected, and not when the link ended before", async (t) => {
+  const f = await fixture(t, body(NEW));
+  writeJson(f.home.update, { state: "probation", hash: sha(NEW), previous: sha(OLD) });
+  const timers = [];
+  const clock = {
+    setTimeout: (callback, ms) => (
+      timers.push({ callback, ms, cleared: false }),
+      timers.at(-1)
+    ),
+    clearTimeout: (timer) => timer && (timer.cleared = true),
+  };
+  const handlers = updateHandlers({
+    home: f.home,
+    self: f.self,
+    running: sha(NEW),
+    timers: clock,
+    probation: 60_000,
+    log: () => {},
+  });
+  let end;
+  handlers.welcomed({ ended: new Promise((resolve) => (end = resolve)) });
+  end();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(timers[0].ms, 60_000);
+  assert.equal(timers[0].cleared, true);
+  handlers.welcomed({ ended: new Promise(() => {}) });
+  timers[1].callback();
+  assert.deepEqual(readJson(f.home.update), { state: "ok", hash: sha(NEW) });
+  // Not on probation: no timer.
+  handlers.welcomed({ ended: new Promise(() => {}) });
+  assert.equal(timers.length, 2);
+});
+
+test("only a separate home may shorten the probation", () => {
+  const short = { AGENTPIER_DEVICE_BRIDGE_PROBATION_MS: "2000" };
+  assert.equal(probationMs(short), 60_000);
+  assert.equal(probationMs({ ...short, AGENTPIER_DEVICE_BRIDGE_HOME: "/tmp/x" }), 2000);
+  assert.equal(
+    probationMs({
+      AGENTPIER_DEVICE_BRIDGE_PROBATION_MS: "5",
+      AGENTPIER_DEVICE_BRIDGE_HOME: "/x",
+    }),
+    60_000,
+  );
+});

@@ -36,8 +36,9 @@ import {
  * Hooks for later parts: `hello()` adds fields to the hello (hash, update state,
  * capabilities); `handlers.open(channel, message, link)` accepts channels the server
  * opens; `handlers.messages[type](message, link)` hears application messages;
- * `onWelcome(link, welcome)` runs after each welcome; `link.finish("updated")` ends
- * the link and resolves runLink with that result (a self-update).
+ * `onWelcome(link, welcome)` runs after each welcome; `link.ended` settles when the
+ * link ends; `link.finish("updated")` ends the link and resolves runLink with that
+ * result (a self-update, bridge-updater.js).
  */
 export const BACKOFF_MS = Object.freeze({ first: 2000, max: 30_000 });
 
@@ -179,6 +180,8 @@ function dial(options) {
     let welcomed = false;
     let settled = false;
     let beat = null;
+    let ended;
+    const closed = new Promise((resolve) => (ended = resolve));
     const ws = new WebSocketImpl(linkUrl(config.url), {
       headers: { authorization: `Bearer ${config.token}` },
     });
@@ -206,6 +209,7 @@ function dial(options) {
       timers.clearTimeout(beat);
       signal?.removeEventListener("abort", stop);
       mux.close(bridgeError("DEVICE_BRIDGE_OFFLINE"));
+      ended();
       if (welcomed)
         try {
           writeState(home, { online: false });
@@ -223,6 +227,8 @@ function dial(options) {
     const link = {
       mux,
       config,
+      /** Settles when this link ended, however it ended. */
+      ended: closed,
       /** Ends the link; runLink resolves `result`. */
       finish: (result) => end(CLOSE.normal, { result }),
     };

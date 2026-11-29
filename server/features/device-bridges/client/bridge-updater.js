@@ -1,0 +1,278 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { bridgeError } from "../protocol/frames.js";
+import { readConfig, readJson, writeJson } from "./bridge-home.js";
+
+/*
+ * The device bridge updates itself when AgentPier asks (`{ t: "update", hash, url }`,
+ * bridge-hub.js), and keeps the launcher's rules (launcher/launcher.mjs):
+ *
+ * - It fetches the bundle from its paired URL only (the path the request names,
+ *   on the same origin, http or https as paired), with its token, no redirects
+ *   (a 3xx is a failure) and at most 4 MiB.
+ * - The bytes must have the announced SHA-256 and pass `node --check` (as an ES
+ *   module), before anything is written.
+ * - The swap: `<file>.new` written and fsynced, the running file copied to
+ *   `<file>.old` and fsynced, update.json set to `{ state: "probation", hash,
+ *   previous }`, then `.new` renamed over the file. A step that fails before the
+ *   rename leaves the file and update.json as they were.
+ * - The bridge then ends its link and exits 75; the launcher starts the new file.
+ *   Until it has held a welcomed link for `probationMs` (60 s) it is on probation:
+ *   an exit other than 0 or 75 rolls it back and update.json names it `failed`,
+ *   a hash that is never tried again. After that minute update.json says `ok`.
+ *
+ * Refusals are DEVICE_BRIDGE_UPDATE_* codes, which the request answers with.
+ */
+export const MAX_BUNDLE_BYTES = 4 * 1024 * 1024;
+export const PROBATION_MS = 60_000;
+const FETCH_TIMEOUT_MS = 120_000;
+const CHECK_TIMEOUT_MS = 30_000;
+
+const refuse = (code, detail) => bridgeError(`DEVICE_BRIDGE_UPDATE_${code}`, detail);
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const HASH = /^[0-9a-f]{64}$/;
+
+/** The SHA-256 of `file`, or null when it cannot be read. */
+export function fileHash(file) {
+  try {
+    return sha256(fs.readFileSync(file));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How long a new version stays on probation. A separate home (tests, measurements)
+ * may shorten it with AGENTPIER_DEVICE_BRIDGE_PROBATION_MS (1 s at least).
+ */
+export function probationMs(env = process.env) {
+  const asked = Number(env.AGENTPIER_DEVICE_BRIDGE_PROBATION_MS);
+  return env.AGENTPIER_DEVICE_BRIDGE_HOME && Number.isFinite(asked) && asked >= 1000
+    ? Math.min(asked, PROBATION_MS)
+    : PROBATION_MS;
+}
+
+/** Notes that the running version `hash` passed its probation (update.json `ok`). */
+export function passProbation(home, hash) {
+  const state = readJson(home.update);
+  if (state?.state !== "probation" || !hash || state.hash !== hash) return false;
+  writeJson(home.update, { state: "ok", hash });
+  return true;
+}
+
+/** Whether the running version `hash` is on probation. */
+export function onProbation(home, hash) {
+  const state = readJson(home.update);
+  return state?.state === "probation" && !!hash && state.hash === hash;
+}
+
+// The bundle at `route` on the paired origin `base`, as bytes of at most `limit`.
+async function download(fetchImpl, base, route, token, limit) {
+  let target;
+  try {
+    target = new URL(route, base);
+  } catch {
+    throw refuse("URL", "not an address");
+  }
+  if (target.origin !== new URL(base).origin || !target.pathname.startsWith("/bridge/"))
+    throw refuse("URL", "not the paired address");
+  let response;
+  try {
+    response = await fetchImpl(target, {
+      headers: { authorization: `Bearer ${token}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw refuse("DOWNLOAD", error?.cause?.code || error?.name || "error");
+  }
+  if (response.status !== 200 || response.type === "opaqueredirect") {
+    await response.body?.cancel().catch(() => {});
+    throw refuse("DOWNLOAD", `HTTP ${response.status}`);
+  }
+  const length = Number(response.headers.get("content-length"));
+  if (Number.isFinite(length) && length > limit) {
+    await response.body?.cancel().catch(() => {});
+    throw refuse("TOO_LARGE");
+  }
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of response.body ?? []) {
+      size += chunk.length;
+      if (size > limit) throw refuse("TOO_LARGE");
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    if (error?.code === "DEVICE_BRIDGE_UPDATE_TOO_LARGE") throw error;
+    throw refuse("DOWNLOAD", error?.cause?.code || error?.name || "error");
+  }
+  return Buffer.concat(chunks);
+}
+
+// `node --check` on the bytes as an ES module. They go in on stdin: Node checks a
+// file by its extension, and `.new` is none it knows.
+function syntaxCheck(node, bytes) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(node, ["--input-type=module", "--check"], {
+      stdio: ["pipe", "ignore", "ignore"],
+      timeout: CHECK_TIMEOUT_MS,
+    });
+    child.once("error", reject);
+    child.once("exit", (code) => (code === 0 ? resolve() : reject(new Error("check"))));
+    child.stdin.on("error", () => {});
+    child.stdin.end(bytes);
+  });
+}
+
+function fsyncFile(file) {
+  const fd = fs.openSync(file, "r");
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function fsyncDir(dir) {
+  try {
+    fsyncFile(dir);
+  } catch {
+    // Not every file system lets a folder be synced; the rename is atomic anyway.
+  }
+}
+
+/**
+ * Updates the running bundle `self` (whose hash is `running`) to `hash`, fetched
+ * from `route` on the paired `config.url`. Resolves "applied" (swapped, on
+ * probation), or "restart" when the file there already is that version (install.sh
+ * ran meanwhile). Throws a DEVICE_BRIDGE_UPDATE_* refusal; nothing is swapped then.
+ */
+export async function applyUpdate({
+  home,
+  config,
+  hash,
+  route,
+  self,
+  running,
+  fetch: fetchImpl = globalThis.fetch,
+  node = process.execPath,
+  limit = MAX_BUNDLE_BYTES,
+  check = (bytes) => syntaxCheck(node, bytes),
+}) {
+  if (typeof hash !== "string" || !HASH.test(hash)) throw refuse("HASH_INVALID");
+  if (!self || !running) throw refuse("DEVELOPMENT", "a development build");
+  if (hash === running) throw refuse("CURRENT");
+  // What the owner said last counts: `autoupdate off` while the bridge runs.
+  const latest = readConfig(home) ?? config;
+  if (latest.autoUpdate === false) throw refuse("OFF");
+  const before = readJson(home.update);
+  if (before?.state === "failed" && before.failed === hash) throw refuse("FAILED_BEFORE");
+  if (fileHash(self) === hash) return "restart";
+  const bytes = await download(fetchImpl, config.url, route, config.token, limit);
+  if (sha256(bytes) !== hash) throw refuse("HASH_MISMATCH");
+  try {
+    await check(bytes);
+  } catch {
+    throw refuse("INVALID", "node --check failed");
+  }
+  const fresh = `${self}.new`;
+  const old = `${self}.old`;
+  let swapped = false;
+  try {
+    fs.rmSync(fresh, { force: true });
+    const mode = fs.statSync(self).mode & 0o777;
+    const fd = fs.openSync(fresh, "wx", mode);
+    try {
+      // The same mode as the file it replaces, whatever the umask says.
+      fs.fchmodSync(fd, mode);
+      fs.writeFileSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.copyFileSync(self, old);
+    fsyncFile(old);
+    writeJson(home.update, { state: "probation", hash, previous: running });
+    try {
+      fs.renameSync(fresh, self);
+      swapped = true;
+    } catch (error) {
+      // The probation would name a file that never came: put update.json back.
+      try {
+        if (before) writeJson(home.update, before);
+        else fs.rmSync(home.update, { force: true });
+      } catch {}
+      throw error;
+    }
+    fsyncDir(path.dirname(self));
+  } catch (error) {
+    if (!swapped) fs.rmSync(fresh, { force: true });
+    if (/^DEVICE_BRIDGE_UPDATE_/.test(error?.code ?? "")) throw error;
+    throw refuse("SWAP", error?.code || "error");
+  }
+  return "applied";
+}
+
+/**
+ * The bridge's handlers for self-update on its link (bridge-link.js): the `update`
+ * request, and the probation timer after each welcome. `exit()` is called once the
+ * new version is in place; the link then ends and the process exits 75.
+ */
+export function updateHandlers({
+  home,
+  self,
+  running,
+  fetch,
+  timers = globalThis,
+  probation = PROBATION_MS,
+  log,
+  apply = applyUpdate,
+}) {
+  let busy = false;
+  return {
+    async update(message, link) {
+      if (busy) throw refuse("BUSY");
+      busy = true;
+      try {
+        const outcome = await apply({
+          home,
+          config: link.config,
+          hash: message.hash,
+          route: message.url,
+          self,
+          running,
+          fetch,
+        });
+        log(
+          outcome === "restart"
+            ? `Version ${message.hash.slice(0, 12)} is installed already; restarting on it.`
+            : `Updated to ${message.hash.slice(0, 12)}; restarting.`,
+        );
+        // After the answer went out.
+        setImmediate(() => link.finish("updated"));
+        return {};
+      } catch (error) {
+        busy = false;
+        log(
+          `Update to ${String(message.hash).slice(0, 12)} refused (${error?.code || "error"}).`,
+        );
+        throw error;
+      }
+    },
+    welcomed(link) {
+      if (!onProbation(home, running)) return;
+      const timer = timers.setTimeout(() => {
+        try {
+          if (passProbation(home, running))
+            log(`Version ${running.slice(0, 12)} passed its probation.`);
+        } catch (error) {
+          log(`Could not note the passed probation (${error?.code || "error"}).`);
+        }
+      }, probation);
+      link.ended.then(() => timers.clearTimeout(timer));
+    },
+  };
+}
