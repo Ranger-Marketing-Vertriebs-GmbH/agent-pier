@@ -12,6 +12,7 @@ import {
   probationMs,
   updateHandlers,
 } from "../../server/features/device-bridges/client/bridge-updater.js";
+import { serveUpdateRequests } from "../../server/features/device-bridges/client/update-command.js";
 import {
   bridgeHome,
   readJson,
@@ -251,4 +252,51 @@ test("only a separate home may shorten the probation", () => {
     }),
     60_000,
   );
+});
+
+test("the running bridge answers an update request: offline, in use unless --now, or by updating", async (t) => {
+  const f = await fixture(t, body(NEW));
+  let listener = null;
+  let current = null;
+  const calls = [];
+  serveUpdateRequests({
+    home: f.home,
+    listen: (handler) => ((listener = handler), () => {}),
+    link: () => current,
+    update: async (message) => calls.push(message),
+    log: () => {},
+  });
+  const ask = async (request) => {
+    writeJson(f.home.updateRequest, {
+      id: `r${calls.length}${Math.random()}`,
+      ...request,
+    });
+    await listener();
+    return readJson(f.home.updateRequest).result;
+  };
+  assert.deepEqual(await ask({ hash: sha(NEW) }), {
+    ok: false,
+    code: "DEVICE_BRIDGE_UPDATE_OFFLINE",
+  });
+  current = { mux: { openChannels: 1 } };
+  assert.deepEqual(await ask({ hash: sha(NEW) }), {
+    ok: false,
+    code: "DEVICE_BRIDGE_UPDATE_IN_USE",
+  });
+  assert.deepEqual(await ask({ hash: sha(NEW), now: true, force: true }), { ok: true });
+  assert.deepEqual(calls, [{ hash: sha(NEW), url: ROUTE, manual: true, force: true }]);
+  // An answered request is not run twice.
+  await listener();
+  assert.equal(calls.length, 1);
+});
+
+test("a manual update runs with auto-update off, and force tries a failed hash again", async (t) => {
+  const f = await fixture(t, body(NEW));
+  writeConfig(f.home, { ...f.config, autoUpdate: false });
+  writeJson(f.home.update, { state: "failed", failed: sha(NEW) });
+  await assert.rejects(f.apply({ manual: true }), {
+    code: "DEVICE_BRIDGE_UPDATE_FAILED_BEFORE",
+  });
+  assert.equal(await f.apply({ manual: true, force: true }), "applied");
+  assert.equal(fs.readFileSync(f.self, "utf8"), NEW);
 });

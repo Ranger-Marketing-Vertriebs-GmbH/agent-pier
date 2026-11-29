@@ -174,6 +174,16 @@ export const devicesCopy = {
     DEVICE_NOT_FOUND: "Dieses Gerät gibt es nicht mehr.",
     DEVICE_NAME_INVALID: "Gib einen Namen mit 1 bis 40 Zeichen ein.",
     DEVICE_NAME_TAKEN: "Ein anderes Gerät hat diesen Namen schon. Wähle einen anderen.",
+    DEVICE_BRIDGE_OFFLINE: "Der Computer ist gerade nicht mit AgentPier verbunden.",
+    DEVICE_BRIDGE_UP_TO_DATE: "Dieser Computer hat schon die aktuelle Version.",
+    DEVICE_BRIDGE_UPDATE_FAILED:
+      "Diese Version ist auf diesem Computer gescheitert und wurde zurückgenommen. Versuche sie nur erneut, wenn du weißt, warum sie scheiterte.",
+    DEVICE_BRIDGE_UPDATE_REFUSED:
+      "Der Computer hat die Aktualisierung abgelehnt und behält seine Version.",
+    DEVICE_BRIDGE_NOT_BUILT:
+      "Dieses AgentPier hat keinen Build der Gerätebrücke zum Anbieten. Baue AgentPier neu und versuche es dann noch einmal.",
+    DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
+      "Auf diesem Computer läuft ein Entwicklungs-Build der Brücke, der sich nicht selbst aktualisiert.",
     DEVICE_BRIDGE_PHONE_ADDED: "Dieses Telefon ist schon als Gerät hinzugefügt.",
     DEVICE_BRIDGE_UNPAIRED:
       "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",

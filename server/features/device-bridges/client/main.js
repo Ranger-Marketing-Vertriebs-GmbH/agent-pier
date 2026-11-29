@@ -7,6 +7,7 @@ import { autostart } from "./autostart.js";
 import * as api from "./bridge-api.js";
 import { runLink } from "./bridge-link.js";
 import { probationMs, updateHandlers } from "./bridge-updater.js";
+import { serveUpdateRequests, updateCommand } from "./update-command.js";
 import {
   BRIDGE_COMMAND,
   bridgeHome,
@@ -39,6 +40,10 @@ const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
   status [--json]      Show the pairing, the connection and autostart
   autostart on|off     Start the bridge when you log in, or not
   autoupdate on|off    Let AgentPier update the bridge, or not
+  update [--check] [--now] [--force]
+                       Update the bridge now (--check: only say whether one
+                       is available; --now: even while a phone is in use;
+                       --force: try a version again that failed here)
   unpair               Unpair this computer
   version              Show this build
 `;
@@ -53,6 +58,11 @@ const OPTIONS = {
     yes: { type: "boolean", short: "y" },
   },
   status: { json: { type: "boolean" } },
+  update: {
+    check: { type: "boolean" },
+    now: { type: "boolean" },
+    force: { type: "boolean" },
+  },
 };
 const CODE = /^[A-HJ-NP-Z2-9]{8}$/;
 const NOT_PAIRED = `Not paired. Run: ${BRIDGE_COMMAND} pair <code>`;
@@ -324,19 +334,33 @@ async function start(c) {
     probation: probationMs(c.env),
     log,
   });
+  // The `update` command asks this process through update-request.json.
+  let linked = null;
+  const unlisten = serveUpdateRequests({
+    home: c.home,
+    listen: c.onUpdateRequest ?? (() => () => {}),
+    link: () => linked,
+    update: updates.update,
+    log,
+  });
   const result = await (c.runLink ?? runLink)({
     home: c.home,
     config,
     autostart: c.autostart,
     hello: (current) => helloFields(c, current, hash),
     handlers: { messages: { update: updates.update } },
-    onWelcome: (link) => updates.welcomed(link),
+    onWelcome: (link) => {
+      linked = link;
+      link.ended.then(() => linked === link && (linked = null));
+      updates.welcomed(link);
+    },
     WebSocketImpl: c.WebSocketImpl,
     fetch: c.fetch,
     timers: c.timers,
     log,
     signal: c.signal,
   });
+  unlisten?.();
   return result === "updated" ? EXIT.updated : EXIT.ok;
 }
 
@@ -463,12 +487,18 @@ function version(c) {
   return EXIT.ok;
 }
 
+function update(c, positionals, flags) {
+  if (positionals.length) throw new Usage("update takes no arguments.");
+  return updateCommand(c, flags, { running: ownHash(c), paired });
+}
+
 const COMMANDS = {
   pair,
   start,
   status,
   autostart: autostartCommand,
   autoupdate,
+  update,
   unpair: unpairCommand,
   version,
 };

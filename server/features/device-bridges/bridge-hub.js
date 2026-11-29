@@ -63,6 +63,7 @@ const REFUSED_STATES = {
 const OFFLINE_REASONS = {
   [CLOSE.unpaired]: "DEVICE_BRIDGE_UNPAIRED",
 };
+const refused = (code) => Object.assign(new Error(code), { code, status: 409 });
 const offline = (reason = "DEVICE_BRIDGE_OFFLINE") =>
   Object.assign(new Error(`DEVICE_UNAVAILABLE: ${reason}`), {
     code: "DEVICE_UNAVAILABLE",
@@ -309,10 +310,10 @@ export class BridgeHub {
     let state = null;
     if (!hello.hash || !target) state = null;
     else if (hello.hash === target) state = "current";
+    else if (offer?.hash === target && !offer.problem) state = "updating";
     else if (hello.update.failedHash === target) state = "failed";
     else if (hello.autoUpdate === false) state = "manual";
-    else if (offer?.hash === target)
-      state = offer.problem ? (REFUSED_STATES[offer.problem] ?? "outdated") : "updating";
+    else if (offer?.hash === target) state = REFUSED_STATES[offer.problem] ?? "outdated";
     else state = "outdated";
     return { state, ...base };
   }
@@ -329,16 +330,44 @@ export class BridgeHub {
       this.#later(at ?? now + this.recheckMs);
       return;
     }
+    this.#send(link, target);
+  }
+
+  /**
+   * The owner asks bridge `bridgeId` to update now, whether it is idle or not and
+   * with its auto-update off too; `force` tries a hash again that failed there.
+   * Returns the bridge's view. Throws DEVICE_BRIDGE_NOT_FOUND (404),
+   * DEVICE_BRIDGE_OFFLINE, DEVICE_BRIDGE_NOT_BUILT, DEVICE_BRIDGE_UPDATE_UNSUPPORTED
+   * (a development build), DEVICE_BRIDGE_UP_TO_DATE or DEVICE_BRIDGE_UPDATE_FAILED
+   * (the hash failed there; 409 each).
+   */
+  requestUpdate(bridgeId, { force = false } = {}) {
+    this.store.get(bridgeId);
+    const link = this.#links.get(bridgeId);
+    if (!link?.hello || link.ended) throw refused("DEVICE_BRIDGE_OFFLINE");
+    const target = this.#targetOf(link.origin);
+    if (!target) throw refused("DEVICE_BRIDGE_NOT_BUILT");
+    if (!link.hello.hash) throw refused("DEVICE_BRIDGE_UPDATE_UNSUPPORTED");
+    if (link.hello.hash === target) throw refused("DEVICE_BRIDGE_UP_TO_DATE");
+    if (link.hello.update.failedHash === target && !force)
+      throw refused("DEVICE_BRIDGE_UPDATE_FAILED");
+    this.#send(link, target, { manual: true, ...(force && { force: true }) });
+    return this.view().find((bridge) => bridge.id === bridgeId);
+  }
+
+  // Sends the update request for `target` on `link` and notes its answer.
+  #send(link, target, extra = {}) {
     link.offered.add(target);
     const offer = { hash: target, problem: null };
     this.#offers.set(link.id, offer);
-    this.log(`Device bridge ${link.id}: asked to update to ${target.slice(0, 12)}`);
+    this.log(
+      `Device bridge ${link.id}: asked to update to ${target.slice(0, 12)}` +
+        (extra.manual ? " (by the owner)" : ""),
+    );
     link.mux
       .request(
-        { t: "update", hash: target, url: BUNDLE_PATH },
-        {
-          timeoutMs: this.updateTimeoutMs,
-        },
+        { t: "update", hash: target, url: BUNDLE_PATH, ...extra },
+        { timeoutMs: this.updateTimeoutMs },
       )
       .then(
         () => {},
@@ -346,7 +375,7 @@ export class BridgeHub {
           // A link that ended meanwhile may have swapped and restarted: its next
           // hello tells.
           if (link.ended || this.#offers.get(link.id) !== offer) return;
-          offer.problem = code(error?.code) ?? "DEVICE_BRIDGE_UPDATE_FAILED";
+          offer.problem = code(error?.code) ?? "DEVICE_BRIDGE_UPDATE_REFUSED";
           this.log(`Device bridge ${link.id}: refused the update (${offer.problem})`);
           this.changed();
         },

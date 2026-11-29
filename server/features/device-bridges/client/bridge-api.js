@@ -64,3 +64,28 @@ export function unpair(fetchImpl, url, token) {
 export function checkToken(fetchImpl, url, token) {
   return call(fetchImpl, url, "/bridge/connect", { headers: bearer(token) }, 10_000);
 }
+
+/**
+ * `HEAD /bridge/agentpier-device-bridge.mjs`: the version AgentPier serves this
+ * computer now, `{ status, hash }` (`hash` from X-AgentPier-Bridge-Hash, or null).
+ */
+export async function servedHash(fetchImpl, url, token) {
+  try {
+    const response = await fetchImpl(
+      new URL("/bridge/agentpier-device-bridge.mjs", url),
+      {
+        method: "HEAD",
+        headers: bearer(token),
+        redirect: "manual",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    const hash = response.headers.get("x-agentpier-bridge-hash");
+    return {
+      status: response.status,
+      hash: response.status === 200 && /^[0-9a-f]{64}$/.test(hash ?? "") ? hash : null,
+    };
+  } catch (error) {
+    return { status: 0, hash: null, cause: error?.cause?.code || error?.name || "error" };
+  }
+}

@@ -37,7 +37,10 @@ export const MESSAGES = Object.freeze({
   // server's pings but cannot see them, so without an answer it would never notice
   // a link that died silently (a laptop asleep, a dropped network).
   ping: {},
-  update: { hash: "string", url: "string" },
+  // Stable across protocol majors, so an outdated bridge can always catch up.
+  // `manual`: the owner asked for it (it runs with auto-update off); `force`: the
+  // owner tries a hash again that failed on that bridge.
+  update: { hash: "string", url: "string", "manual?": "boolean", "force?": "boolean" },
   phones: { list: "array" },
   "blob.has": { id: "id", sha256: "sha256" },
 });

@@ -229,3 +229,78 @@ test("autoupdate off: nothing is fetched, nothing is swapped, and the view shows
   assert.equal(fs.existsSync(`${b.bundle}.old`), false);
   assert.equal(b.updates().length, 0);
 });
+
+// Serves build B to a bridge that runs A with auto-update off, and waits until it
+// came back after the restart, still on A.
+async function manualBridgeWithB(t) {
+  const b = await bringUp(t, { autoUpdate: false });
+  const A = b.served(b.build.original);
+  const textB = `${b.build.original}\n// Build B\n`;
+  b.build.serve(textB);
+  b.restart();
+  await b.reconnected();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(b.view().update.state, "manual");
+  assert.equal(fs.readFileSync(b.bundle, "utf8"), A);
+  return { ...b, A, B: b.served(textB) };
+}
+
+test("with auto-update off the owner's POST update swaps the bridge to the new hash", async (t) => {
+  const b = await manualBridgeWithB(t);
+  const response = await b.f.request(`/api/devices/bridges/${b.id}/update`, {
+    method: "POST",
+  });
+  assert.equal(response.status, 202);
+  assert.equal((await response.json()).update.state, "updating");
+  await b.reconnected((hello) => hello.hash === sha(b.B));
+  assert.equal(fs.readFileSync(b.bundle, "utf8"), b.B);
+  assert.equal(fs.readFileSync(`${b.bundle}.old`, "utf8"), b.A);
+  assert.equal(b.view().update.state, "current");
+  await until(() => readJson(b.place.home.update)?.state === "ok", LONG);
+  // Asked again, it is up to date.
+  const again = await b.f.request(`/api/devices/bridges/${b.id}/update`, {
+    method: "POST",
+  });
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).code, "DEVICE_BRIDGE_UP_TO_DATE");
+});
+
+test("with auto-update off the update command checks, then hands the update to the running bridge", async (t) => {
+  const b = await manualBridgeWithB(t);
+  const check = await run(t, b.place.home.bin, ["update", "--check"], b.place.env).done;
+  assert.equal(check.code, 0, check.stderr);
+  assert.match(
+    check.stdout,
+    new RegExp(
+      `Update available: ${sha(b.B).slice(0, 12)} \\(this computer runs ${sha(b.A).slice(0, 12)}\\)`,
+    ),
+  );
+  assert.equal(fs.readFileSync(b.bundle, "utf8"), b.A);
+  const update = await run(t, b.place.home.bin, ["update"], b.place.env).done;
+  assert.equal(update.code, 0, update.stdout + update.stderr);
+  assert.match(update.stdout, /the bridge restarts on it/);
+  await b.reconnected((hello) => hello.hash === sha(b.B));
+  assert.equal(fs.readFileSync(b.bundle, "utf8"), b.B);
+  assert.equal(readJson(b.place.home.update).state, "probation");
+  const current = await run(t, b.place.home.bin, ["update", "--check"], b.place.env).done;
+  assert.match(current.stdout, /Up to date/);
+});
+
+test("the update command swaps a stopped bridge itself, and its next start runs the new version", async (t) => {
+  const b = await manualBridgeWithB(t);
+  // Stop the bridge the way launchd or systemd would.
+  b.bridge.child.kill("SIGTERM");
+  assert.equal((await b.bridge.done).code, 0);
+  const update = await run(t, b.place.home.bin, ["update"], b.place.env).done;
+  assert.equal(update.code, 0, update.stdout + update.stderr);
+  assert.match(update.stdout, /Start the bridge with: agentpier-device-bridge start/);
+  assert.equal(fs.readFileSync(b.bundle, "utf8"), b.B);
+  const again = run(t, b.place.home.bin, ["start"], b.place.env);
+  await until(
+    () => b.hub.online(b.id) && b.hub.connection(b.id).hello.hash === sha(b.B),
+    LONG,
+  );
+  await until(() => readJson(b.place.home.update)?.state === "ok", LONG);
+  again.child.kill("SIGTERM");
+  await again.done;
+});

@@ -171,6 +171,16 @@ export const devicesCopy = {
     DEVICE_NOT_FOUND: "This device no longer exists.",
     DEVICE_NAME_INVALID: "Enter a name of 1 to 40 characters.",
     DEVICE_NAME_TAKEN: "Another device already has this name. Choose a different one.",
+    DEVICE_BRIDGE_OFFLINE: "The computer is not connected to AgentPier right now.",
+    DEVICE_BRIDGE_UP_TO_DATE: "This computer already runs the current version.",
+    DEVICE_BRIDGE_UPDATE_FAILED:
+      "This version failed on this computer and was rolled back. Try it again only if you know why it failed.",
+    DEVICE_BRIDGE_UPDATE_REFUSED:
+      "The computer refused the update and keeps its version.",
+    DEVICE_BRIDGE_NOT_BUILT:
+      "This AgentPier has no device bridge build to offer. Build AgentPier again, then try once more.",
+    DEVICE_BRIDGE_UPDATE_UNSUPPORTED:
+      "This computer runs a development build of the bridge, which does not update itself.",
     DEVICE_BRIDGE_PHONE_ADDED: "This phone is already added as a device.",
     DEVICE_BRIDGE_UNPAIRED:
       "The computer this phone was connected to was unpaired, so the phone is no longer a device here.",

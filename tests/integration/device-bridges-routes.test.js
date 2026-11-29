@@ -37,14 +37,22 @@ function link(f, token) {
     ws,
     messages,
     closed: new Promise((resolve) => ws.on("close", resolve)),
-    async hello() {
+    async hello(extra = {}) {
       await new Promise((resolve, reject) => {
         ws.once("open", resolve);
         ws.once("unexpected-response", (_req, res) =>
           reject(new Error(`${res.statusCode}`)),
         );
       });
-      ws.send(JSON.stringify({ t: "hello", protocol: 1, os: "darwin", arch: "arm64" }));
+      ws.send(
+        JSON.stringify({
+          t: "hello",
+          protocol: 1,
+          os: "darwin",
+          arch: "arm64",
+          ...extra,
+        }),
+      );
       await until(() => messages.some((m) => m.t === "welcome"), 3000);
     },
   };
@@ -250,6 +258,7 @@ test("a restricted user gets 404 on every bridges route and cannot follow the to
     ["POST", "/api/devices/bridges/pairing"],
     ["PATCH", "/api/devices/bridges/b-000000000001"],
     ["DELETE", "/api/devices/bridges/b-000000000001"],
+    ["POST", "/api/devices/bridges/b-000000000001/update"],
   ]) {
     const response = await f.request(endpoint, {
       method,
@@ -286,6 +295,7 @@ test("the route inventory lists the bridges routes", async (t) => {
     "POST /api/devices/bridges/pairing",
     "PATCH /api/devices/bridges/:id",
     "DELETE /api/devices/bridges/:id",
+    "POST /api/devices/bridges/:id/update",
   ])
     assert.ok(keys.includes(expected), expected);
 });
@@ -348,4 +358,56 @@ test("in plain-http network mode the pairing offers the network host and a link 
   ws.send(JSON.stringify({ t: "hello", protocol: 1 }));
   await until(() => bridges.hub.online(bridgeId), 3000);
   assert.equal(bridges.hub.connection(bridgeId).origin, `http://${host}`);
+});
+
+test("the owner asks an online bridge to update: 202 and the topic shows it updating", async (t) => {
+  const f = await applicationFixture(t);
+  const hub = f.application.deviceBridges.hub;
+  hub.target = () => "b".repeat(64);
+  const made = await (await post(f, "/api/devices/bridges/pairing")).json();
+  const { token, bridgeId } = (await claim(f, made.code)).body;
+  const update = (body) =>
+    f.request(`/api/devices/bridges/${bridgeId}/update`, { method: "POST", body });
+  const offline = await update();
+  assert.equal(offline.status, 409);
+  assert.deepEqual(await offline.json(), {
+    code: "DEVICE_BRIDGE_OFFLINE",
+    error: "DEVICE_BRIDGE_OFFLINE",
+  });
+  const unknown = await f.request("/api/devices/bridges/b-0000000000ff/update", {
+    method: "POST",
+  });
+  assert.equal(unknown.status, 404);
+
+  const bridge = link(f, token);
+  t.after(() => bridge.ws.terminate());
+  await bridge.hello({ hash: "a".repeat(64), autoUpdate: false });
+  const live = subscribe(f.application.live, "devices.bridges");
+  t.after(() => live.stop());
+  const sent = await update({ force: true });
+  assert.equal(sent.status, 202);
+  assert.equal((await sent.json()).update.state, "updating");
+  await until(() => bridge.messages.some((m) => m.t === "update"), 3000);
+  const message = bridge.messages.find((m) => m.t === "update");
+  assert.equal(message.manual, true);
+  assert.equal(message.force, true);
+  await live.next((frame) => bridgesOf(frame)?.[0]?.update?.state === "updating");
+  const [row] = audited(f, "device-bridge.updated");
+  assert.equal(row.resourceId, bridgeId);
+  assert.equal(row.source, "user");
+});
+
+test("the owner's update is refused for a bridge that runs the current version", async (t) => {
+  const f = await applicationFixture(t);
+  f.application.deviceBridges.hub.target = () => "a".repeat(64);
+  const made = await (await post(f, "/api/devices/bridges/pairing")).json();
+  const { token, bridgeId } = (await claim(f, made.code)).body;
+  const bridge = link(f, token);
+  t.after(() => bridge.ws.terminate());
+  await bridge.hello({ hash: "a".repeat(64) });
+  const response = await f.request(`/api/devices/bridges/${bridgeId}/update`, {
+    method: "POST",
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "DEVICE_BRIDGE_UP_TO_DATE");
 });

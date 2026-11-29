@@ -149,6 +149,9 @@ function fsyncDir(dir) {
  * from `route` on the paired `config.url`. Resolves "applied" (swapped, on
  * probation), or "restart" when the file there already is that version (install.sh
  * ran meanwhile). Throws a DEVICE_BRIDGE_UPDATE_* refusal; nothing is swapped then.
+ * An update the owner asked for by hand (`manual`: the `update` command, or
+ * AgentPier's owner route) also runs with auto-update off; `force` tries a hash
+ * again that failed here.
  */
 export async function applyUpdate({
   home,
@@ -157,6 +160,8 @@ export async function applyUpdate({
   route,
   self,
   running,
+  manual = false,
+  force = false,
   fetch: fetchImpl = globalThis.fetch,
   node = process.execPath,
   limit = MAX_BUNDLE_BYTES,
@@ -167,9 +172,10 @@ export async function applyUpdate({
   if (hash === running) throw refuse("CURRENT");
   // What the owner said last counts: `autoupdate off` while the bridge runs.
   const latest = readConfig(home) ?? config;
-  if (latest.autoUpdate === false) throw refuse("OFF");
+  if (latest.autoUpdate === false && !manual) throw refuse("OFF");
   const before = readJson(home.update);
-  if (before?.state === "failed" && before.failed === hash) throw refuse("FAILED_BEFORE");
+  if (before?.state === "failed" && before.failed === hash && !force)
+    throw refuse("FAILED_BEFORE");
   if (fileHash(self) === hash) return "restart";
   const bytes = await download(fetchImpl, config.url, route, config.token, limit);
   if (sha256(bytes) !== hash) throw refuse("HASH_MISMATCH");
@@ -244,6 +250,8 @@ export function updateHandlers({
           route: message.url,
           self,
           running,
+          manual: message.manual === true,
+          force: message.force === true,
           fetch,
         });
         log(

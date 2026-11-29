@@ -100,6 +100,11 @@ export class Mux {
     };
   }
 
+  /** How many channels are open now (opened by either side). */
+  get openChannels() {
+    return this.#channels.size;
+  }
+
   get closed() {
     return this.#error !== null;
   }
