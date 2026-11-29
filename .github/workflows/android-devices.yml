@@ -3,6 +3,8 @@ name: Android devices
 # hosted Linux x64 runner with KVM. Pull requests that touch the feature run it;
 # so do the nightly and release runs through full.yml, and a run on demand. The
 # installed SDK (5 GB) is cached by its pins, so it is downloaded once per pin.
+# Beside it, the overview helper that runs on a device is built anew from
+# android-helper/ and compared with the committed file.
 on:
   workflow_dispatch:
   workflow_call:
@@ -14,6 +16,8 @@ on:
       - "server/features/tools/zip-unpack.js"
       - "server/lib/process-identity.js"
       - "scripts/android-device-assets.mjs"
+      - "scripts/build-android-helper.mjs"
+      - "android-helper/**"
       - "tests/integration/android-devices-contract.test.js"
       - "tests/helpers/contract-timeout.js"
 permissions:
@@ -22,6 +26,26 @@ concurrency:
   group: android-devices-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The committed server/features/devices/helper/agentpier-overview.dex must be what
+  # android-helper/ builds with the pinned platform and R8
+  # (scripts/build-android-helper.mjs). The runner's own Temurin 21 compiles it; no
+  # dependency of the repository is installed.
+  helper:
+    name: Android overview helper (fresh build equals the committed file)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ">=24.22.1 <25"
+      - name: Build the helper and compare
+        run: >-
+          JAVA_HOME="$JAVA_HOME_21_X64"
+          node scripts/build-android-helper.mjs --check
+          --cache "$RUNNER_TEMP/agentpier-android-helper"
   contract:
     name: Android device contract (linux-x64)
     runs-on: ubuntu-24.04
