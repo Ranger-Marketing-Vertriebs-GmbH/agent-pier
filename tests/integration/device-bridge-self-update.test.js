@@ -21,6 +21,7 @@ import {
   readConfig,
   readJson,
 } from "../../server/features/device-bridges/client/bridge-home.js";
+import { main } from "../../server/features/device-bridges/client/main.js";
 import { CLOSE } from "../../server/features/device-bridges/protocol/constants.js";
 
 // Self-update end to end with the built client as real processes: the pairing
@@ -303,4 +304,59 @@ test("the update command swaps a stopped bridge itself, and its next start runs 
   await until(() => readJson(b.place.home.update)?.state === "ok", LONG);
   again.child.kill("SIGTERM");
   await again.done;
+});
+
+test("a link that drops while the update downloads still restarts on the new version", async (t) => {
+  const build = await servedBuild(t);
+  const f = await applicationFixture(t, { deviceBridges: { distDir: build.distDir } });
+  const place = bridgeComputer(t);
+  const { code } = await pairingCommand(f);
+  const quiet = { write: () => {} };
+  assert.equal(
+    await main(["pair", code, "--url", f.url, "--no-autostart"], {
+      env: place.env,
+      stdout: quiet,
+      stderr: quiet,
+    }),
+    0,
+  );
+  const config = readConfig(place.home);
+  // The running copy is an older file in its own install folder.
+  fs.mkdirSync(place.home.install, { recursive: true });
+  const self = path.join(place.home.install, BRIDGE_BUNDLE);
+  fs.writeFileSync(self, 'console.log("A");\n');
+  const hub = f.application.deviceBridges.hub;
+  // The bundle download waits until the test dropped the link.
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  let asked = 0;
+  const slowFetch = async (url, init) => {
+    if (String(url).endsWith(`/bridge/${BRIDGE_BUNDLE}`) && init?.method !== "HEAD") {
+      asked++;
+      await gate;
+    }
+    return fetch(url, init);
+  };
+  let err = "";
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const started = main(["start"], {
+    env: place.env,
+    stdout: quiet,
+    stderr: { write: (text) => (err += text) },
+    self,
+    bakedUrl: f.url,
+    fetch: slowFetch,
+    signal: stop.signal,
+  });
+  await until(() => asked === 1, LONG);
+  hub.disconnect(config.bridgeId, CLOSE.stopping);
+  await until(() => !hub.online(config.bridgeId), LONG);
+  release();
+  assert.equal(await started, 75, err);
+  assert.equal(
+    fs.readFileSync(self, "utf8"),
+    build.original.replaceAll(BRIDGE_PLACEHOLDER, f.url),
+  );
+  assert.doesNotMatch(err, /BUSY/);
 });

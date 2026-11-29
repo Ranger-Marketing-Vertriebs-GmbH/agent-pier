@@ -37,8 +37,10 @@ import {
  * capabilities); `handlers.open(channel, message, link)` accepts channels the server
  * opens; `handlers.messages[type](message, link)` hears application messages;
  * `onWelcome(link, welcome)` runs after each welcome; `link.ended` settles when the
- * link ends; `link.finish("updated")` ends the link and resolves runLink with that
- * result (a self-update, bridge-updater.js).
+ * link ends; `link.finish(result)` ends that link and resolves runLink with `result`.
+ * `restart` (an AbortSignal) ends whatever link is current, or the wait for the next
+ * dial, and resolves runLink "updated" (a self-update, bridge-updater.js): the new
+ * file is in place even when the link it was asked on dropped meanwhile.
  */
 export const BACKOFF_MS = Object.freeze({ first: 2000, max: 30_000 });
 
@@ -60,6 +62,7 @@ export async function runLink({
   now = Date.now,
   log = (line) => console.error(line),
   signal,
+  restart,
   heartbeatMs = 30_000,
   heartbeatTimeoutMs = 10_000,
   random = Math.random,
@@ -78,10 +81,12 @@ export async function runLink({
       const timer = timers.setTimeout(done, ms);
       function done() {
         signal?.removeEventListener("abort", done);
+        restart?.removeEventListener("abort", done);
         timers.clearTimeout(timer);
         resolve();
       }
       signal?.addEventListener("abort", done, { once: true });
+      restart?.addEventListener("abort", done, { once: true });
     });
   const finished = (result) => {
     try {
@@ -92,6 +97,7 @@ export async function runLink({
   offline();
   for (;;) {
     if (signal?.aborted) return finished("stopped");
+    if (restart?.aborted) return finished("updated");
     const latest = readConfig(home);
     if (latest?.unpaired) return finished("unpaired");
     if (paired(latest)) current = latest;
@@ -106,10 +112,12 @@ export async function runLink({
       now,
       log,
       signal,
+      restart,
       heartbeatMs,
       heartbeatTimeoutMs,
     });
     if (outcome.result) return finished(outcome.result);
+    if (restart?.aborted && !signal?.aborted) return finished("updated");
     if (outcome.welcomed && outcome.code !== CLOSE.replaced) delay = BACKOFF_MS.first;
     let gone = outcome.code === CLOSE.unpaired;
     if (!outcome.opened && !signal?.aborted) {
@@ -174,7 +182,7 @@ export async function markUnpaired(home, autostart, log, refused) {
 function dial(options) {
   const { config, home, hello, handlers, onWelcome, WebSocketImpl, timers, now, log } =
     options;
-  const { signal, heartbeatMs, heartbeatTimeoutMs } = options;
+  const { signal, restart, heartbeatMs, heartbeatTimeoutMs } = options;
   return new Promise((resolve) => {
     let opened = false;
     let welcomed = false;
@@ -208,6 +216,7 @@ function dial(options) {
       settled = true;
       timers.clearTimeout(beat);
       signal?.removeEventListener("abort", stop);
+      restart?.removeEventListener("abort", restartNow);
       mux.close(bridgeError("DEVICE_BRIDGE_OFFLINE"));
       ended();
       if (welcomed)
@@ -235,8 +244,13 @@ function dial(options) {
     function stop() {
       end(CLOSE.normal, { result: "stopped" });
     }
+    function restartNow() {
+      end(CLOSE.normal, { result: "updated" });
+    }
     if (signal?.aborted) return stop();
+    if (restart?.aborted) return restartNow();
     signal?.addEventListener("abort", stop, { once: true });
+    restart?.addEventListener("abort", restartNow, { once: true });
     const heartbeat = () => {
       beat = timers.setTimeout(() => {
         mux.request({ t: "ping" }, { timeoutMs: heartbeatTimeoutMs }).then(
