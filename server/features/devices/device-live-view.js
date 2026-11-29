@@ -46,7 +46,8 @@ import {
  * stopped device is never started by a view.
  *
  * Views get `state(snapshot)`, `frame(bytes)`, `video(bytes)` (a message of
- * device-video-stream.js; it answers false when the view could not take it) and
+ * device-video-stream.js; it answers false when the view could not take it),
+ * `drained()` (whether what was sent to the view has left: no backlog) and
  * `end(reason)`: "gone" after the
  * device was deleted, "hidden" for a hidden view that made room for another one,
  * nothing when the live view closes. The snapshot:
@@ -99,8 +100,11 @@ export class DeviceLiveView {
    *   `maxInputs`; `now` and `timers` are replaced in tests.
    * - `scrcpy` (DeviceScrcpy) and `typing` (DeviceTyping): the helper on the
    *   devices, for video and for the owner's text; `videoRetryMs`: how long a
-   *   video that failed is left alone; `keyFrameMs`: the least time between two
-   *   key frames the views ask for.
+   *   video that failed, or a view that stalled, is left alone; `keyFrameMs`: the
+   *   least time between two key frames the views ask for, which grows to
+   *   `keyMaxMs` for a view that keeps asking; `videoStallMs`: how long a view may
+   *   go without a key frame it can take before it is shown pictures
+   *   (device-video-stream.js).
    */
   constructor({
     devices,
@@ -118,10 +122,13 @@ export class DeviceLiveView {
     typing = new DeviceTyping({ devices, scrcpy }),
     videoRetryMs = 30000,
     keyFrameMs = 1000,
+    keyMaxMs = 16 * keyFrameMs,
+    videoStallMs = 10000,
     ...lease
   }) {
     Object.assign(this, { devices, onHandBack, now, timers });
     Object.assign(this, { scrcpy, typing, videoRetryMs, keyFrameMs });
+    Object.assign(this, { keyMaxMs, videoStallMs });
     Object.assign(this, { frameMs, idleFrameMs, idleAfter, retryMs, patienceMs });
     Object.assign(this, { captureTimeoutMs, frameBytes });
     Object.assign(this, { leaseMs, warnMs, graceMs, renewMs, maxInputs }, lease);
@@ -217,7 +224,14 @@ export class DeviceLiveView {
       visible: false,
       unwatch: null,
       video: false,
+      // The view's place in the video (device-video-stream.js).
       needsKey: true,
+      asking: false,
+      lostAt: null,
+      askedAt: -Infinity,
+      keyWait: this.keyFrameMs,
+      parked: false,
+      parkedUntil: 0,
     };
     stream.viewers.add(entry);
     viewer.state(stream.snapshot());

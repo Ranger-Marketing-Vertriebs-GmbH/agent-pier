@@ -95,6 +95,8 @@ function viewer() {
       seen.packets.push(bytes);
       return true;
     },
+    // Whether what was sent to it has left: a slow view has a backlog.
+    drained: () => !seen.slow,
     end: (reason) => seen.ended.push(reason ?? null),
     /** What arrived as video, by kind. */
     kinds: () => seen.packets.map((bytes) => kinds[bytes[0]]),
@@ -227,7 +229,7 @@ test("a view that joins gets size and config at once and one key frame for all w
   assert.equal(scrcpy.session.resets, 2);
 });
 
-test("a slow view loses packets, never queues them, and starts anew at a key frame", async (t) => {
+test("a slow view loses packets, never queues them, and starts anew at a key frame once it caught up", async (t) => {
   const { scrcpy, clock, join } = await setup(t);
   const quick = join("h1");
   const slow = join("h2");
@@ -236,12 +238,17 @@ test("a slow view loses packets, never queues them, and starts anew at a key fra
   slow.seen.slow = true;
   scrcpy.emit(frame(2), frame(3));
   assert.deepEqual(slow.seen.kinds(), ["size", "config", "key"]);
-  // It asked for a key frame once, however many packets it lost.
-  assert.equal(scrcpy.session.resets, 1);
+  // While its backlog stands, a key frame would be lost like the rest: none is
+  // asked for, however long it takes.
+  assert.equal(scrcpy.session.resets, 0);
+  await clock.advance(3000);
+  assert.equal(scrcpy.session.resets, 0);
   slow.seen.slow = false;
-  // Deltas that follow a lost packet are useless to it.
+  // Deltas that follow a lost packet are useless to it; with the next one it is
+  // seen to have caught up, and asks once.
   scrcpy.emit(frame(4));
   assert.deepEqual(slow.seen.kinds(), ["size", "config", "key"]);
+  assert.equal(scrcpy.session.resets, 1);
   assert.deepEqual(quick.seen.kinds(), [
     "size",
     "config",
@@ -252,15 +259,123 @@ test("a slow view loses packets, never queues them, and starts anew at a key fra
   ]);
   scrcpy.emit(size, { type: "config", data: config }, frame(5, true), frame(6));
   assert.deepEqual(slow.seen.kinds().slice(3), ["size", "config", "key", "delta"]);
-  // A view that stays slow asks again, at most once in keyFrameMs.
+  // On a screen that does not move no packet comes to notice it by: a timer does.
   slow.seen.slow = true;
-  scrcpy.emit(frame(7), frame(8), frame(9));
+  scrcpy.emit(frame(7));
+  slow.seen.slow = false;
   assert.equal(scrcpy.session.resets, 1);
   await clock.advance(1000);
   assert.equal(scrcpy.session.resets, 2);
-  scrcpy.emit(frame(10, true));
-  await clock.advance(1000);
-  assert.equal(scrcpy.session.resets, 3);
+  scrcpy.emit(frame(8, true));
+  assert.equal(slow.seen.kinds().at(-1), "key");
+  await clock.advance(60000);
+  assert.equal(scrcpy.session.resets, 2);
+});
+
+test("a view that stalls restarts the encoder for nobody and is shown pictures after a while", async (t) => {
+  const { scrcpy, clock, join, live } = await setup(t);
+  const quick = join("h1");
+  const slow = join("h2");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  slow.seen.slow = true;
+  // Nine seconds of video the stalled view cannot take.
+  for (let n = 2; n < 20; n++) {
+    scrcpy.emit(frame(n));
+    await clock.advance(500);
+  }
+  assert.equal(scrcpy.session.resets, 0);
+  // The healthy view got every frame and not one key frame more.
+  assert.deepEqual(quick.seen.kinds(), [
+    "size",
+    "config",
+    "key",
+    ...Array(18).fill("delta"),
+  ]);
+  assert.equal(slow.seen.frames.length, 0);
+  assert.equal(live.videoStallMs, 10000);
+  // After ten seconds of it the view is shown pictures, and the video goes on.
+  await clock.advance(1500);
+  assert.ok(slow.seen.frames.length >= 1);
+  assert.equal(scrcpy.session.resets, 0);
+  assert.equal(scrcpy.closed, 0);
+  scrcpy.emit(frame(20));
+  assert.equal(quick.seen.kinds().at(-1), "delta");
+  assert.deepEqual(slow.seen.kinds(), ["size", "config", "key"]);
+  // It is tried with video again after videoRetryMs, when it has caught up; still
+  // behind, it stays with pictures until the next try.
+  await clock.advance(live.videoRetryMs);
+  assert.equal(scrcpy.session.resets, 0);
+  slow.seen.slow = false;
+  await clock.advance(live.videoRetryMs);
+  assert.deepEqual(slow.seen.kinds().slice(3), ["size", "config"]);
+  assert.equal(scrcpy.session.resets, 1);
+  const pictures = slow.seen.frames.length;
+  scrcpy.emit(size, { type: "config", data: config }, frame(21, true), frame(22));
+  assert.deepEqual(slow.seen.kinds().slice(5), ["size", "config", "key", "delta"]);
+  await clock.advance(3000);
+  assert.equal(slow.seen.frames.length, pictures);
+});
+
+test("the only view of the video that stalls ends the session until it is tried again", async (t) => {
+  const { scrcpy, clock, join, live } = await setup(t);
+  const slow = join("h1");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  slow.seen.slow = true;
+  scrcpy.emit(frame(2));
+  await clock.advance(live.videoStallMs);
+  assert.equal(scrcpy.closed, 1);
+  assert.ok(slow.seen.frames.length >= 1);
+  slow.seen.slow = false;
+  await clock.advance(live.videoRetryMs);
+  assert.equal(scrcpy.opened, 2);
+  // A session of its own begins with a key frame: nothing is asked for.
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  assert.deepEqual(slow.seen.kinds().slice(3), ["size", "config", "key"]);
+  assert.equal(scrcpy.session.resets, 0);
+});
+
+test("a view that keeps asking for key frames gets them ever more rarely", async (t) => {
+  const { scrcpy, clock, join } = await setup(t);
+  const quick = join("h1");
+  const flaky = join("h2");
+  await clock.advance(0);
+  scrcpy.emit(size, { type: "config", data: config }, frame(1, true));
+  // It loses a packet every second and has caught up right afterwards, for a
+  // minute. Each key frame it asks for is one for the healthy view as well.
+  let n = 2;
+  for (let second = 0; second < 60; second++) {
+    flaky.seen.slow = true;
+    scrcpy.emit(frame(n++));
+    flaky.seen.slow = false;
+    scrcpy.emit(frame(n++));
+    if (scrcpy.session.resets > quick.seen.kinds().filter((k) => k === "key").length - 1)
+      scrcpy.emit(frame(n++, true));
+    await clock.advance(1000);
+  }
+  // At 0, 1, 3, 7 and 15 seconds, then every 16: not sixty times.
+  assert.ok(scrcpy.session.resets <= 8, String(scrcpy.session.resets));
+  assert.ok(scrcpy.session.resets >= 5, String(scrcpy.session.resets));
+  // A page that asks for video again and again is bounded the same way.
+  const { scrcpy: other, clock: time, join: enter } = await setup(t);
+  enter("h1");
+  const eager = enter("h2");
+  await time.advance(0);
+  other.emit(size, { type: "config", data: config }, frame(1, true));
+  for (let tenth = 0; tenth < 300; tenth++) {
+    eager.view.video(true);
+    await time.advance(100);
+  }
+  assert.ok(other.session.resets <= 7, String(other.session.resets));
+  // After a quiet while a view asks at once again.
+  await clock.advance(60000);
+  const before = scrcpy.session.resets;
+  flaky.seen.slow = true;
+  scrcpy.emit(frame(n++));
+  flaky.seen.slow = false;
+  scrcpy.emit(frame(n++));
+  assert.equal(scrcpy.session.resets, before + 1);
 });
 
 test("the session ends with the last view that is shown video, and a hidden view is none", async (t) => {

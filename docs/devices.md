@@ -215,7 +215,11 @@ connects.
     **decoder reports an error**, for the rest of that page's life.
 - **All views of a device share one video.** A view that joins starts at a key frame
   the device is asked for; so does a view on a connection too slow for the stream,
-  which loses frames rather than falling behind. Up to eight views of one device are
+  which loses frames rather than falling behind. Asking restarts the device's encoder
+  for every view, so a view asks only once it has caught up, and ever more rarely when
+  it keeps asking (from once a second down to once in 16 seconds). A view that cannot
+  take the video for 10 seconds is shown pictures and tried with video again after 30
+  seconds; the other views are not disturbed. Up to eight views of one device are
   open at once, hidden ones included; a hidden one gives its place to a further view
   (above).
 - **Video does not wait for tools and does not hold them up.** It runs beside the
