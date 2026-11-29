@@ -101,7 +101,7 @@ test(
       "video 1 s",
       "owner tap (takeover)",
     ])
-      assert.match(text, new RegExp(`\\| ${row.replace(/[()]/g, "\\$&")} \\| `), row);
+      assert.ok(text.includes(`| ${row} | `), row);
     bridge.child.kill("SIGTERM");
     assert.equal(await bridge.done, 0, bridge.output());
   },

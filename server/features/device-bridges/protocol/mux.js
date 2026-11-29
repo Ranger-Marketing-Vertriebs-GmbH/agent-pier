@@ -309,7 +309,10 @@ export class Mux {
   }
 
   #deliver(message) {
-    const handler = this.#handlers.get(message.t);
+    // Only a function registered with onMessage is ever called: the type comes from
+    // the peer, so nothing else it names may be invoked.
+    const found = this.#handlers.get(message.t);
+    const handler = typeof found === "function" ? found : null;
     if (message.id === undefined) {
       if (!handler) return;
       try {
