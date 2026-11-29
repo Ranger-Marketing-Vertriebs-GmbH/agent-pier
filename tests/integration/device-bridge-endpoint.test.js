@@ -269,7 +269,7 @@ test("unpair with the bridge's token answers 204, and 401 without one", async (t
 
 test("a request with Authorization elsewhere is still refused", async (t) => {
   const { post, local } = await endpoint(t);
-  for (const target of ["/api/health", "/bridge/other", "/bridgework"]) {
+  for (const target of ["/api/health", "/bridgework"]) {
     const r = await post("", {
       method: "GET",
       path: target,
@@ -285,7 +285,47 @@ test("a request with Authorization elsewhere is still refused", async (t) => {
     );
   }
   // Without it, other paths pass on to the app.
-  assert.equal((await post("", { method: "GET", path: "/bridge/other" })).status, 418);
+  assert.equal((await post("", { method: "GET", path: "/bridgework" })).status, 418);
+});
+
+test("a bridge path that does not exist answers 404, a wrong method 405", async (t) => {
+  const { post } = await endpoint(t);
+  for (const target of ["/bridge/other", "/bridge", "/bridge/install.sh.in"]) {
+    const r = await post("", { method: "GET", path: target });
+    assert.deepEqual([r.status, r.body], [404, { error: "DEVICE_BRIDGE_PATH_UNKNOWN" }]);
+  }
+  const posted = await post("", { method: "POST", path: "/bridge/install.sh" });
+  assert.deepEqual([posted.status, posted.headers.allow], [405, "GET, HEAD"]);
+  const got = await post("", { method: "GET", path: "/bridge/claim" });
+  assert.deepEqual([got.status, got.headers.allow], [405, "POST"]);
+});
+
+test("GET /bridge/connect tells a client whether its token is known", async (t) => {
+  const { pairing, post } = await endpoint(t);
+  const { code } = pairing.createCode();
+  const { token } = (await post({ code, name: "Mac" })).body;
+  const check = (headers, options = {}) =>
+    post("", { method: "GET", path: "/bridge/connect", headers, ...options });
+  const known = await check({ authorization: `Bearer ${token}` });
+  assert.deepEqual(
+    [known.status, known.body, known.headers.upgrade],
+    [426, { error: "DEVICE_BRIDGE_UPGRADE_REQUIRED" }, "websocket"],
+  );
+  for (const headers of [{}, { authorization: `Bearer ${"x".repeat(43)}` }]) {
+    const unknown = await check(headers);
+    assert.deepEqual(
+      [unknown.status, unknown.body],
+      [401, { error: "DEVICE_BRIDGE_UNAUTHORIZED" }],
+    );
+  }
+  // The transport rule holds here too: no browser, no Funnel.
+  const browser = await check({ authorization: `Bearer ${token}`, origin: "http://x" });
+  assert.equal(browser.status, 403);
+  const funnel = await check({
+    authorization: `Bearer ${token}`,
+    "tailscale-funnel-request": "?1",
+  });
+  assert.equal(funnel.status, 403);
 });
 
 test("an unpair that fails answers 503 and leaves the bridge", async (t) => {

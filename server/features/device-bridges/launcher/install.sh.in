@@ -1,0 +1,8 @@
+#!/bin/sh
+main() {
+  set -eu
+  URL='__AGENTPIER_BRIDGE_URL__'
+  echo "$URL"
+}
+
+main "$@"
