@@ -73,13 +73,36 @@ export function probationMs(env = process.env) {
 }
 
 /**
+ * What update.json remembers whatever its state says (launcher.mjs keeps the same
+ * rule): the hash and the Node version that failed here (`failed`, `failedNode`)
+ * and the Node that could not be prepared here (`nodeRefused: { version, code }`),
+ * each until it is what runs (`hash`, `node`). So an unrelated update, and its
+ * passed probation, never bring a failed version back.
+ */
+export function remembered(state, { hash, node } = {}) {
+  const kept = {};
+  if (typeof state?.failed === "string" && state.failed !== hash)
+    kept.failed = state.failed;
+  if (typeof state?.failedNode === "string" && state.failedNode !== node)
+    kept.failedNode = state.failedNode;
+  const refused = state?.nodeRefused;
+  if (typeof refused?.version === "string" && refused.version !== node)
+    kept.nodeRefused = { version: refused.version, code: String(refused.code ?? "") };
+  return kept;
+}
+
+/**
  * Notes that the running version `hash` passed its probation (update.json `ok`);
  * the Node kept for a rollback goes.
  */
 export function passProbation(home, hash) {
   const state = readJson(home.update);
   if (state?.state !== "probation" || !hash || state.hash !== hash) return false;
-  writeJson(home.update, { state: "ok", hash });
+  writeJson(home.update, {
+    state: "ok",
+    hash,
+    ...remembered(state, { hash, node: state.node?.version }),
+  });
   dropOldNode(home);
   return true;
 }
@@ -174,7 +197,10 @@ function fsyncDir(dir) {
  * version (install.sh ran meanwhile). Throws a DEVICE_BRIDGE_UPDATE_* refusal;
  * nothing is swapped then. An update the owner asked for by hand (`manual`: the
  * `update` command, or AgentPier's owner route) also runs with auto-update off;
- * `force` tries a hash or Node again that failed here.
+ * `force` tries a hash or Node again that failed here. A Node that cannot be
+ * prepared (DEVICE_BRIDGE_UPDATE_NODE_*) is noted as `nodeRefused` and left out:
+ * the bundle is swapped alone, or, with no bundle due, the refusal is thrown.
+ * `beforeSwap()` runs right before the swap and may still refuse.
  */
 export async function applyUpdate({
   home,
@@ -192,23 +218,25 @@ export async function applyUpdate({
   limit = MAX_BUNDLE_BYTES,
   check = (bytes) => syntaxCheck(process.execPath, bytes),
   prepare = prepareNode,
+  beforeSwap = () => {},
 }) {
   if (typeof hash !== "string" || !HASH.test(hash)) throw refuse("HASH_INVALID");
   if (!self || !running) throw refuse("DEVELOPMENT", "a development build");
   // What the owner said last counts: `autoupdate off` while the bridge runs.
   const latest = readConfig(home) ?? config;
   const before = readJson(home.update);
-  const failed = before?.state === "failed" ? before : {};
+  const failed = remembered(before, { hash: running, node: nodeVersion });
   let bundleDue = hash !== running;
   let nodeDue = !!offer && hasOwnNode(home) && offer?.version !== nodeVersion;
   const nodeOffer = nodeDue ? checkNodeOffer(offer, platform) : null;
-  // What failed here before is left out, unless forced.
-  const skipped =
-    !force &&
-    ((bundleDue && failed.failed === hash) ||
-      (nodeDue && failed.failedNode === nodeOffer.version));
+  // What failed or was refused here before is left out, unless forced.
+  const nodeFailed =
+    nodeDue &&
+    (failed.failedNode === nodeOffer.version ||
+      failed.nodeRefused?.version === nodeOffer.version);
+  const skipped = !force && ((bundleDue && failed.failed === hash) || nodeFailed);
   if (!force && failed.failed === hash) bundleDue = false;
-  if (!force && nodeDue && failed.failedNode === nodeOffer.version) nodeDue = false;
+  if (!force && nodeFailed) nodeDue = false;
   if (!bundleDue && !nodeDue) throw refuse(skipped ? "FAILED_BEFORE" : "CURRENT");
   if (latest.autoUpdate === false && !manual) throw refuse("OFF");
   // A swap now would copy the version on trial over the known-good `.old`.
@@ -225,11 +253,33 @@ export async function applyUpdate({
       throw refuse("INVALID", "node --check failed");
     }
   }
-  const prepared = nodeDue
-    ? await prepare({ home, offer: nodeOffer, fetch: fetchImpl })
-    : null;
+  let prepared = null;
+  let nodeRefused = null;
+  if (nodeDue)
+    try {
+      prepared = await prepare({ home, offer: nodeOffer, fetch: fetchImpl });
+    } catch (error) {
+      if (!/^DEVICE_BRIDGE_UPDATE_NODE_/.test(error?.code ?? "")) throw error;
+      // This Node does not come here (too new for the system, nodejs.org blocked):
+      // noted, so it is not offered or fetched again until the pin changes.
+      nodeRefused = { version: nodeOffer.version, code: error.code };
+      if (!bundleDue) {
+        writeJson(home.update, { ...(before ?? {}), nodeRefused });
+        throw error;
+      }
+    }
+  // What is remembered goes on, but not what this update tries again (forced).
+  const memory = {
+    ...remembered(before, {
+      hash: bundleDue ? hash : running,
+      node: prepared ? nodeOffer.version : nodeVersion,
+    }),
+    ...(nodeRefused && { nodeRefused }),
+  };
   try {
+    beforeSwap();
     swap({
+      memory,
       home,
       self,
       hash: bundleDue ? hash : running,
@@ -249,6 +299,7 @@ export async function applyUpdate({
 // The swap of the checked `bytes` (null: the bundle stays) and the `prepared` Node
 // (null: Node stays) under one probation.
 function swap({
+  memory,
   home,
   self,
   hash,
@@ -285,6 +336,7 @@ function swap({
       hash,
       previous: running,
       since: Date.now(),
+      ...memory,
       ...(prepared && { node: { version: nodeOffer.version, previous: nodeVersion } }),
     });
     fsyncDir(path.dirname(home.update));
@@ -303,6 +355,7 @@ function swap({
             hash,
             previous: running,
             since: Date.now(),
+            ...memory,
           });
         else if (before) writeJson(home.update, before);
         else fs.rmSync(home.update, { force: true });
@@ -356,6 +409,11 @@ export function updateHandlers({
           force: message.force === true,
           node: message.node ?? null,
           fetch,
+          // A phone taken into use during the download holds AgentPier's offer.
+          beforeSwap: () => {
+            if (message.manual !== true && link.mux?.openChannels > 0)
+              throw refuse("IN_USE");
+          },
         });
         const withNode =
           typeof message.node?.version === "string" &&

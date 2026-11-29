@@ -20,8 +20,11 @@
 //     swapped Node, node/bin/node.old over node/bin/node), update.json says
 //     `{ state: "failed", failed: <hash>, failedNode: <version> }` (naming what was
 //     swapped), and after 2 s the old version starts;
-//   - any other failure, or a death by a signal the launcher did not send, restarts
-//     after 5 s, at most 5 times in 10 minutes; then the launcher exits 1.
+//     a death by a crash signal (SIGSEGV, SIGILL, SIGBUS, SIGABRT, SIGTRAP, SIGFPE,
+//     SIGSYS: a broken Node) counts the same;
+//   - any other failure, or a death by another signal the launcher did not send
+//     (SIGKILL, SIGTERM, SIGHUP from outside), restarts after 5 s, at most 5 times
+//     in 10 minutes; then the launcher exits 1.
 //
 // update.json is `{ state: "probation", hash, previous, since, node? }`, `{ state:
 // "ok", hash }` or `{ state: "failed", failed?, failedNode? }`; `node` is `{ version,
@@ -29,7 +32,9 @@
 // `since` (when the update was swapped in) counts as passed. One that cannot be read
 // means "start anyway". A probation whose swap never happened (the file is still
 // `previous`, and Node, if named, is still the one node.old links to) becomes `ok`.
-// Whenever a probation ends as `ok`, node.old goes: only a rollback needs it.
+// Whenever a probation ends as `ok`, node.old goes: only a rollback needs it. What
+// failed or was refused (`failed`, `failedNode`, `nodeRefused`) is kept through
+// every state until it is what runs (client/bridge-updater.js `remembered`).
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -45,6 +50,28 @@ const CRASH_WAIT_MS = 5000;
 const CRASH_LIMIT = 5;
 const CRASH_WINDOW_MS = 10 * 60_000;
 const QUICK_UPDATE_MS = 10_000;
+const CRASH_SIGNALS = new Set([
+  "SIGSEGV",
+  "SIGILL",
+  "SIGBUS",
+  "SIGABRT",
+  "SIGTRAP",
+  "SIGFPE",
+  "SIGSYS",
+]);
+
+// What update.json `state` remembers, but not what now runs (`hash`, `node`).
+function remembered(state, { hash, node } = {}) {
+  const kept = {};
+  if (typeof state?.failed === "string" && state.failed !== hash)
+    kept.failed = state.failed;
+  if (typeof state?.failedNode === "string" && state.failedNode !== node)
+    kept.failedNode = state.failedNode;
+  const refused = state?.nodeRefused;
+  if (typeof refused?.version === "string" && refused.version !== node)
+    kept.nodeRefused = refused;
+  return kept;
+}
 // A version that ran this long since its swap is kept, connected or not: a probation
 // that never passed (AgentPier unreachable) does not hang over it for ever.
 export const PROBATION_LIMIT_MS = 10 * 60_000;
@@ -118,8 +145,9 @@ export async function supervise({
       log(`Could not write ${update} (${error?.code || "error"}).`);
     }
   };
-  const passed = (hash) => {
-    write({ state: "ok", hash });
+  // `version`: the Node version that now runs, when known.
+  const passed = (hash, state, version) => {
+    write({ state: "ok", hash, ...remembered(state, { hash, node: version }) });
     fs.rmSync(`${node}.old`, { force: true });
   };
   // The update on probation that the file about to run, or that just ran, belongs
@@ -130,6 +158,7 @@ export async function supervise({
     const hash = hashOf(bundle);
     if (!hash || (hash !== state.hash && hash !== state.previous)) return null;
     const swapped = {
+      state,
       hash: state.hash,
       bundle: hash === state.hash && state.hash !== state.previous,
       node:
@@ -138,12 +167,12 @@ export async function supervise({
           : null,
     };
     if (!swapped.bundle && !swapped.node) {
-      passed(hash);
+      passed(hash, state, state.node?.previous);
       log("The announced update was never swapped in; staying on this version.");
       return null;
     }
     if (Number.isFinite(state.since) && now() - state.since > PROBATION_LIMIT_MS) {
-      passed(hash);
+      passed(hash, state, swapped.node ?? state.node?.previous);
       log("The update ran ten minutes; keeping it.");
       return null;
     }
@@ -179,7 +208,8 @@ export async function supervise({
       log("The bridge runs already; this copy ends.");
       return EXIT_RUNNING;
     }
-    const probation = signal ? null : onProbation();
+    // A stop or kill from outside is no crash; a broken Node's own signal is.
+    const probation = signal && !CRASH_SIGNALS.has(signal) ? null : onProbation();
     if (probation) {
       const restored = rollBack(probation);
       const what =
@@ -191,10 +221,14 @@ export async function supervise({
           .join(" with ") || "";
       log(
         restored
-          ? `Update ${what} failed (exit ${code}); back to the previous version.`
+          ? `Update ${what} failed (${signal ?? `exit ${code}`}); back to the previous version.`
           : `Update ${what} failed and the previous version could not be restored; run the install command again.`,
       );
       write({
+        ...remembered(probation.state, {
+          hash: probation.state.previous,
+          node: probation.state.node?.previous,
+        }),
         state: "failed",
         ...(probation.bundle && { failed: probation.hash }),
         ...(probation.node && { failedNode: probation.node }),

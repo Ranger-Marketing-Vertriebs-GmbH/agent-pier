@@ -88,6 +88,13 @@ export function helloSummary(message) {
           : null,
       failedHash: sha(update.failedHash),
       failedNode: version(update.failedNode),
+      nodeRefused:
+        version(object(update.nodeRefused).version) !== null
+          ? {
+              version: version(update.nodeRefused.version),
+              code: code(update.nodeRefused.code),
+            }
+          : null,
     },
     capabilities: {
       android:
@@ -131,6 +138,8 @@ export class BridgeHub {
     idle = () => -Infinity,
     recheckMs = 60_000,
     updateTimeoutMs = 300_000,
+    // An offer with Node waits beyond the bridge's 10-minute archive download.
+    nodeUpdateTimeoutMs = 15 * 60_000,
     deviceIdOf = () => null,
     log = (line) => console.error(line),
   }) {
@@ -147,6 +156,7 @@ export class BridgeHub {
       idle,
       recheckMs,
       updateTimeoutMs,
+      nodeUpdateTimeoutMs,
       deviceIdOf,
       log,
     });
@@ -412,7 +422,10 @@ export class BridgeHub {
       return view();
     if (due.view.state === "failed" && !force)
       throw refused("DEVICE_BRIDGE_UPDATE_FAILED");
-    this.#send(link, due, { manual: true, ...(force && { force: true }) });
+    this.#send(link, force ? { ...due, node: due.forcedNode } : due, {
+      manual: true,
+      ...(force && { force: true }),
+    });
     return view();
   }
 
@@ -432,7 +445,11 @@ export class BridgeHub {
     link.mux
       .request(
         { t: "update", hash: target, url: BUNDLE_PATH, ...(node && { node }), ...extra },
-        { timeoutMs: this.updateTimeoutMs },
+        {
+          timeoutMs: node
+            ? Math.max(this.updateTimeoutMs, this.nodeUpdateTimeoutMs)
+            : this.updateTimeoutMs,
+        },
       )
       .then(
         () => {

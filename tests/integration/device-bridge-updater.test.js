@@ -429,3 +429,114 @@ test("the update command compares with the running bridge and waits for no secon
   assert.equal(await updateCommand(c, {}, { running: sha(OLD), paired }), 1);
   assert.deepEqual(signalled, [[other.pid, "SIGUSR2"]]);
 });
+
+// The bridge's own Node beside the bundle (install.sh put it there).
+function ownNode(f) {
+  fs.mkdirSync(path.dirname(f.home.node), { recursive: true });
+  fs.writeFileSync(f.home.node, "#!/bin/sh\n", { mode: 0o755 });
+}
+const nodeOffer = (version = "26.13.0") => ({
+  version,
+  url: `https://nodejs.org/dist/v${version}/node-v${version}-${process.platform}-${process.arch}.tar.gz`,
+  sha256: "a".repeat(64),
+});
+const refusing = (code) => async () => {
+  throw Object.assign(new Error(code), { code });
+};
+
+test("a Node that cannot be prepared does not hold back the bundle, and is not tried again", async (t) => {
+  const f = await fixture(t, body(NEW));
+  ownNode(f);
+  let prepared = 0;
+  const broken = async () => {
+    prepared++;
+    return refusing("DEVICE_BRIDGE_UPDATE_NODE_BROKEN")();
+  };
+  assert.equal(await f.apply({ node: nodeOffer(), prepare: broken }), "applied");
+  assert.equal(fs.readFileSync(f.self, "utf8"), NEW);
+  const { since: _since, ...probation } = readJson(f.home.update);
+  assert.deepEqual(probation, {
+    state: "probation",
+    hash: sha(NEW),
+    previous: sha(OLD),
+    nodeRefused: { version: "26.13.0", code: "DEVICE_BRIDGE_UPDATE_NODE_BROKEN" },
+  });
+  // The refusal outlives the bundle's probation.
+  assert.equal(passProbation(f.home, sha(NEW)), true);
+  assert.deepEqual(readJson(f.home.update), {
+    state: "ok",
+    hash: sha(NEW),
+    nodeRefused: { version: "26.13.0", code: "DEVICE_BRIDGE_UPDATE_NODE_BROKEN" },
+  });
+  // Offered again on the new bundle: not even fetched, unless forced.
+  const again = { running: sha(NEW), node: nodeOffer(), prepare: broken };
+  await assert.rejects(f.apply(again), { code: "DEVICE_BRIDGE_UPDATE_FAILED_BEFORE" });
+  assert.equal(prepared, 1);
+  await assert.rejects(f.apply({ ...again, force: true }), {
+    code: "DEVICE_BRIDGE_UPDATE_NODE_BROKEN",
+  });
+  assert.equal(prepared, 2);
+  // A Node alone that cannot be fetched is refused, and noted with its code.
+  await assert.rejects(
+    f.apply({
+      running: sha(NEW),
+      node: nodeOffer("26.14.0"),
+      prepare: refusing("DEVICE_BRIDGE_UPDATE_NODE_DOWNLOAD"),
+    }),
+    { code: "DEVICE_BRIDGE_UPDATE_NODE_DOWNLOAD" },
+  );
+  assert.deepEqual(readJson(f.home.update), {
+    state: "ok",
+    hash: sha(NEW),
+    nodeRefused: { version: "26.14.0", code: "DEVICE_BRIDGE_UPDATE_NODE_DOWNLOAD" },
+  });
+});
+
+test("what failed here stays noted through a later update and its probation", async (t) => {
+  const f = await fixture(t, body(NEW));
+  ownNode(f);
+  const failed = { state: "failed", failed: sha("X"), failedNode: "26.13.0" };
+  writeJson(f.home.update, failed);
+  assert.equal(await f.apply(), "applied");
+  const { since: _since, ...probation } = readJson(f.home.update);
+  assert.deepEqual(probation, {
+    state: "probation",
+    hash: sha(NEW),
+    previous: sha(OLD),
+    failed: sha("X"),
+    failedNode: "26.13.0",
+  });
+  assert.equal(passProbation(f.home, sha(NEW)), true);
+  assert.deepEqual(readJson(f.home.update), {
+    state: "ok",
+    hash: sha(NEW),
+    failed: sha("X"),
+    failedNode: "26.13.0",
+  });
+  // So the Node that failed is still left out.
+  await assert.rejects(f.apply({ running: sha(NEW), node: nodeOffer() }), {
+    code: "DEVICE_BRIDGE_UPDATE_FAILED_BEFORE",
+  });
+});
+
+test("an offer AgentPier made by itself is refused when a phone channel opened during the download", async (t) => {
+  const link = { mux: { openChannels: 0 } };
+  const f = await fixture(t, (req, res) => {
+    // A phone is taken into use while the bridge downloads.
+    link.mux.openChannels = 1;
+    res.writeHead(200).end(NEW);
+  });
+  link.config = f.config;
+  const handlers = updateHandlers({
+    home: f.home,
+    self: f.self,
+    running: sha(OLD),
+    log: () => {},
+    restart: () => assert.fail("no restart"),
+  });
+  await assert.rejects(handlers.update({ hash: sha(NEW), url: ROUTE }, link), {
+    code: "DEVICE_BRIDGE_UPDATE_IN_USE",
+  });
+  assert.equal(f.requests.length, 1);
+  f.untouched();
+});

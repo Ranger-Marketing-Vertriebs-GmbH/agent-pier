@@ -444,6 +444,23 @@ test("a new Node that crashes during its probation is rolled back, and is never 
   await b.reconnected();
   assert.equal(b.offers().length, 1);
   assert.equal(b.nodeVersion(), NODE_A);
+  // An unrelated new bundle is still taken, alone, and passes its probation; the
+  // Node that failed stays noted and is never offered again.
+  const textB = `${b.build.original}\n// Build B\n`;
+  b.build.serve(textB);
+  const B = b.served(textB);
+  b.restart();
+  await b.reconnected((hello) => hello.hash === sha(B));
+  assert.equal(b.nodeVersion(), NODE_A);
+  await until(() => readJson(b.place.home.update)?.state === "ok", LONG);
+  assert.equal(readJson(b.place.home.update).failedNode, NODE_B);
+  b.restart();
+  await b.reconnected((hello) => hello.update.state === "ok");
+  assert.equal(b.hub.connection(b.id).hello.update.failedNode, NODE_B);
+  assert.equal(b.offers().length, 2);
+  assert.equal(b.offers().filter((line) => line.includes("with Node")).length, 1);
+  assert.equal(b.view().update.state, "failed");
+  assert.equal(b.nodeVersion(), NODE_A);
 });
 
 test("a Node archive that does not match the pin is refused and nothing is swapped", async (t) => {
@@ -458,7 +475,16 @@ test("a Node archive that does not match the pin is refused and nothing is swapp
   assert.equal(b.view().update.state, "outdated");
   assert.equal(b.bridge.child.exitCode, null, "the bridge keeps running");
   assert.equal(b.nodeVersion(), NODE_A);
-  assert.equal(readJson(b.place.home.update), null);
+  // Noted, so it is not fetched again until the pin changes.
+  assert.deepEqual(readJson(b.place.home.update), {
+    nodeRefused: { version: NODE_B, code: "DEVICE_BRIDGE_UPDATE_NODE_HASH_MISMATCH" },
+  });
+  b.restart();
+  await b.reconnected();
+  assert.equal(b.view().update.state, "failed");
+  assert.equal(b.view().update.nodeRefused.version, NODE_B);
+  assert.equal(b.offers().length, 1);
+  assert.equal(b.dist.requests.filter((route) => route.includes(`v${NODE_B}`)).length, 1);
   assert.deepEqual(fs.readdirSync(path.dirname(b.place.home.node)), ["node"]);
   assert.deepEqual(fs.readdirSync(b.place.home.install).sort(), [
     "agentpier-device-bridge.mjs",
