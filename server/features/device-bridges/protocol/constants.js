@@ -54,16 +54,19 @@ export const MAX_CHANNEL = 0xffffffff;
 export const STREAM = Object.freeze({ data: 0, stdout: 0, stderr: 1, stdin: 2 });
 export const STREAMS = Object.freeze([0, 1, 2]);
 
-export const CHANNEL_KINDS = Object.freeze(["exec", "spawn", "connect", "upload"]);
+export const CHANNEL_KINDS = Object.freeze(["exec", "spawn", "connect", "upload", "ios"]);
 
 // The streams each end of a channel writes, by kind. Data on any other stream,
 // or credit and eof for it, is a protocol error, so a peer cannot park bytes on
 // a stream nobody reads. An upload's bytes travel on stdin; its answer is `exit`.
+// An `ios` channel (client/ios/ios-channels.js) carries bytes of a simulator on
+// stream 0 from the bridge only (a screenshot, a pulled file, logs, crash reports).
 export const WRITES = Object.freeze({
   exec: Object.freeze({ opener: [2], acceptor: [0, 1] }),
   spawn: Object.freeze({ opener: [2], acceptor: [0, 1] }),
   connect: Object.freeze({ opener: [0], acceptor: [0] }),
   upload: Object.freeze({ opener: [2], acceptor: [] }),
+  ios: Object.freeze({ opener: [], acceptor: [0] }),
 });
 
 // How often the link scheduler looks at the socket's buffer while it is above

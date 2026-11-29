@@ -5,28 +5,18 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { autostart } from "./autostart.js";
 import * as api from "./bridge-api.js";
-import { runLink } from "./bridge-link.js";
-import { adbCommand, startAndroid } from "./android.js";
-import { probationMs, updateHandlers } from "./bridge-updater.js";
-import { hasOwnNode } from "./bridge-node.js";
+import { adbCommand } from "./android.js";
 import { problemText } from "./local-network.js";
-import {
-  isBridgeProcess,
-  runningBridge,
-  serveUpdateRequests,
-  updateCommand,
-} from "./update-command.js";
+import { start } from "./start-command.js";
+import { runningBridge, updateCommand } from "./update-command.js";
 import {
   BRIDGE_COMMAND,
   bridgeHome,
   checkUrl,
   plainHttpRemote,
-  clearState,
   readConfig,
   readJson,
   readState,
-  rotateLog,
-  runningCopy,
   writeConfig,
 } from "./bridge-home.js";
 
@@ -87,7 +77,7 @@ const OPTIONS = {
   },
 };
 const CODE = /^[A-HJ-NP-Z2-9]{8}$/;
-const NOT_PAIRED = `Not paired. Run: ${BRIDGE_COMMAND} pair <code>`;
+export const NOT_PAIRED = `Not paired. Run: ${BRIDGE_COMMAND} pair <code>`;
 
 class Usage extends Error {}
 
@@ -157,7 +147,7 @@ async function askTerminal(question, input, output) {
 
 /** The address this copy was served by, or null in a development build. */
 const servedBy = (value) => (value && !value.startsWith("__") ? value : null);
-const paired = (config) =>
+export const paired = (config) =>
   !!config && !config.unpaired && typeof config.token === "string";
 const shortName = (hostname) => hostname().split(".")[0] || "computer";
 
@@ -300,128 +290,6 @@ async function startByItself(c, bridgeId) {
       "\n",
   );
   return EXIT.failed;
-}
-
-/** What the hello says besides the protocol (bridge-link.js). */
-function helloFields(c, config, hash) {
-  const update = readJson(c.home.update);
-  return {
-    hash: hash ?? undefined,
-    url: config.url,
-    name: config.name,
-    os: c.platform,
-    arch: process.arch,
-    node: process.versions.node,
-    // A Node of its own (install.sh), which AgentPier keeps at its pin.
-    privateNode: hasOwnNode(c.home),
-    autoUpdate: config.autoUpdate !== false,
-    // What failed or was refused here stays named whatever the state is now.
-    update: update
-      ? {
-          ...(typeof update.state === "string" && { state: update.state }),
-          ...(typeof update.failed === "string" && { failedHash: update.failed }),
-          ...(typeof update.failedNode === "string" && { failedNode: update.failedNode }),
-          ...(typeof update.nodeRefused?.version === "string" && {
-            nodeRefused: update.nodeRefused,
-          }),
-        }
-      : undefined,
-  };
-}
-
-async function start(c) {
-  const config = readConfig(c.home);
-  if (!paired(config)) {
-    c.out(`${NOT_PAIRED}\n`);
-    return EXIT.ok;
-  }
-  try {
-    checkUrl(config.url, { acceptPlainHttp: config.acceptPlainHttp === true });
-  } catch {
-    c.err(`The paired address ${config.url} is not usable. Pair again.\n`);
-    return EXIT.failed;
-  }
-  // Two copies of one pairing would replace each other's link over and over.
-  // A pid in state.json may belong to another program by now (a power loss left
-  // it there and the system reused it): only a `start` of this bundle holds back.
-  const other = runningCopy(c.home);
-  if (other && (c.isBridgeProcess ?? isBridgeProcess)(other, c.self)) {
-    c.err(
-      `The bridge already runs (process ${other}). Stop it first, or see: ${BRIDGE_COMMAND} status\n`,
-    );
-    return EXIT.running;
-  }
-  rotateLog(c.home);
-  // A bridge that dies without ending its link leaves no pid that another program
-  // may get next (cli.js: at the process's exit).
-  c.onExit?.(() => {
-    try {
-      if (readJson(c.home.state)?.pid === process.pid) clearState(c.home);
-    } catch {}
-  });
-  // The file this process runs does not change while it runs.
-  const hash = ownHash(c);
-  const log = (line) => c.err(`${new Date().toISOString()} ${line}\n`);
-  // A swapped-in update restarts the process, whatever link is current then.
-  const restarting = new AbortController();
-  const updates = updateHandlers({
-    home: c.home,
-    self: c.self,
-    running: hash,
-    fetch: c.fetch,
-    timers: c.timers,
-    probation: probationMs(c.env),
-    log,
-    restart: () => restarting.abort(),
-  });
-  // Phones: adb, the bridge's own adb server and the channels to them (android.js).
-  const android = await (c.startAndroid ?? startAndroid)({
-    home: c.home,
-    env: c.env,
-    config,
-    platform: c.platform,
-    arch: c.arch ?? process.arch,
-    fetch: c.fetch,
-    log,
-  });
-  c.onExit?.(() => android.stopNow());
-  // The `update` command asks this process through update-request.json.
-  let linked = null;
-  const unlisten = serveUpdateRequests({
-    home: c.home,
-    listen: c.onUpdateRequest ?? (() => () => {}),
-    link: () => linked,
-    update: updates.update,
-    log,
-  });
-  const result = await (c.runLink ?? runLink)({
-    home: c.home,
-    config,
-    autostart: c.autostart,
-    hello: (current) => ({
-      ...helloFields(c, current, hash),
-      capabilities: android.capabilities(),
-    }),
-    handlers: {
-      open: android.open,
-      messages: { update: updates.update, ...android.messages },
-    },
-    onWelcome: (link) => {
-      linked = link;
-      link.ended.then(() => linked === link && (linked = null));
-      updates.welcomed(link);
-      android.welcomed(link);
-    },
-    WebSocketImpl: c.WebSocketImpl,
-    fetch: c.fetch,
-    timers: c.timers,
-    log,
-    signal: c.signal,
-    restart: restarting.signal,
-  });
-  unlisten?.();
-  await android.stop();
-  return result === "updated" ? EXIT.updated : EXIT.ok;
 }
 
 function status(c, _positionals, flags) {

@@ -7,6 +7,7 @@ import path from "node:path";
 import { WebSocket } from "ws";
 import { main } from "../../server/features/device-bridges/client/main.js";
 import { startAndroid } from "../../server/features/device-bridges/client/android.js";
+import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
 import {
   bridgeHome,
   readConfig,
@@ -31,6 +32,9 @@ import { until } from "./live-hub-subscriber.js";
  * - `dropLink()` destroys the socket without a close frame, as a laptop that went
  *   to sleep or lost its network; the client dials again by itself.
  * - `device(serialno)` is the phone's fake device (fake-android-device.mjs).
+ * - `xcode` (tests/helpers/fake-xcode.js) makes it a Mac with that fake Xcode, its
+ *   simulators in the fake's own set. Without it the bridge serves no simulators
+ *   (AGENTPIER_DEVICE_BRIDGE_IOS=off), so it never reaches this Mac's own.
  */
 const freePort = () =>
   new Promise((resolve) => {
@@ -44,7 +48,7 @@ const freePort = () =>
 export async function fakeBridge(
   t,
   f,
-  { phones = [], name = "Desk Mac", systemAdb = true, android = null } = {},
+  { phones = [], name = "Desk Mac", systemAdb = true, android = null, xcode = null } = {},
 ) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fake-bridge-")));
   const state = path.join(dir, "fake-state");
@@ -66,6 +70,7 @@ export async function fakeBridge(
     AGENTPIER_DEVICE_BRIDGE_ADB_PORT: String(adbPort),
     ANDROID_HOME: sdk,
     PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+    ...(xcode ? xcode.env : { AGENTPIER_DEVICE_BRIDGE_IOS: "off" }),
   };
   const home = bridgeHome(env);
   const lines = [];
@@ -87,6 +92,9 @@ export async function fakeBridge(
     // `android` replaces what the Android side downloads with (a manifest and fetch).
     ...(android && {
       startAndroid: (options) => startAndroid({ ...options, ...android }),
+    }),
+    ...(xcode && {
+      startIos: (options) => startIos({ ...options, platform: "darwin" }),
     }),
   });
   const phone = (serial, fields) =>

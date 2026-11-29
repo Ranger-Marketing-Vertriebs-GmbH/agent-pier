@@ -115,10 +115,10 @@ export class SimulatorTracker {
     Object.assign(this, { simctl, created, onChange, timers, now, pollMs, sendMs, log });
   }
 
+  /** Starts polling (reads at once); resolves the list. */
   start() {
-    if (this.#started) return;
     this.#started = true;
-    this.refresh().catch(() => {});
+    return this.refresh().catch(() => this.#list);
   }
 
   stop() {

@@ -71,6 +71,8 @@ test(
       PATH: [path.dirname(node), "/usr/bin", "/bin"].join(":"),
       ANDROID_HOME: path.dirname(sdk),
       AGENTPIER_DEVICE_BRIDGE_ADB_PORT: String(adbPort),
+      // Never this Mac's own simulators (client/ios/ios.js).
+      AGENTPIER_DEVICE_BRIDGE_IOS: "off",
     };
     const home = bridgeHome(env, { platform: process.platform });
     assert.equal(home.overridden, false);

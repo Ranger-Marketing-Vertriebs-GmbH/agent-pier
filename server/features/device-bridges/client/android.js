@@ -30,6 +30,8 @@ import { readConfig } from "./bridge-home.js";
  * - A server that ends by itself is started again after `restartMs`.
  * - `stop()` ends a download, the tracker and the server; `stopNow()` signals the
  *   server at the process's exit.
+ * - `cache` and `uploads` are the bridge's blob cache and its uploads
+ *   (blob-uploads.js) when start-command.js shares them with the simulators.
  */
 export async function startAndroid({
   home,
@@ -43,6 +45,8 @@ export async function startAndroid({
   run,
   log = () => {},
   restartMs = 5000,
+  cache: sharedCache = null,
+  uploads = null,
 }) {
   const port = adbPort(env);
   const adbEnv = adbEnvironment({ base: env, home: adbHome(home), port });
@@ -115,7 +119,7 @@ export async function startAndroid({
       }, restartMs);
       restart.unref?.();
     };
-    const cache = new BlobCache({ dir: path.join(home.cache, "blobs") });
+    const cache = sharedCache ?? new BlobCache({ dir: path.join(home.cache, "blobs") });
     tracker = new PhoneTracker({
       open: (requests) => current.open(requests),
       exec: (serial, args) =>
@@ -130,6 +134,7 @@ export async function startAndroid({
       cache,
       tracker,
       ...(spawn && { spawn }),
+      ...(uploads && { uploads }),
       log,
     });
     tools = found;

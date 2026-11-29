@@ -20,7 +20,12 @@ const OLD = "O".repeat(43);
 function cli(t, { answers = {}, tty = false, ask } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-client-cli-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const env = { AGENTPIER_DEVICE_BRIDGE_HOME: dir, HOME: dir };
+  const env = {
+    AGENTPIER_DEVICE_BRIDGE_HOME: dir,
+    HOME: dir,
+    // Never this Mac's own simulators (client/ios/ios.js).
+    AGENTPIER_DEVICE_BRIDGE_IOS: "off",
+  };
   const home = bridgeHome(env);
   const requests = [];
   const fetch = async (url, init = {}) => {
@@ -586,4 +591,65 @@ test("start is not held back by another program that got a dead bridge's pid", a
   assert.equal(r.code, 0, r.err);
   assert.equal(linked, 1);
   assert.equal(stranger.exitCode, null);
+});
+
+test("start merges the phones' and the simulators' capabilities and routes channels by kind", async (t) => {
+  const c = cli(t);
+  writeConfig(c.home, PAIRED);
+  const opened = [];
+  const welcomed = [];
+  const side = (name, capabilities, messages) => ({
+    capabilities: () => capabilities,
+    open: (channel) => opened.push([name, channel.kind]),
+    messages,
+    welcomed: (link) => welcomed.push([name, link.id]),
+    stop: async () => {},
+    stopNow: () => {},
+  });
+  let seen = null;
+  const r = await c.runWith(["start"], {
+    startAndroid: async (options) => {
+      // The blob cache is the bridge's, shared with the simulators.
+      assert.ok(options.cache && options.uploads);
+      return side(
+        "android",
+        { android: { adb: null, problem: "ADB_DOWNLOADING" } },
+        {
+          "blob.has": () => ({ has: "android" }),
+        },
+      );
+    },
+    startIos: async (options) => {
+      assert.ok(options.cache);
+      return side(
+        "ios",
+        {
+          "ios-simulator": { xcode: { version: "26.6", build: "17F113" }, problem: null },
+        },
+        { "ios.boot": () => ({}) },
+      );
+    },
+    runLink: async ({ hello, config, handlers, onWelcome }) => {
+      seen = { hello: hello(config), handlers };
+      handlers.open({ kind: "ios" }, {});
+      handlers.open({ kind: "exec" }, {});
+      onWelcome({ id: "link-1", ended: new Promise(() => {}) });
+      return "stopped";
+    },
+  });
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(Object.keys(seen.hello.capabilities), ["android", "ios-simulator"]);
+  assert.deepEqual(opened, [
+    ["ios", "ios"],
+    ["android", "exec"],
+  ]);
+  assert.ok(seen.handlers.messages["ios.boot"]);
+  // blob.has answers from the shared cache, whatever side runs.
+  assert.deepEqual(seen.handlers.messages["blob.has"]({ sha256: "a".repeat(64) }), {
+    has: false,
+  });
+  assert.deepEqual(welcomed, [
+    ["android", "link-1"],
+    ["ios", "link-1"],
+  ]);
 });

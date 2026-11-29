@@ -96,6 +96,8 @@ export function simctl({ run = runTool, env = process.env, set = null } = {}) {
     /** The full argv of a simctl call, for a process the caller spawns itself. */
     argv,
     run: call,
+    /** Runs another of the tools (`tools`) with the same environment. */
+    exec: (file, args, options = {}) => run(file, args, { env, ...options }),
     text,
     json: async (args, options) => parse(await text(args, options)),
     async plist(args, options) {
