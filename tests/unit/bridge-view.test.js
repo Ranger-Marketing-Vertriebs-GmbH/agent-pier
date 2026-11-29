@@ -268,3 +268,14 @@ test("the command carries the plain-HTTP consent from the server and Google's te
   );
   assert.doesNotMatch(pairSteps(tailnet, "ABCD2345")[2], /--accept/);
 });
+
+test("the computer's name limit is the server's: 1 to 64 characters", async () => {
+  const { bridgeName } =
+    await import("../../server/features/device-bridges/bridge-store.js");
+  assert.equal(bridgeName("x".repeat(64)).length, 64);
+  assert.throws(() => bridgeName("x".repeat(65)));
+  for (const catalog of [en.devicesCopy, de.devicesCopy]) {
+    assert.match(catalog.codes.DEVICE_BRIDGE_NAME_INVALID, /\b64\b/);
+    assert.match(catalog.bridges.renameDialog.hint, /\b64\b/);
+  }
+});

@@ -36,7 +36,7 @@ function RenameDialog({ bridge, rename, close }) {
           <input
             name="name"
             required
-            maxLength={40}
+            maxLength={64}
             defaultValue={bridge.name}
             autoComplete="off"
             data-autofocus
