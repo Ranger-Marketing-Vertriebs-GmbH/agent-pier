@@ -9,6 +9,7 @@ import yazl from "yazl";
 import { manualTimers } from "../helpers/manual-timers.js";
 import { memoryDeviceSource } from "../helpers/memory-device-source.js";
 import { memoryIosSource } from "../helpers/memory-ios-source.js";
+import { memoryIphoneSource } from "../helpers/memory-iphone-source.js";
 import {
   ACTION_LIMITS,
   DeviceActions,
@@ -876,5 +877,84 @@ test("a sandboxed session's pull from a simulator is not told to use a shell", a
   assert.match(
     deviceToolMessage({ code: "DEVICE_CONTAINER_PATH_INVALID" }),
     /inside the app's data container/,
+  );
+});
+
+// An iPhone of the same Mac beside the simulator (iphone-source.js in memory).
+function iphoneFixture(t) {
+  const f = fixture(t);
+  const iphones = memoryIphoneSource();
+  f.service.sources.iphone = iphones;
+  const phone = f.service.store.addIphone({
+    name: "Owner Phone",
+    bridgeId: "b-000000000001",
+    udid: "00008150-001234560A38801C",
+  });
+  f.service.registerGrants("session", () => [
+    { deviceId: f.iphone.id, manage: false },
+    { deviceId: phone.id, manage: false },
+  ]);
+  iphones.present(phone.id, { online: true, state: "running" });
+  const run = (action, input = {}) => f.run(action, { device: phone.id, ...input });
+  return { ...f, iphones, phone, run };
+}
+
+test("device_install and device_push on an iPhone do not consult the simulator apps switch", async (t) => {
+  const f = iphoneFixture(t);
+  f.simulators.appsAllowed = () => false;
+  f.iphones.answers.install = () => ({ bundleId: "com.example.shop" });
+  shopApp(f.area);
+  fs.writeFileSync(path.join(f.area, "seed.json"), "{}");
+  assert.equal(
+    (await f.run("install", { path: "Shop.app" })).bundleId,
+    "com.example.shop",
+  );
+  f.iphones.answers.push = () => ({ bytes: 2 });
+  assert.deepEqual(
+    await f.run("push", {
+      path: "seed.json",
+      devicePath: "Documents/seed.json",
+      package: "com.example.shop",
+    }),
+    { pushed: "Documents/seed.json", bytes: 2 },
+  );
+  assert.deepEqual(
+    f.iphones.ops().map(([op]) => op),
+    ["install", "push"],
+  );
+});
+
+test("logs on an iPhone read the consoles of the apps AgentPier launched, filtered by tag as text", async (t) => {
+  const f = iphoneFixture(t);
+  f.iphones.answers.logs = () =>
+    stream(
+      "com.example.shop: boot\ncom.example.shop: [net] GET /a\ncom.example.shop: [net] GET /b\n",
+    );
+  assert.deepEqual(await f.run("logs", { package: "com.example.shop", tag: "net" }), {
+    lines: ["com.example.shop: [net] GET /a", "com.example.shop: [net] GET /b"],
+    truncated: false,
+  });
+  assert.deepEqual(f.iphones.ops("iosStream").at(-1), [
+    "logs",
+    { bundleId: "com.example.shop", maxBytes: 16 * 2 ** 20 },
+  ]);
+  // The priority is checked, and the console has none to filter by.
+  assert.equal((await f.run("logs", { priority: "E", lines: 1 })).lines.length, 1);
+  assert.deepEqual(f.iphones.ops("iosStream").at(-1), [
+    "logs",
+    { maxBytes: 16 * 2 ** 20 },
+  ]);
+  for (const input of [{ priority: "X" }, { tag: "a\nb" }, { package: "../x" }])
+    await assert.rejects(f.run("logs", input), { code: "DEVICE_INPUT_INVALID" });
+  // Nothing launched by AgentPier: the answer says why.
+  f.iphones.answers.logs = () => stream("");
+  const empty = await f.run("logs", { package: "com.example.shop" });
+  assert.deepEqual(empty.lines, []);
+  assert.match(empty.note, /only apps AgentPier launched/i);
+  // Crash reports name the iPhone.
+  f.iphones.answers.crashes = () => stream("");
+  assert.equal(
+    (await f.run("logs", { crashes: true })).note,
+    "No crash report of this iPhone in the last 7 days.",
   );
 });

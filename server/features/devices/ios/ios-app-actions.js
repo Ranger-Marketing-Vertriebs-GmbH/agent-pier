@@ -1,6 +1,6 @@
 import path from "node:path";
 import { area, hostPath, privateCopy, whole } from "../device-app-actions.js";
-import { bounded, invalid, url } from "../device-input.js";
+import { bounded, invalid, logPriority, logTag, url } from "../device-input.js";
 import { refusal } from "../device-registry.js";
 import { copyOut, copyTreeIn, destination } from "../host-area.js";
 import { appPackage } from "./app-package.js";
@@ -25,6 +25,9 @@ import { collect, save, tailLines } from "./ios-stream.js";
  *   logs        { device, lines?, package?, tag?, priority?, crashes? }
  *                 the unified log of the last 15 minutes (`log show`), filtered by
  *                 the bridge's predicate grammar only (ios-input.js logPredicate);
+ *                 on an iPhone, whose unified log the Mac cannot read, what the apps
+ *                 AgentPier launched printed (`<bundle id>: <line>`), `tag` a text
+ *                 to find in a line and `priority` without effect;
  *                 with `crashes`: the newest crash reports,
  *                 { reports: [{ at, name, bundleId, text, truncated }], truncated }
  *
@@ -32,8 +35,10 @@ import { collect, save, tailLines } from "./ios-stream.js";
  * folder is copied into a private folder first (copyTreeIn, no links), and only
  * that copy is sent to the bridge, once, as a blob. A container path is relative
  * to the app's data container (`Documents/a.txt`); the bridge resolves it there and
- * refuses `..` and links (DEVICE_CONTAINER_PATH_INVALID). Install and push need the owner's
- * consent on the Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF otherwise).
+ * refuses `..` and links (DEVICE_CONTAINER_PATH_INVALID). Install and push on a
+ * simulator need the owner's consent on the Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF
+ * otherwise); on an iPhone (source "iphone") adding the phone was that consent: its
+ * apps run sandboxed on the phone, never on the Mac.
  */
 const LOG_SPAN = "15m";
 const LOG_BYTES = 16 * 2 ** 20;
@@ -46,15 +51,22 @@ const CRASH_BYTES = 4 * 2 ** 20;
 const logLine = (line) =>
   !/^(Timestamp\s|Filtering the log data|Skipping info)/.test(line);
 
-// Install and push put code or files onto the simulator: refused before anything
-// is copied or uploaded while the owner has not allowed it on that Mac.
-function appsAllowed(call, id) {
-  let record = null;
+// The stored record of device `id`, or null.
+function recordOf(call, id) {
   try {
-    record = call.devices.store.get(id);
+    return call.devices.store.get(id);
   } catch {
-    return;
+    return null;
   }
+}
+const isIphone = (call, id) => recordOf(call, id)?.source === "iphone";
+
+// Install and push put code or files onto the simulator: refused before anything
+// is copied or uploaded while the owner has not allowed it on that Mac. An iPhone's
+// apps run on the phone, so the simulators' switch is not asked.
+function appsAllowed(call, id) {
+  const record = recordOf(call, id);
+  if (!record || record.source === "iphone") return;
   if (call.devices.sources?.simulator?.appsAllowed?.(record) === false)
     throw refusal("DEVICE_BRIDGE_SIMULATOR_APPS_OFF");
 }
@@ -97,6 +109,7 @@ function crashReport(line, room) {
 }
 
 async function crashes(call, id, name) {
+  const what = isIphone(call, id) ? "this iPhone" : "this simulator";
   const stream = await call.iosStream(id, "crashes", {
     ...(name && { bundleId: name }),
     count: CRASHES,
@@ -115,9 +128,34 @@ async function crashes(call, id, name) {
     reports,
     truncated: cut,
     ...(!reports.length && {
-      note: `No crash report of ${name ?? "this simulator"} in the last 7 days.`,
+      note: `No crash report of ${name ?? what} in the last 7 days.`,
     }),
     ...(cut && { note: `Each report is cut at ${room} bytes.` }),
+  };
+}
+
+// The console lines of the apps AgentPier launched on an iPhone (the bridge's
+// client/ios/iphone-logs.js): `tag` is a text to find in a line after its bundle id.
+async function iphoneLogs(call, id, { name, lines, tag }) {
+  const { outputBytes } = call.limits;
+  const stream = await call.iosStream(id, "logs", {
+    ...(name && { bundleId: name }),
+    maxBytes: LOG_BYTES,
+  });
+  const read = await tailLines(stream, {
+    maxBytes: LOG_BYTES,
+    keep: lines,
+    wanted: (line) => !tag || line.slice(line.indexOf(": ") + 2).includes(tag),
+  });
+  const cut = bounded(read.lines.join("\n"), outputBytes, { tail: true });
+  const kept = cut.truncated ? cut.text.split("\n").slice(1) : read.lines;
+  return {
+    lines: kept,
+    truncated: cut.truncated,
+    ...(cut.truncated && { note: `Showing the last ${kept.length} lines.` }),
+    ...(!read.lines.length && {
+      note: `No lines. On an iPhone only apps AgentPier launched (device_app_launch) have logs: what ${name ?? "they"} printed since.`,
+    }),
   };
 }
 
@@ -243,6 +281,11 @@ export const iosAppActions = {
     const lines = whole(input.lines, "lines", 1, logLinesMax, logLines);
     const name = input.package === undefined ? null : bundleId(input.package);
     if (input.crashes === true) return crashes(call, id, name);
+    if (isIphone(call, id)) {
+      if (input.tag !== undefined) logTag(input.tag);
+      if (input.priority !== undefined) logPriority(input.priority);
+      return iphoneLogs(call, id, { name, lines, tag: input.tag });
+    }
     let process;
     let subsystem;
     if (name) {
