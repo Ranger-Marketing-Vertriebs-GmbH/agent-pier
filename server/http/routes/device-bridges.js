@@ -27,8 +27,21 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   with DEVICE_BRIDGE_PHONE_NOT_FOUND (404: not found now, or unauthorized),
  *   DEVICE_BRIDGE_PHONE_ADDED and DEVICE_NAME_TAKEN (409), DEVICE_NAME_INVALID
  *   (400). A phone is forgotten with `DELETE /devices/:id` (routes/devices.js).
+ * - `POST /devices/bridges/:id/simulators` adds an iOS Simulator the Mac lists
+ *   (`{ udid, name? }`, the name defaults to its name on the Mac) as a device for
+ *   use only and answers `201` with its device view; AgentPier never erases or
+ *   deletes it, and it is offered to nobody until the owner grants it. Refused with
+ *   DEVICE_BRIDGE_SIMULATOR_NOT_FOUND (404: not listed now, or the Mac is offline),
+ *   DEVICE_BRIDGE_SIMULATOR_ADDED and DEVICE_NAME_TAKEN (409), DEVICE_NAME_INVALID
+ *   (400). A simulator AgentPier creates goes through `POST /devices` with
+ *   `platform: "ios"` (routes/devices.js).
+ * - `POST /devices/bridges/:id/ios/prepare` (`{ retry: true }` after a failed
+ *   download) asks the Mac to fetch WebDriverAgent, the simulators' UI driver, and
+ *   answers `202 { wda: { version, state, problem } }`; the topic follows. Refused
+ *   with DEVICE_BRIDGE_OFFLINE or DEVICE_BRIDGE_IOS_UNAVAILABLE (409).
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
- *   phones are forgotten; `204`.
+ *   phones and simulators are forgotten (every simulator stays on the Mac, also
+ *   the ones AgentPier created there); `204`.
  *
  * Refusals answer `{ code, error: code }` as the device routes do
  * (DEVICE_BRIDGE_NOT_FOUND 404, DEVICE_BRIDGE_NAME_INVALID 400).
@@ -112,6 +125,25 @@ export function deviceBridgesRoutes(services) {
           ...(name !== undefined && { name }),
         }),
       );
+    }),
+  );
+  router.post(
+    "/devices/bridges/:id/simulators",
+    answering(async (req, res) => {
+      const { udid, name } = record(req.body);
+      res.status(201).json(
+        await bridges().addSimulator(req.params.id, {
+          udid: typeof udid === "string" ? udid : null,
+          ...(name !== undefined && { name }),
+        }),
+      );
+    }),
+  );
+  router.post(
+    "/devices/bridges/:id/ios/prepare",
+    answering(async (req, res) => {
+      const retry = record(req.body).retry === true;
+      res.status(202).json(await bridges().prepareIos(req.params.id, { retry }));
     }),
   );
   router.delete(
