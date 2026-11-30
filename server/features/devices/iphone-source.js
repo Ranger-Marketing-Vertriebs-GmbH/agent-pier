@@ -75,14 +75,15 @@ export const IPHONE_REQUEST_MS = Object.freeze(
 );
 // How long the bridge may take to accept an `ios` channel. A screenshot needs the
 // phone's UI driver (devicectl has none), as `source` and `video` do, which may be
-// built and started first.
+// built and started first. `source` is accepted once WDA sent the tree, which takes
+// 5 to 15 s on a real iPhone (WDA's own limit is 60 s), after a start of up to 45 s.
 const RUNNER_MS = 90_000;
 export const IPHONE_CHANNEL_MS = Object.freeze({
   screenshot: RUNNER_MS,
   pull: 45_000,
   logs: 45_000,
   crashes: 45_000,
-  source: RUNNER_MS,
+  source: 120_000,
   video: RUNNER_MS,
 });
 // The found state of a phone that is not ready, as the reason it is not there.

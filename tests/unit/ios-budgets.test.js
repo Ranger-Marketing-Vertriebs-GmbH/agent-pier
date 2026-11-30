@@ -72,3 +72,16 @@ test("a request still at work when its budget is up answers DEVICE_BRIDGE_TIMEOU
   );
   assert.ok(Date.now() - started < 1000);
 });
+
+test("AgentPier waits for an iPhone's tree as long as the bridge may take for it", async () => {
+  const { IPHONE_CHANNEL_MS } =
+    await import("../../server/features/devices/iphone-source.js");
+  const { START_WAIT_MS } =
+    await import("../../server/features/device-bridges/client/ios/wda-runner.js");
+  const { CALL_MS } =
+    await import("../../server/features/device-bridges/client/ios/wda-client.js");
+  // A runner that starts within its wait, then WDA's tree (5 to 15 s on a real
+  // iPhone) within its own limit of two calls.
+  assert.ok(IPHONE_CHANNEL_MS.source >= START_WAIT_MS + 2 * CALL_MS);
+  assert.ok(IPHONE_CHANNEL_MS.source >= 15_000);
+});
