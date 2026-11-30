@@ -20,8 +20,9 @@
 //                   prints a key's value as JSON, which the fake plutil passes)
 //   behaviour.json  { fail: { <subcommand>: { code, stderr } }, delayMs: { <subcommand>: ms },
 //                   defaults: { fail: true } (a `defaults read` that fails) }
-//   calls.jsonl     every call: { tool, argv, developerDir, childEnv } (`childEnv`:
-//                   the names of DEVICECTL_CHILD_* variables it got)
+//   calls.jsonl     every call: { tool, argv, developerDir, childEnv, env, cwd }
+//                   (`childEnv`: the names of DEVICECTL_CHILD_* variables it got;
+//                   `env`: the names of all variables beside the launcher's)
 //
 // simctl refuses to run without `--set <dir>`, so a caller that would reach the
 // owner's default set fails its test. It implements `list -j [devices|runtimes]`,
@@ -78,6 +79,19 @@ fs.appendFileSync(
     childEnv: Object.keys(process.env).filter((name) =>
       name.startsWith("DEVICECTL_CHILD_"),
     ),
+    // Every variable a call got beside the launcher's own (xcodebuild runs with a
+    // clean environment).
+    env: Object.keys(process.env)
+      .filter(
+        (name) =>
+          ![
+            "AGENTPIER_FAKE_XCRUN_STATE",
+            "FAKE_XCODE_TOOL",
+            "FAKE_ANDROID_STATE",
+          ].includes(name),
+      )
+      .sort(),
+    cwd: process.cwd(),
   })}\n`,
 );
 
@@ -426,7 +440,7 @@ async function main() {
       return fail(2, "xcode-select: error: unable to get active developer directory");
     return out(`${xcode.selected}\n`);
   }
-  if (tool === "xcodebuild") return xcodebuild(argv, { read, out, fail });
+  if (tool === "xcodebuild") return xcodebuild(argv, { read, write, out, fail, state });
   if (tool === "defaults") {
     if (argv[0] !== "read" || argv[1] !== "com.apple.dt.Xcode" || !argv[2])
       return fail(64, "fake defaults: read com.apple.dt.Xcode <key> only");
@@ -442,7 +456,8 @@ async function main() {
   }
   // xcrun
   if (argv[0] === "simctl") return simctl(argv.slice(1));
-  if (argv[0] === "xcodebuild") return xcodebuild(argv.slice(1), { read, out, fail });
+  if (argv[0] === "xcodebuild")
+    return xcodebuild(argv.slice(1), { read, write, out, fail, state });
   if (argv[0] === "devicectl") return devicectl(argv.slice(1), { read, write, fail });
   return fail(64, `fake xcrun: unsupported ${argv[0]}`);
 }

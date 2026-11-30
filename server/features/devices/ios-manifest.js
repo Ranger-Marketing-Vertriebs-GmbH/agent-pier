@@ -47,6 +47,23 @@ export const iosManifest = Object.freeze({
       }),
     }),
   }),
+  // Real iPhones (stage 3): the source of the same release, which a bridge Mac
+  // builds once per (version, Xcode build, Apple team) and signs with the owner's
+  // team (client/ios/wda-device-build.js); a prebuilt runner cannot be signed for
+  // a phone without that build. GitHub's tag archive, read on 2026-11-30: size,
+  // SHA-256, entries (folders included) and expanded bytes; it has one top folder
+  // and no link. github.com redirects it to codeload.github.com. A new pin changes
+  // these values with the simulator runners above.
+  wdaSource: Object.freeze({
+    version: "16.15.3",
+    url: "https://github.com/appium/WebDriverAgent/archive/refs/tags/v16.15.3.zip",
+    sha256: "df5683539fe4f051756408fb2468c8e960ede5e55eb01dd4be1e86961e48afab",
+    size: 936461,
+    files: 649,
+    expandedBytes: 2797093,
+    top: "WebDriverAgent-16.15.3",
+    hosts: Object.freeze(["github.com", "codeload.github.com"]),
+  }),
   // What WDA's MJPEG server is set to for the live view (`/appium/settings`):
   // frames per second, JPEG quality and the percentage of the screen's size.
   mjpeg: Object.freeze({ framerate: 30, quality: 50, scaling: 50 }),

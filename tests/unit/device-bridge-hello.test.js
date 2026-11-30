@@ -264,7 +264,12 @@ test("a capabilities message with ios-device leaves ios-simulator as it was", ()
 });
 
 test("helloSummary keeps the iPhones' UI driver states and problems", () => {
-  for (const problem of ["WDA_SIGNING_FAILED", "WDA_KEYCHAIN_LOCKED", "WDA_BUILD_FAILED"])
+  for (const problem of [
+    "WDA_SIGNING_FAILED",
+    "WDA_KEYCHAIN_LOCKED",
+    "WDA_BUILD_FAILED",
+    "XCODE_NO_ACCOUNT",
+  ])
     assert.equal(
       helloSummary(
         hello({

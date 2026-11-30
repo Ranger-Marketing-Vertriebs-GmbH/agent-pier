@@ -34,3 +34,22 @@ test("the live view's MJPEG settings stay within what WDA accepts", () => {
   assert.ok(quality >= 1 && quality <= 100);
   assert.ok(scaling >= 1 && scaling <= 100);
 });
+
+test("the iPhones' WebDriverAgent source is the same release's tag archive", () => {
+  const { wda, wdaSource } = iosManifest;
+  assert.equal(wdaSource.version, wda.version);
+  const url = new URL(wdaSource.url);
+  assert.equal(url.protocol, "https:");
+  assert.ok(wdaSource.hosts.includes(url.hostname));
+  assert.ok(wdaSource.hosts.includes("codeload.github.com"));
+  assert.equal(
+    url.pathname,
+    `/appium/WebDriverAgent/archive/refs/tags/v${wdaSource.version}.zip`,
+  );
+  assert.equal(wdaSource.top, `WebDriverAgent-${wdaSource.version}`);
+  assert.match(wdaSource.sha256, /^[0-9a-f]{64}$/);
+  for (const field of ["size", "files", "expandedBytes"])
+    assert.ok(Number.isSafeInteger(wdaSource[field]) && wdaSource[field] > 0, field);
+  assert.ok(wdaSource.expandedBytes < 64 << 20);
+  assert.ok(Object.isFrozen(wdaSource) && Object.isFrozen(wdaSource.hosts));
+});
