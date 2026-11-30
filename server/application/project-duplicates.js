@@ -2,12 +2,20 @@ import { createHash } from "node:crypto";
 import { serverMessages } from "../lib/i18n/de.js";
 import { problem } from "../lib/storage.js";
 import { identifier } from "../features/memory/memory-validation.js";
-import { listedRows, withDuplicates } from "../features/memory/project-duplicates.js";
+import {
+  currentDuplicateIds,
+  describeDuplicates,
+  listedRows,
+  withDuplicates,
+} from "../features/memory/project-duplicates.js";
 import { sessionRecords } from "./project-cleanup.js";
 import { mergeSameFolder } from "./project-same-folder-merge.js";
 
 const changed = () => problem(serverMessages.memory.duplicateChanged, 409);
 const unsafe = () => problem(serverMessages.memory.duplicateMergeUnsafe, 409);
+// How long a folder's current row is trusted without a change of its rows: a folder
+// replaced on disk without a new registration is seen within this time.
+const currentTtlMs = 60_000;
 /**
  * Older project rows of a folder (a replaced folder, a Git identity that owned data
  * of its own, rows that both hold knowledge) stay untouched until the owner merges
@@ -18,6 +26,27 @@ const unsafe = () => problem(serverMessages.memory.duplicateMergeUnsafe, 409);
 export class ProjectDuplicates {
   constructor(services) {
     this.services = services;
+    // Which row of a shared folder is current asks Git and the file system; the
+    // answer is kept while the folders' rows stay the same (a registration, merge or
+    // removal changes them), for at most currentTtlMs.
+    this.resolveCurrent = currentDuplicateIds;
+    this.current = null;
+  }
+  /** Folder → current row id for the folders with several rows (cached, see above). */
+  async currentIds(projects) {
+    const groups = new Map();
+    for (const { id, cwd } of projects) groups.set(cwd, [...(groups.get(cwd) || []), id]);
+    const key = JSON.stringify(
+      [...groups]
+        .filter(([, ids]) => ids.length > 1)
+        .map(([cwd, ids]) => [cwd, ids.sort()])
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    if (this.current?.key === key && Date.now() - this.current.at < currentTtlMs)
+      return this.current.ids;
+    const ids = await this.resolveCurrent(projects);
+    this.current = { key, ids, at: Date.now() };
+    return ids;
   }
   /**
    * The project list with duplicate folders described (see describeDuplicates). Rows
@@ -27,7 +56,8 @@ export class ProjectDuplicates {
    */
   async describe(projects) {
     const { pipelineDefinitions, pipelines } = this.services;
-    return (await withDuplicates(projects)).map((row) =>
+    const described = describeDuplicates(projects, await this.currentIds(projects));
+    return described.map((row) =>
       row.duplicateOf || row.olderDuplicates
         ? {
             ...row,
