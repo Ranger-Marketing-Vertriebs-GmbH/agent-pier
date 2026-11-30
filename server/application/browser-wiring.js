@@ -103,19 +103,26 @@ export function connectBrowsers(services) {
   const problem = options.problem ?? (() => services.browserHost?.problem() ?? null);
   const changed = () => browsersChanged(services.live);
   const expiries = new Map();
-  // A lease ends without a call: the topics hear it when it may have run out.
-  const leaseChanged = (browserId) => {
-    changed();
-    if (!browserId) return;
+  // A lease ends without a call: the topics hear it when it has run out. The holder's
+  // calls extend it unannounced, so the timer looks again when it fires.
+  const expire = (browserId) => {
     clearTimeout(expiries.get(browserId));
     expiries.delete(browserId);
-    if (!lease.holder(browserId)) return;
-    const timer = setTimeout(() => {
-      expiries.delete(browserId);
-      changed();
-    }, lease.leaseMs + 50);
+    const until = lease.until(browserId);
+    if (until === null) return false;
+    const timer = setTimeout(
+      () => {
+        if (!expire(browserId)) changed();
+      },
+      until - Date.now() + 50,
+    );
     timer.unref?.();
     expiries.set(browserId, timer);
+    return true;
+  };
+  const leaseChanged = (browserId) => {
+    changed();
+    if (browserId) expire(browserId);
   };
   const store = new BrowserStore({ dataDir: config.dataDir, onChange: changed });
   const grants = new SessionBrowserGrants({ dataDir: config.dataDir, store });

@@ -5,8 +5,9 @@
  * (`request`), is told once through `onNote({ browserId, sessionIds, kind })` when the
  * owner takes the browser (`taken`) and when it is handed back (`returned`); a
  * throwing `onNote` never breaks the state. `onChange(browserId)` hears every change
- * (each call of the holder too, which extends its lease), and `onChange(null)` a
- * session that stopped holding nothing; a lease that runs out is not announced.
+ * of who holds or asked for a browser (not the holder's calls, which only extend its
+ * lease: `until(browserId)` says when it runs out), and `onChange(null)` a session
+ * that stopped holding nothing; a lease that runs out is not announced.
  */
 const refusal = (code, extra = {}) => Object.assign(Error(code), { code, ...extra });
 
@@ -36,8 +37,14 @@ export class BrowserLease {
     const time = this.now();
     if (current && current.sessionId !== sessionId && current.until > time)
       throw refusal("BROWSER_BUSY", { retryAfterMs: current.until - time });
+    const before = this.holder(browserId);
     this.leases.set(browserId, { sessionId, until: time + this.leaseMs });
-    this.changed(browserId);
+    if (before !== sessionId) this.changed(browserId);
+  }
+
+  /** When the lease of `browserId` runs out (a `now()` time), or null when none runs. */
+  until(browserId) {
+    return this.holder(browserId) ? this.leases.get(browserId).until : null;
   }
 
   holder(browserId) {
