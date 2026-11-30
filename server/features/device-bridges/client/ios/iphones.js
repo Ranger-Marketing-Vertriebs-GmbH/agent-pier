@@ -4,6 +4,8 @@ import { bridgeError } from "../../protocol/frames.js";
 import { iosManifest } from "../../../devices/ios-manifest.js";
 import { readConfig, writeConfig } from "../bridge-home.js";
 import { devicectl as makeDevicectl } from "./devicectl.js";
+import { IPHONE_REQUESTS, iphoneChannels } from "./iphone-channels.js";
+import { iphoneOps } from "./iphone-ops.js";
 import { IphoneTracker } from "./iphone-tracker.js";
 import { runTool } from "./simctl.js";
 import { TEAM_ID, paidTeams, teamProblem, xcodeTeams } from "./teams.js";
@@ -36,7 +38,11 @@ import { xcodeBase } from "./xcode.js";
  *   DEVICE_BRIDGE_TEAM_UNKNOWN and the config stays; null clears it. It writes the
  *   config, tells the capability and resolves `{ team }`.
  * - `messages` and `open` are the iPhones' `ios.*` operations and `ios` channel
- *   (none yet: ios-router.js answers DEVICE_NOT_SUPPORTED for those).
+ *   (iphone-channels.js, iphone-ops.js: apps, install, launch, terminate, URLs,
+ *   files, crash reports and logs), DEVICE_BRIDGE_IOS_UNAVAILABLE while Xcode has
+ *   a problem. `cache` is the blob cache the installs and pushes read. `driver` is
+ *   the phones' UI driver, `{ openUrl(udid, url) -> Promise<boolean> }` (true: it
+ *   opened the URL), or null while there is none.
  * - Nothing here logs an account or an email; a team id may be logged. A failed
  *   devicectl call's own description goes to the bridge's log only (devicectl.js),
  *   never to AgentPier.
@@ -73,6 +79,9 @@ export async function startIphones({
   xcodes,
   xcode = null,
   manifest = iosManifest,
+  cache = null,
+  driver = null,
+  spawn,
   timers = globalThis,
   now,
   pollMs,
@@ -108,6 +117,8 @@ export async function startIphones({
   let recheck = null;
   let stopped = false;
   let tracker = null;
+  let served = null;
+  let ops = null;
 
   // Read at every use: `ios team` applies to a running bridge.
   const team = () => {
@@ -168,6 +179,19 @@ export async function startIphones({
       ...(pollMs && { pollMs }),
       log,
     });
+    ops = iphoneOps({
+      devicectl: tracker.devicectl,
+      cache,
+      runDir,
+      run,
+      env: base.env,
+      driver,
+      tracker,
+      ...(spawn && { spawn }),
+      ...(now && { now }),
+      log,
+    });
+    served = iphoneChannels({ ops, tracker });
     // Not waited for: the link need not wait for devicectl. Its first answer is
     // told in the capability (onRead).
     tracker.refresh().catch(() => {});
@@ -207,15 +231,23 @@ export async function startIphones({
     timers.clearTimeout(recheck);
     recheck = null;
     tracker?.stop();
+    ops?.stopAll();
+  };
+  const serving = () => {
+    if (!served) throw bridgeError("DEVICE_BRIDGE_IOS_UNAVAILABLE");
+    return served;
   };
 
   return {
     available: true,
     capabilities,
-    messages: {},
-    open() {
-      throw bridgeError("DEVICE_NOT_SUPPORTED");
-    },
+    messages: Object.fromEntries(
+      IPHONE_REQUESTS.map((type) => [
+        type,
+        (message) => serving().messages[type](message),
+      ]),
+    ),
+    open: (channel, message) => serving().open(channel, message),
     /** The tracker's iPhone `udid`, or null. */
     iphone: (udid) => tracker?.get(udid) ?? null,
     async setTeam(id) {

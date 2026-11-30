@@ -1,0 +1,34 @@
+{
+  "error": {
+    "code": 3,
+    "domain": "CoreDevice.ActionError",
+    "userInfo": {
+      "NSDebugDescription": {
+        "string": "This operation could not be performed due to an error in StreamingAction: The system failed to get a list of files on the remote device."
+      }
+    }
+  },
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "info",
+      "files",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "--domain-type",
+      "appDataContainer",
+      "--domain-identifier",
+      "dev.agentpier.probe.none",
+      "--quiet",
+      "--timeout",
+      "30",
+      "--json-output",
+      "err-container-notinstalled.json"
+    ],
+    "commandType": "devicectl.device.info.files",
+    "jsonVersion": 3,
+    "outcome": "failed",
+    "version": "518.33"
+  }
+}

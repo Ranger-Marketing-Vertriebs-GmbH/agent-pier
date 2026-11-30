@@ -1,0 +1,70 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "info",
+      "apps",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "--include-all-apps",
+      "--quiet",
+      "--timeout",
+      "60",
+      "--json-output",
+      "apps-all.json"
+    ],
+    "commandType": "devicectl.device.info.apps",
+    "jsonVersion": 3,
+    "outcome": "success",
+    "version": "518.33"
+  },
+  "result": {
+    "apps": [
+      {
+        "appClip": false,
+        "builtByDeveloper": false,
+        "bundleIdentifier": "com.example.app1",
+        "bundleVersion": "1",
+        "defaultApp": false,
+        "hidden": false,
+        "internalApp": false,
+        "name": "Example App 1",
+        "removable": true,
+        "url": "file:///private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000001/ExampleApp1.app/",
+        "version": "1.0"
+      },
+      {
+        "appClip": false,
+        "builtByDeveloper": false,
+        "bundleIdentifier": "com.apple.ActivityMessagesApp",
+        "bundleVersion": "1",
+        "defaultApp": true,
+        "hidden": false,
+        "internalApp": false,
+        "name": "ActivityMessagesApp",
+        "removable": false,
+        "url": "file:///Applications/ActivityMessagesApp.app/",
+        "version": "1.0"
+      },
+      {
+        "appClip": false,
+        "builtByDeveloper": false,
+        "bundleIdentifier": "com.example.app2",
+        "bundleVersion": "1",
+        "defaultApp": false,
+        "hidden": false,
+        "internalApp": false,
+        "name": "Example App 2",
+        "removable": true,
+        "url": "file:///private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000002/ExampleApp2.app/",
+        "version": "1.0"
+      }
+    ],
+    "defaultAppsIncluded": true,
+    "deviceIdentifier": "11111111-2222-4333-8444-555555555555",
+    "hiddenAppsIncluded": true,
+    "internalAppsIncluded": true,
+    "removableAppsIncluded": true
+  }
+}

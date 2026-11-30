@@ -1,0 +1,29 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "info",
+      "apps",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "--quiet",
+      "--timeout",
+      "60",
+      "--json-output",
+      "apps.json"
+    ],
+    "commandType": "devicectl.device.info.apps",
+    "jsonVersion": 3,
+    "outcome": "success",
+    "version": "518.33"
+  },
+  "result": {
+    "apps": [],
+    "defaultAppsIncluded": false,
+    "deviceIdentifier": "11111111-2222-4333-8444-555555555555",
+    "hiddenAppsIncluded": false,
+    "internalAppsIncluded": false,
+    "removableAppsIncluded": true
+  }
+}

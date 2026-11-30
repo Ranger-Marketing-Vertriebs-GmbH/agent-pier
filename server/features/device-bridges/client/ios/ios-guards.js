@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { iosManifest } from "../../../devices/ios-manifest.js";
 import { bridgeError } from "../../protocol/frames.js";
+import { IPHONE_UDID } from "./devicectl.js";
 import { UDID } from "./simulator-tracker.js";
 
 /*
@@ -26,14 +27,24 @@ import { UDID } from "./simulator-tracker.js";
  * WebDriverAgent's runner (wda-runner.js) is the bridge's, not an app of the
  * simulator's: its bundle id, in any case, is no bundle id AgentPier may name
  * (launched without USE_IP it would listen on every interface), and no app may be
- * installed under it.
+ * installed under it. The same holds for the runners the bridge builds for
+ * iPhones, `dev.agentpier.wda.<team>` and below (IPHONE_RUNNER_PREFIX).
+ *
+ * An iPhone's files (iphone-ops.js) are named by a path inside its app's data
+ * container that devicectl resolves on the phone (`checkDevicePath`): relative (a
+ * leading `/` is the container's root), no `.` or `..` segment, no segment that
+ * starts with `-` (devicectl would read it as an option), no control character, at
+ * most 1024 bytes; DEVICE_CONTAINER_PATH_INVALID otherwise.
  */
 const refused = () => bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
 const outside = () => bridgeError("DEVICE_CONTAINER_PATH_INVALID");
 
 export const WDA_BUNDLE = iosManifest.wda.bundleId;
+// The bundle ids of the runners the bridge builds for iPhones: this, the team id in
+// lower case, then `.xctrunner` for the runner app.
+export const IPHONE_RUNNER_PREFIX = "dev.agentpier.wda.";
 export const BUNDLE_ID = new RegExp(
-  String.raw`^(?!${WDA_BUNDLE.replaceAll(".", "\\.")}$)[A-Za-z0-9][A-Za-z0-9.-]{0,199}$`,
+  String.raw`^(?!${WDA_BUNDLE.replaceAll(".", "\\.")}$)(?!dev\.agentpier\.wda(?:\.|$))[A-Za-z0-9][A-Za-z0-9.-]{0,199}$`,
   "i",
 );
 const RUNTIME_ID = /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[\w.-]{1,40}$/;
@@ -68,6 +79,22 @@ const PREDICATE = new RegExp(String.raw`^${GROUP}(?:${JOIN}${GROUP})*$`);
 export function checkUdid(udid) {
   if (typeof udid !== "string" || !UDID.test(udid)) throw refused();
   return udid;
+}
+
+/** Throws unless `udid` has an iPhone's shape (devicectl.js IPHONE_UDID). */
+export function checkIphoneUdid(udid) {
+  if (typeof udid !== "string" || !IPHONE_UDID.test(udid)) throw refused();
+  return udid;
+}
+
+/**
+ * The path inside an iPhone app's data container that `devicectl device copy`
+ * takes, relative; throws DEVICE_CONTAINER_PATH_INVALID for anything else.
+ */
+export function checkDevicePath(devicePath) {
+  const parts = partsOf(devicePath);
+  if (parts.some((part) => part.startsWith("-"))) throw outside();
+  return parts.join("/");
 }
 
 export function checkBundleId(bundleId) {

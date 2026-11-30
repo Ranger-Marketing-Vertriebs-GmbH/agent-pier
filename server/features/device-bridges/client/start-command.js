@@ -152,6 +152,7 @@ export async function start(c) {
     // The Xcode the simulators' side found: xcodebuild is not asked twice.
     xcode: ios.xcodeBase?.() ?? null,
     log,
+    ...(blobs && { cache: blobs.cache }),
   });
   c.onExit?.(() => iphones.stopNow());
   const iosRoutes = iosRouter({ simulators: ios, iphones });

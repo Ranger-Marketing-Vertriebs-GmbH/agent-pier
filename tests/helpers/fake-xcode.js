@@ -23,7 +23,9 @@ import { launcher, zip } from "./fake-android-sdk.js";
  * - `iphones: [{ udid, name?, os?, transport?, paired?, developerMode?, ddi?,
  *   locked? }]` are the real iPhones `xcrun devicectl` lists (fake-devicectl.mjs);
  *   `iphone(entry)` adds or changes one, `unplug(udid)` takes its cable out and
- *   `iphones()` reads them.
+ *   `iphones()` reads them; `phone(udid)` reads one, `iphoneApp(udid, app)`
+ *   installs an app on it, `crash(udid, report)` adds a crash report and
+ *   `container(udid, bundleId)` is an app's data container folder.
  * - `teams: [{ id, name, free? }]` are the Apple teams of Xcode's accounts
  *   (`defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier`, teams.js);
  *   `setTeams(list)` changes them (null: no account).
@@ -79,8 +81,12 @@ export function fakeXcode(
       }),
       { mode: 0o755 },
     );
-  const write = (name, value) =>
-    fs.writeFileSync(path.join(state, name), `${JSON.stringify(value, null, 2)}\n`);
+  // Whole, then renamed: a fake call reading meanwhile never sees half a file.
+  const write = (name, value) => {
+    const temporary = path.join(state, `${name}.${process.pid}.tmp`);
+    fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
+    fs.renameSync(temporary, path.join(state, name));
+  };
   const read = (name, fallback) => {
     try {
       return JSON.parse(fs.readFileSync(path.join(state, name), "utf8"));
@@ -197,6 +203,35 @@ export function fakeXcode(
       write("iphones.json", list);
     },
     unplug: (udid) => fake.iphone({ udid, transport: null }),
+    /** iPhone `udid` as the fake has it now. */
+    phone: (udid) => fake.iphones().find((entry) => entry.udid === udid) ?? null,
+    /**
+     * Installs app `{ bundleId, name, developer?, system?, console? }` on iPhone
+     * `udid` (`developer: false`: an App Store app; `console`: what it prints).
+     */
+    iphoneApp(udid, { console: text, ...app }) {
+      const phone = fake.phone(udid);
+      fake.iphone({
+        udid,
+        apps: [
+          ...(phone.apps ?? []).filter((entry) => entry.bundleId !== app.bundleId),
+          { developer: true, ...app },
+        ],
+        ...(text !== undefined && {
+          console: { ...phone.console, [app.bundleId]: text },
+        }),
+      });
+    },
+    /** Adds crash report `{ path, bugType?, modified, text, link? }` to iPhone `udid`. */
+    crash(udid, crash) {
+      const phone = fake.phone(udid);
+      fake.iphone({
+        udid,
+        crashes: [...(phone.crashes ?? []), { bugType: "309", ...crash }],
+      });
+    },
+    /** The data container folder of app `bundleId` on iPhone `udid`. */
+    container: (udid, bundleId) => path.join(state, "containers", udid, bundleId),
     setTeams(list) {
       const value = read("xcode-defaults.json", {});
       if (list)

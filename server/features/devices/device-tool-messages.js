@@ -118,6 +118,12 @@ const sentences = (w) => ({
     "The Mac does not see this iPhone right now. Ask the owner to plug it in and unlock it.",
   DEVICE_IPHONE_FAILED:
     "Xcode's device tool (devicectl) on the owner's Mac reported an error for this iPhone (the detail says which). Look at the device again, then try once more; if it keeps failing, tell the owner.",
+  DEVICE_APP_NOT_SIGNED_FOR_DEVICE:
+    "That app is not signed for this iPhone, so the iPhone refused it. Build it with -sdk iphoneos and sign it with a development or ad hoc profile that includes this iPhone (Xcode's automatic signing does), then install that build. AgentPier does not sign apps.",
+  DEVICE_APP_CONTAINER_UNAVAILABLE:
+    "The iPhone does not open this app's files: an iPhone opens only the data of apps signed for development, not App Store apps. Use an app you built and installed for development.",
+  DEVICE_IPHONE_DRIVER_NOT_READY:
+    "The iPhone's UI driver is not running, and only it opens a link of an app's own scheme. Open an http or https link (Safari opens it), or try again once the iPhone's screen tools work.",
   DEVICE_BRIDGE_IPHONE_NOT_READY:
     "This iPhone is not ready to be a device yet (trust, Developer Mode, iOS 17 or the Mac's Apple team is missing). Ask the owner.",
   DEVICE_LIMIT_TOTAL:

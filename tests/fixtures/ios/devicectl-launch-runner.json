@@ -1,0 +1,49 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "process",
+      "launch",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "--terminate-existing",
+      "--environment-variables",
+      "{\"USE_IP\":\"127.0.0.1\",\"USE_PORT\":\"47701\",\"MJPEG_SERVER_PORT\":\"47702\"}",
+      "dev.agentpier.wda.abcde12345.xctrunner",
+      "--quiet",
+      "--timeout",
+      "60",
+      "--json-output",
+      "launch.json"
+    ],
+    "commandType": "devicectl.device.process.launch",
+    "jsonVersion": 3,
+    "outcome": "success",
+    "version": "518.33"
+  },
+  "result": {
+    "deviceIdentifier": "11111111-2222-4333-8444-555555555555",
+    "launchOptions": {
+      "activatedWhenStarted": true,
+      "arguments": [],
+      "environmentVariables": {
+        "MJPEG_SERVER_PORT": "47702",
+        "TERM": "vt100",
+        "USE_IP": "127.0.0.1",
+        "USE_PORT": "47701"
+      },
+      "platformSpecificOptions": {},
+      "startStopped": false,
+      "terminateExistingInstances": true,
+      "user": {
+        "active": true
+      }
+    },
+    "process": {
+      "auditToken": [4294967295, 501, 501, 501, 501, 1234, 0, 1],
+      "executable": "file:///private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000001/WebDriverAgentRunner-Runner.app/WebDriverAgentRunner-Runner",
+      "processIdentifier": 69646
+    }
+  }
+}

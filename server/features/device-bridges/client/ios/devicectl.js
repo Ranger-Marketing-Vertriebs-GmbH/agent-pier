@@ -21,7 +21,10 @@ import { runTool, xcodeTools } from "./simctl.js";
  *   is DEVICE_IPHONE_DISCONNECTED, anything else DEVICE_IPHONE_FAILED with its
  *   domain and code as the detail. The first line of its description goes to the
  *   bridge's own log only: it may name the Mac's paths or the phone's name. A call
- *   that wrote no answer is DEVICE_IPHONE_FAILED too.
+ *   that wrote no answer is DEVICE_IPHONE_FAILED too. `chain` holds the error and
+ *   the errors under it (`NSUnderlyingError`, at most MAX_CHAIN) as `{ domain,
+ *   code, text }`, for the bridge to tell a refusal it names (a signing refusal,
+ *   iphone-ops.js) from the rest; it never leaves the bridge.
  * - `info.version` of the last answer is devicectl's version (`version()`), which
  *   the `ios-device` capability reports.
  *
@@ -38,6 +41,7 @@ export const DEFAULT_TIMEOUT_S = 30;
 const MARGIN_MS = 15_000;
 const CHILD_PREFIX = "DEVICECTL_CHILD_";
 const MAX_DETAIL = 200;
+const MAX_CHAIN = 5;
 // Errors with a code of their own, by domain and code.
 const ERRORS = [
   {
@@ -74,6 +78,52 @@ export function devicectlDescription(error) {
 }
 
 /**
+ * `error` and the errors under it, `[{ domain, code, text }]`: devicectl writes an
+ * underlying error as `userInfo.NSUnderlyingError`, its value the error itself or
+ * `{ error }`. For the bridge only: `text` is devicectl's own words.
+ */
+export function devicectlChain(error) {
+  const chain = [];
+  let current = error;
+  while (current && typeof current === "object" && chain.length < MAX_CHAIN) {
+    chain.push({
+      domain: typeof current.domain === "string" ? current.domain.slice(0, 100) : null,
+      code: Number.isInteger(current.code) ? current.code : null,
+      text: [
+        current.userInfo?.NSLocalizedDescription,
+        current.userInfo?.NSDebugDescription,
+        current.userInfo?.NSLocalizedFailureReason,
+      ]
+        .map(text)
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 2000),
+    });
+    const under = current.userInfo?.NSUnderlyingError;
+    current = under?.error ?? under;
+  }
+  return chain;
+}
+
+// devicectl's words about an install that the phone refused for its signature.
+const SIGNING =
+  /provisioning profile|code ?signature|signing|not signed|0xe8008015|0xe800801c|0xe8008016/i;
+/**
+ * Whether devicectl failure `error` (devicectl.js, with its `chain`) is the
+ * phone's refusal of an app's signature or provisioning profile.
+ */
+export function signingFailure(error) {
+  return (
+    Array.isArray(error?.chain) &&
+    error.chain.some(
+      (link) =>
+        (link.domain === "MIInstallerErrorDomain" && [13, 14].includes(link.code)) ||
+        SIGNING.test(link.text ?? ""),
+    )
+  );
+}
+
+/**
  * The bridge error for devicectl's `error` object. Its detail is the domain and
  * code only: a description may name the Mac's paths or the phone's name.
  */
@@ -89,27 +139,65 @@ export function devicectlFailure(error) {
   ]
     .filter((part) => part !== null)
     .join(" ");
-  return Object.assign(
+  const failure = Object.assign(
     bridgeError(known?.as ?? "DEVICE_IPHONE_FAILED", known ? undefined : detail),
     { devicectlCode, domain },
   );
+  // Kept off the error's own fields: nothing but code and detail is sent, and a
+  // log of the error must not carry devicectl's words either.
+  Object.defineProperty(failure, "chain", { value: devicectlChain(error) });
+  return failure;
 }
 
 /**
  * devicectl for the bridge, run with `env` (the Xcode's DEVELOPER_DIR, xcode.js).
- * `json(args, { timeoutS })` resolves the answer's `result`.
+ * `json(args, { timeoutS })` resolves the answer's `result`. `child(args)` is the
+ * command line of a devicectl process the caller runs itself (`process launch
+ * --console`, which lives as long as the app): `{ command, argv, env, answer() }`,
+ * with `--quiet --json-output` but no `--timeout` (devicectl would end the console
+ * after it); `answer()` reads its answer once it ended, as `json` does, and removes
+ * the file.
  */
 export function devicectl({ run = runTool, env = process.env, runDir, log = () => {} }) {
   const tools = xcodeTools(env);
   const childEnv = devicectlEnv(env);
   let version = null;
+  const answerFile = () => {
+    fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+    return path.join(runDir, `devicectl-${randomBytes(8).toString("hex")}.json`);
+  };
+  // The answer in `file` (removed), as the result or a thrown failure.
+  const interpret = (args, file, exitCode) => {
+    let answer;
+    try {
+      answer = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      answer = null;
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+    if (!answer || typeof answer !== "object")
+      throw bridgeError("DEVICE_IPHONE_FAILED", `devicectl ended with ${exitCode}`);
+    if (
+      typeof answer.info?.version === "string" &&
+      /^[\w.]{1,20}$/.test(answer.info.version)
+    )
+      version = answer.info.version;
+    if (answer.info?.outcome !== "success") {
+      const failure = devicectlFailure(answer.error);
+      if (failure.code === "DEVICE_IPHONE_FAILED")
+        log(
+          `devicectl ${args.slice(0, 3).join(" ")} failed (${failure.detail}): ${devicectlDescription(answer.error)}`,
+        );
+      throw failure;
+    }
+    return answer.result ?? {};
+  };
   return {
     env: childEnv,
     version: () => version,
     async json(args, { timeoutS = DEFAULT_TIMEOUT_S } = {}) {
-      fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
-      const file = path.join(runDir, `devicectl-${randomBytes(8).toString("hex")}.json`);
-      let answer;
+      const file = answerFile();
       let exitCode;
       try {
         ({ code: exitCode } = await run(
@@ -125,28 +213,18 @@ export function devicectl({ run = runTool, env = process.env, runDir, log = () =
           ],
           { env: childEnv, timeoutMs: timeoutS * 1000 + MARGIN_MS },
         ));
-        answer = JSON.parse(fs.readFileSync(file, "utf8"));
-      } catch {
-        answer = null;
-      } finally {
-        fs.rmSync(file, { force: true });
-      }
-      if (!answer || typeof answer !== "object")
-        throw bridgeError("DEVICE_IPHONE_FAILED", `devicectl ended with ${exitCode}`);
-      if (
-        typeof answer.info?.version === "string" &&
-        /^[\w.]{1,20}$/.test(answer.info.version)
-      )
-        version = answer.info.version;
-      if (answer.info?.outcome !== "success") {
-        const failure = devicectlFailure(answer.error);
-        if (failure.code === "DEVICE_IPHONE_FAILED")
-          log(
-            `devicectl ${args.slice(0, 3).join(" ")} failed (${failure.detail}): ${devicectlDescription(answer.error)}`,
-          );
-        throw failure;
-      }
-      return answer.result ?? {};
+      } catch {}
+      return interpret(args, file, exitCode);
+    },
+    child(args) {
+      const file = answerFile();
+      return {
+        command: tools.xcrun,
+        argv: ["devicectl", ...args, "--quiet", "--json-output", file],
+        env: childEnv,
+        answer: (exitCode) => interpret(args, file, exitCode),
+        discard: () => fs.rmSync(file, { force: true }),
+      };
     },
     /**
      * Throws DEVICE_LOCKED while iPhone `udid` is locked: `lockState`'s
