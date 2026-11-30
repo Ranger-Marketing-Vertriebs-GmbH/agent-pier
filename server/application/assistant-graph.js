@@ -1,5 +1,4 @@
 import { sharedHostUpdateScope } from "../features/assistants/runtime-update-scope.js";
-import path from "node:path";
 import { ImagePolicy } from "../features/assistants/image-policy.js";
 import { NativeRoutines } from "../features/assistants/native-routines.js";
 import { temporaryMember } from "../features/assistants/team-presentation.js";
@@ -24,7 +23,7 @@ import { PdfModelSettings } from "../features/assistants/pdf-model-settings.js";
 import { DreamingSettings } from "../features/assistants/dreaming-settings.js";
 import { DreamingService } from "../features/assistants/dreaming-service.js";
 import { DreamingBackups } from "../features/assistants/dreaming-backups.js";
-import { agentBrowserDetection } from "../features/assistants/agent-browser-detection.js";
+import { createBrowserHost } from "./browser-host.js";
 import { AgentBrowsers, agentRunning } from "../features/assistants/agent-browsers.js";
 import { BrowserProfileSync } from "../features/assistants/browser-profile-sync.js";
 import { updateBlocked } from "../features/assistants/pending-restart.js";
@@ -89,8 +88,8 @@ const overrideStore = (store) =>
 export function constructAssistantGraph(host, created = {}) {
   const { config, providerConnections, audit } = host;
   const { dataDir } = config;
-  // The agents' browser app: the managed one first, one that does not start passed over.
-  const agentBrowser = agentBrowserDetection(path.join(dataDir, "clis"));
+  // The host's browser app (browser-host.js), shared with session browsers.
+  const agentBrowser = (host.browserHost ?? createBrowserHost({ dataDir })).detection;
   const assistantRuntime = expectWiring(
     new RuntimeSupervisor({
       dataDir,

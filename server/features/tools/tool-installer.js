@@ -95,6 +95,8 @@ export class ToolInstaller {
     nativeFetch = fetch,
     chromiumFetch = fetch,
     manifest = chromiumManifest,
+    // The host's browser service (browser-host.js) installs the managed browser.
+    browserHost = null,
   }) {
     this.dataDir = dataDir;
     this.home = home;
@@ -108,6 +110,9 @@ export class ToolInstaller {
     this.nativeFetch = nativeFetch;
     this.chromiumFetch = chromiumFetch;
     this.manifest = manifest;
+    this.installBrowser = browserHost
+      ? (options) => browserHost.install(options.progress, options)
+      : installChromium;
     this.chromiumReason = chromiumUnavailable(platform, arch, manifest);
     this.detect =
       detect ||
@@ -376,7 +381,7 @@ export class ToolInstaller {
         OPENCODE_DISABLE_AUTOUPDATE: "true",
       };
       if (tool === "chromium") {
-        const result = await installChromium({
+        const result = await this.installBrowser({
           root: this.root,
           platform: this.platform,
           arch: this.arch,

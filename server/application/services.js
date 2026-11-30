@@ -90,7 +90,7 @@ import { createFileServices } from "./files.js";
 import { OwnerInbox } from "../features/inbox/owner-inbox.js";
 import { createCraftRebuilds } from "./craft-rebuilds-wiring.js";
 import { createAssistantFeature } from "./assistants.js";
-import { hostReady } from "../features/assistants/runtimes/runtime-for.js";
+import { createBrowserHost, managedBrowserInUse } from "./browser-host.js";
 import { SessionAgentGrants } from "../features/session-talk/session-agent-grants.js";
 
 export async function createServices(config) {
@@ -294,7 +294,9 @@ export async function createServices(config) {
   const agency = new AgencyStore({ accounts, sharedProfiles });
   // Agency agents as templates for AgentPier agents and team members.
   const agencyTemplates = new AgencyTemplates(agency);
-  const installer = new ToolInstaller(config);
+  // The host's browser app and its installer, with or without agents (browser-host.js).
+  const browserHost = createBrowserHost({ dataDir: config.dataDir });
+  const installer = new ToolInstaller({ ...config, browserHost });
   // Leftovers of an interrupted install go first; then an AgentPier update that pins
   // a newer agent browser updates an installed one.
   installer.sweepChromium();
@@ -544,6 +546,7 @@ export async function createServices(config) {
     agency,
     agencyTemplates,
     installer,
+    browserHost,
     plugins,
     agentbus,
     preferences,
@@ -570,23 +573,8 @@ export async function createServices(config) {
   // socket, change every session's host list.
   watchSshCatalog(sshManagement.catalog, () => services.live);
   sshAgentRegistry.listen("session", (id) => sshToolsChanged(services.live, id));
-  // The managed agent browser stays while an agent browser runs, or while the running
-  // Gateway was started with it and an agent has a browser profile there. Without
-  // one, a later switch-on finds the browser gone and restarts first (web-tools-changes.js).
-  installer.chromiumInUse = () => {
-    const assistants = services.assistants;
-    const runtime = assistants?.runtime;
-    const profiles = Object.values(runtime?.webTools?.browserProfiles || {});
-    const compiled =
-      hostReady(runtime) &&
-      profiles.some((profile) => profile.agentId) &&
-      runtime.webTools?.browserExecutable;
-    return (
-      !!assistants?.browsers?.running.size ||
-      (typeof compiled === "string" &&
-        compiled.startsWith(path.join(config.dataDir, "clis") + path.sep))
-    );
-  };
+  // The managed browser stays while agents use it (browser-host.js).
+  installer.chromiumInUse = () => managedBrowserInUse(services);
   services.previews = previews = createPreviewService(services);
   Object.assign(services, createTicketServices(services));
   // The first secrets rewrite lists sessions, whose onStopped needs every service above.
