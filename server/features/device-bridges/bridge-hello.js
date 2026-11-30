@@ -49,12 +49,15 @@ export const IOS_DEVICE_PROBLEMS = Object.freeze([
   "TEAM_FREE",
   "TEAM_UNKNOWN",
 ]);
-// Why the UI driver for iPhones cannot be built or signed there.
+// Why the UI driver for iPhones cannot be built or signed there
+// (client/ios/wda-device-build.js); XCODE_NO_ACCOUNT when xcodebuild finds no
+// account although Xcode's defaults list a team.
 export const WDA_DEVICE_PROBLEMS = Object.freeze([
   "WDA_DOWNLOAD_FAILED",
   "WDA_BUILD_FAILED",
   "WDA_SIGNING_FAILED",
   "WDA_KEYCHAIN_LOCKED",
+  "XCODE_NO_ACCOUNT",
 ]);
 const WDA_DEVICE_STATES = ["absent", "downloading", "building", "ready", "failed"];
 export const MAX_IOS_TEAMS = 10;

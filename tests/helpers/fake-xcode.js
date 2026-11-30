@@ -252,6 +252,24 @@ export function fakeXcode(
         .calls()
         .filter((call) => call.tool === "xcrun" && call.argv[0] === "devicectl")
         .map((call) => call.argv.slice(1, call.argv.indexOf("--quiet"))),
+    /** The xcodebuild calls of WebDriverAgent's device build and test sessions. */
+    xcodebuildCalls: (verb) =>
+      fake
+        .calls()
+        .filter(
+          (call) =>
+            (call.tool === "xcodebuild" && call.argv[0] === verb) ||
+            (call.tool === "xcrun" &&
+              call.argv[0] === "xcodebuild" &&
+              call.argv[1] === verb),
+        ),
+    /** wda-build.json and wda-session.json (fake-xcodebuild-device.mjs). */
+    behaveBuild: (value) => write("wda-build.json", value),
+    behaveSession: (value) => write("wda-session.json", value),
+    /** The phones registered in each team, `{ <team>: [udid] }`. */
+    registered: () => read("wda-registered.json", {}),
+    /** The bundle ids of AgentPier's runner apps on phone `udid`. */
+    installed: (udid) => read(`installed-${udid}.json`, []),
   });
   for (const entry of simulators) fake.simulator(entry);
   for (const entry of iphones) fake.iphone(entry);
@@ -328,6 +346,66 @@ export function releaseFetch(served) {
         },
       });
     if (parsed.hostname === "release-assets.githubusercontent.com") {
+      const bytes = served.get(parsed.searchParams.get("from"));
+      if (bytes) return new Response(bytes, { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  return { fetch: fetchImpl, requests };
+}
+
+/**
+ * A stand-in for WebDriverAgent's tag archive, the source a bridge builds for real
+ * iPhones (fake-xcodebuild-device.mjs builds it): `WebDriverAgent-<version>/` with
+ * the project folder, `extra` entries added, and the manifest that pins it.
+ */
+export async function fakeWdaSource({
+  version = iosManifest.wda.version,
+  extra = [],
+} = {}) {
+  const top = `WebDriverAgent-${version}`;
+  const files = [
+    {
+      name: `${top}/WebDriverAgent.xcodeproj/project.pbxproj`,
+      content: "// fake project\n",
+      mode: 0o644,
+    },
+    { name: `${top}/LICENSE`, content: "BSD-3-Clause\n", mode: 0o644 },
+    ...extra,
+  ];
+  const bytes = await zip(files);
+  const source = {
+    version,
+    url: `https://github.com/appium/WebDriverAgent/archive/refs/tags/v${version}.zip`,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    size: bytes.length,
+    files: files.length,
+    expandedBytes: files.reduce((sum, file) => sum + Buffer.byteLength(file.content), 0),
+    top,
+    hosts: ["github.com", "codeload.github.com"],
+  };
+  return { bytes, source, manifest: { ...iosManifest, wdaSource: source } };
+}
+
+/**
+ * A fetch for GitHub's tag archives: each url of `served` is redirected to
+ * codeload.github.com as GitHub does, and answered there. `requests` lists every
+ * address asked.
+ */
+export function archiveFetch(served) {
+  const requests = [];
+  const fetchImpl = async (url, { signal } = {}) => {
+    requests.push(url);
+    signal?.throwIfAborted();
+    const parsed = new URL(url);
+    if (parsed.hostname === "github.com" && served.has(url))
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: `https://codeload.github.com/zip?from=${encodeURIComponent(url)}`,
+        },
+      });
+    if (parsed.hostname === "codeload.github.com") {
       const bytes = served.get(parsed.searchParams.get("from"));
       if (bytes) return new Response(bytes, { status: 200 });
     }

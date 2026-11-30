@@ -7,9 +7,12 @@
 //   xcodebuild -checkFirstLaunchStatus  exit 0 when `firstLaunch` is true, else 69
 //
 // Without xcode.json it answers as the Command Line Tools do: exit 1, "requires
-// Xcode". WebDriverAgent's build-for-testing and test-without-building come with
-// the WDA driver (stage 2, Part 3).
-export function xcodebuild(args, { read, out, fail }) {
+// Xcode". WebDriverAgent's build-for-testing and test-without-building for real
+// iPhones are fake-xcodebuild-device.mjs's.
+import { deviceXcodebuild } from "./fake-xcodebuild-device.mjs";
+
+export async function xcodebuild(args, context) {
+  const { read, out, fail } = context;
   const xcode = read("xcode.json", null);
   if (!xcode)
     return fail(
@@ -27,5 +30,6 @@ export function xcodebuild(args, { read, out, fail }) {
       : undefined;
   if (args[0] === "-checkFirstLaunchStatus")
     return xcode.firstLaunch === false ? fail(69, "") : undefined;
+  if (await deviceXcodebuild(args, context)) return;
   return fail(64, `fake xcodebuild: unsupported ${args.join(" ")}`);
 }
