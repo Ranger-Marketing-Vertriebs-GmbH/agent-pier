@@ -577,6 +577,26 @@ export const devicesCopy = {
     DEVICE_BRIDGE_SIMULATOR_ADDED: "Dieser Simulator ist schon als Gerät hinzugefügt.",
     DEVICE_BRIDGE_SIMULATOR_NOT_FOUND:
       "Der Mac führt diesen Simulator gerade nicht. Vielleicht wurde er dort gelöscht; lade die Liste neu und versuche es noch einmal.",
+    DEVICE_BRIDGE_IPHONE_NOT_FOUND:
+      "Der Mac sieht dieses iPhone gerade nicht. Schließe es an, entsperre es und versuche es noch einmal.",
+    DEVICE_BRIDGE_IPHONE_ADDED: "Dieses iPhone ist bereits als Gerät hinzugefügt.",
+    DEVICE_BRIDGE_IPHONE_NOT_READY:
+      "Dieses iPhone ist noch nicht bereit. Sein Eintrag unter Computer nennt den fehlenden Schritt.",
+    DEVICE_BRIDGE_IPHONE_UNAVAILABLE:
+      "Dieser Mac kann gerade keine iPhones bedienen. Sein Eintrag unter Computer sagt, warum.",
+    DEVICE_IPHONE_DISCONNECTED:
+      "Der Mac sieht dieses iPhone gerade nicht. Prüfe das Kabel oder ob das iPhone im Netzwerk des Macs ist.",
+    DEVICE_IPHONE_UNPAIRED:
+      "Dieses iPhone vertraut dem Mac nicht mehr. Entsperre das iPhone, schließe es an und tippe darauf auf „Vertrauen“.",
+    DEVICE_IPHONE_DEVELOPER_MODE_OFF:
+      "Der Entwicklermodus ist auf diesem iPhone aus. Schalte ihn unter Einstellungen › Datenschutz & Sicherheit › Entwicklermodus ein und starte das iPhone neu.",
+    DEVICE_IPHONE_NEEDS_SIGNING:
+      "Der Mac hat kein bezahltes Apple-Entwicklerteam, um für dieses iPhone zu signieren. Wähle dein Team im Eintrag des Macs unter Computer.",
+    DEVICE_IPHONE_PREPARING:
+      "Der Mac bereitet dieses iPhone für die Entwicklung vor. Warte einen Moment und lass es entsperrt.",
+    DEVICE_IPHONE_OS_TOO_OLD: "Dieses iPhone braucht iOS 17 oder neuer.",
+    DEVICE_IPHONE_FAILED:
+      "Das Geräte-Tool von Xcode (devicectl) hat für dieses iPhone einen Fehler gemeldet. Versuche es noch einmal; wenn es weiter fehlschlägt, sieh dir das iPhone auf diesem Mac in Xcode › Window › Devices and Simulators an.",
     DEVICE_BRIDGE_UNPAIRED:
       "Der Computer, an dem dieses Telefon hing, wurde entkoppelt. Das Telefon ist hier deshalb kein Gerät mehr.",
     DEVICE_NOT_SUPPORTED:

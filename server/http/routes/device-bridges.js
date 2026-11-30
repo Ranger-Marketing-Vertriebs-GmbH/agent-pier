@@ -36,6 +36,15 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   DEVICE_BRIDGE_SIMULATOR_ADDED and DEVICE_NAME_TAKEN (409), DEVICE_NAME_INVALID
  *   (400). A simulator AgentPier creates goes through `POST /devices` with
  *   `platform: "ios"` (routes/devices.js).
+ * - `POST /devices/bridges/:id/iphones` adds an iPhone plugged into the Mac
+ *   (`{ udid, name? }`, the name defaults to its name there) as a device for use
+ *   only (AgentPier never erases it or deletes its apps) and answers `201` with its
+ *   device view; it is offered to nobody until the owner grants it. Refused with
+ *   DEVICE_BRIDGE_IPHONE_NOT_FOUND (404: not listed now, or the Mac is offline),
+ *   DEVICE_BRIDGE_IPHONE_NOT_READY (409, with the found `state`, or the Mac's
+ *   `reason` when it cannot sign for it), DEVICE_BRIDGE_IPHONE_ADDED and
+ *   DEVICE_NAME_TAKEN (409), DEVICE_NAME_INVALID (400). It is forgotten with
+ *   `DELETE /devices/:id`, which also removes AgentPier's UI driver from it.
  * - `POST /devices/bridges/:id/ios/prepare` (`{ retry: true }` after a failed
  *   download) asks the Mac to fetch WebDriverAgent, the simulators' UI driver, and
  *   answers `202 { wda: { version, state, problem } }`; the topic follows. Refused
@@ -47,7 +56,7 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   DEVICE_BRIDGE_IOS_UNAVAILABLE (409), DEVICE_BRIDGE_SIMULATOR_APPS_INVALID (400)
  *   without a boolean.
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
- *   phones and simulators are forgotten (every simulator stays on the Mac, also
+ *   phones, simulators and iPhones are forgotten (every simulator stays on the Mac, also
  *   the ones AgentPier created there, which the bridge still knows as its own:
  *   paired again, they are AgentPier's once the owner adds them); `204`.
  *
@@ -141,6 +150,18 @@ export function deviceBridgesRoutes(services) {
       const { udid, name } = record(req.body);
       res.status(201).json(
         await bridges().addSimulator(req.params.id, {
+          udid: typeof udid === "string" ? udid : null,
+          ...(name !== undefined && { name }),
+        }),
+      );
+    }),
+  );
+  router.post(
+    "/devices/bridges/:id/iphones",
+    answering(async (req, res) => {
+      const { udid, name } = record(req.body);
+      res.status(201).json(
+        await bridges().addIphone(req.params.id, {
           udid: typeof udid === "string" ? udid : null,
           ...(name !== undefined && { name }),
         }),
