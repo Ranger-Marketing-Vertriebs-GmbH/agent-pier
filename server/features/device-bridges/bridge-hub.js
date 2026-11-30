@@ -305,7 +305,9 @@ export class BridgeHub {
     if (!link.hello || link.ended) return;
     link.hello = {
       ...link.hello,
-      capabilities: capabilitiesUpdate(link.hello.capabilities, capabilities),
+      capabilities: capabilitiesUpdate(link.hello.capabilities, capabilities, {
+        os: link.hello.os,
+      }),
     };
     this.#known.set(link.id, { hello: link.hello, origin: link.origin });
     this.#tell(link.id, this.connection(link.id));
@@ -326,7 +328,8 @@ export class BridgeHub {
 
   // A new list of the simulators the bridge of `link` found.
   #simulators(link, list) {
-    if (!link.hello || link.ended) return;
+    // Only a Mac that reports iOS Simulators has any.
+    if (!link.hello || link.ended || !link.hello.capabilities?.["ios-simulator"]) return;
     link.simulators = simulatorList(list);
     this.#tellAll(this.#simulatorListeners, link.id, link.simulators, "simulator");
     this.changed();

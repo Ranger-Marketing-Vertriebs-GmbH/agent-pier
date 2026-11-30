@@ -86,7 +86,12 @@ test("found simulators reach devices.bridges with the device each is, and go wit
   // Before its hello a link's list is not heard.
   ws.receive({ t: "simulators", list: [simulator()] });
   assert.deepEqual(hub.simulators("bridge-1"), []);
-  ws.receive({ t: "hello", protocol: 1, os: "darwin" });
+  ws.receive({
+    t: "hello",
+    protocol: 1,
+    os: "darwin",
+    capabilities: { "ios-simulator": { problem: null } },
+  });
   ws.receive({
     t: "simulators",
     list: [simulator(), simulator({ udid: "11111111-2222-3333-4444-555555555555" })],
@@ -107,5 +112,21 @@ test("found simulators reach devices.bridges with the device each is, and go wit
   assert.deepEqual(hub.simulators("bridge-1"), []);
   assert.deepEqual(hub.view()[0].simulators, []);
   assert.deepEqual(heard.at(-1), ["bridge-1", 0]);
+  hub.close();
+});
+
+test("a bridge without the ios-simulator capability has no simulators", () => {
+  const bridge = { id: "bridge-2", name: "Linux box", createdAt: 1, lastSeenAt: 1 };
+  const clock = manualTimers();
+  const hub = new BridgeHub({
+    store: { list: () => [bridge], seen: () => {} },
+    timers: clock.timers,
+    log: () => {},
+  });
+  const ws = socket();
+  hub.accept(ws, bridge, "http://127.0.0.1");
+  ws.receive({ t: "hello", protocol: 1, os: "linux" });
+  ws.receive({ t: "simulators", list: [simulator()] });
+  assert.deepEqual(hub.simulators("bridge-2"), []);
   hub.close();
 });

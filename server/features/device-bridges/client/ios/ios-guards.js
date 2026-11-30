@@ -25,10 +25,20 @@ import { UDID } from "./simulator-tracker.js";
 const refused = () => bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
 const outside = () => bridgeError("DEVICE_PATH_OUTSIDE");
 
-export const BUNDLE_ID = /^[A-Za-z0-9.-]{1,200}$/;
+export const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/;
 const RUNTIME_ID = /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[\w.-]{1,40}$/;
 const DEVICE_TYPE_ID = /^com\.apple\.CoreSimulator\.SimDeviceType\.[\w.-]{1,100}$/;
-const URL_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const URL_SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
+// Schemes that are not an app's own and not the web: a file of the Mac, inline
+// content, script.
+const REFUSED_SCHEMES = new Set([
+  "file",
+  "data",
+  "javascript",
+  "about",
+  "blob",
+  "vbscript",
+]);
 const CONTROL = /[\u0000-\u001f\u007f]/;
 export const MAX_URL = 2048;
 export const MAX_PREDICATE = 2000;
@@ -59,7 +69,7 @@ export function checkBundleId(bundleId) {
 export function checkCreate({ name, deviceType, runtime }) {
   if (
     typeof name !== "string" ||
-    !name.trim() ||
+    !/^[A-Za-z0-9]/.test(name) ||
     name.length > 64 ||
     CONTROL.test(name) ||
     typeof deviceType !== "string" ||
@@ -72,11 +82,12 @@ export function checkCreate({ name, deviceType, runtime }) {
 }
 
 export function checkUrl(url) {
+  const scheme = typeof url === "string" ? URL_SCHEME.exec(url)?.[1] : null;
   if (
-    typeof url !== "string" ||
+    !scheme ||
     url.length > MAX_URL ||
-    !URL_SCHEME.test(url) ||
-    CONTROL.test(url)
+    CONTROL.test(url) ||
+    REFUSED_SCHEMES.has(scheme.toLowerCase())
   )
     throw refused();
   return url;

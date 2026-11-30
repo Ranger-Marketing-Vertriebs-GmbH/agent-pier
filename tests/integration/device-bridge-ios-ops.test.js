@@ -535,6 +535,14 @@ test(
       path.join(mac.fake.diagnostics, "Demo.crash"),
       `/Devices/${mac.found}/`,
     );
+    // A Mac app's report that only mentions the simulator's folder somewhere.
+    fs.writeFileSync(
+      path.join(mac.fake.diagnostics, "Xcode-2026-11-30-120000.ips"),
+      `${JSON.stringify({ app_name: "Xcode", bundleID: APP })}\n${JSON.stringify({
+        procPath: "/Applications/Xcode.app/Contents/MacOS/Xcode",
+        note: `/Users/someone/Library/Developer/CoreSimulator/Devices/${mac.found}/data`,
+      })}\n`,
+    );
     fs.symlinkSync(
       path.join(mac.fake.diagnostics, "Demo-2026-11-30-110000.ips"),
       path.join(mac.fake.diagnostics, "Link.ips"),

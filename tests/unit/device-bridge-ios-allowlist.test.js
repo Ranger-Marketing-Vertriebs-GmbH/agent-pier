@@ -78,7 +78,15 @@ test("app, file and screen operations need a booted simulator", async () => {
 });
 
 test("bundle ids, URLs, names and identifiers are checked", async () => {
-  for (const bundleId of ["com.example.App; rm", "../x", "", "a".repeat(201), "a b"])
+  for (const bundleId of [
+    "com.example.App; rm",
+    "../x",
+    "",
+    "a".repeat(201),
+    "a b",
+    "-com.example",
+    ".hidden",
+  ])
     await assert.rejects(
       checkIos("ios.launch", { udid: FOUND, bundleId }, context),
       refusedWith("DEVICE_BRIDGE_VERB_REFUSED"),
@@ -102,6 +110,8 @@ test("bundle ids, URLs, names and identifiers are checked", async () => {
   assert.deepEqual(await checkIos("ios.create", create, context), create);
   for (const bad of [
     { name: "" },
+    { name: "-rf" },
+    { name: " leading space" },
     { name: "x".repeat(65) },
     { name: "a\nb" },
     { deviceType: "--set" },
@@ -359,4 +369,21 @@ test("logs reach back a day at most", () => {
     assert.equal(checkLast(last), last);
   for (const last of ["2d", "25h", "1441m", "86401s", "9999d", "0m", "1w", "15"])
     assert.throws(() => checkLast(last), refusedWith("DEVICE_BRIDGE_VERB_REFUSED"), last);
+});
+
+test("with the owner's consent, openurl takes http, https and an app's own scheme, never file:", async () => {
+  for (const url of ["https://example.com", "http://x", "myapp://open", "fb123://x"])
+    assert.equal((await checkIos("ios.openurl", { udid: FOUND, url }, context)).url, url);
+  for (const url of [
+    "file:///etc/passwd",
+    "FILE:///x",
+    "data:text/html,x",
+    "javascript:alert(1)",
+    "about:blank",
+  ])
+    await assert.rejects(
+      checkIos("ios.openurl", { udid: FOUND, url }, context),
+      refusedWith("DEVICE_BRIDGE_VERB_REFUSED"),
+      url,
+    );
 });

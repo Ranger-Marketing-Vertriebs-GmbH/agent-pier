@@ -12,7 +12,9 @@
  *   apps are installed and launched (client/ios/ios.js); what is over a bound or malformed is
  *   dropped. `wda.state` is absent, downloading, building, ready or failed. A
  *   problem AgentPier does not know is kept as null.
- * A capability the bridge does not report is null.
+ * A capability the bridge does not report is null, and so is `ios-simulator` from
+ * a bridge whose hello does not name macOS (`os: "darwin"`); the hub then keeps no
+ * simulators for it either.
  */
 export const IOS_PROBLEMS = Object.freeze([
   "XCODE_MISSING",
@@ -98,16 +100,17 @@ function iosSummary(ios) {
 
 const CAPABILITIES = {
   android: androidSummary,
-  "ios-simulator": iosSummary,
+  // Simulators run on a Mac only.
+  "ios-simulator": (ios, { os }) => (os === "darwin" ? iosSummary(ios) : null),
 };
 
-/** The capabilities AgentPier keeps of what a bridge reported. */
-export function capabilitiesSummary(capabilities) {
+/** The capabilities AgentPier keeps of what a bridge on system `os` reported. */
+export function capabilitiesSummary(capabilities, { os = null } = {}) {
   const given = object(capabilities);
   return Object.fromEntries(
     Object.entries(CAPABILITIES).map(([key, summary]) => [
       key,
-      summary(object(given[key])),
+      summary(object(given[key]), { os }),
     ]),
   );
 }
@@ -117,9 +120,9 @@ export function capabilitiesSummary(capabilities) {
  * bridge (Android, iOS) tells only its own, so a key the message does not name
  * keeps what it was.
  */
-export function capabilitiesUpdate(previous, capabilities) {
+export function capabilitiesUpdate(previous, capabilities, { os = null } = {}) {
   const given = object(capabilities);
-  const next = capabilitiesSummary(given);
+  const next = capabilitiesSummary(given, { os });
   return Object.fromEntries(
     Object.keys(CAPABILITIES).map((key) => [
       key,
@@ -155,6 +158,6 @@ export function helloSummary(message) {
             }
           : null,
     },
-    capabilities: capabilitiesSummary(message.capabilities),
+    capabilities: capabilitiesSummary(message.capabilities, { os: message.os }),
   };
 }
