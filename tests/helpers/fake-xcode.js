@@ -111,6 +111,8 @@ export function fakeXcode(
       AGENTPIER_DEVICE_BRIDGE_XCRUN: path.join(bin, "xcrun"),
       AGENTPIER_DEVICE_BRIDGE_SIM_SET: set,
       AGENTPIER_DEVICE_BRIDGE_DIAGNOSTICS: diagnostics,
+      // The fake usbmuxd's socket (`fakeUsbmuxd`), never the Mac's own.
+      AGENTPIER_DEVICE_BRIDGE_USBMUXD: path.join(dir, "usbmuxd"),
       DEVELOPER_DIR,
     },
     devices: () => read("devices.json", { devices: {} }),

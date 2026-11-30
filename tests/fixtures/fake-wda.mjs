@@ -22,6 +22,20 @@
 // The MJPEG server sends WDA's multipart format (`--BoundaryString` parts with
 // Content-Length) from numbered fake JPEGs while a client is connected.
 //
+// With --iphone it stands in for the runner on a real iPhone, started by the fake
+// `xcodebuild test-without-building` (fake-xcodebuild-device.mjs) with
+// `--parent <pid> --device-port <port> --device-mjpeg-port <port>`: it listens on
+// ports of this machine (USE_PORT 0) and names them in <state>/ports.json under the
+// phone's ports, for the fake usbmuxd (fake-usbmuxd.mjs). It then also answers
+//   GET  /screenshot                   a base64 PNG (fake-xcode.js `fakePng`)
+//   POST /session/:id/wda/pressButton  recorded (volumeUp, volumeDown, home)
+//   POST /session/:id/url              recorded
+//   GET  /wda/activeAppInfo            <state>/wda-active.json, or SpringBoard
+// takes the lock state from the phone's `locked` in iphones.json (`/wda/unlock`
+// unlocks only a phone without `passcode`), reports WDA_PRODUCT_BUNDLE_IDENTIFIER
+// (or Facebook's id) and a Wi-Fi address in /status as the real one does, and ends
+// with its parent or the test's folder.
+//
 // <state>/wda-log.jsonl gets one line per request: { udid, port, method, path, body }.
 // <state>/wda-behaviour.json { fail: { "<METHOD> <path>": { status, error } },
 // startMs, frameBytes } changes the answers. The process ends by itself once its
@@ -39,6 +53,8 @@ const option = (name) => {
 };
 const udid = option("udid");
 const state = option("state");
+const iphone = args.includes("--iphone");
+const parent = Number(option("parent"));
 const host = process.env.USE_IP;
 const port = Number(process.env.USE_PORT);
 const mjpegPort = Number(process.env.MJPEG_SERVER_PORT);
@@ -71,6 +87,21 @@ const log = (entry) => {
 let sessionId = null;
 let framerate = 10;
 let locked = false;
+const phones = () => read("iphones.json", []);
+const phone = () => phones().find((entry) => entry.udid === udid) ?? {};
+const setPhone = (change) => {
+  const list = phones();
+  const found = list.find((entry) => entry.udid === udid);
+  if (!found) return;
+  Object.assign(found, change);
+  fs.writeFileSync(
+    path.join(state, "iphones.json"),
+    `${JSON.stringify(list, null, 2)}\n`,
+  );
+};
+const isLocked = () => (iphone ? phone().locked === true : locked);
+const fakePng = () =>
+  Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(`fake ${udid}`)]);
 const DEFAULT_SOURCE = {
   type: "Application",
   label: "Home",
@@ -126,12 +157,39 @@ const server = http.createServer(async (request, response) => {
     return answer(response, 404, { error: "invalid session id", message: session }, null);
   switch (route) {
     case "GET /status":
-      return answer(response, 200, {
-        ready: true,
-        state: "success",
-        build: { version: "16.15.3" },
-        os: { name: "iOS", version: "26.5" },
-      });
+      return answer(
+        response,
+        200,
+        iphone
+          ? {
+              ready: true,
+              state: "success",
+              device: "iphone",
+              build: {
+                version: "16.15.3",
+                time: "Nov 30 2026 09:12:28",
+                productBundleIdentifier:
+                  process.env.WDA_PRODUCT_BUNDLE_IDENTIFIER ??
+                  "com.facebook.WebDriverAgentRunner",
+              },
+              ios: { ip: "192.0.2.10" },
+              os: { name: "iOS", version: "27.2.1", sdkVersion: "26.4" },
+            }
+          : {
+              ready: true,
+              state: "success",
+              build: { version: "16.15.3" },
+              os: { name: "iOS", version: "26.5" },
+            },
+      );
+    case "GET /screenshot":
+      return answer(response, 200, fakePng().toString("base64"));
+    case "GET /wda/activeAppInfo":
+      return answer(
+        response,
+        200,
+        read("wda-active.json", { bundleId: "com.apple.springboard", name: "" }),
+      );
     case "POST /session":
       sessionId = randomUUID().toUpperCase();
       return answer(response, 200, { sessionId, capabilities: {} });
@@ -149,13 +207,19 @@ const server = http.createServer(async (request, response) => {
       return answer(response, 200, value?.settings ?? {});
     }
     case "GET /wda/locked":
-      return answer(response, 200, locked);
+      return answer(response, 200, isLocked());
     case "POST /wda/lock":
+      if (iphone) setPhone({ locked: true });
       locked = true;
       return answer(response, 200, null);
     case "POST /wda/unlock":
-      locked = false;
+      // A passcode is the owner's alone: XCTest cannot enter it.
+      if (iphone) {
+        if (!phone().passcode) setPhone({ locked: false });
+      } else locked = false;
       return answer(response, 200, null);
+    case "POST /session/:id/wda/pressButton":
+    case "POST /session/:id/url":
     case "POST /session/:id/actions":
     case "POST /session/:id/wda/keys":
     case "POST /wda/homescreen":
@@ -209,9 +273,19 @@ const mjpeg = http.createServer((request, response) => {
   request.on("close", () => clearTimeout(timer));
 });
 
-// Ends with its simulator (shut down, erased, deleted) or with the test's folder.
+// Ends with its simulator (shut down, erased, deleted) or with the test's folder; an
+// iPhone's with its test session (the parent) or the test's folder.
+function parentAlive() {
+  try {
+    process.kill(parent, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function booted() {
   if (!fs.existsSync(state)) return false;
+  if (iphone) return !Number.isInteger(parent) || parentAlive();
   const devices = read("devices.json", null);
   if (!devices) return true;
   for (const list of Object.values(devices.devices ?? {}))
@@ -223,10 +297,40 @@ setInterval(() => {
 }, 100).unref();
 process.on("SIGTERM", () => process.exit(0));
 
+// An iPhone's runner names the ports it got under the phone's own (fake-usbmuxd.mjs).
+const devicePorts = [option("device-port"), option("device-mjpeg-port")];
+const routes = (change) => {
+  const file = path.join(state, "ports.json");
+  let ports = {};
+  try {
+    ports = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {}
+  ports[udid] = change(ports[udid] ?? {});
+  try {
+    fs.writeFileSync(file, JSON.stringify(ports));
+  } catch {}
+};
+const listen = (target, listenPort) =>
+  new Promise((resolve) => target.listen(listenPort, host, resolve));
 const startMs = behaviour().startMs ?? 0;
-setTimeout(() => {
-  server.listen(port, host);
-  mjpeg.listen(mjpegPort, host);
+setTimeout(async () => {
+  await Promise.all([listen(server, port), listen(mjpeg, mjpegPort)]);
+  if (iphone && devicePorts[0])
+    routes((ports) => ({
+      ...ports,
+      [devicePorts[0]]: server.address().port,
+      [devicePorts[1]]: mjpeg.address().port,
+    }));
 }, startMs);
+if (iphone)
+  process.on("exit", () =>
+    routes((ports) => {
+      const rest = { ...ports };
+      for (const devicePort of devicePorts)
+        if (rest[devicePort] === server.address()?.port) delete rest[devicePort];
+        else if (rest[devicePort] === mjpeg.address()?.port) delete rest[devicePort];
+      return rest;
+    }),
+  );
 // Keeps the process alive while it waits to listen.
 setInterval(() => {}, 1 << 30);

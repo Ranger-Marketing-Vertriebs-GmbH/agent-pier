@@ -38,7 +38,16 @@ async function bridgeMac(t, { iphones = [], teams = [TEAM], team = TEAM.id } = {
   const logs = [];
   const log = (line) => logs.push(line);
   const ios = await startIos({ home, env, platform: "darwin", pollMs: 60_000, log });
-  const phones = await startIphones({ home, env, platform: "darwin", pollMs: 200, log });
+  // The UI driver's source never comes from the network here.
+  const fetch = async () => new Response("no network in tests", { status: 404 });
+  const phones = await startIphones({
+    home,
+    env,
+    platform: "darwin",
+    pollMs: 200,
+    fetch,
+    log,
+  });
   const router = iosRouter({ simulators: ios, iphones: phones });
   const lists = [];
   const told = [];
@@ -243,29 +252,21 @@ test(
   async (t) => {
     const mac = await bridgeMac(t, { iphones: [{ udid: IPHONE_UDID }] });
     const before = mac.fake.devicectlCalls().length;
-    for (const type of [
-      "ios.boot",
-      "ios.shutdown",
-      "ios.erase",
-      "ios.delete",
-      "ios.ui.screen",
-    ])
+    for (const type of ["ios.boot", "ios.shutdown", "ios.erase", "ios.delete"])
       await assert.rejects(
         mac.ask(type, { udid: IPHONE_UDID }),
         codeOf("DEVICE_NOT_SUPPORTED"),
         type,
       );
-    await assert.rejects(
-      mac.ask("ios.prepare", { target: "iphone" }),
-      codeOf("DEVICE_NOT_SUPPORTED"),
+    // The iPhones' UI driver is built only on demand: preparing tells its state
+    // (nothing is built here, the fake has no source to fetch).
+    assert.deepEqual(
+      (await mac.ask("ios.prepare", { target: "iphone" })).wda.version,
+      "16.15.3",
     );
     await assert.rejects(
       mac.ask("ios.prepare", { target: "watch" }),
       codeOf("DEVICE_BRIDGE_VERB_REFUSED"),
-    );
-    await assert.rejects(
-      mac.server.open("ios", { op: "screenshot", udid: IPHONE_UDID }),
-      codeOf("DEVICE_NOT_SUPPORTED"),
     );
     assert.equal(mac.fake.devicectlCalls().length, before);
     assert.ok(mac.fake.simctlCalls().every((call) => !call.includes(IPHONE_UDID)));

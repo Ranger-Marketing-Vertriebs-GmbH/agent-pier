@@ -16,6 +16,7 @@ import {
 import { androidManifest } from "../../server/features/devices/android-manifest.js";
 import { applicationFixture } from "./application.js";
 import { launcher } from "./fake-android-sdk.js";
+import { archiveFetch, fakeWdaSource } from "./fake-xcode.js";
 import { until } from "./live-hub-subscriber.js";
 
 /*
@@ -111,12 +112,17 @@ export async function fakeBridge(
       startIos: (options) => startIos({ ...options, platform: "darwin", ...ios }),
       // Fast polls only for a test that plugs iPhones in; otherwise the bridge's own
       // 10 s, so other tests do not spend their time on devicectl.
-      startIphones: (options) =>
-        startIphones({
+      startIphones: async (options) => {
+        // The iPhones' UI driver is built from a fake source archive, never GitHub's.
+        const source = await fakeWdaSource();
+        return startIphones({
           ...options,
           platform: "darwin",
+          manifest: source.manifest,
+          fetch: archiveFetch(new Map([[source.source.url, source.bytes]])).fetch,
           pollMs: xcode.iphones().length ? (ios.pollMs ?? 500) : 10_000,
-        }),
+        });
+      },
     }),
   });
   const phone = (serial, fields) =>

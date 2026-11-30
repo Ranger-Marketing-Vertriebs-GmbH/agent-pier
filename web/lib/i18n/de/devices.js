@@ -292,6 +292,26 @@ export const devicesCopy = {
         `Die Simulatoren, die AgentPier auf diesem Mac angelegt hat, bleiben mit allem darauf erhalten: ${names}. Lösche sie in Xcode, wenn du sie nicht mehr brauchst; nach erneutem Koppeln gehören sie wieder AgentPier, sobald du sie hinzufügst.`,
       confirm: "Entkoppeln",
     },
+    // Der UI-Treiber eines Macs für echte iPhones (`ios-device`-Fähigkeit, `wda`).
+    iphoneWda: {
+      absent:
+        "WebDriverAgent, das die Bildschirme der iPhones liest und bedient, wird bei der ersten Nutzung auf diesem Mac mit deinem Apple-Team gebaut.",
+      downloading: "Der Quellcode von WebDriverAgent wird von GitHub geladen …",
+      building: "WebDriverAgent wird mit deinem Apple-Team für die iPhones gebaut …",
+      ready: (version) => `WebDriverAgent ${version} für die iPhones gebaut`,
+      WDA_DOWNLOAD_FAILED:
+        "Der Quellcode von WebDriverAgent ließ sich nicht von GitHub laden, deshalb lassen sich die Bildschirme der iPhones nicht lesen und nicht bedienen. Prüfe die Internetverbindung des Macs und versuche es dann erneut.",
+      WDA_BUILD_FAILED:
+        "Xcode konnte WebDriverAgent für die iPhones nicht bauen. Das Protokoll der Brücke auf diesem Mac nennt das Build-Protokoll; versuche es erneut, sobald die Ursache behoben ist.",
+      WDA_SIGNING_FAILED:
+        "Xcode konnte WebDriverAgent nicht mit deinem Team signieren. Prüfe das Apple-Development-Zertifikat unter Xcode › Einstellungen › Accounts › Zertifikate verwalten und ob dein Team das iPhone registrieren kann, dann versuche es erneut.",
+      WDA_KEYCHAIN_LOCKED:
+        "codesign konnte deinen Signierschlüssel nicht verwenden. Die Brücke muss laufen, während du am Desktop des Macs angemeldet bist, und codesign muss den Schlüssel nutzen dürfen: Führe security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db einmal im Terminal auf diesem Mac aus (es fragt nach deinem Anmeldepasswort), dann versuche es erneut.",
+      XCODE_NO_ACCOUNT:
+        "Xcode hat kein Konto zum Signieren gefunden. Melde dich unter Xcode › Einstellungen › Accounts bei deinem bezahlten Apple-Entwicklerteam an, dann versuche es erneut.",
+      retry: "Erneut versuchen",
+      retryNamed: (name) => `WebDriverAgent für iPhones auf ${name} erneut bauen`,
+    },
     // Die iOS-Simulatoren eines Macs (die Fähigkeit `ios-simulator` seines Hellos).
     ios: {
       ready: (xcode, runtimes) => `iOS-Simulatoren: bereit (Xcode ${xcode}, ${runtimes})`,
@@ -604,7 +624,13 @@ export const devicesCopy = {
     DEVICE_APP_CONTAINER_UNAVAILABLE:
       "Das iPhone öffnet nur die Dateien von Apps, die für die Entwicklung signiert sind, nicht die von App-Store-Apps.",
     DEVICE_IPHONE_DRIVER_NOT_READY:
-      "Der UI-Treiber des iPhones läuft noch nicht. Links zu Websites öffnen trotzdem in Safari.",
+      "Der Mac baut oder startet noch WebDriverAgent, das den Bildschirm des iPhones liest und bedient. Lass das iPhone entsperrt: Beim ersten Start fragt es eventuell, ob du dem Entwickler vertraust (Einstellungen › Allgemein › VPN und Geräteverwaltung), oder du musst Einstellungen › Entwickler › UI-Automatisierung aktivieren einschalten. Versuche es gleich noch einmal. Links zu Websites öffnen trotzdem in Safari.",
+    DEVICE_IPHONE_DRIVER_IN_USE:
+      "Auf diesem iPhone läuft ein anderer WebDriverAgent, zum Beispiel dein Appium oder Xcode-Tests. Beende ihn und versuche es dann erneut.",
+    DEVICE_IPHONE_DRIVER_FAILED:
+      "WebDriverAgent konnte das auf dem Bildschirm des iPhones nicht ausführen. Sieh dir den Bildschirm an und versuche es erneut.",
+    DEVICE_IPHONE_SCREEN_NEEDS_USB:
+      "Den Bildschirm des iPhones kann AgentPier nur lesen und bedienen, solange es per Kabel mit dem Mac verbunden ist. Apps, Dateien und Protokolle funktionieren auch über das Netzwerk.",
     DEVICE_IPHONE_FAILED:
       "Das Geräte-Tool von Xcode (devicectl) hat für dieses iPhone einen Fehler gemeldet. Versuche es noch einmal; wenn es weiter fehlschlägt, sieh dir das iPhone auf diesem Mac in Xcode › Window › Devices and Simulators an.",
     DEVICE_BRIDGE_UNPAIRED:
