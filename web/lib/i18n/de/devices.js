@@ -412,7 +412,7 @@ export const devicesCopy = {
     DEVICE_SIMULATOR_FAILED:
       "Das Simulator-Tool des Macs (simctl) hat einen Fehler gemeldet. Versuche es noch einmal; wenn es weiter fehlschlägt, sieh dir den Simulator in Xcode auf diesem Mac an.",
     DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
-      "Apps auf den Simulatoren dieses Macs sind nicht erlaubt. Um sie zu erlauben, führe auf diesem Mac agentpier-device-bridge ios apps on aus.",
+      "Apps zu installieren und Dateien auf die Simulatoren dieses Macs zu kopieren ist nicht erlaubt. Um es zu erlauben, führe auf diesem Mac agentpier-device-bridge ios apps on aus.",
     DEVICE_SIMULATOR_NOT_OWNED:
       "AgentPier hat diesen Simulator nicht angelegt, deshalb löscht oder leert AgentPier ihn nie.",
     DEVICE_SIMULATOR_MISSING:
@@ -424,6 +424,8 @@ export const devicesCopy = {
     DEVICE_APP_NOT_INSTALLED: "Diese App ist auf dem Gerät nicht installiert.",
     DEVICE_SIMULATOR_DRIVER_NOT_READY:
       "Der Mac richtet WebDriverAgent noch ein, das den Bildschirm des Simulators liest und bedient. Versuche es gleich noch einmal; sein Eintrag unter Computer sagt, ob es fehlgeschlagen ist.",
+    DEVICE_SIMULATOR_DRIVER_IN_USE:
+      "Auf diesem Simulator läuft schon ein anderer WebDriverAgent, zum Beispiel dein Appium. Beende ihn oder nimm einen anderen Simulator.",
     DEVICE_SIMULATOR_DRIVER_FAILED:
       "WebDriverAgent auf dem Mac konnte das auf dem Bildschirm des Simulators nicht ausführen. Sieh dir den Bildschirm an und versuche es erneut.",
     DEVICE_BRIDGE_IOS_UNAVAILABLE:

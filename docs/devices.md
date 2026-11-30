@@ -1075,11 +1075,13 @@ instead.
 - **`agentpier-device-bridge status`** says whether the bridge is paired and
   connected and whether its autostart is on; `version` names the build.
 - **Apps on a Mac's iOS Simulators.** An app on a simulator runs as your user on
-  that Mac, so the bridge installs apps and launches apps other than the system
-  ones only when you allowed it on that Mac: `agentpier-device-bridge ios apps on`
-  (or `--allow-simulator-apps` when pairing; `ios apps off` takes it back). Until
-  then it refuses them, and opens only `http` and `https` links. A running bridge
-  follows the setting at once.
+  that Mac, so the bridge puts nothing onto a simulator, neither an app
+  (`device_install`) nor a file (`device_push`), unless you allowed it on that Mac:
+  `agentpier-device-bridge ios apps on` (or `--allow-simulator-apps` when pairing;
+  `ios apps off` takes it back). Launching apps that are already installed, opening
+  links and copying files off a simulator need no such consent: WebDriverAgent,
+  which reads and operates the simulator's screen, can launch any installed app
+  anyway. A running bridge follows the setting at once.
 
 ### Add a phone
 

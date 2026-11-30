@@ -642,37 +642,44 @@ test(
 );
 
 test(
-  "without the owner's consent on the Mac, apps are neither installed nor launched, and the capability says so",
+  "without the owner's consent on the Mac, no app or file is put on a simulator, and the capability says so",
   { timeout },
   async (t) => {
     const mac = await bridgeMac(t, { apps: false });
     assert.equal(mac.ios.capabilities()["ios-simulator"].apps, false);
     mac.fake.addApp(mac.found, { CFBundleIdentifier: APP, CFBundleExecutable: "Demo" });
-    mac.fake.addApp(mac.found, {
-      CFBundleIdentifier: "com.apple.mobilesafari",
-      CFBundleDisplayName: "Safari",
-      ApplicationType: "System",
-    });
     const good = await mac.blob(await appZip(["iPhoneSimulator"]));
+    const file = await mac.blob(Buffer.from("payload"));
     await assert.rejects(
       mac.ask("ios.install", { udid: mac.found, blob: good }),
       codeOf("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
     );
     await assert.rejects(
-      mac.ask("ios.launch", { udid: mac.found, bundleId: APP }),
+      mac.ask("ios.push", {
+        udid: mac.found,
+        bundleId: APP,
+        path: "Documents/lib.dylib",
+        blob: file,
+      }),
       codeOf("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
     );
-    assert.ok(
-      !mac.fake.simctlCalls().some((args) => ["install", "launch"].includes(args[0])),
-    );
-    // A system app launches.
-    await mac.ask("ios.launch", { udid: mac.found, bundleId: "com.apple.mobilesafari" });
+    assert.ok(!mac.fake.simctlCalls().some((args) => args[0] === "install"));
+    // What is installed launches: that is no boundary, WebDriverAgent can too.
+    await mac.ask("ios.launch", { udid: mac.found, bundleId: APP });
     // The owner turns it on (agentpier-device-bridge ios apps on): it applies at once.
     mac.consent(true);
     assert.deepEqual(await mac.ask("ios.install", { udid: mac.found, blob: good }), {
       bundleId: APP,
     });
-    await mac.ask("ios.launch", { udid: mac.found, bundleId: APP });
+    assert.deepEqual(
+      await mac.ask("ios.push", {
+        udid: mac.found,
+        bundleId: APP,
+        path: "Documents/notes.txt",
+        blob: file,
+      }),
+      { bytes: 7 },
+    );
     assert.equal(mac.ios.capabilities()["ios-simulator"].apps, true);
   },
 );

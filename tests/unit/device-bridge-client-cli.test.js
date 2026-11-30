@@ -670,7 +670,7 @@ test("ios apps on|off writes the simulator apps consent, and pair --allow-simula
   const off = await c.run(["ios", "apps", "off"]);
   assert.equal(off.code, 0);
   assert.equal(readConfig(c.home).simulatorApps, false);
-  assert.match(off.out, /no longer installs or launches apps/);
+  assert.match(off.out, /no longer installs apps or copies files/);
   const on = await c.run(["ios", "apps", "on"]);
   assert.equal(on.code, 0);
   assert.equal(readConfig(c.home).simulatorApps, true);
