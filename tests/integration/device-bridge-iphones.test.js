@@ -183,10 +183,8 @@ test(
     const call = (name, args) => client.callTool({ name, arguments: args });
     for (const tool of ["device_reset", "device_delete"]) {
       const refused = errorOf(await call(tool, { device: "Phone" }));
-      assert.ok(
-        ["DEVICE_NOT_SUPPORTED", "DEVICE_FORBIDDEN"].includes(refused.code),
-        `${tool} ${refused.code}`,
-      );
+      // The session has the device: the refusal is the iPhone's, not the grant's.
+      assert.equal(refused.code, "DEVICE_NOT_SUPPORTED", `${tool} ${refused.code}`);
     }
     const { devices } = m.f.application;
     await assert.rejects(devices.reset(phone.id, { caller: { kind: "owner" } }), {
