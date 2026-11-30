@@ -411,6 +411,10 @@ export const devicesCopy = {
     DEVICE_APP_WRONG_PLATFORM:
       "This app was built for iPhones, not for the simulator. Build it for the iOS Simulator and install that build.",
     DEVICE_APP_NOT_INSTALLED: "This app is not installed on the device.",
+    DEVICE_SIMULATOR_DRIVER_NOT_READY:
+      "The Mac is still setting up WebDriverAgent, which reads and operates the simulator's screen. Try again in a moment; its entry under Computers says if it failed.",
+    DEVICE_SIMULATOR_DRIVER_FAILED:
+      "WebDriverAgent on the Mac could not do this on the simulator's screen. Look at the screen and try again.",
     DEVICE_BRIDGE_IOS_UNAVAILABLE:
       "This Mac cannot run iOS Simulators right now. Its entry under Computers says why.",
     DEVICE_BRIDGE_VERB_REFUSED:

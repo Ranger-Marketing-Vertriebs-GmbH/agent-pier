@@ -133,7 +133,11 @@ test(
     const capability = mac.ios.capabilities()["ios-simulator"];
     assert.deepEqual(capability.xcode, { version: "26.6", build: "17F113" });
     assert.equal(capability.problem, null);
-    assert.deepEqual(capability.wda, { version: null, state: "absent" });
+    assert.deepEqual(capability.wda, {
+      version: "16.15.3",
+      state: "absent",
+      problem: null,
+    });
     assert.equal(capability.runtimes[0].id, IOS_RUNTIME);
     await until(() => mac.lists.length > 0, 10_000);
     assert.deepEqual(

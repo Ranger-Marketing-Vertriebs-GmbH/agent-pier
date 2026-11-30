@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { iosManifest } from "../../../devices/ios-manifest.js";
 import { bridgeError } from "../../protocol/frames.js";
 import { UDID } from "./simulator-tracker.js";
 
@@ -21,11 +22,20 @@ import { UDID } from "./simulator-tracker.js";
  *
  * `<text>` has no quote, backslash or control character and at most 200
  * characters; the predicate at most 2000.
+ *
+ * WebDriverAgent's runner (wda-runner.js) is the bridge's, not an app of the
+ * simulator's: its bundle id, in any case, is no bundle id AgentPier may name
+ * (launched without USE_IP it would listen on every interface), and no app may be
+ * installed under it.
  */
 const refused = () => bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
 const outside = () => bridgeError("DEVICE_PATH_OUTSIDE");
 
-export const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/;
+export const WDA_BUNDLE = iosManifest.wda.bundleId;
+export const BUNDLE_ID = new RegExp(
+  String.raw`^(?!${WDA_BUNDLE.replaceAll(".", "\\.")}$)[A-Za-z0-9][A-Za-z0-9.-]{0,199}$`,
+  "i",
+);
 const RUNTIME_ID = /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[\w.-]{1,40}$/;
 const DEVICE_TYPE_ID = /^com\.apple\.CoreSimulator\.SimDeviceType\.[\w.-]{1,100}$/;
 const URL_SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
@@ -110,6 +120,50 @@ export function checkLast(last = "15m") {
   const match = typeof last === "string" ? LAST.exec(last) : null;
   if (!match || Number(match[1]) * SECONDS[match[2]] > MAX_LAST_SECONDS) throw refused();
   return last;
+}
+
+// Pixel coordinates, durations and text of the UI requests (wda-ops.js).
+const MAX_PIXEL = 100_000;
+const MAX_SWIPE_MS = 10_000;
+export const MAX_TEXT = 20_000;
+export const UI_KEYS = Object.freeze(["homescreen", "lock"]);
+
+export function checkPoint(point) {
+  const { x, y } = point && typeof point === "object" ? point : {};
+  if (![x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= MAX_PIXEL))
+    throw refused();
+  return { x, y };
+}
+
+/** The checked arguments of an `ios.ui.*` request other than its udid. */
+export function checkUi(op, message) {
+  switch (op) {
+    case "ios.ui.tap":
+      if (message.long !== undefined && typeof message.long !== "boolean")
+        throw refused();
+      return { ...checkPoint(message), long: message.long === true };
+    case "ios.ui.swipe":
+      if (!Number.isInteger(message.ms) || message.ms < 0 || message.ms > MAX_SWIPE_MS)
+        throw refused();
+      return {
+        from: checkPoint(message.from),
+        to: checkPoint(message.to),
+        ms: message.ms,
+      };
+    case "ios.ui.type":
+      if (
+        typeof message.text !== "string" ||
+        !message.text.length ||
+        message.text.length > MAX_TEXT
+      )
+        throw refused();
+      return { text: message.text };
+    case "ios.ui.key":
+      if (!UI_KEYS.includes(message.key)) throw refused();
+      return { key: message.key };
+    default:
+      return {};
+  }
 }
 
 /** A byte limit of at most `max`. */

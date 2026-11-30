@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { bridgeError } from "../../protocol/frames.js";
+import { iosManifest } from "../../../devices/ios-manifest.js";
 import { BlobCache } from "../blob-cache.js";
 import { readConfig } from "../bridge-home.js";
 import { CreatedSimulators, iosHome } from "./created.js";
@@ -9,20 +10,27 @@ import { REQUESTS, iosChannels } from "./ios-channels.js";
 import { runTool, simctl as makeSimctl, simulatorSet } from "./simctl.js";
 import { simulatorOps } from "./simulator-ops.js";
 import { SimulatorTracker } from "./simulator-tracker.js";
+import { wdaOps } from "./wda-ops.js";
+import { WDA_PORTS, WdaRunners } from "./wda-runner.js";
+import { simulatorArch, wdaSetup } from "./wda-setup.js";
 import { runtimesOf, xcodeStatus } from "./xcode.js";
 
 /*
  * The iOS side of a running device bridge (`start`, start-command.js), the
  * counterpart of android.js: whether this Mac can run simulators (xcode.js), the
  * simulators it finds (simulator-tracker.js) and what AgentPier may do with them
- * (ios-channels.js, simulator-ops.js).
+ * (ios-channels.js, simulator-ops.js), and WebDriverAgent for their screens
+ * (wda-setup.js fetches the pinned runner on demand, wda-runner.js runs one per
+ * simulator, wda-ops.js answers the UI requests).
  *
  * - `capabilities()` is the hello's `{ "ios-simulator": { xcode, runtimes,
  *   deviceTypes, wda, problem } }` on a Mac, and `{}` elsewhere or with
  *   AGENTPIER_DEVICE_BRIDGE_IOS=off (the owner's switch, and what tests of other
  *   parts set, so they never reach this Mac's simulators). A failure to look is a
- *   problem (IOS_SETUP_FAILED), never a crash of `start`. `wda` stays
- *   `{ version: null, state: "absent" }` until the UI driver is set up.
+ *   problem (IOS_SETUP_FAILED), never a crash of `start`. `wda` is
+ *   `{ version, state, problem }` of wda-setup.js (absent until the first use
+ *   fetches the runner); its problem (WDA_DOWNLOAD_FAILED, WDA_FAILED) concerns the
+ *   screen only, so simctl's operations go on.
  * - `welcomed(link)` sends the capabilities, starts the tracker and sends the
  *   simulators on that link now and at every change while it lives
  *   (`{ t: "simulators", list }`); the tracker stops with the link. A problem seen
@@ -30,7 +38,8 @@ import { runtimesOf, xcodeStatus } from "./xcode.js";
  * - The `ios.*` requests and the `ios` channel answer
  *   DEVICE_BRIDGE_IOS_UNAVAILABLE while simulators cannot be served.
  * - Unpairing keeps the simulators this bridge created (created.js).
- * - `stop()` and `stopNow()` end the tracker and what still runs.
+ * - `stop()` and `stopNow()` end the tracker, the WebDriverAgent runners and what
+ *   still runs; a start after a crash ends the runners the last run left.
  */
 /**
  * Whether the owner allowed on this Mac that apps are installed on its simulators
@@ -58,6 +67,11 @@ export async function startIos({
   platform = process.platform,
   run = runTool,
   spawn,
+  fetch: fetchImpl = globalThis.fetch,
+  arch = null,
+  manifest = iosManifest,
+  wdaPorts = WDA_PORTS,
+  wdaStartMs,
   cache: sharedCache = null,
   timers = globalThis,
   pollMs,
@@ -92,6 +106,7 @@ export async function startIos({
       "AGENTPIER_DEVICE_BRIDGE_XCRUN and AGENTPIER_DEVICE_BRIDGE_SIM_SET must be absolute paths; no simulators are served.",
     );
   if (status?.problem) log(`iOS Simulators cannot be served here (${status.problem}).`);
+  const simArch = arch ?? (status ? await simulatorArch({ run }) : null);
 
   const capabilities = () =>
     status
@@ -102,7 +117,11 @@ export async function startIos({
               : null,
             runtimes: status.runtimes,
             deviceTypes: status.deviceTypes,
-            wda: { version: null, state: "absent" },
+            wda: parts?.setup.capability() ?? {
+              version: manifest.wda.version,
+              state: "absent",
+              problem: null,
+            },
             apps: appsAllowed(),
             problem: status.problem,
           },
@@ -178,11 +197,34 @@ export async function startIos({
         ...(freeBytes && { freeBytes }),
         log,
       });
+      const setup = wdaSetup({
+        home,
+        manifest,
+        arch: simArch,
+        fetch: fetchImpl,
+        onChange: () => tell(),
+        log,
+      });
+      const runners = new WdaRunners({
+        setup,
+        simctl,
+        tracker,
+        home,
+        manifest,
+        ports: wdaPorts,
+        ...(wdaStartMs && { startMs: wdaStartMs }),
+        log,
+      });
+      // Runners an earlier run left (it ended without its stop).
+      runners.reclaim();
+      const all = { ...ops, ...wdaOps({ runners, setup }) };
       parts = {
         tracker,
         ops,
         created,
-        ...iosChannels({ ops, tracker, created, appsAllowed }),
+        setup,
+        runners,
+        ...iosChannels({ ops: all, tracker, created, appsAllowed, runners }),
       };
     } catch (error) {
       status = { ...status, problem: "IOS_SETUP_FAILED" };
@@ -243,6 +285,7 @@ export async function startIos({
     recheck = null;
     parts?.tracker.stop();
     parts?.ops.stopAll();
+    parts?.runners.endAll();
   };
 
   return {

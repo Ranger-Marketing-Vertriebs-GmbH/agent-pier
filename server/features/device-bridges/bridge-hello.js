@@ -7,10 +7,12 @@
  * - `android: { adb: { version, origin } | null, problem }` (client/android.js).
  * - `"ios-simulator": { xcode: { version, build } | null, runtimes: [{ id, name,
  *   version }], deviceTypes: [{ id, name, family }], wda: { version, state },
- *   problem }` (client/ios/ios.js), only from a Mac. At most 8 runtimes and 40
+ *   problem }` (client/ios/ios.js), only from a Mac; `wda` is `{ version, state,
+ *   problem }`. At most 8 runtimes and 40
  *   device types, iPhone and iPad only; `apps`: the owner allowed on the Mac that
  *   apps are installed and launched (client/ios/ios.js); what is over a bound or malformed is
- *   dropped. `wda.state` is absent, downloading, building, ready or failed. A
+ *   dropped. `wda.state` is absent, downloading, ready or failed, its problem
+ *   WDA_DOWNLOAD_FAILED or WDA_FAILED. A
  *   problem AgentPier does not know is kept as null.
  * A capability the bridge does not report is null, and so is `ios-simulator` from
  * a bridge whose hello does not name macOS (`os: "darwin"`); the hub then keeps no
@@ -22,12 +24,12 @@ export const IOS_PROBLEMS = Object.freeze([
   "XCODE_FIRST_LAUNCH",
   "NO_RUNTIME",
   "SIMCTL_FAILED",
-  "WDA_DOWNLOAD_FAILED",
-  "WDA_BUILD_FAILED",
-  "WDA_FAILED",
   "IOS_SETUP_FAILED",
 ]);
-const WDA_STATES = ["absent", "downloading", "building", "ready", "failed"];
+// Why WebDriverAgent cannot serve a Mac's simulator screens (client/ios/wda-setup.js);
+// the simulators themselves are still served.
+export const WDA_PROBLEMS = Object.freeze(["WDA_DOWNLOAD_FAILED", "WDA_FAILED"]);
+const WDA_STATES = ["absent", "downloading", "ready", "failed"];
 const FAMILIES = ["iPhone", "iPad"];
 export const MAX_IOS_RUNTIMES = 8;
 export const MAX_IOS_DEVICE_TYPES = 40;
@@ -91,6 +93,7 @@ function iosSummary(ios) {
     wda: {
       version: short(wda.version, 20),
       state: WDA_STATES.includes(wda.state) ? wda.state : "absent",
+      problem: WDA_PROBLEMS.includes(wda.problem) ? wda.problem : null,
     },
     // The owner allowed on the Mac that apps are installed and launched.
     apps: ios.apps === true,

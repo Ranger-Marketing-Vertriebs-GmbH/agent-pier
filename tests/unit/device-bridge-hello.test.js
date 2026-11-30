@@ -28,7 +28,7 @@ const ios = {
       family: "iPad",
     },
   ],
-  wda: { version: "16.15.3", state: "absent" },
+  wda: { version: "16.15.3", state: "absent", problem: null },
   apps: true,
   problem: null,
 };
@@ -91,7 +91,7 @@ test("helloSummary drops malformed iOS entries, other families and unknown probl
           },
           ...ios.deviceTypes,
         ],
-        wda: { version: 7, state: "flying" },
+        wda: { version: 7, state: "building", problem: "WDA_BUILD_FAILED" },
         apps: "yes",
         problem: "SOMETHING_NEW",
       },
@@ -103,7 +103,7 @@ test("helloSummary drops malformed iOS entries, other families and unknown probl
     [["com.apple.CoreSimulator.SimRuntime.iOS-26-5", 60]],
   );
   assert.deepEqual(summary.deviceTypes, ios.deviceTypes);
-  assert.deepEqual(summary.wda, { version: null, state: "absent" });
+  assert.deepEqual(summary.wda, { version: null, state: "absent", problem: null });
   assert.equal(summary.apps, false);
   assert.equal(summary.problem, null);
   // A problem AgentPier knows is kept.
@@ -113,6 +113,21 @@ test("helloSummary drops malformed iOS entries, other families and unknown probl
     ].problem,
     "XCODE_LICENSE",
   );
+  // So is a WebDriverAgent problem, and only as WebDriverAgent's.
+  const wda = helloSummary(
+    hello({
+      "ios-simulator": {
+        wda: { version: "16.15.3", state: "failed", problem: "WDA_DOWNLOAD_FAILED" },
+        problem: "WDA_DOWNLOAD_FAILED",
+      },
+    }),
+  ).capabilities["ios-simulator"];
+  assert.deepEqual(wda.wda, {
+    version: "16.15.3",
+    state: "failed",
+    problem: "WDA_DOWNLOAD_FAILED",
+  });
+  assert.equal(wda.problem, null);
 });
 
 test("a bridge without iOS (Linux, or an older client) reports a null ios-simulator", () => {
