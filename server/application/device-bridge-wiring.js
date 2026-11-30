@@ -197,7 +197,7 @@ export function createDeviceBridges(services) {
     /**
      * The owner turns simulator apps on or off on the Mac of bridge `id`
      * (`ios.settings`: the bridge writes its config and tells its capability's new
-     * `apps`, so the topic follows), audited as `device-bridge.simulator-apps-allowed`
+     * `apps`, so the topic follows; a refusal of `apps` throws its code), audited as `device-bridge.simulator-apps-allowed`
      * or `-blocked`; resolves `{ apps }`. A Mac whose Xcode has a problem still
      * takes it. Throws DEVICE_BRIDGE_NOT_FOUND (404), DEVICE_BRIDGE_OFFLINE,
      * DEVICE_BRIDGE_OUTDATED or DEVICE_BRIDGE_IOS_UNAVAILABLE.
@@ -218,6 +218,10 @@ export function createDeviceBridges(services) {
       } catch (error) {
         throw iosFailure(error);
       }
+      // A Mac answers `refused: { <field>: code }` for a setting it did not apply;
+      // with apps the only field asked, it fails instead, but a refusal is never
+      // taken as applied.
+      if (answer?.refused?.apps) throw iosFailure({ code: answer.refused.apps });
       const apps = answer?.apps === true;
       audit(
         services,
