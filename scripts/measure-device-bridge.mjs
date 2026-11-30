@@ -14,6 +14,17 @@
 // It prints a Markdown table with p50 and p95 and removes its data folder.
 // `--scrcpy-server <file>` takes scrcpy's server for phones from that file instead
 // of downloading the pinned one (the fake's, in tests).
+//
+// With `--ios` it measures an iOS Simulator of a paired Mac instead: it waits for a
+// Mac whose iOS Simulators are ready, creates a simulator of its own there
+// ("measure-<hex>", deleted at the end; `--udid <UDID>` adds that found simulator
+// instead and leaves it as it is), and runs `--rounds` of the UI overview
+// (WebDriverAgent's source), a tap, typing 30 ASCII characters and 30 with umlauts
+// and a screenshot through the bridge's typed operations, the live view's JPEG
+// frames for `--video-ms` (frames per second, gaps, bytes per second) and the
+// owner's tap through the takeover. `--sim-set <dir>` also times one
+// `simctl --set <dir> list -j` poll on this computer (user and system CPU), for a
+// Mac paired over loopback; no other simulator set is read.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,6 +32,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { createApplication } from "../server/app.js";
 import { androidManifest } from "../server/features/devices/android-manifest.js";
+import { measureIos } from "./measure-device-bridge-ios.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -32,6 +44,9 @@ const { values } = parseArgs({
     "wait-ms": { type: "string", default: String(15 * 60_000) },
     // The bridge computer's adb port for the measurement, beside its paired bridge's.
     "adb-port": { type: "string", default: "47690" },
+    ios: { type: "boolean", default: false },
+    udid: { type: "string" },
+    "sim-set": { type: "string" },
   },
 });
 const port = Number(values.port);
@@ -108,6 +123,18 @@ console.log(
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const deadline = Date.now() + Number(values["wait-ms"]);
+if (values.ios) {
+  const code = await measureIos(services, {
+    rounds,
+    videoMs,
+    deadline,
+    udid: values.udid ?? null,
+    simSet: values["sim-set"] ?? null,
+    over: loopback ? "loopback" : host,
+  });
+  await services.close();
+  process.exit(code);
+}
 let bridge = null;
 let phone = null;
 while (!phone) {
