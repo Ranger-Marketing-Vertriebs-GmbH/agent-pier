@@ -140,6 +140,14 @@ test("a Mac's iPhones: the team is chosen, a ready one is added for use only, it
     await expect(page.getByRole("button", { name: /^Start / })).toHaveCount(0);
     await shoot(page, "view-locked");
 
+    // Unplugged: the view says why the iPhone is away, in its own words, once.
+    xcode.unplug(IPHONE_UDID);
+    const away = page.getByText(/The Mac does not see this iPhone right now/);
+    await expect(away).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.getByText("The iPhone cannot be used right now.")).toHaveCount(0);
+    await shoot(page, "view-unplugged");
+    xcode.iphone({ udid: IPHONE_UDID, transport: "wired", locked: false });
+
     // Removed: only AgentPier's UI driver leaves the phone.
     await page.goto(`${baseURL}/devices`);
     await page

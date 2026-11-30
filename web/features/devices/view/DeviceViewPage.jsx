@@ -158,9 +158,13 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
         ? text.noPicture
         : away
           ? iphone
-            ? presence?.reason === "DEVICE_BRIDGE_OFFLINE"
+            ? // An iPhone that is away says why in the screen's place: its Mac is
+              // offline, or the reason (unplugged, not trusted, Developer Mode off).
+              presence?.reason === "DEVICE_BRIDGE_OFFLINE"
               ? text.iphone.macOffline
-              : text.iphone.unavailable
+              : presence?.reason
+                ? codeText(presence.reason)
+                : text.iphone.unavailable
             : simulator
               ? text.simulator.offline
               : text.phoneOffline
@@ -213,11 +217,14 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
             {own.takeoverOffline}
           </p>
         )}
-        {away && status !== "gone" && presence.reason !== "DEVICE_BRIDGE_OFFLINE" && (
-          <p role="status" className="device-view-note">
-            {codeText(presence.reason)}
-          </p>
-        )}
+        {away &&
+          !iphone &&
+          status !== "gone" &&
+          presence.reason !== "DEVICE_BRIDGE_OFFLINE" && (
+            <p role="status" className="device-view-note">
+              {codeText(presence.reason)}
+            </p>
+          )}
         {driverNote && (
           <p role="status" className="device-view-note">
             {driverNote}
