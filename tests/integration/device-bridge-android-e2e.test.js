@@ -122,6 +122,7 @@ async function phoneOverBridge(t, { host = null } = {}) {
       id: phone.id,
       name: "Pixel",
       kind: "phone",
+      platform: "android",
       computer,
       connected: true,
       state: "running",

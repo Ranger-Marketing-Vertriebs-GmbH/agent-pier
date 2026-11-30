@@ -15,6 +15,7 @@ import { refuseWhenLocked } from "./phone-lock.js";
 import { typingRoute } from "./device-typing.js";
 import { OVERVIEW_WAITS } from "./overview-helper.js";
 import { overviewOf } from "./ui-overview.js";
+import { simulatorPlacement } from "./ios/simulator-placement.js";
 
 /*
  * The actions of device-actions.js that list and manage devices and that look at
@@ -22,7 +23,10 @@ import { overviewOf } from "./ui-overview.js";
  * one DeviceActions#run builds (the caller, its devices, adb on a device).
  *
  *   list        {}                              the caller's devices with their state
- *   create      { name }                        needs the caller's create permission
+ *   create      { name, platform?, computer?, model?, runtime? }
+ *                                               needs the caller's create permission;
+ *                                               platform ios: a simulator on a paired
+ *                                               Mac (ios/simulator-placement.js)
  *   start, stop { device }
  *   reset       { device }                      needs `manage` or the caller's own device
  *   delete      { device }                      the same
@@ -41,18 +45,22 @@ import { overviewOf } from "./ui-overview.js";
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 // A device as its user sees it in a result.
-// A phone (`kind: "phone"`) names the computer it is plugged into and whether it is
-// there now; `reason` says why not.
+// A phone (`kind: "phone"`) and a simulator (`kind: "simulator"`, platform ios) name
+// the computer they are on and whether it is there now; `reason` says why not. A
+// simulator says whether AgentPier created it (`owned`): only such a one can be
+// reset or deleted.
 const summary = (caller, device) => ({
   id: device.id,
   name: device.name,
   kind: device.kind ?? "emulator",
-  ...(device.kind === "phone" && {
+  platform: device.platform ?? "android",
+  ...(device.place?.kind === "bridge" && {
     computer: device.place?.name ?? null,
     connected: device.presence?.online === true,
     ...(device.presence?.online === false &&
       device.presence.reason && { reason: device.presence.reason }),
   }),
+  ...(device.kind === "simulator" && { owned: device.owned === true }),
   state: device.state,
   // Created by this caller: it may reset and delete it without a grant.
   own: device.creator.kind === caller.kind && device.creator.id === caller.id,
@@ -100,8 +108,23 @@ export const screenActions = {
       if (!call.canCreate()) throw refusal("DEVICE_CREATE_FORBIDDEN", 403);
     };
     allowed();
+    const ios = input.platform === "ios";
+    // A computer, model and runtime are a simulator's only.
+    if (
+      !ios &&
+      ["computer", "model", "runtime"].some((field) => input[field] !== undefined)
+    )
+      throw invalid("platform");
+    const options = ios
+      ? simulatorPlacement(call.devices.sources?.simulator, {
+          computer: input.computer,
+          model: input.model,
+          runtime: input.runtime,
+        })
+      : undefined;
     const { kind, id, name } = call.caller;
     const created = await call.devices.create({
+      ...(ios && { source: "simulator", options }),
       name: input.name,
       creator: { kind, id, name: typeof name === "string" ? name : "" },
       // The create may have waited: its caller's run and its permission are asked

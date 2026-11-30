@@ -44,6 +44,7 @@ test("a member uses a passed device in that task only, and never resets, deletes
         id: pixel.id,
         name: "Pixel",
         kind: "emulator",
+        platform: "android",
         state: "stopped",
         own: false,
         manage: false,

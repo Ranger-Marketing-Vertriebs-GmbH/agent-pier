@@ -41,7 +41,8 @@ export const deviceFields = Object.freeze({
   text: z.string().min(1).max(MAX_TEXT),
   // A path on the AgentPier host, inside the caller's own area.
   path: z.string().min(1).max(4096),
-  // An absolute path of a file on the device.
+  // An absolute path of a file on the device; on iOS one inside an app's data
+  // container (ios/ios-input.js containerPath).
   devicePath: z.string().min(1).max(1024),
   package: z.string().min(1).max(200),
   activity: z.string().min(1).max(300),
@@ -54,12 +55,21 @@ export const deviceFields = Object.freeze({
   timeoutMs: z.number().int().min(1000).max(120000),
   // Why the owner should take the device over, in a few words.
   reason: z.string().min(1).max(300),
+  // What a create makes: an Android emulator, or an iOS Simulator on a paired Mac
+  // (`computer`: its name or id; `model`: a device type, `runtime`: an iOS
+  // version, by id or name).
+  platform: z.enum(["android", "ios"]),
+  computer: z.string().min(1).max(64),
+  model: z.string().min(1).max(100),
+  runtime: z.string().min(1).max(100),
+  // The crash reports instead of the log.
+  crashes: z.boolean(),
 });
 
 // Per action: the fields it needs, and after them the ones it may take.
 const takes = {
   list: [[], []],
-  create: [["name"], []],
+  create: [["name"], ["platform", "computer", "model", "runtime"]],
   start: [["device"], []],
   stop: [["device"], []],
   reset: [["device"], []],
@@ -72,13 +82,13 @@ const takes = {
   type: [["device", "text"], []],
   request_takeover: [["device"], ["reason"]],
   install: [["device", "path"], []],
-  push: [["device", "path", "devicePath"], []],
-  pull: [["device", "devicePath", "path"], []],
+  push: [["device", "path", "devicePath"], ["package"]],
+  pull: [["device", "devicePath", "path"], ["package"]],
   app_launch: [["device", "package"], ["activity"]],
   app_stop: [["device", "package"], []],
   apps: [["device"], ["all"]],
   open_url: [["device", "url"], []],
-  logs: [["device"], ["lines", "package", "tag", "priority"]],
+  logs: [["device"], ["lines", "package", "tag", "priority", "crashes"]],
   shell: [["device", "command"], ["timeoutMs"]],
 };
 
