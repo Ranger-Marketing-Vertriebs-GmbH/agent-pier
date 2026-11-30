@@ -519,3 +519,32 @@ test(
     assert.equal(mac.fake.xcodebuildCalls("build-for-testing").length, 0);
   },
 );
+
+test(
+  "a slow source that overlaps a screenshot keeps the runner: WDA serves one route at a time",
+  { timeout },
+  async (t) => {
+    const mac = await iphoneMac(t);
+    await mac.ask("ios.ui.screen");
+    const pid = mac.runners()[0].pid;
+    // A tree that takes longer than a /status probe may wait.
+    fs.writeFileSync(
+      path.join(mac.fake.state, "wda-behaviour.json"),
+      JSON.stringify({ sourceMs: 3000 }),
+    );
+    const source = mac.server
+      .open("ios", { op: "source", udid: IPHONE_UDID }, { timeoutMs: 30_000 })
+      .then((opened) => collect(opened.stream(0)));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const shot = mac.server
+      .open("ios", { op: "screenshot", udid: IPHONE_UDID }, { timeoutMs: 30_000 })
+      .then((opened) => collect(opened.stream(0)));
+    const [tree, png] = await Promise.all([source, shot]);
+    assert.equal(JSON.parse(tree).value.label, "Home");
+    assert.deepEqual(png, fakePng(IPHONE_UDID));
+    // Still the first runner and its one test session.
+    assert.equal(mac.sessions().length, 1);
+    assert.equal(mac.runners()[0]?.pid, pid);
+    assert.ok(alive(pid));
+  },
+);
