@@ -340,11 +340,17 @@ test(
       [unknown.status, (await unknown.json()).code],
       [409, "DEVICE_BRIDGE_TEAM_UNKNOWN"],
     );
-    for (const body of [{ team: "abc" }, {}, { team: 7 }]) {
+    const malformed = await put({ team: "abc" });
+    assert.deepEqual(
+      [malformed.status, (await malformed.json()).code],
+      [409, "DEVICE_BRIDGE_TEAM_UNKNOWN"],
+    );
+    // No team field, or one that is no string (null clears it): a bad request.
+    for (const body of [{}, { team: 7 }, { team: ["ABCDE12345"] }]) {
       const bad = await put(body);
       assert.deepEqual(
         [bad.status, (await bad.json()).code],
-        [409, "DEVICE_BRIDGE_TEAM_UNKNOWN"],
+        [400, "DEVICE_INPUT_INVALID"],
         JSON.stringify(body),
       );
     }

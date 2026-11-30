@@ -58,7 +58,9 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   null }`; the topic follows. Refused with DEVICE_BRIDGE_OFFLINE,
  *   DEVICE_BRIDGE_OUTDATED or DEVICE_BRIDGE_IPHONE_UNAVAILABLE (409, nothing sent
  *   to a Mac whose hello has no `ios-device`), DEVICE_BRIDGE_TEAM_UNKNOWN (409, a
- *   malformed id or one Xcode on the Mac does not list as paid).
+ *   malformed id or one Xcode on the Mac does not list as paid), and
+ *   DEVICE_INPUT_INVALID (400) without `team` or with one that is neither a string
+ *   nor null.
  * - `PUT /devices/bridges/:id/simulator-apps` (`{ allowed: boolean }`) turns
  *   simulator apps on or off on the Mac (it writes its own config, as
  *   `agentpier-device-bridge ios apps on|off` does; the last change wins) and
@@ -198,7 +200,12 @@ export function deviceBridgesRoutes(services) {
     "/devices/bridges/:id/ios-team",
     answering(async (req, res) => {
       const { team } = record(req.body);
-      res.json(await bridges().setIosTeam(req.params.id, team === undefined ? "" : team));
+      if (team !== null && typeof team !== "string")
+        throw Object.assign(Error("DEVICE_INPUT_INVALID"), {
+          code: "DEVICE_INPUT_INVALID",
+          status: 400,
+        });
+      res.json(await bridges().setIosTeam(req.params.id, team));
     }),
   );
   router.put(
