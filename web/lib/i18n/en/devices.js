@@ -285,6 +285,26 @@ export const devicesCopy = {
         `The simulators AgentPier created on this Mac stay on it with everything on them: ${names}. Delete them in Xcode if you no longer need them; paired again, they are AgentPier's once you add them.`,
       confirm: "Unpair",
     },
+    // A Mac's UI driver for real iPhones (its hello's `ios-device` capability, `wda`).
+    iphoneWda: {
+      absent:
+        "WebDriverAgent, which reads and operates the iPhones' screens, is built on this Mac with your Apple team at the first use.",
+      downloading: "Downloading WebDriverAgent's source from GitHub …",
+      building: "Building WebDriverAgent for the iPhones with your Apple team …",
+      ready: (version) => `WebDriverAgent ${version} built for the iPhones`,
+      WDA_DOWNLOAD_FAILED:
+        "WebDriverAgent's source could not be downloaded from GitHub, so the iPhones' screens cannot be read or operated. Check the Mac's internet connection, then try again.",
+      WDA_BUILD_FAILED:
+        "Xcode could not build WebDriverAgent for the iPhones. The bridge's log on that Mac names the build log; try again once the cause is fixed.",
+      WDA_SIGNING_FAILED:
+        "Xcode could not sign WebDriverAgent with your team. Check the Apple Development certificate in Xcode › Settings › Accounts › Manage Certificates and that your team can register the iPhone, then try again.",
+      WDA_KEYCHAIN_LOCKED:
+        "codesign could not use your signing key. The bridge must run in your logged-in desktop session, and codesign must be allowed to use the key: run security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db once in Terminal on that Mac (it asks for your login password), then try again.",
+      XCODE_NO_ACCOUNT:
+        "Xcode found no account to sign with. Sign in to your paid Apple developer team in Xcode › Settings › Accounts, then try again.",
+      retry: "Try again",
+      retryNamed: (name) => `Build WebDriverAgent for iPhones on ${name} again`,
+    },
     // A Mac's iOS Simulators (its hello's `ios-simulator` capability).
     ios: {
       ready: (xcode, runtimes) => `iOS Simulators: ready (Xcode ${xcode}, ${runtimes})`,
@@ -587,7 +607,13 @@ export const devicesCopy = {
     DEVICE_APP_CONTAINER_UNAVAILABLE:
       "The iPhone opens the files of development-signed apps only, not of App Store apps.",
     DEVICE_IPHONE_DRIVER_NOT_READY:
-      "The iPhone's UI driver is not running yet. Links to websites still open in Safari.",
+      "The Mac is still building or starting WebDriverAgent, which reads and operates the iPhone's screen. Keep the iPhone unlocked: the first start may ask you to trust the developer (Settings › General › VPN & Device Management) or to turn on Settings › Developer › Enable UI Automation. Try again in a moment. Links to websites still open in Safari.",
+    DEVICE_IPHONE_DRIVER_IN_USE:
+      "Another WebDriverAgent runs on this iPhone, for example your Appium or Xcode tests. Stop it, then try again.",
+    DEVICE_IPHONE_DRIVER_FAILED:
+      "WebDriverAgent could not do this on the iPhone's screen. Look at the screen and try again.",
+    DEVICE_IPHONE_SCREEN_NEEDS_USB:
+      "The iPhone's screen can be read and operated only while it is connected to the Mac by cable. Apps, files and logs work over the network too.",
     DEVICE_IPHONE_FAILED:
       "Xcode's device tool (devicectl) reported an error for this iPhone. Try again; if it keeps failing, look at the iPhone in Xcode › Window › Devices and Simulators on that Mac.",
     DEVICE_BRIDGE_UNPAIRED:

@@ -116,14 +116,20 @@ const sentences = (w) => ({
   DEVICE_BRIDGE_IPHONE_ADDED: `This iPhone is already a device. Call ${w.list} for the devices you may use.`,
   DEVICE_BRIDGE_IPHONE_NOT_FOUND:
     "The Mac does not see this iPhone right now. Ask the owner to plug it in and unlock it.",
+  DEVICE_IPHONE_DRIVER_NOT_READY:
+    "The Mac is still building or starting WebDriverAgent, which reads and operates this iPhone's screen (the detail says why: starting, automation, trust, or a build problem). Apps, files and logs work already, and an http or https link opens in Safari; a link of an app's own scheme needs the driver. Try the screen again in a moment, and tell the owner if it keeps failing.",
+  DEVICE_IPHONE_DRIVER_IN_USE:
+    "Another WebDriverAgent (for example the owner's Appium or Xcode tests) runs on this iPhone, so its screen cannot be read or operated now. Apps, files and logs still work; ask the owner to stop it.",
+  DEVICE_IPHONE_DRIVER_FAILED:
+    "WebDriverAgent could not do this on the iPhone's screen (its reason is in the detail). Look at the screen again, then try once more.",
+  DEVICE_IPHONE_SCREEN_NEEDS_USB:
+    "This iPhone reaches its Mac over the network only; its screen can be read and operated by cable only. Apps, files and logs still work. Ask the owner to plug it in.",
   DEVICE_IPHONE_FAILED:
     "Xcode's device tool (devicectl) on the owner's Mac reported an error for this iPhone (the detail says which). Look at the device again, then try once more; if it keeps failing, tell the owner.",
   DEVICE_APP_NOT_SIGNED_FOR_DEVICE:
     "That app is not signed for this iPhone, so the iPhone refused it. Build it with -sdk iphoneos and sign it with a development or ad hoc profile that includes this iPhone (Xcode's automatic signing does), then install that build. AgentPier does not sign apps.",
   DEVICE_APP_CONTAINER_UNAVAILABLE:
     "The iPhone does not open this app's files: an iPhone opens only the data of apps signed for development, not App Store apps. Use an app you built and installed for development.",
-  DEVICE_IPHONE_DRIVER_NOT_READY:
-    "The iPhone's UI driver is not running, and only it opens a link of an app's own scheme. Open an http or https link (Safari opens it), or try again once the iPhone's screen tools work.",
   DEVICE_BRIDGE_IPHONE_NOT_READY:
     "This iPhone is not ready to be a device yet (trust, Developer Mode, iOS 17 or the Mac's Apple team is missing). Ask the owner.",
   DEVICE_LIMIT_TOTAL:

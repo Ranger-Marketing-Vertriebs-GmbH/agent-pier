@@ -7,6 +7,7 @@ import { devicectl as makeDevicectl } from "./devicectl.js";
 import { IPHONE_REQUESTS, iphoneChannels } from "./iphone-channels.js";
 import { iphoneOps } from "./iphone-ops.js";
 import { IphoneTracker } from "./iphone-tracker.js";
+import { IPHONE_WDA_REQUESTS, iphoneWda } from "./iphone-wda.js";
 import { runTool } from "./simctl.js";
 import { TEAM_ID, paidTeams, teamProblem, xcodeTeams } from "./teams.js";
 import { xcodeBase } from "./xcode.js";
@@ -40,9 +41,13 @@ import { xcodeBase } from "./xcode.js";
  * - `messages` and `open` are the iPhones' `ios.*` operations and `ios` channel
  *   (iphone-channels.js, iphone-ops.js: apps, install, launch, terminate, URLs,
  *   files, crash reports and logs), DEVICE_BRIDGE_IOS_UNAVAILABLE while Xcode has
- *   a problem. `cache` is the blob cache the installs and pushes read. `driver` is
- *   the phones' UI driver, `{ openUrl(udid, url) -> Promise<boolean> }` (true: it
- *   opened the URL), or null while there is none.
+ *   a problem, and the screen through WebDriverAgent (iphone-wda.js:
+ *   `ios.prepare`, `ios.ui.*`, `ios.forget`, `screenshot`, `source`, `video`).
+ *   `cache` is the blob cache the installs and pushes read. `driver` is the
+ *   phones' UI driver for URLs, `{ openUrl(udid, url) -> Promise<boolean> }` (true:
+ *   it opened the URL), by default the running runner of iphone-wda.js. `wda` in
+ *   the capability is the UI driver's build (wda-device-build.js), absent until
+ *   the first use builds it.
  * - Nothing here logs an account or an email; a team id may be logged. A failed
  *   devicectl call's own description goes to the bridge's log only (devicectl.js),
  *   never to AgentPier.
@@ -82,6 +87,9 @@ export async function startIphones({
   cache = null,
   driver = null,
   spawn,
+  fetch: fetchImpl = globalThis.fetch,
+  wdaPorts,
+  wdaStartMs,
   timers = globalThis,
   now,
   pollMs,
@@ -119,6 +127,9 @@ export async function startIphones({
   let tracker = null;
   let served = null;
   let ops = null;
+  let wda = null;
+  // Ends what the bridge's stop must not wait for (the source download, a build).
+  const stopping = new AbortController();
 
   // Read at every use: `ios team` applies to a running bridge.
   const team = () => {
@@ -148,7 +159,11 @@ export async function startIphones({
               name: teams.find((entry) => entry.id === id && !entry.free)?.name ?? null,
             }
           : null,
-        wda: { version: manifest.wda.version, state: "absent", problem: null },
+        wda: wda?.build.capability() ?? {
+          version: manifest.wdaSource.version,
+          state: "absent",
+          problem: null,
+        },
         problem: problem(),
       },
     };
@@ -172,11 +187,29 @@ export async function startIphones({
     fs.rmSync(runDir, { recursive: true, force: true });
     tracker = new IphoneTracker({
       devicectl: makeDevicectl({ run, env: base.env, runDir, log }),
-      onChange: send,
+      onChange: (list) => {
+        wda?.listChanged(list);
+        send(list);
+      },
       onRead: () => tell(),
       timers,
       ...(now && { now }),
       ...(pollMs && { pollMs }),
+      log,
+    });
+    wda = iphoneWda({
+      home,
+      env,
+      xcode: () => base,
+      team,
+      devicectl: tracker.devicectl,
+      tracker,
+      manifest,
+      fetch: fetchImpl,
+      ...(wdaPorts && { ports: wdaPorts }),
+      ...(wdaStartMs && { startMs: wdaStartMs }),
+      signal: stopping.signal,
+      onChange: () => tell(),
       log,
     });
     ops = iphoneOps({
@@ -185,7 +218,7 @@ export async function startIphones({
       runDir,
       run,
       env: base.env,
-      driver,
+      driver: driver ?? { openUrl: (udid, url) => wda.openUrl(udid, url) },
       tracker,
       ...(spawn && { spawn }),
       ...(now && { now }),
@@ -232,6 +265,8 @@ export async function startIphones({
     recheck = null;
     tracker?.stop();
     ops?.stopAll();
+    wda?.stop();
+    stopping.abort();
   };
   const serving = () => {
     if (!served) throw bridgeError("DEVICE_BRIDGE_IOS_UNAVAILABLE");
@@ -241,13 +276,25 @@ export async function startIphones({
   return {
     available: true,
     capabilities,
-    messages: Object.fromEntries(
-      IPHONE_REQUESTS.map((type) => [
+    messages: Object.fromEntries([
+      ...IPHONE_REQUESTS.map((type) => [
         type,
         (message) => serving().messages[type](message),
       ]),
-    ),
-    open: (channel, message) => serving().open(channel, message),
+      ...IPHONE_WDA_REQUESTS.map((type) => [
+        type,
+        (message) => {
+          serving();
+          return wda.messages[type](message);
+        },
+      ]),
+    ]),
+    open(channel, message) {
+      const all = serving();
+      return wda.serves(message?.op)
+        ? wda.open(channel, message)
+        : all.open(channel, message);
+    },
     /**
      * Forgets iPhone `udid` on the bridge's side (`ios.forget`, the owner forgot
      * it): ends the consoles of the apps AgentPier launched on it and drops their

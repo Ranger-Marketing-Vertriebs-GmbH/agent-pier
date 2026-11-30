@@ -26,7 +26,13 @@ import { main } from "../../server/features/device-bridges/client/main.js";
 import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
 import { startIphones } from "../../server/features/device-bridges/client/ios/iphones.js";
 import { androidManifest } from "../../server/features/devices/android-manifest.js";
-import { DEVELOPER_DIR, fakeWdaRunner, releaseFetch } from "../helpers/fake-xcode.js";
+import {
+  DEVELOPER_DIR,
+  archiveFetch,
+  fakeWdaRunner,
+  fakeWdaSource,
+  releaseFetch,
+} from "../helpers/fake-xcode.js";
 
 const { values } = parseArgs({
   options: {
@@ -76,6 +82,9 @@ const env = {
         AGENTPIER_DEVICE_BRIDGE_XCRUN: path.join(values.xcode, "bin", "xcrun"),
         AGENTPIER_DEVICE_BRIDGE_SIM_SET: path.join(values.xcode, "set"),
         AGENTPIER_DEVICE_BRIDGE_DIAGNOSTICS: path.join(values.xcode, "DiagnosticReports"),
+        // The fake usbmuxd's socket (tests/helpers/fake-xcode.js `fakeUsbmuxd`),
+        // never the Mac's own.
+        AGENTPIER_DEVICE_BRIDGE_USBMUXD: path.join(values.xcode, "usbmuxd"),
         DEVELOPER_DIR,
       }
     : { AGENTPIER_DEVICE_BRIDGE_IOS: "off" }),
@@ -93,6 +102,9 @@ if (values.xcode) {
     return host.fetch(url, options);
   };
   const ports = [await freePort(), await freePort()].sort((a, b) => a - b);
+  // The iPhones' UI driver is built from a fake source archive, never GitHub's.
+  const source = await fakeWdaSource();
+  const sourceHost = archiveFetch(new Map([[source.source.url, source.bytes]]));
   ios = {
     // AgentPier keeps simulators only from a hello that names darwin.
     hostOs: "darwin",
@@ -111,6 +123,8 @@ if (values.xcode) {
       startIphones({
         ...options,
         platform: "darwin",
+        manifest: source.manifest,
+        fetch: sourceHost.fetch,
         pollMs: fs.existsSync(path.join(values.xcode, "state", "iphones.json"))
           ? 250
           : 10_000,

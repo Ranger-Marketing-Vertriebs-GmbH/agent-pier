@@ -151,6 +151,7 @@ export async function start(c) {
     platform: c.platform,
     // The Xcode the simulators' side found: xcodebuild is not asked twice.
     xcode: ios.xcodeBase?.() ?? null,
+    fetch: c.fetch,
     log,
     ...(blobs && { cache: blobs.cache }),
   });

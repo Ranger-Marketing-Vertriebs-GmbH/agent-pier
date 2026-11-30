@@ -15,6 +15,8 @@ import { REQUESTS } from "./ios-channels.js";
  * - What an iPhone cannot do (boot, shut down, erase, delete: a real phone has no
  *   lifecycle AgentPier drives) answers DEVICE_NOT_SUPPORTED and runs nothing;
  *   so does an operation the iPhones' side does not serve.
+ * - `ios.forget { udid }` (the owner forgot an iPhone, or unpaired the bridge) is
+ *   the iPhones' alone: it removes AgentPier's UI driver from that phone.
  * - `ios.settings { apps?, team? }`: `team` (an id, or null for none) goes to the
  *   iPhones, which check it against Xcode's paid teams
  *   (DEVICE_BRIDGE_TEAM_UNKNOWN), and `apps` to the simulators, each applied on
@@ -48,6 +50,10 @@ export function iosRouter({ simulators, iphones }) {
       },
     ]),
   );
+  messages["ios.forget"] = async (message) => {
+    if (!isIphoneUdid(message.udid)) throw bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
+    return iphone("ios.forget", message);
+  };
   messages["ios.settings"] = async (message) => {
     const settings = [
       ["team", () => iphones.setTeam(message.team)],

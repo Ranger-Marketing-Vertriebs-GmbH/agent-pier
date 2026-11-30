@@ -34,6 +34,7 @@
 // becomes "connected"). An unknown or unplugged device is CoreDeviceError 1000; a
 // data container of an app that is not installed or not built by a developer is the
 // captured CoreDevice.ActionError 3 (the real one does not tell the two apart).
+// `device uninstall app -d <udid> <id>` removes AgentPier's runner app.
 // `launch --console` prints the app's `console` text and waits until the app no
 // longer runs under its pid (terminated, or launched again).
 import fs from "node:fs";
@@ -159,6 +160,16 @@ export async function devicectl(args, { read, write, fail }) {
   const phone = phones.find((entry) => entry.udid === udid);
   if (!phone || phone.transport === null)
     return failed(fixture("err-unknown-device").error);
+  // AgentPier's runner app leaves the phone (installed-<udid>.json, which the fake
+  // test session fills: fake-xcodebuild-device.mjs).
+  if (words.slice(0, 3).join(" ") === "device uninstall app" && words[3]) {
+    const installed = read(`installed-${udid}.json`, []);
+    write(
+      `installed-${udid}.json`,
+      installed.filter((bundleId) => bundleId !== words[3]),
+    );
+    return answer({ uninstalledApplications: [{ bundleID: words[3] }] });
+  }
   switch (command) {
     case "device info details":
       return answer(deviceOf(phone));
