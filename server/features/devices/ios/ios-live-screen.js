@@ -50,7 +50,8 @@ import { collect } from "./ios-stream.js";
  * screenshots: devicectl has none, and WebDriverAgent's own would need the very
  * runner the video waits for. While no frame comes the views are told why instead
  * (`driver`): "starting" while the Mac builds or starts the runner
- * (DEVICE_IPHONE_DRIVER_NOT_READY), tried again after `driverRetryMs`; "locked"
+ * (DEVICE_IPHONE_DRIVER_NOT_READY), tried again after `driverRetryMs` while its
+ * channel never opened, three times in a row at most, else backing off; "locked"
  * while the phone asks for its passcode (DEVICE_LOCKED), tried again after
  * `lockedRetryMs` (IPHONE_LOCKED_RETRY_MS) so the video comes soon after the owner
  * unlocks it; "trust" or "automation" while the phone waits for the owner to
@@ -66,6 +67,8 @@ import { collect } from "./ios-stream.js";
 export const IOS_STALL_MS = 3000;
 /** The longest wait before a video that keeps failing is tried again. */
 export const MAX_RETRY_MS = 2 * 60 * 1000;
+/** How many times in a row a starting iPhone's video is tried again soon. */
+export const IPHONE_QUICK_RETRIES = 3;
 /** How soon an iPhone's video is tried again while the phone is locked. */
 export const IPHONE_LOCKED_RETRY_MS = 5000;
 /** The least time between two frames to one view: 30 frames a second at most. */
@@ -105,7 +108,7 @@ function simulatorDriver(error, opened) {
   if (!opened && preparing(error)) return { driver: "preparing", retry: "soon" };
   return { driver: inUse(error) ? "in-use" : "failed" };
 }
-function iphoneDriver(error) {
+function iphoneDriver(error, opened, quick) {
   const is = (code) => error?.code === code || error?.reason === code;
   if (is("DEVICE_LOCKED")) return { driver: "locked", retry: "locked" };
   if (is("DEVICE_IPHONE_SCREEN_NEEDS_USB")) return { driver: "needs-usb" };
@@ -113,9 +116,13 @@ function iphoneDriver(error) {
   if (is("DEVICE_IPHONE_DRIVER_NOT_READY")) {
     // The owner's step on the phone: no new start until it is likely done.
     if (["trust", "automation"].includes(error.detail)) return { driver: error.detail };
-    // A start under way, or a runner that went away and starts again.
+    // A start under way, or a runner that went away and starts again: asked soon
+    // only while the channel never opened, and at most IPHONE_QUICK_RETRIES times
+    // in a row, so a runner that keeps failing does not start xcodebuild every 2 s.
     if ([undefined, null, "starting", "refused"].includes(error.detail))
-      return { driver: "starting", retry: "soon" };
+      return opened || quick >= IPHONE_QUICK_RETRIES
+        ? { driver: "starting" }
+        : { driver: "starting", retry: "soon" };
   }
   return { driver: "failed" };
 }
@@ -143,6 +150,8 @@ export class IosVideo {
   constructor(stream, { iphone = false } = {}) {
     this.stream = stream;
     this.iphone = iphone;
+    // The quick retries in a row since the last frame (an iPhone's "starting").
+    this.quick = 0;
     this.live = stream.live;
     this.session = null;
     this.driver = null;
@@ -256,6 +265,7 @@ export class IosVideo {
       this.streaming = true;
       this.driver = "video";
       this.backoff = 0;
+      this.quick = 0;
       stream.sized(this.size);
       stream.set();
       stream.videoChanged();
@@ -324,9 +334,11 @@ export class IosVideo {
     const { live, stream } = this;
     // Only a driver still being fetched or started before the channel opened, and
     // a locked iPhone, are asked soon.
+    const opened = !!attempt.readable;
     const { driver, retry } = this.iphone
-      ? iphoneDriver(error)
-      : simulatorDriver(error, !!attempt.readable);
+      ? iphoneDriver(error, opened, this.quick)
+      : simulatorDriver(error, opened);
+    if (this.iphone && retry === "soon") this.quick++;
     this.#end();
     this.driver = driver;
     let wait = live.driverRetryMs;
@@ -354,6 +366,7 @@ export class IosVideo {
     this.retryTimer = null;
     this.retryAt = -Infinity;
     this.backoff = 0;
+    this.quick = 0;
     this.driver = null;
     this.#end();
   }
