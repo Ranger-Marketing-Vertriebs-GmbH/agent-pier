@@ -210,6 +210,7 @@ export async function startIphones({
       ...(wdaStartMs && { startMs: wdaStartMs }),
       signal: stopping.signal,
       onChange: () => tell(),
+      onForget: (udid) => ops?.forget(udid),
       log,
     });
     ops = iphoneOps({

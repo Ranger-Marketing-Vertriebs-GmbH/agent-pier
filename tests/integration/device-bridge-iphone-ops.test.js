@@ -642,3 +642,22 @@ test(
     await assert.rejects(mac.ask("ios.erase", {}), codeOf("DEVICE_NOT_SUPPORTED"));
   },
 );
+
+test(
+  "ios.forget drops the console lines of the apps AgentPier launched on that phone",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t, {
+      apps: [{ bundleId: APP, name: "Demo", console: "booting\n" }],
+    });
+    await mac.ask("ios.launch", { bundleId: APP });
+    for (const end = Date.now() + 10_000; ;) {
+      const text = (await mac.channel({ op: "logs", maxBytes: 4096 })).bytes.toString();
+      if (text.includes("booting")) break;
+      assert.ok(Date.now() < end, "the console lines did not arrive");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(await mac.ask("ios.forget"), { removed: true });
+    assert.equal((await mac.channel({ op: "logs", maxBytes: 4096 })).bytes.length, 0);
+  },
+);
