@@ -14,6 +14,24 @@ const problem = (code) => Object.assign(Error(code), { code });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.());
 const ended = (child) => child.exitCode !== null || (child.signalCode ?? null) !== null;
 
+// Whether `command` holds `argument` whole: after a space, before a space or the end
+// (a profile path may itself contain spaces; `<profile>-other` is another profile).
+function hasArgument(command, argument) {
+  for (
+    let at = command.indexOf(argument);
+    at >= 0;
+    at = command.indexOf(argument, at + 1)
+  ) {
+    const end = at + argument.length;
+    if (
+      (at === 0 || command[at - 1] === " ") &&
+      (end === command.length || command[end] === " ")
+    )
+      return true;
+  }
+  return false;
+}
+
 // The command line of a running process (`ps`), or "" when there is none.
 const processCommand = (pid) =>
   new Promise((resolve) =>
@@ -109,7 +127,7 @@ export class BrowserProcess extends EventEmitter {
     if (!settings?.executablePath) throw problem("BROWSER_NO_APP");
     privateFolder(this.directory);
     privateFolder(this.userData);
-    await this.endOrphan(settings.executablePath);
+    await this.endOrphan();
     // A stop meanwhile ends this launch before it has a browser.
     if (this.stops !== stops) throw problem("BROWSER_START_FAILED");
     const headless = settings.headless === true;
@@ -297,10 +315,12 @@ export class BrowserProcess extends EventEmitter {
   }
   /**
    * A browser of an earlier AgentPier run that still holds this profile is ended: the
-   * stored pid, when it is alive and its command line is `executablePath` on this
-   * profile (a reused pid of another program is left alone).
+   * stored pid, when it is alive and its command line is a pipe browser on this very
+   * profile (a reused pid of another program is left alone). The profile identifies
+   * it, not the executable: a Linux launcher such as /usr/bin/google-chrome execs the
+   * real binary (/opt/google/chrome/chrome), and the owner may switch browser apps.
    */
-  async endOrphan(executablePath) {
+  async endOrphan() {
     let saved = null;
     try {
       saved = readJSON(this.pidFile, null);
@@ -312,7 +332,7 @@ export class BrowserProcess extends EventEmitter {
       fs.rmSync(this.pidFile, { force: true });
       return;
     }
-    if (this.alive(pid) && (await this.ours(pid, executablePath))) {
+    if (this.alive(pid) && (await this.ours(pid))) {
       const send = (target, signal) => {
         try {
           this.kill(target, signal);
@@ -329,11 +349,11 @@ export class BrowserProcess extends EventEmitter {
     }
     fs.rmSync(this.pidFile, { force: true });
   }
-  async ours(pid, executablePath) {
+  async ours(pid) {
     const command = String((await this.commandOf(pid).catch(() => "")) || "");
     return (
-      command.startsWith(executablePath) &&
-      command.includes(`--user-data-dir=${this.userData}`)
+      hasArgument(command, "--remote-debugging-pipe") &&
+      hasArgument(command, `--user-data-dir=${this.userData}`)
     );
   }
 }
