@@ -6,6 +6,7 @@ import path from "node:path";
 import { bridgeHome } from "../../server/features/device-bridges/client/bridge-home.js";
 import {
   buildProblem,
+  processLock,
   wdaDeviceBuild,
 } from "../../server/features/device-bridges/client/ios/wda-device-build.js";
 import {
@@ -24,7 +25,7 @@ import {
 const timeout = 60_000;
 const OTHER = "00008150-001234560A38801C";
 
-async function buildMac(t, { team = "ABCDE12345", served, hangMs } = {}) {
+async function buildMac(t, { team = "ABCDE12345", served, hangMs, lockPollMs } = {}) {
   const fake = fakeXcode(t, { iphones: [{ udid: IPHONE_UDID }] });
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wda-build-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -47,6 +48,7 @@ async function buildMac(t, { team = "ABCDE12345", served, hangMs } = {}) {
     fetch: host.fetch,
     onChange: () => changes.push(build.capability()),
     ...(hangMs && { hangMs }),
+    ...(lockPollMs && { lockPollMs }),
   });
   return {
     fake,
@@ -287,5 +289,49 @@ test(
     assert.deepEqual(mac.fake.registered(), { ABCDE12345: [IPHONE_UDID, OTHER] });
     const run = JSON.parse(fs.readFileSync(answer.xctestrun, "utf8"));
     assert.deepEqual(run.devices, [IPHONE_UDID, OTHER]);
+  },
+);
+
+test(
+  "a build lock left by a crashed or rebooted bridge does not block the build",
+  { timeout },
+  async (t) => {
+    const mac = await buildMac(t);
+    const lock = path.join(mac.home.cache, "wda-device", ".lock");
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    // Our own pid (alive) with another start time: after a reboot the pid is
+    // someone else's. An old lock of a bare pid, and a dead pid, are stale too.
+    for (const stale of [
+      JSON.stringify({ pid: process.pid, started: "Mon Jan  1 00:00:00 2024" }),
+      String(process.pid),
+      JSON.stringify({ pid: 2 ** 22 + 12345, started: "x" }),
+    ]) {
+      fs.writeFileSync(lock, stale);
+      const answer = await mac.build.ensure({ udid: IPHONE_UDID, retry: true });
+      assert.equal(answer.runnerId, "dev.agentpier.wda.abcde12345.xctrunner", stale);
+      fs.rmSync(path.join(mac.home.cache, "wda-device", "16.15.3-17F113-ABCDE12345"), {
+        recursive: true,
+      });
+    }
+    assert.ok(!fs.existsSync(lock));
+  },
+);
+
+test(
+  "a build of another live bridge is waited for, not taken as a failure",
+  { timeout },
+  async (t) => {
+    const mac = await buildMac(t, { lockPollMs: 50 });
+    const lock = path.join(mac.home.cache, "wda-device", ".lock");
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    // A live holder: this very process as it started (another bridge process).
+    fs.writeFileSync(lock, JSON.stringify(processLock(process.pid)));
+    const answer = mac.build.ensure({ udid: IPHONE_UDID });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(mac.builds().length, 0);
+    assert.notEqual(mac.build.capability().state, "failed");
+    fs.rmSync(lock);
+    assert.equal((await answer).runnerId, "dev.agentpier.wda.abcde12345.xctrunner");
+    assert.equal(mac.builds().length, 1);
   },
 );

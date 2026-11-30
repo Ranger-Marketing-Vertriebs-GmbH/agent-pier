@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { iosManifest } from "../../../devices/ios-manifest.js";
@@ -29,7 +30,9 @@ import { startXcodebuild } from "./xcodebuild-run.js";
  *   because the profile lacks it, `ensure({ register: true })` builds again for it
  *   (iphone-runner.js), in the same derived data.
  * - Only on demand (`ensure`, the first screen use of an iPhone or `ios.prepare`),
- *   one build at a time per bridge home, behind `wda-device/.lock`.
+ *   one build at a time per bridge home, behind `wda-device/.lock` (`{ pid,
+ *   started }`). A lock whose process no longer runs with that start time (a
+ *   crash, a reboot) is taken over; a live one is waited for, and is no failure.
  * - Signing needs the login keychain of the owner's desktop session: a bridge
  *   started over SSH gets "User interaction is not allowed" (or codesign's
  *   errSecInternalComponent), and a key codesign may not use yet makes it wait for
@@ -80,6 +83,45 @@ const readJson = (file) => {
     return null;
   }
 };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** When process `pid` started, as `ps` tells it, or null when it is not there. */
+export function processStarted(pid) {
+  try {
+    const text = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the build lock holds for process `pid`: its pid and start time. */
+export const processLock = (pid, started = processStarted) => ({
+  pid,
+  started: started(pid),
+});
+
+// Whether lock file `file` belongs to a process that still runs: the pid and its
+// start time must match (after a reboot the pid may be another program's).
+function lockHeld(file, started) {
+  let lock;
+  try {
+    lock = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return false;
+  }
+  if (
+    !Number.isSafeInteger(lock?.pid) ||
+    lock.pid <= 1 ||
+    typeof lock.started !== "string"
+  )
+    return false;
+  return alive(lock.pid) && started(lock.pid) === lock.started;
+}
+
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -101,6 +143,8 @@ export function wdaDeviceBuild({
   signal,
   hangMs = HANG_MS,
   buildMs = BUILD_MS,
+  lockPollMs = 1000,
+  processStart = processStarted,
 }) {
   const source = manifest.wdaSource;
   const sourceRoot = path.join(home.cache, "wda-source");
@@ -183,19 +227,26 @@ export function wdaDeviceBuild({
   async function locked(work) {
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
     const file = path.join(root, LOCK);
-    for (let attempt = 0; ; attempt++) {
+    const own = JSON.stringify(processLock(process.pid, processStart));
+    const waitUntil = Date.now() + buildMs;
+    for (;;) {
       try {
-        fs.writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 });
+        fs.writeFileSync(file, own, { flag: "wx", mode: 0o600 });
         break;
       } catch (error) {
-        if (error?.code !== "EEXIST" || attempt > 0) throw error;
-        const pid = Number(fs.readFileSync(file, "utf8"));
-        if (Number.isSafeInteger(pid) && pid > 1 && pid !== process.pid && alive(pid))
-          throw Object.assign(new Error("another build runs"), {
-            problem: "WDA_BUILD_FAILED",
-          });
-        fs.rmSync(file, { force: true });
+        if (error?.code !== "EEXIST") throw error;
       }
+      if (!lockHeld(file, processStart)) {
+        // A crashed or rebooted bridge's lock: nobody holds it any more.
+        fs.rmSync(file, { force: true });
+        continue;
+      }
+      // Another bridge process builds now: wait for it, then look again.
+      if (Date.now() >= waitUntil)
+        throw Object.assign(new Error("another build runs"), {
+          problem: "WDA_BUILD_FAILED",
+        });
+      await sleep(lockPollMs);
     }
     try {
       return await work();
@@ -349,6 +400,9 @@ export function wdaDeviceBuild({
         try {
           return product(
             await locked(async () => {
+              // Another bridge process may have built it while we waited.
+              const ready = builtOf(now.key);
+              if (ready && !register) return ready;
               await fetchSource();
               return build(now, udid, register);
             }),
