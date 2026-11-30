@@ -116,6 +116,8 @@ const sentences = (w) => ({
   DEVICE_BRIDGE_IPHONE_ADDED: `This iPhone is already a device. Call ${w.list} for the devices you may use.`,
   DEVICE_BRIDGE_IPHONE_NOT_FOUND:
     "The Mac does not see this iPhone right now. Ask the owner to plug it in and unlock it.",
+  DEVICE_IPHONE_FAILED:
+    "Xcode's device tool (devicectl) on the owner's Mac reported an error for this iPhone (the detail says which). Look at the device again, then try once more; if it keeps failing, tell the owner.",
   DEVICE_BRIDGE_IPHONE_NOT_READY:
     "This iPhone is not ready to be a device yet (trust, Developer Mode, iOS 17 or the Mac's Apple team is missing). Ask the owner.",
   DEVICE_LIMIT_TOTAL:

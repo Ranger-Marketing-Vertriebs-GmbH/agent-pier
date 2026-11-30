@@ -147,6 +147,17 @@ test("a phone's refusals say what a phone cannot do", () => {
   );
 });
 
+test("an iPhone's own refusals have a sentence", () => {
+  for (const code of [
+    "DEVICE_IPHONE_FAILED",
+    "DEVICE_BRIDGE_IPHONE_ADDED",
+    "DEVICE_BRIDGE_IPHONE_NOT_FOUND",
+    "DEVICE_BRIDGE_IPHONE_NOT_READY",
+  ])
+    assert.ok(messageCodes.includes(code), code);
+  assert.match(deviceToolMessage({ code: "DEVICE_IPHONE_FAILED" }), /devicectl/);
+});
+
 test("a phone that is away says whether its computer or the phone itself is gone", () => {
   const offline = deviceToolMessage({
     code: "DEVICE_UNAVAILABLE",
