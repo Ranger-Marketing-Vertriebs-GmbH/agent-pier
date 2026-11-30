@@ -224,6 +224,13 @@ test("helloSummary bounds the team list and drops malformed teams, states and pr
   assert.equal(summary.teams.length, 10);
   assert.deepEqual(summary.teams[0], { id: "ABCDE12345", name: "n".repeat(60) });
   assert.equal(summary.team, null);
+  // A chosen team Xcode does not list (yet) has no name: null, never "".
+  assert.deepEqual(
+    helloSummary(
+      hello({ "ios-device": { ...device, team: { id: "ABCDE12345", name: null } } }),
+    ).capabilities["ios-device"].team,
+    { id: "ABCDE12345", name: null },
+  );
   assert.deepEqual(summary.wda, { version: "16.15.3", state: "absent", problem: null });
   assert.equal(summary.problem, null);
   for (const problem of ["TEAM_FREE", "XCODE_NO_ACCOUNT", "DEVICECTL_FAILED"])

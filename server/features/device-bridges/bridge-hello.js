@@ -18,7 +18,8 @@
  *   name }], team: { id, name } | null, wda: { version, state, problem }, problem }`
  *   (client/ios/iphones.js), only from a Mac: the iPhone side. `teams` are the paid
  *   Apple developer teams Xcode lists on that Mac (at most 10), `team` the one the
- *   UI driver is signed with; a team id is 10 capitals or digits. `wda.state` is
+ *   UI driver is signed with; a team id is 10 capitals or digits, and a team
+ *   Xcode does not list (yet) has the name null. `wda.state` is
  *   absent, downloading, building, ready or failed, its problem one of
  *   IPHONE_WDA_PROBLEMS; `problem` one of IPHONE_PROBLEMS.
  * A capability the bridge does not report is null, and so are `ios-simulator` and
@@ -136,7 +137,7 @@ const xcodeOf = (value) => {
 };
 const teamOf = (value) =>
   typeof value.id === "string" && TEAM_ID.test(value.id)
-    ? { id: value.id, name: short(value.name, 60) ?? "" }
+    ? { id: value.id, name: short(value.name, 60) }
     : null;
 
 function iphoneSummary(device) {
