@@ -12,7 +12,9 @@
 // note; without one the typing rows say why), and presses nothing else. It never
 // installs, launches or uninstalls an app. At the end it forgets the iPhone again,
 // which ends AgentPier's UI driver and removes its app from the phone (as Remove
-// does); an iPhone that was already a device stays one.
+// does; the disposable AgentPier waits for that, see measure-device-bridge.mjs);
+// an iPhone that was already a device stays one. Another driver on the iPhone
+// (the Mac's paired bridge, the owner's Appium) stops the measurement.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -20,6 +22,44 @@ import path from "node:path";
 import { collect } from "../server/features/devices/ios/ios-stream.js";
 
 const owner = Object.freeze({ kind: "owner" });
+const HOME = "/tmp/bridge-measure";
+
+/**
+ * What the owner runs on the Mac for the measurement: its paired bridge stops
+ * first (both would drive the iPhone with the same UI driver app), a bridge with
+ * its own home pairs with this disposable AgentPier and runs in Terminal on the
+ * Mac's desktop (signing needs it), and afterwards the home goes and the paired
+ * bridge starts again.
+ */
+export function iphoneInstructions({ code, url, plain }) {
+  return (
+    `On the Mac, in Terminal on its desktop (signing the UI driver needs it).\n` +
+    `First stop its paired bridge: both would drive the iPhone with the same UI driver app.\n` +
+    `  agentpier-device-bridge autostart off\n` +
+    `Then a bridge with a home of its own:\n` +
+    `  export AGENTPIER_DEVICE_BRIDGE_HOME=${HOME}\n` +
+    `  agentpier-device-bridge pair ${code} --url ${url}${plain} --no-autostart\n` +
+    `  agentpier-device-bridge ios team <TEAM_ID>   (the exact command follows once the Mac lists its teams)\n` +
+    `  agentpier-device-bridge start\n` +
+    `Afterwards stop it (Ctrl-C), then, in a new Terminal without the export:\n` +
+    `  rm -rf ${HOME}\n` +
+    `  agentpier-device-bridge autostart on`
+  );
+}
+
+/** The `ios team` command for the measuring bridge, one per paid team the Mac lists. */
+export const teamCommands = (teams = []) =>
+  teams.map(
+    (team) =>
+      `AGENTPIER_DEVICE_BRIDGE_HOME=${HOME} agentpier-device-bridge ios team ${team.id}   # ${team.name}`,
+  );
+
+/** Why the measurement stops when another UI driver uses the iPhone. */
+export const inUseText = () =>
+  "Another UI driver uses this iPhone (DEVICE_IPHONE_DRIVER_IN_USE): most likely the " +
+  "Mac's paired bridge, or your own Appium or Xcode UI test. Stop the Mac's paired " +
+  "bridge (agentpier-device-bridge autostart off) or the test, then run the " +
+  "measurement again.";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const percentile = (values, p) => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -37,7 +77,7 @@ export function iphoneMac(view, udid) {
     const found = (mac.iphones ?? []).find((entry) => entry.udid === udid);
     if (!mac.online || !ios || !found) continue;
     if (ios.problem || !ios.team)
-      return { mac: null, state: ios.problem ?? "TEAM_NOT_SET" };
+      return { mac: null, state: ios.problem ?? "TEAM_NOT_SET", teams: ios.teams ?? [] };
     if (found.state !== "ready") return { mac: null, state: found.state };
     return { mac, iphone: found, state: "ready" };
   }
@@ -95,7 +135,13 @@ export async function measureIphone(
       console.error(`iPhone ${udid} did not become usable (${ready.state}).`);
       return 1;
     }
-    if (ready.state !== said) console.log(`Waiting for iPhone ${udid}: ${ready.state}`);
+    if (ready.state !== said) {
+      console.log(`Waiting for iPhone ${udid}: ${ready.state}`);
+      if (["TEAM_NOT_SET", "TEAM_UNKNOWN"].includes(ready.state) && ready.teams?.length)
+        console.log(
+          `Choose the Apple team on the Mac:\n  ${teamCommands(ready.teams).join("\n  ")}`,
+        );
+    }
     said = ready.state;
     await sleep(500);
     ready = iphoneMac(bridges.view(), udid);
@@ -138,7 +184,14 @@ export async function measureIphone(
     };
     // The first screen request builds (once per release, Xcode and team) and
     // starts the runner; the build shows in the capability's `wda.state`.
-    const [coldMs] = await timed(() => ui("ui.screen", {}));
+    let coldMs;
+    try {
+      [coldMs] = await timed(() => ui("ui.screen", {}));
+    } catch (error) {
+      if (error.code !== "DEVICE_IPHONE_DRIVER_IN_USE") throw error;
+      console.error(inUseText());
+      return 1;
+    }
     rows.push([
       "first screen request (build if needed, runner start)",
       ms(coldMs),

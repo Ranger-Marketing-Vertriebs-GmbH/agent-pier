@@ -300,7 +300,13 @@ iPhone change merges. `node scripts/measure-device-bridge.mjs --port <n> --iphon
 (never port 4380): the UI driver's first start, the element tree, a tap on the status
 bar's corner, typing into the focused field, screenshots, the live view's frames and
 the owner's tap, with p50 and p95; it adds the iPhone for the run and forgets it at
-the end.
+the end, waiting until the Mac removed the UI driver app. The measuring bridge has a
+home of its own (`AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure`) and the same
+runner app as the Mac's paired bridge, so the script tells you to stop the paired
+bridge first (`agentpier-device-bridge autostart off`), prints the exact `ios team`
+command for the measuring bridge once the Mac lists its teams, stops when another
+driver uses the iPhone (`DEVICE_IPHONE_DRIVER_IN_USE`), and tells you to delete
+`/tmp/bridge-measure` and turn the autostart on again afterwards.
 
 What these tests do not cover: by hand the contract ran on macOS (Apple silicon) only;
 its Linux run is the workflow's. The agents' tool runs through the pinned runtimes in
