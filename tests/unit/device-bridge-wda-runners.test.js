@@ -180,6 +180,23 @@ test("a second call while the runner starts waits for it instead of ending it", 
   assert.ok(alive(one.pid));
 });
 
+test("a runner still starting after the wait answers starting, and its start serves the next call", async (t) => {
+  const { runners, state } = await fakeMac(t, { startWaitMs: 200 });
+  state.listenDelayMs = 700;
+  await assert.rejects(
+    runners.use(UDID_A, (runner) => runner.screen()),
+    (error) => {
+      assert.equal(error.code, "DEVICE_SIMULATOR_DRIVER_NOT_READY");
+      assert.equal(error.detail, "starting");
+      return true;
+    },
+  );
+  await sleep(1000);
+  const screen = await runners.use(UDID_A, (runner) => runner.screen());
+  assert.equal(screen.scale, 3);
+  assert.equal(state.launches.length, 1);
+});
+
 test("two simulators starting at once get their own ports and are driven as themselves", async (t) => {
   const { runners, state } = await fakeMac(t);
   state.listenDelayMs = 200;

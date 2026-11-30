@@ -10,13 +10,14 @@
  * A lifecycle budget covers the simctl calls it is made of, each with its own
  * limit (client/ios/simulator-ops.js OP_TIMEOUTS), a list read before and after
  * (30 s each); tests/unit/ios-budgets.test.js pins that. The screen's requests
- * may start the simulator's WebDriverAgent runner first: a start that takes
- * longer goes on and serves the next request.
+ * may start the simulator's WebDriverAgent runner first: one that is not up within
+ * client/ios/wda-runner.js START_WAIT_MS answers DEVICE_SIMULATOR_DRIVER_NOT_READY
+ * "starting", and its start goes on and serves a later request.
  */
 const RUNNER_MS = 90_000;
 export const IOS_REQUEST_BUDGET_MS = Object.freeze({
   create: 90_000,
-  boot: 180_000,
+  boot: 360_000,
   shutdown: 120_000,
   erase: 270_000,
   delete: 180_000,
