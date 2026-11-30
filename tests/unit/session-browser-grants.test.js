@@ -140,3 +140,15 @@ test("browserEligible matches the device rule", () => {
   assert.equal(browserEligible(running({ pipeline: {} })), false);
   assert.equal(browserEligible(running({ status: "stopped" })), false);
 });
+
+test("inherit recorded at launch wins over startedBy and survives set", async (t) => {
+  const { save, store, grants } = fixture(t);
+  const shop = store.create({ name: "Shop", projectIds: ["p1"] });
+  const own = store.create({ name: "Own" });
+  const session = save(running());
+  grants.record(session, { browserIds: [], projectBinding: binding, inherit: false });
+  assert.deepEqual(await grants.effective(session), []);
+  grants.set(session, { browserIds: [own.id] });
+  assert.deepEqual(await grants.effective(session), [own.id]);
+  assert.equal((await grants.effective(session)).includes(shop.id), false);
+});

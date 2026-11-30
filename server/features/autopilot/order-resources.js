@@ -293,6 +293,8 @@ export class OrderResources {
         false,
         {
           id: r.sessionId,
+          // Never inherits project browsers; it needs an explicit session grant.
+          autopilot: true,
           validateAccount: (chosen) => {
             if (chosen.id !== expected.id || chosen.tool !== expected.tool)
               throw orderError("selectionRequired");
