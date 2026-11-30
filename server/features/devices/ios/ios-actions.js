@@ -73,7 +73,8 @@ const GONE_BEFORE = new Set([
   "DEVICE_BRIDGE_UNPAIRED",
   "DEVICE_BRIDGE_OUTDATED",
 ]);
-const untyped = (error) =>
+/** Whether a refusal of a typing request says that nothing of it was typed. */
+export const untyped = (error) =>
   NOTHING_SENT.has(error?.code) ||
   (error?.code === "DEVICE_UNAVAILABLE" && GONE_BEFORE.has(error.reason));
 

@@ -1,6 +1,9 @@
 import { readFrames } from "../../device-bridges/protocol/mjpeg.js";
 import { IOS_OWNER_KEYS, iosOwnerInput } from "../device-owner-input.js";
+import { refusal } from "../device-registry.js";
 import { typedText, typingRoute } from "../device-typing.js";
+import { IOS_TYPING, iosTypingMax, untyped } from "./ios-actions.js";
+import { textParts } from "./ios-input.js";
 import { collect } from "./ios-stream.js";
 
 /*
@@ -21,17 +24,30 @@ import { collect } from "./ios-stream.js";
  *   its socket has drained (`viewer.drained()`) and at most every `MIN_GAP_MS` (30
  *   frames a second). A view that falls behind therefore skips frames and shows
  *   the newest one as soon as it catches up; nothing queues up behind it.
+ * - A frame whose aspect differs from the size known (the simulator was rotated)
+ *   has `ios.ui.screen` read again, once per new aspect, so the picture is not
+ *   stretched and the owner's taps land where they are meant.
  * - While no frame came yet (WebDriverAgent is fetched or started on the Mac, or
  *   could not stream), the views are shown screenshots: simctl's, as JPEG, at the
- *   pace of device-live-view.js. `driver` tells the views which: "video" once
- *   frames come, "preparing" while the Mac answers
- *   DEVICE_SIMULATOR_DRIVER_NOT_READY (tried again after `driverRetryMs`),
- *   "failed" after any other end (tried again after `videoRetryMs`), null before
- *   the first answer and once the simulator no longer runs.
+ *   pace of device-live-view.js. So are they when the frames stop for
+ *   IOS_STALL_MS (WebDriverAgent sends about 24 a second even of a still screen):
+ *   the video counts as lost. `driver` tells the views which: "video" once frames
+ *   come; "preparing" while the Mac fetches WebDriverAgent (it answers
+ *   DEVICE_SIMULATOR_DRIVER_NOT_READY with "absent" or "downloading" before the
+ *   channel opened), tried again after `driverRetryMs`; "in-use" when another
+ *   WebDriverAgent runs on the simulator (DEVICE_SIMULATOR_DRIVER_IN_USE);
+ *   "failed" after any other end. Those two are tried again after `videoRetryMs`,
+ *   doubling with every further failure up to MAX_RETRY_MS, and from
+ *   `videoRetryMs` again once frames came. `driver` is null before the first
+ *   answer and once the simulator no longer runs.
  *
  * The owner's input becomes the bridge's typed UI operations on the device's queue
  * (device-owner-input.js iosOwnerInput, device-takeover.js), never a live finger.
  */
+/** How long the video may send no frame before it counts as lost. */
+export const IOS_STALL_MS = 3000;
+/** The longest wait before a video that keeps failing is tried again. */
+export const MAX_RETRY_MS = 2 * 60 * 1000;
 /** The least time between two frames to one view: 30 frames a second at most. */
 export const MIN_GAP_MS = Math.ceil(1000 / 30);
 // How soon a view whose socket was not drained is looked at again.
@@ -52,14 +68,21 @@ export function jpegSize(image) {
   return null;
 }
 
-// Whether `error` says that WebDriverAgent is not ready on the Mac yet (its state
-// in `detail`: "absent", "downloading", "starting"), rather than that it failed.
+// Whether `error` says that the Mac is still fetching WebDriverAgent (its state in
+// `detail`: "absent" or "downloading"), rather than that it failed or is starting.
 function preparing(error) {
   const notReady =
     error?.code === "DEVICE_SIMULATOR_DRIVER_NOT_READY" ||
     error?.reason === "DEVICE_SIMULATOR_DRIVER_NOT_READY";
-  return notReady && error?.detail !== "failed";
+  return notReady && ["absent", "downloading"].includes(error?.detail);
 }
+const inUse = (error) =>
+  error?.code === "DEVICE_SIMULATOR_DRIVER_IN_USE" ||
+  error?.reason === "DEVICE_SIMULATOR_DRIVER_IN_USE";
+const stalled = () => Object.assign(Error("no frame"), { code: "VIDEO_STALLED" });
+// Whether `width` x `height` has another aspect than `size`, beyond rounding.
+const turned = (width, height, size) =>
+  Math.abs(width / height - size.width / size.height) > 0.02 * (width / height);
 
 /** A picture frame: four bytes of header length, the JSON header, the image. */
 function frameOf(header, image) {
@@ -90,6 +113,8 @@ export class IosVideo {
     this.frame = null;
     this.retryAt = -Infinity;
     this.retryTimer = null;
+    // The wait before the next try after a failure, which doubles (0: none yet).
+    this.backoff = 0;
     this.flushTimer = null;
   }
   /** Whether `entry` is shown video rather than pictures. */
@@ -108,13 +133,22 @@ export class IosVideo {
     else if (!wanted && this.current) this.#close();
   }
   async #open() {
-    const attempt = { stop: new AbortController(), readable: null };
+    const attempt = {
+      stop: new AbortController(),
+      readable: null,
+      transport: null,
+      watchdog: null,
+      // The aspect of the frames whose size was last read, and whether it is read.
+      aspect: null,
+      measuring: false,
+    };
     this.current = attempt;
     const { live, stream } = this;
     try {
       const transport = live.devices.iosTransport(stream.id);
       if (!transport)
         throw Object.assign(Error("not running"), { code: "DEVICE_NOT_RUNNING" });
+      attempt.transport = transport;
       const signal = attempt.stop.signal;
       const screen = await transport.ios("ui.screen", {}, { signal });
       if (this.current !== attempt) return;
@@ -128,13 +162,49 @@ export class IosVideo {
       readable.on("error", lost);
       readable.on("close", () => lost(null));
       readable.pipe(reader);
+      this.#watch(attempt);
     } catch (error) {
       this.#lost(attempt, error);
+    }
+  }
+  // The video counts as lost when no frame comes for IOS_STALL_MS.
+  #watch(attempt) {
+    const { timers } = this.live;
+    timers.clearTimeout(attempt.watchdog);
+    attempt.watchdog = timers.setTimeout(
+      () => this.#lost(attempt, stalled()),
+      this.live.iosStallMs ?? IOS_STALL_MS,
+    );
+    attempt.watchdog?.unref?.();
+  }
+  // The frames' aspect changed: the screen's size is read again, once per aspect.
+  async #measure(attempt, jpeg) {
+    const size = jpegSize(jpeg);
+    if (!size || attempt.measuring || !turned(size.width, size.height, this.size)) return;
+    const aspect = `${size.width}x${size.height}`;
+    if (attempt.aspect === aspect) return;
+    attempt.aspect = aspect;
+    attempt.measuring = true;
+    try {
+      const screen = await attempt.transport.ios(
+        "ui.screen",
+        {},
+        { signal: attempt.stop.signal },
+      );
+      if (this.current !== attempt) return;
+      this.size = { width: screen.width, height: screen.height };
+      if (this.streaming) this.stream.sized(this.size);
+    } catch {
+      // The video's own end tells, or the next frame of another aspect asks again.
+    } finally {
+      attempt.measuring = false;
     }
   }
   #frame(attempt, jpeg) {
     const { stream } = this;
     if (this.current !== attempt || stream.stopped) return;
+    this.#watch(attempt);
+    this.#measure(attempt, jpeg);
     this.frame = frameOf(
       { seq: ++stream.seq, ...this.size, mimeType: "image/jpeg" },
       jpeg,
@@ -143,6 +213,7 @@ export class IosVideo {
       // The first frame: the views are shown video from here on, pictures stop.
       this.streaming = true;
       this.driver = "video";
+      this.backoff = 0;
       stream.sized(this.size);
       stream.set();
       stream.videoChanged();
@@ -187,6 +258,7 @@ export class IosVideo {
     const attempt = this.current;
     this.current = null;
     if (attempt) {
+      this.live.timers.clearTimeout(attempt.watchdog);
       attempt.stop.abort();
       attempt.readable?.destroy();
     }
@@ -208,9 +280,17 @@ export class IosVideo {
   #lost(attempt, error) {
     if (this.current !== attempt) return;
     const { live, stream } = this;
+    // Only a driver still being fetched before the channel opened is asked soon.
+    const fetching = !attempt.readable && preparing(error);
     this.#end();
-    this.driver = preparing(error) ? "preparing" : "failed";
-    const wait = this.driver === "preparing" ? live.driverRetryMs : live.videoRetryMs;
+    this.driver = fetching ? "preparing" : inUse(error) ? "in-use" : "failed";
+    let wait = live.driverRetryMs;
+    if (!fetching) {
+      this.backoff = this.backoff
+        ? Math.min(2 * this.backoff, MAX_RETRY_MS)
+        : live.videoRetryMs;
+      wait = this.backoff;
+    }
     this.retryAt = live.now() + wait;
     live.timers.clearTimeout(this.retryTimer);
     this.retryTimer = live.timers.setTimeout(() => {
@@ -227,6 +307,7 @@ export class IosVideo {
     this.live.timers.clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.retryAt = -Infinity;
+    this.backoff = 0;
     this.driver = null;
     this.#end();
   }
@@ -260,15 +341,40 @@ export const iosScreen = Object.freeze({
   },
   video: (stream) => new IosVideo(stream),
   input: (command, screen) => iosOwnerInput(command, screen),
-  /** The owner's `text`, typed as it is into the field focused on the simulator. */
+  /**
+   * The owner's `text`, typed as it is into the field focused on the simulator, as
+   * the tools type it (ios-actions.js): in parts of IOS_TYPING.part, each its own
+   * request, refused whole when it could not be typed in time, and
+   * DEVICE_TEXT_UNCERTAIN when a part fails after the first was typed (nothing is
+   * typed twice).
+   */
   async type(stream, text, { caller, start, max }) {
     typingRoute(text, max);
-    const typed = typedText(text);
+    const value = typedText(text);
+    const most = iosTypingMax();
+    if (value.length > most)
+      throw refusal("DEVICE_TEXT_TOO_LONG", 400, {
+        platform: "ios",
+        maxCharacters: most,
+      });
+    let typed = 0;
     await stream.live.devices.call(
       stream.id,
-      ({ ios }) => ios("ui.type", { text: typed }),
+      async ({ ios }) => {
+        for (const part of textParts(value, IOS_TYPING.part)) {
+          try {
+            await ios("ui.type", { text: part });
+          } catch (error) {
+            if (!typed && untyped(error)) throw error;
+            throw refusal("DEVICE_TEXT_UNCERTAIN", 409, {
+              detail: `The first ${typed} of ${value.length} characters were typed.`,
+            });
+          }
+          typed += part.length;
+        }
+      },
       { caller, start },
     );
-    return { typed: typed.length, via: "keys" };
+    return { typed, via: "keys" };
   },
 });
