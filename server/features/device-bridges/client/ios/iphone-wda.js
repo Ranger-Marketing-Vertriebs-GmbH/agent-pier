@@ -79,6 +79,7 @@ export function iphoneWda({
   usbmux = makeUsbmux({ env }),
   ports = WDA_PORTS,
   startMs,
+  forgetUninstallMs,
   budgets = IPHONE_REQUEST_BUDGET_MS,
   spawn,
   signal,
@@ -107,6 +108,7 @@ export function iphoneWda({
     manifest,
     ports,
     ...(startMs && { startMs }),
+    ...(forgetUninstallMs && { forgetUninstallMs }),
     ...(spawn && { spawn }),
     log,
   });
