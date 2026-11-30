@@ -8,6 +8,7 @@ import { WebSocket } from "ws";
 import { main } from "../../server/features/device-bridges/client/main.js";
 import { startAndroid } from "../../server/features/device-bridges/client/android.js";
 import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
+import { startIphones } from "../../server/features/device-bridges/client/ios/iphones.js";
 import {
   bridgeHome,
   readConfig,
@@ -36,7 +37,8 @@ import { until } from "./live-hub-subscriber.js";
  *   simulators in the fake's own set. Without it the bridge serves no simulators
  *   (AGENTPIER_DEVICE_BRIDGE_IOS=off), so it never reaches this Mac's own. `ios`
  *   adds options of startIos (client/ios/ios.js): `pollMs`, `manifest`, `fetch`,
- *   `arch`, `wdaPorts`.
+ *   `arch`, `wdaPorts`. The Mac serves the fake's iPhones too (client/ios/iphones.js,
+ *   fake-devicectl.mjs), on any system.
  */
 const freePort = () =>
   new Promise((resolve) => {
@@ -106,6 +108,8 @@ export async function fakeBridge(
     ...(xcode && {
       hostOs: "darwin",
       startIos: (options) => startIos({ ...options, platform: "darwin", ...ios }),
+      startIphones: (options) =>
+        startIphones({ ...options, platform: "darwin", pollMs: ios.pollMs ?? 500 }),
     }),
   });
   const phone = (serial, fields) =>
