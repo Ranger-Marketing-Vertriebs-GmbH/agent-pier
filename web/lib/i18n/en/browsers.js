@@ -121,6 +121,7 @@ export const browsersCopy = {
     stopBody:
       "A session uses the browser or someone controls it. Stopping closes its tabs now; the next call starts it again.",
     keyboard: "Keyboard input for the browser",
+    follow: "Follow the session",
     privacy:
       "Only you see this view. AgentPier stores no pictures, and takeovers are not recorded.",
     reasons: {
