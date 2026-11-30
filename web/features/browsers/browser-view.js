@@ -48,6 +48,29 @@ export async function runLocked(locks, key, request, changed = () => {}) {
   }
 }
 
+/**
+ * The live view's words for a session browser, in place of an agent's (the view is
+ * AgentBrowserView.jsx, the stream /api/browsers/<id>/stream speaks its protocol).
+ * The agent's texts left are neutral or never shown for a session browser: its view
+ * is the owner's own (never view-only) and its stream's reasons are `missing`,
+ * `service` and `request` (no `noSlot` or `noProfile`).
+ */
+export const sessionLiveTexts = () => ({
+  liveTakeOver: copy.takeOver,
+  liveHandBack: copy.handBack,
+  liveTakeOverHint: copy.live.takeOverHint,
+  liveControlMine: copy.live.controlMine,
+  liveControlWarning: copy.live.controlWarning,
+  liveStopBody: copy.live.stopBody,
+  liveKeyboard: copy.live.keyboard,
+  liveFollow: copy.live.follow,
+  livePreview: copy.live.picture,
+  liveReason: copy.live.reasons,
+  liveErrors: { NAVIGATION_BLOCKED: copy.live.navigationBlocked },
+  liveHolder: (holder) =>
+    holder?.name ? copy.live.holder(holder.name) : copy.live.holderUnnamed,
+});
+
 /** The host's problem in words, by its code only (Ruling 7), or "". */
 export function hostProblem(host) {
   if (!host || host.available) return "";

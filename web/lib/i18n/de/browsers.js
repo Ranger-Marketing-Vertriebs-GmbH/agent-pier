@@ -124,6 +124,7 @@ export const browsersCopy = {
     stopBody:
       "Eine Session verwendet den Browser oder jemand steuert ihn. Beenden schließt jetzt seine Tabs; der nächste Aufruf startet ihn wieder.",
     keyboard: "Tastatureingabe für den Browser",
+    follow: "Der Session folgen",
     privacy:
       "Nur du siehst diese Ansicht. AgentPier speichert keine Bilder, und Übernahmen werden nicht protokolliert.",
     reasons: {

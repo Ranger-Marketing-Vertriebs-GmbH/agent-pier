@@ -1,25 +1,9 @@
 import React, { useCallback } from "react";
 import AgentBrowserView from "../assistants/browser/AgentBrowserView.jsx";
 import { browsersCopy as copy } from "../../lib/i18n/messages/browsers.js";
+import { sessionLiveTexts } from "./browser-view.js";
 import BrowsersFrame from "./BrowsersFrame.jsx";
 import { browserLiveRoute, browserRoute } from "./routes.js";
-
-// The live view's words for a session browser, in place of an agent's (the view is
-// AgentBrowserView.jsx, the stream /api/browsers/<id>/stream speaks its protocol).
-const texts = () => ({
-  liveTakeOver: copy.takeOver,
-  liveHandBack: copy.handBack,
-  liveTakeOverHint: copy.live.takeOverHint,
-  liveControlMine: copy.live.controlMine,
-  liveControlWarning: copy.live.controlWarning,
-  liveStopBody: copy.live.stopBody,
-  liveKeyboard: copy.live.keyboard,
-  livePreview: copy.live.picture,
-  liveReason: copy.live.reasons,
-  liveErrors: { NAVIGATION_BLOCKED: copy.live.navigationBlocked },
-  liveHolder: (holder) =>
-    holder?.name ? copy.live.holder(holder.name) : copy.live.holderUnnamed,
-});
 
 /**
  * A session browser's live view (/browsers/<id>/live): the picture, its toolbar and
@@ -69,7 +53,7 @@ export default function BrowserLivePage({ frame, browsers, browserId, take, sess
             takeover={take}
             onControl={onControl}
             privacyNote={copy.live.privacy}
-            texts={texts()}
+            texts={sessionLiveTexts()}
           />
         </div>
       )}

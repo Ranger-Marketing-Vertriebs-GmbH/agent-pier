@@ -13,7 +13,9 @@ import {
   keptIds,
   refusalText,
   runLocked,
+  sessionLiveTexts,
 } from "../../web/features/browsers/browser-view.js";
+import { assistantBrowserCopy } from "../../web/lib/i18n/messages/assistant-browser.js";
 import { takeoverBrowserId } from "../../web/features/browsers/browser-takeover-href.js";
 
 const read = (address) => readRoute(new URL(address, "http://localhost"));
@@ -151,4 +153,51 @@ test("a request whose key is still running is refused, never silently skipped", 
     { code: "BROWSER_BUSY" },
   );
   assert.equal(locks.size, 0);
+});
+
+// Every text the live view can show for a session browser, as AgentBrowserView merges
+// them. Left out: what a session browser's stream never sends (its view is the
+// owner's own, never view-only; its reasons are missing, service and request) and the
+// agent page's entry texts, which the view does not show.
+function sessionLiveView() {
+  const texts = sessionLiveTexts();
+  const merged = {
+    ...assistantBrowserCopy,
+    ...texts,
+    liveErrors: { ...assistantBrowserCopy.liveErrors, ...texts.liveErrors },
+    liveReason: { ...assistantBrowserCopy.liveReason, ...texts.liveReason },
+  };
+  delete merged.liveViewOnly;
+  delete merged.liveReason.noSlot;
+  delete merged.liveReason.noProfile;
+  return Object.fromEntries(
+    Object.entries(merged).filter(
+      ([key]) =>
+        key.startsWith("live") && !key.startsWith("liveOpen") && key !== "liveTitle",
+    ),
+  );
+}
+const words = (value) =>
+  typeof value === "function"
+    ? [value("Shop")]
+    : value && typeof value === "object"
+      ? Object.values(value).flatMap(words)
+      : [String(value)];
+
+test("the session browser's live view never speaks of an agent", () => {
+  for (const [language, agent] of [
+    // "AgentPier" is the product, not an agent.
+    ["en", /\bagents?\b/i],
+    ["de", /\bagent(en)?\b/i],
+  ]) {
+    setLanguage(language);
+    const view = sessionLiveView();
+    for (const [key, value] of Object.entries(view))
+      for (const text of words(value))
+        assert.doesNotMatch(text, agent, `${language} ${key}`);
+  }
+  setLanguage("en");
+  assert.equal(sessionLiveTexts().liveFollow, "Follow the session");
+  setLanguage("de");
+  assert.equal(sessionLiveTexts().liveFollow, "Der Session folgen");
 });
