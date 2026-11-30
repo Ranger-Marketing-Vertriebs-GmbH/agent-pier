@@ -100,6 +100,16 @@
 .inbox-card {
   min-width: 0;
 }
+/* A wait in a session's terminal: the explanation, then the way there. */
+.inbox-terminal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.inbox-terminal p {
+  margin: 0;
+}
 .inbox-gate {
   display: flex;
   flex-direction: column;

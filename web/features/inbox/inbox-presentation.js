@@ -12,6 +12,7 @@ const icons = {
   team: "users",
   "memory-review": "book",
   unresolved: "history",
+  terminal: "terminal",
 };
 export const itemIcon = (item) => icons[item.type] || "inbox";
 
@@ -21,6 +22,8 @@ export const itemIcon = (item) => icons[item.type] || "inbox";
  * along, e.g. "Email to forward · 2 attachments".
  */
 export function kindLabel(item) {
+  // A wait in the CLI's own terminal: the approval or question it is.
+  if (item.type === "terminal") return copy.types[item.kind] || copy.types.approval;
   const mail = item.kind === "mail_send" ? item.mail : null;
   if (!mail) return copy.kinds[item.kind] || copy.types[item.type] || "";
   return [
@@ -32,13 +35,21 @@ export function kindLabel(item) {
     .join(" · ");
 }
 
-/** The row's first line: the item's own title, or what kind of decision it is. */
-export const itemTitle = (item) => item.title || kindLabel(item);
+/**
+ * The row's first line: the item's own title, or what kind of decision it is; a wait
+ * in a CLI's terminal says so ("Waiting in the terminal").
+ */
+export const itemTitle = (item) =>
+  item.type === "terminal" ? copy.types.terminal : item.title || kindLabel(item);
 
 /** Kind and source, e.g. "Shell command · Helper". */
 export function itemContext(item) {
   const kind = kindLabel(item);
-  const parts = [item.title && kind !== item.title ? kind : copy.types[item.type]];
+  const parts = [
+    item.type === "terminal" || (item.title && kind !== item.title)
+      ? kind
+      : copy.types[item.type],
+  ];
   if (item.source?.name) parts.push(item.source.name);
   if (item.source?.project) parts.push(item.source.project);
   if (item.task) parts.push(item.task);

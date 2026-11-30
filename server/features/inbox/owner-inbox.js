@@ -17,9 +17,9 @@ function reportOnce() {
 }
 
 /**
- * Everything waiting for the owner, merged from the native CLI requests, pipeline
- * gates, agent approvals and team proposals. The inbox only reads: answers go through
- * each source's own endpoint. Every change of the waiting set raises the revision and
+ * Everything waiting for the owner, merged from the native CLI requests, waits in a
+ * CLI's own terminal, pipeline gates, agent approvals and team proposals. The inbox
+ * only reads: answers go through each source's own endpoint. Every change of the waiting set raises the revision and
  * is announced to subscribers (the live `inbox` topic) as counts and revision.
  * Sources announce changes through changed(); a timer catches what they do not
  * announce (expiry, a request's delivery state) while anyone listens.
@@ -45,6 +45,11 @@ export class OwnerInbox {
     this.computedAt = 0;
     this.dirty = true;
     this.watchAssistants();
+    // A CLI's own activity report can start or end a wait in its terminal
+    // (inbox-sources.js terminal waits); the timer catches what only the screen shows.
+    this.unwatchActivity = services.chatEvents?.subscribeAll?.((event) => {
+      if (event?.type === "native-activity") this.changed(event.sessionId);
+    });
   }
   /** The agent service can be created and replaced at runtime; follow the current one. */
   watchAssistants() {
@@ -58,8 +63,13 @@ export class OwnerInbox {
         })
       : null;
   }
-  /** A source changed: recompute soon when someone listens, else on the next read. */
-  changed() {
+  /**
+   * A source changed: recompute soon when someone listens, else on the next read. A
+   * change of `sessionId` (a request, an activity report) also reads its activity
+   * again rather than from the reading cache.
+   */
+  changed(sessionId) {
+    if (sessionId) this.services.activity?.invalidate?.(sessionId);
     this.dirty = true;
     if (this.closed || !this.events.listenerCount("change") || this.debounce) return;
     this.debounce = setTimeout(() => {
@@ -161,6 +171,7 @@ export class OwnerInbox {
     clearInterval(this.timer);
     this.timer = null;
     this.unwatch?.();
+    this.unwatchActivity?.();
     this.events.emit("close");
     this.events.removeAllListeners();
   }

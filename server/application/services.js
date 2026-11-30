@@ -410,7 +410,7 @@ export async function createServices(config) {
     ...tasks.brokerCommands, // The mod's long-poll and the native channel's commands.
     onEvent: (event) => {
       events.current?.emit(event);
-      inbox?.changed();
+      inbox?.changed(event.sessionId);
       requestsChanged(services.live, event.sessionId);
     },
     // Read late: the live hub exists only once the server listens.

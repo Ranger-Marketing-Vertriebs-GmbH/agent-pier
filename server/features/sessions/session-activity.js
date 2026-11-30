@@ -254,6 +254,10 @@ export class SessionActivity {
     this.states.set(id, next);
     return next.since;
   }
+  /** A report or request changed: the next read looks again instead of reusing. */
+  invalidate(id) {
+    this.cache.delete(id);
+  }
   remove(id) {
     this.cache.delete(id);
     this.states.delete(id);

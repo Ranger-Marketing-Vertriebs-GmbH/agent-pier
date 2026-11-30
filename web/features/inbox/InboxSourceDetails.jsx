@@ -293,3 +293,25 @@ export function InboxUnresolvedDetail({ item }) {
     </section>
   );
 }
+
+/**
+ * A session waiting in its own terminal dialog (inbox-sources.js terminal waits), for
+ * example an approval handed off to the terminal. It has no answer here: Open shows
+ * the session's terminal, and the item leaves once the dialog is answered there.
+ */
+export function InboxTerminalDetail({ item, navigate }) {
+  return (
+    <section className="inbox-card inbox-terminal">
+      <p>{copy.terminal.text}</p>
+      <button
+        type="button"
+        className="button primary"
+        onClick={() =>
+          navigate({ view: "workspace", sessionId: item.source.id, mode: "terminal" })
+        }
+      >
+        {copy.terminal.open}
+      </button>
+    </section>
+  );
+}
