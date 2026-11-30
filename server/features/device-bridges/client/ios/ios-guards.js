@@ -44,7 +44,7 @@ export const WDA_BUNDLE = iosManifest.wda.bundleId;
 // lower case, then `.xctrunner` for the runner app.
 export const IPHONE_RUNNER_PREFIX = "dev.agentpier.wda.";
 export const BUNDLE_ID = new RegExp(
-  String.raw`^(?!${WDA_BUNDLE.replaceAll(".", "\\.")}$)(?!dev\.agentpier\.wda(?:\.|$))[A-Za-z0-9][A-Za-z0-9.-]{0,199}$`,
+  String.raw`^(?!${WDA_BUNDLE.replaceAll(".", "\\.")}$)(?!${IPHONE_RUNNER_PREFIX.slice(0, -1).replaceAll(".", "\\.")}(?:\.|$))[A-Za-z0-9][A-Za-z0-9.-]{0,199}$`,
   "i",
 );
 const RUNTIME_ID = /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[\w.-]{1,40}$/;

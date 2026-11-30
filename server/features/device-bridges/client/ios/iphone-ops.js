@@ -7,8 +7,9 @@ import { plainName } from "../adb-channels.js";
 import { extractZip } from "../zip-extract.js";
 import { appCrash, crashCandidates, crashText, readCrashFile } from "./crash-reports.js";
 import { signingFailure } from "./devicectl.js";
-import { BUNDLE_ID, openInContainer } from "./ios-guards.js";
-import { appConsole } from "./iphone-logs.js";
+import { BUNDLE_ID } from "./ios-guards.js";
+import { INSTALL_RESERVE_BYTES, iphoneFiles } from "./iphone-files.js";
+import { CONSOLE_APPS, appConsole, consoleKey } from "./iphone-logs.js";
 import { readPlist, runTool } from "./simctl.js";
 
 /*
@@ -36,16 +37,14 @@ import { readPlist, runTool } from "./simctl.js";
  * - `openurl`: the phone's UI driver opens any URL (`driver.openUrl`, Part 4 of the
  *   stage-3 plan; null until then); without it, Safari opens http(s)
  *   (`launch --payload-url`), and another scheme is DEVICE_IPHONE_DRIVER_NOT_READY.
- * - `push` and `pull`: `device copy to|from --domain-type appDataContainer`. The
- *   phone opens the containers of development-signed apps only: a refusal for an
- *   installed App Store app is DEVICE_APP_CONTAINER_UNAVAILABLE, for an app it does
- *   not have DEVICE_APP_NOT_INSTALLED (devicectl's errors do not tell them apart;
- *   `device info apps` does). A pulled file arrives in a run folder of its own and
- *   is opened with O_NOFOLLOW (a link is refused) before it is sent.
+ * - `push` and `pull`: an app's data container (iphone-files.js).
  * - `crashes`: `device info files --domain-type systemCrashLogs` lists the phone's
- *   reports (crash-reports.js `crashCandidates`); the app crashes (bug_type 309) of the last 7 days
+ *   reports (crash-reports.js `crashCandidates`); the app crashes (bug_type 309)
+ *   of the last 7 days
  *   are copied one at a time, newest first, until `count` match.
- * - `logs`: the console of the apps AgentPier launched (iphone-logs.js).
+ * - `logs`: the console of the apps AgentPier launched (iphone-logs.js); at most
+ *   CONSOLE_APPS `--console` devicectl processes live, a launch beyond ends the
+ *   oldest, and `forget(udid)` and `stopAll()` end them and drop their lines.
  *
  * Nothing here uninstalls an app.
  */
@@ -53,8 +52,6 @@ const MAX_APPS = 300;
 const KILL_MS = 1000;
 // devicectl's own limits, within the requests' budgets (protocol/ios-budgets.js).
 const INSTALL_TIMEOUT_S = 540;
-const COPY_TO_TIMEOUT_S = 150;
-const COPY_FROM_TIMEOUT_S = 120;
 // How long a launch waits for the app's new process.
 export const LAUNCH_PID_MS = 15_000;
 const PID_POLL_MS = 250;
@@ -63,8 +60,6 @@ const SAFARI = "com.apple.mobilesafari";
 // Reports copied from the phone for one `crashes` at most.
 const CRASH_COPIES = 40;
 const MAX_PLIST_BYTES = 1 << 20;
-// Room an install leaves on the disk, besides a few times the app's size.
-const INSTALL_RESERVE_BYTES = 1 << 30;
 const freeOnDisk = (dir) => {
   const stat = fs.statfsSync(dir);
   return stat.bavail * stat.bsize;
@@ -78,14 +73,24 @@ export function iphoneOps({
   run = runTool,
   env = process.env,
   spawn = nodeSpawn,
-  consoles = appConsole(),
+  consoles: givenConsoles = null,
   driver = null,
   tracker = null,
   now = Date.now,
   freeBytes = freeOnDisk,
   log = () => {},
 }) {
+  // The `--console` devicectl of each launched app (consoleKey), oldest first: at
+  // most CONSOLE_APPS, as many as the console keeps buffers for.
   const children = new Map();
+  const endConsole = (key) => {
+    const child = children.get(key);
+    if (!child) return;
+    children.delete(key);
+    child.kill("SIGTERM");
+    setTimeout(() => child.kill("SIGKILL"), KILL_MS).unref?.();
+  };
+  const consoles = givenConsoles ?? appConsole({ onEvict: endConsole });
   let installing = false;
   const json = (args, options) => devicectl.json(args, options);
   const folder = () => {
@@ -109,8 +114,11 @@ export function iphoneOps({
       "--bundle-id",
       bundleId,
     ]);
+    const wanted = bundleId.toLowerCase();
     const app = (Array.isArray(apps) ? apps : []).find(
-      (entry) => entry?.bundleIdentifier === bundleId,
+      (entry) =>
+        typeof entry?.bundleIdentifier === "string" &&
+        entry.bundleIdentifier.toLowerCase() === wanted,
     );
     return app && typeof app.url === "string" ? app : null;
   }
@@ -129,22 +137,6 @@ export function iphoneOps({
       })
       .map((entry) => entry.processIdentifier)
       .filter((pid) => Number.isSafeInteger(pid) && pid > 0);
-  }
-
-  // What a failed container copy means, from what the phone has.
-  async function containerFailure(error, udid, bundleId, { reading = false } = {}) {
-    lookAgain();
-    if (error?.code !== "DEVICE_IPHONE_FAILED") return error;
-    let app;
-    try {
-      app = await appOf(udid, bundleId);
-    } catch {
-      return error;
-    }
-    if (!app) return bridgeError("DEVICE_APP_NOT_INSTALLED");
-    if (app.builtByDeveloper !== true)
-      return bridgeError("DEVICE_APP_CONTAINER_UNAVAILABLE");
-    return reading ? bridgeError("DEVICE_FILE_NOT_FOUND") : error;
   }
 
   async function infoOf(app) {
@@ -180,6 +172,16 @@ export function iphoneOps({
         if (!channel.done) channel.close(error?.code ?? "DEVICE_IPHONE_FAILED");
       });
   }
+
+  const files = iphoneFiles({
+    json,
+    appOf,
+    lookAgain,
+    cache,
+    runDir,
+    folder,
+    freeBytes,
+  });
 
   return {
     children,
@@ -288,8 +290,8 @@ export function iphoneOps({
       const app = await appOf(udid, bundleId);
       if (!app) throw bridgeError("DEVICE_APP_NOT_INSTALLED");
       const before = new Set(await pidsOf(udid, app));
-      const key = `${udid} ${bundleId}`;
-      children.get(key)?.kill("SIGTERM");
+      const key = consoleKey(udid, bundleId);
+      endConsole(key);
       const command = devicectl.child([
         "device",
         "process",
@@ -307,6 +309,7 @@ export function iphoneOps({
         stdio: ["ignore", "pipe", "pipe"],
       });
       children.set(key, child);
+      while (children.size > CONSOLE_APPS) endConsole(children.keys().next().value);
       const sink = consoles.feed(udid, bundleId);
       child.stdout.on("data", (chunk) => sink.write(chunk));
       child.stderr.on("data", (chunk) => sink.write(chunk));
@@ -334,7 +337,11 @@ export function iphoneOps({
           lookAgain();
           throw ended.error;
         }
-        const pids = (await pidsOf(udid, app)).filter((pid) => !before.has(pid));
+        // A read that fails is tried again at the next tick.
+        const pids = await pidsOf(udid, app).then(
+          (all) => all.filter((pid) => !before.has(pid)),
+          () => [],
+        );
         if (pids.length) return { pid: Math.max(...pids) };
         if (ended) break;
         await Promise.race([
@@ -389,96 +396,7 @@ export function iphoneOps({
       return {};
     },
 
-    async push({ udid, bundleId, path: devicePath, blob }) {
-      if (!cache?.has(blob)) throw bridgeError("DEVICE_BRIDGE_BLOB_MISSING");
-      const source = cache.path(blob);
-      try {
-        await json(
-          [
-            "device",
-            "copy",
-            "to",
-            "-d",
-            udid,
-            "--domain-type",
-            "appDataContainer",
-            "--domain-identifier",
-            bundleId,
-            "--source",
-            source,
-            "--destination",
-            devicePath,
-          ],
-          { timeoutS: COPY_TO_TIMEOUT_S },
-        );
-      } catch (error) {
-        throw await containerFailure(error, udid, bundleId);
-      }
-      return { bytes: fs.statSync(source).size };
-    },
-
-    /** `pull { bundleId, path, maxBytes }`: the file's bytes on stream 0. */
-    pull(channel, { udid, bundleId, path: devicePath, maxBytes }) {
-      const out = channel.stream(0);
-      quiet(out);
-      (async () => {
-        const dir = folder();
-        let opened;
-        try {
-          try {
-            await json(
-              [
-                "device",
-                "copy",
-                "from",
-                "-d",
-                udid,
-                "--domain-type",
-                "appDataContainer",
-                "--domain-identifier",
-                bundleId,
-                "--source",
-                devicePath,
-                "--destination",
-                path.join(dir, "pulled"),
-              ],
-              { timeoutS: COPY_FROM_TIMEOUT_S },
-            );
-          } catch (error) {
-            throw await containerFailure(error, udid, bundleId, { reading: true });
-          }
-          opened = openInContainer(dir, "pulled");
-        } finally {
-          // An open file stays readable.
-          fs.rmSync(dir, { recursive: true, force: true });
-        }
-        if (opened.size > maxBytes) {
-          fs.closeSync(opened.fd);
-          throw bridgeError("DEVICE_FILE_TOO_LARGE");
-        }
-        return opened.fd;
-      })().then(
-        (fd) => {
-          if (channel.done) return fs.closeSync(fd);
-          const input = fs.createReadStream(null, { fd });
-          let bytes = 0;
-          input.on("data", (chunk) => {
-            bytes += chunk.length;
-            if (bytes > maxBytes) {
-              input.destroy();
-              channel.close("DEVICE_FILE_TOO_LARGE");
-            }
-          });
-          channel.closed.then(() => input.destroy());
-          input.pipe(out);
-          input.once("error", () => channel.close("DEVICE_IPHONE_FAILED"));
-          input.once("end", () => channel.exitWith({ code: 0 }).catch(() => {}));
-        },
-        (error) => {
-          if (!channel.done) channel.close(error?.code ?? "DEVICE_IPHONE_FAILED");
-        },
-      );
-    },
+    ...files,
 
     /** `crashes { bundleId?, count, maxBytes }`: one JSON line per report, newest first. */
     crashes(channel, { udid, bundleId, count, maxBytes }) {
@@ -540,22 +458,24 @@ export function iphoneOps({
     /** `logs { bundleId?, maxBytes }`: the console lines kept, their last maxBytes. */
     logs(channel, { udid, bundleId, maxBytes }) {
       answer(channel, async () => {
-        const text = Buffer.from(consoles.read(udid, bundleId));
-        if (text.length <= maxBytes) return text;
-        // Whole lines only.
-        const tail = text.subarray(text.length - maxBytes);
-        const start = tail.indexOf(0x0a);
-        return start < 0 ? Buffer.alloc(0) : tail.subarray(start + 1);
+        return consoles.read(udid, bundleId, maxBytes);
       });
     },
 
-    /** Ends the consoles of launched apps (the bridge stops). */
+    /**
+     * Forgets phone `udid` (the owner forgot it in AgentPier, `ios.forget`): ends the
+     * consoles of the apps launched on it and drops their lines.
+     */
+    forget(udid) {
+      for (const key of [...children.keys()])
+        if (key.startsWith(`${udid} `)) endConsole(key);
+      consoles.forget(udid);
+    },
+
+    /** Ends the consoles of launched apps and drops their lines (the bridge stops, or is unpaired). */
     stopAll() {
-      for (const child of children.values()) {
-        child.kill("SIGTERM");
-        setTimeout(() => child.kill("SIGKILL"), KILL_MS).unref();
-      }
-      children.clear();
+      for (const key of [...children.keys()]) endConsole(key);
+      consoles.clear();
     },
   };
 }

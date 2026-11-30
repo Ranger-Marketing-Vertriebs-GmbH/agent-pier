@@ -248,6 +248,12 @@ export async function startIphones({
       ]),
     ),
     open: (channel, message) => serving().open(channel, message),
+    /**
+     * Forgets iPhone `udid` on the bridge's side (`ios.forget`, the owner forgot
+     * it): ends the consoles of the apps AgentPier launched on it and drops their
+     * lines. Unpairing ends the bridge, which drops them all (`stop`).
+     */
+    forgetIphone: (udid) => ops?.forget(udid),
     /** The tracker's iPhone `udid`, or null. */
     iphone: (udid) => tracker?.get(udid) ?? null,
     async setTeam(id) {

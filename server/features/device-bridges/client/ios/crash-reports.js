@@ -174,7 +174,7 @@ export function crashCandidates(
     if (
       parts.length > 3 ||
       !parts.every((part) => CRASH_SEGMENT.test(part)) ||
-      parts[0].startsWith("ProxiedDevice-")
+      parts.some((part) => part.startsWith("ProxiedDevice-"))
     )
       continue;
     if (file.resources?.isDirectory !== false || file.resources?.isSymbolicLink !== false)
