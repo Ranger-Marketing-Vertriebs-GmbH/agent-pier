@@ -175,7 +175,7 @@ test("a simulator booted outside the bridge shows booted at the next poll", asyn
   assert.equal(clock.pending(), 0);
 });
 
-test("a refresh after an own operation sends at once, and at most twice a second", async () => {
+test("a refresh after an own operation sends at once, also a quick change back", async () => {
   const { clock, sent, simctl, tracked } = tracker({
     devices: { [IOS_RUNTIME]: [device({ udid: UDID_A, name: "Mine" })] },
   });
@@ -187,15 +187,14 @@ test("a refresh after an own operation sends at once, and at most twice a second
   assert.equal(list[0].state, "booted");
   await clock.settle();
   assert.deepEqual([sent.length, sent.at(-1).at], [2, 1000]);
-  // A second change right after waits for the rest of the half second.
+  // A second change right after goes at once too: AgentPier heard of the first
+  // (the boot's answer follows it), so the change back must reach it as well.
   simctl.devices[IOS_RUNTIME][0].state = "Shutdown";
   await tracked.refresh();
   await clock.settle();
-  assert.equal(sent.length, 2);
-  await clock.advance(500);
   assert.deepEqual(
     [sent.length, sent.at(-1).at, sent.at(-1).list[0].state],
-    [3, 1500, "shutdown"],
+    [3, 1000, "shutdown"],
   );
   tracked.stop();
 });
