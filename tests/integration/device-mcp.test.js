@@ -166,6 +166,17 @@ test(
       deviceTools.device_ui.description,
       /settled: false means it was still changing/,
     );
+    assert.match(deviceTools.device_ui.description, /long-clickable/);
+    // An iPhone's install names both of its refusals of a wrong build.
+    assert.match(
+      deviceTools.device_install.description,
+      /iPhone[^.]*DEVICE_APP_WRONG_PLATFORM[^.]*DEVICE_APP_NOT_SIGNED_FOR_DEVICE/,
+    );
+    // An iPhone's localhost is the phone itself.
+    assert.match(
+      deviceTools.device_open_url.description,
+      /iPhone[^.]*Mac's network address/,
+    );
     // Right after a boot an app may still take the focus back.
     assert.match(deviceTools.device_type.description, /check that a field is focused/);
     // The session writes the link its chat view shows as a button.

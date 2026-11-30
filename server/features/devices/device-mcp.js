@@ -92,7 +92,7 @@ export const deviceTools = {
   ),
   device_ui: tool(
     "ui",
-    `List the device's screen as numbered elements: type, text, description, bounds [left,top][right,bottom] and flags (clickable, scrollable, editable, checked, focused). Tap one by its number with device_tap. Take a new overview after the screen changed; old numbers may point elsewhere. wait: by default a changing screen gets up to half a second (short), right after device_open_url, device_app_launch or a start a second without change, up to 10 s (idle); ask for idle after a tap that loads something, none reads at once; settled: false means it was still changing. A locked iPhone answers DEVICE_LOCKED. ${untrusted}`,
+    `List the device's screen as numbered elements: type, text, description, bounds [left,top][right,bottom] and flags (clickable, long-clickable, scrollable, editable, checked, focused). Tap one by its number with device_tap. Take a new overview after the screen changed; old numbers may point elsewhere. wait: by default a changing screen gets up to half a second (short), right after device_open_url, device_app_launch or a start a second without change, up to 10 s (idle); ask for idle after a tap that loads something, none reads at once; settled: false means it was still changing. A locked iPhone answers DEVICE_LOCKED. ${untrusted}`,
   ),
   device_tap: tool(
     "tap",
@@ -116,7 +116,7 @@ export const deviceTools = {
   ),
   device_install: tool(
     "install",
-    "Install an app from this session's working folder on the device, replacing an installed version (up to 200 MB): an APK on Android; on iOS an .app folder, a .zip with one .app or an .ipa. A simulator takes builds for -sdk iphonesimulator (DEVICE_APP_WRONG_PLATFORM otherwise), refused while the owner turned apps off on that Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF). An iPhone takes builds for -sdk iphoneos signed for that iPhone with a development or ad hoc profile (DEVICE_APP_NOT_SIGNED_FOR_DEVICE otherwise; AgentPier signs nothing). Answers the app's bundleId on iOS.",
+    "Install an app from this session's working folder on the device, replacing an installed version (up to 200 MB): an APK on Android; on iOS an .app folder, a .zip with one .app or an .ipa. A simulator takes builds for -sdk iphonesimulator (DEVICE_APP_WRONG_PLATFORM otherwise), refused while the owner turned apps off on that Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF). An iPhone takes builds for -sdk iphoneos signed for that iPhone with a development or ad hoc profile (DEVICE_APP_WRONG_PLATFORM or DEVICE_APP_NOT_SIGNED_FOR_DEVICE otherwise; AgentPier signs nothing). Answers the app's bundleId on iOS.",
   ),
   device_push: tool(
     "push",
@@ -140,7 +140,7 @@ export const deviceTools = {
   ),
   device_open_url: tool(
     "open_url",
-    "Open a URL on the device: http and https in Chrome, an app's own scheme in that app. Inside an emulator, the host's localhost is 10.0.2.2; a phone reaches the network of the computer it is plugged into. If Chrome shows a welcome, sign-in or notification screen first, dismiss it (Use without an account, No thanks); the page opens afterwards. On an iOS Simulator http and https open in Safari, and the Mac's localhost is the simulator's; on an iPhone too, but an app's scheme needs its UI driver ready.",
+    "Open a URL on the device: http and https in Chrome, an app's own scheme in that app. Inside an emulator, the host's localhost is 10.0.2.2; a phone reaches the network of the computer it is plugged into. If Chrome shows a welcome, sign-in or notification screen first, dismiss it (Use without an account, No thanks); the page opens afterwards. On an iOS Simulator http and https open in Safari, and the Mac's localhost is the simulator's; on an iPhone too, where localhost is the phone itself (use the Mac's network address) and an app's scheme needs its UI driver ready.",
   ),
   device_logs: tool(
     "logs",
