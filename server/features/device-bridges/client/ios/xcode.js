@@ -88,11 +88,14 @@ export function parseXcodeVersion(output) {
 const isXcode = (dir) => /\.app\/Contents\/Developer\/?$/.test(dir ?? "");
 
 /**
- * `{ xcode: { version, build, developerDir } | null, runtimes, deviceTypes,
- * problem, env }`, or null off macOS. `env` is the environment every later Xcode
- * call runs with (DEVELOPER_DIR set when it was chosen here).
+ * The Xcode this Mac offers, before anything simulator- or iPhone-specific:
+ * `{ xcode: { version, build, developerDir } | null, problem: null |
+ * "XCODE_MISSING" | "XCODE_LICENSE" | "XCODE_FIRST_LAUNCH", env }`, or null off
+ * macOS. `env` is the environment every later Xcode call runs with
+ * (DEVELOPER_DIR set when it was chosen here). The iPhones' side (iphones.js)
+ * needs no more; the simulators' goes on in `xcodeStatus`.
  */
-export async function xcodeStatus({
+export async function xcodeBase({
   run = runTool,
   env = process.env,
   platform = process.platform,
@@ -100,45 +103,45 @@ export async function xcodeStatus({
 } = {}) {
   if (platform !== "darwin") return null;
   const tools = xcodeTools(env);
-  const none = (problem, more = {}) => ({
-    xcode: null,
-    runtimes: [],
-    deviceTypes: [],
-    problem,
-    env,
-    ...more,
-  });
   let developerDir = env.DEVELOPER_DIR || null;
   if (!developerDir) {
     const selected = await run(tools["xcode-select"], ["-p"], { env });
     developerDir = selected.code === 0 ? selected.stdout.trim() : null;
     if (!isXcode(developerDir)) developerDir = exists(XCODE_APP) ? XCODE_APP : null;
   }
-  if (!developerDir) return none("XCODE_MISSING");
+  if (!developerDir) return { xcode: null, problem: "XCODE_MISSING", env };
   const xcodeEnv = { ...env, DEVELOPER_DIR: developerDir };
   const ask = (args) =>
     run(tools.xcodebuild, args, { env: xcodeEnv, timeoutMs: CHECK_TIMEOUT_MS });
   const versionAnswer = await ask(["-version"]);
   const found = versionAnswer.code === 0 ? parseXcodeVersion(versionAnswer.stdout) : null;
-  if (!found) return none("XCODE_MISSING", { env: xcodeEnv });
+  if (!found) return { xcode: null, problem: "XCODE_MISSING", env: xcodeEnv };
   const xcode = { ...found, developerDir };
-  const report = (problem, lists = { runtimes: [], deviceTypes: [] }) => ({
-    xcode,
-    ...lists,
-    problem,
-    env: xcodeEnv,
-  });
+  const report = (problem) => ({ xcode, problem, env: xcodeEnv });
   if ((await ask(["-license", "check"])).code !== 0) return report("XCODE_LICENSE");
   if ((await ask(["-checkFirstLaunchStatus"])).code !== 0)
     return report("XCODE_FIRST_LAUNCH");
+  return report(null);
+}
+
+/**
+ * `{ xcode: { version, build, developerDir } | null, runtimes, deviceTypes,
+ * problem, env }`, or null off macOS (`xcodeBase`, then the runtimes).
+ */
+export async function xcodeStatus(options = {}) {
+  const base = await xcodeBase(options);
+  if (!base) return null;
+  const none = { runtimes: [], deviceTypes: [] };
+  if (base.problem) return { ...base, ...none };
+  const { run = runTool, env = process.env } = options;
   let lists;
   try {
-    const simulators = makeSimctl({ run, env: xcodeEnv, set: simulatorSet(env) });
+    const simulators = makeSimctl({ run, env: base.env, set: simulatorSet(env) });
     lists = runtimesOf(
       await simulators.json(["list", "-j", "runtimes"], { timeoutMs: CHECK_TIMEOUT_MS }),
     );
   } catch {
-    return report("SIMCTL_FAILED");
+    return { ...base, ...none, problem: "SIMCTL_FAILED" };
   }
-  return report(lists.runtimes.length ? null : "NO_RUNTIME", lists);
+  return { ...base, ...lists, problem: lists.runtimes.length ? null : "NO_RUNTIME" };
 }

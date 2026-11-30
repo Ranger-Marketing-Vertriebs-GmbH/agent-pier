@@ -1,7 +1,8 @@
 // A stand-in for the Mac's simulator tools (tests/helpers/fake-xcode.js puts
 // launchers for it in a folder of their own): `xcrun simctl …`, `xcrun xcodebuild …`,
-// `xcode-select -p` and `plutil`, as far as the device bridge's iOS side calls
-// them. FAKE_XCODE_TOOL says which one a launcher is. Nothing here touches a real
+// `xcrun devicectl …` (fake-devicectl.mjs), `xcode-select -p`, `plutil` and
+// `defaults read com.apple.dt.Xcode <key>`, as far as the device bridge's iOS side
+// calls them. FAKE_XCODE_TOOL says which one a launcher is. Nothing here touches a real
 // simulator or the owner's device set.
 //
 // State lives in $AGENTPIER_FAKE_XCRUN_STATE:
@@ -15,8 +16,11 @@
 //                   CFBundleDisplayName, CFBundleExecutable, ApplicationType,
 //                   running: pid | null } }
 //   logs-<udid>.txt what `log show` prints
+//   xcode-defaults.json  Xcode's defaults, `{ <key>: value }` (`defaults read`
+//                   prints a key's value as JSON, which the fake plutil passes)
 //   behaviour.json  { fail: { <subcommand>: { code, stderr } }, delayMs: { <subcommand>: ms } }
-//   calls.jsonl     every call: { tool, argv, developerDir }
+//   calls.jsonl     every call: { tool, argv, developerDir, childEnv } (`childEnv`:
+//                   the names of DEVICECTL_CHILD_* variables it got)
 //
 // simctl refuses to run without `--set <dir>`, so a caller that would reach the
 // owner's default set fails its test. It implements `list -j [devices|runtimes]`,
@@ -34,6 +38,7 @@ import { randomUUID, createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { devicectl } from "./fake-devicectl.mjs";
 import { xcodebuild } from "./fake-xcodebuild.mjs";
 
 const WDA_BUNDLE = "com.facebook.WebDriverAgentRunner.xctrunner";
@@ -60,7 +65,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const argv = process.argv.slice(2);
 fs.appendFileSync(
   file("calls.jsonl"),
-  `${JSON.stringify({ tool, argv, developerDir: process.env.DEVELOPER_DIR ?? null })}\n`,
+  `${JSON.stringify({
+    tool,
+    argv,
+    developerDir: process.env.DEVELOPER_DIR ?? null,
+    childEnv: Object.keys(process.env).filter((name) =>
+      name.startsWith("DEVICECTL_CHILD_"),
+    ),
+  })}\n`,
 );
 
 // The PNG the fake screen shows: the signature, then the device's udid
@@ -409,9 +421,21 @@ async function main() {
     return out(`${xcode.selected}\n`);
   }
   if (tool === "xcodebuild") return xcodebuild(argv, { read, out, fail });
+  if (tool === "defaults") {
+    if (argv[0] !== "read" || argv[1] !== "com.apple.dt.Xcode" || !argv[2])
+      return fail(64, "fake defaults: read com.apple.dt.Xcode <key> only");
+    const value = read("xcode-defaults.json", {})[argv[2]];
+    if (value === undefined)
+      return fail(
+        1,
+        `The domain/default pair of (com.apple.dt.Xcode, ${argv[2]}) does not exist`,
+      );
+    return out(JSON.stringify(value));
+  }
   // xcrun
   if (argv[0] === "simctl") return simctl(argv.slice(1));
   if (argv[0] === "xcodebuild") return xcodebuild(argv.slice(1), { read, out, fail });
+  if (argv[0] === "devicectl") return devicectl(argv.slice(1), { read, write, fail });
   return fail(64, `fake xcrun: unsupported ${argv[0]}`);
 }
 

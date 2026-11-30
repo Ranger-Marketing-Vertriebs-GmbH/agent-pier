@@ -20,12 +20,22 @@ import { launcher, zip } from "./fake-android-sdk.js";
  *   in the set as found simulators (the owner's own).
  * - `device(udid)`, `devices()`, `setState(udid, state)`, `addApp(udid, app)`,
  *   `apps(udid)`, `behave(value)` and `calls()` read and change the fake's state.
+ * - `iphones: [{ udid, name?, os?, transport?, paired?, developerMode?, ddi?,
+ *   locked? }]` are the real iPhones `xcrun devicectl` lists (fake-devicectl.mjs);
+ *   `iphone(entry)` adds or changes one, `unplug(udid)` takes its cable out and
+ *   `iphones()` reads them.
+ * - `teams: [{ id, name, free? }]` are the Apple teams of Xcode's accounts
+ *   (`defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier`, teams.js);
+ *   `setTeams(list)` changes them (null: no account).
  */
 const fixtures = fileURLToPath(new URL("../fixtures/", import.meta.url));
 export const IOS_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-5";
 export const IPHONE_17 = "com.apple.CoreSimulator.SimDeviceType.iPhone-17";
 export const XCODE = { version: "26.6", build: "17F113" };
 export const DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer";
+// The scrubbed iPhone of the captured devicectl answers (tests/fixtures/ios/).
+export const IPHONE_UDID = "00008110-0000000000000001";
+export const TEAM = { id: "ABCDE12345", name: "Test Person" };
 
 /** The PNG the fake screen of `udid` shows (fake-xcrun.mjs). */
 export const fakePng = (udid) =>
@@ -49,6 +59,8 @@ export function fakeXcode(
     xcode = { ...XCODE, license: true, firstLaunch: true, selected: DEVELOPER_DIR },
     runtimes = probedRuntimes(),
     simulators = [],
+    iphones = [],
+    teams = null,
   } = {},
 ) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fake-xcode-")));
@@ -58,7 +70,7 @@ export function fakeXcode(
   const set = path.join(dir, "set");
   const diagnostics = path.join(dir, "DiagnosticReports");
   for (const folder of [bin, state, set, diagnostics]) fs.mkdirSync(folder);
-  for (const name of ["xcrun", "xcodebuild", "xcode-select", "plutil"])
+  for (const name of ["xcrun", "xcodebuild", "xcode-select", "plutil", "defaults"])
     fs.writeFileSync(
       path.join(bin, name),
       launcher("fake-xcrun.mjs", state, {
@@ -174,7 +186,41 @@ export function fakeXcode(
         .filter((call) => call.tool === "xcrun" && call.argv[0] === "simctl")
         .map((call) => call.argv.slice(3)),
   };
+  Object.assign(fake, {
+    iphones: () => read("iphones.json", []),
+    /** Adds iPhone `entry.udid`, or changes the fields `entry` names. */
+    iphone(entry) {
+      const list = fake.iphones();
+      const found = list.find((phone) => phone.udid === entry.udid);
+      if (found) Object.assign(found, entry);
+      else list.push({ name: "Test iPhone", os: "27.2.1", transport: "wired", ...entry });
+      write("iphones.json", list);
+    },
+    unplug: (udid) => fake.iphone({ udid, transport: null }),
+    setTeams(list) {
+      const value = read("xcode-defaults.json", {});
+      if (list)
+        value.IDEProvisioningTeamByIdentifier = {
+          "0A1B2C3D-0000-4000-8000-000000000001": list.map((team) => ({
+            isFreeProvisioningTeam: team.free ? 1 : 0,
+            teamID: team.id,
+            teamName: team.name,
+            teamType: "Individual",
+          })),
+        };
+      else delete value.IDEProvisioningTeamByIdentifier;
+      write("xcode-defaults.json", value);
+    },
+    /** The devicectl calls so far, without the global flags. */
+    devicectlCalls: () =>
+      fake
+        .calls()
+        .filter((call) => call.tool === "xcrun" && call.argv[0] === "devicectl")
+        .map((call) => call.argv.slice(1, call.argv.indexOf("--quiet"))),
+  });
   for (const entry of simulators) fake.simulator(entry);
+  for (const entry of iphones) fake.iphone(entry);
+  if (teams) fake.setTeams(teams);
   return fake;
 }
 
