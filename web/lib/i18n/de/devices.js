@@ -143,6 +143,9 @@ export const devicesCopy = {
     // Ein echtes Telefon eines gekoppelten Computers (einer Gerätebrücke).
     phoneOn: (computer) => `Telefon an ${computer}`,
     phoneOnUnknown: "Telefon an einem Computer, der nicht mehr gekoppelt ist",
+    // Ein echtes iPhone eines gekoppelten Macs (die Gerätequelle `iphone`).
+    iphoneOn: (computer) => `iPhone an ${computer}`,
+    iphoneOnUnknown: "iPhone an einem Mac, der nicht mehr gekoppelt ist",
     phoneStates: { online: "Verbunden", offline: "Nicht verbunden" },
     phoneUseOnly:
       "Agenten und Sessions dürfen dieses Telefon benutzen; es wird hier nie zurückgesetzt oder gelöscht.",
@@ -159,6 +162,11 @@ export const devicesCopy = {
   removePhoneDialog: {
     title: (name) => `Telefon „${name}“ entfernen?`,
     body: "Das Telefon ist hier kein Gerät mehr: Agenten und Sessions verlieren es, und seine Freigaben werden gelöscht. Auf dem Telefon selbst ändert sich nichts. Es bleibt unter seinem Computer, wo du es wieder hinzufügen kannst.",
+    confirm: "Jetzt entfernen",
+  },
+  removeIphoneDialog: {
+    title: (name) => `iPhone „${name}“ entfernen?`,
+    body: "Das iPhone ist hier kein Gerät mehr: Agenten und Sessions verlieren es, und seine Freigaben werden gelöscht. Ist es verbunden, entfernt sein Mac AgentPiers eigenen UI-Treiber (WebDriverAgent) davon; sonst ändert sich auf dem iPhone nichts, deine Apps, Dateien und Einstellungen bleiben. Es bleibt unter seinem Mac, wo du es wieder hinzufügen kannst.",
     confirm: "Jetzt entfernen",
   },
   removeSimulatorDialog: {
@@ -230,7 +238,7 @@ export const devicesCopy = {
   // Die Computer, die ihre Telefone anbieten (Gerätebrücken, Geräte › Computer).
   bridges: {
     group: "Computer",
-    hint: "Ein Computer mit angeschlossenen Android-Telefonen (USB oder kabelloses Debugging) führt AgentPiers Gerätebrücke aus und bietet seine Telefone hier an, ein Mac mit Xcode auch seine iOS-Simulatoren. Du wählst, welche Telefone und Simulatoren Geräte für Agenten und Sessions werden. macOS und Linux; adb lädt die Brücke selbst herunter, sobald du Googles Bedingungen akzeptierst.",
+    hint: "Ein Computer mit angeschlossenen Android-Telefonen (USB oder kabelloses Debugging) führt AgentPiers Gerätebrücke aus und bietet seine Telefone hier an, ein Mac mit Xcode auch seine iOS-Simulatoren und die daran angeschlossenen iPhones. Du wählst, welche Telefone, Simulatoren und iPhones Geräte für Agenten und Sessions werden. macOS und Linux; adb lädt die Brücke selbst herunter, sobald du Googles Bedingungen akzeptierst.",
     pair: "+ Computer koppeln",
     nothingToAdd:
       "Gerade lässt sich kein Telefon hinzufügen. Schließe eines mit eingeschaltetem USB-Debugging an und bestätige seine Abfrage, oder kopple zuerst einen Computer.",
@@ -288,6 +296,8 @@ export const devicesCopy = {
         `Diese Telefone werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}.`,
       simulators: (names) =>
         `Diese Simulatoren werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}.`,
+      iphones: (names) =>
+        `Diese iPhones werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}. AgentPiers UI-Treiber wird von den verbundenen iPhones entfernt; sonst ändert sich darauf nichts.`,
       created: (names) =>
         `Die Simulatoren, die AgentPier auf diesem Mac angelegt hat, bleiben mit allem darauf erhalten: ${names}. Lösche sie in Xcode, wenn du sie nicht mehr brauchst; nach erneutem Koppeln gehören sie wieder AgentPier, sobald du sie hinzufügst.`,
       confirm: "Entkoppeln",
@@ -306,11 +316,73 @@ export const devicesCopy = {
       WDA_SIGNING_FAILED:
         "Xcode konnte WebDriverAgent nicht mit deinem Team signieren. Prüfe das Apple-Development-Zertifikat unter Xcode › Einstellungen › Accounts › Zertifikate verwalten und ob dein Team das iPhone registrieren kann, dann versuche es erneut.",
       WDA_KEYCHAIN_LOCKED:
-        "codesign konnte deinen Signierschlüssel nicht verwenden. Die Brücke muss laufen, während du am Desktop des Macs angemeldet bist, und codesign muss den Schlüssel nutzen dürfen: Führe security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db einmal im Terminal auf diesem Mac aus (es fragt nach deinem Anmeldepasswort), dann versuche es erneut.",
+        "Das Signieren braucht den Anmeldeschlüsselbund des Macs. Starte die Brücke von deinem angemeldeten Desktop aus (über ihren Autostart), nicht per SSH, und erlaube codesign, deinen Signierschlüssel zu nutzen: Führe diesen Befehl einmal im Terminal auf diesem Mac aus (er fragt nach deinem Anmeldepasswort), dann versuche es erneut.",
+      WDA_FAILED:
+        "WebDriverAgent ließ sich nicht für die iPhones bauen. Das Protokoll der Brücke auf diesem Mac nennt die Ursache; versuche es erneut, sobald sie behoben ist.",
+      keychainCommand: "Der Befehl für das Terminal auf dem Mac",
       XCODE_NO_ACCOUNT:
         "Xcode hat kein Konto zum Signieren gefunden. Melde dich unter Xcode › Einstellungen › Accounts bei deinem bezahlten Apple-Entwicklerteam an, dann versuche es erneut.",
       retry: "Erneut versuchen",
       retryNamed: (name) => `WebDriverAgent für iPhones auf ${name} erneut bauen`,
+    },
+    // Die echten iPhones eines Macs (`ios-device`-Fähigkeit und `iphones`).
+    iphones: {
+      ready: (team) => `iPhones: bereit (Team ${team})`,
+      building: "iPhones: Der UI-Treiber wird gebaut …",
+      driverFailed: "iPhones: Der UI-Treiber ließ sich nicht bauen",
+      unavailable: "iPhones: nicht bereit",
+      offline: "iPhones: Der Mac ist offline",
+      problems: {
+        XCODE_MISSING:
+          "Installiere Xcode aus dem App Store, um iPhones zu nutzen. Die Command Line Tools reichen nicht.",
+        XCODE_LICENSE: "Öffne Xcode einmal und akzeptiere seine Lizenz.",
+        XCODE_FIRST_LAUNCH:
+          "Öffne Xcode einmal, damit es die Installation seiner Komponenten abschließen kann.",
+        DEVICECTL_FAILED:
+          "Die Geräte-Tools von Xcode antworten nicht. Starte die Brücke neu.",
+        XCODE_NO_ACCOUNT:
+          "Melde dich in Xcode mit deinem Apple-Entwicklerkonto an (Xcode › Einstellungen › Accounts).",
+        TEAM_NOT_SET: "Wähle dein Apple-Entwicklerteam.",
+        TEAM_FREE:
+          "Mit einer kostenlosen Apple-ID lässt sich der UI-Treiber nicht signieren. Melde dich in Xcode mit einem bezahlten Apple-Entwicklerkonto an und wähle sein Team.",
+        TEAM_UNKNOWN: (id) =>
+          `Xcode auf diesem Computer führt das Team ${id} nicht mehr. Melde dich unter Xcode › Einstellungen › Accounts dafür an, oder wähle ein anderes Team.`,
+      },
+      team: "Apple-Team",
+      teamHint:
+        "Signiert AgentPiers UI-Treiber (WebDriverAgent) für die iPhones an diesem Mac. Angeboten werden nur die bezahlten Teams, die Xcode hier führt.",
+      teamNone: "Keins",
+      teamOption: (name, id) => `${name} (${id})`,
+      teamUnlisted: (id) => `${id} (von Xcode nicht geführt)`,
+      label: (name) => `iPhones an ${name}`,
+      empty:
+        "Kein iPhone gefunden. Schließe eines per Kabel an diesen Mac an und entsperre es.",
+      nothingToAdd:
+        "Gerade lässt sich kein iPhone hinzufügen. Schließe eines per Kabel an einen gekoppelten Mac an, vertraue dem Mac darauf, schalte den Entwicklermodus ein und wähle im Eintrag des Macs dein Apple-Team.",
+      add: "iPhone hinzufügen …",
+      addNamed: (name) => `${name} hinzufügen …`,
+      added: (name) => `Hinzugefügt als ${name}`,
+      ios: (version) => `iOS ${version}`,
+      transports: { usb: "USB", network: "Netzwerk" },
+      states: {
+        ready: "Bereit",
+        unpaired: "Nicht vertraut",
+        "developer-mode-off": "Entwicklermodus aus",
+        preparing: "Wird vorbereitet",
+        "os-too-old": "iOS zu alt",
+        disconnected: "Nicht verbunden",
+      },
+      steps: {
+        unpaired: "Entsperre das iPhone und tippe darauf auf „Vertrauen“.",
+        "developer-mode-off":
+          "Schalte auf dem iPhone Einstellungen › Datenschutz & Sicherheit › Entwicklermodus ein und starte es dann neu.",
+        preparing: "Das iPhone wird für die Entwicklung vorbereitet …",
+        "os-too-old": "Braucht iOS 17 oder neuer.",
+        disconnected:
+          "Nicht verbunden. Schließe es per Kabel an diesen Mac an und entsperre es.",
+      },
+      needsSigning:
+        "Dieser Mac kann noch nicht für iPhones signieren. Seine iPhone-Zeile oben sagt, was zu tun ist.",
     },
     // Die iOS-Simulatoren eines Macs (die Fähigkeit `ios-simulator` seines Hellos).
     ios: {
@@ -441,6 +513,16 @@ export const devicesCopy = {
     hint: "1 bis 40 Zeichen. Gib das Telefon danach unter seinem Zugriff an Agenten oder in den Android-Geräten einer Session.",
     useOnly:
       "Ein Telefon wird von AgentPier nie zurückgesetzt oder gelöscht: Agenten und Sessions dürfen es nur benutzen.",
+    submit: "Agenten und Sessions anbieten",
+  },
+  addIphoneDialog: {
+    title: (name) => `iPhone „${name}“ hinzufügen?`,
+    warning:
+      "Agenten und Sessions, denen du dieses iPhone gibst, können jede App darauf öffnen und bedienen, die Dateien von Apps lesen und schreiben, die du für die Entwicklung gebaut hast, und Apps installieren, die dafür signiert sind. AgentPier löscht dieses iPhone nie und entfernt keine deiner Apps. Lass es entsperrt, solange Agenten arbeiten: Ein gesperrtes iPhone kannst nur du entsperren.",
+    name: "Name",
+    hint: "1 bis 40 Zeichen. Gib das iPhone danach unter seinem Zugriff an Agenten und einer Session in deren Geräten.",
+    useOnly:
+      "Ein iPhone ist nur zur Nutzung da: Agenten und Sessions dürfen es benutzen, und es wird von AgentPier nie zurückgesetzt oder gelöscht.",
     submit: "Agenten und Sessions anbieten",
   },
   addSimulatorDialog: {
@@ -889,6 +971,11 @@ export const devicesCopy = {
         "Geht an das Feld, das auf dem Simulator den Fokus hat, und wird so getippt, wie es ist, mit Umlauten und Emoji.",
     },
     iphone: {
+      macOffline: "Der Mac dieses iPhones ist nicht verbunden.",
+      unavailable: "Das iPhone lässt sich gerade nicht nutzen.",
+      takeoverOffline: "Übernahme beendet: Das iPhone oder sein Mac ist weg.",
+      textHint:
+        "Geht an das Feld, das auf dem iPhone den Fokus hat, und wird so getippt, wie es ist, mit Umlauten und Emoji.",
       driverStarting:
         "Der Mac baut oder startet WebDriverAgent, das den Bildschirm des iPhones überträgt und deine Eingaben ausführt. Sein Bildschirm erscheint, sobald es läuft; der erste Start kann einige Minuten dauern.",
       driverLocked:
@@ -967,5 +1054,7 @@ export const devicesCopy = {
     addSimulator: "Simulator hinzufügen",
     newSimulator: "Neuer Simulator",
     simulatorApps: "Simulator-Apps",
+    addIphone: "iPhone hinzufügen",
+    appleTeam: "Apple-Team",
   },
 };

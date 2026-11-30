@@ -41,13 +41,14 @@ export function DeviceKeys({ input, keys = null, simulator = false }) {
 /**
  * The field that types on the device: Enter (or Send) sends its text to the field
  * focused there and empties it. Any text is typed (AGENTPIER-510): plain ASCII as
- * keys, everything else through the device's clipboard; on an iOS Simulator
- * (`simulator`) as it is, by WebDriverAgent. What the server refuses (a
+ * keys, everything else through the device's clipboard; on an iOS Simulator or an
+ * iPhone (`ios`: "simulator" or "iphone") as it is, by WebDriverAgent. What the
+ * server refuses (a
  * control character, a missing component) shows beside the screen like every
  * refused input. The text is bounded here (`typedText`), not by the input's
  * `maxLength`, which would cut a pasted emoji in half.
  */
-export function DeviceText({ input, simulator = false }) {
+export function DeviceText({ input, ios = null }) {
   const { viewer: text } = copy;
   const [value, setValue] = useState("");
   const submit = (event) => {
@@ -76,7 +77,11 @@ export function DeviceText({ input, simulator = false }) {
         </button>
       </div>
       <p id="device-view-text-hint" className="field-description">
-        {simulator ? text.simulator.textHint : text.textHint}
+        {ios === "iphone"
+          ? text.iphone.textHint
+          : ios
+            ? text.simulator.textHint
+            : text.textHint}
       </p>
     </form>
   );

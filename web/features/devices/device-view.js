@@ -308,7 +308,8 @@ function creatorText(creator) {
 /**
  * Where a phone `device` is and whether it is there: `{ place, tone, presenceText,
  * reason }`, the computer named from `bridges` (the topic `devices.bridges`) or the
- * device's own `place.name`; `reason` says why it is not there.
+ * device's own `place.name` ("iPhone on <Mac>" for an iPhone, `platform: "ios"`);
+ * `reason` says why it is not there.
  */
 export function phonePlace(device, bridges = []) {
   const { list: text } = copy;
@@ -317,16 +318,24 @@ export function phonePlace(device, bridges = []) {
   const name = bridge?.name ?? device?.place?.name ?? "";
   const online = device?.presence?.online === true;
   const reason = online ? "" : (device?.presence?.reason ?? "DEVICE_BRIDGE_OFFLINE");
+  const iphone = device?.platform === "ios";
   return {
-    place: name ? text.phoneOn(name) : text.phoneOnUnknown,
+    place: iphone
+      ? name
+        ? text.iphoneOn(name)
+        : text.iphoneOnUnknown
+      : name
+        ? text.phoneOn(name)
+        : text.phoneOnUnknown,
     tone: online ? "ok" : "idle",
     presenceText: online ? text.phoneStates.online : text.phoneStates.offline,
     reason: reason ? codeText(reason) : "",
   };
 }
 
-// A real phone of a paired computer: it is there or not, is never started, stopped,
-// reset or deleted here, and is removed (forgotten) instead.
+// A real phone of a paired computer (an Android phone, or an iPhone of a Mac): it is
+// there or not, is never started, stopped, reset or deleted here, and is removed
+// (forgotten) instead.
 function phoneRowView(device, { bridges, time }) {
   const { list: text } = copy;
   const shown = phonePlace(device, bridges);
@@ -444,8 +453,8 @@ function simulatorRowView(device, { bridges, time }) {
  * failed device whose process still lives (`device.live`, a stop that did not end
  * it) offers the stop again instead of a start, which could not work.
  * `availability` is the view's, `installation` the installation status (or null).
- * A phone (`kind: "phone"`) shows where it is and whether it is there (`bridges`:
- * the paired computers) and offers only `remove`. A simulator (`kind: "simulator"`)
+ * A phone (`kind: "phone"`, an iPhone too) shows where it is and whether it is
+ * there or why not (`bridges`: the paired computers) and offers only `remove`. A simulator (`kind: "simulator"`)
  * names its Mac and whether AgentPier created it; one it created is erased and
  * deleted, one it found is removed (forgotten) instead.
  */

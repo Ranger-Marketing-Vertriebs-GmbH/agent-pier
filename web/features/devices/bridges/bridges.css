@@ -91,3 +91,19 @@
 .bridge-ios-apps .device-row-hint {
   margin: 0;
 }
+/* A Mac's iPhones: the Apple team select and the keychain command, in the row's
+   gutter like its simulator lines. */
+.bridge-iphone-team {
+  padding: 0 0 var(--space-1);
+}
+.bridge-iphone-command {
+  padding: var(--space-1) 14px;
+  min-width: 0;
+}
+.bridge-iphone-command .code-block {
+  margin: 0;
+}
+.bridge-iphone-command .code-block > .code-block-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

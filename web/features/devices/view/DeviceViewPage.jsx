@@ -92,6 +92,9 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
   const simulator = listed?.kind === "simulator" || state?.platform === "ios";
   // A phone of a paired computer: it runs while it is there, and is never started.
   const phone = !simulator && (listed?.kind === "phone" || !!state?.presence);
+  // An iPhone of a paired Mac: iOS like a simulator, a phone that is never started;
+  // its screen shows only through WebDriverAgent, so its note says why it does not.
+  const iphone = simulator && listed?.kind === "phone";
   const presence = state?.presence ?? listed?.presence ?? null;
   const away = (phone || simulator) && presence?.online === false;
   // A takeover that ended because the phone's computer went away says so.
@@ -143,22 +146,29 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
   const linkText = text.links[stream.error] ?? text.links[stream.link] ?? "";
   const refusal = stream.error && !text.links[stream.error] ? codeText(stream.error) : "";
   const users = !mine ? userNames(listed?.recentUsers) : "";
-  const own = simulator ? text.simulator : text;
+  const own = iphone
+    ? { ...text.simulator, ...text.iphone }
+    : simulator
+      ? text.simulator
+      : text;
   const words =
     status === "failed"
       ? codeText(state?.failure?.code, state?.failure)
       : status === "live"
         ? text.noPicture
         : away
-          ? simulator
-            ? text.simulator.offline
-            : text.phoneOffline
+          ? iphone
+            ? presence?.reason === "DEVICE_BRIDGE_OFFLINE"
+              ? text.iphone.macOffline
+              : text.iphone.unavailable
+            : simulator
+              ? text.simulator.offline
+              : text.phoneOffline
           : ["stopped", "starting", "stopping"].includes(status)
             ? own[status]
             : (text[status] ?? text.statuses[status]);
   // What shows a simulator's screen while WebDriverAgent does not stream it; an
   // iPhone has no screenshots, so its note says why its screen does not show.
-  const iphone = simulator && listed?.kind === "phone";
   const driverNote =
     simulator && status === "live"
       ? (iphone
@@ -295,6 +305,7 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
               {["stopped", "failed"].includes(status) &&
                 !listed?.live &&
                 !phone &&
+                !iphone &&
                 !away && (
                   <button
                     type="button"
@@ -318,7 +329,12 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
           )}
           {mine && <DeviceKeys input={send} keys={state?.keys} simulator={simulator} />}
         </div>
-        {mine && <DeviceText input={send} simulator={simulator} />}
+        {mine && (
+          <DeviceText
+            input={send}
+            ios={iphone ? "iphone" : simulator ? "simulator" : null}
+          />
+        )}
         {mine && (
           <p className="field-description">
             {stream.video ? text.gesturesLive : text.gestures}

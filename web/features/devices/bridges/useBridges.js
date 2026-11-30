@@ -14,8 +14,10 @@ const worded = (error) =>
  * request each and resolve once the topic shows their result; they reject with the
  * refusal in words. `pending` holds the keys of the running ones (`update:<id>`,
  * `rename:<id>`, `unpair:<id>`, `add:<id>:<identity>` for a phone and
- * `add:<id>:<udid>` for a simulator, `prepare:<id>` for WebDriverAgent's download, `apps:<id>` for the simulator
- * apps switch). `pair` is not locked: each
+ * `add:<id>:<udid>` for a simulator or an iPhone, `prepare:<id>` for
+ * WebDriverAgent's download, `apps:<id>` for the simulator apps switch,
+ * `team:<id>` for the Apple team, `prepare-iphone:<id>` for the iPhones' UI
+ * driver). `pair` is not locked: each
  * opening of the pairing dialog wants a code of its own; its answer gets `deadline`,
  * the local time the code runs out (receipt plus the server's `expiresInMs`).
  */
@@ -94,6 +96,19 @@ export default function useBridges() {
     prepareIos: (id) =>
       run(`prepare:${id}`, () =>
         api(`${bridge(id)}/ios/prepare`, "POST", { retry: true }),
+      ),
+    addIphone: (id, udid, name) =>
+      run(`add:${id}:${udid}`, () =>
+        api(`${bridge(id)}/iphones`, "POST", { udid, ...(name ? { name } : {}) }),
+      ),
+    // The Apple team that signs for that Mac's iPhones (null: none); the topic
+    // follows from its capability.
+    setIosTeam: (id, team) =>
+      run(`team:${id}`, () => api(`${bridge(id)}/ios-team`, "PUT", { team })),
+    // The iPhones' UI driver failed to build on that Mac: build it again.
+    prepareIphones: (id) =>
+      run(`prepare-iphone:${id}`, () =>
+        api(`${bridge(id)}/ios/prepare`, "POST", { target: "iphone", retry: true }),
       ),
     // Simulator apps on or off on that Mac; the topic follows from its capability.
     setSimulatorApps: (id, allowed) =>
