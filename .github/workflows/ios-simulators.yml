@@ -1,17 +1,19 @@
 name: iOS Simulators
 # The native contract of a device bridge's iOS Simulators: the real Xcode and the
 # pinned WebDriverAgent runner (downloaded from GitHub) on a hosted macOS runner.
-# Pull requests that touch the bridge's iOS side run it; so do the nightly and
-# release runs through full.yml, and a run on demand. Not a required check, like
-# android-devices.yml, and never a gate of the full suite's result: a hosted image
-# without a usable iOS runtime fails here, not the release.
+# Pull requests that touch the bridge's iOS side run it, and so do its own nightly
+# schedule and a run on demand. Not a required check, like android-devices.yml, and
+# never called from full.yml: release.yml's installer and package need `full`, and a
+# hosted image without a usable iOS runtime must not hold up a release.
 #
 # The test is opt-in (AGENTPIER_IOS_CONTRACT=1) and skips itself anywhere but on
-# macOS with a usable Xcode; this job only runs on a macOS runner. It works in a
+# macOS with a usable Xcode; here AGENTPIER_IOS_CONTRACT_REQUIRED=1 turns an Xcode
+# problem (licence, first launch, no runtime) into a failure. It works in a
 # simulator set of its own and deletes its simulator afterwards.
 on:
   workflow_dispatch:
-  workflow_call:
+  schedule:
+    - cron: "41 2 * * *"
   pull_request:
     paths:
       - ".github/workflows/ios-simulators.yml"
@@ -52,4 +54,5 @@ jobs:
       - name: iOS Simulator contract
         env:
           AGENTPIER_IOS_CONTRACT: "1"
+          AGENTPIER_IOS_CONTRACT_REQUIRED: "1"
         run: node --test tests/integration/ios-simulator-contract.test.js

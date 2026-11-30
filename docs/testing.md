@@ -250,6 +250,28 @@ the contract on a Linux x64 runner for pull requests that touch
 demand; there `AGENTPIER_ANDROID_CONTRACT_REQUIRED=1` turns a missing prerequisite into
 a failure, and the installed SDK is cached by its pins.
 
+A second native contract checks a device bridge's iOS Simulators against the real Xcode
+and the pinned WebDriverAgent runner (downloaded from GitHub): it boots a simulator,
+fetches and starts the runner and checks that it listens on loopback only, reads the
+screen's overview, taps, types "Grüße 👋", takes screenshots through simctl
+and WebDriverAgent, reads MJPEG frames, and prints what it measured as diagnostics. It
+works in a simulator set of its own (a temp folder named by
+`AGENTPIER_DEVICE_BRIDGE_SIM_SET`), creates its one simulator there and deletes it and
+the folder afterwards, even when it fails; the default set, the one Simulator.app and
+Xcode show, is never listed, booted or touched. It takes about a minute on an Apple
+silicon Mac and is reported as skipped without its variable, on another system, or
+when Xcode is not usable (no licence, first launch not done, no iOS runtime):
+
+```sh
+AGENTPIER_IOS_CONTRACT=1 node --test tests/integration/ios-simulator-contract.test.js
+```
+
+`.github/workflows/ios-simulators.yml` runs it on a hosted macOS runner for pull
+requests that touch the bridge's iOS side, on its own nightly schedule and on demand;
+there `AGENTPIER_IOS_CONTRACT_REQUIRED=1` turns an Xcode that is not usable into a
+failure. It is not a required check and is not called from `full.yml`, so it never
+holds up a release.
+
 What these tests do not cover: by hand the contract ran on macOS (Apple silicon) only;
 its Linux run is the workflow's. The agents' tool runs through the pinned runtimes in
 two contracts, `tests/integration/assistant-device-tool-contract.test.js` (OpenClaw;
