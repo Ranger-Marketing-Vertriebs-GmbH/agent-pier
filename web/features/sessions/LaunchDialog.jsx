@@ -8,6 +8,9 @@ import LaunchAgentChoices from "../session-talk/LaunchAgentChoices.jsx";
 import { sessionTalkCopy } from "../../lib/i18n/messages/session-talk.js";
 import LaunchDeviceChoices from "../devices/LaunchDeviceChoices.jsx";
 import { useAssignableDevices } from "../devices/useSessionDevices.js";
+import LaunchBrowserChoices from "../browsers/LaunchBrowserChoices.jsx";
+import useBrowsers from "../browsers/useBrowsers.js";
+import { browsersCopy } from "../../lib/i18n/messages/browsers.js";
 import {
   grantsAnything,
   launchSummary,
@@ -141,6 +144,8 @@ export default function LaunchDialog({
     // Android devices the session may use (coding CLIs only, while this host offers
     // devices); a task-profile launch takes none.
     [deviceDraft, setDeviceDraft] = useState(noAccess),
+    // Browsers the session may use besides its project's (coding CLIs only).
+    [browserIds, setBrowserIds] = useState([]),
     [refused, setRefused] = useState(null),
     // The account's open sign-in session that refused the start (SESSION_LOGIN_OPEN).
     [signIn, setSignIn] = useState(null),
@@ -155,6 +160,9 @@ export default function LaunchDialog({
   const assignable = useAssignableDevices();
   const deviceChoice = Boolean(assignable) && isCodingCli(selectedTool) && !profileId;
   const deviceAccess = deviceChoice && grantsAnything(deviceDraft) ? deviceDraft : null;
+  const browserChoice = isCodingCli(selectedTool) && !profileId;
+  const ownBrowsers = useBrowsers(browserChoice).view?.browsers ?? null;
+  const chosenBrowsers = browserChoice && ownBrowsers ? browserIds : [];
   const modeDescription =
     launchMode === "profile"
       ? copy.profileModeDescription(
@@ -211,6 +219,9 @@ export default function LaunchDialog({
                 ...(secretIds.length ? { secretIds } : {}),
                 ...(agentIds.length ? { agentAccessIds: agentIds } : {}),
                 ...(deviceAccess ? { deviceAccess } : {}),
+                ...(chosenBrowsers.length
+                  ? { browserAccess: { browserIds: chosenBrowsers } }
+                  : {}),
                 agentpierTools: coding ? agentpierTools : false,
                 ...(access.nonoProfile ? { nonoProfile: access.nonoProfile } : {}),
               };
@@ -516,6 +527,9 @@ export default function LaunchDialog({
                         ? [sessionTalkCopy.launch.summary(agentIds.length)]
                         : []),
                       ...(deviceAccess ? [launchSummary(deviceAccess)] : []),
+                      ...(chosenBrowsers.length
+                        ? [browsersCopy.session.launchSummary(chosenBrowsers.length)]
+                        : []),
                     ].join(" · ")}
                   </small>
                 </span>
@@ -559,6 +573,14 @@ export default function LaunchDialog({
                     devices={assignable}
                     draft={deviceDraft}
                     change={setDeviceDraft}
+                    tools={agentpierTools}
+                  />
+                )}
+                {browserChoice && ownBrowsers && (
+                  <LaunchBrowserChoices
+                    browsers={ownBrowsers}
+                    selected={browserIds}
+                    change={setBrowserIds}
                     tools={agentpierTools}
                   />
                 )}

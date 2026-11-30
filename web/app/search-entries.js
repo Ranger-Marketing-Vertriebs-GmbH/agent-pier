@@ -37,6 +37,12 @@ import {
   deviceViewEntries,
   devicesPath,
 } from "../features/devices/device-search-entries.js";
+import {
+  browserActionEntries,
+  browserEntries,
+  browserPageEntries,
+  browsersPath,
+} from "../features/browsers/browser-search-entries.js";
 import { connectionSections, connectionsRoute } from "../features/connections/routes.js";
 import { projectsRoute } from "../features/projects/routes.js";
 import { termsOf } from "./search-index.js";
@@ -168,6 +174,7 @@ export function pageEntries() {
     area("files", menuWork, { route: { view: "files" } }),
     area("artifacts", menuWork, { route: { view: "artifacts" } }),
     ...devicePageEntries(pageEntry, bilingual, menuWork),
+    ...browserPageEntries(pageEntry, menuWork),
     // "Agenten" stays findable with agents off: it leads to "Agenten aktivieren".
     area(
       "agents",
@@ -482,6 +489,7 @@ export function actionEntries() {
       ),
     ),
     ...deviceActionEntries(action, join(...devicesPath(bilingual))),
+    ...browserActionEntries(action, join(...browsersPath(bilingual))),
     ...projectActionEntries(action, bilingual(text.projects), bilingual),
     ...areaActionEntries(action),
     action(
@@ -533,7 +541,7 @@ export function withTerms(entry) {
  * `runtimes` is the runtime list: each runtime's surfaces that show are indexed.
  * `devicesAvailable` says that this host offers Android devices: each agent's
  * devices group is indexed then. `devices` is the device list: each device's live
- * view is indexed.
+ * view is indexed. `browsers` is the browser list: each browser and its live view.
  */
 export function buildSearchIndex({
   agents = [],
@@ -545,10 +553,16 @@ export function buildSearchIndex({
   runtimes = [],
   devicesAvailable = false,
   devices = [],
+  browsers = [],
 }) {
   return [
     ...pageEntries(),
     ...deviceViewEntries(devices, join(...devicesPath(bilingual)), {
+      bilingual,
+      join,
+      same,
+    }),
+    ...browserEntries(browsers, join(...browsersPath(bilingual)), {
       bilingual,
       join,
       same,

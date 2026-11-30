@@ -8,6 +8,8 @@ import { workspaceEntries } from "../features/quick-open/workspace-entries.js";
 import useQuickOpenSources from "../features/quick-open/useQuickOpenSources.js";
 import { useAssignableDevices } from "../features/devices/useSessionDevices.js";
 import useRuntimes from "../features/assistants/useRuntimes.js";
+import useLiveTopic from "../lib/live/useLiveTopic.js";
+import { validBrowsers } from "../features/browsers/browser-view.js";
 import { paletteGroups, resultCount } from "../features/quick-open/palette-groups.jsx";
 
 /**
@@ -40,6 +42,9 @@ export default function SearchDialog({
   // devices.
   const devices = useAssignableDevices();
   const devicesAvailable = Boolean(devices);
+  // Each browser and its live view, from the owner's browser list.
+  const browserList = useLiveTopic("browsers").data;
+  const browsers = validBrowsers(browserList) ? browserList.browsers : null;
   const offeredKey = offered.join();
   const index = useMemo(
     () => [
@@ -53,6 +58,7 @@ export default function SearchDialog({
         runtimes,
         devicesAvailable,
         devices: devices ?? [],
+        browsers: browsers ?? [],
       }),
       ...workspaceEntries(
         {
@@ -78,6 +84,7 @@ export default function SearchDialog({
       agentsEnabled,
       devicesAvailable,
       devices,
+      browsers,
       sessionOpen,
       runOpen,
       offeredKey,

@@ -139,6 +139,7 @@ test("the menu lists Arbeiten and Einrichten, marks the area and closes like bef
     "Dateien",
     "Artifacts",
     "Geräte",
+    "Browser",
   ]);
   await expect(setup.getByRole("button")).toHaveText([
     /^Agenten/,
@@ -352,7 +353,7 @@ test.describe("English", () => {
       page.locator(".sessions-group").getByRole("button", { name: "New session" }),
     ).toBeVisible();
     await openMenu(page);
-    await expect(group(page, "Work").getByRole("button")).toHaveCount(7);
+    await expect(group(page, "Work").getByRole("button")).toHaveCount(8);
     await expect(group(page, "Set up").getByRole("button")).toHaveText([
       /^Agents/,
       /^CLIs and extensions/,

@@ -18,6 +18,7 @@ import {
   menuHintSources,
   startRunSources,
 } from "./menu-hint-sources.js";
+import { browsersHint } from "../features/browsers/browser-view.js";
 
 // The useLiveTopic results the menu-hint sources are made of; none is followed while
 // `active` is false.
@@ -97,11 +98,17 @@ export function useHintsOf(sources, state, ready) {
 
 /**
  * The menu's hints: its sources are pushed while it is open, never polled. The menu
- * alone follows the Android devices (`devices`), by themselves: the start page shows
- * nothing of them, and the other hints do not wait for them.
+ * alone follows the Android devices (`devices`) and the browsers (`browsers`: the
+ * sessions' takeover requests, else the running ones), by themselves: the start page
+ * shows nothing of them, and the other hints do not wait for them.
  */
 export default function useMenuHints(open, state, ready) {
   const hints = useHintsOf(useMenuHintSources(open), state, ready);
   const devices = useLiveTopic(open ? "devices" : null);
-  return { ...hints, devices: devicesHint(devices.data) };
+  const browsers = useLiveTopic(open ? "browsers" : null);
+  return {
+    ...hints,
+    devices: devicesHint(devices.data),
+    browsers: browsersHint(browsers.data),
+  };
 }

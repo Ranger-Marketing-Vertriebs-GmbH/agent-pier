@@ -792,3 +792,44 @@ test("Pair a computer, Add phone, the simulator and the iPhone actions wait for 
     assert.equal(takePageAction(kind, 2000), true);
   }
 });
+
+test("a running coding session offers its Browsers on every host", () => {
+  const sessions = [
+    ...sources.workspace.sessions,
+    { id: "s3", name: "Old work", tool: "claude", cwd: "/x", status: "stopped" },
+    { id: "s4", name: "Terminal", tool: "shell", cwd: "/x", status: "running" },
+    { id: "s5", name: "Sign in", tool: "claude", status: "running", purpose: "login" },
+    {
+      id: "s6",
+      name: "Step",
+      tool: "codex",
+      status: "running",
+      pipeline: { runId: "r" },
+    },
+    { id: "s7", name: "Imported", tool: "claude", status: "running", imported: true },
+  ];
+  const workspace = { ...sources, workspace: { ...sources.workspace, sessions } };
+  const entries = workspaceEntries(workspace);
+  const browsers = entries.filter((item) => item.id.endsWith(":browsers"));
+  assert.deepEqual(
+    browsers.map((item) => item.id),
+    ["session:s1:browsers"],
+  );
+  assert.equal(browsers[0].group, "actions");
+  assert.equal(browsers[0].icon, "globe");
+  assert.deepEqual(browsers[0].target, { session: "s1", pending: "session-browsers:s1" });
+  assert.equal(browsers[0].label.en, "Refactor billing · Browsers");
+  assert.equal(browsers[0].label.de, "Refactor billing · Browser");
+  for (const query of ["billing browsers", "billing Browser", "billing assign browser"])
+    assert.ok(
+      find(query, entries).some((item) => item.id === browsers[0].id),
+      query,
+    );
+});
+
+test("a session's Browsers request waits for that session alone", () => {
+  requestPageAction("session-browsers:b", 1000);
+  assert.equal(takePageAction("session-browsers:a", 1001), false);
+  assert.equal(takePageAction("session-browsers:b", 5000), true);
+  assert.equal(takePageAction("session-browsers:b", 5001), false);
+});

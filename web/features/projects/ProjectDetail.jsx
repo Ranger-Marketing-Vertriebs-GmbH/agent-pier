@@ -14,6 +14,7 @@ import {
 } from "../../lib/i18n/messages/projects.js";
 import { repositoriesPageCopy } from "../../lib/i18n/messages/repositories.js";
 import ProjectAgentBus from "./ProjectAgentBus.jsx";
+import ProjectBrowsers from "../browsers/ProjectBrowsers.jsx";
 import ProjectDeletionNotice from "./ProjectDeletionState.jsx";
 import ProjectAgents from "./ProjectAgents.jsx";
 import ProjectApprovals from "./ProjectApprovals.jsx";
@@ -181,6 +182,14 @@ export default function ProjectDetail({
           select={select}
           attention={attention}
           onNavigate={onNavigate}
+          mobile={mobile}
+        />
+      )}
+      {/* The browsers its sessions inherit, by the project registry's id. */}
+      {tab === "overview" && project.memoryId && (
+        <ProjectBrowsers
+          projectId={project.memoryId}
+          navigate={onNavigate}
           mobile={mobile}
         />
       )}

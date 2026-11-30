@@ -11,6 +11,7 @@ import useAssistantFeature from "../assistants/useAssistantFeature.js";
 import { devicesCopy } from "../../lib/i18n/messages/devices.js";
 import { deviceEligibleSession } from "../devices/session-device-access.js";
 import { useAssignableDevices } from "../devices/useSessionDevices.js";
+import { browsersCopy } from "../../lib/i18n/messages/browsers.js";
 
 const SessionReloadDialog = lazy(() => import("./SessionReloadDialog.jsx"));
 const SessionMcpDialog = lazy(() => import("../mcp/SessionMcpDialog.jsx"));
@@ -19,10 +20,11 @@ const SessionAgentAccessDialog = lazy(
   () => import("../session-talk/SessionAgentAccessDialog.jsx"),
 );
 const SessionDevicesDialog = lazy(() => import("../devices/SessionDevicesDialog.jsx"));
+const SessionBrowsersDialog = lazy(() => import("../browsers/SessionBrowsersDialog.jsx"));
 
 /**
  * A session's own actions (reload, account switch, MCP tools, SSH, agent access,
- * Android devices, rename
+ * Android devices, browsers, rename
  * and stop or remove) with the dialogs they open. The page header shows `items` as icon buttons,
  * a pane header lists them in its ⋯ menu. A dialog belongs to the session it was
  * opened for: a new session identity closes it.
@@ -32,6 +34,7 @@ export default function useSessionActions({ session, action, reloadable, openTer
   const [mcpSession, setMcpSession] = useState(null);
   const [agentSession, setAgentSession] = useState(null);
   const [deviceSession, setDeviceSession] = useState(null);
+  const [browserSession, setBrowserSession] = useState(null);
   const [reloadSession, setReloadSession] = useState(null);
   const [switchAccount, setSwitchAccount] = useState(false);
   const sessionIdentity = JSON.stringify([
@@ -64,6 +67,13 @@ export default function useSessionActions({ session, action, reloadable, openTer
     `session-devices:${session.id}`,
     () => setDeviceSession(sessionIdentity),
     devices,
+  );
+  // Browsers for the same sessions, on every host (the dialog points to Browsers when
+  // there is none yet); ⌘K requests `session-browsers:<id>`.
+  usePageAction(
+    `session-browsers:${session.id}`,
+    () => setBrowserSession(sessionIdentity),
+    eligible,
   );
   // ⌘K "<session> · …" (session-action-entries.js) requests these for this session.
   const askReload = (switching) => {
@@ -147,6 +157,14 @@ export default function useSessionActions({ session, action, reloadable, openTer
       icon: "phone",
       run: () => setDeviceSession(sessionIdentity),
     });
+  if (eligible)
+    items.push({
+      id: "browsers",
+      label: browsersCopy.session.title,
+      title: browsersCopy.session.title,
+      icon: "globe",
+      run: () => setBrowserSession(sessionIdentity),
+    });
   items.push({
     id: "rename",
     label: commonCopy.renameSession,
@@ -211,6 +229,15 @@ export default function useSessionActions({ session, action, reloadable, openTer
             key={sessionIdentity}
             session={session}
             close={() => setDeviceSession(null)}
+          />
+        </Suspense>
+      )}
+      {browserSession === sessionIdentity && eligible && (
+        <Suspense fallback={<p role="status">{browsersCopy.session.loading}</p>}>
+          <SessionBrowsersDialog
+            key={sessionIdentity}
+            session={session}
+            close={() => setBrowserSession(null)}
           />
         </Suspense>
       )}
