@@ -1,9 +1,9 @@
 import { execFile, execFileSync, spawn as nodeSpawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { androidManifest, androidPlatform } from "../../devices/android-manifest.js";
 import { adbOpen, serverVersion } from "./adb-wire.js";
+import { downloadPinned } from "./pinned-fetch.js";
 import { extractZip } from "./zip-extract.js";
 
 /*
@@ -41,7 +41,6 @@ import { extractZip } from "./zip-extract.js";
  */
 export const ADB_PORT = 47680;
 const VERSION_TIMEOUT_MS = 10_000;
-const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 
 /** The private adb server port: AGENTPIER_DEVICE_BRIDGE_ADB_PORT or 47680. */
 export function adbPort(env = process.env) {
@@ -116,48 +115,6 @@ export function systemCandidates(env) {
   );
 }
 
-const sha256File = async (file) => {
-  const hash = createHash("sha256");
-  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
-  return hash.digest("hex");
-};
-
-// Downloads the pinned `archive` to `file`: https on `hosts` only (redirects
-// followed by hand), at most its size, then its SHA-256.
-async function download(fetchImpl, archive, hosts, file, stop) {
-  let target = archive.url;
-  let response;
-  const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
-  const signal = stop ? AbortSignal.any([timeout, stop]) : timeout;
-  for (let hop = 0; ; hop++) {
-    const url = new URL(target);
-    if (url.protocol !== "https:" || !hosts.includes(url.hostname))
-      throw Object.assign(new Error("host"), { code: "ADB_DOWNLOAD_FAILED" });
-    response = await fetchImpl(url.href, { redirect: "manual", signal });
-    if (![301, 302, 303, 307, 308].includes(response.status)) break;
-    await response.body?.cancel();
-    const location = response.headers.get("location");
-    if (hop >= 5 || !location)
-      throw Object.assign(new Error("redirect"), { code: "ADB_DOWNLOAD_FAILED" });
-    target = new URL(location, url).href;
-  }
-  if (response.status !== 200 || !response.body)
-    throw Object.assign(new Error("status"), { code: "ADB_DOWNLOAD_FAILED" });
-  const out = fs.openSync(file, "wx", 0o600);
-  let size = 0;
-  try {
-    for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > archive.size) break;
-      fs.writeSync(out, chunk);
-    }
-  } finally {
-    fs.closeSync(out);
-  }
-  if (size !== archive.size || (await sha256File(file)) !== archive.sha256)
-    throw Object.assign(new Error("checksum"), { code: "ADB_DOWNLOAD_FAILED" });
-}
-
 /** Where the pinned platform-tools of `version` live in the bridge's cache. */
 export const bundledFolder = (home, version) =>
   path.join(home.cache, `platform-tools-${version}`);
@@ -208,7 +165,10 @@ export async function adbTools({
     fs.mkdirSync(home.cache, { recursive: true, mode: 0o700 });
     work = fs.mkdtempSync(path.join(home.cache, `.platform-tools-${pinned}-`));
     const zip = path.join(work, "archive.zip");
-    await download(fetchImpl, archive, manifest.hosts, zip, signal);
+    await downloadPinned(fetchImpl, archive, manifest.hosts, zip, {
+      stop: signal,
+      code: "ADB_DOWNLOAD_FAILED",
+    });
     const unpacked = path.join(work, "unpacked");
     await extractZip(zip, unpacked, {
       top: archive.top,
