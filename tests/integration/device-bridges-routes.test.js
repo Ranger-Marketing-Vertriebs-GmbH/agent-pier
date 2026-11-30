@@ -264,6 +264,8 @@ test("a restricted user gets 404 on every bridges route and cannot follow the to
     ["PATCH", "/api/devices/bridges/b-000000000001"],
     ["DELETE", "/api/devices/bridges/b-000000000001"],
     ["POST", "/api/devices/bridges/b-000000000001/update"],
+    ["POST", "/api/devices/bridges/b-000000000001/simulators"],
+    ["POST", "/api/devices/bridges/b-000000000001/ios/prepare"],
   ]) {
     const response = await f.request(endpoint, {
       method,
@@ -302,6 +304,8 @@ test("the route inventory lists the bridges routes", async (t) => {
     "DELETE /api/devices/bridges/:id",
     "POST /api/devices/bridges/:id/update",
     "POST /api/devices/bridges/:id/phones",
+    "POST /api/devices/bridges/:id/simulators",
+    "POST /api/devices/bridges/:id/ios/prepare",
   ])
     assert.ok(keys.includes(expected), expected);
 });

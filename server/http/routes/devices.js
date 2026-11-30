@@ -43,6 +43,8 @@ function refuse(res, error) {
     reason: detail(error.reason),
     image: detail(error.image),
     exitCode: detail(error.exitCode),
+    // The bridge whose own limit refused (DEVICE_LIMIT_TOTAL, DEVICE_LIMIT_RUNNING).
+    place: detail(error.place),
     action: actions.includes(error.action) ? error.action : undefined,
   };
   res.status([400, 403, 404, 409].includes(error.status) ? error.status : 409).json(body);
@@ -121,13 +123,31 @@ export function devicesRoutes(services) {
       res.json(devices().configure({ maxDevices, maxRunning }));
     }),
   );
+  // An emulator, or with `platform: "ios"` a simulator on the Mac `bridgeId`
+  // (`deviceType` and `runtime`: ids it reports; its newest runtime and first
+  // iPhone type by default, SimulatorSource#placement).
   router.post(
     "/devices",
     answering(async (req, res) => {
       const creator = { kind: "owner", id: "owner", name: "" };
-      res
-        .status(201)
-        .json(await devices().create({ name: record(req.body).name, creator }));
+      const body = record(req.body);
+      if (![undefined, "android", "ios"].includes(body.platform))
+        throw refusal("DEVICE_INPUT_INVALID", 400);
+      if (body.platform === "ios") {
+        if (typeof body.bridgeId !== "string") throw refusal("DEVICE_INPUT_INVALID", 400);
+        const options = devices().sources.simulator.placement(body.bridgeId, {
+          deviceType: body.deviceType,
+          runtime: body.runtime,
+        });
+        const created = await devices().create({
+          name: body.name,
+          creator,
+          source: "simulator",
+          options,
+        });
+        return res.status(201).json(created);
+      }
+      res.status(201).json(await devices().create({ name: body.name, creator }));
     }),
   );
   router.post(
