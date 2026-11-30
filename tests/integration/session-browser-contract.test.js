@@ -124,7 +124,7 @@ test(
         detect: async () => ({
           name: "Test",
           executablePath: browser.executablePath,
-          visible: false,
+          visible: { available: false, reason: "noDisplay" },
           managed: false,
         }),
       },

@@ -18,7 +18,11 @@ async function browsersApp(t) {
   const fake = fakeChromium({ answer: pages.answer });
   const f = await applicationFixture(t, {
     sessionBrowsers: {
-      detect: async () => ({ name: "Fake Chromium", executablePath, visible: true }),
+      detect: async () => ({
+        name: "Fake Chromium",
+        executablePath,
+        visible: { available: true },
+      }),
       process: {
         spawn: fake.spawn,
         kill: fake.kill,

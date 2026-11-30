@@ -150,7 +150,8 @@ export async function callBrowserTool(services, name, input, context) {
       eligibleSession(services, context);
     if (!session) throw refusal("BROWSER_SESSION_INELIGIBLE");
     // Every tool answers the same while the host has no browser app; a visible browser
-    // on a host without a display is refused when it would start.
+    // on a host without a display is refused when it would start (BROWSER_NO_APP from
+    // its launch settings, browser-wiring.js).
     if (!(await browsers?.detect().catch(() => null))) throw refusal("BROWSER_NO_APP");
     // The capability is checked again right before the call: a session revoked or
     // reloaded while this one waited calls nothing.

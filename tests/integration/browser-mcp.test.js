@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
+import { fakeManagedChromium } from "../helpers/managed-chromium.js";
+import { createBrowserHost } from "../../server/application/browser-host.js";
+import { BrowserLaunchCheck } from "../../server/features/assistants/browser-launch-check.js";
 import { fakeChromium, fakePages } from "../helpers/fake-chromium-pipe.js";
 import { connect, issue } from "../helpers/session-mcp.js";
 import { browserToolMessage } from "../../server/features/browsers/browser-tool-messages.js";
@@ -15,13 +21,21 @@ const executablePath = "/Applications/Fake Chromium.app/Contents/MacOS/Fake Chro
 const errorOf = (result) => JSON.parse(result.content[0].text);
 const names = Object.keys(browserTools);
 
-async function browsersApp(t, { app = true, visible = true } = {}) {
+// The browser app as browserHost.detect() answers it (`visible` is detectBrowser's).
+async function browsersApp(
+  t,
+  { app = true, visible = { available: true }, detect = null } = {},
+) {
   const pages = fakePages({ title: "Shop" });
   const fake = fakeChromium({ answer: pages.answer });
   const f = await applicationFixture(t, {
     sessionBrowsers: {
-      detect: async () =>
-        app ? { name: "Fake Chromium", executablePath, visible, managed: false } : null,
+      detect:
+        detect ??
+        (async () =>
+          app
+            ? { name: "Fake Chromium", executablePath, visible, managed: false }
+            : null),
       process: {
         spawn: fake.spawn,
         kill: fake.kill,
@@ -204,13 +218,62 @@ test(
   "a visible browser on a host without a display answers BROWSER_NO_APP",
   { timeout },
   async (t) => {
-    const a = await browsersApp(t, { visible: false });
+    const a = await browsersApp(t, {
+      visible: { available: false, reason: "noDisplay" },
+    });
     const shown = a.store.create({ name: "Shown" });
     const hidden = a.store.create({ name: "Hidden", headless: true });
     const s = await a.session();
     a.grants.set(s.session, { browserIds: [shown.id, hidden.id] });
     await s.refused("browser_snapshot", { browser: "Shown" }, "BROWSER_NO_APP");
     const snapshot = await s.ok("browser_snapshot", { browser: "Hidden" });
+    assert.equal(snapshot.title, "Shop");
+  },
+);
+
+test(
+  "the real browser host on Linux without a display refuses a visible browser",
+  { timeout },
+  async (t) => {
+    // createBrowserHost and detectBrowser as in production, on a Linux host whose
+    // environment has no DISPLAY and no WAYLAND_DISPLAY; only the app is a fixture.
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "browser-host-")));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, "clis"), { mode: 0o700 });
+    fakeManagedChromium(path.join(root, "clis"));
+    const host = createBrowserHost({
+      dataDir: root,
+      platform: "linux",
+      env: {},
+      check: new BrowserLaunchCheck({ enabled: false }),
+    });
+    assert.deepEqual((await host.detect()).visible, {
+      available: false,
+      reason: "noDisplay",
+    });
+    const a = await browsersApp(t, { detect: () => host.detect() });
+    const shown = a.store.create({ name: "Shown" });
+    const hidden = a.store.create({ name: "Hidden", headless: true });
+    const s = await a.session();
+    a.grants.set(s.session, { browserIds: [shown.id, hidden.id] });
+    await s.refused("browser_snapshot", { browser: "Shown" }, "BROWSER_NO_APP");
+    assert.equal(a.fake.launches.length, 0);
+    const snapshot = await s.ok("browser_snapshot", { browser: "Hidden" });
+    assert.equal(snapshot.title, "Shop");
+  },
+);
+
+test(
+  "a visible browser starts on an app that is no separate agent app",
+  { timeout },
+  async (t) => {
+    // detectBrowser's "noApp": only another Chromium-based app (the owner's Chrome
+    // app, its own profile here); agents get no window on it, sessions do.
+    const a = await browsersApp(t, { visible: { available: false, reason: "noApp" } });
+    const shown = a.store.create({ name: "Shown" });
+    const s = await a.session();
+    a.grants.set(s.session, { browserIds: [shown.id] });
+    const snapshot = await s.ok("browser_snapshot", { browser: "Shown" });
     assert.equal(snapshot.title, "Shop");
   },
 );
