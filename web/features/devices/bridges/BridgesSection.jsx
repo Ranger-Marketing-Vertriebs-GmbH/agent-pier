@@ -227,6 +227,7 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
       {asking?.kind === "create" && (
         <CreateSimulatorDialog
           macs={macs}
+          all={list}
           bridge={target}
           devices={devices}
           create={createSimulator}

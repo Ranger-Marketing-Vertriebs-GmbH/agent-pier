@@ -3,7 +3,7 @@ export const devicesCopy = {
   // The menu entry and the page that holds everything about Android devices.
   area: "Devices",
   intro:
-    "Android phones for agents and sessions to test apps and websites on: emulated ones that run on this computer in Google's Android Emulator (a running one uses about 3 to 6 GB of memory), real phones plugged into a computer you pair under Computers, and the iOS Simulators of a paired Mac with Xcode.",
+    "Phones for agents and sessions to test apps and websites on: emulated Android phones that run on this computer in Google's Android Emulator (a running one uses about 3 to 6 GB of memory), real Android phones plugged into a computer you pair under Computers, and the iOS Simulators of a paired Mac with Xcode.",
   loading: "Loading Android devices …",
   installation: {
     group: "Installation",
@@ -289,6 +289,7 @@ export const devicesCopy = {
     ios: {
       ready: (xcode, runtimes) => `iOS Simulators: ready (Xcode ${xcode}, ${runtimes})`,
       unavailable: "iOS Simulators: not available",
+      offline: "iOS Simulators: the Mac is offline",
       problems: {
         XCODE_MISSING:
           "Install Xcode from the App Store. The Command Line Tools are not enough.",
@@ -324,6 +325,7 @@ export const devicesCopy = {
     simulators: {
       label: (name) => `iOS Simulators on ${name}`,
       empty: "No simulator found. Create one with “New simulator”, or in Xcode.",
+      emptyXcode: "No simulator found. Create one in Xcode on that Mac.",
       nothingToAdd:
         "No simulator can be added right now. Pair a Mac with Xcode, or create a simulator with “New simulator”.",
       add: "Add simulator …",
@@ -416,12 +418,15 @@ export const devicesCopy = {
     created:
       "AgentPier created this simulator on that Mac earlier, so it is AgentPier's again: it can be reset and deleted here.",
     name: "Name",
-    hint: "1 to 40 characters. Then give the simulator to agents and sessions under its Access, or in a session's Android devices.",
+    hint: "1 to 40 characters. Then give the simulator to agents under its Access, and to a session in that session's devices.",
     submit: "Offer to agents and sessions",
   },
   createSimulatorDialog: {
     title: "New simulator",
     computer: "Mac",
+    on: (name) => `On ${name}`,
+    gone: (name) =>
+      `${name} can no longer take a new simulator: it went offline, reached its limit, or its iOS Simulators stopped working. Close this dialog and choose another Mac.`,
     name: "Name",
     placeholder: "Test iPhone",
     nameHint:
@@ -618,7 +623,7 @@ export const devicesCopy = {
     DEVICE_TEXT_COMPONENT_MISSING:
       "Text beyond plain ASCII (umlauts, accents, emoji, line breaks) needs the scrcpy server, which is not installed yet. Update the Android components under Devices. Plain ASCII can be typed meanwhile.",
     DEVICE_TEXT_TOO_LONG:
-      "This text is too long to type as keys: without the scrcpy server, which is not installed yet, at most 2,000 characters of plain ASCII can be typed at once. Send it in parts, or update the Android components under Devices.",
+      "This text is too long to type at once. Send it in parts. On an Android device without the scrcpy server, at most 2,000 characters of plain ASCII are typed at once; update the Android components under Devices.",
     DEVICE_TEXT_UNCERTAIN:
       "The device did not confirm the text. It may have arrived in full, in part or not at all: look at the screen before you send it again.",
     DEVICE_HELPER_FAILED:

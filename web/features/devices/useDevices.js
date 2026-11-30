@@ -14,7 +14,7 @@ const worded = (error) =>
  * and resolve once its result shows; they reject with the refusal in words.
  *
  * `pending` holds the keys of the requests that are running (`install`, `cancel`,
- * `remove`, `create`, `start:<id>`, `stop:<id>`, `reset:<id>`, `delete:<id>`): a
+ * `remove`, `create`, `create:ios` (a simulator), `start:<id>`, `stop:<id>`, `reset:<id>`, `delete:<id>`): a
  * control stays disabled from its click until the answer, and a second click on it
  * sends nothing (`start` and `reset` answer only when the device holds its slot or
  * the reset is done).
@@ -77,7 +77,7 @@ export default function useDevices() {
     // An iOS Simulator on the paired Mac `bridgeId` (device type and runtime: ids
     // it reports).
     createSimulator: ({ name, bridgeId, deviceType, runtime }) =>
-      run("create", () =>
+      run("create:ios", () =>
         api("/devices", "POST", { name, platform: "ios", bridgeId, deviceType, runtime }),
       ),
     start: (id) => run(`start:${id}`, () => api(`${device(id)}/start`, "POST")),

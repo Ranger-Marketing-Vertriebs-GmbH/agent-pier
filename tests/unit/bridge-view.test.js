@@ -24,6 +24,7 @@ import {
   iosRowView,
   iosStatus,
   simulatorChoices,
+  createTarget,
   unpairSimulators,
 } from "../../web/features/devices/bridges/simulator-view.js";
 import {
@@ -520,4 +521,37 @@ test("a Mac's created count is the bridge's: listed created simulators not added
   });
   assert.match(iosRowView(full, devices).limits, /^5 of 5/);
   assert.equal(iosRowView(full, devices).create, false);
+});
+
+test("an offline Mac says so for its simulators instead of its last hello's ready", () => {
+  const away = iosRowView(mac(ios(), { online: false }));
+  assert.equal(away.line, "iOS Simulators: the Mac is offline");
+  assert.equal(away.wda, null);
+  assert.equal(away.apps, null);
+  assert.equal(away.create, false);
+  assert.equal(away.problem, "");
+  // A problem of its last hello is not said as current either.
+  assert.equal(
+    iosRowView(mac(ios({ problem: "NO_RUNTIME" }), { online: false })).problem,
+    "",
+  );
+});
+
+test("the empty list offers New simulator only where the button is", () => {
+  assert.match(iosRowView(mac()).empty, /New simulator/);
+  const five = Array.from({ length: 5 }, (_, n) => simulatorDevice({ id: `d-${n}` }));
+  assert.doesNotMatch(iosRowView(mac(), five).empty, /New simulator/);
+  assert.match(iosRowView(mac(), five).empty, /Xcode/);
+});
+
+test("New simulator keeps the chosen Mac, and says when it can no longer take one", () => {
+  const studio = mac();
+  const other = mac(ios(), { id: "b-2", name: "Desk Mac" });
+  assert.equal(createTarget([studio, other], "b-2").mac, other);
+  assert.equal(createTarget([studio, other], "b-2").reason, "");
+  // The chosen Mac left the list: no fallback to another one.
+  const gone = createTarget([studio], "b-2", [studio, other]);
+  assert.equal(gone.mac, null);
+  assert.match(gone.reason, /^Desk Mac can no longer take a new simulator/);
+  assert.equal(createTarget([studio], null).mac, studio);
 });

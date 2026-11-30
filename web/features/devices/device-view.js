@@ -412,7 +412,7 @@ function simulatorRowView(device, { bridges, time }) {
   if (slots.includes(state))
     actions.push(action("stop", state === "stopping" ? text.states.stopping : away));
   else actions.push(action("start", away));
-  if (owned) actions.push(action("reset", away), action("delete"));
+  if (owned) actions.push(action("reset", away), action("delete", away));
   else actions.push({ ...action("remove"), disabled: !!busy });
   return {
     tone: operation ? "working" : reason ? "idle" : tones[state],
