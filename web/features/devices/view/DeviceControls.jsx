@@ -14,19 +14,24 @@ export const deviceKeys = [
   "volume_down",
 ];
 
-/** The device's keys as buttons, beside the picture while the owner controls it. */
-export function DeviceKeys({ input }) {
+/**
+ * The device's keys as buttons, beside the picture while the owner controls it:
+ * those of `keys` (the device's, from its stream), every one without it. On an iOS
+ * Simulator (`simulator`) power locks it and is named so.
+ */
+export function DeviceKeys({ input, keys = null, simulator = false }) {
   const { viewer: text } = copy;
+  const shown = keys ? deviceKeys.filter((key) => keys.includes(key)) : deviceKeys;
   return (
     <div className="device-view-keys" role="group" aria-label={text.keysLabel}>
-      {deviceKeys.map((key) => (
+      {shown.map((key) => (
         <button
           key={key}
           type="button"
           className="button secondary compact"
           onClick={() => input({ type: "key", key })}
         >
-          {text.keys[key]}
+          {simulator && key === "power" ? text.simulator.lock : text.keys[key]}
         </button>
       ))}
     </div>
@@ -36,12 +41,13 @@ export function DeviceKeys({ input }) {
 /**
  * The field that types on the device: Enter (or Send) sends its text to the field
  * focused there and empties it. Any text is typed (AGENTPIER-510): plain ASCII as
- * keys, everything else through the device's clipboard. What the server refuses (a
+ * keys, everything else through the device's clipboard; on an iOS Simulator
+ * (`simulator`) as it is, by WebDriverAgent. What the server refuses (a
  * control character, a missing component) shows beside the screen like every
  * refused input. The text is bounded here (`typedText`), not by the input's
  * `maxLength`, which would cut a pasted emoji in half.
  */
-export function DeviceText({ input }) {
+export function DeviceText({ input, simulator = false }) {
   const { viewer: text } = copy;
   const [value, setValue] = useState("");
   const submit = (event) => {
@@ -70,7 +76,7 @@ export function DeviceText({ input }) {
         </button>
       </div>
       <p id="device-view-text-hint" className="field-description">
-        {text.textHint}
+        {simulator ? text.simulator.textHint : text.textHint}
       </p>
     </form>
   );

@@ -667,6 +667,72 @@ test.describe("English", () => {
     ).toHaveCount(0);
   });
 
+  test("a simulator view speaks of the simulator and its Mac, and of WebDriverAgent", async ({
+    page,
+  }) => {
+    const simulator = {
+      kind: "simulator",
+      platform: "ios",
+      source: "simulator",
+      image: null,
+      owned: false,
+      place: { kind: "bridge", id: "b-0000000000a1", name: "Studio Mac" },
+      presence: { online: true, reason: null },
+    };
+    const stub = await deviceView(page, { name: "iPhone 17", listed: simulator });
+    stub.push({
+      platform: "ios",
+      keys: ["home", "enter", "tab", "delete", "power"],
+      driver: "failed",
+      presence: { online: true, reason: null },
+    });
+    await page.goto(address);
+    await decoded(picture(page, "iPhone 17"));
+    await expect(page.getByText(/could not stream the simulator's screen/)).toBeVisible();
+    // No phone's lock line.
+    await expect(page.getByText(/While the phone is locked/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Take over" }).click();
+    const keys = page.getByRole("group", { name: "Device keys" });
+    await expect(keys.getByRole("button")).toHaveText([
+      "Home",
+      "Enter",
+      "Delete",
+      "Lock",
+    ]);
+    await keys.getByRole("button", { name: "Lock" }).click();
+    await expect.poll(() => inputs(stub).at(-1)).toEqual({ type: "key", key: "power" });
+    // Its Mac goes away: the hold ends, and the view says why in its words.
+    stub.list({
+      state: "stopped",
+      presence: { online: false, reason: "DEVICE_BRIDGE_OFFLINE" },
+    });
+    stub.push({
+      status: "stopped",
+      screen: null,
+      driver: null,
+      presence: { online: false, reason: "DEVICE_BRIDGE_OFFLINE" },
+      control: { held: false, mine: false },
+    });
+    await expect(page.getByRole("alert")).toHaveText(
+      "Takeover ended: the Mac disconnected.",
+    );
+    await expect(
+      page.getByText("The Mac of this simulator is not connected."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Start/ })).toHaveCount(0);
+    // Back, shut down: it can be started from here.
+    stub.list({ state: "stopped", presence: { online: true, reason: null } });
+    stub.push({ presence: { online: true, reason: null } });
+    await expect(
+      page.getByText("The simulator is shut down. Start it to see its screen."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Start simulator" }).click();
+    await expect(
+      page.getByText("The simulator is booting. Its screen shows as soon as it is up."),
+    ).toBeVisible();
+    await shoot(page, "view-simulator-starting-en");
+  });
+
   test.describe("phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

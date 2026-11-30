@@ -204,6 +204,9 @@ test("the stream's messages and closes become the view's state", () => {
   });
   assert.deepEqual(view.state, {
     name: "Pixel",
+    platform: "android",
+    keys: null,
+    driver: null,
     status: "live",
     failure: null,
     presence: null,
@@ -509,4 +512,28 @@ test("a phone's presence reaches the view's state", () => {
     state: { name: "Emu", status: "live", presence: { online: "yes" } },
   });
   assert.equal(odd.state.presence, null);
+});
+
+test("a simulator's platform, keys and driver reach the view's state", () => {
+  const view = streamReducer(idleStream, {
+    type: "state",
+    state: {
+      name: "iPhone",
+      status: "live",
+      platform: "ios",
+      keys: ["home", "enter", "tab", "delete", "power", 7],
+      driver: "preparing",
+      presence: { online: true, reason: null },
+    },
+  });
+  assert.equal(view.state.platform, "ios");
+  assert.deepEqual(view.state.keys, ["home", "enter", "tab", "delete", "power"]);
+  assert.equal(view.state.driver, "preparing");
+  const odd = streamReducer(idleStream, {
+    type: "state",
+    state: { name: "Emu", status: "live", platform: "tv", keys: "home", driver: "x" },
+  });
+  assert.equal(odd.state.platform, "android");
+  assert.equal(odd.state.keys, null);
+  assert.equal(odd.state.driver, null);
 });

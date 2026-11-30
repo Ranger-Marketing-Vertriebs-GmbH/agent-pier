@@ -7,6 +7,7 @@ export const deviceStreamAddress = (id, origin = globalThis.location) =>
   `${origin.protocol === "https:" ? "wss:" : "ws:"}//${origin.host}/api/devices/${encodeURIComponent(id)}/stream`;
 
 const statuses = ["live", "starting", "stopping", "stopped", "failed", "busy", "gone"];
+const drivers = ["video", "preparing", "failed"];
 const nobody = { held: false, mine: false };
 
 /**
@@ -29,6 +30,13 @@ function shownState(state) {
   const control = state?.control;
   return {
     name: typeof state?.name === "string" ? state.name : "",
+    // "ios" for a simulator; the keys the device has (null: every key of the view);
+    // what shows a simulator's screen (device-live-view.js `driver`), else null.
+    platform: state?.platform === "ios" ? "ios" : "android",
+    keys: Array.isArray(state?.keys)
+      ? state.keys.filter((key) => typeof key === "string")
+      : null,
+    driver: drivers.includes(state?.driver) ? state.driver : null,
     status: statuses.includes(state?.status) ? state.status : "failed",
     failure: state?.failure && typeof state.failure === "object" ? state.failure : null,
     // A phone's `{ online, reason }` (its computer may be away), null for an emulator.
