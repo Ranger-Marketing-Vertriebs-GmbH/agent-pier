@@ -160,6 +160,7 @@ export const filesCopy = {
   openPdf: "PDF öffnen",
   mediaUnsupported:
     "Dieser Browser kann das Format der Datei nicht abspielen. Lade die Datei herunter, um sie in einer anderen App abzuspielen.",
+  mediaLoadFailed: "Die Datei konnte nicht geladen werden.",
   playAudio: (name) => `Audio ${name}`,
   playVideo: (name) => `Video ${name}`,
   preview: "Dateivorschau",

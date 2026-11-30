@@ -144,3 +144,51 @@ for (const [label, viewport] of [
       }
     });
 }
+
+test("a player whose file fails to load offers a retry, not the format note", async ({
+  browser,
+}) => {
+  test.setTimeout(90000);
+  const cleanups = [];
+  try {
+    const f = await applicationFixture({ after: (cleanup) => cleanups.push(cleanup) });
+    await fs.writeFile(path.join(f.home, "clip.mp4"), await fixture("clip.mp4"));
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    cleanups.push(() => context.close());
+    await context.addCookies([
+      {
+        name: "agentpier_session",
+        value: f.cookie.slice(f.cookie.indexOf("=") + 1),
+        url: f.url,
+        httpOnly: true,
+        sameSite: "Strict",
+      },
+    ]);
+    const page = await context.newPage();
+    await page.goto(`${f.url}/settings`);
+    await chooseLanguage(page, "en");
+    // The connection drops for every request of the file until it is back.
+    let offline = true;
+    await page.route(
+      (url) =>
+        url.pathname.endsWith("/download") && url.searchParams.get("inline") === "1",
+      (route) => (offline ? route.abort("failed") : route.continue()),
+    );
+    await page.goto(`${f.url}/files?path=${encodeURIComponent(f.home)}`);
+    await page.getByRole("button", { name: "clip.mp4", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("The file could not be loaded.");
+    await expect(
+      page.getByText("This browser cannot play", { exact: false }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Download file", exact: true }),
+    ).toBeVisible();
+    offline = false;
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    const player = page.locator(".file-media-preview video");
+    await expect.poll(() => player.evaluate((m) => m.readyState)).toBeGreaterThan(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  } finally {
+    for (const cleanup of cleanups.reverse()) await cleanup();
+  }
+});
