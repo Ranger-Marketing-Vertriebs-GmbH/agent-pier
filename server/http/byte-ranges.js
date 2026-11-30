@@ -11,7 +11,8 @@ export function requestedRange(header, ifRange, size) {
   if (!match || (!match[1] && !match[2])) return null;
   if (!match[1]) {
     const suffix = Number(match[2]);
-    if (!suffix) return "unsatisfiable";
+    // A zero suffix, or any suffix of an empty file, selects no byte.
+    if (!suffix || !size) return "unsatisfiable";
     return { start: Math.max(0, size - suffix), end: size - 1 };
   }
   const start = Number(match[1]);
