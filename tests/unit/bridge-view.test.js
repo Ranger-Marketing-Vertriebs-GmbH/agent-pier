@@ -497,3 +497,27 @@ test("the unpair confirmation names the created simulators, which stay", () => {
   assert.deepEqual(names.created, ["Test iPhone", "Made earlier"]);
   assert.match(en.devicesCopy.bridges.unpairDialog.created("x"), /stay on it/);
 });
+
+test("a Mac's created count is the bridge's: listed created simulators not added count too", () => {
+  const listed = [
+    found({ udid: "A", created: true, deviceId: "d-1" }),
+    found({ udid: "B", created: true }),
+    found({ udid: "C", created: true }),
+    found({ udid: "D" }),
+  ];
+  const target = mac(ios(), { simulators: listed });
+  const devices = [
+    simulatorDevice({ id: "d-1" }),
+    // A draft that has no udid yet, and a found one, which does not count.
+    simulatorDevice({ id: "d-2", name: "Being made" }),
+    simulatorDevice({ id: "d-3", owned: false }),
+  ];
+  // d-1 (also listed), d-2, B and C.
+  assert.match(iosRowView(target, devices).limits, /^4 of 5 simulators created/);
+  assert.equal(iosRowView(target, devices).create, true);
+  const full = mac(ios(), {
+    simulators: [...listed, found({ udid: "E", created: true })],
+  });
+  assert.match(iosRowView(full, devices).limits, /^5 of 5/);
+  assert.equal(iosRowView(full, devices).create, false);
+});

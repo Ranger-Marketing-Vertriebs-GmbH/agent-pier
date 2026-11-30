@@ -1361,11 +1361,16 @@ view.)
   emulator.
 - **Limits per Mac.** At most **5 simulators AgentPier created** and **3 running** that
   AgentPier knows, per Mac; the row shows the counts ("0 of 5 simulators created by
-  AgentPier, 0 of 3 running on this Mac"). Beyond them a create or a start answers
-  `DEVICE_LIMIT_TOTAL` or `DEVICE_LIMIT_RUNNING` for that Mac. Simulators do not count
-  toward **Devices in total** or **Devices running at once**. The idle stop after 15
-  minutes shuts down only simulators AgentPier booted; one you booted in Simulator.app
-  is never stopped by AgentPier.
+  AgentPier, 0 of 3 running on this Mac"). Created counts as the bridge counts it:
+  every simulator AgentPier created on that Mac that still exists there, also one that
+  is not added as a device (from an earlier pairing, or one you removed here), and one
+  whose create is still under way. Delete such a simulator in Xcode to make room.
+  Beyond the limits a create or a start answers `DEVICE_LIMIT_TOTAL` or
+  `DEVICE_LIMIT_RUNNING` for that Mac. Simulators do not count toward **Devices in
+  total** or **Devices running at once**. The idle stop after 15 minutes shuts down
+  only simulators AgentPier created and booted. A found simulator that AgentPier
+  booted keeps its running slot until it is stopped (**Stop**, `device_stop`, or in
+  Simulator.app), and one you booted in Simulator.app is never stopped by AgentPier.
 - **Changes on the Mac.** AgentPier follows Simulator.app and Xcode within one poll
   (5 seconds): a simulator you boot there runs here too, one you shut down ends the
   call on it with `DEVICE_NOT_RUNNING`, one you delete shows "This simulator no longer
@@ -1433,7 +1438,8 @@ AgentPier created on that Mac, which **stay on it** with everything on them; del
 them in Xcode if you no longer need them. Every other simulator stays too. The bridge
 keeps its own list of what it created (`~/.config/agentpier-device-bridge/ios/created.json`),
 so when you pair that Mac again, those simulators show as created by AgentPier and
-are AgentPier's again once you add them. A Mac that sleeps or goes offline shows its
+are AgentPier's again once you add them. Until you add or delete them they still
+count toward that Mac's 5 created simulators. A Mac that sleeps or goes offline shows its
 simulators as not connected; calls answer `DEVICE_UNAVAILABLE` at once, a takeover
 ends, and the simulators return with the same ids and grants. AgentPier's own shutdown
 leaves simulators running.

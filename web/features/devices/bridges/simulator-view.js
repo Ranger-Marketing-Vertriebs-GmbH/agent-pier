@@ -1,4 +1,7 @@
-import { SIMULATOR_LIMITS } from "../../../../server/features/devices/simulator-limits.js";
+import {
+  SIMULATOR_LIMITS,
+  createdOnMac,
+} from "../../../../server/features/devices/simulator-limits.js";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
 
 // What the Devices page shows of a paired Mac's iOS Simulators: its hello's
@@ -42,7 +45,11 @@ export function iosProblemText(code) {
   return copy.bridges.ios.problems[code] ?? copy.unknownCode(code);
 }
 
-/** How many simulators of `bridge` AgentPier created and runs (`devices`: the list). */
+/**
+ * How many simulators of `bridge` AgentPier created and runs (`devices`: the list).
+ * Created counts as the bridge does (createdOnMac): its owned devices, drafts
+ * included, and the simulators the Mac lists as created that are not added.
+ */
 export function simulatorCounts(bridge, devices = []) {
   const here = (Array.isArray(devices) ? devices : []).filter(
     (device) =>
@@ -51,7 +58,12 @@ export function simulatorCounts(bridge, devices = []) {
       device.place.id === bridge?.id,
   );
   return {
-    created: here.filter((device) => device.owned === true).length,
+    created: createdOnMac({
+      owned: here
+        .filter((device) => device.owned === true)
+        .map((device) => ({ id: device.id, udid: null })),
+      listed: Array.isArray(bridge?.simulators) ? bridge.simulators : [],
+    }),
     running: here.filter((device) => slots.includes(device.state)).length,
   };
 }
