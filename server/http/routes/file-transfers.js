@@ -5,6 +5,8 @@ import { fileProblem } from "../../features/files/file-errors.js";
 import { downloadFile } from "../../features/files/file-downloads.js";
 
 const prefixes = ["/files", "/sessions/:id/files/explorer"];
+// An inline stream that takes no bytes for this long ends (file-downloads.js).
+export const INLINE_STALL_MS = 30000;
 function requestAbort(req, res) {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -66,18 +68,22 @@ export function fileTransferStreams({ files }) {
         const abort = requestAbort(req, res);
         try {
           const scope = await files.context(req.params.id || null);
+          // An inline view (a player, a PDF) runs beside the transfer slots and ends
+          // when it stalls; a download takes a slot.
+          const inline = req.query.inline === "1";
           await files.jobs.runDirectTransfer(
             scope,
             ({ scope: fresh, signal }) =>
               downloadFile(fresh, req.query.path ?? "", res, {
                 signal,
                 limits: files.limits,
-                inline: req.query.inline === "1",
+                inline,
+                stallMs: inline ? INLINE_STALL_MS : undefined,
                 // A player asks for byte ranges; a plain download for the whole file.
                 range: req.get("range"),
                 ifRange: req.get("if-range"),
               }),
-            { signal: abort.signal },
+            { signal: abort.signal, transfer: !inline },
           );
         } finally {
           abort.close();

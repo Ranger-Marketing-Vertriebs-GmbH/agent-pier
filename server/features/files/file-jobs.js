@@ -392,14 +392,17 @@ export class FileJobs {
     this.onCancelled?.(scope, id);
     return job;
   }
-  runDirectTransfer(scope, handler, { signal } = {}) {
+  // `transfer: false` runs a read beside the transfer slots: a player's inline stream,
+  // which may idle while paused, must not hold back uploads, copies or downloads. It is
+  // still re-scoped on admission and aborted when the jobs close.
+  runDirectTransfer(scope, handler, { signal, transfer = true } = {}) {
     this.ensureOpen();
     signal?.throwIfAborted();
     const item = {
       scope,
       handler,
       ephemeral: true,
-      policy: { transfer: true, readOnly: true },
+      policy: { transfer, readOnly: true },
     };
     const done = this.enqueue(item);
     const abort = () => {

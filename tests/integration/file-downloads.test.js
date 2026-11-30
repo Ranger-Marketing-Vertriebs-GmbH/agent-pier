@@ -176,3 +176,75 @@ test("a PDF preview carries no content and a text file named .pdf is not one", a
   const legacy = await preview(f.scope, binary, { legacy: true }).catch((error) => error);
   assert.equal(legacy.code, "FILE_UNSUPPORTED_TYPE");
 });
+
+test(
+  "an inline stream that a client stops reading ends after the stall timeout",
+  { timeout: 20000 },
+  async (t) => {
+    const f = await uploadFixture(t),
+      selected = path.join(f.home, "stalled.mp4");
+    await fs.writeFile(
+      selected,
+      await fs.readFile(new URL("../fixtures/media/clip.mp4", import.meta.url)),
+    );
+    await fs.truncate(selected, 4 * 1024 * 1024);
+    let chunks = 0;
+    // Takes the first chunk and then never asks for more, like a paused player.
+    const sink = response(() => {
+      chunks++;
+    });
+    const started = Date.now();
+    await assert.rejects(
+      f.jobs.runDirectTransfer(
+        f.scope,
+        ({ scope, signal }) =>
+          downloadFile(scope, selected, sink, { signal, inline: true, stallMs: 200 }),
+        { transfer: false },
+      ),
+      { code: "FILE_STREAM_STALLED" },
+    );
+    assert.ok(Date.now() - started < 5000);
+    assert.equal(chunks, 1);
+    assert.equal(sink.destroyed, true);
+    assert.equal(f.jobs.active.size, 0);
+  },
+);
+
+test(
+  "a stream outside the transfer slots leaves them to downloads and closes with the jobs",
+  { timeout: 20000 },
+  async (t) => {
+    const f = await uploadFixture(t),
+      selected = path.join(f.home, "held.mp4"),
+      small = path.join(f.home, "small");
+    await fs.writeFile(selected, Buffer.alloc(1024 * 1024, 1));
+    await fs.writeFile(small, "quick");
+    const held = [];
+    for (let i = 0; i < 4; i++) {
+      const sink = response(() => {});
+      held.push(
+        f.jobs
+          .runDirectTransfer(
+            f.scope,
+            ({ scope, signal }) => downloadFile(scope, selected, sink, { signal }),
+            { transfer: false },
+          )
+          .catch((error) => error),
+      );
+    }
+    await f.until(() => f.jobs.active.size === 4);
+    assert.equal(f.jobs.transfers, 0);
+    const bytes = [];
+    const sink = response((chunk, encoding, done) => {
+      bytes.push(chunk);
+      done();
+    });
+    await f.jobs.runDirectTransfer(f.scope, ({ scope, signal }) =>
+      downloadFile(scope, small, sink, { signal }),
+    );
+    assert.equal(Buffer.concat(bytes).toString(), "quick");
+    await f.close();
+    for (const outcome of await Promise.all(held)) assert.ok(outcome instanceof Error);
+    assert.equal(f.jobs.active.size, 0);
+  },
+);

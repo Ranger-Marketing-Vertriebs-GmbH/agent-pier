@@ -22,9 +22,9 @@ export async function downloadFile(
   scope,
   selectedPath,
   response,
-  { signal, inline = false, range, ifRange } = {},
+  { signal, inline = false, range, ifRange, stallMs } = {},
 ) {
-  let native, root, handle;
+  let native, root, handle, timer;
   try {
     signal?.throwIfAborted();
     const selected = await resolveFile(scope, selectedPath);
@@ -78,19 +78,45 @@ export async function downloadFile(
       response.setHeader("Content-Range", `bytes ${wanted.start}-${wanted.end}/${size}`);
       response.setHeader("Content-Length", String(wanted.end - wanted.start + 1));
     }
-    await pipeline(
-      Readable.from(ownedDownloadBytes(handle, stat, signal, wanted || undefined)),
-      response,
-      { signal },
-    );
+    // With `stallMs`, a client that takes no bytes for that long (a paused player, a
+    // reader that stopped) is cut off; a player asks again for a range on resume.
+    let bytes = ownedDownloadBytes(handle, stat, signal, wanted || undefined);
+    let streamSignal = signal;
+    if (stallMs) {
+      const stalled = new AbortController();
+      const touch = () => {
+        clearTimeout(timer);
+        timer = setTimeout(
+          () => stalled.abort(fileProblem("FILE_STREAM_STALLED", 408)),
+          stallMs,
+        );
+      };
+      bytes = pulled(bytes, touch);
+      streamSignal = signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal;
+    }
+    try {
+      await pipeline(Readable.from(bytes), response, { signal: streamSignal });
+    } catch (error) {
+      throw streamSignal?.aborted && !signal?.aborted ? streamSignal.reason : error;
+    }
   } catch (error) {
     throw fileSystemProblem(error);
   } finally {
+    clearTimeout(timer);
     try {
       await closeHandles(handle, root);
     } finally {
       await native?.close();
     }
+  }
+}
+
+// Calls `touch` whenever the consumer asks for the next chunk, and once at the start.
+async function* pulled(source, touch) {
+  touch();
+  for await (const chunk of source) {
+    yield chunk;
+    touch();
   }
 }
 

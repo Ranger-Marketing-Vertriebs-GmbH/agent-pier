@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { applicationFixture } from "../helpers/application.js";
+import http from "node:http";
+import { applicationFixture, fixtureFetch } from "../helpers/application.js";
+import { uploadRequest } from "../helpers/file-uploads.js";
 import { signedInUser } from "../helpers/users.js";
 
 const fixture = (name) =>
@@ -171,4 +173,87 @@ test("range requests keep every access check of the download route", async (t) =
     assert.equal(escaped.status, 403, outside);
     assert.equal(escaped.headers.get("content-range"), null);
   }
+});
+
+// A player that paused: it got the headers of its range and reads no further.
+function pausedPlayer(f, file) {
+  return new Promise((resolve, reject) => {
+    const request = http.get(
+      `${f.url}${download(file)}`,
+      { headers: { cookie: f.cookie, origin: f.url, range: "bytes=0-" } },
+      (response) => {
+        response.pause();
+        resolve({ status: response.status ?? response.statusCode, request });
+      },
+    );
+    request.on("error", reject);
+  });
+}
+
+test(
+  "paused players hold no transfer slot: downloads and uploads go on",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await applicationFixture(t);
+    const jobs = f.application.files.jobs;
+    const movie = path.join(f.home, "long.mp4");
+    await fs.writeFile(movie, await fixture("clip.mp4"));
+    await fs.truncate(movie, 256 * 1024 * 1024);
+    const players = [];
+    t.after(() => players.forEach(({ request }) => request.destroy()));
+    for (let i = 0; i < 4; i++) players.push(await pausedPlayer(f, movie));
+    assert.deepEqual(
+      players.map(({ status }) => status),
+      [206, 206, 206, 206],
+    );
+    assert.equal(jobs.transfers, 0);
+
+    const small = path.join(f.home, "small.txt");
+    await fs.writeFile(small, "quick");
+    const started = Date.now();
+    const plain = await f.request(download(small, false));
+    assert.equal(plain.status, 200);
+    assert.equal(await plain.text(), "quick");
+
+    const { scopeId } = await (await f.request("/api/files/context")).json();
+    const created = await f.request("/api/files/uploads", {
+      method: "POST",
+      headers: { "X-File-Scope": scopeId },
+      body: {
+        scopeId,
+        requestId: uploadRequest(),
+        path: f.home,
+        name: "up.bin",
+        bytes: 3,
+      },
+    });
+    assert.equal(created.status, 201, await created.clone().text());
+    const { uploadId } = await created.json();
+    const uploaded = await fixtureFetch(
+      `${f.url}/api/files/uploads/${uploadId}/content`,
+      {
+        method: "PUT",
+        headers: {
+          origin: f.url,
+          "X-File-Scope": scopeId,
+          "content-type": "application/octet-stream",
+        },
+        body: "abc",
+      },
+    );
+    assert.equal((await uploaded.json()).status, "completed");
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  },
+);
+
+test("a range of an empty file is not satisfiable", async (t) => {
+  const f = await applicationFixture(t);
+  const empty = path.join(f.home, "empty.mp3");
+  await fs.writeFile(empty, "");
+  for (const range of ["bytes=-5", "bytes=0-"]) {
+    const answer = await f.request(download(empty), { headers: { range } });
+    assert.equal(answer.status, 416, range);
+    assert.equal(answer.headers.get("content-range"), "bytes */0");
+  }
+  assert.equal((await f.request(download(empty))).status, 200);
 });
