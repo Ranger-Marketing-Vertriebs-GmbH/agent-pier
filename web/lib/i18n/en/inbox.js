@@ -28,6 +28,7 @@ export const inboxCopy = {
     team: "Team proposal",
     "memory-review": "Memory review",
     unresolved: "Unresolved work",
+    terminal: "Waiting in the terminal",
   },
   kinds: {
     exec: "Shell command",
@@ -61,6 +62,10 @@ export const inboxCopy = {
     stalled_action:
       "This agent action has not moved for more than a day. Open the chat to check it.",
     blocks: "Until it is resolved, it blocks OpenClaw updates.",
+  },
+  terminal: {
+    text: "The session is waiting for your answer in its own terminal dialog, for example after an approval was handed off to the terminal. Answer it there; the inbox cannot answer this dialog.",
+    open: "Open",
   },
   waitingSince: (time) => `Waiting since ${time}`,
   expires: (relative) => `Expires ${relative}`,

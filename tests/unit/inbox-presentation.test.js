@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setLanguage } from "../../web/lib/i18n/index.js";
-import { itemContext, kindLabel } from "../../web/features/inbox/inbox-presentation.js";
+import {
+  itemContext,
+  itemIcon,
+  itemTitle,
+  kindLabel,
+} from "../../web/features/inbox/inbox-presentation.js";
 
 const mailItem = (mail) => ({
   type: "action",
@@ -74,5 +79,27 @@ test("an agent's question is told from a CLI's by its kind and its agent", () =>
     assert.equal(itemContext(item), "Question from an agent · Nova");
   } finally {
     setLanguage("de");
+  }
+});
+
+test("a wait in the terminal is titled as such, with what waits and the session", () => {
+  const wait = (kind) => ({
+    type: "terminal",
+    kind,
+    title: "",
+    source: { kind: "session", id: "s1", name: "Fix login" },
+  });
+  setLanguage("en");
+  try {
+    assert.equal(itemTitle(wait("approval")), "Waiting in the terminal");
+    assert.equal(kindLabel(wait("approval")), "Approval");
+    assert.equal(itemContext(wait("approval")), "Approval · Fix login");
+    assert.equal(itemContext(wait("question")), "Question · Fix login");
+    assert.equal(itemIcon(wait("approval")), "terminal");
+    setLanguage("de");
+    assert.equal(itemTitle(wait("question")), "Wartet im Terminal");
+    assert.equal(itemContext(wait("approval")), "Freigabe · Fix login");
+  } finally {
+    setLanguage("en");
   }
 });

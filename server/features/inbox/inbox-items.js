@@ -15,6 +15,7 @@ export const inboxTypes = [
   "team",
   "memory-review",
   "unresolved",
+  "terminal",
 ];
 export const inboxTabs = ["questions", "approvals", "gates", "agents"];
 const tabOf = {
@@ -27,6 +28,8 @@ const tabOf = {
   team: "agents",
   "memory-review": "agents",
   unresolved: "agents",
+  // A wait in the CLI's own terminal: counted as the approval or question it is.
+  terminal: "approvals",
 };
 // An item expiring within this window counts as "about to expire" and comes first.
 export const expiringSoonMs = 15 * 60000;
@@ -102,6 +105,35 @@ export function requestItem(entry, session, escalation = null) {
 
 // An item's id is part of its address /inbox/<type>/<id>.
 const addressable = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
+
+/**
+ * A session that waits in its own terminal dialog without an AgentPier request: an
+ * approval handed off to the terminal (request-broker.js answer) or a dialog the CLI
+ * reported but AgentPier never received. `kind` is what waits (`approval` or
+ * `question`, inbox-sources.js terminalWait). Read only: the owner answers in the
+ * terminal, which the item opens. Null for a session id that is no address.
+ */
+export function terminalWaitItem(session, activity, kind = "approval") {
+  if (!addressable.test(session.id)) return null;
+  return item("terminal", {
+    id: session.id,
+    kind,
+    tab: kind === "question" ? "questions" : "approvals",
+    status: "waiting",
+    revision: null,
+    source: {
+      kind: "session",
+      id: session.id,
+      name: session.name || session.id,
+      tool: session.tool,
+    },
+    title: "",
+    agent: agentOf(session),
+    createdAt: activity?.since,
+    expiresAt: null,
+    link: `/sessions/${segment(session.id)}/terminal`,
+  });
+}
 
 /**
  * A question an agent asks in its chat while its turn waits (agent-questions.js
@@ -341,7 +373,7 @@ export function itemsSignature(items) {
   return items
     .map(
       (i) =>
-        `${i.type}:${i.id}:${i.status ?? ""}:${i.revision ?? ""}${i.escalation ? ":escalated" : ""}`,
+        `${i.type}:${i.id}:${i.kind ?? ""}:${i.status ?? ""}:${i.revision ?? ""}${i.escalation ? ":escalated" : ""}`,
     )
     .sort()
     .join("|");

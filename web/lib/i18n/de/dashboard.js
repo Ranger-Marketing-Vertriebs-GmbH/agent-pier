@@ -78,6 +78,7 @@ export const startPageCopy = {
     gate: "Entscheiden",
     action: "Prüfen",
     team: "Prüfen",
+    terminal: "Öffnen",
     update: "Aktualisieren",
     connections: "Zugänge öffnen",
     appUpdate: "Updates öffnen",

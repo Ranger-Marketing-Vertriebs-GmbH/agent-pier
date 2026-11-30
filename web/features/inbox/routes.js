@@ -8,6 +8,7 @@ export const inboxTypes = [
   "action",
   "team",
   "unresolved",
+  "terminal",
 ];
 export const inboxTabs = ["all", "questions", "approvals", "gates", "agents"];
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;

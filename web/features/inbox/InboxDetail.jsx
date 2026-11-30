@@ -17,6 +17,7 @@ import {
   InboxQuestionDetail,
   InboxRequestDetail,
   InboxTeamDetail,
+  InboxTerminalDetail,
   InboxUnresolvedDetail,
 } from "./InboxSourceDetails.jsx";
 import InboxStale from "./InboxStale.jsx";
@@ -30,6 +31,7 @@ const details = {
   team: InboxTeamDetail,
   "memory-review": InboxMemoryReviewDetail,
   unresolved: InboxUnresolvedDetail,
+  terminal: InboxTerminalDetail,
 };
 
 /**

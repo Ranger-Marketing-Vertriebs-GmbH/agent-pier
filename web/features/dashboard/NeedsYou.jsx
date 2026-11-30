@@ -23,7 +23,8 @@ const inboxRoute = { view: "inbox" };
 /**
  * One card's words and action: `{ kind, title, sub, time, action }`, where
  * `action` is `{ label, run }` or null. An inbox item opens in the Inbox's detail,
- * since the Inbox has no quick actions.
+ * since the Inbox has no quick actions; a wait in a session's terminal opens that
+ * terminal, where it is answered.
  */
 function present(entry, { navigate, setModal, openStorage }) {
   if (entry.kind === "inbox") {
@@ -36,12 +37,11 @@ function present(entry, { navigate, setModal, openStorage }) {
       action: {
         label: copy.attentionAction[item.type] ?? copy.attentionAction.approval,
         run: () =>
-          navigate({
-            view: "inbox",
-            inboxTab: "all",
-            itemType: item.type,
-            itemId: item.id,
-          }),
+          navigate(
+            item.type === "terminal"
+              ? { view: "workspace", sessionId: item.source.id, mode: "terminal" }
+              : { view: "inbox", inboxTab: "all", itemType: item.type, itemId: item.id },
+          ),
       },
     };
   }

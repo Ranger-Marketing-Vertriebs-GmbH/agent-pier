@@ -3,14 +3,22 @@ import { mockChatStream } from "../helpers/chat-stream-fixture.js";
 // The owner's inbox with one item of every source: a CLI question (session alpha), a
 // CLI approval (session beta), a pipeline gate, an agent's shell command and a team
 // proposal; with `memoryReview` also the memory review card after a model switch, with
-// `craft` a Craft Anything rebuild's question and approval.
+// `craft` a Craft Anything rebuild's question and approval. With `terminalWait` only
+// session beta waits, in its own terminal after a handed-off approval: one read-only
+// item and no open request.
 // Answers go to each source's own endpoint and remove the item, as the server would;
 // the inbox list then reports a new revision.
 const created = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 
 export async function inboxFixture(
   page,
-  { language, agents = true, memoryReview = false, craft = false } = {},
+  {
+    language,
+    agents = true,
+    memoryReview = false,
+    craft = false,
+    terminalWait = false,
+  } = {},
 ) {
   if (language)
     await page.addInitScript(
@@ -221,6 +229,24 @@ export async function inboxFixture(
   if (craft) items.push(...rebuild.questions.map((q) => craftItem(rebuild, q)));
   // `run` is the pipeline run behind the gate item; tests may reshape it. `rebuild`'s
   // questions are what its live topic shows; `answered` those answered elsewhere.
+  if (terminalWait) {
+    requests.alpha = [];
+    requests.beta = [];
+    items.splice(0, items.length, {
+      type: "terminal",
+      tab: "approvals",
+      id: "beta",
+      kind: "approval",
+      status: "waiting",
+      revision: null,
+      source: { kind: "session", id: "beta", name: "Session beta", tool: "claude" },
+      title: "",
+      agent: null,
+      createdAt: created(2),
+      expiresAt: null,
+      link: "/sessions/beta/terminal",
+    });
+  }
   const state = { items, revision: 1, calls: [], done: {}, run, rebuild, answered: [] };
   const counts = () => {
     const result = {
@@ -250,7 +276,12 @@ export async function inboxFixture(
     accountId: "local",
     status: "running",
     cwd: "/fixture",
-    activity: { state: "waiting" },
+    activity:
+      terminalWait && id === "alpha"
+        ? { state: "idle", source: "hook", event: "Stop" }
+        : terminalWait
+          ? { state: "waiting", source: "hook", event: "PermissionRequest" }
+          : { state: "waiting" },
     nativeRequests: { enabled: true, version: 1 },
   });
   await page.route("**/api/**", async (route) => {

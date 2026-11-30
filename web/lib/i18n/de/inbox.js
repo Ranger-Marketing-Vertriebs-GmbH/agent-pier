@@ -27,6 +27,7 @@ export const inboxCopy = {
     action: "Agenten-Anfrage",
     team: "Team-Vorschlag",
     "memory-review": "Gedächtnisprüfung",
+    terminal: "Wartet im Terminal",
     unresolved: "Ungeklärte Arbeit",
   },
   kinds: {
@@ -61,6 +62,10 @@ export const inboxCopy = {
     stalled_action:
       "Diese Agentenaktion hat sich seit mehr als einem Tag nicht bewegt. Öffne den Chat, um sie zu prüfen.",
     blocks: "Solange sie ungeklärt ist, verhindert sie OpenClaw-Updates.",
+  },
+  terminal: {
+    text: "Die Session wartet in ihrem eigenen Terminal-Dialog auf deine Antwort, zum Beispiel nachdem eine Freigabe ans Terminal übergeben wurde. Antworte dort; der Eingang kann diesen Dialog nicht beantworten.",
+    open: "Öffnen",
   },
   waitingSince: (time) => `Wartet seit ${time}`,
   expires: (relative) => `Läuft ${relative} ab`,

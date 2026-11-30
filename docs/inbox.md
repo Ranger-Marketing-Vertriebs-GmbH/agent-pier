@@ -14,8 +14,8 @@ The **Control Room** below Inbox groups work by Composer order. A waiting decisi
 
 | Tab           | Items                                                                                                                                                                                                                                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Questions** | Questions a coding CLI asks in a running session (Codex, Claude Code, OpenCode) and [questions your agents ask](agents.md#questions-from-the-agent) while their turn waits                                                                                                                           |
-| **Approvals** | Permission requests of a coding CLI in a running session, such as a tool call, a workspace trust, Codex hooks or a Claude startup or auto mode dialog                                                                                                                                                |
+| **Questions** | Questions a coding CLI asks in a running session (Codex, Claude Code, OpenCode), a session whose CLI asks in its own terminal dialog ([Waiting in the terminal](#waiting-sessions)) and [questions your agents ask](agents.md#questions-from-the-agent) while their turn waits                       |
+| **Approvals** | Permission requests of a coding CLI in a running session, such as a tool call, a workspace trust, Codex hooks or a Claude startup or auto mode dialog, and a session whose approval waits in the CLI's own terminal dialog ([Waiting in the terminal](#waiting-sessions))                            |
 | **Gates**     | Pipeline runs that wait for a human decision at their current stage                                                                                                                                                                                                                                  |
 | **Agents**    | Agent requests that wait for approval (shell and SSH commands, coding tasks, memory entries, team member permissions, emails to send, hook and SSH access proposals), team proposals, the [memory review after a model switch](agents.md#memory) and [unresolved agent work](#unresolved-agent-work) |
 
@@ -127,7 +127,9 @@ Opening the Terminal tab while a plan or tool approval waits hands it to Claude'
 dialog: the card leaves chat and the inbox, and chat shows "Claude is waiting in the
 terminal for your approval" until you answer there, send a message, dismiss the
 notice or ten minutes pass. While Claude's dialog is on screen, the session reads as
-**Waiting**, also when the bridge mod last reported a running turn.
+**Waiting**, also when the bridge mod last reported a running turn. A handed-off
+approval shows as **Waiting in the terminal** in the inbox until you answer it there
+(see [waiting sessions](#waiting-sessions)).
 
 ## Option labels
 
@@ -410,6 +412,23 @@ A session in the sidebar shows **Waiting** while one of its native requests is o
 the same requests the inbox lists; the CLI's own activity reports and the terminal
 screen decide only when none is open (see [architecture](architecture.md)).
 
+A running session whose CLI reports itself that it waits in its own terminal dialog
+(Claude Code's `PermissionRequest` or `Elicitation` hook) while no AgentPier request
+is open is listed as **Waiting in the terminal** (German **Wartet im Terminal**) with
+the session's name, under **Approvals** or **Questions**. This is the case after an
+approval was handed off to the terminal. The item has no decision buttons: **Open**
+shows the session's Terminal tab, where you answer, and the item leaves once the
+session no longer waits, for example after you answered there. A dialog only seen on
+the screen, such as a model picker you opened yourself, is no such item; the session
+then still counts under **Waiting for you** on the start page, but not in the inbox.
+The item counts everywhere the inbox does: the inbox tabs, the sidebar count, the
+start page's heading and **Needs you**, whose card opens the terminal directly.
+
+It sends no notification of its own: a handed-off approval was already pushed as
+**Approval for a CLI**, and a wait no request covers is pushed as **Session waiting
+in the terminal** ([notifications](notifications.md)); the app badge counts it like
+every inbox item.
+
 ## How it works
 
 - `GET /api/inbox` returns `{ instance, revision, counts, items }`. Each item has
@@ -419,6 +438,12 @@ screen decide only when none is open (see [architecture](architecture.md)).
   waiting run's card and an agent's request card follow the run's and the agent's
   live topics (`pipeline.run:<id>`, `agent.actions:<id>`), so a decision made
   elsewhere shows at once.
+- A wait in a CLI's terminal (`type` `terminal`, `kind` `approval` or `question`,
+  `id` the session's) links to the session's Terminal tab
+  (`/sessions/<id>/terminal`). It is read from the session's activity; the activity
+  of a session is read again on each request change and CLI activity report, which
+  also recompute the `inbox` topic, and the topic's timer catches a wait that ends
+  on screen only.
 - An agent's question (`type` `question`, `kind` `agent-question`, `source.kind`
   `agent`) also carries its chat (`conversationId`) and its `questions` as the chat's
   card shows them; the card answers through the chat's own route
