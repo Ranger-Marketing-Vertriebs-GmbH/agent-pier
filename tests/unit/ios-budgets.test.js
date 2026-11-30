@@ -9,6 +9,7 @@ import {
   iosChannels,
 } from "../../server/features/device-bridges/client/ios/ios-channels.js";
 import { OP_TIMEOUTS } from "../../server/features/device-bridges/client/ios/simulator-ops.js";
+import { START_WAIT_MS } from "../../server/features/device-bridges/client/ios/wda-runner.js";
 import { IOS_REQUEST_MS } from "../../server/features/devices/simulator-source.js";
 
 // The time a bridge takes for a simulator request (protocol/ios-budgets.js): the
@@ -45,6 +46,13 @@ test("each lifecycle budget covers the simctl calls it is made of", () => {
       IOS_REQUEST_BUDGET_MS[op] >= ms,
       `${op}: ${IOS_REQUEST_BUDGET_MS[op]} < ${ms}`,
     );
+});
+
+test("a screen request waits for a starting runner at most half its budget", () => {
+  for (const op of ["ui.screen", "ui.tap", "ui.swipe", "ui.type", "ui.key"])
+    assert.ok(START_WAIT_MS * 2 <= IOS_REQUEST_BUDGET_MS[op], op);
+  // A new simulator's first boot on a slow Mac takes minutes.
+  assert.ok(OP_TIMEOUTS.boot >= 300_000);
 });
 
 test("a request still at work when its budget is up answers DEVICE_BRIDGE_TIMEOUT", async () => {

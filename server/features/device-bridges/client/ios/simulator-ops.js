@@ -31,7 +31,8 @@ import { BUNDLE_ID, LOG_LEVELS, checkBundleId, openInContainer } from "./ios-gua
  */
 const TIMEOUTS = {
   create: 60_000,
-  boot: 120_000,
+  // A new simulator's first boot sets up its data: minutes on a slow Mac.
+  boot: 300_000,
   shutdown: 60_000,
   erase: 120_000,
   delete: 60_000,

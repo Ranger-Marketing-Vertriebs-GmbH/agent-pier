@@ -1304,7 +1304,10 @@ stop) work, and the screen's tools and the view's input answer
 `DEVICE_SIMULATOR_DRIVER_NOT_READY`.
 
 Per simulator, the runner starts at the first screen request after boot and listens on
-two ports of 47700 to 47799 on **loopback only** (`127.0.0.1`), never on the LAN. It
+two ports of 47700 to 47799 on **loopback only** (`127.0.0.1`), never on the LAN. A
+request waits up to 45 s for it; a start that takes longer (the first one on a new
+simulator of a slow Mac can take minutes) goes on, and the request answers
+`DEVICE_SIMULATOR_DRIVER_NOT_READY` until the runner is up. It
 ends after 10 minutes without a screen request, and with the simulator's shutdown,
 erase or delete and the bridge's stop.
 
@@ -1457,9 +1460,14 @@ leaves simulators running.
 
 - **"iOS Simulators: not available".** Follow the row's line (table above); then wait a
   minute or restart the bridge.
+- **A new simulator takes minutes to start.** Its first boot sets up the simulator's
+  data, which on a slow Mac can take several minutes; the bridge waits up to 5
+  minutes for it. Later boots are much faster.
 - **The screen stays on screenshots, taps are refused** (`DEVICE_SIMULATOR_DRIVER_NOT_READY`).
-  WebDriverAgent is still downloading or failed: the Mac's row says which. After a
-  failed download use **Try again**. The bridge's log
+  WebDriverAgent is still downloading, still starting on that simulator, or failed:
+  the Mac's row says whether the download is done or failed. Its first start on a
+  new simulator can take a few minutes on a slow Mac; try again then. After a failed
+  download use **Try again**. The bridge's log
   (`~/Library/Logs/agentpier-device-bridge.log`) names the cause.
 - **`DEVICE_SIMULATOR_DRIVER_IN_USE`.** Your Appium or an Xcode UI test runs
   WebDriverAgent on that simulator. Stop it, or use another simulator.

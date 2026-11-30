@@ -98,7 +98,7 @@ const sentences = (w) => ({
   DEVICE_APP_NOT_INSTALLED:
     "That app is not installed on this device. Check the bundle id, or install the app first.",
   DEVICE_SIMULATOR_DRIVER_NOT_READY:
-    "The Mac is still setting up WebDriverAgent, which reads and operates this simulator's screen. Screenshots, apps, files and logs work already; try the screen again in a minute, and tell the owner if it keeps failing.",
+    "The Mac is still setting up or starting WebDriverAgent, which reads and operates this simulator's screen; its first start on a new simulator can take a few minutes. Screenshots, apps, files and logs work already. Try the screen again in a moment, and tell the owner if it keeps failing for several minutes.",
   DEVICE_SIMULATOR_DRIVER_IN_USE:
     "Another WebDriverAgent (for example the owner's Appium) runs on this simulator, so its screen cannot be read or operated now. Screenshots, apps, files and logs still work; ask the owner to stop it, or use another simulator.",
   DEVICE_SIMULATOR_DRIVER_FAILED:

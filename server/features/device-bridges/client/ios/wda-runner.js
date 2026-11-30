@@ -27,7 +27,8 @@ import { CALL_MS, Runner } from "./wda-client.js";
  *   start at once never get the same ones, and the runner counts only once its
  *   pid is the listener on its port (`lsof`, `ss`): a WDA that answers there but is
  *   another process is not taken. A runner is used only once its session is open;
- *   a call that comes while it starts waits for that start.
+ *   a call that comes while it starts waits for that start, for START_WAIT_MS at most:
+ *   then it answers DEVICE_SIMULATOR_DRIVER_NOT_READY "starting" and the start goes on.
  * - The runner is not one of the owner's apps: it needs no `simulatorApps` consent,
  *   and nothing AgentPier sends chooses what is installed or launched here (the
  *   requests carry a udid and coordinates only). Its bundle id is refused for
@@ -63,6 +64,11 @@ import { CALL_MS, Runner } from "./wda-client.js";
  */
 export const WDA_PORTS = Object.freeze([47700, 47799]);
 const START_MS = 60_000;
+// How long a screen request waits for a runner that is starting. A first start on
+// a new simulator of a slow Mac takes minutes (install, first launch); the request
+// then answers DEVICE_SIMULATOR_DRIVER_NOT_READY "starting" well inside its budget
+// (protocol/ios-budgets.js), the start goes on, and a later request uses it.
+export const START_WAIT_MS = 45_000;
 const IDLE_MS = 10 * 60_000;
 const IDLE_CHECK_MS = 60_000;
 const INSTALL_MS = 120_000;
@@ -123,6 +129,7 @@ export class WdaRunners {
     manifest = iosManifest,
     ports = WDA_PORTS,
     startMs = START_MS,
+    startWaitMs = START_WAIT_MS,
     callMs = CALL_MS,
     idleMs = IDLE_MS,
     idleCheckMs = IDLE_CHECK_MS,
@@ -138,6 +145,7 @@ export class WdaRunners {
       manifest,
       ports,
       startMs,
+      startWaitMs,
       callMs,
       idleMs,
       idleCheckMs,
@@ -161,10 +169,14 @@ export class WdaRunners {
     return start;
   }
 
-  /** Runs `work(runner)`; a runner that goes away meanwhile is ended. */
+  /**
+   * Runs `work(runner)`; a runner that goes away meanwhile is ended. A runner still
+   * starting after `startWaitMs` answers DEVICE_SIMULATOR_DRIVER_NOT_READY
+   * "starting" while its start goes on.
+   */
   async use(udid, work) {
     this.#used.set(udid, Date.now());
-    const runner = await this.runner(udid);
+    const runner = await this.#within(this.runner(udid), this.startWaitMs);
     try {
       return await work(runner);
     } catch (error) {
@@ -173,6 +185,23 @@ export class WdaRunners {
       throw await this.why(udid);
     } finally {
       this.#used.set(udid, Date.now());
+    }
+  }
+
+  // `promise`, or DEVICE_SIMULATOR_DRIVER_NOT_READY "starting" after `ms`. The
+  // race handles a later rejection of the start, which its next caller hears.
+  async #within(promise, ms) {
+    let timer;
+    const late = new Promise((resolve, reject) => {
+      timer = setTimeout(
+        () => reject(bridgeError("DEVICE_SIMULATOR_DRIVER_NOT_READY", "starting")),
+        ms,
+      );
+    });
+    try {
+      return await Promise.race([promise, late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
