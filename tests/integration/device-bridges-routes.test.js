@@ -268,12 +268,13 @@ test("a restricted user gets 404 on every bridges route and cannot follow the to
     ["POST", "/api/devices/bridges/b-000000000001/iphones"],
     ["POST", "/api/devices/bridges/b-000000000001/ios/prepare"],
     ["PUT", "/api/devices/bridges/b-000000000001/simulator-apps"],
+    ["PUT", "/api/devices/bridges/b-000000000001/ios-team"],
   ]) {
     const response = await f.request(endpoint, {
       method,
       headers: { cookie },
       ...(method === "PATCH" ? { body: { name: "x" } } : {}),
-      ...(method === "PUT" ? { body: { allowed: false } } : {}),
+      ...(method === "PUT" ? { body: { allowed: false, team: "ABCDE12345" } } : {}),
     });
     assert.equal(response.status, 404, `${method} ${endpoint}`);
     assert.equal(JSON.stringify(await response.json()).includes("DEVICE"), false);
