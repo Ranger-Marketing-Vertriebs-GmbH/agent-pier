@@ -4,21 +4,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { detectBrowser } from "../../server/features/assistants/browser-detection.js";
+import { sessionTestBrowser } from "../helpers/session-test-browser.js";
 import { BrowserProcess } from "../../server/features/browsers/browser-process.js";
 
-function testBrowser() {
-  const named = process.env.AGENTPIER_TEST_BROWSER_PATH;
-  const browser = named
-    ? { available: fs.existsSync(named), executablePath: named }
-    : detectBrowser();
-  if (process.env.CI && !browser.available)
-    throw Error(
-      "No Chromium-based browser for the session browser test: install one or set AGENTPIER_TEST_BROWSER_PATH.",
-    );
-  return browser;
-}
-const browser = testBrowser();
+const { browser, skip } = await sessionTestBrowser("the session browser test");
 
 const waitMs = 15000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,7 +55,7 @@ async function visitPage(pipe, url) {
 
 test(
   "blocks a loopback page unless allowPrivateNetwork",
-  { skip: !browser.available && "no Chromium-based browser", timeout: 90000 },
+  { skip, timeout: 90000 },
   async (t) => {
     const server = http.createServer((request, response) => {
       response.setHeader("content-type", "text/html");
