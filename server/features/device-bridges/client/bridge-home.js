@@ -7,7 +7,9 @@ import path from "node:path";
  * files themselves.
  *
  * - config.json `{ url, token, bridgeId, name, autoUpdate?, acceptPlainHttp?,
- *   androidTerms? }`: the pairing. After an unpair it keeps `{ url, name,
+ *   androidTerms?, simulatorApps?, iosTeam? }`: the pairing, and the owner's
+ *   choices on this computer (`iosTeam`: the Apple team id for iPhones,
+ *   ios/iphones.js). After an unpair it keeps `{ url, name,
  *   unpaired: true, ... }` without the token, so a later `pair` knows the address.
  * - state.json `{ online, since, bridgeId, hash, node, pid, problem? }`: written by
  *   the running bridge, read by `status` and `pair`. `problem` names why it cannot

@@ -17,13 +17,14 @@
 // WebDriverAgent's runner (fake-wda.mjs) as the pinned download, served in this
 // process and never fetched from the network. With `--wda-gate <file>` that
 // download waits until the file exists, so the caller sees the time before
-// WebDriverAgent is ready.
+// WebDriverAgent is ready. Its iPhones are the fake's too (fake-devicectl.mjs).
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { main } from "../../server/features/device-bridges/client/main.js";
 import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
+import { startIphones } from "../../server/features/device-bridges/client/ios/iphones.js";
 import { androidManifest } from "../../server/features/devices/android-manifest.js";
 import { DEVELOPER_DIR, fakeWdaRunner, releaseFetch } from "../helpers/fake-xcode.js";
 
@@ -105,6 +106,8 @@ if (values.xcode) {
         arch: "arm64",
         wdaPorts: ports,
       }),
+    startIphones: (options) =>
+      startIphones({ ...options, platform: "darwin", pollMs: 250 }),
   };
 }
 const plain = new URL(values.url).protocol === "http:";

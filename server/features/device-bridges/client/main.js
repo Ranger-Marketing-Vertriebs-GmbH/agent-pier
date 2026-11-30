@@ -8,6 +8,7 @@ import * as api from "./bridge-api.js";
 import { adbCommand } from "./android.js";
 import { problemText } from "./local-network.js";
 import { start } from "./start-command.js";
+import { TEAM_ID, xcodeTeams } from "./ios/teams.js";
 import { runningBridge, updateCommand } from "./update-command.js";
 import {
   BRIDGE_COMMAND,
@@ -60,6 +61,10 @@ const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
                        Mac's iOS Simulators, or not (on by default; an app
                        runs as your user on this Mac; AgentPier's Simulator
                        apps switch sets the same, the last change wins)
+  ios team <TEAM_ID>|off
+                       Sign AgentPier's UI driver for iPhones with this paid
+                       Apple team that Xcode lists on this Mac, or with none
+                       (AgentPier's team select sets the same)
   unpair               Unpair this computer
   version              Show this build
 `;
@@ -249,6 +254,10 @@ async function pair(c, positionals, flags) {
     ...(flags["no-simulator-apps"] || (same && previous.simulatorApps === false)
       ? { simulatorApps: false }
       : {}),
+    // The Apple team for iPhones stays with the same AgentPier only.
+    ...(same && typeof previous.iosTeam === "string"
+      ? { iosTeam: previous.iosTeam }
+      : {}),
   });
   if (plain)
     c.err(
@@ -421,7 +430,9 @@ async function unpairCommand(c) {
 // by AgentPier's switch (`ios.settings`, client/ios/ios.js); the last change wins,
 // and a running bridge reads it at every use.
 function ios(c, positionals) {
-  if (positionals[0] !== "apps") throw new Usage("Say: ios apps on|off");
+  if (positionals[0] === "team") return iosTeam(c, positionals.slice(1));
+  if (positionals[0] !== "apps")
+    throw new Usage("Say: ios apps on|off, or ios team <TEAM_ID>|off");
   const wanted = onOff(positionals.slice(1));
   const config = readConfig(c.home);
   if (!config) {
@@ -433,6 +444,58 @@ function ios(c, positionals) {
     wanted
       ? `AgentPier may install apps and copy files onto this Mac's iOS Simulators. Apps run as your user on this Mac. Turn it off with: ${BRIDGE_COMMAND} ios apps off\n`
       : `AgentPier no longer installs apps or copies files onto this Mac's iOS Simulators (installed apps still open). Turn it on again with: ${BRIDGE_COMMAND} ios apps on\n`,
+  );
+  return EXIT.ok;
+}
+
+// `ios team <TEAM_ID>|off`: the Apple team the bridge signs its iPhone UI driver
+// with (config `iosTeam`, client/ios/iphones.js), also set by AgentPier's team
+// select. Only a paid team Xcode lists on this Mac is taken, never a free one.
+// Team ids and names are the owner's own and may be printed; nothing else of the
+// Xcode accounts is.
+async function iosTeam(c, positionals) {
+  if (positionals.length !== 1) throw new Usage("Say: ios team <TEAM_ID>|off");
+  const wanted = positionals[0] === "off" ? null : positionals[0].toUpperCase();
+  if (wanted !== null && !TEAM_ID.test(wanted))
+    throw new Usage(
+      "A team ID is 10 letters and digits, as Xcode › Settings › Accounts shows it.",
+    );
+  if (c.platform !== "darwin") {
+    c.err("iPhones are served from a Mac with Xcode only.\n");
+    return EXIT.failed;
+  }
+  const config = readConfig(c.home);
+  if (!config) {
+    c.err(`${NOT_PAIRED}\n`);
+    return EXIT.failed;
+  }
+  const { iosTeam: _previous, ...rest } = config;
+  if (wanted === null) {
+    writeConfig(c.home, rest);
+    c.out(
+      `No Apple team is set: AgentPier cannot use iPhones on this Mac until you set one with: ${BRIDGE_COMMAND} ios team <TEAM_ID>\n`,
+    );
+    return EXIT.ok;
+  }
+  const teams = await (c.xcodeTeams ?? xcodeTeams)({ env: c.env });
+  const found = teams.find((team) => team.id === wanted);
+  const paid = teams.filter((team) => !team.free);
+  if (!found || found.free) {
+    c.err(
+      found
+        ? `${wanted} (${found.name}) is a free team. iPhones need a paid Apple Developer team.\n`
+        : `Xcode on this Mac does not list team ${wanted}. Sign in to its Apple account in Xcode › Settings › Accounts, then try again.\n`,
+    );
+    c.err(
+      paid.length
+        ? `Paid teams Xcode lists: ${paid.map((team) => `${team.id} (${team.name})`).join(", ")}\n`
+        : "Xcode lists no paid team on this Mac.\n",
+    );
+    return EXIT.failed;
+  }
+  writeConfig(c.home, { ...rest, iosTeam: wanted });
+  c.out(
+    `AgentPier signs its UI driver for iPhones with team ${wanted} (${found.name}). Turn it off with: ${BRIDGE_COMMAND} ios team off\n`,
   );
   return EXIT.ok;
 }

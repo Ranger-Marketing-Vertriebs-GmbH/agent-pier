@@ -68,9 +68,12 @@ export const MESSAGES = Object.freeze({
     blob: "sha256",
   },
   // WebDriverAgent on the bridge (client/ios/wda-ops.js); pixels, checked again there.
-  "ios.prepare": { id: "id", "retry?": "boolean" },
-  // The owner's simulator apps switch (client/ios/ios.js), written to its config.
-  "ios.settings": { id: "id", apps: "boolean" },
+  // `target` is "simulator" (the default) or "iphone" (client/ios/ios-router.js).
+  "ios.prepare": { id: "id", "retry?": "boolean", "target?": "string" },
+  // The owner's settings in AgentPier, written to the bridge's config: the simulator
+  // apps switch (client/ios/ios.js) and the Apple team for iPhones (a team id, or
+  // null for none; client/ios/iphones.js). A message names one or both.
+  "ios.settings": { id: "id", "apps?": "boolean", "team?": "string|null" },
   "ios.ui.screen": { id: "id", udid: "string" },
   "ios.ui.tap": {
     id: "id",

@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { main } from "../../server/features/device-bridges/client/main.js";
 import { simulatorAppsAllowed } from "../../server/features/device-bridges/client/ios/ios.js";
+import { startIphones } from "../../server/features/device-bridges/client/ios/iphones.js";
+import { TEAM, fakeXcode } from "../helpers/fake-xcode.js";
 import {
   bridgeHome,
   readConfig,
@@ -694,4 +696,58 @@ test("simulator apps are on by default; ios apps on|off and pair --no-simulator-
   assert.equal(readConfig(c.home).simulatorApps, false);
   // The former opt-in flag is gone.
   assert.equal((await pair("--allow-simulator-apps")).code, 2);
+});
+
+test("ios team ABCDE12345 writes iosTeam and the capability names it; only paid teams Xcode lists are taken", async (t) => {
+  const fake = fakeXcode(t, {
+    teams: [TEAM, { id: "FREE000001", name: "Personal", free: true }],
+  });
+  const c = cli(t, { answers: claimed() });
+  Object.assign(c.env, fake.env);
+  const team = (...args) => c.runWith(["ios", "team", ...args], { platform: "darwin" });
+  assert.equal((await team(TEAM.id)).code, 1, "not paired");
+  const pair = await c.run([
+    "pair",
+    "abcd-efgh",
+    "--url",
+    "https://ap.example",
+    "--no-autostart",
+  ]);
+  assert.equal(pair.code, 0, pair.err);
+  // Lower case is the same id.
+  const set = await team(TEAM.id.toLowerCase());
+  assert.equal(set.code, 0, set.err);
+  assert.equal(readConfig(c.home).iosTeam, TEAM.id);
+  assert.match(set.out, /team ABCDE12345 \(Test Person\)/);
+  const { AGENTPIER_DEVICE_BRIDGE_IOS: _off, ...env } = c.env;
+  const phones = await startIphones({ home: c.home, env, platform: "darwin" });
+  assert.deepEqual(phones.capabilities()["ios-device"].team, TEAM);
+  assert.equal(phones.capabilities()["ios-device"].problem, null);
+  await phones.stop();
+  // A free team, or one Xcode does not list, is refused and the config stays.
+  const free = await team("FREE000001");
+  assert.equal(free.code, 1);
+  assert.match(free.err, /free team/);
+  assert.match(free.err, /Paid teams Xcode lists: ABCDE12345 \(Test Person\)/);
+  const unknown = await team("ZZZZZ99999");
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.err, /does not list team ZZZZZ99999/);
+  assert.equal(readConfig(c.home).iosTeam, TEAM.id);
+  // A pairing again with the same AgentPier keeps it.
+  assert.equal(
+    (await c.run(["pair", "abcd-efgh", "--url", "https://ap.example", "--no-autostart"]))
+      .code,
+    0,
+  );
+  assert.equal(readConfig(c.home).iosTeam, TEAM.id);
+  const off = await team("off");
+  assert.equal(off.code, 0);
+  assert.equal(readConfig(c.home).iosTeam, undefined);
+  assert.match(off.out, /ios team <TEAM_ID>/);
+  assert.equal((await team("short")).code, 2);
+  assert.equal((await team()).code, 2);
+  // Off a Mac there is nothing to sign for.
+  const linux = await c.runWith(["ios", "team", TEAM.id], { platform: "linux" });
+  assert.equal(linux.code, 1);
+  assert.match(linux.err, /from a Mac/);
 });

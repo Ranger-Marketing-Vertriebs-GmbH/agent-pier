@@ -1,0 +1,246 @@
+import path from "node:path";
+import { bridgeError } from "../../protocol/frames.js";
+import { iosManifest } from "../../../devices/ios-manifest.js";
+import { readConfig, writeConfig } from "../bridge-home.js";
+import { devicectl as makeDevicectl } from "./devicectl.js";
+import { IphoneTracker } from "./iphone-tracker.js";
+import { runTool } from "./simctl.js";
+import { TEAM_ID, paidTeams, teamProblem, xcodeTeams } from "./teams.js";
+import { xcodeBase } from "./xcode.js";
+
+/*
+ * The real iPhones of a running device bridge on a Mac (`start`,
+ * start-command.js), the counterpart of ios.js for the simulators.
+ *
+ * - `capabilities()` is the hello's `{ "ios-device": { xcode, devicectl, teams,
+ *   team, wda, problem } }` on a Mac (bridge-hello.js keeps it bounded), and `{}`
+ *   elsewhere or with AGENTPIER_DEVICE_BRIDGE_IOS=off (the stage-2 switch, which
+ *   tests of other parts set). The Xcode is xcode.js's: DEVELOPER_DIR, else what
+ *   xcode-select names, else /Applications/Xcode.app when that names the Command
+ *   Line Tools. `teams` are the paid teams Xcode lists (teams.js), `team` the one
+ *   the owner chose (config `iosTeam`), its name null when Xcode does not list it.
+ *   `problem`, first that applies: XCODE_MISSING, XCODE_LICENSE,
+ *   XCODE_FIRST_LAUNCH, DEVICECTL_FAILED (the last `list devices` failed),
+ *   XCODE_NO_ACCOUNT, TEAM_FREE, TEAM_UNKNOWN, TEAM_NOT_SET. `wda` is the UI
+ *   driver's state, absent until it is built.
+ * - `welcomed(link)` sends the capabilities and the iPhones the tracker finds
+ *   (iphone-tracker.js, `{ t: "iphones", list }`) on that link now and at every
+ *   change while it lives; the tracker stops with the link. Every read tells a
+ *   changed capability, so a team set on the Mac (`ios team`) reaches AgentPier
+ *   within a poll. The teams, and an Xcode problem, are looked at again every
+ *   `recheckMs` while linked.
+ * - `setTeam(id)` is AgentPier's team select (`ios.settings { team }`,
+ *   ios-router.js): `id` must be a paid team Xcode lists now, else
+ *   DEVICE_BRIDGE_TEAM_UNKNOWN and the config stays; null clears it. It writes the
+ *   config, tells the capability and resolves `{ team }`.
+ * - `messages` and `open` are the iPhones' `ios.*` operations and `ios` channel
+ *   (none yet: ios-router.js answers DEVICE_NOT_SUPPORTED for those).
+ * - Nothing here logs a phone's name, an account or an email; a team id may be
+ *   logged.
+ */
+export const RECHECK_MS = 60_000;
+
+const inert = {
+  available: false,
+  capabilities: () => ({}),
+  messages: {},
+  open: () => {
+    throw bridgeError("DEVICE_BRIDGE_IOS_UNAVAILABLE");
+  },
+  setTeam: async () => {
+    throw bridgeError("DEVICE_BRIDGE_IOS_UNAVAILABLE");
+  },
+  welcomed: () => {},
+  stop: async () => {},
+  stopNow: () => {},
+};
+
+/** The team id the owner chose in `config`, or null. */
+export const chosenTeam = (config) =>
+  typeof config?.iosTeam === "string" && TEAM_ID.test(config.iosTeam)
+    ? config.iosTeam
+    : null;
+
+export async function startIphones({
+  home,
+  env = process.env,
+  platform = process.platform,
+  run = runTool,
+  exists,
+  manifest = iosManifest,
+  timers = globalThis,
+  now,
+  pollMs,
+  recheckMs = RECHECK_MS,
+  log = () => {},
+}) {
+  if (env.AGENTPIER_DEVICE_BRIDGE_IOS === "off" || platform !== "darwin") return inert;
+  const fake = env.AGENTPIER_DEVICE_BRIDGE_XCRUN;
+  if (fake !== undefined && fake !== "" && !path.isAbsolute(fake)) {
+    log("AGENTPIER_DEVICE_BRIDGE_XCRUN must be an absolute path; no iPhones are served.");
+    return inert;
+  }
+  const look = async () => {
+    try {
+      return await xcodeBase({ run, env, platform, ...(exists && { exists }) });
+    } catch (error) {
+      log(`Could not look for Xcode (${error?.code || error?.name || "error"}).`);
+      return { xcode: null, problem: "XCODE_MISSING", env };
+    }
+  };
+  let base = await look();
+  let teams = await xcodeTeams({ run, env });
+  let link = null;
+  let told = null;
+  let recheck = null;
+  let stopped = false;
+  let tracker = null;
+
+  // Read at every use: `ios team` applies to a running bridge.
+  const team = () => {
+    try {
+      return chosenTeam(readConfig(home));
+    } catch {
+      return null;
+    }
+  };
+  const problem = () => {
+    if (base.problem) return base.problem;
+    if (!tracker || tracker.failing) return "DEVICECTL_FAILED";
+    return teamProblem(teams, team());
+  };
+  const capabilities = () => {
+    const id = team();
+    return {
+      "ios-device": {
+        xcode: base.xcode
+          ? { version: base.xcode.version, build: base.xcode.build }
+          : null,
+        devicectl: tracker?.devicectl.version() ?? null,
+        teams: paidTeams(teams),
+        team: id
+          ? {
+              id,
+              name: teams.find((entry) => entry.id === id && !entry.free)?.name ?? null,
+            }
+          : null,
+        wda: { version: manifest.wda.version, state: "absent", problem: null },
+        problem: problem(),
+      },
+    };
+  };
+  const tell = () => {
+    if (!link || link.mux.closed) return;
+    const text = JSON.stringify(capabilities());
+    if (text === told) return;
+    told = text;
+    link.mux.send({ t: "capabilities", capabilities: capabilities() });
+  };
+  const send = (list) => {
+    if (link && !link.mux.closed) link.mux.send({ t: "iphones", list });
+  };
+  // The tracker, once this Mac's Xcode can run devicectl; its first read tells
+  // whether devicectl works.
+  const setUp = async () => {
+    if (tracker || base.problem) return;
+    tracker = new IphoneTracker({
+      devicectl: makeDevicectl({
+        run,
+        env: base.env,
+        runDir: path.join(home.cache, "ios-device-run"),
+      }),
+      onChange: send,
+      onRead: () => tell(),
+      timers,
+      ...(now && { now }),
+      ...(pollMs && { pollMs }),
+      log,
+    });
+    await tracker.refresh();
+  };
+  await setUp();
+  if (base.problem) log(`iPhones cannot be served here (${base.problem}).`);
+
+  const track = async () => {
+    const current = link;
+    if (!tracker || !current) return;
+    const list = await tracker.start();
+    if (link === current) send(list);
+  };
+  // The teams (an account signed in or out in Xcode) and an Xcode problem, again.
+  const lookAgain = async () => {
+    timers.clearTimeout(recheck);
+    recheck = null;
+    if (stopped || !link) return;
+    teams = await xcodeTeams({ run, env });
+    if (base.problem) {
+      base = await look();
+      if (!base.problem) {
+        log("iPhones can be served now.");
+        await setUp();
+        await track();
+      }
+    }
+    if (stopped) return;
+    tell();
+    if (link) {
+      recheck = timers.setTimeout(lookAgain, recheckMs);
+      recheck?.unref?.();
+    }
+  };
+  const end = () => {
+    stopped = true;
+    timers.clearTimeout(recheck);
+    recheck = null;
+    tracker?.stop();
+  };
+
+  return {
+    available: true,
+    capabilities,
+    messages: {},
+    open() {
+      throw bridgeError("DEVICE_NOT_SUPPORTED");
+    },
+    /** The tracker's iPhone `udid`, or null. */
+    iphone: (udid) => tracker?.get(udid) ?? null,
+    async setTeam(id) {
+      teams = await xcodeTeams({ run, env });
+      if (id !== null) {
+        const listed =
+          typeof id === "string" &&
+          TEAM_ID.test(id) &&
+          teams.some((entry) => entry.id === id && !entry.free);
+        if (!listed) throw bridgeError("DEVICE_BRIDGE_TEAM_UNKNOWN");
+      }
+      const config = readConfig(home);
+      if (!config) throw bridgeError("DEVICE_BRIDGE_CONFIG_FAILED");
+      const { iosTeam: _previous, ...rest } = config;
+      writeConfig(home, id === null ? rest : { ...rest, iosTeam: id });
+      log(
+        id === null
+          ? "Apple team cleared from AgentPier."
+          : `Apple team set to ${id} from AgentPier.`,
+      );
+      tell();
+      return { team: capabilities()["ios-device"].team };
+    },
+    async welcomed(current) {
+      link = current;
+      told = JSON.stringify(capabilities());
+      current.ended.then(() => {
+        if (link !== current) return;
+        link = null;
+        timers.clearTimeout(recheck);
+        recheck = null;
+        tracker?.stop();
+      });
+      await track();
+      await lookAgain();
+    },
+    async stop() {
+      end();
+    },
+    stopNow: end,
+  };
+}

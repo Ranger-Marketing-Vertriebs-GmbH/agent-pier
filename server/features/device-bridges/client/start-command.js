@@ -6,6 +6,8 @@ import { blobUploads } from "./blob-uploads.js";
 import { probationMs, updateHandlers } from "./bridge-updater.js";
 import { hasOwnNode } from "./bridge-node.js";
 import { startIos } from "./ios/ios.js";
+import { iosRouter } from "./ios/ios-router.js";
+import { startIphones } from "./ios/iphones.js";
 import { EXIT, NOT_PAIRED, ownHash, paired } from "./main.js";
 import { isBridgeProcess, serveUpdateRequests } from "./update-command.js";
 import {
@@ -20,14 +22,16 @@ import {
 
 /*
  * `agentpier-device-bridge start` (main.js runs it): the link to AgentPier
- * (bridge-link.js) with what this computer serves on it, phones (android.js) and
- * iOS Simulators (ios/ios.js), and the self-update (bridge-updater.js).
+ * (bridge-link.js) with what this computer serves on it, phones (android.js), iOS
+ * Simulators (ios/ios.js) and real iPhones (ios/iphones.js), and the self-update
+ * (bridge-updater.js).
  *
  * - The hello carries both sides' capabilities; each side later tells only its
  *   own (`{ t: "capabilities" }`), which AgentPier merges by key.
- * - Channels go by kind: `ios` to the simulators, `upload` (and `blob.has`) to the
- *   blob cache both share (blob-uploads.js), so a Mac without adb still receives
- *   apps for its simulators, and the rest to the phones.
+ * - Channels go by kind: `ios` to the simulators or the iPhones (ios/ios-router.js
+ *   picks by the udid's form, as for the `ios.*` requests), `upload` (and
+ *   `blob.has`) to the blob cache all share (blob-uploads.js), so a Mac without adb
+ *   still receives apps for its simulators, and the rest to the phones.
  */
 
 // The blob cache and its uploads, or null when the cache folder cannot be made
@@ -140,6 +144,15 @@ export async function start(c) {
     ...(blobs && { cache: blobs.cache }),
   });
   c.onExit?.(() => ios.stopNow());
+  // Real iPhones on a Mac with Xcode (ios/iphones.js), behind the same `ios.*` names.
+  const iphones = await (c.startIphones ?? startIphones)({
+    home: c.home,
+    env: c.env,
+    platform: c.platform,
+    log,
+  });
+  c.onExit?.(() => iphones.stopNow());
+  const iosRoutes = iosRouter({ simulators: ios, iphones });
   // The `update` command asks this process through update-request.json.
   let linked = null;
   const unlisten = serveUpdateRequests({
@@ -155,11 +168,15 @@ export async function start(c) {
     autostart: c.autostart,
     hello: (current) => ({
       ...helloFields(c, current, hash),
-      capabilities: { ...android.capabilities(), ...ios.capabilities() },
+      capabilities: {
+        ...android.capabilities(),
+        ...ios.capabilities(),
+        ...iphones.capabilities(),
+      },
     }),
     handlers: {
       open: (channel, message) => {
-        if (channel.kind === "ios") return ios.open(channel, message);
+        if (channel.kind === "ios") return iosRoutes.open(channel, message);
         if (channel.kind === "upload" && blobs)
           return blobs.uploads.open(channel, message);
         return android.open(channel, message);
@@ -167,7 +184,7 @@ export async function start(c) {
       messages: {
         update: updates.update,
         ...android.messages,
-        ...ios.messages,
+        ...iosRoutes.messages,
         ...(blobs && { "blob.has": (message) => blobs.uploads.has(message) }),
       },
     },
@@ -177,6 +194,7 @@ export async function start(c) {
       updates.welcomed(link);
       android.welcomed(link);
       ios.welcomed(link)?.catch?.(() => {});
+      iphones.welcomed(link)?.catch?.(() => {});
     },
     WebSocketImpl: c.WebSocketImpl,
     fetch: c.fetch,
@@ -188,5 +206,6 @@ export async function start(c) {
   unlisten?.();
   await android.stop();
   await ios.stop();
+  await iphones.stop();
   return result === "updated" ? EXIT.updated : EXIT.ok;
 }
