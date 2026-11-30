@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { closeConnection } from "../../../../lib/socket-errors.js";
 import { iosManifest } from "../../../devices/ios-manifest.js";
 import { bridgeError } from "../../protocol/frames.js";
 import { iosHome } from "./created.js";
@@ -64,7 +65,7 @@ const gone = (cause) => Object.assign(new Error("WDA is gone"), { gone: true, ca
 
 export function portFree(port) {
   return new Promise((resolve) => {
-    const server = net.createServer();
+    const server = net.createServer(closeConnection);
     server.unref();
     server.once("error", () => resolve(false));
     server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
