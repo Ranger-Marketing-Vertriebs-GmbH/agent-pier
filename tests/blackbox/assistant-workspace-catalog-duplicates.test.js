@@ -92,6 +92,35 @@ test("the Access tab catalog lists a folder with several rows once", async (t) =
   assert.ok(named.startsWith(`${f.project.name} (`), "named as the older entry");
 });
 
+test("the MCP grants page names an older row a grant holds", async (t) => {
+  const { f, services, older } = await withOlderRow(t);
+  const rows = services.memory.projects().projects;
+  const mcpAccess = {
+    status: () => ({
+      available: true,
+      resources: {
+        projects: rows.map(({ id, name }) => ({ id, name })),
+        accounts: [],
+        connections: [],
+      },
+    }),
+    listGrants: ({ offset }) => ({
+      grants: offset ? [] : [{ projectIds: [older] }],
+      total: 1,
+    }),
+  };
+  const base = await serve(t, mcpAccessRoutes({ mcpAccess, ...services }));
+  const { projects } = (await (await fetch(`${base}/mcp-access`)).json()).resources;
+  assert.equal(projects.find((row) => row.id === older).duplicateOf, f.project.id);
+  // The consent page still offers the folder once; the grant's view names it.
+  assert.deepEqual(
+    listedProjects(projects).map((row) => row.id),
+    [f.project.id],
+  );
+  const named = listedProjects(projects, [older]).find((row) => row.id === older);
+  assert.ok(named.name.startsWith(`${f.project.name} (`));
+});
+
 test("the MCP consent page lists a folder with several rows once", async (t) => {
   const { f, services, older } = await withOlderRow(t);
   const rows = services.memory.projects().projects;

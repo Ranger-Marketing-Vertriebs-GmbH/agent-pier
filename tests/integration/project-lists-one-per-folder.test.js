@@ -96,6 +96,10 @@ test("every project list names a folder with four rows once", async (t) => {
     );
     assert.equal(listed[0].olderDuplicates.length, 3);
   }
+  // Every row for a page that opens an older one (its knowledge, runs, artifacts).
+  const all = folderRows((await read(f, "/api/memory/projects?all=1")).projects, cwd);
+  assert.deepEqual(all.map((row) => row.id).sort(), [...ids].sort());
+  assert.ok(all.every((row) => row.id === current || row.duplicateOf === current));
   // The Secrets and SSH project pickers.
   assert.deepEqual(
     folderRows((await read(f, "/api/ssh-projects")).projects, cwd).map((row) => row.id),

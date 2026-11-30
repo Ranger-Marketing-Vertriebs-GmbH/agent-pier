@@ -7,7 +7,7 @@ import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { pipelineCopy as copy } from "../../lib/i18n/messages/pipelines.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import useResource from "../../lib/useResource.js";
-import { listedProjects, listedProjectsPath } from "../../lib/project-list.js";
+import { allProjectsPath, listedProjects } from "../../lib/project-list.js";
 import RunDetail from "./RunDetail.jsx";
 import NewRunDialog from "./NewRunDialog.jsx";
 import RunStatusFilter from "./RunStatusFilter.jsx";
@@ -27,7 +27,7 @@ export default function RunsPage({ route, navigate, home }) {
       page,
       enabled: !detail,
     }),
-    projects = useResource(listedProjectsPath);
+    projects = useResource(allProjectsPath);
   const counts = useRunStatusCounts({
     projectId: route.projectId || "",
     enabled: !detail,

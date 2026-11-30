@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import api from "../../lib/api.js";
-import { listedProjects, listedProjectsPath } from "../../lib/project-list.js";
+import { allProjectsPath, listedProjects } from "../../lib/project-list.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import Icon from "../../components/Icon.jsx";
 import { InfoHintButton, InfoHintText, useInfoHint } from "../../components/InfoHint.jsx";
@@ -29,7 +29,7 @@ function useProjects() {
   const [projects, setProjects] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
-    api(listedProjectsPath, "GET", undefined, controller.signal)
+    api(allProjectsPath, "GET", undefined, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setProjects(result.projects || []);
       })

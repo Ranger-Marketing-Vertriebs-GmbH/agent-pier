@@ -2,7 +2,7 @@ import { checkLabel, remedyText, summaryText } from "./diagnostic-labels.js";
 import React, { useState } from "react";
 import api from "../../lib/api.js";
 import useResource from "../../lib/useResource.js";
-import { listedProjects, listedProjectsPath } from "../../lib/project-list.js";
+import { allProjectsPath, listedProjects } from "../../lib/project-list.js";
 import useAsyncAction from "../../lib/useAsyncAction.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import AnchoredSelect from "../../components/AnchoredSelect.jsx";
@@ -12,7 +12,7 @@ import Checkbox from "../../components/Checkbox.jsx";
 export default function DiagnosticsPage() {
   const resource = useResource("/operations/doctor"),
     // The projects of the Projects page; Doctor checks the same ones.
-    projects = useResource(listedProjectsPath),
+    projects = useResource(allProjectsPath),
     action = useAsyncAction();
   const [scope, setScope] = useState("host"),
     [projectId, setProjectId] = useState(""),

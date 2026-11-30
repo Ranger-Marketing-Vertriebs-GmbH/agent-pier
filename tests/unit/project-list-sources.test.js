@@ -93,15 +93,37 @@ test("the projects hub lists a folder once even when a source names it twice", (
   );
 });
 
+test("the projects hub keeps an open older entry beside its folder's current row", () => {
+  const merge = (openId) =>
+    mergeProjects({
+      memoryProjects: described,
+      repositories: [{ id: "repo", name: "electronic-lab", path: "/w/electronic-lab" }],
+      busProjects: [],
+      deletions: [],
+      openId,
+    }).filter((project) => project.path === "/w/electronic-lab");
+  assert.deepEqual(
+    merge("").map((project) => project.id),
+    ["git-b"],
+  );
+  const open = merge("dir-a").sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(
+    open.map((project) => [project.id, project.repositoryId]),
+    [
+      ["dir-a", ""],
+      ["git-b", "repo"],
+    ],
+  );
+  assert.ok(open[0].name.startsWith("electronic-lab ("), "named as the older entry");
+});
+
 // Every project list or picker reads the project list through web/lib/project-list.js
 // and narrows it with listedProjects or projectChoices, so a new picker cannot list
 // a folder twice by reading the rows on its own (this bug came back several times).
 const web = path.resolve("web");
 const shared = path.join(web, "lib", "project-list.js");
-// Files that hand the rows on: the projects hub merges its sources by folder itself
-// (mergeProjects, tested above); the others pass the list to the file that narrows it.
+// Files that hand the rows on to the file that narrows them.
 const handsOn = new Map([
-  ["features/projects/useProjectHub.js", null],
   ["features/pipelines/NewRunDialog.jsx", "features/pipelines/ProjectFields.jsx"],
   [
     "features/quick-open/useQuickOpenSources.js",
@@ -109,7 +131,7 @@ const handsOn = new Map([
   ],
 ]);
 const listRead =
-  /["'`]\/(?:memory\/projects|ssh-projects|autopilot\/projects)(?:\?[^"'`]*)?["'`](?!\s*,\s*["'](?:POST|PUT|PATCH|DELETE)["'])/;
+  /["'`]\/(?:memory\/projects|ssh-projects|autopilot\/projects|assistant-workspace-catalog)(?:\?[^"'`]*)?["'`](?!\s*,\s*["'](?:POST|PUT|PATCH|DELETE)["'])/;
 function sources(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(directory, entry.name);
@@ -117,6 +139,14 @@ function sources(directory) {
     return /\.(js|jsx)$/.test(entry.name) ? [file] : [];
   });
 }
+
+test("the guard catches a picker that reads the agents' catalog on its own", () => {
+  const text = 'const c = await api("/assistant-workspace-catalog"); c.projects.map(f);';
+  assert.ok(listRead.test(text));
+  assert.ok(listRead.test('useResource("/autopilot/projects")'));
+  assert.ok(listRead.test('api("/memory/projects?all=1")'));
+  assert.equal(listRead.test('api("/memory/projects", "POST", body)'), false);
+});
 
 test("no project picker in the web app builds its own project list", () => {
   const offenders = [];
@@ -126,13 +156,17 @@ test("no project picker in the web app builds its own project list", () => {
     const relative = path.relative(web, file);
     if (listRead.test(text))
       offenders.push(`${relative}: reads a project list without web/lib/project-list.js`);
-    const readsShared = /\b(?:listedProjectsPath|sshProjectsPath)\b/.test(text);
+    // The workspace catalog also serves pages that list no project (hooks, members).
+    const readsShared =
+      /\b(?:listedProjectsPath|allProjectsPath|sshProjectsPath|autopilotProjectsPath)\b/.test(
+        text,
+      ) ||
+      (/\bworkspaceCatalogPath\b/.test(text) && /\.projects\b/.test(text));
     const narrows = /\b(?:listedProjects|projectChoices)\(/.test(text);
     const narrower = handsOn.get(relative);
     const handed =
       handsOn.has(relative) &&
-      (narrower === null ||
-        /\blistedProjects\(/.test(fs.readFileSync(path.join(web, narrower), "utf8")));
+      /\blistedProjects\(/.test(fs.readFileSync(path.join(web, narrower), "utf8"));
     if (readsShared && !narrows && !handed)
       offenders.push(`${relative}: lists projects without listedProjects/projectChoices`);
   }

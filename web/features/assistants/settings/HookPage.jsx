@@ -8,6 +8,7 @@ import ListRow, { NumberRow, ToggleRow } from "../../../components/ListRow.jsx";
 import SaveBar from "../../../components/SaveBar.jsx";
 import UnsavedChangesSheet from "../../../components/UnsavedChangesSheet.jsx";
 import api from "../../../lib/api.js";
+import { workspaceCatalogPath } from "../../../lib/project-list.js";
 import useTabDraft from "../../../lib/settings/useTabDraft.js";
 import { hookCopy as copy } from "../../../lib/i18n/messages/assistant-hooks.js";
 import { formatMessageTime } from "../../../lib/i18n/index.js";
@@ -103,7 +104,7 @@ export default function HookPage({ assistant, hookId, onBack }) {
     let alive = true;
     load().catch((e) => alive && setLoadError(e.message));
     // Names of folders and SSH hosts; the rows fall back to ids without them.
-    api("/assistant-workspace-catalog").then(
+    api(workspaceCatalogPath).then(
       (list) => alive && setCatalog(list),
       () => {},
     );

@@ -12,9 +12,10 @@ import "./project-dialogs.css";
  * Confirms the merge of an older project entry of this folder into the current
  * project. It lists what moves and notes that SSH access and session permissions
  * move along; nothing merges until the owner confirms. The merge is refused when
- * anything changed after this preview.
+ * anything changed after this preview. `show` opens the older entry's knowledge
+ * instead, so the owner can read it first.
  */
-export default function MergeDuplicateDialog({ project, older, close, merged }) {
+export default function MergeDuplicateDialog({ project, older, close, show, merged }) {
   const action = useAsyncAction();
   const movesId = useId();
   const [preview, setPreview] = useState(null);
@@ -69,6 +70,16 @@ export default function MergeDuplicateDialog({ project, older, close, merged }) 
         <ErrorMessage error={action.error || error} />
       </div>
       <div className="dialog-actions">
+        {show && Boolean(preview?.entries || preview?.archivedEntries) && (
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.busy}
+            onClick={show}
+          >
+            {copy.mergeShowKnowledge}
+          </button>
+        )}
         <button
           type="button"
           className="button secondary"

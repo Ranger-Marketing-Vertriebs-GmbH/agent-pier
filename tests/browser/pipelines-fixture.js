@@ -131,8 +131,13 @@ export async function pipelinesFixture(page) {
         result = project;
       } else
         // Like the server: each folder once, an older row only while it holds the
-        // folder's only pipeline work (ProjectDuplicates#listed).
-        result = { projects: listedRows(state.projects) };
+        // folder's only pipeline work (ProjectDuplicates#listed); `?all=1` every row.
+        result = {
+          projects:
+            url.searchParams.get("all") === "1"
+              ? state.projects
+              : listedRows(state.projects),
+        };
     } else if (path.startsWith("/pipeline-verification/")) {
       if (method === "PUT") state.steps = body.steps;
       result = { projectId: "project-one", steps: state.steps };

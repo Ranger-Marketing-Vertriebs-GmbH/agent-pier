@@ -47,6 +47,7 @@ export const projectDialogsCopy = {
   addFolderDescription:
     "Ein vorhandener Ordner wird als Projekt für Wissen, AgentBus und Läufe registriert.",
   olderEntryName: (name) => `${name} (älterer Eintrag)`,
+  mergeShowKnowledge: "Wissen ansehen",
   mergeOlder: "Älteren Eintrag zusammenführen",
   mergeOlderDescription: (name, date) =>
     `Zu diesem Ordner gehört ein älterer Projekteintrag „${name}“ vom ${date}. Beim Zusammenführen geht alles, was er enthält, in dieses Projekt über.`,
