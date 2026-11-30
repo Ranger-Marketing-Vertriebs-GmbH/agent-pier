@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { androidManifest } from "../../server/features/devices/android-manifest.js";
 import { pixel } from "../helpers/fake-bridge.js";
+import { fakeXcode } from "../helpers/fake-xcode.js";
 
 // scripts/measure-device-bridge.mjs against the fake bridge process
 // (tests/fixtures/fake-bridge.mjs) on loopback: it pairs, adds the phone, measures
@@ -102,6 +103,80 @@ test(
       "owner tap (takeover)",
     ])
       assert.ok(text.includes(`| ${row} | `), row);
+    bridge.child.kill("SIGTERM");
+    assert.equal(await bridge.done, 0, bridge.output());
+  },
+);
+
+test(
+  "the iOS measurement creates its own simulator on a fake Mac, measures it and deletes it",
+  { timeout: 180_000 },
+  async (t) => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "measure-ios-")));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const state = path.join(dir, "state");
+    fs.mkdirSync(state);
+    // The owner's simulator, which the measurement leaves alone.
+    const xcode = fakeXcode(t, {
+      simulators: [
+        { name: "Owner's iPhone", udid: "5A1E0000-0000-4000-8000-0000000000D1" },
+      ],
+    });
+    const port = await freePort();
+    const measure = start(t, [
+      "scripts/measure-device-bridge.mjs",
+      "--port",
+      String(port),
+      "--host",
+      "127.0.0.1",
+      "--ios",
+      "--rounds",
+      "2",
+      "--video-ms",
+      "1000",
+      "--wait-ms",
+      "60000",
+    ]);
+    const deadline = Date.now() + 60_000;
+    let code = null;
+    while (!code && Date.now() < deadline) {
+      code = /Pairing code: ([A-Z2-9]{8})/.exec(measure.output())?.[1] ?? null;
+      if (!code) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(code, measure.output());
+    const bridge = start(t, [
+      "tests/fixtures/fake-bridge.mjs",
+      "--url",
+      `http://127.0.0.1:${port}`,
+      "--code",
+      code,
+      "--state",
+      state,
+      "--xcode",
+      xcode.dir,
+    ]);
+    const exit = await measure.done;
+    assert.equal(exit, 0, measure.output() + bridge.output());
+    const text = measure.output();
+    for (const row of [
+      "create",
+      "boot",
+      "UI overview (source)",
+      "tap",
+      "type 30 ASCII",
+      "type 30 with umlauts",
+      "screenshot (PNG)",
+      "live view 1 s",
+      "owner tap (takeover)",
+    ])
+      assert.ok(text.includes(`| ${row} | `), row);
+    // The live view got WebDriverAgent's frames.
+    assert.match(text, /\| live view 1 s \| \d+ ms \| \d+ ms \| [1-9][\d.]* frames\/s/);
+    // Only the owner's simulator is left on the Mac.
+    const names = Object.values(xcode.devices().devices)
+      .flat()
+      .map((entry) => entry.name);
+    assert.deepEqual(names, ["Owner's iPhone"]);
     bridge.child.kill("SIGTERM");
     assert.equal(await bridge.done, 0, bridge.output());
   },
