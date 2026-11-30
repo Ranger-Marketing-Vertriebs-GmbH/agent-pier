@@ -139,6 +139,14 @@ test(
     const reads = () =>
       fake.calls().filter(({ argv }) => argv.join(" ").endsWith("exec-out screencap -p"))
         .length;
+    // A read that started before the view hid or closed still ends then: wait for
+    // it, not a fixed time, as a slow host starts the fake adb late. The device's
+    // stream is dropped with its last view, so it is held here.
+    const live = f.application.deviceLiveView.streams.get(device.id);
+    const settled = async () => {
+      await stream.until(() => !live.capturing, "the last read to end");
+      return reads();
+    };
     const before = reads();
     await stream.until(() => reads() >= before + 3, "further reads of the screen");
     assert.equal(stream.frames.length, 1);
@@ -153,8 +161,7 @@ test(
     // A hidden tab is no viewer and nothing is read for it.
     stream.send({ type: "visible", visible: false });
     await stream.until(async () => (await deviceView()).viewers === 0, "no viewer");
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const paused = reads();
+    const paused = await settled();
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(reads(), paused);
     // Shown again: the newest frame at once.
@@ -166,8 +173,7 @@ test(
     stream.ws.close();
     await stream.closed;
     await stream.until(async () => (await deviceView()).viewers === 0, "no viewer");
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const closed = reads();
+    const closed = await settled();
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(reads(), closed);
   },
