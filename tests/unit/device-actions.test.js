@@ -53,7 +53,12 @@ test("list shows the caller's devices only, with what it may do", async (t) => {
       { id: pixel.id, name: "Pixel", state: "stopped", own: false, manage: true },
       { id: tablet.id, name: "Tablet", state: "stopped", own: false, manage: false },
       { id: own.id, name: "Own", state: "stopped", own: true, manage: true },
-    ].map((device) => ({ ...device, kind: "emulator", held: false })),
+    ].map((device) => ({
+      ...device,
+      kind: "emulator",
+      platform: "android",
+      held: false,
+    })),
     canCreate: false,
   });
   f.allow.create = true;
@@ -100,6 +105,7 @@ test("create needs the permission and makes the device the caller's own", async 
     id: device.id,
     name: "Mine",
     kind: "emulator",
+    platform: "android",
     state: "stopped",
     own: true,
     manage: true,

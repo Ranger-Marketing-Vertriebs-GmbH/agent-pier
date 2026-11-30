@@ -28,6 +28,7 @@ function toolCodes() {
     "ios/ios-input.js",
     "ios/ios-overview.js",
     "ios/app-package.js",
+    "ios/simulator-placement.js",
   ])
     for (const [, code] of fs
       .readFileSync(`${folder}${name}`, "utf8")

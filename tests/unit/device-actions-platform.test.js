@@ -258,3 +258,131 @@ test("DEVICE_NOT_SUPPORTED names what is missing: an iOS tool, a phone's limits,
     "This device does not support this action.",
   );
 });
+
+// The simulator source's Macs as simulator-placement.js reads them: two that can
+// run simulators and one without Xcode.
+function macs(source) {
+  const capability = {
+    runtimes: [
+      {
+        id: "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+        name: "iOS 26.5",
+        version: "26.5",
+      },
+    ],
+    deviceTypes: [
+      {
+        id: "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+        name: "iPhone 17 Pro",
+        family: "iPhone",
+      },
+      {
+        id: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+        name: "iPhone 17",
+        family: "iPhone",
+      },
+    ],
+  };
+  const bridges = [
+    { id: "b-000000000001", name: "Studio" },
+    { id: "b-000000000002", name: "Laptop" },
+    { id: "b-000000000003", name: "Linux box" },
+  ];
+  const ready = new Set(["b-000000000001", "b-000000000002"]);
+  source.bridges = { list: () => bridges };
+  source.hub = {
+    connection: (id) =>
+      ready.has(id) ? { hello: { capabilities: { "ios-simulator": capability } } } : null,
+  };
+  source.placement = (bridgeId, { deviceType, runtime } = {}) => {
+    if (!ready.has(bridgeId))
+      throw Object.assign(Error("DEVICE_UNAVAILABLE"), {
+        code: "DEVICE_UNAVAILABLE",
+        reason: "DEVICE_BRIDGE_OFFLINE",
+      });
+    return {
+      bridgeId,
+      deviceType: deviceType ?? capability.deviceTypes[0].id,
+      runtime: runtime ?? capability.runtimes[0].id,
+    };
+  };
+  return { ready };
+}
+
+test("device_create with platform ios and no computer, with two ready bridges, answers DEVICE_COMPUTER_REQUIRED naming both", async (t) => {
+  const { service, simulators, actions } = fixture(t);
+  const { ready } = macs(simulators);
+  let made = 0;
+  simulators.created = (record) => ({
+    bridge: { id: record.bridge.id, identity: `NEW-UDID-${++made}` },
+  });
+  const create = (input) =>
+    actions.run("create", input, { caller, canCreate: () => true });
+  const error = await create({ name: "Agent phone", platform: "ios" }).catch((e) => e);
+  assert.equal(error.code, "DEVICE_COMPUTER_REQUIRED");
+  assert.deepEqual(error.computers, ["Studio", "Laptop"]);
+  assert.match(deviceToolMessage(error), /Paired Macs that can: "Studio", "Laptop"\./);
+  // A name that is no paired Mac is refused the same way.
+  await assert.rejects(create({ name: "X", platform: "ios", computer: "Nope" }), {
+    code: "DEVICE_COMPUTER_REQUIRED",
+  });
+  // A model or runtime the Mac does not list.
+  await assert.rejects(
+    create({ name: "X", platform: "ios", computer: "Studio", model: "Nokia 3310" }),
+    { code: "DEVICE_INPUT_INVALID", detail: "model" },
+  );
+  // A computer, model or runtime belong to a simulator.
+  await assert.rejects(create({ name: "X", computer: "Studio" }), {
+    code: "DEVICE_INPUT_INVALID",
+    detail: "platform",
+  });
+  // By name, model and runtime by their names: created on that Mac, the caller's own.
+  const { device } = await create({
+    name: "Agent phone",
+    platform: "ios",
+    computer: "studio",
+    model: "iPhone 17",
+    runtime: "26.5",
+  });
+  assert.equal(device.kind, "simulator");
+  assert.equal(device.platform, "ios");
+  assert.equal(device.own, true);
+  assert.equal(device.owned, true);
+  assert.equal(service.store.get(device.id).bridge.id, "b-000000000001");
+  assert.equal(
+    service.store.get(device.id).model,
+    "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+  );
+  // With one Mac able, it needs no name.
+  ready.delete("b-000000000002");
+  const second = await create({ name: "Second", platform: "ios" });
+  assert.equal(second.device.kind, "simulator");
+  ready.clear();
+  const none = await create({ name: "Third", platform: "ios" }).catch((e) => e);
+  assert.deepEqual(none.computers, []);
+  assert.match(deviceToolMessage(none), /No paired Mac can run iOS Simulators right now/);
+});
+
+test("devices_list shows a simulator with platform ios and computer", async (t) => {
+  const { service, iphone, run } = fixture(t);
+  service.sources.simulator.placeName = () => "Studio";
+  const listed = (await run("list", {})).devices.find(
+    (device) => device.id === iphone.id,
+  );
+  assert.deepEqual(
+    {
+      kind: listed.kind,
+      platform: listed.platform,
+      computer: listed.computer,
+      connected: listed.connected,
+      owned: listed.owned,
+    },
+    {
+      kind: "simulator",
+      platform: "ios",
+      computer: "Studio",
+      connected: true,
+      owned: false,
+    },
+  );
+});
