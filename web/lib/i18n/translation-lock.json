@@ -4523,6 +4523,7 @@
   "devices:devicesCopy.codes.DEVICE_SIMULATOR_FAILED": "de:e7ab98a05eb5 en:2f1874c154fa",
   "devices:devicesCopy.codes.DEVICE_SIMULATOR_MISSING": "de:b9f9f55f8dda en:cf164b6ce67d",
   "devices:devicesCopy.codes.DEVICE_SIMULATOR_NOT_OWNED": "de:c52b84faff8e en:bcd4b2fb5ab7",
+  "devices:devicesCopy.codes.DEVICE_SIMULATOR_RUNTIME_MISSING": "de:cd7b7cae5500 en:8cd4d102de04",
   "devices:devicesCopy.codes.DEVICE_SOURCE": "de:cfc73b346b59 en:574274214621",
   "devices:devicesCopy.codes.DEVICE_START_CANCELLED": "de:f1e7f489facd en:9f8dabb1ef07",
   "devices:devicesCopy.codes.DEVICE_START_FAILED": "de:463316724d22 en:51d496583e4c",

@@ -91,8 +91,12 @@ export class BridgeAdb {
     return name && plainName(name) ? `blob:${sha256}:${name}` : `blob:${sha256}`;
   }
 
-  // Makes sure the bridge has the bytes of host file `file`; resolves their hash.
-  async #upload(mux, file) {
+  /**
+   * Makes sure the bridge on `mux` has the bytes of host file `file` (a blob) and
+   * resolves their hash; a simulator's install and push name it as `blob`
+   * (simulator-source.js).
+   */
+  async upload(mux, file) {
     const stat = fs.statSync(file);
     if (!stat.isFile()) throw deviceError("DEVICE_ADB_FAILED", { detail: "not a file" });
     const sha256 = await sha256File(file);
@@ -136,7 +140,7 @@ export class BridgeAdb {
           : -1;
     if (at < 0) return args;
     const file = args[at];
-    const sha256 = await this.#upload(mux, file);
+    const sha256 = await this.upload(mux, file);
     return args.map((arg, index) => (index === at ? this.#blobArg(sha256, file) : arg));
   }
 

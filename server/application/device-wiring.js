@@ -16,6 +16,7 @@ import { DeviceTyping } from "../features/devices/device-typing.js";
 import { DeviceService } from "../features/devices/device-service.js";
 import { BridgeSource } from "../features/devices/bridge-source.js";
 import { EmulatorSource } from "../features/devices/emulator-source.js";
+import { SimulatorSource } from "../features/devices/simulator-source.js";
 import {
   deviceInstallationChanged,
   devicesChanged,
@@ -153,6 +154,8 @@ export function createDevices(services) {
   // The phones of paired device bridges; the hub attaches itself later
   // (device-bridge-wiring.js), and the phone kit brings their scrcpy server.
   const bridge = new BridgeSource({ kit: () => services.deviceBridges?.kit ?? null });
+  // The iOS Simulators of paired Macs; the hub attaches itself later too.
+  const simulator = new SimulatorSource();
   // A phone, and a simulator AgentPier found on a Mac, is granted for use only,
   // whatever the owner's form asked.
   const manageable = (id) => devices?.manageable(id) ?? true;
@@ -166,7 +169,7 @@ export function createDevices(services) {
   devices = new DeviceService({
     dataDir: config.dataDir,
     sdk,
-    sources: { emulator, bridge, ...extraSources },
+    sources: { emulator, bridge, simulator, ...extraSources },
     changed: () => devicesChanged(services.live),
     audit: (entry) => auditDevice(services.audit, entry),
     creatorExists: (creator) =>

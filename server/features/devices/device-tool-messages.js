@@ -143,6 +143,12 @@ const sentences = (w) => ({
 // it is plugged into is away, or the phone is.
 const phoneAway = (w) => ({
   DEVICE_BRIDGE_OFFLINE: `This phone is not reachable: the computer it is connected to is not connected to AgentPier right now (asleep, off its network, or its bridge stopped). A call that was running was ended. Do not retry at once: call ${w.list} again in a while to see whether it is back, or tell the owner.`,
+  DEVICE_SIMULATOR_MISSING:
+    "This simulator no longer exists on its Mac (it was deleted there). Do not use it again; tell the owner.",
+  DEVICE_SIMULATOR_RUNTIME_MISSING:
+    "This simulator cannot run: the iOS version it runs on is no longer installed on its Mac. Tell the owner.",
+  DEVICE_BRIDGE_IOS_UNAVAILABLE:
+    "The Mac this simulator belongs to cannot run simulators right now (its Xcode needs the owner). Tell the owner.",
   DEVICE_PHONE_DISCONNECTED: `This phone is not reachable: its computer is online but does not see the phone (unplugged, or wireless debugging dropped). Do not retry at once: call ${w.list} again in a while, or ask the owner to plug it in.`,
   DEVICE_PHONE_AMBIGUOUS:
     "This phone cannot be used now: another phone at its computer reports the same serial number, so the two cannot be told apart. Tell the owner to connect only one of them.",
