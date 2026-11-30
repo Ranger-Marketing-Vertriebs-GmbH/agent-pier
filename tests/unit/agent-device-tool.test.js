@@ -162,6 +162,18 @@ test("the agents' description says what differs on an iPhone and that iOS types 
     assert.match(iphone, pattern);
 });
 
+test("the agents' description keeps what Android's tools need besides iOS's", () => {
+  const { description } = deviceDefinition.device;
+  for (const pattern of [
+    /install \(an APK/,
+    /absolute or relative to it/,
+    /output cut at 64 KB/,
+    /a PNG \(a JPEG for a very large screen\)/,
+    /localhost is the phone itself/,
+  ])
+    assert.match(description, pattern);
+});
+
 test("the bridge serves agentpier_device to every run kind the gate then judges", () => {
   assert.ok(actions.has("device"));
   assert.equal(bridgeTool("device"), "agentpier_device");
