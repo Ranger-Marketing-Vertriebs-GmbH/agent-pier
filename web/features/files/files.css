@@ -299,7 +299,7 @@
   display: block;
   width: 100%;
   max-height: 55vh;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface-raised);
 }
 .file-media-failed {
@@ -311,7 +311,7 @@
 .file-media-unsupported {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .file-preview-primary-actions {
   display: flex;
