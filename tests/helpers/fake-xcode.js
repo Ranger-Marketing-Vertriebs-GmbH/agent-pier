@@ -413,3 +413,42 @@ export function archiveFetch(served) {
   };
   return { fetch: fetchImpl, requests };
 }
+
+/**
+ * The fake usbmuxd (tests/fixtures/fake-usbmuxd.mjs) over `fake`'s state, on a
+ * socket in its folder, closed after the test. `env` points the bridge at it;
+ * `route(udid, devicePort, port)` makes a phone port reach a local one, `log()`
+ * reads its requests.
+ */
+export async function fakeUsbmuxd(t, fake) {
+  const { startFakeUsbmuxd } = await import("../fixtures/fake-usbmuxd.mjs");
+  const socketPath = path.join(fake.dir, "usbmuxd");
+  const server = startFakeUsbmuxd({ socketPath, state: fake.state });
+  await server.ready;
+  t?.after(() => server.close());
+  const file = (name) => path.join(fake.state, name);
+  return {
+    socketPath,
+    env: { AGENTPIER_DEVICE_BRIDGE_USBMUXD: socketPath },
+    route(udid, devicePort, port) {
+      let ports = {};
+      try {
+        ports = JSON.parse(fs.readFileSync(file("ports.json"), "utf8"));
+      } catch {}
+      ports[udid] = { ...ports[udid], [String(devicePort)]: port };
+      fs.writeFileSync(file("ports.json"), JSON.stringify(ports));
+    },
+    log() {
+      try {
+        return fs
+          .readFileSync(file("usbmux-log.jsonl"), "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line));
+      } catch {
+        return [];
+      }
+    },
+    close: () => server.close(),
+  };
+}

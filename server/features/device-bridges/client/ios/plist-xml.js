@@ -1,6 +1,7 @@
 /*
  * A reader for XML property lists as `plutil -convert xml1` prints them, for the
- * plists plutil cannot turn into JSON (simctl's `listapps` holds data values).
+ * plists plutil cannot turn into JSON (simctl's `listapps` holds data values), and
+ * a writer for the few shapes usbmuxd's requests need (usbmux.js).
  * dict, array, string, integer, real, true, false, date (kept as its text) and data
  * (kept as base64). Anything else throws "not a plist". The input is plutil's own
  * output on the bridge, so this is no general XML parser: no attributes on value
@@ -115,4 +116,29 @@ export function parseXmlPlist(xml) {
   const result = value(0);
   expectClose("plist");
   return result;
+}
+
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+const escape = (text) => text.replace(/[&<>]/g, (character) => ESCAPES[character]);
+
+function valueXml(value, depth) {
+  if (depth > MAX_DEPTH) throw new TypeError("too deep for a plist");
+  if (typeof value === "string") return `<string>${escape(value)}</string>`;
+  if (typeof value === "boolean") return value ? "<true/>" : "<false/>";
+  if (Number.isSafeInteger(value)) return `<integer>${value}</integer>`;
+  if (Array.isArray(value))
+    return `<array>${value.map((item) => valueXml(item, depth + 1)).join("")}</array>`;
+  if (value && typeof value === "object")
+    return `<dict>${Object.entries(value)
+      .map(([key, item]) => `<key>${escape(key)}</key>${valueXml(item, depth + 1)}`)
+      .join("")}</dict>`;
+  throw new TypeError("not a plist value");
+}
+
+/**
+ * The XML property list of `value`: strings, booleans, safe integers, arrays and
+ * dictionaries only (anything else throws a TypeError).
+ */
+export function writeXmlPlist(value) {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">${valueXml(value, 0)}</plist>\n`;
 }
