@@ -28,7 +28,8 @@ import { WDA_PORTS } from "./wda-runner.js";
  *       ("lock" is DEVICE_KEY_NOT_SUPPORTED: a passcode phone locked by AgentPier
  *       could not be unlocked again)
  *   ios.forget { udid }                      -> { removed }
- *       ends the runner and removes AgentPier's runner app from the phone
+ *       drops what the bridge keeps of the phone (`onForget`: the consoles of the
+ *       apps it launched), ends the runner and removes AgentPier's runner app
  *
  * Channel `ios` operations (stream 0 from the bridge):
  *
@@ -82,6 +83,7 @@ export function iphoneWda({
   spawn,
   signal,
   onChange = () => {},
+  onForget = () => {},
   log = () => {},
 }) {
   const build = wdaDeviceBuild({
@@ -146,7 +148,12 @@ export function iphoneWda({
       ),
     ),
     "ios.ui.key": ({ udid, key }) => runners.use(udid, (runner) => runner.key(key)),
-    "ios.forget": ({ udid }) => runners.forget(udid),
+    "ios.forget": ({ udid }) => {
+      // The bridge's own memory of the phone (the consoles of the apps it
+      // launched, iphone-ops.js) goes first; then its runner and runner app.
+      onForget(udid);
+      return runners.forget(udid);
+    },
   };
   const messages = Object.fromEntries(
     IPHONE_WDA_REQUESTS.map((type) => [
