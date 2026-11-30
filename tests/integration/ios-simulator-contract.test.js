@@ -42,13 +42,17 @@ const skip = !enabled
   : status?.problem
     ? `Xcode is not usable here (${status.problem})`
     : false;
+// CI (ios-simulators.yml) sets AGENTPIER_IOS_CONTRACT_REQUIRED: there an Xcode that
+// is not usable (licence, first launch, no runtime) fails instead of skipping.
+const required = process.env.AGENTPIER_IOS_CONTRACT_REQUIRED === "1";
 
 const ms = (start) => Math.round(performance.now() - start);
 
 test(
   "a simulator of an own set is read and operated through the pinned WebDriverAgent",
-  { skip, timeout: 15 * 60_000 },
+  { skip: required ? false : skip, timeout: 15 * 60_000 },
   async (t) => {
+    assert.equal(skip, false, "the iOS contract is required here");
     const xcrun = (...args) =>
       runTool("/usr/bin/xcrun", ["simctl", "--set", set, ...args], {
         timeoutMs: 120_000,
