@@ -100,6 +100,23 @@ const busFolder = (services, busId) =>
   path.join(services.agentbus.root, "projects", busId);
 
 /**
+ * Whether an agent still holds one of the projects: a grant, an unstarted approval,
+ * a creation, a lead share or a member grant. While the agent services are not
+ * running, their database is read directly (dormant-project-grants.js).
+ */
+export function agentsHoldProjects(services, projectIds) {
+  const workflows = services.assistantWorkflows ?? null;
+  if (!workflows) return dormantProjectGrants(services.config.dataDir, projectIds);
+  return projectIds.some(
+    (id) =>
+      workflows.holdsProject(id) ||
+      workflows.projects.store.hasProject(id) ||
+      workflows.shares.list((row) => row.projectId === id).length > 0 ||
+      memberGrants(workflows, id).length > 0,
+  );
+}
+
+/**
  * The names of the stores that still hold something of the deleted project; `[]`
  * once removeProjectData finished. Asks the stores the way ProjectRebind#remnants
  * does, plus the path-keyed ones. While the agent services are not running,
@@ -127,15 +144,7 @@ export function projectDataLeft(services, body, folder) {
     secrets: owns((id) => services.secrets.projectEntries(id).length > 0),
     artifacts: owns((id) => services.artifacts.ownsProject(id)),
     approvals: owns((id) => services.requests.approvals.list(id).length > 0),
-    agentGrants: workflows
-      ? owns(
-          (id) =>
-            workflows.holdsProject(id) ||
-            workflows.projects.store.hasProject(id) ||
-            workflows.shares.list((row) => row.projectId === id).length > 0 ||
-            memberGrants(workflows, id).length > 0,
-        )
-      : dormantProjectGrants(services.config.dataDir, body.projectIds),
+    agentGrants: agentsHoldProjects(services, body.projectIds),
     agentSessions: Boolean(
       workflows && body.sessionIds.some((id) => workflows.sessions.store.get(id)),
     ),

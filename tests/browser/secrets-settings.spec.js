@@ -63,6 +63,40 @@ test("a new secret is created, listed and shows its value only as saved", async 
   await expect(page.getByText("zbx-s3cr3t")).toHaveCount(0);
 });
 
+test("the project picker names each folder once, an older entry only while a secret names it", async ({
+  page,
+}) => {
+  const state = await secretsFixture(page);
+  // Rows of one folder the server keeps: its current row and an older row a secret
+  // still names; an older row nothing names may still reach an old client.
+  const lab = { name: "electronic-lab", cwd: "/work/electronic-lab", kind: "git" };
+  state.projects.push(
+    { id: "lab-current", ...lab },
+    { id: "lab-older", ...lab, duplicateOf: "lab-current" },
+    { id: "lab-oldest", ...lab, kind: "directory", duplicateOf: "lab-current" },
+  );
+  state.secrets.push({
+    id: "secret-lab",
+    name: "LAB_TOKEN",
+    description: "",
+    projectId: "lab-older",
+    updatedAt: 1761382800000,
+    hasValue: true,
+  });
+  await page.goto(baseURL + "/settings/secrets");
+  await expect(item(page, "LAB_TOKEN")).toContainText("electronic-lab (older entry)");
+  await page.getByRole("button", { name: "New secret", exact: true }).click();
+  await expect(
+    page.getByLabel("Project", { exact: true }).getByRole("option"),
+  ).toHaveText([
+    "Global",
+    "Agent app",
+    "Docs",
+    "electronic-lab",
+    "electronic-lab (older entry)",
+  ]);
+});
+
 test("saving keeps the value unless it is replaced", async ({ page }) => {
   const state = await secretsFixture(page);
   await page.goto(baseURL + "/settings/secrets");

@@ -1,7 +1,9 @@
 import { projectScope } from "./project-scope.js";
 
+// A row without a registration time (one only the SSH catalog remembers) is oldest.
 const newestFirst = (a, b) =>
-  String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id);
+  String(b.createdAt || "").localeCompare(String(a.createdAt || "")) ||
+  b.id.localeCompare(a.id);
 
 /**
  * Marks projects that share a folder. The current one is the row whose identity
@@ -56,4 +58,21 @@ export async function currentDuplicateIds(projects) {
 /** The project list with duplicate folders described; see describeDuplicates. */
 export async function withDuplicates(projects) {
   return describeDuplicates(projects, await currentDuplicateIds(projects));
+}
+
+/**
+ * The rows a project list shows, one per folder: an older row (`duplicateOf`) is left
+ * out unless `holds(id)` says what the list shows still names it (SSH access, a
+ * secret, an agent's grant) or it holds pipeline work its current row lacks. A kept
+ * older row keeps `duplicateOf`, so the browser marks it as the older entry
+ * (web/lib/project-list.js applies the same rule to a list it narrows further).
+ */
+export function listedRows(described, holds = () => false) {
+  const byId = new Map(described.map((row) => [row.id, row]));
+  return described.filter(
+    (row) =>
+      !row.duplicateOf ||
+      holds(row.id) ||
+      (row.pipelineWork && !byId.get(row.duplicateOf)?.pipelineWork),
+  );
 }

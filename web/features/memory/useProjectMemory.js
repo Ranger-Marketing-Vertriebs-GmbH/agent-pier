@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../../lib/api.js";
+import { listedProjects, listedProjectsPath } from "../../lib/project-list.js";
 import { useLiveSignal } from "../../lib/live/useLiveTopic.js";
 
 // With a search term results come by relevance unless `sort` is "newest"; without
@@ -27,10 +28,10 @@ export default function useProjectMemory({
   }, [changed]);
   useEffect(() => {
     const controller = new AbortController();
-    api("/memory/projects", "GET", undefined, controller.signal)
+    api(listedProjectsPath, "GET", undefined, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) {
-          setProjects(result.projects);
+          setProjects(listedProjects(result.projects));
           setProjectError("");
         }
       })

@@ -1,6 +1,7 @@
 import React from "react";
 import GrantPicker from "../../components/GrantPicker.jsx";
 import useResource from "../../lib/useResource.js";
+import { projectChoices, sshProjectsPath } from "../../lib/project-list.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { secretsCopy as copy } from "../../lib/i18n/messages/secrets.js";
 
@@ -14,7 +15,11 @@ export default function LaunchSecretChoices({ selected, change }) {
   const list = secrets.data?.secrets;
   // Only for the owner badges: without the project list a badge shows the id.
   const projects = useResource(
-    list?.some((secret) => secret.projectId) ? "/ssh-projects" : null,
+    list?.some((secret) => secret.projectId) ? sshProjectsPath : null,
+  );
+  const owners = projectChoices(
+    projects.data?.projects,
+    (list || []).map((secret) => secret.projectId),
   );
   if (secrets.error)
     return (
@@ -28,8 +33,7 @@ export default function LaunchSecretChoices({ selected, change }) {
   if (!list?.length) return null;
   const owner = (secret) =>
     secret.projectId
-      ? projects.data?.projects?.find((item) => item.id === secret.projectId)?.name ||
-        secret.projectId
+      ? owners.find((item) => item.id === secret.projectId)?.name || secret.projectId
       : copy.global;
   const entries = list.map((secret) => ({
     id: secret.id,

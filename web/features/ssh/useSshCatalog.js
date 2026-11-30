@@ -1,4 +1,5 @@
 import useSshAccesses from "./useSshAccesses.js";
+import { projectChoices, sshProjectsPath } from "../../lib/project-list.js";
 import { sshProjectCopy as projectCopy } from "../../lib/i18n/messages/ssh-projects.js";
 
 /**
@@ -9,19 +10,14 @@ import { sshProjectCopy as projectCopy } from "../../lib/i18n/messages/ssh-proje
 export default function useSshCatalog() {
   const accessList = useSshAccesses();
   const keyList = useSshAccesses("/ssh-keys");
-  const projectList = useSshAccesses("/ssh-projects");
+  const projectList = useSshAccesses(sshProjectsPath);
   const ready = Boolean(accessList.data && keyList.data && projectList.data);
   const keys = keyList.data?.keys || [];
-  const known = projectList.data?.projects || [];
-  const projects = known.map((project) => ({
-    ...project,
-    name: known.some((other) => other.id !== project.id && other.name === project.name)
-      ? projectCopy.projectLocation(project.name, project.cwd || project.id)
-      : project.name,
-  }));
   const resourceProjectIds = [...keys, ...(accessList.data?.accesses || [])]
     .map((item) => item.projectId)
     .filter((id, index, ids) => id && ids.indexOf(id) === index);
+  // Each folder once; an older entry stays while SSH access names it.
+  const projects = projectChoices(projectList.data?.projects, resourceProjectIds);
   const ownerProjects = [
     ...projects,
     ...resourceProjectIds

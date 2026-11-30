@@ -14,6 +14,7 @@ import useLiveTopic, {
 import { AGENTBUS_SAFETY_MS } from "../agentbus/useAgentBusMessages.js";
 import { getCloneOperation, subscribeToClone } from "../repositories/cloneStore.js";
 import { normalizePath } from "./project-paths.js";
+import { listedProjectsPath } from "../../lib/project-list.js";
 import useProjectGroups from "./useProjectGroups.js";
 
 const sortKey = (project) => project.name.toLocaleLowerCase();
@@ -54,8 +55,9 @@ export function mergeProjects({ repositories, memoryProjects, busProjects, delet
     live.add(project);
   };
   for (const memory of memoryProjects || []) {
-    // An older row of a folder stays hidden; its current row offers the merge.
-    if (memory.duplicateOf) continue;
+    // An older row of a folder stays hidden; its current row offers the merge. A
+    // folder is listed once even if a source named it twice.
+    if (memory.duplicateOf || byPath.has(normalizePath(memory.cwd))) continue;
     const project = {
       id: memory.id,
       name: memory.name || memory.cwd,
@@ -312,7 +314,7 @@ export default function useProjectHub() {
       .then(() =>
         Promise.allSettled([
           api("/repositories?remotes=1"),
-          api("/memory/projects?remotes=1&duplicates=1"),
+          api(`${listedProjectsPath}?remotes=1`),
         ]),
       )
       .then(([repositories, memory]) => {

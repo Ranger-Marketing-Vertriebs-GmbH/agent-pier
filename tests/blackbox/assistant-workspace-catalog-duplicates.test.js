@@ -8,8 +8,8 @@ import { mcpAccessRoutes } from "../../server/http/routes/mcp-access.js";
 import { ProjectDuplicates } from "../../server/application/project-duplicates.js";
 import { listedProjects } from "../../web/lib/project-list.js";
 
-// The owner's Work tab listed every stored row of a folder: the same name and path
-// two or three times. The catalog now marks older rows like the projects hub does.
+// The owner's Access tab listed every stored row of a folder: the same name and path
+// two or three times. The server now lists each folder once.
 async function withOlderRow(t) {
   const f = await workflowFixture(t);
   const services = f.workflows.s;
@@ -47,13 +47,25 @@ async function serve(t, router) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test("the Work tab catalog lists a folder with several rows once", async (t) => {
+test("the Access tab catalog lists a folder with several rows once", async (t) => {
   const { f, older } = await withOlderRow(t);
   const base = await serve(t, assistantWorkflowRoutes({ assistants: f.assistants }));
-  const response = await fetch(`${base}/assistant-workspace-catalog`);
-  assert.equal(response.status, 200);
-  const { projects } = await response.json();
-  assert.equal(projects.length, 2, "both rows stay in the catalog");
+  const catalog = async () => {
+    const response = await fetch(`${base}/assistant-workspace-catalog`);
+    assert.equal(response.status, 200);
+    return (await response.json()).projects;
+  };
+  assert.deepEqual(
+    (await catalog()).map((row) => row.id),
+    [f.project.id],
+    "an older row no agent holds is left out by the server",
+  );
+  // An agent still holds the older row: it stays, marked, so it can be revoked.
+  const { access } = f.workflows;
+  const id = f.channel.assistantId;
+  const policy = access.get(id);
+  access.write(id, { ...policy, projectIds: [...policy.projectIds, older] });
+  const projects = await catalog();
   assert.deepEqual(
     projects.find((row) => row.id === older),
     {
@@ -67,15 +79,17 @@ test("the Work tab catalog lists a folder with several rows once", async (t) => 
   assert.deepEqual(
     listedProjects(projects).map((row) => row.id),
     [f.project.id],
-    "the tab shows the folder once",
+    "another agent's tab shows the folder once",
   );
   assert.deepEqual(
     listedProjects(projects, [older])
       .map((row) => row.id)
       .sort(),
     [f.project.id, older].sort(),
-    "an older row the agent still holds stays listed so it can be revoked",
+    "the agent that holds the older row sees it to revoke it",
   );
+  const named = listedProjects(projects, [older]).find((row) => row.id === older).name;
+  assert.ok(named.startsWith(`${f.project.name} (`), "named as the older entry");
 });
 
 test("the MCP consent page lists a folder with several rows once", async (t) => {
@@ -95,10 +109,13 @@ test("the MCP consent page lists a folder with several rows once", async (t) => 
   const response = await fetch(`${base}/mcp-access`);
   assert.equal(response.status, 200);
   const { projects } = (await response.json()).resources;
-  assert.equal(projects.length, 2, "approval still knows every row");
-  assert.equal(projects.find((row) => row.id === older).duplicateOf, f.project.id);
   assert.deepEqual(
-    listedProjects(projects).map((row) => row.id),
+    projects.map((row) => row.id),
     [f.project.id],
+    "the page offers the folder once; approval still checks every row",
+  );
+  assert.equal(
+    projects.some((row) => row.id === older),
+    false,
   );
 });

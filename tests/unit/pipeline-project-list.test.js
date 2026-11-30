@@ -34,7 +34,7 @@ test("pipeline project lists show each folder once, as its current row", () => {
     ["lab-git", "pier", "ops-git"],
   );
   assert.equal(new Set(listed.map((project) => project.cwd)).size, listed.length);
-  assert.match(listedProjectsPath, /[?&]duplicates=1(&|$)/);
+  assert.equal(listedProjectsPath, "/memory/projects");
 });
 
 test("an older row stays listed while it is the open one", () => {

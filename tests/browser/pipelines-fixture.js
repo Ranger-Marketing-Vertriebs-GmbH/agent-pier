@@ -1,6 +1,7 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
 import { expect } from "@playwright/test";
 import { baseURL } from "../helpers/browser.js";
+import { listedRows } from "../../server/features/memory/project-duplicates.js";
 import { runCountsAnswer } from "../helpers/run-counts.js";
 import { isChangesRead, noChanges } from "../helpers/session-changes-fixture.js";
 // A stage's `/diff` answer: git diff text, as the server sends it.
@@ -129,15 +130,9 @@ export async function pipelinesFixture(page) {
         state.projects.push(project);
         result = project;
       } else
-        // Like the server: only `?duplicates=1` marks the older rows of a folder.
-        result = {
-          projects:
-            url.searchParams.get("duplicates") === "1"
-              ? state.projects
-              : state.projects.map(
-                  ({ duplicateOf: _d, olderDuplicates: _o, ...row }) => row,
-                ),
-        };
+        // Like the server: each folder once, an older row only while it holds the
+        // folder's only pipeline work (ProjectDuplicates#listed).
+        result = { projects: listedRows(state.projects) };
     } else if (path.startsWith("/pipeline-verification/")) {
       if (method === "PUT") state.steps = body.steps;
       result = { projectId: "project-one", steps: state.steps };

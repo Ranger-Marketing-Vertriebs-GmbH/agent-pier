@@ -1,14 +1,15 @@
 import { Router } from "express";
 
 /**
- * The status with older project rows of a folder marked like in the projects hub
- * (`duplicateOf`, `pipelineWork`), so the consent page lists each folder once
- * (web/lib/project-list.js). Grants and approval still see every row.
+ * The status with each project folder once: its current row (ProjectDuplicates#listed),
+ * an older one only while it holds the only pipeline work (`duplicateOf`,
+ * `pipelineWork`), like every project list (web/lib/project-list.js). Grants and
+ * approval still see every row.
  */
 async function describedStatus(status, { memory, projectDuplicates }) {
   if (!memory || !projectDuplicates || !status.resources?.projects?.length) return status;
   const marks = new Map(
-    (await projectDuplicates.describe(memory.projects().projects)).map(
+    (await projectDuplicates.listed(memory.projects().projects)).map(
       ({ id, duplicateOf, pipelineWork }) => [
         id,
         {
@@ -22,10 +23,9 @@ async function describedStatus(status, { memory, projectDuplicates }) {
     ...status,
     resources: {
       ...status.resources,
-      projects: status.resources.projects.map((project) => ({
-        ...project,
-        ...marks.get(project.id),
-      })),
+      projects: status.resources.projects
+        .filter((project) => marks.has(project.id))
+        .map((project) => ({ ...project, ...marks.get(project.id) })),
     },
   };
 }

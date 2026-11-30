@@ -6,6 +6,7 @@ import api from "../../lib/api.js";
 import { browserUuid } from "../../lib/browser-uuid.js";
 import useAsyncAction from "../../lib/useAsyncAction.js";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
+import { autopilotProjectsPath, listedProjects } from "../../lib/project-list.js";
 import { autopilotActionsCopy as copy } from "../../lib/i18n/messages/autopilot-actions.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { launchDialogCopy } from "../../lib/i18n/messages/sessions.js";
@@ -16,7 +17,7 @@ import OrderSessionFields, { useOrderSession } from "./OrderSessionFields.jsx";
 import "./order-actions.css";
 
 export default function NewOrder({ state, onCreated, onCancel, onOpenOrder }) {
-  const projects = useLiveTopic("projects.changed", "/autopilot/projects");
+  const projects = useLiveTopic("projects.changed", autopilotProjectsPath);
   const session = useOrderSession(state);
   // A timeout can follow a successful reservation. Keep the key across every
   // submission of this form, including retries after a lost launch response.
@@ -31,7 +32,7 @@ export default function NewOrder({ state, onCreated, onCancel, onOpenOrder }) {
   });
   const mutation = useAsyncAction();
   const formId = useId();
-  const available = projects.data?.projects || [];
+  const available = listedProjects(projects.data?.projects, selected);
   const projectId = selected || (available.length === 1 ? available[0].id : "");
   const ready =
     available.some((project) => project.id === projectId) && session.access.ready;
