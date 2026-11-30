@@ -28,7 +28,7 @@ const MAX_IPHONES = 16;
 
 const text = (value, length) => (typeof value === "string" ? value.slice(0, length) : "");
 const osVersion = (value) =>
-  typeof value === "string" && /^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(value) ? value : "";
+  typeof value === "string" && /^\d{1,3}(?:\.\d{1,3}){0,3}$/.test(value) ? value : "";
 
 /** The valid iPhones of an `iphones` message; anything malformed is left out. */
 export function iphoneList(list) {

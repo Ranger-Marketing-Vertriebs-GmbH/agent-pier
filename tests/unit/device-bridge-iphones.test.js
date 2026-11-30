@@ -68,6 +68,9 @@ test("an iPhone list entry with a simulator UDID is dropped", () => {
   );
   assert.equal(iphoneList(many).length, 16);
   assert.deepEqual(iphoneList("nope"), []);
+  // An iOS version of up to four parts, as the client reports it.
+  assert.equal(iphoneList([iphone({ os: "27.2.1.1" })])[0].os, "27.2.1.1");
+  assert.equal(iphoneList([iphone({ os: "27.2.1.1.1" })])[0].os, "");
 });
 
 // A socket for BridgeHub#accept that keeps what the hub sends.
