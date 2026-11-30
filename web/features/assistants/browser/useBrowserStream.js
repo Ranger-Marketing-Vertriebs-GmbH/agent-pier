@@ -14,13 +14,20 @@ const idle = {
 /**
  * The live view of agent `id`'s browser: the server's state, the latest frame as an
  * object URL (only the newest is kept; nothing is stored) and the commands. The
- * socket reconnects after a drop while the view is open.
+ * socket reconnects after a drop while the view is open. `path` follows another
+ * stream of the same protocol, such as a session browser's (/api/browsers/<id>/stream),
+ * and `errors` replaces the texts of the server's error codes for it.
  */
-export default function useBrowserStream(id, { preview = false, enabled = true } = {}) {
+export default function useBrowserStream(
+  id,
+  { preview = false, enabled = true, path, errors } = {},
+) {
   const [state, setState] = useState(idle);
   const [image, setImage] = useState("");
   const [error, setError] = useState("");
   const socket = useRef(null);
+  const ownErrors = useRef(errors);
+  ownErrors.current = errors;
   useEffect(() => {
     // Another agent's view starts from nothing, never with the last one's picture.
     setState(idle);
@@ -30,7 +37,7 @@ export default function useBrowserStream(id, { preview = false, enabled = true }
       retry,
       current = "";
     const connect = () => {
-      const ws = new WebSocket(streamAddress(id, preview));
+      const ws = new WebSocket(streamAddress(id, preview, globalThis.location, path));
       ws.binaryType = "arraybuffer";
       socket.current = ws;
       ws.onmessage = (event) => {
@@ -43,7 +50,12 @@ export default function useBrowserStream(id, { preview = false, enabled = true }
           }
           if (message.type === "state") setState({ ...idle, ...message.state });
           if (message.type === "error")
-            setError(copy.liveErrors[message.code] || message.message || "");
+            setError(
+              ownErrors.current?.[message.code] ||
+                copy.liveErrors[message.code] ||
+                message.message ||
+                "",
+            );
           return;
         }
         const frame = decodeFrame(event.data);
@@ -75,7 +87,7 @@ export default function useBrowserStream(id, { preview = false, enabled = true }
       if (current) URL.revokeObjectURL(current);
       setImage("");
     };
-  }, [id, preview, enabled]);
+  }, [id, preview, enabled, path]);
   const send = useCallback((command) => {
     if (socket.current?.readyState !== WebSocket.OPEN) {
       setError(copy.liveNotConnected);

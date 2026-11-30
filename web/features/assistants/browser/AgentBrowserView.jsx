@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import BrowserScreen from "./BrowserScreen.jsx";
 import BrowserToolbar from "./BrowserToolbar.jsx";
 import ConfirmDialog from "../../../components/ConfirmDialog.jsx";
-import { assistantBrowserCopy as copy } from "../../../lib/i18n/messages/assistant-browser.js";
+import { assistantBrowserCopy as agentCopy } from "../../../lib/i18n/messages/assistant-browser.js";
 import useBrowserStream from "./useBrowserStream.js";
 import "./agent-browser.css";
 
@@ -16,13 +16,30 @@ import "./agent-browser.css";
  * first (an agent's take-over request, AGENTPIER-434); `onControl(mine)` reports it.
  * A view-only viewer (the owner on a user's own agent, under her opt-in) only watches:
  * no takeover, start, stop, tab choice or follow.
+ *
+ * A session browser's page (web/features/browsers/BrowserLivePage.jsx) shows the same
+ * view of its own stream: `streamPath` names it, `title` the picture, and `texts`
+ * replaces the agent's words (its `liveErrors` and `liveReason` merge with the
+ * agent's; `liveHolder(holder)` names the session holding the browser's lease, which
+ * that stream's state carries as `holder`).
  */
 export default function AgentBrowserView({
   assistant,
   takeover = false,
   onControl,
   privacyNote,
+  streamPath,
+  title,
+  texts,
 }) {
+  const copy = texts
+    ? {
+        ...agentCopy,
+        ...texts,
+        liveErrors: { ...agentCopy.liveErrors, ...texts.liveErrors },
+        liveReason: { ...agentCopy.liveReason, ...texts.liveReason },
+      }
+    : agentCopy;
   const {
     state,
     image,
@@ -36,7 +53,10 @@ export default function AgentBrowserView({
     navigate,
     tab,
     input,
-  } = useBrowserStream(assistant.id);
+  } = useBrowserStream(assistant.id, {
+    path: streamPath,
+    errors: texts ? copy.liveErrors : undefined,
+  });
   const status = state.status;
   // Start sent, the browser not up yet: the view says so instead of "not running"
   // (a cold ?takeover=1 start takes several seconds; AGENTPIER-440).
@@ -111,6 +131,11 @@ export default function AgentBrowserView({
           />
         )}
       </div>
+      {copy.liveHolder && state.holder && !control.held && (
+        <p className="assistant-note" role="status">
+          {copy.liveHolder(state.holder)}
+        </p>
+      )}
       {viewOnly && (
         <div className="agent-browser-takeover">
           <p role="status">{copy.liveViewOnly}</p>
@@ -186,7 +211,7 @@ export default function AgentBrowserView({
         ) : status === "live" && image ? (
           <BrowserScreen
             image={image}
-            alt={copy.livePreview(assistant.name)}
+            alt={copy.livePreview(title ?? assistant.name)}
             controlling={control.mine}
             input={input}
             keyboardLabel={copy.liveKeyboard}
