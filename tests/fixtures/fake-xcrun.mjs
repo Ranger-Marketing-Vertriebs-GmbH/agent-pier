@@ -25,10 +25,18 @@
 // get_app_container, `io <udid> screenshot --type=png|jpeg -` and
 // `spawn <udid> log show …`. Like the real one, every app and IO call needs a
 // booted device: "Unable to lookup in current state: Shutdown", exit 149.
+//
+// Launching WebDriverAgent's runner (WDA_BUNDLE) starts tests/fixtures/fake-wda.mjs
+// as a process of its own with the SIMCTL_CHILD_* variables, as the real simctl
+// does; its pid is the app's `running`, and terminate and shutdown end it.
+import { spawn } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { xcodebuild } from "./fake-xcodebuild.mjs";
+
+const WDA_BUNDLE = "com.facebook.WebDriverAgentRunner.xctrunner";
 
 const state = process.env.AGENTPIER_FAKE_XCRUN_STATE;
 const tool = process.env.FAKE_XCODE_TOOL ?? "xcrun";
@@ -108,6 +116,36 @@ const containerOf = (device, bundleId) =>
     "Application",
     createHash("sha256").update(bundleId).digest("hex").slice(0, 32).toUpperCase(),
   );
+
+// The fake runner of `udid`: a process of its own, as a simulator app is a process
+// of the Mac. Its arguments name the runner's path inside the simulator's folder,
+// as the real one's do.
+function startWda(set, udid) {
+  const fixture = fileURLToPath(new URL("./fake-wda.mjs", import.meta.url));
+  const app = path.join(
+    set,
+    udid,
+    "data/Containers/Bundle/Application/FAKE/WebDriverAgentRunner-Runner.app",
+    "WebDriverAgentRunner-Runner",
+  );
+  const env = { PATH: process.env.PATH };
+  for (const [name, value] of Object.entries(process.env))
+    if (name.startsWith("SIMCTL_CHILD_")) env[name.slice(13)] = value;
+  const child = spawn(
+    process.execPath,
+    [fixture, "--udid", udid, "--state", state, "--app", app],
+    { env, detached: true, stdio: "ignore" },
+  );
+  child.unref();
+  return child.pid;
+}
+function stopWda(app) {
+  if (!app?.running) return;
+  try {
+    process.kill(app.running, "SIGTERM");
+  } catch {}
+  app.running = null;
+}
 
 async function simctl(args) {
   if (args[0] !== "--set" || !args[1])
@@ -199,7 +237,10 @@ async function simctl(args) {
       if (found.state !== "Booted")
         return fail(149, `Unable to shutdown device in current state: ${found.state}`);
       const list = apps(rest[0]);
-      for (const app of Object.values(list)) app.running = null;
+      for (const app of Object.values(list)) {
+        if (app.CFBundleIdentifier === WDA_BUNDLE) stopWda(app);
+        app.running = null;
+      }
       saveApps(rest[0], list);
       return update(rest[0], (entry) => (entry.state = "Shutdown"));
     }
@@ -243,6 +284,8 @@ async function simctl(args) {
         );
       }
       const list = apps(rest[0]);
+      // Installing an app again ends it, as the real simctl does.
+      if (info.CFBundleIdentifier === WDA_BUNDLE) stopWda(list[WDA_BUNDLE]);
       list[info.CFBundleIdentifier] = {
         CFBundleIdentifier: info.CFBundleIdentifier,
         CFBundleName: info.CFBundleName ?? path.basename(rest[1], ".app"),
@@ -269,7 +312,10 @@ async function simctl(args) {
         );
       if (list[bundleId].running && !rest.includes("--terminate-running-process"))
         return out(`${bundleId}: ${list[bundleId].running}\n`);
-      list[bundleId].running = 40000 + Math.floor(Math.random() * 20000);
+      if (bundleId === WDA_BUNDLE) {
+        stopWda(list[bundleId]);
+        list[bundleId].running = startWda(set, udid);
+      } else list[bundleId].running = 40000 + Math.floor(Math.random() * 20000);
       saveApps(udid, list);
       return out(`${bundleId}: ${list[bundleId].running}\n`);
     }
@@ -282,6 +328,7 @@ async function simctl(args) {
           3,
           `An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=3): Simulator device failed to terminate ${bundleId}. found nothing to terminate`,
         );
+      if (bundleId === WDA_BUNDLE) stopWda(list[bundleId]);
       list[bundleId].running = null;
       return saveApps(udid, list);
     }
