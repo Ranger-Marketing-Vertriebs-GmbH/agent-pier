@@ -70,12 +70,14 @@ export function simulatorCounts(bridge, devices = []) {
 
 /**
  * The iOS part of a computer's row, or null for a computer without iOS Simulators:
- * `{ line, problem, wda, apps, limits, create }`. `line` says whether they can run
- * (with the Xcode and iOS versions); `problem` is why not (an alert); `wda` is the
+ * `{ line, problem, wda, apps, limits, create, empty }`. `line` says whether they can
+ * run (with the Xcode and iOS versions), or that the Mac is offline (what its last
+ * hello said is not current then); `problem` is why not (an alert); `wda` is the
  * UI driver's state `{ text, alert, retry }` (`retry`: its download failed and may
  * be tried again); `apps` `{ allowed, text, command, warning }` (the command only
  * while they are off); `limits` the Mac's counts in words; `create` whether a new
- * simulator can be made there now (online, ready, below the limit).
+ * simulator can be made there now (online, ready, below the limit); `empty` what
+ * an empty found list says (New simulator only where it is offered).
  */
 export function iosRowView(bridge, devices = []) {
   const status = iosStatus(bridge);
@@ -90,9 +92,12 @@ export function iosRowView(bridge, devices = []) {
       SIMULATOR_LIMITS.running,
     ),
   };
+  const away = { wda: null, apps: null, create: false, problem: "" };
+  if (bridge?.online !== true) return { ...base, ...away, line: text.offline, empty: "" };
   if (status.state === "problem")
     return {
       ...base,
+      empty: "",
       line: text.unavailable,
       problem: iosProblemText(status.code),
       wda: null,
@@ -105,6 +110,10 @@ export function iosRowView(bridge, devices = []) {
     .join(", ");
   const xcode = status.xcode?.version ?? "";
   const { wda } = status;
+  const create =
+    status.runtimes.length > 0 &&
+    status.deviceTypes.length > 0 &&
+    counts.created < SIMULATOR_LIMITS.created;
   const wdaProblem = wda.problem ?? (wda.state === "failed" ? "WDA_FAILED" : null);
   return {
     ...base,
@@ -135,11 +144,8 @@ export function iosRowView(bridge, devices = []) {
           command: SIMULATOR_APPS_COMMAND,
           warning: text.appsWarning,
         },
-    create:
-      bridge.online === true &&
-      status.runtimes.length > 0 &&
-      status.deviceTypes.length > 0 &&
-      counts.created < SIMULATOR_LIMITS.created,
+    create,
+    empty: create ? copy.bridges.simulators.empty : copy.bridges.simulators.emptyXcode,
   };
 }
 
@@ -193,6 +199,22 @@ export const creatableMacs = (bridges, devices = []) =>
   (Array.isArray(bridges) ? bridges : []).filter(
     (bridge) => iosRowView(bridge, devices)?.create === true,
   );
+
+/**
+ * The Mac New simulator creates on: `chosen` (an id) among `macs` (the ones that can
+ * take one now), else the first of them. A chosen Mac that is no longer among them
+ * is never swapped for another: `{ mac: null, reason }` says why (`all`: every
+ * paired computer, to name it).
+ */
+export function createTarget(macs, chosen, all = macs) {
+  const list = Array.isArray(macs) ? macs : [];
+  if (!chosen) return { mac: list[0] ?? null, reason: "" };
+  const mac = list.find((entry) => entry.id === chosen);
+  if (mac) return { mac, reason: "" };
+  const name =
+    (Array.isArray(all) ? all : []).find((entry) => entry.id === chosen)?.name ?? "";
+  return { mac: null, reason: copy.createSimulatorDialog.gone(name) };
+}
 
 export function simulatorChoices(bridge) {
   const status = iosStatus(bridge);

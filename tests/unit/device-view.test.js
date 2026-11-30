@@ -877,11 +877,23 @@ test("a simulator names its Mac and whether AgentPier created it; only an owned 
   assert.equal(away.stateText, en.devicesCopy.list.simulatorAway);
   assert.equal(away.note, en.devicesCopy.codes.DEVICE_SIMULATOR_MISSING);
   assert.equal(away.actions.find((action) => action.kind === "start").disabled, true);
-  assert.equal(away.actions.find((action) => action.kind === "delete").disabled, false);
+  // A Mac that is away cannot delete it either: said as the reason.
+  const deleting = away.actions.find((action) => action.kind === "delete");
+  assert.equal(deleting.disabled, true);
+  assert.equal(deleting.hint, en.devicesCopy.codes.DEVICE_SIMULATOR_MISSING);
   assert.equal(useOnly({ kind: "simulator", owned: false }), true);
   assert.equal(useOnly({ kind: "simulator", owned: true }), false);
   assert.equal(useOnly({ kind: "phone" }), true);
   assert.equal(useOnly({ kind: "emulator" }), false);
+});
+
+test("a text too long to type is said for both platforms", () => {
+  for (const catalog of [en, de])
+    assert.match(catalog.devicesCopy.codes.DEVICE_TEXT_TOO_LONG, /2[.,]000/);
+  assert.doesNotMatch(
+    en.devicesCopy.codes.DEVICE_TEXT_TOO_LONG,
+    /^This text is too long to type as keys/,
+  );
 });
 
 test("a Mac's own simulator limit is said as that Mac's", () => {

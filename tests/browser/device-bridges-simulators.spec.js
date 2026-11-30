@@ -112,6 +112,8 @@ test("a Mac's simulators are listed, added for use only, created, and named at u
     // Created: AgentPier's own.
     await row.getByRole("button", { name: `New simulator on ${MAC} …` }).click();
     const create = page.getByRole("dialog", { name: "New simulator" });
+    // The only Mac that can take one is named.
+    await expect(create.getByText(`On ${MAC}`)).toBeVisible();
     await create.getByLabel("Name").fill("Made iPhone");
     await expect(create.getByLabel("Device type")).toHaveValue(/iPhone/);
     await expect(create.getByLabel("iOS version")).toHaveValue(/iOS-26-5/);

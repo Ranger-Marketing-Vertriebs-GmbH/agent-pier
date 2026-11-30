@@ -73,14 +73,15 @@ export function IosLines({ bridge, ios, pending, onRetry, onCreate }) {
 /**
  * The simulators a Mac found: each with its device type, iOS version, state and
  * whether AgentPier created it; one that is not added yet has **Add simulator …**
- * (`onAdd(simulator)`), an added one names its device.
+ * (`onAdd(simulator)`), an added one names its device; `empty` is what an empty
+ * list says.
  */
-export function FoundSimulators({ bridge, devices, onAdd, pending }) {
+export function FoundSimulators({ bridge, devices, empty, onAdd, pending }) {
   const { simulators: text } = copy.bridges;
   const id = useId();
   const simulators = Array.isArray(bridge.simulators) ? bridge.simulators : [];
   if (!simulators.length)
-    return <p className="device-row-hint bridge-found-empty">{text.empty}</p>;
+    return <p className="device-row-hint bridge-found-empty">{empty}</p>;
   return (
     <div className="bridge-found" role="group" aria-labelledby={id}>
       <h3 id={id} className="bridge-found-label">
@@ -144,6 +145,7 @@ export default function SimulatorRows({
         <FoundSimulators
           bridge={bridge}
           devices={devices}
+          empty={ios.empty}
           onAdd={onAdd}
           pending={pending}
         />

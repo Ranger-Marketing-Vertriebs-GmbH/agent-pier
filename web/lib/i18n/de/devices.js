@@ -3,7 +3,7 @@ export const devicesCopy = {
   // Der Menüeintrag und die Seite, auf der alles zu Android-Geräten liegt.
   area: "Geräte",
   intro:
-    "Android-Telefone, auf denen Agenten und Sessions Apps und Websites testen: emulierte, die auf diesem Rechner in Googles Android Emulator laufen (ein laufendes braucht etwa 3 bis 6 GB Arbeitsspeicher), echte Telefone an einem Computer, den du unter Computer koppelst, und die iOS-Simulatoren eines gekoppelten Macs mit Xcode.",
+    "Telefone, auf denen Agenten und Sessions Apps und Websites testen: emulierte Android-Telefone, die auf diesem Rechner in Googles Android Emulator laufen (ein laufendes braucht etwa 3 bis 6 GB Arbeitsspeicher), echte Android-Telefone an einem Computer, den du unter Computer koppelst, und die iOS-Simulatoren eines gekoppelten Macs mit Xcode.",
   loading: "Android-Geräte werden geladen …",
   installation: {
     group: "Installation",
@@ -296,6 +296,7 @@ export const devicesCopy = {
     ios: {
       ready: (xcode, runtimes) => `iOS-Simulatoren: bereit (Xcode ${xcode}, ${runtimes})`,
       unavailable: "iOS-Simulatoren: nicht verfügbar",
+      offline: "iOS-Simulatoren: Der Mac ist offline",
       problems: {
         XCODE_MISSING:
           "Installiere Xcode aus dem App Store. Die Command Line Tools reichen nicht.",
@@ -315,7 +316,7 @@ export const devicesCopy = {
         downloading: "WebDriverAgent wird von GitHub geladen …",
         ready: (version) => `WebDriverAgent ${version} bereit`,
         WDA_DOWNLOAD_FAILED:
-          "WebDriverAgent ließ sich nicht von GitHub laden, deshalb zeigen die Bildschirme der Simulatoren nur Screenshots und nehmen kein Tippen und keine Eingaben an. Prüfe die Internetverbindung des Macs und versuche es dann erneut.",
+          "WebDriverAgent ließ sich nicht von GitHub laden, deshalb zeigen die Bildschirme der Simulatoren nur Screenshots und nehmen keine Berührungen und keine Eingaben an. Prüfe die Internetverbindung des Macs und versuche es dann erneut.",
         WDA_FAILED:
           "WebDriverAgent ist auf einem Simulator nicht gestartet. Es wird bei der nächsten Nutzung erneut versucht; scheitert es weiter, sieh dir das Protokoll der Brücke auf diesem Mac an.",
         retry: "Erneut versuchen",
@@ -337,6 +338,7 @@ export const devicesCopy = {
       label: (name) => `iOS-Simulatoren auf ${name}`,
       empty:
         "Kein Simulator gefunden. Lege einen mit „Neuer Simulator“ an, oder in Xcode.",
+      emptyXcode: "Kein Simulator gefunden. Lege einen in Xcode auf diesem Mac an.",
       nothingToAdd:
         "Gerade lässt sich kein Simulator hinzufügen. Kopple einen Mac mit Xcode, oder lege einen Simulator mit „Neuer Simulator“ an.",
       add: "Simulator hinzufügen …",
@@ -431,12 +433,15 @@ export const devicesCopy = {
     created:
       "AgentPier hat diesen Simulator früher auf diesem Mac angelegt, deshalb gehört er wieder AgentPier: Er lässt sich hier zurücksetzen und löschen.",
     name: "Name",
-    hint: "1 bis 40 Zeichen. Gib den Simulator danach unter seinem Zugriff an Agenten oder in den Android-Geräten einer Session.",
+    hint: "1 bis 40 Zeichen. Gib den Simulator danach unter seinem Zugriff an Agenten und einer Session in deren Geräten.",
     submit: "Agenten und Sessions anbieten",
   },
   createSimulatorDialog: {
     title: "Neuer Simulator",
     computer: "Mac",
+    on: (name) => `Auf ${name}`,
+    gone: (name) =>
+      `${name} kann keinen neuen Simulator mehr anlegen: Er ist offline gegangen, hat sein Limit erreicht, oder seine iOS-Simulatoren funktionieren nicht mehr. Schließe diesen Dialog und wähle einen anderen Mac.`,
     name: "Name",
     placeholder: "Test-iPhone",
     nameHint:
@@ -639,7 +644,7 @@ export const devicesCopy = {
     DEVICE_TEXT_COMPONENT_MISSING:
       "Text über einfaches ASCII hinaus (Umlaute, Akzente, Emoji, Zeilenumbrüche) braucht den scrcpy-Server, der noch nicht installiert ist. Aktualisiere die Android-Komponenten unter Geräte. Einfaches ASCII lässt sich solange tippen.",
     DEVICE_TEXT_TOO_LONG:
-      "Dieser Text ist zu lang, um ihn als Tasten zu tippen: Ohne den scrcpy-Server, der noch nicht installiert ist, lassen sich höchstens 2.000 Zeichen einfaches ASCII auf einmal tippen. Sende ihn in Teilen oder aktualisiere die Android-Komponenten unter Geräte.",
+      "Dieser Text ist zu lang, um ihn auf einmal zu tippen. Sende ihn in Teilen. Auf einem Android-Gerät ohne den scrcpy-Server werden höchstens 2.000 Zeichen einfaches ASCII auf einmal getippt; aktualisiere die Android-Komponenten unter Geräte.",
     DEVICE_TEXT_UNCERTAIN:
       "Das Gerät hat den Text nicht bestätigt. Er kann ganz, teilweise oder gar nicht angekommen sein: Sieh auf den Bildschirm, bevor du ihn noch einmal sendest.",
     DEVICE_HELPER_FAILED:
