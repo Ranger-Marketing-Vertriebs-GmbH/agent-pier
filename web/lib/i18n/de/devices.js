@@ -324,11 +324,12 @@ export const devicesCopy = {
       },
       appsOn:
         "Simulator-Apps erlaubt: Agenten und Sessions dürfen Apps installieren und Dateien auf diese Simulatoren kopieren.",
+      appsNote:
+        "Eine App auf einem Simulator läuft unter deinem Benutzer auf diesem Mac. Um Simulator-Apps auszuschalten, führe auf diesem Mac aus:",
       appsOff:
-        "Simulator-Apps sind aus: Agenten und Sessions können keine Apps installieren und keine Dateien auf diese Simulatoren kopieren. Um es zu erlauben, führe auf diesem Mac aus:",
-      appsCommand: "Befehl, der Simulator-Apps erlaubt",
-      appsWarning:
-        "Eine App auf einem Simulator läuft dann unter deinem Benutzer auf diesem Mac.",
+        "Simulator-Apps sind aus: Agenten und Sessions können keine Apps installieren und keine Dateien auf diese Simulatoren kopieren. Um sie wieder einzuschalten, führe auf diesem Mac aus:",
+      appsOnCommand: "Befehl, der Simulator-Apps einschaltet",
+      appsOffCommand: "Befehl, der Simulator-Apps ausschaltet",
       limits: (created, maxCreated, running, maxRunning) =>
         `${created} von ${maxCreated} Simulatoren von AgentPier angelegt, ${running} von ${maxRunning} laufen auf diesem Mac`,
       create: "Neuer Simulator …",
@@ -533,7 +534,7 @@ export const devicesCopy = {
     DEVICE_SIMULATOR_FAILED:
       "Das Simulator-Tool des Macs (simctl) hat einen Fehler gemeldet. Versuche es noch einmal; wenn es weiter fehlschlägt, sieh dir den Simulator in Xcode auf diesem Mac an.",
     DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
-      "Apps zu installieren und Dateien auf die Simulatoren dieses Macs zu kopieren ist nicht erlaubt. Um es zu erlauben, führe auf diesem Mac agentpier-device-bridge ios apps on aus.",
+      "Apps zu installieren und Dateien auf die Simulatoren dieses Macs zu kopieren ist ausgeschaltet. Um es wieder einzuschalten, führe auf diesem Mac agentpier-device-bridge ios apps on aus.",
     DEVICE_SIMULATOR_NOT_OWNED:
       "AgentPier hat diesen Simulator nicht angelegt, deshalb löscht oder leert AgentPier ihn nie.",
     DEVICE_SIMULATOR_MISSING:
@@ -894,6 +895,6 @@ export const devicesCopy = {
     sessionDevices: "Android-Geräte",
     addSimulator: "Simulator hinzufügen",
     newSimulator: "Neuer Simulator",
-    simulatorApps: "Simulator-Apps erlauben",
+    simulatorApps: "Simulator-Apps",
   },
 };

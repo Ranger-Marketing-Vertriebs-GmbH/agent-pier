@@ -115,7 +115,7 @@ export const deviceTools = {
   ),
   device_install: tool(
     "install",
-    "Install an app from this session's working folder on the device, replacing an installed version (up to 200 MB): an APK on Android; on iOS an .app folder, a .zip with one .app or an .ipa, built for the simulator (-sdk iphonesimulator; an iPhone build answers DEVICE_APP_WRONG_PLATFORM). Answers the app's bundleId on iOS. The owner must allow apps on that Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF).",
+    "Install an app from this session's working folder on the device, replacing an installed version (up to 200 MB): an APK on Android; on iOS an .app folder, a .zip with one .app or an .ipa, built for the simulator (-sdk iphonesimulator; an iPhone build answers DEVICE_APP_WRONG_PLATFORM). Answers the app's bundleId on iOS. Refused while the owner turned apps off on that Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF).",
   ),
   device_push: tool(
     "push",

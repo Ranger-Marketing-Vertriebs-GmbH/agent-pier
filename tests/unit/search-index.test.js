@@ -1072,7 +1072,7 @@ test("the Computers group of the devices page is found as Computers and as Bridg
   }
 });
 
-test("Add simulator, New simulator and Allow simulator apps are actions on the devices page", () => {
+test("Add simulator, New simulator and Simulator apps are actions on the devices page", () => {
   for (const [queries, id, pending] of [
     [
       ["Add simulator", "Simulator hinzufügen", "add iphone simulator"],
@@ -1085,7 +1085,16 @@ test("Add simulator, New simulator and Allow simulator apps are actions on the d
       "device-simulator-create",
     ],
     [
-      ["Allow simulator apps", "Simulator-Apps erlauben", "ios apps on"],
+      [
+        "Simulator apps",
+        "Simulator-Apps",
+        "Allow simulator apps",
+        "Simulator-Apps erlauben",
+        "Block simulator apps",
+        "Simulator-Apps sperren",
+        "ios apps on",
+        "ios apps off",
+      ],
       "action:simulator-apps",
       "device-simulator-apps",
     ],
@@ -1099,7 +1108,7 @@ test("Add simulator, New simulator and Allow simulator apps are actions on the d
   for (const [id, de, en] of [
     ["action:add-simulator", "Simulator hinzufügen", "Add simulator"],
     ["action:new-simulator", "Neuer Simulator", "New simulator"],
-    ["action:simulator-apps", "Simulator-Apps erlauben", "Allow simulator apps"],
+    ["action:simulator-apps", "Simulator-Apps", "Simulator apps"],
   ])
     assert.deepEqual(index.find((entry) => entry.id === id).label, { de, en });
 });

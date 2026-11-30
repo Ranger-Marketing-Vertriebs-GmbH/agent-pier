@@ -67,7 +67,7 @@ function RenameDialog({ bridge, rename, close }) {
  * **Add phone …**; a Mac with Xcode also its iOS Simulators with **Add simulator …**
  * and **New simulator …**. **Pair a computer** opens the pairing dialog. ⌘K "Pair a
  * computer", "Add phone", "Add simulator" and "New simulator" open their dialogs
- * here (usePageAction), "Allow simulator apps" brings the group into view. `bridges`
+ * here (usePageAction), "Simulator apps" brings the group into view. `bridges`
  * is useBridges, `devices` the device list (to name a found phone's device, and to
  * count a Mac's simulators), `createSimulator` useDevices' create of a simulator.
  */

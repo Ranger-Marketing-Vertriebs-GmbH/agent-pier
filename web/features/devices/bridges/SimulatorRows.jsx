@@ -9,8 +9,9 @@ import { foundSimulatorView, iosRowView } from "./simulator-view.js";
  * The iOS part of a Mac's row (`ios`, simulator-view.js iosRowView): whether its
  * simulators can run, with Xcode's and iOS's versions or the problem in words;
  * WebDriverAgent's state, with **Try again** after a failed download
- * (`onRetry()`); whether simulator apps are allowed there, with the command that
- * allows them and what that means; the Mac's limits and **New simulator …**
+ * (`onRetry()`); whether simulator apps are allowed there (they are unless turned
+ * off on the Mac), with what that means and the command that turns them off or on
+ * again; the Mac's limits and **New simulator …**
  * (`onCreate()`).
  */
 export function IosLines({ bridge, ios, pending, onRetry, onCreate }) {
@@ -30,14 +31,10 @@ export function IosLines({ bridge, ios, pending, onRetry, onCreate }) {
       {ios.apps && (
         <div className="devices-note bridge-ios-apps">
           <p>{ios.apps.text}</p>
-          {ios.apps.command && (
-            <>
-              <CodeBlock copyText={ios.apps.command} aria-label={text.appsCommand}>
-                {ios.apps.command}
-              </CodeBlock>
-              <p>{ios.apps.warning}</p>
-            </>
-          )}
+          {ios.apps.note && <p>{ios.apps.note}</p>}
+          <CodeBlock copyText={ios.apps.command} aria-label={ios.apps.commandLabel}>
+            {ios.apps.command}
+          </CodeBlock>
         </div>
       )}
       {!ios.problem && <p className="device-row-hint">{ios.limits}</p>}

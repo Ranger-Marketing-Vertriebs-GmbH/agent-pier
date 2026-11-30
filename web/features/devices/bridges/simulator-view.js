@@ -13,8 +13,10 @@ export { SIMULATOR_LIMITS };
 const simulatorStates = ["booted", "shutdown", "booting", "shutting-down"];
 // The devices that hold a running slot on their Mac (SimulatorSource#admit).
 const slots = ["starting", "running", "stopping"];
-// What the owner runs on that Mac to allow simulator apps (client/main.js `ios`).
-export const SIMULATOR_APPS_COMMAND = "agentpier-device-bridge ios apps on";
+// What the owner runs on that Mac to turn simulator apps on or off (client/main.js
+// `ios`); they are on unless turned off there.
+export const SIMULATOR_APPS_ON_COMMAND = "agentpier-device-bridge ios apps on";
+export const SIMULATOR_APPS_OFF_COMMAND = "agentpier-device-bridge ios apps off";
 
 const capabilityOf = (bridge) => bridge?.capabilities?.["ios-simulator"] ?? null;
 
@@ -137,12 +139,19 @@ export function iosRowView(bridge, devices = []) {
           retry: false,
         },
     apps: status.apps
-      ? { allowed: true, text: text.appsOn, command: "", warning: "" }
+      ? {
+          allowed: true,
+          text: text.appsOn,
+          note: text.appsNote,
+          command: SIMULATOR_APPS_OFF_COMMAND,
+          commandLabel: text.appsOffCommand,
+        }
       : {
           allowed: false,
           text: text.appsOff,
-          command: SIMULATOR_APPS_COMMAND,
-          warning: text.appsWarning,
+          note: "",
+          command: SIMULATOR_APPS_ON_COMMAND,
+          commandLabel: text.appsOnCommand,
         },
     create,
     empty: create ? copy.bridges.simulators.empty : copy.bridges.simulators.emptyXcode,

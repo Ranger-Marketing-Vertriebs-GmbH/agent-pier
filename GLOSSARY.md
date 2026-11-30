@@ -258,7 +258,7 @@ and delete it. The bridge keeps its own list of these and refuses to erase or de
 any other simulator. At most 5 per Mac.
 _Avoid_: Created device (ambiguous with emulators), AgentPier simulator.
 
-**Simulator apps** (opt-in):
-The owner's consent on a Mac (`agentpier-device-bridge ios apps on`) that apps and
-files may be put onto its simulators; off by default, since a simulator app runs as
+**Simulator apps**:
+The owner's choice on a Mac (`agentpier-device-bridge ios apps on|off`) whether apps
+and files may be put onto its simulators; on by default, and a simulator app runs as
 the owner's user on that Mac.

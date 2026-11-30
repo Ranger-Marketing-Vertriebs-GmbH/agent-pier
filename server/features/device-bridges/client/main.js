@@ -43,7 +43,7 @@ export const EXIT = Object.freeze({
 const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
 
   pair <CODE> [--name NAME] [--url URL] [--accept-plain-http]
-       [--accept-android-terms] [--allow-simulator-apps] [--no-autostart] [--yes]
+       [--accept-android-terms] [--no-simulator-apps] [--no-autostart] [--yes]
                        Pair this computer with AgentPier (Devices › Computers)
   start                Connect and serve until stopped
   status [--json]      Show the pairing, the connection and autostart
@@ -57,7 +57,7 @@ const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
                        Pair or connect a phone for wireless debugging with the
                        bridge's own adb, or list its phones
   ios apps on|off      Let AgentPier install apps and copy files onto this
-                       Mac's iOS Simulators, or not (off by default: an app
+                       Mac's iOS Simulators, or not (on by default; an app
                        runs as your user on this Mac)
   unpair               Unpair this computer
   version              Show this build
@@ -69,7 +69,7 @@ const OPTIONS = {
     url: { type: "string" },
     "accept-plain-http": { type: "boolean" },
     "accept-android-terms": { type: "boolean" },
-    "allow-simulator-apps": { type: "boolean" },
+    "no-simulator-apps": { type: "boolean" },
     "no-autostart": { type: "boolean" },
     yes: { type: "boolean", short: "y" },
   },
@@ -245,8 +245,8 @@ async function pair(c, positionals, flags) {
     ...(flags["accept-android-terms"] || (same && previous.androidTerms)
       ? { androidTerms: true }
       : {}),
-    ...(flags["allow-simulator-apps"] || (same && previous.simulatorApps === true)
-      ? { simulatorApps: true }
+    ...(flags["no-simulator-apps"] || (same && previous.simulatorApps === false)
+      ? { simulatorApps: false }
       : {}),
   });
   if (plain)
@@ -416,8 +416,8 @@ async function unpairCommand(c) {
   return EXIT.ok;
 }
 
-// `ios apps on|off`: the owner's consent on this Mac (client/ios/ios.js
-// simulatorAppsAllowed); a running bridge reads it at every use.
+// `ios apps on|off`: the owner's choice on this Mac, on unless turned off
+// (client/ios/ios.js simulatorAppsAllowed); a running bridge reads it at every use.
 function ios(c, positionals) {
   if (positionals[0] !== "apps") throw new Usage("Say: ios apps on|off");
   const wanted = onOff(positionals.slice(1));
@@ -429,8 +429,8 @@ function ios(c, positionals) {
   writeConfig(c.home, { ...config, simulatorApps: wanted });
   c.out(
     wanted
-      ? "AgentPier may install apps and copy files onto this Mac's iOS Simulators. Apps run as your user on this Mac.\n"
-      : "AgentPier no longer installs apps or copies files onto this Mac's iOS Simulators (installed apps still open).\n",
+      ? `AgentPier may install apps and copy files onto this Mac's iOS Simulators. Apps run as your user on this Mac. Turn it off with: ${BRIDGE_COMMAND} ios apps off\n`
+      : `AgentPier no longer installs apps or copies files onto this Mac's iOS Simulators (installed apps still open). Turn it on again with: ${BRIDGE_COMMAND} ios apps on\n`,
   );
   return EXIT.ok;
 }

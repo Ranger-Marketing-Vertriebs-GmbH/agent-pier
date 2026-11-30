@@ -17,7 +17,8 @@ import {
   validBridges,
 } from "../../web/features/devices/bridges/bridge-view.js";
 import {
-  SIMULATOR_APPS_COMMAND,
+  SIMULATOR_APPS_OFF_COMMAND,
+  SIMULATOR_APPS_ON_COMMAND,
   creatableMacs,
   firstAddableSimulator,
   foundSimulatorView,
@@ -365,7 +366,7 @@ const ios = (patch = {}) => ({
     },
   ],
   wda: { version: "16.15.3", state: "ready", problem: null },
-  apps: false,
+  apps: true,
   problem: null,
   ...patch,
 });
@@ -419,11 +420,21 @@ test("a ready Mac names Xcode and iOS, WebDriverAgent's state and its simulator 
   const shown = iosRowView(mac());
   assert.equal(shown.line, "iOS Simulators: ready (Xcode 26.6, iOS 26.5)");
   assert.equal(shown.wda.text, "WebDriverAgent 16.15.3 ready");
-  assert.equal(shown.apps.allowed, false);
-  assert.equal(shown.apps.command, SIMULATOR_APPS_COMMAND);
-  assert.equal(SIMULATOR_APPS_COMMAND, "agentpier-device-bridge ios apps on");
-  assert.match(shown.apps.warning, /runs as your user on that Mac/);
-  assert.equal(iosRowView(mac(ios({ apps: true }))).apps.command, "");
+  // Simulator apps are on: what that means and the command that turns them off.
+  assert.equal(shown.apps.allowed, true);
+  assert.match(shown.apps.text, /^Simulator apps allowed/);
+  assert.match(shown.apps.note, /runs as your user on that Mac/);
+  assert.equal(shown.apps.command, SIMULATOR_APPS_OFF_COMMAND);
+  assert.equal(SIMULATOR_APPS_OFF_COMMAND, "agentpier-device-bridge ios apps off");
+  assert.match(shown.apps.commandLabel, /turns simulator apps off/);
+  // Turned off on the Mac: the command that turns them on again, no note.
+  const off = iosRowView(mac(ios({ apps: false }))).apps;
+  assert.equal(off.allowed, false);
+  assert.match(off.text, /^Simulator apps are off/);
+  assert.equal(off.note, "");
+  assert.equal(off.command, SIMULATOR_APPS_ON_COMMAND);
+  assert.equal(SIMULATOR_APPS_ON_COMMAND, "agentpier-device-bridge ios apps on");
+  assert.match(off.commandLabel, /turns simulator apps on/);
   // A failed download is offered again, a runner that did not start is not.
   const failed = iosRowView(
     mac(

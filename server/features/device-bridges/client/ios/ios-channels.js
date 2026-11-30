@@ -58,10 +58,10 @@ import {
  * erase and delete end the simulator's WebDriverAgent runner first.
  *
  * Apps: a simulator app is a plain process of the owner's user on this Mac, so
- * putting code on a simulator needs the owner's consent on the Mac itself
- * (`appsAllowed()`, the config's `simulatorApps`, ios.js): without it `ios.install`
- * and `ios.push` (a file, say a library, into an app's container) are refused
- * DEVICE_BRIDGE_SIMULATOR_APPS_OFF. Launching what is installed, an app's own URL
+ * the owner decides on the Mac itself whether code may be put on a simulator
+ * (`appsAllowed()`, the config's `simulatorApps`, on unless turned off, ios.js):
+ * while it is off `ios.install` and `ios.push` (a file, say a library, into an
+ * app's container) are refused DEVICE_BRIDGE_SIMULATOR_APPS_OFF. Launching what is installed, an app's own URL
  * scheme and `pull` need no consent: WebDriverAgent, which has no authentication
  * on loopback, can launch any installed app anyway (wda-runner.js).
  */
