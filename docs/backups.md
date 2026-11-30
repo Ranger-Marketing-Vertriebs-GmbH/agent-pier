@@ -26,6 +26,10 @@ computers (`devices/bridges.json`) are not archived either: pair each computer a
 and add its phones, simulators and iPhones. Simulators live on their Mac and iPhones
 are your own; a restore touches neither.
 
+Not in any backup either: [browsers for coding sessions](browsers.md). Neither the
+list of browsers with their assignments nor their profiles (`browsers/` in the data
+directory) is archived; after a restore, create the browsers again and sign in anew.
+
 Always, as public (unencrypted) members:
 
 - Saved split views (`views.json`), restored as saved ([Views](views.md)).

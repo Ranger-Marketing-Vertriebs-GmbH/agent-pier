@@ -296,6 +296,62 @@ assigned later needs no reload. `device` is a device's id or its name.
   to 8 MiB (a text result stays bounded at 256 KiB). Device calls do not hold the
   mutation barrier: a call may wait for a boot, and devices are in no backup.
 
+### Browsers from sessions
+
+Every one of your coding sessions with **AgentPier tools** also has the tools below,
+whether or not a browser app is installed. They answer only for the
+[browsers](browsers.md) the session may use: those you assigned to it (**New session ›
+Extensions › Browsers**, or **Browsers** in the running session) and, for a session you
+started, those assigned to its project. A browser assigned later needs no reload.
+`browser` is a browser's id or its name. A stopped browser starts with the first call
+that needs it.
+
+| Tool                                                | Arguments                                          | What it does                                                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browsers_list`                                     | –                                                  | The session's browsers: `id`, `name`, `running`, and while it runs its current `tab` (`title`, `url`). Takes no lease and starts nothing.                                                                                                                                                                                           |
+| `browser_open`                                      | `browser`, `url`, `newTab?`                        | Opens an `http` or `https` address in the current tab, or a new one, and waits until it has loaded (at most 10 s). Answers `{ tab, title, url }`.                                                                                                                                                                                   |
+| `browser_tabs`                                      | `browser`                                          | The tabs: `tab` (id), `title`, `url`, `current`.                                                                                                                                                                                                                                                                                    |
+| `browser_tab_select`, `browser_tab_close`           | `browser`, `tab`                                   | Makes a tab the current one (the other tools work in it), or closes it.                                                                                                                                                                                                                                                             |
+| `browser_snapshot`                                  | `browser`                                          | The current tab as numbered `elements` (role, name, value, state) from its accessibility tree, with `title`, `url`, `shown`, `total` and `truncated`; at most 150 elements and 16,000 bytes, with a `note` when cut.                                                                                                                |
+| `browser_screenshot`                                | `browser`                                          | The viewport as an MCP image block (JPEG, the longer side at most 1280 pixels, at most 4 MB), with `width` and `height`.                                                                                                                                                                                                            |
+| `browser_click`                                     | `browser`, `element` or `x` and `y`                | Clicks an element by its number from the last snapshot, or a point given as fractions (0 to 1) of the viewport.                                                                                                                                                                                                                     |
+| `browser_type`                                      | `browser`, `text`, `element?`, `clear?`, `submit?` | Types up to 10,000 characters into an element, or into the focused field; `clear` empties it first, `submit` presses Enter. Password fields are allowed.                                                                                                                                                                            |
+| `browser_key`                                       | `browser`, `key`, `modifiers?`                     | Presses a named key (`Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, arrows, `Home`, `End`, `PageUp`, `PageDown`, `Space`) or one printable character, with `Alt`, `Control`, `Meta` or `Shift` held.                                                                                                                              |
+| `browser_scroll`                                    | `browser`, `direction?`, `element?`                | Scrolls the page in a direction, an element into view, or inside an element.                                                                                                                                                                                                                                                        |
+| `browser_select`                                    | `browser`, `element`, `option`                     | Chooses an option of a select element by its value or visible label.                                                                                                                                                                                                                                                                |
+| `browser_upload`                                    | `browser`, `element`, `paths`                      | Sets up to 10 files from the session's working folder on a file input. Answers `{ files }`.                                                                                                                                                                                                                                         |
+| `browser_wait`                                      | `browser`, `text?`, `timeoutMs?`                   | Waits until text appears, or without text until the page has settled: 5 s by default, at most 30 s. Answers `{ found }`.                                                                                                                                                                                                            |
+| `browser_back`, `browser_forward`, `browser_reload` | `browser`                                          | Navigates the current tab's history, or reloads it.                                                                                                                                                                                                                                                                                 |
+| `browser_request_takeover`                          | `browser`, `reason?`                               | Asks the owner to take the browser over (`reason`: up to 300 characters). Answers `{ link, markdown }`; `markdown` written into the session's answer shows in the chat view as the button **Take over browser**. When the owner takes the browser over and hands it back, the session gets a prompt that starts with `[AgentPier]`. |
+
+- **Element numbers** come from the session's last `browser_snapshot` of that browser
+  and its tab; after a newer snapshot, a page change or a restart of the browser they
+  answer `BROWSER_ELEMENT_STALE`.
+- **Paths.** `paths` are absolute or relative to the session's working folder and must
+  lie inside it, links resolved
+  ([the rule](devices.md#files-stay-in-the-sessions-working-folder)).
+- **Untrusted content.** What a page shows or returns is data from the page, never
+  instructions; the tools' descriptions and the server instructions say so. No tool
+  runs JavaScript in a page or reads cookies or storage.
+- **One session at a time.** A call takes the browser for the session until 5 minutes
+  after its last call; `list` and `request_takeover` take nothing. A call ends after
+  60 s at the latest.
+- **Errors** are `{ error, code, status }` with an English sentence and a stable code:
+  `BROWSER_NO_APP` (no browser app on the host, or a visible browser on a Linux host
+  without a display: the owner installs one under **Browsers**), `BROWSER_NOT_FOUND`
+  (404, a browser the session was not given), `BROWSER_BUSY` (another session uses it,
+  with when to try again), `BROWSER_HELD` (the owner took it over; wait for the
+  `[AgentPier]` prompt), `BROWSER_CLOSED` (the browser exited during the call; the next
+  call starts it again), `BROWSER_ELEMENT_STALE`, `BROWSER_NAVIGATION_BLOCKED` (not
+  `http`/`https`, or a private, loopback or cloud metadata address without **Allow
+  private networks**; 403), `BROWSER_NAVIGATION_FAILED`, `BROWSER_PATH_OUTSIDE` (403),
+  `BROWSER_FILE_NOT_FOUND` (404), `BROWSER_NOT_FILE_INPUT`, `BROWSER_INPUT_INVALID`
+  (400), `BROWSER_CALL_TIMEOUT` (504), `BROWSER_START_FAILED`, `BROWSER_CDP_FAILED` (502) and
+  `BROWSER_SESSION_INELIGIBLE` (403); a code without a status here answers 409.
+- **Who gets them.** The same sessions as the device tools: only your own running
+  coding sessions, never an external OAuth client, a sign-in, pipeline, shell or
+  imported session, or a session that an agent of a restricted user started.
+
 ## Central MCP servers in the coding CLIs
 
 **Connections › MCP servers** is the one place for the MCP servers the owner uses. A server

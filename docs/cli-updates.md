@@ -18,7 +18,7 @@ For older npm installations managed by AgentPier, the action is **Migrate & upda
 
 The **Chrome for Testing** card is the agents' managed browser, not a CLI: **Update
 browser** appears when AgentPier pins a newer build, and **Remove** deletes it (not
-while the agent service uses it). An
+while the agent service uses it or a [browser for coding sessions](browsers.md) runs). An
 installed managed browser is also updated in the background at the first server start
 after an AgentPier update (see "Managed agent browser" in
 [assistant-gateway.md](assistant-gateway.md)).

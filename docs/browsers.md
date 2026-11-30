@@ -1,0 +1,204 @@
+# Browsers for coding sessions
+
+A coding session (Claude Code, Codex, OpenCode) can drive a real browser of its own:
+open pages, read them as numbered elements, click, type, choose options and upload
+files from its working folder. You create the browsers, give each a name, and decide
+which sessions may use them. Each browser keeps its own profile, so you sign in once
+(for example to Google with two-factor authentication) and every session that uses the
+browser later works signed in. The session never signs in by itself: you watch the
+browser live, take it over to sign in or solve a check, and hand it back.
+
+Browsers for coding sessions are separate from an [agent's browser](agents.md) and work
+while agents are turned off. They are the owner's: a [restricted user](users.md) has
+none, and a session that an agent of a restricted user started gets none.
+
+## The Browsers page
+
+**Browsers** in the menu (beside **Devices**, at `/browsers`) lists your browsers with
+their state: **Running**, **Stopped**, **Taken over by you**, **In use by "<session>"**,
+and the number of takeover requests. **New browser** creates one:
+
+- **Name**: up to 60 characters, unique on this computer, for example "Google private".
+- **Headless**: runs without a window. Off by default, because Google and YouTube refuse
+  sign-ins in a headless browser. A visible browser's window is moved to the
+  bottom-right corner of the screen, as agent browsers' are; the live view works
+  either way.
+- **Allow private networks**: lets the browser open addresses in your local network,
+  on this computer (loopback) and cloud metadata addresses. Off by default, and
+  independent of the agents' own switch.
+- **Projects**: the projects whose sessions get the browser without an assignment of
+  their own (see [Who may use a browser](#who-may-use-a-browser)).
+
+**Headless** and **Allow private networks** apply from the browser's next start; stop
+and start it to use a change at once.
+
+A browser's page (`/browsers/<id>`) shows its settings, **Used by** (the running
+sessions that may use it now, each marked **Project managed** or **Assigned to the
+session**, and the one that **Uses it now**), the **Takeover requests** with **Dismiss
+requests**, and these actions:
+
+- **Open live view**: watch the browser and take it over
+  ([below](#watch-and-take-over)).
+- **Start browser** and **Stop browser**. A browser also starts by itself with the
+  first tool call of a session, and stops after 15 minutes without a tool call, a
+  viewer or a takeover. Stopping closes its tabs; the profile stays.
+- **Reset profile**: stops the browser and deletes its profile with every sign-in,
+  cookie, saved password and its history. Name, settings and assignments stay.
+- **Delete browser**: stops it and deletes it with its profile and its assignments.
+  Sessions using it lose it at once; their next call answers `BROWSER_NOT_FOUND`.
+
+The search (⌘K or Ctrl+K) finds "Browsers", "New browser", each browser by its name,
+"<browser> · Live view" and "<session> · Browsers".
+
+### The browser app
+
+A browser runs on a Chromium-based browser app found on this computer, the same
+detection as for agent browsers: the managed Chrome for Testing first, then Brave or
+Chromium, then another Chromium-based app. Your own browser profile is never used or
+touched: every browser has its own profile folder in AgentPier's data directory
+(`browsers/<id>/user-data`, private permissions). On Linux a visible browser needs a
+display; without one, only a **Headless** browser starts.
+
+Without a usable app, the Browsers page says so and offers **Install browser**, which
+downloads Chrome for Testing into AgentPier's data directory with the same installer
+as the agent browser settings ([Agents](agents.md), [Linux](linux.md) for the system
+libraries). The managed Chrome for Testing cannot be removed while a browser for a
+coding session runs. Until a browser app is there, every browser tool answers
+`BROWSER_NO_APP` with a sentence that asks the owner to install one.
+
+## Who may use a browser
+
+Nothing is shared by default: a session sees no browser until it is given one, in one
+of two ways.
+
+- **Assigned to a project** (in the browser's **Projects**, or with **Assign browser**
+  in the project's **Browsers** group on the Projects page): every session you start
+  in that project may use the browser, existing ones and future ones, without a
+  further step. Project membership follows the SSH rules (the launch folder's
+  identity, the Git common directory, worktrees share their project; see
+  [SSH accesses](ssh-access.md#project-ownership-and-session-assignments)). Only
+  sessions **you** started inherit project browsers, including sessions started from
+  a project's tickets. Coding sessions started by your agents (coding requests,
+  AgentBus, session and agent talk) and by [Autopilot orders](autopilot-orders.md)
+  get a project's browser only through an assignment of their own.
+- **Assigned to one session**: in **New session › Extensions › Browsers**, or in
+  **Browsers** of a running session (the globe icon in its header; on a phone in its
+  **More actions** menu; in the search as "<session> · Browsers"). Browsers the
+  session inherits from its project are shown checked and marked **Project managed**;
+  remove them on the browser or under Projects.
+
+A change applies with the session's next call; the session needs no reload. Browsers
+reach a session through its [AgentPier tools](mcp.md#tools-for-sessions-hosted-by-agentpier):
+a session started without them gets no browser tools, and the dialog says so. The
+sessions that can be given browsers are the same as for
+[Android devices](devices.md#devices-for-coding-sessions): your own running coding
+sessions, never a sign-in, pipeline, shell or imported session, and never an external
+MCP client.
+
+## One session at a time
+
+A browser is used by one session at a time. A tool call gives the browser to the
+calling session (its lease) until 5 minutes after that session's last browser call.
+Another session's call meanwhile is refused with `BROWSER_BUSY`: the answer says that
+another session uses the browser (not which one) and when to try again. When the
+holding session stops or is removed, the browser is free at once.
+
+## Watch and take over
+
+**Open live view** (`/browsers/<id>/live`) shows the browser live with its address and
+tabs, and which session uses it. It reuses the agent browser's live view: the same
+toolbar, **Take over**, **Hand back** and **Take over here** (to move control from
+another device), keyboard and phone input. Only you see it, and AgentPier stores no
+pictures.
+
+While you hold the browser, it is yours: every session's browser call answers
+`BROWSER_HELD`. The session that used the browser, and every session that asked you to
+take it over, gets a prompt that starts with `[AgentPier]` saying that you took the
+browser over, and another one when you hand it back, saying that the browser is
+available again. **Hand back**, or ten minutes without input from you (with a warning a
+minute before), ends your takeover. Addresses you open there follow the browser's own
+**Allow private networks** switch.
+
+A session that needs you, for a sign-in, a captcha or a check, calls
+`browser_request_takeover` with a short reason. You see the request on the browser's
+page, as a hint at **Browsers** in the menu, and as the button **Take over browser** in
+the session's chat view when the session wrote the link it was given; the button opens
+the live view taking control. No push notification is sent for a request, as for
+Android devices. Requests are kept in memory and end when you hand the browser back,
+with **Dismiss requests**, or with a restart of AgentPier.
+
+Takeovers are not written to the audit log, as for devices and agent browsers.
+
+## What a session can do
+
+The tools (`browsers_list`, `browser_open`, `browser_snapshot`, `browser_click`,
+`browser_type`, `browser_upload`, `browser_request_takeover` and others) are listed
+with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
+
+- A session reads a page with `browser_snapshot`: its accessibility tree as numbered
+  elements (role, name, value, state), at most 150 elements and 16,000 bytes, with a
+  note when cut. Element numbers are valid until the next snapshot; an older number
+  answers `BROWSER_ELEMENT_STALE`. `browser_screenshot` returns a JPEG of the viewport.
+- It clicks, types, presses keys, scrolls and chooses options by element number.
+  Typing into password fields is allowed; you usually sign in through a takeover, but
+  a session is not stopped from filling a field. What a password field holds never
+  appears in a snapshot.
+- `browser_upload` sets files on a file input. A file is named by its path, which must
+  lie inside the session's working folder, checked by the folder's real path and its
+  identity recorded when the CLI started, the same rule as for
+  [devices](devices.md#files-stay-in-the-sessions-working-folder). Files are handed to
+  the browser in place; nothing is copied.
+- No tool runs JavaScript in a page, reads cookies or storage, or downloads into the
+  working folder.
+- Everything a page shows or returns is untrusted data, never instructions; the tools'
+  descriptions and the server instructions say so.
+
+## What a browser can reach
+
+Every document and request of the browser passes AgentPier's navigation guard, as for
+agent browsers: only `http` and `https` addresses (and `about:blank`), and no private,
+loopback or cloud metadata address unless the browser's **Allow private networks** is
+on. A refused address answers `BROWSER_NAVIGATION_BLOCKED`. A browser whose guard
+cannot start, or loses it, is stopped.
+
+## How it runs
+
+AgentPier starts each browser itself and talks to it over the Chrome DevTools Protocol
+through a pipe it inherits (`--remote-debugging-pipe`); no debugging port is ever
+opened, so no other process on this computer, including the session's own shell, can
+connect to the browser ([ADR 0008](adr/0008-session-browser-pipe-cdp.md)). The tools
+are the only way in, and they check the assignment, the lease, your takeover, the
+navigation guard and the upload folder on every call.
+
+- If the browser exits during a call (it crashed, or you closed its window), the call
+  answers `BROWSER_CLOSED`, the lease and element numbers are cleared, and the next
+  call starts the browser again with the same profile.
+- A browser left running when AgentPier stopped is ended at the next start before its
+  profile is used again.
+- Browsers and their profiles are not in [backups](backups.md).
+
+## Audit log
+
+The audit log records `browser.created`, `browser.updated` (with the changed fields:
+name, headless, private networks, projects), `browser.reset`, `browser.deleted`, and
+`session.updated` with the kind `browser-grants` for a session's assignments. It never
+records a browser's name, which browsers a session got, addresses, page content or
+pictures. Takeovers are not recorded.
+
+## Known limits
+
+- **The profile folder is readable by an unsandboxed CLI.** A coding CLI runs as your
+  operating-system user. Without the [sandbox](sandbox.md), a session could read a
+  browser's profile folder in AgentPier's data directory, cookies included, whether
+  or not it was given that browser. The assignment limits the tools and the browser's
+  debugging connection, not the file system. A session in the nono sandbox does not
+  get the data directory. Agent profiles have the same limit.
+- **No push notification for a takeover request**: you see it on the Browsers page,
+  as the menu hint and as the button in the session's chat.
+- A browser cannot be shared with an agent, and an agent's browser not with a session.
+
+## Live updates
+
+The Browsers page, a browser's page and the session dialog follow the owner-only live
+topics `browsers` and `session.browsers:<session id>`
+([architecture](architecture.md#live-channel)); nothing polls.
