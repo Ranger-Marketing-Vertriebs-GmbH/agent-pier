@@ -209,7 +209,14 @@ test("the mobile tasks sheet lists working subagents first with their task immed
       ],
     },
   });
-  await page.getByRole("button", { name: "Unteragenten anzeigen" }).click();
+  // On a phone the status line sits at the composer, where the tasks line stands for
+  // the subagents: it counts them and opens the same sheet.
+  await expect(page.getByRole("button", { name: "Unteragenten anzeigen" })).toHaveCount(
+    0,
+  );
+  const opener = page.locator(".chat-compose-area .background-tasks-line");
+  await expect(opener).toHaveText("1 laufende Aufgabe");
+  await opener.click();
   const drawer = page.getByRole("dialog", { name: "Hintergrundaufgaben" });
   await expect(drawer).toBeVisible();
   await expect(
@@ -221,13 +228,10 @@ test("the mobile tasks sheet lists working subagents first with their task immed
   await expect(entries.nth(0).locator(".subagent-status")).toHaveText("Arbeitet");
   await expect(entries.nth(1)).toContainText("Worker beta");
   await expect(entries.nth(1).locator(".subagent-status")).toHaveText("Erledigt");
-  await expect(page.getByRole("button", { name: "Unteragenten anzeigen" })).toHaveText(
-    "Unteragenten (2 · 1 aktiv)",
-  );
   await page.screenshot({ path: docScreenshot("docs/screenshots/active-subagents.png") });
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
-  await expect(page.getByRole("button", { name: "Unteragenten anzeigen" })).toBeFocused();
+  await expect(opener).toBeFocused();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
