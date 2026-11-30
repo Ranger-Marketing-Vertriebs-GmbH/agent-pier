@@ -424,6 +424,14 @@ export const devicesCopy = {
     DEVICE_APP_NOT_INSTALLED: "Diese App ist auf dem Gerät nicht installiert.",
     DEVICE_BRIDGE_IOS_UNAVAILABLE:
       "Dieser Mac kann gerade keine iOS-Simulatoren ausführen. Sein Eintrag unter Computer sagt, warum.",
+    DEVICE_BRIDGE_VERB_REFUSED:
+      "Der Computer hat diese Anfrage abgelehnt, weil ein Wert darin nicht erlaubt ist. Prüfe Name, Pfad oder Adresse und versuche es erneut.",
+    DEVICE_BRIDGE_BUSY:
+      "Der Computer ist mit einer anderen Installation oder zu vielen offenen Anfragen beschäftigt. Versuche es gleich noch einmal.",
+    DEVICE_BRIDGE_BLOB_MISSING:
+      "Die Datei zum Installieren oder Kopieren ist nicht vollständig beim Computer angekommen. Versuche es erneut.",
+    DEVICE_BRIDGE_DISK_FULL:
+      "Auf dem Computer ist zu wenig Speicherplatz für diese App frei. Schaffe dort Platz und versuche es erneut.",
     DEVICE_PHONE_AMBIGUOUS:
       "Ein anderes Telefon an diesem Computer meldet dieselbe Seriennummer, deshalb kann AgentPier die beiden nicht unterscheiden. Schließe nur eines davon an.",
     DEVICE_BRIDGE_PHONE_UNIDENTIFIED:
