@@ -409,6 +409,21 @@ export const devicesCopy = {
       "AgentPier konnte den scrcpy-Server für Telefone nicht herunterladen. Telefone zeigen deshalb Bilder statt Video und nehmen nur einfache Buchstaben an. AgentPier versucht es beim nächsten Koppeln oder Neustart wieder.",
     DEVICE_LOCKED:
       "Das Telefon ist gesperrt, deshalb wurde nichts getippt, gewischt oder eingegeben. Entsperre es und versuche es dann noch einmal.",
+    DEVICE_SIMULATOR_FAILED:
+      "Das Simulator-Tool des Macs (simctl) hat einen Fehler gemeldet. Versuche es noch einmal; wenn es weiter fehlschlägt, sieh dir den Simulator in Xcode auf diesem Mac an.",
+    DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
+      "Apps auf den Simulatoren dieses Macs sind nicht erlaubt. Um sie zu erlauben, führe auf diesem Mac agentpier-device-bridge ios apps on aus.",
+    DEVICE_SIMULATOR_NOT_OWNED:
+      "AgentPier hat diesen Simulator nicht angelegt, deshalb löscht oder leert AgentPier ihn nie.",
+    DEVICE_SIMULATOR_MISSING:
+      "Diesen Simulator gibt es auf seinem Mac nicht mehr. Er wurde wahrscheinlich in Xcode gelöscht.",
+    DEVICE_APP_INVALID:
+      "Das ist keine App, die der Simulator installieren kann. Nimm einen .app-Ordner, eine .zip mit genau einer .app darin oder eine für den Simulator gebaute .ipa.",
+    DEVICE_APP_WRONG_PLATFORM:
+      "Diese App wurde für iPhones gebaut, nicht für den Simulator. Baue sie für den iOS-Simulator und installiere diesen Build.",
+    DEVICE_APP_NOT_INSTALLED: "Diese App ist auf dem Gerät nicht installiert.",
+    DEVICE_BRIDGE_IOS_UNAVAILABLE:
+      "Dieser Mac kann gerade keine iOS-Simulatoren ausführen. Sein Eintrag unter Computer sagt, warum.",
     DEVICE_PHONE_AMBIGUOUS:
       "Ein anderes Telefon an diesem Computer meldet dieselbe Seriennummer, deshalb kann AgentPier die beiden nicht unterscheiden. Schließe nur eines davon an.",
     DEVICE_BRIDGE_PHONE_UNIDENTIFIED:
