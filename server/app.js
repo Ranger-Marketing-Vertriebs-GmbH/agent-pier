@@ -64,12 +64,7 @@ import http from "node:http";
 import { createServices } from "./application/services.js";
 import { startRuntimes } from "./features/assistants/runtimes/runtime-wiring.js";
 import { confineRepositoryPrograms } from "./features/nono/sandboxed-repositories.js";
-import {
-  agentAndPrivacyChanges,
-  attachLive,
-  liveWriteSignals,
-} from "./application/live-wiring.js";
-import { sharedSource } from "./features/live/shared-source.js";
+import { attachLive, liveWriteSignals } from "./application/live-wiring.js";
 import { readStampHeader } from "./lib/read-stamp.js";
 import { createSessionLifecycle } from "./application/session-lifecycle.js";
 import { createPipelineServices } from "./application/pipelines.js";
@@ -106,7 +101,7 @@ import { admitSocket } from "./http/socket-access.js";
 import { UserScope } from "./features/users/user-scope.js";
 import { attachChatWebSocket } from "./http/chat-websocket.js";
 import { attachAssistantChatWebSocket } from "./http/assistant-chat-websocket.js";
-import { attachBrowserWebSocket } from "./http/browser-websocket.js";
+import { attachBrowserViews } from "./application/browser-wiring.js";
 import { attachDictationWebSocket } from "./http/dictation-websocket.js";
 import { dictationRoutes } from "./http/routes/dictation.js";
 import { DictationService } from "./features/speech/dictation-service.js";
@@ -571,16 +566,8 @@ export async function createApplication(config) {
     admit,
     effective,
   });
-  // The owner's live view of the agents' browsers, while the agent feature runs.
-  services.browserWss = attachBrowserWebSocket(server, {
-    live: () => services.assistants?.liveView || null,
-    login: services.identity,
-    admit,
-    effective,
-    // Assignments and opt-ins change who may watch (socket-access.js); every open
-    // view follows them through one listener per source.
-    changes: sharedSource((fanout) => agentAndPrivacyChanges(services, fanout)),
-  });
+  // The owner's live views of the agents' and the sessions' browsers.
+  attachBrowserViews(server, services, { admit, effective });
   services.dictationWss = attachDictationWebSocket(server, {
     dictation: () => services.dictation,
     login: services.identity,

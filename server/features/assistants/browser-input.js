@@ -327,6 +327,15 @@ export class CdpInput {
   }
   close() {
     this.closed = true;
+    // A pipe outlives this channel: its tab session is detached, not left behind.
+    if (this.opener && this.sessionId && this.ws?.readyState === 1)
+      this.ws.send(
+        JSON.stringify({
+          id: ++this.id,
+          method: "Target.detachFromTarget",
+          params: { sessionId: this.sessionId },
+        }),
+      );
     try {
       this.ws?.close();
     } catch {

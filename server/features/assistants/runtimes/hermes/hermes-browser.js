@@ -9,6 +9,7 @@ import { closeConnection } from "../../../../lib/socket-errors.js";
 import { setFileInputFiles, uploadTab } from "./hermes-browser-files.js";
 import { toolbarRoute } from "./hermes-browser-control.js";
 import { NavigationGuard } from "../../browser-navigation-guard.js";
+import { screencastFrame, screencastOptions } from "../../browser-screencast-frame.js";
 import { chromiumArgs, chromiumEnvironment } from "../../chromium-launch.js";
 
 export { chromiumArgs, chromiumEnvironment };
@@ -372,12 +373,7 @@ export class HermesBrowser {
       const id = randomBytes(16).toString("hex");
       this.tickets.set(id, {
         tab,
-        options: {
-          format: "jpeg",
-          quality: Math.min(100, Math.max(1, Number(body?.quality) || 60)),
-          maxWidth: Math.min(4096, Math.max(64, Number(body?.maxWidth) || 1280)),
-          maxHeight: Math.min(4096, Math.max(64, Number(body?.maxHeight) || 1280)),
-        },
+        options: screencastOptions(body),
         expires: Date.now() + ticketMs,
       });
       return { wsPath: `/screencast/${id}`, targetId: tab.targetId, url: tab.url };
@@ -453,25 +449,9 @@ class Screencast extends EventEmitter {
         false,
       );
     if (message.method !== "Page.screencastFrame") return;
-    const { data: jpeg, metadata = {}, sessionId } = message.params || {};
-    this.send("Page.screencastFrameAck", { sessionId });
-    if (typeof jpeg !== "string") return;
-    const header = Buffer.from(
-      JSON.stringify({
-        cssWidth: metadata.deviceWidth,
-        cssHeight: metadata.deviceHeight,
-        pageScaleFactor: metadata.pageScaleFactor,
-        offsetTop: metadata.offsetTop,
-        timestamp: metadata.timestamp,
-      }),
-    );
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(header.length, 0);
-    this.emit(
-      "message",
-      Buffer.concat([length, header, Buffer.from(jpeg, "base64")]),
-      true,
-    );
+    this.send("Page.screencastFrameAck", { sessionId: message.params?.sessionId });
+    const frame = screencastFrame(message.params);
+    if (frame) this.emit("message", frame, true);
   }
   end(code) {
     if (this.ended) return;

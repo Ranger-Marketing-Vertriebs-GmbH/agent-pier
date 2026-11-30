@@ -52,7 +52,8 @@ export class Takeover {
       this.channel?.close();
       this.channel = null;
     }
-    if (!this.holder) this.refused = false;
+    const first = !this.holder;
+    if (first) this.refused = false;
     this.holder = holder;
     this.touch();
     clearTimeout(this.grace);
@@ -61,6 +62,7 @@ export class Takeover {
     this.timer = setInterval(() => this.check(), 5000);
     this.timer.unref?.();
     this.stream.set({});
+    if (first) this.live.onTake?.(this.stream.id);
   }
   touch() {
     this.lastInput = this.live.now();
@@ -98,6 +100,7 @@ export class Takeover {
     const waited = this.refused;
     this.refused = false;
     if (waited && reason !== "stopped") this.live.onHandBack?.(this.stream.id, reason);
+    this.live.onRelease?.(this.stream.id, reason);
     if (!this.stream.viewers.size && reason !== "stopped") this.live.drop(this.stream);
   }
   /** The holder's views all closed: the lease waits `graceMs` for one to return. */
@@ -123,15 +126,22 @@ export class Takeover {
   require(holder) {
     if (!this.holder || holder !== this.holder) throw problem("NOT_HOLDER");
   }
-  /** The CDP channel to the agent's browser and the tab the view shows. */
+  /**
+   * The CDP channel to the browser and the tab the view shows: an agent's browser
+   * over its loopback port, a session browser over its pipe (`connect`).
+   */
   target() {
     const targetId = this.stream.state.targetId;
-    const port = this.live.browsers.viewProfile(this.stream.id)?.entry?.cdpPort;
-    if (!targetId || !port) throw problem("NO_TARGET");
-    if (!this.channel || this.channel.cdpPort !== port) {
+    const view = this.live.browsers.viewProfile(this.stream.id);
+    const connect = view?.connect;
+    const port = connect ? null : view?.entry?.cdpPort;
+    if (!targetId || !(connect || port)) throw problem("NO_TARGET");
+    const key = connect || port;
+    if (!this.channel || this.channelKey !== key) {
       // A relaunched browser on another port: the old socket closes.
       this.channel?.close();
-      this.channel = this.live.cdpInput(port);
+      this.channel = this.live.cdpInput(port, connect ? { connect } : undefined);
+      this.channelKey = key;
     }
     return { channel: this.channel, targetId };
   }
@@ -162,7 +172,7 @@ export class Takeover {
   }
   async navigateNow(valid) {
     if (valid.action === "go") {
-      if (!(await this.live.navigationAllowed(valid.url)))
+      if (!(await this.live.navigationAllowed(valid.url, this.stream.id)))
         throw problem("NAVIGATION_BLOCKED");
       return this.stream.navigate(valid.url);
     }
@@ -171,7 +181,7 @@ export class Takeover {
     if (!["back", "forward"].includes(valid.action)) return;
     const entry = historyStep(result, valid.action);
     if (!entry) return;
-    if (!(await this.live.navigationAllowed(entry.url)))
+    if (!(await this.live.navigationAllowed(entry.url, this.stream.id)))
       throw problem("NAVIGATION_BLOCKED");
     await channel.dispatch(targetId, [
       ["Page.navigateToHistoryEntry", { entryId: entry.id }],
@@ -196,4 +206,4 @@ export class Takeover {
   }
 }
 
-export const defaultCdpInput = (port) => new CdpInput(port);
+export const defaultCdpInput = (port, options) => new CdpInput(port, options);

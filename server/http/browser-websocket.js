@@ -48,23 +48,25 @@ export function personalState(state, holder) {
  * chat stream. The server sends JSON state messages and binary frames; the viewer
  * sends small JSON commands (`select`, `follow`, `start`, `stop`). Input for a
  * takeover travels the same way, and so do its toolbar's `navigate` and `tab`.
+ * The owner's view of a session browser (/api/browsers/:id/stream) is the same
+ * socket on its own `path` and admission `kind`.
  */
 export function attachBrowserWebSocket(
   server,
-  { live, login, admit, effective, changes },
+  { live, login, admit, effective, changes, path = browserPath, kind = "browser" },
 ) {
   // A paste of up to 4000 characters fits, encoded.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16384 });
   const upgrade = (req, socket, head) => {
     const url = upgradeTarget(req, socket);
-    const match = url?.pathname.match(browserPath);
+    const match = url?.pathname.match(path);
     if (!match) return;
     try {
       authorizeRequest(req, effective(), true);
       const token = sessionToken(req, login);
       const auth = login.require(token);
       const principal = login.principal(auth);
-      const target = { kind: "browser", id: match[1] };
+      const target = { kind, id: match[1] };
       const access = admit(principal, target) || {};
       const view = live();
       if (!view) {
