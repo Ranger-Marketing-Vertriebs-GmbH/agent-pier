@@ -29,24 +29,34 @@ function earlierRow(memory, cwd, kind, shift, createdAt) {
  * numbers, then as a Git project under two device numbers, so four rows share one
  * name and one path.
  */
+// A registration time `seconds` from now: after the folder (and its `.git`) exist,
+// as for every row a release registered (start-up refuses a row older than its folder).
+const later = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
+
 async function fourRows(f) {
   const { memory } = f.application;
   const cwd = path.join(f.project, "electronic-lab");
   fs.mkdirSync(cwd);
   const plain = [
-    earlierRow(memory, cwd, "directory", 2n, "2026-10-01T10:00:00Z"),
-    earlierRow(memory, cwd, "directory", 4n, "2026-10-02T10:00:00Z"),
+    earlierRow(memory, cwd, "directory", 2n, later(1)),
+    earlierRow(memory, cwd, "directory", 4n, later(2)),
   ];
   execFileSync("git", ["init", "-q", cwd]);
-  const git = earlierRow(memory, cwd, "git", 2n, "2026-10-03T10:00:00Z");
+  const git = earlierRow(memory, cwd, "git", 2n, later(3));
   // The Git identity under today's device number, registered by a release that did
   // not look up the folder's row yet: the newest row, so the folder's current one.
-  const today = earlierRow(memory, cwd, "git", 0n, "2026-10-04T10:00:00Z");
+  const today = earlierRow(memory, cwd, "git", 0n, later(4));
   assert.equal((await projectScope(cwd)).id, today);
   const rows = memory.projects().projects.filter((row) => row.cwd === cwd);
   assert.equal(rows.length, 4);
   return { cwd, ids: [...plain, git, today], current: today };
 }
+const folderIds = (memory, cwd) =>
+  memory
+    .projects()
+    .projects.filter((row) => row.cwd === cwd)
+    .map((row) => row.id)
+    .sort();
 
 /**
  * SSH access an earlier release created for an older row: made for the current row,
@@ -144,7 +154,7 @@ test("the start merges older rows of the same folder and keeps what they hold", 
   memory.write(gitEarlier, { title: "Board", content: "Kept from an earlier boot" });
   const secret = services.secrets.create({
     name: "LAB_TOKEN",
-    value: "x",
+    value: "lab-s3cret-value",
     projectId: plainB,
   });
   await olderHost(f, current, gitEarlier);
@@ -164,10 +174,29 @@ test("the start merges older rows of the same folder and keeps what they hold", 
   assert.equal(services.sshManagement.ownsProject(gitEarlier), false);
   for (const id of [plainA, plainB, gitEarlier])
     assert.equal(memory.reboundTo(id), current);
+  const kept = fs.readdirSync(memory.root);
   assert.ok(
-    fs.readdirSync(memory.root).some((name) => name.includes("before-project-merge")),
+    kept.some((name) => name.startsWith("memory.sqlite.before-project-merge-")),
     "the memory database is backed up first",
   );
+  // Next to it, what each merge re-points in the other stores, by id only.
+  const manifest = kept.find((name) => /^project-merges-.*\.json$/.test(name));
+  assert.equal(fs.statSync(path.join(memory.root, manifest)).mode & 0o777, 0o600);
+  const { merges } = JSON.parse(
+    fs.readFileSync(path.join(memory.root, manifest), "utf8"),
+  );
+  assert.deepEqual(
+    merges.map((merge) => [merge.fromId, merge.toId]),
+    [
+      [plainA, current],
+      [plainB, current],
+      [gitEarlier, current],
+    ],
+  );
+  assert.deepEqual(merges[1].secrets, [secret.id]);
+  assert.equal(merges[2].sshKeys.length, 1);
+  assert.equal(merges[2].sshHosts.length, 1);
+  assert.ok(!JSON.stringify(merges).includes("lab-s3cret-value"), "no secret value");
   const audited = auditRows(f, "project.updated").filter(
     (row) => row.outcome === "success",
   );
@@ -262,4 +291,73 @@ test("a replaced folder's older row is not merged on its own", async (t) => {
     ),
     [second],
   );
+});
+
+test("the start leaves an older row whose risk rules or queue settings differ", async (t) => {
+  const f = await applicationFixture(t);
+  const services = f.application;
+  const definitions = services.pipelineDefinitions;
+  const { cwd, ids, current } = await fourRows(f);
+  const [plainA, plainB, gitEarlier] = ids;
+  // Risk checks switched off on an older row; the current row keeps the defaults.
+  const risk = definitions.getRisk(plainA);
+  definitions.saveRisk(plainA, {
+    globs: risk.globs,
+    newDependency: risk.newDependency,
+    enabled: false,
+  });
+  definitions.saveQueueSettings(plainB, definitions.getQueueSettings(plainB));
+  definitions.saveVerification(gitEarlier, {
+    steps: [{ name: "Test", command: "npm test", timeoutMs: 60000, blocking: true }],
+  });
+  assert.equal(await services.projectDuplicates.mergeSameFolder(), 0);
+  assert.deepEqual(folderIds(services.memory, cwd), [...ids].sort());
+  assert.equal(definitions.riskRules(current).enabled, true, "risk checks stay on");
+  assert.equal(definitions.riskRules(plainA).enabled, false);
+});
+
+test("the start leaves an older row with a ticket link", async (t) => {
+  const f = await applicationFixture(t);
+  const services = f.application;
+  const { cwd, ids } = await fourRows(f);
+  services.ticketStore.setProjectLink(ids[2], cwd);
+  assert.equal(await services.projectDuplicates.mergeSameFolder(), 2);
+  assert.deepEqual(folderIds(services.memory, cwd), [ids[2], ids[3]].sort());
+  assert.equal(services.ticketStore.projectLink(ids[2]).repoPath, cwd);
+});
+
+test("the start leaves a row registered before its folder existed", async (t) => {
+  const f = await applicationFixture(t);
+  const { memory } = f.application;
+  const cwd = path.join(f.project, "reused");
+  fs.mkdirSync(cwd);
+  // Registered before this folder was made: its inode may belong to another folder.
+  const before = earlierRow(memory, cwd, "directory", 2n, "2020-01-01T00:00:00Z");
+  const now = earlierRow(memory, cwd, "directory", 0n, later(5));
+  assert.equal(await f.application.projectDuplicates.mergeSameFolder(), 0);
+  assert.deepEqual(folderIds(memory, cwd), [before, now].sort());
+});
+
+test("a plain-folder row merges into the Git row only for a real .git directory", async (t) => {
+  const f = await applicationFixture(t);
+  const { memory } = f.application;
+  const cwd = path.join(f.project, "linked");
+  fs.mkdirSync(cwd);
+  const plain = earlierRow(memory, cwd, "directory", 2n, later(1));
+  // A `.git` file (a linked worktree or submodule) is no `git init` of this folder.
+  const main = path.join(f.project, "main-repo");
+  execFileSync("git", ["init", "-q", main]);
+  fs.writeFileSync(path.join(cwd, ".git"), `gitdir: ${path.join(main, ".git")}\n`);
+  memory.db
+    .prepare("INSERT INTO projects VALUES (?,?,?,?,?,?)")
+    .run(
+      "f".repeat(64),
+      "linked",
+      cwd,
+      "git",
+      JSON.stringify(["git", path.join(main, ".git"), "1", "1"]),
+      later(2),
+    );
+  assert.equal(await f.application.projectDuplicates.mergeSameFolder(), 0);
+  assert.ok(memory.hasProject(plain));
 });
