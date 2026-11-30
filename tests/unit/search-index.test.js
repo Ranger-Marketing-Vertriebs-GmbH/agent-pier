@@ -1196,3 +1196,69 @@ test("Pair a computer and Add phone are actions that open their dialogs on the d
   const add = index.find((entry) => entry.id === "action:add-phone");
   assert.deepEqual(add.label, { de: "Telefon hinzufügen", en: "Add phone" });
 });
+
+test("Browsers is found by its name and its other names, in both languages", () => {
+  const page = index.find((entry) => entry.id === "page:browsers");
+  assert.deepEqual(page.label, { de: "Browser", en: "Browsers" });
+  assert.deepEqual(page.path, {
+    de: "Menü › Arbeiten › Browser",
+    en: "Menu › Work › Browsers",
+  });
+  assert.deepEqual(page.aliases, [
+    { de: "Webbrowser", en: "Web browser" },
+    { de: "Session-Browser", en: "Session browser" },
+  ]);
+  for (const language of ["de", "en"]) {
+    setLanguage(language);
+    for (const query of ["Browsers", "Web browser", "Session browser", "Webbrowser"]) {
+      const hit = results(query).find((item) => item.group === "pages");
+      assert.equal(hit?.id, "page:browsers", `${language} ${query}`);
+      assert.equal(pathOf(hit), "/browsers", `${language} ${query}`);
+    }
+  }
+  setLanguage("de");
+});
+
+test("each browser and its live view are found by the browser's name", () => {
+  const browsers = [
+    { id: "b-0000000000a1", name: "Shop testing" },
+    { id: "b-0000000000b2", name: "Docs" },
+  ];
+  const withBrowsers = buildSearchIndex({ agentsEnabled: false, browsers });
+  const entry = withBrowsers.find((item) => item.id === "browser:b-0000000000a1");
+  assert.deepEqual(entry.label, { de: "Shop testing", en: "Shop testing" });
+  assert.deepEqual(entry.path, {
+    de: "Browser › Shop testing",
+    en: "Browsers › Shop testing",
+  });
+  assert.equal(pathOf(entry), "/browsers/b-0000000000a1");
+  const live = withBrowsers.find((item) => item.id === "browser:b-0000000000a1:live");
+  assert.deepEqual(live.label, {
+    de: "Shop testing · Live-Ansicht",
+    en: "Shop testing · Live view",
+  });
+  assert.equal(pathOf(live), "/browsers/b-0000000000a1/live");
+  const pages = (query) =>
+    searchEntries(withBrowsers, query)
+      .flatMap((group) => group.items)
+      .filter((item) => item.group === "pages")
+      .map((item) => item.id);
+  assert.equal(pages("shop testing")[0], "browser:b-0000000000a1");
+  for (const query of ["Shop testing live view", "Shop testing Live-Ansicht"])
+    assert.equal(pages(query)[0], "browser:b-0000000000a1:live", query);
+  // The page stays the first answer to its own name.
+  assert.equal(pages("Browsers")[0], "page:browsers");
+  assert.equal(
+    index.some((item) => item.id.startsWith("browser:")),
+    false,
+  );
+});
+
+test("New browser is an action that opens the dialog on the Browsers page", () => {
+  for (const query of ["New browser", "Neuer Browser", "add browser"]) {
+    const action = results(query).find((item) => item.group === "actions");
+    assert.equal(action?.id, "action:new-browser", query);
+    assert.equal(pathOf(action), "/browsers", query);
+    assert.equal(action.target.pending, "browser-create", query);
+  }
+});

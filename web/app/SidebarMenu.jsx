@@ -13,6 +13,7 @@ import { commonCopy } from "../lib/i18n/messages/common.js";
 import { connectionsAreaCopy } from "../lib/i18n/messages/connections-area.js";
 import { craftCopy } from "../lib/i18n/messages/craft.js";
 import { devicesCopy } from "../lib/i18n/messages/devices.js";
+import { browsersCopy } from "../lib/i18n/messages/browsers.js";
 import { filesCopy } from "../lib/i18n/messages/files.js";
 import { pipelineCopy } from "../lib/i18n/messages/pipelines.js";
 import { sidebarCopy as copy } from "../lib/i18n/messages/app.js";
@@ -32,6 +33,7 @@ const labels = {
   files: () => filesCopy.tab,
   artifacts: () => artifactCopy.title,
   devices: () => devicesCopy.area,
+  browsers: () => browsersCopy.area,
   agents: () => assistantCopy.title,
   clis: () => codingPageCopy.title,
   connections: () => connectionsAreaCopy.title,
@@ -101,6 +103,7 @@ export default function SidebarMenu({
     files: () => page("files"),
     artifacts: () => page("artifacts"),
     devices: () => page("devices"),
+    browsers: () => page("browsers"),
     agents: () => page("agents"),
     clis: () => navigate(codingRoute()),
     connections: () => navigate(connectionsRoute()),

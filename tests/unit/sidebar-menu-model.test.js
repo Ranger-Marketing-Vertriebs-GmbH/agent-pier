@@ -16,6 +16,7 @@ import {
   projectsHint,
   settingsHint,
 } from "../../web/app/sidebar-menu-model.js";
+import { browsersHint } from "../../web/features/browsers/browser-view.js";
 
 const read = (address) => readRoute(new URL(address, "http://localhost"));
 const on = { loading: false, enabled: true, unknown: false };
@@ -28,7 +29,16 @@ test("the menu lists exactly the entries of variant A in Arbeiten and Einrichten
     [
       [
         "work",
-        ["overview", "projects", "craft", "pipelines", "files", "artifacts", "devices"],
+        [
+          "overview",
+          "projects",
+          "craft",
+          "pipelines",
+          "files",
+          "artifacts",
+          "devices",
+          "browsers",
+        ],
       ],
       ["setup", ["agents", "clis", "connections", "settings"]],
     ],
@@ -54,6 +64,9 @@ test("every route marks the area it belongs to, old addresses their new place", 
     ["/artifacts", "artifacts"],
     ["/devices", "devices"],
     ["/devices/d-0000000000a1?takeover=1", "devices"],
+    ["/browsers", "browsers"],
+    ["/browsers/b-0000000000a1", "browsers"],
+    ["/browsers/b-0000000000a1/live?take=1", "browsers"],
     ["/settings/devices", ""],
     ["/craft", "craft"],
     ["/craft/0b8c1f7e-3d2a-4c5b-9e6f-7a8b9c0d1e2f", "craft"],
@@ -261,4 +274,22 @@ test("Geräte counts running emulators only, not connected phones", () => {
     }),
     { kind: "takeovers", count: 1 },
   );
+});
+
+test("Browsers hints at takeover requests first, else at running browsers", () => {
+  const browser = (running, takeoverRequests = []) => ({ running, takeoverRequests });
+  const host = { available: true, problem: null, installing: false };
+  assert.equal(browsersHint(null), null);
+  assert.equal(browsersHint({ browsers: [], host }), null);
+  assert.equal(browsersHint({ browsers: [browser(false)], host }), null);
+  assert.deepEqual(browsersHint({ browsers: [browser(true), browser(true)], host }), {
+    kind: "running",
+    count: 2,
+  });
+  const asked = browsersHint({
+    browsers: [browser(true, [{ sessionId: "s1" }]), browser(true)],
+    host,
+  });
+  assert.deepEqual(asked, { kind: "takeovers", count: 1 });
+  assert.equal(hintTone(asked), "warn");
 });

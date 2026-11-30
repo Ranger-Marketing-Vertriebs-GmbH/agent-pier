@@ -20,6 +20,8 @@ import { observedAgent, usageSummary } from "./token-presentation.js";
 import { connectionsRoutePath } from "../connections/routes.js";
 import DeviceTakeoverLink from "../devices/view/DeviceTakeoverLink.jsx";
 import { takeoverDeviceId } from "../devices/view/device-takeover-href.js";
+import BrowserTakeoverLink from "../browsers/BrowserTakeoverLink.jsx";
+import { takeoverBrowserId } from "../browsers/browser-takeover-href.js";
 export default function Message({
   message,
   tool,
@@ -168,8 +170,11 @@ export default function Message({
       <div className="message-content">
         <ChatMarkdown
           urlTransform={(url) =>
-            // A device's take-over link (device_request_takeover) passes as it is.
-            takeoverDeviceId(url) || projectLinkPath(url, cwd) !== null
+            // A device's or a browser's take-over link (device_request_takeover,
+            // browser_request_takeover) passes as it is.
+            takeoverDeviceId(url) ||
+            takeoverBrowserId(url) ||
+            projectLinkPath(url, cwd) !== null
               ? url
               : defaultUrlTransform(url)
           }
@@ -184,6 +189,13 @@ export default function Message({
                   <DeviceTakeoverLink deviceId={deviceId}>
                     {props.children}
                   </DeviceTakeoverLink>
+                );
+              const browserId = takeoverBrowserId(href);
+              if (browserId)
+                return message.role === "user" ? (
+                  <span>{props.children}</span>
+                ) : (
+                  <BrowserTakeoverLink browserId={browserId} />
                 );
               const artifact = artifactLink(
                 href,

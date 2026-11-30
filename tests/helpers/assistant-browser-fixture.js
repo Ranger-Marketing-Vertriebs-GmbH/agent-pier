@@ -2,6 +2,12 @@ import { systemStatusAnswer } from "./system-status-fixture.js";
 import { installation, notInstalledView } from "./devices-fixture.js";
 import { noPreviews } from "./previews-fixture.js";
 import { noViews } from "./views-fixture.js";
+
+/** GET /api/browsers without a browser, on a host that can run one. */
+export const noBrowsers = Object.freeze({
+  browsers: [],
+  host: { available: true, problem: null, installing: false },
+});
 // Unrelated browser fixtures run with agents switched off: the only requests the UI
 // may make then are the opt-in switch, the previews and split views (none) and the central MCP server
 // list with its finds in the CLIs (empty, shown on Accounts with or without agents);
@@ -46,6 +52,12 @@ export async function fulfillDormantAssistantRequest(route) {
   // offers devices to sessions (the live topic `devices`): none in a fixture.
   if (path === "/api/devices") {
     await route.fulfill({ json: notInstalledView() });
+    return true;
+  }
+  // The new-session dialog, the menu, ⌘K and a project's overview follow the
+  // browsers for coding sessions (the live topic `browsers`): none in a fixture.
+  if (path === "/api/browsers") {
+    await route.fulfill({ json: noBrowsers });
     return true;
   }
   if (path === "/api/mcp-servers") {

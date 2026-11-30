@@ -20,6 +20,9 @@ export const menuGroups = [
       { id: "artifacts", icon: "file" },
       // Android devices; shown without their components too: the page installs them.
       { id: "devices", icon: "phone" },
+      // Browsers for coding sessions; shown without a browser app too: the page
+      // installs one.
+      { id: "browsers", icon: "globe" },
     ],
   },
   {
@@ -41,6 +44,7 @@ const areaViews = {
   files: "files",
   artifacts: "artifacts",
   devices: "devices",
+  browsers: "browsers",
   coding: "clis",
   connections: "connections",
   settings: "settings",

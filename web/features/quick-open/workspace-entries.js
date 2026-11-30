@@ -26,6 +26,7 @@ import { listedProjects } from "../../lib/project-list.js";
 import { talkEligibleSession } from "../session-talk/talk-eligible.js";
 import { devicesCopy } from "../../lib/i18n/messages/devices.js";
 import { deviceEligibleSession } from "../devices/session-device-access.js";
+import { sessionBrowserEntries } from "../browsers/browser-search-entries.js";
 
 const same = (text) => ({ de: String(text ?? ""), en: String(text ?? "") });
 const folder = (cwd) => (cwd ? cwd.split("/").filter(Boolean).at(-1) || cwd : "");
@@ -405,6 +406,13 @@ export function workspaceEntries(
     ...(agentsEnabled ? chatEntries(sources) : []),
     ...(agentsEnabled ? sessionAgentAccessEntries(sources.workspace || {}) : []),
     ...(devicesAvailable ? sessionDeviceEntries(sources.workspace || {}) : []),
+    ...sessionBrowserEntries(sources.workspace || {}, {
+      entry,
+      folder,
+      bilingual,
+      join,
+      same,
+    }),
     ...sessionActionEntries(sources.workspace || {}),
     ...cliAccountEntries(sources.workspace || {}),
     ...runEntries(sources.runs, sources.activeRuns),

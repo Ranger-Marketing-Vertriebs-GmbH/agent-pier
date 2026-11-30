@@ -10,6 +10,7 @@ import {
 import { runCountsAnswer } from "../helpers/run-counts.js";
 import { noPreviews } from "../helpers/previews-fixture.js";
 import { noViews } from "../helpers/views-fixture.js";
+import { noBrowsers } from "../helpers/assistant-browser-fixture.js";
 import { isChangesRead, noChanges } from "../helpers/session-changes-fixture.js";
 const emptyUsage = {
   agentsEnabled: false,
@@ -542,6 +543,9 @@ export async function fixture(page, { account, session } = {}) {
     // offers devices to sessions; fixtures have none.
     if (path === "/api/devices" && method === "GET")
       return route.fulfill({ json: notInstalledView() });
+    // ... and follow the browsers for coding sessions; fixtures have none.
+    if (path === "/api/browsers" && method === "GET")
+      return route.fulfill({ json: noBrowsers });
     throw new Error(`Unexpected provider fixture request: ${method} ${path}`);
   });
   await page.routeWebSocket("**/terminal", (socket) =>
