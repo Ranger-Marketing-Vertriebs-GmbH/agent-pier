@@ -265,7 +265,7 @@ test(
       ApplicationType: "System",
     });
     assert.deepEqual((await mac.ask("ios.apps", { udid: mac.found })).apps, [
-      { bundleId: APP, name: "Demo", type: "user" },
+      { bundleId: APP, name: "Demo", type: "user", executable: "Demo" },
     ]);
     assert.equal(
       (await mac.ask("ios.apps", { udid: mac.found, all: true })).apps.length,

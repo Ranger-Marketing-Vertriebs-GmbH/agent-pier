@@ -27,7 +27,7 @@ import {
  *   ios.launch { udid, bundleId }             -> { pid }
  *   ios.terminate { udid, bundleId }          -> { stopped }
  *   ios.openurl { udid, url }                 -> {}
- *   ios.apps { udid, all? }                   -> { apps: [{ bundleId, name, type }] }
+ *   ios.apps { udid, all? }                   -> { apps: [{ bundleId, name, type, executable? }] }
  *   ios.install { udid, blob }                -> { bundleId }
  *   ios.push { udid, bundleId, path, blob }   -> { bytes }
  *   ios.prepare, ios.ui.screen, ios.ui.tap, ios.ui.swipe, ios.ui.type, ios.ui.key

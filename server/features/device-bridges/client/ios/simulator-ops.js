@@ -328,6 +328,11 @@ export function simulatorOps({
             app.CFBundleDisplayName || app.CFBundleName || app.CFBundleIdentifier,
           ).slice(0, 100),
           type: app.ApplicationType === "User" ? "user" : "system",
+          // The process name its log lines carry (`log show --predicate process == …`).
+          ...(typeof app.CFBundleExecutable === "string" &&
+            app.CFBundleExecutable && {
+              executable: app.CFBundleExecutable.slice(0, 200),
+            }),
         }))
         .sort(
           (a, b) => a.name.localeCompare(b.name) || a.bundleId.localeCompare(b.bundleId),
