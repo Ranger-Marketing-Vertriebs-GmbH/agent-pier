@@ -53,7 +53,12 @@ export class SessionBrowserGrants {
               browserIds: [...new Set(entry.browserIds.filter(isBrowserId))],
             }
           : null,
-      { now, log, rewrite: (entries) => this.#store(entries) },
+      {
+        now,
+        log,
+        label: "Browsers for coding sessions",
+        rewrite: (entries) => this.#store(entries),
+      },
     );
   }
   #store(entries) {

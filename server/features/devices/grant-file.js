@@ -37,13 +37,14 @@ function keepAside(file, now) {
  * The entries of grants file `file` below `key`: a Map of id to `entry(id, value)`,
  * which returns the entry as it counts, or null (or throws) for one that does not.
  * `rewrite(entries)` writes the file anew after a damaged one was kept aside;
- * `now()` names the copy and `log(line)` hears of it (tests replace both).
+ * `now()` names the copy and `log(line)` hears of it (tests replace both), its line
+ * starting with `label` (the feature's name).
  */
 export function readGrants(
   file,
   key,
   entry,
-  { rewrite = null, now = Date.now, log = console.warn } = {},
+  { rewrite = null, now = Date.now, log = console.warn, label = "Android devices" } = {},
 ) {
   const entries = new Map();
   let stored = null;
@@ -80,7 +81,7 @@ export function readGrants(
     }
   try {
     log(
-      `Android devices: ${path.basename(file)} ${what}; what it assigned there counts for nothing. ${
+      `${label}: ${path.basename(file)} ${what}; what it assigned there counts for nothing. ${
         kept
           ? `The file as it was is kept as ${kept}.`
           : "The file could not be kept aside; the next change of an assignment replaces it."

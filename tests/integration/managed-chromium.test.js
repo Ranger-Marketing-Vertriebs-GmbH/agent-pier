@@ -434,6 +434,8 @@ test("the managed browser is not removed while the agents use it", async (t) => 
     status: 409,
     message: serverMessages.tools.chromiumInUse,
   });
+  // The refusal names both users of the managed browser.
+  assert.match(serverMessages.tools.chromiumInUse, /Agenten.*Coding-Sessions/);
   assert.ok(managedChromium(f.root));
   used = false;
   assert.equal((await tools.remove("chromium")).installed, false);

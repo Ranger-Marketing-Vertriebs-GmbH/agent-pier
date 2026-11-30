@@ -400,7 +400,8 @@ A coding session (Claude Code, Codex, OpenCode) uses a device through tools that
 AgentPier adds to it, once you assigned the device to that session. Nothing is shared
 by default: a session sees no device until you give it one. Web browsers for coding
 sessions work the same way, with the same eligible sessions, takeover and working-folder
-rule: see [Browsers for coding sessions](browsers.md).
+rule; unlike a device, a browser can also come to a session from its project, when you
+assign the browser to the project: see [Browsers for coding sessions](browsers.md).
 
 Where you assign devices:
 

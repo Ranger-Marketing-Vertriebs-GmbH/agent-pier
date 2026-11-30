@@ -126,7 +126,7 @@ export const tools = Object.freeze({
     "Der Browser startet nicht, weil das System seine Sandbox blockiert (AppArmor beschränkt unprivilegierte User-Namespaces). Siehe docs/linux.md für das AppArmor-Profil oder die Systemeinstellung.",
   chromiumDiskFull: "Nicht genug freier Speicherplatz für den Browser.",
   chromiumInUse:
-    "Der verwaltete Browser wird gerade von den Agenten genutzt. Beende den Agentendienst, bevor du ihn entfernst.",
+    "Der verwaltete Browser wird gerade von den Agenten oder von einem Browser für Coding-Sessions genutzt. Beende den Agentendienst und die Session-Browser, bevor du ihn entfernst.",
   githubMcpPlatformUnavailable:
     "Für dieses System gibt es keinen verwalteten GitHub-MCP-Server.",
   githubMcpDownloadFailed: "Der GitHub-MCP-Server konnte nicht geladen werden.",

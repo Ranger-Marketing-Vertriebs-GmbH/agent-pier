@@ -75,9 +75,9 @@ export function createBrowserHost({
 
 /**
  * Whether the managed browser must stay (its removal is refused): an agent browser
- * or a session browser runs, or the running Gateway was started with it and an agent has a browser profile
- * there. Without one, a later switch-on finds the browser gone and restarts first
- * (web-tools-changes.js).
+ * or a session browser runs (or is still exiting), or the running Gateway was started
+ * with it and an agent has a browser profile there. Without one, a later switch-on
+ * finds the browser gone and restarts first (web-tools-changes.js).
  */
 export function managedBrowserInUse(services) {
   const assistants = services.assistants;

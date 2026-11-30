@@ -117,7 +117,7 @@ export const tools = Object.freeze({
     "The browser does not start because the system blocks its sandbox (AppArmor restricts unprivileged user namespaces). See docs/linux.md for the AppArmor profile or the system setting.",
   chromiumDiskFull: "Not enough free disk space for the browser.",
   chromiumInUse:
-    "The managed browser is in use by the agents. Stop the agent service before removing it.",
+    "The managed browser is in use by the agents or by a browser for coding sessions. Stop the agent service and the session browsers before removing it.",
   githubMcpPlatformUnavailable: "There is no managed GitHub MCP server for this system.",
   githubMcpDownloadFailed: "The GitHub MCP server could not be downloaded.",
   githubMcpChecksumMismatch:

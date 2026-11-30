@@ -143,8 +143,8 @@ The tools (`browsers_list`, `browser_open`, `browser_snapshot`, `browser_click`,
 with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
 
 - A session reads a page with `browser_snapshot`: its accessibility tree as numbered
-  elements (role, name, value, state), at most 150 elements and 16,000 bytes, with a
-  note when cut. Element numbers are valid until the next snapshot; an older number
+  elements (role, name, value, state), at most 150 elements and 16,000 bytes, each
+  element's text cut at 120 characters, with a note when cut. Element numbers are valid until the next snapshot; an older number
   answers `BROWSER_ELEMENT_STALE`. `browser_screenshot` returns a JPEG of the viewport.
 - It clicks, types, presses keys, scrolls and chooses options by element number.
   Typing into password fields is allowed; you usually sign in through a takeover, but
