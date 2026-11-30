@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../../lib/api.js";
-import { listedProjects, listedProjectsPath } from "../../lib/project-list.js";
+import { allProjectsPath, listedProjects } from "../../lib/project-list.js";
 import { useLiveSignal } from "../../lib/live/useLiveTopic.js";
 
 // With a search term results come by relevance unless `sort` is "newest"; without
@@ -28,10 +28,10 @@ export default function useProjectMemory({
   }, [changed]);
   useEffect(() => {
     const controller = new AbortController();
-    api(listedProjectsPath, "GET", undefined, controller.signal)
+    api(allProjectsPath, "GET", undefined, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) {
-          setProjects(listedProjects(result.projects));
+          setProjects(result.projects);
           setProjectError("");
         }
       })
@@ -70,7 +70,8 @@ export default function useProjectMemory({
     return () => controller.abort();
   }, [projectId, query, page, archived, order, refreshVersion, requestKey]);
   return {
-    projects,
+    // Each folder once; the open project stays listed, even an older entry.
+    projects: listedProjects(projects, projectId),
     data: data?.key === requestKey ? data.result : null,
     completedData:
       data?.key === requestKey && data.refreshVersion === refreshVersion && !loading

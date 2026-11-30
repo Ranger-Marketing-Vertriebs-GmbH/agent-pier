@@ -3,8 +3,11 @@ import api from "../../lib/api.js";
 import { mcpCopy as copy } from "../../lib/i18n/messages/mcp.js";
 import { formatDate, resourceFields } from "./McpConsent.jsx";
 import useMcpResource from "./useMcpResource.js";
+import { listedProjects } from "../../lib/project-list.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
-function Grant({ grant, resources, reload }) {
+function Grant({ grant, resources: all, reload }) {
+  // An older entry of a folder the grant names is shown as the older entry.
+  const resources = { ...all, projects: listedProjects(all.projects, grant.projectIds) };
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");

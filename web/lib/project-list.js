@@ -4,6 +4,12 @@ import { sshProjectCopy } from "./i18n/messages/ssh-projects.js";
 // The project list of the projects hub and every picker: each folder once (the
 // server keeps one row per folder, ProjectDuplicates#listed).
 export const listedProjectsPath = "/memory/projects";
+// The same with every older row of a folder (`duplicateOf`), for a page that keeps
+// the one it opens: listedProjects hides the others.
+export const allProjectsPath = "/memory/projects?all=1";
+// The agents' workspace catalog: its projects are each folder once, plus older rows
+// an agent holds (`duplicateOf`), which listedProjects keeps for that agent only.
+export const workspaceCatalogPath = "/assistant-workspace-catalog";
 // The owner choices of the SSH and Secrets pickers, each folder once as well.
 export const sshProjectsPath = "/ssh-projects";
 // The Git projects an Autopilot order can work in, each folder once as well.

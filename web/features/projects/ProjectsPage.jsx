@@ -37,7 +37,8 @@ export default function ProjectsPage({
   openNavigation,
   navigationOpen = false,
 }) {
-  const hub = useProjectHub();
+  // The open project stays listed even as an older entry (to read it before merging).
+  const hub = useProjectHub(route.projectId);
   const { projects, reload } = hub;
   const operation = useSyncExternalStore(subscribeToClone, getCloneOperation);
   const draft = useCloneDraft({
@@ -271,6 +272,12 @@ export default function ProjectsPage({
           project={merging}
           older={mergeOlder}
           close={() => setDialog(null)}
+          show={() => {
+            setDialog(null);
+            onNavigate(
+              projectsRoute({ projectId: mergeOlder.id, projectTab: "knowledge" }),
+            );
+          }}
           merged={() => {
             setDialog(null);
             reload();

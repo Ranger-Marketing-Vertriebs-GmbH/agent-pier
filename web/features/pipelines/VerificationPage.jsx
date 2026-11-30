@@ -11,13 +11,13 @@ import RiskRulesEditor from "./RiskRulesEditor.jsx";
 import useDraftGuard from "./useDraftGuard.jsx";
 import useDraftParts from "./useDraftParts.js";
 import { pipelineRoutePath } from "./routes.js";
-import { listedProjects, listedProjectsPath } from "../../lib/project-list.js";
+import { allProjectsPath, listedProjects } from "../../lib/project-list.js";
 import { pipelineCopy as copy } from "../../lib/i18n/messages/pipelines.js";
 import "./profiles.css";
 import "./verification.css";
 
 export default function VerificationPage({ route, navigate, home }) {
-  const projects = useResource(listedProjectsPath),
+  const projects = useResource(allProjectsPath),
     projectId = route.pipelineItem || "",
     config = useResource(
       projectId ? `/pipeline-verification/${encodeURIComponent(projectId)}` : null,

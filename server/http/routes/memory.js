@@ -36,8 +36,15 @@ export function memoryRoutes({
   const router = Router();
   router.get("/memory/projects", async (request, response) => {
     // Each folder once: its current row, which names the older rows it hides
-    // (`olderDuplicates`). `?duplicates=1` of earlier clients changes nothing.
-    const projects = await projectDuplicates.listed(memory.projects().projects);
+    // (`olderDuplicates`). `?all=1` adds the older rows, marked `duplicateOf`, for a
+    // page that opens one (its knowledge, runs or artifacts) before it is merged;
+    // web/lib/project-list.js hides them unless kept. `?duplicates=1` of earlier
+    // clients changes nothing.
+    const rows = memory.projects().projects;
+    const projects =
+      request.query?.all === "1"
+        ? await projectDuplicates.describe(rows)
+        : await projectDuplicates.listed(rows);
     const annotated =
       gitRemotes && wantsRemotes(request)
         ? await gitRemotes.annotate(projects, "cwd")

@@ -5,7 +5,7 @@ import UnsavedChangesSheet from "../../../components/UnsavedChangesSheet.jsx";
 import useTabDraft from "../../../lib/settings/useTabDraft.js";
 import { sameValue } from "../../../lib/settings/draft-state.js";
 import api from "../../../lib/api.js";
-import { listedProjects } from "../../../lib/project-list.js";
+import { listedProjects, workspaceCatalogPath } from "../../../lib/project-list.js";
 import { assistantCopy } from "../../../lib/i18n/messages/assistants.js";
 import { assistantWorkflowCopy as wf } from "../../../lib/i18n/messages/assistant-workflows.js";
 import { assistantSettingsCopy as settingsCopy } from "../../../lib/i18n/messages/assistant-settings.js";
@@ -107,7 +107,7 @@ function PersonalAccess({ assistant, page: asked, go, navigate }) {
     [mcpReload, setMcpReload] = useState(0);
   useEffect(() => {
     let active = true;
-    Promise.all([api(accessPath(assistant.id)), api("/assistant-workspace-catalog")])
+    Promise.all([api(accessPath(assistant.id)), api(workspaceCatalogPath)])
       .then(([access, list]) => {
         if (!active) return;
         setPolicy(access);
@@ -120,7 +120,7 @@ function PersonalAccess({ assistant, page: asked, go, navigate }) {
   }, [assistant.id]);
   // Retry reads only the catalog again; the access policy and the draft stay as they are.
   const retryCatalog = () =>
-    api("/assistant-workspace-catalog")
+    api(workspaceCatalogPath)
       .then((list) => setCatalog(catalogOf(list)))
       .catch((e) => setLoadError(e.message));
   // A conflict, Reload or Overwrite fetches the access policy and the agent again.

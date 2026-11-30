@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import api from "../../../../lib/api.js";
+import { workspaceCatalogPath } from "../../../../lib/project-list.js";
 import useLiveTopic from "../../../../lib/live/useLiveTopic.js";
 import TemporaryMcpServers from "../../../mcp-servers/TemporaryMcpServers.jsx";
 import useAssistants from "../../useAssistants.js";
@@ -25,7 +26,7 @@ function useLeadSsh(memberId, leadId) {
     let active = true;
     Promise.all([
       api(`/assistants/${encodeURIComponent(leadId)}/access`),
-      api("/assistant-workspace-catalog"),
+      api(workspaceCatalogPath),
     ])
       .then(([access, list]) => {
         if (!active) return;

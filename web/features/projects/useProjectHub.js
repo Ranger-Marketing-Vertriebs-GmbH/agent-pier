@@ -14,7 +14,7 @@ import useLiveTopic, {
 import { AGENTBUS_SAFETY_MS } from "../agentbus/useAgentBusMessages.js";
 import { getCloneOperation, subscribeToClone } from "../repositories/cloneStore.js";
 import { normalizePath } from "./project-paths.js";
-import { listedProjectsPath } from "../../lib/project-list.js";
+import { allProjectsPath, listedProjects } from "../../lib/project-list.js";
 import useProjectGroups from "./useProjectGroups.js";
 
 const sortKey = (project) => project.name.toLocaleLowerCase();
@@ -37,7 +37,15 @@ const holds = (folder, path) =>
 // `{ state, error }`), from its rows or else from `deletions` by folder; a project
 // inside a folder being deleted also carries `deletionAbove` ({ path, state, error }).
 // Other deletions of a folder no source lists any more are dropped.
-export function mergeProjects({ repositories, memoryProjects, busProjects, deletions }) {
+// `openId` keeps the older entry of a folder that is open (to read its knowledge
+// before merging it); it is listed beside its folder's current row, as the older entry.
+export function mergeProjects({
+  repositories,
+  memoryProjects,
+  busProjects,
+  deletions,
+  openId,
+}) {
   const byPath = new Map();
   const entries = [];
   const live = new Set();
@@ -54,10 +62,10 @@ export function mergeProjects({ repositories, memoryProjects, busProjects, delet
     project.remote = remote;
     live.add(project);
   };
-  for (const memory of memoryProjects || []) {
-    // An older row of a folder stays hidden; its current row offers the merge. A
-    // folder is listed once even if a source named it twice.
-    if (memory.duplicateOf || byPath.has(normalizePath(memory.cwd))) continue;
+  for (const memory of listedProjects(memoryProjects, openId)) {
+    // An older row of a folder stays hidden unless open; its current row offers the
+    // merge. A folder is listed once even if a source named it twice.
+    if (!memory.duplicateOf && byPath.has(normalizePath(memory.cwd))) continue;
     const project = {
       id: memory.id,
       name: memory.name || memory.cwd,
@@ -72,7 +80,9 @@ export function mergeProjects({ repositories, memoryProjects, busProjects, delet
     };
     if (memory.olderDuplicates?.length) project.olderDuplicates = memory.olderDuplicates;
     noteFolder(project, memory);
-    add(project);
+    // An open older entry never takes its folder's repository or AgentBus.
+    if (memory.duplicateOf) entries.push(project);
+    else add(project);
     liveRemote(project, memory.remote);
     liveBranch(project, memory.branch);
   }
@@ -254,7 +264,7 @@ function useAttention(sweep) {
   );
 }
 
-export default function useProjectHub() {
+export default function useProjectHub(openId = "") {
   const clone = useSyncExternalStore(subscribeToClone, getCloneOperation);
   const [sources, setSources] = useState({
     repositories: [],
@@ -314,7 +324,7 @@ export default function useProjectHub() {
       .then(() =>
         Promise.allSettled([
           api("/repositories?remotes=1"),
-          api(`${listedProjectsPath}?remotes=1`),
+          api(`${allProjectsPath}&remotes=1`),
         ]),
       )
       .then(([repositories, memory]) => {
@@ -358,8 +368,9 @@ export default function useProjectHub() {
         memoryProjects: sources.memoryProjects,
         busProjects: busData.projects,
         deletions: sources.deletions,
+        openId,
       }),
-    [repositories, sources.memoryProjects, sources.deletions, busData.projects],
+    [repositories, sources.memoryProjects, sources.deletions, busData.projects, openId],
   );
   return {
     projects,

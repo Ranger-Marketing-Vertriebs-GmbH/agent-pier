@@ -3,6 +3,7 @@ import ErrorMessage from "../../../components/ErrorMessage.jsx";
 import ListCard from "../../../components/ListCard.jsx";
 import { SelectRow, ToggleRow } from "../../../components/ListRow.jsx";
 import api from "../../../lib/api.js";
+import { listedProjects, workspaceCatalogPath } from "../../../lib/project-list.js";
 import { agentWizardCopy } from "../../../lib/i18n/messages/agent-wizard.js";
 import { assistantGithubCopy as githubCopy } from "../../../lib/i18n/messages/assistant-github.js";
 import { assistantSettingsCopy } from "../../../lib/i18n/messages/assistant-settings.js";
@@ -60,7 +61,7 @@ function useSources() {
   const load = useCallback(async () => {
     try {
       const [list, mcp] = await Promise.all([
-        api("/assistant-workspace-catalog"),
+        api(workspaceCatalogPath),
         assistantApi.mcpServers(),
       ]);
       const next = Array.isArray(mcp) ? mcp : mcp?.servers || [];
@@ -92,7 +93,8 @@ export default function StepAccess({ d, set, navigate }) {
   const [creating, setCreating] = useState("");
   const [added, setAdded] = useState("");
   const user = Boolean(d.owner);
-  const projects = catalog?.projects ?? null;
+  // Each folder once: a new agent holds no older entry.
+  const projects = catalog ? listedProjects(catalog.projects) : null;
   const pipelines = catalog?.pipelines ?? null;
   const hosts = catalog?.sshHosts ?? null;
   const secrets = catalog?.secrets ?? null;

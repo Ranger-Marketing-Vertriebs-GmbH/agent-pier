@@ -1,23 +1,37 @@
 import { Router } from "express";
 
+/** Every project a grant names (the grants page names them). */
+function grantedProjects(mcpAccess) {
+  const ids = new Set();
+  if (!mcpAccess.listGrants) return ids;
+  for (let offset = 0, total = 1; offset < total; offset += 100) {
+    const page = mcpAccess.listGrants({ offset, limit: 100 });
+    for (const grant of page.grants) for (const id of grant.projectIds) ids.add(id);
+    total = page.total;
+  }
+  return ids;
+}
+
 /**
  * The status with each project folder once: its current row (ProjectDuplicates#listed),
- * an older one only while it holds the only pipeline work (`duplicateOf`,
- * `pipelineWork`), like every project list (web/lib/project-list.js). Grants and
- * approval still see every row.
+ * an older one only while a grant names it or it holds the only pipeline work
+ * (`duplicateOf`, `pipelineWork`), like every project list (web/lib/project-list.js):
+ * the consent page offers each folder once, the grants page names what grants hold.
+ * Approval still sees every row.
  */
-async function describedStatus(status, { memory, projectDuplicates }) {
+async function describedStatus(status, { mcpAccess, memory, projectDuplicates }) {
   if (!memory || !projectDuplicates || !status.resources?.projects?.length) return status;
+  const granted = grantedProjects(mcpAccess);
   const marks = new Map(
-    (await projectDuplicates.listed(memory.projects().projects)).map(
-      ({ id, duplicateOf, pipelineWork }) => [
-        id,
-        {
-          ...(duplicateOf ? { duplicateOf } : {}),
-          ...(pipelineWork !== undefined ? { pipelineWork } : {}),
-        },
-      ],
-    ),
+    (
+      await projectDuplicates.listed(memory.projects().projects, (id) => granted.has(id))
+    ).map(({ id, duplicateOf, pipelineWork }) => [
+      id,
+      {
+        ...(duplicateOf ? { duplicateOf } : {}),
+        ...(pipelineWork !== undefined ? { pipelineWork } : {}),
+      },
+    ]),
   );
   return {
     ...status,
@@ -39,7 +53,11 @@ export function mcpAccessRoutes({ mcpAccess, memory, projectDuplicates }) {
   });
   router.get("/mcp-access", async (_request, response) =>
     response.json(
-      await describedStatus(mcpAccess.status(), { memory, projectDuplicates }),
+      await describedStatus(mcpAccess.status(), {
+        mcpAccess,
+        memory,
+        projectDuplicates,
+      }),
     ),
   );
   router.get("/mcp-access/grants", (request, response) =>

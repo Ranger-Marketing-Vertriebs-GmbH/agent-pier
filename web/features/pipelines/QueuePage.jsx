@@ -12,7 +12,7 @@ import QueueItems from "./QueueItems.jsx";
 import useDraftGuard from "./useDraftGuard.jsx";
 import useDraftParts from "./useDraftParts.js";
 import { pipelineRoutePath } from "./routes.js";
-import { listedProjects, listedProjectsPath } from "../../lib/project-list.js";
+import { allProjectsPath, listedProjects } from "../../lib/project-list.js";
 import { pipelineCopy } from "../../lib/i18n/messages/pipelines.js";
 import { pipelineQueueCopy as copy } from "../../lib/i18n/messages/pipeline-queue.js";
 import "./definitions.css";
@@ -22,7 +22,7 @@ import "./queue.css";
 
 /** Pipelines › Queue: a registered project's run queue and its concurrency limit. */
 export default function QueuePage({ route, navigate, home }) {
-  const projects = useResource(listedProjectsPath),
+  const projects = useResource(allProjectsPath),
     projectId = route.pipelineItem || "",
     // The live `pipeline.queue` topic pushes the queue and the runs it started.
     queue = useLiveTopic(projectId ? `pipeline.queue:${projectId}` : null);

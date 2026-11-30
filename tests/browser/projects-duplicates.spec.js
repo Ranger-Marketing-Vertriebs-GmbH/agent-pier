@@ -165,3 +165,81 @@ test("phones merge from the ⋯ sheet; the launch bar leaves the content uncover
   await expect(dialog).toBeHidden();
   await expect(more).toBeFocused();
 });
+
+test("the merge dialog opens the older entry's knowledge before merging", async ({
+  page,
+}) => {
+  const reads = [];
+  await hubFixture(page, {
+    async intercept(route, url, method) {
+      if (url.pathname === "/api/memory/projects" && method === "GET") {
+        reads.push(url.searchParams.get("all"));
+        const notes = { id: "m2", name: "notes", cwd: "/work/notes", entryCount: 0 };
+        await route.fulfill({
+          json: {
+            projects: [
+              { id: "m1", name: "agent-pier", cwd: "/work/agent-pier", entryCount: 4 },
+              { ...notes, olderDuplicates: [older] },
+              { ...notes, id: "m9", entryCount: 3, duplicateOf: "m2" },
+            ],
+          },
+        });
+        return true;
+      }
+      if (url.pathname === "/api/memory/projects/m2/merge" && method === "GET") {
+        await route.fulfill({
+          json: {
+            olderId: "m9",
+            entries: 3,
+            capabilities: 0,
+            sshAccess: 0,
+            artifacts: 0,
+            verification: 0,
+            sessions: 0,
+            archivedEntries: 0,
+            fingerprint: "f1",
+          },
+        });
+        return true;
+      }
+      if (url.pathname === "/api/memory/projects/m9/entries") {
+        await route.fulfill({
+          json: {
+            projectId: "m9",
+            items: [
+              {
+                id: "e1",
+                projectId: "m9",
+                title: "Older wiring note",
+                content: "Kept in the older entry",
+                revision: 1,
+                archived: false,
+                createdAt: "2026-01-02T10:00:00Z",
+                updatedAt: "2026-01-02T10:00:00Z",
+                provenance: { kind: "owner" },
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          },
+        });
+        return true;
+      }
+      return false;
+    },
+  });
+  await page.goto(base + "/projects/m2");
+  await page.getByRole("button", { name: "Merge older entry" }).click();
+  const dialog = page.getByRole("dialog", { name: "Merge older entry" });
+  await dialog.getByRole("button", { name: "Show its knowledge" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/projects\/m9/);
+  const list = page.getByRole("navigation", { name: "Projects", exact: true });
+  await expect(list.getByRole("button", { name: /^notes/ })).toHaveCount(2);
+  await expect(list.getByRole("button", { name: /^notes \(older entry\)/ })).toHaveCount(
+    1,
+  );
+  await expect(page.getByText("Older wiring note")).toBeVisible();
+  expect(reads.every((all) => all === "1")).toBe(true);
+});
