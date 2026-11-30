@@ -8,12 +8,14 @@ import { projectScope } from "../features/memory/project-scope.js";
 export function createAutopilot(services) {
   // A newly cloned repository can first appear in Repositories, before a session
   // registers it in Memory. All callers use its Git project ID across worktrees.
+  // Each folder once, as its current row (ProjectDuplicates#listed).
   const projects = async () => {
+    const rows = services.memory.projects().projects;
+    const listed = services.projectDuplicates
+      ? await services.projectDuplicates.listed(rows)
+      : rows;
     const known = new Map(
-      services.memory
-        .projects()
-        .projects.filter((p) => p.kind === "git")
-        .map((p) => [p.cwd, p]),
+      listed.filter((p) => p.kind === "git" && !p.duplicateOf).map((p) => [p.cwd, p]),
     );
     for (const clone of services.repositories.listProjects()) {
       if (known.has(clone.path)) continue;

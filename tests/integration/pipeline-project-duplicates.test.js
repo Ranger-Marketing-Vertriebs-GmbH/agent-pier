@@ -33,21 +33,23 @@ async function gitInitPair(app, name) {
 test("pipeline lists show a folder with two stored rows once", async (t) => {
   const app = await applicationFixture(t);
   const lab = await gitInitPair(app, "electronic-lab");
-  const raw = (await (await app.request("/api/memory/projects")).json()).projects;
-  assert.equal(raw.filter((row) => row.cwd === lab.cwd).length, 2, "both rows stored");
-  const described = (
-    await (await app.request("/api/memory/projects?duplicates=1")).json()
-  ).projects;
+  assert.equal(
+    app.application.memory.projects().projects.filter((row) => row.cwd === lab.cwd)
+      .length,
+    2,
+    "both rows stored",
+  );
+  const listed = (await (await app.request("/api/memory/projects")).json()).projects;
   assert.deepEqual(
-    listedProjects(described)
+    listed.filter((row) => row.cwd === lab.cwd).map((row) => row.id),
+    [lab.git],
+    "the server lists the folder once",
+  );
+  assert.deepEqual(
+    listedProjects(listed)
       .filter((row) => row.cwd === lab.cwd)
       .map((row) => row.id),
     [lab.git],
-  );
-  assert.equal(
-    described.find((row) => row.id === lab.plain).pipelineWork,
-    false,
-    "an older row without steps or runs",
   );
 });
 
@@ -57,9 +59,7 @@ test("an older row with verification steps stays listed until its current row ha
   const lab = await gitInitPair(app, "verified");
   services.pipelineDefinitions.saveVerification(lab.plain, { steps });
   const listed = async () =>
-    listedProjects(
-      (await (await app.request("/api/memory/projects?duplicates=1")).json()).projects,
-    )
+    listedProjects((await (await app.request("/api/memory/projects")).json()).projects)
       .filter((row) => row.cwd === lab.cwd)
       .map((row) => row.id)
       .sort();

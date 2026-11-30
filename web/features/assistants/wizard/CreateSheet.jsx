@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import ErrorMessage from "../../../components/ErrorMessage.jsx";
 import SidePanel from "../../../components/SidePanel.jsx";
 import useResource from "../../../lib/useResource.js";
+import { projectChoices, sshProjectsPath } from "../../../lib/project-list.js";
 import { agentWizardCopy } from "../../../lib/i18n/messages/agent-wizard.js";
 import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import { memoryCopy } from "../../../lib/i18n/messages/memory.js";
@@ -34,10 +35,10 @@ const pending = (...resources) => {
  */
 function SshCreate({ created }) {
   const keys = useResource("/ssh-keys");
-  const projects = useResource("/ssh-projects");
+  const projects = useResource(sshProjectsPath);
   const [keyForm, setKeyForm] = useState(null);
   const list = keys.data?.keys;
-  const owners = projects.data?.projects;
+  const owners = projects.data && projectChoices(projects.data.projects);
   if (!list || !owners) return pending(keys, projects);
   const addingKey = keyForm ?? list.length === 0;
   if (addingKey)
@@ -80,9 +81,15 @@ function SshCreate({ created }) {
 }
 
 function SecretCreate({ created }) {
-  const projects = useResource("/ssh-projects");
+  const projects = useResource(sshProjectsPath);
   if (!projects.data) return pending(projects);
-  return <SecretForm secret={null} projects={projects.data.projects} saved={created} />;
+  return (
+    <SecretForm
+      secret={null}
+      projects={projectChoices(projects.data.projects)}
+      saved={created}
+    />
+  );
 }
 
 function GithubCreate({ created, close }) {

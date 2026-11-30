@@ -45,6 +45,7 @@ export const projectDialogsCopy = {
   cloneContinues: "Cloning continues if you close this dialog.",
   addFolderDescription:
     "Registers an existing folder as a project for knowledge, AgentBus and runs.",
+  olderEntryName: (name) => `${name} (older entry)`,
   mergeOlder: "Merge older entry",
   mergeOlderDescription: (name, date) =>
     `An older project entry “${name}” from ${date} belongs to this folder. Merging moves everything it holds into this project.`,

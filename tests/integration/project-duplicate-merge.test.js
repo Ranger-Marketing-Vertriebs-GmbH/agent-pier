@@ -31,8 +31,8 @@ async function replacedFolder(t, f) {
   assert.notEqual(current.id, older);
   return { s, older, current };
 }
-const projects = async (f, query = "?duplicates=1") =>
-  (await (await f.request(`/api/memory/projects${query}`)).json()).projects;
+const projects = async (f) =>
+  (await (await f.request("/api/memory/projects")).json()).projects;
 const preview = async (f, currentId, olderId) =>
   f.request(`/api/memory/projects/${currentId}/merge?olderId=${olderId}`);
 const merge = (f, currentId, body, options = {}) =>
@@ -48,17 +48,16 @@ test("an older project of a replaced folder is described, previewed and merged o
   const f = await applicationFixture(t);
   const services = f.application;
   const { s, older, current } = await replacedFolder(t, f);
-  assert.ok(
-    (await projects(f, "")).every((row) => !row.duplicateOf),
-    "opt-in only",
-  );
   const listed = await projects(f);
   const currentRow = listed.find((row) => row.id === current.id);
   assert.deepEqual(
     currentRow.olderDuplicates.map((row) => [row.id, row.entries]),
     [[older, 1]],
   );
+  // Listed behind its current row only while it holds the folder's only pipeline
+  // work (its verification steps).
   assert.equal(listed.find((row) => row.id === older).duplicateOf, current.id);
+  assert.equal(listed.find((row) => row.id === older).pipelineWork, true);
   assert.equal(services.memory.list(older).total, 1, "nothing moves on its own");
 
   const response = await preview(f, current.id, older);

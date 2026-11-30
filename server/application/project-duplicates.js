@@ -1,12 +1,48 @@
+import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { serverMessages } from "../lib/i18n/de.js";
 import { problem } from "../lib/storage.js";
 import { identifier } from "../features/memory/memory-validation.js";
-import { withDuplicates } from "../features/memory/project-duplicates.js";
+import {
+  currentDuplicateIds,
+  listedRows,
+  withDuplicates,
+} from "../features/memory/project-duplicates.js";
 import { sessionRecords } from "./project-cleanup.js";
+import { agentsHoldProjects } from "./project-data-removal.js";
 
 const changed = () => problem(serverMessages.memory.duplicateChanged, 409);
 const unsafe = () => problem(serverMessages.memory.duplicateMergeUnsafe, 409);
+const skipped = Symbol("not merged at start-up");
+
+/** [kind, folder or Git directory, device, inode] of a stored identity, or null. */
+function identityParts(identity) {
+  try {
+    const parts = JSON.parse(identity);
+    return Array.isArray(parts) && parts.length === 4 ? parts : null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * Whether the older row `older` names the very folder its current row `current` is:
+ * its folder (a plain-folder row from before `git init`) or the current row's Git
+ * directory, with the same inode on disk now. Only its device number may differ. A
+ * replaced folder (another inode) is another project and never qualifies.
+ */
+function sameFolder(older, current) {
+  const was = identityParts(older.identity);
+  const now = identityParts(current.identity);
+  if (!was || !now || ![older.cwd, now[1]].includes(was[1])) return false;
+  try {
+    return (
+      String(fs.statSync(was[1], { bigint: true }).ino) === was[3] &&
+      String(fs.statSync(now[1], { bigint: true }).ino) === now[3]
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Older project rows of a folder (a replaced folder, a Git identity that owned data
@@ -37,6 +73,125 @@ export class ProjectDuplicates {
           }
         : row,
     );
+  }
+  /**
+   * The rows a project list in the browser shows: one per folder, the current row
+   * (see listedRows). `holds(id)` keeps an older row the list still has to name.
+   */
+  async listed(rows, holds) {
+    return listedRows(await this.describe(rows), holds);
+  }
+  /**
+   * The projects of the SSH and Secrets owner pickers (SshManagement#projects), one
+   * per folder; an older row stays while SSH access or a secret names it.
+   */
+  async sshProjects() {
+    const { memory, sshManagement, secrets } = this.services;
+    const registered = new Map(memory.projects().projects.map((row) => [row.id, row]));
+    const rows = (await sshManagement.projects()).projects.map((row) => ({
+      ...row,
+      createdAt: registered.get(row.id)?.createdAt,
+    }));
+    const owners = new Set((secrets?.list() || []).map((secret) => secret.projectId));
+    const holds = (id) => sshManagement.ownsProject(id) || owners.has(id);
+    return {
+      projects: (await this.listed(rows, holds)).map(
+        ({ id, name, cwd, kind, duplicateOf }) => ({
+          id,
+          name,
+          cwd,
+          kind,
+          ...(duplicateOf ? { duplicateOf } : {}),
+        }),
+      ),
+    };
+  }
+  /** Whether an agent holds the project (fails closed: an unreadable store holds). */
+  agentsHold(projectId) {
+    try {
+      return agentsHoldProjects(this.services, [projectId]);
+    } catch {
+      return true;
+    }
+  }
+  /**
+   * Whether start-up may merge `fromId` into `toId` without the owner: only when the
+   * merge carries everything that names the older row. It does not carry agent
+   * grants, owner approval rules or pipeline run history, and it refuses to mix SSH
+   * access of both rows, to follow another recorded move, or to join the knowledge
+   * of a plain-folder row with a Git row's own (the `git init` rebind rule).
+   */
+  carriesAll(fromId, toId) {
+    const { memory, sshManagement, requests, pipelines } = this.services;
+    return (
+      memory.hasProject(fromId) &&
+      memory.hasProject(toId) &&
+      !memory.reboundTo(fromId) &&
+      !memory.reboundTo(toId) &&
+      !memory.pendingMerge(fromId) &&
+      !(sshManagement.ownsProject(fromId) && sshManagement.ownsProject(toId)) &&
+      !this.agentsHold(fromId) &&
+      !(requests?.approvals.list(fromId).length ?? 1) &&
+      !pipelines?.store.hasProject(fromId) &&
+      !(
+        memory.scopeOf(fromId).kind !== memory.scopeOf(toId).kind &&
+        memory.ownsEntries(fromId) &&
+        memory.ownsEntries(toId)
+      )
+    );
+  }
+  /**
+   * Merges, at every start, the older rows that name the very same folder as its
+   * current row (registered under an earlier device number, or as the plain folder
+   * before `git init`) when the merge carries everything they hold (carriesAll).
+   * The memory database is backed up first; each merge is the owner's merge
+   * (ProjectRebind#mergeDuplicate), audited with source "system". Other older rows
+   * stay, listed behind their current row, until the owner merges them. Returns how
+   * many rows merged; a second run finds nothing left to do.
+   */
+  async mergeSameFolder() {
+    const { memory, projectRebind } = this.services;
+    const rows = memory.db
+      .prepare("SELECT id,cwd,identity,created_at AS createdAt FROM projects")
+      .all()
+      .map((row) => ({ ...row }));
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const current = await currentDuplicateIds(rows);
+    const merges = rows.filter((row) => {
+      const target = byId.get(current.get(row.cwd));
+      return (
+        target &&
+        target !== row &&
+        sameFolder(row, target) &&
+        this.carriesAll(row.id, target.id)
+      );
+    });
+    if (!merges.length) return 0;
+    memory.backup("before-project-merge");
+    let merged = 0;
+    for (const row of merges) {
+      const toId = current.get(row.cwd);
+      const check = async () => {
+        if (!this.carriesAll(row.id, toId)) throw skipped;
+      };
+      try {
+        if (
+          await projectRebind.mergeDuplicate(
+            row.id,
+            memory.scopeOf(toId),
+            check,
+            "system",
+          )
+        )
+          merged++;
+      } catch (error) {
+        if (error !== skipped)
+          console.error(
+            `AgentPier could not merge an older project entry; it retries next start: ${error?.code || error?.message || "unknown error"}`,
+          );
+      }
+    }
+    return merged;
   }
   /** The current row and the older row it lists, or a 409 when that changed. */
   async pair(currentId, olderId) {
@@ -145,8 +300,19 @@ export class ProjectDuplicates {
       details: { fromProjectId: olderId },
     });
   }
-  /** Finishes merges an earlier start left pending; a refused one stays pending. */
+  /**
+   * Finishes merges an earlier start left pending (a refused one stays pending), then
+   * merges older rows of the very same folder (mergeSameFolder).
+   */
   async resume() {
+    await this.resumePending();
+    await this.mergeSameFolder().catch((error) =>
+      console.error(
+        `AgentPier could not merge older project entries; it retries next start: ${error?.code || error?.message || "unknown error"}`,
+      ),
+    );
+  }
+  async resumePending() {
     const { memory, projectRebind } = this.services;
     for (const { fromId, toId } of memory.pendingMerges()) {
       if (!memory.hasProject(toId)) continue;

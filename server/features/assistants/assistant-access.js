@@ -150,14 +150,14 @@ export class AssistantAccess {
     };
   }
   /**
-   * The catalog's projects for the owner's Work tab, with folders that have several
-   * project rows described like in the projects hub (`duplicateOf`, `pipelineWork`),
-   * so the tab lists each folder once (web/lib/project-list.js).
+   * The catalog's projects for the owner's Access tab, each folder once: an older
+   * row of a folder stays only while an agent's grant names it (`duplicateOf`), and
+   * the tab keeps it for the agent that holds it (web/lib/project-list.js).
    */
   async describedProjects() {
     const rows = this.s.memory.projects().projects;
     const described = this.s.projectDuplicates
-      ? await this.s.projectDuplicates.describe(rows)
+      ? await this.s.projectDuplicates.listed(rows, (id) => this.holdsProject(id))
       : rows;
     return described.map(({ id, name, cwd, duplicateOf, pipelineWork }) => ({
       id,

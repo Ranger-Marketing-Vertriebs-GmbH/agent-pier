@@ -140,7 +140,8 @@ export class ProjectRebind {
   }
   /**
    * Merges an older project row of a folder into its current project on the owner's
-   * explicit request: memory, session capabilities, SSH access, artifacts,
+   * explicit request (`source` "user") or, for a row of the very same folder, at
+   * start-up (`source` "system", ProjectDuplicates#mergeSameFolder): memory, session capabilities, SSH access, artifacts,
    * verification and the bindings of every session that held the older project move,
    * agent grants of the older project are dropped, and the rebind is recorded and audited once. `check` runs first inside the queue
    * and throws when the merge is stale or unsafe, so concurrent merges and resumes
@@ -149,7 +150,7 @@ export class ProjectRebind {
    * that is no pending merge (for example a finished one, or a `git init` rebind)
    * moves nothing.
    */
-  mergeDuplicate(fromId, scope, check = async () => {}) {
+  mergeDuplicate(fromId, scope, check = async () => {}, source = "user") {
     return this.serial(async () => {
       await check();
       const recorded = this.memory.reboundTo(fromId);
@@ -163,7 +164,7 @@ export class ProjectRebind {
           resourceType: "project",
           resourceId: scope.id,
           projectId: scope.id,
-          source: "user",
+          source,
           outcome: "success",
           details: { fromProjectId: fromId },
         });

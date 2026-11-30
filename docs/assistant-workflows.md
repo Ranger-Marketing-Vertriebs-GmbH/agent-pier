@@ -42,7 +42,11 @@ proposals that were not started yet fail with "Access or pipeline changed since 
 request. Nothing was started.", and each changed agent is audited as
 `assistant.updated` (`kind: "project-rebind"`). Proposals for other projects stay
 valid; SSH command approvals follow their host's SSH access instead. Grant the
-remaining project again if the agent should keep working on it. A `git init` move
+remaining project again if the agent should keep working on it. The merge AgentPier
+makes on its own at start-up for older entries of the same folder
+([Project identity](memory.md#project-identity)) skips every entry an agent holds, so it never takes
+access away; until you merge such an entry, the agent's **Access › Projects** lists
+it as "_name_ (older entry)". A `git init` move
 made while agents were switched off finishes when the agents are back and the project
 is used again. After a merge made while agents were switched off, saving **Access**
 cleans up: it drops granted projects that no longer exist and says how many it removed; both

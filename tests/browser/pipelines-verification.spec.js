@@ -136,7 +136,7 @@ test("mobile verification lists a folder with an older row once", async ({ page 
   await expect(page).toHaveURL(/\/verification\/ops-git$/);
 });
 
-test("a link to an older row keeps that row listed while it is open", async ({
+test("a link to an older row without pipeline work still lists the folder once", async ({
   page,
 }) => {
   const state = await pipelinesFixture(page);
@@ -145,8 +145,7 @@ test("a link to an older row keeps that row listed while it is open", async ({
   const items = page
     .getByRole("navigation", { name: "Projekte", exact: true })
     .getByRole("button", { name: /^electronic-lab/ });
-  await expect(items).toHaveCount(2);
-  await expect(items.nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(items).toHaveCount(1);
   await expect(items.first()).not.toHaveAttribute("aria-current", "true");
 });
 

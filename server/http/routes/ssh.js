@@ -13,12 +13,20 @@ export function sshRoutes({
   sshIntegration,
   sshManagement,
   sshAgents,
+  projectDuplicates,
 }) {
   const router = Router();
   const mutate = (action, input, fallback) =>
     sshManagement ? sshManagement.ui(action, input) : fallback();
+  // Each folder once (ProjectDuplicates#sshProjects), for the SSH and Secrets pickers.
   router.get("/ssh-projects", async (_req, res) =>
-    res.json(sshManagement ? await sshManagement.projects() : { projects: [] }),
+    res.json(
+      !sshManagement
+        ? { projects: [] }
+        : projectDuplicates
+          ? await projectDuplicates.sshProjects()
+          : await sshManagement.projects(),
+    ),
   );
   router.post("/ssh-projects/reassign", async (req, res) => {
     if (

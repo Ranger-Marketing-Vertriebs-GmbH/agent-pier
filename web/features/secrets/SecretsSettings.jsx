@@ -6,7 +6,7 @@ import api from "../../lib/api.js";
 import { requestNavigation } from "../../lib/navigation-guard.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { secretsCopy as copy } from "../../lib/i18n/messages/secrets.js";
-import { sshProjectCopy as projectCopy } from "../../lib/i18n/messages/ssh-projects.js";
+import { projectChoices, sshProjectsPath } from "../../lib/project-list.js";
 import SecretForm from "./SecretForm.jsx";
 import { usePageAction } from "../../app/page-action.js";
 import "./secrets.css";
@@ -51,7 +51,7 @@ export default function SecretsSettings({
     // The same project list the SSH owner field uses.
     Promise.all([
       api("/secrets", "GET", undefined, controller.signal),
-      api("/ssh-projects", "GET", undefined, controller.signal),
+      api(sshProjectsPath, "GET", undefined, controller.signal),
     ])
       .then(([secretData, projectData]) => {
         setSecrets(secretData.secrets);
@@ -62,13 +62,12 @@ export default function SecretsSettings({
       });
     return () => controller.abort();
   }, [revision]);
-  // Same-named projects are told apart by their folder, as in the SSH settings.
-  const named = projects.map((project) => ({
-    ...project,
-    name: projects.some((other) => other.id !== project.id && other.name === project.name)
-      ? projectCopy.projectLocation(project.name, project.cwd || project.id)
-      : project.name,
-  }));
+  // Each folder once (an older entry only while a secret names it); same-named
+  // projects are told apart by their folder, as in the SSH settings.
+  const named = projectChoices(
+    projects,
+    (secrets || []).map((secret) => secret.projectId),
+  );
   // ⌘K "Geheimnis hinzufügen" opens the empty form once the list is there.
   usePageAction("secret-add", () => select("new"), Boolean(secrets));
   // The address names a secret (⌘K, a link): it opens once per address.

@@ -35,13 +35,9 @@ export function memoryRoutes({
 }) {
   const router = Router();
   router.get("/memory/projects", async (request, response) => {
-    // Only the projects hub asks (?duplicates=1) which row of a shared folder is
-    // current; that reads the folder's Git identity, which other readers skip.
-    const listed = memory.projects().projects;
-    const projects =
-      request.query?.duplicates === "1"
-        ? await projectDuplicates.describe(listed)
-        : listed;
+    // Each folder once: its current row, which names the older rows it hides
+    // (`olderDuplicates`). `?duplicates=1` of earlier clients changes nothing.
+    const projects = await projectDuplicates.listed(memory.projects().projects);
     const annotated =
       gitRemotes && wantsRemotes(request)
         ? await gitRemotes.annotate(projects, "cwd")
