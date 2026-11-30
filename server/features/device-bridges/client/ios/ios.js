@@ -9,7 +9,7 @@ import { REQUESTS, iosChannels } from "./ios-channels.js";
 import { runTool, simctl as makeSimctl, simulatorSet } from "./simctl.js";
 import { simulatorOps } from "./simulator-ops.js";
 import { SimulatorTracker } from "./simulator-tracker.js";
-import { xcodeStatus } from "./xcode.js";
+import { runtimesOf, xcodeStatus } from "./xcode.js";
 
 /*
  * The iOS side of a running device bridge (`start`, start-command.js), the
@@ -45,6 +45,13 @@ export const simulatorAppsAllowed = (config) =>
     ? config.simulatorApps
     : SIMULATOR_APPS_DEFAULT;
 
+// How often a problem (an unaccepted licence, no runtime) is looked at again.
+export const RECHECK_MS = 60_000;
+// A test's fake Xcode or simulator set must be named by an absolute path: anything
+// else would fall back to the Mac's own tools and simulators.
+const overrideUsable = (value) =>
+  value === undefined || value === "" || path.isAbsolute(value);
+
 export async function startIos({
   home,
   env = process.env,
@@ -54,26 +61,36 @@ export async function startIos({
   cache: sharedCache = null,
   timers = globalThis,
   pollMs,
+  recheckMs = RECHECK_MS,
   freeBytes,
   log = () => {},
 }) {
   const off = env.AGENTPIER_DEVICE_BRIDGE_IOS === "off";
+  const unusable =
+    !overrideUsable(env.AGENTPIER_DEVICE_BRIDGE_XCRUN) ||
+    !overrideUsable(env.AGENTPIER_DEVICE_BRIDGE_SIM_SET);
+  const setupFailed = () => ({
+    xcode: null,
+    runtimes: [],
+    deviceTypes: [],
+    problem: "IOS_SETUP_FAILED",
+    env,
+  });
   let status = null;
   const look = async () => {
+    if (unusable) return setupFailed();
     try {
       return await xcodeStatus({ run, env, platform });
     } catch (error) {
       log(`Could not look for Xcode (${error?.code || error?.name || "error"}).`);
-      return {
-        xcode: null,
-        runtimes: [],
-        deviceTypes: [],
-        problem: "IOS_SETUP_FAILED",
-        env,
-      };
+      return setupFailed();
     }
   };
   if (!off) status = await look();
+  if (unusable)
+    log(
+      "AGENTPIER_DEVICE_BRIDGE_XCRUN and AGENTPIER_DEVICE_BRIDGE_SIM_SET must be absolute paths; no simulators are served.",
+    );
   if (status?.problem) log(`iOS Simulators cannot be served here (${status.problem}).`);
 
   const capabilities = () =>
@@ -102,8 +119,32 @@ export async function startIos({
   }
   let link = null;
   let parts = null;
+  let told = null;
+  let recheck = null;
+  let stopped = false;
   const send = (list) => {
     if (link && !link.mux.closed) link.mux.send({ t: "simulators", list });
+  };
+  // What the capabilities say now, on the current link, when it changed.
+  const tell = () => {
+    if (!link || link.mux.closed) return;
+    const text = JSON.stringify(capabilities());
+    if (text === told) return;
+    told = text;
+    link.mux.send({ t: "capabilities", capabilities: capabilities() });
+  };
+  // Every poll's answer names the runtimes: a runtime installed or removed in Xcode
+  // (and a changed consent) reaches AgentPier within a poll.
+  const listed = (answer) => {
+    if (!status || status.problem === "IOS_SETUP_FAILED") return;
+    const lists = runtimesOf(answer);
+    if (!status.problem || status.problem === "NO_RUNTIME")
+      status = {
+        ...status,
+        ...lists,
+        problem: lists.runtimes.length ? null : "NO_RUNTIME",
+      };
+    tell();
   };
   // The simulators' side, once this Mac can serve them.
   const setUp = () => {
@@ -115,6 +156,7 @@ export async function startIos({
         simctl,
         created,
         onChange: send,
+        onList: listed,
         timers,
         ...(pollMs && { pollMs }),
         log,
@@ -152,6 +194,38 @@ export async function startIos({
   };
   setUp();
 
+  // Starts the tracker on the current link and sends its first list.
+  const track = async () => {
+    const current = link;
+    if (!parts || !current) return;
+    const list = await parts.tracker.start();
+    if (link === current) send(list);
+  };
+  // A problem is looked at again every `recheckMs` (and at each new link) until
+  // it is gone; then the simulators are set up and followed.
+  const lookAgain = async () => {
+    timers.clearTimeout(recheck);
+    recheck = null;
+    if (off || stopped || !status?.problem || unusable) return;
+    const before = status.problem;
+    status = await look();
+    if (stopped) return;
+    setUp();
+    tell();
+    if (!status.problem && before) {
+      log("iOS Simulators can be served now.");
+      await track();
+    }
+    if (status.problem && !stopped) {
+      recheck = timers.setTimeout(lookAgain, recheckMs);
+      recheck?.unref?.();
+    }
+  };
+  if (status?.problem && !unusable) {
+    recheck = timers.setTimeout(lookAgain, recheckMs);
+    recheck?.unref?.();
+  }
+
   const unavailable = () =>
     bridgeError("DEVICE_BRIDGE_IOS_UNAVAILABLE", status?.problem ?? undefined);
   const messages = Object.fromEntries(
@@ -163,6 +237,13 @@ export async function startIos({
       },
     ]),
   );
+  const end = () => {
+    stopped = true;
+    timers.clearTimeout(recheck);
+    recheck = null;
+    parts?.tracker.stop();
+    parts?.ops.stopAll();
+  };
 
   return {
     capabilities,
@@ -174,29 +255,19 @@ export async function startIos({
     },
     async welcomed(current) {
       link = current;
+      // What the hello said.
+      told = JSON.stringify(capabilities());
       current.ended.then(() => {
         if (link !== current) return;
         link = null;
         parts?.tracker.stop();
       });
-      if (!off && status?.problem) {
-        const before = JSON.stringify(capabilities());
-        status = await look();
-        setUp();
-        if (link === current && JSON.stringify(capabilities()) !== before)
-          current.mux.send({ t: "capabilities", capabilities: capabilities() });
-      }
-      if (!parts || link !== current) return;
-      const list = await parts.tracker.start();
-      if (link === current) send(list);
+      if (status?.problem) await lookAgain();
+      else await track();
     },
     async stop() {
-      parts?.tracker.stop();
-      parts?.ops.stopAll();
+      end();
     },
-    stopNow() {
-      parts?.tracker.stop();
-      parts?.ops.stopAll();
-    },
+    stopNow: end,
   };
 }

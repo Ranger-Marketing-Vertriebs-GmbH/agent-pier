@@ -22,7 +22,7 @@ const device = (fields) => ({
   ...fields,
 });
 
-// A simctl whose `list -j devices` answers what `devices` holds now.
+// A simctl whose `list -j` answers what `devices` holds now, with the probed runtimes.
 function fakeSimctl(devices) {
   const calls = [];
   return {
@@ -30,15 +30,25 @@ function fakeSimctl(devices) {
     devices,
     async json(args) {
       calls.push(args.join(" "));
-      if (args.includes("runtimes")) return probedRuntimes();
       if (this.failing)
         throw Object.assign(new Error("x"), { code: "DEVICE_SIMULATOR_FAILED" });
-      return { devices: structuredClone(this.devices) };
+      return { devices: structuredClone(this.devices), ...probedRuntimes() };
     },
   };
 }
 
-function tracker({ devices, created = new Set() }) {
+// The bridge's created list as created.js keeps it.
+const createdList = (udids = []) => {
+  const set = new Set(udids);
+  return {
+    has: (udid) => set.has(udid),
+    add: (udid) => set.add(udid),
+    list: () => [...set],
+    remove: (udid) => set.delete(udid),
+  };
+};
+
+function tracker({ devices, created = createdList(), onList }) {
   const clock = manualTimers();
   const sent = [];
   const simctl = fakeSimctl(devices);
@@ -50,6 +60,7 @@ function tracker({ devices, created = new Set() }) {
     timers: clock.timers,
     now: clock.now,
     log: (line) => logs.push(line),
+    ...(onList && { onList }),
   });
   return { clock, sent, simctl, tracked, logs };
 }
@@ -208,7 +219,7 @@ test("a failing poll keeps the last list and is logged once", async () => {
 });
 
 test("the created flag follows the bridge's own list", async () => {
-  const created = new Set();
+  const created = createdList();
   const { clock, sent, tracked } = tracker({
     devices: { [IOS_RUNTIME]: [device({ udid: UDID_A, name: "Mine" })] },
     created,
@@ -220,5 +231,43 @@ test("the created flag follows the bridge's own list", async () => {
   await tracked.refresh();
   await clock.advance(500);
   assert.equal(sent.at(-1).list[0].created, true);
+  tracked.stop();
+});
+
+test("one simctl list -j per poll, which the bridge also reads its runtimes from", async () => {
+  const answers = [];
+  const { clock, simctl, tracked } = tracker({
+    devices: { [IOS_RUNTIME]: [device({ udid: UDID_A, name: "Mine" })] },
+    onList: (answer) => answers.push(answer),
+  });
+  tracked.start();
+  await clock.advance(5000);
+  assert.deepEqual(simctl.calls, ["list -j", "list -j"]);
+  assert.equal(answers.length, 2);
+  assert.ok(Array.isArray(answers[0].runtimes));
+  tracked.stop();
+});
+
+test("a created simulator that no longer exists leaves the created list", async () => {
+  const created = createdList([UDID_A, UDID_B]);
+  const { clock, simctl, tracked } = tracker({
+    devices: {
+      [IOS_RUNTIME]: [device({ udid: UDID_A, name: "Mine" })],
+      // Not an iOS runtime: still a simulator that exists.
+      "com.apple.CoreSimulator.SimRuntime.watchOS-26-5": [],
+    },
+    created,
+  });
+  tracked.start();
+  await clock.advance(0);
+  // One answer without it may be an odd one: the second takes it out.
+  assert.deepEqual(created.list(), [UDID_A, UDID_B]);
+  await clock.advance(5000);
+  assert.deepEqual(created.list(), [UDID_A]);
+  // A failed poll prunes nothing.
+  simctl.failing = true;
+  simctl.devices[IOS_RUNTIME] = [];
+  await clock.advance(15_000);
+  assert.deepEqual(created.list(), [UDID_A]);
   tracked.stop();
 });
