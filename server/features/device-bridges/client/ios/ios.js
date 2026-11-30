@@ -43,7 +43,7 @@ import { runtimesOf, xcodeStatus } from "./xcode.js";
  */
 /**
  * Whether the owner allowed on this Mac that apps are installed on its simulators
- * and launched (config `simulatorApps`: `agentpier-device-bridge ios apps on`, or
+ * and files copied into them (config `simulatorApps`: `agentpier-device-bridge ios apps on`, or
  * `pair --allow-simulator-apps`). A simulator app runs as the owner's user on the
  * Mac, so the consent lives here and not in AgentPier, which the bridge does not
  * trust with it. Off unless the owner said so (SIMULATOR_APPS_DEFAULT).
@@ -138,6 +138,8 @@ export async function startIos({
   }
   let link = null;
   let parts = null;
+  // Ends what the bridge's stop must not wait for (the runner's download).
+  const stopping = new AbortController();
   let told = null;
   let recheck = null;
   let stopped = false;
@@ -198,6 +200,7 @@ export async function startIos({
         log,
       });
       const setup = wdaSetup({
+        signal: stopping.signal,
         home,
         manifest,
         arch: simArch,
@@ -286,6 +289,7 @@ export async function startIos({
     parts?.tracker.stop();
     parts?.ops.stopAll();
     parts?.runners.endAll();
+    stopping.abort();
   };
 
   return {

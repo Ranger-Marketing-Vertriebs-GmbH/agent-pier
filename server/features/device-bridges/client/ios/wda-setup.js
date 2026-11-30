@@ -24,7 +24,8 @@ import { runTool } from "./simctl.js";
  *   WDA_DOWNLOAD_FAILED and is fetched again only with `ensure({ retry: true })` or
  *   at the bridge's next start. A runner that does not start on a simulator
  *   (`runnerFailed()`, wda-runner.js) shows as failed with WDA_FAILED until one
- *   starts (`runnerStarted()`); it is tried again at the next use.
+ *   starts (`runnerStarted()`); it is tried again at the next use. `signal` (the
+ *   bridge's stop) ends a download.
  */
 const READY = "ready.json";
 
@@ -46,6 +47,7 @@ export function wdaSetup({
   fetch: fetchImpl = globalThis.fetch,
   onChange = () => {},
   log = () => {},
+  signal,
 }) {
   const { version } = manifest.wda;
   const runner = manifest.wda.runners[arch] ?? null;
@@ -94,6 +96,7 @@ export function wdaSetup({
       const archive = path.join(work, "runner.zip");
       await downloadPinned(fetchImpl, runner, manifest.wda.hosts, archive, {
         code: "WDA_DOWNLOAD_FAILED",
+        stop: signal,
       });
       const unpacked = path.join(work, "unpacked");
       await extractZip(archive, unpacked, {
