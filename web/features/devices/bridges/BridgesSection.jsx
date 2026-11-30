@@ -67,7 +67,7 @@ function RenameDialog({ bridge, rename, close }) {
  * **Add phone …**; a Mac with Xcode also its iOS Simulators with **Add simulator …**
  * and **New simulator …**. **Pair a computer** opens the pairing dialog. ⌘K "Pair a
  * computer", "Add phone", "Add simulator" and "New simulator" open their dialogs
- * here (usePageAction), "Simulator apps" brings the group into view. `bridges`
+ * here (usePageAction), "Simulator apps" brings the first Mac's switch into view. `bridges`
  * is useBridges, `devices` the device list (to name a found phone's device, and to
  * count a Mac's simulators), `createSimulator` useDevices' create of a simulator.
  */
@@ -115,7 +115,17 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
     () => (macs.length ? setAsking({ kind: "create", bridge: null }) : show("create")),
     ready,
   );
-  usePageAction(simulatorAppsAction, () => show(""), ready);
+  // ⌘K Simulator apps: the first Mac's switch, in view and focused.
+  usePageAction(
+    simulatorAppsAction,
+    () => {
+      show("");
+      const toggle = section.current?.querySelector(".bridge-ios-apps [role='switch']");
+      toggle?.scrollIntoView?.({ block: "center" });
+      toggle?.focus({ preventScroll: true });
+    },
+    ready,
+  );
   const act = (kind, bridge) => {
     setError(null);
     if (kind === "update")
@@ -195,6 +205,14 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
                     setError({ id: bridge.id, message: failure.message }),
                   )
               }
+              onApps={(allowed) => {
+                setError(null);
+                void bridges
+                  .setSimulatorApps(bridge.id, allowed)
+                  .catch((failure) =>
+                    setError({ id: bridge.id, message: failure.message }),
+                  );
+              }}
             />
           ))}
         </ListCard>

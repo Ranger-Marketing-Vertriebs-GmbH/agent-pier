@@ -161,8 +161,8 @@ export function devicePageEntries(pageEntry, bilingual, menu) {
  * "New device", "Pair a computer", "Add phone", "Add simulator" and "New
  * simulator": each opens the page and its dialog (usePageAction in DevicesPage.jsx
  * and bridges/BridgesSection.jsx; "Add phone" and "Add simulator" open the first one
- * a computer found that can be added). "Simulator apps" brings the Computers group
- * into view, where each Mac names the command that turns them off or on again.
+ * a computer found that can be added). "Simulator apps" brings the first Mac's
+ * Simulator apps switch into view.
  */
 export const deviceActionEntries = (action, path) => [
   action(

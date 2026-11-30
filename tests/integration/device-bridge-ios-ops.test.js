@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { BlobCache } from "../../server/features/device-bridges/client/blob-cache.js";
 import {
   bridgeHome,
+  readConfig,
   writeConfig,
 } from "../../server/features/device-bridges/client/bridge-home.js";
 import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
@@ -643,6 +644,10 @@ test(
         () => ios.messages["ios.boot"]({ udid: "273E72B3-F994-4214-8E57-55DDDF660859" }),
         codeOf("DEVICE_BRIDGE_IOS_UNAVAILABLE"),
       );
+      assert.throws(
+        () => ios.messages["ios.settings"]({ apps: false }),
+        codeOf("DEVICE_BRIDGE_IOS_UNAVAILABLE"),
+      );
       await ios.stop();
     }
     assert.deepEqual(fake.calls(), []);
@@ -660,6 +665,43 @@ test(
         error.code === "DEVICE_BRIDGE_IOS_UNAVAILABLE" &&
         error.detail === "XCODE_MISSING",
     );
+    // The simulator apps switch still works there.
+    writeConfig(home, { url: "http://127.0.0.1:1", name: "Mac" });
+    assert.deepEqual(ios.messages["ios.settings"]({ apps: false }), { apps: false });
+    assert.equal(readConfig(home).simulatorApps, false);
+    assert.equal(ios.capabilities()["ios-simulator"].apps, false);
+    await ios.stop();
+  },
+);
+
+test(
+  "ios.settings writes simulatorApps to the config, answers it and tells the new capability",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t);
+    mac.consent(undefined);
+    assert.deepEqual(await mac.ask("ios.settings", { apps: false }), { apps: false });
+    const config = readConfig(mac.home);
+    assert.equal(config.simulatorApps, false);
+    // The rest of the config stays, and the file stays the owner's only.
+    assert.equal(config.name, "Mac");
+    assert.equal(fs.statSync(mac.home.config).mode & 0o777, 0o600);
+    await until(() => mac.told.at(-1)?.apps === false, 5000);
+    assert.equal(mac.ios.capabilities()["ios-simulator"].apps, false);
+    // Install is refused at once.
+    await assert.rejects(
+      mac.ask("ios.install", {
+        udid: mac.found,
+        blob: await mac.blob(await appZip(["iPhoneSimulator"])),
+      }),
+      codeOf("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
+    );
+    assert.deepEqual(await mac.ask("ios.settings", { apps: true }), { apps: true });
+    assert.equal(readConfig(mac.home).simulatorApps, true);
+    await until(() => mac.told.at(-1)?.apps === true, 5000);
+    // Anything but a boolean is refused by the frame's own check.
+    await assert.rejects(mac.ask("ios.settings", { apps: "off" }));
+    assert.equal(readConfig(mac.home).simulatorApps, true);
   },
 );
 

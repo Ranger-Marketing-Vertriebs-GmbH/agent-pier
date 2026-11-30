@@ -4,7 +4,7 @@ import path from "node:path";
 import { bridgeError } from "../../protocol/frames.js";
 import { iosManifest } from "../../../devices/ios-manifest.js";
 import { BlobCache } from "../blob-cache.js";
-import { readConfig } from "../bridge-home.js";
+import { readConfig, writeConfig } from "../bridge-home.js";
 import { CreatedSimulators, iosHome } from "./created.js";
 import { REQUESTS, iosChannels } from "./ios-channels.js";
 import { runTool, simctl as makeSimctl, simulatorSet } from "./simctl.js";
@@ -36,7 +36,11 @@ import { runtimesOf, xcodeStatus } from "./xcode.js";
  *   (`{ t: "simulators", list }`); the tracker stops with the link. A problem seen
  *   at the start (an unaccepted licence) is looked at again at each new link.
  * - The `ios.*` requests and the `ios` channel answer
- *   DEVICE_BRIDGE_IOS_UNAVAILABLE while simulators cannot be served.
+ *   DEVICE_BRIDGE_IOS_UNAVAILABLE while simulators cannot be served, except
+ *   `ios.settings { apps }`, the owner's simulator apps switch in AgentPier: it
+ *   writes `simulatorApps` to the config (as `ios apps on|off` does; the last
+ *   change wins), tells the new capability and answers `{ apps }`, also while
+ *   Xcode has a problem.
  * - Unpairing keeps the simulators this bridge created (created.js).
  * - `stop()` and `stopNow()` end the tracker, the WebDriverAgent runners and what
  *   still runs; a start after a crash ends the runners the last run left.
@@ -50,6 +54,9 @@ import { runtimesOf, xcodeStatus } from "./xcode.js";
  * (SIMULATOR_APPS_DEFAULT).
  */
 export const SIMULATOR_APPS_DEFAULT = true;
+// Every request the iOS side answers: the simulators' (ios-channels.js) and the
+// owner's switch.
+export const IOS_REQUESTS = Object.freeze([...REQUESTS, "ios.settings"]);
 export const simulatorAppsAllowed = (config) =>
   typeof config?.simulatorApps === "boolean"
     ? config.simulatorApps
@@ -284,6 +291,16 @@ export async function startIos({
       },
     ]),
   );
+  // The owner's switch in AgentPier; a running bridge reads the config at every use.
+  messages["ios.settings"] = (message) => {
+    if (!status) throw unavailable();
+    const config = readConfig(home);
+    if (!config) throw bridgeError("DEVICE_BRIDGE_CONFIG_FAILED");
+    writeConfig(home, { ...config, simulatorApps: message.apps === true });
+    log(`Simulator apps turned ${message.apps === true ? "on" : "off"} from AgentPier.`);
+    tell();
+    return { apps: appsAllowed() };
+  };
   const end = () => {
     stopped = true;
     timers.clearTimeout(recheck);

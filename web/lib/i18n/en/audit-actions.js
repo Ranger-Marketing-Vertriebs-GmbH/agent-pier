@@ -91,5 +91,7 @@ export const auditActionCopy = {
     replaced: "re-paired",
     unpaired: "unpaired",
     "update-requested": "asked to update",
+    "simulator-apps-allowed": "simulator apps allowed",
+    "simulator-apps-blocked": "simulator apps turned off",
   },
 };

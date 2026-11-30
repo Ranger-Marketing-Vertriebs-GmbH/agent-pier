@@ -28,6 +28,8 @@ export const IOS_REQUEST_BUDGET_MS = Object.freeze({
   install: 360_000,
   push: 90_000,
   prepare: 10_000,
+  // The owner's simulator apps switch: one config write.
+  settings: 10_000,
   "ui.screen": RUNNER_MS,
   "ui.tap": RUNNER_MS,
   "ui.swipe": RUNNER_MS,

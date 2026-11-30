@@ -311,14 +311,10 @@ export const devicesCopy = {
         retry: "Try again",
         retryNamed: (name) => `Download WebDriverAgent on ${name} again`,
       },
-      appsOn:
-        "Simulator apps allowed: agents and sessions may install apps and copy files onto these simulators.",
-      appsNote:
-        "An app on a simulator runs as your user on that Mac. To turn simulator apps off, run on that Mac:",
-      appsOff:
-        "Simulator apps are off: agents and sessions cannot install apps or copy files onto these simulators. To turn them on again, run on that Mac:",
-      appsOnCommand: "Command that turns simulator apps on",
-      appsOffCommand: "Command that turns simulator apps off",
+      apps: "Simulator apps",
+      appsNamed: (name) => `Simulator apps on ${name}`,
+      appsHint:
+        "Lets agents and sessions install apps and copy files onto these simulators. An app on a simulator runs as your user on that Mac.",
       limits: (created, maxCreated, running, maxRunning) =>
         `${created} of ${maxCreated} simulators created by AgentPier, ${running} of ${maxRunning} running on this Mac`,
       create: "New simulator …",
@@ -466,6 +462,9 @@ export const devicesCopy = {
       "This computer runs a development build of the bridge, which does not update itself.",
     DEVICE_BRIDGE_NOT_FOUND: "This computer is no longer paired.",
     DEVICE_BRIDGE_NAME_INVALID: "Enter a name of 1 to 64 characters.",
+    DEVICE_BRIDGE_SIMULATOR_APPS_INVALID: "Say whether simulator apps are on or off.",
+    DEVICE_BRIDGE_CONFIG_FAILED:
+      "The bridge on that Mac could not read its settings. Restart it there with agentpier-device-bridge start.",
     DEVICE_BRIDGE_UPDATE_OFF:
       "Automatic updates are off on this computer. Update it with “Update now”.",
     DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
@@ -518,7 +517,7 @@ export const devicesCopy = {
     DEVICE_SIMULATOR_FAILED:
       "The Mac's simulator tool (simctl) reported an error. Try again; if it keeps failing, look at the simulator in Xcode on that Mac.",
     DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
-      "Installing apps and copying files onto this Mac's simulators is turned off. To turn it on again, run agentpier-device-bridge ios apps on on that Mac.",
+      "Installing apps and copying files onto this Mac's simulators is turned off. Turn on Simulator apps for that Mac under Devices › Computers.",
     DEVICE_SIMULATOR_NOT_OWNED:
       "This simulator was not created by AgentPier, so AgentPier never erases or deletes it.",
     DEVICE_SIMULATOR_MISSING:

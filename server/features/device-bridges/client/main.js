@@ -58,7 +58,8 @@ const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
                        bridge's own adb, or list its phones
   ios apps on|off      Let AgentPier install apps and copy files onto this
                        Mac's iOS Simulators, or not (on by default; an app
-                       runs as your user on this Mac)
+                       runs as your user on this Mac; AgentPier's Simulator
+                       apps switch sets the same, the last change wins)
   unpair               Unpair this computer
   version              Show this build
 `;
@@ -416,8 +417,9 @@ async function unpairCommand(c) {
   return EXIT.ok;
 }
 
-// `ios apps on|off`: the owner's choice on this Mac, on unless turned off
-// (client/ios/ios.js simulatorAppsAllowed); a running bridge reads it at every use.
+// `ios apps on|off`: the owner's choice on this Mac, on unless turned off, also set
+// by AgentPier's switch (`ios.settings`, client/ios/ios.js); the last change wins,
+// and a running bridge reads it at every use.
 function ios(c, positionals) {
   if (positionals[0] !== "apps") throw new Usage("Say: ios apps on|off");
   const wanted = onOff(positionals.slice(1));

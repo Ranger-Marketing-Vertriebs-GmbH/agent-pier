@@ -92,5 +92,7 @@ export const auditActionCopy = {
     replaced: "neu gekoppelt",
     unpaired: "entkoppelt",
     "update-requested": "zum Aktualisieren aufgefordert",
+    "simulator-apps-allowed": "Simulator-Apps erlaubt",
+    "simulator-apps-blocked": "Simulator-Apps ausgeschaltet",
   },
 };

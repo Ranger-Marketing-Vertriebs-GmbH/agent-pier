@@ -40,6 +40,12 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   download) asks the Mac to fetch WebDriverAgent, the simulators' UI driver, and
  *   answers `202 { wda: { version, state, problem } }`; the topic follows. Refused
  *   with DEVICE_BRIDGE_OFFLINE or DEVICE_BRIDGE_IOS_UNAVAILABLE (409).
+ * - `PUT /devices/bridges/:id/simulator-apps` (`{ allowed: boolean }`) turns
+ *   simulator apps on or off on the Mac (it writes its own config, as
+ *   `agentpier-device-bridge ios apps on|off` does; the last change wins) and
+ *   answers `{ apps }`; the topic follows. Refused with DEVICE_BRIDGE_OFFLINE or
+ *   DEVICE_BRIDGE_IOS_UNAVAILABLE (409), DEVICE_BRIDGE_SIMULATOR_APPS_INVALID (400)
+ *   without a boolean.
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
  *   phones and simulators are forgotten (every simulator stays on the Mac, also
  *   the ones AgentPier created there, which the bridge still knows as its own:
@@ -146,6 +152,18 @@ export function deviceBridgesRoutes(services) {
     answering(async (req, res) => {
       const retry = record(req.body).retry === true;
       res.status(202).json(await bridges().prepareIos(req.params.id, { retry }));
+    }),
+  );
+  router.put(
+    "/devices/bridges/:id/simulator-apps",
+    answering(async (req, res) => {
+      const { allowed } = record(req.body);
+      if (typeof allowed !== "boolean")
+        throw Object.assign(Error("DEVICE_BRIDGE_SIMULATOR_APPS_INVALID"), {
+          code: "DEVICE_BRIDGE_SIMULATOR_APPS_INVALID",
+          status: 400,
+        });
+      res.json(await bridges().setSimulatorApps(req.params.id, allowed));
     }),
   );
   router.delete(

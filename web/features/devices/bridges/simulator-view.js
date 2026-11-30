@@ -13,11 +13,6 @@ export { SIMULATOR_LIMITS };
 const simulatorStates = ["booted", "shutdown", "booting", "shutting-down"];
 // The devices that hold a running slot on their Mac (SimulatorSource#admit).
 const slots = ["starting", "running", "stopping"];
-// What the owner runs on that Mac to turn simulator apps on or off (client/main.js
-// `ios`); they are on unless turned off there.
-export const SIMULATOR_APPS_ON_COMMAND = "agentpier-device-bridge ios apps on";
-export const SIMULATOR_APPS_OFF_COMMAND = "agentpier-device-bridge ios apps off";
-
 const capabilityOf = (bridge) => bridge?.capabilities?.["ios-simulator"] ?? null;
 
 /**
@@ -76,8 +71,8 @@ export function simulatorCounts(bridge, devices = []) {
  * run (with the Xcode and iOS versions), or that the Mac is offline (what its last
  * hello said is not current then); `problem` is why not (an alert); `wda` is the
  * UI driver's state `{ text, alert, retry }` (`retry`: its download failed and may
- * be tried again); `apps` `{ allowed, text, command, warning }` (the command only
- * while they are off); `limits` the Mac's counts in words; `create` whether a new
+ * be tried again); `apps` the simulator apps switch `{ allowed, disabled, label,
+ * name, hint }` (disabled while the Mac is offline); `limits` the Mac's counts in words; `create` whether a new
  * simulator can be made there now (online, ready, below the limit); `empty` what
  * an empty found list says (New simulator only where it is offered).
  */
@@ -94,7 +89,16 @@ export function iosRowView(bridge, devices = []) {
       SIMULATOR_LIMITS.running,
     ),
   };
-  const away = { wda: null, apps: null, create: false, problem: "" };
+  // The simulator apps switch: its last known state, switched only while online
+  // (PUT …/simulator-apps); a Mac whose Xcode has a problem still takes it.
+  const apps = {
+    allowed: status.apps,
+    disabled: bridge?.online !== true,
+    label: text.apps,
+    name: text.appsNamed(bridge?.name ?? ""),
+    hint: text.appsHint,
+  };
+  const away = { wda: null, apps, create: false, problem: "" };
   if (bridge?.online !== true) return { ...base, ...away, line: text.offline, empty: "" };
   if (status.state === "problem")
     return {
@@ -103,7 +107,7 @@ export function iosRowView(bridge, devices = []) {
       line: text.unavailable,
       problem: iosProblemText(status.code),
       wda: null,
-      apps: null,
+      apps,
       create: false,
     };
   const runtimes = status.runtimes
@@ -138,21 +142,7 @@ export function iosRowView(bridge, devices = []) {
           alert: false,
           retry: false,
         },
-    apps: status.apps
-      ? {
-          allowed: true,
-          text: text.appsOn,
-          note: text.appsNote,
-          command: SIMULATOR_APPS_OFF_COMMAND,
-          commandLabel: text.appsOffCommand,
-        }
-      : {
-          allowed: false,
-          text: text.appsOff,
-          note: "",
-          command: SIMULATOR_APPS_ON_COMMAND,
-          commandLabel: text.appsOnCommand,
-        },
+    apps,
     create,
     empty: create ? copy.bridges.simulators.empty : copy.bridges.simulators.emptyXcode,
   };
