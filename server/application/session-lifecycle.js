@@ -390,7 +390,13 @@ export function createSessionLifecycle(services) {
         const projectBinding =
           agentLaunch.sshTools?.project ??
           (await createSshProjectBinding(cwd).catch(() => null));
-        services.sessionBrowserGrants.record(session, { browserIds, projectBinding });
+        services.sessionBrowserGrants.record(session, {
+          browserIds,
+          projectBinding,
+          // Only an owner launch inherits its project's browsers; an agent's or
+          // Autopilot's session needs an explicit grant.
+          inherit: !trusted.startedBy && !trusted.autopilot,
+        });
       }
       // The agent's files catch up with the assignments and any change during the launch.
       await services.sshAgents?.sync(session).catch(() => {});

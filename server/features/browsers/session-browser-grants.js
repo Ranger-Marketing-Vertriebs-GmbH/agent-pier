@@ -106,7 +106,7 @@ export class SessionBrowserGrants {
    * At launch: the explicit browsers and the project the session started in. An owner-
    * started session inherits its project's browsers. Nothing to keep means no entry.
    */
-  record(session, { browserIds, projectBinding } = {}) {
+  record(session, { browserIds, projectBinding, inherit } = {}) {
     if (!sessionId.test(String(session?.id))) throw invalid();
     const ids = this.#ids(browserIds);
     const binding = plain(projectBinding) ? projectBinding : null;
@@ -116,7 +116,7 @@ export class SessionBrowserGrants {
         createdAt: session.createdAt,
         projectId: binding?.projectId ?? null,
         projectBinding: binding,
-        inherit: !session.startedBy,
+        inherit: inherit ?? !session.startedBy,
         browserIds: ids,
       }),
     );
@@ -136,7 +136,7 @@ export class SessionBrowserGrants {
         createdAt: session.createdAt,
         projectId: old?.projectId ?? null,
         projectBinding: old?.projectBinding ?? null,
-        inherit: old ? old.inherit : !session.startedBy,
+        inherit: old ? old.inherit : false,
         browserIds: ids,
       }),
     );
