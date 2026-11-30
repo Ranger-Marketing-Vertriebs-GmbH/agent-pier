@@ -466,6 +466,19 @@ export class DeviceRegistry {
     return transport.spawnOn && transport.connect ? transport : null;
   }
   /**
+   * The typed iOS operations of device `id` beside its queue (`{ ios, iosStream }`
+   * of device-transport.js), for the owner's video of a simulator
+   * (ios/ios-live-screen.js); null while it does not run, is reset or deleted, or
+   * its source has none.
+   */
+  iosTransport(id) {
+    const runtime = this.runtimes.get(id);
+    if (!runtime || runtime.state !== "running" || runtime.operation) return null;
+    const record = this.store.get(id);
+    const transport = deviceTransport(this.sourceOf(record), record);
+    return transport.ios && transport.iosStream ? transport : null;
+  }
+  /**
    * The owner's input reached device `id` beside its queue (a touch or a key over
    * the video session's control socket): it counts as use, like an input that ran
    * as a command.

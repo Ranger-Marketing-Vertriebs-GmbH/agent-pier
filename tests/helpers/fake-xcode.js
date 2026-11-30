@@ -31,6 +31,15 @@ export const DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer";
 export const fakePng = (udid) =>
   Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(`fake ${udid}`)]);
 
+/** The JPEG the fake screen of `udid` shows (fake-xcrun.mjs): 1206 x 2622. */
+export function fakeJpeg(udid) {
+  const screen = fs.readFileSync(path.join(fixtures, "ios", "screen-1206x2622.jpg"));
+  const text = Buffer.from(`fake ${udid}`);
+  const head = Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0, 0]);
+  head.writeUInt16BE(text.length + 2, 4);
+  return Buffer.concat([head, text, screen.subarray(2)]);
+}
+
 export const probedRuntimes = () =>
   JSON.parse(fs.readFileSync(path.join(fixtures, "xcode", "runtimes.json"), "utf8"));
 

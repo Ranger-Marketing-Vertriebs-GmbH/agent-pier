@@ -165,13 +165,26 @@ const server = http.createServer(async (request, response) => {
   }
 });
 
-// A fake JPEG: the markers around the frame's number (and padding when asked).
+// A JPEG of the screen at WDA's scaling of 50 % (tests/fixtures/ios/), with the
+// frame's number (and padding when asked) in comment segments after its start, so
+// every frame differs and still decodes.
+const screen = fs.readFileSync(new URL("./ios/screen-603x1311.jpg", import.meta.url));
+const comment = (bytes) => {
+  const segments = [];
+  for (let at = 0; at < bytes.length; at += 65533) {
+    const part = bytes.subarray(at, at + 65533);
+    const head = Buffer.from([0xff, 0xfe, 0, 0]);
+    head.writeUInt16BE(part.length + 2, 2);
+    segments.push(head, part);
+  }
+  return segments;
+};
 const frame = (n) =>
   Buffer.concat([
     Buffer.from([0xff, 0xd8]),
-    Buffer.from(`frame ${n} ${udid}`),
-    Buffer.alloc(behaviour().frameBytes ?? 0, 0x20),
-    Buffer.from([0xff, 0xd9]),
+    ...comment(Buffer.from(`frame ${n} ${udid}`)),
+    ...comment(Buffer.alloc(behaviour().frameBytes ?? 0, 0x20)),
+    screen.subarray(2),
   ]);
 
 const mjpeg = http.createServer((request, response) => {

@@ -81,7 +81,8 @@ export function personalDeviceState(state, holder) {
 }
 
 /**
- * The owner's live view of an Android device (features/devices/device-live-view.js):
+ * The owner's live view of a device, an Android device or an iOS Simulator
+ * (features/devices/device-live-view.js):
  * /api/devices/:id/stream, behind the login and the origin check like the agent
  * browser's stream, for the owner only (socket-access.js); a restricted user gets
  * the 404 of an unknown path, and so does a device that does not exist.
@@ -91,7 +92,9 @@ export function personalDeviceState(state, holder) {
  *   { type: "state", state }      the snapshot of device-live-view.js with `control`
  *                                 as `{ held, mine, warning, expiresAt }`
  *   <binary>, first byte 00       a picture: 4 bytes header length, the JSON header
- *                                 `{ seq, width, height, mimeType }`, the image
+ *                                 `{ seq, width, height, mimeType }`, the image (a
+ *                                 simulator's video is such pictures, image/jpeg,
+ *                                 newest only: ios/ios-live-screen.js)
  *   <binary>, first byte 01 to 04 video, to a view that asked for it: the session's
  *                                 size, the config packet, a key frame or a delta
  *                                 frame (device-video-stream.js has the layout)
@@ -109,7 +112,8 @@ export function personalDeviceState(state, holder) {
  *                                 for more often than a burst of 6 and one every
  *                                 2 s, video is not granted (no word of it)
  *   { type: "touch", action, x, y }   the holder's finger on the video: "down",
- *                                 "move" or "up" at a device pixel
+ *                                 "move" or "up" at a device pixel (refused on a
+ *                                 simulator, DEVICE_INPUT_INVALID)
  *   { type: "take", move? }       take the device over (`move`: from the owner's
  *                                 other login session)
  *   { type: "extend" }            keep the lease (the answer to its warning)
