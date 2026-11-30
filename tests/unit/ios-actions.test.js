@@ -1000,7 +1000,7 @@ test("device_key volume_up on an iPhone reaches ui.key volumeUp; on a simulator 
   assert.match(deviceToolMessage(simulator), /^An iOS Simulator has no such key/);
 });
 
-test("an iPhone's screenshot is WDA's PNG only: no JPEG is asked for when it is too large", async (t) => {
+test("an iPhone's screenshot too large as a PNG is the Mac's JPEG of it, and one too large even so says so", async (t) => {
   const f = iphoneFixture(t);
   f.iphones.answers.screenshot = () =>
     stream(Buffer.concat([pngHeader(1320, 2868), Buffer.alloc(64)]));
@@ -1008,13 +1008,50 @@ test("an iPhone's screenshot is WDA's PNG only: no JPEG is asked for when it is 
   assert.deepEqual([shot.mimeType, shot.width, shot.height], ["image/png", 1320, 2868]);
   assert.deepEqual(f.iphones.ops("iosStream"), [["screenshot", { type: "png" }]]);
   const small = iphoneFixture(t);
-  small.actions.limits = { ...small.actions.limits, screenshotBytes: 100 };
-  small.iphones.answers.screenshot = () =>
-    stream(Buffer.concat([pngHeader(1320, 2868), Buffer.alloc(500)]));
+  small.actions.limits = { ...small.actions.limits, screenshotBytes: 200 };
+  const jpeg = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x0b, 0x34, 0x05, 0x28, 3,
+    1, 0x22, 0,
+  ]);
+  small.iphones.answers.screenshot = ({ type }) =>
+    type === "png"
+      ? stream(Buffer.concat([pngHeader(1320, 2868), Buffer.alloc(500)]))
+      : stream(jpeg);
+  const converted = await small.run("screenshot");
+  assert.deepEqual(
+    [converted.mimeType, converted.width, converted.height],
+    ["image/jpeg", 1320, 2868],
+  );
+  assert.deepEqual(small.iphones.ops("iosStream"), [
+    ["screenshot", { type: "png" }],
+    ["screenshot", { type: "jpeg" }],
+  ]);
+  small.iphones.answers.screenshot = () => stream(Buffer.alloc(500, 1));
   const error = await small.run("screenshot").catch((caught) => caught);
   assert.equal(error.code, "DEVICE_SCREEN_UNAVAILABLE");
-  assert.match(error.detail, /larger than/);
-  assert.deepEqual(small.iphones.ops("iosStream"), [["screenshot", { type: "png" }]]);
+  assert.equal(error.tooLarge, true);
+  const sentence = deviceToolMessage(error);
+  assert.match(sentence, /^The screenshot is larger than the limit, even as a JPEG/);
+  assert.doesNotMatch(sentence, /try again/i);
+});
+
+test("an iPhone's refusals of an app say how to build it for an iPhone, not for the simulator", () => {
+  for (const code of ["DEVICE_APP_WRONG_PLATFORM", "DEVICE_APP_INVALID"]) {
+    const sentence = deviceToolMessage({ code, deviceKind: "iphone", platform: "ios" });
+    assert.match(sentence, /-sdk iphoneos/, code);
+    assert.match(sentence, /sign/, code);
+    assert.doesNotMatch(sentence, /iphonesimulator|for the simulator/, code);
+  }
+  // A simulator keeps its own advice.
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_APP_WRONG_PLATFORM", deviceKind: "simulator" }),
+    /-sdk iphonesimulator/,
+  );
+  // A locked iPhone refuses launches and links too: nothing was done.
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_LOCKED", deviceKind: "iphone" }),
+    /^Nothing was done: the iPhone is locked/,
+  );
 });
 
 test("a locked iPhone's refusal tells the caller to ask the owner, and a first part refused types nothing", async (t) => {

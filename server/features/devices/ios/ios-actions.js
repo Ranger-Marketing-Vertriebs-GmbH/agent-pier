@@ -24,10 +24,9 @@ import { collect } from "./ios-stream.js";
  * built from checked fields by name; nothing of a caller's input is spread into it.
  * Answers keep the shapes of the Android actions; where iOS differs:
  *
- *   screenshot  { device }                    a PNG; on a simulator a JPEG when the
- *                                             PNG is larger than the limit (a big
- *                                             iPad); an iPhone's WebDriverAgent has
- *                                             PNGs only
+ *   screenshot  { device }                    a PNG; a JPEG when the PNG is larger
+ *                                             than the limit (a big iPad; an iPhone's
+ *                                             PNG converted on the Mac)
  *   ui          { device, wait? }             WebDriverAgent's tree as the same
  *                                             numbered elements (ios-overview.js)
  *   tap, swipe  as on Android, in screenshot pixels
@@ -124,7 +123,7 @@ const screenOf = (call, id) => call.ios(id, "ui.screen", {});
 
 export const iosActions = Object.freeze({
   async screenshot(input, call) {
-    const { id, kind } = call.device(input.device);
+    const { id } = call.device(input.device);
     const shot = await picture(call, id, "png");
     const image = shot.buffer;
     if (!shot.truncated) {
@@ -137,15 +136,14 @@ export const iosActions = Object.freeze({
         height: image.readUInt32BE(20),
       };
     }
-    // An iPhone's WebDriverAgent makes PNGs only.
-    if (kind === "phone")
-      throw unavailable(
-        `the screenshot is larger than ${Math.round(call.limits.screenshotBytes / 2 ** 20)} MB; use device_ui`,
-      );
-    // Too large as a PNG: the same screen as a JPEG.
+    // Too large as a PNG: the same screen as a JPEG (an iPhone's converted on the Mac).
     const jpeg = await picture(call, id, "jpeg");
     const size = jpeg.truncated ? null : jpegSize(jpeg.buffer);
-    if (!size) throw unavailable("the screenshot is too large");
+    if (!size)
+      throw refusal("DEVICE_SCREEN_UNAVAILABLE", 409, {
+        detail: "the screenshot is too large",
+        tooLarge: true,
+      });
     return { image: jpeg.buffer, mimeType: "image/jpeg", ...size };
   },
 
