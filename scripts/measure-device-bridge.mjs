@@ -17,8 +17,9 @@
 //
 // With `--ios` it measures an iOS Simulator of a paired Mac instead: it waits for a
 // Mac whose iOS Simulators are ready, creates a simulator of its own there
-// ("measure-<hex>", deleted at the end; `--udid <UDID>` adds that found simulator
-// instead and leaves it as it is), and runs `--rounds` of the UI overview
+// ("measure-<hex>", deleted at the end, also on Ctrl-C and after a create whose
+// answer did not come; `--udid <UDID>` adds that found simulator instead, boots and
+// drives it, and leaves it booted and on the Mac), and runs `--rounds` of the UI overview
 // (WebDriverAgent's source), a tap, typing 30 ASCII characters and 30 with umlauts
 // and a screenshot through the bridge's typed operations, the live view's JPEG
 // frames for `--video-ms` (frames per second, gaps, bytes per second) and the
@@ -115,10 +116,15 @@ const plain = loopback ? "" : " --accept-plain-http";
 console.log(`Disposable AgentPier at ${url}`);
 console.log(`Pairing code: ${code}`);
 console.log(
-  `On the bridge computer (stop its own paired bridge first: both would claim the phone):\n` +
-    `  export AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure AGENTPIER_DEVICE_BRIDGE_ADB_PORT=${adbPortAsked}\n` +
-    `  agentpier-device-bridge pair ${code} --url ${url}${plain} --accept-android-terms --no-autostart\n` +
-    `  agentpier-device-bridge start`,
+  values.ios
+    ? `On the Mac (a bridge home of its own, so its paired bridge keeps running):\n` +
+        `  export AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure AGENTPIER_DEVICE_BRIDGE_ADB_PORT=${adbPortAsked}\n` +
+        `  agentpier-device-bridge pair ${code} --url ${url}${plain} --no-autostart\n` +
+        `  agentpier-device-bridge start`
+    : `On the bridge computer (stop its own paired bridge first: both would claim the phone):\n` +
+        `  export AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure AGENTPIER_DEVICE_BRIDGE_ADB_PORT=${adbPortAsked}\n` +
+        `  agentpier-device-bridge pair ${code} --url ${url}${plain} --accept-android-terms --no-autostart\n` +
+        `  agentpier-device-bridge start`,
 );
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
