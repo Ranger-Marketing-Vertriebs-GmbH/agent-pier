@@ -529,6 +529,11 @@ test("a simulator's platform, keys and driver reach the view's state", () => {
   assert.equal(view.state.platform, "ios");
   assert.deepEqual(view.state.keys, ["home", "enter", "tab", "delete", "power"]);
   assert.equal(view.state.driver, "preparing");
+  const inUse = streamReducer(view, {
+    type: "state",
+    state: { name: "iPhone", status: "live", platform: "ios", driver: "in-use" },
+  });
+  assert.equal(inUse.state.driver, "in-use");
   const odd = streamReducer(idleStream, {
     type: "state",
     state: { name: "Emu", status: "live", platform: "tv", keys: "home", driver: "x" },

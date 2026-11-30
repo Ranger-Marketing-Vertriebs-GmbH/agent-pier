@@ -701,9 +701,11 @@ export const devicesCopy = {
       takeoverOffline: "Übernahme beendet: Der Mac hat die Verbindung verloren.",
       start: "Simulator starten",
       driverPreparing:
-        "Der Mac richtet noch WebDriverAgent ein, das den Bildschirm des Simulators überträgt und deine Eingaben ausführt. Bis dahin zeigt diese Ansicht Bildschirmfotos, einige pro Sekunde, und Tippen und Texteingabe warten.",
+        "Der Mac richtet noch WebDriverAgent ein, das den Bildschirm des Simulators überträgt und deine Eingaben ausführt. Bis dahin zeigt diese Ansicht Bildschirmfotos, einige pro Sekunde, und lehnt Tippen, Tasten und Texteingabe ab.",
       driverFailed:
         "WebDriverAgent konnte den Bildschirm des Simulators nicht übertragen, deshalb zeigt diese Ansicht Bildschirmfotos, einige pro Sekunde. Sie versucht es selbst erneut; der Eintrag des Macs unter Computer zeigt, ob etwas nicht stimmt.",
+      driverInUse:
+        "Auf diesem Simulator läuft ein anderer WebDriverAgent, zum Beispiel dein Appium. Deshalb zeigt diese Ansicht Bildschirmfotos, einige pro Sekunde, und lehnt Tippen, Tasten und Texteingabe ab. Beende ihn dort; die Ansicht versucht es selbst erneut.",
       lock: "Sperren",
       textHint:
         "Geht an das Feld, das auf dem Simulator den Fokus hat, und wird so getippt, wie es ist, mit Umlauten und Emoji.",
