@@ -32,7 +32,8 @@
 //   POST /session/:id/url              recorded
 //   GET  /wda/activeAppInfo            <state>/wda-active.json, or SpringBoard
 // takes the lock state from the phone's `locked` in iphones.json (`/wda/unlock`
-// unlocks only a phone without `passcode`), reports WDA_PRODUCT_BUNDLE_IDENTIFIER
+// unlocks only a phone without `passcode`; with one it fails as the real one
+// does after its 7 s), reports WDA_PRODUCT_BUNDLE_IDENTIFIER
 // (or Facebook's id) and a Wi-Fi address in /status as the real one does, and ends
 // with its parent or the test's folder.
 //
@@ -214,8 +215,14 @@ const server = http.createServer(async (request, response) => {
       return answer(response, 200, null);
     case "POST /wda/unlock":
       // A passcode is the owner's alone: XCTest cannot enter it.
+      // Real WDA gives up after about 7 s on a passcode phone.
       if (iphone) {
-        if (!phone().passcode) setPhone({ locked: false });
+        if (phone().locked && phone().passcode)
+          return answer(response, 500, {
+            error: "unknown error",
+            message: "Timed out while waiting until the screen gets unlocked",
+          });
+        setPhone({ locked: false });
       } else locked = false;
       return answer(response, 200, null);
     case "POST /session/:id/wda/pressButton":

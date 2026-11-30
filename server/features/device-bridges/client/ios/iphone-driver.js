@@ -50,7 +50,13 @@ export class IphoneRunner extends Runner {
       return {};
     }
     if (await this.isLocked({ fresh: true })) {
-      await this.unlock();
+      // On a passcode phone WDA gives up after about 7 s ("Timed out while waiting
+      // until the screen gets unlocked"): the lock state, read again, decides.
+      try {
+        await this.unlock();
+      } catch (error) {
+        if (error?.gone) throw error;
+      }
       if (await this.isLocked({ fresh: true })) throw bridgeError("DEVICE_LOCKED");
       return {};
     }
