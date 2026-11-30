@@ -3,19 +3,20 @@ import { refusal } from "../device-registry.js";
 import { typedText, typingRoute } from "../device-typing.js";
 import { overviewOf } from "../ui-overview.js";
 import { iosAppActions } from "./ios-app-actions.js";
-import { iosKey, textParts } from "./ios-input.js";
+import { DRIVER_NOT_READY, iosKey, textParts } from "./ios-input.js";
 import { IOS_WAITS, settle, sourceTree, wdaNodes } from "./ios-overview.js";
 import { collect } from "./ios-stream.js";
 
 /*
- * The actions of device-actions.js on an iOS device (a simulator of a paired Mac),
- * where they differ from Android's: `handlerFor` picks one of these for a device
- * whose platform is "ios" and falls back to the shared handler otherwise. The
- * lifecycle (list, create, start, stop, reset, delete) and request_takeover are
- * the same on every platform and never have one here. Every action of Android has
- * one here, so none refuses as "not available on iOS simulators yet"
- * (device-actions.js `notOnIos` stays the guard for an action added later); the
- * shell refuses for good, iOS has none.
+ * The actions of device-actions.js on an iOS device (a simulator of a paired Mac,
+ * or an iPhone plugged into one: kind "phone"), where they differ from Android's:
+ * `handlerFor` picks one of these for a device whose platform is "ios" and falls
+ * back to the shared handler otherwise. The lifecycle (list, create, start, stop,
+ * reset, delete) and request_takeover are the same on every platform and never
+ * have one here (an iPhone's source refuses create, reset and delete). Every
+ * action of Android has one here, so none refuses as "not available on iOS
+ * simulators yet" (device-actions.js `notOnIos` stays the guard for an action
+ * added later); the shell refuses for good, iOS has none.
  *
  * An iOS handler reaches the device through `call.ios(id, op, args, options)` and
  * `call.iosStream(id, op, args, options)`: typed operations of the bridge, on the
@@ -23,13 +24,19 @@ import { collect } from "./ios-stream.js";
  * built from checked fields by name; nothing of a caller's input is spread into it.
  * Answers keep the shapes of the Android actions; where iOS differs:
  *
- *   screenshot  { device }                    a PNG; a JPEG when the PNG is larger
- *                                             than the limit (a big iPad)
+ *   screenshot  { device }                    a PNG; on a simulator a JPEG when the
+ *                                             PNG is larger than the limit (a big
+ *                                             iPad); an iPhone's WebDriverAgent has
+ *                                             PNGs only
  *   ui          { device, wait? }             WebDriverAgent's tree as the same
  *                                             numbered elements (ios-overview.js)
  *   tap, swipe  as on Android, in screenshot pixels
- *   key         { device, key, count? }       home, power (lock), enter, tab, delete;
- *                                             the others DEVICE_KEY_NOT_SUPPORTED
+ *   key         { device, key, count? }       a simulator: home, power (lock), enter,
+ *                                             tab, delete; an iPhone: home,
+ *                                             volume_up, volume_down, enter, tab,
+ *                                             delete, never power (ios-input.js
+ *                                             IPHONE_KEYS); the others
+ *                                             DEVICE_KEY_NOT_SUPPORTED
  *   type        { device, text }              any text, typed as it is: { typed, via: "keys" }
  *   shell       { device, command }           refused: iOS has no shell (DEVICE_NOT_SUPPORTED,
  *                                             action "shell-ios"); nothing reaches the Mac
@@ -38,6 +45,10 @@ import { collect } from "./ios-stream.js";
  *
  * While the Mac fetches WebDriverAgent the screen's actions (ui, tap, swipe, key,
  * type) answer DEVICE_SIMULATOR_DRIVER_NOT_READY; a screenshot is simctl's and works.
+ * An iPhone has no screenshot without its WebDriverAgent (devicectl has none): there
+ * every screen action answers DEVICE_IPHONE_DRIVER_NOT_READY while it is built or
+ * started, DEVICE_IPHONE_SCREEN_NEEDS_USB for a phone on the network only, and
+ * DEVICE_LOCKED while it is locked (XCTest cannot enter its passcode).
  */
 /**
  * How text is typed on a simulator: in parts of `part` characters, each its own
@@ -55,11 +66,15 @@ export const iosTypingMax = (deadlineMs = 110000) =>
     IOS_TYPING.part,
     Math.floor((deadlineMs - IOS_TYPING.reserveMs) / IOS_TYPING.msPerCharacter),
   );
-// Refusals of a part that sent nothing to the simulator: a driver that is not
-// ready or not ours, a simulator that does not run or is gone, a request refused.
+// Refusals of a part that sent nothing to the device: a driver that is not ready,
+// not ours or out of reach, a locked iPhone (refused before WebDriverAgent types),
+// a simulator that does not run or is gone, a request refused.
 const NOTHING_SENT = new Set([
-  "DEVICE_SIMULATOR_DRIVER_NOT_READY",
+  ...DRIVER_NOT_READY,
   "DEVICE_SIMULATOR_DRIVER_IN_USE",
+  "DEVICE_IPHONE_DRIVER_IN_USE",
+  "DEVICE_IPHONE_SCREEN_NEEDS_USB",
+  "DEVICE_LOCKED",
   "DEVICE_NOT_RUNNING",
   "DEVICE_FORBIDDEN",
   "DEVICE_NOT_FOUND",
@@ -70,6 +85,8 @@ const GONE_BEFORE = new Set([
   "DEVICE_SIMULATOR_MISSING",
   "DEVICE_SIMULATOR_RUNTIME_MISSING",
   "DEVICE_BRIDGE_IOS_UNAVAILABLE",
+  "DEVICE_BRIDGE_IPHONE_UNAVAILABLE",
+  "DEVICE_IPHONE_NEEDS_SIGNING",
   "DEVICE_BRIDGE_UNPAIRED",
   "DEVICE_BRIDGE_OUTDATED",
 ]);
@@ -107,7 +124,7 @@ const screenOf = (call, id) => call.ios(id, "ui.screen", {});
 
 export const iosActions = Object.freeze({
   async screenshot(input, call) {
-    const { id } = call.device(input.device);
+    const { id, kind } = call.device(input.device);
     const shot = await picture(call, id, "png");
     const image = shot.buffer;
     if (!shot.truncated) {
@@ -120,6 +137,11 @@ export const iosActions = Object.freeze({
         height: image.readUInt32BE(20),
       };
     }
+    // An iPhone's WebDriverAgent makes PNGs only.
+    if (kind === "phone")
+      throw unavailable(
+        `the screenshot is larger than ${Math.round(call.limits.screenshotBytes / 2 ** 20)} MB; use device_ui`,
+      );
     // Too large as a PNG: the same screen as a JPEG.
     const jpeg = await picture(call, id, "jpeg");
     const size = jpeg.truncated ? null : jpegSize(jpeg.buffer);
@@ -183,10 +205,10 @@ export const iosActions = Object.freeze({
   },
 
   async key(input, call) {
-    const { id } = call.device(input.device);
+    const { id, kind } = call.device(input.device);
     const count = input.count ?? 1;
     // Refused before a stopped simulator is booted for it.
-    const key = iosKey(input.key, count);
+    const key = iosKey(input.key, count, kind);
     if (key.wda)
       for (let i = 0; i < count; i++) await call.ios(id, "ui.key", { key: key.wda });
     else await call.ios(id, "ui.type", { text: key.text.repeat(count) });

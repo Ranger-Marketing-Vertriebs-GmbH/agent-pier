@@ -958,3 +958,95 @@ test("logs on an iPhone read the consoles of the apps AgentPier launched, filter
     "No crash report of this iPhone in the last 7 days.",
   );
 });
+
+test("device_key power on an iPhone refuses with reason iphone-lock and presses nothing", async (t) => {
+  const f = iphoneFixture(t);
+  const error = await f.run("key", { key: "power" }).catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_KEY_NOT_SUPPORTED");
+  assert.deepEqual(
+    [error.key, error.platform, error.reason],
+    ["power", "ios", "iphone-lock"],
+  );
+  assert.match(deviceToolMessage(error), /passcode/);
+  assert.deepEqual(f.iphones.ops(), []);
+});
+
+test("device_key volume_up on an iPhone reaches ui.key volumeUp; on a simulator it still refuses", async (t) => {
+  const f = iphoneFixture(t);
+  assert.deepEqual(await f.run("key", { key: "volume_up", count: 2 }), {
+    pressed: "volume_up",
+    count: 2,
+  });
+  await f.run("key", { key: "volume_down" });
+  await f.run("key", { key: "home" });
+  await f.run("key", { key: "enter" });
+  assert.deepEqual(f.iphones.ops(), [
+    ["ui.key", { key: "volumeUp" }],
+    ["ui.key", { key: "volumeUp" }],
+    ["ui.key", { key: "volumeDown" }],
+    ["ui.key", { key: "homescreen" }],
+    ["ui.type", { text: "\n" }],
+  ]);
+  // A key neither has is refused in an iPhone's words.
+  const back = await f.run("key", { key: "back" }).catch((caught) => caught);
+  assert.equal(back.code, "DEVICE_KEY_NOT_SUPPORTED");
+  assert.match(deviceToolMessage(back), /^An iPhone has no such key/);
+  assert.match(deviceToolMessage(back), /volume_up/);
+  // The simulator beside it has no volume buttons.
+  const simulator = await f
+    .run("key", { device: f.iphone.id, key: "volume_up" })
+    .catch((caught) => caught);
+  assert.equal(simulator.code, "DEVICE_KEY_NOT_SUPPORTED");
+  assert.match(deviceToolMessage(simulator), /^An iOS Simulator has no such key/);
+});
+
+test("an iPhone's screenshot is WDA's PNG only: no JPEG is asked for when it is too large", async (t) => {
+  const f = iphoneFixture(t);
+  f.iphones.answers.screenshot = () =>
+    stream(Buffer.concat([pngHeader(1320, 2868), Buffer.alloc(64)]));
+  const shot = await f.run("screenshot");
+  assert.deepEqual([shot.mimeType, shot.width, shot.height], ["image/png", 1320, 2868]);
+  assert.deepEqual(f.iphones.ops("iosStream"), [["screenshot", { type: "png" }]]);
+  const small = iphoneFixture(t);
+  small.actions.limits = { ...small.actions.limits, screenshotBytes: 100 };
+  small.iphones.answers.screenshot = () =>
+    stream(Buffer.concat([pngHeader(1320, 2868), Buffer.alloc(500)]));
+  const error = await small.run("screenshot").catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_SCREEN_UNAVAILABLE");
+  assert.match(error.detail, /larger than/);
+  assert.deepEqual(small.iphones.ops("iosStream"), [["screenshot", { type: "png" }]]);
+});
+
+test("a locked iPhone's refusal tells the caller to ask the owner, and a first part refused types nothing", async (t) => {
+  const f = iphoneFixture(t);
+  f.iphones.answers["ui.type"] = () => {
+    throw deviceError("DEVICE_LOCKED");
+  };
+  const error = await f.run("type", { text: "hello" }).catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_LOCKED");
+  assert.equal(error.deviceKind, "iphone");
+  assert.match(deviceToolMessage(error), /passcode/);
+  assert.match(deviceToolMessage(error), /device_request_takeover/);
+  for (const code of [
+    "DEVICE_IPHONE_DRIVER_NOT_READY",
+    "DEVICE_IPHONE_DRIVER_IN_USE",
+    "DEVICE_IPHONE_SCREEN_NEEDS_USB",
+  ]) {
+    f.iphones.answers["ui.type"] = () => {
+      throw deviceError(code);
+    };
+    await assert.rejects(f.run("type", { text: "hello" }), { code });
+  }
+});
+
+test("the shell, create, reset and delete refuse on an iPhone", async (t) => {
+  const f = iphoneFixture(t);
+  await assert.rejects(f.run("shell", { command: "ls" }), {
+    code: "DEVICE_NOT_SUPPORTED",
+    action: "shell-ios",
+  });
+  // The iPhone's refusal, not the grant's: a real phone is never reset or deleted.
+  for (const action of ["reset", "delete"])
+    await assert.rejects(f.run(action), { code: "DEVICE_NOT_SUPPORTED" });
+  assert.deepEqual(f.iphones.ops(), []);
+});

@@ -156,14 +156,26 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
           : ["stopped", "starting", "stopping"].includes(status)
             ? own[status]
             : (text[status] ?? text.statuses[status]);
-  // What shows a simulator's screen while WebDriverAgent does not stream it.
+  // What shows a simulator's screen while WebDriverAgent does not stream it; an
+  // iPhone has no screenshots, so its note says why its screen does not show.
+  const iphone = simulator && listed?.kind === "phone";
   const driverNote =
     simulator && status === "live"
-      ? {
-          preparing: text.simulator.driverPreparing,
-          "in-use": text.simulator.driverInUse,
-          failed: text.simulator.driverFailed,
-        }[state?.driver]
+      ? (iphone
+          ? {
+              starting: text.iphone.driverStarting,
+              locked: text.iphone.driverLocked,
+              trust: text.iphone.driverTrust,
+              automation: text.iphone.driverAutomation,
+              "needs-usb": text.iphone.driverNeedsUsb,
+              "in-use": text.iphone.driverInUse,
+              failed: text.iphone.driverFailed,
+            }
+          : {
+              preparing: text.simulator.driverPreparing,
+              "in-use": text.simulator.driverInUse,
+              failed: text.simulator.driverFailed,
+            })[state?.driver]
       : null;
   return (
     <DevicesFrame frame={frame} title={name} view sessions={sessions}>

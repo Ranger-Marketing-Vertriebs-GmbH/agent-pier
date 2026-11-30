@@ -23,6 +23,7 @@ export const AUDIENCES = Object.freeze({
     files: "device_push/device_pull",
     openUrl: "device_open_url",
     launch: "device_app_launch",
+    takeover: "device_request_takeover",
     folder: "your own working folder (a session's project folder or worktree)",
     eligible:
       "Android devices are available to the owner's own interactive coding sessions only.",
@@ -39,6 +40,7 @@ export const AUDIENCES = Object.freeze({
     files: `${call("push")}/${call("pull")}`,
     openUrl: call("open_url"),
     launch: call("app_launch"),
+    takeover: call("request_takeover"),
     folder: "your own workspace",
     eligible:
       "Android devices are available to the owner's own agents only: not to an agent of restricted users and not to an agent with its own Telegram bot for other people.",
@@ -67,8 +69,7 @@ const sentences = (w) => ({
   DEVICE_NOT_SUPPORTED:
     "A phone, or a simulator that AgentPier did not create, cannot do this: it cannot be created, reset or deleted from here, and its grant is for use only. Use it as it is; ask the owner if it needs a reset.",
   DEVICE_LOCKED: `Nothing was tapped, swiped or typed: the phone is locked; ask the owner to unlock it, or wake it with ${w.key} and look at the screen again.`,
-  DEVICE_KEY_NOT_SUPPORTED:
-    "An iOS Simulator has no such key; nothing was pressed. It has home, power (locks it), enter, tab and delete.",
+  DEVICE_KEY_NOT_SUPPORTED: KEY_WORDS.simulator,
   DEVICE_BRIDGE_OUTDATED:
     "The computer of this device runs an outdated device bridge, so the device cannot be used until the owner updates it. Tell the owner.",
   DEVICE_BRIDGE_UNPAIRED:
@@ -130,6 +131,10 @@ const sentences = (w) => ({
     "That app is not signed for this iPhone, so the iPhone refused it. Build it with -sdk iphoneos and sign it with a development or ad hoc profile that includes this iPhone (Xcode's automatic signing does), then install that build. AgentPier does not sign apps.",
   DEVICE_APP_CONTAINER_UNAVAILABLE:
     "The iPhone does not open this app's files: an iPhone opens only the data of apps signed for development, not App Store apps. Use an app you built and installed for development.",
+  DEVICE_BRIDGE_IPHONE_UNAVAILABLE:
+    "The Mac this iPhone is plugged into cannot serve iPhones right now (its Xcode needs the owner). Tell the owner.",
+  DEVICE_IPHONE_NEEDS_SIGNING:
+    "This iPhone cannot be used now: its Mac has no paid Apple developer team chosen to sign with. Tell the owner.",
   DEVICE_BRIDGE_IPHONE_NOT_READY:
     "This iPhone is not ready to be a device yet (trust, Developer Mode, iOS 17 or the Mac's Apple team is missing). Ask the owner.",
   DEVICE_LIMIT_TOTAL:
@@ -226,6 +231,23 @@ const iosWords = (w) => ({
     "This text is too long to type on an iOS Simulator within one call (it types about 20 characters a second). Nothing was typed. Send it in parts.",
   DEVICE_PULL_SANDBOXED: `A sandboxed session cannot copy files from a device into its working folder: AgentPier runs outside the sandbox and cannot tell whether the sandbox lets this session write there. A simulator has no shell to read the file with; ask the owner, or use ${w.logs} for what the app logs.`,
 });
+// What differs for an iPhone (a refusal's `deviceKind: "iphone"`, device-actions.js),
+// on top of iOS's words.
+const iphoneWords = (w) => ({
+  DEVICE_TEXT_TOO_LONG:
+    "This text is too long to type on an iPhone within one call (it types about 20 characters a second). Nothing was typed. Send it in parts.",
+  DEVICE_PULL_SANDBOXED: `A sandboxed session cannot copy files from a device into its working folder: AgentPier runs outside the sandbox and cannot tell whether the sandbox lets this session write there. An iPhone has no shell to read the file with; ask the owner, or use ${w.logs} for what the app logs.`,
+  DEVICE_LOCKED: `Nothing was tapped, swiped, typed or read: the iPhone is locked, and AgentPier cannot enter its passcode. Ask the owner to unlock it on the phone (${w.takeover}); ${w.key} home unlocks only an iPhone without a passcode. Look at the screen again afterwards.`,
+});
+// DEVICE_KEY_NOT_SUPPORTED by the device that lacks the key.
+const KEY_WORDS = Object.freeze({
+  simulator:
+    "An iOS Simulator has no such key; nothing was pressed. It has home, power (locks it), enter, tab and delete.",
+  iphone:
+    "An iPhone has no such key here; nothing was pressed. It has home, volume_up, volume_down, enter, tab and delete.",
+  "iphone-lock":
+    "AgentPier never presses an iPhone's side button (power): a locked iPhone with a passcode could not be unlocked again, the passcode being the owner's alone. Nothing was pressed; it has home, volume_up, volume_down, enter, tab and delete.",
+});
 // DEVICE_NOT_SUPPORTED by its `action`, where it is not what a phone cannot do.
 const unsupported = (w) => ({
   "shell-ios": `iOS has no shell. Use ${w.logs} (logs and crashes), ${w.apps}, ${w.files} (an app's files), ${w.openUrl} or ${w.launch}.`,
@@ -243,6 +265,12 @@ const phoneReasons = Object.fromEntries(
 );
 const iosTexts = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [name, iosWords(AUDIENCES[name])]),
+);
+const iphoneTexts = Object.fromEntries(
+  Object.keys(AUDIENCES).map((name) => [
+    name,
+    { ...iosWords(AUDIENCES[name]), ...iphoneWords(AUDIENCES[name]) },
+  ]),
 );
 const simulatorReasons = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [
@@ -280,26 +308,30 @@ export function deviceToolMessage(error, audience = "session") {
   const away = Object.hasOwn(reasons, audience) ? reasons[audience] : reasons.session;
   const actions = unsupportedActions[audience] ?? unsupportedActions.session;
   const ios =
-    error?.platform === "ios" || error?.deviceKind === "simulator"
-      ? (iosTexts[audience] ?? iosTexts.session)
-      : {};
+    error?.deviceKind === "iphone"
+      ? (iphoneTexts[audience] ?? iphoneTexts.session)
+      : error?.platform === "ios" || error?.deviceKind === "simulator"
+        ? (iosTexts[audience] ?? iosTexts.session)
+        : {};
   const known = Object.hasOwn(ios, code ?? "")
     ? ios[code]
-    : code === "DEVICE_HELD" && error.note === false
-      ? HELD_WITHOUT_NOTE
-      : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
-        ? Object.hasOwn(actions, error.action)
-          ? actions[error.action]
-          : error.action.endsWith("-ios")
-            ? IOS_MISSING
-            : phoneActions.has(error.action)
+    : code === "DEVICE_KEY_NOT_SUPPORTED" && error?.deviceKind === "iphone"
+      ? KEY_WORDS[error.reason === "iphone-lock" ? "iphone-lock" : "iphone"]
+      : code === "DEVICE_HELD" && error.note === false
+        ? HELD_WITHOUT_NOTE
+        : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
+          ? Object.hasOwn(actions, error.action)
+            ? actions[error.action]
+            : error.action.endsWith("-ios")
+              ? IOS_MISSING
+              : phoneActions.has(error.action)
+                ? texts[code]
+                : NOT_SUPPORTED
+          : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
+            ? away[error.reason]
+            : Object.hasOwn(texts, code)
               ? texts[code]
-              : NOT_SUPPORTED
-        : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
-          ? away[error.reason]
-          : Object.hasOwn(texts, code)
-            ? texts[code]
-            : null;
+              : null;
   const base =
     known ?? `The device call was refused (${deviceCode(code) ? code : "UNKNOWN"}).`;
   const extra = [

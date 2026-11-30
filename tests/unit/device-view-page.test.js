@@ -542,3 +542,13 @@ test("a simulator's platform, keys and driver reach the view's state", () => {
   assert.equal(odd.state.keys, null);
   assert.equal(odd.state.driver, null);
 });
+
+test("an iPhone's driver states reach the view's state; it has no screenshots to show meanwhile", () => {
+  for (const driver of ["starting", "locked", "trust", "automation", "needs-usb"]) {
+    const view = streamReducer(idleStream, {
+      type: "state",
+      state: { name: "Phone", status: "live", platform: "ios", driver },
+    });
+    assert.equal(view.state.driver, driver);
+  }
+});

@@ -888,6 +888,22 @@ export const devicesCopy = {
       textHint:
         "Geht an das Feld, das auf dem Simulator den Fokus hat, und wird so getippt, wie es ist, mit Umlauten und Emoji.",
     },
+    iphone: {
+      driverStarting:
+        "Der Mac baut oder startet WebDriverAgent, das den Bildschirm des iPhones überträgt und deine Eingaben ausführt. Sein Bildschirm erscheint, sobald es läuft; der erste Start kann einige Minuten dauern.",
+      driverLocked:
+        "Das iPhone ist gesperrt. Entsperre es am Telefon: AgentPier kann seinen Code nicht eingeben. Sein Bildschirm erscheint, sobald es entsperrt ist.",
+      driverTrust:
+        "Vertraue dem Entwickler auf dem iPhone: Einstellungen › Allgemein › VPN und Geräteverwaltung. Die Ansicht versucht es selbst erneut.",
+      driverAutomation:
+        "Entsperre das iPhone, gib den Code ein, falls es danach fragt, und prüfe, dass Einstellungen › Entwickler › UI-Automatisierung aktivieren eingeschaltet ist. Die Ansicht versucht es selbst erneut.",
+      driverNeedsUsb:
+        "Der Bildschirm des iPhones lässt sich nur zeigen, solange es per Kabel mit dem Mac verbunden ist. Schließe es an; Apps, Dateien und Logs gehen auch über das Netzwerk.",
+      driverInUse:
+        "Auf diesem iPhone läuft ein anderer WebDriverAgent, zum Beispiel dein Appium oder Xcode-Tests, deshalb lässt sich sein Bildschirm nicht zeigen. Beende ihn; die Ansicht versucht es selbst erneut.",
+      driverFailed:
+        "WebDriverAgent konnte den Bildschirm des iPhones nicht übertragen. Die Ansicht versucht es selbst erneut; der Eintrag des Macs unter Computer zeigt, ob etwas nicht stimmt.",
+    },
     backToList: "Zurück zur Geräteliste",
     noPicture: "Wartet auf das erste Bild des Bildschirms …",
     start: "Gerät starten",
