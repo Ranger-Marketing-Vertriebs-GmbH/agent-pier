@@ -45,7 +45,7 @@ import { parseArgs } from "node:util";
 import { createApplication } from "../server/app.js";
 import { androidManifest } from "../server/features/devices/android-manifest.js";
 import { measureIos } from "./measure-device-bridge-ios.mjs";
-import { measureIphone } from "./measure-device-bridge-iphone.mjs";
+import { iphoneInstructions, measureIphone } from "./measure-device-bridge-iphone.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -120,6 +120,9 @@ const services = await createApplication({
   ...(values["scrcpy-server"]
     ? { deviceBridges: { kit: kitFromFile(values["scrcpy-server"]) } }
     : {}),
+  // Forgetting the measured iPhone waits for its Mac to remove the UI driver app
+  // (the bridge bounds that at 60 s), before the AgentPier closes.
+  ...(values.iphone ? { deviceBridges: { forgetWaitMs: 70_000 } } : {}),
 });
 await new Promise((resolve) => services.server.listen(port, host, resolve));
 const url = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
@@ -129,12 +132,14 @@ const plain = loopback ? "" : " --accept-plain-http";
 console.log(`Disposable AgentPier at ${url}`);
 console.log(`Pairing code: ${code}`);
 console.log(
-  values.ios || values.iphone
-    ? `On the Mac (a bridge home of its own, so its paired bridge keeps running):\n` +
+  values.iphone
+    ? iphoneInstructions({ code, url, plain })
+    : values.ios
+      ? `On the Mac (a bridge home of its own, so its paired bridge keeps running):\n` +
         `  export AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure AGENTPIER_DEVICE_BRIDGE_ADB_PORT=${adbPortAsked}\n` +
         `  agentpier-device-bridge pair ${code} --url ${url}${plain} --no-autostart\n` +
         `  agentpier-device-bridge start`
-    : `On the bridge computer (stop its own paired bridge first: both would claim the phone):\n` +
+      : `On the bridge computer (stop its own paired bridge first: both would claim the phone):\n` +
         `  export AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure AGENTPIER_DEVICE_BRIDGE_ADB_PORT=${adbPortAsked}\n` +
         `  agentpier-device-bridge pair ${code} --url ${url}${plain} --accept-android-terms --no-autostart\n` +
         `  agentpier-device-bridge start`,

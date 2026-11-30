@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { iphoneMac } from "../../scripts/measure-device-bridge-iphone.mjs";
+import {
+  inUseText,
+  iphoneInstructions,
+  iphoneMac,
+  teamCommands,
+} from "../../scripts/measure-device-bridge-iphone.mjs";
 
 // scripts/measure-device-bridge.mjs --iphone waits for a Mac that can sign and
 // lists the named iPhone as ready, and says what is missing meanwhile.
@@ -53,4 +58,41 @@ test("the measured iPhone needs its Mac able to sign and itself ready", () => {
     ).mac,
     null,
   );
+});
+
+test("the iPhone measurement tells the owner to stop the paired bridge and to clean up", () => {
+  const text = iphoneInstructions({
+    code: "ABCD-1234",
+    url: "http://127.0.0.1:4399",
+    plain: "",
+  });
+  assert.match(text, /agentpier-device-bridge autostart off/);
+  assert.match(text, /both would drive the iPhone/);
+  assert.match(text, /export AGENTPIER_DEVICE_BRIDGE_HOME=\/tmp\/bridge-measure\n/);
+  assert.match(
+    text,
+    /agentpier-device-bridge pair ABCD-1234 --url http:\/\/127\.0\.0\.1:4399 --no-autostart/,
+  );
+  assert.match(text, /rm -rf \/tmp\/bridge-measure/);
+  assert.match(text, /agentpier-device-bridge autostart on/);
+  assert.doesNotMatch(text, /4380/);
+});
+
+test("the team command names each paid team the measured Mac lists", () => {
+  assert.deepEqual(teamCommands([{ id: "ABCDE12345", name: "Test Person" }]), [
+    "AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure agentpier-device-bridge ios team ABCDE12345   # Test Person",
+  ]);
+  assert.deepEqual(teamCommands([]), []);
+  const waiting = iphoneMac(
+    view(capability({ team: null, teams: [{ id: "ABCDE12345", name: "T" }] }), [
+      { udid: UDID, state: "ready" },
+    ]),
+    UDID,
+  );
+  assert.equal(waiting.state, "TEAM_NOT_SET");
+  assert.deepEqual(waiting.teams, [{ id: "ABCDE12345", name: "T" }]);
+});
+
+test("a measured iPhone that another driver uses is refused with the step to take", () => {
+  assert.match(inUseText(), /Stop the Mac's paired bridge/);
 });
