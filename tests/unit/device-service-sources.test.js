@@ -842,3 +842,39 @@ test("a presence that arrives during a reset that fails is applied when the rese
   await assert.rejects(resetting, { code: "DEVICE_STOP_FAILED" });
   assert.equal(service.device(iphone.id).state, "stopped");
 });
+
+test("an owned simulator AgentPier booted is still idle-stopped after its Mac was offline", async (t) => {
+  const { clock, service, simulators, simulator } = fixture(t);
+  const iphone = simulator({ owned: true, state: "stopped" });
+  await service.startDevice(iphone.id, { caller: owner });
+  simulators.present(iphone.id, { online: true, state: "running" });
+  simulators.present(iphone.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  assert.equal(service.device(iphone.id).state, "stopped");
+  simulators.present(iphone.id, { online: true, state: "running" });
+  assert.equal(service.device(iphone.id).state, "running");
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.deepEqual(simulators.calls("stop"), [iphone.id]);
+  // A Mac that comes back with it shut down meanwhile: that was outside AgentPier.
+  await service.startDevice(iphone.id, { caller: owner });
+  simulators.present(iphone.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  simulators.present(iphone.id, { online: true, state: "stopped" });
+  simulators.present(iphone.id, { online: true, state: "running" });
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.deepEqual(simulators.calls("stop"), [iphone.id]);
+});
+
+test("after a restart an owned simulator found running is AgentPier's, a found one is not", async (t) => {
+  const { clock, service, simulators, simulator } = fixture(t);
+  // The Mac's first report since this process started, while the bridge was away.
+  const owned = simulator({ owned: true, online: false });
+  const found = simulator({ online: false });
+  simulators.present(owned.id, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
+  simulators.present(owned.id, { online: true, state: "running" });
+  simulators.present(found.id, { online: true, state: "running" });
+  await clock.advance(service.idleMs + 1);
+  await service.sweep();
+  assert.deepEqual(simulators.calls("stop"), [owned.id]);
+  assert.equal(service.device(found.id).state, "running");
+});
