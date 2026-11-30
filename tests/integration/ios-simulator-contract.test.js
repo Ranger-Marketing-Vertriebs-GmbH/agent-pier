@@ -11,7 +11,10 @@ import {
 } from "../../server/features/device-bridges/client/bridge-home.js";
 import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
 import { runTool } from "../../server/features/device-bridges/client/ios/simctl.js";
-import { IOS_REQUEST_MS } from "../../server/features/devices/simulator-source.js";
+import {
+  IOS_CHANNEL_MS,
+  IOS_REQUEST_MS,
+} from "../../server/features/devices/simulator-source.js";
 import { xcodeStatus } from "../../server/features/device-bridges/client/ios/xcode.js";
 import { readFrames } from "../../server/features/device-bridges/protocol/mjpeg.js";
 import { collect, muxPair } from "../helpers/device-bridge-link.js";
@@ -155,14 +158,22 @@ test(
 
     // The element tree of the home screen.
     start = performance.now();
-    const source = await server.open("ios", { op: "source", udid });
+    const source = await server.open(
+      "ios",
+      { op: "source", udid },
+      { timeoutMs: IOS_CHANNEL_MS.source },
+    );
     const tree = JSON.parse(await collect(source.stream(0)));
     t.diagnostic(`source: ${ms(start)} ms`);
     assert.equal(tree.value.type, "Application");
 
     // A screenshot through simctl and one through WDA.
     start = performance.now();
-    const shot = await server.open("ios", { op: "screenshot", udid });
+    const shot = await server.open(
+      "ios",
+      { op: "screenshot", udid },
+      { timeoutMs: IOS_CHANNEL_MS.screenshot },
+    );
     const png = await collect(shot.stream(0));
     t.diagnostic(`simctl screenshot: ${ms(start)} ms, ${png.length} bytes`);
     assert.equal(png.subarray(1, 4).toString(), "PNG");
@@ -177,8 +188,14 @@ test(
     // booted simulator may ignore the first swipe, so it is repeated until its
     // search field is up; the typed text is then looked for until it shows, compared
     // in one Unicode normal form.
+    // Channels wait as long as AgentPier does (IOS_CHANNEL_MS): the mux's 15 s
+    // default is too short for an element tree on CI's slow runner.
     const sourceTree = async () => {
-      const channel = await server.open("ios", { op: "source", udid });
+      const channel = await server.open(
+        "ios",
+        { op: "source", udid },
+        { timeoutMs: IOS_CHANNEL_MS.source },
+      );
       try {
         return JSON.parse(await collect(channel.stream(0))).value;
       } finally {
@@ -237,7 +254,11 @@ test(
 
     // MJPEG frames for 5 s.
     const frames = [];
-    const video = await server.open("ios", { op: "video", udid });
+    const video = await server.open(
+      "ios",
+      { op: "video", udid },
+      { timeoutMs: IOS_CHANNEL_MS.video },
+    );
     video
       .stream(0)
       .pipe(readFrames((frame) => frames.push({ at: performance.now(), frame })));
@@ -255,12 +276,11 @@ test(
     assert.equal(counted[0].frame[0], 0xff);
 
     // simctl's own paths still work beside WDA: logs and the app list.
-    const logs = await server.open("ios", {
-      op: "logs",
-      udid,
-      last: "1m",
-      maxBytes: 1 << 20,
-    });
+    const logs = await server.open(
+      "ios",
+      { op: "logs", udid, last: "1m", maxBytes: 1 << 20 },
+      { timeoutMs: IOS_CHANNEL_MS.logs },
+    );
     assert.ok((await collect(logs.stream(0))).length > 0);
     const { apps } = await ask("ios.apps", { all: true });
     assert.ok(apps.some((app) => app.bundleId === "com.apple.mobilesafari"));
