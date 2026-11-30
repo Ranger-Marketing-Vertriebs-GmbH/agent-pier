@@ -1,7 +1,7 @@
+import { androidScreen } from "./android-live-screen.js";
 import { refusal } from "./device-registry.js";
 import { DeviceScrcpy } from "./device-scrcpy.js";
 import { DeviceTyping } from "./device-typing.js";
-import { DeviceVideo } from "./device-video-stream.js";
 import {
   DeviceTakeover,
   graceMs,
@@ -12,14 +12,14 @@ import {
 } from "./device-takeover.js";
 
 /*
- * The owner's live view of an Android device (docs/devices.md "Watch a device"):
- * the device's screen, shared by every view of it, and the takeover
- * (device-takeover.js). A view that asked for video and can get it is shown the
- * device's video (device-video-stream.js); every other view, and every view while
- * no video runs, is shown repeated screenshots, which the rest of this text is
- * about. Screenshots are read through the device's own queue as the
- * owner, as PNG (nothing in AgentPier converts images, and `screencap` writes no
- * other format), and only the newest stays in memory, for a view that joins;
+ * The owner's live view of a device (docs/devices.md "Watch a device"): the
+ * device's screen, shared by every view of it, and the takeover
+ * (device-takeover.js). How the screen is read is the platform's (`screenFor`):
+ * Android's (android-live-screen.js: screencap pictures, scrcpy video). A view
+ * that can get the device's video is shown it; every other view, and every view
+ * while no video runs, is shown repeated screenshots, which the rest of this text
+ * is about. Screenshots are read through the device's own
+ * queue as the owner, and only the newest stays in memory, for a view that joins;
  * frames never reach a disk or a log.
  *
  * Sharing the device with tool calls:
@@ -85,9 +85,8 @@ export const FRAME_MS = 350;
  */
 export const maxViewers = 8;
 
-const owner = Object.freeze({ kind: "owner" });
-const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const capture = Object.freeze(["exec-out", "screencap", "-p"]);
+/** How the live view reads the screen of a device of `platform`. */
+export const screenFor = () => androidScreen;
 
 export class DeviceLiveView {
   /**
@@ -318,8 +317,10 @@ class DeviceStream {
     // When the views last heard of a new size of the video, and the next telling.
     this.lastSized = -Infinity;
     this.sizeTimer = null;
+    // How this device's screen is read (android-live-screen.js).
+    this.strategy = screenFor(live.devices.platformOf(id));
     this.takeover = new DeviceTakeover(this);
-    this.video = new DeviceVideo(this);
+    this.video = this.strategy.video(this);
   }
   device() {
     try {
@@ -511,23 +512,8 @@ class DeviceStream {
     this.capturing = true;
     this.lastStart = now();
     try {
-      const answer = await devices.adb(this.id, [...capture], {
-        caller: owner,
-        start: false,
-        use: false,
-        encoding: "buffer",
-        maxBytes: this.live.frameBytes,
-        timeoutMs: this.live.captureTimeoutMs,
-      });
-      const image = answer.stdout;
-      if (
-        answer.code === 0 &&
-        !answer.truncated &&
-        Buffer.isBuffer(image) &&
-        image.length >= 24 &&
-        image.subarray(0, 8).equals(png)
-      )
-        this.deliver(image);
+      const picture = await this.strategy.picture(this);
+      if (picture) this.deliver(picture);
     } catch {
       // The device stopped or did not answer: the state says so, or the next frame.
     } finally {
@@ -537,7 +523,8 @@ class DeviceStream {
       this.wake();
     }
   }
-  deliver(image) {
+  /** A picture the strategy read: `{ image, width, height, mimeType }`. */
+  deliver({ image, width, height, mimeType }) {
     // Read while the device ran; it may have stopped since.
     if (this.stopped || this.status() !== "live") return;
     if (this.image?.equals(image)) {
@@ -546,11 +533,8 @@ class DeviceStream {
     }
     this.unchanged = 0;
     this.image = image;
-    // The IHDR chunk comes first: width and height at bytes 16 and 20.
-    const screen = { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
-    const header = Buffer.from(
-      JSON.stringify({ seq: ++this.seq, ...screen, mimeType: "image/png" }),
-    );
+    const screen = { width, height };
+    const header = Buffer.from(JSON.stringify({ seq: ++this.seq, ...screen, mimeType }));
     const length = Buffer.alloc(4);
     length.writeUInt32BE(header.length);
     this.frame = Buffer.concat([length, header, image]);
