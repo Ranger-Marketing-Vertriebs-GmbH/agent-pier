@@ -132,7 +132,11 @@ test("a stalled channel never blocks the others or the control messages, and cre
               pair.ledger.sentBytes("server", pair.opened[n].id, 2) ===
                 Math.min(entry.size, LIMITS.windowBytes),
           );
-        for (let i = 0; i < 2000 && !inFlight(); i++) await ticks();
+        // Data that finds the socket above its high-water mark waits for the
+        // scheduler's drain poll, a DRAIN_POLL_MS timer, so the wait is bounded in
+        // time: a fast event loop turns 2000 times before that timer fires.
+        const deadline = Date.now() + 2000;
+        while (!inFlight() && Date.now() < deadline) await ticks();
         await ticks(10);
         assert.ok(inFlight(), "a stalled channel did not fill its window exactly");
         assert.equal(
