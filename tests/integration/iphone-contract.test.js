@@ -54,6 +54,10 @@ function elementsAt(node, x, y, found = []) {
   return found;
 }
 
+// Whether `node` or an element below it is of `type`.
+const hasType = (node, type) =>
+  node?.type === type || (node?.children ?? []).some((child) => hasType(child, type));
+
 test(
   "a real iPhone is read and operated through WebDriverAgent built for the owner's team",
   { skip, timeout: 20 * 60_000 },
@@ -134,33 +138,47 @@ test(
     t.diagnostic(`ui.screen with the runner up: ${ms(start)} ms`);
 
     start = performance.now();
-    const shot = await server.open("ios", { op: "screenshot", udid });
+    const shot = await server.open(
+      "ios",
+      { op: "screenshot", udid },
+      { timeoutMs: 120_000 },
+    );
     const png = await collect(shot.stream(0));
     t.diagnostic(`screenshot: ${ms(start)} ms, ${png.length} bytes`);
     assert.deepEqual([...png.subarray(1, 4)], [0x50, 0x4e, 0x47]);
 
     start = performance.now();
-    const source = await server.open("ios", { op: "source", udid });
+    const source = await server.open(
+      "ios",
+      { op: "source", udid },
+      { timeoutMs: 120_000 },
+    );
     const tree = JSON.parse(await collect(source.stream(0))).value;
     t.diagnostic(`source: ${ms(start)} ms`);
     assert.ok(tree && typeof tree === "object");
 
     // One tap, on an empty spot of the home screen only.
     const spot = { x: 220, y: 740 };
-    const springboard =
-      tree.type === "Application" &&
-      /SpringBoard|Home/i.test(`${tree.name} ${tree.label}`);
+    // The home screen is the one with app icons (WDA names SpringBoard's root
+    // " "); a spot there that no element holds is empty.
+    const springboard = hasType(tree, "Icon");
     const hit = elementsAt(tree, spot.x, spot.y);
     if (springboard && hit.length === 0) {
       start = performance.now();
       await ask("ios.ui.tap", { x: spot.x * screen.scale, y: spot.y * screen.scale });
       t.diagnostic(`tap on an empty spot: ${ms(start)} ms`);
     } else
-      t.diagnostic(`no tap: front ${tree.name}, elements at the spot ${hit.join(",")}`);
+      t.diagnostic(
+        `no tap: home screen ${springboard}, elements at the spot ${hit.join(",")}`,
+      );
 
     // Video through the forward.
     const frames = [];
-    const opened = await server.open("ios", { op: "video", udid });
+    const opened = await server.open(
+      "ios",
+      { op: "video", udid },
+      { timeoutMs: 120_000 },
+    );
     const videoStart = performance.now();
     let first = null;
     opened.stream(0).pipe(
