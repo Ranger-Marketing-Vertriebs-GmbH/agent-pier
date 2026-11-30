@@ -80,8 +80,12 @@ export function claudeHookActivity(payload) {
   }
   if (event === "StopFailure")
     return { state: "idle", event, ...claudeLimitFailure(payload) };
-  if (event === "PermissionRequest" || event === "Elicitation")
-    return { state: "waiting", event };
+  // An approval of AskUserQuestion is a question to the owner (the inbox lists it so).
+  if (event === "PermissionRequest")
+    return payload.tool_name === "AskUserQuestion"
+      ? { state: "waiting", event, question: true }
+      : { state: "waiting", event };
+  if (event === "Elicitation") return { state: "waiting", event };
   if (event === "PreToolUse")
     return payload.tool_name === "AskUserQuestion" ? { state: "waiting", event } : null;
   if (event === "SessionEnd") return { state: "ended", event };
@@ -90,7 +94,7 @@ export function claudeHookActivity(payload) {
 
 /** Store the latest activity next to the binding receipt; older reports never win. */
 export function recordNativeActivity(
-  { state, event, background = 0, at = Date.now(), failure, detail },
+  { state, event, background = 0, at = Date.now(), failure, detail, question },
   env = process.env,
 ) {
   if (!nativeActivityStates.includes(state) || !events.has(event))
@@ -110,6 +114,7 @@ export function recordNativeActivity(
     event,
     background,
     at,
+    question: question === true && event === "PermissionRequest",
     ...(limited
       ? { limit: { detail: typeof detail === "string" ? detail.slice(0, 500) : null } }
       : {}),
@@ -129,7 +134,7 @@ export function recordClaudeInterrupt(launchFile, at) {
   return storeActivity(files, launch, { state: "idle", event: "Interrupt", at });
 }
 
-function storeActivity(files, launch, { state, event, background, at, limit }) {
+function storeActivity(files, launch, { state, event, background, at, limit, question }) {
   // Async hooks may finish out of order; the event time decides, not the write.
   const newer = () => {
     try {
@@ -151,6 +156,7 @@ function storeActivity(files, launch, { state, event, background, at, limit }) {
       ? Math.max(0, Math.min(background, 1000))
       : 0,
     at: new Date(at).toISOString(),
+    ...(question ? { question: true } : {}),
     ...(limit ? { limit } : {}),
   };
   // Write a private temporary file, check again, then rename over the report. Two
@@ -200,6 +206,9 @@ export function readNativeActivity(directory, session) {
       event: value.event,
       background: Number.isInteger(value.background) ? value.background : 0,
       at,
+      ...(value.question === true && value.event === "PermissionRequest"
+        ? { question: true }
+        : {}),
       ...(validLimit(value.limit) ? { limit: { detail: value.limit.detail } } : {}),
     };
   } catch {
