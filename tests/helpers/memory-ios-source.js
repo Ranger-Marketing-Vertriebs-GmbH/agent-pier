@@ -14,10 +14,11 @@ import { memoryDeviceSource } from "./memory-device-source.js";
  * - `exec` refuses DEVICE_NOT_SUPPORTED (after logging it), as the simulator
  *   source does: a simulator has no adb
  *
- * `answers` may be changed later (`source.answers.screenshot = ...`).
+ * `answers` may be changed later (`source.answers.screenshot = ...`). `kind:
+ * "phone"` makes it a source of iPhones (memory-iphone-source.js).
  */
-export function memoryIosSource({ answers = {} } = {}) {
-  const source = memoryDeviceSource({ counted: false, kind: "simulator" });
+export function memoryIosSource({ answers = {}, kind = "simulator" } = {}) {
+  const source = memoryDeviceSource({ counted: false, kind });
   source.answers = { ...answers };
   const operation = (name) =>
     async function (record, op, args = {}, options = {}) {

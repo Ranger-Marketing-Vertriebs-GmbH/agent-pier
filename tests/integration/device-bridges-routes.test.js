@@ -265,6 +265,7 @@ test("a restricted user gets 404 on every bridges route and cannot follow the to
     ["DELETE", "/api/devices/bridges/b-000000000001"],
     ["POST", "/api/devices/bridges/b-000000000001/update"],
     ["POST", "/api/devices/bridges/b-000000000001/simulators"],
+    ["POST", "/api/devices/bridges/b-000000000001/iphones"],
     ["POST", "/api/devices/bridges/b-000000000001/ios/prepare"],
     ["PUT", "/api/devices/bridges/b-000000000001/simulator-apps"],
   ]) {
@@ -307,6 +308,7 @@ test("the route inventory lists the bridges routes", async (t) => {
     "POST /api/devices/bridges/:id/update",
     "POST /api/devices/bridges/:id/phones",
     "POST /api/devices/bridges/:id/simulators",
+    "POST /api/devices/bridges/:id/iphones",
     "POST /api/devices/bridges/:id/ios/prepare",
     "PUT /api/devices/bridges/:id/simulator-apps",
   ])

@@ -560,6 +560,26 @@ export const devicesCopy = {
     DEVICE_BRIDGE_SIMULATOR_ADDED: "This simulator is already added as a device.",
     DEVICE_BRIDGE_SIMULATOR_NOT_FOUND:
       "The Mac does not list this simulator right now. It may have been deleted there; refresh the list and try again.",
+    DEVICE_BRIDGE_IPHONE_NOT_FOUND:
+      "The Mac does not see this iPhone right now. Plug it in, unlock it, then try again.",
+    DEVICE_BRIDGE_IPHONE_ADDED: "This iPhone is already added as a device.",
+    DEVICE_BRIDGE_IPHONE_NOT_READY:
+      "This iPhone is not ready yet. Its entry under Computers names the step that is missing.",
+    DEVICE_BRIDGE_IPHONE_UNAVAILABLE:
+      "This Mac cannot serve iPhones right now. Its entry under Computers says why.",
+    DEVICE_IPHONE_DISCONNECTED:
+      "The Mac does not see this iPhone right now. Check the cable, or whether the iPhone is on the Mac's network.",
+    DEVICE_IPHONE_UNPAIRED:
+      "This iPhone no longer trusts the Mac. Unlock the iPhone, connect it and tap Trust on it.",
+    DEVICE_IPHONE_DEVELOPER_MODE_OFF:
+      "Developer Mode is off on this iPhone. Turn it on under Settings › Privacy & Security › Developer Mode, then restart the iPhone.",
+    DEVICE_IPHONE_NEEDS_SIGNING:
+      "The Mac has no paid Apple developer team to sign for this iPhone. Choose your team on the Mac's entry under Computers.",
+    DEVICE_IPHONE_PREPARING:
+      "The Mac is preparing this iPhone for development. Wait a moment and keep it unlocked.",
+    DEVICE_IPHONE_OS_TOO_OLD: "This iPhone needs iOS 17 or later.",
+    DEVICE_IPHONE_FAILED:
+      "Xcode's device tool (devicectl) reported an error for this iPhone. Try again; if it keeps failing, look at the iPhone in Xcode › Window › Devices and Simulators on that Mac.",
     DEVICE_BRIDGE_UNPAIRED:
       "The computer this phone was connected to was unpaired, so the phone is no longer a device here.",
     DEVICE_NOT_SUPPORTED:

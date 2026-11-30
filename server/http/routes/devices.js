@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { IPHONE_STATES } from "../../features/device-bridges/bridge-iphones.js";
 
 /**
  * The owner's Android devices (features/devices/device-service.js) and the
@@ -46,6 +47,8 @@ function refuse(res, error) {
     // The bridge whose own limit refused (DEVICE_LIMIT_TOTAL, DEVICE_LIMIT_RUNNING).
     place: detail(error.place),
     action: actions.includes(error.action) ? error.action : undefined,
+    // Why a found iPhone cannot be added yet (DEVICE_BRIDGE_IPHONE_NOT_READY).
+    state: IPHONE_STATES.includes(error.state) ? error.state : undefined,
   };
   res.status([400, 403, 404, 409].includes(error.status) ? error.status : 409).json(body);
 }
