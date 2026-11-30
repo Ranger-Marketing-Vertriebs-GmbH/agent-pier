@@ -58,15 +58,20 @@ A browser runs on a Chromium-based browser app found on this computer, the same
 detection as for agent browsers: the managed Chrome for Testing first, then Brave or
 Chromium, then another Chromium-based app. Your own browser profile is never used or
 touched: every browser has its own profile folder in AgentPier's data directory
-(`browsers/<id>/user-data`, private permissions). On Linux a visible browser needs a
-display; without one, only a **Headless** browser starts.
+(`browsers/<id>/user-data`, private permissions). A visible browser needs an app of
+AgentPier's own (Chrome for Testing, Brave or Chromium): it never opens a window on
+another browser's app such as your Google Chrome, only a **Headless** browser may run
+on that. On Linux a visible browser also needs a display; without one, its tools
+answer `BROWSER_NO_DISPLAY` with a sentence that asks the owner to turn on
+**Headless** for it.
 
-Without a usable app, the Browsers page says so and offers **Install browser**, which
-downloads Chrome for Testing into AgentPier's data directory with the same installer
-as the agent browser settings ([Agents](agents.md), [Linux](linux.md) for the system
-libraries). The managed Chrome for Testing cannot be removed while a browser for a
-coding session runs. Until a browser app is there, every browser tool answers
-`BROWSER_NO_APP` with a sentence that asks the owner to install one.
+Without a usable app, or with only another browser's app, the Browsers page says so
+and offers **Install browser**, which downloads Chrome for Testing into AgentPier's
+data directory with the same installer as the agent browser settings
+([Agents](agents.md), [Linux](linux.md) for the system libraries). The managed Chrome
+for Testing cannot be removed while a browser for a coding session runs. Until a
+browser app is there, every browser tool answers `BROWSER_NO_APP` with a sentence that
+asks the owner to install one.
 
 ## Who may use a browser
 

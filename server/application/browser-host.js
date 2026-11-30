@@ -7,7 +7,7 @@ import { hostReady } from "../features/assistants/runtimes/runtime-for.js";
 // Diagnostic sentences; the browser shows its own text for each code.
 const messages = {
   BROWSER_NO_APP:
-    "No browser app is installed; the owner can install one under Browsers.",
+    "No browser app of its own is installed; the owner can install one under Browsers.",
   BROWSER_START_FAILED: "No installed browser app starts on this computer.",
 };
 
@@ -23,9 +23,12 @@ export function createBrowserHost({
   env = process.env,
   check = new BrowserLaunchCheck({ enabled: platform === "linux" }),
   install = installChromium,
+  detection = agentBrowserDetection(path.join(dataDir, "clis"), check, {
+    platform,
+    env,
+  }),
 }) {
   const root = path.join(dataDir, "clis");
-  const detection = agentBrowserDetection(root, check, { platform, env });
   let installation = null;
   return {
     detection,
@@ -38,14 +41,20 @@ export function createBrowserHost({
       const { name, executablePath, visible, managed = false } = found;
       return { name, executablePath, visible, managed };
     },
-    /** Why no browser can start, as known now: `{ code, message }` or null. */
+    /**
+     * Why browsers cannot start, as known now: `{ code, message }` or null. Only
+     * another browser's app (no app of AgentPier's own for windows, reason "noApp")
+     * is BROWSER_NO_APP too: a visible browser never opens on it, and **Install
+     * browser** brings one.
+     */
     problem() {
       const found = detection.detect();
-      const code = !found.available
-        ? "BROWSER_NO_APP"
-        : found.launch?.usable === false
-          ? "BROWSER_START_FAILED"
-          : null;
+      const code =
+        !found.available || found.visible?.reason === "noApp"
+          ? "BROWSER_NO_APP"
+          : found.launch?.usable === false
+            ? "BROWSER_START_FAILED"
+            : null;
       return code && { code, message: messages[code] };
     },
     /**
