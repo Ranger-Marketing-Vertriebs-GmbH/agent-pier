@@ -34,6 +34,7 @@ export function mergeActivity({
     state: hook.state,
     source: hook.mod ? "mod" : "hook",
     event: hook.event,
+    ...(hook.question ? { question: true } : {}),
     ...(hook.background ? { background: hook.background } : {}),
   };
   if (hook.state !== "idle" && hook.at === endedAt) return terminal;

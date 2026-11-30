@@ -291,6 +291,23 @@ test("a Codex turn that hit the usage limit is remembered too", async (t) => {
   });
 });
 
+test("an AskUserQuestion approval is recorded as a question, other approvals not", async (t) => {
+  const ctx = setup(t);
+  const { prepared, session } = await launch(ctx, "claude-question", "claude");
+  await hook(prepared, {
+    hook_event_name: "PermissionRequest",
+    cwd: ctx.cwd,
+    tool_name: "AskUserQuestion",
+  });
+  assert.equal(ctx.bindings.activity(session).question, true);
+  await hook(prepared, {
+    hook_event_name: "PermissionRequest",
+    cwd: ctx.cwd,
+    tool_name: "Bash",
+  });
+  assert.equal("question" in ctx.bindings.activity(session), false);
+});
+
 test("AgentPier's pending request makes a reporting session wait", async (t) => {
   const ctx = setup(t);
   const { prepared, session } = await launch(ctx, "claude-ask", "claude");

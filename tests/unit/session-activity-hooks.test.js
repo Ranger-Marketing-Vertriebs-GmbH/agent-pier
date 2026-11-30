@@ -34,6 +34,15 @@ test("Claude hook events map to activity, with background tasks as working", () 
   assert.equal(map({ hook_event_name: "StopFailure", error: "x" }).state, "idle");
   assert.equal(map({ hook_event_name: "PermissionRequest" }).state, "waiting");
   assert.equal(map({ hook_event_name: "Elicitation" }).state, "waiting");
+  // An approval of Claude's AskUserQuestion is a question to the owner.
+  assert.deepEqual(map({ hook_event_name: "PermissionRequest", tool_name: "Bash" }), {
+    state: "waiting",
+    event: "PermissionRequest",
+  });
+  assert.deepEqual(
+    map({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion" }),
+    { state: "waiting", event: "PermissionRequest", question: true },
+  );
   assert.equal(
     map({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion" }).state,
     "waiting",
@@ -239,4 +248,25 @@ test("OpenCode reports its visible session's busy state and pending dialogs", ()
   data.question = [];
   data.status = undefined;
   assert.equal(openCodeActivity(api, "s"), "idle");
+});
+
+test("a reported question dialog stays a question in the merged activity", () => {
+  const now = Date.now();
+  const merged = mergeActivity({
+    pane: "idle",
+    hook: { state: "waiting", event: "PermissionRequest", question: true, at: now },
+    now,
+  });
+  assert.deepEqual(merged, {
+    state: "waiting",
+    source: "hook",
+    event: "PermissionRequest",
+    question: true,
+  });
+  const approval = mergeActivity({
+    pane: "idle",
+    hook: { state: "waiting", event: "PermissionRequest", at: now },
+    now,
+  });
+  assert.equal("question" in approval, false);
 });
