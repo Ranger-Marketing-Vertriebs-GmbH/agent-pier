@@ -1,6 +1,6 @@
 import path from "node:path";
 import { area, hostPath, privateCopy, whole } from "../device-app-actions.js";
-import { bounded, invalid, logPriority, logTag, url } from "../device-input.js";
+import { bounded, invalid, logPriority, url } from "../device-input.js";
 import { refusal } from "../device-registry.js";
 import { copyOut, copyTreeIn, destination } from "../host-area.js";
 import { appPackage } from "./app-package.js";
@@ -282,7 +282,16 @@ export const iosAppActions = {
     const name = input.package === undefined ? null : bundleId(input.package);
     if (input.crashes === true) return crashes(call, id, name);
     if (isIphone(call, id)) {
-      if (input.tag !== undefined) logTag(input.tag);
+      // Found as text in the console lines here, so any short text without
+      // control characters, not logcat's word grammar.
+      if (
+        input.tag !== undefined &&
+        (typeof input.tag !== "string" ||
+          !input.tag ||
+          input.tag.length > 64 ||
+          /\p{Cc}/u.test(input.tag))
+      )
+        throw invalid("tag");
       if (input.priority !== undefined) logPriority(input.priority);
       return iphoneLogs(call, id, { name, lines, tag: input.tag });
     }

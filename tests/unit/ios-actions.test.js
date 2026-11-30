@@ -938,13 +938,24 @@ test("logs on an iPhone read the consoles of the apps AgentPier launched, filter
     "logs",
     { bundleId: "com.example.shop", maxBytes: 16 * 2 ** 20 },
   ]);
+  // A text with spaces and punctuation is found as it is.
+  assert.deepEqual((await f.run("logs", { tag: "[net] GET /b" })).lines, [
+    "com.example.shop: [net] GET /b",
+  ]);
   // The priority is checked, and the console has none to filter by.
   assert.equal((await f.run("logs", { priority: "E", lines: 1 })).lines.length, 1);
   assert.deepEqual(f.iphones.ops("iosStream").at(-1), [
     "logs",
     { maxBytes: 16 * 2 ** 20 },
   ]);
-  for (const input of [{ priority: "X" }, { tag: "a\nb" }, { package: "../x" }])
+  for (const input of [
+    { priority: "X" },
+    { tag: "a\nb" },
+    { tag: "" },
+    { tag: "x".repeat(65) },
+    { tag: 1 },
+    { package: "../x" },
+  ])
     await assert.rejects(f.run("logs", input), { code: "DEVICE_INPUT_INVALID" });
   // Nothing launched by AgentPier: the answer says why.
   f.iphones.answers.logs = () => stream("");
