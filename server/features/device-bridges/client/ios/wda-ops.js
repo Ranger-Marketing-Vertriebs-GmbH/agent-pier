@@ -12,12 +12,13 @@ import { latestFrameSender, parseMjpeg } from "../../protocol/mjpeg.js";
  *   ios.ui.screen { udid }                   -> { width, height, scale }
  *   ios.ui.tap { udid, x, y, long? }         -> {}
  *   ios.ui.swipe { udid, from: { x, y }, to: { x, y }, ms }  -> {}
- *   ios.ui.type { udid, text }               -> {}   (as typed, any Unicode)
+ *   ios.ui.type { udid, text }               -> {}   (as typed, any Unicode, 5,000 at most)
  *   ios.ui.key { udid, key: "homescreen" | "lock" }          -> {}
  *
  * Channel `ios` operations (stream 0 from the bridge):
  *
- *   source { udid, maxBytes? }   WDA's element tree as JSON, then `exit { code: 0 }`
+ *   source { udid, maxBytes? }   WDA's answer `{ value: <tree>, … }` as it sent it,
+ *                                then `exit { code: 0 }`
  *   video { udid }               `[u32 BE length][jpeg]` per frame (protocol/mjpeg.js)
  *                                until AgentPier closes the channel; the runner or
  *                                simulator going away closes it with the code
@@ -52,6 +53,9 @@ export function wdaOps({ runners, setup }) {
 
     async video(channel, { udid }) {
       const response = await use(udid, (runner) => runner.video());
+      // A runner that streams counts as in use (wda-runner.js ends idle ones).
+      const done = runners.streaming(udid);
+      response.once("close", done);
       const out = channel.stream(0);
       out.on("error", () => {});
       const sender = latestFrameSender(out);

@@ -16,7 +16,7 @@
 //   POST /session/:id/actions          recorded
 //   POST /session/:id/wda/keys         recorded
 //   POST /session/:id/appium/settings  recorded; mjpegServerFramerate sets the rate
-//   POST /wda/homescreen, /wda/lock, /wda/unlock
+//   POST /wda/homescreen, /wda/lock, /wda/unlock; GET /wda/locked
 // A request for another session answers 404 "invalid session id" as WDA does.
 //
 // The MJPEG server sends WDA's multipart format (`--BoundaryString` parts with
@@ -70,6 +70,7 @@ const log = (entry) => {
 
 let sessionId = null;
 let framerate = 10;
+let locked = false;
 const DEFAULT_SOURCE = {
   type: "Application",
   label: "Home",
@@ -147,11 +148,17 @@ const server = http.createServer(async (request, response) => {
       if (Number.isInteger(rate) && rate > 0) framerate = rate;
       return answer(response, 200, value?.settings ?? {});
     }
+    case "GET /wda/locked":
+      return answer(response, 200, locked);
+    case "POST /wda/lock":
+      locked = true;
+      return answer(response, 200, null);
+    case "POST /wda/unlock":
+      locked = false;
+      return answer(response, 200, null);
     case "POST /session/:id/actions":
     case "POST /session/:id/wda/keys":
     case "POST /wda/homescreen":
-    case "POST /wda/lock":
-    case "POST /wda/unlock":
       return answer(response, 200, null);
     default:
       return answer(response, 404, { error: "unknown command", message: route });
