@@ -32,7 +32,9 @@ export function nativeDestination(home, tool) {
 const bootstrapRedirects = {
   codex: "https://releases.openai.com/codex/install.sh",
   claude: "https://downloads.claude.ai/claude-code-releases/bootstrap.sh",
-  opencode: "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install",
+  // OpenCode's v1 installer installs only OpenCode 1 and refuses 2.x; its `dev`
+  // branch is OpenCode 2's, which AgentPier does not support, so only v1 is allowed.
+  opencode: "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install",
 };
 export async function downloadNativeScript(tool, fetchImpl, signal) {
   const allowed = new Set([nativeInstallers[tool].url, bootstrapRedirects[tool]]);

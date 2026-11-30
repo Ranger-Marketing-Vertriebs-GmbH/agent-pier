@@ -139,6 +139,42 @@ test("native script download follows only the documented vendor bootstrap redire
   );
 });
 
+test("OpenCode's install address may redirect to its v1 installer only", async () => {
+  const { downloadNativeScript } =
+    await import("../../server/features/tools/native-installer.js");
+  const redirectTo = (location) => {
+    const urls = [];
+    const fetchImpl = async (url) => {
+      urls.push(String(url));
+      return urls.length === 1
+        ? new Response(null, { status: 307, headers: { location } })
+        : new Response("#!/usr/bin/env bash\nexit 0\n");
+    };
+    return { urls, fetchImpl };
+  };
+  const v1 = redirectTo(
+    "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install",
+  );
+  const script = await downloadNativeScript(
+    "opencode",
+    v1.fetchImpl,
+    new AbortController().signal,
+  );
+  assert.ok(script.toString().startsWith("#!"));
+  assert.deepEqual(v1.urls, [
+    "https://opencode.ai/install",
+    "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install",
+  ]);
+  // The dev branch's installer is OpenCode 2's, which AgentPier does not support.
+  const dev = redirectTo(
+    "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install",
+  );
+  await assert.rejects(
+    downloadNativeScript("opencode", dev.fetchImpl, new AbortController().signal),
+    { message: serverMessages.tools.nativeRedirectNotOfficial },
+  );
+});
+
 for (const [name, response] of [
   ["oversized script", () => new Response("#!" + "x".repeat(2 * 1024 * 1024))],
   ["HTML error page", () => new Response("<html>error</html>")],
