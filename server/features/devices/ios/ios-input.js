@@ -3,17 +3,18 @@ import { invalid, KEYS, logPriority, logTag, MAX_KEY_COUNT } from "../device-inp
 import { refusal } from "../device-registry.js";
 
 /*
- * What a tool call may hand to an iOS Simulator, checked on the server before
- * anything reaches the bridge (which checks it again: client/ios/ios-guards.js).
- * Nothing here runs anything: the bridge takes typed values only.
+ * What a tool call may hand to an iOS Simulator or an iPhone, checked on the server
+ * before anything reaches the bridge (which checks it again:
+ * client/ios/ios-guards.js). Nothing here runs anything: the bridge takes typed
+ * values only.
  */
 const control = /[\u0000-\u001f\u007f]/;
 const WDA_BUNDLE = iosManifest.wda.bundleId.toLowerCase();
 
 /**
- * How `device_key` presses a key on iOS: a WebDriverAgent button, a character typed
- * into the focused field, or null where the simulator has no such key (XCTest gives
- * no back, app switcher, menu, volume or D-pad).
+ * How `device_key` presses a key on an iOS Simulator: a WebDriverAgent button, a
+ * character typed into the focused field, or null where the simulator has no such
+ * key (XCTest gives no back, app switcher, menu, volume or D-pad).
  */
 export const IOS_KEYS = Object.freeze(
   Object.fromEntries(
@@ -29,16 +30,57 @@ export const IOS_KEYS = Object.freeze(
     ]),
   ),
 );
+/**
+ * The same on a real iPhone: it has volume buttons (`/wda/pressButton`), and its
+ * side button (power) is never pressed: a passcode iPhone that AgentPier locked
+ * could not be unlocked again, the passcode being the owner's alone.
+ */
+export const IPHONE_KEYS = Object.freeze(
+  Object.fromEntries(
+    Object.keys(KEYS).map((name) => [
+      name,
+      {
+        home: { wda: "homescreen" },
+        volume_up: { wda: "volumeUp" },
+        volume_down: { wda: "volumeDown" },
+        enter: { text: "\n" },
+        tab: { text: "\t" },
+        delete: { text: "\b" },
+      }[name] ?? null,
+    ]),
+  ),
+);
+/** The keys of a device of `kind`: "phone" (an iPhone) or a simulator's. */
+export const iosKeys = (kind) => (kind === "phone" ? IPHONE_KEYS : IOS_KEYS);
 
-/** The way key `name` is pressed `count` times. Throws DEVICE_KEY_NOT_SUPPORTED. */
-export function iosKey(name, count = 1) {
-  if (!Object.hasOwn(IOS_KEYS, name)) throw invalid("key");
+/**
+ * The refusals of a bridge that say its UI driver is not ready yet, on a simulator
+ * or an iPhone (wda-runner.js, iphone-runner.js).
+ */
+export const DRIVER_NOT_READY = Object.freeze(
+  new Set(["DEVICE_SIMULATOR_DRIVER_NOT_READY", "DEVICE_IPHONE_DRIVER_NOT_READY"]),
+);
+
+/**
+ * The way key `name` is pressed `count` times on a device of `kind` ("phone": an
+ * iPhone). Throws DEVICE_KEY_NOT_SUPPORTED: on an iPhone with `deviceKind:
+ * "iphone"`, and for power `reason: "iphone-lock"`.
+ */
+export function iosKey(name, count = 1, kind = "simulator") {
+  const keys = iosKeys(kind);
+  if (!Object.hasOwn(keys, name)) throw invalid("key");
   if (!Number.isInteger(count) || count < 1 || count > MAX_KEY_COUNT)
     throw invalid("count");
-  const key = IOS_KEYS[name];
-  if (!key)
+  const key = keys[name];
+  if (key) return key;
+  if (kind !== "phone")
     throw refusal("DEVICE_KEY_NOT_SUPPORTED", 409, { key: name, platform: "ios" });
-  return key;
+  throw refusal("DEVICE_KEY_NOT_SUPPORTED", 409, {
+    key: name,
+    platform: "ios",
+    deviceKind: "iphone",
+    ...(name === "power" && { reason: "iphone-lock" }),
+  });
 }
 
 /** An app's bundle id (`com.example.app`); never WebDriverAgent's own. */

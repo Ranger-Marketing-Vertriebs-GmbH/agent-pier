@@ -7,6 +7,7 @@ import { PassThrough, Readable } from "node:stream";
 import { manualTimers } from "../helpers/manual-timers.js";
 import { memoryDeviceSource } from "../helpers/memory-device-source.js";
 import { memoryIosSource } from "../helpers/memory-ios-source.js";
+import { memoryIphoneSource } from "../helpers/memory-iphone-source.js";
 import {
   DeviceLiveView,
   FRAME_MS,
@@ -15,6 +16,7 @@ import { DeviceService } from "../../server/features/devices/device-service.js";
 import { deviceError } from "../../server/features/devices/device-source.js";
 import {
   IOS_OWNER_KEYS,
+  IPHONE_OWNER_KEYS,
   OWNER_KEYS,
 } from "../../server/features/devices/device-owner-input.js";
 import {
@@ -518,5 +520,145 @@ test("the owner's long text is typed in parts, and a part that fails midway is u
   };
   await assert.rejects(view.input({ type: "text", text: "Hi" }), {
     code: "DEVICE_SIMULATOR_DRIVER_NOT_READY",
+  });
+});
+
+// An iPhone plugged into the Mac (iphone-source.js in memory): video only, no
+// screenshots to fall back on. `lock.locked` makes the bridge answer DEVICE_LOCKED
+// before the video opens.
+async function iphoneSetup(t) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iphone-live-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const clock = manualTimers();
+  const sdk = { available: () => null, manifest: { image: { id: image } } };
+  const videos = [];
+  const phone = { refusal: null };
+  const iphones = memoryIphoneSource({
+    answers: {
+      "ui.screen": () => {
+        if (phone.refusal) throw phone.refusal;
+        return { width: 1320, height: 2868, scale: 3 };
+      },
+      video: () => {
+        const readable = new PassThrough();
+        videos.push(readable);
+        return readable;
+      },
+      screenshot: () => Readable.from([jpeg(5000, 1320, 2868)]),
+    },
+  });
+  const service = new DeviceService({
+    dataDir,
+    sdk,
+    sources: { emulator: memoryDeviceSource({ image, sdk }), iphone: iphones },
+    now: clock.now,
+    timers: clock.timers,
+  });
+  const record = service.store.addIphone({
+    name: "Owner Phone",
+    bridgeId: "b-000000000001",
+    udid: "00008150-001234560A38801C",
+  });
+  iphones.present(record.id, { online: true, state: "running" });
+  const live = new DeviceLiveView({
+    devices: service,
+    now: clock.now,
+    timers: clock.timers,
+  });
+  t.after(() => live.close());
+  const send = (...list) => {
+    for (const mark of list) videos.at(-1).write(wire(jpeg(mark)));
+  };
+  return { service, iphones, record, live, clock, videos, send, phone };
+}
+
+test("an iPhone view gets JPEG frames and, while locked, a state with DEVICE_LOCKED and no screenshot requests", async (t) => {
+  const { live, record, clock, iphones, phone, send } = await iphoneSetup(t);
+  phone.refusal = deviceError("DEVICE_LOCKED");
+  const a = viewer();
+  live.subscribe(record.id, a, { holder: "h1" });
+  await clock.advance(0);
+  assert.equal(a.last().platform, "ios");
+  assert.equal(a.last().driver, "locked");
+  // No picture floor: nothing but the video is ever asked for.
+  await clock.advance(10 * FRAME_MS);
+  assert.equal(screenshots(iphones), 0);
+  assert.deepEqual(a.frames, []);
+  // Asked again 5 s after the refusal: the owner unlocked it, the video comes.
+  phone.refusal = null;
+  await clock.advance(5000 - 10 * FRAME_MS);
+  send(1, 2);
+  await clock.advance(0);
+  assert.equal(a.last().driver, "video");
+  assert.deepEqual(a.frames.at(-1).header, {
+    seq: a.frames.at(-1).header.seq,
+    width: 1320,
+    height: 2868,
+    mimeType: "image/jpeg",
+  });
+  assert.equal(screenshots(iphones), 0);
+});
+
+test("an iPhone's view names why its driver does not stream: starting, trust, needs USB, in use", async (t) => {
+  const { live, record, clock, iphones, phone } = await iphoneSetup(t);
+  const a = viewer();
+  const cases = [
+    [deviceError("DEVICE_IPHONE_DRIVER_NOT_READY", { detail: "starting" }), "starting"],
+    [deviceError("DEVICE_IPHONE_DRIVER_NOT_READY", { detail: "trust" }), "trust"],
+    [
+      deviceError("DEVICE_IPHONE_DRIVER_NOT_READY", { detail: "automation" }),
+      "automation",
+    ],
+    [deviceError("DEVICE_IPHONE_SCREEN_NEEDS_USB"), "needs-usb"],
+    [deviceError("DEVICE_IPHONE_DRIVER_IN_USE"), "in-use"],
+    [deviceError("DEVICE_IPHONE_DRIVER_FAILED"), "failed"],
+  ];
+  phone.refusal = cases[0][0];
+  live.subscribe(record.id, a, { holder: "h1" });
+  await clock.advance(0);
+  assert.equal(a.last().driver, "starting");
+  // A runner that is starting is asked again soon.
+  const opens = () => iphones.ops("ios").filter(([op]) => op === "ui.screen").length;
+  const before = opens();
+  await clock.advance(2000);
+  assert.equal(opens(), before + 1);
+  for (const [error, driver] of cases.slice(1)) {
+    phone.refusal = error;
+    await clock.advance(MAX_RETRY_MS);
+    assert.equal(a.last().driver, driver, error.code);
+  }
+  assert.equal(screenshots(iphones), 0);
+});
+
+test("the snapshot lists home, volume_up and volume_down for an iPhone, and never power", async (t) => {
+  const { live, record, clock, send, iphones } = await iphoneSetup(t);
+  const a = viewer();
+  const view = live.subscribe(record.id, a, { holder: "h1" });
+  await clock.advance(0);
+  send(1);
+  await clock.advance(0);
+  assert.deepEqual(a.last().keys, IPHONE_OWNER_KEYS);
+  for (const key of ["home", "volume_up", "volume_down", "enter"])
+    assert.ok(a.last().keys.includes(key), key);
+  assert.equal(a.last().keys.includes("power"), false);
+  view.take();
+  const before = iphones.ops("ios").length;
+  await view.input({ type: "key", key: "volume_up" });
+  await view.input({ type: "key", key: "home" });
+  await view.input({ type: "tap", x: 300, y: 600 });
+  await assert.rejects(view.input({ type: "key", key: "power" }), {
+    code: "DEVICE_KEY_NOT_SUPPORTED",
+  });
+  assert.deepEqual(iphones.ops("ios").slice(before), [
+    ["ui.key", { key: "volumeUp" }],
+    ["ui.key", { key: "homescreen" }],
+    ["ui.tap", { x: 300, y: 600, long: false }],
+  ]);
+  // A locked iPhone's answer reaches the owner as it is: nothing refuses it first.
+  iphones.answers["ui.tap"] = () => {
+    throw deviceError("DEVICE_LOCKED");
+  };
+  await assert.rejects(view.input({ type: "tap", x: 3, y: 3 }), {
+    code: "DEVICE_LOCKED",
   });
 });

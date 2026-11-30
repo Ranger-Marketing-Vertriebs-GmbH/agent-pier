@@ -8,7 +8,7 @@ import {
   tapCommand,
 } from "./device-input.js";
 import { MAX_OWNER_TEXT, typingRoute } from "./device-typing.js";
-import { IOS_KEYS, iosKey } from "./ios/ios-input.js";
+import { IOS_KEYS, IPHONE_KEYS, iosKey } from "./ios/ios-input.js";
 
 /*
  * What the owner sends to a device they took over (device-takeover.js), checked
@@ -27,15 +27,21 @@ import { IOS_KEYS, iosKey } from "./ios/ios-input.js";
  * A command with any other field, or of any other type, is refused
  * (DEVICE_INPUT_INVALID).
  *
- * On an iOS Simulator (`iosOwnerInput`) the same commands become WebDriverAgent's
- * typed operations of the bridge (`ios.ui.tap`, `ios.ui.swipe`, `ios.ui.type`,
- * `ios.ui.key`), in the same pixels; there is no live finger (`touch` is refused)
- * and only the keys of IOS_OWNER_KEYS exist.
+ * On an iOS Simulator or an iPhone (`iosOwnerInput`) the same commands become
+ * WebDriverAgent's typed operations of the bridge (`ios.ui.tap`, `ios.ui.swipe`,
+ * `ios.ui.type`, `ios.ui.key`), in the same pixels; there is no live finger
+ * (`touch` is refused) and only the keys of IOS_OWNER_KEYS (an iPhone's:
+ * IPHONE_OWNER_KEYS) exist. A locked iPhone is not refused here: the bridge's
+ * answer (DEVICE_LOCKED) reaches the owner, as a locked Android phone's does.
  */
 export const OWNER_KEYS = KEY_NAMES;
 /** The keys the owner may press on an iOS Simulator (ios/ios-input.js IOS_KEYS). */
 export const IOS_OWNER_KEYS = Object.freeze(
   KEY_NAMES.filter((name) => IOS_KEYS[name] !== null),
+);
+/** The keys the owner may press on an iPhone (ios/ios-input.js IPHONE_KEYS). */
+export const IPHONE_OWNER_KEYS = Object.freeze(
+  KEY_NAMES.filter((name) => IPHONE_KEYS[name] !== null),
 );
 export const OWNER_INPUT_TYPES = Object.freeze(["tap", "swipe", "text", "key"]);
 export const TOUCH_ACTIONS = Object.freeze(["down", "move", "up"]);
@@ -116,13 +122,13 @@ function checked(command, types) {
 }
 
 /**
- * The owner's `command` on an iOS Simulator whose screen is `screen` (or null),
- * checked: `{ ios: { op, args } }` for a tap, a swipe and a key (a key
+ * The owner's `command` on an iOS Simulator (an iPhone with `kind` "phone") whose
+ * screen is `screen` (or null), checked: `{ ios: { op, args } }` for a tap, a swipe and a key (a key
  * also as `key`), `{ text }` for a text. A touch is refused: the simulator's view
  * is pictures, never a live gesture. Throws DEVICE_INPUT_INVALID (400),
  * DEVICE_TEXT_UNSUPPORTED (400) and DEVICE_KEY_NOT_SUPPORTED (409).
  */
-export function iosOwnerInput(command, screen = null) {
+export function iosOwnerInput(command, screen = null, kind = "simulator") {
   const type = checked(command, OWNER_INPUT_TYPES);
   if (type === "tap") {
     if (![undefined, true, false].includes(command.longPress)) throw invalid("longPress");
@@ -143,7 +149,7 @@ export function iosOwnerInput(command, screen = null) {
     typingRoute(command.text, MAX_OWNER_TEXT);
     return { text: command.text };
   }
-  const key = iosKey(command.key);
+  const key = iosKey(command.key, 1, kind);
   return {
     ios: key.wda
       ? { op: "ui.key", args: { key: key.wda } }

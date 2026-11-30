@@ -1,5 +1,9 @@
 import { readFrames } from "../../device-bridges/protocol/mjpeg.js";
-import { IOS_OWNER_KEYS, iosOwnerInput } from "../device-owner-input.js";
+import {
+  IOS_OWNER_KEYS,
+  IPHONE_OWNER_KEYS,
+  iosOwnerInput,
+} from "../device-owner-input.js";
 import { refusal } from "../device-registry.js";
 import { typedText, typingRoute } from "../device-typing.js";
 import { IOS_TYPING, iosTypingMax, untyped } from "./ios-actions.js";
@@ -41,6 +45,20 @@ import { collect } from "./ios-stream.js";
  *   `videoRetryMs` again once frames came. `driver` is null before the first
  *   answer and once the simulator no longer runs.
  *
+ * An iPhone plugged into the Mac (`iphoneScreen`) is shown the same video, through
+ * the bridge's usbmux forward to WebDriverAgent on the phone, but never
+ * screenshots: devicectl has none, and WebDriverAgent's own would need the very
+ * runner the video waits for. While no frame comes the views are told why instead
+ * (`driver`): "starting" while the Mac builds or starts the runner
+ * (DEVICE_IPHONE_DRIVER_NOT_READY), tried again after `driverRetryMs`; "locked"
+ * while the phone asks for its passcode (DEVICE_LOCKED), tried again after
+ * `lockedRetryMs` (IPHONE_LOCKED_RETRY_MS) so the video comes soon after the owner
+ * unlocks it; "trust" or "automation" while the phone waits for the owner to
+ * trust the developer or allow UI automation; "needs-usb" for a phone on the
+ * network only (DEVICE_IPHONE_SCREEN_NEEDS_USB); "in-use" while the owner's own
+ * WebDriverAgent or UI tests drive it; "failed" after any other end. Those back
+ * off as a simulator's failures do.
+ *
  * The owner's input becomes the bridge's typed UI operations on the device's queue
  * (device-owner-input.js iosOwnerInput, device-takeover.js), never a live finger.
  */
@@ -48,6 +66,8 @@ import { collect } from "./ios-stream.js";
 export const IOS_STALL_MS = 3000;
 /** The longest wait before a video that keeps failing is tried again. */
 export const MAX_RETRY_MS = 2 * 60 * 1000;
+/** How soon an iPhone's video is tried again while the phone is locked. */
+export const IPHONE_LOCKED_RETRY_MS = 5000;
 /** The least time between two frames to one view: 30 frames a second at most. */
 export const MIN_GAP_MS = Math.ceil(1000 / 30);
 // How soon a view whose socket was not drained is looked at again.
@@ -79,6 +99,26 @@ function preparing(error) {
 const inUse = (error) =>
   error?.code === "DEVICE_SIMULATOR_DRIVER_IN_USE" ||
   error?.reason === "DEVICE_SIMULATOR_DRIVER_IN_USE";
+// Why a video ended as the views' `driver`, and how soon it is tried again: "soon"
+// (driverRetryMs), "locked" (lockedRetryMs) or, without `retry`, backing off.
+function simulatorDriver(error, opened) {
+  if (!opened && preparing(error)) return { driver: "preparing", retry: "soon" };
+  return { driver: inUse(error) ? "in-use" : "failed" };
+}
+function iphoneDriver(error) {
+  const is = (code) => error?.code === code || error?.reason === code;
+  if (is("DEVICE_LOCKED")) return { driver: "locked", retry: "locked" };
+  if (is("DEVICE_IPHONE_SCREEN_NEEDS_USB")) return { driver: "needs-usb" };
+  if (is("DEVICE_IPHONE_DRIVER_IN_USE")) return { driver: "in-use" };
+  if (is("DEVICE_IPHONE_DRIVER_NOT_READY")) {
+    // The owner's step on the phone: no new start until it is likely done.
+    if (["trust", "automation"].includes(error.detail)) return { driver: error.detail };
+    // A start under way, or a runner that went away and starts again.
+    if ([undefined, null, "starting", "refused"].includes(error.detail))
+      return { driver: "starting", retry: "soon" };
+  }
+  return { driver: "failed" };
+}
 const stalled = () => Object.assign(Error("no frame"), { code: "VIDEO_STALLED" });
 // Whether `width` x `height` has another aspect than `size`, beyond rounding.
 const turned = (width, height, size) =>
@@ -96,11 +136,13 @@ function frameOf(header, image) {
  * The video of one simulator for its stream (DeviceStream of device-live-view.js),
  * with the interface of device-video-stream.js's DeviceVideo that the stream and
  * the takeover use: `sync()`, `serves(entry)`, `join(entry)`, `stop()`, `session`
- * (always null: there is no control socket) and `driver`.
+ * (always null: there is no control socket) and `driver`. `iphone`: the video of
+ * an iPhone, whose `driver` names its own reasons.
  */
 export class IosVideo {
-  constructor(stream) {
+  constructor(stream, { iphone = false } = {}) {
     this.stream = stream;
+    this.iphone = iphone;
     this.live = stream.live;
     this.session = null;
     this.driver = null;
@@ -280,12 +322,16 @@ export class IosVideo {
   #lost(attempt, error) {
     if (this.current !== attempt) return;
     const { live, stream } = this;
-    // Only a driver still being fetched before the channel opened is asked soon.
-    const fetching = !attempt.readable && preparing(error);
+    // Only a driver still being fetched or started before the channel opened, and
+    // a locked iPhone, are asked soon.
+    const { driver, retry } = this.iphone
+      ? iphoneDriver(error)
+      : simulatorDriver(error, !!attempt.readable);
     this.#end();
-    this.driver = fetching ? "preparing" : inUse(error) ? "in-use" : "failed";
+    this.driver = driver;
     let wait = live.driverRetryMs;
-    if (!fetching) {
+    if (retry === "locked") wait = live.lockedRetryMs ?? IPHONE_LOCKED_RETRY_MS;
+    else if (!retry) {
       this.backoff = this.backoff
         ? Math.min(2 * this.backoff, MAX_RETRY_MS)
         : live.videoRetryMs;
@@ -316,6 +362,8 @@ export class IosVideo {
 export const iosScreen = Object.freeze({
   platform: "ios",
   keys: IOS_OWNER_KEYS,
+  /** Whether views are shown screenshots while no video runs. */
+  pictures: true,
   /**
    * One screenshot of the simulator of `stream` (simctl's, as JPEG: a tenth of
    * the PNG's bytes): `{ image, width, height, mimeType }`, or null when the Mac
@@ -377,4 +425,17 @@ export const iosScreen = Object.freeze({
     );
     return { typed, via: "keys" };
   },
+});
+
+/**
+ * An iPhone's: the same video and typing, the iPhone's keys, and no screenshots
+ * while no video runs (`pictures: false`): the views are told why (`driver`).
+ */
+export const iphoneScreen = Object.freeze({
+  ...iosScreen,
+  keys: IPHONE_OWNER_KEYS,
+  pictures: false,
+  picture: async () => null,
+  video: (stream) => new IosVideo(stream, { iphone: true }),
+  input: (command, screen) => iosOwnerInput(command, screen, "phone"),
 });

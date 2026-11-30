@@ -861,6 +861,22 @@ export const devicesCopy = {
       textHint:
         "Goes to the field that is focused on the simulator, typed as it is, umlauts and emoji included.",
     },
+    iphone: {
+      driverStarting:
+        "The Mac is building or starting WebDriverAgent, which streams the iPhone's screen and takes your input. Its screen shows as soon as it runs; the first start may take a few minutes.",
+      driverLocked:
+        "The iPhone is locked. Unlock it on the phone: AgentPier cannot enter its passcode. Its screen shows as soon as it is unlocked.",
+      driverTrust:
+        "Trust the developer on the iPhone: Settings › General › VPN & Device Management. The view tries again by itself.",
+      driverAutomation:
+        "Unlock the iPhone, enter the passcode if it asks, and check that Settings › Developer › Enable UI Automation is on. The view tries again by itself.",
+      driverNeedsUsb:
+        "The iPhone's screen can be shown only while it is connected to the Mac by cable. Plug it in; apps, files and logs work over the network too.",
+      driverInUse:
+        "Another WebDriverAgent runs on this iPhone, for example your Appium or Xcode tests, so its screen cannot be shown. Stop it; the view tries again by itself.",
+      driverFailed:
+        "WebDriverAgent could not stream the iPhone's screen. The view tries again by itself; the Mac's entry under Computers says if something is wrong.",
+    },
     backToList: "Back to the device list",
     noPicture: "Waiting for the first picture of the screen …",
     start: "Start device",

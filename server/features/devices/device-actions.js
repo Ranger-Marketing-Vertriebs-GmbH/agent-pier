@@ -295,7 +295,10 @@ export class DeviceActions {
     } catch {
       return { handler: shared, kind: null };
     }
-    return { handler: handlerFor(action, device.platform, this.ios), kind: device.kind };
+    // An iPhone (an iOS phone) is told apart from an Android phone in the sentences.
+    const kind =
+      device.platform === "ios" && device.kind === "phone" ? "iphone" : device.kind;
+    return { handler: handlerFor(action, device.platform, this.ios), kind };
   }
 
   async run(action, input, context) {
@@ -366,10 +369,15 @@ export class DeviceActions {
     try {
       return await Promise.race([work, late]);
     } catch (error) {
-      // A refusal on a simulator says "simulator" and "Mac" to its caller
-      // (device-tool-messages.js), not a phone's words.
-      if (kind === "simulator" && error && typeof error === "object" && !error.deviceKind)
-        error.deviceKind = "simulator";
+      // A refusal on a simulator says "simulator" and "Mac" to its caller, one on an
+      // iPhone "iPhone" (device-tool-messages.js), not an Android phone's words.
+      if (
+        (kind === "simulator" || kind === "iphone") &&
+        error &&
+        typeof error === "object" &&
+        !error.deviceKind
+      )
+        error.deviceKind = kind;
       throw error;
     } finally {
       clearTimeout(timer);

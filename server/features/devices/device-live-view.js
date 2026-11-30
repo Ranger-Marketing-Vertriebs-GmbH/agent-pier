@@ -2,7 +2,11 @@ import { androidScreen } from "./android-live-screen.js";
 import { refusal } from "./device-registry.js";
 import { DeviceScrcpy } from "./device-scrcpy.js";
 import { DeviceTyping } from "./device-typing.js";
-import { iosScreen } from "./ios/ios-live-screen.js";
+import {
+  IPHONE_LOCKED_RETRY_MS,
+  iosScreen,
+  iphoneScreen,
+} from "./ios/ios-live-screen.js";
 import {
   DeviceTakeover,
   graceMs,
@@ -60,8 +64,11 @@ import {
  *     keys,         the names of the keys the owner may press there
  *     driver,       iOS: what shows the screen, "video" (WebDriverAgent's frames),
  *                   "preparing" (it is not ready on the Mac yet: screenshots
- *                   meanwhile), "failed" (it could not stream: screenshots) or
- *                   null (not known yet); null on Android
+ *                   meanwhile), "in-use", "failed" (it could not stream:
+ *                   screenshots) or null (not known yet); an iPhone also
+ *                   "starting", "locked", "trust", "automation" and "needs-usb",
+ *                   and never screenshots (ios/ios-live-screen.js); null on
+ *                   Android
  *     status,       "live" | "starting" | "stopping" | "stopped" | "failed" |
  *                   "busy" (a reset or delete) | "gone" (deleted; the view ends)
  *     failure,      the device's `{ code, at, reason? }` while it failed
@@ -93,8 +100,9 @@ export const FRAME_MS = 350;
  */
 export const maxViewers = 8;
 
-/** How the live view reads the screen of a device of `platform`. */
-export const screenFor = (platform) => (platform === "ios" ? iosScreen : androidScreen);
+/** How the live view reads the screen of a device of `platform` (`phone`: a phone). */
+export const screenFor = (platform, phone = false) =>
+  platform === "ios" ? (phone ? iphoneScreen : iosScreen) : androidScreen;
 
 export class DeviceLiveView {
   /**
@@ -115,7 +123,8 @@ export class DeviceLiveView {
    *   go without a key frame it can take before it is shown pictures
    *   (device-video-stream.js); `sizeMs`: the least time between two states that
    *   tell the views a new size of the video; `driverRetryMs`: how soon an iOS
-   *   video is tried again while WebDriverAgent is not ready on the Mac.
+   *   video is tried again while WebDriverAgent is not ready on the Mac;
+   *   `lockedRetryMs`: how soon an iPhone's while the phone is locked.
    */
   constructor({
     devices,
@@ -137,11 +146,12 @@ export class DeviceLiveView {
     videoStallMs = 10000,
     sizeMs = 250,
     driverRetryMs = 2000,
+    lockedRetryMs = IPHONE_LOCKED_RETRY_MS,
     ...lease
   }) {
     Object.assign(this, { devices, onHandBack, now, timers });
     Object.assign(this, { scrcpy, typing, videoRetryMs, keyFrameMs });
-    Object.assign(this, { keyMaxMs, videoStallMs, sizeMs, driverRetryMs });
+    Object.assign(this, { keyMaxMs, videoStallMs, sizeMs, driverRetryMs, lockedRetryMs });
     Object.assign(this, { frameMs, idleFrameMs, idleAfter, retryMs, patienceMs });
     Object.assign(this, { captureTimeoutMs, frameBytes });
     Object.assign(this, { leaseMs, warnMs, graceMs, renewMs, maxInputs }, lease);
@@ -328,7 +338,7 @@ class DeviceStream {
     this.lastSized = -Infinity;
     this.sizeTimer = null;
     // How this device's screen is read (android-live-screen.js, ios-live-screen.js).
-    this.strategy = screenFor(live.devices.platformOf(id));
+    this.strategy = screenFor(live.devices.platformOf(id), !!live.devices.isPhone?.(id));
     this.takeover = new DeviceTakeover(this);
     this.video = this.strategy.video(this);
   }
@@ -472,10 +482,12 @@ class DeviceStream {
     }, wait);
     this.sizeTimer?.unref?.();
   }
-  // Pictures are read while a visible view is shown pictures.
+  // Pictures are read while a visible view is shown pictures (never of an iPhone:
+  // its screen has no picture without the video's driver).
   active() {
     return (
       !this.stopped &&
+      this.strategy.pictures !== false &&
       [...this.viewers].some((entry) => entry.visible && !this.video.serves(entry)) &&
       this.status() === "live"
     );
