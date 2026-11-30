@@ -3146,6 +3146,7 @@
   "browsers:browsersCopy.errors.BROWSER_NOT_FOUND": "de:27dcb958c937 en:ac4b826f6ea0",
   "browsers:browsersCopy.errors.BROWSER_NO_APP": "de:0ad4731c49e1 en:31fc89b657f2",
   "browsers:browsersCopy.errors.BROWSER_NO_DISPLAY": "de:a98e43099ed5 en:98ae0e22f72c",
+  "browsers:browsersCopy.errors.BROWSER_PENDING": "de:d4cae1fd397e en:88c0a7a73160",
   "browsers:browsersCopy.errors.BROWSER_SESSION_INELIGIBLE": "de:3d2d01a67b7a en:3bb9bdbe7dd1",
   "browsers:browsersCopy.errors.BROWSER_START_FAILED": "de:fdb84de07de9 en:a247044a09bf",
   "browsers:browsersCopy.errors.BROWSER_UNAVAILABLE": "de:7d5cf2ac0084 en:54a864e4f5c4",
