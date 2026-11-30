@@ -14,9 +14,16 @@
  *   dropped. `wda.state` is absent, downloading, ready or failed, its problem
  *   WDA_DOWNLOAD_FAILED or WDA_FAILED. A
  *   problem AgentPier does not know is kept as null.
- * A capability the bridge does not report is null, and so is `ios-simulator` from
- * a bridge whose hello does not name macOS (`os: "darwin"`); the hub then keeps no
- * simulators for it either.
+ * - `"ios-device": { xcode: { version, build } | null, devicectl, teams: [{ id,
+ *   name }], team: { id, name } | null, wda: { version, state, problem }, problem }`
+ *   (client/ios/iphones.js), only from a Mac: the iPhone side. `teams` are the paid
+ *   Apple developer teams Xcode lists on that Mac (at most 10), `team` the one the
+ *   UI driver is signed with; a team id is 10 capitals or digits. `wda.state` is
+ *   absent, downloading, building, ready or failed, its problem one of
+ *   IPHONE_WDA_PROBLEMS; `problem` one of IPHONE_PROBLEMS.
+ * A capability the bridge does not report is null, and so are `ios-simulator` and
+ * `ios-device` from a bridge whose hello does not name macOS (`os: "darwin"`); the
+ * hub then keeps no simulators or iPhones for it either.
  */
 export const IOS_PROBLEMS = Object.freeze([
   "XCODE_MISSING",
@@ -30,6 +37,30 @@ export const IOS_PROBLEMS = Object.freeze([
 // the simulators themselves are still served.
 export const WDA_PROBLEMS = Object.freeze(["WDA_DOWNLOAD_FAILED", "WDA_FAILED"]);
 const WDA_STATES = ["absent", "downloading", "ready", "failed"];
+// Why a Mac cannot serve iPhones (client/ios/iphones.js). The first four keep
+// iPhones from working at all; the others are about signing (an Apple developer
+// team Xcode lists as paid), which the UI driver and installs need.
+export const IPHONE_PROBLEMS = Object.freeze([
+  "XCODE_MISSING",
+  "XCODE_LICENSE",
+  "XCODE_FIRST_LAUNCH",
+  "DEVICECTL_FAILED",
+  "XCODE_NO_ACCOUNT",
+  "TEAM_NOT_SET",
+  "TEAM_FREE",
+  "TEAM_UNKNOWN",
+]);
+// Why the UI driver for iPhones cannot be built for the team (client/ios/
+// wda-device-build.js); the iPhones' apps, files and logs still work.
+export const IPHONE_WDA_PROBLEMS = Object.freeze([
+  "WDA_DOWNLOAD_FAILED",
+  "WDA_BUILD_FAILED",
+  "WDA_SIGNING_FAILED",
+  "WDA_KEYCHAIN_LOCKED",
+]);
+const IPHONE_WDA_STATES = ["absent", "downloading", "building", "ready", "failed"];
+export const MAX_IOS_TEAMS = 10;
+const TEAM_ID = /^[A-Z0-9]{10}$/;
 const FAMILIES = ["iPhone", "iPad"];
 export const MAX_IOS_RUNTIMES = 8;
 export const MAX_IOS_DEVICE_TYPES = 40;
@@ -71,13 +102,9 @@ function androidSummary(android) {
 
 function iosSummary(ios) {
   if (Object.keys(ios).length === 0) return null;
-  const xcode = object(ios.xcode);
   const wda = object(ios.wda);
   return {
-    xcode:
-      dotted(xcode.version) && /^\w{1,20}$/.test(xcode.build ?? "")
-        ? { version: xcode.version, build: xcode.build }
-        : null,
+    xcode: xcodeOf(ios.xcode),
     runtimes: list(ios.runtimes, MAX_IOS_RUNTIMES, (entry) =>
       typeof entry.id === "string" && RUNTIME_ID.test(entry.id) && dotted(entry.version)
         ? { id: entry.id, name: short(entry.name, 60) ?? "", version: entry.version }
@@ -101,10 +128,39 @@ function iosSummary(ios) {
   };
 }
 
+const xcodeOf = (value) => {
+  const xcode = object(value);
+  return dotted(xcode.version) && /^\w{1,20}$/.test(xcode.build ?? "")
+    ? { version: xcode.version, build: xcode.build }
+    : null;
+};
+const teamOf = (value) =>
+  typeof value.id === "string" && TEAM_ID.test(value.id)
+    ? { id: value.id, name: short(value.name, 60) ?? "" }
+    : null;
+
+function iphoneSummary(device) {
+  if (Object.keys(device).length === 0) return null;
+  const wda = object(device.wda);
+  return {
+    xcode: xcodeOf(device.xcode),
+    devicectl: dotted(device.devicectl),
+    teams: list(device.teams, MAX_IOS_TEAMS, teamOf),
+    team: teamOf(object(device.team)),
+    wda: {
+      version: short(wda.version, 20),
+      state: IPHONE_WDA_STATES.includes(wda.state) ? wda.state : "absent",
+      problem: IPHONE_WDA_PROBLEMS.includes(wda.problem) ? wda.problem : null,
+    },
+    problem: IPHONE_PROBLEMS.includes(device.problem) ? device.problem : null,
+  };
+}
+
 const CAPABILITIES = {
   android: androidSummary,
-  // Simulators run on a Mac only.
+  // Simulators and iPhones are served by a Mac only.
   "ios-simulator": (ios, { os }) => (os === "darwin" ? iosSummary(ios) : null),
+  "ios-device": (device, { os }) => (os === "darwin" ? iphoneSummary(device) : null),
 };
 
 /** The capabilities AgentPier keeps of what a bridge on system `os` reported. */

@@ -47,6 +47,8 @@ export const MESSAGES = Object.freeze({
   "blob.has": { id: "id", sha256: "sha256" },
   // The iOS Simulators a bridge on a Mac finds (client/ios/simulator-tracker.js).
   simulators: { list: "array" },
+  // The iPhones plugged into a bridge's Mac (client/ios/iphone-tracker.js).
+  iphones: { list: "array" },
   // What AgentPier asks a bridge's simulators (client/ios/ios-channels.js).
   "ios.create": { id: "id", name: "string", deviceType: "string", runtime: "string" },
   "ios.boot": { id: "id", udid: "string" },
@@ -86,6 +88,9 @@ export const MESSAGES = Object.freeze({
   },
   "ios.ui.type": { id: "id", udid: "string", text: "string" },
   "ios.ui.key": { id: "id", udid: "string", key: "string" },
+  // The owner forgot an iPhone: the bridge ends and removes AgentPier's UI driver
+  // app on it, nothing else (devices/iphone-source.js).
+  "ios.forget": { id: "id", udid: "string" },
 });
 
 const integer = (value, min, max) =>

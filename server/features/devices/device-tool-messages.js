@@ -113,6 +113,11 @@ const sentences = (w) => ({
     "The Mac does not list this simulator right now; it may have been deleted there. Ask the owner.",
   DEVICE_BRIDGE_PHONE_NOT_FOUND:
     "The phone's computer does not see this phone right now, or the phone has not allowed USB debugging there yet. Ask the owner.",
+  DEVICE_BRIDGE_IPHONE_ADDED: `This iPhone is already a device. Call ${w.list} for the devices you may use.`,
+  DEVICE_BRIDGE_IPHONE_NOT_FOUND:
+    "The Mac does not see this iPhone right now. Ask the owner to plug it in and unlock it.",
+  DEVICE_BRIDGE_IPHONE_NOT_READY:
+    "This iPhone is not ready to be a device yet (trust, Developer Mode, iOS 17 or the Mac's Apple team is missing). Ask the owner.",
   DEVICE_LIMIT_TOTAL:
     "The owner's limit of devices is reached. Delete a device of your own, or ask the owner.",
   DEVICE_LIMIT_RUNNING:
@@ -176,6 +181,18 @@ const phoneAway = (w) => ({
     "The computer this phone is connected to runs an outdated device bridge, so the phone cannot be used until the owner updates it. Tell the owner.",
   DEVICE_BRIDGE_UNPAIRED:
     "The computer this phone was connected to was unpaired, so the phone is no longer a device. Do not use it again.",
+  DEVICE_BRIDGE_IPHONE_UNAVAILABLE:
+    "The Mac this iPhone is plugged into cannot serve iPhones right now (its Xcode needs the owner). Tell the owner.",
+  DEVICE_IPHONE_NEEDS_SIGNING:
+    "This iPhone cannot be used now: its Mac has no paid Apple developer team chosen to sign with. Tell the owner.",
+  DEVICE_IPHONE_DISCONNECTED: `This iPhone is not reachable: its Mac is online but does not see the iPhone (unplugged, or off the Mac's network). Do not retry at once: call ${w.list} again in a while, or ask the owner to plug it in.`,
+  DEVICE_IPHONE_UNPAIRED:
+    "This iPhone no longer trusts its Mac. Ask the owner to unlock it and tap Trust; nothing works on it until then.",
+  DEVICE_IPHONE_DEVELOPER_MODE_OFF:
+    "Developer Mode is off on this iPhone, so it cannot be used. Tell the owner.",
+  DEVICE_IPHONE_PREPARING: `The Mac is preparing this iPhone for development. Call ${w.list} again in a moment.`,
+  DEVICE_IPHONE_OS_TOO_OLD:
+    "This iPhone runs an iOS older than 17, which AgentPier cannot use. Tell the owner.",
 });
 // DEVICE_UNAVAILABLE of a simulator of a paired Mac, where its words differ from a
 // phone's (the refusal's `deviceKind`, device-actions.js).

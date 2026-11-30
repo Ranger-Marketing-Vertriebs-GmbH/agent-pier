@@ -181,63 +181,89 @@ function added(service, record, source) {
   return service.device(record.id);
 }
 
-/**
- * DeviceService#addPhone: the owner adds the phone `identity` that bridge
- * `bridgeId` found now as a device named `name` (its model by default), and
- * resolves its view; it is offered to nobody until the owner grants it. Throws
- * DEVICE_BRIDGE_PHONE_NOT_FOUND (404) while the bridge does not see it or it has
- * not allowed USB debugging there, DEVICE_BRIDGE_PHONE_UNIDENTIFIED for one
- * without a serial number of its own (or one another phone there shares),
- * DEVICE_BRIDGE_PHONE_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
- */
-export function addPhone(service, { bridgeId, identity, name }) {
-  return service.admission.run(async () => {
-    await service.ready;
-    const source = service.sources.bridge;
-    const phone =
-      typeof identity === "string" ? source?.found?.(bridgeId, identity) : null;
-    if (!phone || phone.state === "unauthorized" || phone.state === "offline")
+// What the owner adds from what bridge `bridgeId` found now, per source: the
+// record it becomes, or a refusal. `found` is the source's `found(bridgeId,
+// identity)`.
+const ADDS = {
+  // A phone the bridge sees with USB debugging allowed, by its own serial number.
+  bridge(service, { bridgeId, identity, name }, found) {
+    if (!found || found.state === "unauthorized" || found.state === "offline")
       throw refusal("DEVICE_BRIDGE_PHONE_NOT_FOUND", 404);
     // A phone without a serial number of its own could not be found again.
-    if (phone.state !== "device" || identity.startsWith("serial:"))
+    if (found.state !== "device" || identity.startsWith("serial:"))
       throw refusal("DEVICE_BRIDGE_PHONE_UNIDENTIFIED");
-    const record = service.store.addPhone({
-      name: name ?? service.store.freeName(phone.model || "Phone"),
+    return service.store.addPhone({
+      name: name ?? service.store.freeName(found.model || "Phone"),
       bridgeId,
       identity,
-      model: phone.model,
+      model: found.model,
     });
-    return added(service, record, source);
-  });
-}
-
-/**
- * DeviceService#addSimulator: the owner adds the simulator `udid` that bridge
- * `bridgeId` lists now (`source.found(bridgeId, udid) -> { name, model, runtime,
- * created } | null`, the "simulator" source's) as a device named `name` (its name
- * on the Mac by default). One the bridge did not create is for use only (`owned:
- * false`): AgentPier never erases or deletes it. One the bridge's own list says it
- * created (for an earlier pairing, or a record forgotten since) is AgentPier's
- * again (`owned: true`): it may be erased and deleted and counts toward the Mac's
- * limit.
- * Resolves its view. Throws DEVICE_BRIDGE_SIMULATOR_NOT_FOUND (404),
- * DEVICE_BRIDGE_SIMULATOR_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
- */
-export function addSimulator(service, { bridgeId, udid, name }) {
-  return service.admission.run(async () => {
-    await service.ready;
-    const source = service.sources.simulator;
-    const found = typeof udid === "string" ? source?.found?.(bridgeId, udid) : null;
+  },
+  // A simulator the Mac lists: the owner's own for use only, unless the bridge's
+  // list says it created it (for an earlier pairing, or a record forgotten since).
+  simulator(service, { bridgeId, identity, name }, found) {
     if (!found) throw refusal("DEVICE_BRIDGE_SIMULATOR_NOT_FOUND", 404);
-    const record = service.store.addSimulator({
+    return service.store.addSimulator({
       name: name ?? service.store.freeName(found.name || "Simulator"),
       creator: { kind: "owner" },
       bridgeId,
-      udid,
+      udid: identity,
       model: found.model,
       runtime: found.runtime,
       owned: found.created === true,
     });
-    return added(service, record, source);
+  },
+  // An iPhone the Mac sees and that is ready: trusted, Developer Mode on, iOS 17
+  // or later, and the Mac can sign for it (`source.ready`).
+  iphone(service, { bridgeId, identity, name }, found, source) {
+    if (!found) throw refusal("DEVICE_BRIDGE_IPHONE_NOT_FOUND", 404);
+    if (found.state !== "ready")
+      throw refusal("DEVICE_BRIDGE_IPHONE_NOT_READY", 409, { state: found.state });
+    const reason = source.ready?.(bridgeId) ?? null;
+    if (reason) throw refusal("DEVICE_BRIDGE_IPHONE_NOT_READY", 409, { reason });
+    return service.store.addIphone({
+      name: name ?? service.store.freeName(found.name || found.model || "iPhone"),
+      bridgeId,
+      udid: identity,
+      model: found.model,
+      os: found.os,
+    });
+  },
+};
+
+/**
+ * DeviceService#addFound: the owner adds what bridge `bridgeId` found now as a
+ * device named `name` (by default its model, or its name there), and resolves its
+ * view; it is offered to nobody until the owner grants it. `source` is
+ *
+ * - "bridge": the Android phone `identity` (its serial number). Throws
+ *   DEVICE_BRIDGE_PHONE_NOT_FOUND (404) while the bridge does not see it or it has
+ *   not allowed USB debugging there, DEVICE_BRIDGE_PHONE_UNIDENTIFIED for one
+ *   without a serial number of its own (or one another phone there shares), and
+ *   DEVICE_BRIDGE_PHONE_ADDED;
+ * - "simulator": the simulator `identity` (its udid) the Mac lists (`found ->
+ *   { name, model, runtime, created } | null`). One the bridge did not create is for
+ *   use only (`owned: false`): AgentPier never erases or deletes it; one its list
+ *   says it created is AgentPier's again. Throws DEVICE_BRIDGE_SIMULATOR_NOT_FOUND
+ *   (404) and DEVICE_BRIDGE_SIMULATOR_ADDED;
+ * - "iphone": the iPhone `identity` (its UDID) plugged into the Mac (`found ->
+ *   { name, model, os, state } | null`), for use only. Throws
+ *   DEVICE_BRIDGE_IPHONE_NOT_FOUND (404), DEVICE_BRIDGE_IPHONE_NOT_READY (409, with
+ *   the found `state`, or the Mac's `reason` when it cannot sign) and
+ *   DEVICE_BRIDGE_IPHONE_ADDED.
+ *
+ * Every one throws DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400) too, and is
+ * audited as `device.added`.
+ */
+export function addFound(service, source, { bridgeId, identity, name }) {
+  return service.admission.run(async () => {
+    await service.ready;
+    const add = Object.hasOwn(ADDS, source) ? ADDS[source] : null;
+    const target = service.sources[source];
+    if (!add || !target) throw TypeError(`Nothing is found of source ${source}.`);
+    const found =
+      typeof identity === "string" ? target.found?.(bridgeId, identity) : null;
+    const record = add(service, { bridgeId, identity, name }, found ?? null, target);
+    return added(service, record, target);
   });
 }

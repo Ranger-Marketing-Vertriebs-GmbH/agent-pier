@@ -37,3 +37,29 @@ export const IOS_REQUEST_BUDGET_MS = Object.freeze({
   "ui.key": RUNNER_MS,
 });
 export const IOS_ANSWER_MARGIN_MS = 15_000;
+
+/*
+ * The same for an iPhone plugged into the Mac (the `ios.*` requests with an
+ * iPhone's udid, client/ios/ios-router.js): devicectl on the phone instead of
+ * simctl, and no lifecycle (an iPhone is never created, booted, erased or
+ * deleted). An install copies the app to the phone over USB or the network; a
+ * screen request may build and start the phone's UI driver first, and answers
+ * DEVICE_IPHONE_DRIVER_NOT_READY "starting" when it is not up within half its
+ * budget. `forget` ends and removes AgentPier's UI driver app on the phone.
+ */
+export const IPHONE_REQUEST_BUDGET_MS = Object.freeze({
+  launch: 90_000,
+  terminate: 60_000,
+  openurl: 60_000,
+  apps: 60_000,
+  install: 600_000,
+  push: 180_000,
+  prepare: 10_000,
+  settings: 10_000,
+  forget: 60_000,
+  "ui.screen": RUNNER_MS,
+  "ui.tap": RUNNER_MS,
+  "ui.swipe": RUNNER_MS,
+  "ui.type": RUNNER_MS,
+  "ui.key": RUNNER_MS,
+});

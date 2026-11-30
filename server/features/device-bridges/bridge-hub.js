@@ -1,7 +1,9 @@
 import { BRIDGE_BUNDLE } from "./bridge-files.js";
 import { capabilitiesUpdate, code, helloSummary, sha } from "./bridge-hello.js";
-import { foundView, phoneList, routeOf } from "./bridge-phones.js";
-import { simulatorList, simulatorView } from "./bridge-simulators.js";
+import { FOUND_KINDS, FoundListeners, accepts, foundLists } from "./bridge-found.js";
+import { iphoneView } from "./bridge-iphones.js";
+import { foundView, routeOf } from "./bridge-phones.js";
+import { simulatorView } from "./bridge-simulators.js";
 import { PASSING, pinnedNode, updateState } from "./bridge-update-state.js";
 import { Mux } from "./protocol/mux.js";
 import {
@@ -49,6 +51,11 @@ import {
  * view's `simulators` lists them with the device each is (`simulatorIdOf(bridgeId,
  * udid)`).
  *
+ * iPhones: a Mac reports the iPhones plugged into it as well (`{ t: "iphones",
+ * list }`, bridge-iphones.js): `iphones(bridgeId)`, `listed(bridgeId, "iphones")`,
+ * `onIphones`, and the view's `iphones` with the device each was added as
+ * (`iphoneIdOf(bridgeId, udid)`). Each kind is kept per link (bridge-found.js).
+ *
  * `changed()` hears every change of the view; `onConnection` listeners hear a link
  * that said hello (`connection`) and its end (`null`); `onPhones` listeners hear
  * every new list of a bridge (`(bridgeId, list)`, `[]` when its link ended).
@@ -69,8 +76,7 @@ export class BridgeHub {
   #links = new Map();
   #known = new Map();
   #listeners = new Set();
-  #phoneListeners = new Set();
-  #simulatorListeners = new Set();
+  #found;
   // Bridge id -> `{ hash, problem }`: the update it was asked for since its last
   // hello, and the code it refused it with.
   #offers = new Map();
@@ -92,6 +98,7 @@ export class BridgeHub {
     nodeUpdateTimeoutMs = 15 * 60_000,
     deviceIdOf = () => null,
     simulatorIdOf = () => null,
+    iphoneIdOf = () => null,
     log = (line) => console.error(line),
   }) {
     Object.assign(this, {
@@ -110,8 +117,10 @@ export class BridgeHub {
       nodeUpdateTimeoutMs,
       deviceIdOf,
       simulatorIdOf,
+      iphoneIdOf,
       log,
     });
+    this.#found = new FoundListeners({ log: (line) => this.log(line) });
   }
 
   /** Takes over the open socket `ws` of `bridge` (a store record) reached at `origin`. */
@@ -126,10 +135,8 @@ export class BridgeHub {
       ping: null,
       helloTimer: null,
       offered: new Set(),
-      phones: [],
-      simulators: [],
-      // Whether the bridge sent its first list of simulators on this link.
-      listed: false,
+      // What the bridge found, per kind (bridge-found.js).
+      found: foundLists(),
     };
     link.mux = new Mux({
       side: "server",
@@ -144,8 +151,8 @@ export class BridgeHub {
     link.mux.onMessage("hello", (message) => this.#hello(link, message));
     // The client's heartbeat (protocol/frames.js) is answered at once.
     link.mux.onMessage("ping", () => ({}));
-    link.mux.onMessage("phones", (message) => this.#phones(link, message.list));
-    link.mux.onMessage("simulators", (message) => this.#simulators(link, message.list));
+    for (const kind of Object.keys(FOUND_KINDS))
+      link.mux.onMessage(kind, (message) => this.#list(link, kind, message.list));
     link.mux.onMessage("capabilities", (message) =>
       this.#capabilities(link, message.capabilities),
     );
@@ -199,31 +206,44 @@ export class BridgeHub {
     return () => this.#listeners.delete(listener);
   }
 
+  // The latest list of `kind` of the online bridge `bridgeId`.
+  #listOf(bridgeId, kind) {
+    return this.connection(bridgeId) ? this.#links.get(bridgeId).found.get(kind) : [];
+  }
+
   /** `listener(bridgeId, phones)`; returns its removal. */
   onPhones(listener) {
-    this.#phoneListeners.add(listener);
-    return () => this.#phoneListeners.delete(listener);
+    return this.#found.on("phones", listener);
   }
 
   /** The phones the online bridge `bridgeId` found, as bridge-phones.js keeps them. */
   found(bridgeId) {
-    return this.connection(bridgeId) ? this.#links.get(bridgeId).phones : [];
+    return this.#listOf(bridgeId, "phones");
   }
 
   /** `listener(bridgeId, simulators)`; returns its removal. */
   onSimulators(listener) {
-    this.#simulatorListeners.add(listener);
-    return () => this.#simulatorListeners.delete(listener);
+    return this.#found.on("simulators", listener);
   }
 
   /** The simulators the online bridge `bridgeId` found (bridge-simulators.js). */
   simulators(bridgeId) {
-    return this.connection(bridgeId) ? this.#links.get(bridgeId).simulators : [];
+    return this.#listOf(bridgeId, "simulators");
   }
 
-  /** Whether the online bridge `bridgeId` listed its simulators on this link yet. */
-  listed(bridgeId) {
-    return !!this.connection(bridgeId) && this.#links.get(bridgeId).listed;
+  /** `listener(bridgeId, iphones)`; returns its removal. */
+  onIphones(listener) {
+    return this.#found.on("iphones", listener);
+  }
+
+  /** The iPhones the online bridge `bridgeId` found (bridge-iphones.js). */
+  iphones(bridgeId) {
+    return this.#listOf(bridgeId, "iphones");
+  }
+
+  /** Whether the online bridge `bridgeId` sent a list of `kind` on this link yet. */
+  listed(bridgeId, kind = "simulators") {
+    return !!this.connection(bridgeId) && this.#links.get(bridgeId).found.listed(kind);
   }
 
   /** The adb serial phone `identity` of bridge `bridgeId` is reached by, or null. */
@@ -266,7 +286,13 @@ export class BridgeHub {
           foundView(phone, this.#deviceId(bridge.id, phone.identity)),
         ),
         simulators: this.simulators(bridge.id).map((simulator) =>
-          simulatorView(simulator, this.#simulatorId(bridge.id, simulator.udid)),
+          simulatorView(
+            simulator,
+            this.#idOf(this.simulatorIdOf, bridge.id, simulator.udid),
+          ),
+        ),
+        iphones: this.iphones(bridge.id).map((iphone) =>
+          iphoneView(iphone, this.#idOf(this.iphoneIdOf, bridge.id, iphone.udid)),
         ),
       };
     });
@@ -291,16 +317,13 @@ export class BridgeHub {
   }
 
   #deviceId(bridgeId, identity) {
-    try {
-      return this.deviceIdOf(bridgeId, identity) ?? null;
-    } catch {
-      return null;
-    }
+    return this.#idOf(this.deviceIdOf, bridgeId, identity);
   }
 
-  #simulatorId(bridgeId, udid) {
+  // The device a found entry was added as, by `lookup(bridgeId, identity)`.
+  #idOf(lookup, bridgeId, identity) {
     try {
-      return this.simulatorIdOf(bridgeId, udid) ?? null;
+      return lookup(bridgeId, identity) ?? null;
     } catch {
       return null;
     }
@@ -322,38 +345,12 @@ export class BridgeHub {
     this.changed();
   }
 
-  // A new list of the phones the bridge of `link` found.
-  #phones(link, list) {
-    if (!link.hello || link.ended) return;
-    link.phones = phoneList(list);
-    this.#tellPhones(link.id, link.phones);
+  // A new list of what the bridge of `link` found of `kind`: only a Mac that
+  // reports iOS Simulators (iPhones) has any.
+  #list(link, kind, list) {
+    if (!link.hello || link.ended || !accepts(kind, link.hello)) return;
+    this.#found.tell(kind, link.id, link.found.set(kind, list));
     this.changed();
-  }
-
-  #tellPhones(bridgeId, phones) {
-    this.#tellAll(this.#phoneListeners, bridgeId, phones, "phone");
-  }
-
-  // A new list of the simulators the bridge of `link` found.
-  #simulators(link, list) {
-    // Only a Mac that reports iOS Simulators has any.
-    if (!link.hello || link.ended || !link.hello.capabilities?.["ios-simulator"]) return;
-    link.simulators = simulatorList(list);
-    link.listed = true;
-    this.#tellAll(this.#simulatorListeners, link.id, link.simulators, "simulator");
-    this.changed();
-  }
-
-  #tellAll(listeners, bridgeId, list, what) {
-    for (const listener of [...listeners]) {
-      try {
-        listener(bridgeId, list);
-      } catch (error) {
-        this.log(
-          `Device bridge ${bridgeId}: a ${what} listener failed (${error?.code || "error"})`,
-        );
-      }
-    }
   }
 
   #targetOf(origin) {
@@ -571,9 +568,8 @@ export class BridgeHub {
       // The last contact is written now, whatever the once-a-minute rule says.
       this.#seen(link, { force: true });
       this.#tell(link.id, null);
-      if (current && link.phones.length) this.#tellPhones(link.id, []);
-      if (current && link.simulators.length)
-        this.#tellAll(this.#simulatorListeners, link.id, [], "simulator");
+      const had = link.found.clear();
+      if (current) for (const kind of had) this.#found.tell(kind, link.id, []);
     }
     if (current || link.hello) this.changed();
   }

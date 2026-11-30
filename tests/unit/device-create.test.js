@@ -36,18 +36,25 @@ function fixture(t, { settings } = {}) {
   const emulators = memoryDeviceSource({ image, sdk });
   const phones = memoryDeviceSource({ counted: false, kind: "phone" });
   const simulators = memoryDeviceSource({ counted: false, kind: "simulator" });
+  const iphones = memoryDeviceSource({ counted: false, kind: "phone" });
+  iphones.managed = false;
   const audited = [];
   const service = new DeviceService({
     dataDir,
     sdk,
-    sources: { emulator: emulators, bridge: phones, simulator: simulators },
+    sources: {
+      emulator: emulators,
+      bridge: phones,
+      simulator: simulators,
+      iphone: iphones,
+    },
     now: clock.now,
     timers: clock.timers,
     audit: (entry) => audited.push(entry),
   });
   const simulator = (name, creator = agent) =>
     service.create({ name, creator, source: "simulator", options: placement });
-  return { service, emulators, simulators, sdk, audited, simulator };
+  return { service, emulators, simulators, iphones, sdk, audited, simulator };
 }
 
 test("a create on a managed, uncounted source runs and patches the identity the source returns", async (t) => {
@@ -146,7 +153,7 @@ test("nothing creates a device on a source that does not manage its devices", as
   assert.deepEqual(simulators.calls("create"), []);
 });
 
-test("addSimulator adds a found simulator for use only, once", async (t) => {
+test("addFound simulator adds a found simulator for use only, once", async (t) => {
   const { service, simulators, audited } = fixture(t);
   const found = {
     udid: "UDID-OWNER",
@@ -158,7 +165,10 @@ test("addSimulator adds a found simulator for use only, once", async (t) => {
     bridgeId === mac && udid === found.udid ? found : null;
   const announced = [];
   simulators.announce = (record) => announced.push(record.id);
-  const added = await service.addSimulator({ bridgeId: mac, udid: found.udid });
+  const added = await service.addFound("simulator", {
+    bridgeId: mac,
+    identity: found.udid,
+  });
   const record = service.store.get(added.id);
   assert.deepEqual(
     [record.name, record.owned, record.bridge.identity, record.model, record.runtime],
@@ -174,18 +184,83 @@ test("addSimulator adds a found simulator for use only, once", async (t) => {
   });
   // Nothing was created on the Mac.
   assert.deepEqual(simulators.calls("create"), []);
-  await assert.rejects(service.addSimulator({ bridgeId: mac, udid: found.udid }), {
-    code: "DEVICE_BRIDGE_SIMULATOR_ADDED",
-  });
-  await assert.rejects(service.addSimulator({ bridgeId: mac, udid: "UDID-NONE" }), {
-    code: "DEVICE_BRIDGE_SIMULATOR_NOT_FOUND",
-    status: 404,
-  });
+  await assert.rejects(
+    service.addFound("simulator", { bridgeId: mac, identity: found.udid }),
+    {
+      code: "DEVICE_BRIDGE_SIMULATOR_ADDED",
+    },
+  );
+  await assert.rejects(
+    service.addFound("simulator", { bridgeId: mac, identity: "UDID-NONE" }),
+    {
+      code: "DEVICE_BRIDGE_SIMULATOR_NOT_FOUND",
+      status: 404,
+    },
+  );
   // A name of the owner's choice, and the free name of the same model.
   const second = { ...found, udid: "UDID-2" };
   simulators.found = (_bridge, udid) => (udid === "UDID-2" ? second : null);
-  const named = await service.addSimulator({ bridgeId: mac, udid: "UDID-2" });
+  const named = await service.addFound("simulator", {
+    bridgeId: mac,
+    identity: "UDID-2",
+  });
   assert.equal(named.name, "iPhone 17 Pro 2");
+});
+
+test("addFound iphone keeps owned false and refuses a second add of the same udid with DEVICE_BRIDGE_IPHONE_ADDED", async (t) => {
+  const { service, iphones, audited } = fixture(t);
+  const udid = "00008110-0000000000000001";
+  const found = {
+    udid,
+    name: "Test iPhone",
+    model: "iPhone 17 Pro Max",
+    os: "27.2.1",
+    state: "ready",
+  };
+  iphones.found = (bridgeId, id) => (bridgeId === mac && id === udid ? found : null);
+  let ready = null;
+  iphones.ready = () => ready;
+  // Not ready: the refusal names the found state, or the Mac's own reason.
+  found.state = "developer-mode-off";
+  await assert.rejects(service.addFound("iphone", { bridgeId: mac, identity: udid }), {
+    code: "DEVICE_BRIDGE_IPHONE_NOT_READY",
+    status: 409,
+    state: "developer-mode-off",
+  });
+  found.state = "ready";
+  ready = "DEVICE_IPHONE_NEEDS_SIGNING";
+  await assert.rejects(service.addFound("iphone", { bridgeId: mac, identity: udid }), {
+    code: "DEVICE_BRIDGE_IPHONE_NOT_READY",
+    reason: "DEVICE_IPHONE_NEEDS_SIGNING",
+  });
+  ready = null;
+  await assert.rejects(
+    service.addFound("iphone", { bridgeId: mac, identity: "00008110-0000000000000009" }),
+    { code: "DEVICE_BRIDGE_IPHONE_NOT_FOUND", status: 404 },
+  );
+  assert.deepEqual(service.store.list(), []);
+  const added = await service.addFound("iphone", { bridgeId: mac, identity: udid });
+  const record = service.store.get(added.id);
+  assert.deepEqual(
+    [record.source, record.kind, record.platform, record.owned, record.model, record.os],
+    ["iphone", "phone", "ios", false, "iPhone 17 Pro Max", "27.2.1"],
+  );
+  assert.equal(added.name, "Test iPhone");
+  assert.deepEqual(audited.at(-1), {
+    action: "device.added",
+    device: { id: added.id, name: "Test iPhone" },
+    caller: { kind: "owner" },
+  });
+  await assert.rejects(service.addFound("iphone", { bridgeId: mac, identity: udid }), {
+    code: "DEVICE_BRIDGE_IPHONE_ADDED",
+  });
+  // manageable is false for an iPhone record and platformOf is ios.
+  assert.equal(service.manageable(added.id), false);
+  assert.equal(service.platformOf(added.id), "ios");
+  await assert.rejects(
+    service.addFound("watch", { bridgeId: mac, identity: udid }),
+    TypeError,
+  );
 });
 
 test("a create whose identity cannot be stored deletes what the source created", async (t) => {
