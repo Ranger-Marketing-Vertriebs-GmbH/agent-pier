@@ -38,8 +38,10 @@ import { endStray, startXcodebuild } from "./xcodebuild-run.js";
  *   errSecInternalComponent), and a key codesign may not use yet makes it wait for
  *   the owner's click on the desktop. Both, and a codesign that prints nothing for
  *   `hangMs` (60 s; our xcodebuild is then ended), are WDA_KEYCHAIN_LOCKED.
- *   "Revoke certificate" / "private key is not installed" and profile or
- *   registration errors are WDA_SIGNING_FAILED, "No Accounts" XCODE_NO_ACCOUNT,
+ *   "Revoke certificate" / "private key is not installed" / "No signing
+ *   certificate" (no Apple Development certificate with its key on this Mac) and
+ *   profile or registration errors are WDA_SIGNING_FAILED, "No Accounts" and "No
+ *   account for team" XCODE_NO_ACCOUNT,
  *   anything else WDA_BUILD_FAILED, a failed fetch WDA_DOWNLOAD_FAILED.
  * - `capability()` is the hello's `wda: { version, state, problem }`: absent,
  *   downloading, building, ready or failed for the current key. A failed key is
@@ -56,8 +58,11 @@ const XCTESTRUN = /^WebDriverAgentRunner_iphoneos[\w.-]*\.xctestrun$/;
 // Xcode's words for what keeps it from signing, first match wins.
 const PROBLEMS = [
   [/User interaction is not allowed|errSecInternalComponent/, "WDA_KEYCHAIN_LOCKED"],
-  [/Revoke certificate|private key is not installed/i, "WDA_SIGNING_FAILED"],
-  [/No Accounts|No account for team|No signing certificate/i, "XCODE_NO_ACCOUNT"],
+  [
+    /Revoke certificate|private key is not installed|No signing certificate/i,
+    "WDA_SIGNING_FAILED",
+  ],
+  [/No Accounts|No account for team/i, "XCODE_NO_ACCOUNT"],
   [
     /provisioning profile|No profiles for|not registered|requires a development team|device .*registered|Signing for .* requires/i,
     "WDA_SIGNING_FAILED",

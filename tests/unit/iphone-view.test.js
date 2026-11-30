@@ -197,6 +197,31 @@ test("a failed UI driver build says why, with Try again; a locked keychain shows
   );
 });
 
+test("a UI driver problem is said in the UI driver's words, also XCODE_NO_ACCOUNT", () => {
+  const shown = iphoneRowView(
+    mac(
+      capability({
+        wda: { version: "16.15.3", state: "failed", problem: "XCODE_NO_ACCOUNT" },
+      }),
+    ),
+  );
+  assert.equal(shown.wda.text, en.devicesCopy.bridges.iphoneWda.XCODE_NO_ACCOUNT);
+  assert.equal(shown.wda.retry, true);
+  const signing = iphoneRowView(
+    mac(
+      capability({
+        wda: { version: "16.15.3", state: "failed", problem: "WDA_SIGNING_FAILED" },
+      }),
+    ),
+  );
+  assert.match(signing.wda.text, /Apple Development certificate/);
+  // The Mac's own problem keeps the account wording.
+  assert.equal(
+    iphoneProblemText("XCODE_NO_ACCOUNT"),
+    en.devicesCopy.bridges.iphones.problems.XCODE_NO_ACCOUNT,
+  );
+});
+
 test("an offline Mac says so, with no select or found list", () => {
   const shown = iphoneRowView(mac(capability(), { online: false }));
   assert.equal(shown.line, "iPhones: the Mac is offline");
