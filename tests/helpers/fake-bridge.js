@@ -102,7 +102,9 @@ export async function fakeBridge(
     ...(android && {
       startAndroid: (options) => startAndroid({ ...options, ...android }),
     }),
+    // A fake Mac on any system: AgentPier keeps simulators only from darwin.
     ...(xcode && {
+      hostOs: "darwin",
       startIos: (options) => startIos({ ...options, platform: "darwin", ...ios }),
     }),
   });

@@ -93,6 +93,8 @@ if (values.xcode) {
   };
   const ports = [await freePort(), await freePort()].sort((a, b) => a - b);
   ios = {
+    // AgentPier keeps simulators only from a hello that names darwin.
+    hostOs: "darwin",
     startIos: (options) =>
       startIos({
         ...options,

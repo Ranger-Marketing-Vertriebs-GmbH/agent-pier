@@ -49,7 +49,9 @@ function helloFields(c, config, hash) {
     hash: hash ?? undefined,
     url: config.url,
     name: config.name,
-    os: c.platform,
+    // `hostOs` is only a test's: its fake Mac (tests/helpers/fake-bridge.js) says
+    // darwin on any system. cli.js never sets it, so a real bridge names its own.
+    os: c.hostOs ?? c.platform,
     arch: process.arch,
     node: process.versions.node,
     // A Node of its own (install.sh), which AgentPier keeps at its pin.
