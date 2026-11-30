@@ -465,6 +465,10 @@ export const devicesCopy = {
     DEVICE_BRIDGE_SIMULATOR_APPS_INVALID: "Say whether simulator apps are on or off.",
     DEVICE_BRIDGE_CONFIG_FAILED:
       "The bridge on that Mac could not read its settings. Restart it there with agentpier-device-bridge start.",
+    DEVICE_BRIDGE_FAILED:
+      "The bridge on that Mac could not apply this setting. Try again, or restart it there with agentpier-device-bridge start.",
+    DEVICE_BRIDGE_TEAM_UNKNOWN:
+      "Xcode on that Mac does not list this team as a paid Apple developer team. Sign in to the team in Xcode › Settings › Accounts and choose it again.",
     DEVICE_BRIDGE_UPDATE_OFF:
       "Automatic updates are off on this computer. Update it with “Update now”.",
     DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
