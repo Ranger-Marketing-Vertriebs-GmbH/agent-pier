@@ -193,11 +193,9 @@ test(
     const ports = new Set(
       connects.map(({ PortNumber: n }) => ((n & 0xff) << 8) | (n >> 8)),
     );
-    assert.deepEqual(
-      [...ports].sort(),
-      [47701, 47702].filter((port) => ports.has(port)),
-    );
-    assert.ok(ports.has(47701));
+    // WDA's ports, and Appium's default one asked before the start (free).
+    assert.ok([...ports].every((port) => [47701, 47702, 8100].includes(port)));
+    assert.ok(ports.has(47701) && ports.has(8100));
     assert.deepEqual(mac.fake.installed(IPHONE_UDID), [RUNNER_ID]);
     // The pid noted is our xcodebuild's.
     assert.equal(mac.runners().length, 1);
@@ -589,3 +587,33 @@ for (const phase of ["build", "session"])
       assert.equal((await mac.ask("ios.ui.screen")).scale, 3);
     },
   );
+
+test(
+  "another XCTest runner on the phone, or a WDA on Appium's port 8100, is left alone: DEVICE_IPHONE_DRIVER_IN_USE",
+  { timeout },
+  async (t) => {
+    const mac = await iphoneMac(t);
+    // The owner's UI tests run on the phone.
+    mac.fake.iphoneApp(IPHONE_UDID, {
+      bundleId: "com.example.UITests.xctrunner",
+      name: "UITests-Runner",
+    });
+    mac.fake.iphone({
+      udid: IPHONE_UDID,
+      running: { "com.example.UITests.xctrunner": 4242 },
+    });
+    await assert.rejects(mac.ask("ios.ui.screen"), codeOf("DEVICE_IPHONE_DRIVER_IN_USE"));
+    assert.equal(mac.sessions().length, 0);
+    assert.deepEqual(mac.fake.phone(IPHONE_UDID).running, {
+      "com.example.UITests.xctrunner": 4242,
+    });
+    // They end; the owner's Appium WDA listens on its default port instead.
+    mac.fake.iphone({ udid: IPHONE_UDID, running: {} });
+    const appium = net.createServer((socket) => socket.destroy());
+    await new Promise((resolve) => appium.listen(0, "127.0.0.1", resolve));
+    t.after(() => appium.close());
+    mac.muxd.route(IPHONE_UDID, 8100, appium.address().port);
+    await assert.rejects(mac.ask("ios.ui.screen"), codeOf("DEVICE_IPHONE_DRIVER_IN_USE"));
+    assert.equal(mac.sessions().length, 0);
+  },
+);
