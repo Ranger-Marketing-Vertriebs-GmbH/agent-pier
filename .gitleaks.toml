@@ -131,3 +131,13 @@ condition = "AND"
 paths = ['''(^|/)tests/integration/devices-backup\.test\.js$''']
 regexTarget = "line"
 regexes = ['''(?m)^\s*\["home/\.android/adbkey", "adb-key-marker-7f3a91"\],$''']
+
+# A WebDriverAgent build cache key (WDA version, Xcode build, a synthetic team id),
+# named `key` in a test; it holds no credential. Keep file and line exact.
+[[allowlists]]
+description = "Exact synthetic WebDriverAgent build cache key in a test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)tests/integration/device-bridge-wda-device-build\.test\.js$''']
+regexTarget = "line"
+regexes = ['''(?m)^\s*const key = "16\.15\.3-17F113-ABCDE12345";$''']

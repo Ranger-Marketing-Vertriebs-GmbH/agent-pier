@@ -41,7 +41,7 @@ test("the iPhones' WebDriverAgent source is the same release's tag archive", () 
   const url = new URL(wdaSource.url);
   assert.equal(url.protocol, "https:");
   assert.ok(wdaSource.hosts.includes(url.hostname));
-  assert.ok(wdaSource.hosts.includes("codeload.github.com"));
+  assert.ok(wdaSource.hosts.some((host) => host === "codeload.github.com"));
   assert.equal(
     url.pathname,
     `/appium/WebDriverAgent/archive/refs/tags/v${wdaSource.version}.zip`,
