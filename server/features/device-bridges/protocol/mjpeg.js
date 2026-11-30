@@ -29,6 +29,7 @@ export const MAX_FRAME_BYTES = 4 << 20;
 // the stream is not what it should be: they are dropped.
 const MAX_LINE_BYTES = 8 << 10;
 const CRLF = Buffer.from("\r\n");
+const EMPTY = Buffer.alloc(0);
 
 /**
  * A Writable that takes WDA's multipart body and calls `onFrame(jpeg)` for each
@@ -44,6 +45,9 @@ export function parseMjpeg(onFrame, { maxBytes = MAX_FRAME_BYTES } = {}) {
   // whether the part is dropped up to the next boundary.
   let skip = 0;
   let dropping = false;
+  // The chunks of a part's body while it is not complete.
+  let parts = null;
+  let partBytes = 0;
 
   // The next line, without its CRLF, or null while it is incomplete.
   const line = () => {
@@ -96,7 +100,13 @@ export function parseMjpeg(onFrame, { maxBytes = MAX_FRAME_BYTES } = {}) {
           phase = "boundary";
           continue;
         }
-        if (buffer.length < length) return;
+        if (buffer.length < length) {
+          // The rest of the part is collected and joined once (`take`).
+          parts = [buffer];
+          partBytes = buffer.length;
+          buffer = EMPTY;
+          return;
+        }
         const frame = Buffer.from(buffer.subarray(0, length));
         buffer = buffer.subarray(length);
         phase = "boundary";
@@ -121,11 +131,28 @@ export function parseMjpeg(onFrame, { maxBytes = MAX_FRAME_BYTES } = {}) {
     }
   }
 
+  function take(chunk) {
+    if (skip > 0 && !buffer.length) {
+      const dropped = Math.min(skip, chunk.length);
+      skip -= dropped;
+      chunk = chunk.subarray(dropped);
+      if (!chunk.length) return;
+    }
+    if (parts) {
+      parts.push(chunk);
+      partBytes += chunk.length;
+      if (partBytes < length) return;
+      buffer = Buffer.concat(parts, partBytes);
+      parts = null;
+      partBytes = 0;
+    } else buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk;
+    feed();
+  }
+
   return new Writable({
     write(chunk, _encoding, callback) {
-      buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk;
       try {
-        feed();
+        take(chunk);
         callback();
       } catch (error) {
         callback(error);
