@@ -1,4 +1,5 @@
 import { bridgeError } from "../../protocol/frames.js";
+import { IOS_REQUEST_BUDGET_MS } from "../../protocol/ios-budgets.js";
 import { BLOB_MAX_BYTES } from "../blob-cache.js";
 import {
   checkBundleId,
@@ -40,6 +41,10 @@ import {
  *   logs { predicate?, last?, maxBytes }      `log show --style compact` output
  *   crashes { bundleId?, count?, maxBytes }   one JSON line per report, newest first
  *   source { maxBytes? }, video               WebDriverAgent (wda-ops.js)
+ *
+ * Every request is answered within its budget (protocol/ios-budgets.js), with
+ * DEVICE_BRIDGE_TIMEOUT when its work is not done by then; AgentPier waits that
+ * long and a margin.
  *
  * Guards: the udid must be one the tracker lists (DEVICE_SIMULATOR_MISSING, after
  * one fresh read); app, file and screen operations need it booted
@@ -201,12 +206,29 @@ export async function checkIos(op, message, { simulator, owned, appsAllowed }) {
   }
 }
 
+// `work`, or DEVICE_BRIDGE_TIMEOUT once `ms` passed (the work itself goes on).
+function withinBudget(work, ms) {
+  let timer;
+  const over = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(bridgeError("DEVICE_BRIDGE_TIMEOUT")), ms);
+    timer.unref?.();
+  });
+  return Promise.race([work, over]).finally(() => clearTimeout(timer));
+}
+
 /**
  * The `ios.*` request handlers and the `ios` channel's onOpen over `ops`
  * (simulator-ops.js and wda-ops.js); `runners` (wda-runner.js) are ended before a
- * simulator shuts down.
+ * simulator shuts down. `budgets` replaces IOS_REQUEST_BUDGET_MS in tests.
  */
-export function iosChannels({ ops, tracker, created, appsAllowed, runners }) {
+export function iosChannels({
+  ops,
+  tracker,
+  created,
+  appsAllowed,
+  runners,
+  budgets = IOS_REQUEST_BUDGET_MS,
+}) {
   const context = {
     async simulator(udid, { fresh = false } = {}) {
       if (!fresh && tracker.get(udid)) return tracker.get(udid);
@@ -227,7 +249,11 @@ export function iosChannels({ ops, tracker, created, appsAllowed, runners }) {
   const messages = Object.fromEntries(
     REQUESTS.map((type) => [
       type,
-      async (message) => run(type, await checkIos(type, message, context)),
+      (message) =>
+        withinBudget(
+          (async () => run(type, await checkIos(type, message, context)))(),
+          budgets[type.slice(4)],
+        ),
     ]),
   );
   let open = 0;
