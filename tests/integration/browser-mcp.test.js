@@ -7,7 +7,7 @@ import { applicationFixture } from "../helpers/application.js";
 import { fakeManagedChromium } from "../helpers/managed-chromium.js";
 import { createBrowserHost } from "../../server/application/browser-host.js";
 import { BrowserLaunchCheck } from "../../server/features/assistants/browser-launch-check.js";
-import { fakeChromium, fakePages } from "../helpers/fake-chromium-pipe.js";
+import { NO_REPLY, fakeChromium, fakePages } from "../helpers/fake-chromium-pipe.js";
 import { connect, issue } from "../helpers/session-mcp.js";
 import { browserToolMessage } from "../../server/features/browsers/browser-tool-messages.js";
 import { browserTools } from "../../server/features/browsers/browser-mcp.js";
@@ -24,9 +24,15 @@ const names = Object.keys(browserTools);
 // The browser app as browserHost.detect() answers it (`visible` is detectBrowser's).
 async function browsersApp(
   t,
-  { app = true, visible = { available: true }, detect = null } = {},
+  {
+    app = true,
+    visible = { available: true },
+    detect = null,
+    pages: pageOptions = {},
+    process = {},
+  } = {},
 ) {
-  const pages = fakePages({ title: "Shop" });
+  const pages = fakePages({ title: "Shop", ...pageOptions });
   const fake = fakeChromium({ answer: pages.answer });
   const f = await applicationFixture(t, {
     sessionBrowsers: {
@@ -42,6 +48,7 @@ async function browsersApp(
         commandOf: async () => "",
         graceMs: 50,
         keeper: () => ({ start: async () => {}, close() {} }),
+        ...process,
       },
     },
   });
@@ -344,3 +351,58 @@ test(
     assert.equal(managedBrowserInUse(a.f.application), false);
   },
 );
+
+// A browser that answers Browser.close but exits only on the signal `graceMs` later,
+// so a reset or a delete takes a while.
+const slowExit = {
+  pages: {
+    override: ({ method }) => (method === "Browser.close" ? NO_REPLY : undefined),
+  },
+  process: { graceMs: 300 },
+};
+
+test(
+  "a call during a reset starts no browser; the next one starts on a fresh profile",
+  { timeout },
+  async (t) => {
+    const a = await browsersApp(t, slowExit);
+    const browser = a.store.create({ name: "Shop" });
+    const s = await a.session();
+    a.grants.set(s.session, { browserIds: [browser.id] });
+    await s.ok("browser_snapshot", { browser: "Shop" });
+    const marker = path.join(a.store.folder(browser.id), "user-data", "signed-in");
+    fs.writeFileSync(marker, "cookie");
+    const caller = { kind: "session", id: s.session.id, name: "s" };
+    const resetting = a.f.application.browsers.reset(browser.id);
+    // The exiting browser still counts as running: the managed app must stay.
+    assert.equal(managedBrowserInUse(a.f.application), true);
+    await assert.rejects(
+      a.f.application.browserActions.run("snapshot", { browser: browser.id }, { caller }),
+      { code: "BROWSER_START_FAILED" },
+    );
+    await resetting;
+    assert.equal(a.fake.launches.length, 1);
+    assert.equal(a.fake.alive.size, 0);
+    assert.equal(fs.existsSync(marker), false);
+    await s.ok("browser_snapshot", { browser: "Shop" });
+    assert.equal(a.fake.launches.length, 2);
+    assert.equal(fs.existsSync(marker), false);
+  },
+);
+
+test("no browser starts on a profile while it is deleted", { timeout }, async (t) => {
+  const a = await browsersApp(t, slowExit);
+  const browser = a.store.create({ name: "Shop" });
+  const s = await a.session();
+  a.grants.set(s.session, { browserIds: [browser.id] });
+  await s.ok("browser_snapshot", { browser: "Shop" });
+  const removing = a.f.application.browsers.remove(browser.id);
+  assert.equal(managedBrowserInUse(a.f.application), true);
+  await assert.rejects(a.f.application.browserProcesses.get(browser.id).start(), {
+    code: "BROWSER_START_FAILED",
+  });
+  await removing;
+  assert.equal(a.fake.launches.length, 1);
+  assert.equal(fs.existsSync(a.store.folder(browser.id)), false);
+  assert.equal(managedBrowserInUse(a.f.application), false);
+});

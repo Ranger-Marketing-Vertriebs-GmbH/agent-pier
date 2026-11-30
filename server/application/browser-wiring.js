@@ -27,16 +27,36 @@ const failed = (what) => (error) =>
  * and its settings (`settings(id)`) are read at every start. `options` are further
  * BrowserProcess options (tests pass a fake spawn). `changed()` hears every start and
  * stop of one.
+ *
+ * `stop(id, after)` ends browser `id` for good or for a reset: from its first moment
+ * until `after()` (the profile's removal) is done, no start of `id` gets a browser
+ * (BROWSER_START_FAILED), and the process stays known, counting as running until it
+ * has exited.
  */
 export function browserProcesses({ store, settings, options = {}, changed = () => {} }) {
   const processes = new Map();
+  // id -> how many stops of it run (a reset may meet a delete).
+  const closing = new Map();
+  const refuse = (id) => {
+    if (closing.has(id))
+      throw Object.assign(Error("BROWSER_START_FAILED"), {
+        code: "BROWSER_START_FAILED",
+      });
+  };
+  const exiting = (process) => process.running() || process.endings.size > 0;
   return {
     get(id) {
       if (!processes.has(id)) {
         const process = new BrowserProcess({
           ...options,
           directory: store.folder(id),
-          settings: () => settings(id),
+          // Checked again after the app's detection, which may take a while.
+          settings: async () => {
+            refuse(id);
+            const found = await settings(id);
+            refuse(id);
+            return found;
+          },
         });
         process.on("started", changed);
         process.on("stopped", changed);
@@ -45,14 +65,22 @@ export function browserProcesses({ store, settings, options = {}, changed = () =
       return processes.get(id);
     },
     running: (id) => !!processes.get(id)?.running(),
-    /** Whether any browser runs (the managed Chromium must stay). */
-    anyRunning: () => [...processes.values()].some((process) => process.running()),
-    /** Ends browser `id` and forgets its process; resolves once it is gone. */
-    async stop(id) {
-      const process = processes.get(id);
-      if (!process) return;
-      processes.delete(id);
-      await process.stop();
+    /** Whether any browser runs or is still exiting (the managed Chromium must stay). */
+    anyRunning: () => [...processes.values()].some(exiting),
+    /** Ends browser `id`, then runs `after()`; resolves once both are done. */
+    async stop(id, after = () => {}) {
+      closing.set(id, (closing.get(id) ?? 0) + 1);
+      try {
+        const process = processes.get(id);
+        if (process) {
+          await process.stop();
+          if (processes.get(id) === process) processes.delete(id);
+        }
+        await after();
+      } finally {
+        if (closing.get(id) > 1) closing.set(id, closing.get(id) - 1);
+        else closing.delete(id);
+      }
     },
     async stopAll() {
       const ids = [...processes.keys()];
@@ -175,23 +203,25 @@ export function connectBrowsers(services) {
     lease.ownerHandBack(id);
     lease.dismiss(id);
   }
-  // The record goes first, so no new call finds the browser; the profile folder goes
-  // only after its process has exited.
+  // The profile folder goes only after the process has exited; no browser starts on
+  // it meanwhile (browserProcesses).
+  const clear = (id) =>
+    processes.stop(id, () => {
+      actions.forget(id);
+      store.removeFolder(id);
+    });
+  // The record goes first, so no new call finds the browser.
   async function remove(id) {
     const removed = store.remove(id);
     grants.dropBrowser(id);
     endTakeover(id);
-    await processes.stop(id);
-    actions.forget(id);
-    store.removeFolder(id);
+    await clear(id);
     return removed;
   }
   // The profile is cleared; the browser and its assignments stay.
   async function reset(id) {
     endTakeover(id);
-    await processes.stop(id);
-    actions.forget(id);
-    store.removeFolder(id);
+    await clear(id);
   }
   // The managed browser's install job decides `host` of the browsers topic.
   const { installer } = services;
