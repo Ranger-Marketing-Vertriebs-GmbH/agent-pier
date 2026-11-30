@@ -5,6 +5,7 @@ import { constants } from "node:fs";
 import { defaultFileLimits, readFileLimits } from "./file-limits.js";
 import { fileProblem, fileSystemProblem } from "./file-errors.js";
 import { entryRevision, isWithin, resolveFile } from "./file-paths.js";
+import { isMediaName, mediaType, MEDIA_HEAD_BYTES } from "./file-media.js";
 
 const legacyTextBytes = 256 * 1024;
 const legacyImageBytes = 5 * 1024 * 1024;
@@ -140,6 +141,18 @@ export async function previewResolvedFile(
     const magic = Buffer.alloc(magicBytes);
     const magicUsed = await fillBuffer(handle, magic);
     const mime = imageMime(magic.subarray(0, magicUsed));
+    // Audio and video are not read here either: the browser plays them from the
+    // inline download route, a byte range at a time. Only a known extension whose
+    // first bytes hold its container counts; the legacy route has no player.
+    if (!mime && !legacy && isMediaName(resolved.path)) {
+      const head = Buffer.alloc(MEDIA_HEAD_BYTES);
+      const found = mediaType(
+        resolved.path,
+        head.subarray(0, await fillBuffer(handle, head)),
+      );
+      if (found)
+        return { path: resolved.path, type: "media", kind: found.kind, mime: found.type };
+    }
     // A PDF is not read here: the browser opens it from the inline download route.
     // A file that starts with %PDF- but is plain text stays editable. The legacy
     // session route has no PDF view and keeps answering "binary".

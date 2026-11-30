@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import FileLink from "../../components/FileLink.jsx";
+import FileMediaPreview from "./FileMediaPreview.jsx";
 import { FileJobIssue, isFileJobActive } from "./FileJobs.jsx";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { filesCopy as copy } from "../../lib/i18n/messages/files.js";
@@ -119,6 +120,14 @@ export default function FileProperties({
               </div>
               <img src={preview.source} alt={entry.path} />
             </div>
+          )}
+          {preview?.type === "media" && (
+            <FileMediaPreview
+              key={entry.path}
+              path={entry.path}
+              kind={preview.kind}
+              src={links.inlineDownload(entry.path)}
+            />
           )}
           <div className="file-preview-primary-actions">
             <div ref={actionTarget} />

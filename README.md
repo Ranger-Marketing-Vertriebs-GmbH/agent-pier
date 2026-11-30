@@ -144,7 +144,7 @@ and agents that work as a team.
   GitHub connections in one place, created once and granted where they are used, each with **Used by**
   ([providers](docs/providers.md)), plus ticket sources (Plane) for a project's **Tickets** tab. Native CLI accounts, skills, plugins and subagents
   are under **CLIs and extensions** ([shared CLI extensions](docs/shared-cli-extensions.md)).
-- **Files and knowledge:** a file explorer, private artifacts, shared project memory
+- **Files and knowledge:** a file explorer that also plays audio and video, private artifacts, shared project memory
   and AgentBus between sessions ([files](docs/file-explorer.md),
   [artifacts](docs/artifacts.md), [memory](docs/memory.md),
   [AgentBus](docs/agentbus-integration.md)).

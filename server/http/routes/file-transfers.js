@@ -73,6 +73,9 @@ export function fileTransferStreams({ files }) {
                 signal,
                 limits: files.limits,
                 inline: req.query.inline === "1",
+                // A player asks for byte ranges; a plain download for the whole file.
+                range: req.get("range"),
+                ifRange: req.get("if-range"),
               }),
             { signal: abort.signal },
           );

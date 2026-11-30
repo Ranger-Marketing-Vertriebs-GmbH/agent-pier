@@ -168,7 +168,7 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   **Benutzt von** ([Provider](docs/providers.md)), dazu Ticketquellen (Plane) für den Tab **Tickets** eines Projekts. Native CLI-Accounts, Skills,
   Plugins und Unteragenten liegen unter **CLIs & Erweiterungen**
   ([geteilte CLI-Erweiterungen](docs/shared-cli-extensions.md), auf Englisch).
-- **Dateien und Wissen:** ein Datei-Explorer, private Artifacts, gemeinsames
+- **Dateien und Wissen:** ein Datei-Explorer, der auch Audio und Video abspielt, private Artifacts, gemeinsames
   Projektwissen und AgentBus zwischen Sessions ([Dateien](docs/file-explorer.md),
   [Artifacts](docs/artifacts.md), [Projektwissen](docs/memory.md),
   [AgentBus](docs/agentbus-integration.md)).
