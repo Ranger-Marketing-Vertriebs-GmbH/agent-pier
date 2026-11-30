@@ -125,10 +125,20 @@ for (const mode of ["chat", "terminal"])
     context,
   }) => {
     await fixture(context);
-    if (mode === "terminal") await page.setViewportSize({ width: 390, height: 844 });
+    const phone = mode === "terminal";
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${baseURL}/sessions/origin/${mode}`);
-    await page.locator(".session-artifacts summary").click();
-    const viewer = await openViewer(page, () => sessionArtifact(page).click());
+    // A phone lists the artifacts in the header's More menu, which opens a sheet.
+    if (phone) {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Artifacts", exact: true }).click();
+    } else await page.locator(".session-artifacts summary").click();
+    const link = phone
+      ? page.getByRole("dialog", { name: "Artifacts" }).getByRole("link", {
+          name: /^Report/,
+        })
+      : sessionArtifact(page);
+    const viewer = await openViewer(page, () => link.click());
     await returnToSession(viewer, "origin", mode);
     if (process.env.CAPTURE_ARTIFACT_SCREENSHOTS && mode === "chat")
       await viewer.screenshot({

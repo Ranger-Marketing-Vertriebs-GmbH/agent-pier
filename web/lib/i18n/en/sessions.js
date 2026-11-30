@@ -79,6 +79,7 @@ export const sessionWorkspaceCopy = {
   routeTitle: "Connection route",
   terminalTab: "Terminal",
   chatTab: "Chat",
+  switchView: (current) => `${current}, switch view`,
   terminalTopbarDisconnected: "Disconnected · retrying …",
   chatNotice: "Loading terminal …",
   keyboardToolbarAriaLabel: "Terminal keyboard",

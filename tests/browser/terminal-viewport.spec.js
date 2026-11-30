@@ -352,3 +352,84 @@ test("returning from the background after the keyboard closed fills the screen a
     .poll(async () => (await page.locator(".app").boundingBox()).height)
     .toBe(844);
 });
+
+test("typing in the chat with the keyboard open folds the view tabs into a toggle", async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(page.locator(".mobile-chat-workspace")).toBeVisible();
+  const tabs = page.locator(".terminal-topbar");
+  const links = page.locator(".chat-context");
+  const toggle = page.getByRole("button", { name: "Chat, switch view" });
+  const messages = page.locator(".chat-messages");
+  const composer = page.locator(".chat-composer textarea");
+  const height = async () => (await messages.boundingBox()).height;
+
+  // On a phone the status line sits at the composer, below the conversation.
+  const status = page.locator(".chat-compose-area > .chat-observability");
+  await expect(status.getByRole("status")).toBeVisible();
+  expect((await status.boundingBox()).y).toBeGreaterThan(
+    (await messages.boundingBox()).y,
+  );
+
+  // The keyboard alone, with the focus elsewhere, folds nothing.
+  await viewport(page, 420);
+  await expect(page.locator("html")).toHaveAttribute("data-keyboard-open", "");
+  await expect(tabs).toBeVisible();
+  await expect(toggle).toBeHidden();
+  const crowded = await height();
+
+  // While the composer has the focus, the tabs and the chat's links give their rows
+  // to the conversation; the title, the menu and the status stay.
+  await composer.focus();
+  for (const hidden of [tabs, links]) await expect(hidden).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".session-title h1")).toBeVisible();
+  await expect(page.locator(".chat-navigation")).toBeVisible();
+  await expect(status).toBeVisible();
+  await expect.poll(height).toBeGreaterThan(crowded + 40);
+  const compose = await page.locator(".chat-compose-area").boundingBox();
+  expect(compose.y + compose.height).toBeLessThanOrEqual(421);
+
+  // The toggle unfolds the tabs over the conversation: nothing moves, and the
+  // composer keeps the focus, so the keyboard stays open.
+  const folded = await height();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(tabs).toBeVisible();
+  expect(await height()).toBe(folded);
+  await expect(composer).toBeFocused();
+  // A press beside them folds them again.
+  await messages.dispatchEvent("pointerdown");
+  await expect(tabs).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+  // Unfolded tabs fold when the keyboard closes, so they start folded next time.
+  await toggle.click();
+  await expect(tabs).toBeVisible();
+  await viewport(page, 844);
+  await expect(page.locator("html")).not.toHaveAttribute("data-keyboard-open");
+  for (const shown of [tabs, links]) await expect(shown).toBeVisible();
+  await expect(toggle).toBeHidden();
+  await viewport(page, 420);
+  await expect(tabs).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+  // A tab chosen from the unfolded row switches the view.
+  await toggle.click();
+  await tabs.getByRole("button", { name: "Terminal", exact: true }).click();
+  await expect(page.locator(".xterm-screen")).toBeVisible();
+});
+
+test("a phone lists the session's artifacts in the More menu", async ({ page }) => {
+  await fixture(page);
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(page.locator(".session-artifacts")).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Artifacts", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Artifacts" });
+  await expect(sheet.getByRole("region", { name: "Artifacts" })).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeHidden();
+});

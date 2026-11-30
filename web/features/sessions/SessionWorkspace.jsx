@@ -30,6 +30,8 @@ import ChangesSend from "./ChangesSend.jsx";
 import { changedCount } from "./session-changes-state.js";
 import ChangesBadge from "./ChangesBadge.jsx";
 import useSessionActions from "./useSessionActions.jsx";
+import useSessionExtras from "./useSessionExtras.jsx";
+import useViewsToggle from "./useViewsToggle.js";
 import SessionGithubStatus from "./SessionGithubStatus.jsx";
 import SessionPaneHeader from "./SessionPaneHeader.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
@@ -111,6 +113,16 @@ export default function SessionWorkspace({
     openTerminal: showTerminal,
   });
   const { sessionIdentity } = actions;
+  // A phone lists previews, devices in use and artifacts in the More menu instead of
+  // the header, and folds the view tabs while the owner types in the chat.
+  const extras = useSessionExtras({
+    session,
+    enabled: phone && !pane && coding,
+    navigate,
+    returnTo: routePath({ ...route, sessionId: session.id, mode }),
+  });
+  const views = useViewsToggle();
+  const working = sessionActivity(session).state === "working";
   const reloadItem = actions.items.find((item) => item.id === "reload");
   const keys = [
     ["Esc", "", commonCopy.sendEscape],
@@ -124,7 +136,8 @@ export default function SessionWorkspace({
   ];
   return (
     <div
-      className={`session-workspace${pane ? " in-pane" : ""}${mobileViewport ? " mobile-session-workspace" : ""}${mobileChat ? " mobile-chat-workspace" : ""}`}
+      ref={views.workspace}
+      className={`session-workspace${pane ? " in-pane" : ""}${mobileViewport ? " mobile-session-workspace" : ""}${mobileChat ? " mobile-chat-workspace" : ""}${views.open ? " views-open" : ""}`}
     >
       {pane ? (
         <SessionPaneHeader
@@ -181,15 +194,35 @@ export default function SessionWorkspace({
               />
             </div>
           </div>
+          {mobileChat && phone && (
+            // Shown only while the tabs are folded (mobile-chat.css). The press keeps
+            // the focus in the composer, so the keyboard stays open.
+            <button
+              type="button"
+              className="session-views-toggle"
+              aria-expanded={views.open}
+              aria-label={copy.switchView(copy.chatTab)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={views.toggle}
+            >
+              {working ? (
+                <span className="chat-working-spinner" aria-hidden="true" />
+              ) : (
+                <Icon name="book" size={15} />
+              )}
+              {copy.chatTab}
+              <span aria-hidden="true">{views.open ? "⌃" : "⌄"}</span>
+            </button>
+          )}
           <div className="session-actions">
             {!phone && reloadItem && <ActionButton item={reloadItem} />}
-            {coding && (
+            {coding && !phone && (
               <Suspense>
                 <SessionPreviews sessionId={session.id} />
                 <SessionDeviceStrip sessionId={session.id} navigate={navigate} />
               </Suspense>
             )}
-            {coding && (
+            {coding && !phone && (
               <details
                 className="session-artifacts"
                 onToggle={(event) => setArtifactsOpen(event.currentTarget.open)}
@@ -227,13 +260,19 @@ export default function SessionWorkspace({
                   label={commonCopy.moreActions}
                   state={actionsMenu}
                   sheet={{ title: session.name }}
-                  items={actions.items.map(({ id, label, run, disabled }) => ({
-                    id,
-                    label,
-                    disabled,
-                    danger: id === "stop" || id === "remove",
-                    run: () => run(),
-                  }))}
+                  items={[
+                    ...extras.items,
+                    ...(extras.items.length
+                      ? [{ id: "extras-end", kind: "separator" }]
+                      : []),
+                    ...actions.items.map(({ id, label, run, disabled }) => ({
+                      id,
+                      label,
+                      disabled,
+                      danger: id === "stop" || id === "remove",
+                      run: () => run(),
+                    })),
+                  ]}
                 />
               </>
             )}
@@ -284,58 +323,62 @@ export default function SessionWorkspace({
           </Suspense>
         )}
       {!pane && (
-        <div className="terminal-topbar">
-          <div className="segmented">
-            <button
-              className={mode === "terminal" ? "selected" : ""}
-              onClick={showTerminal}
-            >
-              <Icon name="terminal" size={15} />
-              {copy.terminalTab}
-            </button>
-            {coding && (
+        // The slot lays nothing out itself, except while the tabs are folded on a
+        // phone: then it holds them over the conversation (mobile-chat.css).
+        <div className="session-views-slot">
+          <div className="terminal-topbar">
+            <div className="segmented">
               <button
-                className={mode === "reader" ? "selected" : ""}
-                onClick={() => setMode("reader")}
+                className={mode === "terminal" ? "selected" : ""}
+                onClick={showTerminal}
               >
-                {sessionActivity(session).state === "working" ? (
-                  <span className="chat-working-spinner" aria-hidden="true" />
-                ) : (
-                  <Icon name="book" size={15} />
-                )}
-                {copy.chatTab}
+                <Icon name="terminal" size={15} />
+                {copy.terminalTab}
               </button>
-            )}
-            <button
-              className={mode === "files" ? "selected" : ""}
-              onClick={() => setMode("files")}
-            >
-              <Icon name="folder" size={15} />
-              {filesCopy.tab}
-            </button>
-            <button
-              className={mode === "changes" ? "selected" : ""}
-              aria-label={changed ? copy.changesTabCount(changed) : undefined}
-              onClick={() => setMode("changes")}
-            >
-              <Icon name="diff" size={15} />
-              {copy.changesTab}
-              <ChangesBadge count={changed} />
-            </button>
-          </div>
-          {!offTerminal && (
-            <span className={`connection ${connection}`} role="status">
-              <StatusDot tone={connectionTones[connection] ?? "idle"} />
-              {
+              {coding && (
+                <button
+                  className={mode === "reader" ? "selected" : ""}
+                  onClick={() => setMode("reader")}
+                >
+                  {sessionActivity(session).state === "working" ? (
+                    <span className="chat-working-spinner" aria-hidden="true" />
+                  ) : (
+                    <Icon name="book" size={15} />
+                  )}
+                  {copy.chatTab}
+                </button>
+              )}
+              <button
+                className={mode === "files" ? "selected" : ""}
+                onClick={() => setMode("files")}
+              >
+                <Icon name="folder" size={15} />
+                {filesCopy.tab}
+              </button>
+              <button
+                className={mode === "changes" ? "selected" : ""}
+                aria-label={changed ? copy.changesTabCount(changed) : undefined}
+                onClick={() => setMode("changes")}
+              >
+                <Icon name="diff" size={15} />
+                {copy.changesTab}
+                <ChangesBadge count={changed} />
+              </button>
+            </div>
+            {!offTerminal && (
+              <span className={`connection ${connection}`} role="status">
+                <StatusDot tone={connectionTones[connection] ?? "idle"} />
                 {
-                  connecting: commonCopy.connecting,
-                  connected: commonCopy.connected,
-                  disconnected: copy.terminalTopbarDisconnected,
-                  ended: statusLabels[session.status] || commonCopy.ended,
-                }[connection]
-              }
-            </span>
-          )}
+                  {
+                    connecting: commonCopy.connecting,
+                    connected: commonCopy.connected,
+                    disconnected: copy.terminalTopbarDisconnected,
+                    ended: statusLabels[session.status] || commonCopy.ended,
+                  }[connection]
+                }
+              </span>
+            )}
+          </div>
         </div>
       )}
       <div className="terminal-shell">
@@ -396,6 +439,10 @@ export default function SessionWorkspace({
               openTerminal={showTerminal}
               cliTool={cliTool}
               updateCli={action ? (tool) => action("update", tool) : undefined}
+              statusAtComposer={phone && !pane}
+              deviceStatus={
+                extras.devices && { ...extras.devices, open: extras.openDevices }
+              }
               openFile={(file) =>
                 navigate({ ...route, mode: "files", file, filePath: "", filePage: 1 })
               }
@@ -422,6 +469,7 @@ export default function SessionWorkspace({
         </div>
       )}
       {actions.dialogs}
+      {extras.sheets}
       {!pane && (
         <footer className="session-footer">
           <span title={session.cwd}>

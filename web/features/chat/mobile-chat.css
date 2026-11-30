@@ -77,6 +77,86 @@
   }
 }
 
+/* The slot around the view tabs lays nothing out itself; the toggle that unfolds the
+   tabs shows only while they are folded (below). */
+.session-views-slot {
+  display: contents;
+}
+.session-heading .session-views-toggle {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  /* The status line sits at the composer (ChatView.jsx `statusAtComposer`) and
+     carries the background tasks and the devices in use: one row, in which what the
+     turn is busy with gives way first. Opened details take rows of their own. */
+  .mobile-chat-workspace .chat-compose-area > .chat-observability {
+    padding: 0 6px;
+    gap: 0 10px;
+  }
+  .mobile-chat-workspace .chat-compose-area .chat-activity:has(.chat-activity-detail) {
+    flex: 1 1 5.5rem;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .mobile-chat-workspace .chat-observability > .background-tasks-line {
+    margin: 0;
+    font-size: inherit;
+  }
+  .mobile-chat-workspace .chat-observability > .chat-device-status {
+    min-height: var(--touch-target);
+  }
+  .mobile-chat-workspace .chat-observability > .chat-device-status:not(.asks) {
+    color: var(--muted);
+  }
+
+  /* An on-screen keyboard (web/lib/keyboard-inset.js) leaves a phone about half its
+     height. While the composer has the focus, the view tabs with the connection and
+     the chat's links fold away and the header shows the current view as a toggle
+     (useViewsToggle.js), so the conversation keeps its room. Bound to the composer's
+     focus, so that a field in one of those rows never hides itself. */
+  :root[data-keyboard-open]
+    .mobile-chat-workspace:has(.chat-compose-area:focus-within)
+    .session-views-toggle {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 6px;
+    min-height: var(--touch-target);
+    padding: 0 12px;
+    border-radius: 8px;
+    background: var(--surface-raised);
+    color: var(--accent);
+    font-size: var(--font-size-md);
+  }
+  :root[data-keyboard-open]
+    .mobile-chat-workspace:has(.chat-compose-area:focus-within)
+    :is(.terminal-topbar, .chat-context) {
+    display: none;
+  }
+  /* Unfolded, the tabs lie over the conversation instead of pushing it down. */
+  :root[data-keyboard-open]
+    .mobile-chat-workspace:has(.chat-compose-area:focus-within)
+    .session-views-slot {
+    display: block;
+    position: relative;
+    z-index: 5;
+    flex: none;
+    height: 0;
+  }
+  :root[data-keyboard-open]
+    .mobile-chat-workspace.views-open:has(.chat-compose-area:focus-within)
+    .terminal-topbar {
+    display: flex;
+    position: absolute;
+    inset: 0 0 auto;
+    padding: 6px 12px 8px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    box-shadow: 0 12px 24px rgb(0 0 0 / 0.45);
+  }
+}
+
 @media (max-width: 700px), (any-pointer: coarse) {
   .mobile-chat-workspace .chat-messages {
     padding: 16px 16px 4px;

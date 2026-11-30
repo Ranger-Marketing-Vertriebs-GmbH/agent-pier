@@ -14,6 +14,8 @@ export default function ChatObservability({
   observability,
   showSubagents,
   subagents = [],
+  // The phone chat shows this line at the composer and adds its own entries.
+  children,
 }) {
   const [expanded, setExpanded] = useState(false);
   const activity = liveActivity(
@@ -63,6 +65,7 @@ export default function ChatObservability({
           {subagentHeading(subagents)}
         </button>
       )}
+      {children}
     </div>
   );
 }

@@ -606,6 +606,15 @@ accent. Never encode a state by colour alone: add text or an icon.
   a smaller `min-height` in feature CSS (`tests/browser/touch-target-size.spec.js`).
 - Dialogs become bottom sheets on phones (`Modal`, `Sheet` do this already); actions
   stay visible above the home indicator (`--safe-area-inset-bottom`).
+- A phone's session chat keeps its room for the conversation
+  (`web/features/chat/mobile-chat.css`): the status line (activity, details, context,
+  background tasks, Android devices in use) sits at the composer instead of above the
+  conversation, and the header lists previews, devices in use and artifacts in its More
+  menu, each opening a `Sheet` (`useSessionExtras.jsx`). While the composer has the
+  focus and the on-screen keyboard is open, the view tabs with the connection state and
+  the chat's links fold away; the header then shows the current view as a toggle that
+  unfolds the tabs over the conversation without closing the keyboard
+  (`useViewsToggle.js`). Closing the keyboard brings them back.
 - The on-screen keyboard never covers a dialog. iOS Safari, and Chrome on Android by
   default, shrink only the visual viewport for it, so `web/lib/keyboard-inset.js`
   (started once in `web/main.jsx`) publishes the covered height and the visible area on

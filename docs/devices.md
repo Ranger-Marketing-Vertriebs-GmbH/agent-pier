@@ -157,7 +157,8 @@ app, enter a code or solve a check an agent cannot solve.
   **Previews** in a coding session: one row per device the agent or the session used
   since AgentPier started ("In use here") or asks you to take over ("Asks you to take
   over", listed first), with **Open** or **Take over**. Nothing shows while there is
-  none. An agent's own devices show in each of its chats with you.
+  none. On a phone a session shows them at the chat's composer and in the header's
+  **More actions** menu instead, where its previews and artifacts are listed too. An agent's own devices show in each of its chats with you.
 - The button **Take over the device** an agent or a session writes into its chat when
   it asks you ([below](#when-an-agent-or-a-session-asks)). It opens the view with
   **Take over** in focus; so does **Take over** in a strip and in the device's row.
