@@ -36,7 +36,15 @@ const page = `<!doctype html>
 
 const temp = (t, prefix) => {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  // Runs before the browser's stop (hooks run first to last): a profile Chromium still
+  // writes to may not be empty yet, and a throw here would skip that stop.
+  t.after(() => {
+    try {
+      fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // Left in the temporary folder.
+    }
+  });
   return folder;
 };
 const numberOf = (snapshot, pattern) => {
