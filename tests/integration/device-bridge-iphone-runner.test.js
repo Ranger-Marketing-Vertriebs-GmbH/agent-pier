@@ -548,3 +548,44 @@ test(
     assert.ok(alive(pid));
   },
 );
+
+for (const phase of ["build", "session"])
+  test(
+    `forget during a start (${phase}) ends it and leaves no runner installed or running`,
+    { timeout },
+    async (t) => {
+      const mac = await iphoneMac(t);
+      // The start is under way when forget comes: a slow build, or a WDA that
+      // takes a while to listen.
+      if (phase === "build") mac.fake.behaveBuild({ delayMs: 1500 });
+      else
+        fs.writeFileSync(
+          path.join(mac.fake.state, "wda-behaviour.json"),
+          JSON.stringify({ startMs: 2000 }),
+        );
+      const screen = mac.ask("ios.ui.screen").then(
+        () => null,
+        (error) => error,
+      );
+      await until(
+        () =>
+          phase === "build"
+            ? mac.fake.xcodebuildCalls("build-for-testing").length === 1
+            : mac.runners().length === 1,
+        20_000,
+      );
+      assert.deepEqual(await mac.ask("ios.forget"), { removed: true });
+      const error = await screen;
+      assert.equal(error?.code, "DEVICE_IPHONE_DRIVER_NOT_READY");
+      // Nothing started after the forget, and nothing of ours is left.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await until(() => mac.runners().length === 0, 5000);
+      assert.deepEqual(mac.fake.installed(IPHONE_UDID), []);
+      assert.equal(posted(mac, "/session").length, 0);
+      assert.equal(mac.sessions().length, phase === "build" ? 0 : 1);
+      // The phone can be used again afterwards.
+      mac.fake.behaveBuild({});
+      fs.writeFileSync(path.join(mac.fake.state, "wda-behaviour.json"), "{}");
+      assert.equal((await mac.ask("ios.ui.screen")).scale, 3);
+    },
+  );
