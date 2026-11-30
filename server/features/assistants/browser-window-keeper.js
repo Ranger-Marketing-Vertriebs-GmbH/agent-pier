@@ -54,6 +54,9 @@ export class BrowserWindowKeeper {
       // The window manager may still move a window it just placed.
       settleMs = 300,
       retryMs = 500,
+      // A browser-level socket without a port (a session browser's pipe): resolves
+      // with a WebSocket-like object (socketLike in browsers/cdp-pipe.js).
+      connect = null,
     } = {},
   ) {
     Object.assign(this, {
@@ -65,6 +68,7 @@ export class BrowserWindowKeeper {
       onClose,
       settleMs,
       retryMs,
+      opener: connect,
     });
     this.closed = false;
     this.attached = new Set();
@@ -82,6 +86,7 @@ export class BrowserWindowKeeper {
    * `fresh` treats the browser as a fresh launch even if it answers at once.
    */
   async start({ fresh = false } = {}) {
+    if (this.opener) return this.startOver(fresh);
     const deadline = this.now() + this.timeoutMs;
     let version,
       polls = 0;
@@ -105,6 +110,23 @@ export class BrowserWindowKeeper {
     // are parked; one already running keeps its windows where they are.
     this.launchedAt = polls > 1 || fresh ? this.now() : null;
     await this.connect(version.webSocketDebuggerUrl);
+    return !this.closed;
+  }
+  // A browser reached through `connect`: no port to poll, it runs already.
+  async startOver(fresh) {
+    let ws;
+    try {
+      ws = await this.opener();
+    } catch {
+      /* The browser went away. */
+    }
+    if (this.closed || !ws) {
+      if (ws) ws.close();
+      this.finish();
+      return false;
+    }
+    this.launchedAt = fresh ? this.now() : null;
+    await this.connect(null, ws);
     return !this.closed;
   }
   finish() {
@@ -137,9 +159,9 @@ export class BrowserWindowKeeper {
     }
     return false;
   }
-  connect(url) {
+  connect(url, socket) {
     return new Promise((resolve) => {
-      const ws = (this.ws = new WebSocket(url));
+      const ws = (this.ws = socket ?? new WebSocket(url));
       ws.onopen = async () => {
         ws.onmessage = (event) => this.message(event.data);
         try {
@@ -164,10 +186,10 @@ export class BrowserWindowKeeper {
     this.pending.clear();
     // OpenClaw's first launch of a new profile starts a bootstrap browser that it
     // ends at once, then the real one (2026.10.7): an early end of a fresh launch
-    // waits once for the next browser on the port.
+    // waits once for the next browser on the port. A pipe has no next browser.
     const early =
       this.launchedAt != null && this.now() - this.launchedAt <= launchWindowMs;
-    if (!this.closed && early && !this.relaunched) {
+    if (!this.closed && !this.opener && early && !this.relaunched) {
       this.relaunched = true;
       this.ws = null;
       for (const set of [this.attached, this.known, this.placed, this.placing])

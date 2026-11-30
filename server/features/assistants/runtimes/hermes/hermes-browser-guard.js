@@ -95,19 +95,28 @@ export function addressRefused(address, { allowPrivateNetwork = false } = {}) {
 
 export class NavigationGuard {
   /**
-   * `socketUrl`: the browser's own CDP WebSocket on loopback; `allowPrivateNetwork`:
-   * the owner's setting at launch; `onLost()`: the connection ended while the guard
-   * ran.
+   * `socketUrl`: the browser's own CDP WebSocket on loopback, or `connection`: a
+   * browser-level socket already at hand (a session browser's pipe, socketLike in
+   * browsers/cdp-pipe.js); `allowPrivateNetwork`: the owner's setting at launch;
+   * `onLost()`: the connection ended while the guard ran.
    */
   constructor({
     socketUrl,
+    connection = null,
     allowPrivateNetwork = false,
     onLost = () => {},
     WebSocketImpl = globalThis.WebSocket,
     lookup,
     now = Date.now,
   }) {
-    Object.assign(this, { socketUrl, allowPrivateNetwork, onLost, WebSocketImpl, now });
+    Object.assign(this, {
+      socketUrl,
+      connection,
+      allowPrivateNetwork,
+      onLost,
+      WebSocketImpl,
+      now,
+    });
     this.lookup = lookup || resolver;
     this.id = 0;
     this.pending = new Map();
@@ -123,7 +132,7 @@ export class NavigationGuard {
         reject(Error("BROWSER_GUARD_TIMEOUT"));
         this.close();
       }, startTimeoutMs);
-      const ws = new this.WebSocketImpl(this.socketUrl);
+      const ws = this.connection ?? new this.WebSocketImpl(this.socketUrl);
       this.ws = ws;
       let started = false;
       ws.onopen = () =>

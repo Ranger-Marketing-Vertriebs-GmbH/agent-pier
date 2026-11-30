@@ -11,6 +11,8 @@ export class CdpPipe extends EventEmitter {
   /** `input`: writable (the browser's fd 3); `output`: readable (its fd 4). */
   constructor({ input, output, timeoutMs = 5000 }) {
     super();
+    // Every consumer (guard, window keeper, input, tools) taps the same pipe.
+    this.setMaxListeners(0);
     Object.assign(this, { input, output, timeoutMs });
     this.id = 0;
     this.pending = new Map();
@@ -141,10 +143,14 @@ export function socketLike(pipe) {
       listeners[type]?.delete(fn);
     },
     send(json) {
+      if (socket.readyState !== 1) return;
       const { id, method, params, sessionId } = JSON.parse(json);
-      const call = pipe.send(method, params, sessionId);
-      const mine = pipe.id;
+      // A closed pipe takes no id: the socket closes instead of reusing the last one.
+      if (pipe.closed) return onClose();
+      // Mapped before the call goes out: an answer can arrive within the write.
+      const mine = pipe.id + 1;
       mapped.set(mine, { id, sessionId });
+      const call = pipe.send(method, params, sessionId);
       // Only a call the browser never answered ends here; answers arrive in `onFrame`.
       call.catch((error) => {
         if (!mapped.delete(mine)) return;

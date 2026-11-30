@@ -188,8 +188,12 @@ export function inputCalls(command, metrics) {
  * target, one attached flat session; re-attached when the shown tab changes.
  */
 export class CdpInput {
-  constructor(cdpPort, { fetch = globalThis.fetch, timeoutMs = 2000 } = {}) {
-    Object.assign(this, { cdpPort, fetch, timeoutMs });
+  /**
+   * `connect`: resolves with a browser-level socket without a port (a session
+   * browser's pipe, socketLike in browsers/cdp-pipe.js) instead of `cdpPort`.
+   */
+  constructor(cdpPort, { fetch = globalThis.fetch, timeoutMs = 2000, connect } = {}) {
+    Object.assign(this, { cdpPort, fetch, timeoutMs, opener: connect || null });
     this.closed = false;
     this.pending = new Map();
     this.id = 0;
@@ -200,6 +204,7 @@ export class CdpInput {
   async connect() {
     if (this.closed) throw Error("closed");
     if (this.ws?.readyState === 1) return;
+    if (this.opener) return this.open(null, await this.opener());
     const response = await this.fetch(`http://127.0.0.1:${this.cdpPort}/json/version`, {
       signal: AbortSignal.timeout(this.timeoutMs),
     });
@@ -216,8 +221,16 @@ export class CdpInput {
     )
       throw Error("cdp endpoint");
     if (this.closed) throw Error("closed");
-    await new Promise((resolve, reject) => {
-      const ws = new WebSocket(url.href);
+    await this.open(url.href);
+  }
+  // Opens the browser socket at `url`, or takes the one `socket` already is.
+  open(url, socket) {
+    if (this.closed) {
+      socket?.close();
+      return Promise.reject(Error("closed"));
+    }
+    return new Promise((resolve, reject) => {
+      const ws = socket ?? new WebSocket(url);
       this.ws = ws;
       const opening = setTimeout(() => {
         reject(Error("cdp timeout"));
