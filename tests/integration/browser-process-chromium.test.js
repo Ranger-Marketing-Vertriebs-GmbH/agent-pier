@@ -22,11 +22,21 @@ const browser = testBrowser();
 
 const waitMs = 15000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// `promise`, or a failure naming `what` after `waitMs`: a step that never answers
+// fails the test instead of holding it.
+function bounded(promise, what) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Error(`${what} took over ${waitMs} ms.`)), waitMs);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
 
 // Navigates a fresh tab to `url` over the pipe; answers the page's body text, or the
 // navigation's error text. It waits, for `waitMs` at most, until the tab's main frame
 // shows `url` and has loaded: the blank page the tab opened with never counts.
-async function visit(pipe, url) {
+const visit = (pipe, url) => bounded(visitPage(pipe, url), `The visit of ${url}`);
+async function visitPage(pipe, url) {
   const { targetId } = await pipe.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await pipe.send("Target.attachToTarget", {
     targetId,
@@ -63,12 +73,10 @@ test(
       response.end("<p>private hello</p>");
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => server.close());
     const url = `http://127.0.0.1:${server.address().port}/`;
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), "agentpier-session-browser-"),
     );
-    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     let allowPrivateNetwork = false;
     const session = new BrowserProcess({
       directory,
@@ -78,15 +86,27 @@ test(
         allowPrivateNetwork,
       }),
     });
-    t.after(() => session.stop());
+    // One hook, in this order: node runs after hooks first to last and skips the rest
+    // after one throws, and a profile removed under a running Chromium may not be
+    // empty yet (ENOTEMPTY), which left the browser and the test process running.
+    t.after(async () => {
+      await session.stop();
+      server.close();
+      fs.rmSync(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 200,
+      });
+    });
 
-    const blocked = await visit(await session.start(), url);
+    const blocked = await visit(await bounded(session.start(), "The start"), url);
     assert.equal(blocked.errorText, "net::ERR_BLOCKED_BY_CLIENT");
-    await session.stop();
+    await bounded(session.stop(), "The stop");
     assert.equal(fs.existsSync(path.join(directory, "pid.json")), false);
 
     allowPrivateNetwork = true;
-    const allowed = await visit(await session.start(), url);
+    const allowed = await visit(await bounded(session.start(), "The restart"), url);
     assert.equal(allowed.text, "private hello");
   },
 );
