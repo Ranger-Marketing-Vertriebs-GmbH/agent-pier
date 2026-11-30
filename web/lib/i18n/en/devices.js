@@ -679,9 +679,11 @@ export const devicesCopy = {
       takeoverOffline: "Takeover ended: the Mac disconnected.",
       start: "Start simulator",
       driverPreparing:
-        "The Mac is still setting up WebDriverAgent, which streams the simulator's screen and takes your input. Until then this view shows screenshots, a few a second, and taps and typing wait.",
+        "The Mac is still setting up WebDriverAgent, which streams the simulator's screen and takes your input. Until then this view shows screenshots, a few a second, and taps, keys and typing are refused.",
       driverFailed:
         "WebDriverAgent could not stream the simulator's screen, so this view shows screenshots, a few a second. It tries again by itself; the Mac's entry under Computers says if something is wrong.",
+      driverInUse:
+        "Another WebDriverAgent runs on this simulator, for example your Appium, so this view shows screenshots, a few a second, and refuses taps, keys and typing. Stop it there; the view tries again by itself.",
       lock: "Lock",
       textHint:
         "Goes to the field that is focused on the simulator, typed as it is, umlauts and emoji included.",

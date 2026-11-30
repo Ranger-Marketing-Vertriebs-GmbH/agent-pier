@@ -65,12 +65,13 @@ function LeaseText({ sentence, seconds }) {
  * before it ends. An iOS Simulator is shown in its own words (shut down, its Mac
  * offline) with the keys it has, and says when its screen is screenshots because
  * WebDriverAgent does not stream it yet. Opening the view never starts a device: a
- * stopped one offers **Start device** (**Start simulator**). `takeover` (from ?takeover=1, an agent's or session's take-over
- * link) never takes over by itself: it brings the owner to the view, leaves the
- * address at once, and puts the focus on **Take over** as soon as that button is
- * there. Taking over is always the owner's own click. Opened from a session, an agent
- * chat or a split view (`returnTo` in `frame.route`, see ../routes.js), the
- * back arrow returns there, else to the device list; `sessions` names a session.
+ * stopped one offers **Start device** (**Start simulator**). `takeover` (from
+ * ?takeover=1, an agent's or session's take-over link) never takes over by itself:
+ * it brings the owner to the view, leaves the address at once, and puts the focus
+ * on **Take over** as soon as that button is there. Taking over is always the
+ * owner's own click. Opened from a session, an agent chat or a split view
+ * (`returnTo` in `frame.route`, see ../routes.js), the back arrow returns there,
+ * else to the device list; `sessions` names a session.
  */
 export default function DeviceViewPage({ frame, deviceId, takeover = false, sessions }) {
   const { viewer: text } = copy;
@@ -160,6 +161,7 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
     simulator && status === "live"
       ? {
           preparing: text.simulator.driverPreparing,
+          "in-use": text.simulator.driverInUse,
           failed: text.simulator.driverFailed,
         }[state?.driver]
       : null;

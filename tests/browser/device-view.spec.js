@@ -689,6 +689,14 @@ test.describe("English", () => {
     await page.goto(address);
     await decoded(picture(page, "iPhone 17"));
     await expect(page.getByText(/could not stream the simulator's screen/)).toBeVisible();
+    // Another WebDriverAgent (the owner's Appium) is named as the cause.
+    stub.push({ driver: "in-use" });
+    await expect(
+      page.getByText(/Another WebDriverAgent runs on this simulator/),
+    ).toBeVisible();
+    await expect(page.getByText(/could not stream the simulator's screen/)).toHaveCount(
+      0,
+    );
     // No phone's lock line.
     await expect(page.getByText(/While the phone is locked/)).toHaveCount(0);
     await page.getByRole("button", { name: "Take over" }).click();

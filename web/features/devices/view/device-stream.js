@@ -7,7 +7,7 @@ export const deviceStreamAddress = (id, origin = globalThis.location) =>
   `${origin.protocol === "https:" ? "wss:" : "ws:"}//${origin.host}/api/devices/${encodeURIComponent(id)}/stream`;
 
 const statuses = ["live", "starting", "stopping", "stopped", "failed", "busy", "gone"];
-const drivers = ["video", "preparing", "failed"];
+const drivers = ["video", "preparing", "in-use", "failed"];
 const nobody = { held: false, mine: false };
 
 /**
