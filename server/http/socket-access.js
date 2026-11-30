@@ -12,6 +12,8 @@ export const terminalPath = /^\/api\/sessions\/([a-zA-Z0-9-]+)\/terminal$/;
 export const chatPath = /^\/api\/sessions\/([a-zA-Z0-9_-]+)\/chat-stream$/;
 export const agentChatPath = /^\/api\/assistant-conversations\/([^/]+)\/stream$/;
 export const browserPath = /^\/api\/assistants\/([A-Za-z0-9_-]{1,100})\/browser-stream$/;
+// The owner's view of a coding session's browser (browser-view-port.js).
+export const sessionBrowserPath = /^\/api\/browsers\/([A-Za-z0-9_-]{1,100})\/stream$/;
 export const devicePath = /^\/api\/devices\/(d-[0-9a-f]{12})\/stream$/;
 export const dictationPath = /^\/api\/dictation\/stream$/;
 export const livePath = /^\/api\/live$/;
@@ -24,6 +26,7 @@ export const socketPaths = [
   { kind: "chat", pattern: chatPath },
   { kind: "agent-chat", pattern: agentChatPath },
   { kind: "browser", pattern: browserPath },
+  { kind: "session-browser", pattern: sessionBrowserPath },
   { kind: "device", pattern: devicePath },
   { kind: "dictation", pattern: dictationPath },
   { kind: "live", pattern: livePath },
@@ -92,7 +95,8 @@ function admitOwner(services, { kind, id }) {
  * user opens an agent chat she owns, a browser view she may watch, dictation
  * (which uses the owner's speech connection) and the live channel, where every topic
  * passes `userMayWatch` (route-access.js); every other refusal looks like an unknown
- * path. The view of an Android device (`device`) is the owner's alone.
+ * path. The views of an Android device (`device`) and of a session browser
+ * (`session-browser`) are the owner's alone.
  */
 export function admitSocket(services, principal, { kind, id } = {}) {
   if (principal?.role === "owner") return admitOwner(services, { kind, id });

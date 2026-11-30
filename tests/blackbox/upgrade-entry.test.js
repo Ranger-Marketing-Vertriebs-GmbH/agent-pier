@@ -118,6 +118,7 @@ test("every socket path answers an upgrade without a login", async (t) => {
     chat: "/api/sessions/probe/chat-stream",
     "agent-chat": `/api/assistant-conversations/${"a".repeat(300)}/stream`,
     browser: "/api/assistants/probe/browser-stream",
+    "session-browser": "/api/browsers/probe/stream",
     device: "/api/devices/d-0123456789ab/stream",
     dictation: "/api/dictation/stream?talk=%",
     live: "/api/live",

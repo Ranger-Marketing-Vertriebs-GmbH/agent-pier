@@ -1,12 +1,18 @@
 // Browsers for coding sessions on `services`: the owner's browsers, the sessions'
 // grants, the one-session lease, one Chromium per browser and the actions behind the
 // session tools (browser-mcp.js), with or without the agents feature.
+import { BrowserLiveView } from "../features/assistants/browser-live-view.js";
 import { BrowserActions } from "../features/browsers/browser-actions.js";
 import { BrowserLease } from "../features/browsers/browser-lease.js";
 import { sendBrowserNote } from "../features/browsers/browser-notes.js";
 import { BrowserProcess } from "../features/browsers/browser-process.js";
 import { BrowserStore } from "../features/browsers/browser-store.js";
 import { SessionBrowserGrants } from "../features/browsers/session-browser-grants.js";
+import { sessionBrowserAdapter } from "../features/browsers/browser-view-port.js";
+import { sharedSource } from "../features/live/shared-source.js";
+import { attachBrowserWebSocket } from "../http/browser-websocket.js";
+import { sessionBrowserPath } from "../http/socket-access.js";
+import { agentAndPrivacyChanges } from "./live-wiring.js";
 
 const failed = (what) => (error) =>
   console.error(`AgentPier could not ${what}: ${error?.code || "unknown error"}`);
@@ -67,9 +73,10 @@ async function launchSettings(store, detect, id) {
 
 /**
  * Sets `services.browserStore`, `services.sessionBrowserGrants`,
- * `services.browserLease`, `services.browserProcesses`, `services.browserActions`
- * and `services.browsers` (all of them, plus `detect()`, `remove(id)` and
- * `reset(id)` for the owner's routes). `config.sessionBrowsers` replaces what tests
+ * `services.browserLease`, `services.browserProcesses`, `services.browserActions`,
+ * `services.sessionBrowserLiveView` (the owner's live view and takeover) and
+ * `services.browsers` (all of them, plus `detect()`, `remove(id)` and `reset(id)`
+ * for the owner's routes). `config.sessionBrowsers` replaces what tests
  * replace: `detect` (the browser app) and `process` (BrowserProcess options).
  */
 export function connectBrowsers(services) {
@@ -99,6 +106,24 @@ export function connectBrowsers(services) {
     processes: (id) => processes.get(id),
     ...(options.lookup && { lookup: options.lookup }),
   });
+  // The owner's live view, as the agents' (browser-view-port.js): a take marks the
+  // lease, which refuses the sessions and tells them; its end hands it back.
+  const view = sessionBrowserAdapter({
+    store,
+    processes,
+    lease,
+    sessionName: (id) => grants.session(id)?.name ?? null,
+    lookup: options.lookup,
+  });
+  const liveView = new BrowserLiveView({
+    browsers: view,
+    onTake: (id) => view.taken(id),
+    onRelease: (id, reason) => view.returned(id, reason),
+    navigationPolicy: (id) => ({
+      allowPrivateNetwork: store.get(id)?.allowPrivateNetwork === true,
+    }),
+    ...(options.lookup && { lookup: options.lookup }),
+  });
   // The record goes first, so no new call finds the browser; the profile folder goes
   // only after its process has exited.
   async function remove(id) {
@@ -121,11 +146,42 @@ export function connectBrowsers(services) {
     browserLease: lease,
     browserProcesses: processes,
     browserActions: actions,
+    sessionBrowserLiveView: liveView,
     browsers: { store, grants, lease, processes, actions, detect, remove, reset },
   });
 }
 
-/** For a shutdown: every session browser ends. Never throws. */
+/**
+ * The owner's live views of browsers: the agents' (/api/assistants/:id/browser-stream,
+ * while the agent feature runs) and the coding sessions' (/api/browsers/:id/stream,
+ * the owner's only). Sets `services.browserWss` and `services.sessionBrowserWss`.
+ */
+export function attachBrowserViews(server, services, { admit, effective }) {
+  services.browserWss = attachBrowserWebSocket(server, {
+    live: () => services.assistants?.liveView || null,
+    login: services.identity,
+    admit,
+    effective,
+    // Assignments and opt-ins change who may watch (socket-access.js); every open
+    // view follows them through one listener per source.
+    changes: sharedSource((fanout) => agentAndPrivacyChanges(services, fanout)),
+  });
+  services.sessionBrowserWss = attachBrowserWebSocket(server, {
+    live: () => services.sessionBrowserLiveView || null,
+    login: services.identity,
+    admit,
+    effective,
+    path: sessionBrowserPath,
+    kind: "session-browser",
+  });
+}
+
+/** For a shutdown: every session browser view and takeover ends, then every browser. */
 export async function shutdownBrowsers(services) {
+  try {
+    services.sessionBrowserLiveView?.close();
+  } catch (error) {
+    failed("close the session browser views")(error);
+  }
   await services.browserProcesses?.stopAll().catch(failed("stop the session browsers"));
 }

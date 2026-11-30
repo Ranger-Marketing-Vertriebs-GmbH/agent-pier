@@ -46,13 +46,17 @@ export class BrowserLiveView {
     openMs = openTimeoutMs,
     cdpInput = defaultCdpInput,
     onHandBack,
-    // The owner's browser network setting (browser-network-settings.js).
+    // Every take and every end of one (a session browser's lease follows them).
+    onTake,
+    onRelease,
+    // The owner's browser network setting (browser-network-settings.js), by id.
     navigationPolicy = () => ({ allowPrivateNetwork: false }),
     lookup,
   }) {
     Object.assign(this, { browsers, runtime, pollMs, retryMs, maxRetryMs, previewMs });
     Object.assign(this, { now, openMs, closeWaitMs });
-    Object.assign(this, { cdpInput, onHandBack, leaseMs, warnMs, graceMs });
+    Object.assign(this, { cdpInput, onHandBack, onTake, onRelease });
+    Object.assign(this, { leaseMs, warnMs, graceMs });
     Object.assign(this, { navigationPolicy, lookup });
     this.streams = new Map();
     // Whose turn drives each agent's browser: a user's id, or null for the owner.
@@ -120,9 +124,9 @@ export class BrowserLiveView {
     this.driverWatchers.add(fn);
     return () => this.driverWatchers.delete(fn);
   }
-  /** Whether the owner may open `url` in an agent's browser (browser-navigation.js). */
-  navigationAllowed(url) {
-    const allowPrivateNetwork = this.navigationPolicy()?.allowPrivateNetwork === true;
+  /** Whether the owner may open `url` in browser `id` (browser-navigation.js). */
+  navigationAllowed(url, id) {
+    const allowPrivateNetwork = this.navigationPolicy(id)?.allowPrivateNetwork === true;
     return navigationAllowed(url, {
       allowPrivateNetwork,
       ...(this.lookup && { lookup: this.lookup }),
@@ -237,6 +241,8 @@ class LiveStream {
       // A turn used the browser within the hold: stopping it now interrupts the agent.
       busy: last !== undefined && this.live.now() - last < this.live.driverMs,
       control: this.takeover.snapshot(),
+      // A session browser's: the session holding its lease.
+      ...(this.live.browsers.holder && { holder: this.live.browsers.holder(this.id) }),
     };
   }
   /** Applies `patch` and sends the snapshot when it differs from the last sent. */
@@ -256,16 +262,21 @@ class LiveStream {
       return null;
     }
   }
+  // What `port` and `ready` take: the agent, or the id for an adapter without a
+  // store (a session browser's, browser-view-port.js).
+  subject() {
+    return this.live.browsers.store ? this.agent() : this.id;
+  }
   // Its browser sub-port and whether that runtime takes calls (AgentBrowsers).
   port() {
     const { browsers, runtime } = this.live;
     return browsers.port
-      ? browsers.port(this.agent())
+      ? browsers.port(this.subject())
       : runtimeFor(null, runtime).browser;
   }
   ready() {
     const { browsers, runtime } = this.live;
-    return browsers.ready ? browsers.ready(this.agent()) : hostReady(runtime);
+    return browsers.ready ? browsers.ready(this.subject()) : hostReady(runtime);
   }
   request(method, path, body, { query, timeoutMs } = {}) {
     return this.port().request({
@@ -546,6 +557,8 @@ class LiveStream {
     clearTimeout(this.timer);
     this.disconnect();
     this.takeover.stop();
+    // Nobody watches any more: a hold for the viewers ends.
+    this.live.browsers.unwatched?.(this.id);
   }
 }
 
