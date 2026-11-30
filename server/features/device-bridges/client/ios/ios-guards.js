@@ -11,7 +11,7 @@ import { UDID } from "./simulator-tracker.js";
  *
  * A value of the wrong shape is DEVICE_BRIDGE_VERB_REFUSED. A container path that
  * leaves the container (`..`, a link anywhere on the way, anything outside after
- * realpath) is DEVICE_PATH_OUTSIDE.
+ * realpath) is DEVICE_CONTAINER_PATH_INVALID.
  *
  * A log predicate is the server's grammar only (ios-input.js builds it):
  *
@@ -29,7 +29,7 @@ import { UDID } from "./simulator-tracker.js";
  * installed under it.
  */
 const refused = () => bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
-const outside = () => bridgeError("DEVICE_PATH_OUTSIDE");
+const outside = () => bridgeError("DEVICE_CONTAINER_PATH_INVALID");
 
 export const WDA_BUNDLE = iosManifest.wda.bundleId;
 export const BUNDLE_ID = new RegExp(
@@ -113,6 +113,20 @@ export function checkPredicate(predicate) {
   )
     throw refused();
   return predicate;
+}
+
+/**
+ * Which levels `log show` includes beside default, error and fault: "info" adds
+ * `--info`, "debug" `--info --debug`. Never a free argument.
+ */
+export const LOG_LEVELS = Object.freeze({
+  default: Object.freeze([]),
+  info: Object.freeze(["--info"]),
+  debug: Object.freeze(["--info", "--debug"]),
+});
+export function checkLevel(level = "default") {
+  if (typeof level !== "string" || !Object.hasOwn(LOG_LEVELS, level)) throw refused();
+  return level;
 }
 
 /** A `log show --last` span in seconds, minutes, hours or days, a day at most. */
@@ -199,7 +213,7 @@ const inside = (root, target) =>
  * link could name a file outside), the same file the path names after the open,
  * in a folder that still resolves inside. A file this call made and then refused
  * is removed again. `beforeOpen` is a test's hook between the walk and the open.
- * Resolves `{ fd, file, size }`. Throws DEVICE_PATH_OUTSIDE, or
+ * Resolves `{ fd, file, size }`. Throws DEVICE_CONTAINER_PATH_INVALID, or
  * DEVICE_FILE_NOT_FOUND for a file to read that is not there (or is not a file).
  */
 export function openInContainer(
@@ -235,7 +249,7 @@ export function openInContainer(
   beforeOpen?.();
   const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
   const missing = () =>
-    bridgeError(write ? "DEVICE_PATH_OUTSIDE" : "DEVICE_FILE_NOT_FOUND");
+    bridgeError(write ? "DEVICE_CONTAINER_PATH_INVALID" : "DEVICE_FILE_NOT_FOUND");
   let fd;
   let made = false;
   const open = (flags) => fs.openSync(file, flags | O_NOFOLLOW | O_NONBLOCK, 0o644);
