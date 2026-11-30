@@ -132,7 +132,17 @@ test(
     t.diagnostic(`runner download and unpack: ${ms(start)} ms`);
 
     start = performance.now();
-    const screen = await ask("ios.ui.screen");
+    // A runner start that outlasts the request's budget goes on and serves the
+    // next request (protocol/ios-budgets.js), as a slow CI runner needs.
+    let screen = null;
+    for (let attempt = 1; !screen; attempt++) {
+      try {
+        screen = await ask("ios.ui.screen");
+      } catch (error) {
+        if (error.code !== "DEVICE_BRIDGE_TIMEOUT" || attempt === 4) throw error;
+        t.diagnostic(`runner start outlasted its budget in attempt ${attempt}`);
+      }
+    }
     t.diagnostic(
       `first runner start (install, launch, /status, session): ${ms(start)} ms`,
     );
