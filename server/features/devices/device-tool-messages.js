@@ -67,6 +67,22 @@ const sentences = (w) => ({
   DEVICE_NOT_SUPPORTED:
     "A phone, or a simulator that AgentPier did not create, cannot do this: it cannot be created, reset or deleted from here, and its grant is for use only. Use it as it is; ask the owner if it needs a reset.",
   DEVICE_LOCKED: `Nothing was tapped, swiped or typed: the phone is locked; ask the owner to unlock it, or wake it with ${w.key} and look at the screen again.`,
+  DEVICE_SIMULATOR_FAILED:
+    "The simulator tool on the owner's Mac reported an error. Look at the device again, then try once more; if it keeps failing, tell the owner.",
+  DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
+    "The owner has not allowed apps on this Mac's simulators, so nothing was installed or launched (system apps and http or https links still work). Ask the owner to allow it on that Mac.",
+  DEVICE_SIMULATOR_NOT_OWNED:
+    "This simulator is the owner's own, so it is never erased or deleted. Use it as it is, or create a simulator of your own.",
+  DEVICE_SIMULATOR_MISSING:
+    "This simulator no longer exists on its Mac (it was deleted there). Do not use it again; tell the owner.",
+  DEVICE_APP_INVALID:
+    "That is not an app the simulator can install: send one .app folder, a .zip with a single .app inside, or an .ipa built for the simulator.",
+  DEVICE_APP_WRONG_PLATFORM:
+    "That app was built for iPhones, not for the simulator. Build it with -sdk iphonesimulator (or -destination 'generic/platform=iOS Simulator') and install that build.",
+  DEVICE_APP_NOT_INSTALLED:
+    "That app is not installed on this device. Check the bundle id, or install the app first.",
+  DEVICE_BRIDGE_IOS_UNAVAILABLE:
+    "The Mac this simulator belongs to cannot run simulators right now (its Xcode needs the owner). Tell the owner.",
   DEVICE_BRIDGE_PHONE_ADDED: `This phone is already a device. Call ${w.list} for the devices you may use.`,
   DEVICE_BRIDGE_PHONE_UNIDENTIFIED:
     "This phone reports no serial number of its own, or another phone at its computer reports the same one, so it cannot be a device. Ask the owner.",

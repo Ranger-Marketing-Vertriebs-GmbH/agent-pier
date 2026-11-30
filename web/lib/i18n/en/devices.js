@@ -398,6 +398,21 @@ export const devicesCopy = {
       "AgentPier could not download scrcpy's server for phones, so phones show pictures instead of video and take plain letters only. It tries again at the next pairing or restart.",
     DEVICE_LOCKED:
       "The phone is locked, so nothing was tapped, swiped or typed. Unlock it, then try again.",
+    DEVICE_SIMULATOR_FAILED:
+      "The Mac's simulator tool (simctl) reported an error. Try again; if it keeps failing, look at the simulator in Xcode on that Mac.",
+    DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
+      "Apps on this Mac's simulators are not allowed. To allow them, run agentpier-device-bridge ios apps on on that Mac.",
+    DEVICE_SIMULATOR_NOT_OWNED:
+      "This simulator was not created by AgentPier, so AgentPier never erases or deletes it.",
+    DEVICE_SIMULATOR_MISSING:
+      "This simulator no longer exists on its Mac. It was probably deleted in Xcode.",
+    DEVICE_APP_INVALID:
+      "This is not an app the simulator can install. Use one .app folder, a .zip with a single .app inside, or an .ipa built for the simulator.",
+    DEVICE_APP_WRONG_PLATFORM:
+      "This app was built for iPhones, not for the simulator. Build it for the iOS Simulator and install that build.",
+    DEVICE_APP_NOT_INSTALLED: "This app is not installed on the device.",
+    DEVICE_BRIDGE_IOS_UNAVAILABLE:
+      "This Mac cannot run iOS Simulators right now. Its entry under Computers says why.",
     DEVICE_PHONE_AMBIGUOUS:
       "Another phone on this computer reports the same serial number, so AgentPier cannot tell them apart. Connect only one of them.",
     DEVICE_BRIDGE_PHONE_UNIDENTIFIED:
