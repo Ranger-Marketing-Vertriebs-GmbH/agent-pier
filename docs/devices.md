@@ -474,9 +474,10 @@ What a session can do with an assigned device:
 
 Limits of this version, each said to the session when it runs into one:
 
-- **Typing takes any text, up to 10,000 characters** ([Typing](#typing)): what is
+- **Typing takes any text, up to 10,000 characters on Android** ([Typing](#typing)): what is
   not plain ASCII, or longer than 200 characters, goes through the device's clipboard, and a field that blocks
-  pasting stays empty without a word. The Enter key is `device_key`.
+  pasting stays empty without a word. An iOS Simulator types fewer per call
+  ([below](#what-agents-and-sessions-can-do-with-a-simulator)). The Enter key is `device_key`.
 - **The overview takes about 0.3 seconds** and lists at most 150 elements or 16 KB
   ([The overview of the screen](#the-overview-of-the-screen)). It shows the screen of
   that moment. After `device_open_url`, `device_app_launch` and a device's start
@@ -593,8 +594,10 @@ takeover, into the field that is focused on the device:
 - **A text with any other control character is refused** as a whole
   (`DEVICE_TEXT_UNSUPPORTED`), and nothing is typed. Keys such as Escape and Delete
   are `device_key`.
-- **Length:** 10,000 characters per call for the tools, 1000 for the text field of the
-  view (its message to the server is bounded). An emoji counts as two. A field with a
+- **Length:** 10,000 characters per call for the tools on Android, 1000 for the text
+  field of the view (its message to the server is bounded). An iOS Simulator types
+  about 1,333 characters per call for an agent and about 1,833 for a session, whose
+  calls may run longer ([below](#what-agents-and-sessions-can-do-with-a-simulator)). An emoji counts as two. A field with a
   limit of its own keeps what it takes: Chrome's address bar holds 5,000 characters.
 - **What a call answers as typed is what the device took.** Android drops key events
   that wait longer than about ten seconds, and `input text` still reports success:
@@ -1400,12 +1403,18 @@ The same tools as on Android, with these differences:
   belong to that simulator, filtered by `package`), never another program's report.
 - **`device_key`** has home, power (locks it), enter, tab and delete; the others answer
   `DEVICE_KEY_NOT_SUPPORTED` (for back, swipe from the left edge).
-- **`device_type`** types any text as it is, umlauts and emoji included.
+- **`device_type`** types any text as it is, umlauts and emoji included, in parts of
+  400 characters, each its own request to WebDriverAgent (about 50 to 60 ms a
+  character). A call types at most what fits in its time: about 1,333 characters for
+  an agent and about 1,833 for a session, whose calls may run longer; a longer text is
+  refused whole with `DEVICE_TEXT_TOO_LONG` and `maxCharacters`, and nothing is typed.
+  A part that fails after an earlier one was typed answers `DEVICE_TEXT_UNCERTAIN`
+  with how many characters were typed for certain.
 - **`device_shell`** refuses: iOS has no shell (`DEVICE_NOT_SUPPORTED`). Use
   `device_logs`, `device_apps`, `device_push`/`device_pull`, `device_open_url` or
   `device_app_launch` instead.
-- **`device_open_url`** opens http and https in Safari; the Mac's localhost is the
-  simulator's.
+- **`device_open_url`** opens http and https in Safari, and an app's own URL scheme
+  (`myapp://…`) in that app; the Mac's localhost is the simulator's.
 - **`devices_list`** names a simulator with `platform: "ios"`, `kind: "simulator"`, its
   `computer`, whether it is `connected` and whether AgentPier created it (`owned`).
 
@@ -1725,7 +1734,7 @@ log and the installer's result.
 | `DEVICE_TEXT_UNSUPPORTED`, `DEVICE_ELEMENT_STALE`, `DEVICE_INPUT_INVALID`          | A text with a control character other than a line break and a tab, an element number of an outdated overview, or a malformed argument. The session or agent is told what to do instead.                                                                                                                                                    |
 | `DEVICE_TEXT_COMPONENT_MISSING`                                                    | Text beyond plain ASCII was to be typed, and the scrcpy server is not installed. Update the components under **Devices**; plain ASCII is typed meanwhile.                                                                                                                                                                                  |
 | `DEVICE_TEXT_UNCERTAIN`                                                            | The device did not confirm a text: it may have arrived in full, in part or not at all (a paste that was not acknowledged, keys the device did not take in time). Look at the field before typing again.                                                                                                                                    |
-| `DEVICE_TEXT_TOO_LONG`                                                             | More than 2,000 characters of plain ASCII were to be typed while the scrcpy server is not installed. Send the text in parts, or update the components under **Devices**.                                                                                                                                                                   |
+| `DEVICE_TEXT_TOO_LONG`                                                             | Android: more than 2,000 characters of plain ASCII were to be typed while the scrcpy server is not installed; send the text in parts, or update the components under **Devices**. iOS Simulator: more than fits in one call (`maxCharacters`, about 1,333 for an agent, 1,833 for a session); send the text in parts.                      |
 | `DEVICE_HELPER_FAILED`, `DEVICE_HELPER_TIMEOUT`                                    | The scrcpy server did not start on the device (nothing was typed). Try again; if it keeps failing, stop the device and start it again.                                                                                                                                                                                                     |
 | `DEVICE_COMMAND_FAILED`, `DEVICE_SCREEN_UNAVAILABLE`, `DEVICE_CALL_TIMEOUT`        | The device refused an action (the session gets its words), did not deliver its screen, or a call took longer than 140 seconds.                                                                                                                                                                                                             |
 | `DEVICE_ASSIGNMENT_INVALID`, `DEVICE_SESSION_INELIGIBLE`                           | An assignment named a device that no longer exists, or a session that cannot be given devices (see [Devices for coding sessions](#devices-for-coding-sessions)).                                                                                                                                                                           |
