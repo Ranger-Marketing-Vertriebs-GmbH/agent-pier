@@ -283,16 +283,19 @@ export class DeviceActions {
   // The handler of `action` for the device `input.device` names: resolved first, so
   // its platform chooses. A device the caller cannot reach is the shared handler's
   // to refuse, in its own order of checks.
+  // Resolves `{ handler, kind }`, `kind` the device's ("simulator" names it in the
+  // tools' sentences) or null.
   #handler(action, input, caller, scope) {
     const shared = handlerFor(action, "android", this.ios);
-    if (!shared || typeof input?.device !== "string") return shared;
-    let platform;
+    if (!shared || typeof input?.device !== "string")
+      return { handler: shared, kind: null };
+    let device;
     try {
-      platform = this.device(caller, input.device, scope).platform;
+      device = this.device(caller, input.device, scope);
     } catch {
-      return shared;
+      return { handler: shared, kind: null };
     }
-    return handlerFor(action, platform, this.ios);
+    return { handler: handlerFor(action, device.platform, this.ios), kind: device.kind };
   }
 
   async run(action, input, context) {
@@ -304,7 +307,7 @@ export class DeviceActions {
     )
       throw refusal("DEVICE_FORBIDDEN", 403);
     const scope = typeof context.scope === "function" ? context.scope : null;
-    const handler = this.#handler(action, input, caller, scope);
+    const { handler, kind } = this.#handler(action, input, caller, scope);
     // A caller that is gone before its call began gets nothing done.
     if (context.signal?.aborted) throw refusal("DEVICE_ADB_CANCELLED");
     const controller = new AbortController();
@@ -360,6 +363,12 @@ export class DeviceActions {
     work.catch(() => {});
     try {
       return await Promise.race([work, late]);
+    } catch (error) {
+      // A refusal on a simulator says "simulator" and "Mac" to its caller
+      // (device-tool-messages.js), not a phone's words.
+      if (kind === "simulator" && error && typeof error === "object" && !error.deviceKind)
+        error.deviceKind = "simulator";
+      throw error;
     } finally {
       clearTimeout(timer);
       context.signal?.removeEventListener("abort", abort);

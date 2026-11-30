@@ -1,0 +1,684 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import yauzl from "yauzl";
+import yazl from "yazl";
+import { manualTimers } from "../helpers/manual-timers.js";
+import { memoryDeviceSource } from "../helpers/memory-device-source.js";
+import { memoryIosSource } from "../helpers/memory-ios-source.js";
+import {
+  ACTION_LIMITS,
+  DeviceActions,
+} from "../../server/features/devices/device-actions.js";
+import { DeviceService } from "../../server/features/devices/device-service.js";
+import { deviceError } from "../../server/features/devices/device-source.js";
+import { deviceToolMessage } from "../../server/features/devices/device-tool-messages.js";
+import { areaOf } from "../../server/features/devices/host-area.js";
+import { pngHeader } from "../helpers/device-actions-fixture.js";
+
+// The device actions on an iOS Simulator (ios/ios-actions.js, ios-app-actions.js),
+// on a simulator source in memory whose bridge answers are scripted: what reaches
+// the bridge, and the answers the caller gets in Android's shapes.
+const image = "android-36-google_apis-r7";
+const caller = { kind: "session", id: "s1", name: "web checkout" };
+const owner = { kind: "owner" };
+const UDID = "5A1E0000-0000-4000-8000-0000000000C1";
+const screen = { width: 1206, height: 2622, scale: 3 };
+const settings = fs.readFileSync(
+  new URL("../fixtures/ios/wda-source-settings.json", import.meta.url),
+);
+const stream = (bytes) => Readable.from([Buffer.from(bytes)]);
+const failing = (error) =>
+  new Readable({
+    read() {
+      this.destroy(error);
+    },
+  });
+
+function fixture(t, { limits } = {}) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ios-actions-"));
+  const area = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ios-area-")));
+  t.after(() => {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(area, { recursive: true, force: true });
+  });
+  const clock = manualTimers();
+  const sdk = { available: () => null, manifest: { image: { id: image } } };
+  const simulators = memoryIosSource({
+    answers: {
+      "ui.screen": screen,
+      source: () => stream(settings),
+      screenshot: () => stream(Buffer.concat([pngHeader(1206, 2622), Buffer.alloc(64)])),
+    },
+  });
+  const service = new DeviceService({
+    dataDir,
+    sdk,
+    sources: { emulator: memoryDeviceSource({ image, sdk }), simulator: simulators },
+    now: clock.now,
+    timers: clock.timers,
+  });
+  service.registerGrants("session", () => [{ deviceId: iphone.id, manage: false }]);
+  const actions = new DeviceActions({
+    devices: service,
+    dataDir,
+    limits: { ...ACTION_LIMITS, ...limits },
+  });
+  const iphone = service.store.addSimulator({
+    name: "iPhone",
+    creator: owner,
+    bridgeId: "b-000000000001",
+    udid: UDID,
+    owned: false,
+  });
+  simulators.present(iphone.id, { online: true, state: "running" });
+  const pinned = areaOf(area);
+  const run = (action, input = {}, extra = {}) =>
+    actions.run(
+      action,
+      { device: iphone.id, ...input },
+      { caller, area: () => pinned, ...extra },
+    );
+  const ops = () =>
+    simulators.log.filter(([call]) => ["ios", "iosStream", "exec"].includes(call));
+  return { service, simulators, actions, iphone, area, run, ops };
+}
+
+// The entries of the zip at `file`: name -> { mode, text }.
+function unzip(file) {
+  return new Promise((resolve, reject) => {
+    const found = {};
+    yauzl.open(file, { lazyEntries: true }, (error, zip) => {
+      if (error) return reject(error);
+      zip.on("end", () => resolve(found));
+      zip.on("entry", (entry) => {
+        const mode = (entry.externalFileAttributes >>> 16) & 0o777;
+        if (entry.fileName.endsWith("/")) {
+          found[entry.fileName] = { mode };
+          return zip.readEntry();
+        }
+        zip.openReadStream(entry, (failed, read) => {
+          if (failed) return reject(failed);
+          const chunks = [];
+          read.on("data", (chunk) => chunks.push(chunk));
+          read.on("end", () => {
+            found[entry.fileName] = { mode, text: Buffer.concat(chunks).toString() };
+            zip.readEntry();
+          });
+        });
+      });
+      zip.readEntry();
+    });
+  });
+}
+
+// A zip of `files` ({ name, content, mode?, link? }) written to `file`.
+function writeZip(file, files) {
+  const zip = new yazl.ZipFile();
+  for (const entry of files)
+    zip.addBuffer(Buffer.from(entry.content ?? ""), entry.name, {
+      mode: entry.link ? 0o120777 : (entry.mode ?? 0o100644),
+    });
+  zip.end();
+  return new Promise((resolve) =>
+    zip.outputStream.pipe(fs.createWriteStream(file)).on("close", resolve),
+  );
+}
+
+// An install whose answer reads the zip the bridge would get.
+function installs(f) {
+  const seen = [];
+  f.simulators.answers.install = async (args) => {
+    seen.push({
+      keys: Object.keys(args).sort(),
+      entries: await unzip(args.file),
+      file: args.file,
+    });
+    return { bundleId: "com.example.shop" };
+  };
+  return seen;
+}
+
+function shopApp(root, name = "Shop.app") {
+  const app = path.join(root, name);
+  fs.mkdirSync(path.join(app, "Frameworks"), { recursive: true });
+  fs.writeFileSync(path.join(app, "Info.plist"), "plist");
+  fs.writeFileSync(path.join(app, "Shop"), "binary", { mode: 0o755 });
+  fs.writeFileSync(path.join(app, "Frameworks", "lib.dylib"), "lib");
+  return app;
+}
+
+test("a tap by element number taps the centre in pixels", async (t) => {
+  const f = fixture(t);
+  const overview = await f.run("ui", { wait: "none" });
+  assert.equal(overview.package, "Settings");
+  assert.equal(overview.elements.length, 7);
+  assert.deepEqual(await f.run("tap", { element: 4 }), { tapped: { x: 603, y: 678 } });
+  assert.deepEqual(await f.run("tap", { x: 10, y: 20, longPress: true }), {
+    longPressed: { x: 10, y: 20 },
+  });
+  assert.deepEqual(f.simulators.ops(), [
+    ["ui.screen", {}],
+    ["ui.tap", { x: 603, y: 678, long: false }],
+    ["ui.tap", { x: 10, y: 20, long: true }],
+  ]);
+  assert.deepEqual(f.simulators.ops("iosStream"), [["source", {}]]);
+  // A number nobody listed is stale; nothing is tapped.
+  await assert.rejects(f.run("tap", { element: 99 }), { code: "DEVICE_ELEMENT_STALE" });
+});
+
+test("a swipe and a scroll are pixels, a scroll by the screen's size", async (t) => {
+  const f = fixture(t);
+  assert.deepEqual(await f.run("swipe", { scroll: "down" }), {
+    swiped: { from: { x: 603, y: 1967 }, to: { x: 603, y: 655 } },
+  });
+  await f.run("swipe", { x1: 1, y1: 2, x2: 3, y2: 4, durationMs: 500 });
+  assert.deepEqual(f.simulators.ops(), [
+    ["ui.screen", {}],
+    ["ui.swipe", { from: { x: 603, y: 1967 }, to: { x: 603, y: 655 }, ms: 300 }],
+    ["ui.swipe", { from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, ms: 500 }],
+  ]);
+});
+
+test("back refuses DEVICE_KEY_NOT_SUPPORTED and says to swipe from the left edge", async (t) => {
+  const f = fixture(t);
+  for (const key of ["back", "app_switch", "volume_up", "dpad_up", "menu"]) {
+    const error = await f.run("key", { key }).catch((caught) => caught);
+    assert.equal(error.code, "DEVICE_KEY_NOT_SUPPORTED", key);
+    assert.equal(error.key, key);
+    assert.equal(error.platform, "ios");
+  }
+  const back = await f.run("key", { key: "back" }).catch((caught) => caught);
+  assert.match(deviceToolMessage(back), /swipe from the left edge/);
+  assert.doesNotMatch(
+    deviceToolMessage({ code: "DEVICE_KEY_NOT_SUPPORTED", key: "menu" }),
+    /left edge/,
+  );
+  assert.deepEqual(f.ops(), []);
+  // home and power are WebDriverAgent's buttons, enter, tab and delete typed.
+  assert.deepEqual(await f.run("key", { key: "home", count: 2 }), {
+    pressed: "home",
+    count: 2,
+  });
+  await f.run("key", { key: "power" });
+  await f.run("key", { key: "enter" });
+  await f.run("key", { key: "delete", count: 3 });
+  assert.deepEqual(f.simulators.ops(), [
+    ["ui.key", { key: "homescreen" }],
+    ["ui.key", { key: "homescreen" }],
+    ["ui.key", { key: "lock" }],
+    ["ui.type", { text: "\n" }],
+    ["ui.type", { text: "\b\b\b" }],
+  ]);
+});
+
+test("a UI call while WebDriverAgent is fetched answers DEVICE_SIMULATOR_DRIVER_NOT_READY, and screenshot still works", async (t) => {
+  const f = fixture(t);
+  const notReady = () => {
+    throw deviceError("DEVICE_SIMULATOR_DRIVER_NOT_READY", { detail: "downloading" });
+  };
+  for (const op of ["ui.screen", "ui.tap", "ui.swipe", "ui.type", "ui.key"])
+    f.simulators.answers[op] = notReady;
+  for (const [action, input] of [
+    ["ui", {}],
+    ["tap", { x: 1, y: 1 }],
+    ["swipe", { scroll: "up" }],
+    ["type", { text: "hi" }],
+    ["key", { key: "home" }],
+  ])
+    await assert.rejects(f.run(action, input), {
+      code: "DEVICE_SIMULATOR_DRIVER_NOT_READY",
+      detail: "downloading",
+    });
+  const shot = await f.run("screenshot");
+  assert.equal(shot.mimeType, "image/png");
+  assert.deepEqual([shot.width, shot.height], [1206, 2622]);
+  assert.deepEqual(f.simulators.ops("iosStream").at(-1), ["screenshot", { type: "png" }]);
+});
+
+test("a screenshot too large as a PNG is the same screen as a JPEG", async (t) => {
+  const f = fixture(t, { limits: { screenshotBytes: 200 } });
+  f.simulators.answers.screenshot = ({ type }) =>
+    type === "png"
+      ? stream(Buffer.concat([pngHeader(2064, 2752), Buffer.alloc(500)]))
+      : stream(
+          Buffer.from([
+            0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x0a, 0xc0, 0x08,
+            0x10, 3, 1, 0x22, 0,
+          ]),
+        );
+  const shot = await f.run("screenshot");
+  assert.equal(shot.mimeType, "image/jpeg");
+  assert.deepEqual([shot.width, shot.height], [2064, 2752]);
+  f.simulators.answers.screenshot = () => stream("nothing");
+  await assert.rejects(f.run("screenshot"), { code: "DEVICE_SCREEN_UNAVAILABLE" });
+});
+
+test("typing sends the text as it is, in parts the bridge takes, never inside a character", async (t) => {
+  const f = fixture(t);
+  assert.deepEqual(await f.run("type", { text: "Grüße 👋\r\nok" }), {
+    typed: 11,
+    via: "keys",
+  });
+  const long = `${"a".repeat(4999)}👋${"b".repeat(2000)}`;
+  await f.run("type", { text: long });
+  const parts = f.simulators
+    .ops()
+    .slice(1)
+    .map(([, args]) => args.text);
+  assert.deepEqual(
+    parts.map((part) => part.length),
+    [4999, 2002],
+  );
+  assert.equal(parts.join(""), long);
+  await assert.rejects(f.run("type", { text: "a\u0007b" }), {
+    code: "DEVICE_TEXT_UNSUPPORTED",
+  });
+  // The second part failed: the first may have arrived.
+  let calls = 0;
+  f.simulators.answers["ui.type"] = () => {
+    if (++calls > 1) throw deviceError("DEVICE_SIMULATOR_DRIVER_FAILED");
+    return {};
+  };
+  await assert.rejects(f.run("type", { text: "x".repeat(6000) }), {
+    code: "DEVICE_TEXT_UNCERTAIN",
+    detail: "The first 5000 of 6000 characters were typed.",
+  });
+});
+
+test("an .app folder of the area installs as one zip of <Name>.app and answers its bundle id", async (t) => {
+  const f = fixture(t);
+  const seen = installs(f);
+  shopApp(path.join(f.area, "build"));
+  assert.deepEqual(await f.run("install", { path: "build/Shop.app" }), {
+    installed: "build/Shop.app",
+    bundleId: "com.example.shop",
+    bytes: 14,
+  });
+  assert.deepEqual(seen[0].keys, ["file"]);
+  assert.deepEqual(Object.keys(seen[0].entries).sort(), [
+    "Shop.app/",
+    "Shop.app/Frameworks/",
+    "Shop.app/Frameworks/lib.dylib",
+    "Shop.app/Info.plist",
+    "Shop.app/Shop",
+  ]);
+  assert.equal(seen[0].entries["Shop.app/Shop"].mode, 0o755);
+  assert.equal(seen[0].entries["Shop.app/Info.plist"].mode, 0o644);
+  // The bridge got a private copy, gone after the call; never a path of the area.
+  assert.ok(!seen[0].file.startsWith(f.area));
+  assert.equal(fs.existsSync(seen[0].file), false);
+});
+
+test("a .zip without exactly one .app is refused DEVICE_APP_INVALID and nothing is sent", async (t) => {
+  const f = fixture(t);
+  const seen = installs(f);
+  const cases = {
+    "two.zip": [
+      { name: "A.app/Info.plist", content: "a" },
+      { name: "B.app/Info.plist", content: "b" },
+    ],
+    "loose.zip": [{ name: "Info.plist", content: "x" }],
+    "folder.zip": [{ name: "Shop/Info.plist", content: "x" }],
+    "link.zip": [
+      { name: "Shop.app/Info.plist", content: "x" },
+      { name: "Shop.app/out", content: "/etc/passwd", link: true },
+    ],
+    "notzip.zip": null,
+    "Shop.app.txt": [{ name: "Shop.app/Info.plist", content: "x" }],
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    if (files) await writeZip(path.join(f.area, name), files);
+    else fs.writeFileSync(path.join(f.area, name), "no zip at all");
+    await assert.rejects(f.run("install", { path: name }), (error) => {
+      assert.equal(error.code, "DEVICE_APP_INVALID", name);
+      return true;
+    });
+  }
+  assert.deepEqual(seen, []);
+  // A Finder zip's __MACOSX beside the app is left out.
+  await writeZip(path.join(f.area, "finder.zip"), [
+    { name: "Shop.app/Info.plist", content: "x" },
+    { name: "Shop.app/Shop", content: "bin", mode: 0o100755 },
+    { name: "__MACOSX/Shop.app/._Info.plist", content: "junk" },
+  ]);
+  await f.run("install", { path: "finder.zip" });
+  assert.deepEqual(Object.keys(seen[0].entries).sort(), [
+    "Shop.app/Info.plist",
+    "Shop.app/Shop",
+  ]);
+  assert.equal(seen[0].entries["Shop.app/Shop"].mode, 0o755);
+});
+
+test("an .ipa installs its Payload/<Name>.app", async (t) => {
+  const f = fixture(t);
+  const seen = installs(f);
+  await writeZip(path.join(f.area, "Shop.ipa"), [
+    { name: "Payload/Shop.app/Info.plist", content: "x" },
+    { name: "Payload/Shop.app/Shop", content: "bin", mode: 0o100755 },
+    { name: "SwiftSupport/libswiftCore.dylib", content: "y" },
+    { name: "iTunesMetadata.plist", content: "z" },
+  ]);
+  const answer = await f.run("install", { path: "Shop.ipa" });
+  assert.equal(answer.bundleId, "com.example.shop");
+  assert.deepEqual(Object.keys(seen[0].entries).sort(), [
+    "Shop.app/Info.plist",
+    "Shop.app/Shop",
+  ]);
+  await writeZip(path.join(f.area, "Empty.ipa"), [
+    { name: "Payload/readme", content: "x" },
+  ]);
+  await assert.rejects(f.run("install", { path: "Empty.ipa" }), {
+    code: "DEVICE_APP_INVALID",
+  });
+});
+
+test("an iphoneos build is refused by the Mac with the build hint", async (t) => {
+  const f = fixture(t);
+  shopApp(f.area);
+  f.simulators.answers.install = () => {
+    throw deviceError("DEVICE_APP_WRONG_PLATFORM", { detail: "iPhoneOS" });
+  };
+  const error = await f.run("install", { path: "Shop.app" }).catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_APP_WRONG_PLATFORM");
+  assert.match(deviceToolMessage(error), /-sdk iphonesimulator/);
+});
+
+test("install reads only the area: a path outside, a link out of an .app and a hard link are refused before anything is sent", async (t) => {
+  const f = fixture(t);
+  const seen = installs(f);
+  const elsewhere = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ios-else-")));
+  t.after(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
+  shopApp(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, "secret"), "secret");
+  await assert.rejects(f.run("install", { path: path.join(elsewhere, "Shop.app") }), {
+    code: "DEVICE_PATH_OUTSIDE",
+  });
+  await assert.rejects(f.run("install", { path: "../x/Shop.app" }), (error) =>
+    ["DEVICE_PATH_OUTSIDE", "DEVICE_FILE_NOT_FOUND"].includes(error.code),
+  );
+  // A link inside the app that leads out of the area.
+  const app = shopApp(f.area);
+  fs.symlinkSync(path.join(elsewhere, "secret"), path.join(app, "Frameworks", "secret"));
+  await assert.rejects(f.run("install", { path: "Shop.app" }), {
+    code: "DEVICE_PATH_OUTSIDE",
+    detail: /Shop\.app\/Frameworks\/secret is a link/,
+  });
+  fs.rmSync(path.join(app, "Frameworks", "secret"));
+  // Even one that stays inside: an app is sent without links.
+  fs.symlinkSync("../Info.plist", path.join(app, "Frameworks", "again"));
+  await assert.rejects(f.run("install", { path: "Shop.app" }), {
+    code: "DEVICE_PATH_OUTSIDE",
+  });
+  fs.rmSync(path.join(app, "Frameworks", "again"));
+  fs.linkSync(path.join(elsewhere, "secret"), path.join(app, "hard"));
+  await assert.rejects(f.run("install", { path: "Shop.app" }), {
+    code: "DEVICE_PATH_OUTSIDE",
+  });
+  // A whole .app that is a link out of the area.
+  fs.symlinkSync(path.join(elsewhere, "Shop.app"), path.join(f.area, "Linked.app"));
+  await assert.rejects(f.run("install", { path: "Linked.app" }), {
+    code: "DEVICE_PATH_OUTSIDE",
+  });
+  assert.deepEqual(seen, []);
+  assert.deepEqual(f.ops(), []);
+});
+
+test("push without package is refused; push and pull work in an app's container", async (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.area, "seed.json"), '{"a":1}');
+  await assert.rejects(f.run("push", { path: "seed.json", devicePath: "Documents/a" }), {
+    code: "DEVICE_INPUT_INVALID",
+    detail: "package",
+  });
+  for (const devicePath of ["../x", "Documents/../../x", "Documents/", "a\nb"])
+    await assert.rejects(
+      f.run("push", { path: "seed.json", devicePath, package: "com.example.shop" }),
+      { code: "DEVICE_INPUT_INVALID", detail: "devicePath" },
+    );
+  await assert.rejects(
+    f.run("push", { path: "seed.json", devicePath: "a", package: "bad id!" }),
+    { code: "DEVICE_INPUT_INVALID", detail: "package" },
+  );
+  assert.deepEqual(f.ops(), []);
+  const pushed = [];
+  f.simulators.answers.push = (args) => {
+    pushed.push({ ...args, content: fs.readFileSync(args.file, "utf8") });
+    return { bytes: 7 };
+  };
+  assert.deepEqual(
+    await f.run("push", {
+      path: "seed.json",
+      devicePath: "/Documents/seed.json",
+      package: "com.example.shop",
+      // Nothing of a caller's input but the checked fields reaches the bridge.
+      udid: "0000",
+      t: "ios.delete",
+    }),
+    { pushed: "Documents/seed.json", bytes: 7 },
+  );
+  assert.deepEqual(Object.keys(pushed[0]).sort(), [
+    "bundleId",
+    "content",
+    "file",
+    "path",
+  ]);
+  assert.equal(pushed[0].bundleId, "com.example.shop");
+  assert.equal(pushed[0].path, "Documents/seed.json");
+  assert.equal(pushed[0].content, '{"a":1}');
+
+  f.simulators.answers.pull = () => stream("from the app");
+  assert.deepEqual(
+    await f.run("pull", {
+      devicePath: "Documents/out.txt",
+      path: "out.txt",
+      package: "com.example.shop",
+    }),
+    { pulled: "out.txt", bytes: 12 },
+  );
+  assert.equal(fs.readFileSync(path.join(f.area, "out.txt"), "utf8"), "from the app");
+  assert.deepEqual(f.simulators.ops("iosStream").at(-1), [
+    "pull",
+    {
+      bundleId: "com.example.shop",
+      path: "Documents/out.txt",
+      maxBytes: ACTION_LIMITS.pullBytes,
+    },
+  ]);
+  // The bridge's refusal is the caller's.
+  f.simulators.answers.pull = () => failing(deviceError("DEVICE_FILE_TOO_LARGE"));
+  await assert.rejects(
+    f.run("pull", { devicePath: "big", path: "big", package: "com.example.shop" }),
+    { code: "DEVICE_FILE_TOO_LARGE" },
+  );
+  assert.equal(fs.existsSync(path.join(f.area, "big")), false);
+  // A path outside the area is refused before the Mac is asked.
+  const before = f.ops().length;
+  await assert.rejects(
+    f.run("pull", {
+      devicePath: "a",
+      path: "../outside.txt",
+      package: "com.example.shop",
+    }),
+    { code: "DEVICE_PATH_OUTSIDE" },
+  );
+  await assert.rejects(
+    f.run("push", { path: "/etc/hosts", devicePath: "a", package: "com.example.shop" }),
+    { code: "DEVICE_PATH_OUTSIDE" },
+  );
+  assert.equal(f.ops().length, before);
+});
+
+test("a caller whose area may be read-only for it pulls nothing from a simulator", async (t) => {
+  const f = fixture(t);
+  f.simulators.answers.pull = () => stream("x");
+  await assert.rejects(
+    f.run(
+      "pull",
+      { devicePath: "Documents/a", path: "a", package: "com.example.shop" },
+      { areaWritable: () => false },
+    ),
+    { code: "DEVICE_PULL_SANDBOXED", status: 403 },
+  );
+  assert.deepEqual(f.ops(), []);
+});
+
+test("apps, launch, stop and open_url keep Android's shapes", async (t) => {
+  const f = fixture(t);
+  f.simulators.answers.apps = ({ all }) => ({
+    apps: [
+      { bundleId: "com.example.shop", name: "Shop", type: "user" },
+      ...(all
+        ? [{ bundleId: "com.apple.Preferences", name: "Settings", type: "system" }]
+        : []),
+    ],
+  });
+  assert.deepEqual(await f.run("apps"), {
+    packages: ["com.example.shop"],
+    total: 1,
+    truncated: false,
+  });
+  assert.equal((await f.run("apps", { all: true })).total, 2);
+  assert.deepEqual(await f.run("app_launch", { package: "com.example.shop" }), {
+    launched: "com.example.shop",
+  });
+  await assert.rejects(
+    f.run("app_launch", { package: "com.example.shop", activity: ".Main" }),
+    { code: "DEVICE_INPUT_INVALID", detail: "activity" },
+  );
+  // WebDriverAgent's runner is the bridge's, never an app of the caller's.
+  await assert.rejects(
+    f.run("app_launch", { package: "com.facebook.WebDriverAgentRunner.xctrunner" }),
+    { code: "DEVICE_INPUT_INVALID", detail: "package" },
+  );
+  assert.deepEqual(await f.run("app_stop", { package: "com.example.shop" }), {
+    stopped: "com.example.shop",
+  });
+  assert.deepEqual(await f.run("open_url", { url: "https://example.com/a" }), {
+    opened: "https://example.com/a",
+  });
+  for (const url of ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"])
+    await assert.rejects(f.run("open_url", { url }), {
+      code: "DEVICE_INPUT_INVALID",
+      detail: "url",
+    });
+  assert.deepEqual(f.simulators.ops(), [
+    ["apps", { all: false }],
+    ["apps", { all: true }],
+    ["launch", { bundleId: "com.example.shop" }],
+    ["terminate", { bundleId: "com.example.shop" }],
+    ["openurl", { url: "https://example.com/a" }],
+  ]);
+});
+
+test("logs with tag and priority E send the predicate of the grammar, and keep the latest lines", async (t) => {
+  const f = fixture(t);
+  const lines = Array.from(
+    { length: 30 },
+    (_, i) => `2026-11-30 10:00:${i} E  Shop[1:2] line ${i}`,
+  );
+  f.simulators.answers.logs = () =>
+    stream(`Timestamp               Ty Process[PID:TID]\n${lines.join("\n")}\n`);
+  assert.deepEqual(
+    await f.run("logs", { tag: "com.example.net", priority: "E", lines: 2 }),
+    {
+      lines: lines.slice(-2),
+      truncated: false,
+    },
+  );
+  assert.deepEqual(f.simulators.ops("iosStream").at(-1), [
+    "logs",
+    {
+      predicate:
+        '(subsystem == "com.example.net" OR category == "com.example.net") AND (messageType == error OR messageType == fault)',
+      last: "15m",
+      maxBytes: 16 * 2 ** 20,
+    },
+  ]);
+  // An app's lines by its executable; an app that is not there has none.
+  f.simulators.answers.apps = () => ({
+    apps: [
+      { bundleId: "com.example.shop", name: "Shop", type: "user", executable: "Shop" },
+    ],
+  });
+  await f.run("logs", { package: "com.example.shop", priority: "F" });
+  assert.equal(
+    f.simulators.ops("iosStream").at(-1)[1].predicate,
+    'process == "Shop" AND messageType == fault',
+  );
+  assert.deepEqual(await f.run("logs", { package: "com.example.gone" }), {
+    lines: [],
+    truncated: false,
+    note: "com.example.gone is not installed.",
+  });
+  // No filter: no predicate at all.
+  await f.run("logs", { priority: "V" });
+  assert.equal(f.simulators.ops("iosStream").at(-1)[1].predicate, undefined);
+  for (const input of [{ tag: 'x" OR 1' }, { priority: "X" }, { crashes: "yes" }])
+    await assert.rejects(f.run("logs", input), { code: "DEVICE_INPUT_INVALID" });
+});
+
+test("crashes read the newest crash reports with their bundle id", async (t) => {
+  const f = fixture(t);
+  const report = (name, bundleID) =>
+    JSON.stringify({
+      name,
+      modifiedAt: "2026-11-30T10:00:00.000Z",
+      bytes: 100,
+      truncated: false,
+      text: `${JSON.stringify({ bundleID, app_name: "Shop" })}\n{"exception":{"type":"EXC_CRASH"}}`,
+    });
+  f.simulators.answers.crashes = () =>
+    stream(`${report("Shop-2026.ips", "com.example.shop")}\nnot json\n`);
+  const answer = await f.run("logs", { crashes: true, package: "com.example.shop" });
+  assert.deepEqual(answer, {
+    reports: [
+      {
+        at: "2026-11-30T10:00:00.000Z",
+        name: "Shop-2026.ips",
+        bundleId: "com.example.shop",
+        text: `${JSON.stringify({ bundleID: "com.example.shop", app_name: "Shop" })}\n{"exception":{"type":"EXC_CRASH"}}`,
+        truncated: false,
+      },
+    ],
+    truncated: false,
+  });
+  assert.deepEqual(f.simulators.ops("iosStream").at(-1), [
+    "crashes",
+    { bundleId: "com.example.shop", count: 5, maxBytes: 4 * 2 ** 20 },
+  ]);
+  f.simulators.answers.crashes = () => stream("");
+  assert.equal(
+    (await f.run("logs", { crashes: true })).note,
+    "No crash report of this simulator in the last 7 days.",
+  );
+});
+
+test("a refusal of a simulator's Mac names the simulator and the Mac, not a phone", async (t) => {
+  const f = fixture(t);
+  f.simulators.answers.apps = () => {
+    throw deviceError("DEVICE_UNAVAILABLE", { reason: "DEVICE_BRIDGE_OFFLINE" });
+  };
+  const error = await f.run("apps").catch((caught) => caught);
+  assert.equal(error.deviceKind, "simulator");
+  const text = deviceToolMessage(error);
+  assert.match(text, /^This simulator is not reachable: the Mac it runs on/);
+  assert.doesNotMatch(text, /phone/);
+  assert.match(deviceToolMessage(error, "agent"), /agentpier_device \(action list\)/);
+  // A phone keeps its words.
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_UNAVAILABLE", reason: "DEVICE_BRIDGE_OFFLINE" }),
+    /^This phone is not reachable/,
+  );
+});
+
+test("the shell refuses on iOS and names what to use instead", async (t) => {
+  const f = fixture(t);
+  const error = await f.run("shell", { command: "ls" }).catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_NOT_SUPPORTED");
+  assert.match(deviceToolMessage(error), /^iOS has no shell\. Use device_logs/);
+  assert.deepEqual(f.ops(), []);
+});

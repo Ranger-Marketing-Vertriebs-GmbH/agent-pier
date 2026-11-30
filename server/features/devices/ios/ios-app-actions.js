@@ -1,0 +1,260 @@
+import path from "node:path";
+import { area, hostPath, privateCopy, whole } from "../device-app-actions.js";
+import { bounded, invalid, url } from "../device-input.js";
+import { refusal } from "../device-registry.js";
+import { copyOut, copyTreeIn, destination } from "../host-area.js";
+import { appPackage } from "./app-package.js";
+import { bundleId, containerPath, iosUrl, logPredicate } from "./ios-input.js";
+import { collect, save, tailLines } from "./ios-stream.js";
+
+/*
+ * The actions of device-actions.js for apps, files, URLs and logs on an iOS
+ * Simulator (ios-actions.js holds the screen's). `package` is an app's bundle id
+ * (`com.example.app`). Answers keep the shapes of device-app-actions.js; where iOS
+ * differs:
+ *
+ *   install     { device, path }                       an `.app` folder, a `.zip` with
+ *                                                      one `.app` or an `.ipa`, built for
+ *                                                      the simulator: { installed, bundleId, bytes }
+ *   push        { device, package, path, devicePath }  into the app's data container
+ *   pull        { device, package, devicePath, path }  out of it
+ *   app_launch  { device, package }                    no activity on iOS
+ *   app_stop    { device, package }
+ *   apps        { device, all? }                       bundle ids
+ *   open_url    { device, url }                        Safari, or the app of its scheme
+ *   logs        { device, lines?, package?, tag?, priority?, crashes? }
+ *                 the unified log of the last 15 minutes (`log show`), filtered by
+ *                 the bridge's predicate grammar only (ios-input.js logPredicate);
+ *                 with `crashes`: the newest crash reports,
+ *                 { reports: [{ at, name, bundleId, text, truncated }], truncated }
+ *
+ * A host path is the caller's area's, as on Android (host-area.js): the file or
+ * folder is copied into a private folder first (copyTreeIn, no links), and only
+ * that copy is sent to the bridge, once, as a blob. A container path is relative
+ * to the app's data container (`Documents/a.txt`); the bridge resolves it there and
+ * refuses `..` and links (DEVICE_PATH_OUTSIDE). Install and push need the owner's
+ * consent on the Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF otherwise).
+ */
+const LOG_SPAN = "15m";
+const LOG_BYTES = 16 * 2 ** 20;
+const CRASHES = 5;
+const CRASH_BYTES = 4 * 2 ** 20;
+// `log show`'s own lines around the entries.
+const logLine = (line) =>
+  !/^(Timestamp\s|Filtering the log data|Skipping info)/.test(line);
+
+const needPackage = (input) => {
+  if (input.package === undefined) throw invalid("package");
+  return bundleId(input.package);
+};
+
+// The app `name` as the simulator lists it, or null.
+async function appOf(call, id, name) {
+  const { apps } = await call.ios(id, "apps", { all: true });
+  return (Array.isArray(apps) ? apps : []).find((app) => app?.bundleId === name) ?? null;
+}
+
+// One crash report of the bridge's NDJSON (client/ios/crash-reports.js).
+function crashReport(line, room) {
+  let report;
+  try {
+    report = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!report || typeof report.text !== "string") return null;
+  let bundle = null;
+  try {
+    bundle =
+      JSON.parse(report.text.slice(0, report.text.indexOf("\n")))?.bundleID ?? null;
+  } catch {}
+  const text = bounded(report.text, room);
+  return {
+    at: typeof report.modifiedAt === "string" ? report.modifiedAt : null,
+    name: typeof report.name === "string" ? report.name.slice(0, 200) : null,
+    bundleId: typeof bundle === "string" ? bundle.slice(0, 200) : null,
+    text: text.text,
+    truncated: text.truncated || report.truncated === true,
+  };
+}
+
+async function crashes(call, id, name) {
+  const stream = await call.iosStream(id, "crashes", {
+    ...(name && { bundleId: name }),
+    count: CRASHES,
+    maxBytes: CRASH_BYTES,
+  });
+  const { buffer, truncated } = await collect(stream, CRASH_BYTES);
+  const room = Math.floor(call.limits.outputBytes / CRASHES);
+  const reports = buffer
+    .toString("utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => crashReport(line, room))
+    .filter(Boolean);
+  const cut = truncated || reports.some((report) => report.truncated);
+  return {
+    reports,
+    truncated: cut,
+    ...(!reports.length && {
+      note: `No crash report of ${name ?? "this simulator"} in the last 7 days.`,
+    }),
+    ...(cut && { note: `Each report is cut at ${room} bytes.` }),
+  };
+}
+
+export const iosAppActions = {
+  async install(input, call) {
+    const { id } = call.device(input.device);
+    const requested = hostPath(input.path);
+    return call.actions.staged(async (folder) => {
+      const source = path.join(folder, "source");
+      const copied = await copyTreeIn({
+        area: await area(call),
+        requested,
+        target: source,
+        maxBytes: call.limits.pushBytes,
+        protectedRoots: call.protectedRoots,
+      });
+      const app = await appPackage(
+        { source, kind: copied.kind, name: copied.name },
+        folder,
+        { maxBytes: call.limits.pushBytes },
+      );
+      const answer = await call.ios(id, "install", { file: app.zip });
+      return { installed: copied.path, bundleId: answer.bundleId, bytes: copied.bytes };
+    });
+  },
+
+  async push(input, call) {
+    const { id } = call.device(input.device);
+    const name = needPackage(input);
+    const requested = hostPath(input.path);
+    const remote = containerPath(input.devicePath);
+    return call.actions.staged(async (folder) => {
+      const { file } = await privateCopy(call, folder, requested);
+      const answer = await call.ios(id, "push", { bundleId: name, path: remote, file });
+      return { pushed: remote, bytes: answer.bytes };
+    });
+  },
+
+  async pull(input, call) {
+    const { id } = call.device(input.device);
+    if (!call.areaWritable()) throw refusal("DEVICE_PULL_SANDBOXED", 403);
+    const name = needPackage(input);
+    const remote = containerPath(input.devicePath);
+    const requested = hostPath(input.path);
+    const into = await area(call);
+    const limit = call.limits.pullBytes;
+    destination(into, requested, { protectedRoots: call.protectedRoots });
+    return call.actions.staged(async (folder) => {
+      const staged = path.join(folder, "payload");
+      const stream = await call.iosStream(id, "pull", {
+        bundleId: name,
+        path: remote,
+        maxBytes: limit,
+      });
+      const saved = await save(stream, staged, limit);
+      if (saved.truncated) throw refusal("DEVICE_FILE_TOO_LARGE", 400, { limit });
+      const written = await copyOut({
+        area: into,
+        requested,
+        source: staged,
+        maxBytes: limit,
+        protectedRoots: call.protectedRoots,
+        signal: call.signal,
+      });
+      return { pulled: written.path, bytes: written.bytes };
+    });
+  },
+
+  async app_launch(input, call) {
+    const { id } = call.device(input.device);
+    const name = bundleId(input.package);
+    // An iOS app has no activities.
+    if (input.activity !== undefined) throw invalid("activity");
+    call.actions.loading(id);
+    await call.ios(id, "launch", { bundleId: name });
+    return { launched: name };
+  },
+
+  async app_stop(input, call) {
+    const { id } = call.device(input.device);
+    const name = bundleId(input.package);
+    await call.ios(id, "terminate", { bundleId: name });
+    return { stopped: name };
+  },
+
+  async apps(input, call) {
+    const { id } = call.device(input.device);
+    if (input.all !== undefined && typeof input.all !== "boolean") throw invalid("all");
+    const answer = await call.ios(id, "apps", { all: input.all === true });
+    const names = (Array.isArray(answer?.apps) ? answer.apps : [])
+      .map((app) => app?.bundleId)
+      .filter((value) => typeof value === "string")
+      .sort();
+    const packages = names.slice(0, call.limits.apps);
+    const cut = packages.length < names.length;
+    return {
+      packages,
+      total: names.length,
+      truncated: cut,
+      ...(cut && { note: `Showing the first ${packages.length} packages.` }),
+    };
+  },
+
+  async open_url(input, call) {
+    const { id } = call.device(input.device);
+    const target = iosUrl(url(input.url));
+    call.actions.loading(id);
+    await call.ios(id, "openurl", { url: target });
+    return { opened: target };
+  },
+
+  async logs(input, call) {
+    const { id } = call.device(input.device);
+    const { logLines, logLinesMax, outputBytes } = call.limits;
+    if (input.crashes !== undefined && typeof input.crashes !== "boolean")
+      throw invalid("crashes");
+    const lines = whole(input.lines, "lines", 1, logLinesMax, logLines);
+    const name = input.package === undefined ? null : bundleId(input.package);
+    if (input.crashes === true) return crashes(call, id, name);
+    let process;
+    let subsystem;
+    if (name) {
+      const app = await appOf(call, id, name);
+      if (!app) return { lines: [], truncated: false, note: `${name} is not installed.` };
+      // A bridge of before the executable was listed: the app's own subsystem.
+      if (typeof app.executable === "string" && app.executable) process = app.executable;
+      else subsystem = name;
+    }
+    const predicate = logPredicate({
+      tag: input.tag,
+      priority: input.priority,
+      process,
+      subsystem,
+    });
+    const stream = await call.iosStream(id, "logs", {
+      ...(predicate && { predicate }),
+      last: LOG_SPAN,
+      maxBytes: LOG_BYTES,
+    });
+    const read = await tailLines(stream, {
+      maxBytes: LOG_BYTES,
+      keep: lines,
+      wanted: logLine,
+    });
+    const cut = bounded(read.lines.join("\n"), outputBytes, { tail: true });
+    const kept = cut.truncated ? cut.text.split("\n").slice(1) : read.lines;
+    const truncated = cut.truncated || read.cut;
+    return {
+      lines: kept,
+      truncated,
+      ...(cut.truncated && { note: `Showing the last ${kept.length} lines.` }),
+      ...(!cut.truncated &&
+        read.cut && {
+          note: `The log of the last ${LOG_SPAN} is longer than ${LOG_BYTES / 2 ** 20} MB; these lines end where it was cut. Narrow it down with package, tag or priority.`,
+        }),
+    };
+  },
+};

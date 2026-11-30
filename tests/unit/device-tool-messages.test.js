@@ -23,6 +23,11 @@ function toolCodes() {
     "device-service.js",
     "device-access.js",
     "device-store.js",
+    "ios/ios-actions.js",
+    "ios/ios-app-actions.js",
+    "ios/ios-input.js",
+    "ios/ios-overview.js",
+    "ios/app-package.js",
   ])
     for (const [, code] of fs
       .readFileSync(`${folder}${name}`, "utf8")

@@ -1,0 +1,45 @@
+{
+  "value": {
+    "type": "XCUIElementTypeApplication",
+    "label": "Safari",
+    "name": "Safari",
+    "isVisible": "1",
+    "rect": { "x": 0, "y": 0, "width": 402, "height": 874 },
+    "children": [
+      {
+        "type": "XCUIElementTypeWebView",
+        "isEnabled": "1",
+        "isVisible": "1",
+        "isAccessible": "0",
+        "rect": { "x": 0, "y": 120, "width": 402, "height": 700 },
+        "children": [
+          {
+            "type": "XCUIElementTypeLink",
+            "label": "Read more",
+            "name": "Read more",
+            "isEnabled": "1",
+            "isVisible": "1",
+            "isAccessible": "1",
+            "rect": { "x": 20, "y": 400, "width": 120, "height": 22 }
+          },
+          {
+            "type": "XCUIElementTypeImage",
+            "label": "Logo",
+            "isEnabled": "1",
+            "isVisible": "1",
+            "isAccessible": "1",
+            "rect": { "x": -50, "y": 130, "width": 200, "height": 60 }
+          },
+          {
+            "type": "XCUIElementTypeStaticText",
+            "value": "Welcome",
+            "isEnabled": "1",
+            "isVisible": "1",
+            "isAccessible": "1",
+            "rect": { "x": 20, "y": 200, "width": 200, "height": 30 }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "value": {
+    "type": "XCUIElementTypeApplication",
+    "label": "Settings",
+    "name": "Settings",
+    "isEnabled": "1",
+    "isVisible": "1",
+    "isAccessible": "0",
+    "rect": { "x": 0, "y": 0, "width": 402, "height": 874 },
+    "children": [
+      {
+        "type": "XCUIElementTypeNavigationBar",
+        "name": "Settings",
+        "isEnabled": "1",
+        "isVisible": "1",
+        "isAccessible": "0",
+        "rect": { "x": 0, "y": 62, "width": 402, "height": 96 },
+        "children": [
+          {
+            "type": "XCUIElementTypeStaticText",
+            "label": "Settings",
+            "name": "Settings",
+            "isEnabled": "1",
+            "isVisible": "1",
+            "isAccessible": "1",
+            "rect": { "x": 16, "y": 110, "width": 140, "height": 41 }
+          }
+        ]
+      },
+      {
+        "type": "XCUIElementTypeTable",
+        "isEnabled": "1",
+        "isVisible": "1",
+        "isAccessible": "0",
+        "rect": { "x": 0, "y": 158, "width": 402, "height": 716 },
+        "children": [
+          {
+            "type": "XCUIElementTypeCell",
+            "label": "Wi-Fi",
+            "name": "com.apple.settings.wifi",
+            "value": "Not Connected",
+            "isEnabled": "1",
+            "isVisible": "1",
+            "isAccessible": "1",
+            "rect": { "x": 16, "y": 200, "width": 370, "height": 52 }
+          },
+          {
+            "type": "XCUIElementTypeCell",
+            "label": "Airplane Mode",
+            "name": "com.apple.settings.airplaneMode",
+            "isEnabled": "1",
+            "isVisible": "1",
+            "isAccessible": "0",
+            "rect": { "x": 16, "y": 252, "width": 370, "height": 52 },
+            "children": [
+              {
+                "type": "XCUIElementTypeSwitch",
+                "label": "Airplane Mode",
+                "name": "Airplane Mode",
+                "value": "1",
+                "isEnabled": "1",
+                "isVisible": "1",
+                "isAccessible": "1",
+                "rect": { "x": 322, "y": 263, "width": 51, "height": 31 }
+              }
+            ]
+          },
+          {
+            "type": "XCUIElementTypeCell",
+            "label": "Bluetooth",
+            "name": "com.apple.settings.bluetooth",
+            "isEnabled": "0",
+            "isVisible": "1",
+            "isAccessible": "1",
+            "rect": { "x": 16, "y": 304, "width": 370, "height": 52 }
+          },
+          {
+            "type": "XCUIElementTypeCell",
+            "label": "Developer",
+            "name": "com.apple.settings.developer",
+            "isEnabled": "1",
+            "isVisible": "0",
+            "isAccessible": "1",
+            "rect": { "x": 16, "y": 1200, "width": 370, "height": 52 }
+          }
+        ]
+      },
+      {
+        "type": "XCUIElementTypeOther",
+        "isEnabled": "1",
+        "isVisible": "1",
+        "isAccessible": "0",
+        "rect": { "x": 0, "y": 0, "width": 402, "height": 874 }
+      }
+    ]
+  },
+  "sessionId": "5E5510N"
+}

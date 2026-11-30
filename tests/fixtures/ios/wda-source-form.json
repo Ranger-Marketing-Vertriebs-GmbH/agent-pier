@@ -1,0 +1,40 @@
+{
+  "value": {
+    "type": "Application",
+    "label": "Shop",
+    "name": "Shop",
+    "isVisible": "1",
+    "rect": { "x": 0, "y": 0, "width": 402, "height": 874 },
+    "children": [
+      {
+        "type": "TextField",
+        "label": "",
+        "name": "email",
+        "value": "",
+        "placeholderValue": "Email",
+        "isEnabled": "1",
+        "isVisible": "1",
+        "isAccessible": "1",
+        "rect": { "x": 20, "y": 200, "width": 362, "height": 44 }
+      },
+      {
+        "type": "SecureTextField",
+        "name": "password",
+        "placeholderValue": "Password",
+        "isEnabled": "1",
+        "isVisible": "1",
+        "isAccessible": "1",
+        "rect": { "x": 20, "y": 260, "width": 362, "height": 44 }
+      },
+      {
+        "type": "Button",
+        "label": "Sign in",
+        "name": "signIn",
+        "isEnabled": true,
+        "isVisible": true,
+        "isAccessible": true,
+        "rect": { "x": 20, "y": 330, "width": 362, "height": 50 }
+      }
+    ]
+  }
+}
