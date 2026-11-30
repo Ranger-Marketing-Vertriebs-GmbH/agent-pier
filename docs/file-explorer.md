@@ -79,27 +79,34 @@ a PDF.
 Audio and video play in the properties panel with the browser's own controls, as in an
 agent chat, both in global **Files** and in a session's **Files** tab (the same panel;
 global **Files** streams from `/api/files/download`, a session from
-`/api/sessions/:id/files/explorer/download` within its project): MP3, M4A, AAC, WAV,
-Ogg (`.ogg`, `.oga`, `.opus`), FLAC and WebM audio (`.weba`) in an audio player; MP4,
-M4V, MOV, WebM, Ogg video (`.ogv`), MKV and AVI in a video player. The preview answers `{ type: "media", kind, mime }` without reading the
-file: the extension must be one of these and the first 4 KiB must hold its container
-(an MP4 `ftyp` box, MPEG or ADTS frames, `OggS`, `fLaC`, `RIFF` with `WAVE` or `AVI `,
-or an EBML header), so a renamed file stays a download. The player streams from the same
-`GET .../download?path=...&inline=1` route, which then sends the file's media type
-(`audio/mpeg`, `video/mp4`, …) with `Content-Disposition: inline` and the same `nosniff`,
-sandbox CSP and `Cross-Origin-Resource-Policy` headers as a PDF. The page's own CSP is
-unchanged: media loads from the same origin. A format the browser cannot play (MKV or AVI
-in Safari, HEVC in some browsers) shows a note above **Download file**; AgentPier does
-not transcode.
+`/api/sessions/:id/files/explorer/download` within its project): MP3, M4A, AAC, WAV, Ogg
+(`.ogg`, `.oga`, `.opus`), FLAC and WebM audio (`.weba`) in an audio player; MP4, M4V,
+MOV, WebM, Ogg video (`.ogv`), MKV and AVI in a video player. The preview answers `{ type:
+"media", kind, mime }` without reading the file: the extension must be one of these and
+the first 4 KiB must hold its container (an MP4 `ftyp` box, MPEG or ADTS frames, `OggS`,
+`fLaC`, `RIFF` with `WAVE` or `AVI `, or an EBML header), so a renamed file stays a
+download. The player streams from the same `GET .../download?path=...&inline=1` route,
+which then sends the file's media type (`audio/mpeg`, `video/mp4`, …) with
+`Content-Disposition: inline` and the same `nosniff`, sandbox CSP and
+`Cross-Origin-Resource-Policy` headers as a PDF. The page's own CSP is unchanged: media
+loads from the same origin. A format the browser cannot play (MKV or AVI in Safari, HEVC
+in some browsers) shows a note above **Download file**; AgentPier does not transcode. A
+file that fails to load for another reason (a dropped connection, a file that changed)
+shows a load error with **Retry**.
 
 `GET .../download` answers a single byte range (`Range: bytes=start-end`, `bytes=start-`
 or `bytes=-suffix`) with `206 Partial Content`, `Content-Range` and only those bytes, so a
-player seeks without loading the whole file and a large file is never read into memory.
-A range past the end answers `416` with `Content-Range: bytes */size`; several ranges or
-an `If-Range` get the whole file. Every answer carries `Accept-Ranges: bytes`; a range of
-a download without `inline=1` stays an `application/octet-stream` attachment. Ranges pass
-the same login, origin, scope and project checks and the same three transfer slots as a
-whole download; a player holds a slot while its request is open.
+player seeks without loading the whole file and a large file is never read into memory. A
+range past the end, and any range of an empty file, answers `416` with `Content-Range:
+bytes */size`; several ranges or an `If-Range` get the whole file. Every answer carries
+`Accept-Ranges: bytes`; a range of a download without `inline=1` stays an
+`application/octet-stream` attachment. Ranges pass the same login, origin, scope and
+project checks as a whole download. A download takes one of the three transfer slots it
+shares with uploads, copies and extractions. An `inline=1` view (a player or a PDF) does
+not: a paused player keeps its request open, so it runs beside the slots, still checked
+against the current scope and ended when the file service closes. An inline answer that
+the browser takes no bytes of for 30 seconds is cut off; a player asks for a new range
+when playback resumes.
 
 The editor preserves an optional UTF-8 BOM, LF or CRLF line endings, and trailing newlines.
 Mixed endings and bare CR require an explicit output choice. It displays a selected
