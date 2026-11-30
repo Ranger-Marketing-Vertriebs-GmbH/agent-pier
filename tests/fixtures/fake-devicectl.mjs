@@ -16,7 +16,7 @@
 // (refused without them, so a caller that forgets one fails its test) and writes
 // `{ info, result | error }` there. It implements `list devices`, `device info
 // details|lockState|ddiServices -d <udid>`; `ddiServices` mounts the disk image
-// (`ddi` becomes true). An unknown or unplugged device is CoreDeviceError 1000.
+// (`ddi` becomes true) and brings the tunnel up (`tunnel` becomes "connected"). An unknown or unplugged device is CoreDeviceError 1000.
 import fs from "node:fs";
 
 const fixture = (name) =>
@@ -123,7 +123,9 @@ export async function devicectl(args, { read, write, fail }) {
         passcodeRequired: phone.locked === true,
       });
     case "device info ddiServices":
+      // Targeting the phone brings its CoreDevice tunnel up and mounts the image.
       phone.ddi = true;
+      phone.tunnel = "connected";
       write("iphones.json", phones);
       return answer(fixture("ddi").result);
     default:

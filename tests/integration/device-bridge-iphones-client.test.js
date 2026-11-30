@@ -102,12 +102,38 @@ test(
     await until(() => mac.lists.at(-1)?.length === 2, 5000);
     assert.equal(mac.lists.at(-1)[1].state, "developer-mode-off");
     mac.fake.unplug(IPHONE_UDID);
-    await until(() => mac.lists.at(-1)?.[0].state === "disconnected", 5000);
+    // Phones plugged in now come first.
+    await until(() => mac.lists.at(-1)?.[1]?.udid === IPHONE_UDID, 5000);
+    assert.equal(mac.lists.at(-1)[1].state, "disconnected");
     // No phone's name and no team name reaches the log.
     assert.ok(
       mac.logs.every((line) => !/Test iPhone|Test Person/.test(line)),
       mac.logs,
     );
+  },
+);
+
+test(
+  "a network phone whose tunnel is down is woken once and offered ready",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t, {
+      iphones: [
+        {
+          udid: IPHONE_UDID,
+          transport: "localNetwork",
+          tunnel: "disconnected",
+          ddi: false,
+        },
+      ],
+    });
+    await until(() => mac.lists.at(-1)?.[0]?.state === "ready", 5000);
+    assert.equal(mac.lists.at(-1)[0].transport, "network");
+    assert.deepEqual(
+      mac.fake.devicectlCalls().filter((call) => call[0] === "device"),
+      [["device", "info", "ddiServices", "-d", IPHONE_UDID]],
+    );
+    assert.equal(mac.fake.iphones()[0].tunnel, "connected");
   },
 );
 

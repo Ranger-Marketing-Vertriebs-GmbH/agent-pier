@@ -63,7 +63,9 @@ test("an untrusted phone is unpaired, Developer Mode off is developer-mode-off, 
   );
   assert.equal(state({ properties: { osVersionNumber: "16.7.10" } }), "os-too-old");
   assert.equal(state({ properties: { ddiServicesAvailable: false } }), "preparing");
-  assert.equal(state({ connection: { tunnelState: "connecting" } }), "preparing");
+  // A tunnel that is not up yet alone is no step for the owner: devicectl brings it
+  // up when it targets the phone (the tracker does that once, below).
+  assert.equal(state({ connection: { tunnelState: "disconnected" } }), "ready");
   assert.equal(state({ connection: unplugged }), "disconnected");
   assert.equal(iphoneOf(device({ connection: unplugged })).transport, null);
   assert.equal(
@@ -90,6 +92,20 @@ test("simulators, Macs, watches and malformed entries are no iPhones; the list i
   assert.deepEqual(iphonesOf({}).list, []);
 });
 
+test("connected phones are kept before the bound cuts disconnected ones", () => {
+  const old = Array.from({ length: 17 }, (_, index) =>
+    device({
+      udid: `00008110-${String(index + 100).padStart(16, "0")}`,
+      connection: unplugged,
+    }),
+  );
+  const { list } = iphonesOf({ devices: [...old, device({ udid: OTHER })] });
+  assert.equal(list.length, MAX_IPHONES);
+  assert.equal(list[0].udid, OTHER);
+  assert.equal(list[0].state, "ready");
+  assert.equal(list.filter((entry) => entry.state === "disconnected").length, 15);
+});
+
 // A devicectl whose `list devices` answers what `devices` holds now.
 function fakeDevicectl(devices) {
   const calls = [];
@@ -105,10 +121,13 @@ function fakeDevicectl(devices) {
         return { devices: this.devices.map((entry) => structuredClone(entry)) };
       }
       if (args.slice(0, 3).join(" ") === "device info ddiServices") {
+        // Targeting the phone brings its tunnel up and mounts the disk image.
         const udid = args[4];
         for (const entry of this.devices)
-          if (entry.hardwareProperties.udid === udid)
+          if (entry.hardwareProperties.udid === udid) {
             entry.deviceProperties.ddiServicesAvailable = true;
+            entry.connectionProperties.tunnelState = "connected";
+          }
         return {};
       }
       throw new Error(`unexpected ${args.join(" ")}`);
@@ -167,10 +186,46 @@ test("preparing mounts the DDI once and then becomes ready", async () => {
   assert.deepEqual(mounts(), [`device info ddiServices -d ${UDID}`]);
   // Still without it (a mount that did not take): not asked again on this connection.
   devicectl.devices = [device({ properties: { ddiServicesAvailable: false } })];
-  devicectl.json = ((original) => async (args) =>
-    args[0] === "device" ? {} : original.call(devicectl, args))(devicectl.json);
+  const original = devicectl.json;
+  devicectl.json = async (args) => {
+    if (args[0] !== "device") return original.call(devicectl, args);
+    devicectl.calls.push(args.join(" "));
+    return {};
+  };
   await clock.advance(30_000);
   assert.equal(mounts().length, 1);
+  // Still preparing a minute later: asked again, so it never stays there for good.
+  await clock.advance(40_000);
+  assert.equal(mounts().length, 2);
+  tracked.stop();
+});
+
+test("a network phone without its tunnel gets it brought up once and becomes ready", async () => {
+  const { clock, sent, devicectl, tracked } = tracker([
+    device({
+      connection: { transportType: "localNetwork", tunnelState: "disconnected" },
+      properties: { ddiServicesAvailable: false },
+    }),
+  ]);
+  await tracked.start();
+  await clock.advance(0);
+  assert.deepEqual(tracked.get(UDID), {
+    ...tracked.get(UDID),
+    transport: "network",
+    state: "ready",
+  });
+  assert.equal(sent.at(-1).list[0].state, "ready");
+  const wakes = () =>
+    devicectl.calls.filter((call) => call.startsWith("device info ddiServices"));
+  assert.equal(wakes().length, 1);
+  // A tunnel that drops again with the disk image there: ready, woken once more
+  // only after a minute.
+  devicectl.devices[0].connectionProperties.tunnelState = "disconnected";
+  await clock.advance(10_000);
+  assert.equal(tracked.get(UDID).state, "ready");
+  assert.equal(wakes().length, 1);
+  await clock.advance(60_000);
+  assert.equal(wakes().length, 2);
   tracked.stop();
 });
 
