@@ -236,11 +236,29 @@ _Avoid_: SDK (in the interface), Android Studio.
 
 **Device bridge**:
 The program (`agentpier-device-bridge`) on a paired Mac or Linux computer that connects
-to AgentPier and runs adb for the Android phones plugged into it; the interface calls
-the paired computers **Computers**.
+to AgentPier and runs adb for the Android phones plugged into it, and on a Mac with
+Xcode serves its iOS Simulators; the interface calls the paired computers **Computers**.
 _Avoid_: agentpier-bridge (that is the Claude Code mod), agent, relay.
 
 **Found phone**:
 A phone a device bridge sees. It is offered to nobody until the owner adds it, which
 makes it an Android device.
 _Avoid_: Device (before it is added).
+
+**Found simulator**:
+An iOS Simulator a paired Mac lists that AgentPier did not create, such as the ones
+Xcode installs. The owner may add it as a device for use only: AgentPier boots and
+shuts it down, but never erases or deletes it, and removing it only forgets it.
+_Avoid_: Owner's simulator (in the interface), device (before it is added).
+
+**Owned simulator**:
+An iOS Simulator AgentPier created on a paired Mac (`owned: true`), for the owner, an
+agent or a session; its creator, and a grant with "may reset and delete", may erase
+and delete it. The bridge keeps its own list of these and refuses to erase or delete
+any other simulator. At most 5 per Mac.
+_Avoid_: Created device (ambiguous with emulators), AgentPier simulator.
+
+**Simulator apps** (opt-in):
+The owner's consent on a Mac (`agentpier-device-bridge ios apps on`) that apps and
+files may be put onto its simulators; off by default, since a simulator app runs as
+the owner's user on that Mac.

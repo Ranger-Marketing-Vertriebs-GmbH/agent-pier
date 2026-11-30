@@ -108,8 +108,11 @@ and agents that work as a team.
   from the agent's chat or the session, and take it over to tap, swipe and type
   yourself, also when an agent or a session asks you to. Real Android phones work the
   same way: plug one into a Mac or Linux computer, pair that computer under **Devices ›
-  Computers** with one command, and add the phone for agents and sessions to use
-  ([Android devices](docs/devices.md), [phones on other computers](docs/devices.md#phones-on-other-computers)).
+  Computers** with one command, and add the phone for agents and sessions to use. A
+  paired Mac with Xcode also offers its iOS Simulators: add the ones it has, or let
+  AgentPier create its own there
+  ([Android devices](docs/devices.md), [phones on other computers](docs/devices.md#phones-on-other-computers),
+  [iOS Simulators on a Mac](docs/devices.md#ios-simulators-on-a-mac)).
 - **Secrets:** named secrets, such as API tokens, that you grant to agents and coding
   sessions as a file, never as an environment variable ([secrets](docs/secrets.md)).
 - **Email for agents:** IMAP/SMTP mailboxes (Gmail with an app password, or any other)

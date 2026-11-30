@@ -257,7 +257,20 @@ connects.
   device's queue: a short shell command took 17 to 137 ms (median 19 ms) beside a
   moving video, as without a view.
 
-What follows describes the picture stream:
+**An iOS Simulator's view** ([iOS Simulators on a Mac](#ios-simulators-on-a-mac))
+shows JPEG frames from WebDriverAgent's MJPEG stream on the Mac, at most 30 a
+second, the newest frame first: a slow connection gets fewer frames, never older
+ones (measured: about 24 to 26 frames a second, 603 × 1311 pixels, about 3.5 MB/s
+for an iPhone 17). Until WebDriverAgent is ready on that Mac (its first download,
+or a runner that did not start), the view shows the simulator's screenshots, a few a
+second, and says so; taps and typing are refused until then. In a takeover a
+simulator has the keys **Home**, **Enter**, **Delete** and **Lock** (power, which
+locks it; the next input unlocks it), and the text field takes any text as it is,
+umlauts and emoji included (agents' `device_key` also has tab). There is no Back key:
+swipe from the left edge instead. A simulator shut down in Simulator.app shows
+**Start simulator**, and a Mac that went away says so and ends the takeover.
+
+What follows describes the picture stream of an Android device:
 
 - **Agents and sessions go first.** A screenshot for the view waits for a moment in
   which no tool call runs or waits on the device, and after each screenshot the device
@@ -1240,6 +1253,208 @@ and the program in `~/.local/share/agentpier-device-bridge`. On the AgentPier ho
 never the token) and `<data dir>/devices/bridges/scrcpy-server`. **`bridges.json` is
 not part of backups**: after a restore, pair each computer again and add its phones.
 
+## iOS Simulators on a Mac
+
+A Mac with Xcode that runs the device bridge ([Phones on other computers](#phones-on-other-computers))
+also offers its iOS Simulators. They work through the same device tools, grants, live
+view and takeover as an emulator or a phone, and AgentPier can create simulators of
+its own there. Pair the Mac as above; nothing more is installed for iOS. The Mac's row
+under **Devices › Computers** shows its iOS state below its phones.
+
+### What the Mac needs
+
+- **Xcode** from the App Store, opened once: its licence accepted and its first launch
+  done. The Command Line Tools alone are not enough. The bridge uses the Xcode that
+  `DEVELOPER_DIR` or `xcode-select -p` names, else `/Applications/Xcode.app`, and never
+  switches it for the Mac.
+- **At least one iOS Simulator runtime**, installed in **Xcode › Settings ›
+  Components**.
+- Nothing else: the bridge downloads WebDriverAgent (below) by itself.
+
+The row reads "iOS Simulators: ready (Xcode 26.6, iOS 26.5)" when all is there,
+otherwise "iOS Simulators: not available" and why:
+
+| Problem                             | What the row says                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| `XCODE_MISSING`                     | Install Xcode from the App Store. The Command Line Tools are not enough. |
+| `XCODE_LICENSE`                     | Open Xcode once and accept its licence.                                  |
+| `XCODE_FIRST_LAUNCH`                | Open Xcode once so it can finish installing its components.              |
+| `NO_RUNTIME`                        | Install an iOS Simulator runtime in Xcode › Settings › Components.       |
+| `SIMCTL_FAILED`, `IOS_SETUP_FAILED` | The Simulator tools did not answer. Restart the bridge.                  |
+
+The bridge looks again every minute and at each new connection, so a licence accepted
+or a runtime installed later shows without a restart. A Linux computer has no iOS
+Simulators; `AGENTPIER_DEVICE_BRIDGE_IOS=off` turns them off on a Mac.
+
+### WebDriverAgent
+
+A simulator's screen is read and operated (overview, taps, swipes, typing, the live
+video) through Appium's **WebDriverAgent** (BSD-3). The bridge downloads WebDriverAgent's
+prebuilt simulator runner of the pinned release (16.15.3) from GitHub on first use,
+checks its size and SHA-256, and keeps it in its cache; it builds nothing and needs no
+signing. The row says that it is downloaded at the first use, "Downloading
+WebDriverAgent from GitHub …", "WebDriverAgent 16.15.3 ready", or why it failed. A
+failed download (`WDA_DOWNLOAD_FAILED`) has **Try again** in the row; a runner that
+did not start on a simulator (`WDA_FAILED`) is tried again at the next use. Until
+WebDriverAgent is ready, the simctl tools (screenshots, apps, files, logs, start and
+stop) work, and the screen's tools and the view's input answer
+`DEVICE_SIMULATOR_DRIVER_NOT_READY`.
+
+Per simulator, the runner starts at the first screen request after boot and listens on
+two ports of 47700 to 47799 on **loopback only** (`127.0.0.1`), never on the LAN. It
+ends after 10 minutes without a screen request, and with the simulator's shutdown,
+erase or delete and the bridge's stop.
+
+**Residual risk.** WebDriverAgent has no authentication. While a runner is up, any
+program on the Mac, a page in that simulator's own Safari, and possibly a website
+through CSRF or DNS rebinding can reach its loopback ports and, for example, launch
+any installed app or tap and type on the simulator. The loopback binding keeps the
+LAN out, the idle end keeps the window short, and the consent below decides what may
+be put onto a simulator, not what may run there.
+
+**Your own Appium.** A WebDriverAgent on a simulator that is not the bridge's (your
+Appium or Xcode UI tests use the same runner) is never replaced: the screen's tools
+answer `DEVICE_SIMULATOR_DRIVER_IN_USE` until it ends. Use another simulator for
+AgentPier, or stop Appium's session.
+
+### Simulator apps: the opt-in
+
+An app on a simulator is a plain macOS process of your user on that Mac. So the bridge
+puts nothing onto a simulator, neither an app (`device_install`) nor a file
+(`device_push`), until you allow it **on that Mac**:
+
+```sh
+agentpier-device-bridge ios apps on
+```
+
+`--allow-simulator-apps` at pairing does the same, and `ios apps off` takes it back.
+The running bridge follows the setting at once. The row says "Simulator apps are off"
+with this command and the note that an app on a simulator then runs as your user on
+that Mac, or "Simulator apps allowed". AgentPier cannot turn it on: the consent lives
+on the Mac. Without it, installs and pushes answer `DEVICE_BRIDGE_SIMULATOR_APPS_OFF`.
+Launching apps that are already installed, opening links and copying files off a
+simulator need no consent, since WebDriverAgent can launch any installed app anyway.
+(⌘K: "Allow simulator apps", "Simulator-Apps erlauben", brings **Computers** into
+view.)
+
+### Found and created simulators
+
+- **Found.** The simulators the Mac lists in its default set (the ones in Simulator.app
+  and Xcode) show under **iOS Simulators on <Mac>** with their device type, iOS
+  version and state. **Add simulator …** (⌘K: "Add simulator", "Simulator
+  hinzufügen") names it by its name on the Mac and adds it with **Offer to agents and
+  sessions**. A found simulator is **for use only**: AgentPier boots and shuts it down,
+  but never erases or deletes it, and a grant has no "may reset and delete" for it.
+  The bridge refuses an erase or a delete of any simulator it did not create, whatever
+  AgentPier asks (`DEVICE_SIMULATOR_NOT_OWNED`). Its row in **Devices** says "Found on
+  the Mac, for use only" and offers **Remove …**, which forgets it as a device; the
+  simulator stays on the Mac as it is. One whose iOS runtime was removed cannot be
+  added.
+- **Created.** **New simulator …** in the Mac's row (⌘K: "New simulator", "Neuer
+  Simulator") picks the Mac (when more than one can), a name, a device type and an
+  iOS version from what that Mac reports (the first iPhone and the newest iOS by
+  default). AgentPier creates it in the Mac's default set, so it also shows in
+  Simulator.app and Xcode there. It is AgentPier's: **Reset …** erases it and
+  **Delete …** deletes it on the Mac. An agent or a session with **Create devices**
+  creates one with `device_create { platform: "ios" }` (`computer` names the Mac when
+  more than one can; `model` and `runtime` are optional) and owns it, as with an
+  emulator.
+- **Limits per Mac.** At most **5 simulators AgentPier created** and **3 running** that
+  AgentPier knows, per Mac; the row shows the counts ("0 of 5 simulators created by
+  AgentPier, 0 of 3 running on this Mac"). Beyond them a create or a start answers
+  `DEVICE_LIMIT_TOTAL` or `DEVICE_LIMIT_RUNNING` for that Mac. Simulators do not count
+  toward **Devices in total** or **Devices running at once**. The idle stop after 15
+  minutes shuts down only simulators AgentPier booted; one you booted in Simulator.app
+  is never stopped by AgentPier.
+- **Changes on the Mac.** AgentPier follows Simulator.app and Xcode within one poll
+  (5 seconds): a simulator you boot there runs here too, one you shut down ends the
+  call on it with `DEVICE_NOT_RUNNING`, one you delete shows "This simulator no longer
+  exists on its Mac" (`DEVICE_SIMULATOR_MISSING`) and is never recreated, and one whose
+  runtime you removed shows `DEVICE_SIMULATOR_RUNTIME_MISSING`.
+
+### What agents and sessions can do with a simulator
+
+The same tools as on Android, with these differences:
+
+- **`package` is the bundle id** (`com.apple.mobilesafari`); `device_app_launch` has no
+  activity.
+- **`device_install`** takes an `.app` folder, a `.zip` with one `.app`, or an `.ipa`,
+  each **built for the simulator** (`-sdk iphonesimulator` or `-destination
+'generic/platform=iOS Simulator'`). An app built for iPhones answers
+  `DEVICE_APP_WRONG_PLATFORM` with that hint, anything else `DEVICE_APP_INVALID`, and
+  nothing is half-installed. It answers the app's `bundleId`. Needs the opt-in above.
+- **Files** go into and out of one app's data container only: `device_push` and
+  `device_pull` take `package`, and `devicePath` is relative to the container
+  (`Documents/a.txt`). Nothing outside it, no `..` and no links.
+- **`device_logs`** reads the simulator's unified log of the last 15 minutes
+  (`log show --style compact`): `package` filters by the app's process, `tag` by
+  subsystem or category. Without `priority` it has default, error and fault messages;
+  `V` and `D` add info and debug, `I` adds info, `W` and `E` mean error and fault, `F`
+  fault. **`crashes: true`** returns the newest 5 crash reports instead, read from the
+  Mac's `~/Library/Logs/DiagnosticReports` (`.ips` files of the last 7 days that
+  belong to that simulator, filtered by `package`), never another program's report.
+- **`device_key`** has home, power (locks it), enter, tab and delete; the others answer
+  `DEVICE_KEY_NOT_SUPPORTED` (for back, swipe from the left edge).
+- **`device_type`** types any text as it is, umlauts and emoji included.
+- **`device_shell`** refuses: iOS has no shell (`DEVICE_NOT_SUPPORTED`). Use
+  `device_logs`, `device_apps`, `device_push`/`device_pull`, `device_open_url` or
+  `device_app_launch` instead.
+- **`device_open_url`** opens http and https in Safari; the Mac's localhost is the
+  simulator's.
+- **`devices_list`** names a simulator with `platform: "ios"`, `kind: "simulator"`, its
+  `computer`, whether it is `connected` and whether AgentPier created it (`owned`).
+
+### Speed
+
+Measured on a Mac Studio (Apple silicon) with Xcode 26.6 and iOS 26.5, an iPhone 17 in
+a simulator set of its own, through the bridge on the same Mac:
+
+| What                                            | Time                                                             |
+| ----------------------------------------------- | ---------------------------------------------------------------- |
+| Create and boot                                 | 17 to 20 s                                                       |
+| WebDriverAgent download and unpack              | 2.8 to 3.6 s, once per pin                                       |
+| WebDriverAgent ready after boot                 | 5.4 s the first time, 1.8 s on a relaunch                        |
+| First screen request (install, launch, session) | 5.8 to 7.6 s                                                     |
+| Screenshot (1206 × 2622 PNG, about 3 MB)        | 127 to 216 ms                                                    |
+| Screen overview (home screen, 197 nodes)        | 1.1 to 1.4 s                                                     |
+| Tap                                             | 375 to 406 ms                                                    |
+| Swipe (300 ms)                                  | about 1.1 s                                                      |
+| Typing "Grüße 👋"                               | 330 to 420 ms                                                    |
+| Home, lock, unlock                              | 56 ms, 1.5 s, 3.0 s                                              |
+| Live view                                       | about 24 to 26 frames a second, 603 × 1311 JPEGs, about 3.5 MB/s |
+
+Over a LAN or Tailscale it was not measured. `node scripts/measure-device-bridge.mjs
+--ios` measures a paired Mac's simulator through a disposable AgentPier.
+
+### Re-pairing and unpairing
+
+**Unpair …** names the simulators that are forgotten as devices and the ones
+AgentPier created on that Mac, which **stay on it** with everything on them; delete
+them in Xcode if you no longer need them. Every other simulator stays too. The bridge
+keeps its own list of what it created (`~/.config/agentpier-device-bridge/ios/created.json`),
+so when you pair that Mac again, those simulators show as created by AgentPier and
+are AgentPier's again once you add them. A Mac that sleeps or goes offline shows its
+simulators as not connected; calls answer `DEVICE_UNAVAILABLE` at once, a takeover
+ends, and the simulators return with the same ids and grants. AgentPier's own shutdown
+leaves simulators running.
+
+### Troubleshooting a Mac
+
+- **"iOS Simulators: not available".** Follow the row's line (table above); then wait a
+  minute or restart the bridge.
+- **The screen stays on screenshots, taps are refused** (`DEVICE_SIMULATOR_DRIVER_NOT_READY`).
+  WebDriverAgent is still downloading or failed: the Mac's row says which. After a
+  failed download use **Try again**. The bridge's log
+  (`~/Library/Logs/agentpier-device-bridge.log`) names the cause.
+- **`DEVICE_SIMULATOR_DRIVER_IN_USE`.** Your Appium or an Xcode UI test runs
+  WebDriverAgent on that simulator. Stop it, or use another simulator.
+- **`DEVICE_BRIDGE_SIMULATOR_APPS_OFF`.** Run `agentpier-device-bridge ios apps on` on
+  that Mac.
+- **`DEVICE_APP_WRONG_PLATFORM`.** The app was built for iPhones. Build it for the
+  simulator (`xcodebuild -sdk iphonesimulator …`) and install that build.
+- **A Mac paired by its LAN address stays Offline.** Allow the bridge on the local
+  network ([above](#macos-allow-the-bridge-on-the-local-network)).
+
 ## Limits and automatic stop
 
 Two limits, both under **Limits** on the page:
@@ -1261,9 +1476,10 @@ since its last saved state is lost.
 Decided for the first version (AGENTPIER-508), each with the ticket that would change
 it:
 
-- **Android only: Google's emulator and real Android phones on a paired computer.** No
-  iOS Simulator or iPhone (AGENTPIER-512), no other backends such as Cuttlefish or
-  redroid (AGENTPIER-511). Those
+- **Google's emulator, real Android phones on a paired computer, and the iOS Simulators
+  of a paired Mac.** No iPhone on USB yet (AGENTPIER-512, the next stage: it needs
+  signing with your Apple team and Developer Mode), no other backends such as
+  Cuttlefish or redroid (AGENTPIER-511). Those
   two might be lighter or bring a live view of their own on Linux, but are Linux-only
   and were not measured. Inside AgentPier a device comes from an exchangeable source
   whose devices end up as adb serials, so such a source needs no change to the tools.
@@ -1282,9 +1498,9 @@ it:
   could list every window and wait for a named element; neither is built.
 - **Your own agents and sessions only.** Not the agents of restricted users
   (AGENTPIER-513), not pipeline and other headless sessions (AGENTPIER-516).
-- **Bridges on macOS and Linux only, for phones only.** No Windows computer, no
-  emulator on a bridge computer, and no debugger attached through a bridge
-  (AGENTPIER-515).
+- **Bridges on macOS and Linux only, for phones and a Mac's simulators.** No Windows
+  computer, no emulator on a bridge computer, and no debugger attached through a
+  bridge (AGENTPIER-515).
 - **No assignment per project**, no devices in [backups](backups.md).
 - **One device per agent or session automatically, or a throwaway device per task,**
   were considered and not built: the first costs gigabytes of disk and memory per
