@@ -292,6 +292,9 @@ test("a server restart (1001) reconnects without changing the bridge id", async 
   await until(() => run.logs.some((line) => /Disconnected \(1001\)/.test(line)), 5000);
   await afterBackoff(run, 2000);
   await until(() => f.application.deviceBridges.hub.online(config.bridgeId), 5000);
+  // The hub counts the link online before the bridge has handled its welcome and
+  // written its state; wait for that write instead of racing it.
+  await until(() => readState(home)?.bridgeId === config.bridgeId, 5000);
   assert.equal(readState(home).bridgeId, config.bridgeId);
   assert.equal(run.dials.length, 2);
   stop.abort();
