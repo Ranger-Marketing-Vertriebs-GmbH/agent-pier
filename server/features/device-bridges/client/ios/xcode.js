@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import path from "node:path";
+import { parseXmlPlist } from "./plist-xml.js";
 import { runTool, simctl as makeSimctl, simulatorSet, xcodeTools } from "./simctl.js";
 
 /*
@@ -11,7 +13,8 @@ import { runTool, simctl as makeSimctl, simulatorSet, xcodeTools } from "./simct
  *   `xcode-select -p` names. When that is the Command Line Tools (they have no
  *   simulators) and /Applications/Xcode.app exists, that Xcode is used, through
  *   DEVELOPER_DIR on every later call: nothing is switched for the computer and
- *   nothing needs sudo.
+ *   nothing needs sudo. Without /Applications/Xcode.app the newest
+ *   /Applications/Xcode*.app is used the same way (installedXcodes).
  * - `problem` says why simulators cannot be served: XCODE_MISSING (no Xcode, or one
  *   that does not answer), XCODE_LICENSE (`xcodebuild -license check` fails: the
  *   owner runs `sudo xcodebuild -license accept`), XCODE_FIRST_LAUNCH (Xcode's first
@@ -24,6 +27,7 @@ import { runTool, simctl as makeSimctl, simulatorSet, xcodeTools } from "./simct
  *   first), so 40 at most.
  */
 export const XCODE_APP = "/Applications/Xcode.app/Contents/Developer";
+export const APPLICATIONS = "/Applications";
 export const MAX_RUNTIMES = 8;
 export const MAX_TYPES_PER_FAMILY = 20;
 const FAMILIES = ["iPhone", "iPad"];
@@ -88,6 +92,37 @@ export function parseXcodeVersion(output) {
 const isXcode = (dir) => /\.app\/Contents\/Developer\/?$/.test(dir ?? "");
 
 /**
+ * The developer folders of the Xcodes in `dir` (`Xcode*.app`, e.g. Xcode-beta.app
+ * or Xcode_26.6.app), newest first by the version their version.plist names. A
+ * folder without a readable version is no Xcode.
+ */
+export function installedXcodes({
+  dir = APPLICATIONS,
+  readdir = fs.readdirSync,
+  readFile = fs.readFileSync,
+} = {}) {
+  let names;
+  try {
+    names = readdir(dir);
+  } catch {
+    return [];
+  }
+  const found = [];
+  for (const name of names) {
+    if (typeof name !== "string" || !/^Xcode[^/]*\.app$/.test(name)) continue;
+    let version = null;
+    try {
+      version = parseXmlPlist(
+        String(readFile(path.join(dir, name, "Contents", "version.plist"), "utf8")),
+      ).CFBundleShortVersionString;
+    } catch {}
+    if (typeof version !== "string" || !/^\d+(?:\.\d+)*$/.test(version)) continue;
+    found.push({ version, developerDir: path.join(dir, name, "Contents", "Developer") });
+  }
+  return found.sort(newer).map((entry) => entry.developerDir);
+}
+
+/**
  * The Xcode this Mac offers, before anything simulator- or iPhone-specific:
  * `{ xcode: { version, build, developerDir } | null, problem: null |
  * "XCODE_MISSING" | "XCODE_LICENSE" | "XCODE_FIRST_LAUNCH", env }`, or null off
@@ -100,6 +135,7 @@ export async function xcodeBase({
   env = process.env,
   platform = process.platform,
   exists = fs.existsSync,
+  xcodes = installedXcodes,
 } = {}) {
   if (platform !== "darwin") return null;
   const tools = xcodeTools(env);
@@ -107,7 +143,8 @@ export async function xcodeBase({
   if (!developerDir) {
     const selected = await run(tools["xcode-select"], ["-p"], { env });
     developerDir = selected.code === 0 ? selected.stdout.trim() : null;
-    if (!isXcode(developerDir)) developerDir = exists(XCODE_APP) ? XCODE_APP : null;
+    if (!isXcode(developerDir))
+      developerDir = exists(XCODE_APP) ? XCODE_APP : (xcodes()[0] ?? null);
   }
   if (!developerDir) return { xcode: null, problem: "XCODE_MISSING", env };
   const xcodeEnv = { ...env, DEVELOPER_DIR: developerDir };

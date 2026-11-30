@@ -281,6 +281,7 @@ test(
       platform: "darwin",
       env: { ...fake.env, DEVELOPER_DIR: "" },
       exists: () => false,
+      xcodes: () => [],
     });
     assert.equal(phones.capabilities()["ios-device"].problem, "XCODE_MISSING");
     assert.equal(phones.capabilities()["ios-device"].xcode, null);
