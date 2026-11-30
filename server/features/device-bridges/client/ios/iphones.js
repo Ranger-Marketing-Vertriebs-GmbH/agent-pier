@@ -20,7 +20,8 @@ import { xcodeBase } from "./xcode.js";
  *   Line Tools. `teams` are the paid teams Xcode lists (teams.js), `team` the one
  *   the owner chose (config `iosTeam`), its name null when Xcode does not list it.
  *   `problem`, first that applies: XCODE_MISSING, XCODE_LICENSE,
- *   XCODE_FIRST_LAUNCH, DEVICECTL_FAILED (the last `list devices` failed),
+ *   XCODE_FIRST_LAUNCH, DEVICECTL_FAILED (`list devices` failed twice in a row,
+ *   or before it ever worked),
  *   XCODE_NO_ACCOUNT, TEAM_FREE, TEAM_UNKNOWN, TEAM_NOT_SET. `wda` is the UI
  *   driver's state, absent until it is built.
  * - `welcomed(link)` sends the capabilities and the iPhones the tracker finds
@@ -96,7 +97,8 @@ export async function startIphones({
     }
   };
   let base = await look();
-  let teams = await xcodeTeams({ run, env });
+  // The teams Xcode listed at the last read that worked.
+  let teams = (await xcodeTeams({ run, env })) ?? [];
   let link = null;
   let told = null;
   let recheck = null;
@@ -179,7 +181,7 @@ export async function startIphones({
     timers.clearTimeout(recheck);
     recheck = null;
     if (stopped || !link) return;
-    teams = await xcodeTeams({ run, env });
+    teams = (await xcodeTeams({ run, env })) ?? teams;
     if (base.problem) {
       base = await look();
       if (!base.problem) {
@@ -212,7 +214,7 @@ export async function startIphones({
     /** The tracker's iPhone `udid`, or null. */
     iphone: (udid) => tracker?.get(udid) ?? null,
     async setTeam(id) {
-      teams = await xcodeTeams({ run, env });
+      teams = (await xcodeTeams({ run, env })) ?? teams;
       if (id !== null) {
         const listed =
           typeof id === "string" &&

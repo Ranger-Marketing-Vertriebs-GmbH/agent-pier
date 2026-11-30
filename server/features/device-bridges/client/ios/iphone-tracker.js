@@ -30,8 +30,9 @@ import { isIphoneUdid } from "./devicectl.js";
  * - The bound keeps the phones connected now before those the Mac only remembers.
  * - `onChange(list)` hears a changed list, at most every `sendMs` (500 ms) from a
  *   timed poll; one `refresh()` finds is heard at once. `onRead(ok)` hears every
- *   read, so the capability can say DEVICECTL_FAILED. A read that fails keeps the
- *   last list; the failure is logged once until a read works again.
+ *   read, so the capability can say DEVICECTL_FAILED (`failing`: two reads in a
+ *   row, or any before the first that worked). A read that fails keeps the last
+ *   list; the failure is logged once until a read works again.
  */
 export const MAX_IPHONES = 16;
 export const MIN_IOS = 17;
@@ -47,6 +48,7 @@ const TRANSPORTS = { wired: "usb", localNetwork: "network" };
 const DEVICE_TYPES = new Set(["iPhone", "iPad"]);
 const WAKE_TIMEOUT_S = 60;
 export const WAKE_RETRY_MS = 60_000;
+export const FAILING_READS = 2;
 
 const object = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -125,7 +127,9 @@ export class IphoneTracker {
   #again = false;
   #urgent = false;
   #started = false;
-  #failing = false;
+  // Failed reads in a row, and whether one ever worked.
+  #failures = 0;
+  #readOnce = false;
   #sentText = null;
   #lastSent = -Infinity;
   // When each phone was last woken on its current connection.
@@ -176,9 +180,12 @@ export class IphoneTracker {
     return this.#list.find((entry) => entry.udid === udid) ?? null;
   }
 
-  /** Whether the last read failed. */
+  /**
+   * Whether devicectl fails: FAILING_READS reads in a row, or any before the first
+   * that worked. One odd answer does not take every iPhone away.
+   */
   get failing() {
-    return this.#failing;
+    return this.#failures >= FAILING_READS || (!this.#readOnce && this.#failures > 0);
   }
 
   /** Reads the iPhones now (after a read under way) and sends a change at once. */
@@ -222,13 +229,14 @@ export class IphoneTracker {
     try {
       found = iphonesOf(await this.devicectl.json(["list", "devices"]));
     } catch (error) {
-      if (!this.#failing)
+      if (this.#failures === 0)
         this.log(`Could not list the iPhones (${error?.code || "error"}).`);
-      this.#failing = true;
+      this.#failures++;
       this.#heard(false);
       return;
     }
-    this.#failing = false;
+    this.#failures = 0;
+    this.#readOnce = true;
     this.#list = found.list;
     this.#wake(found);
     this.#heard(true);

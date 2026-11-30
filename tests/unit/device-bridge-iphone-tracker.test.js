@@ -252,6 +252,8 @@ test("a failing devicectl keeps the last list, logs once and tells each read", a
   await tracked.start();
   devicectl.failing = true;
   await clock.advance(10_000);
+  // One failed read after a good one is no failing devicectl yet.
+  assert.equal(tracked.failing, false);
   await clock.advance(10_000);
   assert.equal(tracked.failing, true);
   assert.equal(tracked.list().length, 1);
@@ -275,5 +277,16 @@ test("a change a refresh finds is sent at once; an unchanged list is not sent ag
   assert.equal(sent[1].list.length, 2);
   await clock.advance(30_000);
   assert.equal(sent.length, 2);
+  tracked.stop();
+});
+
+test("a devicectl that fails before its first good read is failing at once", async () => {
+  const { devicectl, tracked } = tracker([device()]);
+  devicectl.failing = true;
+  await tracked.start();
+  assert.equal(tracked.failing, true);
+  devicectl.failing = false;
+  await tracked.refresh();
+  assert.equal(tracked.failing, false);
   tracked.stop();
 });

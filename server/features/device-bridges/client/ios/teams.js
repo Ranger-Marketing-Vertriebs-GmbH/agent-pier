@@ -9,7 +9,8 @@ import { runTool, xcodeTools } from "./simctl.js";
  *   teamType }] }` (Xcode 26.6). Only that key is read (`defaults read
  *   com.apple.dt.Xcode <key>`, through `plutil -convert json`), never the whole
  *   domain: the account emails sit beside it and never pass through the bridge.
- * - `xcodeTeams()` never throws: an unreadable or missing key is no team.
+ * - `xcodeTeams()` never throws: a missing key is no team, a read that fails is
+ *   null (unknown), so a moment's failure never looks like a signed-out account.
  * - Only paid teams can sign for a real iPhone for longer than a week, so the
  *   bridge offers and accepts only those (`paidTeams`), at most MAX_TEAMS. A free
  *   ("Personal Team") one is never offered and never accepted.
@@ -48,7 +49,11 @@ export function teamsOf(value) {
   return [...teams.values()];
 }
 
-/** The teams Xcode lists on this Mac, or [] when it lists none or cannot be read. */
+/**
+ * The teams Xcode lists on this Mac: [] when its defaults have no teams key (no
+ * account), null when they could not be read (a timeout, an error, an answer that
+ * is no property list), which callers take as "unknown", never as "no team".
+ */
 export async function xcodeTeams({ run = runTool, env = process.env } = {}) {
   try {
     const tools = xcodeTools(env);
@@ -56,17 +61,18 @@ export async function xcodeTeams({ run = runTool, env = process.env } = {}) {
       env,
       timeoutMs: READ_TIMEOUT_MS,
     });
-    if (read.code !== 0) return [];
+    if (read.code === 1 && /does not exist/.test(read.stderr)) return [];
+    if (read.code !== 0) return null;
     // `defaults read` prints the old plist text format, which plutil reads.
     const json = await run(tools.plutil, ["-convert", "json", "-o", "-", "-"], {
       env,
       input: read.stdout,
       timeoutMs: READ_TIMEOUT_MS,
     });
-    if (json.code !== 0) return [];
+    if (json.code !== 0) return null;
     return teamsOf(JSON.parse(json.stdout));
   } catch {
-    return [];
+    return null;
   }
 }
 
