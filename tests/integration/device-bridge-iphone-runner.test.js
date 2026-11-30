@@ -18,6 +18,7 @@ import {
   IPHONE_UDID,
   TEAM,
   archiveFetch,
+  fakeJpeg,
   fakePng,
   fakeUsbmuxd,
   fakeWdaSource,
@@ -204,11 +205,29 @@ test(
     // The pid noted is our xcodebuild's.
     assert.equal(mac.runners().length, 1);
     assert.equal(mac.runners()[0].xctestrun, xctestrun);
-    // Screenshot: the PNG from WDA. Any other type is refused.
+    // Screenshot: the PNG from WDA, or that PNG as a JPEG through sips (a big
+    // screen's PNG may pass the limit). Any other type is refused.
     const shot = await mac.server.open("ios", { op: "screenshot", udid: IPHONE_UDID });
     assert.deepEqual(await collect(shot.stream(0)), fakePng(IPHONE_UDID));
+    const jpeg = await mac.server.open("ios", {
+      op: "screenshot",
+      udid: IPHONE_UDID,
+      type: "jpeg",
+    });
+    assert.deepEqual(await collect(jpeg.stream(0)), fakeJpeg(IPHONE_UDID));
+    const sips = mac.fake.calls().filter((entry) => entry.tool === "sips");
+    assert.equal(sips.length, 1);
+    assert.deepEqual(sips[0].argv.slice(0, 3), ["-s", "format", "jpeg"]);
+    // Its files in the run folder are gone afterwards.
+    const runDir = path.join(mac.home.cache, "ios-device-run");
+    assert.deepEqual(
+      fs.existsSync(runDir)
+        ? fs.readdirSync(runDir).filter((name) => name.startsWith("shot-"))
+        : [],
+      [],
+    );
     await assert.rejects(
-      mac.server.open("ios", { op: "screenshot", udid: IPHONE_UDID, type: "jpeg" }),
+      mac.server.open("ios", { op: "screenshot", udid: IPHONE_UDID, type: "gif" }),
       codeOf("DEVICE_BRIDGE_VERB_REFUSED"),
     );
     // Source: WDA's tree as it sent it.

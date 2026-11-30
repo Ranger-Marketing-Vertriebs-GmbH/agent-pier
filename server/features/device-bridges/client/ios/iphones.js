@@ -211,6 +211,8 @@ export async function startIphones({
       ...(wdaStartMs && { startMs: wdaStartMs }),
       ...(wdaForgetUninstallMs && { forgetUninstallMs: wdaForgetUninstallMs }),
       signal: stopping.signal,
+      run,
+      runDir: path.join(home.cache, "ios-device-run"),
       onChange: () => tell(),
       onForget: (udid) => ops?.forget(udid),
       log,
