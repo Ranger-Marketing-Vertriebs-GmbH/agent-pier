@@ -162,6 +162,15 @@ const untranslated = new Map(
     "server/features/device-bridges/client/autostart.js": [
       "Autostart runs ${home.bin}, which is not installed. Install the bridge with AgentPier's install command first.",
     ],
+    // Diagnostic details of the bridge's usbmuxd client; they stay on the bridge Mac
+    // and never reach a browser as a message.
+    "server/features/device-bridges/client/ios/usbmux.js": [
+      "usbmuxd did not answer",
+      "usbmuxd answered something else",
+      "usbmuxd is not reachable",
+      "usbmuxd closed the connection",
+      "usbmuxd answered ${answer?.Number}",
+    ],
     "server/features/device-bridges/client/bridge-home.js": [
       "That is not a web address.",
       "AgentPier's address is http(s)://host[:port].",
