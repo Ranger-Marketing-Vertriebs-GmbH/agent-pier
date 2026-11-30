@@ -18,6 +18,8 @@ import {
   OWNER_KEYS,
 } from "../../server/features/devices/device-owner-input.js";
 import {
+  IOS_STALL_MS,
+  MAX_RETRY_MS,
   MIN_GAP_MS,
   jpegSize,
 } from "../../server/features/devices/ios/ios-live-screen.js";
@@ -156,7 +158,7 @@ test("an iOS view gets JPEG picture frames with the device pixel size", async (t
   // Once frames come, no screenshot is read any more.
   const shots = simulators.ops("iosStream").filter(([op]) => op === "screenshot").length;
   send(2, 3);
-  await clock.advance(10 * FRAME_MS);
+  await clock.advance(2500);
   assert.equal(
     simulators.ops("iosStream").filter(([op]) => op === "screenshot").length,
     shots,
@@ -372,4 +374,149 @@ test("a simulator shut down or a Mac that goes offline ends the video and the ta
   assert.deepEqual(a.last().presence, { online: false, reason: "DEVICE_BRIDGE_OFFLINE" });
   assert.equal(a.last().control, null);
   assert.equal(videos[1].destroyed, true);
+});
+
+const videoOpens = (simulators) =>
+  simulators.ops("iosStream").filter(([op]) => op === "video").length;
+const screenshots = (simulators) =>
+  simulators.ops("iosStream").filter(([op]) => op === "screenshot").length;
+
+test("a video that stops sending frames falls back to screenshots and is tried again", async (t) => {
+  const { live, iphone, clock, send, videos, simulators } = await setup(t);
+  const a = viewer();
+  live.subscribe(iphone.id, a, { holder: "h1" });
+  await clock.advance(0);
+  // Frames keep coming: no fallback, however long.
+  for (let mark = 1; mark <= 100; mark++) {
+    send(mark);
+    await clock.advance(100);
+  }
+  assert.equal(a.last().driver, "video");
+  const shots = screenshots(simulators);
+  // Then nothing for IOS_STALL_MS, though the channel stays open.
+  // (The last frame came 100 ms ago.)
+  await clock.advance(IOS_STALL_MS - 200);
+  assert.equal(a.last().driver, "video");
+  await clock.advance(200);
+  assert.equal(a.last().driver, "failed");
+  assert.equal(videos[0].destroyed, true);
+  await clock.advance(2 * FRAME_MS);
+  assert.ok(screenshots(simulators) > shots);
+  // Tried again after videoRetryMs.
+  await clock.advance(30000);
+  assert.equal(videos.length, 2);
+  send(101);
+  await clock.advance(0);
+  assert.equal(a.last().driver, "video");
+});
+
+test("only a driver still being fetched is retried soon; other failures back off to two minutes", async (t) => {
+  const { live, iphone, clock, simulators } = await setup(t);
+  const failWith = (error) => {
+    simulators.answers.video = () => {
+      throw error;
+    };
+  };
+  // Fetched on the Mac: tried again every driverRetryMs.
+  failWith(deviceError("DEVICE_SIMULATOR_DRIVER_NOT_READY", { detail: "absent" }));
+  const a = viewer();
+  live.subscribe(iphone.id, a, { holder: "h1" });
+  await clock.advance(0);
+  assert.equal(a.last().driver, "preparing");
+  assert.equal(videoOpens(simulators), 1);
+  await clock.advance(2000);
+  assert.equal(videoOpens(simulators), 2);
+  // A runner that is starting, or any other failure: 30 s, doubling to 2 minutes.
+  failWith(deviceError("DEVICE_SIMULATOR_DRIVER_NOT_READY", { detail: "starting" }));
+  await clock.advance(2000);
+  assert.equal(videoOpens(simulators), 3);
+  failWith(deviceError("DEVICE_SIMULATOR_FAILED"));
+  const opensAt = [];
+  let before = videoOpens(simulators);
+  for (let second = 0; second < 600; second++) {
+    await clock.advance(1000);
+    if (videoOpens(simulators) !== before) {
+      before = videoOpens(simulators);
+      opensAt.push(second + 1);
+    }
+  }
+  const gaps = opensAt.map((at, i) => at - (i ? opensAt[i - 1] : 0));
+  assert.deepEqual(gaps.slice(0, 5), [30, 60, 120, 120, 120]);
+  assert.equal(MAX_RETRY_MS, 120000);
+  assert.equal(a.last().driver, "failed");
+});
+
+test("another WebDriverAgent on the simulator is named as the cause", async (t) => {
+  const { live, iphone, clock, simulators } = await setup(t);
+  simulators.answers.video = () => {
+    throw deviceError("DEVICE_SIMULATOR_DRIVER_IN_USE");
+  };
+  const a = viewer();
+  live.subscribe(iphone.id, a, { holder: "h1" });
+  await clock.advance(0);
+  assert.equal(a.last().driver, "in-use");
+});
+
+test("a rotated screen is measured again, so frames and input keep their size", async (t) => {
+  const { live, iphone, clock, videos, simulators } = await setup(t);
+  const a = viewer();
+  const view = live.subscribe(iphone.id, a, { holder: "h1" });
+  await clock.advance(0);
+  videos[0].write(wire(jpeg(1, 603, 1311)));
+  await clock.advance(MIN_GAP_MS);
+  const asked = () => simulators.ops("ios").filter(([op]) => op === "ui.screen").length;
+  assert.equal(asked(), 1);
+  // Landscape: the frame's aspect no longer matches the size known.
+  simulators.answers["ui.screen"] = { width: 2622, height: 1206, scale: 3 };
+  videos[0].write(wire(jpeg(2, 1311, 603)));
+  await clock.advance(MIN_GAP_MS);
+  assert.equal(asked(), 2);
+  videos[0].write(wire(jpeg(3, 1311, 603)));
+  await clock.advance(MIN_GAP_MS);
+  assert.equal(asked(), 2);
+  const last = a.frames.at(-1);
+  assert.equal(last.image.readUInt32BE(24), 3);
+  assert.deepEqual([last.header.width, last.header.height], [2622, 1206]);
+  assert.deepEqual(a.last().screen, { width: 2622, height: 1206 });
+  // A tap at x 2000 is inside the screen now.
+  view.take();
+  await view.input({ type: "tap", x: 2000, y: 100 });
+  assert.deepEqual(simulators.ops("ios").at(-1), [
+    "ui.tap",
+    { x: 2000, y: 100, long: false },
+  ]);
+});
+
+test("the owner's long text is typed in parts, and a part that fails midway is uncertain", async (t) => {
+  const { live, iphone, clock, send, simulators } = await setup(t);
+  const a = viewer();
+  const view = live.subscribe(iphone.id, a, { holder: "h1" });
+  await clock.advance(0);
+  send(1);
+  await clock.advance(0);
+  view.take();
+  const text = "x".repeat(1000);
+  await view.input({ type: "text", text });
+  const typed = () => simulators.ops("ios").filter(([op]) => op === "ui.type");
+  assert.deepEqual(
+    typed().map(([, args]) => args.text.length),
+    [400, 400, 200],
+  );
+  // The second part fails: what was typed is not certain, and it is not typed again.
+  let parts = 0;
+  simulators.answers["ui.type"] = () => {
+    if (++parts === 2) throw deviceError("DEVICE_SIMULATOR_FAILED");
+    return {};
+  };
+  await assert.rejects(view.input({ type: "text", text }), {
+    code: "DEVICE_TEXT_UNCERTAIN",
+  });
+  assert.equal(typed().length, 5);
+  // A first part refused before anything was sent keeps its own code.
+  simulators.answers["ui.type"] = () => {
+    throw deviceError("DEVICE_SIMULATOR_DRIVER_NOT_READY", { detail: "starting" });
+  };
+  await assert.rejects(view.input({ type: "text", text: "Hi" }), {
+    code: "DEVICE_SIMULATOR_DRIVER_NOT_READY",
+  });
 });
