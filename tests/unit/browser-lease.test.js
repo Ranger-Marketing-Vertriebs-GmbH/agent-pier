@@ -151,7 +151,7 @@ test("sendBrowserNote delivers to running sessions only", async () => {
   assert.match(sent[0][1].deliveryId, /^[0-9a-f-]{36}$/);
 });
 
-test("held says whether the owner holds; onChange hears every change of the lease", () => {
+test("held says whether the owner holds; onChange hears every change of the holder", () => {
   const changes = [];
   const { lease, advance } = make({ onChange: (id) => changes.push(id) });
   assert.equal(lease.held("b1"), false);
@@ -181,7 +181,6 @@ test("held says whether the owner holds; onChange hears every change of the leas
     "b1",
     "b1",
     "b1",
-    "b1",
     "b2",
     "b2",
     null,
@@ -194,4 +193,21 @@ test("held says whether the owner holds; onChange hears every change of the leas
   }).lease;
   quiet.acquire("b1", "s1");
   assert.equal(quiet.holder("b1"), "s1");
+});
+
+test("a holder extending its lease is no change; a new holder and an expired one are", () => {
+  const changes = [];
+  const { lease, advance } = make({ onChange: (id) => changes.push(id) });
+  lease.acquire("b1", "s1");
+  advance(60_000);
+  lease.acquire("b1", "s1");
+  lease.acquire("b1", "s1");
+  assert.deepEqual(changes, ["b1"]);
+  // The extension still counts: the lease runs from the last call.
+  assert.equal(lease.until("b1"), 1000 + 60_000 + 5 * 60_000);
+  advance(5 * 60_000);
+  assert.equal(lease.holder("b1"), null);
+  assert.equal(lease.until("b1"), null);
+  lease.acquire("b1", "s1");
+  assert.deepEqual(changes, ["b1", "b1"]);
 });
