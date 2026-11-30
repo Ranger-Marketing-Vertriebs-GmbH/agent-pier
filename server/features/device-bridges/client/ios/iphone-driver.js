@@ -5,7 +5,9 @@ import { Runner } from "./wda-client.js";
  * One iPhone's WebDriverAgent runner as iphone-runner.js reaches it, through its
  * usbmux forwards: the stage-2 Runner (wda-client.js) with a phone's rules.
  *
- * - WDA's own errors are DEVICE_IPHONE_DRIVER_FAILED.
+ * - WDA's own errors are DEVICE_IPHONE_DRIVER_FAILED. A /status that times out
+ *   counts as alive (WDA serves one route at a time); only a refused or reset
+ *   connection means the runner is gone.
  * - XCTest cannot enter a passcode: tap, swipe, type, `source` and `screenshot`
  *   answer DEVICE_LOCKED while WDA says the screen is locked (asked at most every
  *   LOCK_CACHE_MS), instead of acting on the lock screen.
@@ -29,6 +31,21 @@ export class IphoneRunner extends Runner {
     this.lockCacheMs = lockCacheMs;
     this.runnerId = runnerId;
     this.lockRead = null;
+  }
+
+  /**
+   * Whether the runner is there. WDA serves one route at a time, so a /status that
+   * waits behind a slow call of someone else's times out: that counts as there.
+   * Only a refused or reset connection (the forward cannot reach the phone's port)
+   * means gone. `strict` (a start waiting for WDA) wants it ready.
+   */
+  async alive({ strict = false } = {}) {
+    try {
+      return (await this.status())?.ready === true;
+    } catch (error) {
+      if (strict || error?.gone) return false;
+      return error?.detail === "timeout";
+    }
   }
 
   async isLocked({ fresh = false } = {}) {

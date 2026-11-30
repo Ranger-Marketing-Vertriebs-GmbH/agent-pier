@@ -112,6 +112,8 @@ export class IphoneRunners {
   #starting = new Map();
   #streams = new Map();
   #used = new Map();
+  // Calls under way on each phone's runner.
+  #busy = new Map();
   // When this bridge last ended a runner per phone: its WDA may still be going.
   #ended = new Map();
   #idle = null;
@@ -171,6 +173,9 @@ export class IphoneRunners {
   async runner(udid) {
     if (this.#starting.has(udid)) return this.#starting.get(udid);
     const current = this.#runners.get(udid);
+    // WDA serves one route at a time: while a call of ours is under way (a tree
+    // takes 5 to 15 s) a /status probe would only wait behind it.
+    if (current && this.#busy.get(udid)) return current;
     if (current && (await current.alive())) return current;
     if (this.#starting.has(udid)) return this.#starting.get(udid);
     if (current && this.#runners.get(udid) === current) this.end(udid);
@@ -183,6 +188,7 @@ export class IphoneRunners {
   async use(udid, work) {
     this.#used.set(udid, Date.now());
     const runner = await this.#within(this.runner(udid), this.startWaitMs);
+    this.#busy.set(udid, (this.#busy.get(udid) ?? 0) + 1);
     try {
       return await work(runner);
     } catch (error) {
@@ -190,6 +196,7 @@ export class IphoneRunners {
       this.end(udid);
       throw await this.why(udid);
     } finally {
+      this.#busy.set(udid, this.#busy.get(udid) - 1);
       this.#used.set(udid, Date.now());
     }
   }
@@ -441,7 +448,7 @@ export class IphoneRunners {
     for (;;) {
       this.#check();
       if (exited) throw failed();
-      if (await runner.alive()) break;
+      if (await runner.alive({ strict: true })) break;
       if (Date.now() >= deadline)
         throw Object.assign(new Error("no /status"), { reason: "starting" });
       await sleep(250);

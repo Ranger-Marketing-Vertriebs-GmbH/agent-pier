@@ -39,7 +39,8 @@
 //
 // <state>/wda-log.jsonl gets one line per request: { udid, port, method, path, body }.
 // <state>/wda-behaviour.json { fail: { "<METHOD> <path>": { status, error } },
-// startMs, frameBytes } changes the answers. The process ends by itself once its
+// startMs, frameBytes, sourceMs } changes the answers (`sourceMs`: a slow tree).
+// An iPhone's runner, like the real one, handles one route at a time. The process ends by itself once its
 // simulator is no longer booted in the fake's devices.json, or the state folder is
 // gone, so a test never leaves one behind.
 import fs from "node:fs";
@@ -142,7 +143,15 @@ function body(request) {
   });
 }
 
-const server = http.createServer(async (request, response) => {
+// One route at a time on an iPhone, as WDA's main thread serves them.
+let queue = Promise.resolve();
+const server = http.createServer((request, response) => {
+  if (!iphone) return handle(request, response);
+  const turn = queue.then(() => handle(request, response));
+  queue = turn.catch(() => {});
+  return turn;
+});
+async function handle(request, response) {
   const url = new URL(request.url, "http://wda");
   const value = await body(request);
   const route = `${request.method} ${url.pathname.replace(/\/session\/[^/]+/, "/session/:id")}`;
@@ -195,6 +204,8 @@ const server = http.createServer(async (request, response) => {
       sessionId = randomUUID().toUpperCase();
       return answer(response, 200, { sessionId, capabilities: {} });
     case "GET /source":
+      if (behaviour().sourceMs)
+        await new Promise((resolve) => setTimeout(resolve, behaviour().sourceMs));
       return answer(response, 200, read("wda-source.json", DEFAULT_SOURCE));
     case "GET /wda/screen":
       return answer(
@@ -234,7 +245,7 @@ const server = http.createServer(async (request, response) => {
     default:
       return answer(response, 404, { error: "unknown command", message: route });
   }
-});
+}
 
 // A JPEG of the screen at WDA's scaling of 50 % (tests/fixtures/ios/), with the
 // frame's number (and padding when asked) in comment segments after its start, so
