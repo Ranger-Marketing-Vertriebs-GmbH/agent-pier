@@ -424,6 +424,10 @@ export const devicesCopy = {
     DEVICE_APP_WRONG_PLATFORM:
       "Diese App wurde für iPhones gebaut, nicht für den Simulator. Baue sie für den iOS-Simulator und installiere diesen Build.",
     DEVICE_APP_NOT_INSTALLED: "Diese App ist auf dem Gerät nicht installiert.",
+    DEVICE_CONTAINER_PATH_INVALID:
+      "Dieser Pfad liegt nicht im Datencontainer der App, führt über einen Link oder nennt dort keine Datei.",
+    DEVICE_FOLDER_TOO_MANY_FILES:
+      "Dieser Ordner hat mehr Dateien, als eine Übertragung aufnimmt.",
     DEVICE_KEY_NOT_SUPPORTED:
       "Ein iOS-Simulator hat diese Taste nicht. Er hat Home, Ein/Aus, Eingabe, Tab und Löschen; für Zurück vom linken Rand wischen.",
     DEVICE_COMPUTER_REQUIRED:

@@ -69,6 +69,18 @@ const sentences = (w) => ({
   DEVICE_LOCKED: `Nothing was tapped, swiped or typed: the phone is locked; ask the owner to unlock it, or wake it with ${w.key} and look at the screen again.`,
   DEVICE_KEY_NOT_SUPPORTED:
     "An iOS Simulator has no such key; nothing was pressed. It has home, power (locks it), enter, tab and delete.",
+  DEVICE_BRIDGE_OUTDATED:
+    "The computer of this device runs an outdated device bridge, so the device cannot be used until the owner updates it. Tell the owner.",
+  DEVICE_BRIDGE_UNPAIRED:
+    "The computer of this device was unpaired, so the device is no longer one. Do not use it again.",
+  DEVICE_BRIDGE_VERB_REFUSED:
+    "The computer refused this request because a value in it is not allowed (a name, path, address or text). Check it and try again.",
+  DEVICE_SIMULATOR_RUNTIME_MISSING:
+    "This simulator cannot run: the iOS version it runs on is no longer installed on its Mac. Tell the owner.",
+  DEVICE_CONTAINER_PATH_INVALID:
+    "That path is not one inside the app's data container: it must stay inside the container (Documents/a.txt), without .., links or a folder at its end, and a file to read must be there.",
+  DEVICE_FOLDER_TOO_MANY_FILES:
+    "That folder has more files than one transfer takes. Send a smaller app, or zip it as an .ipa.",
   DEVICE_COMPUTER_REQUIRED:
     "Say on which computer the simulator is created: computer, the name or id of a paired Mac that can run iOS Simulators.",
   DEVICE_SIMULATOR_FAILED:
@@ -174,6 +186,15 @@ const simulatorAway = (w) => ({
   DEVICE_BRIDGE_UNPAIRED:
     "The Mac this simulator ran on was unpaired, so the simulator is no longer a device. Do not use it again.",
 });
+// What differs for an iOS Simulator (a refusal's `platform: "ios"`, or its
+// `deviceKind: "simulator"`, device-actions.js).
+const iosWords = (w) => ({
+  DEVICE_TEXT_UNSUPPORTED:
+    "This text cannot be typed: it contains control characters other than a line break and a tab (or half a surrogate pair). Remove them; nothing was typed.",
+  DEVICE_TEXT_TOO_LONG:
+    "This text is too long to type on an iOS Simulator within one call (it types about 20 characters a second). Nothing was typed. Send it in parts.",
+  DEVICE_PULL_SANDBOXED: `A sandboxed session cannot copy files from a device into its working folder: AgentPier runs outside the sandbox and cannot tell whether the sandbox lets this session write there. A simulator has no shell to read the file with; ask the owner, or use ${w.logs} for what the app logs.`,
+});
 // DEVICE_NOT_SUPPORTED by its `action`, where it is not what a phone cannot do.
 const unsupported = (w) => ({
   "shell-ios": `iOS has no shell. Use ${w.logs} (logs and crashes), ${w.apps}, ${w.files} (an app's files), ${w.openUrl} or ${w.launch}.`,
@@ -188,6 +209,9 @@ const unsupportedActions = Object.fromEntries(
 );
 const phoneReasons = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [name, phoneAway(AUDIENCES[name])]),
+);
+const iosTexts = Object.fromEntries(
+  Object.keys(AUDIENCES).map((name) => [name, iosWords(AUDIENCES[name])]),
 );
 const simulatorReasons = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [
@@ -224,8 +248,13 @@ export function deviceToolMessage(error, audience = "session") {
   const reasons = error?.deviceKind === "simulator" ? simulatorReasons : phoneReasons;
   const away = Object.hasOwn(reasons, audience) ? reasons[audience] : reasons.session;
   const actions = unsupportedActions[audience] ?? unsupportedActions.session;
-  const known =
-    code === "DEVICE_HELD" && error.note === false
+  const ios =
+    error?.platform === "ios" || error?.deviceKind === "simulator"
+      ? (iosTexts[audience] ?? iosTexts.session)
+      : {};
+  const known = Object.hasOwn(ios, code ?? "")
+    ? ios[code]
+    : code === "DEVICE_HELD" && error.note === false
       ? HELD_WITHOUT_NOTE
       : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
         ? Object.hasOwn(actions, error.action)
@@ -249,9 +278,18 @@ export function deviceToolMessage(error, audience = "session") {
     code === "DEVICE_COMPUTER_REQUIRED" &&
       Array.isArray(error.computers) &&
       (error.computers.length
-        ? `Paired Macs that can: ${error.computers.map((name) => JSON.stringify(String(name))).join(", ")}.`
+        ? `Paired Macs that can: ${error.computers
+            .map((entry) =>
+              entry && typeof entry === "object"
+                ? `${JSON.stringify(String(entry.name))} (id ${String(entry.id)})`
+                : JSON.stringify(String(entry)),
+            )
+            .join(", ")}. Two of the same name are told apart by their id.`
         : "No paired Mac can run iOS Simulators right now; tell the owner."),
     typeof error?.limit === "number" && `The limit is ${megabytes(error.limit)}.`,
+    typeof error?.maxCharacters === "number" &&
+      `At most ${error.maxCharacters} characters per call.`,
+    typeof error?.entries === "number" && `At most ${error.entries} files.`,
     typeof error?.detail === "string" && error.detail && `Detail: ${error.detail}`,
     deviceCode(error?.reason) && `Reason: ${error.reason}.`,
   ].filter(Boolean);

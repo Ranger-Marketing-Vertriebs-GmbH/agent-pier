@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { assertOutsideDirs, protectedDirs } from "../assistants/protected-dirs.js";
+import {
+  assertOutsideDirs,
+  protectedDirs,
+  sameDir,
+} from "../assistants/protected-dirs.js";
 import { FileNative, nativeReadBytes } from "../files/file-native.js";
 import { folderIdentity } from "../memory/project-rebind.js";
 import { refusal } from "./device-registry.js";
@@ -232,8 +236,11 @@ export async function copyIn({ area, requested, target, maxBytes, protectedRoots
  * name by name from the area's root without following any link. A link anywhere in
  * the folder, a file with several names or anything that is neither file nor folder
  * is refused (DEVICE_PATH_OUTSIDE, its path in `detail`), so nothing outside the
- * area is ever read through it. Executable files stay executable. At most
- * `maxBytes` in all (DEVICE_FILE_TOO_LARGE) and `maxEntries` entries. Resolves
+ * area is ever read through it. A folder in `protectedRoots` (an agent's own
+ * secrets, AgentPier's data) is refused wherever it lies in the tree, before
+ * anything of it is read. Executable files stay executable. At most `maxBytes` in
+ * all (DEVICE_FILE_TOO_LARGE) and `maxEntries` entries (DEVICE_FOLDER_TOO_MANY_FILES,
+ * with `entries`); a full disk of AgentPier's own is DEVICE_TRANSFER_UNAVAILABLE. Resolves
  * `{ kind: "file" | "folder", bytes, entries, name, path }`; `target` does not exist
  * after a refusal.
  */
@@ -246,6 +253,7 @@ export async function copyTreeIn({
   protectedRoots,
 }) {
   const place = locate(area, requested, { protectedRoots });
+  const dirs = protectedDirs(protectedRoots ?? [], outside);
   let native = new FileNative();
   let bytes = 0;
   let entries = 0;
@@ -270,6 +278,7 @@ export async function copyTreeIn({
     fs.mkdirSync(target, { mode: 0o700 });
     const walk = async (parent, name, expected, into, relative, depth) => {
       if (depth > 64) throw unsafe(relative);
+      if (sameDir(dirs, expected)) throw outside();
       const dir = await native.run("openLookup", { directory: parent, path: name });
       const now = await native.run("stat", { handle: dir.handle });
       if (now.ino !== expected.ino || now.dev !== expected.dev) throw outside();
@@ -279,7 +288,8 @@ export async function copyTreeIn({
       });
       let entry;
       while ((entry = await native.run("readDirectory", { handle: stream.handle }))) {
-        if (++entries > maxEntries) throw tooLarge(maxBytes);
+        if (++entries > maxEntries)
+          throw refusal("DEVICE_FOLDER_TOO_MANY_FILES", 400, { entries: maxEntries });
         const path_ = `${relative}/${entry.name}`;
         const info = await native.run("inspect", {
           directory: dir.handle,
@@ -287,6 +297,8 @@ export async function copyTreeIn({
         });
         const out = path.join(into, entry.name);
         if (info.type === "directory") {
+          // Refused before anything of it is copied (walk checks it again).
+          if (sameDir(dirs, info)) throw outside();
           fs.mkdirSync(out, { mode: 0o700 });
           await walk(dir.handle, entry.name, info, out, path_, depth + 1);
           continue;
@@ -332,6 +344,8 @@ export async function copyTreeIn({
     };
   } catch (error) {
     fs.rmSync(target, { recursive: true, force: true });
+    if (["ENOSPC", "EDQUOT"].includes(error?.code))
+      throw refusal("DEVICE_TRANSFER_UNAVAILABLE", 409, { detail: error.code });
     throw translate(error);
   } finally {
     await native?.close();

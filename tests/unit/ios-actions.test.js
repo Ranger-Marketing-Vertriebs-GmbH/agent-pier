@@ -16,7 +16,8 @@ import {
 import { DeviceService } from "../../server/features/devices/device-service.js";
 import { deviceError } from "../../server/features/devices/device-source.js";
 import { deviceToolMessage } from "../../server/features/devices/device-tool-messages.js";
-import { areaOf } from "../../server/features/devices/host-area.js";
+import { areaOf, copyTreeIn } from "../../server/features/devices/host-area.js";
+import { iosTypingMax } from "../../server/features/devices/ios/ios-actions.js";
 import { pngHeader } from "../helpers/device-actions-fixture.js";
 
 // The device actions on an iOS Simulator (ios/ios-actions.js, ios-app-actions.js),
@@ -257,13 +258,13 @@ test("a screenshot too large as a PNG is the same screen as a JPEG", async (t) =
   await assert.rejects(f.run("screenshot"), { code: "DEVICE_SCREEN_UNAVAILABLE" });
 });
 
-test("typing sends the text as it is, in parts the bridge takes, never inside a character", async (t) => {
+test("typing sends the text as it is, in parts of 400, never inside a character", async (t) => {
   const f = fixture(t);
   assert.deepEqual(await f.run("type", { text: "Grüße 👋\r\nok" }), {
     typed: 11,
     via: "keys",
   });
-  const long = `${"a".repeat(4999)}👋${"b".repeat(2000)}`;
+  const long = `${"a".repeat(399)}👋${"b".repeat(500)}`;
   await f.run("type", { text: long });
   const parts = f.simulators
     .ops()
@@ -271,22 +272,77 @@ test("typing sends the text as it is, in parts the bridge takes, never inside a 
     .map(([, args]) => args.text);
   assert.deepEqual(
     parts.map((part) => part.length),
-    [4999, 2002],
+    [399, 400, 102],
   );
   assert.equal(parts.join(""), long);
-  await assert.rejects(f.run("type", { text: "a\u0007b" }), {
-    code: "DEVICE_TEXT_UNSUPPORTED",
+  const unsupported = await f.run("type", { text: "a\u0007b" }).catch((error) => error);
+  assert.equal(unsupported.code, "DEVICE_TEXT_UNSUPPORTED");
+  // A simulator has no escape key to suggest.
+  assert.doesNotMatch(deviceToolMessage(unsupported), /escape|device_key/);
+});
+
+test("a text that cannot be typed within the call is refused whole with the maximum", async (t) => {
+  const f = fixture(t);
+  const max = iosTypingMax(110000);
+  const error = await f
+    .run("type", { text: "x".repeat(max + 1) }, { callTimeoutMs: 110000 })
+    .catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_TEXT_TOO_LONG");
+  assert.equal(error.maxCharacters, max);
+  assert.match(
+    deviceToolMessage(error),
+    new RegExp(`At most ${max} characters per call`),
+  );
+  assert.doesNotMatch(deviceToolMessage(error), /Android/);
+  assert.deepEqual(f.ops(), []);
+  await f.run("type", { text: "x".repeat(max) }, { callTimeoutMs: 110000 });
+});
+
+test("a part that may have typed something makes the text uncertain, the first included; one refused before it ran does not", async (t) => {
+  const f = fixture(t);
+  for (const error of [
+    deviceError("DEVICE_BRIDGE_TIMEOUT"),
+    deviceError("DEVICE_UNAVAILABLE", { reason: "DEVICE_BRIDGE_OFFLINE" }),
+    deviceError("DEVICE_SIMULATOR_DRIVER_FAILED"),
+  ]) {
+    f.simulators.answers["ui.type"] = () => {
+      throw error;
+    };
+    await assert.rejects(f.run("type", { text: "hello" }), {
+      code: "DEVICE_TEXT_UNCERTAIN",
+      detail: "The first 0 of 5 characters were typed for certain.",
+    });
+  }
+  f.simulators.answers["ui.type"] = () => {
+    throw deviceError("DEVICE_SIMULATOR_DRIVER_NOT_READY", { detail: "downloading" });
+  };
+  await assert.rejects(f.run("type", { text: "hello" }), {
+    code: "DEVICE_SIMULATOR_DRIVER_NOT_READY",
   });
-  // The second part failed: the first may have arrived.
   let calls = 0;
   f.simulators.answers["ui.type"] = () => {
-    if (++calls > 1) throw deviceError("DEVICE_SIMULATOR_DRIVER_FAILED");
+    if (++calls > 1) throw deviceError("DEVICE_SIMULATOR_DRIVER_NOT_READY");
     return {};
   };
-  await assert.rejects(f.run("type", { text: "x".repeat(6000) }), {
+  await assert.rejects(f.run("type", { text: "x".repeat(900) }), {
     code: "DEVICE_TEXT_UNCERTAIN",
-    detail: "The first 5000 of 6000 characters were typed.",
+    detail: "The first 400 of 900 characters were typed for certain.",
   });
+});
+
+test("a call that ends between parts types no further part", async (t) => {
+  const f = fixture(t);
+  const ended = new AbortController();
+  let calls = 0;
+  f.simulators.answers["ui.type"] = () => {
+    if (++calls === 1) ended.abort();
+    return {};
+  };
+  await assert.rejects(
+    f.run("type", { text: "x".repeat(1000) }, { signal: ended.signal }),
+    (error) => ["DEVICE_TEXT_UNCERTAIN", "DEVICE_ADB_CANCELLED"].includes(error.code),
+  );
+  assert.equal(calls, 1);
 });
 
 test("an .app folder of the area installs as one zip of <Name>.app and answers its bundle id", async (t) => {
@@ -595,6 +651,7 @@ test("logs with tag and priority E send the predicate of the grammar, and keep t
       predicate:
         '(subsystem == "com.example.net" OR category == "com.example.net") AND (messageType == error OR messageType == fault)',
       last: "15m",
+      level: "default",
       maxBytes: 16 * 2 ** 20,
     },
   ]);
@@ -617,6 +674,18 @@ test("logs with tag and priority E send the predicate of the grammar, and keep t
   // No filter: no predicate at all.
   await f.run("logs", { priority: "V" });
   assert.equal(f.simulators.ops("iosStream").at(-1)[1].predicate, undefined);
+  // log show leaves out info and debug unless asked: V and D ask for both, I for info.
+  assert.equal(f.simulators.ops("iosStream").at(-1)[1].level, "debug");
+  await f.run("logs", { priority: "I" });
+  assert.equal(f.simulators.ops("iosStream").at(-1)[1].level, "info");
+  // The bridge sent the last bytes of a longer log: its first, partial line goes.
+  f.simulators.answers.logs = ({ maxBytes }) => {
+    const text = "partial line\nwhole one\nwhole two\n";
+    return stream(
+      Buffer.concat([Buffer.alloc(maxBytes - text.length, 0x61), Buffer.from(text)]),
+    );
+  };
+  assert.deepEqual((await f.run("logs", { lines: 5 })).lines, ["whole one", "whole two"]);
   for (const input of [{ tag: 'x" OR 1' }, { priority: "X" }, { crashes: "yes" }])
     await assert.rejects(f.run("logs", input), { code: "DEVICE_INPUT_INVALID" });
 });
@@ -681,4 +750,131 @@ test("the shell refuses on iOS and names what to use instead", async (t) => {
   assert.equal(error.code, "DEVICE_NOT_SUPPORTED");
   assert.match(deviceToolMessage(error), /^iOS has no shell\. Use device_logs/);
   assert.deepEqual(f.ops(), []);
+});
+
+test("a corrupt .zip or .ipa is refused DEVICE_APP_INVALID at once, and its staged copy is gone", async (t) => {
+  const f = fixture(t);
+  const seen = installs(f);
+  for (const name of ["Broken.zip", "Broken.ipa"]) {
+    const prefix = name.endsWith(".ipa") ? "Payload/" : "";
+    const file = path.join(f.area, name);
+    await writeZip(file, [
+      { name: `${prefix}A.app/Info.plist`, content: "x".repeat(1000) },
+      { name: `${prefix}A.app/bin`, content: `${"y".repeat(100000)}${Math.random()}` },
+    ]);
+    // The deflated data of the second file is damaged.
+    const bytes = fs.readFileSync(file);
+    const at = bytes.indexOf(Buffer.from(`${prefix}A.app/bin`)) + prefix.length + 14;
+    for (let i = 0; i < 20; i++) bytes[at + i] ^= 0xff;
+    fs.writeFileSync(file, bytes);
+    const started = Date.now();
+    await assert.rejects(f.run("install", { path: name }), {
+      code: "DEVICE_APP_INVALID",
+    });
+    assert.ok(Date.now() - started < 5000);
+  }
+  assert.deepEqual(seen, []);
+  assert.deepEqual(
+    fs.existsSync(f.actions.transfers) ? fs.readdirSync(f.actions.transfers) : [],
+    [],
+  );
+});
+
+test("an .app holding a protected folder is refused before any of it is copied", async (t) => {
+  const f = fixture(t);
+  const seen = installs(f);
+  const app = shopApp(f.area);
+  const secrets = path.join(app, "Frameworks", ".agentpier");
+  fs.mkdirSync(secrets);
+  fs.writeFileSync(path.join(secrets, "token.json"), "TOKEN");
+  const context = { protectedRoots: () => [secrets] };
+  await assert.rejects(f.run("install", { path: "Shop.app" }, context), {
+    code: "DEVICE_PATH_OUTSIDE",
+  });
+  await assert.rejects(
+    f.run("install", { path: "Shop.app/Frameworks/.agentpier" }, context),
+    { code: "DEVICE_APP_INVALID" },
+  );
+  // And the walk itself refuses the folder, named directly.
+  const target = path.join(f.area, "..", `copy-${path.basename(f.area)}`);
+  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+  await assert.rejects(
+    copyTreeIn({
+      area: areaOf(f.area),
+      requested: "Shop.app/Frameworks/.agentpier",
+      target,
+      maxBytes: 1e6,
+      protectedRoots: [secrets],
+    }),
+    { code: "DEVICE_PATH_OUTSIDE" },
+  );
+  assert.equal(fs.existsSync(target), false);
+  assert.deepEqual(seen, []);
+});
+
+test("a folder over the entry limit is its own refusal", async (t) => {
+  const f = fixture(t);
+  shopApp(f.area);
+  const target = path.join(f.area, "..", `many-${path.basename(f.area)}`);
+  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+  const error = await copyTreeIn({
+    area: areaOf(f.area),
+    requested: "Shop.app",
+    target,
+    maxBytes: 1e6,
+    maxEntries: 2,
+    protectedRoots: [],
+  }).catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_FOLDER_TOO_MANY_FILES");
+  assert.match(deviceToolMessage(error), /At most 2 files\./);
+  assert.equal(fs.existsSync(target), false);
+});
+
+test("install takes only an .app, .zip or .ipa, and install and push wait for the owner's consent on the Mac", async (t) => {
+  const f = fixture(t);
+  const seen = installs(f);
+  fs.mkdirSync(path.join(f.area, "Shop"));
+  fs.writeFileSync(path.join(f.area, "notes.txt"), "x");
+  for (const name of ["Shop", "notes.txt"])
+    await assert.rejects(f.run("install", { path: name }), {
+      code: "DEVICE_APP_INVALID",
+    });
+  shopApp(f.area);
+  fs.writeFileSync(path.join(f.area, "seed.json"), "{}");
+  f.simulators.appsAllowed = () => false;
+  await assert.rejects(f.run("install", { path: "Shop.app" }), {
+    code: "DEVICE_BRIDGE_SIMULATOR_APPS_OFF",
+  });
+  await assert.rejects(
+    f.run("push", { path: "seed.json", devicePath: "a", package: "com.example.shop" }),
+    { code: "DEVICE_BRIDGE_SIMULATOR_APPS_OFF" },
+  );
+  assert.deepEqual(seen, []);
+  assert.deepEqual(f.ops(), []);
+  // Not known (an older bridge): the bridge itself decides.
+  f.simulators.appsAllowed = () => null;
+  assert.equal(
+    (await f.run("install", { path: "Shop.app" })).bundleId,
+    "com.example.shop",
+  );
+});
+
+test("a sandboxed session's pull from a simulator is not told to use a shell", async (t) => {
+  const f = fixture(t);
+  const error = await f
+    .run(
+      "pull",
+      { devicePath: "Documents/a", path: "a", package: "com.example.shop" },
+      { areaWritable: () => false },
+    )
+    .catch((caught) => caught);
+  assert.equal(error.code, "DEVICE_PULL_SANDBOXED");
+  const text = deviceToolMessage(error);
+  assert.doesNotMatch(text, /device_shell|cat\)/);
+  assert.match(text, /no shell/);
+  // A container path the Mac refuses has its own sentence, not the host's.
+  assert.match(
+    deviceToolMessage({ code: "DEVICE_CONTAINER_PATH_INVALID" }),
+    /inside the app's data container/,
+  );
 });

@@ -32,16 +32,34 @@ import { collect, save, tailLines } from "./ios-stream.js";
  * folder is copied into a private folder first (copyTreeIn, no links), and only
  * that copy is sent to the bridge, once, as a blob. A container path is relative
  * to the app's data container (`Documents/a.txt`); the bridge resolves it there and
- * refuses `..` and links (DEVICE_PATH_OUTSIDE). Install and push need the owner's
+ * refuses `..` and links (DEVICE_CONTAINER_PATH_INVALID). Install and push need the owner's
  * consent on the Mac (DEVICE_BRIDGE_SIMULATOR_APPS_OFF otherwise).
  */
 const LOG_SPAN = "15m";
 const LOG_BYTES = 16 * 2 ** 20;
+// `log show` leaves out info and debug messages unless asked: from priority V or D
+// both, from I info (the bridge's typed `level`, never a free argument).
+const LOG_LEVEL = Object.freeze({ V: "debug", D: "debug", I: "info" });
 const CRASHES = 5;
 const CRASH_BYTES = 4 * 2 ** 20;
 // `log show`'s own lines around the entries.
 const logLine = (line) =>
   !/^(Timestamp\s|Filtering the log data|Skipping info)/.test(line);
+
+// Install and push put code or files onto the simulator: refused before anything
+// is copied or uploaded while the owner has not allowed it on that Mac.
+function appsAllowed(call, id) {
+  let record = null;
+  try {
+    record = call.devices.store.get(id);
+  } catch {
+    return;
+  }
+  if (call.devices.sources?.simulator?.appsAllowed?.(record) === false)
+    throw refusal("DEVICE_BRIDGE_SIMULATOR_APPS_OFF");
+}
+// The forms an app comes in (app-package.js), checked before anything is copied.
+const APP_FORMS = /\.(app|zip|ipa)$/i;
 
 const needPackage = (input) => {
   if (input.package === undefined) throw invalid("package");
@@ -107,6 +125,11 @@ export const iosAppActions = {
   async install(input, call) {
     const { id } = call.device(input.device);
     const requested = hostPath(input.path);
+    if (!APP_FORMS.test(path.basename(requested)))
+      throw refusal("DEVICE_APP_INVALID", 409, {
+        detail: "not an .app folder, a .zip or an .ipa",
+      });
+    appsAllowed(call, id);
     return call.actions.staged(async (folder) => {
       const source = path.join(folder, "source");
       const copied = await copyTreeIn({
@@ -131,6 +154,7 @@ export const iosAppActions = {
     const name = needPackage(input);
     const requested = hostPath(input.path);
     const remote = containerPath(input.devicePath);
+    appsAllowed(call, id);
     return call.actions.staged(async (folder) => {
       const { file } = await privateCopy(call, folder, requested);
       const answer = await call.ios(id, "push", { bundleId: name, path: remote, file });
@@ -237,6 +261,9 @@ export const iosAppActions = {
     const stream = await call.iosStream(id, "logs", {
       ...(predicate && { predicate }),
       last: LOG_SPAN,
+      level: Object.hasOwn(LOG_LEVEL, input.priority ?? "")
+        ? LOG_LEVEL[input.priority]
+        : "default",
       maxBytes: LOG_BYTES,
     });
     const read = await tailLines(stream, {
@@ -246,15 +273,11 @@ export const iosAppActions = {
     });
     const cut = bounded(read.lines.join("\n"), outputBytes, { tail: true });
     const kept = cut.truncated ? cut.text.split("\n").slice(1) : read.lines;
-    const truncated = cut.truncated || read.cut;
+    // The bridge keeps the newest bytes, so a long log loses only older lines.
     return {
       lines: kept,
-      truncated,
+      truncated: cut.truncated,
       ...(cut.truncated && { note: `Showing the last ${kept.length} lines.` }),
-      ...(!cut.truncated &&
-        read.cut && {
-          note: `The log of the last ${LOG_SPAN} is longer than ${LOG_BYTES / 2 ** 20} MB; these lines end where it was cut. Narrow it down with package, tag or priority.`,
-        }),
     };
   },
 };

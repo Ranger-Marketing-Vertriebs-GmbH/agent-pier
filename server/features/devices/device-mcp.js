@@ -143,7 +143,7 @@ export const deviceTools = {
   ),
   device_logs: tool(
     "logs",
-    `Read the device's most recent log lines (logcat): lines (default 100, at most 1000), optionally only those of a running app (package), of a tag, or from a priority up (V, D, I, W, E, F). crashes: true reads crashes instead: Android's crash buffer as lines, on iOS the newest 5 crash reports as reports [{ at, name, bundleId, text, truncated }]. On iOS the log is the unified log of the last 15 minutes: package is a bundle id, tag a subsystem or category, W and E both mean error and fault. ${untrusted}`,
+    `Read the device's most recent log lines (logcat): lines (default 100, at most 1000), optionally only those of a running app (package), of a tag, or from a priority up (V, D, I, W, E, F). crashes: true reads crashes instead: Android's crash buffer as lines, on iOS the newest 5 crash reports as reports [{ at, name, bundleId, text, truncated }]. On iOS: the unified log of the last 15 minutes; package is a bundle id, tag a subsystem or category; without priority it has default, error and fault messages, V and D add info and debug, I info, W and E mean error and fault. ${untrusted}`,
   ),
   device_shell: tool(
     "shell",
