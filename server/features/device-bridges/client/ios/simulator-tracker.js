@@ -16,8 +16,11 @@ import { isIosRuntime } from "./xcode.js";
  * - Only iOS runtimes, at most 64 simulators. `available` is false when simctl
  *   says the simulator cannot run (its runtime is gone or unavailable).
  *   `created`: the bridge made it (created.js), so it may erase and delete it.
- * - `onChange(list)` hears a changed list, at most every `sendMs` (500 ms); a
- *   change within that time is sent when it is over, as the latest list.
+ * - `onChange(list)` hears a changed list, at most every `sendMs` (500 ms) from a
+ *   timed poll; a change within that time is sent when it is over, as the latest
+ *   list. A change `refresh()` finds is heard at once: the bridge's own operations
+ *   refresh before they answer, so AgentPier has the list that follows a create or
+ *   a boot before its answer, and a quick change back is never lost.
  * - A poll that fails keeps the last list; the failure is logged once until a
  *   poll works again.
  */
@@ -101,6 +104,8 @@ export class SimulatorTracker {
   #poll = null;
   #running = null;
   #again = false;
+  // A refresh() asked since the last read began: the next read sends at once.
+  #urgent = false;
   #started = false;
   #failing = false;
   #missing = new Set();
@@ -152,8 +157,16 @@ export class SimulatorTracker {
     return this.#list.find((entry) => entry.udid === udid) ?? null;
   }
 
-  /** Reads the simulators now (after a poll under way); resolves the list. */
+  /**
+   * Reads the simulators now (after a poll under way) and sends a change at once;
+   * resolves the list.
+   */
   refresh() {
+    this.#urgent = true;
+    return this.#refresh();
+  }
+
+  #refresh() {
     if (this.#running) {
       this.#again = true;
       return this.#running.then(() =>
@@ -162,11 +175,14 @@ export class SimulatorTracker {
     }
     this.timers.clearTimeout(this.#poll);
     this.#poll = null;
-    this.#running = this.#read().finally(() => {
+    // A read begun before the refresh may miss its change: the urgent one is this.
+    const urgent = this.#urgent;
+    this.#urgent = false;
+    this.#running = this.#read(urgent).finally(() => {
       this.#running = null;
       if (this.#again) {
         this.#again = false;
-        this.refresh().catch(() => {});
+        this.#refresh().catch(() => {});
       } else this.#schedule();
     });
     return this.#running.then(() => this.#list);
@@ -176,12 +192,12 @@ export class SimulatorTracker {
     if (!this.#started || this.#poll) return;
     this.#poll = this.timers.setTimeout(() => {
       this.#poll = null;
-      this.refresh().catch(() => {});
+      this.#refresh().catch(() => {});
     }, this.pollMs);
     this.#poll?.unref?.();
   }
 
-  async #read() {
+  async #read(urgent) {
     try {
       const answer = await this.simctl.json(["list", "-j"]);
       this.#prune(answer);
@@ -196,7 +212,7 @@ export class SimulatorTracker {
       this.#failing = true;
       return;
     }
-    this.#changed();
+    this.#changed(urgent);
   }
 
   // Simulators the bridge created that are gone (deleted in Xcode) leave its list.
@@ -223,10 +239,15 @@ export class SimulatorTracker {
     this.#missing = missing;
   }
 
-  #changed() {
-    if (!this.#started || this.#pending) return;
+  #changed(urgent) {
+    if (!this.#started) return;
+    if (urgent && this.#pending) {
+      this.timers.clearTimeout(this.#pending);
+      this.#pending = null;
+    }
+    if (this.#pending) return;
     if (JSON.stringify(this.#list) === this.#sentText) return;
-    const wait = Math.max(0, this.#lastSent + this.sendMs - this.now());
+    const wait = urgent ? 0 : Math.max(0, this.#lastSent + this.sendMs - this.now());
     const send = () => {
       this.#pending = null;
       const text = JSON.stringify(this.#list);
