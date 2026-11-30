@@ -316,3 +316,40 @@ test(
     await phones.stop();
   },
 );
+
+test(
+  "the iPhones' side reuses the Xcode the simulators' side found and does not wait for its first list",
+  { timeout },
+  async (t) => {
+    const fake = fakeXcode(t, { iphones: [{ udid: IPHONE_UDID }], teams: [TEAM] });
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iphone-start-")));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const home = bridgeHome({ AGENTPIER_DEVICE_BRIDGE_HOME: dir });
+    writeConfig(home, { url: "http://127.0.0.1:1", name: "Mac", iosTeam: TEAM.id });
+    const env = { PATH: process.env.PATH, HOME: dir, ...fake.env };
+    const ios = await startIos({ home, env, platform: "darwin", pollMs: 60_000 });
+    t.after(() => ios.stop());
+    const xcodebuilds = () => fake.calls().filter((call) => call.tool === "xcodebuild");
+    const before = xcodebuilds().length;
+    fake.behave({ devicectl: { delayMs: { "list devices": 3000 } } });
+    // A run folder an earlier run left is emptied.
+    const runDir = path.join(home.cache, "ios-device-run");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, "devicectl-old.json"), "{}");
+    const started = Date.now();
+    const phones = await startIphones({
+      home,
+      env,
+      platform: "darwin",
+      xcode: ios.xcodeBase(),
+    });
+    t.after(() => phones.stop());
+    assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
+    assert.equal(xcodebuilds().length, before);
+    assert.ok(!fs.existsSync(path.join(runDir, "devicectl-old.json")));
+    const capability = phones.capabilities()["ios-device"];
+    assert.deepEqual(capability.xcode, { version: "26.6", build: "17F113" });
+    assert.equal(capability.problem, null);
+    await until(() => phones.capabilities()["ios-device"].devicectl === "518.33", 8000);
+  },
+);
