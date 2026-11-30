@@ -123,7 +123,8 @@ export default function FileProperties({
           )}
           {preview?.type === "media" && (
             <FileMediaPreview
-              key={entry.path}
+              // A file changed on disk starts over, also after a failed load.
+              key={`${entry.path}:${entry.revision}`}
               path={entry.path}
               kind={preview.kind}
               src={links.inlineDownload(entry.path)}
