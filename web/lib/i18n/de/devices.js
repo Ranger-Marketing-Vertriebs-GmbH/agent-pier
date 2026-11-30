@@ -599,6 +599,12 @@ export const devicesCopy = {
     DEVICE_IPHONE_PREPARING:
       "Der Mac bereitet dieses iPhone für die Entwicklung vor. Warte einen Moment und lass es entsperrt.",
     DEVICE_IPHONE_OS_TOO_OLD: "Dieses iPhone braucht iOS 17 oder neuer.",
+    DEVICE_APP_NOT_SIGNED_FOR_DEVICE:
+      "Diese App ist nicht für dieses iPhone signiert. Baue sie für iPhone (iphoneos) und signiere sie mit einem Development- oder Ad-hoc-Profil, das dieses iPhone enthält; AgentPier signiert keine Apps.",
+    DEVICE_APP_CONTAINER_UNAVAILABLE:
+      "Das iPhone öffnet nur die Dateien von Apps, die für die Entwicklung signiert sind, nicht die von App-Store-Apps.",
+    DEVICE_IPHONE_DRIVER_NOT_READY:
+      "Der UI-Treiber des iPhones läuft noch nicht. Links zu Websites öffnen trotzdem in Safari.",
     DEVICE_IPHONE_FAILED:
       "Das Geräte-Tool von Xcode (devicectl) hat für dieses iPhone einen Fehler gemeldet. Versuche es noch einmal; wenn es weiter fehlschlägt, sieh dir das iPhone auf diesem Mac in Xcode › Window › Devices and Simulators an.",
     DEVICE_BRIDGE_UNPAIRED:

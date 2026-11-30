@@ -54,8 +54,13 @@ const read = (name, fallback) => {
     return fallback;
   }
 };
-const write = (name, value) =>
-  fs.writeFileSync(file(name), `${JSON.stringify(value, null, 2)}\n`);
+// Written whole, then renamed: a fake of another call reading at the same time (a
+// console that waits for its app, the tracker's poll) never sees half a file.
+const write = (name, value) => {
+  const temporary = `${file(name)}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
+  fs.renameSync(temporary, file(name));
+};
 const out = (text) => process.stdout.write(text);
 const fail = (code, text) => {
   process.stderr.write(`${text}\n`);

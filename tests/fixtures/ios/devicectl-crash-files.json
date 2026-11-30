@@ -1,0 +1,919 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "info",
+      "files",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "--domain-type",
+      "systemCrashLogs",
+      "--quiet",
+      "--timeout",
+      "60",
+      "--json-output",
+      "crash-files.json"
+    ],
+    "commandType": "devicectl.device.info.files",
+    "jsonVersion": 3,
+    "outcome": "success",
+    "version": "518.33"
+  },
+  "result": {
+    "deviceIdentifier": "11111111-2222-4333-8444-555555555555",
+    "domain": "systemCrashLogs",
+    "files": [
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "211",
+            "bug_type": "211"
+          },
+          "lastModDate": "2026-11-30T00:00:07.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 37920
+        },
+        "name": "Analytics-2026-11-30-010007.000.ips.ca.synced",
+        "relativePath": "Analytics-2026-11-30-010007.000.ips.ca.synced",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {},
+          "lastModDate": "2026-11-29T21:15:01.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 493,
+          "size": 96
+        },
+        "name": "Assistant",
+        "relativePath": "Assistant",
+        "resources": {
+          "isDirectory": true,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {},
+          "lastModDate": "2025-11-10T04:27:23.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 493,
+          "size": 64
+        },
+        "name": "Assistant/SpeechLogs",
+        "relativePath": "Assistant/SpeechLogs",
+        "resources": {
+          "isDirectory": true,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {},
+          "lastModDate": "2026-09-04T00:34:47.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 504,
+          "size": 96
+        },
+        "name": "DiagnosticLogs",
+        "relativePath": "DiagnosticLogs",
+        "resources": {
+          "isDirectory": true,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {},
+          "lastModDate": "2026-11-30T07:08:09.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 493,
+          "size": 96
+        },
+        "name": "DiagnosticLogs/Search",
+        "relativePath": "DiagnosticLogs/Search",
+        "resources": {
+          "isDirectory": true,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {},
+          "lastModDate": "2026-11-30T07:08:09.000Z",
+          "ownerGid": 501,
+          "ownerUid": 501,
+          "permissions": 420,
+          "size": 16824
+        },
+        "name": "DiagnosticLogs/Search/spotlight_heartbeat_last.plist",
+        "relativePath": "DiagnosticLogs/Search/spotlight_heartbeat_last.plist",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {},
+          "lastModDate": "2026-10-03T21:06:09.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 493,
+          "size": 64
+        },
+        "name": "ForceResetTailspins",
+        "relativePath": "ForceResetTailspins",
+        "resources": {
+          "isDirectory": true,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "298_LOW_PRIORITY",
+            "bug_type": "298"
+          },
+          "lastModDate": "2026-11-29T20:11:16.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 202265
+        },
+        "name": "JetsamEvent-2026-11-29-211116.ips",
+        "relativePath": "JetsamEvent-2026-11-29-211116.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {},
+          "lastModDate": "2026-11-29T20:00:07.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 504,
+          "size": 11712
+        },
+        "name": "Retired",
+        "relativePath": "Retired",
+        "resources": {
+          "isDirectory": true,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "305",
+            "bug_type": "305",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-27T22:34:56.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 3861
+        },
+        "name": "Retired/AccessoryCrash-2026-11-27-233456.ips",
+        "relativePath": "Retired/AccessoryCrash-2026-11-27-233456.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "211",
+            "bug_type": "211",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-23T00:00:07.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 260628
+        },
+        "name": "Retired/Analytics-2026-11-23-010006.ips.ca.synced",
+        "relativePath": "Retired/Analytics-2026-11-23-010006.ips.ca.synced",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "202",
+            "bug_type": "202",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-23T17:30:00.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 20181
+        },
+        "name": "Retired/CSExattrCryptoService.cpu_resource-2026-11-23-183000.ips",
+        "relativePath": "Retired/CSExattrCryptoService.cpu_resource-2026-11-23-183000.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "308_CarPlay_sim",
+            "bug_type": "308",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-29T14:43:23.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 4719
+        },
+        "name": "Retired/ExcUserFault_CarPlay-2026-11-29-154322.ips",
+        "relativePath": "Retired/ExcUserFault_CarPlay-2026-11-29-154322.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "308_SpringBoard_sim",
+            "bug_type": "308",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T22:55:29.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 4946
+        },
+        "name": "Retired/ExcUserFault_SpringBoard-2026-11-23-235529.ips",
+        "relativePath": "Retired/ExcUserFault_SpringBoard-2026-11-23-235529.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "145",
+            "bug_type": "145",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-26T19:01:49.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 188057
+        },
+        "name": "Retired/ExampleApp3.diskwrites_resource-2026-11-26-200149.ips",
+        "relativePath": "Retired/ExampleApp3.diskwrites_resource-2026-11-26-200149.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "298",
+            "bug_type": "298",
+            "retired-reason": "rejected-blacklist"
+          },
+          "lastModDate": "2026-11-23T00:22:43.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 326506
+        },
+        "name": "Retired/JetsamEvent-2026-11-23-012243.ips",
+        "relativePath": "Retired/JetsamEvent-2026-11-23-012243.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "145",
+            "bug_type": "145",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-23T22:07:15.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 34852
+        },
+        "name": "Retired/LockscreenWidget.diskwrites_resource-2026-11-23-230715.ips",
+        "relativePath": "Retired/LockscreenWidget.diskwrites_resource-2026-11-23-230715.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T00:22:38.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 746
+        },
+        "name": "Retired/SFA-CloudServices.json-2026-11-23-012238.ips",
+        "relativePath": "Retired/SFA-CloudServices.json-2026-11-23-012238.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T00:22:43.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 17937
+        },
+        "name": "Retired/SFA-ckks.json-2026-11-23-012243.000.ips",
+        "relativePath": "Retired/SFA-ckks.json-2026-11-23-012243.000.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T00:22:44.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 829
+        },
+        "name": "Retired/SFA-local.json-2026-11-23-012244.0002.ips",
+        "relativePath": "Retired/SFA-local.json-2026-11-23-012244.0002.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T00:22:41.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 61168
+        },
+        "name": "Retired/SFA-networking.json-2026-11-23-012241.ips",
+        "relativePath": "Retired/SFA-networking.json-2026-11-23-012241.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T00:22:44.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 1279
+        },
+        "name": "Retired/SFA-pcs.json-2026-11-23-012244.000.ips",
+        "relativePath": "Retired/SFA-pcs.json-2026-11-23-012244.000.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T00:22:44.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 470
+        },
+        "name": "Retired/SFA-sos.json-2026-11-23-012244.ips",
+        "relativePath": "Retired/SFA-sos.json-2026-11-23-012244.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "313",
+            "bug_type": "313",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-22T21:08:19.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 347
+        },
+        "name": "Retired/SiriSearchFeedback-2026-11-22-220819.ips",
+        "relativePath": "Retired/SiriSearchFeedback-2026-11-22-220819.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "DoNotSubmit": "1",
+            "LogType": "309_ExampleApp",
+            "Signature": "fb1170595b598a95b54b267603ae86a4a0568dcd",
+            "bug_type": "309",
+            "com.apple.dataprotection.policy.exception-applied-by": "com.apple.osanalyticshelper",
+            "retired-reason": "rejected-doNotSubmit"
+          },
+          "lastModDate": "2026-11-23T20:29:50.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 53535
+        },
+        "name": "ExampleApp-2026-11-23-212950.ips",
+        "relativePath": "Retired/ExampleApp-2026-11-23-212950.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "145",
+            "bug_type": "145",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-23T15:34:37.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 23023
+        },
+        "name": "Retired/ExampleApp2.diskwrites_resource-2026-11-23-163437.ips",
+        "relativePath": "Retired/ExampleApp2.diskwrites_resource-2026-11-23-163437.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "233",
+            "bug_type": "233",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T07:30:24.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 3659
+        },
+        "name": "Retired/WiFiConnectionQuality-2026-11-23-083024.ips",
+        "relativePath": "Retired/WiFiConnectionQuality-2026-11-23-083024.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "202",
+            "bug_type": "202",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-24T23:40:14.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 77041
+        },
+        "name": "Retired/duetexpertd.cpu_resource-2026-11-25-004014.ips",
+        "relativePath": "Retired/duetexpertd.cpu_resource-2026-11-25-004014.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "278",
+            "incident_id": "CBD9273A-4459-417A-9180-2549D559E414",
+            "retired-reason": "submitted",
+            "roots_installed": "0"
+          },
+          "lastModDate": "2026-11-23T00:16:00.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 121247
+        },
+        "name": "Retired/log-power-2026-11-23-011600.session",
+        "relativePath": "Retired/log-power-2026-11-23-011600.session",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "145",
+            "bug_type": "145",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-25T07:56:44.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 11854
+        },
+        "name": "Retired/maps.diskwrites_resource-2026-11-25-085644.ips",
+        "relativePath": "Retired/maps.diskwrites_resource-2026-11-25-085644.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "202",
+            "bug_type": "202",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-23T00:32:40.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 45355
+        },
+        "name": "Retired/photoanalysisd.cpu_resource-2026-11-23-013240.ips",
+        "relativePath": "Retired/photoanalysisd.cpu_resource-2026-11-23-013240.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "303",
+            "bug_type": "303",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-23T03:05:48.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 46918
+        },
+        "name": "Retired/proactive_event_tracker-com_apple_Trial-com_apple_triald-2026-11-23-040548.ips",
+        "relativePath": "Retired/proactive_event_tracker-com_apple_Trial-com_apple_triald-2026-11-23-040548.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "202",
+            "bug_type": "202",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-26T23:36:09.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 64367
+        },
+        "name": "Retired/signpost_reporter.cpu_resource-2026-11-27-003609.ips",
+        "relativePath": "Retired/signpost_reporter.cpu_resource-2026-11-27-003609.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "202",
+            "bug_type": "202",
+            "retired-reason": "submitted"
+          },
+          "lastModDate": "2026-11-24T01:34:09.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 48777
+        },
+        "name": "Retired/spotlightknowledged.updater.cpu_resource-2026-11-24-023409.ips",
+        "relativePath": "Retired/spotlightknowledged.updater.cpu_resource-2026-11-24-023409.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "225",
+            "bug_type": "225",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-22T23:16:12.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 10945
+        },
+        "name": "Retired/xp_amp_app_usage_dnu-2026-11-23-001612.ips",
+        "relativePath": "Retired/xp_amp_app_usage_dnu-2026-11-23-001612.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "237",
+            "bug_type": "237",
+            "retired-reason": "rejected-config"
+          },
+          "lastModDate": "2026-11-25T19:02:47.000Z",
+          "ownerGid": 250,
+          "ownerUid": 501,
+          "permissions": 432,
+          "size": 596
+        },
+        "name": "Retired/xp_amp_skad_perf-2026-11-25-200247.ips",
+        "relativePath": "Retired/xp_amp_skad_perf-2026-11-25-200247.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226"
+          },
+          "lastModDate": "2026-11-29T23:31:27.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 487
+        },
+        "name": "SFA-CloudServices.json-2026-11-30-003127.ips",
+        "relativePath": "SFA-CloudServices.json-2026-11-30-003127.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226"
+          },
+          "lastModDate": "2026-11-29T23:31:28.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 17800
+        },
+        "name": "SFA-ckks.json-2026-11-30-003128.ips",
+        "relativePath": "SFA-ckks.json-2026-11-30-003128.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226"
+          },
+          "lastModDate": "2026-11-29T23:31:29.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 817
+        },
+        "name": "SFA-local.json-2026-11-30-003129.0002.ips",
+        "relativePath": "SFA-local.json-2026-11-30-003129.0002.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      },
+      {
+        "metadata": {
+          "extendedAttributes": {
+            "LogType": "226",
+            "bug_type": "226"
+          },
+          "lastModDate": "2026-11-29T23:31:27.000Z",
+          "ownerGid": 250,
+          "ownerUid": 0,
+          "permissions": 432,
+          "size": 631
+        },
+        "name": "SFA-networking.json-2026-11-30-003127.000.ips",
+        "relativePath": "SFA-networking.json-2026-11-30-003127.000.ips",
+        "resources": {
+          "isDirectory": false,
+          "isHidden": false,
+          "isReadable": true,
+          "isSymbolicLink": false,
+          "isWritable": true
+        }
+      }
+    ]
+  }
+}

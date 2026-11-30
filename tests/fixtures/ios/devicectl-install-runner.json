@@ -1,0 +1,35 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "install",
+      "app",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "/Users/tester/agentpier-bridge-test/iphone-probe/dd/Build/Products/Debug-iphoneos/WebDriverAgentRunner-Runner.app",
+      "--quiet",
+      "--timeout",
+      "300",
+      "--json-output",
+      "install.json"
+    ],
+    "commandType": "devicectl.device.install.app",
+    "jsonVersion": 3,
+    "outcome": "success",
+    "version": "518.33"
+  },
+  "result": {
+    "deviceIdentifier": "11111111-2222-4333-8444-555555555555",
+    "installedApplications": [
+      {
+        "bundleID": "dev.agentpier.wda.abcde12345.xctrunner",
+        "databaseSequenceNumber": 2720,
+        "databaseUUID": "00000000-0000-4000-8000-0000000000dd",
+        "installationURL": "file:///private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000001/WebDriverAgentRunner-Runner.app/",
+        "launchServicesIdentifier": "unknown",
+        "options": {}
+      }
+    ]
+  }
+}

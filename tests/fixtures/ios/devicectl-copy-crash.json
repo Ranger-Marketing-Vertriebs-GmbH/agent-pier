@@ -1,0 +1,33 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "copy",
+      "from",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "--domain-type",
+      "systemCrashLogs",
+      "--source",
+      "Retired/ExampleApp-2026-11-23-212950.ips",
+      "--destination",
+      "crashes/app.ips",
+      "--quiet",
+      "--timeout",
+      "60",
+      "--json-output",
+      "copy-crash.json"
+    ],
+    "commandType": "devicectl.device.copy.from",
+    "jsonVersion": 3,
+    "outcome": "success",
+    "version": "518.33"
+  },
+  "result": {
+    "destination": "file:///Users/tester/run/crashes/app.ips",
+    "deviceIdentifier": "11111111-2222-4333-8444-555555555555",
+    "domain": "systemCrashLogs",
+    "source": "Retired/ExampleApp-2026-11-23-212950.ips"
+  }
+}

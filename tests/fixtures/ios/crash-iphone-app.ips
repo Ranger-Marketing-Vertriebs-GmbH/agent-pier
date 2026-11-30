@@ -1,0 +1,59 @@
+{"app_name": "ExampleApp", "timestamp": "2026-11-23 21:29:50.00 +0100", "app_version": "1.0", "slice_uuid": "00000000-0000-4000-8000-0000000000bb", "adam_id": "0", "build_version": "1", "bundleID": "com.example.app1", "platform": 2, "share_with_app_devs": 1, "is_first_party": 0, "bug_type": "309", "os_version": "iPhone OS 27.2.1 (24B156)", "roots_installed": 0, "incident_id": "00000000-0000-4000-8000-0000000000aa", "name": "ExampleApp"}
+{
+  "bug_type": "309",
+  "captureTime": "2026-11-23 21:29:48.4529 +0100",
+  "cpuType": "ARM-64",
+  "developerMode": 1,
+  "exception": {
+    "codes": "0x0000000000000000, 0x0000000000000000",
+    "rawCodes": [
+      0,
+      0
+    ],
+    "type": "EXC_CRASH",
+    "signal": "SIGKILL"
+  },
+  "faultingThread": 0,
+  "isLocked": 0,
+  "modelCode": "iPhone18,2",
+  "osVersion": {
+    "isEmbedded": true,
+    "train": "iPhone OS 27.2.1",
+    "releaseType": "User",
+    "build": "24B156"
+  },
+  "procRole": "Non UI",
+  "termination": {
+    "code": 2343432205,
+    "flags": 6,
+    "namespace": "FRONTBOARD",
+    "reasons": [
+      "<RBSTerminateContext| domain:10 code:0x8BADF00D explanation:[app<com.example.app1>:1234] Failed to terminate gracefully after 5.0s",
+      "ProcessVisibility: Unknown",
+      "ProcessState: Running",
+      "WatchdogEvent: process-exit",
+      "WatchdogVisibility: Background",
+      "WatchdogCPUStatistics: (",
+      "\"Elapsed total CPU time (seconds): 8.800 (user 5.200, system 3.600), 28% CPU\",",
+      "\"Elapsed application CPU time (seconds): 0.268, 1% CPU\"",
+      ")",
+      "ThermalInfo: (",
+      "\"Thermal Level:   0\",",
+      "\"Thermal State:   nominal\"",
+      ") reportType:CrashLog maxTerminationResistance:Interactive>"
+    ]
+  },
+  "translated": false,
+  "version": 2,
+  "wasUnlockedSinceBoot": 1,
+  "procName": "ExampleApp",
+  "procPath": "/private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000001/ExampleApp.app/ExampleApp",
+  "bundleInfo": {
+    "CFBundleIdentifier": "com.example.app1",
+    "CFBundleShortVersionString": "1.0",
+    "CFBundleVersion": "1"
+  },
+  "pid": 1234,
+  "incident": "00000000-0000-4000-8000-0000000000aa",
+  "crashReporterKey": "0000000000000000000000000000000000000000"
+}

@@ -211,7 +211,7 @@ export async function checkIos(op, message, { simulator, owned, appsAllowed }) {
 }
 
 // `work`, or DEVICE_BRIDGE_TIMEOUT once `ms` passed (the work itself goes on).
-function withinBudget(work, ms) {
+export function withinBudget(work, ms) {
   let timer;
   const over = new Promise((_, reject) => {
     timer = setTimeout(() => reject(bridgeError("DEVICE_BRIDGE_TIMEOUT")), ms);

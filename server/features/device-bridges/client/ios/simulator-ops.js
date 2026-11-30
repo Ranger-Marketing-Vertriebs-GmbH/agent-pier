@@ -6,7 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { bridgeError } from "../../protocol/frames.js";
 import { plainName } from "../adb-channels.js";
 import { extractZip } from "../zip-extract.js";
-import { crashReports } from "./crash-reports.js";
+import { crashReports, crashText } from "./crash-reports.js";
 import { BUNDLE_ID, LOG_LEVELS, checkBundleId, openInContainer } from "./ios-guards.js";
 
 /*
@@ -489,22 +489,7 @@ export function simulatorOps({
     /** `crashes { bundleId?, count, maxBytes }`: one JSON line per report, newest first. */
     crashes(channel, { udid, bundleId, count, maxBytes }) {
       const reports = crashReports({ diagnostics, udid, bundleId, count, now: now() });
-      let text = "";
-      for (const report of reports) {
-        const line = `${JSON.stringify(report)}\n`;
-        if (Buffer.byteLength(text) + Buffer.byteLength(line) <= maxBytes) {
-          text += line;
-          continue;
-        }
-        const room = maxBytes - Buffer.byteLength(text) - 200;
-        if (room > 0) {
-          const cut = { ...report, text: report.text.slice(0, room), truncated: true };
-          const shortLine = `${JSON.stringify(cut)}\n`;
-          if (Buffer.byteLength(text) + Buffer.byteLength(shortLine) <= maxBytes)
-            text += shortLine;
-        }
-        break;
-      }
+      const text = crashText(reports, maxBytes);
       const out = channel.stream(0);
       quiet(out);
       out.end(text);

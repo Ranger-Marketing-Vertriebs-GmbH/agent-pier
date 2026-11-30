@@ -1,0 +1,42 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "info",
+      "processes",
+      "-d",
+      "11111111-2222-4333-8444-555555555555",
+      "--quiet",
+      "--timeout",
+      "60",
+      "--json-output",
+      "processes.json"
+    ],
+    "commandType": "devicectl.device.info.processes",
+    "jsonVersion": 3,
+    "outcome": "success",
+    "version": "518.33"
+  },
+  "result": {
+    "deviceIdentifier": "11111111-2222-4333-8444-555555555555",
+    "runningProcesses": [
+      {
+        "executable": "file:///sbin/launchd",
+        "processIdentifier": 1
+      },
+      {
+        "executable": "file:///usr/libexec/UserEventAgent",
+        "processIdentifier": 6258
+      },
+      {
+        "executable": "file:///usr/libexec/logd",
+        "processIdentifier": 6260
+      },
+      {
+        "executable": "file:///private/var/containers/Bundle/Application/00000000-0000-4000-8000-000000000001/ExampleApp.app/ExampleApp",
+        "processIdentifier": 8079
+      }
+    ]
+  }
+}

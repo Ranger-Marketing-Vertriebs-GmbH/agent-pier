@@ -248,7 +248,7 @@ test(
       "ios.shutdown",
       "ios.erase",
       "ios.delete",
-      "ios.apps",
+      "ios.ui.screen",
     ])
       await assert.rejects(
         mac.ask(type, { udid: IPHONE_UDID }),

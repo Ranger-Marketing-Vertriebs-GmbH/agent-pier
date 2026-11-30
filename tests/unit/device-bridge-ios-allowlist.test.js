@@ -7,6 +7,9 @@ import path from "node:path";
 import { checkIos } from "../../server/features/device-bridges/client/ios/ios-channels.js";
 import { CreatedSimulators } from "../../server/features/device-bridges/client/ios/created.js";
 import {
+  checkBundleId,
+  checkDevicePath,
+  checkIphoneUdid,
   checkLast,
   checkPredicate,
   openInContainer,
@@ -390,4 +393,55 @@ test("openurl takes http, https and an app's own scheme, never file:", async () 
       refusedWith("DEVICE_BRIDGE_VERB_REFUSED"),
       url,
     );
+});
+
+test("an iPhone container path is relative, without .., a leading - or a control character", () => {
+  assert.equal(checkDevicePath("Documents/a.txt"), "Documents/a.txt");
+  // A leading / is the container's root.
+  assert.equal(checkDevicePath("/Library/Caches/x.db"), "Library/Caches/x.db");
+  assert.equal(checkDevicePath("Documents//a b-c.txt"), "Documents/a b-c.txt");
+  assert.equal(checkDevicePath("é".repeat(512)), "é".repeat(512));
+  for (const bad of [
+    "",
+    "/",
+    "..",
+    "../a",
+    "Documents/../../a",
+    "./a",
+    "-a",
+    "Documents/-r",
+    "Documents/",
+    "a\u0000b",
+    "a\nb",
+    "a\u007fb",
+    "é".repeat(513),
+    7,
+    null,
+    ["a"],
+  ])
+    assert.throws(
+      () => checkDevicePath(bad),
+      refusedWith("DEVICE_CONTAINER_PATH_INVALID"),
+      JSON.stringify(bad),
+    );
+});
+
+test("an iPhone udid is a hardware UDID, never a simulator's", () => {
+  for (const udid of ["00008150-001234560A38801C", "a".repeat(40)])
+    assert.equal(checkIphoneUdid(udid), udid);
+  for (const udid of [FOUND, "00008150-001234560a38801c", "A".repeat(40), "", 7])
+    assert.throws(() => checkIphoneUdid(udid), refusedWith("DEVICE_BRIDGE_VERB_REFUSED"));
+});
+
+test("AgentPier's iPhone runners are no bundle id AgentPier may name", () => {
+  for (const id of [
+    "dev.agentpier.wda.abcde12345.xctrunner",
+    "dev.agentpier.wda.abcde12345",
+    "DEV.AGENTPIER.WDA.X",
+    "dev.agentpier.wda",
+    "com.facebook.WebDriverAgentRunner.xctrunner",
+  ])
+    assert.throws(() => checkBundleId(id), refusedWith("DEVICE_BRIDGE_VERB_REFUSED"), id);
+  for (const id of ["dev.agentpier.wdafoo", "dev.agentpier.app", "com.example.Demo"])
+    assert.equal(checkBundleId(id), id);
 });
