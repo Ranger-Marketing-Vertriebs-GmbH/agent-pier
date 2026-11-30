@@ -237,8 +237,18 @@ const iphoneWords = (w) => ({
   DEVICE_TEXT_TOO_LONG:
     "This text is too long to type on an iPhone within one call (it types about 20 characters a second). Nothing was typed. Send it in parts.",
   DEVICE_PULL_SANDBOXED: `A sandboxed session cannot copy files from a device into its working folder: AgentPier runs outside the sandbox and cannot tell whether the sandbox lets this session write there. An iPhone has no shell to read the file with; ask the owner, or use ${w.logs} for what the app logs.`,
-  DEVICE_LOCKED: `Nothing was tapped, swiped, typed or read: the iPhone is locked, and AgentPier cannot enter its passcode. Ask the owner to unlock it on the phone (${w.takeover}); ${w.key} home unlocks only an iPhone without a passcode. Look at the screen again afterwards.`,
+  DEVICE_LOCKED: `Nothing was done: the iPhone is locked, and AgentPier cannot enter its passcode. Ask the owner to unlock it on the phone (${w.takeover}); ${w.key} home unlocks only an iPhone without a passcode. Look at the screen again afterwards.`,
 });
+// What an iPhone says of an app it cannot take, whatever the code's simulator words.
+const IPHONE_APP = {
+  DEVICE_APP_WRONG_PLATFORM:
+    "That app was not built for iPhones (a simulator build?), so nothing was installed. Build it with -sdk iphoneos, sign it with a development or ad hoc profile that includes this iPhone, and install that build. AgentPier does not sign apps.",
+  DEVICE_APP_INVALID:
+    "That is not an app the iPhone can install: send one .app folder, a .zip with a single .app inside, or an .ipa, built with -sdk iphoneos and signed for this iPhone.",
+};
+// A screenshot larger than the limit even as a JPEG: nothing to wait for.
+const TOO_LARGE = (w) =>
+  `The screenshot is larger than the limit, even as a JPEG. Read the screen with ${w.ui} instead.`;
 // DEVICE_KEY_NOT_SUPPORTED by the device that lacks the key.
 const KEY_WORDS = Object.freeze({
   simulator:
@@ -269,7 +279,7 @@ const iosTexts = Object.fromEntries(
 const iphoneTexts = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [
     name,
-    { ...iosWords(AUDIENCES[name]), ...iphoneWords(AUDIENCES[name]) },
+    { ...iosWords(AUDIENCES[name]), ...iphoneWords(AUDIENCES[name]), ...IPHONE_APP },
   ]),
 );
 const simulatorReasons = Object.fromEntries(
@@ -315,23 +325,25 @@ export function deviceToolMessage(error, audience = "session") {
         : {};
   const known = Object.hasOwn(ios, code ?? "")
     ? ios[code]
-    : code === "DEVICE_KEY_NOT_SUPPORTED" && error?.deviceKind === "iphone"
-      ? KEY_WORDS[error.reason === "iphone-lock" ? "iphone-lock" : "iphone"]
-      : code === "DEVICE_HELD" && error.note === false
-        ? HELD_WITHOUT_NOTE
-        : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
-          ? Object.hasOwn(actions, error.action)
-            ? actions[error.action]
-            : error.action.endsWith("-ios")
-              ? IOS_MISSING
-              : phoneActions.has(error.action)
+    : code === "DEVICE_SCREEN_UNAVAILABLE" && error?.tooLarge === true
+      ? TOO_LARGE(AUDIENCES[audience] ?? AUDIENCES.session)
+      : code === "DEVICE_KEY_NOT_SUPPORTED" && error?.deviceKind === "iphone"
+        ? KEY_WORDS[error.reason === "iphone-lock" ? "iphone-lock" : "iphone"]
+        : code === "DEVICE_HELD" && error.note === false
+          ? HELD_WITHOUT_NOTE
+          : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
+            ? Object.hasOwn(actions, error.action)
+              ? actions[error.action]
+              : error.action.endsWith("-ios")
+                ? IOS_MISSING
+                : phoneActions.has(error.action)
+                  ? texts[code]
+                  : NOT_SUPPORTED
+            : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
+              ? away[error.reason]
+              : Object.hasOwn(texts, code)
                 ? texts[code]
-                : NOT_SUPPORTED
-          : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
-            ? away[error.reason]
-            : Object.hasOwn(texts, code)
-              ? texts[code]
-              : null;
+                : null;
   const base =
     known ?? `The device call was refused (${deviceCode(code) ? code : "UNKNOWN"}).`;
   const extra = [
