@@ -43,7 +43,9 @@ requests**, and these actions:
   first tool call of a session, and stops after 15 minutes without a tool call, a
   viewer or a takeover. Stopping closes its tabs; the profile stays.
 - **Reset profile**: stops the browser and deletes its profile with every sign-in,
-  cookie, saved password and its history. Name, settings and assignments stay.
+  cookie, saved password and its history. Name, settings and assignments stay. A call
+  that arrives while the browser exits answers `BROWSER_START_FAILED`; the next one
+  starts it on the empty profile.
 - **Delete browser**: stops it and deletes it with its profile and its assignments.
   Sessions using it lose it at once; their next call answers `BROWSER_NOT_FOUND`.
 
