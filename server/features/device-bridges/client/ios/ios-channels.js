@@ -50,10 +50,12 @@ import {
  * erase and delete end the simulator's WebDriverAgent runner first.
  *
  * Apps: a simulator app is a plain process of the owner's user on this Mac, so
- * installing one and launching one that is not a system app needs the owner's
- * consent on the Mac itself (`appsAllowed()`, the config's `simulatorApps`, ios.js);
- * without it they are refused DEVICE_BRIDGE_SIMULATOR_APPS_OFF, and so is a URL of
- * a scheme other than http and https, which would open an installed app.
+ * putting code on a simulator needs the owner's consent on the Mac itself
+ * (`appsAllowed()`, the config's `simulatorApps`, ios.js): without it `ios.install`
+ * and `ios.push` (a file, say a library, into an app's container) are refused
+ * DEVICE_BRIDGE_SIMULATOR_APPS_OFF. Launching what is installed, an app's own URL
+ * scheme and `pull` need no consent: WebDriverAgent, which has no authentication
+ * on loopback, can launch any installed app anyway (wda-runner.js).
  */
 const BOOTED = new Set([
   "ios.launch",
@@ -116,7 +118,7 @@ export const CHANNEL_OPS = Object.freeze([
  * now (`{ fresh: true }`: read again first); `owned(udid)` the bridge's created
  * list.
  */
-export async function checkIos(op, message, { simulator, owned, appsAllowed, appType }) {
+export async function checkIos(op, message, { simulator, owned, appsAllowed }) {
   if (op === "ios.create") return checkCreate(message);
   if (op === "ios.prepare") return { retry: message.retry === true };
   const udid = checkUdid(message.udid);
@@ -130,28 +132,19 @@ export async function checkIos(op, message, { simulator, owned, appsAllowed, app
   if (BOOTED.has(op) && found.state !== "booted") throw bridgeError("DEVICE_NOT_RUNNING");
   const appsOff = () => bridgeError("DEVICE_BRIDGE_SIMULATOR_APPS_OFF");
   switch (op) {
-    case "ios.launch": {
-      const bundleId = checkBundleId(message.bundleId);
-      if (!appsAllowed()) {
-        const type = await appType(udid, bundleId);
-        if (!type) throw bridgeError("DEVICE_APP_NOT_INSTALLED");
-        if (type !== "system") throw appsOff();
-      }
-      return { udid, bundleId };
-    }
+    case "ios.launch":
+      return { udid, bundleId: checkBundleId(message.bundleId) };
     case "ios.terminate":
       return { udid, bundleId: checkBundleId(message.bundleId) };
-    case "ios.openurl": {
-      const url = checkUrl(message.url);
-      if (!appsAllowed() && !/^https?:/i.test(url)) throw appsOff();
-      return { udid, url };
-    }
+    case "ios.openurl":
+      return { udid, url: checkUrl(message.url) };
     case "ios.apps":
       return { udid, all: message.all === true };
     case "ios.install":
       if (!appsAllowed()) throw appsOff();
       return { udid, blob: message.blob };
     case "ios.push":
+      if (!appsAllowed()) throw appsOff();
       return {
         udid,
         bundleId: checkBundleId(message.bundleId),
@@ -222,7 +215,6 @@ export function iosChannels({ ops, tracker, created, appsAllowed, runners }) {
     },
     owned: (udid) => created.has(udid),
     appsAllowed,
-    appType: (udid, bundleId) => ops.appType(udid, bundleId),
   };
   const run = async (type, args) => {
     if (ENDS_RUNNER.has(type)) runners?.end(args.udid);

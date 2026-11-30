@@ -70,7 +70,7 @@ const sentences = (w) => ({
   DEVICE_SIMULATOR_FAILED:
     "The simulator tool on the owner's Mac reported an error. Look at the device again, then try once more; if it keeps failing, tell the owner.",
   DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
-    "The owner has not allowed apps on this Mac's simulators, so nothing was installed or launched (system apps and http or https links still work). Ask the owner to allow it on that Mac.",
+    "The owner has not allowed putting apps or files onto this Mac's simulators, so nothing was installed or copied. Launching installed apps, opening links and copying files off the device still work. Ask the owner to allow it on that Mac.",
   DEVICE_SIMULATOR_NOT_OWNED:
     "This simulator is the owner's own, so it is never erased or deleted. Use it as it is, or create a simulator of your own.",
   DEVICE_SIMULATOR_MISSING:
@@ -83,6 +83,8 @@ const sentences = (w) => ({
     "That app is not installed on this device. Check the bundle id, or install the app first.",
   DEVICE_SIMULATOR_DRIVER_NOT_READY:
     "The Mac is still setting up WebDriverAgent, which reads and operates this simulator's screen. Screenshots, apps, files and logs work already; try the screen again in a minute, and tell the owner if it keeps failing.",
+  DEVICE_SIMULATOR_DRIVER_IN_USE:
+    "Another WebDriverAgent (for example the owner's Appium) runs on this simulator, so its screen cannot be read or operated now. Screenshots, apps, files and logs still work; ask the owner to stop it, or use another simulator.",
   DEVICE_SIMULATOR_DRIVER_FAILED:
     "WebDriverAgent could not do this on the simulator's screen (its reason is in the detail). Look at the screen again, then try once more.",
   DEVICE_BRIDGE_IOS_UNAVAILABLE:

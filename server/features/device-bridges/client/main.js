@@ -56,9 +56,9 @@ const USAGE = `Usage: ${BRIDGE_COMMAND} <command>
   adb pair <host:port> <code> | connect <host:port> | disconnect | devices
                        Pair or connect a phone for wireless debugging with the
                        bridge's own adb, or list its phones
-  ios apps on|off      Let AgentPier install and launch apps on this Mac's
-                       iOS Simulators, or not (off by default: an app runs as
-                       your user on this Mac)
+  ios apps on|off      Let AgentPier install apps and copy files onto this
+                       Mac's iOS Simulators, or not (off by default: an app
+                       runs as your user on this Mac)
   unpair               Unpair this computer
   version              Show this build
 `;
@@ -429,8 +429,8 @@ function ios(c, positionals) {
   writeConfig(c.home, { ...config, simulatorApps: wanted });
   c.out(
     wanted
-      ? "AgentPier may install and launch apps on this Mac's iOS Simulators. They run as your user on this Mac.\n"
-      : "AgentPier no longer installs or launches apps on this Mac's iOS Simulators (system apps still open).\n",
+      ? "AgentPier may install apps and copy files onto this Mac's iOS Simulators. Apps run as your user on this Mac.\n"
+      : "AgentPier no longer installs apps or copies files onto this Mac's iOS Simulators (installed apps still open).\n",
   );
   return EXIT.ok;
 }

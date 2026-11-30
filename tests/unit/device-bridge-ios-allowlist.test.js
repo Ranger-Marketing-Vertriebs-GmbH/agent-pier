@@ -27,8 +27,6 @@ const context = {
   simulator: async (udid) => known[udid] ?? null,
   owned: (udid) => udid === OWN,
   appsAllowed: () => true,
-  appType: async (_udid, bundleId) =>
-    bundleId.startsWith("com.apple.") ? "system" : "user",
 };
 const refusedWith = (code) => (error) => error?.code === code;
 
@@ -317,35 +315,40 @@ test("a FIFO in the container is refused at once, for reading and writing", (t) 
   );
 });
 
-test("without the owner's consent on the Mac, installs and launches of non-system apps are refused", async () => {
+test("without the owner's consent on the Mac, nothing is put on a simulator: no install, no push", async () => {
   const off = { ...context, appsAllowed: () => false };
   await assert.rejects(
     checkIos("ios.install", { udid: FOUND, blob: "a".repeat(64) }, off),
     refusedWith("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
   );
   await assert.rejects(
-    checkIos("ios.launch", { udid: FOUND, bundleId: "com.example.App" }, off),
+    checkIos(
+      "ios.push",
+      { udid: FOUND, bundleId: "com.example.App", path: "/x", blob: "a".repeat(64) },
+      off,
+    ),
     refusedWith("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
   );
-  // A system app (Safari, Settings) still launches.
+  // Launching what is installed is no boundary (WDA can launch any app), so it,
+  // an app's own URL scheme and pulling a file stay allowed.
+  assert.equal(
+    (await checkIos("ios.launch", { udid: FOUND, bundleId: "com.example.App" }, off))
+      .bundleId,
+    "com.example.App",
+  );
+  assert.equal(
+    (await checkIos("ios.openurl", { udid: FOUND, url: "myapp://open" }, off)).url,
+    "myapp://open",
+  );
   assert.equal(
     (
       await checkIos(
-        "ios.launch",
-        { udid: FOUND, bundleId: "com.apple.mobilesafari" },
+        "pull",
+        { udid: FOUND, bundleId: "com.example.App", path: "/x", maxBytes: 10 },
         off,
       )
     ).bundleId,
-    "com.apple.mobilesafari",
-  );
-  // A custom scheme would open an installed app: only http and https then.
-  await assert.rejects(
-    checkIos("ios.openurl", { udid: FOUND, url: "myapp://open" }, off),
-    refusedWith("DEVICE_BRIDGE_SIMULATOR_APPS_OFF"),
-  );
-  assert.equal(
-    (await checkIos("ios.openurl", { udid: FOUND, url: "https://example.com" }, off)).url,
-    "https://example.com",
+    "com.example.App",
   );
 });
 
@@ -371,7 +374,7 @@ test("logs reach back a day at most", () => {
     assert.throws(() => checkLast(last), refusedWith("DEVICE_BRIDGE_VERB_REFUSED"), last);
 });
 
-test("with the owner's consent, openurl takes http, https and an app's own scheme, never file:", async () => {
+test("openurl takes http, https and an app's own scheme, never file:", async () => {
   for (const url of ["https://example.com", "http://x", "myapp://open", "fb123://x"])
     assert.equal((await checkIos("ios.openurl", { udid: FOUND, url }, context)).url, url);
   for (const url of [
