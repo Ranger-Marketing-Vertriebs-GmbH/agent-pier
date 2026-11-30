@@ -560,9 +560,9 @@ test("an added or created simulator changes the bridges' topic, and unpair drops
   const s = setup();
   s.source.announce(record);
   assert.equal(s.changes.length, 1);
-  s.source.uploads.set(mac, {});
+  s.source.calls.uploads.set(mac, {});
   s.source.forget(mac);
-  assert.equal(s.source.uploads.has(mac), false);
+  assert.equal(s.source.calls.uploads.has(mac), false);
 });
 
 const draftOf = (id, name, createdAt) => ({

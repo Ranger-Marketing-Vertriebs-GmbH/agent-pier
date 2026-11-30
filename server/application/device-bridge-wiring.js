@@ -80,6 +80,9 @@ export function createDeviceBridges(services) {
     // A found simulator names the device it was added or created as.
     simulatorIdOf: (bridgeId, udid) =>
       services.devices?.store.simulatorOf(bridgeId, udid)?.id ?? null,
+    // A found iPhone names the device the owner added it as.
+    iphoneIdOf: (bridgeId, udid) =>
+      services.devices?.store.iphoneOf(bridgeId, udid)?.id ?? null,
     ...options.hub,
   });
   // A bridge that waits to be idle for its update hears of it at the first change.
@@ -94,7 +97,7 @@ export function createDeviceBridges(services) {
         .list()
         .filter(
           (record) =>
-            record.kind === "phone" &&
+            record.source === "bridge" &&
             (bridgeId === undefined || record.bridge.id === bridgeId),
         ),
   });
@@ -117,9 +120,33 @@ export function createDeviceBridges(services) {
             (bridgeId === undefined || record.bridge.id === bridgeId),
         ),
   });
+  // The iPhones plugged into the Macs the same way (devices/iphone-source.js).
+  services.devices?.sources?.iphone?.attach?.({
+    hub,
+    bridges: store,
+    iphones: (bridgeId) =>
+      services.devices.store
+        .list()
+        .filter(
+          (record) =>
+            record.source === "iphone" &&
+            (bridgeId === undefined || record.bridge.id === bridgeId),
+        ),
+  });
   services.devices?.onRemoved(() => changed());
   const kit = new PhoneKit({ dataDir: config.dataDir, changed, ...options.kit });
   const viewOf = (id) => hub.view().find((bridge) => bridge.id === id);
+  // What the owner adds from what bridge `id` found (DeviceService#addFound).
+  const add = async (id, source, identity, name) => {
+    store.get(id);
+    const device = await services.devices.addFound(source, {
+      bridgeId: id,
+      identity,
+      name,
+    });
+    changed();
+    return device;
+  };
   return {
     store,
     pairing,
@@ -133,10 +160,7 @@ export function createDeviceBridges(services) {
      * #addPhone), audited as `device.added`. Throws DEVICE_BRIDGE_NOT_FOUND (404).
      */
     async addPhone(id, { identity, name } = {}) {
-      store.get(id);
-      const device = await services.devices.addPhone({ bridgeId: id, identity, name });
-      changed();
-      return device;
+      return add(id, "bridge", identity, name);
     },
     /**
      * The owner adds simulator `udid` of bridge `id` as a device (DeviceService
@@ -144,10 +168,15 @@ export function createDeviceBridges(services) {
      * (404).
      */
     async addSimulator(id, { udid, name } = {}) {
-      store.get(id);
-      const device = await services.devices.addSimulator({ bridgeId: id, udid, name });
-      changed();
-      return device;
+      return add(id, "simulator", udid, name);
+    },
+    /**
+     * The owner adds iPhone `udid` plugged into the Mac of bridge `id` as a device
+     * for use only (DeviceService#addFound "iphone"), audited as `device.added`.
+     * Throws DEVICE_BRIDGE_NOT_FOUND (404).
+     */
+    async addIphone(id, { udid, name } = {}) {
+      return add(id, "iphone", udid, name);
     },
     /**
      * The owner asks the Mac of bridge `id` to fetch WebDriverAgent again after a
@@ -237,8 +266,9 @@ export function createDeviceBridges(services) {
     /**
      * Unpairs bridge `id`, by the owner or by the bridge itself (`by: "bridge"`):
      * the record goes (its id is never reused), the link closes with 4003 and every
-     * phone and simulator of the bridge is forgotten. The simulators stay on the
-     * Mac, also those AgentPier created there (the owner deletes them in Xcode).
+     * phone, simulator and iPhone of the bridge is forgotten. The simulators stay
+     * on the Mac, also those AgentPier created there (the owner deletes them in
+     * Xcode); the bridge removes AgentPier's UI driver from its iPhones itself.
      * Throws DEVICE_BRIDGE_NOT_FOUND (404).
      */
     unpair(id, { by = "owner" } = {}) {
@@ -246,6 +276,7 @@ export function createDeviceBridges(services) {
       hub.disconnect(id, CLOSE.unpaired);
       hub.forget(id);
       services.devices?.sources?.simulator?.forget?.(id);
+      services.devices?.sources?.iphone?.forget?.(id);
       try {
         services.devices?.forgetBridge(id);
       } catch (error) {

@@ -1,13 +1,7 @@
 import { SyncQueue } from "../../lib/sync-queue.js";
 import { callerKey, manageable, remember } from "./device-access.js";
 import { admit } from "./device-admission.js";
-import {
-  addPhone,
-  addSimulator,
-  createDevice,
-  settleDraft,
-  sourceDevices,
-} from "./device-create.js";
+import { addFound, createDevice, settleDraft, sourceDevices } from "./device-create.js";
 import { DeviceRegistry, refusal } from "./device-registry.js";
 import { failureOf } from "./device-runtime.js";
 import { deviceTransport } from "./device-transport.js";
@@ -281,13 +275,12 @@ export class DeviceService extends DeviceRegistry {
     if (missed === "stopped") runtime.booted = false;
     return true;
   }
-  /** The owner adds a phone a bridge found (device-create.js `addPhone`). */
-  addPhone(request) {
-    return addPhone(this, request);
-  }
-  /** The owner adds a simulator a Mac lists (device-create.js `addSimulator`). */
-  addSimulator(request) {
-    return addSimulator(this, request);
+  /**
+   * The owner adds what a bridge found: a phone, a simulator or an iPhone
+   * (`source` "bridge", "simulator" or "iphone"; device-create.js `addFound`).
+   */
+  addFound(source, request) {
+    return addFound(this, source, request);
   }
   /**
    * A source resolved a record whose create left no identity: it takes
@@ -383,6 +376,8 @@ export class DeviceService extends DeviceRegistry {
       return this.#operate(id, caller, "delete", (record) => {
         this.forget(record);
         this.audited("device.forgotten", record, caller);
+        // The source tidies up what is its own there (an iPhone's UI driver).
+        this.sourceOf(record).forgotten?.(record);
       });
     }
     await this.#operate(id, caller, "delete", async (record, runtime) => {

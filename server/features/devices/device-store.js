@@ -40,6 +40,16 @@ import { avdImage, isDeviceId, listAvds, unknownImage } from "./avd-files.js";
  * use only. `model` is its device type and `runtime` its iOS runtime, as the Mac
  * names them. Every record without `platform` is Android.
  *
+ * An iPhone plugged into a paired Mac, as the owner added it (`addIphone`), is
+ *
+ *   { id, name, source: "iphone", kind: "phone", platform: "ios",
+ *     bridge: { id, identity }, owned: false, model, os, creator: { kind: "owner",
+ *     ... }, image: null, provisioned: true, createdAt, lastUsedAt, resetAt: null }
+ *
+ * `bridge.identity` is its hardware UDID. It is the owner's own phone: never owned,
+ * created, erased or deleted by AgentPier, only forgotten. `model` is its
+ * marketing name and `os` its iOS version when it was added.
+ *
  * A file that cannot be read as that (cut off, hand-edited, with records that are
  * none) is never simply replaced: every device is a folder of several gigabytes
  * that only its record makes visible and deletable. The file is first kept aside as
@@ -81,11 +91,15 @@ const simulatorShape = (record) =>
   bridgeId(record.bridge?.id) &&
   (record.bridge.identity === null || identity(record.bridge.identity)) &&
   typeof record.owned === "boolean";
+// What only an iPhone of a bridge has.
+const iphoneShape = (record) =>
+  phoneShape(record) && record.platform === "ios" && record.owned === false;
 // What each source this version knows needs beyond the basic fields.
 const sources = {
   emulator: (record) => text(record.image),
-  bridge: phoneShape,
+  bridge: (record) => phoneShape(record) && (record.platform ?? "android") === "android",
   simulator: simulatorShape,
+  iphone: iphoneShape,
 };
 
 const wellFormed = (record) =>
@@ -368,7 +382,56 @@ export class DeviceStore {
     return found ? structuredClone(found) : null;
   }
   /**
-   * The records of every device of bridge `bridgeId`: its phones and its
+   * Adds the iPhone `udid` plugged into the Mac of bridge `bridgeId` for the owner
+   * and returns its record (use only: `owned` false). Throws DEVICE_NAME_INVALID
+   * (400), DEVICE_NAME_TAKEN (409) or DEVICE_BRIDGE_IPHONE_ADDED (409) when that
+   * bridge's iPhone has a record already.
+   */
+  addIphone({
+    name,
+    creator = { kind: "owner" },
+    bridgeId: bridge,
+    udid,
+    model = "",
+    os = "",
+  }) {
+    const stored = deviceName(name);
+    if (!bridgeId(bridge) || !identity(udid) || !creators.includes(creator?.kind))
+      throw TypeError("An iPhone needs its bridge, its udid there and a creator.");
+    if (this.iphoneOf(bridge, udid)) throw refusal("DEVICE_BRIDGE_IPHONE_ADDED", 409);
+    if (this.#taken(stored)) throw refusal("DEVICE_NAME_TAKEN", 409);
+    const record = {
+      id: this.#id(),
+      name: stored,
+      source: "iphone",
+      kind: "phone",
+      platform: "ios",
+      bridge: { id: bridge, identity: udid },
+      owned: false,
+      model: short(model, 100),
+      os: short(os, 20),
+      creator: creatorOf(creator),
+      image: null,
+      provisioned: true,
+      createdAt: this.now(),
+      lastUsedAt: null,
+      resetAt: null,
+    };
+    this.#save([...this.devices, record]);
+    return structuredClone(record);
+  }
+  /** The record of the iPhone `udid` of bridge `bridgeId`, or null. */
+  iphoneOf(bridge, udid) {
+    const found = this.devices.find(
+      (device) =>
+        device.source === "iphone" &&
+        device.bridge.id === bridge &&
+        device.bridge.identity === udid,
+    );
+    return found ? structuredClone(found) : null;
+  }
+  /**
+   * The records of every device of bridge `bridgeId`: its phones, iPhones and
    * simulators. Like phonesOf, for one by one through the device service.
    */
   onBridge(bridge) {

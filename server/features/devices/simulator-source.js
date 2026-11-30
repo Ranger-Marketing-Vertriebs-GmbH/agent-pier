@@ -1,14 +1,13 @@
-import { PassThrough } from "node:stream";
 import {
   IOS_ANSWER_MARGIN_MS,
   IOS_REQUEST_BUDGET_MS,
 } from "../device-bridges/protocol/ios-budgets.js";
-import { BridgeAdb } from "./bridge-adb.js";
 import { deviceError } from "./device-source.js";
+import { iosBridgeCalls, iosFailure } from "./ios/ios-bridge-calls.js";
 import { SimulatorDrafts, macName } from "./simulator-drafts.js";
 import { SIMULATOR_LIMITS, createdOnMac, simulatorLimit } from "./simulator-limits.js";
 
-export { macName };
+export { iosFailure, macName };
 
 /*
  * The device source `simulator` (the contract is in device-source.js): the iOS
@@ -57,17 +56,13 @@ export { macName };
  * `ios.prepare` when a simulator is added or created there (`announce`), and at a
  * link's welcome when that bridge has simulator records.
  *
- * Calls: `ios(record, op, args, options)` sends request `ios.<op>` with the udid
- * and resolves its answer; `iosStream(record, op, args, options)` opens an `ios`
- * channel with `op` and resolves its stream 0 as a Readable (ended when the bridge
- * is done, errored with the refusal otherwise; destroying it closes the channel).
- * `args.file`, a host file, is uploaded once as a blob and sent as `blob` (install,
- * push). `options`: `signal` (DEVICE_ADB_CANCELLED once it aborts) and `timeoutMs`
- * (the operation's default otherwise). A refusal of the bridge keeps its code when
- * it is a device code; a link that ends is DEVICE_UNAVAILABLE with its reason, a
- * bridge that does not answer in time DEVICE_BRIDGE_TIMEOUT, anything else
- * DEVICE_SIMULATOR_FAILED. `exec` refuses DEVICE_NOT_SUPPORTED (action
- * "exec-ios"): a simulator has no adb.
+ * Calls: `ios(record, op, args, options)` and `iosStream(record, op, args,
+ * options)` are the shared iOS bridge calls (ios/ios-bridge-calls.js) with this
+ * source's budgets (IOS_REQUEST_MS, IOS_CHANNEL_MS). A refusal of the bridge keeps
+ * its code when it is a device code; a link that ends is DEVICE_UNAVAILABLE with
+ * its reason, a bridge that does not answer in time DEVICE_BRIDGE_TIMEOUT,
+ * anything else DEVICE_SIMULATOR_FAILED. `exec` refuses DEVICE_NOT_SUPPORTED
+ * (action "exec-ios"): a simulator has no adb.
  *
  * The hub and the bridge store exist after the device service (device-bridge-
  * wiring.js calls `attach`); before that every simulator is offline.
@@ -99,45 +94,6 @@ export const IOS_CHANNEL_MS = Object.freeze({
   source: RUNNER_MS,
   video: RUNNER_MS,
 });
-const stable = (code) => typeof code === "string" && /^DEVICES?_[A-Z0-9_]+$/.test(code);
-// The mux's own words for a link or channel that closed under a call; never shown.
-const link = (code) => /^DEVICE_BRIDGE_(?:CHANNEL_)?CLOSED$/.test(code ?? "");
-
-/** The refusal a failed request or channel of the bridge stands for. */
-export function iosFailure(error) {
-  if (error?.code === "DEVICE_UNAVAILABLE") return error;
-  const code = error?.code;
-  const detail = typeof error?.detail === "string" ? error.detail : undefined;
-  // A simulator gone from the Mac between the list and the call.
-  if (code === "DEVICE_SIMULATOR_MISSING")
-    return deviceError("DEVICE_UNAVAILABLE", { reason: "DEVICE_SIMULATOR_MISSING" });
-  if (link(code))
-    return deviceError("DEVICE_UNAVAILABLE", { reason: "DEVICE_BRIDGE_OFFLINE" });
-  if (typeof code === "string" && code.endsWith("_TIMEOUT"))
-    return deviceError("DEVICE_BRIDGE_TIMEOUT");
-  if (stable(code)) return deviceError(code, detail ? { detail } : {});
-  const named = typeof code === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(code);
-  return deviceError(
-    "DEVICE_SIMULATOR_FAILED",
-    named ? { detail: [code, detail].filter(Boolean).join(": ") } : {},
-  );
-}
-
-// `promise`, or DEVICE_ADB_CANCELLED once `signal` aborts (what was asked goes on
-// at the bridge; its late answer is dropped).
-function cancellable(promise, signal, code = "DEVICE_ADB_CANCELLED") {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(deviceError(code));
-  let stop;
-  const aborted = new Promise((_, reject) => {
-    stop = () => reject(deviceError(code));
-    signal.addEventListener("abort", stop, { once: true });
-  });
-  return Promise.race([promise, aborted]).finally(() =>
-    signal.removeEventListener("abort", stop),
-  );
-}
-
 export class SimulatorSource {
   constructor() {
     this.counted = false;
@@ -145,8 +101,23 @@ export class SimulatorSource {
     this.hub = null;
     this.bridges = null;
     this.simulators = () => [];
-    this.uploads = new Map();
-    this.channels = new Set();
+    this.calls = iosBridgeCalls({
+      reach: (record) => this.#reach(record),
+      link: (bridgeId) => this.hub?.connection(bridgeId) ?? null,
+      offline: (bridgeId) =>
+        deviceError("DEVICE_UNAVAILABLE", {
+          reason: this.#bridgeReason(bridgeId) ?? "DEVICE_BRIDGE_OFFLINE",
+        }),
+      budgets: IOS_REQUEST_MS,
+      channelMs: IOS_CHANNEL_MS,
+      failure: (error, record) => {
+        const failure = iosFailure(error);
+        // The Mac's own limit (client/ios/simulator-ops.js) is this bridge's.
+        if (/^DEVICE_LIMIT_(?:TOTAL|RUNNING)$/.test(failure.code))
+          failure.place = record.bridge.id;
+        return failure;
+      },
+    });
     this.detach = [];
     // The links that were asked to prepare WebDriverAgent at their welcome.
     this.prepared = new WeakSet();
@@ -212,7 +183,7 @@ export class SimulatorSource {
 
   /** Bridge `bridgeId` was unpaired: what this source kept for it goes. */
   forget(bridgeId) {
-    this.uploads.delete(bridgeId);
+    this.calls.forget(bridgeId);
   }
 
   #announce(records) {
@@ -417,96 +388,17 @@ export class SimulatorSource {
     return this.hub.connection(record.bridge.id).mux;
   }
 
-  // The uploads of the bridge of `record` (BridgeAdb's blobs).
-  #uploads(record) {
-    const bridgeId = record.bridge.id;
-    let uploads = this.uploads.get(bridgeId);
-    if (!uploads) {
-      uploads = new BridgeAdb({
-        link: () => this.hub?.connection(bridgeId) ?? null,
-        offline: () =>
-          deviceError("DEVICE_UNAVAILABLE", {
-            reason: this.#bridgeReason(bridgeId) ?? "DEVICE_BRIDGE_OFFLINE",
-          }),
-      });
-      this.uploads.set(bridgeId, uploads);
-    }
-    return uploads;
-  }
-
   // Request `ios.<op>` on the bridge of `record`.
-  async #request(record, op, fields, { signal, timeoutMs, cancelled } = {}) {
-    if (!Object.hasOwn(IOS_REQUEST_MS, op)) throw TypeError(`No ios request ${op}.`);
-    const mux = this.#reach(record);
-    try {
-      return await cancellable(
-        // The type last: nothing a caller passes chooses another request.
-        mux.request(
-          { ...fields, t: `ios.${op}` },
-          { timeoutMs: timeoutMs ?? IOS_REQUEST_MS[op] },
-        ),
-        signal,
-        cancelled,
-      );
-    } catch (error) {
-      const failure = iosFailure(error);
-      // The Mac's own limit (client/ios/simulator-ops.js) is this bridge's.
-      if (/^DEVICE_LIMIT_(?:TOTAL|RUNNING)$/.test(failure.code))
-        failure.place = record.bridge.id;
-      throw failure;
-    }
+  #request(record, op, fields, options) {
+    return this.calls.request(record, op, fields, options);
   }
 
-  async ios(record, op, args = {}, { signal, timeoutMs } = {}) {
-    const { file, ...fields } = args;
-    if (file !== undefined) {
-      const mux = this.#reach(record);
-      try {
-        fields.blob = await cancellable(this.#uploads(record).upload(mux, file), signal);
-      } catch (error) {
-        throw iosFailure(error);
-      }
-    }
-    return this.#request(
-      record,
-      op,
-      { ...fields, udid: record.bridge.identity },
-      { signal, timeoutMs },
-    );
+  ios(record, op, args, options) {
+    return this.calls.ios(record, op, args, options);
   }
 
-  async iosStream(record, op, args = {}, { signal, timeoutMs } = {}) {
-    if (!Object.hasOwn(IOS_CHANNEL_MS, op)) throw TypeError(`No ios channel ${op}.`);
-    const mux = this.#reach(record);
-    let channel;
-    const opening = mux.open(
-      "ios",
-      { ...args, op, udid: record.bridge.identity },
-      { timeoutMs: timeoutMs ?? IOS_CHANNEL_MS[op] },
-    );
-    try {
-      channel = await cancellable(opening, signal);
-    } catch (error) {
-      // A channel that opens after the call ended is closed at once.
-      opening.then(
-        (late) => late.close(),
-        () => {},
-      );
-      throw iosFailure(error);
-    }
-    this.channels.add(channel);
-    channel.closed.then(() => this.channels.delete(channel));
-    const out = channel.stream(0);
-    const result = new PassThrough();
-    out.on("error", (error) => result.destroy(iosFailure(error)));
-    out.pipe(result);
-    const abort = () => result.destroy(deviceError("DEVICE_ADB_CANCELLED"));
-    signal?.addEventListener("abort", abort, { once: true });
-    result.once("close", () => {
-      signal?.removeEventListener("abort", abort);
-      if (!channel.done) channel.close();
-    });
-    return result;
+  iosStream(record, op, args, options) {
+    return this.calls.iosStream(record, op, args, options);
   }
 
   async create(record) {
@@ -582,7 +474,6 @@ export class SimulatorSource {
   async close() {
     for (const off of this.detach.splice(0)) off();
     this.drafts.close();
-    for (const channel of [...this.channels]) channel.close();
-    this.channels.clear();
+    this.calls.close();
   }
 }

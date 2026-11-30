@@ -635,6 +635,99 @@ test("onBridge lists a bridge's phones and simulators, phonesOf its phones only"
   assert.equal(store.phoneOf("b-000000000001", simulator.udid), null);
 });
 
+// An iPhone plugged into a paired Mac, as the owner adds it (stage 3).
+const handset = {
+  name: "Test iPhone",
+  creator: { kind: "owner" },
+  bridgeId: "b-000000000001",
+  udid: "00008110-0000000000000001",
+  model: "iPhone 17 Pro Max",
+  os: "27.2.1",
+};
+
+test("addIphone keeps owned false and refuses a second add of the same udid with DEVICE_BRIDGE_IPHONE_ADDED", (t) => {
+  const { dataDir, read } = fixture(t);
+  const store = new DeviceStore({ dataDir, now: () => 2000 });
+  const record = store.addIphone(handset);
+  assert.deepEqual(record, {
+    id: record.id,
+    name: "Test iPhone",
+    source: "iphone",
+    kind: "phone",
+    platform: "ios",
+    bridge: { id: "b-000000000001", identity: handset.udid },
+    owned: false,
+    model: "iPhone 17 Pro Max",
+    os: "27.2.1",
+    creator: { kind: "owner", id: "owner", name: "" },
+    image: null,
+    provisioned: true,
+    createdAt: 2000,
+    lastUsedAt: null,
+    resetAt: null,
+  });
+  assert.deepEqual(read().devices, [record]);
+  assert.deepEqual(store.iphoneOf("b-000000000001", handset.udid), record);
+  assert.equal(store.iphoneOf("b-000000000002", handset.udid), null);
+  // Not an Android phone of that bridge, nor a simulator.
+  assert.equal(store.phoneOf("b-000000000001", handset.udid), null);
+  assert.deepEqual(store.phonesOf("b-000000000001"), []);
+  assert.deepEqual(store.onBridge("b-000000000001"), [record]);
+  assert.throws(() => store.addIphone({ ...handset, name: "Another name" }), {
+    code: "DEVICE_BRIDGE_IPHONE_ADDED",
+    status: 409,
+  });
+  assert.throws(
+    () => store.addIphone({ ...handset, name: "test iphone", udid: "a".repeat(40) }),
+    { code: "DEVICE_NAME_TAKEN" },
+  );
+  for (const wrong of [
+    { bridgeId: "b-1" },
+    { udid: "" },
+    { udid: null },
+    { udid: "x".repeat(101) },
+  ])
+    assert.throws(
+      () => store.addIphone({ ...handset, name: "Wrong", ...wrong }),
+      TypeError,
+      JSON.stringify(wrong),
+    );
+  // Its udid never changes, and it survives a reload.
+  assert.throws(
+    () => store.patch(record.id, { bridge: { id: "b-000000000001", identity: "X" } }),
+    TypeError,
+  );
+  const logged = [];
+  const again = new DeviceStore({ dataDir, log: (line) => logged.push(line) });
+  assert.deepEqual([again.damaged, logged], [false, []]);
+  assert.deepEqual(again.get(record.id), record);
+});
+
+test("records of an iPhone that are none count as damaged", (t) => {
+  const { dataDir, file } = fixture(t);
+  const store = new DeviceStore({ dataDir });
+  const record = store.addIphone(handset);
+  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+  const broken = [
+    { ...record, id: "d-000000000001", name: "A simulator", kind: "simulator" },
+    { ...record, id: "d-000000000002", name: "Android", platform: "android" },
+    { ...record, id: "d-000000000003", name: "No bridge", bridge: null },
+    { ...record, id: "d-000000000004", name: "Owned", owned: true },
+    {
+      ...record,
+      id: "d-000000000005",
+      name: "No udid",
+      bridge: { id: "b-000000000001", identity: null },
+    },
+  ];
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...stored, devices: [...stored.devices, ...broken] }),
+  );
+  const again = new DeviceStore({ dataDir, log: () => {} });
+  assert.deepEqual(again.list(), [record]);
+});
+
 // A record of a kind a later version adds (a watch, say): well formed, but of a
 // source this version does not know. It is kept in the file and nowhere else.
 const laterKind = {
