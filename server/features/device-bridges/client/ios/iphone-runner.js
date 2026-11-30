@@ -25,7 +25,7 @@ import { startXcodebuild } from "./xcodebuild-run.js";
  *   nothing on WDA's port 47701 or Appium's 8100; the owner's own WDA or UI tests
  *   are never used or stopped, and a second test session might end them), then
  *   `xcodebuild test-without-building -xctestrun <build> -destination id=<udid>
- *   -resultBundlePath <run folder>` with TEST_RUNNER_USE_IP=127.0.0.1 (WDA and
+ *   -resultBundlePath <run folder> -derivedDataPath <run folder>` with TEST_RUNNER_USE_IP=127.0.0.1 (WDA and
  *   its MJPEG broadcaster listen on the phone's loopback only, so nobody on its
  *   network reaches them), TEST_RUNNER_USE_PORT 47701, TEST_RUNNER_MJPEG_SERVER_PORT
  *   47702 and TEST_RUNNER_WDA_PRODUCT_BUNDLE_IDENTIFIER (the runner's bundle id,
@@ -433,6 +433,10 @@ export class IphoneRunners {
         `id=${udid}`,
         "-resultBundlePath",
         path.join(runDir, `session-${randomBytes(4).toString("hex")}.xcresult`),
+        // Otherwise each session leaves a WebDriverAgent-<hash>/Logs folder in
+        // the owner's Xcode DerivedData.
+        "-derivedDataPath",
+        path.join(runDir, "derived"),
       ],
       ...(this.spawn && { spawn: this.spawn }),
     });
