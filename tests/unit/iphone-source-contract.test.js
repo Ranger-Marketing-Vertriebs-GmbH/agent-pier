@@ -91,7 +91,11 @@ function setup({
     },
   };
   const logged = [];
-  const source = new IphoneSource({ log: (line) => logged.push(line) });
+  const noted = [];
+  const source = new IphoneSource({
+    log: (line) => logged.push(line),
+    note: (line) => noted.push(line),
+  });
   const presence = [];
   source.onPresence = (id, value) => presence.push([id, value]);
   source.attach({ hub, bridges, iphones: () => records });
@@ -103,7 +107,7 @@ function setup({
     Object.assign(state, fields);
     for (const listener of listeners.connection) listener(mac, connection());
   };
-  return { source, presence, asked, logged, change, relink, server, client };
+  return { source, presence, asked, logged, noted, change, relink, server, client };
 }
 
 test("assertSource passes; an iPhone is neither managed nor counted", () => {
@@ -295,6 +299,20 @@ test("forgetting an iPhone asks its Mac once to remove the UI driver, and a fail
   const away = setup({ link: false });
   await away.source.forgotten(record);
   assert.deepEqual([away.asked, away.logged], [[], []]);
+});
+
+test("a bridge that cannot remove the UI driver yet is only noted, not warned about", async () => {
+  const s = setup({
+    answers: {
+      "ios.forget": () => {
+        throw Object.assign(Error("x"), { code: "DEVICE_BRIDGE_UNHANDLED" });
+      },
+    },
+  });
+  await s.source.forgotten(record);
+  assert.deepEqual(s.logged, []);
+  assert.equal(s.noted.length, 1);
+  assert.doesNotMatch(s.noted[0], new RegExp(UDID));
 });
 
 test("found answers the Mac's entry and ready names the Mac's own reason", () => {

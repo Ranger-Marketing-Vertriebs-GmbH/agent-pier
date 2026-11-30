@@ -97,6 +97,9 @@ function serverCodes() {
     codes.add(`DEVICES_${match[1]}`);
   // The phone kit's download prefix: the topic carries DEVICE_BRIDGE_KIT_FAILED only.
   codes.delete("DEVICE_BRIDGE_KIT");
+  // A bridge's answer to a request it does not serve (protocol/mux.js), which the
+  // iPhones' source only notes in the log when it forgets one; never shown.
+  codes.delete("DEVICE_BRIDGE_UNHANDLED");
   // A bridge's refusal of an update, which the topic shows as the update's problem
   // (client/bridge-updater.js builds them from a prefix), and a request to the
   // bridge that it did not answer in time (protocol/mux.js).
