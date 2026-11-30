@@ -309,7 +309,7 @@ export const devicesCopy = {
       WDA_BUILD_FAILED:
         "Xcode could not build WebDriverAgent for the iPhones. The bridge's log on that Mac names the build log; try again once the cause is fixed.",
       WDA_SIGNING_FAILED:
-        "Xcode could not sign WebDriverAgent with your team. Check the Apple Development certificate in Xcode › Settings › Accounts › Manage Certificates and that your team can register the iPhone, then try again.",
+        "Xcode could not sign WebDriverAgent with your team. This Mac may have no Apple Development certificate with its private key: create or fix it in Xcode › Settings › Accounts › Manage Certificates. Also check that your team can register the iPhone, then try again.",
       WDA_KEYCHAIN_LOCKED:
         "Signing needs the Mac's login keychain. Start the bridge from your logged-in desktop (its autostart), not over SSH, and let codesign use your signing key: run this command once in Terminal on that Mac (it asks for your login password), then try again.",
       WDA_FAILED:

@@ -1574,12 +1574,14 @@ after a failed build, and "iPhones: not ready" with the step to take:
 
 The UI driver's own problems come with **Try again**, which builds it once more:
 
-| Problem               | What the row says                                                                                                                   |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `WDA_DOWNLOAD_FAILED` | The source could not be downloaded from GitHub. Check the Mac's internet connection.                                                |
-| `WDA_BUILD_FAILED`    | Xcode could not build it. The bridge's log names the build log.                                                                     |
-| `WDA_SIGNING_FAILED`  | Xcode could not sign it with your team. Check the certificate under Manage Certificates and that the team can register the iPhone.  |
-| `WDA_KEYCHAIN_LOCKED` | Signing needs the Mac's login keychain: start the bridge from the desktop, not over SSH, and run the command above (shown to copy). |
+| Problem               | What the row says                                                                                                                                                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WDA_DOWNLOAD_FAILED` | The source could not be downloaded from GitHub. Check the Mac's internet connection.                                                                                                                                                                          |
+| `WDA_BUILD_FAILED`    | Xcode could not build it. The bridge's log names the build log.                                                                                                                                                                                               |
+| `WDA_SIGNING_FAILED`  | Xcode could not sign it with your team: this Mac may have no Apple Development certificate with its private key (also when Xcode says "No signing certificate"). Create or fix it under Manage Certificates, and check that the team can register the iPhone. |
+| `XCODE_NO_ACCOUNT`    | Xcode found no account to sign with while building. Sign in to your paid team in Xcode › Settings › Accounts.                                                                                                                                                 |
+| `WDA_FAILED`          | It could not be built for another reason. The bridge's log names the cause.                                                                                                                                                                                   |
+| `WDA_KEYCHAIN_LOCKED` | Signing needs the Mac's login keychain: start the bridge from the desktop, not over SSH, and run the command above (shown to copy).                                                                                                                           |
 
 Below it, **iPhones on <Mac>** lists every iPhone the Mac sees, with its model, iOS
 version, connection and state, and the step for one that is not ready:

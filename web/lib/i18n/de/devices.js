@@ -316,14 +316,14 @@ export const devicesCopy = {
       WDA_BUILD_FAILED:
         "Xcode konnte WebDriverAgent für die iPhones nicht bauen. Das Protokoll der Brücke auf diesem Mac nennt das Build-Protokoll; versuche es erneut, sobald die Ursache behoben ist.",
       WDA_SIGNING_FAILED:
-        "Xcode konnte WebDriverAgent nicht mit deinem Team signieren. Prüfe das Apple-Development-Zertifikat unter Xcode › Einstellungen › Accounts › Zertifikate verwalten und ob dein Team das iPhone registrieren kann, dann versuche es erneut.",
+        "Xcode konnte WebDriverAgent nicht mit deinem Team signieren. Vermutlich fehlt diesem Mac ein Apple-Development-Zertifikat mit seinem privaten Schlüssel: Lege es unter Xcode › Settings › Accounts › Manage Certificates an oder repariere es. Prüfe auch, ob dein Team das iPhone registrieren kann, dann versuche es erneut.",
       WDA_KEYCHAIN_LOCKED:
-        "Das Signieren braucht den Anmeldeschlüsselbund des Macs. Starte die Brücke von deinem angemeldeten Desktop aus (über ihren Autostart), nicht per SSH, und erlaube codesign, deinen Signierschlüssel zu nutzen: Führe diesen Befehl einmal im Terminal auf diesem Mac aus (er fragt nach deinem Anmeldepasswort), dann versuche es erneut.",
+        "Das Signieren braucht den Schlüsselbund „Anmeldung“ des Macs. Starte die Brücke von deinem angemeldeten Desktop aus (über ihren Autostart), nicht per SSH, und erlaube codesign, deinen Signierschlüssel zu nutzen: Führe diesen Befehl einmal im Terminal auf diesem Mac aus (er fragt nach deinem Anmeldepasswort), dann versuche es erneut.",
       WDA_FAILED:
         "WebDriverAgent ließ sich nicht für die iPhones bauen. Das Protokoll der Brücke auf diesem Mac nennt die Ursache; versuche es erneut, sobald sie behoben ist.",
       keychainCommand: "Der Befehl für das Terminal auf dem Mac",
       XCODE_NO_ACCOUNT:
-        "Xcode hat kein Konto zum Signieren gefunden. Melde dich unter Xcode › Einstellungen › Accounts bei deinem bezahlten Apple-Entwicklerteam an, dann versuche es erneut.",
+        "Xcode hat kein Konto zum Signieren gefunden. Melde dich unter Xcode › Settings › Accounts bei deinem bezahlten Apple-Entwicklerteam an, dann versuche es erneut.",
       retry: "Erneut versuchen",
       retryNamed: (name) => `WebDriverAgent für iPhones auf ${name} erneut bauen`,
     },
@@ -343,12 +343,12 @@ export const devicesCopy = {
         DEVICECTL_FAILED:
           "Die Geräte-Tools von Xcode antworten nicht. Starte die Brücke neu.",
         XCODE_NO_ACCOUNT:
-          "Melde dich in Xcode mit deinem Apple-Entwicklerkonto an (Xcode › Einstellungen › Accounts).",
+          "Melde dich in Xcode mit deinem Apple-Entwicklerkonto an (Xcode › Settings › Accounts).",
         TEAM_NOT_SET: "Wähle dein Apple-Entwicklerteam.",
         TEAM_FREE:
           "Mit einer kostenlosen Apple-ID lässt sich der UI-Treiber nicht signieren. Melde dich in Xcode mit einem bezahlten Apple-Entwicklerkonto an und wähle sein Team.",
         TEAM_UNKNOWN: (id) =>
-          `Xcode auf diesem Computer führt das Team ${id} nicht mehr. Melde dich unter Xcode › Einstellungen › Accounts dafür an, oder wähle ein anderes Team.`,
+          `Xcode auf diesem Computer führt das Team ${id} nicht mehr. Melde dich unter Xcode › Settings › Accounts dafür an, oder wähle ein anderes Team.`,
       },
       team: "Apple-Team",
       teamHint:
@@ -375,7 +375,7 @@ export const devicesCopy = {
         disconnected: "Nicht verbunden",
       },
       steps: {
-        unpaired: "Entsperre das iPhone und tippe darauf auf „Vertrauen“.",
+        unpaired: "Entsperre das iPhone und tippe auf dem iPhone auf „Vertrauen“.",
         "developer-mode-off":
           "Schalte auf dem iPhone Einstellungen › Datenschutz & Sicherheit › Entwicklermodus ein und starte es dann neu.",
         preparing: "Das iPhone wird für die Entwicklung vorbereitet …",
@@ -398,7 +398,7 @@ export const devicesCopy = {
         XCODE_FIRST_LAUNCH:
           "Öffne Xcode einmal, damit es seine Komponenten fertig installieren kann.",
         NO_RUNTIME:
-          "Installiere eine iOS-Simulator-Laufzeit unter Xcode › Einstellungen › Komponenten.",
+          "Installiere eine iOS-Simulator-Laufzeit unter Xcode › Settings › Components.",
         SIMCTL_FAILED:
           "Die Simulator-Tools von Xcode haben nicht geantwortet. Starte die Brücke neu.",
         IOS_SETUP_FAILED:
@@ -443,7 +443,7 @@ export const devicesCopy = {
         "shutting-down": "Fährt herunter",
       },
       unavailable:
-        "Seine iOS-Laufzeit ist auf dem Mac nicht mehr installiert, deshalb lässt er sich nicht hinzufügen. Installiere sie erneut unter Xcode › Einstellungen › Komponenten.",
+        "Seine iOS-Laufzeit ist auf dem Mac nicht mehr installiert, deshalb lässt er sich nicht hinzufügen. Installiere sie erneut unter Xcode › Settings › Components.",
     },
     kit: {
       downloading:
@@ -586,7 +586,7 @@ export const devicesCopy = {
     DEVICE_BRIDGE_FAILED:
       "Die Brücke auf diesem Mac konnte diese Einstellung nicht übernehmen. Versuche es noch einmal oder starte sie dort mit agentpier-device-bridge start neu.",
     DEVICE_BRIDGE_TEAM_UNKNOWN:
-      "Xcode auf diesem Mac führt dieses Team nicht als bezahltes Apple-Entwicklerteam. Melde dich in Xcode › Einstellungen › Accounts beim Team an und wähle es erneut.",
+      "Xcode auf diesem Mac führt dieses Team nicht als bezahltes Apple-Entwicklerteam. Melde dich in Xcode › Settings › Accounts beim Team an und wähle es erneut.",
     DEVICE_BRIDGE_UPDATE_OFF:
       "Automatische Aktualisierungen sind auf diesem Computer aus. Aktualisiere ihn mit „Jetzt aktualisieren“.",
     DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
@@ -647,7 +647,7 @@ export const devicesCopy = {
     DEVICE_SIMULATOR_MISSING:
       "Diesen Simulator gibt es auf seinem Mac nicht mehr. Er wurde wahrscheinlich in Xcode gelöscht.",
     DEVICE_SIMULATOR_RUNTIME_MISSING:
-      "Die iOS-Version, auf der dieser Simulator läuft, ist auf seinem Mac nicht mehr installiert. Installiere sie in Xcode › Einstellungen › Komponenten erneut.",
+      "Die iOS-Version, auf der dieser Simulator läuft, ist auf seinem Mac nicht mehr installiert. Installiere sie in Xcode › Settings › Components erneut.",
     DEVICE_APP_INVALID:
       "Das ist keine App, die der Simulator installieren kann. Nimm einen .app-Ordner, eine .zip mit genau einer .app darin oder eine für den Simulator gebaute .ipa.",
     DEVICE_APP_WRONG_PLATFORM:
@@ -695,7 +695,7 @@ export const devicesCopy = {
     DEVICE_IPHONE_DISCONNECTED:
       "Der Mac sieht dieses iPhone gerade nicht. Prüfe das Kabel oder ob das iPhone im Netzwerk des Macs ist.",
     DEVICE_IPHONE_UNPAIRED:
-      "Dieses iPhone vertraut dem Mac nicht mehr. Entsperre das iPhone, schließe es an und tippe darauf auf „Vertrauen“.",
+      "Dieses iPhone vertraut dem Mac nicht mehr. Entsperre das iPhone, schließe es an und tippe auf dem iPhone auf „Vertrauen“.",
     DEVICE_IPHONE_DEVELOPER_MODE_OFF:
       "Der Entwicklermodus ist auf diesem iPhone aus. Schalte ihn unter Einstellungen › Datenschutz & Sicherheit › Entwicklermodus ein und starte das iPhone neu.",
     DEVICE_IPHONE_NEEDS_SIGNING:

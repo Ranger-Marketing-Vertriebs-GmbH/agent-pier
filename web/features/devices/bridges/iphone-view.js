@@ -72,13 +72,17 @@ export function canSign(bridge) {
 }
 
 /**
- * The text of a Mac's iPhone problem `code` (the capability's or its UI driver's);
- * `team` names a team Xcode no longer lists. An unknown code shows itself.
+ * The text of a Mac's iPhone problem `code` (the capability's, or with `driver`
+ * its UI driver's); `team` names a team Xcode no longer lists. An unknown code shows itself.
  */
-export function iphoneProblemText(code, { team = null } = {}) {
+export function iphoneProblemText(code, { team = null, driver = false } = {}) {
   if (typeof code !== "string" || !code) return "";
   const { iphones, iphoneWda } = copy.bridges;
-  const text = iphones.problems[code] ?? iphoneWda[code];
+  // A UI driver's problem in its own words (its XCODE_NO_ACCOUNT came from the
+  // build), the Mac's in the capability's.
+  const text = driver
+    ? (iphoneWda[code] ?? iphones.problems[code])
+    : (iphones.problems[code] ?? iphoneWda[code]);
   if (typeof text === "function") return text(team?.id ?? "");
   return text ?? copy.unknownCode(code);
 }
@@ -148,7 +152,7 @@ export function iphoneRowView(bridge) {
   let wdaLine = null;
   if (wdaProblem && wdaProblem !== macProblem)
     wdaLine = {
-      text: iphoneProblemText(wdaProblem),
+      text: iphoneProblemText(wdaProblem, { driver: true }),
       alert: true,
       retry: RETRIED.includes(wdaProblem),
     };

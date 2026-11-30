@@ -209,7 +209,7 @@ test("a new team builds again into its own folder", { timeout }, async (t) => {
 });
 
 test(
-  "errSecInternalComponent gives WDA_KEYCHAIN_LOCKED; No Accounts gives XCODE_NO_ACCOUNT",
+  "errSecInternalComponent gives WDA_KEYCHAIN_LOCKED; No Accounts gives XCODE_NO_ACCOUNT; no certificate WDA_SIGNING_FAILED",
   { timeout },
   async (t) => {
     const mac = await buildMac(t);
@@ -223,6 +223,12 @@ test(
         "WDA_KEYCHAIN_LOCKED",
       ],
       ["error: No Accounts: Add a new account in Accounts settings.", "XCODE_NO_ACCOUNT"],
+      // No Apple Development certificate on this Mac: a certificate step, not the
+      // account.
+      [
+        'error: No signing certificate "iOS Development" found: No "iOS Development" signing certificate matching team ID "ABCDE12345" with a private key was found.',
+        "WDA_SIGNING_FAILED",
+      ],
       [
         "error: Revoke certificate: Your account already has an Apple Development signing certificate for this machine, but its private key is not installed in your keychain.",
         "WDA_SIGNING_FAILED",
