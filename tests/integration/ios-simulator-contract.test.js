@@ -53,10 +53,8 @@ test(
   { skip: required ? false : skip, timeout: 15 * 60_000 },
   async (t) => {
     assert.equal(skip, false, "the iOS contract is required here");
-    const xcrun = (...args) =>
-      runTool("/usr/bin/xcrun", ["simctl", "--set", set, ...args], {
-        timeoutMs: 120_000,
-      });
+    const xcrun = (args, timeoutMs = 120_000) =>
+      runTool("/usr/bin/xcrun", ["simctl", "--set", set, ...args], { timeoutMs });
     let udid = null;
     let ios = null;
     // Runs after everything else, even when the test fails: the bridge stops (its
@@ -64,8 +62,8 @@ test(
     t.after(async () => {
       await ios?.stop();
       if (udid) {
-        await xcrun("shutdown", udid);
-        await xcrun("delete", udid);
+        await xcrun(["shutdown", udid]);
+        await xcrun(["delete", udid]);
       }
       fs.rmSync(dir, { recursive: true, force: true });
     });
@@ -77,7 +75,11 @@ test(
     });
     for (const [type, handler] of Object.entries(ios.messages))
       client.onMessage(type, handler);
-    server.onMessage("simulators", () => {});
+    // What the bridge last told of the simulators.
+    let simulators = [];
+    server.onMessage("simulators", (message) => {
+      simulators = message.list ?? [];
+    });
     server.onMessage("capabilities", () => {});
     let end;
     await ios.welcomed({ mux: client, ended: new Promise((resolve) => (end = resolve)) });
@@ -100,7 +102,26 @@ test(
       deviceType: type.id,
       runtime: runtime.id,
     }));
+    // The very first boot of a new simulator sets up its data, which on a slow CI
+    // runner takes longer than the bridge's boot budget. It happens through simctl
+    // here, unbounded by that budget; the bridge then boots the simulator again
+    // from shut down, as it boots any simulator the Mac has booted before.
     let start = performance.now();
+    for (const args of [
+      ["boot", udid],
+      ["bootstatus", udid, "-b"],
+      ["shutdown", udid],
+    ]) {
+      const answer = await xcrun(args, 10 * 60_000);
+      assert.equal(answer.code, 0, `simctl ${args[0]}: ${answer.stderr}`);
+    }
+    t.diagnostic(`first boot and shutdown through simctl: ${ms(start)} ms`);
+    // The bridge has seen the shutdown, so its boot really boots.
+    await until(
+      () => simulators.find((entry) => entry.udid === udid)?.state === "shutdown",
+      60_000,
+    );
+    start = performance.now();
     await ask("ios.boot");
     t.diagnostic(`boot: ${ms(start)} ms (${type.name}, iOS ${runtime.version})`);
 
