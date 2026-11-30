@@ -146,8 +146,11 @@ export class DeviceRegistry {
   // once; the calls that wait find it unavailable at their turn. A simulator's
   // presence also carries `state`: booted or not, whoever booted it. One that is
   // shut down under a call ends that call with DEVICE_NOT_RUNNING. A change made
-  // outside AgentPier counts as use and makes the simulator no longer one AgentPier
-  // booted (`booted`: the idle stop leaves it alone). While AgentPier boots or
+  // outside AgentPier (seen while its Mac is there; a Mac that was offline is
+  // compared with what it said before) counts as use and makes the simulator no
+  // longer one AgentPier booted (`booted`: the idle stop leaves it alone). The
+  // first word since AgentPier started takes a running simulator AgentPier
+  // created as its own boot. While AgentPier boots or
   // stops it itself, or resets or deletes it, the lifecycle sets its state; what
   // presence said meanwhile is kept (`missed`) for when that operation fails.
   #present(id, { online, reason = null, state } = {}) {
@@ -158,6 +161,7 @@ export class DeviceRegistry {
       return;
     }
     const runtime = this.runtimeOf(record);
+    const prior = runtime.state;
     runtime.presence = { online: !!online, reason: online ? null : reason };
     const next = online && state !== "stopped" ? "running" : "stopped";
     const managed = this.managed(record);
@@ -168,12 +172,27 @@ export class DeviceRegistry {
       const was = runtime.state;
       runtime.state = next;
       runtime.failure = null;
-      if (managed && was !== next) {
-        runtime.booted = false;
-        if (next === "running") runtime.lastUse = this.now();
+      if (managed && online) {
+        // Compared with what the Mac said last while it was there: a link that
+        // dropped and came back is no change made outside AgentPier.
+        const before = runtime.away ?? was;
+        if (!runtime.seen) {
+          // The first word since this process started: a simulator AgentPier
+          // created that runs is taken as booted by AgentPier.
+          runtime.booted = record.owned === true && next === "running";
+          if (next === "running") runtime.lastUse = this.now();
+        } else if (before !== next) {
+          runtime.booted = false;
+          if (next === "running") runtime.lastUse = this.now();
+        }
       }
       if (online && was === "running" && next === "stopped")
         runtime.current?.end(refusal("DEVICE_NOT_RUNNING"));
+    }
+    if (managed) {
+      if (online) runtime.seen = true;
+      // The state before the Mac went away, kept until it is there again.
+      runtime.away = online ? null : (runtime.away ?? (runtime.seen ? prior : null));
     }
     if (!online) {
       runtime.hold?.end("offline");

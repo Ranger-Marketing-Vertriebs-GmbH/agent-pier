@@ -34,6 +34,8 @@ export const slots = Object.freeze(["starting", "running", "stopping"]);
  * - `ownerInputAt`: when the owner last gave input to it, or 0
  * - `booted`: a simulator runs because AgentPier booted it (the idle stop may shut
  *   it down); false once a change outside AgentPier was reported
+ * - `seen`: a simulator's Mac reported it since this process started; `away`: the
+ *   state it had before its Mac went offline, while it is offline, or null
  * - `missed`: the state a simulator's presence reported while AgentPier's own
  *   boot, stop, reset or delete ran, or null; applied when that operation fails
  */
@@ -55,6 +57,8 @@ export function newRuntime(record) {
     presence: null,
     ownerInputAt: 0,
     booted: false,
+    seen: false,
+    away: null,
     missed: null,
   };
 }
