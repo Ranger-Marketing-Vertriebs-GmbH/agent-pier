@@ -67,7 +67,10 @@ async function portRange(size = 8) {
   throw new Error("no free ports");
 }
 
-async function iphoneMac(t, { iphones = [{ udid: IPHONE_UDID }], home: given } = {}) {
+async function iphoneMac(
+  t,
+  { iphones = [{ udid: IPHONE_UDID }], home: given, forgetUninstallMs } = {},
+) {
   const fake = fakeXcode(t, { iphones, teams: [TEAM] });
   const muxd = await fakeUsbmuxd(t, fake);
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iphone-wda-")));
@@ -90,6 +93,7 @@ async function iphoneMac(t, { iphones = [{ udid: IPHONE_UDID }], home: given } =
       fetch: host.fetch,
       wdaPorts: ports,
       wdaStartMs: 10_000,
+      ...(forgetUninstallMs && { wdaForgetUninstallMs: forgetUninstallMs }),
       log: (line) => logs.push(line),
     });
   const phones = await start();
@@ -615,5 +619,37 @@ test(
     mac.muxd.route(IPHONE_UDID, 8100, appium.address().port);
     await assert.rejects(mac.ask("ios.ui.screen"), codeOf("DEVICE_IPHONE_DRIVER_IN_USE"));
     assert.equal(mac.sessions().length, 0);
+  },
+);
+
+test(
+  "forget uninstalls only ids of AgentPier's runner form, within its time",
+  { timeout },
+  async (t) => {
+    const mac = await iphoneMac(t, { forgetUninstallMs: 1500 });
+    const file = path.join(path.dirname(mac.home.config), "ios", "iphone-installed.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    // A file someone changed: the owner's apps never leave the phone.
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        [IPHONE_UDID]: ["com.apple.mobilesafari", "dev.agentpier.wda.x", RUNNER_ID],
+      }),
+    );
+    assert.deepEqual(await mac.ask("ios.forget"), { removed: true });
+    const uninstalls = mac.fake
+      .devicectlCalls()
+      .filter((call) => call[0] === "device" && call[1] === "uninstall");
+    assert.deepEqual(uninstalls, [
+      ["device", "uninstall", "app", "-d", IPHONE_UDID, RUNNER_ID],
+    ]);
+    // Uninstalls that hang are cut off by forget's own total, inside its budget.
+    fs.writeFileSync(file, JSON.stringify({ [IPHONE_UDID]: [RUNNER_ID] }));
+    mac.fake.behave({
+      devicectl: { delayMs: { "device uninstall app": 5000 } },
+    });
+    const started = Date.now();
+    assert.deepEqual(await mac.ask("ios.forget"), { removed: false });
+    assert.ok(Date.now() - started < 4000, `${Date.now() - started} ms`);
   },
 );

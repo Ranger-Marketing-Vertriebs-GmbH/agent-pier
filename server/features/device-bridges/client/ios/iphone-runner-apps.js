@@ -66,13 +66,25 @@ export function runnerApps({ file, devicectl, log = () => {} }) {
           log(`No time was left to remove ${id} from iPhone ${udid}.`);
           break;
         }
+        let timer;
         try {
-          await devicectl.json(["device", "uninstall", "app", "-d", udid, id], {
-            timeoutS: Math.min(UNINSTALL_TIMEOUT_S, left),
-          });
+          // devicectl's own timeout is not sure to end it: the total holds anyway.
+          await Promise.race([
+            devicectl.json(["device", "uninstall", "app", "-d", udid, id], {
+              timeoutS: Math.min(UNINSTALL_TIMEOUT_S, left),
+            }),
+            new Promise((_, reject) => {
+              timer = setTimeout(
+                () => reject(Object.assign(new Error("late"), { code: "TIMEOUT" })),
+                deadline - Date.now(),
+              );
+            }),
+          ]);
         } catch (error) {
           removed = false;
           log(`Could not remove ${id} from iPhone ${udid} (${error?.code || "error"}).`);
+        } finally {
+          clearTimeout(timer);
         }
       }
       if (removed) {

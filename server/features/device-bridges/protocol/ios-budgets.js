@@ -56,7 +56,8 @@ export const IPHONE_REQUEST_BUDGET_MS = Object.freeze({
   push: 180_000,
   prepare: 10_000,
   settings: 10_000,
-  forget: 60_000,
+  // Waits for a start under way (90 s at most), then uninstalls (60 s at most).
+  forget: 180_000,
   "ui.screen": RUNNER_MS,
   "ui.tap": RUNNER_MS,
   "ui.swipe": RUNNER_MS,
