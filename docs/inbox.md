@@ -412,15 +412,21 @@ A session in the sidebar shows **Waiting** while one of its native requests is o
 the same requests the inbox lists; the CLI's own activity reports and the terminal
 screen decide only when none is open (see [architecture](architecture.md)).
 
-A running session whose CLI reports itself that it waits in its own terminal dialog
-(Claude Code's `PermissionRequest` or `Elicitation` hook) while no AgentPier request
-is open is listed as **Waiting in the terminal** (German **Wartet im Terminal**) with
-the session's name, under **Approvals** or **Questions**. This is the case after an
-approval was handed off to the terminal. The item has no decision buttons: **Open**
+A running Claude Code session whose hooks report that it waits in its own terminal
+dialog (`PermissionRequest`, `Elicitation`, or `PreToolUse` of `AskUserQuestion`)
+while no AgentPier request is open is listed as **Waiting in the terminal** (German
+**Wartet im Terminal**) with the session's name. A tool approval counts under
+**Approvals**; an elicitation and Claude's `AskUserQuestion`, also when Claude asks
+to approve it, count under **Questions**. This is the case after an approval or
+question was handed off to the terminal. The item has no decision buttons: **Open**
 shows the session's Terminal tab, where you answer, and the item leaves once the
-session no longer waits, for example after you answered there. A dialog only seen on
+session no longer reads as waiting: usually when the screen shows Claude working
+after your answer, or on its next `Stop` or an interrupt, at the latest when the
+report goes stale after ten minutes without any screen change. A dialog only seen on
 the screen, such as a model picker you opened yourself, is no such item; the session
 then still counts under **Waiting for you** on the start page, but not in the inbox.
+Codex and OpenCode report no dialogs of their own, so their waits without an
+AgentPier request show only in that start page filter.
 The item counts everywhere the inbox does: the inbox tabs, the sidebar count, the
 start page's heading and **Needs you**, whose card opens the terminal directly.
 
@@ -440,10 +446,12 @@ every inbox item.
   elsewhere shows at once.
 - A wait in a CLI's terminal (`type` `terminal`, `kind` `approval` or `question`,
   `id` the session's) links to the session's Terminal tab
-  (`/sessions/<id>/terminal`). It is read from the session's activity; the activity
-  of a session is read again on each request change and CLI activity report, which
-  also recompute the `inbox` topic, and the topic's timer catches a wait that ends
-  on screen only.
+  (`/sessions/<id>/terminal`). The inbox first reads each session's hook report, a
+  file without a screen capture; only a session reported waiting gets the full
+  activity reading with its screen capture, in parallel with the other sources. A
+  request change or CLI activity report reads that session again (sharing a reading
+  already under way) and recomputes the `inbox` topic, and the topic's timer catches
+  a wait that ends on screen only.
 - An agent's question (`type` `question`, `kind` `agent-question`, `source.kind`
   `agent`) also carries its chat (`conversationId`) and its `questions` as the chat's
   card shows them; the card answers through the chat's own route
