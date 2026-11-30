@@ -290,6 +290,23 @@
   max-width: 100%;
   height: auto;
 }
+/* Audio and video play with the browser's controls, sized like in an agent chat. */
+.file-media-preview audio {
+  display: block;
+  width: 100%;
+}
+.file-media-preview video {
+  display: block;
+  width: 100%;
+  max-height: 55vh;
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.file-media-unsupported {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
 .file-preview-primary-actions {
   display: flex;
   align-items: center;

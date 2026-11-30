@@ -76,6 +76,29 @@ inline file routes. A file that starts with `%PDF-` but is plain text stays a te
 for the editor; the legacy `GET /api/sessions/:id/files/content` keeps answering 415 for
 a PDF.
 
+Audio and video play in the properties panel with the browser's own controls, as in an
+agent chat: MP3, M4A, AAC, WAV, Ogg (`.ogg`, `.oga`, `.opus`), FLAC and WebM audio
+(`.weba`) in an audio player; MP4, M4V, MOV, WebM, Ogg video (`.ogv`), MKV and AVI in a
+video player. The preview answers `{ type: "media", kind, mime }` without reading the
+file: the extension must be one of these and the first 4 KiB must hold its container
+(an MP4 `ftyp` box, MPEG or ADTS frames, `OggS`, `fLaC`, `RIFF` with `WAVE` or `AVI `,
+or an EBML header), so a renamed file stays a download. The player streams from the same
+`GET .../download?path=...&inline=1` route, which then sends the file's media type
+(`audio/mpeg`, `video/mp4`, …) with `Content-Disposition: inline` and the same `nosniff`,
+sandbox CSP and `Cross-Origin-Resource-Policy` headers as a PDF. The page's own CSP is
+unchanged: media loads from the same origin. A format the browser cannot play (MKV or AVI
+in Safari, HEVC in some browsers) shows a note above **Download file**; AgentPier does
+not transcode.
+
+`GET .../download` answers a single byte range (`Range: bytes=start-end`, `bytes=start-`
+or `bytes=-suffix`) with `206 Partial Content`, `Content-Range` and only those bytes, so a
+player seeks without loading the whole file and a large file is never read into memory.
+A range past the end answers `416` with `Content-Range: bytes */size`; several ranges or
+an `If-Range` get the whole file. Every answer carries `Accept-Ranges: bytes`; a range of
+a download without `inline=1` stays an `application/octet-stream` attachment. Ranges pass
+the same login, origin, scope and project checks and the same three transfer slots as a
+whole download; a player holds a slot while its request is open.
+
 The editor preserves an optional UTF-8 BOM, LF or CRLF line endings, and trailing newlines.
 Mixed endings and bare CR require an explicit output choice. It displays a selected
 symbolic-link path separately from its resolved target and saves through the selected

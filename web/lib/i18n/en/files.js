@@ -148,6 +148,10 @@ export const filesCopy = {
   close: "Close preview",
   downloadFile: "Download file",
   openPdf: "Open PDF",
+  mediaUnsupported:
+    "This browser cannot play this file's format. Download the file to play it in another app.",
+  playAudio: (name) => `Audio ${name}`,
+  playVideo: (name) => `Video ${name}`,
   preview: "File preview",
   copyAll: "Copy all",
   copied: "Copied to clipboard.",
