@@ -14,7 +14,7 @@ import "../../previews/previews.css";
 // device whose agent or session asks for a takeover opens with **Take over** in
 // focus; taking over is the owner's click in the view. The view's back arrow returns
 // to the chat or session the strip is on.
-function DeviceStripRows({ devices, navigate }) {
+export function DeviceStripRows({ devices, navigate }) {
   const { viewer: text } = copy;
   const crossLink = useCrossLink();
   return (

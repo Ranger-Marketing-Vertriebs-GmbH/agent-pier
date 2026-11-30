@@ -230,6 +230,35 @@ test.describe("phone", () => {
     ).toBe(true);
     await shoot(page, "strip-agent-chat-phone-en");
   });
+
+  test("a session names its devices at the composer and in the More menu", async ({
+    page,
+    context,
+  }) => {
+    const text = copy.en;
+    await session(context, page, "en", {
+      [pixel]: { usedAt: 1795000000000, takeoverRequested: true },
+    });
+    await page.goto(`${baseURL}/sessions/shop/chat`);
+    // The header keeps no dropdown on a phone.
+    await expect(page.locator(".session-devices-strip")).toHaveCount(0);
+    const status = page
+      .locator(".chat-compose-area")
+      .getByRole("button", { name: text.strip });
+    await expect(status).toHaveClass(/asks/);
+    await status.click();
+    const sheet = page.getByRole("dialog", { name: text.strip });
+    await expect(sheet.locator(".list-row")).toHaveCount(1);
+    await expect(sheet.locator(".list-row")).toContainText("Pixel test");
+    await expect(sheet.locator(".list-row")).toContainText(text.asks);
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: text.strip }).click();
+    await expect(sheet.locator(".list-row")).toHaveCount(1);
+    // The row's link leaves for the device's view.
+    await sheet.getByRole("link", { name: text.takeOver("Pixel test") }).click();
+    await expect(page).toHaveURL(/\/devices\//);
+  });
 });
 
 async function session(context, page, language, use) {

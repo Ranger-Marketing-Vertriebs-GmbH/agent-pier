@@ -6,6 +6,7 @@ import ChatDeliveryStatus from "./ChatDeliveryStatus.jsx";
 import RequestPanel from "../requests/RequestPanel.jsx";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
+import { devicesCopy } from "../../lib/i18n/messages/devices.js";
 import { serverText } from "../../lib/server-messages.js";
 import {
   chatViewCopy as copy,
@@ -37,6 +38,10 @@ export default function ChatView({
   openFile,
   cliTool,
   updateCli,
+  // On a phone the status line sits at the composer and carries the background tasks
+  // and the session's devices in use (`deviceStatus`: { asks, open }).
+  statusAtComposer = false,
+  deviceStatus = null,
 }) {
   const {
     data,
@@ -161,6 +166,31 @@ export default function ChatView({
   useEffect(() => {
     if (tasksOpen && nothingToShow) closeTasks();
   }, [tasksOpen, nothingToShow, closeTasks]);
+  const tasksButton = (
+    <BackgroundTasksLine line={line} onOpen={openTasks} buttonRef={taskTrigger} />
+  );
+  const status = (
+    <ChatObservability
+      session={session}
+      liveStatus={liveStatus}
+      observability={data?.observability}
+      // At the composer the tasks line opens the same sheet and counts the agents.
+      subagents={statusAtComposer && line ? [] : subagents}
+      showSubagents={openTasks}
+    >
+      {statusAtComposer && tasksButton}
+      {statusAtComposer && deviceStatus && (
+        <button
+          type="button"
+          className={`chat-device-status${deviceStatus.asks ? " asks" : ""}`}
+          aria-haspopup="dialog"
+          onClick={deviceStatus.open}
+        >
+          {devicesCopy.viewer.strip.label}
+        </button>
+      )}
+    </ChatObservability>
+  );
   return (
     <div className="chat-layout">
       {tasksOpen && active && line && (
@@ -190,13 +220,7 @@ export default function ChatView({
             </button>
           </div>
         </div>
-        <ChatObservability
-          session={session}
-          liveStatus={liveStatus}
-          observability={data?.observability}
-          subagents={subagents}
-          showSubagents={openTasks}
-        />
+        {!statusAtComposer && status}
         <div
           className="chat-messages"
           ref={output}
@@ -326,7 +350,7 @@ export default function ChatView({
           data-native-request-pending={requestPending || undefined}
         >
           <ChatScrollToBottom {...{ active, output, stick, scroll }} />
-          <BackgroundTasksLine line={line} onOpen={openTasks} buttonRef={taskTrigger} />
+          {statusAtComposer ? status : tasksButton}
           {session.status === "running" &&
             !restored &&
             data?.nativeInput?.providerSessionId === data?.providerSessionId &&
