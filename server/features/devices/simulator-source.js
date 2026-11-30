@@ -6,6 +6,7 @@ import {
 import { BridgeAdb } from "./bridge-adb.js";
 import { deviceError } from "./device-source.js";
 import { SimulatorDrafts, macName } from "./simulator-drafts.js";
+import { SIMULATOR_LIMITS } from "./simulator-limits.js";
 
 export { macName };
 
@@ -73,8 +74,8 @@ export { macName };
  */
 
 // Per bridge: simulators AgentPier created there, and simulators it knows that run
-// at once (constants in stage 2; the bridge keeps the same limits itself).
-export const SIMULATOR_LIMITS = Object.freeze({ created: 5, running: 3 });
+// at once (simulator-limits.js).
+export { SIMULATOR_LIMITS };
 
 // How long AgentPier waits for each request: the bridge answers within its budget
 // (protocol/ios-budgets.js, which covers the simctl calls a request is made of),

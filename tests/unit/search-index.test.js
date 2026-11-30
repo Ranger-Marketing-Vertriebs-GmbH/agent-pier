@@ -1072,6 +1072,45 @@ test("the Computers group of the devices page is found as Computers and as Bridg
   }
 });
 
+test("Add simulator, New simulator and Allow simulator apps are actions on the devices page", () => {
+  for (const [queries, id, pending] of [
+    [
+      ["Add simulator", "Simulator hinzufügen", "add iphone simulator"],
+      "action:add-simulator",
+      "device-simulator-add",
+    ],
+    [
+      ["New simulator", "Neuer Simulator", "new ios simulator", "Simulator anlegen"],
+      "action:new-simulator",
+      "device-simulator-create",
+    ],
+    [
+      ["Allow simulator apps", "Simulator-Apps erlauben", "ios apps on"],
+      "action:simulator-apps",
+      "device-simulator-apps",
+    ],
+  ])
+    for (const query of queries) {
+      const action = results(query).find((item) => item.group === "actions");
+      assert.equal(action?.id, id, query);
+      assert.equal(pathOf(action), "/devices", query);
+      assert.equal(action.target.pending, pending, query);
+    }
+  for (const [id, de, en] of [
+    ["action:add-simulator", "Simulator hinzufügen", "Add simulator"],
+    ["action:new-simulator", "Neuer Simulator", "New simulator"],
+    ["action:simulator-apps", "Simulator-Apps erlauben", "Allow simulator apps"],
+  ])
+    assert.deepEqual(index.find((entry) => entry.id === id).label, { de, en });
+});
+
+test("iOS Simulator, Xcode and WebDriverAgent find the Computers group", () => {
+  for (const query of ["iOS Simulator", "iOS-Simulator", "Xcode", "WebDriverAgent"]) {
+    const hit = results(query).find((item) => item.group === "pages");
+    assert.equal(hit?.id, "page:devices-bridges", query);
+  }
+});
+
 test("Pair a computer and Add phone are actions that open their dialogs on the devices page", () => {
   for (const [queries, id, pending] of [
     [

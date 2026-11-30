@@ -1,5 +1,6 @@
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
 import { orderedDraft } from "./agent-device-access.js";
+import { useOnly } from "./device-view.js";
 import { prunedDraft, sameAccess } from "./session-device-access.js";
 
 // The agents' grants on the Devices page (menu › Devices): which agents may use,
@@ -101,8 +102,9 @@ export const withDeviceManage = (draft, deviceId, id, manage) =>
  */
 export const deviceManageRows = (draft, agents, device) =>
   agents
-    // A phone is for use only: nobody resets or deletes it.
-    .filter((agent) => device?.kind !== "phone" && !creatorOf(device, agent.id))
+    // A phone, and a simulator AgentPier found, is for use only: nobody resets or
+    // deletes it.
+    .filter((agent) => !useOnly(device) && !creatorOf(device, agent.id))
     .map((agent) => ({
       id: agent.id,
       name: agent.name,

@@ -1,3 +1,4 @@
+import { SIMULATOR_LIMITS } from "../../../server/features/devices/simulator-limits.js";
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
 
 // What the Devices area (menu › Devices) shows of the values the server reports:
@@ -36,10 +37,15 @@ export const validDevices = (view) =>
  * owner can do; an unknown code shows itself. `detail` is what came with the code:
  * `{ missing }` names the libraries of DEVICES_SDK_UNUSABLE, `{ reason }` says why
  * devices are unavailable (DEVICE_UNAVAILABLE) or why adb could not be used
- * (DEVICE_ADB_FAILED), and that reason's text is the answer.
+ * (DEVICE_ADB_FAILED), and that reason's text is the answer. `{ place }` names the
+ * Mac whose own simulator limit refused (DEVICE_LIMIT_TOTAL, DEVICE_LIMIT_RUNNING).
  */
 export function codeText(code, detail) {
   const known = (value) => typeof value === "string" && Object.hasOwn(copy.codes, value);
+  if (typeof detail?.place === "string" && Object.hasOwn(copy.simulatorLimits, code))
+    return copy.simulatorLimits[code](
+      SIMULATOR_LIMITS[code === "DEVICE_LIMIT_TOTAL" ? "created" : "running"],
+    );
   if (code === "DEVICES_SDK_UNUSABLE") {
     const missing = (Array.isArray(detail?.missing) ? detail.missing : []).filter(
       (name) => typeof name === "string" && name,
@@ -357,6 +363,76 @@ function phoneRowView(device, { bridges, time }) {
 }
 
 /**
+ * Whether `device` (of the device list or an agent's or a session's access) is for
+ * use only: a phone, or a simulator AgentPier did not create (`owned: false`);
+ * nobody resets or deletes it, and its grants never manage it.
+ */
+export const useOnly = (device) =>
+  device?.kind === "phone" || (device?.kind === "simulator" && device.owned !== true);
+
+// An iOS Simulator of a paired Mac: where it is and whether it is there, its state
+// on the Mac, start and stop; erase and delete only for one AgentPier created, and
+// Remove (forget) for one it found.
+function simulatorRowView(device, { bridges, time }) {
+  const { list: text } = copy;
+  const id = device.place?.id;
+  const bridge = (Array.isArray(bridges) ? bridges : []).find((entry) => entry.id === id);
+  const mac = bridge?.name ?? device.place?.name ?? "";
+  const reason = device.presence?.online === false ? device.presence.reason : null;
+  const state = deviceStates.includes(device.state) ? device.state : "failed";
+  const operation = Object.hasOwn(operations, device.operation ?? "")
+    ? device.operation
+    : null;
+  const owned = device.owned === true;
+  const assigned = assignmentText(device.assignments);
+  const used = userNames(device.recentUsers);
+  const details = [
+    mac ? text.simulatorOn(mac) : text.simulatorOnUnknown,
+    // One AgentPier created names who asked for it.
+    owned ? creatorText(device.creator) : text.simulatorFound,
+    ...(assigned ? [assigned] : []),
+    ...(device.hold && Number.isFinite(device.hold.until) && time
+      ? [text.heldUntil(time(device.hold.until))]
+      : device.held || device.hold
+        ? [text.held]
+        : []),
+    ...(device.viewers > 0 ? [text.viewers(device.viewers)] : []),
+    ...(used ? [text.recentUsers(used)] : []),
+  ];
+  const busy = operation ? text.states[operations[operation]] : "";
+  const away = reason ? codeText(reason) : "";
+  const action = (kind, blocked = "") => ({
+    kind,
+    label: text[kind],
+    name: text[`${kind}Named`](device.name),
+    disabled: !!(busy || blocked),
+    hint: busy || blocked,
+  });
+  const actions = [];
+  if (slots.includes(state))
+    actions.push(action("stop", state === "stopping" ? text.states.stopping : away));
+  else actions.push(action("start", away));
+  if (owned) actions.push(action("reset", away), action("delete"));
+  else actions.push({ ...action("remove"), disabled: !!busy });
+  return {
+    tone: operation ? "working" : reason ? "idle" : tones[state],
+    stateText: operation
+      ? text.states[operations[operation]]
+      : reason
+        ? text.simulatorAway
+        : text.states[state],
+    sub: details.join(" · "),
+    details,
+    note: away,
+    alert:
+      state === "failed" && !operation && !reason
+        ? codeText(device.failure?.code, device.failure)
+        : "",
+    actions,
+  };
+}
+
+/**
  * The view of one `device`: `{ tone, stateText, sub, details, note, alert, actions }`.
  * `details` are the lines under the name (creator, who it is assigned to, and for a
  * device that is not running its size on disk; `bytes(n)` formats the size; that the
@@ -369,13 +445,16 @@ function phoneRowView(device, { bridges, time }) {
  * it) offers the stop again instead of a start, which could not work.
  * `availability` is the view's, `installation` the installation status (or null).
  * A phone (`kind: "phone"`) shows where it is and whether it is there (`bridges`:
- * the paired computers) and offers only `remove`.
+ * the paired computers) and offers only `remove`. A simulator (`kind: "simulator"`)
+ * names its Mac and whether AgentPier created it; one it created is erased and
+ * deleted, one it found is removed (forgotten) instead.
  */
 export function deviceRowView(
   device,
   { availability, installation = null, bytes, time = null, bridges = [] },
 ) {
   if (device.kind === "phone") return phoneRowView(device, { bridges, time });
+  if (device.kind === "simulator") return simulatorRowView(device, { bridges, time });
   const { list: text } = copy;
   const state = deviceStates.includes(device.state) ? device.state : "failed";
   const operation = Object.hasOwn(operations, device.operation ?? "")
@@ -453,7 +532,7 @@ export function createBlocked(view) {
   const { maxDevices } = view.settings;
   const total = Number.isInteger(view.counts?.total)
     ? view.counts.total
-    : view.devices.filter((device) => device.kind !== "phone").length;
+    : view.devices.filter((device) => (device.kind ?? "emulator") === "emulator").length;
   return total >= maxDevices ? copy.list.createBlocked(maxDevices) : "";
 }
 

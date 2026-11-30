@@ -3,7 +3,7 @@ export const devicesCopy = {
   // The menu entry and the page that holds everything about Android devices.
   area: "Devices",
   intro:
-    "Android phones for agents and sessions to test apps and websites on: emulated ones that run on this computer in Google's Android Emulator (a running one uses about 3 to 6 GB of memory), and real phones plugged into a computer you pair under Computers.",
+    "Android phones for agents and sessions to test apps and websites on: emulated ones that run on this computer in Google's Android Emulator (a running one uses about 3 to 6 GB of memory), real phones plugged into a computer you pair under Computers, and the iOS Simulators of a paired Mac with Xcode.",
   loading: "Loading Android devices …",
   installation: {
     group: "Installation",
@@ -145,11 +145,33 @@ export const devicesCopy = {
       "Agents and sessions may use this phone; it is never reset or deleted here.",
     remove: "Remove …",
     removeNamed: (name) => `Remove ${name} …`,
+    // An iOS Simulator of a paired Mac (a device bridge with Xcode).
+    simulatorOn: (computer) => `iOS Simulator on ${computer}`,
+    simulatorOnUnknown: "iOS Simulator on a Mac that is no longer paired",
+    simulatorFound: "Found on the Mac, for use only",
+    simulatorAway: "Not available",
+    simulatorUseOnly:
+      "AgentPier did not create this simulator: agents and sessions may use it, and it is never reset or deleted here.",
   },
   removePhoneDialog: {
     title: (name) => `Remove phone “${name}”?`,
     body: "The phone is no longer a device here: agents and sessions lose it, and its grants are deleted. Nothing on the phone itself changes. It stays under its computer, where you can add it again.",
     confirm: "Remove now",
+  },
+  removeSimulatorDialog: {
+    title: (name) => `Remove simulator “${name}”?`,
+    body: "The simulator is no longer a device here: agents and sessions lose it, and its grants are deleted. It stays on the Mac as it is, with its apps and files, and you can add it again under its computer.",
+    confirm: "Remove now",
+  },
+  resetSimulatorDialog: {
+    title: (name) => `Reset simulator “${name}”?`,
+    body: "The simulator is erased on its Mac and goes back to its factory state: every app, login and file on it is deleted. Its name stays, and so does who may use it. A booted simulator is shut down first.",
+    confirm: "Reset now",
+  },
+  deleteSimulatorDialog: {
+    title: (name) => `Delete simulator “${name}”?`,
+    body: "The simulator is deleted on its Mac with everything on it: its apps, logins and files. A booted simulator is shut down first. This cannot be undone.",
+    confirm: "Delete now",
   },
   createDialog: {
     title: "New device",
@@ -205,7 +227,7 @@ export const devicesCopy = {
   // The computers that offer their phones (device bridges, Devices › Computers).
   bridges: {
     group: "Computers",
-    hint: "A computer with Android phones plugged in (USB, or wireless debugging) runs AgentPier's device bridge and offers its phones here. You choose which phones become devices for agents and sessions. macOS and Linux; the bridge downloads adb itself once you accept Google's terms.",
+    hint: "A computer with Android phones plugged in (USB, or wireless debugging) runs AgentPier's device bridge and offers its phones here, and a Mac with Xcode its iOS Simulators. You choose which phones and simulators become devices for agents and sessions. macOS and Linux; the bridge downloads adb itself once you accept Google's terms.",
     pair: "+ Pair a computer",
     nothingToAdd:
       "No phone can be added right now. Plug one in with USB debugging on and confirm its prompt, or pair a computer first.",
@@ -257,7 +279,65 @@ export const devicesCopy = {
       body: "The computer can no longer connect: its bridge stops and turns its autostart off. Pair it again to use it.",
       phones: (names) =>
         `These phones are forgotten as devices, and agents and sessions lose them: ${names}.`,
+      simulators: (names) =>
+        `These simulators are forgotten as devices, and agents and sessions lose them: ${names}.`,
+      created: (names) =>
+        `The simulators AgentPier created on this Mac stay on it with everything on them: ${names}. Delete them in Xcode if you no longer need them; paired again, they are AgentPier's once you add them.`,
       confirm: "Unpair",
+    },
+    // A Mac's iOS Simulators (its hello's `ios-simulator` capability).
+    ios: {
+      ready: (xcode, runtimes) => `iOS Simulators: ready (Xcode ${xcode}, ${runtimes})`,
+      unavailable: "iOS Simulators: not available",
+      problems: {
+        XCODE_MISSING:
+          "Install Xcode from the App Store. The Command Line Tools are not enough.",
+        XCODE_LICENSE: "Open Xcode once and accept its licence.",
+        XCODE_FIRST_LAUNCH: "Open Xcode once so it can finish installing its components.",
+        NO_RUNTIME: "Install an iOS Simulator runtime in Xcode › Settings › Components.",
+        SIMCTL_FAILED: "The Simulator tools did not answer. Restart the bridge.",
+        IOS_SETUP_FAILED: "The Simulator tools did not answer. Restart the bridge.",
+      },
+      wda: {
+        absent:
+          "WebDriverAgent, which reads and operates the simulators' screens, is downloaded from GitHub at the first use.",
+        downloading: "Downloading WebDriverAgent from GitHub …",
+        ready: (version) => `WebDriverAgent ${version} ready`,
+        WDA_DOWNLOAD_FAILED:
+          "WebDriverAgent could not be downloaded from GitHub, so the simulators' screens show as screenshots and take no taps or typing. Check the Mac's internet connection, then try again.",
+        WDA_FAILED:
+          "WebDriverAgent did not start on a simulator. It is tried again at the next use; if it keeps failing, look at the bridge's log on that Mac.",
+        retry: "Try again",
+        retryNamed: (name) => `Download WebDriverAgent on ${name} again`,
+      },
+      appsOn:
+        "Simulator apps allowed: agents and sessions may install apps and copy files onto these simulators.",
+      appsOff:
+        "Simulator apps are off: agents and sessions cannot install apps or copy files onto these simulators. To allow it, run on that Mac:",
+      appsCommand: "Command that allows simulator apps",
+      appsWarning: "An app on a simulator then runs as your user on that Mac.",
+      limits: (created, maxCreated, running, maxRunning) =>
+        `${created} of ${maxCreated} simulators created by AgentPier, ${running} of ${maxRunning} running on this Mac`,
+      create: "New simulator …",
+      createNamed: (name) => `New simulator on ${name} …`,
+    },
+    simulators: {
+      label: (name) => `iOS Simulators on ${name}`,
+      empty: "No simulator found. Create one with “New simulator”, or in Xcode.",
+      nothingToAdd:
+        "No simulator can be added right now. Pair a Mac with Xcode, or create a simulator with “New simulator”.",
+      add: "Add simulator …",
+      addNamed: (name) => `Add ${name} …`,
+      added: (name) => `Added as ${name}`,
+      created: "Created by AgentPier",
+      states: {
+        booted: "Booted",
+        shutdown: "Shut down",
+        booting: "Booting",
+        "shutting-down": "Shutting down",
+      },
+      unavailable:
+        "Its iOS runtime is no longer installed on the Mac, so it cannot be added. Install it again in Xcode › Settings › Components.",
     },
     kit: {
       downloading:
@@ -328,6 +408,36 @@ export const devicesCopy = {
     useOnly:
       "A phone is never reset or deleted from AgentPier: agents and sessions may only use it.",
     submit: "Offer to agents and sessions",
+  },
+  addSimulatorDialog: {
+    title: (name) => `Add simulator “${name}”?`,
+    warning:
+      "Agents and sessions you give this simulator to reach all its apps and files. AgentPier never erases or deletes a simulator it did not create.",
+    created:
+      "AgentPier created this simulator on that Mac earlier, so it is AgentPier's again: it can be reset and deleted here.",
+    name: "Name",
+    hint: "1 to 40 characters. Then give the simulator to agents and sessions under its Access, or in a session's Android devices.",
+    submit: "Offer to agents and sessions",
+  },
+  createSimulatorDialog: {
+    title: "New simulator",
+    computer: "Mac",
+    name: "Name",
+    placeholder: "Test iPhone",
+    nameHint:
+      "1 to 40 characters. The simulator is created in the Mac's own simulator list, so it also shows in Simulator.app and Xcode there.",
+    deviceType: "Device type",
+    runtime: "iOS version",
+    nothing:
+      "No paired Mac can create a simulator right now. Pair a Mac with Xcode, or delete a simulator AgentPier created on a Mac that has reached its limit.",
+    submit: "Create simulator",
+  },
+  // A limit of one Mac's simulators (DEVICE_LIMIT_* with `place`).
+  simulatorLimits: {
+    DEVICE_LIMIT_TOTAL: (max) =>
+      `This Mac already has ${max} simulators AgentPier created, the most it takes. Delete one of them first.`,
+    DEVICE_LIMIT_RUNNING: (max) =>
+      `${max} simulators already run on this Mac, the most at once. Shut one of them down first.`,
   },
   codes: {
     DEVICE_NOT_FOUND: "This device no longer exists.",
@@ -583,6 +693,7 @@ export const devicesCopy = {
     saved: "Saved.",
     own: "created by this session",
     phone: "a real phone: use only",
+    simulator: "a simulator AgentPier found: use only",
     permissions: "Permissions",
     manage: (name) => `Reset and delete “${name}”`,
     create: "Create devices",
@@ -748,5 +859,8 @@ export const devicesCopy = {
     addPhone: "Add phone",
     newDevice: "New device",
     sessionDevices: "Android devices",
+    addSimulator: "Add simulator",
+    newSimulator: "New simulator",
+    simulatorApps: "Allow simulator apps",
   },
 };

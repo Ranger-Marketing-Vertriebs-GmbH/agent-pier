@@ -70,3 +70,23 @@
   color: var(--accent-text);
   text-decoration: underline;
 }
+/* A Mac's iOS Simulators: its lines below the phones, in the row's own gutter. */
+.bridge-ios {
+  display: flex;
+  flex-direction: column;
+}
+.bridge-ios-line {
+  margin: 0;
+  padding: var(--space-2) 14px 0;
+  font-weight: var(--font-weight-medium);
+}
+.bridge-ios > .device-row-hint {
+  padding: 0 14px var(--space-2);
+}
+.bridge-ios-apps {
+  display: grid;
+  gap: var(--space-2);
+}
+.bridge-ios-apps .code-block {
+  margin: 0;
+}

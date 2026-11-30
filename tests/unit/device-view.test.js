@@ -13,6 +13,7 @@ import {
   installationView,
   readLimits,
   refusalText,
+  useOnly,
   validDevices,
   validInstallation,
 } from "../../web/features/devices/device-view.js";
@@ -833,4 +834,61 @@ test("a phone of a paired computer names it, says whether it is there, and is on
   );
   assert.equal(orphan.details[0], en.devicesCopy.list.phoneOnUnknown);
   assert.equal(orphan.note, en.devicesCopy.codes.DEVICE_BRIDGE_UNPAIRED);
+});
+
+test("a simulator names its Mac and whether AgentPier created it; only an owned one is reset and deleted", () => {
+  const simulator = (patch = {}) =>
+    row(
+      {
+        id: "d-00000000000s1",
+        name: "Test iPhone",
+        source: "simulator",
+        kind: "simulator",
+        platform: "ios",
+        owned: false,
+        image: null,
+        diskBytes: null,
+        place: { kind: "bridge", id: "b-000000000001", name: "Studio Mac" },
+        presence: { online: true, reason: null },
+        state: "stopped",
+        ...patch,
+      },
+      // No emulator installation here: a simulator does not need one.
+      {
+        availability: { available: false, reason: "DEVICES_NOT_INSTALLED" },
+        bridges: [{ id: "b-000000000001", name: "Desk Mac" }],
+      },
+    );
+  const found = simulator();
+  assert.equal(found.details[0], "iOS Simulator on Desk Mac");
+  assert.equal(found.details[1], en.devicesCopy.list.simulatorFound);
+  assert.deepEqual(kinds(found), ["start", "remove"]);
+  assert.equal(found.actions[0].disabled, false);
+  assert.equal(found.stateText, "Stopped");
+  const owned = simulator({ owned: true, state: "running" });
+  assert.equal(owned.details[1], "Created by you");
+  assert.deepEqual(kinds(owned), ["stop", "reset", "delete"]);
+  assert.equal(owned.tone, "ok");
+  // Away: the reason is said, and nothing but forgetting or deleting is offered.
+  const away = simulator({
+    owned: true,
+    presence: { online: false, reason: "DEVICE_SIMULATOR_MISSING" },
+  });
+  assert.equal(away.stateText, en.devicesCopy.list.simulatorAway);
+  assert.equal(away.note, en.devicesCopy.codes.DEVICE_SIMULATOR_MISSING);
+  assert.equal(away.actions.find((action) => action.kind === "start").disabled, true);
+  assert.equal(away.actions.find((action) => action.kind === "delete").disabled, false);
+  assert.equal(useOnly({ kind: "simulator", owned: false }), true);
+  assert.equal(useOnly({ kind: "simulator", owned: true }), false);
+  assert.equal(useOnly({ kind: "phone" }), true);
+  assert.equal(useOnly({ kind: "emulator" }), false);
+});
+
+test("a Mac's own simulator limit is said as that Mac's", () => {
+  assert.match(codeText("DEVICE_LIMIT_TOTAL", { place: "b-1" }), /5 simulators/);
+  assert.match(codeText("DEVICE_LIMIT_RUNNING", { place: "b-1" }), /^3 simulators/);
+  assert.equal(codeText("DEVICE_LIMIT_TOTAL"), en.devicesCopy.codes.DEVICE_LIMIT_TOTAL);
+  withLanguage("de", () =>
+    assert.match(codeText("DEVICE_LIMIT_RUNNING", { place: "b-1" }), /3 Simulatoren/),
+  );
 });

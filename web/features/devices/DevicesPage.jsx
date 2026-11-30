@@ -59,7 +59,10 @@ export default function DevicesPage({ frame }) {
   const installed = !!status?.installed;
   const listed = !!view;
   const emulators = listed && view.availability.available;
-  const phones = listed && view.devices.some((device) => device.kind === "phone");
+  // A phone or a simulator of a paired computer.
+  const phones =
+    listed &&
+    view.devices.some((device) => device.kind === "phone" || device.kind === "simulator");
   // The device list shows once the components are there, or while it lists a phone.
   const emulatorList = listed && (installed || !status);
   const shownList = emulatorList || (listed && view.devices.length > 0);
@@ -142,7 +145,13 @@ export default function DevicesPage({ frame }) {
             bridges={bridges.bridges}
           />
         )}
-        {listed && <BridgesSection bridges={bridges} devices={view.devices} />}
+        {listed && (
+          <BridgesSection
+            bridges={bridges}
+            devices={view.devices}
+            createSimulator={devices.createSimulator}
+          />
+        )}
         {emulatorList && (
           <section aria-labelledby="devices-limits">
             <GroupLabel id="devices-limits">{copy.limits.group}</GroupLabel>
