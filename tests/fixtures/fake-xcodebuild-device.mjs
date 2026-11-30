@@ -13,7 +13,7 @@
 //       With -allowProvisioningDeviceRegistration the destination is registered in
 //       the team first (wda-registered.json { <team>: [udid] }).
 //   xcodebuild test-without-building -xctestrun <file> -destination id=<udid>
-//     -resultBundlePath <dir>
+//     -resultBundlePath <dir> -derivedDataPath <dir>
 //       runs tests/fixtures/fake-wda.mjs for that phone with the TEST_RUNNER_*
 //       variables, as the real test session does, and lives as long as it: SIGTERM
 //       ends both; the phone unplugged (iphones.json) ends both with exit 65. The
@@ -123,6 +123,8 @@ async function testWithoutBuilding(args, { read, write, out, fail, state }) {
   const udid = /^id=(.+)$/.exec(named.destination ?? "")?.[1];
   if (!named.resultBundlePath)
     return fail(64, "fake xcodebuild: -resultBundlePath is required (never DerivedData)");
+  if (!named.derivedDataPath)
+    return fail(64, "fake xcodebuild: -derivedDataPath is required (never DerivedData)");
   let run;
   try {
     run = JSON.parse(fs.readFileSync(named.xctestrun, "utf8"));

@@ -183,6 +183,11 @@ test(
     // A run folder of the bridge's own, never Xcode's DerivedData.
     const bundle = session.argv[session.argv.indexOf("-resultBundlePath") + 1];
     assert.ok(bundle.startsWith(path.join(mac.home.cache, "iphone-run")));
+    // Without its own derived data, every test session leaves a
+    // WebDriverAgent-<hash>/Logs folder in the owner's Xcode DerivedData.
+    const derived = session.argv[session.argv.indexOf("-derivedDataPath") + 1];
+    assert.ok(session.argv.includes("-derivedDataPath"));
+    assert.equal(path.dirname(derived), path.dirname(bundle));
     assert.ok(
       [
         "TEST_RUNNER_USE_IP",
