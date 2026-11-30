@@ -9,19 +9,23 @@ import Modal from "../../../components/Modal.jsx";
 import { usePageAction } from "../../../app/page-action.js";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
 import {
+  appleTeamAction,
   bridgePairAction,
+  iphoneAddAction,
   phoneAddAction,
   simulatorAddAction,
   simulatorAppsAction,
   simulatorCreateAction,
 } from "../device-actions.js";
 import { codeText } from "../device-view.js";
+import AddIphoneDialog from "./AddIphoneDialog.jsx";
 import AddPhoneDialog from "./AddPhoneDialog.jsx";
 import AddSimulatorDialog from "./AddSimulatorDialog.jsx";
 import { BridgeRow } from "./BridgeRows.jsx";
 import CreateSimulatorDialog from "./CreateSimulatorDialog.jsx";
 import PairBridgeDialog from "./PairBridgeDialog.jsx";
 import { foundPhoneView } from "./bridge-view.js";
+import { firstAddableIphone, isIphone } from "./iphone-view.js";
 import {
   creatableMacs,
   firstAddableSimulator,
@@ -65,22 +69,24 @@ function RenameDialog({ bridge, rename, close }) {
  * The Computers group of the Devices page: every paired computer (device bridge)
  * with its connection, adb, update state and actions, and the phones it found with
  * **Add phone …**; a Mac with Xcode also its iOS Simulators with **Add simulator …**
- * and **New simulator …**. **Pair a computer** opens the pairing dialog. ⌘K "Pair a
- * computer", "Add phone", "Add simulator" and "New simulator" open their dialogs
- * here (usePageAction), "Simulator apps" brings the first Mac's switch into view. `bridges`
+ * and **New simulator …**, and its iPhones with the **Apple team** select and **Add
+ * iPhone …**. **Pair a computer** opens the pairing dialog. ⌘K "Pair a computer",
+ * "Add phone", "Add simulator", "New simulator" and "Add iPhone" open their dialogs
+ * here (usePageAction), "Simulator apps" and "Apple team" bring the first Mac's
+ * switch or select into view. `bridges`
  * is useBridges, `devices` the device list (to name a found phone's device, and to
  * count a Mac's simulators), `createSimulator` useDevices' create of a simulator.
  */
 export default function BridgesSection({ bridges, devices, createSimulator }) {
   const { bridges: text } = copy;
   const [pairing, setPairing] = useState(false);
-  // { kind: "rename" | "unpair" | "retry" | "add" | "add-simulator" | "create",
-  //   bridge, phone?, simulator? }
+  // { kind: "rename" | "unpair" | "retry" | "add" | "add-simulator" | "add-iphone" |
+  //   "create", bridge, phone?, simulator?, iphone? }
   const [asking, setAsking] = useState(null);
   // A refused action of a row, said in that row: `{ id, message }`.
   const [error, setError] = useState(null);
   // ⌘K found nothing to add or no Mac to create on: said here, with the group in
-  // view (`phone`, `simulator`, `create`), or "" for nothing to say.
+  // view (`phone`, `simulator`, `iphone`, `create`), or "" for nothing to say.
   const [nothing, setNothing] = useState("");
   const section = useRef(null);
   const list = bridges.bridges;
@@ -115,15 +121,27 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
     () => (macs.length ? setAsking({ kind: "create", bridge: null }) : show("create")),
     ready,
   );
-  // ⌘K Simulator apps: the first Mac's switch, in view and focused.
+  // ⌘K Simulator apps and Apple team: the first Mac's switch or select, in view and
+  // focused.
+  const reveal = (selector) => {
+    show("");
+    const control = section.current?.querySelector(selector);
+    control?.scrollIntoView?.({ block: "center" });
+    control?.focus({ preventScroll: true });
+  };
   usePageAction(
     simulatorAppsAction,
-    () => {
-      show("");
-      const toggle = section.current?.querySelector(".bridge-ios-apps [role='switch']");
-      toggle?.scrollIntoView?.({ block: "center" });
-      toggle?.focus({ preventScroll: true });
-    },
+    () => reveal(".bridge-ios-apps [role='switch']"),
+    ready,
+  );
+  usePageAction(appleTeamAction, () => reveal(".bridge-iphone-team select"), ready);
+  const addableIphone = firstAddableIphone(list, devices);
+  usePageAction(
+    iphoneAddAction,
+    () =>
+      addableIphone
+        ? setAsking({ kind: "add-iphone", ...addableIphone })
+        : show("iphone"),
     ready,
   );
   const act = (kind, bridge) => {
@@ -136,7 +154,7 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
   };
   const close = () => setAsking(null);
   const target = asking?.bridge;
-  const phones = target
+  const onTarget = target
     ? devices.filter(
         (device) =>
           device.kind === "phone" &&
@@ -144,6 +162,8 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
           device.place.id === target.id,
       )
     : [];
+  const phones = onTarget.filter((device) => !isIphone(device));
+  const iphones = onTarget.filter(isIphone);
   const simulators = target ? unpairSimulators(target, devices) : null;
   const unpairText = text.unpairDialog;
   const kit = bridges.kit;
@@ -169,6 +189,11 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
       {nothing === "simulator" && !addableSimulator && (
         <p className="field-description" role="status">
           {text.simulators.nothingToAdd}
+        </p>
+      )}
+      {nothing === "iphone" && !addableIphone && (
+        <p className="field-description" role="status">
+          {text.iphones.nothingToAdd}
         </p>
       )}
       {nothing === "create" && !macs.length && (
@@ -213,6 +238,23 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
                     setError({ id: bridge.id, message: failure.message }),
                   );
               }}
+              onAddIphone={(iphone) => setAsking({ kind: "add-iphone", bridge, iphone })}
+              onTeam={(team) => {
+                setError(null);
+                void bridges
+                  .setIosTeam(bridge.id, team)
+                  .catch((failure) =>
+                    setError({ id: bridge.id, message: failure.message }),
+                  );
+              }}
+              onRetryIphone={() => {
+                setError(null);
+                void bridges
+                  .prepareIphones(bridge.id)
+                  .catch((failure) =>
+                    setError({ id: bridge.id, message: failure.message }),
+                  );
+              }}
             />
           ))}
         </ListCard>
@@ -239,6 +281,13 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
         <AddSimulatorDialog
           simulator={asking.simulator}
           add={(name) => bridges.addSimulator(target.id, asking.simulator.udid, name)}
+          close={close}
+        />
+      )}
+      {asking?.kind === "add-iphone" && (
+        <AddIphoneDialog
+          iphone={asking.iphone}
+          add={(name) => bridges.addIphone(target.id, asking.iphone.udid, name)}
           close={close}
         />
       )}
@@ -269,6 +318,9 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
               : "",
             simulators.devices.length
               ? unpairText.simulators(simulators.devices.join(", "))
+              : "",
+            iphones.length
+              ? unpairText.iphones(iphones.map((device) => device.name).join(", "))
               : "",
             simulators.created.length
               ? unpairText.created(simulators.created.join(", "))

@@ -5,6 +5,7 @@ import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
 import { locale } from "../../../lib/i18n/index.js";
 import { bridgeRowView, foundPhoneView } from "./bridge-view.js";
+import IphoneRows from "./IphoneRows.jsx";
 import SimulatorRows from "./SimulatorRows.jsx";
 
 // When a computer was last seen, as a date and time.
@@ -72,11 +73,13 @@ function FoundPhones({ bridge, devices, onAdd, pending }) {
  * One paired computer: its name and connection, system, when it was last seen, why
  * adb cannot run there, its update state, and its actions (**Update now**, **Try
  * again …** for a version that failed, **Rename …**, **Unpair …**); below them the
- * phones it found, and on a Mac with Xcode its iOS Simulators (SimulatorRows.jsx).
- * `act(kind, bridge)` runs or asks for an action; `onAdd(phone)` and
- * `onAddSimulator(simulator)` ask to add what it found, `onCreate()` for a new
- * simulator there, `onRetry()` fetches WebDriverAgent again and `onApps(allowed)`
- * turns simulator apps on or off on that Mac.
+ * phones it found, and on a Mac with Xcode its iOS Simulators (SimulatorRows.jsx)
+ * and its iPhones (IphoneRows.jsx). `act(kind, bridge)` runs or asks for an
+ * action; `onAdd(phone)`, `onAddSimulator(simulator)` and `onAddIphone(iphone)` ask
+ * to add what it found, `onCreate()` for a new simulator there, `onRetry()` fetches
+ * WebDriverAgent again and `onApps(allowed)` turns simulator apps on or off on that
+ * Mac; `onTeam(id | null)` chooses its Apple team and `onRetryIphone()` builds the
+ * iPhones' UI driver again.
  */
 export function BridgeRow({
   bridge,
@@ -88,6 +91,9 @@ export function BridgeRow({
   onCreate,
   onRetry,
   onApps,
+  onAddIphone,
+  onTeam,
+  onRetryIphone,
   error = "",
 }) {
   const shown = bridgeRowView(bridge, { time: moment });
@@ -139,6 +145,14 @@ export function BridgeRow({
         onCreate={onCreate}
         onAdd={onAddSimulator}
         onApps={onApps}
+      />
+      <IphoneRows
+        bridge={bridge}
+        devices={devices}
+        pending={pending}
+        onTeam={onTeam}
+        onRetry={onRetryIphone}
+        onAdd={onAddIphone}
       />
     </div>
   );

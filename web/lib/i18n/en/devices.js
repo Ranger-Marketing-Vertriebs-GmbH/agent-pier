@@ -140,6 +140,9 @@ export const devicesCopy = {
     // A real phone of a paired computer (a device bridge).
     phoneOn: (computer) => `Phone on ${computer}`,
     phoneOnUnknown: "Phone on a computer that is no longer paired",
+    // A real iPhone of a paired Mac (the device source `iphone`).
+    iphoneOn: (computer) => `iPhone on ${computer}`,
+    iphoneOnUnknown: "iPhone on a Mac that is no longer paired",
     phoneStates: { online: "Connected", offline: "Not connected" },
     phoneUseOnly:
       "Agents and sessions may use this phone; it is never reset or deleted here.",
@@ -156,6 +159,11 @@ export const devicesCopy = {
   removePhoneDialog: {
     title: (name) => `Remove phone “${name}”?`,
     body: "The phone is no longer a device here: agents and sessions lose it, and its grants are deleted. Nothing on the phone itself changes. It stays under its computer, where you can add it again.",
+    confirm: "Remove now",
+  },
+  removeIphoneDialog: {
+    title: (name) => `Remove iPhone “${name}”?`,
+    body: "The iPhone is no longer a device here: agents and sessions lose it, and its grants are deleted. If it is connected, its Mac removes AgentPier's own UI driver (WebDriverAgent) from it; nothing else on the iPhone changes, your apps, files and settings stay. It stays under its Mac, where you can add it again.",
     confirm: "Remove now",
   },
   removeSimulatorDialog: {
@@ -227,7 +235,7 @@ export const devicesCopy = {
   // The computers that offer their phones (device bridges, Devices › Computers).
   bridges: {
     group: "Computers",
-    hint: "A computer with Android phones plugged in (USB, or wireless debugging) runs AgentPier's device bridge and offers its phones here, and a Mac with Xcode its iOS Simulators. You choose which phones and simulators become devices for agents and sessions. macOS and Linux; the bridge downloads adb itself once you accept Google's terms.",
+    hint: "A computer with Android phones plugged in (USB, or wireless debugging) runs AgentPier's device bridge and offers its phones here, and a Mac with Xcode its iOS Simulators and the iPhones connected to it. You choose which phones, simulators and iPhones become devices for agents and sessions. macOS and Linux; the bridge downloads adb itself once you accept Google's terms.",
     pair: "+ Pair a computer",
     nothingToAdd:
       "No phone can be added right now. Plug one in with USB debugging on and confirm its prompt, or pair a computer first.",
@@ -281,6 +289,8 @@ export const devicesCopy = {
         `These phones are forgotten as devices, and agents and sessions lose them: ${names}.`,
       simulators: (names) =>
         `These simulators are forgotten as devices, and agents and sessions lose them: ${names}.`,
+      iphones: (names) =>
+        `These iPhones are forgotten as devices, and agents and sessions lose them: ${names}. AgentPier's UI driver is removed from the connected iPhones; nothing else on them changes.`,
       created: (names) =>
         `The simulators AgentPier created on this Mac stay on it with everything on them: ${names}. Delete them in Xcode if you no longer need them; paired again, they are AgentPier's once you add them.`,
       confirm: "Unpair",
@@ -299,11 +309,69 @@ export const devicesCopy = {
       WDA_SIGNING_FAILED:
         "Xcode could not sign WebDriverAgent with your team. Check the Apple Development certificate in Xcode › Settings › Accounts › Manage Certificates and that your team can register the iPhone, then try again.",
       WDA_KEYCHAIN_LOCKED:
-        "codesign could not use your signing key. The bridge must run in your logged-in desktop session, and codesign must be allowed to use the key: run security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db once in Terminal on that Mac (it asks for your login password), then try again.",
+        "Signing needs the Mac's login keychain. Start the bridge from your logged-in desktop (its autostart), not over SSH, and let codesign use your signing key: run this command once in Terminal on that Mac (it asks for your login password), then try again.",
+      WDA_FAILED:
+        "WebDriverAgent could not be built for the iPhones. The bridge's log on that Mac names the cause; try again once it is fixed.",
+      keychainCommand: "The command for Terminal on the Mac",
       XCODE_NO_ACCOUNT:
         "Xcode found no account to sign with. Sign in to your paid Apple developer team in Xcode › Settings › Accounts, then try again.",
       retry: "Try again",
       retryNamed: (name) => `Build WebDriverAgent for iPhones on ${name} again`,
+    },
+    // A Mac's real iPhones (its hello's `ios-device` capability and `iphones`).
+    iphones: {
+      ready: (team) => `iPhones: ready (team ${team})`,
+      building: "iPhones: building the UI driver …",
+      driverFailed: "iPhones: the UI driver could not be built",
+      unavailable: "iPhones: not ready",
+      offline: "iPhones: the Mac is offline",
+      problems: {
+        XCODE_MISSING:
+          "Install Xcode from the App Store to use iPhones. The Command Line Tools are not enough.",
+        XCODE_LICENSE: "Open Xcode once and accept its licence.",
+        XCODE_FIRST_LAUNCH: "Open Xcode once so it can finish installing its components.",
+        DEVICECTL_FAILED: "Xcode's device tools did not answer. Restart the bridge.",
+        XCODE_NO_ACCOUNT:
+          "Sign in to Xcode with your Apple developer account (Xcode › Settings › Accounts).",
+        TEAM_NOT_SET: "Choose your Apple developer team.",
+        TEAM_FREE:
+          "Free Apple IDs cannot sign the UI driver. Sign in to Xcode with a paid Apple developer account and choose its team.",
+        TEAM_UNKNOWN: (id) =>
+          `Xcode on this computer no longer lists team ${id}. Sign in to it in Xcode › Settings › Accounts, or choose another team.`,
+      },
+      team: "Apple team",
+      teamHint:
+        "Signs AgentPier's UI driver (WebDriverAgent) for the iPhones on this Mac. Only the paid teams Xcode lists here are offered.",
+      teamNone: "None",
+      teamOption: (name, id) => `${name} (${id})`,
+      teamUnlisted: (id) => `${id} (not listed by Xcode)`,
+      label: (name) => `iPhones on ${name}`,
+      empty: "No iPhone found. Connect one to this Mac with a cable and unlock it.",
+      nothingToAdd:
+        "No iPhone can be added right now. Connect one to a paired Mac with a cable, trust the Mac on it, turn on Developer Mode, and choose your Apple team on the Mac's entry.",
+      add: "Add iPhone …",
+      addNamed: (name) => `Add ${name} …`,
+      added: (name) => `Added as ${name}`,
+      ios: (version) => `iOS ${version}`,
+      transports: { usb: "USB", network: "Network" },
+      states: {
+        ready: "Ready",
+        unpaired: "Not trusted",
+        "developer-mode-off": "Developer Mode off",
+        preparing: "Preparing",
+        "os-too-old": "iOS too old",
+        disconnected: "Not connected",
+      },
+      steps: {
+        unpaired: "Unlock the iPhone and tap Trust on it.",
+        "developer-mode-off":
+          "Turn on Settings › Privacy & Security › Developer Mode on the iPhone, then restart it.",
+        preparing: "Preparing the iPhone for development …",
+        "os-too-old": "Needs iOS 17 or later.",
+        disconnected: "Not connected. Plug it into this Mac with a cable and unlock it.",
+      },
+      needsSigning:
+        "This Mac cannot sign for iPhones yet. Its iPhones line above says what to do.",
     },
     // A Mac's iOS Simulators (its hello's `ios-simulator` capability).
     ios: {
@@ -427,6 +495,16 @@ export const devicesCopy = {
     hint: "1 to 40 characters. Then give the phone to agents and sessions under its Access, or in a session's Android devices.",
     useOnly:
       "A phone is never reset or deleted from AgentPier: agents and sessions may only use it.",
+    submit: "Offer to agents and sessions",
+  },
+  addIphoneDialog: {
+    title: (name) => `Add iPhone “${name}”?`,
+    warning:
+      "Agents and sessions you give this iPhone to can open and operate every app on it, read and write the files of apps you built for development, and install apps signed for it. AgentPier never erases this iPhone or deletes your apps. Keep it unlocked while agents work: a locked iPhone can only be unlocked by you.",
+    name: "Name",
+    hint: "1 to 40 characters. Then give the iPhone to agents under its Access, and to a session in that session's devices.",
+    useOnly:
+      "An iPhone is for use only: agents and sessions may use it, and it is never reset or deleted from AgentPier.",
     submit: "Offer to agents and sessions",
   },
   addSimulatorDialog: {
@@ -862,6 +940,11 @@ export const devicesCopy = {
         "Goes to the field that is focused on the simulator, typed as it is, umlauts and emoji included.",
     },
     iphone: {
+      macOffline: "The Mac of this iPhone is not connected.",
+      unavailable: "The iPhone cannot be used right now.",
+      takeoverOffline: "Takeover ended: the iPhone or its Mac went away.",
+      textHint:
+        "Goes to the field that is focused on the iPhone, typed as it is, umlauts and emoji included.",
       driverStarting:
         "The Mac is building or starting WebDriverAgent, which streams the iPhone's screen and takes your input. Its screen shows as soon as it runs; the first start may take a few minutes.",
       driverLocked:
@@ -940,5 +1023,7 @@ export const devicesCopy = {
     addSimulator: "Add simulator",
     newSimulator: "New simulator",
     simulatorApps: "Simulator apps",
+    addIphone: "Add iPhone",
+    appleTeam: "Apple team",
   },
 };

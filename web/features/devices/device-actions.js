@@ -13,3 +13,8 @@ export const phoneAddAction = "device-phone-add";
 export const simulatorAddAction = "device-simulator-add";
 export const simulatorCreateAction = "device-simulator-create";
 export const simulatorAppsAction = "device-simulator-apps";
+// The real iPhones of a paired Mac (bridges/BridgesSection.jsx): "Add iPhone" opens
+// the dialog of the first iPhone a Mac found that can be added, "Apple team" brings
+// the first Mac's Apple team select into view.
+export const iphoneAddAction = "device-iphone-add";
+export const appleTeamAction = "device-apple-team";

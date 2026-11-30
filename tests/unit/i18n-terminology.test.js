@@ -100,8 +100,9 @@ const properNouns = [
   /Save As/g,
   // Google's names for the Android components (Settings › General › Android devices).
   /Android SDK Platform-Tools|Android Emulator|\bAndroid\b|Play Store/g,
-  // Apple's and Appium's names for a Mac's simulators and their UI driver.
-  /iOS Simulators?|\bXcode\b|WebDriverAgent/g,
+  // Apple's and Appium's names for a Mac's simulators, an iPhone's settings and
+  // their UI driver.
+  /iOS Simulators?|\bXcode\b|WebDriverAgent|Developer Mode/g,
 ];
 test("English labels use sentence case", async () => {
   const titleCase = [];

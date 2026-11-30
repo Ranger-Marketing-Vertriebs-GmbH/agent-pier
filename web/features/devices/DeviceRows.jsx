@@ -20,11 +20,13 @@ const clock = (at) =>
 
 export const devicesListSection = "devices-list";
 // The question before a reset, a delete or a removal, in the words of the device's
-// kind: a phone and a found simulator are removed (forgotten), a simulator is reset
-// and deleted on its Mac.
+// kind: a phone, an iPhone and a found simulator are removed (forgotten; an iPhone
+// loses only AgentPier's UI driver), a simulator is reset and deleted on its Mac.
 const dialogOf = ({ kind, device }) => {
   if (device.kind === "simulator") return `${kind}SimulatorDialog`;
-  return kind === "remove" ? "removePhoneDialog" : `${kind}Dialog`;
+  if (kind === "remove")
+    return device.platform === "ios" ? "removeIphoneDialog" : "removePhoneDialog";
+  return `${kind}Dialog`;
 };
 // Reset and delete lose data: the quieter destructive style beside the others.
 const styles = { start: "secondary", stop: "secondary" };
