@@ -692,6 +692,22 @@ export const devicesCopy = {
     phoneLocked:
       "Solange das Telefon gesperrt ist, können Agenten darauf weder tippen noch wischen noch Text eingeben. Entsperre es hier oder am Telefon.",
     takeoverOffline: "Übernahme beendet: Der Computer hat die Verbindung verloren.",
+    simulator: {
+      stopped:
+        "Der Simulator ist heruntergefahren. Starte ihn, um seinen Bildschirm zu sehen.",
+      starting: "Der Simulator startet. Sein Bildschirm erscheint, sobald er läuft.",
+      stopping: "Der Simulator fährt herunter.",
+      offline: "Der Mac dieses Simulators ist nicht verbunden.",
+      takeoverOffline: "Übernahme beendet: Der Mac hat die Verbindung verloren.",
+      start: "Simulator starten",
+      driverPreparing:
+        "Der Mac richtet noch WebDriverAgent ein, das den Bildschirm des Simulators überträgt und deine Eingaben ausführt. Bis dahin zeigt diese Ansicht Bildschirmfotos, einige pro Sekunde, und Tippen und Texteingabe warten.",
+      driverFailed:
+        "WebDriverAgent konnte den Bildschirm des Simulators nicht übertragen, deshalb zeigt diese Ansicht Bildschirmfotos, einige pro Sekunde. Sie versucht es selbst erneut; der Eintrag des Macs unter Computer zeigt, ob etwas nicht stimmt.",
+      lock: "Sperren",
+      textHint:
+        "Geht an das Feld, das auf dem Simulator den Fokus hat, und wird so getippt, wie es ist, mit Umlauten und Emoji.",
+    },
     backToList: "Zurück zur Geräteliste",
     noPicture: "Wartet auf das erste Bild des Bildschirms …",
     start: "Gerät starten",

@@ -62,8 +62,10 @@ function LeaseText({ sentence, seconds }) {
  * wait, the screen takes the owner's pointer (a live finger on the video; taps, long
  * presses and swipes on a picture), and the keys and the text field beside it type
  * on the device; the lease counts down and warns
- * before it ends. Opening the view never starts a device: a stopped one offers
- * **Start device**. `takeover` (from ?takeover=1, an agent's or session's take-over
+ * before it ends. An iOS Simulator is shown in its own words (shut down, its Mac
+ * offline) with the keys it has, and says when its screen is screenshots because
+ * WebDriverAgent does not stream it yet. Opening the view never starts a device: a
+ * stopped one offers **Start device** (**Start simulator**). `takeover` (from ?takeover=1, an agent's or session's take-over
  * link) never takes over by itself: it brings the owner to the view, leaves the
  * address at once, and puts the focus on **Take over** as soon as that button is
  * there. Taking over is always the owner's own click. Opened from a session, an agent
@@ -84,10 +86,13 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
   const mine = control.mine && status === "live";
   const screen = state?.screen ?? stream.frame;
   const seconds = useLeaseSeconds(mine ? control.expiresAt : null);
+  // An iOS Simulator of a paired Mac: it is there while its Mac is, and is booted
+  // and shut down there.
+  const simulator = listed?.kind === "simulator" || state?.platform === "ios";
   // A phone of a paired computer: it runs while it is there, and is never started.
-  const phone = listed?.kind === "phone" || !!state?.presence;
+  const phone = !simulator && (listed?.kind === "phone" || !!state?.presence);
   const presence = state?.presence ?? listed?.presence ?? null;
-  const away = phone && presence?.online === false;
+  const away = (phone || simulator) && presence?.online === false;
   // A takeover that ended because the phone's computer went away says so.
   const [cut, setCut] = useState(false);
   const held = useRef(false);
@@ -137,14 +142,27 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
   const linkText = text.links[stream.error] ?? text.links[stream.link] ?? "";
   const refusal = stream.error && !text.links[stream.error] ? codeText(stream.error) : "";
   const users = !mine ? userNames(listed?.recentUsers) : "";
+  const own = simulator ? text.simulator : text;
   const words =
     status === "failed"
       ? codeText(state?.failure?.code, state?.failure)
       : status === "live"
         ? text.noPicture
         : away
-          ? text.phoneOffline
-          : (text[status] ?? text.statuses[status]);
+          ? simulator
+            ? text.simulator.offline
+            : text.phoneOffline
+          : ["stopped", "starting", "stopping"].includes(status)
+            ? own[status]
+            : (text[status] ?? text.statuses[status]);
+  // What shows a simulator's screen while WebDriverAgent does not stream it.
+  const driverNote =
+    simulator && status === "live"
+      ? {
+          preparing: text.simulator.driverPreparing,
+          failed: text.simulator.driverFailed,
+        }[state?.driver]
+      : null;
   return (
     <DevicesFrame frame={frame} title={name} view sessions={sessions}>
       <div className={`device-view${mine ? " controlling" : ""}`}>
@@ -168,12 +186,17 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
         )}
         {cut && (
           <p role="alert" className="devices-alert device-view-note">
-            {text.takeoverOffline}
+            {own.takeoverOffline}
           </p>
         )}
         {away && status !== "gone" && presence.reason !== "DEVICE_BRIDGE_OFFLINE" && (
           <p role="status" className="device-view-note">
             {codeText(presence.reason)}
+          </p>
+        )}
+        {driverNote && (
+          <p role="status" className="device-view-note">
+            {driverNote}
           </p>
         )}
         {status !== "gone" && (
@@ -255,16 +278,19 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
           ) : (
             <div className="device-view-empty">
               <p role={status === "failed" ? "alert" : undefined}>{words}</p>
-              {["stopped", "failed"].includes(status) && !listed?.live && !phone && (
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={starting}
-                  onClick={start}
-                >
-                  {starting ? text.startPending : text.start}
-                </button>
-              )}
+              {["stopped", "failed"].includes(status) &&
+                !listed?.live &&
+                !phone &&
+                !away && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={starting}
+                    onClick={start}
+                  >
+                    {starting ? text.startPending : own.start}
+                  </button>
+                )}
               {status === "gone" && (
                 <RouteLink
                   className="button secondary"
@@ -276,9 +302,9 @@ export default function DeviceViewPage({ frame, deviceId, takeover = false, sess
               )}
             </div>
           )}
-          {mine && <DeviceKeys input={send} />}
+          {mine && <DeviceKeys input={send} keys={state?.keys} simulator={simulator} />}
         </div>
-        {mine && <DeviceText input={send} />}
+        {mine && <DeviceText input={send} simulator={simulator} />}
         {mine && (
           <p className="field-description">
             {stream.video ? text.gesturesLive : text.gestures}

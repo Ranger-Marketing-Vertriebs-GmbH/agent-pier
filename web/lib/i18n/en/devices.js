@@ -671,6 +671,21 @@ export const devicesCopy = {
     phoneLocked:
       "While the phone is locked, agents cannot tap, swipe or type on it. Unlock it here or on the phone.",
     takeoverOffline: "Takeover ended: the computer disconnected.",
+    simulator: {
+      stopped: "The simulator is shut down. Start it to see its screen.",
+      starting: "The simulator is booting. Its screen shows as soon as it is up.",
+      stopping: "The simulator is shutting down.",
+      offline: "The Mac of this simulator is not connected.",
+      takeoverOffline: "Takeover ended: the Mac disconnected.",
+      start: "Start simulator",
+      driverPreparing:
+        "The Mac is still setting up WebDriverAgent, which streams the simulator's screen and takes your input. Until then this view shows screenshots, a few a second, and taps and typing wait.",
+      driverFailed:
+        "WebDriverAgent could not stream the simulator's screen, so this view shows screenshots, a few a second. It tries again by itself; the Mac's entry under Computers says if something is wrong.",
+      lock: "Lock",
+      textHint:
+        "Goes to the field that is focused on the simulator, typed as it is, umlauts and emoji included.",
+    },
     backToList: "Back to the device list",
     noPicture: "Waiting for the first picture of the screen …",
     start: "Start device",
