@@ -6,6 +6,7 @@ import { bridgeError } from "../../protocol/frames.js";
 import { iosManifest } from "../../../devices/ios-manifest.js";
 import { iosHome } from "./created.js";
 import { IphoneRunner, LOCK_CACHE_MS } from "./iphone-driver.js";
+import { APPIUM_PORT, foreignDriver, runnerApps } from "./iphone-runner-apps.js";
 import { CALL_MS } from "./wda-client.js";
 import { START_WAIT_MS, WDA_PORTS } from "./wda-runner.js";
 import { startXcodebuild } from "./xcodebuild-run.js";
@@ -20,8 +21,9 @@ import { startXcodebuild } from "./xcodebuild-run.js";
  *   verified), unlocked (devicectl `lockState`: never started while it asks for
  *   its passcode, DEVICE_LOCKED), the build there (built first, with this phone
  *   as the destination; no team is DEVICE_IPHONE_NEEDS_SIGNING), nothing else
- *   listening on the phone's WDA port (DEVICE_IPHONE_DRIVER_IN_USE: the owner's
- *   own WDA is never used or stopped), then
+ *   driving its UI (DEVICE_IPHONE_DRIVER_IN_USE: no other XCTest runner process,
+ *   nothing on WDA's port 47701 or Appium's 8100; the owner's own WDA or UI tests
+ *   are never used or stopped, and a second test session might end them), then
  *   `xcodebuild test-without-building -xctestrun <build> -destination id=<udid>
  *   -resultBundlePath <run folder>` with TEST_RUNNER_USE_IP=127.0.0.1 (WDA and
  *   its MJPEG broadcaster listen on the phone's loopback only, so nobody on its
@@ -67,7 +69,10 @@ const IDLE_MS = 10 * 60_000;
 const IDLE_CHECK_MS = 60_000;
 // How long a phone's WDA takes to go away after our xcodebuild ended (about 2 s).
 const SETTLE_MS = 6000;
-const UNINSTALL_TIMEOUT_S = 60;
+// What `forget` (its budget is IPHONE_REQUEST_BUDGET_MS.forget, 180 s) spends at
+// most waiting for a start under way, and on uninstalling altogether.
+const FORGET_START_MS = 90_000;
+const FORGET_UNINSTALL_MS = 60_000;
 // The test session's words for why it did not start, first match wins.
 const SESSION_FAILURES = [
   [/Timed out while enabling automation mode/i, "automation"],
@@ -138,6 +143,8 @@ export class IphoneRunners {
     idleCheckMs = IDLE_CHECK_MS,
     lockCacheMs = LOCK_CACHE_MS,
     settleMs = SETTLE_MS,
+    forgetStartMs = FORGET_START_MS,
+    forgetUninstallMs = FORGET_UNINSTALL_MS,
     ps = processArgs,
     spawn,
     log = () => {},
@@ -158,12 +165,18 @@ export class IphoneRunners {
       idleCheckMs,
       lockCacheMs,
       settleMs,
+      forgetStartMs,
+      forgetUninstallMs,
       ps,
       spawn,
       log,
     });
     this.file = path.join(iosHome(home), "iphone-runners.json");
-    this.installedFile = path.join(iosHome(home), "iphone-installed.json");
+    this.apps = runnerApps({
+      file: path.join(iosHome(home), "iphone-installed.json"),
+      devicectl,
+      log,
+    });
     this.runRoot = path.join(home.cache, "iphone-run");
   }
 
@@ -291,40 +304,25 @@ export class IphoneRunners {
    */
   async forget(udid) {
     this.#forgotten.add(udid);
-    try {
-      // A start under way stops at its next step, and what it launched ends.
-      await this.#starting.get(udid)?.catch(() => {});
-      this.end(udid);
-      return await this.#uninstall(udid);
-    } finally {
-      this.#forgotten.delete(udid);
-    }
-  }
-
-  async #uninstall(udid) {
-    const installed = this.#installed();
-    const ids = new Set(installed[udid] ?? []);
-    const current = this.build.built()?.runnerId;
-    if (current) ids.add(current);
+    const start = this.#starting.get(udid);
+    // The mark stays until a start under way settled: it stops at its next step
+    // (after a build, which cannot be cut short) and launches nothing.
+    const settled = (start ?? Promise.resolve()).catch(() => {});
+    settled.then(() => this.#forgotten.delete(udid));
+    let timer;
+    await Promise.race([
+      settled,
+      new Promise((resolve) => (timer = setTimeout(resolve, this.forgetStartMs))),
+    ]);
+    clearTimeout(timer);
+    this.end(udid);
     await this.tracker.refresh().catch(() => {});
     const phone = this.tracker.get(udid);
     if (!phone || phone.state === "disconnected") return { removed: false };
-    let removed = true;
-    for (const id of ids)
-      try {
-        await this.devicectl.json(["device", "uninstall", "app", "-d", udid, id], {
-          timeoutS: UNINSTALL_TIMEOUT_S,
-        });
-      } catch (error) {
-        removed = false;
-        this.log(
-          `Could not remove ${id} from iPhone ${udid} (${error?.code || "error"}).`,
-        );
-      }
-    if (removed) {
-      delete installed[udid];
-      this.#writeInstalled(installed);
-    }
+    const current = this.build.built()?.runnerId;
+    const removed = await this.apps.remove(udid, current ? [current] : [], {
+      totalMs: this.forgetUninstallMs,
+    });
     return { removed };
   }
 
@@ -402,9 +400,18 @@ export class IphoneRunners {
   async #launch(udid, { xctestrun, runnerId }) {
     await this.#settle(udid);
     this.#check(udid);
-    // Someone else's WebDriverAgent (the owner's Appium or Xcode tests) holds the
-    // port: it is neither used nor stopped.
-    if (await this.usbmux.listening(udid, DEVICE_PORT))
+    // Someone else's WebDriverAgent or UI tests (the owner's Appium, Xcode): it is
+    // neither used nor stopped, and a second XCTest session might end it.
+    if (
+      await foreignDriver({
+        devicectl: this.devicectl,
+        usbmux: this.usbmux,
+        udid,
+        runnerId,
+        ports: [DEVICE_PORT, APPIUM_PORT],
+        log: this.log,
+      })
+    )
       throw bridgeError("DEVICE_IPHONE_DRIVER_IN_USE");
     fs.mkdirSync(this.runRoot, { recursive: true, mode: 0o700 });
     const runDir = fs.mkdtempSync(path.join(this.runRoot, `${udid}-`));
@@ -473,7 +480,7 @@ export class IphoneRunners {
     if (status?.build?.productBundleIdentifier !== runnerId)
       throw bridgeError("DEVICE_IPHONE_DRIVER_IN_USE");
     await runner.open();
-    this.#noteInstalled(udid, runnerId);
+    this.apps.note(udid, runnerId);
     // The runner never comes to the front through xcodebuild; if it does, home.
     try {
       if ((await runner.activeApp())?.bundleId === runnerId) {
@@ -548,30 +555,6 @@ export class IphoneRunners {
       } catch {}
     }
     return true;
-  }
-
-  #installed() {
-    try {
-      const value = JSON.parse(fs.readFileSync(this.installedFile, "utf8"));
-      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-    } catch {
-      return {};
-    }
-  }
-
-  #writeInstalled(value) {
-    try {
-      fs.mkdirSync(path.dirname(this.installedFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(this.installedFile, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-    } catch {}
-  }
-
-  #noteInstalled(udid, runnerId) {
-    const value = this.#installed();
-    const ids = Array.isArray(value[udid]) ? value[udid] : [];
-    if (ids.includes(runnerId)) return;
-    value[udid] = [...ids, runnerId];
-    this.#writeInstalled(value);
   }
 
   #save() {
