@@ -156,22 +156,63 @@ test(
     t.diagnostic(`WDA screenshot: ${ms(start)} ms`);
     assert.equal(Buffer.from(wdaShot.value, "base64").subarray(1, 4).toString(), "PNG");
 
-    // Spotlight (a swipe down on the home screen) takes typed text.
-    await ask("ios.ui.key", { key: "homescreen" });
+    // Spotlight (a swipe down on the home screen) takes typed text. A freshly
+    // booted simulator may ignore the first swipe, so it is repeated until its
+    // search field is up; the typed text is then looked for until it shows, compared
+    // in one Unicode normal form.
+    const sourceTree = async () => {
+      const channel = await server.open("ios", { op: "source", udid });
+      try {
+        return JSON.parse(await collect(channel.stream(0))).value;
+      } finally {
+        channel.close();
+      }
+    };
+    const nodes = function* (node) {
+      if (!node || typeof node !== "object") return;
+      yield node;
+      for (const child of node.children ?? []) yield* nodes(child);
+    };
+    const poll = async (look, timeoutMs) => {
+      const end = Date.now() + timeoutMs;
+      for (;;) {
+        const tree = await sourceTree();
+        if (look(tree)) return tree;
+        if (Date.now() > end) return null;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+    // Spotlight's search field, with its keyboard unless a hardware keyboard hides it.
+    const spotlightOpen = (tree) =>
+      [...nodes(tree)].some((node) =>
+        ["Keyboard", "SearchField", "TextField"].includes(node.type),
+      );
     const middle = { x: Math.round(screen.width / 2), y: Math.round(screen.height / 2) };
-    await ask("ios.ui.swipe", {
-      from: middle,
-      to: { x: middle.x, y: middle.y + Math.round(screen.height / 4) },
-      ms: 300,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    let spotlight = null;
+    for (let attempt = 1; attempt <= 4 && !spotlight; attempt++) {
+      await ask("ios.ui.key", { key: "homescreen" });
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await ask("ios.ui.swipe", {
+        from: middle,
+        to: { x: middle.x, y: middle.y + Math.round(screen.height / 4) },
+        ms: 300,
+      });
+      spotlight = await poll(spotlightOpen, 5000);
+      if (spotlight) t.diagnostic(`Spotlight open in attempt ${attempt}`);
+    }
+    assert.ok(spotlight, `Spotlight opens: ${JSON.stringify(await sourceTree())}`);
+    const wanted = "Grüße 👋".normalize("NFC");
+    const shows = (tree) =>
+      [...nodes(tree)].some((node) =>
+        [node.value, node.label].some(
+          (text) => typeof text === "string" && text.normalize("NFC").includes(wanted),
+        ),
+      );
     start = performance.now();
     await ask("ios.ui.type", { text: "Grüße 👋" });
     t.diagnostic(`type: ${ms(start)} ms`);
-    const typed = JSON.parse(
-      await collect((await server.open("ios", { op: "source", udid })).stream(0)),
-    );
-    assert.match(JSON.stringify(typed), /Grüße 👋/);
+    const typed = await poll(shows, 10_000);
+    assert.ok(typed, `the typed text shows: ${JSON.stringify(await sourceTree())}`);
     start = performance.now();
     await ask("ios.ui.tap", { x: 30, y: 30 });
     t.diagnostic(`tap: ${ms(start)} ms`);
