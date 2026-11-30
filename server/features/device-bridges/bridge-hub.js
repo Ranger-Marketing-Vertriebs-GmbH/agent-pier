@@ -44,9 +44,10 @@ import {
  *
  * Simulators: a bridge on a Mac reports the iOS Simulators it finds the same way
  * (`{ t: "simulators", list }`, bridge-simulators.js): `simulators(bridgeId)`
- * answers the latest list (`listed(bridgeId)`: one came on this link), `onSimulators`
- * listeners hear each new one (`[]` when the link ended), and the view's `simulators` lists them with the device each
- * is (`simulatorIdOf(bridgeId, udid)`).
+ * answers the latest list (`listed(bridgeId)`: one came on this link),
+ * `onSimulators` listeners hear each new one (`[]` when the link ended), and the
+ * view's `simulators` lists them with the device each is (`simulatorIdOf(bridgeId,
+ * udid)`).
  *
  * `changed()` hears every change of the view; `onConnection` listeners hear a link
  * that said hello (`connection`) and its end (`null`); `onPhones` listeners hear

@@ -139,10 +139,15 @@ function cancellable(promise, signal, code = "DEVICE_ADB_CANCELLED") {
   );
 }
 
-// A name simctl takes for `name` (ios-guards.js checkCreate: it begins with a
-// letter or digit, 64 characters at most).
-const macName = (name) =>
-  (/^[A-Za-z0-9]/.test(name) ? name : `AgentPier ${name}`).slice(0, 64);
+/**
+ * A name simctl takes for `name` (ios-guards.js checkCreate: it begins with a
+ * letter or digit, 64 UTF-16 units at most), cut at whole characters.
+ */
+export function macName(name) {
+  const chars = [...(/^[A-Za-z0-9]/.test(name) ? name : `AgentPier ${name}`)];
+  while (chars.join("").length > 64) chars.pop();
+  return chars.join("");
+}
 
 export class SimulatorSource {
   constructor() {
@@ -163,10 +168,11 @@ export class SimulatorSource {
   /**
    * Connects the source to `hub` (BridgeHub) and `bridges` (BridgeStore);
    * `simulators(bridgeId?)` lists the simulator records of a bridge, or of every
-   * bridge. Every simulator's presence is reported now and at each change.
+   * bridge; `changed()` signals the bridges' topic (a found simulator names its
+   * device there). Every simulator's presence is reported now and at each change.
    */
-  attach({ hub, bridges, simulators }) {
-    Object.assign(this, { hub, bridges, simulators });
+  attach({ hub, bridges, simulators, changed = () => {} }) {
+    Object.assign(this, { hub, bridges, simulators, changed });
     const tell = (bridgeId) => this.#announce(this.simulators(bridgeId));
     this.detach.push(
       hub.onConnection((bridgeId, connection) => {
@@ -184,7 +190,17 @@ export class SimulatorSource {
    */
   announce(record) {
     this.#announce([record]);
+    try {
+      this.changed?.();
+    } catch {
+      // The topic's failure is not the source's.
+    }
     this.prepare(record.bridge.id).catch(() => {});
+  }
+
+  /** Bridge `bridgeId` was unpaired: what this source kept for it goes. */
+  forget(bridgeId) {
+    this.uploads.delete(bridgeId);
   }
 
   #announce(records) {
@@ -222,6 +238,7 @@ export class SimulatorSource {
     this.bridges?.get(bridgeId);
     const connection = this.hub?.connection(bridgeId);
     if (!connection) throw deviceError("DEVICE_BRIDGE_OFFLINE");
+    if (!connection.supported) throw deviceError("DEVICE_BRIDGE_OUTDATED");
     if (this.#iosProblem(connection) !== null)
       throw deviceError("DEVICE_BRIDGE_IOS_UNAVAILABLE");
     try {
@@ -305,10 +322,9 @@ export class SimulatorSource {
     return { bridgeId, deviceType: type, runtime: version };
   }
 
-  availability(record) {
-    if (!record) return null;
+  // Null, or why no simulator of bridge `bridgeId` can be reached now.
+  #bridgeReason(bridgeId) {
     if (!this.hub) return "DEVICE_BRIDGE_OFFLINE";
-    const bridgeId = record.bridge?.id;
     try {
       this.bridges.get(bridgeId);
     } catch {
@@ -318,6 +334,14 @@ export class SimulatorSource {
     if (!connection) return "DEVICE_BRIDGE_OFFLINE";
     if (!connection.supported) return "DEVICE_BRIDGE_OUTDATED";
     if (this.#iosProblem(connection) !== null) return "DEVICE_BRIDGE_IOS_UNAVAILABLE";
+    return null;
+  }
+
+  availability(record) {
+    if (!record) return null;
+    const bridgeId = record.bridge?.id;
+    const away = this.#bridgeReason(bridgeId);
+    if (away) return away;
     // A simulator being created has no udid yet: its Mac is what counts.
     if (record.bridge.identity === null) return null;
     // Until the link's first list, the Mac has not said which simulators it has.
@@ -378,7 +402,7 @@ export class SimulatorSource {
         link: () => this.hub?.connection(bridgeId) ?? null,
         offline: () =>
           deviceError("DEVICE_UNAVAILABLE", {
-            reason: this.availability(record) ?? "DEVICE_BRIDGE_OFFLINE",
+            reason: this.#bridgeReason(bridgeId) ?? "DEVICE_BRIDGE_OFFLINE",
           }),
       });
       this.uploads.set(bridgeId, uploads);
@@ -392,15 +416,20 @@ export class SimulatorSource {
     const mux = this.#reach(record);
     try {
       return await cancellable(
+        // The type last: nothing a caller passes chooses another request.
         mux.request(
-          { t: `ios.${op}`, ...fields },
+          { ...fields, t: `ios.${op}` },
           { timeoutMs: timeoutMs ?? IOS_REQUEST_MS[op] },
         ),
         signal,
         cancelled,
       );
     } catch (error) {
-      throw iosFailure(error);
+      const failure = iosFailure(error);
+      // The Mac's own limit (client/ios/simulator-ops.js) is this bridge's.
+      if (/^DEVICE_LIMIT_(?:TOTAL|RUNNING)$/.test(failure.code))
+        failure.place = record.bridge.id;
+      throw failure;
     }
   }
 

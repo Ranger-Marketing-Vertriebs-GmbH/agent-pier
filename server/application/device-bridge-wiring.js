@@ -100,6 +100,7 @@ export function createDeviceBridges(services) {
   services.devices?.sources?.simulator?.attach?.({
     hub,
     bridges: store,
+    changed,
     simulators: (bridgeId) =>
       services.devices.store
         .list()
@@ -202,6 +203,7 @@ export function createDeviceBridges(services) {
       store.remove(id);
       hub.disconnect(id, CLOSE.unpaired);
       hub.forget(id);
+      services.devices?.sources?.simulator?.forget?.(id);
       try {
         services.devices?.forgetBridge(id);
       } catch (error) {

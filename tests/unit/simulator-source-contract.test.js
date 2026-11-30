@@ -5,6 +5,7 @@ import {
   SIMULATOR_LIMITS,
   SimulatorSource,
   iosFailure,
+  macName,
 } from "../../server/features/devices/simulator-source.js";
 import { muxPair } from "../helpers/device-bridge-link.js";
 
@@ -118,13 +119,29 @@ function setup({
   };
   const source = new SimulatorSource();
   const presence = [];
+  const changes = [];
   source.onPresence = (id, value) => presence.push([id, value]);
-  source.attach({ hub, bridges, simulators: () => records });
+  source.attach({
+    hub,
+    bridges,
+    simulators: () => records,
+    changed: () => changes.push(true),
+  });
   const change = (fields) => {
     Object.assign(state, fields);
     for (const listener of listeners.simulators) listener(mac, state.simulators);
   };
-  return { source, presence, listeners, asked, server, client, change, connection };
+  return {
+    source,
+    presence,
+    changes,
+    listeners,
+    asked,
+    server,
+    client,
+    change,
+    connection,
+  };
 }
 
 test("assertSource(new SimulatorSource()) passes; it manages and does not count", () => {
@@ -438,4 +455,60 @@ test("a welcome of a bridge with simulator records asks it once to prepare WebDr
   for (const listener of none.listeners.connection) listener(mac, none.connection());
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(none.asked.length, 0);
+});
+
+test("what a call passes never overrides the request's type", async () => {
+  const s = setup();
+  await s.source.ios(record, "launch", { t: "ios.erase", bundleId: "a.b" });
+  assert.deepEqual(
+    s.asked.map((message) => message.t),
+    ["ios.launch"],
+  );
+  assert.equal(s.asked[0].udid, UDID);
+  // Nor the udid.
+  await s.source.ios(record, "launch", { udid: "OTHER", bundleId: "a.b" });
+  assert.equal(s.asked[1].udid, UDID);
+});
+
+test("a name for simctl begins with a letter or digit and keeps whole characters", () => {
+  assert.equal(macName("Shop"), "Shop");
+  assert.equal(macName("Ägent"), "AgentPier Ägent");
+  const long = macName(`a${"👋".repeat(40)}`);
+  assert.ok(long.length <= 64, String(long.length));
+  assert.equal(long.isWellFormed(), true);
+});
+
+test("a refusal of the Mac's own limit names the bridge as place", async () => {
+  const limit = (code) => () => {
+    throw Object.assign(Error(code), { code });
+  };
+  const s = setup({
+    answers: {
+      "ios.boot": limit("DEVICE_LIMIT_RUNNING"),
+      "ios.create": limit("DEVICE_LIMIT_TOTAL"),
+    },
+  });
+  await assert.rejects(s.source.start({ ...record, owned: true }), {
+    code: "DEVICE_LIMIT_RUNNING",
+    place: mac,
+  });
+  await assert.rejects(
+    s.source.create({ ...record, owned: true, bridge: { id: mac, identity: null } }),
+    { code: "DEVICE_LIMIT_TOTAL", place: mac },
+  );
+});
+
+test("prepare refuses a bridge of an older protocol", async () => {
+  await assert.rejects(setup({ supported: false }).source.prepare(mac), {
+    code: "DEVICE_BRIDGE_OUTDATED",
+  });
+});
+
+test("an added or created simulator changes the bridges' topic, and unpair drops its uploads", async () => {
+  const s = setup();
+  s.source.announce(record);
+  assert.equal(s.changes.length, 1);
+  s.source.uploads.set(mac, {});
+  s.source.forget(mac);
+  assert.equal(s.source.uploads.has(mac), false);
 });
