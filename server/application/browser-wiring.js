@@ -9,8 +9,11 @@ import { BrowserProcess } from "../features/browsers/browser-process.js";
 import { BrowserStore } from "../features/browsers/browser-store.js";
 import { SessionBrowserGrants } from "../features/browsers/session-browser-grants.js";
 import { sessionBrowserAdapter } from "../features/browsers/browser-view-port.js";
+import { browsersChanged } from "../features/browsers/live-topics.js";
 import { sharedSource } from "../features/live/shared-source.js";
 import { attachBrowserWebSocket } from "../http/browser-websocket.js";
+import { browsersRoutes } from "../http/routes/browsers.js";
+import { sessionBrowsersRoutes } from "../http/routes/session-browsers.js";
 import { sessionBrowserPath } from "../http/socket-access.js";
 import { agentAndPrivacyChanges } from "./live-wiring.js";
 
@@ -20,21 +23,23 @@ const failed = (what) => (error) =>
 /**
  * One BrowserProcess per browser id, made on first use: its folder is the store's
  * and its settings (`settings(id)`) are read at every start. `options` are further
- * BrowserProcess options (tests pass a fake spawn).
+ * BrowserProcess options (tests pass a fake spawn). `changed()` hears every start and
+ * stop of one.
  */
-export function browserProcesses({ store, settings, options = {} }) {
+export function browserProcesses({ store, settings, options = {}, changed = () => {} }) {
   const processes = new Map();
   return {
     get(id) {
-      if (!processes.has(id))
-        processes.set(
-          id,
-          new BrowserProcess({
-            ...options,
-            directory: store.folder(id),
-            settings: () => settings(id),
-          }),
-        );
+      if (!processes.has(id)) {
+        const process = new BrowserProcess({
+          ...options,
+          directory: store.folder(id),
+          settings: () => settings(id),
+        });
+        process.on("started", changed);
+        process.on("stopped", changed);
+        processes.set(id, process);
+      }
       return processes.get(id);
     },
     running: (id) => !!processes.get(id)?.running(),
@@ -75,17 +80,42 @@ async function launchSettings(store, detect, id) {
  * Sets `services.browserStore`, `services.sessionBrowserGrants`,
  * `services.browserLease`, `services.browserProcesses`, `services.browserActions`,
  * `services.sessionBrowserLiveView` (the owner's live view and takeover) and
- * `services.browsers` (all of them, plus `detect()`, `remove(id)` and `reset(id)`
- * for the owner's routes). `config.sessionBrowsers` replaces what tests
- * replace: `detect` (the browser app) and `process` (BrowserProcess options).
+ * `services.browsers` (all of them, plus `detect()`, `problem()`, `installing()`,
+ * `remove(id)` and `reset(id)` for the owner's routes). `config.sessionBrowsers`
+ * replaces what tests replace: `detect` (the browser app), `problem` (the host's)
+ * and `process` (BrowserProcess options).
+ *
+ * Every change of the store, the grants, a process and the lease signals the live
+ * topics `browsers` and `session.browsers` (features/browsers/live-topics.js), and so
+ * does the end of a lease (one timer per browser) and every write of the managed
+ * browser's install job.
  */
 export function connectBrowsers(services) {
   const { config } = services;
   const options = config.sessionBrowsers ?? {};
   const detect = options.detect ?? (() => services.browserHost.detect());
-  const store = new BrowserStore({ dataDir: config.dataDir });
+  const problem = options.problem ?? (() => services.browserHost?.problem() ?? null);
+  const changed = () => browsersChanged(services.live);
+  const expiries = new Map();
+  // A lease ends without a call: the topics hear it when it may have run out.
+  const leaseChanged = (browserId) => {
+    changed();
+    if (!browserId) return;
+    clearTimeout(expiries.get(browserId));
+    expiries.delete(browserId);
+    if (!lease.holder(browserId)) return;
+    const timer = setTimeout(() => {
+      expiries.delete(browserId);
+      changed();
+    }, lease.leaseMs + 50);
+    timer.unref?.();
+    expiries.set(browserId, timer);
+  };
+  const store = new BrowserStore({ dataDir: config.dataDir, onChange: changed });
   const grants = new SessionBrowserGrants({ dataDir: config.dataDir, store });
+  grants.onChange = changed;
   const lease = new BrowserLease({
+    onChange: leaseChanged,
     onNote: ({ browserId, sessionIds, kind }) => {
       const browser = store.get(browserId);
       if (!browser) return;
@@ -98,6 +128,7 @@ export function connectBrowsers(services) {
     store,
     settings: (id) => launchSettings(store, detect, id),
     options: options.process,
+    changed,
   });
   const actions = new BrowserActions({
     store,
@@ -124,11 +155,19 @@ export function connectBrowsers(services) {
     }),
     ...(options.lookup && { lookup: options.lookup }),
   });
+  // The owner's takeover of `id` ends at once (the sessions are told, unless the
+  // browser is gone), and the sessions' requests for one are dropped.
+  function endTakeover(id) {
+    liveView.endTakeover(id);
+    lease.ownerHandBack(id);
+    lease.dismiss(id);
+  }
   // The record goes first, so no new call finds the browser; the profile folder goes
   // only after its process has exited.
   async function remove(id) {
     const removed = store.remove(id);
     grants.dropBrowser(id);
+    endTakeover(id);
     await processes.stop(id);
     actions.forget(id);
     store.removeFolder(id);
@@ -136,9 +175,22 @@ export function connectBrowsers(services) {
   }
   // The profile is cleared; the browser and its assignments stay.
   async function reset(id) {
+    endTakeover(id);
     await processes.stop(id);
     actions.forget(id);
     store.removeFolder(id);
+  }
+  // The managed browser's install job decides `host` of the browsers topic.
+  const { installer } = services;
+  const installing = () =>
+    installer?.records?.chromium?.status === "running" ||
+    !!services.browserHost?.installing?.();
+  if (installer) {
+    const previous = installer.onChange;
+    installer.onChange = (tool) => {
+      previous?.(tool);
+      if (tool === "chromium") changed();
+    };
   }
   Object.assign(services, {
     browserStore: store,
@@ -147,8 +199,25 @@ export function connectBrowsers(services) {
     browserProcesses: processes,
     browserActions: actions,
     sessionBrowserLiveView: liveView,
-    browsers: { store, grants, lease, processes, actions, detect, remove, reset },
+    browsers: {
+      store,
+      grants,
+      lease,
+      processes,
+      actions,
+      detect,
+      problem,
+      installing,
+      remove,
+      reset,
+    },
   });
+}
+
+/** Mounts the owner's browser routes and a session's browser routes. */
+export function mountBrowsers(services, mount) {
+  mount(browsersRoutes(services));
+  mount(sessionBrowsersRoutes(services));
 }
 
 /**

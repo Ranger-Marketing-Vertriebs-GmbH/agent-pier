@@ -150,3 +150,48 @@ test("sendBrowserNote delivers to running sessions only", async () => {
   assert.equal(sent[0][1].submit, true);
   assert.match(sent[0][1].deliveryId, /^[0-9a-f-]{36}$/);
 });
+
+test("held says whether the owner holds; onChange hears every change of the lease", () => {
+  const changes = [];
+  const { lease, advance } = make({ onChange: (id) => changes.push(id) });
+  assert.equal(lease.held("b1"), false);
+  lease.acquire("b1", "s1");
+  lease.acquire("b1", "s1");
+  lease.request("b1", "s2", "why");
+  lease.ownerTake("b1");
+  assert.equal(lease.held("b1"), true);
+  lease.ownerHandBack("b1");
+  assert.equal(lease.held("b1"), false);
+  lease.request("b1", "s2", "again");
+  lease.dismiss("b1");
+  lease.acquire("b1", "s1");
+  lease.release("b1", "s1");
+  lease.release("b1", "s1");
+  lease.acquire("b2", "s1");
+  lease.releaseSession("s1");
+  // A stopped session that held nothing is still announced (its lists changed).
+  lease.releaseSession("s9");
+  advance(1);
+  assert.deepEqual(changes, [
+    "b1",
+    "b1",
+    "b1",
+    "b1",
+    "b1",
+    "b1",
+    "b1",
+    "b1",
+    "b1",
+    "b2",
+    "b2",
+    null,
+  ]);
+  // A throwing listener never breaks the state.
+  const quiet = make({
+    onChange: () => {
+      throw Error("boom");
+    },
+  }).lease;
+  quiet.acquire("b1", "s1");
+  assert.equal(quiet.holder("b1"), "s1");
+});

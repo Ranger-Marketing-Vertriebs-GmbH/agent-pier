@@ -76,6 +76,10 @@ export function requestAudit(req) {
       // may create devices; never which ones.
       action = "updated";
       kind = "device-grants";
+    } else if (operation === "browsers") {
+      // The owner changed which browsers the session may use; never which ones.
+      action = "updated";
+      kind = "browser-grants";
     } else if (operation) return null;
     else if (!id) action = "started";
   } else if (area === "ssh-accesses") {

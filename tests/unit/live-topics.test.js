@@ -186,6 +186,14 @@ test("the operations and artifact topics name their routes at their former polls
     ["state", 5000, false],
   );
   assert.equal(topicInfo("devices:x"), null);
+  // Session browsers: the owner's list carries its route's answer, never sampled.
+  const browsers = topicInfo("browsers");
+  assert.equal(browsers.path(), "/browsers");
+  assert.deepEqual(
+    [browsers.mode, browsers.interval, browsers.sampled],
+    ["state", 5000, false],
+  );
+  assert.equal(topicInfo("browsers:x"), null);
   assert.equal(topicInfo("devices.installation:x"), null);
   // Every agent's device grant, for the Devices page.
   const grants = topicInfo("devices.agent-grants");
@@ -267,6 +275,7 @@ test("the package, plugin, SSH, sign-in, reload and agent access topics name the
     ["session.reload:abc", "/sessions/abc/reload", 1500, true],
     ["session.agent-access:abc", "/sessions/abc/agent-accesses", 30000, false],
     ["session.devices:abc", "/sessions/abc/devices", 5000, false],
+    ["session.browsers:abc", "/sessions/abc/browsers", 5000, false],
   ];
   for (const [topic, path, interval, sampled] of expected) {
     const info = topicInfo(topic);

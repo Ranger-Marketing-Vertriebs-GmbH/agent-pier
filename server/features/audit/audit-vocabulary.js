@@ -43,6 +43,9 @@ export const resources = new Set([
   // Paired computers that offer phones (device-bridge-wiring.js): paired, re-paired
   // (replaced), unpaired and asked by the owner to update, by the bridge's id only.
   "device-bridge",
+  // Session browsers: created, updated (which settings), reset, deleted, by id only
+  // (audit-browser-details.js).
+  "browser",
   // Sign-ins at the workspace: sign-in, failed sign-in, lockout, sign-out and the
   // owner's setup (audit-login-details.js).
   "login",

@@ -193,6 +193,10 @@ export class BrowserLiveView {
       tab: async (command) => stream.takeover.tab(owner(), command),
     };
   }
+  /** Ends the owner's takeover of `id` at once (its browser was reset or deleted). */
+  endTakeover(id) {
+    this.streams.get(id)?.takeover.release("removed");
+  }
   drop(stream) {
     stream.stop();
     if (this.streams.get(stream.id) === stream) this.streams.delete(stream.id);

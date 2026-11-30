@@ -37,6 +37,7 @@ export const auditActionCopy = {
     preview: "Vorschau",
     device: "Android-Gerät",
     "device-bridge": "Geräte-Bridge",
+    browser: "Browser",
     login: "Anmeldung",
   },
   verbs: {
