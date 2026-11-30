@@ -2966,6 +2966,8 @@
   "audit-actions:auditActionCopy.verbs.hook-blocked": "de:ebef5a65b389 en:a5e22566a1eb",
   "audit-actions:auditActionCopy.verbs.inspected": "de:2ad44752d1a8 en:5cfc694a09a2",
   "audit-actions:auditActionCopy.verbs.installed": "de:78d4675ddded en:a51a6c19a1ff",
+  "audit-actions:auditActionCopy.verbs.ios-team-cleared": "de:9c002751499f en:32abaab603cf",
+  "audit-actions:auditActionCopy.verbs.ios-team-set": "de:4b7d3945bef9 en:bff9adab3fdc",
   "audit-actions:auditActionCopy.verbs.main-chat-restarted": "de:3656f6acb773 en:34a8d60981b5",
   "audit-actions:auditActionCopy.verbs.memory-archived": "de:53e3e81a2875 en:03676b46066f",
   "audit-actions:auditActionCopy.verbs.memory-deleted": "de:4b37367ca035 en:4b9ee206ee79",

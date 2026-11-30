@@ -48,7 +48,17 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  * - `POST /devices/bridges/:id/ios/prepare` (`{ retry: true }` after a failed
  *   download) asks the Mac to fetch WebDriverAgent, the simulators' UI driver, and
  *   answers `202 { wda: { version, state, problem } }`; the topic follows. Refused
- *   with DEVICE_BRIDGE_OFFLINE or DEVICE_BRIDGE_IOS_UNAVAILABLE (409).
+ *   with DEVICE_BRIDGE_OFFLINE or DEVICE_BRIDGE_IOS_UNAVAILABLE (409). With
+ *   `target: "iphone"` it asks the Mac to build the iPhones' UI driver again
+ *   (DEVICE_BRIDGE_IPHONE_UNAVAILABLE, 409, for a Mac whose hello has no
+ *   `ios-device`: nothing is sent); any other target is DEVICE_INPUT_INVALID (400).
+ * - `PUT /devices/bridges/:id/ios-team` (`{ team: "<TEAM ID>" | null }`) chooses
+ *   the Apple team that signs for the Mac's iPhones (the bridge writes its config,
+ *   as `agentpier-device-bridge ios team` does) and answers `{ team: { id, name } |
+ *   null }`; the topic follows. Refused with DEVICE_BRIDGE_OFFLINE,
+ *   DEVICE_BRIDGE_OUTDATED or DEVICE_BRIDGE_IPHONE_UNAVAILABLE (409, nothing sent
+ *   to a Mac whose hello has no `ios-device`), DEVICE_BRIDGE_TEAM_UNKNOWN (409, a
+ *   malformed id or one Xcode on the Mac does not list as paid).
  * - `PUT /devices/bridges/:id/simulator-apps` (`{ allowed: boolean }`) turns
  *   simulator apps on or off on the Mac (it writes its own config, as
  *   `agentpier-device-bridge ios apps on|off` does; the last change wins) and
@@ -171,8 +181,24 @@ export function deviceBridgesRoutes(services) {
   router.post(
     "/devices/bridges/:id/ios/prepare",
     answering(async (req, res) => {
-      const retry = record(req.body).retry === true;
-      res.status(202).json(await bridges().prepareIos(req.params.id, { retry }));
+      const { retry, target = "simulator" } = record(req.body);
+      if (!["simulator", "iphone"].includes(target))
+        throw Object.assign(Error("DEVICE_INPUT_INVALID"), {
+          code: "DEVICE_INPUT_INVALID",
+          status: 400,
+        });
+      res
+        .status(202)
+        .json(
+          await bridges().prepareIos(req.params.id, { retry: retry === true, target }),
+        );
+    }),
+  );
+  router.put(
+    "/devices/bridges/:id/ios-team",
+    answering(async (req, res) => {
+      const { team } = record(req.body);
+      res.json(await bridges().setIosTeam(req.params.id, team === undefined ? "" : team));
     }),
   );
   router.put(

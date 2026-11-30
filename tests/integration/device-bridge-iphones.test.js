@@ -36,7 +36,10 @@ const errorOf = (result) => JSON.parse(result.content[0].text);
 
 // An application with a paired Mac whose link is this test's mux, and that lists
 // `iphones`. `asked` keeps every request the Mac got.
-async function macApp(t, { iphones = [iphone(READY)] } = {}) {
+async function macApp(
+  t,
+  { iphones = [iphone(READY)], capabilities = { "ios-device": device } } = {},
+) {
   const f = await applicationFixture(t);
   const made = await f.request("/api/devices/bridges/pairing", { method: "POST" });
   const { code } = await made.json();
@@ -58,10 +61,26 @@ async function macApp(t, { iphones = [iphone(READY)] } = {}) {
   ws.on("message", (data, binary) => mux.receive(binary ? data : String(data)));
   ws.on("error", () => {});
   const asked = [];
-  for (const type of ["ios.forget", "ios.apps", "ios.erase"])
+  const answers = {
+    "ios.apps": () => ({ apps: [] }),
+    "ios.settings": (message) =>
+      message.team === "ZZZZZ99999"
+        ? { refused: { team: "DEVICE_BRIDGE_TEAM_UNKNOWN" } }
+        : { team: message.team ? { id: message.team, name: "Test Developer" } : null },
+    "ios.prepare": () => ({
+      wda: { version: "16.15.3", state: "building", problem: null },
+    }),
+  };
+  for (const type of [
+    "ios.forget",
+    "ios.apps",
+    "ios.erase",
+    "ios.settings",
+    "ios.prepare",
+  ])
     mux.onMessage(type, (message) => {
       asked.push(message);
-      return type === "ios.apps" ? { apps: [] } : {};
+      return answers[type]?.(message) ?? {};
     });
   await new Promise((resolve, reject) => {
     ws.once("open", resolve);
@@ -72,7 +91,7 @@ async function macApp(t, { iphones = [iphone(READY)] } = {}) {
     protocol: 1,
     os: "darwin",
     arch: "arm64",
-    capabilities: { "ios-device": device },
+    capabilities,
   });
   const { hub } = f.application.deviceBridges;
   await until(() => hub.online(bridgeId), 5000);
@@ -80,8 +99,10 @@ async function macApp(t, { iphones = [iphone(READY)] } = {}) {
     mux.send({ t: "iphones", list: entries });
     return until(() => hub.listed(bridgeId, "iphones"), 5000);
   };
-  await list(iphones);
-  await until(() => hub.iphones(bridgeId).length === iphones.length, 5000);
+  if (capabilities["ios-device"]) {
+    await list(iphones);
+    await until(() => hub.iphones(bridgeId).length === iphones.length, 5000);
+  }
   const add = async (body) => {
     const response = await f.request(`/api/devices/bridges/${bridgeId}/iphones`, {
       method: "POST",
@@ -267,4 +288,113 @@ test("a restricted user gets 404 on the new route", { timeout }, async (t) => {
   assert.equal(response.status, 404);
   assert.equal(JSON.stringify(await response.json()).includes("DEVICE"), false);
   assert.deepEqual(await m.listed(), []);
+});
+
+test(
+  "a Mac whose hello has no ios-device is never sent an Apple team or an iPhone prepare",
+  { timeout },
+  async (t) => {
+    // A bridge from before iPhones: it knows neither field and would take an
+    // iPhone prepare for a simulator one.
+    const m = await macApp(t, { capabilities: {} });
+    const team = await m.f.request(`/api/devices/bridges/${m.bridgeId}/ios-team`, {
+      method: "PUT",
+      body: { team: "ABCDE12345" },
+    });
+    assert.deepEqual(
+      [team.status, (await team.json()).code],
+      [409, "DEVICE_BRIDGE_IPHONE_UNAVAILABLE"],
+    );
+    const prepare = await m.f.request(`/api/devices/bridges/${m.bridgeId}/ios/prepare`, {
+      method: "POST",
+      body: { target: "iphone", retry: true },
+    });
+    assert.deepEqual(
+      [prepare.status, (await prepare.json()).code],
+      [409, "DEVICE_BRIDGE_IPHONE_UNAVAILABLE"],
+    );
+    assert.deepEqual(m.asked, []);
+  },
+);
+
+test(
+  "a Mac with ios-device gets the owner's Apple team and the iPhones' prepare, audited",
+  { timeout },
+  async (t) => {
+    const m = await macApp(t);
+    const put = (body) =>
+      m.f.request(`/api/devices/bridges/${m.bridgeId}/ios-team`, {
+        method: "PUT",
+        body,
+      });
+    const chosen = await put({ team: "ABCDE12345" });
+    assert.equal(chosen.status, 200);
+    assert.deepEqual(await chosen.json(), {
+      team: { id: "ABCDE12345", name: "Test Developer" },
+    });
+    const cleared = await put({ team: null });
+    assert.deepEqual(await cleared.json(), { team: null });
+    // A team Xcode does not list is the Mac's refusal; a malformed one never leaves.
+    const unknown = await put({ team: "ZZZZZ99999" });
+    assert.deepEqual(
+      [unknown.status, (await unknown.json()).code],
+      [409, "DEVICE_BRIDGE_TEAM_UNKNOWN"],
+    );
+    for (const body of [{ team: "abc" }, {}, { team: 7 }]) {
+      const bad = await put(body);
+      assert.deepEqual(
+        [bad.status, (await bad.json()).code],
+        [409, "DEVICE_BRIDGE_TEAM_UNKNOWN"],
+        JSON.stringify(body),
+      );
+    }
+    const prepare = await m.f.request(`/api/devices/bridges/${m.bridgeId}/ios/prepare`, {
+      method: "POST",
+      body: { target: "iphone", retry: true },
+    });
+    assert.equal(prepare.status, 202);
+    assert.deepEqual(await prepare.json(), {
+      wda: { version: "16.15.3", state: "building", problem: null },
+    });
+    const odd = await m.f.request(`/api/devices/bridges/${m.bridgeId}/ios/prepare`, {
+      method: "POST",
+      body: { target: "ipad" },
+    });
+    assert.deepEqual(
+      [odd.status, (await odd.json()).code],
+      [400, "DEVICE_INPUT_INVALID"],
+    );
+    assert.deepEqual(
+      m.asked.map(({ t: type, team: id, target, retry }) => ({
+        type,
+        ...(id !== undefined && { team: id }),
+        ...(target !== undefined && { target }),
+        ...(retry !== undefined && { retry }),
+      })),
+      [
+        { type: "ios.settings", team: "ABCDE12345" },
+        { type: "ios.settings", team: null },
+        { type: "ios.settings", team: "ZZZZZ99999" },
+        { type: "ios.prepare", target: "iphone", retry: true },
+      ],
+    );
+    // Only the team field goes: never the simulators' apps switch.
+    assert.ok(m.asked.every((message) => !("apps" in message)));
+    const audited = (action) =>
+      m.f.application.audit.list({ action }).events.map((event) => event.resourceId);
+    assert.deepEqual(audited("device-bridge.ios-team-set"), [m.bridgeId]);
+    assert.deepEqual(audited("device-bridge.ios-team-cleared"), [m.bridgeId]);
+  },
+);
+
+test("a restricted user gets 404 on ios-team", { timeout }, async (t) => {
+  const m = await macApp(t);
+  const { cookie } = await signedInUser(m.f);
+  const response = await m.f.request(`/api/devices/bridges/${m.bridgeId}/ios-team`, {
+    method: "PUT",
+    headers: { cookie },
+    body: { team: "ABCDE12345" },
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(m.asked, []);
 });

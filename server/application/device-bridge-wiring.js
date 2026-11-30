@@ -14,6 +14,7 @@ import { deviceBridgesChanged } from "../features/device-bridges/live-topics.js"
 import { CLOSE } from "../features/device-bridges/protocol/constants.js";
 import { deviceError } from "../features/devices/device-source.js";
 import { IOS_REQUEST_MS, iosFailure } from "../features/devices/simulator-source.js";
+import { IPHONE_REQUEST_MS, iphoneFailure } from "../features/devices/iphone-source.js";
 import { deviceBridgesRoutes } from "../http/routes/device-bridges.js";
 import { projectDir } from "../lib/config.js";
 
@@ -35,6 +36,17 @@ function audit(services, action, bridgeId, source) {
     failed("audit a device bridge change")(error);
   }
 }
+
+// An Apple team id as Xcode lists it.
+const TEAM_ID = /^[A-Z0-9]{10}$/;
+// The team a Mac answered, bounded as its hello's (bridge-hello.js), or null.
+const teamOf = (value) =>
+  value && typeof value.id === "string" && TEAM_ID.test(value.id)
+    ? {
+        id: value.id,
+        name: typeof value.name === "string" ? value.name.slice(0, 60) : null,
+      }
+    : null;
 
 // From when the phones of `bridgeId` let it restart for an update (bridge-idle.js).
 function idleAt(services, bridgeId) {
@@ -147,6 +159,17 @@ export function createDeviceBridges(services) {
     changed();
     return device;
   };
+  // The link of bridge `id` when it serves iPhones. A team or an iPhone prepare goes
+  // only to a bridge whose hello reports `ios-device`: one from before iPhones
+  // knows neither field and would take an iPhone prepare for a simulator one.
+  const iphoneLink = (id) => {
+    const connection = hub.connection(id);
+    if (!connection) throw deviceError("DEVICE_BRIDGE_OFFLINE");
+    if (!connection.supported) throw deviceError("DEVICE_BRIDGE_OUTDATED");
+    if (!connection.hello?.capabilities?.["ios-device"])
+      throw deviceError("DEVICE_BRIDGE_IPHONE_UNAVAILABLE");
+    return connection;
+  };
   return {
     store,
     pairing,
@@ -180,12 +203,25 @@ export function createDeviceBridges(services) {
     },
     /**
      * The owner asks the Mac of bridge `id` to fetch WebDriverAgent again after a
-     * failed download (SimulatorSource#prepare); resolves `{ wda }`. Throws
-     * DEVICE_BRIDGE_NOT_FOUND (404), DEVICE_BRIDGE_OFFLINE or
-     * DEVICE_BRIDGE_IOS_UNAVAILABLE.
+     * failed download (SimulatorSource#prepare), or with `target: "iphone"` to
+     * build the iPhones' UI driver again after a failed build (`ios.prepare {
+     * target: "iphone" }`); resolves `{ wda }`. Throws DEVICE_BRIDGE_NOT_FOUND
+     * (404), DEVICE_BRIDGE_OFFLINE, DEVICE_BRIDGE_OUTDATED,
+     * DEVICE_BRIDGE_IOS_UNAVAILABLE, or for iPhones DEVICE_BRIDGE_IPHONE_UNAVAILABLE.
      */
-    prepareIos(id, { retry = false } = {}) {
+    async prepareIos(id, { retry = false, target = "simulator" } = {}) {
       store.get(id);
+      if (target === "iphone") {
+        const connection = iphoneLink(id);
+        try {
+          return await connection.mux.request(
+            { t: "ios.prepare", target: "iphone", ...(retry && { retry: true }) },
+            { timeoutMs: IPHONE_REQUEST_MS.prepare },
+          );
+        } catch (error) {
+          throw iphoneFailure(error);
+        }
+      }
       const source = services.devices?.sources?.simulator;
       if (!source)
         throw Object.assign(Error("DEVICE_BRIDGE_IOS_UNAVAILABLE"), {
@@ -193,6 +229,41 @@ export function createDeviceBridges(services) {
           status: 409,
         });
       return source.prepare(id, { retry });
+    },
+    /**
+     * The owner chooses the Apple team that signs the UI driver for the iPhones
+     * plugged into the Mac of bridge `id` (`team`: an id Xcode lists there as a
+     * paid team, or null for none): `ios.settings { team }`, after which the
+     * bridge writes its config and tells its capability's new `team`, so the
+     * topic follows. Audited as `device-bridge.ios-team-set` or `-cleared`;
+     * resolves `{ team: { id, name } | null }`. Throws DEVICE_BRIDGE_NOT_FOUND
+     * (404), DEVICE_BRIDGE_OFFLINE, DEVICE_BRIDGE_OUTDATED,
+     * DEVICE_BRIDGE_IPHONE_UNAVAILABLE, and DEVICE_BRIDGE_TEAM_UNKNOWN for an id
+     * that is malformed (never sent) or that Xcode on the Mac does not list.
+     */
+    async setIosTeam(id, team) {
+      store.get(id);
+      if (team !== null && !(typeof team === "string" && TEAM_ID.test(team)))
+        throw deviceError("DEVICE_BRIDGE_TEAM_UNKNOWN");
+      const connection = iphoneLink(id);
+      let answer;
+      try {
+        answer = await connection.mux.request(
+          { t: "ios.settings", team },
+          { timeoutMs: IPHONE_REQUEST_MS.settings },
+        );
+      } catch (error) {
+        throw iphoneFailure(error);
+      }
+      // A refusal of the one field asked is never taken as applied.
+      if (answer?.refused?.team) throw iphoneFailure({ code: answer.refused.team });
+      audit(
+        services,
+        team === null ? "device-bridge.ios-team-cleared" : "device-bridge.ios-team-set",
+        id,
+        "user",
+      );
+      return { team: teamOf(answer?.team) };
     },
     /**
      * The owner turns simulator apps on or off on the Mac of bridge `id`
