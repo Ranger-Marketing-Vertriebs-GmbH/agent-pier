@@ -77,9 +77,11 @@ for the editor; the legacy `GET /api/sessions/:id/files/content` keeps answering
 a PDF.
 
 Audio and video play in the properties panel with the browser's own controls, as in an
-agent chat: MP3, M4A, AAC, WAV, Ogg (`.ogg`, `.oga`, `.opus`), FLAC and WebM audio
-(`.weba`) in an audio player; MP4, M4V, MOV, WebM, Ogg video (`.ogv`), MKV and AVI in a
-video player. The preview answers `{ type: "media", kind, mime }` without reading the
+agent chat, both in global **Files** and in a session's **Files** tab (the same panel;
+global **Files** streams from `/api/files/download`, a session from
+`/api/sessions/:id/files/explorer/download` within its project): MP3, M4A, AAC, WAV,
+Ogg (`.ogg`, `.oga`, `.opus`), FLAC and WebM audio (`.weba`) in an audio player; MP4,
+M4V, MOV, WebM, Ogg video (`.ogv`), MKV and AVI in a video player. The preview answers `{ type: "media", kind, mime }` without reading the
 file: the extension must be one of these and the first 4 KiB must hold its container
 (an MP4 `ftyp` box, MPEG or ADTS frames, `OggS`, `fLaC`, `RIFF` with `WAVE` or `AVI `,
 or an EBML header), so a renamed file stays a download. The player streams from the same
