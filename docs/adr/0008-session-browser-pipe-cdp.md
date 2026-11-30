@@ -18,7 +18,7 @@ time, and not while the owner has taken it over.
 AgentPier drives a browser through the Chrome DevTools Protocol (CDP). Agent browsers,
 and every part reused from them (live view, takeover input, window keeper, navigation
 guard, screencast), connected to a TCP debugging port (`--remote-debugging-port`) and to
-per-tab WebSockets listed under `/json/version`. Such a port listens on loopback, and
+per-tab WebSockets listed under `/json/list`. Such a port listens on loopback, and
 every process of the same OS user can connect to it, including a coding CLI's shell.
 A connection there is full control of the signed-in profile: pages, cookies, storage,
 script execution. The owner's assignment, the one-session lease and the takeover would
