@@ -1706,11 +1706,17 @@ device with its grants, and the runner starts again on demand.
 
 ### Removing and unpairing
 
-**Remove …** forgets the iPhone as a device; agents and sessions lose it. If it is
-connected, its Mac ends and uninstalls **AgentPier's own UI driver app** on it, and
-nothing else: your apps, files and settings stay. **Unpair …** of the Mac does the same
-for each of its iPhones and names them. Either way the iPhone stays under its Mac,
-where you can add it again.
+**Remove …** forgets the iPhone as a device; agents and sessions lose it. If the
+iPhone is connected to its Mac and the Mac is online, the Mac ends and uninstalls
+**AgentPier's own UI driver app** on it, and nothing else: your apps, files and
+settings stay. AgentPier waits up to 10 seconds for that; the Mac finishes it after
+that if it takes longer. **Unpair …** of the Mac first does the same for each of its
+iPhones, then closes the connection, and names them in its confirmation.
+
+An iPhone that is not connected at that moment, or whose Mac is offline, keeps the
+driver app: nothing removes it later, so delete it on the iPhone yourself if you like
+(touch and hold its icon, then **Remove App**). Either way the iPhone stays under its
+Mac while that Mac is paired, where you can add it again.
 
 ### Troubleshooting an iPhone
 

@@ -101,6 +101,9 @@ const SIGNING = new Set([
   "TEAM_FREE",
   "TEAM_UNKNOWN",
 ]);
+// How long the owner's removal or unpairing waits for the Mac to remove
+// AgentPier's UI driver from an iPhone (its own work is bounded at 60 s).
+export const FORGET_WAIT_MS = 10_000;
 // What the bridge says when the phone left between its list and the call.
 const GONE = [
   "DEVICE_IPHONE_DISCONNECTED",
@@ -122,7 +125,9 @@ export class IphoneSource {
   constructor({
     log = (line) => console.warn(line),
     note = (line) => console.info(line),
+    forgetWaitMs = FORGET_WAIT_MS,
   } = {}) {
+    this.forgetWaitMs = forgetWaitMs;
     this.counted = false;
     this.managed = false;
     this.log = log;
@@ -270,11 +275,22 @@ export class IphoneSource {
   }
 
   /**
-   * The owner forgot the iPhone of `record`: its Mac ends and removes AgentPier's
-   * UI driver app on it (`ios.forget`). Never throws; resolves when that is over
-   * or failed.
+   * The owner forgot the iPhone of `record` (or unpairs its Mac): its Mac ends and
+   * removes AgentPier's UI driver app on it (`ios.forget`). Never throws; resolves
+   * when that is over or failed, or after `forgetWaitMs` at the latest (the Mac
+   * goes on with it then, and its answer is logged as before). A Mac that is away
+   * is not asked: nothing is removed then.
    */
-  async forgotten(record) {
+  forgotten(record) {
+    let timer;
+    const bound = new Promise((resolve) => {
+      timer = setTimeout(resolve, this.forgetWaitMs);
+      timer.unref?.();
+    });
+    return Promise.race([this.#forget(record), bound]).finally(() => clearTimeout(timer));
+  }
+
+  async #forget(record) {
     const connection = this.hub?.connection(record?.bridge?.id);
     if (!connection?.supported || !connection.hello?.capabilities?.["ios-device"]) return;
     try {

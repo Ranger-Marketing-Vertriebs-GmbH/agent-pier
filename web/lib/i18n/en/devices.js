@@ -163,7 +163,7 @@ export const devicesCopy = {
   },
   removeIphoneDialog: {
     title: (name) => `Remove iPhone “${name}”?`,
-    body: "The iPhone is no longer a device here: agents and sessions lose it, and its grants are deleted. If it is connected, its Mac removes AgentPier's own UI driver (WebDriverAgent) from it; nothing else on the iPhone changes, your apps, files and settings stay. It stays under its Mac, where you can add it again.",
+    body: "The iPhone is no longer a device here: agents and sessions lose it, and its grants are deleted. If it is connected to its Mac now, the Mac removes AgentPier's own UI driver app (WebDriverAgent) from it; otherwise that app stays on the iPhone until you delete it there. Nothing else on the iPhone changes: your apps, files and settings stay. It stays under its Mac, where you can add it again.",
     confirm: "Remove now",
   },
   removeSimulatorDialog: {
@@ -290,7 +290,9 @@ export const devicesCopy = {
       simulators: (names) =>
         `These simulators are forgotten as devices, and agents and sessions lose them: ${names}.`,
       iphones: (names) =>
-        `These iPhones are forgotten as devices, and agents and sessions lose them: ${names}. AgentPier's UI driver is removed from the connected iPhones; nothing else on them changes.`,
+        `These iPhones are forgotten as devices, and agents and sessions lose them: ${names}. The Mac first removes AgentPier's UI driver app from those connected to it now; on the others it stays until you delete it on the iPhone. Nothing else on them changes.`,
+      iphonesOffline: (names) =>
+        `These iPhones are forgotten as devices, and agents and sessions lose them: ${names}. The Mac is offline, so AgentPier's UI driver app stays on them until you delete it on the iPhone. Nothing else on them changes.`,
       created: (names) =>
         `The simulators AgentPier created on this Mac stay on it with everything on them: ${names}. Delete them in Xcode if you no longer need them; paired again, they are AgentPier's once you add them.`,
       confirm: "Unpair",

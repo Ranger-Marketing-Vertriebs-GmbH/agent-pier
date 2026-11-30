@@ -148,7 +148,9 @@ test("a Mac's iPhones: the team is chosen, a ready one is added for use only, it
       .click();
     const remove = page.getByRole("dialog", { name: "Remove iPhone “Work iPhone”?" });
     await expect(remove.getByText(/removes AgentPier's own UI driver/)).toBeVisible();
-    await expect(remove.getByText(/nothing else on the iPhone changes/)).toBeVisible();
+    await expect(
+      remove.getByText(/stays on the iPhone until you delete it there/),
+    ).toBeVisible();
     await shoot(page, "remove");
     await remove.getByRole("button", { name: "Remove now" }).click();
     await expect(

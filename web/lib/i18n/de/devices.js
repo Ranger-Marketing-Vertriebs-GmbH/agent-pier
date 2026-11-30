@@ -166,7 +166,7 @@ export const devicesCopy = {
   },
   removeIphoneDialog: {
     title: (name) => `iPhone „${name}“ entfernen?`,
-    body: "Das iPhone ist hier kein Gerät mehr: Agenten und Sessions verlieren es, und seine Freigaben werden gelöscht. Ist es verbunden, entfernt sein Mac AgentPiers eigenen UI-Treiber (WebDriverAgent) davon; sonst ändert sich auf dem iPhone nichts, deine Apps, Dateien und Einstellungen bleiben. Es bleibt unter seinem Mac, wo du es wieder hinzufügen kannst.",
+    body: "Das iPhone ist hier kein Gerät mehr: Agenten und Sessions verlieren es, und seine Freigaben werden gelöscht. Ist es jetzt mit seinem Mac verbunden, entfernt der Mac AgentPiers eigene UI-Treiber-App (WebDriverAgent) davon; sonst bleibt diese App auf dem iPhone, bis du sie dort löschst. Sonst ändert sich auf dem iPhone nichts: Deine Apps, Dateien und Einstellungen bleiben. Es bleibt unter seinem Mac, wo du es wieder hinzufügen kannst.",
     confirm: "Jetzt entfernen",
   },
   removeSimulatorDialog: {
@@ -297,7 +297,9 @@ export const devicesCopy = {
       simulators: (names) =>
         `Diese Simulatoren werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}.`,
       iphones: (names) =>
-        `Diese iPhones werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}. AgentPiers UI-Treiber wird von den verbundenen iPhones entfernt; sonst ändert sich darauf nichts.`,
+        `Diese iPhones werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}. Der Mac entfernt zuerst die UI-Treiber-App von AgentPier von denen, die jetzt mit ihm verbunden sind; auf den anderen bleibt sie, bis du sie auf dem iPhone löschst. Sonst ändert sich darauf nichts.`,
+      iphonesOffline: (names) =>
+        `Diese iPhones werden als Geräte vergessen, und Agenten und Sessions verlieren sie: ${names}. Der Mac ist offline, deshalb bleibt die UI-Treiber-App von AgentPier auf ihnen, bis du sie auf dem iPhone löschst. Sonst ändert sich darauf nichts.`,
       created: (names) =>
         `Die Simulatoren, die AgentPier auf diesem Mac angelegt hat, bleiben mit allem darauf erhalten: ${names}. Lösche sie in Xcode, wenn du sie nicht mehr brauchst; nach erneutem Koppeln gehören sie wieder AgentPier, sobald du sie hinzufügst.`,
       confirm: "Entkoppeln",

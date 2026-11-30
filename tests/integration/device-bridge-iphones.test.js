@@ -38,9 +38,14 @@ const errorOf = (result) => JSON.parse(result.content[0].text);
 // `iphones`. `asked` keeps every request the Mac got.
 async function macApp(
   t,
-  { iphones = [iphone(READY)], capabilities = { "ios-device": device } } = {},
+  {
+    iphones = [iphone(READY)],
+    capabilities = { "ios-device": device },
+    forget = () => ({}),
+    deviceBridges,
+  } = {},
 ) {
-  const f = await applicationFixture(t);
+  const f = await applicationFixture(t, deviceBridges ? { deviceBridges } : {});
   const made = await f.request("/api/devices/bridges/pairing", { method: "POST" });
   const { code } = await made.json();
   const claimed = await fetch(`${f.url}/bridge/claim`, {
@@ -61,7 +66,11 @@ async function macApp(
   ws.on("message", (data, binary) => mux.receive(binary ? data : String(data)));
   ws.on("error", () => {});
   const asked = [];
+  // What happened on the link, in order: each request's type and the link's end.
+  const events = [];
+  ws.on("close", () => events.push("closed"));
   const answers = {
+    "ios.forget": (message) => forget(message),
     "ios.apps": () => ({ apps: [] }),
     "ios.settings": (message) =>
       message.team === "ZZZZZ99999"
@@ -78,9 +87,12 @@ async function macApp(
     "ios.settings",
     "ios.prepare",
   ])
-    mux.onMessage(type, (message) => {
+    mux.onMessage(type, async (message) => {
       asked.push(message);
-      return answers[type]?.(message) ?? {};
+      events.push(`${message.t} ${message.udid ?? ""}`.trim());
+      const answer = await (answers[type]?.(message) ?? {});
+      events.push(`answered ${message.t} ${message.udid ?? ""}`.trim());
+      return answer;
     });
   await new Promise((resolve, reject) => {
     ws.once("open", resolve);
@@ -114,7 +126,7 @@ async function macApp(
     f.application.deviceBridges.view().bridges.find((entry) => entry.id === bridgeId)
       .iphones;
   const listed = async () => (await (await f.request("/api/devices")).json()).devices;
-  return { f, bridgeId, mux, asked, list, add, found, listed };
+  return { f, bridgeId, mux, asked, events, list, add, found, listed };
 }
 
 test(
@@ -274,6 +286,91 @@ test(
     await until(() => m.found()[0]?.deviceId === null, 3000);
     const [row] = m.f.application.audit.list({ action: "device.forgotten" }).events;
     assert.equal(row.resourceId, phone.id);
+  },
+);
+
+test(
+  "removing an iPhone answers once its Mac removed the UI driver",
+  { timeout },
+  async (t) => {
+    let done = false;
+    const m = await macApp(t, {
+      forget: () =>
+        new Promise((resolve) =>
+          setTimeout(() => {
+            done = true;
+            resolve({ removed: true });
+          }, 300),
+        ),
+    });
+    const { body: phone } = await m.add({ udid: READY });
+    const removed = await m.f.request(`/api/devices/${phone.id}`, { method: "DELETE" });
+    assert.equal(removed.status, 204);
+    assert.equal(done, true, "the answer waited for the Mac");
+  },
+);
+
+test(
+  "removing an iPhone whose Mac does not answer the forget ends after the bound",
+  { timeout },
+  async (t) => {
+    const m = await macApp(t, {
+      forget: () => new Promise(() => {}),
+      deviceBridges: { forgetWaitMs: 300 },
+    });
+    const { body: phone } = await m.add({ udid: READY });
+    const started = Date.now();
+    const removed = await m.f.request(`/api/devices/${phone.id}`, { method: "DELETE" });
+    assert.equal(removed.status, 204);
+    assert.ok(Date.now() - started < 5000);
+    assert.deepEqual(await m.listed(), []);
+  },
+);
+
+test(
+  "unpairing a Mac asks it to remove the UI driver from each added iPhone before its link closes",
+  { timeout },
+  async (t) => {
+    const OTHER = "00008110-0000000000000003";
+    const m = await macApp(t, {
+      iphones: [iphone(READY), iphone(OTHER, { name: "Second iPhone" })],
+      forget: () =>
+        new Promise((resolve) => setTimeout(() => resolve({ removed: true }), 100)),
+    });
+    await m.add({ udid: READY });
+    await m.add({ udid: OTHER, name: "Second" });
+    const response = await m.f.request(`/api/devices/bridges/${m.bridgeId}`, {
+      method: "DELETE",
+    });
+    assert.equal(response.status, 204);
+    await until(() => m.events.includes("closed"), 5000);
+    const closed = m.events.indexOf("closed");
+    for (const udid of [READY, OTHER]) {
+      const answered = m.events.indexOf(`answered ios.forget ${udid}`);
+      assert.ok(answered >= 0 && answered < closed, JSON.stringify(m.events));
+    }
+    assert.deepEqual(await m.listed(), []);
+  },
+);
+
+test(
+  "a Mac that does not answer the forgets is unpaired after the bound",
+  { timeout },
+  async (t) => {
+    const m = await macApp(t, {
+      forget: () => new Promise(() => {}),
+      deviceBridges: { forgetWaitMs: 300 },
+    });
+    await m.add({ udid: READY });
+    const started = Date.now();
+    const response = await m.f.request(`/api/devices/bridges/${m.bridgeId}`, {
+      method: "DELETE",
+    });
+    assert.equal(response.status, 204);
+    assert.ok(Date.now() - started < 5000);
+    await until(() => m.events.includes("closed"), 5000);
+    assert.deepEqual(await m.listed(), []);
+    assert.equal(m.f.application.deviceBridges.view().bridges.length, 0);
   },
 );
 

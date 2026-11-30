@@ -158,7 +158,9 @@ export function createDevices(services) {
   // The iOS Simulators of paired Macs, and the iPhones plugged into them; the hub
   // attaches itself later too.
   const simulator = new SimulatorSource();
-  const iphone = new IphoneSource();
+  const iphone = new IphoneSource({
+    forgetWaitMs: config.deviceBridges?.forgetWaitMs,
+  });
   // A phone, and a simulator AgentPier found on a Mac, is granted for use only,
   // whatever the owner's form asked.
   const manageable = (id) => devices?.manageable(id) ?? true;

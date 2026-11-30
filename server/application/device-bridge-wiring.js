@@ -343,10 +343,22 @@ export function createDeviceBridges(services) {
      * the record goes (its id is never reused), the link closes with 4003 and every
      * phone, simulator and iPhone of the bridge is forgotten. The simulators stay
      * on the Mac, also those AgentPier created there (the owner deletes them in
-     * Xcode); the bridge removes AgentPier's UI driver from its iPhones itself.
-     * Throws DEVICE_BRIDGE_NOT_FOUND (404).
+     * Xcode). Before the link closes, the owner's unpairing asks a connected Mac to
+     * remove AgentPier's UI driver from each iPhone added from it (`ios.forget`)
+     * and waits for the answers, each bounded (IphoneSource#forgotten, 10 s); a Mac
+     * that is away is not asked, and its iPhones keep the driver. Resolves once
+     * unpaired; throws DEVICE_BRIDGE_NOT_FOUND (404).
      */
-    unpair(id, { by = "owner" } = {}) {
+    async unpair(id, { by = "owner" } = {}) {
+      store.get(id);
+      if (by === "owner") {
+        const iphone = services.devices?.sources?.iphone;
+        const records = (services.devices?.store.onBridge(id) ?? []).filter(
+          (record) => record.source === "iphone",
+        );
+        if (iphone?.forgotten)
+          await Promise.all(records.map((record) => iphone.forgotten(record)));
+      }
       store.remove(id);
       hub.disconnect(id, CLOSE.unpaired);
       hub.forget(id);
