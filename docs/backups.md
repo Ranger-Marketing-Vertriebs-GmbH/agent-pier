@@ -23,8 +23,8 @@ Not in any backup: [Android devices](devices.md). Neither the downloaded emulato
 components nor a device (`devices/` in the data directory) is archived or restored;
 after a restore, install the components and create the devices again. The paired
 computers (`devices/bridges.json`) are not archived either: pair each computer again
-and add its phones and simulators. Simulators live on their Mac and are untouched by a
-restore.
+and add its phones, simulators and iPhones. Simulators live on their Mac and iPhones
+are your own; a restore touches neither.
 
 Always, as public (unencrypted) members:
 
