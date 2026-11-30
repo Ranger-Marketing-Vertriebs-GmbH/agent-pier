@@ -1,6 +1,8 @@
 import { devicesCopy } from "../../lib/i18n/messages/devices.js";
 import {
+  appleTeamAction,
   bridgePairAction,
+  iphoneAddAction,
   deviceCreateAction,
   phoneAddAction,
   simulatorAddAction,
@@ -11,7 +13,8 @@ import { deviceViewRoute, devicesRoute } from "./routes.js";
 
 // The ⌘K entries of the Devices area (menu › Devices; web/app/search-entries.js builds
 // them into the index): the page, its groups, "New device" and each device's live
-// view, the Computers group with "Pair a computer" and "Add phone". The page was
+// view, the Computers group with "Pair a computer", "Add phone", the simulator
+// actions, "Add iPhone" and "Apple team". The page was
 // Settings › General › Android devices: that name stays an alias.
 // Its agent groups (each device's Access, "Agents may create devices") are found by
 // the words people use for an agent's device access too.
@@ -60,6 +63,12 @@ const bridgeWords = [
   "Xcode",
   "WebDriverAgent",
   "Mac Simulator",
+  // A Mac's real iPhones.
+  "iPhone",
+  "Real iPhone",
+  "iPhone USB",
+  "Echtes iPhone",
+  "devicectl",
 ];
 const pairWords = [
   "Pair computer",
@@ -107,6 +116,31 @@ const simulatorAppsWords = [
   "Simulator-Apps sperren",
   "Simulator-Apps ausschalten",
   "Apps auf Simulator installieren",
+];
+
+const addIphoneWords = [
+  "Add iPhone",
+  "Add real iPhone",
+  "Connect iPhone",
+  "Offer iPhone to agents",
+  "iPhone hinzufügen",
+  "Echtes iPhone hinzufügen",
+  "iPhone verbinden",
+];
+const appleTeamWords = [
+  "Apple team",
+  "Apple-Team",
+  "Apple developer team",
+  "Apple-Entwicklerteam",
+  "Team ID",
+  "Team-ID",
+  "Signing team",
+  "Signierteam",
+  "ios team",
+  "Developer Mode",
+  "Entwicklermodus",
+  "Code signing iPhone",
+  "iPhone signieren",
 ];
 
 // Words for the agents' access on the page, in both languages.
@@ -158,11 +192,11 @@ export function devicePageEntries(pageEntry, bilingual, menu) {
 }
 
 /**
- * "New device", "Pair a computer", "Add phone", "Add simulator" and "New
- * simulator": each opens the page and its dialog (usePageAction in DevicesPage.jsx
- * and bridges/BridgesSection.jsx; "Add phone" and "Add simulator" open the first one
- * a computer found that can be added). "Simulator apps" brings the first Mac's
- * Simulator apps switch into view.
+ * "New device", "Pair a computer", "Add phone", "Add simulator", "New simulator"
+ * and "Add iPhone": each opens the page and its dialog (usePageAction in
+ * DevicesPage.jsx and bridges/BridgesSection.jsx; "Add phone", "Add simulator" and
+ * "Add iPhone" open the first one a computer found that can be added). "Simulator
+ * apps" and "Apple team" bring the first Mac's switch or team select into view.
  */
 export const deviceActionEntries = (action, path) => [
   action(
@@ -199,6 +233,20 @@ export const deviceActionEntries = (action, path) => [
     path,
     { route: devicesRoute(), pending: simulatorAppsAction },
     { extra: simulatorAppsWords },
+  ),
+  action(
+    "add-iphone",
+    () => devicesCopy.search.addIphone,
+    path,
+    { route: devicesRoute(), pending: iphoneAddAction },
+    { extra: addIphoneWords },
+  ),
+  action(
+    "apple-team",
+    () => devicesCopy.search.appleTeam,
+    path,
+    { route: devicesRoute(), pending: appleTeamAction },
+    { extra: appleTeamWords },
   ),
   action(
     "new-device",

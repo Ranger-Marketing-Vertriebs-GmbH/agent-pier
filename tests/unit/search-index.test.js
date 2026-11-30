@@ -1113,6 +1113,52 @@ test("Add simulator, New simulator and Simulator apps are actions on the devices
     assert.deepEqual(index.find((entry) => entry.id === id).label, { de, en });
 });
 
+test("Add iPhone and Apple team are actions on the devices page, in both languages", () => {
+  for (const [queries, id, pending] of [
+    [
+      ["Add iPhone", "iPhone hinzufügen", "add real iphone", "Echtes iPhone hinzufügen"],
+      "action:add-iphone",
+      "device-iphone-add",
+    ],
+    [
+      [
+        "Apple team",
+        "Apple-Team",
+        "Team ID",
+        "Team-ID",
+        "Developer Mode",
+        "Entwicklermodus",
+        "ios team",
+      ],
+      "action:apple-team",
+      "device-apple-team",
+    ],
+  ])
+    for (const query of queries) {
+      const action = results(query).find((item) => item.group === "actions");
+      assert.equal(action?.id, id, query);
+      assert.equal(pathOf(action), "/devices", query);
+      assert.equal(action.target.pending, pending, query);
+    }
+  for (const [id, de, en] of [
+    ["action:add-iphone", "iPhone hinzufügen", "Add iPhone"],
+    ["action:apple-team", "Apple-Team", "Apple team"],
+  ])
+    assert.deepEqual(index.find((entry) => entry.id === id).label, { de, en });
+  // "Add iPhone simulator" still finds the simulator first.
+  const simulator = results("add iphone simulator").find(
+    (item) => item.group === "actions",
+  );
+  assert.equal(simulator?.id, "action:add-simulator");
+});
+
+test("iPhone and devicectl find the Computers group", () => {
+  for (const query of ["iPhone", "Echtes iPhone", "devicectl"]) {
+    const hit = results(query).find((item) => item.group === "pages");
+    assert.equal(hit?.id, "page:devices-bridges", query);
+  }
+});
+
 test("iOS Simulator, Xcode and WebDriverAgent find the Computers group", () => {
   for (const query of ["iOS Simulator", "iOS-Simulator", "Xcode", "WebDriverAgent"]) {
     const hit = results(query).find((item) => item.group === "pages");
