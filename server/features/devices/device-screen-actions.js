@@ -56,6 +56,8 @@ const summary = (caller, device) => ({
   platform: device.platform ?? "android",
   ...(device.place?.kind === "bridge" && {
     computer: device.place?.name ?? null,
+    // Names one Mac where two have the same name (device_create's computer).
+    computerId: device.place?.id ?? null,
     connected: device.presence?.online === true,
     ...(device.presence?.online === false &&
       device.presence.reason && { reason: device.presence.reason }),

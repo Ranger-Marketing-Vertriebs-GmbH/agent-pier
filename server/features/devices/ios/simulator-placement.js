@@ -25,8 +25,9 @@ function ready(source, bridgeId) {
 /**
  * The create's options (`{ bridgeId, deviceType, runtime }`) for `input` (`{ computer,
  * model, runtime }`) on the "simulator" source `source`. Throws
- * DEVICE_COMPUTER_REQUIRED (with `computers`, the names of the Macs that can) when
- * no computer is named and not exactly one can, or the name matches none,
+ * DEVICE_COMPUTER_REQUIRED (with `computers`, `[{ id, name }]` of the Macs that can)
+ * when no computer is named and not exactly one can, or the name matches none or
+ * several (two Macs of one name are named by id),
  * DEVICE_INPUT_INVALID (model, runtime) for a type or runtime the Mac does not
  * list, and what `source.placement` throws (an offline Mac, one without Xcode).
  */
@@ -35,16 +36,18 @@ export function simulatorPlacement(source, { computer, model, runtime } = {}) {
   const able = bridges.filter((bridge) => ready(source, bridge.id));
   const required = () =>
     refusal("DEVICE_COMPUTER_REQUIRED", 409, {
-      computers: able.map((bridge) => bridge.name).slice(0, 20),
+      computers: able.map(({ id, name }) => ({ id, name })).slice(0, 20),
     });
   let bridge;
   if (computer === undefined) {
     if (able.length !== 1) throw required();
     [bridge] = able;
   } else {
+    // An id names one Mac; a name only while no other Mac has it.
+    const named = bridges.filter((entry) => same(entry.name, computer));
     bridge =
       bridges.find((entry) => entry.id === computer) ??
-      bridges.find((entry) => same(entry.name, computer));
+      (named.length === 1 ? named[0] : null);
     if (!bridge) throw required();
   }
   const ios = source.hub?.connection(bridge.id)?.hello?.capabilities?.["ios-simulator"];

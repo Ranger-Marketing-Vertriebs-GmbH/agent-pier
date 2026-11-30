@@ -124,6 +124,7 @@ test(
         kind: "simulator",
         platform: "ios",
         computer: "Studio",
+        computerId: mac,
         connected: true,
         owned: false,
         state: "stopped",
@@ -196,6 +197,11 @@ test(
     assert.match(off.error, /has not allowed putting apps or files/);
     assert.equal(xcode.apps(UDID)["com.example.shop"], undefined);
     writeConfig(bridge.home, { ...readConfig(bridge.home), simulatorApps: true });
+    // The Mac says so within a poll.
+    await until(
+      () => hub.connection(mac)?.hello.capabilities["ios-simulator"].apps === true,
+      10_000,
+    );
     assert.deepEqual(
       await ok("device_install", { device: "iPhone", path: "build/Shop.app" }),
       {
