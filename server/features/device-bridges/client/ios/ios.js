@@ -42,13 +42,14 @@ import { runtimesOf, xcodeStatus } from "./xcode.js";
  *   still runs; a start after a crash ends the runners the last run left.
  */
 /**
- * Whether the owner allowed on this Mac that apps are installed on its simulators
- * and files copied into them (config `simulatorApps`: `agentpier-device-bridge ios apps on`, or
- * `pair --allow-simulator-apps`). A simulator app runs as the owner's user on the
- * Mac, so the consent lives here and not in AgentPier, which the bridge does not
- * trust with it. Off unless the owner said so (SIMULATOR_APPS_DEFAULT).
+ * Whether the owner allows on this Mac that apps are installed on its simulators
+ * and files copied into them (config `simulatorApps`: `agentpier-device-bridge ios
+ * apps off|on`, or `pair --no-simulator-apps`). A simulator app runs as the owner's
+ * user on the Mac, so the choice lives here and not in AgentPier, which the bridge
+ * does not trust with it. Allowed unless the owner turned it off
+ * (SIMULATOR_APPS_DEFAULT).
  */
-export const SIMULATOR_APPS_DEFAULT = false;
+export const SIMULATOR_APPS_DEFAULT = true;
 export const simulatorAppsAllowed = (config) =>
   typeof config?.simulatorApps === "boolean"
     ? config.simulatorApps
@@ -128,12 +129,13 @@ export async function startIos({
         }
       : {};
 
-  // Read at every use: `ios apps on|off` applies to a running bridge at once.
+  // Read at every use: `ios apps on|off` applies to a running bridge at once. A
+  // config that cannot be read may hold an "off", so it counts as off.
   function appsAllowed() {
     try {
       return simulatorAppsAllowed(readConfig(home));
     } catch {
-      return SIMULATOR_APPS_DEFAULT;
+      return false;
     }
   }
   let link = null;

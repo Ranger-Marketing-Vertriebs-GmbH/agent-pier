@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { main } from "../../server/features/device-bridges/client/main.js";
+import { simulatorAppsAllowed } from "../../server/features/device-bridges/client/ios/ios.js";
 import {
   bridgeHome,
   readConfig,
@@ -654,34 +655,43 @@ test("start merges the phones' and the simulators' capabilities and routes chann
   ]);
 });
 
-test("ios apps on|off writes the simulator apps consent, and pair --allow-simulator-apps sets it", async (t) => {
+test("simulator apps are on by default; ios apps on|off and pair --no-simulator-apps set them", async (t) => {
   const c = cli(t, { answers: claimed() });
-  assert.equal((await c.run(["ios", "apps", "on"])).code, 1, "not paired");
-  const paired = await c.run([
-    "pair",
-    "abcd-efgh",
-    "--url",
-    "https://ap.example",
-    "--no-autostart",
-    "--allow-simulator-apps",
-  ]);
+  assert.equal((await c.run(["ios", "apps", "off"])).code, 1, "not paired");
+  const pair = (...flags) =>
+    c.run([
+      "pair",
+      "abcd-efgh",
+      "--url",
+      "https://ap.example",
+      "--no-autostart",
+      ...flags,
+    ]);
+  const paired = await pair();
   assert.equal(paired.code, 0, paired.err);
-  assert.equal(readConfig(c.home).simulatorApps, true);
+  // A config without the key allows them.
+  assert.equal(readConfig(c.home).simulatorApps, undefined);
+  assert.equal(simulatorAppsAllowed(readConfig(c.home)), true);
+  assert.equal(simulatorAppsAllowed(null), true);
   const off = await c.run(["ios", "apps", "off"]);
   assert.equal(off.code, 0);
   assert.equal(readConfig(c.home).simulatorApps, false);
+  assert.equal(simulatorAppsAllowed(readConfig(c.home)), false);
   assert.match(off.out, /no longer installs apps or copies files/);
+  assert.match(off.out, /agentpier-device-bridge ios apps on/);
+  // A pairing again with the same AgentPier keeps the "off".
+  assert.equal((await pair()).code, 0);
+  assert.equal(readConfig(c.home).simulatorApps, false);
   const on = await c.run(["ios", "apps", "on"]);
   assert.equal(on.code, 0);
   assert.equal(readConfig(c.home).simulatorApps, true);
   assert.match(on.out, /run as your user on this Mac/);
+  assert.match(on.out, /agentpier-device-bridge ios apps off/);
   assert.equal((await c.run(["ios", "apps", "maybe"])).code, 2);
   assert.equal((await c.run(["ios", "nothing"])).code, 2);
-  // A pairing again with the same AgentPier keeps the consent.
-  assert.equal(
-    (await c.run(["pair", "abcd-efgh", "--url", "https://ap.example", "--no-autostart"]))
-      .code,
-    0,
-  );
-  assert.equal(readConfig(c.home).simulatorApps, true);
+  // --no-simulator-apps turns them off up front.
+  assert.equal((await pair("--no-simulator-apps")).code, 0);
+  assert.equal(readConfig(c.home).simulatorApps, false);
+  // The former opt-in flag is gone.
+  assert.equal((await pair("--allow-simulator-apps")).code, 2);
 });

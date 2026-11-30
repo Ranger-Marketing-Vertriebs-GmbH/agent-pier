@@ -826,8 +826,9 @@ test("a Mac without Xcode says what to install, and a failed WebDriverAgent down
   await expect(old.getByRole("button", { name: /New simulator/ })).toHaveCount(0);
   const studio = row(computers, "Studio Mac");
   await expect(studio.getByText(/could not be downloaded from GitHub/)).toBeVisible();
-  // Simulator apps are allowed there: no command to run.
+  // Simulator apps are allowed there: the command that turns them off.
   await expect(studio.getByText(/^Simulator apps allowed/)).toBeVisible();
+  await expect(studio.getByText("agentpier-device-bridge ios apps off")).toBeVisible();
   await expect(studio.getByText("agentpier-device-bridge ios apps on")).toHaveCount(0);
   await studio
     .getByRole("button", { name: "Download WebDriverAgent on Studio Mac again" })

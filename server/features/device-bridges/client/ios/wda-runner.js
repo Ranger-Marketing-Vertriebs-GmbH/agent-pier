@@ -29,7 +29,7 @@ import { CALL_MS, Runner } from "./wda-client.js";
  *   another process is not taken. A runner is used only once its session is open;
  *   a call that comes while it starts waits for that start, for START_WAIT_MS at most:
  *   then it answers DEVICE_SIMULATOR_DRIVER_NOT_READY "starting" and the start goes on.
- * - The runner is not one of the owner's apps: it needs no `simulatorApps` consent,
+ * - The runner is not one of the owner's apps: `simulatorApps` does not apply to it,
  *   and nothing AgentPier sends chooses what is installed or launched here (the
  *   requests carry a udid and coordinates only). Its bundle id is refused for
  *   every app request (ios-guards.js), so AgentPier cannot launch it without

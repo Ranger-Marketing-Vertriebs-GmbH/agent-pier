@@ -17,8 +17,8 @@ import { connect, issue } from "../helpers/session-mcp.js";
 // tools (device-mcp.js over session-stdio.js), on a whole application with the real
 // bridge client in this process (fake-bridge.js) and the fake Xcode and
 // WebDriverAgent behind it (fake-xcode.js). It lists the simulator, reads and
-// operates its screen, installs an app from its own folder (only once the owner
-// allowed apps on that Mac), copies files in and out of the app's container, reads
+// operates its screen, installs an app from its own folder (refused while the owner
+// turned apps off on that Mac), copies files in and out of the app's container, reads
 // logs and crashes, opens a URL, lists, launches and stops apps, and is refused the
 // shell. Nothing here reaches a real simulator, the default set or the network.
 const timeout = 120_000;
@@ -189,12 +189,19 @@ test(
       }),
     );
     fs.writeFileSync(path.join(app, "Shop"), "binary", { mode: 0o755 });
+    // Simulator apps are on by default; the owner turns them off on the Mac.
+    assert.equal(hub.connection(mac)?.hello.capabilities["ios-simulator"].apps, true);
+    writeConfig(bridge.home, { ...readConfig(bridge.home), simulatorApps: false });
+    await until(
+      () => hub.connection(mac)?.hello.capabilities["ios-simulator"].apps === false,
+      10_000,
+    );
     const off = await refused(
       "device_install",
       { device: "iPhone", path: "build/Shop.app" },
       "DEVICE_BRIDGE_SIMULATOR_APPS_OFF",
     );
-    assert.match(off.error, /has not allowed putting apps or files/);
+    assert.match(off.error, /turned off putting apps or files/);
     assert.equal(xcode.apps(UDID)["com.example.shop"], undefined);
     writeConfig(bridge.home, { ...readConfig(bridge.home), simulatorApps: true });
     // The Mac says so within a poll.

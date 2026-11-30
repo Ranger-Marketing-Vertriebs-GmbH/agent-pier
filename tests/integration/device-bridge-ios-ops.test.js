@@ -36,7 +36,7 @@ async function bridgeMac(
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { PATH: process.env.PATH, HOME: dir, ...fake.env };
   const home = bridgeHome({ AGENTPIER_DEVICE_BRIDGE_HOME: path.join(dir, "own") });
-  // The owner's consent on the Mac to install and launch apps.
+  // Whether the owner allows simulator apps on the Mac (on unless turned off).
   writeConfig(home, { url: "http://127.0.0.1:1", name: "Mac", simulatorApps: apps });
   const logs = [];
   const ios = await startIos({
@@ -664,10 +664,15 @@ test(
 );
 
 test(
-  "without the owner's consent on the Mac, no app or file is put on a simulator, and the capability says so",
+  "simulator apps are allowed by a config without the key; turned off on the Mac, no app or file is put on a simulator, and the capability says so",
   { timeout },
   async (t) => {
-    const mac = await bridgeMac(t, { apps: false });
+    const mac = await bridgeMac(t);
+    // A config without `simulatorApps` allows them.
+    mac.consent(undefined);
+    assert.equal(mac.ios.capabilities()["ios-simulator"].apps, true);
+    // The owner turns them off (agentpier-device-bridge ios apps off).
+    mac.consent(false);
     assert.equal(mac.ios.capabilities()["ios-simulator"].apps, false);
     mac.fake.addApp(mac.found, { CFBundleIdentifier: APP, CFBundleExecutable: "Demo" });
     const good = await mac.blob(await appZip(["iPhoneSimulator"]));
@@ -688,7 +693,7 @@ test(
     assert.ok(!mac.fake.simctlCalls().some((args) => args[0] === "install"));
     // What is installed launches: that is no boundary, WebDriverAgent can too.
     await mac.ask("ios.launch", { udid: mac.found, bundleId: APP });
-    // The owner turns it on (agentpier-device-bridge ios apps on): it applies at once.
+    // The owner turns it on again (agentpier-device-bridge ios apps on): at once.
     mac.consent(true);
     assert.deepEqual(await mac.ask("ios.install", { udid: mac.found, blob: good }), {
       bundleId: APP,

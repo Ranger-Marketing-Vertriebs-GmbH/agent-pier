@@ -1090,14 +1090,14 @@ instead.
   behind a confirmation (`update --force` on the computer).
 - **`agentpier-device-bridge status`** says whether the bridge is paired and
   connected and whether its autostart is on; `version` names the build.
-- **Apps on a Mac's iOS Simulators.** An app on a simulator runs as your user on
-  that Mac, so the bridge puts nothing onto a simulator, neither an app
-  (`device_install`) nor a file (`device_push`), unless you allowed it on that Mac:
-  `agentpier-device-bridge ios apps on` (or `--allow-simulator-apps` when pairing;
-  `ios apps off` takes it back). Launching apps that are already installed, opening
-  links and copying files off a simulator need no such consent: WebDriverAgent,
-  which reads and operates the simulator's screen, can launch any installed app
-  anyway. A running bridge follows the setting at once.
+- **Apps on a Mac's iOS Simulators.** Agents and sessions may install apps
+  (`device_install`) and copy files (`device_push`) onto a Mac's simulators unless
+  you turned that off on that Mac: `agentpier-device-bridge ios apps off` (or
+  `--no-simulator-apps` when pairing; `ios apps on` turns it on again). An app on a
+  simulator runs as your user on that Mac. Launching apps that are already
+  installed, opening links and copying files off a simulator work either way:
+  WebDriverAgent, which reads and operates the simulator's screen, can launch any
+  installed app anyway. A running bridge follows the setting at once.
 
 ### Add a phone
 
@@ -1323,25 +1323,27 @@ Appium or Xcode UI tests use the same runner) is never replaced: the screen's to
 answer `DEVICE_SIMULATOR_DRIVER_IN_USE` until it ends. Use another simulator for
 AgentPier, or stop Appium's session.
 
-### Simulator apps: the opt-in
+### Simulator apps
 
-An app on a simulator is a plain macOS process of your user on that Mac. So the bridge
-puts nothing onto a simulator, neither an app (`device_install`) nor a file
-(`device_push`), until you allow it **on that Mac**:
+Agents and sessions may install apps (`device_install`) and copy files
+(`device_push`) onto a Mac's simulators by default. An app on a simulator is a plain
+macOS process of your user on that Mac, so you can turn this off **on that Mac**:
 
 ```sh
-agentpier-device-bridge ios apps on
+agentpier-device-bridge ios apps off
 ```
 
-`--allow-simulator-apps` at pairing does the same, and `ios apps off` takes it back.
-The running bridge follows the setting at once. The row says "Simulator apps are off"
-with this command and the note that an app on a simulator then runs as your user on
-that Mac, or "Simulator apps allowed". AgentPier cannot turn it on: the consent lives
-on the Mac. Without it, installs and pushes answer `DEVICE_BRIDGE_SIMULATOR_APPS_OFF`.
-Launching apps that are already installed, opening links and copying files off a
-simulator need no consent, since WebDriverAgent can launch any installed app anyway.
-(⌘K: "Allow simulator apps", "Simulator-Apps erlauben", brings **Computers** into
-view.)
+`--no-simulator-apps` at pairing does the same up front, and `ios apps on` turns it
+on again. A pairing again with the same AgentPier keeps the setting. The running
+bridge follows it at once. While apps are allowed, the row says "Simulator apps
+allowed" with the note that an app on a simulator runs as your user on that Mac and
+the command that turns them off; while they are off, it says "Simulator apps are
+off" with the command that turns them on again. While they are off, installs and
+pushes answer `DEVICE_BRIDGE_SIMULATOR_APPS_OFF`. Launching apps that are already
+installed, opening links and copying files off a simulator work either way, since
+WebDriverAgent can launch any installed app anyway. (⌘K: "Simulator apps",
+"Simulator-Apps", also "Allow simulator apps" and "Block simulator apps", brings
+**Computers** into view.)
 
 ### Found and created simulators
 
@@ -1471,8 +1473,8 @@ leaves simulators running.
   (`~/Library/Logs/agentpier-device-bridge.log`) names the cause.
 - **`DEVICE_SIMULATOR_DRIVER_IN_USE`.** Your Appium or an Xcode UI test runs
   WebDriverAgent on that simulator. Stop it, or use another simulator.
-- **`DEVICE_BRIDGE_SIMULATOR_APPS_OFF`.** Run `agentpier-device-bridge ios apps on` on
-  that Mac.
+- **`DEVICE_BRIDGE_SIMULATOR_APPS_OFF`.** Simulator apps are turned off on that Mac.
+  Run `agentpier-device-bridge ios apps on` there.
 - **`DEVICE_APP_WRONG_PLATFORM`.** The app was built for iPhones. Build it for the
   simulator (`xcodebuild -sdk iphonesimulator …`) and install that build.
 - **A Mac paired by its LAN address stays Offline.** Allow the bridge on the local

@@ -313,10 +313,12 @@ export const devicesCopy = {
       },
       appsOn:
         "Simulator apps allowed: agents and sessions may install apps and copy files onto these simulators.",
+      appsNote:
+        "An app on a simulator runs as your user on that Mac. To turn simulator apps off, run on that Mac:",
       appsOff:
-        "Simulator apps are off: agents and sessions cannot install apps or copy files onto these simulators. To allow it, run on that Mac:",
-      appsCommand: "Command that allows simulator apps",
-      appsWarning: "An app on a simulator then runs as your user on that Mac.",
+        "Simulator apps are off: agents and sessions cannot install apps or copy files onto these simulators. To turn them on again, run on that Mac:",
+      appsOnCommand: "Command that turns simulator apps on",
+      appsOffCommand: "Command that turns simulator apps off",
       limits: (created, maxCreated, running, maxRunning) =>
         `${created} of ${maxCreated} simulators created by AgentPier, ${running} of ${maxRunning} running on this Mac`,
       create: "New simulator …",
@@ -516,7 +518,7 @@ export const devicesCopy = {
     DEVICE_SIMULATOR_FAILED:
       "The Mac's simulator tool (simctl) reported an error. Try again; if it keeps failing, look at the simulator in Xcode on that Mac.",
     DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
-      "Installing apps and copying files onto this Mac's simulators is not allowed. To allow it, run agentpier-device-bridge ios apps on on that Mac.",
+      "Installing apps and copying files onto this Mac's simulators is turned off. To turn it on again, run agentpier-device-bridge ios apps on on that Mac.",
     DEVICE_SIMULATOR_NOT_OWNED:
       "This simulator was not created by AgentPier, so AgentPier never erases or deletes it.",
     DEVICE_SIMULATOR_MISSING:
@@ -866,6 +868,6 @@ export const devicesCopy = {
     sessionDevices: "Android devices",
     addSimulator: "Add simulator",
     newSimulator: "New simulator",
-    simulatorApps: "Allow simulator apps",
+    simulatorApps: "Simulator apps",
   },
 };
