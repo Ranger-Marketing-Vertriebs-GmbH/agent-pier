@@ -232,7 +232,18 @@ test("crashes on Android reads the crash buffer, of one app by its process", asy
     `11-28 15:09:40.101  ${pid}  ${pid} E AndroidRuntime: Process: ${name}, PID: ${pid}`,
     `11-28 15:09:40.102  ${pid}  ${pid} E AndroidRuntime: java.lang.IllegalStateException`,
   ];
-  const all = [...crash(4100, "com.example.shop"), ...crash(4200, "com.other.app")];
+  // A native crash: crash_dump (pid 4300) logs the tombstone of a process of the app.
+  const tombstone = [
+    "11-28 15:09:41.000  4300  4300 F DEBUG   : *** *** *** *** *** *** *** ***",
+    "11-28 15:09:41.001  4300  4300 F DEBUG   : pid: 4150, tid: 4150, name: worker  >>> com.example.shop:worker <<<",
+    "11-28 15:09:41.002  4300  4300 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)",
+  ];
+  const all = [
+    ...crash(4100, "com.example.shop"),
+    ...crash(4200, "com.other.app"),
+    ...tombstone,
+    ...crash(4400, "com.example.shopping"),
+  ];
   f.answers(() => ({ stdout: `--------- beginning of crash\n${all.join("\n")}\n` }));
   assert.deepEqual(await f.run("logs", { device: "Pixel", crashes: true }), {
     lines: all,
@@ -241,7 +252,7 @@ test("crashes on Android reads the crash buffer, of one app by its process", asy
   // A crashed app no longer runs: no pid is asked, its lines are found by name.
   assert.deepEqual(
     await f.run("logs", { device: "Pixel", crashes: true, package: "com.example.shop" }),
-    { lines: crash(4100, "com.example.shop"), truncated: false },
+    { lines: [...crash(4100, "com.example.shop"), ...tombstone], truncated: false },
   );
   assert.deepEqual(first(f), [
     ["shell", "logcat -d -b crash -v threadtime -t 100"],

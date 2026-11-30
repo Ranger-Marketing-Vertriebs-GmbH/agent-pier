@@ -85,17 +85,24 @@ export async function privateCopy(call, folder, requested) {
   return { file, within, bytes, name, relative: copied.path };
 }
 
-// The crash buffer's lines of the crashes of app `name` (every line, without one):
-// a crash begins with `FATAL EXCEPTION` and names its process on the next line
-// (`Process: <name>, PID: …`); its lines share that pid.
+// The crash buffer's lines of the crashes of app `name` (every line, without one).
+// A Java crash names its process (`name` or `name:<process>`) on its second line,
+// `Process: <name>, PID: …`, and its lines are logged by that pid; a native crash
+// is the tombstone crash_dump logs, whose `pid: …, name: …  >>> <name> <<<` line
+// names the process, and its lines are crash_dump's pid. Either way the lines of
+// the logging pid of that naming line are kept.
+const LINE_PID = /^\S+\s+\S+\s+(\d+)\s/;
 function crashLines(lines, name) {
   if (!name) return lines;
+  const ours = (process) => process === name || process.startsWith(`${name}:`);
   const pids = new Set();
   for (const line of lines) {
-    const found = /^\S+\s+\S+\s+(\d+)\s+\d+\s+\w\s.*Process: ([\w.]+), PID:/.exec(line);
-    if (found && found[2] === name) pids.add(found[1]);
+    const pid = LINE_PID.exec(line)?.[1];
+    const process =
+      /Process: ([\w.:]+), PID:/.exec(line)?.[1] ?? />>> ([\w.:]+) <<</.exec(line)?.[1];
+    if (pid && process && ours(process)) pids.add(pid);
   }
-  return lines.filter((line) => pids.has(/^\S+\s+\S+\s+(\d+)\s/.exec(line)?.[1]));
+  return lines.filter((line) => pids.has(LINE_PID.exec(line)?.[1]));
 }
 
 export const appActions = {
