@@ -336,7 +336,6 @@ test(
     const runDir = path.join(home.cache, "ios-device-run");
     fs.mkdirSync(runDir, { recursive: true });
     fs.writeFileSync(path.join(runDir, "devicectl-old.json"), "{}");
-    const started = Date.now();
     const phones = await startIphones({
       home,
       env,
@@ -344,7 +343,8 @@ test(
       xcode: ios.xcodeBase(),
     });
     t.after(() => phones.stop());
-    assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
+    // Started before devicectl's first answer (held back 3 s): none was read yet.
+    assert.equal(phones.capabilities()["ios-device"].devicectl, null);
     assert.equal(xcodebuilds().length, before);
     assert.ok(!fs.existsSync(path.join(runDir, "devicectl-old.json")));
     const capability = phones.capabilities()["ios-device"];
