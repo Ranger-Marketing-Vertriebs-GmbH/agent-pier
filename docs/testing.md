@@ -272,6 +272,36 @@ there `AGENTPIER_IOS_CONTRACT_REQUIRED=1` turns an Xcode that is not usable into
 failure. It is not a required check and is not called from `full.yml`, so it never
 holds up a release.
 
+A third native contract checks a device bridge's iPhone screen against a real iPhone,
+the Mac's Xcode, its keychain and usbmuxd: it builds WebDriverAgent from the pinned
+source for your Apple team, starts it in Xcode's test session, and through the usbmux
+forwards (which it checks listen on the Mac's `127.0.0.1` only, with `lsof`) reads
+the screen's size, a PNG screenshot and the element tree, taps once on an empty spot
+of the home screen (not at all when another app is in front), reads MJPEG frames,
+forgets the phone (which ends the runner and uninstalls its app) and starts the runner
+once more, printing what it measured as diagnostics. It runs the bridge in this
+process with a bridge home of its own (a temp folder, removed afterwards with the
+build in it) and stops every test session it started, even when it fails. On the phone
+it installs and runs only AgentPier's runner app (`dev.agentpier.wda.<team>.xctrunner`),
+never another app, and presses no button and types nothing. It needs a Mac with the
+iPhone plugged in by cable, unlocked, trusted and in Developer Mode, a paid team that
+Xcode lists, and the owner's desktop session for the build (run it in Terminal there,
+or as a job of `launchctl bootstrap gui/<uid>`; see
+[iPhones on a Mac](devices.md#iphones-on-a-mac) for the one-time keychain setup):
+
+```sh
+AGENTPIER_IPHONE_CONTRACT=<the iPhone's hardware UDID> AGENTPIER_IPHONE_CONTRACT_TEAM=<TEAM ID> node --test tests/integration/iphone-contract.test.js
+```
+
+Without both variables, or on another system, it is reported as skipped. No workflow
+sets them, so `npm test` and every CI run skip it; it runs only by hand, before an
+iPhone change merges. `node scripts/measure-device-bridge.mjs --port <n> --iphone
+<UDID>` measures the same phone through a disposable AgentPier and a paired bridge
+(never port 4380): the UI driver's first start, the element tree, a tap on the status
+bar's corner, typing into the focused field, screenshots, the live view's frames and
+the owner's tap, with p50 and p95; it adds the iPhone for the run and forgets it at
+the end.
+
 What these tests do not cover: by hand the contract ran on macOS (Apple silicon) only;
 its Linux run is the workflow's. The agents' tool runs through the pinned runtimes in
 two contracts, `tests/integration/assistant-device-tool-contract.test.js` (OpenClaw;

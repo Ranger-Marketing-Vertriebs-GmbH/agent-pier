@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,7 +17,7 @@ import { until } from "../helpers/live-hub-subscriber.js";
 // The device bridge's iPhone screen against a real iPhone, the Mac's Xcode, its
 // keychain and usbmuxd: WebDriverAgent built from the pinned source for the
 // owner's team, run by xcodebuild's test session, reached through usbmux
-// forwards. Opt-in only: it runs with AGENTPIER_IPHONE_CONTRACT=<the phone's
+// forwards (which it checks listen on the Mac's loopback only). Opt-in only: it runs with AGENTPIER_IPHONE_CONTRACT=<the phone's
 // hardware UDID> and AGENTPIER_IPHONE_CONTRACT_TEAM=<a paid team Xcode lists> on a
 // Mac with the phone plugged in, unlocked, trusted and in Developer Mode, and is
 // skipped everywhere else. The build needs the owner's desktop session (run it in
@@ -136,6 +137,17 @@ test(
     start = performance.now();
     await ask("ios.ui.screen");
     t.diagnostic(`ui.screen with the runner up: ${ms(start)} ms`);
+
+    // The forwards listen on the Mac's loopback only, in the bridge's port range
+    // (the bridge runs in this process).
+    const listening = execFileSync(
+      "/usr/sbin/lsof",
+      ["-nP", "-a", "-p", String(process.pid), "-iTCP", "-sTCP:LISTEN"],
+      { encoding: "utf8" },
+    );
+    const forwards = listening.split("\n").filter((line) => /:477\d\d\b/.test(line));
+    assert.ok(forwards.length >= 2, listening);
+    for (const line of forwards) assert.match(line, /\b127\.0\.0\.1:477\d\d\b/, line);
 
     start = performance.now();
     const shot = await server.open(
