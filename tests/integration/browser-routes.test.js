@@ -198,7 +198,10 @@ test(
     const [row] = a.audited("session.updated");
     assert.equal(row.sessionId, session.id);
     assert.equal(row.details.kind, "browser-grants");
-    assert.doesNotMatch(JSON.stringify(row), /Secret shop|b-[0-9a-f]{12}/);
+    // The browser's own id, not any "b-" and 12 hex digits: a session's UUID may hold that.
+    const text = JSON.stringify(row);
+    assert.equal(text.includes("Secret shop"), false, text);
+    assert.equal(text.includes(browser.id), false, text);
 
     for (const body of [
       { browserIds: ["b-000000000000"] },
