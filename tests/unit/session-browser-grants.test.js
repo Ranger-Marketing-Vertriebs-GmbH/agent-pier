@@ -132,6 +132,8 @@ test("an entry survives a restart and a damaged file grants nothing", (t) => {
   const broken = new SessionBrowserGrants({ dataDir, store, log: (l) => logged.push(l) });
   assert.deepEqual(broken.get(session).browserIds, []);
   assert.equal(logged.length, 1);
+  assert.match(logged[0], /^Browsers for coding sessions: session-grants\.json/);
+  assert.doesNotMatch(logged[0], /Android/);
 });
 
 test("browserEligible matches the device rule", () => {
