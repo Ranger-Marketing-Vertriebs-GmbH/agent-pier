@@ -19,7 +19,7 @@
 //   calls.jsonl     every call: { tool, argv, developerDir }
 //
 // simctl refuses to run without `--set <dir>`, so a caller that would reach the
-// owner's default set fails its test. It implements `list -j devices|runtimes`,
+// owner's default set fails its test. It implements `list -j [devices|runtimes]`,
 // create, boot, bootstatus, shutdown, erase, delete, install, launch, terminate,
 // openurl, listapps (printed as JSON, which the fake plutil passes through),
 // get_app_container, `io <udid> screenshot --type=png|jpeg -` and
@@ -138,6 +138,19 @@ async function simctl(args) {
       if (what === "runtimes")
         return out(JSON.stringify(read("runtimes.json", { runtimes: [] }), null, 2));
       if (what === "devices") return out(JSON.stringify(devices(), null, 2));
+      if (what === undefined)
+        return out(
+          JSON.stringify(
+            {
+              devicetypes: [],
+              ...read("runtimes.json", { runtimes: [] }),
+              ...devices(),
+              pairs: {},
+            },
+            null,
+            2,
+          ),
+        );
       return fail(64, `fake simctl: list ${what}`);
     }
     case "create": {

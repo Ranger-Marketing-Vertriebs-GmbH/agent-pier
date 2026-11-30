@@ -24,9 +24,9 @@ const APP = "com.example.Demo";
 
 async function bridgeMac(
   t,
-  { simulators = [], booted = true, apps = true, freeBytes } = {},
+  { simulators = [], booted = true, apps = true, freeBytes, xcode, recheckMs } = {},
 ) {
-  const fake = fakeXcode(t);
+  const fake = fakeXcode(t, xcode ? { xcode } : {});
   const found = fake.simulator({
     name: "Owner's iPhone",
     state: booted ? "Booted" : "Shutdown",
@@ -45,15 +45,20 @@ async function bridgeMac(
     platform: "darwin",
     pollMs: 60_000,
     ...(freeBytes && { freeBytes }),
+    ...(recheckMs && { recheckMs }),
     log: (line) => logs.push(line),
   });
   const lists = [];
+  const told = [];
   const { server, client } = muxPair({
     onOpen: (channel, message) => ios.open(channel, message),
   });
   for (const [type, handler] of Object.entries(ios.messages))
     client.onMessage(type, handler);
   server.onMessage("simulators", (message) => lists.push(message.list));
+  server.onMessage("capabilities", (message) =>
+    told.push(message.capabilities["ios-simulator"]),
+  );
   let end;
   const ended = new Promise((resolve) => (end = resolve));
   await ios.welcomed({ mux: client, ended });
@@ -92,6 +97,7 @@ async function bridgeMac(
     found,
     server,
     lists,
+    told,
     ask,
     channel,
     blob,
@@ -734,3 +740,82 @@ test("at most 4 ios channels are open at once", { timeout }, async (t) => {
   again.close();
   for (const channel of open) channel.close();
 });
+
+test(
+  "a problem is looked at again on a slow timer, and the simulators follow once it is gone",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t, {
+      xcode: { version: "26.6", build: "17F113", license: false, firstLaunch: true },
+      recheckMs: 100,
+    });
+    assert.equal(mac.ios.capabilities()["ios-simulator"].problem, "XCODE_LICENSE");
+    await assert.rejects(
+      mac.ask("ios.boot", { udid: mac.found }),
+      codeOf("DEVICE_BRIDGE_IOS_UNAVAILABLE"),
+    );
+    // The owner accepts the licence on the Mac.
+    mac.fake.xcode({
+      version: "26.6",
+      build: "17F113",
+      license: true,
+      firstLaunch: true,
+    });
+    await until(() => mac.told.at(-1)?.problem === null, 10_000);
+    await until(() => mac.lists.length > 0, 10_000);
+    await mac.ask("ios.shutdown", { udid: mac.found });
+  },
+);
+
+test(
+  "while healthy, a new runtime or a changed consent is told as capabilities",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t);
+    const runtimes = JSON.parse(
+      fs.readFileSync(path.join(mac.fake.state, "runtimes.json"), "utf8"),
+    );
+    const added = structuredClone(runtimes.runtimes[0]);
+    Object.assign(added, {
+      identifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
+      version: "27.0",
+      name: "iOS 27.0",
+    });
+    runtimes.runtimes.push(added);
+    fs.writeFileSync(
+      path.join(mac.fake.state, "runtimes.json"),
+      JSON.stringify(runtimes),
+    );
+    // Any operation reads the list again.
+    await mac.ask("ios.shutdown", { udid: mac.found });
+    await until(() => mac.told.at(-1)?.runtimes?.length === 2, 10_000);
+    assert.equal(mac.told.at(-1).runtimes[0].version, "27.0");
+    mac.consent(false);
+    await mac.ask("ios.boot", { udid: mac.found });
+    await until(() => mac.told.at(-1)?.apps === false, 10_000);
+  },
+);
+
+test(
+  "a fake Xcode or simulator set named by a relative path fails closed",
+  { timeout },
+  async (t) => {
+    const fake = fakeXcode(t);
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ios-relative-")));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const home = bridgeHome({ AGENTPIER_DEVICE_BRIDGE_HOME: dir });
+    for (const env of [
+      { ...fake.env, AGENTPIER_DEVICE_BRIDGE_XCRUN: "bin/xcrun" },
+      { ...fake.env, AGENTPIER_DEVICE_BRIDGE_SIM_SET: "set" },
+    ]) {
+      const ios = await startIos({ home, env, platform: "darwin" });
+      assert.equal(ios.capabilities()["ios-simulator"].problem, "IOS_SETUP_FAILED");
+      assert.throws(
+        () => ios.messages["ios.boot"]({ udid: "273E72B3-F994-4214-8E57-55DDDF660859" }),
+        codeOf("DEVICE_BRIDGE_IOS_UNAVAILABLE"),
+      );
+      await ios.stop();
+    }
+    assert.deepEqual(fake.calls(), []);
+  },
+);

@@ -7,9 +7,11 @@ import { isIosRuntime } from "./xcode.js";
  *   { udid, name, state: "booted" | "shutdown" | "booting" | "shutting-down",
  *     available, runtime: { id, name }, deviceType: { id, name }, created }
  *
- * - It polls `simctl list -j devices` and `simctl list -j runtimes` every `pollMs`
+ * - It polls `simctl list -j` (devices and runtimes in one call) every `pollMs`
  *   (5 s) while started, and at once on `refresh()`, which the bridge's own
- *   operations call. Watching CoreSimulator's folder was rejected: polling is
+ *   operations call. `onList(answer)` hears every answer (ios.js reads the
+ *   runtimes from it). A simulator in the created list (created.js) that simctl no
+ *   longer lists in two answers in a row is taken out of it. Watching CoreSimulator's folder was rejected: polling is
  *   simpler and costs about 100 ms of CPU per poll.
  * - Only iOS runtimes, at most 64 simulators. `available` is false when simctl
  *   says the simulator cannot run (its runtime is gone or unavailable).
@@ -101,18 +103,30 @@ export class SimulatorTracker {
   #again = false;
   #started = false;
   #failing = false;
+  #missing = new Set();
 
   constructor({
     simctl,
     created = null,
     onChange = () => {},
+    onList = () => {},
     timers = globalThis,
     now = Date.now,
     pollMs = 5000,
     sendMs = 500,
     log = () => {},
   }) {
-    Object.assign(this, { simctl, created, onChange, timers, now, pollMs, sendMs, log });
+    Object.assign(this, {
+      simctl,
+      created,
+      onChange,
+      onList,
+      timers,
+      now,
+      pollMs,
+      sendMs,
+      log,
+    });
   }
 
   /** Starts polling (reads at once); resolves the list. */
@@ -169,12 +183,13 @@ export class SimulatorTracker {
 
   async #read() {
     try {
-      const [devices, runtimes] = await Promise.all([
-        this.simctl.json(["list", "-j", "devices"]),
-        this.simctl.json(["list", "-j", "runtimes"]),
-      ]);
-      this.#list = simulatorsOf(devices, runtimes, this.created);
+      const answer = await this.simctl.json(["list", "-j"]);
+      this.#prune(answer);
+      this.#list = simulatorsOf(answer, answer, this.created);
       this.#failing = false;
+      try {
+        this.onList(answer);
+      } catch {}
     } catch (error) {
       if (!this.#failing)
         this.log(`Could not list the iOS Simulators (${error?.code || "error"}).`);
@@ -182,6 +197,30 @@ export class SimulatorTracker {
       return;
     }
     this.#changed();
+  }
+
+  // Simulators the bridge created that are gone (deleted in Xcode) leave its list.
+  #prune(answer) {
+    if (typeof this.created?.list !== "function") return;
+    const groups = answer?.devices;
+    if (!groups || typeof groups !== "object") return;
+    const present = new Set();
+    for (const entries of Object.values(groups))
+      for (const entry of Array.isArray(entries) ? entries : [])
+        if (typeof entry?.udid === "string") present.add(entry.udid);
+    // Missing from two answers in a row: one odd answer (CoreSimulator restarting)
+    // does not make the bridge forget a simulator it may delete.
+    const missing = new Set();
+    for (const udid of this.created.list()) {
+      if (present.has(udid)) continue;
+      if (!this.#missing.has(udid)) {
+        missing.add(udid);
+        continue;
+      }
+      this.created.remove(udid);
+      this.log(`A simulator this bridge created is gone (${udid}).`);
+    }
+    this.#missing = missing;
   }
 
   #changed() {
