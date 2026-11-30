@@ -29,7 +29,7 @@ const detail = (value) =>
   ["string", "number"].includes(typeof value) ? value : undefined;
 const record = (value) =>
   !!value && typeof value === "object" && !Array.isArray(value) ? value : {};
-const actions = ["create", "reset", "delete", "shell-ios"];
+const actions = ["create", "reset", "delete", "shell-ios", "exec-ios"];
 const refusal = (code, status = 409) => Object.assign(Error(code), { code, status });
 
 function refuse(res, error) {
