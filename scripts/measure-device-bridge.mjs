@@ -26,6 +26,17 @@
 // owner's tap through the takeover. `--sim-set <dir>` also times one
 // `simctl --set <dir> list -j` poll on this computer (user and system CPU), for a
 // Mac paired over loopback; no other simulator set is read.
+//
+// With `--iphone <UDID>` it measures a real iPhone connected to a paired Mac
+// (scripts/measure-device-bridge-iphone.mjs): it waits until a Mac that can sign
+// for iPhones lists that iPhone as ready, adds it (and forgets it at the end, which
+// removes AgentPier's UI driver app from it), and runs the first screen request
+// (the UI driver's build and start), `--rounds` of the UI overview, a tap on the
+// status bar's corner, typing 30 ASCII characters and 30 with umlauts into the
+// focused field (open one on the iPhone first, such as a new note) and a PNG
+// screenshot, the live view's frames for `--video-ms` and the owner's tap through
+// the takeover. On a Mac paired over loopback it also times one `devicectl list
+// devices` poll (user and system CPU).
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -34,6 +45,7 @@ import { parseArgs } from "node:util";
 import { createApplication } from "../server/app.js";
 import { androidManifest } from "../server/features/devices/android-manifest.js";
 import { measureIos } from "./measure-device-bridge-ios.mjs";
+import { measureIphone } from "./measure-device-bridge-iphone.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -48,6 +60,7 @@ const { values } = parseArgs({
     ios: { type: "boolean", default: false },
     udid: { type: "string" },
     "sim-set": { type: "string" },
+    iphone: { type: "string" },
   },
 });
 const port = Number(values.port);
@@ -116,7 +129,7 @@ const plain = loopback ? "" : " --accept-plain-http";
 console.log(`Disposable AgentPier at ${url}`);
 console.log(`Pairing code: ${code}`);
 console.log(
-  values.ios
+  values.ios || values.iphone
     ? `On the Mac (a bridge home of its own, so its paired bridge keeps running):\n` +
         `  export AGENTPIER_DEVICE_BRIDGE_HOME=/tmp/bridge-measure AGENTPIER_DEVICE_BRIDGE_ADB_PORT=${adbPortAsked}\n` +
         `  agentpier-device-bridge pair ${code} --url ${url}${plain} --no-autostart\n` +
@@ -129,6 +142,18 @@ console.log(
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const deadline = Date.now() + Number(values["wait-ms"]);
+if (values.iphone) {
+  const code = await measureIphone(services, {
+    rounds,
+    videoMs,
+    deadline,
+    udid: values.iphone,
+    over: loopback ? "loopback" : host,
+    cpu: loopback && process.platform === "darwin",
+  });
+  await services.close();
+  process.exit(code);
+}
 if (values.ios) {
   const code = await measureIos(services, {
     rounds,
