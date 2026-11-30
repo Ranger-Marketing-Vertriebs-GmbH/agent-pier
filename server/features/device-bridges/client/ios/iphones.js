@@ -67,6 +67,7 @@ export async function startIphones({
   platform = process.platform,
   run = runTool,
   exists,
+  xcodes,
   manifest = iosManifest,
   timers = globalThis,
   now,
@@ -82,7 +83,13 @@ export async function startIphones({
   }
   const look = async () => {
     try {
-      return await xcodeBase({ run, env, platform, ...(exists && { exists }) });
+      return await xcodeBase({
+        run,
+        env,
+        platform,
+        ...(exists && { exists }),
+        ...(xcodes && { xcodes }),
+      });
     } catch (error) {
       log(`Could not look for Xcode (${error?.code || error?.name || "error"}).`);
       return { xcode: null, problem: "XCODE_MISSING", env };

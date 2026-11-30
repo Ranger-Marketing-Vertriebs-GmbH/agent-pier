@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   MAX_RUNTIMES,
   XCODE_APP,
+  installedXcodes,
   runtimesOf,
+  xcodeBase,
   xcodeStatus,
 } from "../../server/features/device-bridges/client/ios/xcode.js";
 import { xcodeTools } from "../../server/features/device-bridges/client/ios/simctl.js";
@@ -78,6 +83,7 @@ test("no Xcode.app gives XCODE_MISSING; an unaccepted licence XCODE_LICENSE; no 
     env: {},
     platform: "darwin",
     exists: () => false,
+    xcodes: () => [],
   });
   assert.deepEqual([missing.xcode, missing.problem], [null, "XCODE_MISSING"]);
   assert.equal(clt.calls.length, 1);
@@ -180,4 +186,62 @@ test("through the fake Xcode the status reads xcodebuild and simctl of that fold
 
   fake.xcode({ ...{ version: "26.6", build: "17F113" }, license: false });
   assert.equal((await xcodeStatus({ env, platform: "darwin" })).problem, "XCODE_LICENSE");
+});
+
+// An Xcode.app of `version` in `dir` as Xcode lays out its version.plist.
+function fakeApp(dir, name, version) {
+  fs.mkdirSync(path.join(dir, name, "Contents", "Developer"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, name, "Contents", "version.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>${version}</string>\n\t<key>ProductBuildVersion</key>\n\t<string>17F113</string>\n</dict>\n</plist>\n`,
+  );
+}
+
+test("without /Applications/Xcode.app the newest /Applications/Xcode*.app is used", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "applications-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fakeApp(dir, "Xcode-26.4.app", "26.4");
+  fakeApp(dir, "Xcode-beta.app", "26.10");
+  fakeApp(dir, "Xcode_26.6.app", "26.6");
+  fakeApp(dir, "Xcode-broken.app", "not a version");
+  fakeApp(dir, "Simulator.app", "99.0");
+  fs.mkdirSync(path.join(dir, "Xcode-empty.app"));
+  assert.deepEqual(installedXcodes({ dir }), [
+    path.join(dir, "Xcode-beta.app", "Contents", "Developer"),
+    path.join(dir, "Xcode_26.6.app", "Contents", "Developer"),
+    path.join(dir, "Xcode-26.4.app", "Contents", "Developer"),
+  ]);
+  assert.deepEqual(installedXcodes({ dir: path.join(dir, "missing") }), []);
+
+  const { run, calls } = scripted({
+    ...xcode,
+    "xcode-select -p": { stdout: `${CLT}\n` },
+  });
+  const base = await xcodeBase({
+    run,
+    env: {},
+    platform: "darwin",
+    exists: () => false,
+    xcodes: () => installedXcodes({ dir }),
+  });
+  const newest = path.join(dir, "Xcode-beta.app", "Contents", "Developer");
+  assert.equal(base.env.DEVELOPER_DIR, newest);
+  assert.equal(base.problem, null);
+  for (const call of calls.slice(1)) assert.equal(call.developerDir, newest);
+  // Xcode.app, when there, wins; an explicit DEVELOPER_DIR wins over both.
+  const app = await xcodeBase({
+    run,
+    env: {},
+    platform: "darwin",
+    exists: (file) => file === XCODE_APP,
+    xcodes: () => assert.fail("not scanned"),
+  });
+  assert.equal(app.env.DEVELOPER_DIR, XCODE_APP);
+  const chosen = await xcodeBase({
+    run,
+    env: { DEVELOPER_DIR: "/Volumes/X/Xcode.app/Contents/Developer" },
+    platform: "darwin",
+    xcodes: () => assert.fail("not scanned"),
+  });
+  assert.equal(chosen.env.DEVELOPER_DIR, "/Volumes/X/Xcode.app/Contents/Developer");
 });
