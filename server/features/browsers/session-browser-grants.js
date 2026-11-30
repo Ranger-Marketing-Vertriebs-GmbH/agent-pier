@@ -173,6 +173,11 @@ export class SessionBrowserGrants {
     }
     return [...ids];
   }
+  /** `effective` of the session with id `id`, as its own file has it; none without one. */
+  async effectiveFor(id) {
+    const session = this.#live(id);
+    return session ? this.effective(session) : [];
+  }
   /** Session `id` was removed or its launch failed. Never throws. */
   discard(id) {
     if (this.entries.has(id))

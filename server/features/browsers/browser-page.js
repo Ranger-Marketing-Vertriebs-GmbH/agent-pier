@@ -1,0 +1,200 @@
+/*
+ * The tabs of a running session browser as the actions see them, over the browser's
+ * one CDP pipe (cdp-pipe.js), which the navigation guard shares. The guard owns the
+ * browser-level switches (auto-attach, Fetch, target discovery); nothing here ever
+ * sends them. A tab is attached on its first use (`Target.attachToTarget`, flat) and
+ * its session kept until Chromium detaches it or the tab is destroyed.
+ *
+ * The browser has one current tab: the one `open`, `tab_select` or the first page
+ * made current, which the page actions work in.
+ */
+export const refusalStatus = Object.freeze({
+  BROWSER_SESSION_INELIGIBLE: 403,
+  BROWSER_NOT_FOUND: 404,
+  BROWSER_INPUT_INVALID: 400,
+  BROWSER_NAVIGATION_BLOCKED: 403,
+  BROWSER_PATH_OUTSIDE: 403,
+  BROWSER_FILE_NOT_FOUND: 404,
+  BROWSER_CALL_TIMEOUT: 504,
+  BROWSER_CDP_FAILED: 502,
+});
+/** A refusal with a stable code, its status, and only the extras given. */
+export const refusal = (code, extra = {}) =>
+  Object.assign(new Error(code), { code, status: refusalStatus[code] ?? 409, ...extra });
+
+const pagesOfPipe = new WeakMap();
+/** The tabs of the browser behind `pipe`, one instance per pipe. */
+export function pagesOf(pipe) {
+  let pages = pagesOfPipe.get(pipe);
+  if (!pages) {
+    pages = new PageTabs(pipe);
+    pagesOfPipe.set(pipe, pages);
+  }
+  return pages;
+}
+
+const userTab = (info) =>
+  info?.type === "page" &&
+  typeof info.targetId === "string" &&
+  !/^devtools:/i.test(info.url || "");
+
+class PageTabs {
+  constructor(pipe) {
+    this.pipe = pipe;
+    // targetId -> Promise of its sessionId; sessionId -> targetId.
+    this.attached = new Map();
+    this.targets = new Map();
+    this.current = null;
+    const onEvent = (method, params, sessionId) => {
+      // Only the browser-level notices about the sessions attached here.
+      if (sessionId) return;
+      if (method === "Target.detachedFromTarget") {
+        const targetId = this.targets.get(params?.sessionId);
+        if (targetId) this.drop(targetId);
+      } else if (method === "Target.targetDestroyed") this.drop(params?.targetId, true);
+    };
+    pipe.on("event", onEvent);
+    pipe.once("close", () => pipe.off("event", onEvent));
+  }
+  drop(targetId, gone = false) {
+    const attaching = this.attached.get(targetId);
+    this.attached.delete(targetId);
+    attaching?.then(
+      (sessionId) => this.targets.delete(sessionId),
+      () => {},
+    );
+    if (gone && this.current === targetId) this.current = null;
+  }
+  /** The browser's page tabs, `[{ targetId, title, url }]`, in Chromium's order. */
+  async tabs() {
+    const { targetInfos } = await this.pipe.send("Target.getTargets");
+    return (Array.isArray(targetInfos) ? targetInfos : []).filter(userTab).map((t) => ({
+      targetId: t.targetId,
+      title: typeof t.title === "string" ? t.title : "",
+      url: typeof t.url === "string" ? t.url : "",
+    }));
+  }
+  /** The current tab; the first one when it is gone, a new blank one when none is left. */
+  async currentTab({ create = true } = {}) {
+    const tabs = await this.tabs();
+    const found = tabs.find((tab) => tab.targetId === this.current) ?? tabs[0];
+    if (found) {
+      this.current = found.targetId;
+      return found;
+    }
+    if (!create) return null;
+    return this.create();
+  }
+  async create() {
+    const { targetId } = await this.pipe.send("Target.createTarget", {
+      url: "about:blank",
+    });
+    this.current = targetId;
+    return { targetId, title: "", url: "about:blank" };
+  }
+  select(targetId) {
+    this.current = targetId;
+  }
+  /** The session of tab `targetId`: `{ targetId, sessionId, send(method, params) }`. */
+  async page(targetId) {
+    let attaching = this.attached.get(targetId);
+    if (!attaching) {
+      attaching = this.pipe
+        .send("Target.attachToTarget", { targetId, flatten: true })
+        .then(({ sessionId }) => {
+          if (typeof sessionId !== "string") throw refusal("BROWSER_CDP_FAILED");
+          this.targets.set(sessionId, targetId);
+          return sessionId;
+        });
+      this.attached.set(targetId, attaching);
+      attaching.catch(() => {
+        if (this.attached.get(targetId) === attaching) this.attached.delete(targetId);
+      });
+    }
+    const sessionId = await attaching;
+    return {
+      targetId,
+      sessionId,
+      send: (method, params = {}) => this.pipe.send(method, params, sessionId),
+    };
+  }
+}
+
+/** Whether `error` is Chromium saying that a DOM node it was named no longer exists. */
+export const nodeGone = (error) =>
+  error?.code === "BROWSER_CDP_FAILED" &&
+  /no node|could not find node|node .*not found/i.test(
+    String(error.cdp?.message ?? error.message ?? ""),
+  );
+
+/** `page.send` for a call on a DOM node: a node that is gone is BROWSER_ELEMENT_STALE. */
+export async function onNode(page, method, params) {
+  try {
+    return await page.send(method, params);
+  } catch (error) {
+    throw nodeGone(error) ? refusal("BROWSER_ELEMENT_STALE") : error;
+  }
+}
+
+/** The centre of node `backendNodeId` in viewport CSS pixels, scrolled into view first. */
+export async function centreOf(page, backendNodeId) {
+  await onNode(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch((error) => {
+    // A node without a layout box of its own cannot be scrolled to; getBoxModel says.
+    if (error?.code === "BROWSER_ELEMENT_STALE") throw error;
+  });
+  const { model } = await onNode(page, "DOM.getBoxModel", { backendNodeId });
+  const quad = Array.isArray(model?.content) ? model.content : [];
+  if (quad.length !== 8 || !quad.every(Number.isFinite))
+    throw refusal("BROWSER_INPUT_INVALID", {
+      detail: "That element has no area on the page to click (it is hidden).",
+    });
+  const xs = [quad[0], quad[2], quad[4], quad[6]];
+  const ys = [quad[1], quad[3], quad[5], quad[7]];
+  return {
+    x: Math.round(xs.reduce((a, b) => a + b) / 4),
+    y: Math.round(ys.reduce((a, b) => a + b) / 4),
+  };
+}
+
+/** The layout viewport in CSS pixels: `{ cssWidth, cssHeight }`, and the raw metrics. */
+export async function viewportOf(page) {
+  const metrics = await page.send("Page.getLayoutMetrics");
+  const layout = metrics?.cssLayoutViewport ?? {};
+  return { cssWidth: layout.clientWidth, cssHeight: layout.clientHeight, metrics };
+}
+
+const pause = (ms, signal) =>
+  new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
+
+/**
+ * Asks the page `expression` (a boolean) every `everyMs` until it is true or
+ * `timeoutMs` passed; resolves whether it became true. An evaluation that fails (a
+ * page in the middle of loading) counts as false.
+ */
+export async function poll(page, expression, { timeoutMs, signal, everyMs = 200 }) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    if (signal?.aborted) return false;
+    const answer = await page
+      .send("Runtime.evaluate", { expression, returnByValue: true })
+      .catch((error) => {
+        if (error?.code === "BROWSER_CLOSED") throw error;
+        return null;
+      });
+    if (answer?.result?.value === true) return true;
+    if (Date.now() + everyMs > end) return false;
+    await pause(everyMs, signal);
+  }
+}
+
+/** Waits up to `timeoutMs` for the page's document to finish loading. */
+export const settle = (page, { timeoutMs = 10000, signal } = {}) =>
+  poll(page, 'document.readyState === "complete"', { timeoutMs, signal });

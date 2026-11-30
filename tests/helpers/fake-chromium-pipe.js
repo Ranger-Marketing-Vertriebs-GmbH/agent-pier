@@ -8,6 +8,9 @@ import { PassThrough } from "node:stream";
  * `Browser.close` answers and exits (unless `quitOnClose` is false). `kill(pid, signal)` ends a fake child for any
  * signal but 0 and throws ESRCH for a pid that is not alive.
  */
+/** What an `answer` returns for a call the fake browser never answers. */
+export const NO_REPLY = Symbol("no reply");
+
 export function fakeChromium({
   answer = () => undefined,
   firstPid = 4000,
@@ -48,8 +51,9 @@ export function fakeChromium({
       exit: (signal) => exit(child, signal),
     });
     const reply = (message) => {
-      const result = answer(message, child) ?? {};
-      if (output.writableEnded) return;
+      const answered = answer(message, child);
+      if (answered === NO_REPLY || output.writableEnded) return;
+      const result = answered ?? {};
       const { id, sessionId } = message;
       output.write(
         `${JSON.stringify(result.error ? { id, error: result.error, sessionId } : { id, result, sessionId })}\0`,
@@ -92,4 +96,163 @@ export function fakeChromium({
   }
 
   return { spawn, kill, orphan, launches, kills, alive };
+}
+
+const noNode = { error: { code: -32000, message: "No node with given id found" } };
+const attr = (node, name) => {
+  const list = node.attributes || [];
+  const at = list.indexOf(name);
+  return at >= 0 && at % 2 === 0 ? list[at + 1] : undefined;
+};
+
+/**
+ * A page model for `fakeChromium({ answer })`: tabs (Target.*), the accessibility
+ * tree (`axNodes`), DOM nodes by backendNodeId (`nodes`: `{ nodeName, attributes,
+ * box: [x, y, width, height] }`), input, file inputs, screenshots and the page's
+ * text (`text`, for waits). Everything the page received is recorded in `state`.
+ * `override(message, state, child)` may answer first (a result, `{ error }`,
+ * NO_REPLY), else undefined.
+ */
+export function fakePages({
+  axNodes = [],
+  nodes = {},
+  url = "https://example.com/",
+  title = "Example",
+  text = "",
+  override = () => undefined,
+} = {}) {
+  const state = {
+    targets: [{ targetId: "T1", type: "page", url, title, attached: false }],
+    axNodes,
+    nodes,
+    text,
+    inputs: [],
+    files: [],
+    navigations: [],
+    attached: [],
+    detached: [],
+    activated: [],
+    sessions: 0,
+    created: 0,
+  };
+  const node = (params) => state.nodes[params?.backendNodeId];
+  function answer(message, child) {
+    const own = override(message, state, child);
+    if (own !== undefined) return own;
+    const { method, params = {} } = message;
+    switch (method) {
+      case "Target.getTargets":
+        return { targetInfos: state.targets.map((t) => ({ ...t })) };
+      case "Target.createTarget": {
+        const targetId = `N${++state.created}`;
+        state.targets.push({ targetId, type: "page", url: params.url, title: "" });
+        return { targetId };
+      }
+      case "Target.attachToTarget": {
+        if (!state.targets.some((t) => t.targetId === params.targetId))
+          return { error: { code: -32602, message: "No target with given id found" } };
+        const sessionId = `S${++state.sessions}-${params.targetId}`;
+        state.attached.push({ targetId: params.targetId, sessionId });
+        return { sessionId };
+      }
+      case "Target.detachFromTarget":
+        state.detached.push(params.sessionId);
+        return {};
+      case "Target.activateTarget":
+        state.activated.push(params.targetId);
+        return {};
+      case "Target.closeTarget":
+        state.targets = state.targets.filter((t) => t.targetId !== params.targetId);
+        return { success: true };
+      case "Accessibility.getFullAXTree":
+        return { nodes: state.axNodes };
+      case "DOM.describeNode": {
+        const found = node(params);
+        if (!found) return noNode;
+        return {
+          node: {
+            backendNodeId: params.backendNodeId,
+            nodeName: found.nodeName || "DIV",
+            localName: (found.nodeName || "div").toLowerCase(),
+            attributes: found.attributes || [],
+          },
+        };
+      }
+      case "DOM.getBoxModel": {
+        const found = node(params);
+        if (!found) return noNode;
+        const [x, y, w, h] = found.box || [10, 20, 100, 40];
+        const quad = [x, y, x + w, y, x + w, y + h, x, y + h];
+        return { model: { content: quad, border: quad, width: w, height: h } };
+      }
+      case "DOM.scrollIntoViewIfNeeded":
+      case "DOM.focus":
+        return node(params) ? {} : noNode;
+      case "DOM.resolveNode":
+        return node(params)
+          ? { object: { objectId: `obj-${params.backendNodeId}` } }
+          : noNode;
+      case "DOM.setFileInputFiles": {
+        const found = node(params);
+        if (!found) return noNode;
+        if (found.nodeName !== "INPUT" || attr(found, "type") !== "file")
+          return { error: { code: -32000, message: "Node is not a file input element" } };
+        state.files.push({ backendNodeId: params.backendNodeId, files: params.files });
+        return {};
+      }
+      case "Input.insertText":
+      case "Input.dispatchKeyEvent":
+      case "Input.dispatchMouseEvent":
+        state.inputs.push({ method, params, sessionId: message.sessionId });
+        return {};
+      case "Runtime.callFunctionOn":
+        state.inputs.push({ method, params, sessionId: message.sessionId });
+        return { result: { type: "object", value: { ok: true } } };
+      case "Runtime.evaluate": {
+        const expression = String(params.expression || "");
+        if (expression.includes("readyState"))
+          return { result: { type: "boolean", value: state.loaded !== false } };
+        const wanted = /includes\((".*")\)/.exec(expression)?.[1];
+        return {
+          result: {
+            type: "boolean",
+            value: wanted ? state.text.includes(JSON.parse(wanted)) : false,
+          },
+        };
+      }
+      case "Page.getLayoutMetrics": {
+        const viewport = { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 800 };
+        return {
+          cssLayoutViewport: viewport,
+          cssVisualViewport: { ...viewport, scale: 1 },
+          cssContentSize: { x: 0, y: 0, width: 1000, height: 2400 },
+        };
+      }
+      case "Page.navigate": {
+        state.navigations.push({ url: params.url, sessionId: message.sessionId });
+        const targetId = /-(\w+)$/.exec(message.sessionId || "")?.[1];
+        const target = state.targets.find((t) => t.targetId === targetId);
+        if (target) target.url = params.url;
+        return { frameId: "F1", loaderId: "L1" };
+      }
+      case "Page.getNavigationHistory":
+        return {
+          currentIndex: 1,
+          entries: [
+            { id: 1, url: "https://example.com/a" },
+            { id: 2, url: "https://example.com/b" },
+          ],
+        };
+      case "Page.navigateToHistoryEntry":
+      case "Page.reload":
+        state.navigations.push({ method, params, sessionId: message.sessionId });
+        return {};
+      case "Page.captureScreenshot":
+        state.screenshots = (state.screenshots || 0) + 1;
+        return { data: Buffer.from("fake-jpeg").toString("base64") };
+      default:
+        return undefined;
+    }
+  }
+  return { answer, state };
 }

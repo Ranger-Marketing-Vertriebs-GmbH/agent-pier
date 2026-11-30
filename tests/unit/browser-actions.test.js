@@ -1,0 +1,461 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { areaOf } from "../../server/features/devices/host-area.js";
+import {
+  BROWSER_ACTIONS,
+  BrowserActions,
+} from "../../server/features/browsers/browser-actions.js";
+import { BrowserLease } from "../../server/features/browsers/browser-lease.js";
+import { BrowserProcess } from "../../server/features/browsers/browser-process.js";
+import { BrowserStore } from "../../server/features/browsers/browser-store.js";
+import { NO_REPLY, fakeChromium, fakePages } from "../helpers/fake-chromium-pipe.js";
+
+const executablePath = "/Applications/Fake Chromium.app/Contents/MacOS/Fake Chromium";
+const prop = (name, value) => ({ name, value: { type: "boolean", value } });
+const ax = (id, role, name, extra = {}) => ({
+  nodeId: String(id),
+  ignored: false,
+  role: { type: "role", value: role },
+  ...(name && { name: { value: name } }),
+  childIds: [],
+  backendDOMNodeId: id,
+  ...extra,
+});
+const tree = (...children) => [
+  ax(1, "RootWebArea", "Shop", { childIds: children.map((c) => c.nodeId) }),
+  ...children,
+];
+const form = () =>
+  tree(
+    ax(2, "heading", "Sign in"),
+    ax(3, "textbox", "Email", { properties: [prop("focusable", true)] }),
+    ax(4, "textbox", "Password", { properties: [prop("focusable", true)] }),
+    ax(5, "button", "Upload", { properties: [prop("focusable", true)] }),
+    ax(6, "button", "Continue", { properties: [prop("focusable", true)] }),
+  );
+const formNodes = () => ({
+  2: { nodeName: "H1" },
+  3: { nodeName: "INPUT", attributes: ["type", "email"] },
+  4: { nodeName: "INPUT", attributes: ["type", "password"] },
+  5: { nodeName: "INPUT", attributes: ["type", "file"], box: [0, 0, 50, 50] },
+  6: { nodeName: "BUTTON", box: [100, 200, 80, 30] },
+});
+
+function temp(t, prefix) {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+
+function fixture(t, { pages: pageOptions = {}, callTimeoutMs } = {}) {
+  const pages = fakePages({ axNodes: form(), nodes: formNodes(), ...pageOptions });
+  const fake = fakeChromium({ answer: pages.answer });
+  const dataDir = temp(t, "browser-actions-data-");
+  const store = new BrowserStore({ dataDir });
+  const browser = store.create({ name: "Shop" });
+  const granted = new Map([
+    ["s1", [browser.id]],
+    ["s2", [browser.id]],
+  ]);
+  const grants = { effectiveFor: async (id) => granted.get(id) ?? [] };
+  const lease = new BrowserLease();
+  const processes = new Map();
+  const processFor = (id) => {
+    if (!processes.has(id))
+      processes.set(
+        id,
+        new BrowserProcess({
+          directory: store.folder(id),
+          settings: () => ({
+            executablePath,
+            headless: true,
+            allowPrivateNetwork: store.get(id)?.allowPrivateNetwork === true,
+          }),
+          spawn: fake.spawn,
+          kill: fake.kill,
+          commandOf: async () => "",
+          graceMs: 50,
+        }),
+      );
+    return processes.get(id);
+  };
+  const actions = new BrowserActions({
+    store,
+    grants,
+    lease,
+    processes: processFor,
+    lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+    ...(callTimeoutMs && { callTimeoutMs }),
+  });
+  const work = temp(t, "browser-actions-work-");
+  const area = areaOf(work);
+  const run = (action, input = {}, id = "s1") =>
+    actions.run(action, action === "list" ? input : { browser: browser.id, ...input }, {
+      caller: { kind: "session", id, name: id },
+      area: () => area,
+    });
+  t.after(async () => {
+    for (const process of processes.values()) await process.stop();
+  });
+  return { pages, fake, store, browser, granted, lease, actions, processFor, work, run };
+}
+
+const mine = (pages, method) => pages.state.inputs.filter((i) => i.method === method);
+
+test("BROWSER_ACTIONS lists every action", () => {
+  assert.deepEqual(BROWSER_ACTIONS, [
+    "list",
+    "open",
+    "tabs",
+    "tab_select",
+    "tab_close",
+    "snapshot",
+    "screenshot",
+    "click",
+    "type",
+    "key",
+    "scroll",
+    "select",
+    "upload",
+    "wait",
+    "back",
+    "forward",
+    "reload",
+    "request_takeover",
+  ]);
+});
+
+test("snapshot numbers the page and click hits the element's centre", async (t) => {
+  const { pages, run } = fixture(t);
+  const snapshot = await run("snapshot");
+  // The tab's title (the tree's root names the same document).
+  assert.equal(snapshot.title, "Example");
+  assert.equal(snapshot.url, "https://example.com/");
+  assert.equal(snapshot.tab, "T1");
+  assert.match(snapshot.elements, /^1 heading "Sign in"$/m);
+  // The password field is found from its DOM type.
+  assert.match(snapshot.elements, /^3 textbox "Password" password$/m);
+  assert.equal(snapshot.targets, undefined);
+  await run("click", { element: 5 });
+  const mouse = mine(pages, "Input.dispatchMouseEvent").map((i) => i.params);
+  assert.deepEqual(
+    mouse.map(({ type, x, y }) => [type, x, y]),
+    [
+      ["mouseMoved", 140, 215],
+      ["mousePressed", 140, 215],
+      ["mouseReleased", 140, 215],
+    ],
+  );
+  assert.equal(mouse[1].button, "left");
+  assert.equal(mouse[1].clickCount, 1);
+});
+
+test("click at a point takes fractions of the viewport", async (t) => {
+  const { pages, run } = fixture(t);
+  await run("click", { x: 0.5, y: 0.25 });
+  const [moved] = mine(pages, "Input.dispatchMouseEvent").map((i) => i.params);
+  assert.deepEqual([moved.x, moved.y], [500, 200]);
+  await assert.rejects(run("click", {}), { code: "BROWSER_INPUT_INVALID" });
+});
+
+test("click with a number from an older snapshot is BROWSER_ELEMENT_STALE", async (t) => {
+  const { pages, run } = fixture(t);
+  await assert.rejects(run("click", { element: 1 }), { code: "BROWSER_ELEMENT_STALE" });
+  await run("snapshot");
+  pages.state.axNodes = tree(ax(2, "heading", "Other"));
+  await run("snapshot");
+  await assert.rejects(run("click", { element: 4 }), { code: "BROWSER_ELEMENT_STALE" });
+  // A node the page dropped since its snapshot.
+  pages.state.axNodes = tree(ax(9, "button", "Gone"));
+  await run("snapshot");
+  await assert.rejects(run("click", { element: 1 }), { code: "BROWSER_ELEMENT_STALE" });
+});
+
+test("a process exit clears numbers and the next call relaunches", async (t) => {
+  let crash = false;
+  const { fake, lease, browser, run } = fixture(t, {
+    pages: {
+      override: ({ method }, state, child) => {
+        if (!crash || method !== "Accessibility.getFullAXTree") return undefined;
+        crash = false;
+        child.exit("SIGKILL");
+        return NO_REPLY;
+      },
+    },
+  });
+  await run("snapshot");
+  crash = true;
+  await assert.rejects(run("snapshot"), { code: "BROWSER_CLOSED" });
+  assert.equal(lease.holder(browser.id), null);
+  await assert.rejects(run("click", { element: 1 }), { code: "BROWSER_ELEMENT_STALE" });
+  assert.equal(fake.launches.length, 2);
+  const again = await run("snapshot");
+  assert.match(again.elements, /^1 heading/m);
+});
+
+test("open of http://127.0.0.1 is BROWSER_NAVIGATION_BLOCKED unless allowPrivateNetwork", async (t) => {
+  const { pages, store, browser, run } = fixture(t);
+  await assert.rejects(run("open", { url: "http://127.0.0.1:8080/" }), {
+    code: "BROWSER_NAVIGATION_BLOCKED",
+  });
+  await assert.rejects(run("open", { url: "file:///etc/passwd" }), {
+    code: "BROWSER_NAVIGATION_BLOCKED",
+  });
+  assert.equal(pages.state.navigations.length, 0);
+  store.update(browser.id, { allowPrivateNetwork: true });
+  const opened = await run("open", { url: "http://127.0.0.1:8080/" });
+  assert.equal(opened.url, "http://127.0.0.1:8080/");
+  assert.equal(pages.state.navigations[0].url, "http://127.0.0.1:8080/");
+});
+
+test("a navigation the guard blocks answers BROWSER_NAVIGATION_BLOCKED", async (t) => {
+  const { run } = fixture(t, {
+    pages: {
+      override: ({ method }) =>
+        method === "Page.navigate"
+          ? { frameId: "F", errorText: "net::ERR_BLOCKED_BY_CLIENT" }
+          : undefined,
+    },
+  });
+  await assert.rejects(run("open", { url: "https://example.com/x" }), {
+    code: "BROWSER_NAVIGATION_BLOCKED",
+  });
+});
+
+test("upload outside the working folder is BROWSER_PATH_OUTSIDE", async (t) => {
+  const { pages, work, run } = fixture(t);
+  const elsewhere = temp(t, "browser-actions-elsewhere-");
+  fs.writeFileSync(path.join(elsewhere, "secret.txt"), "x");
+  fs.writeFileSync(path.join(work, "report.pdf"), "pdf");
+  fs.symlinkSync(path.join(elsewhere, "secret.txt"), path.join(work, "link.txt"));
+  await run("snapshot");
+  for (const paths of [
+    [path.join(elsewhere, "secret.txt")],
+    ["../secret.txt"],
+    ["link.txt"],
+  ])
+    await assert.rejects(run("upload", { element: 4, paths }), {
+      code: "BROWSER_PATH_OUTSIDE",
+    });
+  await assert.rejects(run("upload", { element: 4, paths: ["missing.pdf"] }), {
+    code: "BROWSER_FILE_NOT_FOUND",
+  });
+  await assert.rejects(run("upload", { element: 3, paths: ["report.pdf"] }), {
+    code: "BROWSER_NOT_FILE_INPUT",
+  });
+  assert.equal(pages.state.files.length, 0);
+  const done = await run("upload", { element: 4, paths: ["report.pdf"] });
+  assert.deepEqual(done, { files: ["report.pdf"] });
+  assert.deepEqual(pages.state.files, [
+    { backendNodeId: 5, files: [path.join(work, "report.pdf")] },
+  ]);
+});
+
+test("a browser not in effective grants is BROWSER_NOT_FOUND", async (t) => {
+  const { fake, store, browser, run } = fixture(t);
+  await assert.rejects(run("snapshot", {}, "s3"), { code: "BROWSER_NOT_FOUND" });
+  await assert.rejects(run("snapshot", { browser: "b-000000000000" }), {
+    code: "BROWSER_NOT_FOUND",
+  });
+  assert.equal(fake.launches.length, 0);
+  // By name too.
+  await run("tabs", { browser: "Shop" });
+  store.remove(browser.id);
+  await assert.rejects(run("snapshot"), { code: "BROWSER_NOT_FOUND" });
+  assert.deepEqual(await run("list"), { browsers: [] });
+});
+
+test("another session is BROWSER_BUSY and the owner's takeover BROWSER_HELD", async (t) => {
+  const { lease, browser, run } = fixture(t);
+  await run("tabs");
+  await assert.rejects(run("tabs", {}, "s2"), (error) => {
+    assert.equal(error.code, "BROWSER_BUSY");
+    assert.ok(error.retryAfterMs > 0);
+    return true;
+  });
+  lease.ownerTake(browser.id);
+  await assert.rejects(run("tabs"), { code: "BROWSER_HELD" });
+});
+
+test("type focuses the element, inserts the text and submits", async (t) => {
+  const { pages, run } = fixture(t);
+  await run("snapshot");
+  await run("type", { element: 3, text: "hunter2", submit: true });
+  assert.deepEqual(
+    mine(pages, "Input.insertText").map((i) => i.params.text),
+    ["hunter2"],
+  );
+  const keys = mine(pages, "Input.dispatchKeyEvent").map((i) => i.params);
+  assert.deepEqual(
+    keys.map(({ type, key }) => [type, key]),
+    [
+      ["keyDown", "Enter"],
+      ["keyUp", "Enter"],
+    ],
+  );
+  await run("key", { key: "a", modifiers: ["Control"] });
+  const shortcut = mine(pages, "Input.dispatchKeyEvent").at(-2).params;
+  assert.equal(shortcut.modifiers, 2);
+  assert.equal(shortcut.type, "rawKeyDown");
+});
+
+test("tabs, open in a new tab, select and close", async (t) => {
+  const { pages, run } = fixture(t);
+  assert.deepEqual((await run("tabs")).tabs, [
+    { tab: "T1", title: "Example", url: "https://example.com/", current: true },
+  ]);
+  const opened = await run("open", { url: "https://example.com/new", newTab: true });
+  assert.equal(opened.tab, "N1");
+  assert.deepEqual(
+    (await run("tabs")).tabs.map((tab) => [tab.tab, tab.current]),
+    [
+      ["T1", false],
+      ["N1", true],
+    ],
+  );
+  await run("tab_select", { tab: "T1" });
+  assert.deepEqual(pages.state.activated, ["T1"]);
+  await assert.rejects(run("tab_select", { tab: "nope" }), {
+    code: "BROWSER_INPUT_INVALID",
+  });
+  await run("tab_close", { tab: "N1" });
+  assert.deepEqual(
+    (await run("tabs")).tabs.map((tab) => tab.tab),
+    ["T1"],
+  );
+});
+
+test("a detached tab session is attached again", async (t) => {
+  const { pages, fake, run } = fixture(t);
+  await run("snapshot");
+  await run("snapshot");
+  assert.equal(pages.state.attached.length, 1);
+  const child = fake.launches[0].child;
+  child.event("Target.detachedFromTarget", {
+    sessionId: pages.state.attached[0].sessionId,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  await run("snapshot");
+  assert.equal(pages.state.attached.length, 2);
+});
+
+test("actions never touch the guard's browser-level switches", async (t) => {
+  const { fake, store, browser, run } = fixture(t);
+  store.update(browser.id, { allowPrivateNetwork: true });
+  await run("tabs");
+  const child = fake.launches[0].child;
+  const before = child.received.length;
+  await run("open", { url: "http://127.0.0.1/", newTab: true });
+  await run("snapshot");
+  await run("screenshot");
+  await run("scroll", { direction: "down" });
+  await run("back");
+  await run("reload");
+  await run("wait", { text: "x", timeoutMs: 100 });
+  const after = child.received.slice(before).map((m) => m.method);
+  for (const method of after)
+    assert.ok(
+      !/^Fetch\.|^Target\.setAutoAttach$|^Target\.setDiscoverTargets$/.test(method),
+      method,
+    );
+});
+
+test("screenshot answers a JPEG of the viewport", async (t) => {
+  const { fake, run } = fixture(t);
+  const shot = await run("screenshot");
+  assert.equal(shot.mimeType, "image/jpeg");
+  assert.ok(Buffer.isBuffer(shot.image));
+  const call = fake.launches[0].child.received.find(
+    (m) => m.method === "Page.captureScreenshot",
+  );
+  assert.equal(call.params.format, "jpeg");
+  assert.equal(call.params.clip.scale, 1);
+  assert.deepEqual([shot.width, shot.height], [1000, 800]);
+});
+
+test("wait finds text or answers that it did not appear", async (t) => {
+  const { pages, run } = fixture(t, { pages: { text: "Order placed" } });
+  assert.equal((await run("wait", { text: "Order placed" })).found, true);
+  assert.equal((await run("wait", { text: "Nope", timeoutMs: 300 })).found, false);
+  assert.equal((await run("wait", {})).found, true);
+  assert.ok(pages);
+});
+
+test("back, forward and reload use the tab's history", async (t) => {
+  const { pages, run } = fixture(t);
+  await run("back");
+  await run("reload");
+  assert.deepEqual(
+    pages.state.navigations.map((n) => [n.method, n.params?.entryId]),
+    [
+      ["Page.navigateToHistoryEntry", 1],
+      ["Page.reload", undefined],
+    ],
+  );
+  await run("forward");
+  assert.equal(pages.state.navigations.length, 2);
+});
+
+test("select and scroll reach the element", async (t) => {
+  const { pages, run } = fixture(t);
+  await run("snapshot");
+  await run("select", { element: 2, option: "Germany" });
+  const call = mine(pages, "Runtime.callFunctionOn")[0].params;
+  assert.equal(call.objectId, "obj-3");
+  assert.deepEqual(call.arguments, [{ value: "Germany" }]);
+  await run("scroll", { element: 5 });
+  await assert.rejects(run("scroll", {}), { code: "BROWSER_INPUT_INVALID" });
+});
+
+test("request_takeover asks the owner and needs no running browser", async (t) => {
+  const { fake, lease, browser, run } = fixture(t);
+  const answer = await run("request_takeover", { reason: "Captcha" });
+  assert.deepEqual(answer, {
+    link: `/browsers/${browser.id}/live?take=1`,
+    markdown: `[Take over the browser](agentpier:browser-takeover/${browser.id})`,
+  });
+  assert.deepEqual(
+    lease.requests(browser.id).map((r) => [r.sessionId, r.reason]),
+    [["s1", "Captcha"]],
+  );
+  assert.equal(fake.launches.length, 0);
+});
+
+test("list shows the session's browsers without starting them", async (t) => {
+  const { fake, browser, run } = fixture(t);
+  assert.deepEqual(await run("list"), {
+    browsers: [{ id: browser.id, name: "Shop", running: false }],
+  });
+  await run("tabs");
+  const [entry] = (await run("list")).browsers;
+  assert.equal(entry.running, true);
+  assert.deepEqual(entry.tab, { title: "Example", url: "https://example.com/" });
+  assert.equal(fake.launches.length, 1);
+});
+
+test("bad input is BROWSER_INPUT_INVALID and a caller that is no session is refused", async (t) => {
+  const { actions, run } = fixture(t);
+  await assert.rejects(run("click", { element: 0 }), { code: "BROWSER_INPUT_INVALID" });
+  await assert.rejects(run("open", { url: 3 }), { code: "BROWSER_INPUT_INVALID" });
+  await assert.rejects(run("nothing"), { code: "BROWSER_INPUT_INVALID" });
+  await assert.rejects(actions.run("list", {}, { caller: { kind: "agent", id: "a" } }), {
+    code: "BROWSER_SESSION_INELIGIBLE",
+  });
+});
+
+test("a call that takes too long is BROWSER_CALL_TIMEOUT", async (t) => {
+  let hang = false;
+  const { run } = fixture(t, {
+    callTimeoutMs: 200,
+    pages: {
+      override: ({ method }) =>
+        hang && method === "Accessibility.getFullAXTree" ? NO_REPLY : undefined,
+    },
+  });
+  await run("tabs");
+  hang = true;
+  await assert.rejects(run("snapshot"), { code: "BROWSER_CALL_TIMEOUT" });
+});
