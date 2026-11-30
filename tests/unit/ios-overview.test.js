@@ -122,3 +122,30 @@ test("settle reads once for none, until two equal reads for short, and says when
   assert.deepEqual(idle, { nodes: ["b"], settled: true });
   assert.ok(time >= 1250 && time <= 10000, String(time));
 });
+
+test("settle waits for the screen, not for a slow read: a still iPhone screen read in 4.5 s is settled", async () => {
+  let time = 0;
+  const clock = { now: () => time, sleep: async (ms) => (time += ms) };
+  // A real iPhone's WebDriverAgent takes seconds for one tree.
+  const slow = (values) => {
+    let at = 0;
+    const read = async () => {
+      time += 4500;
+      return values[Math.min(at++, values.length - 1)];
+    };
+    read.count = () => at;
+    return read;
+  };
+  const still = slow([["a"]]);
+  assert.deepEqual(await settle(still, "short", clock), { nodes: ["a"], settled: true });
+  // As on Android: compared with a second look, not given up after the first read.
+  assert.equal(still.count(), 2);
+  time = 0;
+  const moving = slow([["a"], ["b"], ["c"]]);
+  assert.equal((await settle(moving, "short", clock)).settled, false);
+  assert.equal(moving.count(), 2);
+  time = 0;
+  const once = slow([["a"]]);
+  assert.deepEqual(await settle(once, "none", clock), { nodes: ["a"], settled: true });
+  assert.equal(once.count(), 1);
+});

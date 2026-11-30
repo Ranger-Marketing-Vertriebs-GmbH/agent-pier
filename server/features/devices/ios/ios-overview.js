@@ -135,15 +135,18 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Reads the screen with `read()` (resolving nodes) until it is at rest as `wait`
  * says; resolves `{ nodes, settled }`, `settled` false when it was still changing
- * when the wait ended.
+ * when the wait ended. As Android's overview helper waits for the screen and not
+ * for its own walk, the wait starts after the first read: a real iPhone's
+ * WebDriverAgent takes seconds for one tree, which would otherwise end a short wait
+ * before a second look could tell a still screen from a changing one.
  */
 export async function settle(read, wait, { now = Date.now, sleep = pause } = {}) {
   const { quietMs, maxMs } = IOS_WAITS[wait] ?? IOS_WAITS.short;
-  const start = now();
   let nodes = await read();
   if (!maxMs) return { nodes, settled: true };
   let key = JSON.stringify(nodes);
-  let since = now();
+  const start = now();
+  let since = start;
   for (;;) {
     if (now() - since >= quietMs) return { nodes, settled: true };
     if (now() - start >= maxMs) return { nodes, settled: false };
