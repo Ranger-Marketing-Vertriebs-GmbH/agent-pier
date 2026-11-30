@@ -662,3 +662,42 @@ test("the snapshot lists home, volume_up and volume_down for an iPhone, and neve
     code: "DEVICE_LOCKED",
   });
 });
+
+test("an iPhone's video that opened and then ends 'starting' backs off, and quick retries stop after three without a frame", async (t) => {
+  const { live, record, clock, iphones, phone, videos, send } = await iphoneSetup(t);
+  const opens = () => iphones.ops("ios").filter(([op]) => op === "ui.screen").length;
+  const a = viewer();
+  live.subscribe(record.id, a, { holder: "h1" });
+  await clock.advance(0);
+  send(1);
+  await clock.advance(0);
+  assert.equal(a.last().driver, "video");
+  // The runner went away after the channel opened: no 2 s loop of new starts.
+  videos[0].destroy(
+    deviceError("DEVICE_IPHONE_DRIVER_NOT_READY", { detail: "starting" }),
+  );
+  await clock.advance(0);
+  let before = opens();
+  await clock.advance(2000);
+  assert.equal(opens(), before);
+  // Never opened from here on, and "starting" again and again: three quick tries,
+  // then backing off.
+  phone.refusal = deviceError("DEVICE_IPHONE_DRIVER_NOT_READY", { detail: "starting" });
+  const at = [];
+  for (let second = 3; second <= 300; second++) {
+    await clock.advance(1000);
+    if (opens() !== before) {
+      before = opens();
+      at.push(second);
+    }
+  }
+  // The first try after the backoff of the opened video, 30 s after its end.
+  assert.equal(at[0], 30);
+  const gaps = at.slice(1).map((second, i) => second - at[i]);
+  assert.deepEqual(gaps.slice(0, 3), [2, 2, 2]);
+  assert.ok(
+    gaps.slice(3).every((gap) => gap >= 30),
+    JSON.stringify(gaps),
+  );
+  assert.equal(a.last().driver, "starting");
+});
