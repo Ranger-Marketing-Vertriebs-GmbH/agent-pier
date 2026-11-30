@@ -98,6 +98,7 @@ function parse(args) {
         "--environment-variables",
         "--payload-url",
         "--pid",
+        "--subdirectory",
       ].includes(arg)
     )
       options[arg.replace(/^-+/, "")] = args[++i];
@@ -348,6 +349,8 @@ async function apps(
       return answer({ deviceIdentifier: fixture("apps").result.deviceIdentifier });
     }
     case "device info files": {
+      if (options["domain-type"] === "appDataContainer")
+        return containerFiles({ udid, options, installed, answer, failed });
       if (options["domain-type"] !== "systemCrashLogs") return failed(notInstalled());
       const [file] = fixture("crash-files").result.files.filter(
         (entry) => entry.metadata.extendedAttributes.bug_type === "309",
@@ -413,4 +416,47 @@ async function apps(
     default:
       return fail(64, `fake devicectl: unsupported ${command}`);
   }
+}
+
+// `device info files --domain-type appDataContainer [--subdirectory <dir>]`: every
+// entry below that folder, recursively, its relativePath the container's. A
+// folder that is not there is devicectl's error with Foundation's no-such-file
+// under it (assumed: not captured on a phone).
+function containerFiles({ udid, options, installed, answer, failed }) {
+  const app = installed(options["domain-identifier"]);
+  if (!app || app.developer === false || app.system) return failed(notInstalled());
+  const container = containerOf(udid, app.bundleId);
+  const start = options.subdirectory ?? "";
+  if (!fs.existsSync(path.join(container, start)))
+    return failed({
+      ...notInstalled(),
+      userInfo: {
+        ...notInstalled().userInfo,
+        NSUnderlyingError: {
+          error: { code: 4, domain: "NSCocoaErrorDomain", userInfo: {} },
+        },
+      },
+    });
+  const [shape] = fixture("crash-files").result.files;
+  const files = [];
+  const walk = (relative) => {
+    for (const name of fs.readdirSync(path.join(container, relative))) {
+      const inner = relative ? `${relative}/${name}` : name;
+      const stat = fs.lstatSync(path.join(container, inner));
+      files.push({
+        ...shape,
+        name: inner,
+        relativePath: inner,
+        metadata: { ...shape.metadata, extendedAttributes: {}, size: stat.size },
+        resources: {
+          ...shape.resources,
+          isDirectory: stat.isDirectory(),
+          isSymbolicLink: stat.isSymbolicLink(),
+        },
+      });
+      if (stat.isDirectory()) walk(inner);
+    }
+  };
+  walk(start);
+  return answer({ ...fixture("crash-files").result, domain: "appDataContainer", files });
 }

@@ -469,6 +469,28 @@ test(
       mac.channel({ op: "pull", bundleId: APP, path: "Documents/none.txt", maxBytes: 5 }),
       codeOf("DEVICE_FILE_NOT_FOUND"),
     );
+    // A folder that is not there: devicectl's missing-file error.
+    await assert.rejects(
+      mac.channel({ op: "pull", bundleId: APP, path: "Nowhere/x.txt", maxBytes: 5 }),
+      codeOf("DEVICE_FILE_NOT_FOUND"),
+    );
+    // The link, too large and missing were told before anything was copied.
+    const copies = mac.fake.devicectlCalls().filter((argv) => argv[1] === "copy");
+    assert.deepEqual(
+      copies.map((argv) => argv[argv.indexOf("--source") + 1]),
+      ["Documents/out.txt"],
+    );
+    // Any other failure of the copy stays devicectl's.
+    mac.fake.behave({ devicectl: { fail: { "device copy from": { code: 1001 } } } });
+    await assert.rejects(
+      mac.channel({
+        op: "pull",
+        bundleId: APP,
+        path: "Documents/out.txt",
+        maxBytes: 100,
+      }),
+      codeOf("DEVICE_IPHONE_FAILED"),
+    );
     assert.deepEqual(await mac.leftovers(), []);
   },
 );

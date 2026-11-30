@@ -123,6 +123,27 @@ export function signingFailure(error) {
   );
 }
 
+// devicectl's errors for a path that is not there (Foundation's no such file, and
+// POSIX ENOENT), anywhere in its chain. Not seen on a phone yet: a missing file is
+// told by the listing before a copy (iphone-ops.js), so this covers a missing
+// folder only.
+const MISSING_PATH = [
+  { domain: "NSCocoaErrorDomain", code: 4 },
+  { domain: "NSCocoaErrorDomain", code: 260 },
+  { domain: "NSPOSIXErrorDomain", code: 2 },
+];
+/** Whether devicectl failure `error` says the path it was given is not there. */
+export function missingPath(error) {
+  return (
+    Array.isArray(error?.chain) &&
+    error.chain.some((link) =>
+      MISSING_PATH.some(
+        (entry) => entry.domain === link.domain && entry.code === link.code,
+      ),
+    )
+  );
+}
+
 /**
  * The bridge error for devicectl's `error` object. Its detail is the domain and
  * code only: a description may name the Mac's paths or the phone's name.
