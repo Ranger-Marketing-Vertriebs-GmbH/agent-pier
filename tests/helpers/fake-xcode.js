@@ -4,6 +4,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { iosManifest } from "../../server/features/devices/ios-manifest.js";
+import { markedProcesses } from "../../scripts/test-process-sweep.mjs";
 import { launcher, zip } from "./fake-android-sdk.js";
 
 /*
@@ -66,7 +67,22 @@ export function fakeXcode(
   } = {},
 ) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fake-xcode-")));
-  t?.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // node:test runs after hooks in the order they were added, and a hook that throws
+  // skips the rest. Whoever runs the fake's tools (a bridge, `beforeCleanup`) was
+  // set up later and is stopped here first: its polls would write into the folder
+  // while it is removed. Then the fake's calls still running (one held by
+  // `delayMs`, a runner) end, so none outlives the test.
+  const users = [];
+  t?.after(async () => {
+    for (const stop of users.splice(0).reverse()) await stop();
+    for (const { pid } of markedProcesses([`${dir}/`]))
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Gone in the meantime.
+      }
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
   const bin = path.join(dir, "bin");
   const state = path.join(dir, "state");
   const set = path.join(dir, "set");
@@ -109,6 +125,8 @@ export function fakeXcode(
 
   const fake = {
     dir,
+    /** `stop()` ends what runs the fake's tools before its folder is removed. */
+    beforeCleanup: (stop) => users.push(stop),
     bin,
     state,
     set,
