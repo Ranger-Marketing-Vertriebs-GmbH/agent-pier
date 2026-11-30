@@ -17,6 +17,19 @@ export function decodeFrame(buffer) {
   return jpeg.length ? { header, jpeg } : null;
 }
 
-/** The stream's address for agent `id`; `preview` asks for one frame a second. */
-export const streamAddress = (id, preview = false, origin = globalThis.location) =>
-  `${origin.protocol === "https:" ? "wss:" : "ws:"}//${origin.host}/api/assistants/${encodeURIComponent(id)}/browser-stream${preview ? "?preview=1" : ""}`;
+/** The stream path of agent `id`'s browser. */
+export const agentStreamPath = (id) =>
+  `/api/assistants/${encodeURIComponent(id)}/browser-stream`;
+
+/**
+ * The stream's address for agent `id`; `preview` asks for one frame a second. `path`
+ * names another stream of the same protocol instead, such as a session browser's
+ * (/api/browsers/<id>/stream).
+ */
+export const streamAddress = (
+  id,
+  preview = false,
+  origin = globalThis.location,
+  path = agentStreamPath(id),
+) =>
+  `${origin.protocol === "https:" ? "wss:" : "ws:"}//${origin.host}${path}${preview ? "?preview=1" : ""}`;
