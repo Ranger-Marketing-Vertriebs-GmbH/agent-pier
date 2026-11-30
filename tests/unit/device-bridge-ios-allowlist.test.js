@@ -171,7 +171,7 @@ test("a container path with .., through a link or to a folder is refused", (t) =
     path.join(elsewhere, "secret.txt"),
     path.join(container, "Documents", "file-link"),
   );
-  const outside = refusedWith("DEVICE_PATH_OUTSIDE");
+  const outside = refusedWith("DEVICE_CONTAINER_PATH_INVALID");
   for (const devicePath of [
     "../elsewhere/secret.txt",
     "Documents/../../elsewhere/secret.txt",
@@ -184,7 +184,8 @@ test("a container path with .., through a link or to a folder is refused", (t) =
   ]) {
     assert.throws(
       () => openInContainer(container, devicePath),
-      (error) => ["DEVICE_PATH_OUTSIDE", "DEVICE_FILE_NOT_FOUND"].includes(error?.code),
+      (error) =>
+        ["DEVICE_CONTAINER_PATH_INVALID", "DEVICE_FILE_NOT_FOUND"].includes(error?.code),
     );
     assert.throws(
       () => openInContainer(container, devicePath, { write: true }),
@@ -236,11 +237,11 @@ test("a hard link in the container to a file outside is neither read nor overwri
   fs.linkSync(secret, path.join(container, "Documents", "hard.txt"));
   assert.throws(
     () => openInContainer(container, "Documents/hard.txt"),
-    refusedWith("DEVICE_PATH_OUTSIDE"),
+    refusedWith("DEVICE_CONTAINER_PATH_INVALID"),
   );
   assert.throws(
     () => openInContainer(container, "Documents/hard.txt", { write: true }),
-    refusedWith("DEVICE_PATH_OUTSIDE"),
+    refusedWith("DEVICE_CONTAINER_PATH_INVALID"),
   );
   // Not emptied by the refused write.
   assert.equal(fs.readFileSync(secret, "utf8"), "the owner's");
@@ -264,14 +265,14 @@ test("a folder swapped for a link after the walk is refused, and nothing is left
   };
   assert.throws(
     () => openInContainer(container, "Documents/secret.txt", { beforeOpen: swap }),
-    refusedWith("DEVICE_PATH_OUTSIDE"),
+    refusedWith("DEVICE_CONTAINER_PATH_INVALID"),
   );
   fs.rmSync(path.join(container, "Documents"));
   fs.mkdirSync(path.join(container, "Documents"));
   assert.throws(
     () =>
       openInContainer(container, "Documents/new.txt", { write: true, beforeOpen: swap }),
-    refusedWith("DEVICE_PATH_OUTSIDE"),
+    refusedWith("DEVICE_CONTAINER_PATH_INVALID"),
   );
   assert.deepEqual(fs.readdirSync(elsewhere), ["secret.txt"]);
   fs.rmSync(path.join(container, "Documents"));
@@ -282,7 +283,7 @@ test("a folder swapped for a link after the walk is refused, and nothing is left
         write: true,
         beforeOpen: swap,
       }),
-    refusedWith("DEVICE_PATH_OUTSIDE"),
+    refusedWith("DEVICE_CONTAINER_PATH_INVALID"),
   );
   assert.equal(fs.readFileSync(secret, "utf8"), "the owner's");
 });
@@ -310,7 +311,7 @@ test("a FIFO in the container is refused at once, for reading and writing", (t) 
   assert.equal(child.signal, null, "the open blocked");
   assert.equal(
     child.stdout.trim(),
-    "DEVICE_FILE_NOT_FOUND,DEVICE_PATH_OUTSIDE",
+    "DEVICE_FILE_NOT_FOUND,DEVICE_CONTAINER_PATH_INVALID",
     child.stderr,
   );
 });

@@ -5,6 +5,7 @@ import {
   checkBundleId,
   checkCreate,
   checkLast,
+  checkLevel,
   checkMaxBytes,
   checkPredicate,
   checkUdid,
@@ -38,7 +39,9 @@ import {
  *
  *   screenshot { type: "png" | "jpeg" }       the picture
  *   pull { bundleId, path, maxBytes }         the file (DEVICE_FILE_TOO_LARGE)
- *   logs { predicate?, last?, maxBytes }      `log show --style compact` output
+ *   logs { predicate?, last?, level?, maxBytes }
+ *                                             `log show --style compact` output, its
+ *                                             last maxBytes; level default|info|debug
  *   crashes { bundleId?, count?, maxBytes }   one JSON line per report, newest first
  *   source { maxBytes? }, video               WebDriverAgent (wda-ops.js)
  *
@@ -172,6 +175,7 @@ export async function checkIos(op, message, { simulator, owned, appsAllowed }) {
         udid,
         predicate: checkPredicate(message.predicate),
         last: checkLast(message.last),
+        level: checkLevel(message.level),
         maxBytes: checkMaxBytes(message.maxBytes, MAX_LOG_BYTES),
       };
     case "ios.ui.screen":

@@ -7,7 +7,7 @@ import { bridgeError } from "../../protocol/frames.js";
 import { plainName } from "../adb-channels.js";
 import { extractZip } from "../zip-extract.js";
 import { crashReports } from "./crash-reports.js";
-import { BUNDLE_ID, checkBundleId, openInContainer } from "./ios-guards.js";
+import { BUNDLE_ID, LOG_LEVELS, checkBundleId, openInContainer } from "./ios-guards.js";
 
 /*
  * What a device bridge does with its Mac's simulators, through `xcrun simctl`
@@ -53,6 +53,26 @@ const freeOnDisk = (dir) => {
 const MAX_APPS = 300;
 const KILL_MS = 1000;
 const MAX_SCREENSHOT_BYTES = 64 << 20;
+
+// A sink that keeps the last `maxBytes` written to it (`relay`'s `out`).
+function tailOf(maxBytes) {
+  let chunks = [];
+  let size = 0;
+  return {
+    write(chunk) {
+      chunks.push(chunk);
+      size += chunk.length;
+      while (size - chunks[0].length >= maxBytes) size -= chunks.shift().length;
+      if (chunks.length > 256) chunks = [Buffer.concat(chunks)];
+      return true;
+    },
+    once() {},
+    bytes() {
+      const all = Buffer.concat(chunks);
+      return all.length > maxBytes ? all.subarray(all.length - maxBytes) : all;
+    },
+  };
+}
 
 const firstLine = (text) =>
   String(text ?? "")
@@ -421,13 +441,21 @@ export function simulatorOps({
         .finally(() => fs.rmSync(file, { force: true }));
     },
 
-    /** `logs { predicate, last, maxBytes }`: `log show` on stream 0, cut at maxBytes. */
-    logs(channel, { udid, predicate, last, maxBytes }) {
+    /**
+     * `logs { predicate, last, level, maxBytes }`: `log show` on stream 0, its last
+     * maxBytes (the newest lines count; what came before is dropped as it arrives).
+     */
+    logs(channel, { udid, predicate, last, level = "default", maxBytes }) {
       const out = channel.stream(0);
       quiet(out);
       const args = ["spawn", udid, "log", "show", "--style", "compact", "--last", last];
+      args.push(...LOG_LEVELS[level]);
       if (predicate) args.push("--predicate", predicate);
-      const running = relay(channel, args, out, maxBytes);
+      const tail = tailOf(maxBytes);
+      const running = relay(channel, args, tail, Infinity).then((result) => {
+        if (result.code === 0 && !channel.done) out.write(tail.bytes());
+        return result;
+      });
       finish(channel, out, running, udid, { booted: true });
     },
 

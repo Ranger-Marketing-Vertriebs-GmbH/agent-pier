@@ -79,6 +79,9 @@ async function bridgeMac(
   const channel = async (fields) => {
     const opened = await server.open("ios", fields);
     const [bytes, exit] = await Promise.all([collect(opened.stream(0)), opened.exit]);
+    // Done with it, as AgentPier is: the bridge counts its open channels.
+    if (!opened.done) opened.close();
+    await opened.closed;
     return { bytes, exit };
   };
   const createdFile = path.join(path.dirname(home.config), "ios", "created.json");
@@ -358,7 +361,7 @@ test(
 );
 
 test(
-  "push into Documents lands in the data container; a path with .. or through a link is refused DEVICE_PATH_OUTSIDE",
+  "push into Documents lands in the data container; a path with .. or through a link is refused DEVICE_CONTAINER_PATH_INVALID",
   { timeout },
   async (t) => {
     const mac = await bridgeMac(t);
@@ -409,7 +412,7 @@ test(
           path: devicePath,
           blob: sha,
         }),
-        codeOf("DEVICE_PATH_OUTSIDE"),
+        codeOf("DEVICE_CONTAINER_PATH_INVALID"),
         devicePath,
       );
     assert.deepEqual(fs.readdirSync(elsewhere), []);
@@ -472,7 +475,7 @@ test(
 );
 
 test(
-  "logs pass the checked predicate to log show and are cut at maxBytes; one outside the grammar is refused",
+  "logs pass the checked predicate and level to log show and keep the last maxBytes; one outside the grammar is refused",
   { timeout },
   async (t) => {
     const mac = await bridgeMac(t);
@@ -500,9 +503,28 @@ test(
       "--predicate",
       predicate,
     ]);
+    // The newest lines count: the last maxBytes are kept, not the first.
     const cut = await mac.channel({ op: "logs", udid: mac.found, maxBytes: 12 });
-    assert.equal(cut.bytes.toString(), "line one\nlin");
+    assert.equal(cut.bytes.toString(), "\nline three\n");
     assert.equal(cut.exit.code, 0);
+    // A level is one of three words, mapped to log show's own flags.
+    await mac.channel({ op: "logs", udid: mac.found, level: "info", maxBytes: 100 });
+    await mac.channel({ op: "logs", udid: mac.found, level: "debug", maxBytes: 100 });
+    const flags = mac.fake
+      .simctlCalls()
+      .filter((args) => args[0] === "spawn")
+      .slice(-2)
+      .map((args) => args.slice(8));
+    assert.deepEqual(flags, [["--info"], ["--info", "--debug"]]);
+    await assert.rejects(
+      mac.server.open("ios", {
+        op: "logs",
+        udid: mac.found,
+        level: "--debug",
+        maxBytes: 100,
+      }),
+      codeOf("DEVICE_BRIDGE_VERB_REFUSED"),
+    );
     await assert.rejects(
       mac.server.open("ios", {
         op: "logs",
