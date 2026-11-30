@@ -67,6 +67,15 @@ fs.appendFileSync(
 // (tests/helpers/fake-xcode.js `fakePng`).
 const fakePng = (udid) =>
   Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(`fake ${udid}`)]);
+// The JPEG it shows: a real one of 1206 x 2622 (tests/fixtures/ios/), with the
+// device's udid in a comment segment after its start (fake-xcode.js `fakeJpeg`).
+const fakeJpeg = (udid) => {
+  const screen = fs.readFileSync(new URL("./ios/screen-1206x2622.jpg", import.meta.url));
+  const text = Buffer.from(`fake ${udid}`);
+  const head = Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0, 0]);
+  head.writeUInt16BE(text.length + 2, 4);
+  return Buffer.concat([head, text, screen.subarray(2)]);
+};
 
 function readInput(name) {
   return name === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(name, "utf8");
@@ -371,7 +380,8 @@ async function simctl(args) {
       const target = more.at(-1);
       if (!target || !path.isAbsolute(target))
         return fail(64, `fake simctl: screenshot needs an absolute file, not ${target}`);
-      return fs.writeFileSync(target, fakePng(udid));
+      const jpeg = more.includes("--type=jpeg");
+      return fs.writeFileSync(target, jpeg ? fakeJpeg(udid) : fakePng(udid));
     }
     case "spawn": {
       const [udid, executable, ...more] = rest;

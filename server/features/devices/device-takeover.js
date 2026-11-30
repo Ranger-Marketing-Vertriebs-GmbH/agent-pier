@@ -1,5 +1,4 @@
 import { commandFailed } from "./device-input.js";
-import { ownerInput } from "./device-owner-input.js";
 import { refusal } from "./device-registry.js";
 import { MAX_OWNER_TEXT } from "./device-typing.js";
 import { KEYCODES } from "./scrcpy-protocol.js";
@@ -32,8 +31,9 @@ const ownerCaller = Object.freeze({ kind: "owner" });
  * takeover or was refused during it. The owner's input goes through the device's
  * queue like every call, as the owner; while the device's video runs
  * (device-video-stream.js), touches and keys go over its control socket instead,
- * beside the queue, so a drag is a live gesture. Either way an input needs the
- * lease, renews it and counts as use of the device.
+ * beside the queue, so a drag is a live gesture. On an iOS Simulator every input
+ * is a typed operation of its bridge on the queue (ios/ios-live-screen.js). Either
+ * way an input needs the lease, renews it and counts as use of the device.
  *
  * The lease ends on hand-back ("owner"), after `leaseMs` without input ("timeout"),
  * when the holder's views stay closed for `graceMs` or its login ended ("left"),
@@ -229,7 +229,7 @@ export class DeviceTakeover {
     this.require(holder);
     let input;
     try {
-      input = ownerInput(
+      input = this.stream.strategy.input(
         command,
         this.stream.video.session?.screen ?? this.stream.screen,
       );
@@ -273,13 +273,13 @@ export class DeviceTakeover {
   #text(holder, text) {
     return this.#queued(() => {
       this.texts++;
+      const options = { caller: this.#caller(holder), start: false, max: MAX_OWNER_TEXT };
+      const { strategy } = this.stream;
       const typed = this.order
         .then(() =>
-          this.live.typing.type(this.stream.id, text, {
-            caller: this.#caller(holder),
-            start: false,
-            max: MAX_OWNER_TEXT,
-          }),
+          strategy.type
+            ? strategy.type(this.stream, text, options)
+            : this.live.typing.type(this.stream.id, text, options),
         )
         .finally(() => this.texts--);
       this.order = typed.catch(() => {});
@@ -291,6 +291,15 @@ export class DeviceTakeover {
     const { devices } = this.live;
     const session = this.stream.video.session;
     if (input.touch) return this.#touch(input.touch, session, entry);
+    if (input.ios)
+      return this.#queued(() =>
+        devices.call(
+          this.stream.id,
+          // The request's own time (the first may start WebDriverAgent's runner).
+          ({ ios }) => ios(input.ios.op, input.ios.args),
+          { caller: this.#caller(holder), start: false },
+        ),
+      );
     if (input.key && session) {
       try {
         session.key(KEYCODES[input.key]);
