@@ -183,6 +183,16 @@ navigation guard and the upload folder on every call.
 - A browser left running when AgentPier stopped is ended at the next start before its
   profile is used again.
 - Browsers and their profiles are not in [backups](backups.md).
+- The browser's sandbox is never switched off. On Linux the same launch check as for
+  agent browsers passes over an app that cannot start with it (for example a Chromium
+  without a setuid sandbox helper where AppArmor restricts unprivileged user
+  namespaces, Ubuntu 23.10 and later) for the next app that starts; when none starts,
+  the Browsers page names the problem and the tools answer `BROWSER_NO_APP`.
+
+The real-Chromium tests (`tests/integration/browser-*-chromium.test.js` and
+`session-browser-contract.test.js`) choose their app the same way
+(`tests/helpers/session-test-browser.js`), unless `AGENTPIER_TEST_BROWSER_PATH` names
+one. They skip without a browser app that starts, and fail instead under `CI`.
 
 ## Audit log
 

@@ -7,7 +7,7 @@ import WebSocket from "ws";
 import { applicationFixture } from "../helpers/application.js";
 import { contractTimeout } from "../helpers/contract-timeout.js";
 import { connect, issue } from "../helpers/session-mcp.js";
-import { detectBrowser } from "../../server/features/assistants/browser-detection.js";
+import { sessionTestBrowser } from "../helpers/session-test-browser.js";
 import { browserNote } from "../../server/features/browsers/browser-notes.js";
 
 // A coding session's browser end to end on a real Chromium-based browser: the owner
@@ -16,18 +16,7 @@ import { browserNote } from "../../server/features/browsers/browser-notes.js";
 // and hands it back, and the session uploads a file from its working folder. Only the
 // chat delivery (the session's prompt) is stubbed. Required under CI, like the
 // assistant browser contracts; skipped locally without a browser app.
-function testBrowser() {
-  const named = process.env.AGENTPIER_TEST_BROWSER_PATH;
-  const browser = named
-    ? { available: fs.existsSync(named), name: "Test", executablePath: named }
-    : detectBrowser();
-  if (process.env.CI && !browser.available)
-    throw Error(
-      "No Chromium-based browser for the session browser contract: install one or set AGENTPIER_TEST_BROWSER_PATH.",
-    );
-  return browser;
-}
-const browser = testBrowser();
+const { browser, skip } = await sessionTestBrowser("the session browser contract");
 const waitMs = contractTimeout(20000);
 
 const page = `<!doctype html>
@@ -106,7 +95,7 @@ async function ownerView(t, f, id) {
 test(
   "a session drives its assigned browser, yields to the owner's takeover and uploads from its folder",
   {
-    skip: !browser.available && "no Chromium-based browser",
+    skip,
     timeout: contractTimeout(180000),
   },
   async (t) => {
