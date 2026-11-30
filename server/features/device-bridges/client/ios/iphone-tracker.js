@@ -17,12 +17,17 @@ import { isIphoneUdid } from "./devicectl.js";
  *   pairing, but no cable or network reaches it now), `unpaired` (the phone has not
  *   trusted this Mac), `os-too-old` (below iOS MIN_IOS: CoreDevice's launch, files
  *   and disk image need 17), `developer-mode-off`, `preparing` (the developer disk
- *   image is not mounted yet, or the CoreDevice tunnel is not up), else `ready`.
+ *   image is not mounted yet), else `ready`. A CoreDevice tunnel that is not up
+ *   alone is no step for the owner: devicectl brings it up when it targets the
+ *   phone.
  *   Whether the Mac has a team to sign with is the capability's business
  *   (iphones.js), not the phone's.
- * - A phone `preparing` for want of the disk image gets it mounted
- *   (`devicectl device info ddiServices`, which mounts it), once per connection;
- *   the list is read again when that ends.
+ * - A connected phone without its disk image or tunnel (a network phone, one just
+ *   plugged in) is targeted with `devicectl device info ddiServices`, which brings
+ *   the tunnel up and mounts the image: once per connection, and again every
+ *   WAKE_RETRY_MS (60 s) while it still needs it; the list is read again when that
+ *   ends.
+ * - The bound keeps the phones connected now before those the Mac only remembers.
  * - `onChange(list)` hears a changed list, at most every `sendMs` (500 ms) from a
  *   timed poll; one `refresh()` finds is heard at once. `onRead(ok)` hears every
  *   read, so the capability can say DEVICECTL_FAILED. A read that fails keeps the
@@ -40,7 +45,8 @@ export const IPHONE_STATES = Object.freeze([
 ]);
 const TRANSPORTS = { wired: "usb", localNetwork: "network" };
 const DEVICE_TYPES = new Set(["iPhone", "iPad"]);
-const MOUNT_TIMEOUT_S = 60;
+const WAKE_TIMEOUT_S = 60;
+export const WAKE_RETRY_MS = 60_000;
 
 const object = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -70,11 +76,7 @@ export function iphoneOf(device) {
   else if (connection.pairingState !== "paired") state = "unpaired";
   else if (os && Number.parseInt(os, 10) < MIN_IOS) state = "os-too-old";
   else if (properties.developerModeStatus !== "enabled") state = "developer-mode-off";
-  else if (
-    properties.ddiServicesAvailable !== true ||
-    connection.tunnelState !== "connected"
-  )
-    state = "preparing";
+  else if (properties.ddiServicesAvailable !== true) state = "preparing";
   const model = short(hardware.marketingName) ?? short(hardware.productType, 40);
   return {
     udid: hardware.udid,
@@ -86,25 +88,33 @@ export function iphoneOf(device) {
   };
 }
 
-/** The bounded list of a `devicectl list devices` result, and who needs the disk image. */
+/**
+ * The bounded list of a `devicectl list devices` result, connected phones first,
+ * and the phones to wake: connected, paired, set up, but without the disk image or
+ * the CoreDevice tunnel.
+ */
 export function iphonesOf(result) {
-  const list = [];
-  const mount = [];
+  const all = [];
+  const wake = [];
   const seen = new Set();
   for (const device of Array.isArray(result?.devices) ? result.devices : []) {
     const entry = iphoneOf(device);
     if (!entry || seen.has(entry.udid)) continue;
     seen.add(entry.udid);
-    list.push(entry);
+    all.push(entry);
     if (
-      entry.state === "preparing" &&
-      device.deviceProperties.ddiServicesAvailable !== true &&
-      device.connectionProperties.tunnelState === "connected"
+      entry.state === "preparing" ||
+      (entry.state === "ready" && device.connectionProperties.tunnelState !== "connected")
     )
-      mount.push(entry.udid);
-    if (list.length === MAX_IPHONES) break;
+      wake.push(entry.udid);
   }
-  return { list, mount };
+  // A Mac remembers every phone it was ever paired with: the ones plugged in now
+  // are never cut by those.
+  const list = [
+    ...all.filter((entry) => entry.transport),
+    ...all.filter((entry) => !entry.transport),
+  ].slice(0, MAX_IPHONES);
+  return { list, wake: wake.filter((udid) => list.some((entry) => entry.udid === udid)) };
 }
 
 export class IphoneTracker {
@@ -118,8 +128,8 @@ export class IphoneTracker {
   #failing = false;
   #sentText = null;
   #lastSent = -Infinity;
-  // Phones whose disk image was asked for on their current connection.
-  #mounted = new Set();
+  // When each phone was last woken on its current connection.
+  #woken = new Map();
 
   constructor({
     devicectl,
@@ -220,7 +230,7 @@ export class IphoneTracker {
     }
     this.#failing = false;
     this.#list = found.list;
-    this.#mount(found);
+    this.#wake(found);
     this.#heard(true);
     this.#changed(urgent);
   }
@@ -231,23 +241,24 @@ export class IphoneTracker {
     } catch {}
   }
 
-  // The disk image of each phone that lacks it, once per connection.
-  #mount({ list, mount }) {
+  // Each phone without its disk image or tunnel is targeted with `devicectl device
+  // info ddiServices`, which brings the tunnel up and mounts the image: once per
+  // connection, and again every WAKE_RETRY_MS while it still needs it.
+  #wake({ list, wake }) {
     if (!this.#started) return;
-    for (const udid of this.#mounted)
+    for (const udid of this.#woken.keys())
       if (!list.some((entry) => entry.udid === udid && entry.transport))
-        this.#mounted.delete(udid);
-    for (const udid of mount) {
-      if (this.#mounted.has(udid)) continue;
-      this.#mounted.add(udid);
+        this.#woken.delete(udid);
+    for (const udid of wake) {
+      const last = this.#woken.get(udid);
+      if (last !== undefined && this.now() - last < WAKE_RETRY_MS) continue;
+      this.#woken.set(udid, this.now());
       this.devicectl
         .json(["device", "info", "ddiServices", "-d", udid], {
-          timeoutS: MOUNT_TIMEOUT_S,
+          timeoutS: WAKE_TIMEOUT_S,
         })
         .catch((error) =>
-          this.log(
-            `Could not mount the developer disk image on an iPhone (${error?.code || "error"}).`,
-          ),
+          this.log(`Could not prepare an iPhone for use (${error?.code || "error"}).`),
         )
         .finally(() => this.#started && this.refresh().catch(() => {}));
     }
