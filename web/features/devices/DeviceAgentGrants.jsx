@@ -89,6 +89,9 @@ export function DeviceAgentAccess({ device, agents, draft, onChange, disabled })
         {device.kind === "phone" && (
           <p className="field-description">{devicesCopy.list.phoneUseOnly}</p>
         )}
+        {device.kind === "simulator" && device.owned !== true && (
+          <p className="field-description">{devicesCopy.list.simulatorUseOnly}</p>
+        )}
         {rows.length > 0 && (
           <div className="device-grant-permissions">
             <GroupLabel as="h3" id={`${id}-permissions`}>

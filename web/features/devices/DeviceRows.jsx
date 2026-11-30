@@ -19,6 +19,13 @@ const clock = (at) =>
   new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 
 export const devicesListSection = "devices-list";
+// The question before a reset, a delete or a removal, in the words of the device's
+// kind: a phone and a found simulator are removed (forgotten), a simulator is reset
+// and deleted on its Mac.
+const dialogOf = ({ kind, device }) => {
+  if (device.kind === "simulator") return `${kind}SimulatorDialog`;
+  return kind === "remove" ? "removePhoneDialog" : `${kind}Dialog`;
+};
 // Reset and delete lose data: the quieter destructive style beside the others.
 const styles = { start: "secondary", stop: "secondary" };
 
@@ -131,7 +138,8 @@ function DeviceRow({
  * The devices group: one row per device and "New device". Reset and delete ask first;
  * their dialogs stay open with the busy state until the server is done (a running
  * device is stopped first, which can take half a minute). A phone of a paired
- * computer (`bridges`, to name it) is removed instead, behind its own question.
+ * computer (`bridges`, to name it), and a simulator AgentPier found on a Mac, is
+ * removed instead, behind its own question.
  */
 export default function DeviceRows({
   view,
@@ -153,9 +161,7 @@ export default function DeviceRows({
       : text.emptyUnavailable
     : text.empty;
   const target = asking?.device;
-  const dialog =
-    asking &&
-    copy[asking.kind === "remove" ? "removePhoneDialog" : `${asking.kind}Dialog`];
+  const dialog = asking && copy[dialogOf(asking)];
   return (
     <section id={devicesListSection} aria-labelledby="devices-list-label">
       <GroupLabel

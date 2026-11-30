@@ -74,6 +74,12 @@ export default function useDevices() {
     remove: () =>
       run("remove", () => api("/devices/installation/remove", "POST"), { both: true }),
     create: (name) => run("create", () => api("/devices", "POST", { name })),
+    // An iOS Simulator on the paired Mac `bridgeId` (device type and runtime: ids
+    // it reports).
+    createSimulator: ({ name, bridgeId, deviceType, runtime }) =>
+      run("create", () =>
+        api("/devices", "POST", { name, platform: "ios", bridgeId, deviceType, runtime }),
+      ),
     start: (id) => run(`start:${id}`, () => api(`${device(id)}/start`, "POST")),
     stop: (id) => run(`stop:${id}`, () => api(`${device(id)}/stop`, "POST")),
     reset: (id) => run(`reset:${id}`, () => api(`${device(id)}/reset`, "POST")),

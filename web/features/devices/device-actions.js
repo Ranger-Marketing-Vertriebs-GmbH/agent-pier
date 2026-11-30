@@ -6,3 +6,10 @@ export const deviceCreateAction = "device-create";
 // found that can be added.
 export const bridgePairAction = "device-bridge-pair";
 export const phoneAddAction = "device-phone-add";
+// The iOS Simulators of a paired Mac (bridges/BridgesSection.jsx): "Add simulator"
+// opens the dialog of the first simulator a Mac found that can be added, "New
+// simulator" the create dialog, and "Allow simulator apps" brings the Computers
+// group into view, where each Mac names the command that allows them.
+export const simulatorAddAction = "device-simulator-add";
+export const simulatorCreateAction = "device-simulator-create";
+export const simulatorAppsAction = "device-simulator-apps";

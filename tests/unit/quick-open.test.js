@@ -772,11 +772,14 @@ test("a host with only phones of paired computers still offers a session's devic
   );
 });
 
-test("Pair a computer and Add phone wait for the devices page to take them", () => {
+test("Pair a computer, Add phone and the simulator actions wait for the devices page to take them", () => {
   const index = buildSearchIndex({ agentsEnabled: false });
   for (const [id, kind] of [
     ["action:pair-computer", "device-bridge-pair"],
     ["action:add-phone", "device-phone-add"],
+    ["action:add-simulator", "device-simulator-add"],
+    ["action:new-simulator", "device-simulator-create"],
+    ["action:simulator-apps", "device-simulator-apps"],
   ]) {
     const action = index.find((entry) => entry.id === id);
     assert.equal(action.target.pending, kind);

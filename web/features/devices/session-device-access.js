@@ -1,6 +1,6 @@
 import { isCodingCli } from "../../../server/features/clis/catalog.js";
 import { devicesCopy as copy } from "../../lib/i18n/messages/devices.js";
-import { codeText } from "./device-view.js";
+import { codeText, useOnly } from "./device-view.js";
 
 // The Android devices of one coding session as the owner chooses them: in the
 // new-session dialog (sent as `deviceAccess`) and in a running session's dialog
@@ -95,6 +95,7 @@ export const deviceGrantEntries = (devices, ownNote = copy.access.own) =>
     notes: [
       ...(device.own ? [ownNote] : []),
       ...(device.kind === "phone" ? [copy.access.phone] : []),
+      ...(device.kind === "simulator" && useOnly(device) ? [copy.access.simulator] : []),
     ],
   }));
 
@@ -106,10 +107,9 @@ export function manageRows(draft, devices) {
   const granted = new Map(draft.devices.map((entry) => [entry.deviceId, entry.manage]));
   return (
     devices
-      // A phone is for use only: nobody resets or deletes it.
-      .filter(
-        (device) => granted.has(device.id) && !device.own && device.kind !== "phone",
-      )
+      // A phone, and a simulator AgentPier found, is for use only: nobody resets or
+      // deletes it.
+      .filter((device) => granted.has(device.id) && !device.own && !useOnly(device))
       .map((device) => ({
         id: device.id,
         name: device.name,
@@ -118,20 +118,22 @@ export function manageRows(draft, devices) {
   );
 }
 
-/** Whether `access` lists a phone of a paired computer. */
+// A device of a paired computer: a phone, or a Mac's iOS Simulator.
+const bridged = (device) => device?.kind === "phone" || device?.kind === "simulator";
+
+/** Whether `access` lists a phone or a simulator of a paired computer. */
 export const hasPhone = (access) =>
-  (Array.isArray(access?.devices) ? access.devices : []).some(
-    (device) => device?.kind === "phone",
-  );
+  (Array.isArray(access?.devices) ? access.devices : []).some(bridged);
 
 /**
  * The devices of the device view `view` that can be given now, or null for none:
- * every device while the host runs emulators, else the phones of paired computers.
+ * every device while the host runs emulators, else the phones and simulators of
+ * paired computers.
  */
 export function assignableDevices(view) {
   if (!view) return null;
   if (view.availability.available) return view.devices;
-  const phones = view.devices.filter((device) => device.kind === "phone");
+  const phones = view.devices.filter(bridged);
   return phones.length ? phones : null;
 }
 

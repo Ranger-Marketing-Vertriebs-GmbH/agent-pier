@@ -16,6 +16,20 @@ import {
   updateLabel,
   validBridges,
 } from "../../web/features/devices/bridges/bridge-view.js";
+import {
+  SIMULATOR_APPS_COMMAND,
+  creatableMacs,
+  firstAddableSimulator,
+  foundSimulatorView,
+  iosRowView,
+  iosStatus,
+  simulatorChoices,
+  unpairSimulators,
+} from "../../web/features/devices/bridges/simulator-view.js";
+import {
+  IOS_PROBLEMS,
+  WDA_PROBLEMS,
+} from "../../server/features/device-bridges/bridge-hello.js";
 import { androidManifest } from "../../server/features/devices/android-manifest.js";
 import { liveTopics } from "../../web/lib/live/live-topics.js";
 import * as de from "../../web/lib/i18n/de/devices.js";
@@ -325,4 +339,161 @@ test("the computer's name limit is the server's: 1 to 64 characters", async () =
     assert.match(catalog.codes.DEVICE_BRIDGE_NAME_INVALID, /\b64\b/);
     assert.match(catalog.bridges.renameDialog.hint, /\b64\b/);
   }
+});
+
+// A Mac's iOS capability as bridge-hello.js keeps it.
+const ios = (patch = {}) => ({
+  xcode: { version: "26.6", build: "17F113" },
+  runtimes: [
+    {
+      id: "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+      name: "iOS 26.5",
+      version: "26.5",
+    },
+  ],
+  deviceTypes: [
+    {
+      id: "com.apple.CoreSimulator.SimDeviceType.iPad-Pro",
+      name: "iPad Pro",
+      family: "iPad",
+    },
+    {
+      id: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+      name: "iPhone 17",
+      family: "iPhone",
+    },
+  ],
+  wda: { version: "16.15.3", state: "ready", problem: null },
+  apps: false,
+  problem: null,
+  ...patch,
+});
+const mac = (capability = ios(), patch = {}) =>
+  bridge({
+    capabilities: { android: { adb: null, problem: null }, "ios-simulator": capability },
+    ...patch,
+  });
+const found = (patch = {}) => ({
+  udid: "5A1E0000-0000-4000-8000-0000000000B7",
+  name: "iPhone 17",
+  state: "booted",
+  available: true,
+  runtime: { id: "com.apple.CoreSimulator.SimRuntime.iOS-26-5", name: "iOS 26.5" },
+  deviceType: {
+    id: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+    name: "iPhone 17",
+  },
+  created: false,
+  deviceId: null,
+  ...patch,
+});
+const simulatorDevice = (patch = {}) => ({
+  id: "d-1",
+  name: "Test iPhone",
+  kind: "simulator",
+  owned: true,
+  state: "stopped",
+  place: { kind: "bridge", id: "b-000000000001", name: "Studio Mac" },
+  ...patch,
+});
+
+test("each iOS problem code has a DE and EN line", () => {
+  for (const code of [...IOS_PROBLEMS, ...WDA_PROBLEMS]) {
+    const where = IOS_PROBLEMS.includes(code) ? "problems" : "wda";
+    for (const catalog of [de, en]) {
+      const text = catalog.devicesCopy.bridges.ios[where][code];
+      assert.equal(typeof text, "string", code);
+      assert.ok(text.length > 10, code);
+    }
+  }
+  const shown = iosRowView(mac(ios({ problem: "XCODE_MISSING", xcode: null })));
+  assert.equal(shown.line, "iOS Simulators: not available");
+  assert.match(shown.problem, /Command Line Tools are not enough/);
+  assert.equal(shown.create, false);
+  assert.equal(iosStatus(bridge()).state, "none");
+  assert.equal(iosRowView(bridge()), null);
+});
+
+test("a ready Mac names Xcode and iOS, WebDriverAgent's state and its simulator apps", () => {
+  const shown = iosRowView(mac());
+  assert.equal(shown.line, "iOS Simulators: ready (Xcode 26.6, iOS 26.5)");
+  assert.equal(shown.wda.text, "WebDriverAgent 16.15.3 ready");
+  assert.equal(shown.apps.allowed, false);
+  assert.equal(shown.apps.command, SIMULATOR_APPS_COMMAND);
+  assert.equal(SIMULATOR_APPS_COMMAND, "agentpier-device-bridge ios apps on");
+  assert.match(shown.apps.warning, /runs as your user on that Mac/);
+  assert.equal(iosRowView(mac(ios({ apps: true }))).apps.command, "");
+  // A failed download is offered again, a runner that did not start is not.
+  const failed = iosRowView(
+    mac(
+      ios({
+        wda: { version: "16.15.3", state: "failed", problem: "WDA_DOWNLOAD_FAILED" },
+      }),
+    ),
+  );
+  assert.equal(failed.wda.alert, true);
+  assert.equal(failed.wda.retry, true);
+  assert.equal(
+    iosRowView(
+      mac(ios({ wda: { version: "16.15.3", state: "failed", problem: "WDA_FAILED" } })),
+    ).wda.retry,
+    false,
+  );
+  assert.match(
+    iosRowView(
+      mac(ios({ wda: { version: "16.15.3", state: "downloading", problem: null } })),
+    ).wda.text,
+    /Downloading/,
+  );
+});
+
+test("found simulators have Add; New simulator only when ready and below the limit", () => {
+  const shown = foundSimulatorView(found());
+  assert.equal(shown.addable, true);
+  assert.equal(shown.sub, "iPhone 17 · iOS 26.5 · Booted");
+  const created = foundSimulatorView(found({ created: true, state: "shutdown" }));
+  assert.equal(created.sub, "iPhone 17 · iOS 26.5 · Shut down · Created by AgentPier");
+  const added = foundSimulatorView(found({ deviceId: "d-1" }), [simulatorDevice()]);
+  assert.equal(added.addable, false);
+  assert.equal(added.added, "Added as Test iPhone");
+  const gone = foundSimulatorView(found({ available: false }));
+  assert.equal(gone.addable, false);
+  assert.match(gone.reason, /runtime/);
+  const list = [
+    mac(ios(), { simulators: [found({ deviceId: "d-1" }), found({ udid: "X" })] }),
+  ];
+  assert.equal(firstAddableSimulator(list).simulator.udid, "X");
+  assert.equal(iosRowView(mac()).create, true);
+  assert.equal(iosRowView(mac(ios(), { online: false })).create, false);
+  assert.equal(iosRowView(mac(ios({ problem: "NO_RUNTIME" }))).create, false);
+  const five = Array.from({ length: 5 }, (_, n) => simulatorDevice({ id: `d-${n}` }));
+  const full = iosRowView(mac(), five);
+  assert.equal(full.create, false);
+  assert.match(full.limits, /^5 of 5 simulators created by AgentPier, 0 of 3 running/);
+  assert.deepEqual(creatableMacs([mac(), bridge()]).length, 1);
+  // The server's defaults: the first iPhone type, the newest runtime.
+  const choices = simulatorChoices(mac());
+  assert.equal(choices.deviceType, "com.apple.CoreSimulator.SimDeviceType.iPhone-17");
+  assert.equal(choices.runtime, "com.apple.CoreSimulator.SimRuntime.iOS-26-5");
+});
+
+test("the unpair confirmation names the created simulators, which stay", () => {
+  const target = mac(ios(), {
+    simulators: [
+      found({ udid: "A", name: "Made earlier", created: true }),
+      found({ udid: "B", name: "Owner's iPhone" }),
+    ],
+  });
+  const names = unpairSimulators(target, [
+    simulatorDevice({ name: "Test iPhone" }),
+    simulatorDevice({ id: "d-2", name: "Found one", owned: false }),
+    simulatorDevice({
+      id: "d-3",
+      name: "Elsewhere",
+      place: { kind: "bridge", id: "b-2" },
+    }),
+  ]);
+  assert.deepEqual(names.devices, ["Test iPhone", "Found one"]);
+  assert.deepEqual(names.created, ["Test iPhone", "Made earlier"]);
+  assert.match(en.devicesCopy.bridges.unpairDialog.created("x"), /stay on it/);
 });

@@ -8,12 +8,25 @@ import ListRow, { unknownValue } from "../../../components/ListRow.jsx";
 import Modal from "../../../components/Modal.jsx";
 import { usePageAction } from "../../../app/page-action.js";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
-import { bridgePairAction, phoneAddAction } from "../device-actions.js";
+import {
+  bridgePairAction,
+  phoneAddAction,
+  simulatorAddAction,
+  simulatorAppsAction,
+  simulatorCreateAction,
+} from "../device-actions.js";
 import { codeText } from "../device-view.js";
 import AddPhoneDialog from "./AddPhoneDialog.jsx";
+import AddSimulatorDialog from "./AddSimulatorDialog.jsx";
 import { BridgeRow } from "./BridgeRows.jsx";
+import CreateSimulatorDialog from "./CreateSimulatorDialog.jsx";
 import PairBridgeDialog from "./PairBridgeDialog.jsx";
 import { foundPhoneView } from "./bridge-view.js";
+import {
+  creatableMacs,
+  firstAddableSimulator,
+  unpairSimulators,
+} from "./simulator-view.js";
 import "./bridges.css";
 
 export const bridgesSection = "devices-bridges";
@@ -51,19 +64,24 @@ function RenameDialog({ bridge, rename, close }) {
 /**
  * The Computers group of the Devices page: every paired computer (device bridge)
  * with its connection, adb, update state and actions, and the phones it found with
- * **Add phone …**; **Pair a computer** opens the pairing dialog. ⌘K "Pair a
- * computer" and "Add phone" open their dialogs here (usePageAction). `bridges` is
- * useBridges, `devices` the device list (to name a found phone's device).
+ * **Add phone …**; a Mac with Xcode also its iOS Simulators with **Add simulator …**
+ * and **New simulator …**. **Pair a computer** opens the pairing dialog. ⌘K "Pair a
+ * computer", "Add phone", "Add simulator" and "New simulator" open their dialogs
+ * here (usePageAction), "Allow simulator apps" brings the group into view. `bridges`
+ * is useBridges, `devices` the device list (to name a found phone's device, and to
+ * count a Mac's simulators), `createSimulator` useDevices' create of a simulator.
  */
-export default function BridgesSection({ bridges, devices }) {
+export default function BridgesSection({ bridges, devices, createSimulator }) {
   const { bridges: text } = copy;
   const [pairing, setPairing] = useState(false);
-  // { kind: "rename" | "unpair" | "retry" | "add", bridge, phone? }
+  // { kind: "rename" | "unpair" | "retry" | "add" | "add-simulator" | "create",
+  //   bridge, phone?, simulator? }
   const [asking, setAsking] = useState(null);
   // A refused action of a row, said in that row: `{ id, message }`.
   const [error, setError] = useState(null);
-  // ⌘K "Add phone" found nothing to add: said here, with the group in view.
-  const [nothing, setNothing] = useState(false);
+  // ⌘K found nothing to add or no Mac to create on: said here, with the group in
+  // view (`phone`, `simulator`, `create`), or "" for nothing to say.
+  const [nothing, setNothing] = useState("");
   const section = useRef(null);
   const list = bridges.bridges;
   const ready = !!bridges.view;
@@ -72,16 +90,32 @@ export default function BridgesSection({ bridges, devices }) {
   const addable = list
     .flatMap((bridge) => (bridge.found ?? []).map((phone) => ({ bridge, phone })))
     .find(({ phone }) => foundPhoneView(phone, devices).addable);
+  const show = (what) => {
+    setNothing(what);
+    section.current?.scrollIntoView({ block: "start" });
+    section.current?.focus({ preventScroll: true });
+  };
   usePageAction(
     phoneAddAction,
-    () => {
-      if (addable) return setAsking({ kind: "add", ...addable });
-      setNothing(true);
-      section.current?.scrollIntoView({ block: "start" });
-      section.current?.focus({ preventScroll: true });
-    },
+    () => (addable ? setAsking({ kind: "add", ...addable }) : show("phone")),
     ready,
   );
+  const addableSimulator = firstAddableSimulator(list, devices);
+  usePageAction(
+    simulatorAddAction,
+    () =>
+      addableSimulator
+        ? setAsking({ kind: "add-simulator", ...addableSimulator })
+        : show("simulator"),
+    ready,
+  );
+  const macs = creatableMacs(list, devices);
+  usePageAction(
+    simulatorCreateAction,
+    () => (macs.length ? setAsking({ kind: "create", bridge: null }) : show("create")),
+    ready,
+  );
+  usePageAction(simulatorAppsAction, () => show(""), ready);
   const act = (kind, bridge) => {
     setError(null);
     if (kind === "update")
@@ -94,9 +128,14 @@ export default function BridgesSection({ bridges, devices }) {
   const target = asking?.bridge;
   const phones = target
     ? devices.filter(
-        (device) => device.place?.kind === "bridge" && device.place.id === target.id,
+        (device) =>
+          device.kind === "phone" &&
+          device.place?.kind === "bridge" &&
+          device.place.id === target.id,
       )
     : [];
+  const simulators = target ? unpairSimulators(target, devices) : null;
+  const unpairText = text.unpairDialog;
   const kit = bridges.kit;
   return (
     <section
@@ -112,9 +151,19 @@ export default function BridgesSection({ bridges, devices }) {
       >
         {text.group}
       </GroupLabel>
-      {nothing && !addable && (
+      {nothing === "phone" && !addable && (
         <p className="field-description" role="status">
           {text.nothingToAdd}
+        </p>
+      )}
+      {nothing === "simulator" && !addableSimulator && (
+        <p className="field-description" role="status">
+          {text.simulators.nothingToAdd}
+        </p>
+      )}
+      {nothing === "create" && !macs.length && (
+        <p className="field-description" role="status">
+          {copy.createSimulatorDialog.nothing}
         </p>
       )}
       {!ready && <ErrorMessage error={bridges.error} />}
@@ -135,6 +184,17 @@ export default function BridgesSection({ bridges, devices }) {
               act={act}
               error={error?.id === bridge.id ? error.message : ""}
               onAdd={(phone) => setAsking({ kind: "add", bridge, phone })}
+              onAddSimulator={(simulator) =>
+                setAsking({ kind: "add-simulator", bridge, simulator })
+              }
+              onCreate={() => setAsking({ kind: "create", bridge })}
+              onRetry={() =>
+                void bridges
+                  .prepareIos(bridge.id)
+                  .catch((failure) =>
+                    setError({ id: bridge.id, message: failure.message }),
+                  )
+              }
             />
           ))}
         </ListCard>
@@ -157,6 +217,22 @@ export default function BridgesSection({ bridges, devices }) {
           close={close}
         />
       )}
+      {asking?.kind === "add-simulator" && (
+        <AddSimulatorDialog
+          simulator={asking.simulator}
+          add={(name) => bridges.addSimulator(target.id, asking.simulator.udid, name)}
+          close={close}
+        />
+      )}
+      {asking?.kind === "create" && (
+        <CreateSimulatorDialog
+          macs={macs}
+          bridge={target}
+          devices={devices}
+          create={createSimulator}
+          close={close}
+        />
+      )}
       {asking?.kind === "rename" && (
         <RenameDialog
           bridge={target}
@@ -168,9 +244,15 @@ export default function BridgesSection({ bridges, devices }) {
         <ConfirmDialog
           title={text.unpairDialog.title(target.name)}
           body={[
-            text.unpairDialog.body,
+            unpairText.body,
             phones.length
-              ? text.unpairDialog.phones(phones.map((device) => device.name).join(", "))
+              ? unpairText.phones(phones.map((device) => device.name).join(", "))
+              : "",
+            simulators.devices.length
+              ? unpairText.simulators(simulators.devices.join(", "))
+              : "",
+            simulators.created.length
+              ? unpairText.created(simulators.created.join(", "))
               : "",
           ]}
           confirmLabel={text.unpairDialog.confirm}

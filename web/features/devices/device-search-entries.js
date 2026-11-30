@@ -3,6 +3,9 @@ import {
   bridgePairAction,
   deviceCreateAction,
   phoneAddAction,
+  simulatorAddAction,
+  simulatorAppsAction,
+  simulatorCreateAction,
 } from "./device-actions.js";
 import { deviceViewRoute, devicesRoute } from "./routes.js";
 
@@ -50,6 +53,13 @@ const bridgeWords = [
   "Anderer Computer Handy",
   "Anderer Computer Telefon",
   "Echtes Telefon",
+  // A Mac's iOS Simulators.
+  "iOS Simulator",
+  "iOS-Simulator",
+  "iPhone Simulator",
+  "Xcode",
+  "WebDriverAgent",
+  "Mac Simulator",
 ];
 const pairWords = [
   "Pair computer",
@@ -69,6 +79,29 @@ const addPhoneWords = [
   "Telefon hinzufügen",
   "Echtes Telefon hinzufügen",
   "Android-Telefon hinzufügen",
+];
+
+const addSimulatorWords = [
+  "Add iOS Simulator",
+  "Add iPhone simulator",
+  "Offer simulator to agents",
+  "iOS-Simulator hinzufügen",
+  "iPhone-Simulator hinzufügen",
+];
+const newSimulatorWords = [
+  "New iOS Simulator",
+  "New iPhone simulator",
+  "Create simulator",
+  "Neuer iOS-Simulator",
+  "Neuer iPhone-Simulator",
+  "Simulator anlegen",
+];
+const simulatorAppsWords = [
+  "Simulator apps",
+  "Install apps on simulator",
+  "ios apps on",
+  "Simulator-Apps",
+  "Apps auf Simulator installieren",
 ];
 
 // Words for the agents' access on the page, in both languages.
@@ -120,9 +153,11 @@ export function devicePageEntries(pageEntry, bilingual, menu) {
 }
 
 /**
- * "New device", "Pair a computer" and "Add phone": each opens the page and its
- * dialog (usePageAction in DevicesPage.jsx and bridges/BridgesSection.jsx; "Add
- * phone" opens the first phone a computer found that can be added).
+ * "New device", "Pair a computer", "Add phone", "Add simulator" and "New
+ * simulator": each opens the page and its dialog (usePageAction in DevicesPage.jsx
+ * and bridges/BridgesSection.jsx; "Add phone" and "Add simulator" open the first one
+ * a computer found that can be added). "Allow simulator apps" brings the Computers
+ * group into view, where each Mac names the command that allows them.
  */
 export const deviceActionEntries = (action, path) => [
   action(
@@ -138,6 +173,27 @@ export const deviceActionEntries = (action, path) => [
     path,
     { route: devicesRoute(), pending: phoneAddAction },
     { extra: addPhoneWords },
+  ),
+  action(
+    "add-simulator",
+    () => devicesCopy.search.addSimulator,
+    path,
+    { route: devicesRoute(), pending: simulatorAddAction },
+    { extra: addSimulatorWords },
+  ),
+  action(
+    "new-simulator",
+    () => devicesCopy.search.newSimulator,
+    path,
+    { route: devicesRoute(), pending: simulatorCreateAction },
+    { extra: newSimulatorWords },
+  ),
+  action(
+    "simulator-apps",
+    () => devicesCopy.search.simulatorApps,
+    path,
+    { route: devicesRoute(), pending: simulatorAppsAction },
+    { extra: simulatorAppsWords },
   ),
   action(
     "new-device",

@@ -5,6 +5,7 @@ import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
 import { locale } from "../../../lib/i18n/index.js";
 import { bridgeRowView, foundPhoneView } from "./bridge-view.js";
+import SimulatorRows from "./SimulatorRows.jsx";
 
 // When a computer was last seen, as a date and time.
 const moment = (at) =>
@@ -71,9 +72,22 @@ function FoundPhones({ bridge, devices, onAdd, pending }) {
  * One paired computer: its name and connection, system, when it was last seen, why
  * adb cannot run there, its update state, and its actions (**Update now**, **Try
  * again …** for a version that failed, **Rename …**, **Unpair …**); below them the
- * phones it found. `act(kind, bridge)` runs or asks for an action.
+ * phones it found, and on a Mac with Xcode its iOS Simulators (SimulatorRows.jsx).
+ * `act(kind, bridge)` runs or asks for an action; `onAdd(phone)` and
+ * `onAddSimulator(simulator)` ask to add what it found, `onCreate()` for a new
+ * simulator there and `onRetry()` fetches WebDriverAgent again.
  */
-export function BridgeRow({ bridge, devices, pending, act, onAdd, error = "" }) {
+export function BridgeRow({
+  bridge,
+  devices,
+  pending,
+  act,
+  onAdd,
+  onAddSimulator,
+  onCreate,
+  onRetry,
+  error = "",
+}) {
   const shown = bridgeRowView(bridge, { time: moment });
   const busy = (kind) =>
     pending.has(`${kind === "retry" ? "update" : kind}:${bridge.id}`);
@@ -115,6 +129,14 @@ export function BridgeRow({ bridge, devices, pending, act, onAdd, error = "" }) 
       </div>
       <ErrorMessage error={error} />
       <FoundPhones bridge={bridge} devices={devices} onAdd={onAdd} pending={pending} />
+      <SimulatorRows
+        bridge={bridge}
+        devices={devices}
+        pending={pending}
+        onRetry={onRetry}
+        onCreate={onCreate}
+        onAdd={onAddSimulator}
+      />
     </div>
   );
 }

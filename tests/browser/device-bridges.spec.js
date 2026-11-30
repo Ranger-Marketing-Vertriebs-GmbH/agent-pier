@@ -148,6 +148,20 @@ async function setup(page, { bridges = [], devices = [], shown, agents = [] } = 
       };
       return route.fulfill({ status: 201, json: added });
     }
+    if (/^\/bridges\/[^/]+\/ios\/prepare$/.test(target)) {
+      const wda = { version: "16.15.3", state: "downloading", problem: null };
+      state.bridges = {
+        ...state.bridges,
+        bridges: state.bridges.bridges.map((entry) => ({
+          ...entry,
+          capabilities: {
+            ...entry.capabilities,
+            "ios-simulator": { ...entry.capabilities["ios-simulator"], wda },
+          },
+        })),
+      };
+      return route.fulfill({ status: 202, json: { wda } });
+    }
     if (/^\/bridges\/[^/]+\/update$/.test(target)) {
       if (state.updateRefusal)
         return route.fulfill({
@@ -740,4 +754,187 @@ test("a Node.js the computer could not install is said, and is tried again behin
   expect(state.requests).toEqual([
     { method: "POST", path: `/bridges/${bridgeId}/update`, body: { force: true } },
   ]);
+});
+
+// A Mac's iOS capability (bridge-hello.js) and the devices of its simulators.
+const ios = (patch = {}) => ({
+  xcode: { version: "26.6", build: "17F113" },
+  runtimes: [
+    {
+      id: "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+      name: "iOS 26.5",
+      version: "26.5",
+    },
+  ],
+  deviceTypes: [
+    {
+      id: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+      name: "iPhone 17",
+      family: "iPhone",
+    },
+  ],
+  wda: { version: "16.15.3", state: "ready", problem: null },
+  apps: true,
+  problem: null,
+  ...patch,
+});
+const mac = (capability, patch = {}) =>
+  bridge({
+    capabilities: { android: { adb: null, problem: null }, "ios-simulator": capability },
+    simulators: [],
+    ...patch,
+  });
+const simulatorDevice = (patch = {}) =>
+  device({
+    id: "d-00000000000s1",
+    name: "Test iPhone",
+    source: "simulator",
+    kind: "simulator",
+    platform: "ios",
+    owned: false,
+    image: null,
+    diskBytes: null,
+    state: "stopped",
+    place: { kind: "bridge", id: bridgeId, name: "Studio Mac" },
+    presence: { online: true, reason: null },
+    ...patch,
+  });
+
+test("a Mac without Xcode says what to install, and a failed WebDriverAgent download is tried again", async ({
+  page,
+}) => {
+  const state = await setup(page, {
+    bridges: [
+      mac(
+        ios({
+          wda: { version: "16.15.3", state: "failed", problem: "WDA_DOWNLOAD_FAILED" },
+        }),
+      ),
+      mac(ios({ problem: "XCODE_MISSING", xcode: null, runtimes: [], deviceTypes: [] }), {
+        id: "b-0000000000a2",
+        name: "Old Mac",
+      }),
+    ],
+  });
+  await open(page);
+  const computers = group(page, "Computers");
+  const old = row(computers, "Old Mac");
+  await expect(old.getByText("iOS Simulators: not available")).toBeVisible();
+  await expect(old.getByRole("alert")).toContainText(
+    "Install Xcode from the App Store. The Command Line Tools are not enough.",
+  );
+  await expect(old.getByRole("button", { name: /New simulator/ })).toHaveCount(0);
+  const studio = row(computers, "Studio Mac");
+  await expect(studio.getByText(/could not be downloaded from GitHub/)).toBeVisible();
+  // Simulator apps are allowed there: no command to run.
+  await expect(studio.getByText(/^Simulator apps allowed/)).toBeVisible();
+  await expect(studio.getByText("agentpier-device-bridge ios apps on")).toHaveCount(0);
+  await studio
+    .getByRole("button", { name: "Download WebDriverAgent on Studio Mac again" })
+    .click();
+  await expect(
+    studio.getByText("Downloading WebDriverAgent from GitHub …"),
+  ).toBeVisible();
+  expect(state.requests).toContainEqual({
+    method: "POST",
+    path: `/bridges/${bridgeId}/ios/prepare`,
+    body: { retry: true },
+  });
+  await shoot(page, "ios-problems", computers);
+});
+
+test("an owned simulator offers reset and delete, a found one only Remove, and its grant no reset switch", async ({
+  page,
+}) => {
+  await setup(page, {
+    bridges: [mac(ios())],
+    devices: [
+      simulatorDevice(),
+      simulatorDevice({ id: "d-00000000000s2", name: "Made iPhone", owned: true }),
+    ],
+    agents: [
+      {
+        id: "a1",
+        name: "Tester",
+        create: false,
+        devices: [
+          { deviceId: "d-00000000000s1", manage: false },
+          { deviceId: "d-00000000000s2", manage: false },
+        ],
+      },
+    ],
+  });
+  await open(page);
+  const list = group(page, "Devices");
+  const foundRow = row(list, "Test iPhone");
+  await expect(foundRow.getByText("Found on the Mac, for use only")).toBeVisible();
+  await expect(
+    foundRow.getByRole("button", { name: "Remove Test iPhone …" }),
+  ).toBeVisible();
+  await expect(foundRow.getByRole("button", { name: /^(Reset|Delete) / })).toHaveCount(0);
+  await expect(
+    foundRow.getByText(/AgentPier did not create this simulator/),
+  ).toBeVisible();
+  // Its grant is for use only; the owned one's has the switch.
+  await expect(
+    foundRow.getByRole("switch", { name: /may reset and delete/ }),
+  ).toHaveCount(0);
+  const made = row(list, "Made iPhone");
+  await expect(made.getByRole("button", { name: "Reset Made iPhone …" })).toBeVisible();
+  await expect(
+    made.getByRole("switch", { name: "Tester may reset and delete" }),
+  ).toBeVisible();
+  await made.getByRole("button", { name: "Delete Made iPhone …" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete simulator “Made iPhone”?" });
+  await expect(dialog.getByText(/deleted on its Mac/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+});
+
+test("⌘K New simulator and Add simulator open their dialogs", async ({ page }) => {
+  await setup(page, {
+    bridges: [
+      mac(ios(), {
+        simulators: [
+          {
+            udid: "5A1E0000-0000-4000-8000-0000000000B7",
+            name: "iPhone 17",
+            state: "shutdown",
+            available: true,
+            runtime: {
+              id: "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+              name: "iOS 26.5",
+            },
+            deviceType: {
+              id: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+              name: "iPhone 17",
+            },
+            created: false,
+            deviceId: null,
+          },
+        ],
+      }),
+    ],
+  });
+  await page.route(
+    /\/api\/(pipelines|pipeline-profiles|projects|views|connections)\b/,
+    (route) => route.fulfill({ status: 404, json: { error: "Not in this fixture" } }),
+  );
+  for (const [query, option, name] of [
+    ["new simulator", /New simulator/, "New simulator"],
+    ["Simulator hinzufügen", /Add simulator/, "Add simulator “iPhone 17”?"],
+  ]) {
+    await page.goto(baseURL + "/settings");
+    await page
+      .getByRole("button", { name: /^Search/ })
+      .first()
+      .click();
+    const search = page.getByRole("dialog", { name: "Search" });
+    await search.getByRole("combobox").fill(query);
+    await search.getByRole("option", { name: option }).first().click();
+    await expect(page).toHaveURL(/\/devices$/);
+    const dialog = page.getByRole("dialog", { name });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
 });

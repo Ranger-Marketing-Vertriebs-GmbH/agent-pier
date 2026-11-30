@@ -13,7 +13,8 @@ const worded = (error) =>
  * plugged-in phone or an update shows without a request. The actions send one
  * request each and resolve once the topic shows their result; they reject with the
  * refusal in words. `pending` holds the keys of the running ones (`update:<id>`,
- * `rename:<id>`, `unpair:<id>`, `add:<id>:<identity>`). `pair` is not locked: each
+ * `rename:<id>`, `unpair:<id>`, `add:<id>:<identity>` for a phone and
+ * `add:<id>:<udid>` for a simulator, `prepare:<id>` for WebDriverAgent's download). `pair` is not locked: each
  * opening of the pairing dialog wants a code of its own; its answer gets `deadline`,
  * the local time the code runs out (receipt plus the server's `expiresInMs`).
  */
@@ -83,6 +84,15 @@ export default function useBridges() {
     addPhone: (id, identity, name) =>
       run(`add:${id}:${identity}`, () =>
         api(`${bridge(id)}/phones`, "POST", { identity, ...(name ? { name } : {}) }),
+      ),
+    addSimulator: (id, udid, name) =>
+      run(`add:${id}:${udid}`, () =>
+        api(`${bridge(id)}/simulators`, "POST", { udid, ...(name ? { name } : {}) }),
+      ),
+    // WebDriverAgent's download failed on that Mac: fetch it again.
+    prepareIos: (id) =>
+      run(`prepare:${id}`, () =>
+        api(`${bridge(id)}/ios/prepare`, "POST", { retry: true }),
       ),
   };
 }

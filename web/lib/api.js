@@ -27,6 +27,8 @@ export async function apiError(response) {
   if (typeof data.messageKey === "string") error.messageKey = data.messageKey;
   // Why a request was refused, e.g. a blocked return to a stage (PIPELINE_RETURN_BLOCKED).
   if (typeof data.reason === "string") error.reason = data.reason;
+  // The paired Mac whose own simulator limit refused (DEVICE_LIMIT_TOTAL, _RUNNING).
+  if (typeof data.place === "string") error.place = data.place;
   // The form field a refused value belongs to, and the header or variable names.
   if (typeof data.field === "string") error.field = data.field;
   if (Array.isArray(data.names))
