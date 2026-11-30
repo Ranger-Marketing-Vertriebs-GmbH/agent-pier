@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { bridgeError } from "../../protocol/frames.js";
 import { plainName } from "../adb-channels.js";
 import { extractZip } from "../zip-extract.js";
+import { crashReports } from "./crash-reports.js";
 import { BUNDLE_ID, checkBundleId, openInContainer } from "./ios-guards.js";
 
 /*
@@ -24,10 +25,9 @@ import { BUNDLE_ID, checkBundleId, openInContainer } from "./ios-guards.js";
  *   id and `iPhoneSimulator` among its platforms (DEVICE_APP_INVALID,
  *   DEVICE_APP_WRONG_PLATFORM), and only then is it installed.
  * - Files are only inside one app's data container (ios-guards.js).
- * - Crash reports are the Mac's `~/Library/Logs/DiagnosticReports/*.ips` of the last
- *   7 days whose crashed process ran from this simulator's folder (`procPath`
- *   below `…/CoreSimulator/Devices/<udid>/`), so never another program's or another
- *   simulator's.
+ * - Crash reports are those of crash-reports.js.
+ * - A screenshot goes through a file in the bridge's run folder: Xcode 26's simctl
+ *   takes `-` for a file of that name, not for stdout.
  */
 const TIMEOUTS = {
   create: 60_000,
@@ -51,10 +51,8 @@ const freeOnDisk = (dir) => {
   return stat.bavail * stat.bsize;
 };
 const MAX_APPS = 300;
-const CRASH_DAYS = 7;
-const CRASH_CANDIDATES = 200;
-const CRASH_FILE_BYTES = 4 << 20;
 const KILL_MS = 1000;
+const MAX_SCREENSHOT_BYTES = 64 << 20;
 
 const firstLine = (text) =>
   String(text ?? "")
@@ -69,7 +67,6 @@ const simctlError = (answer) =>
     exitCode: answer.code,
     stderr: answer.stderr,
   });
-const CRASH_HEAD_BYTES = 64 << 10;
 
 export function simulatorOps({
   simctl,
@@ -407,13 +404,22 @@ export function simulatorOps({
     screenshot(channel, { udid, type }) {
       const out = channel.stream(0);
       quiet(out);
-      const running = relay(
-        channel,
-        ["io", udid, "screenshot", `--type=${type}`, "-"],
-        out,
-        64 << 20,
-      );
-      finish(channel, out, running, udid, { booted: true });
+      fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+      const file = path.join(runDir, `shot-${randomBytes(8).toString("hex")}.${type}`);
+      const args = ["io", udid, "screenshot", `--type=${type}`, file];
+      call(args, TIMEOUTS.short, { udid, booted: true })
+        .then(async () => {
+          if (fs.statSync(file).size > MAX_SCREENSHOT_BYTES)
+            throw bridgeError("DEVICE_SIMULATOR_FAILED", "screenshot too large");
+          const bytes = await fs.promises.readFile(file);
+          if (channel.done) return;
+          out.end(bytes);
+          await channel.exitWith({ code: 0 });
+        })
+        .catch((error) => {
+          if (!channel.done) channel.close(error?.code ?? "DEVICE_SIMULATOR_FAILED");
+        })
+        .finally(() => fs.rmSync(file, { force: true }));
     },
 
     /** `logs { predicate, last, maxBytes }`: `log show` on stream 0, cut at maxBytes. */
@@ -508,90 +514,4 @@ export function simulatorOps({
       return undefined;
     }
   }
-}
-
-function readUpTo(fd, max) {
-  const buffer = Buffer.alloc(max);
-  let read = 0;
-  while (read < max) {
-    const n = fs.readSync(fd, buffer, read, max - read, read);
-    if (!n) break;
-    read += n;
-  }
-  return buffer.subarray(0, read);
-}
-
-/**
- * The crash reports of simulator `udid`: `.ips` files (no links) of the last 7 days
- * in `diagnostics` that contain `/Devices/<udid>/`, with `bundleId` only those whose
- * first line's `bundleID` is it; newest first, at most `count`. Each is
- * `{ name, modifiedAt, bytes, truncated, text }` (text cut at 4 MiB).
- */
-export function crashReports({ diagnostics, udid, bundleId, count, now = Date.now() }) {
-  let names;
-  try {
-    names = fs.readdirSync(diagnostics);
-  } catch {
-    return [];
-  }
-  const since = now - CRASH_DAYS * 24 * 60 * 60_000;
-  const candidates = [];
-  for (const name of names) {
-    if (!name.endsWith(".ips") || !plainName(name)) continue;
-    try {
-      const stat = fs.lstatSync(path.join(diagnostics, name));
-      if (stat.isFile() && stat.mtimeMs >= since)
-        candidates.push({ name, at: stat.mtimeMs, size: stat.size });
-    } catch {}
-  }
-  candidates.sort((a, b) => b.at - a.at);
-  // The crashed process ran from this simulator's folder.
-  const ranHere = (head) => {
-    const raw = /"procPath"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(head)?.[1];
-    let procPath = null;
-    try {
-      procPath = raw === undefined ? null : JSON.parse(`"${raw}"`);
-    } catch {}
-    return (
-      typeof procPath === "string" &&
-      new RegExp(`^/.+/Library/Developer/CoreSimulator/Devices/${udid}/`).test(procPath)
-    );
-  };
-  const found = [];
-  for (const entry of candidates.slice(0, CRASH_CANDIDATES)) {
-    if (found.length >= count) break;
-    let text;
-    try {
-      const fd = fs.openSync(
-        path.join(diagnostics, entry.name),
-        fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
-      );
-      try {
-        // The simulator's folder and the header are near the start of a report;
-        // only a report that names them is read further.
-        const head = readUpTo(fd, CRASH_HEAD_BYTES).toString("utf8");
-        if (!ranHere(head)) continue;
-        if (bundleId) {
-          let header = null;
-          try {
-            header = JSON.parse(head.slice(0, head.indexOf("\n")));
-          } catch {}
-          if (header?.bundleID !== bundleId) continue;
-        }
-        text = readUpTo(fd, CRASH_FILE_BYTES).toString("utf8");
-      } finally {
-        fs.closeSync(fd);
-      }
-    } catch {
-      continue;
-    }
-    found.push({
-      name: entry.name,
-      modifiedAt: new Date(entry.at).toISOString(),
-      bytes: entry.size,
-      truncated: entry.size > CRASH_FILE_BYTES,
-      text,
-    });
-  }
-  return found;
 }
