@@ -73,6 +73,8 @@ function setup({
   simulators = [entry()],
   records = [record],
   answers = {},
+  // Every draft here is one a create works on, unless a test says otherwise.
+  creating = () => true,
 } = {}) {
   const listeners = { connection: [], simulators: [] };
   const asked = [];
@@ -120,12 +122,14 @@ function setup({
   const source = new SimulatorSource();
   const presence = [];
   const changes = [];
+  const settled = [];
   source.onPresence = (id, value) => presence.push([id, value]);
   source.attach({
     hub,
     bridges,
     simulators: () => records,
     changed: () => changes.push(true),
+    drafts: { creating, settle: (id, udid) => settled.push([id, udid]) },
   });
   const change = (fields) => {
     Object.assign(state, fields);
@@ -135,6 +139,7 @@ function setup({
     source,
     presence,
     changes,
+    settled,
     listeners,
     asked,
     server,
@@ -174,6 +179,11 @@ test("availability names why a simulator is not there", () => {
   // A simulator being created has no udid yet: its Mac is what counts.
   const draft = { ...record, owned: true, bridge: { id: mac, identity: null } };
   assert.equal(setup({ simulators: [] }).source.availability(draft), null);
+  // A draft no create works on waits for the Mac's list.
+  assert.equal(
+    setup({ creating: () => false }).source.availability(draft),
+    "DEVICE_SIMULATOR_MISSING",
+  );
   assert.equal(
     setup({ capability: null }).source.availability(draft),
     "DEVICE_BRIDGE_IOS_UNAVAILABLE",
@@ -215,6 +225,7 @@ test("state follows the Mac's list, and presence carries it at every change", ()
     name: "Owner's iPhone",
     model: iphone.id,
     runtime: runtime.id,
+    created: false,
   });
 });
 
@@ -511,4 +522,70 @@ test("an added or created simulator changes the bridges' topic, and unpair drops
   s.source.uploads.set(mac, {});
   s.source.forget(mac);
   assert.equal(s.source.uploads.has(mac), false);
+});
+
+const draftOf = (id, name, createdAt) => ({
+  ...record,
+  id,
+  name,
+  owned: true,
+  createdAt,
+  bridge: { id: mac, identity: null },
+});
+
+test("a create the Mac may have done is kept as a draft; one refused before it was sent is not", async () => {
+  const s = setup({ answers: { "ios.create": () => new Promise(() => {}) } });
+  const draft = draftOf("d-0000000000d1", "Lost", Date.now());
+  const pending = s.source.create(draft);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  s.server.close(
+    Object.assign(Error("gone"), {
+      code: "DEVICE_UNAVAILABLE",
+      reason: "DEVICE_BRIDGE_OFFLINE",
+    }),
+  );
+  const error = await pending.catch((failure) => failure);
+  assert.equal(error.code, "DEVICE_UNAVAILABLE");
+  assert.equal(s.source.keepsDraft(draft, error), true);
+  const offline = setup({ link: false });
+  const refused = await offline.source.create(draft).catch((failure) => failure);
+  assert.equal(refused.reason, "DEVICE_BRIDGE_OFFLINE");
+  assert.equal(offline.source.keepsDraft(draft, refused), false);
+});
+
+test("the Mac's list settles a draft: adopted by its created simulator of that name, dropped once none came in time", () => {
+  const NEW = "6F1C2B4A-0000-4000-8000-0000000000C1";
+  const late = draftOf("d-0000000000d1", "Lost", Date.now());
+  const old = draftOf("d-0000000000d2", "Never", Date.now() - 10 * 60_000);
+  const young = draftOf("d-0000000000d3", "Young", Date.now());
+  const busy = draftOf("d-0000000000d4", "Busy", Date.now() - 10 * 60_000);
+  const s = setup({
+    records: [record, late, old, young, busy],
+    creating: (id) => id === busy.id,
+  });
+  s.change({
+    simulators: [
+      entry(),
+      entry({ udid: NEW, name: "Lost", created: true }),
+      // The owner's own simulator of that name is no match.
+      entry({ udid: "6F1C2B4A-0000-4000-8000-0000000000C2", name: "Young" }),
+    ],
+  });
+  assert.deepEqual(s.settled, [
+    [late.id, NEW],
+    [old.id, null],
+  ]);
+});
+
+test("a simulator just created is there until the Mac's first list names it", async () => {
+  const NEW = "6F1C2B4A-0000-4000-8000-0000000000AB";
+  const s = setup({ answers: { "ios.create": { udid: NEW } } });
+  await s.source.create(draftOf("d-0000000000d5", "Fresh", Date.now()));
+  const made = { ...record, owned: true, bridge: { id: mac, identity: NEW } };
+  assert.equal(s.source.availability(made), null);
+  assert.equal(s.source.state(made).state, "stopped");
+  s.change({ simulators: [entry(), entry({ udid: NEW, created: true })] });
+  s.change({ simulators: [entry()] });
+  // Once listed, a list without it means it is gone.
+  assert.equal(s.source.availability(made), "DEVICE_SIMULATOR_MISSING");
 });

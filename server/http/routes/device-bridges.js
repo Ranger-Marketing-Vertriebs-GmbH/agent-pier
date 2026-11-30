@@ -28,9 +28,10 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   DEVICE_BRIDGE_PHONE_ADDED and DEVICE_NAME_TAKEN (409), DEVICE_NAME_INVALID
  *   (400). A phone is forgotten with `DELETE /devices/:id` (routes/devices.js).
  * - `POST /devices/bridges/:id/simulators` adds an iOS Simulator the Mac lists
- *   (`{ udid, name? }`, the name defaults to its name on the Mac) as a device for
- *   use only and answers `201` with its device view; AgentPier never erases or
- *   deletes it, and it is offered to nobody until the owner grants it. Refused with
+ *   (`{ udid, name? }`, the name defaults to its name on the Mac) as a device and
+ *   answers `201` with its device view: for use only (AgentPier never erases or
+ *   deletes it) unless the bridge's own list says it created it, and offered to
+ *   nobody until the owner grants it. Refused with
  *   DEVICE_BRIDGE_SIMULATOR_NOT_FOUND (404: not listed now, or the Mac is offline),
  *   DEVICE_BRIDGE_SIMULATOR_ADDED and DEVICE_NAME_TAKEN (409), DEVICE_NAME_INVALID
  *   (400). A simulator AgentPier creates goes through `POST /devices` with
@@ -41,7 +42,8 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  *   with DEVICE_BRIDGE_OFFLINE or DEVICE_BRIDGE_IOS_UNAVAILABLE (409).
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
  *   phones and simulators are forgotten (every simulator stays on the Mac, also
- *   the ones AgentPier created there); `204`.
+ *   the ones AgentPier created there, which the bridge still knows as its own:
+ *   paired again, they are AgentPier's once the owner adds them); `204`.
  *
  * Refusals answer `{ code, error: code }` as the device routes do
  * (DEVICE_BRIDGE_NOT_FOUND 404, DEVICE_BRIDGE_NAME_INVALID 400).

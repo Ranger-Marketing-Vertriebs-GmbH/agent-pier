@@ -5,7 +5,7 @@ import {
   addPhone,
   addSimulator,
   createDevice,
-  dropUnfinished,
+  settleDraft,
   sourceDevices,
 } from "./device-create.js";
 import { DeviceRegistry, refusal } from "./device-registry.js";
@@ -69,6 +69,8 @@ export class DeviceService extends DeviceRegistry {
     this.ready = Promise.resolve();
     // Every device is being removed for an uninstall.
     this.removing = false;
+    // The records whose device a source creates now (after the admission queue).
+    this.creating = new Set();
   }
   #enqueue(runtime, task) {
     runtime.pending++;
@@ -286,6 +288,13 @@ export class DeviceService extends DeviceRegistry {
   /** The owner adds a simulator a Mac lists (device-create.js `addSimulator`). */
   addSimulator(request) {
     return addSimulator(this, request);
+  }
+  /**
+   * A source resolved a record whose create left no identity: it takes
+   * `identity`, or goes when that is null (device-create.js `settleDraft`).
+   */
+  settleDraft(id, identity) {
+    settleDraft(this, id, identity);
   }
   /**
    * Starts device `id` and resolves its view once it runs. Throws
@@ -541,7 +550,6 @@ export class DeviceService extends DeviceRegistry {
     const earlier = this.ready;
     const reclaim = async () => {
       await earlier;
-      dropUnfinished(this);
       const records = this.store.list();
       for (const [name, source] of Object.entries(this.sources))
         try {

@@ -65,6 +65,16 @@ function planned(service, { name, creator, source, options }) {
  * view. `options` are the source's (`{ bridgeId, deviceType, runtime }` for
  * "simulator"). `hooks` are the service's own checks: `open(record)` (no removal
  * of every device runs) and `usable(record)` (the source can run it now).
+ *
+ * The admission queue holds the decision and the record. An emulator is also
+ * created on it (an uninstall that removes every device runs there); a device of
+ * a source that is not counted (a simulator, created on its Mac over the
+ * network, for up to a minute and more) is created after the queue moved on: its
+ * record counts toward its source's limit already, and `service.creating` names
+ * it meanwhile. When the source cannot tell whether its create happened (a
+ * simulator's Mac that did not answer, `source.keepsDraft(record, error)`), the
+ * record stays without its identity, for the source to adopt or drop
+ * (`settleDraft`); otherwise a failed create removes it.
  */
 export async function createDevice(
   service,
@@ -74,67 +84,92 @@ export async function createDevice(
   if (service.sources[source]?.managed === false)
     throw refusal("DEVICE_NOT_SUPPORTED", 409, { action: "create" });
   hooks.open({ source });
-  return service.admission.run(async () => {
+  let counted = true;
+  const made = await service.admission.run(async () => {
     await service.ready;
     const { draft, add } = planned(service, { name, creator, source, options });
     hooks.usable(draft);
     admit?.();
-    if (service.counted(draft)) {
-      const counted = service.store.list().filter((record) => service.counted(record));
-      if (counted.length >= service.limits.maxDevices)
+    counted = service.counted(draft);
+    if (counted) {
+      const devices = service.store.list().filter((record) => service.counted(record));
+      if (devices.length >= service.limits.maxDevices)
         throw refusal("DEVICE_LIMIT_TOTAL");
     } else {
       service.sources[source].admit?.(draft, "create", {
         devices: sourceDevices(service, source),
       });
     }
-    let record = add();
-    const target = service.sourceOf(record);
-    let patch;
-    try {
-      patch = await target.create(record);
-    } catch (error) {
-      service.store.remove(record.id);
-      throw error;
-    }
-    try {
-      if (patch && typeof patch === "object")
-        record = service.store.patch(record.id, patch);
-    } catch (error) {
-      // What the source created is deleted again: no record would ever name it.
-      await target.remove({ ...record, ...patch }).catch(() => {});
-      service.store.remove(record.id);
-      throw error;
-    }
-    service.runtimeOf(record);
-    // A source that reports presence (a simulator) says now whether it is there.
-    target.announce?.(record);
-    await service.measure(record);
-    service.audited("device.created", record, record.creator);
-    service.signal();
-    return service.device(record.id);
+    const record = add();
+    if (counted) return finish(service, record);
+    service.creating.add(record.id);
+    return record;
   });
+  if (counted) return made;
+  try {
+    return await finish(service, made);
+  } finally {
+    service.creating.delete(made.id);
+  }
+}
+
+// Creates the device of the stored `record` on its source and resolves its view.
+async function finish(service, stored) {
+  let record = stored;
+  const target = service.sourceOf(record);
+  let patch;
+  try {
+    patch = await target.create(record);
+  } catch (error) {
+    if (!target.keepsDraft?.(record, error)) service.store.remove(record.id);
+    else service.signal();
+    throw error;
+  }
+  try {
+    if (patch && typeof patch === "object")
+      record = service.store.patch(record.id, patch);
+  } catch (error) {
+    // What the source created is deleted again: no record would ever name it.
+    await target.remove({ ...record, ...patch }).catch(() => {});
+    service.store.remove(record.id);
+    throw error;
+  }
+  created(service, record, target);
+  await service.measure(record);
+  return service.device(record.id);
+}
+
+function created(service, record, target) {
+  service.runtimeOf(record);
+  // A source that reports presence (a simulator) says now whether it is there.
+  target.announce?.(record);
+  service.audited("device.created", record, record.creator);
+  service.signal();
 }
 
 /**
- * At the service's start: the simulator records whose create never finished (the
- * process ended between the record and the bridge's udid) are dropped; they name
- * no simulator and would count against the Mac's limit for good. Never throws.
+ * DeviceService#settleDraft: the source resolved the simulator record `id` whose
+ * create left no identity (its Mac did not answer, or AgentPier ended meanwhile):
+ * `identity` is the udid its Mac lists for it, which the record takes, or null
+ * when the Mac made none, and the record goes. A record that is being created
+ * now, or has its identity, is left alone. Never throws.
  */
-export function dropUnfinished(service) {
-  const unfinished = service.store
-    .list()
-    .filter((record) => record.kind === "simulator" && record.bridge.identity === null);
-  for (const record of unfinished)
-    try {
+export function settleDraft(service, id, identity) {
+  try {
+    const record = service.store.get(id);
+    if (record.bridge?.identity !== null || service.creating.has(id)) return;
+    if (identity === null) {
       service.forget(record);
-    } catch {
-      // The next start tries again.
+      service.signal();
+      return;
     }
-  if (unfinished.length)
-    console.warn(
-      `Android devices: dropped ${unfinished.length} simulator record(s) whose create did not finish.`,
-    );
+    const patched = service.store.patch(id, {
+      bridge: { id: record.bridge.id, identity },
+    });
+    created(service, patched, service.sourceOf(patched));
+  } catch {
+    // A record that is gone, or a udid another record holds, stays as it is.
+  }
 }
 
 // A device the owner added: it is offered to nobody until the owner grants it.
@@ -178,9 +213,13 @@ export function addPhone(service, { bridgeId, identity, name }) {
 
 /**
  * DeviceService#addSimulator: the owner adds the simulator `udid` that bridge
- * `bridgeId` lists now (`source.found(bridgeId, udid) -> { name, model, runtime }
- * | null`, the "simulator" source's) as a device named `name` (its name on the Mac
- * by default), for use only (`owned: false`): AgentPier never erases or deletes it.
+ * `bridgeId` lists now (`source.found(bridgeId, udid) -> { name, model, runtime,
+ * created } | null`, the "simulator" source's) as a device named `name` (its name
+ * on the Mac by default). One the bridge did not create is for use only (`owned:
+ * false`): AgentPier never erases or deletes it. One the bridge's own list says it
+ * created (for an earlier pairing, or a record forgotten since) is AgentPier's
+ * again (`owned: true`): it may be erased and deleted and counts toward the Mac's
+ * limit.
  * Resolves its view. Throws DEVICE_BRIDGE_SIMULATOR_NOT_FOUND (404),
  * DEVICE_BRIDGE_SIMULATOR_ADDED, DEVICE_NAME_TAKEN or DEVICE_NAME_INVALID (400).
  */
@@ -197,7 +236,7 @@ export function addSimulator(service, { bridgeId, udid, name }) {
       udid,
       model: found.model,
       runtime: found.runtime,
-      owned: false,
+      owned: found.created === true,
     });
     return added(service, record, source);
   });

@@ -205,9 +205,10 @@ test("a create whose identity cannot be stored deletes what the source created",
   );
 });
 
-test("a simulator record whose create never finished is dropped at start", async (t) => {
+test("a simulator record whose create never finished stays at start for its source to settle", async (t) => {
   const { service, simulators } = fixture(t);
-  // What a crash between the record and the bridge's answer leaves.
+  // What a crash between the record and the bridge's answer leaves: the Mac may
+  // have made the simulator, so its list decides (SimulatorSource).
   const left = service.store.addSimulator({
     name: "Unfinished",
     creator: agent,
@@ -215,23 +216,71 @@ test("a simulator record whose create never finished is dropped at start", async
     udid: null,
     owned: true,
   });
-  const kept = service.store.addSimulator({
-    name: "Found",
-    creator: owner,
+  await service.start();
+  t.after(() => service.shutdown({ graceMs: 0 }));
+  assert.deepEqual(
+    service.store.list().map(({ id }) => id),
+    [left.id],
+  );
+  // Adopted with the udid its Mac lists for it, audited as created.
+  service.settleDraft(left.id, "UDID-LATE");
+  assert.deepEqual(service.store.get(left.id).bridge, { id: mac, identity: "UDID-LATE" });
+  // A record with its identity is never dropped this way.
+  service.settleDraft(left.id, null);
+  assert.equal(service.store.get(left.id).name, "Unfinished");
+  const other = service.store.addSimulator({
+    name: "Never made",
+    creator: agent,
     bridgeId: mac,
-    udid: "UDID-OWNER",
-    owned: false,
+    udid: null,
+    owned: true,
   });
   const removed = [];
   service.onRemoved((id) => removed.push(id));
-  const warn = t.mock.method(console, "warn", () => {});
-  await service.start();
-  t.after(() => service.shutdown({ graceMs: 0 }));
-  assert.deepEqual(removed, [left.id]);
-  assert.deepEqual(
-    service.store.list().map(({ id }) => id),
-    [kept.id],
-  );
+  service.settleDraft(other.id, null);
+  assert.deepEqual(removed, [other.id]);
   assert.deepEqual(simulators.calls("remove"), []);
-  assert.match(warn.mock.calls[0].arguments[0], /1 simulator record/);
+});
+
+test("a simulator's create on its Mac does not hold up other creates and starts", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  simulators.gates.create = (record) => (record.name === "Slow" ? held : undefined);
+  const slow = simulator("Slow");
+  // The draft is written, and counts toward the Mac's limit, before the Mac answers.
+  await new Promise((resolve) => setImmediate(resolve));
+  const draft = service.store.list().find((record) => record.name === "Slow");
+  assert.equal(draft.bridge.identity, null);
+  assert.equal(service.creating.has(draft.id), true);
+  const quick = await simulator("Quick");
+  assert.equal(service.store.get(quick.id).bridge.identity !== null, true);
+  const [, , context] = simulators.admitted.at(-1);
+  assert.deepEqual(
+    context.devices.map((device) => device.record.name),
+    ["Slow"],
+  );
+  const emulator = await service.create({ name: "Pixel", creator: owner });
+  assert.equal(emulator.kind, "emulator");
+  release();
+  await slow;
+  assert.equal(service.creating.size, 0);
+});
+
+test("a create whose outcome on the Mac is unknown keeps its draft for the source to resolve", async (t) => {
+  const { service, simulators, simulator } = fixture(t);
+  simulators.keepsDraft = (_record, error) => error.code === "DEVICE_BRIDGE_TIMEOUT";
+  simulators.gates.create = () => Promise.reject(deviceError("DEVICE_BRIDGE_TIMEOUT"));
+  await assert.rejects(simulator("Lost"), { code: "DEVICE_BRIDGE_TIMEOUT" });
+  const [draft] = service.store.list();
+  assert.equal(draft.name, "Lost");
+  assert.equal(draft.bridge.identity, null);
+  assert.equal(service.creating.size, 0);
+  // A refusal says the Mac made nothing: the draft goes.
+  simulators.gates.create = () => Promise.reject(deviceError("DEVICE_SIMULATOR_FAILED"));
+  await assert.rejects(simulator("Refused"), { code: "DEVICE_SIMULATOR_FAILED" });
+  assert.deepEqual(
+    service.store.list().map((record) => record.name),
+    ["Lost"],
+  );
 });

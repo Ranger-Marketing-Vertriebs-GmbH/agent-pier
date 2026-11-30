@@ -44,7 +44,7 @@ async function portRange(size = 8) {
 
 // An application with a paired, online fake Mac whose own simulator "Owner's
 // iPhone" (OWNER_UDID) is found.
-async function macApp(t, { simulators } = {}) {
+async function macApp(t, { simulators, created = [] } = {}) {
   const xcode = fakeXcode(t, {
     simulators: simulators ?? [{ name: "Owner's iPhone", udid: OWNER_UDID }],
   });
@@ -65,6 +65,15 @@ async function macApp(t, { simulators } = {}) {
       wdaPorts: await portRange(),
     },
   });
+  // What the bridge created for an earlier pairing (client/ios/created.js).
+  if (created.length) {
+    const folder = path.join(path.dirname(bridge.home.config), "ios");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(
+      path.join(folder, "created.json"),
+      JSON.stringify({ udids: created }),
+    );
+  }
   await bridge.start().online();
   const { hub } = f.application.deviceBridges;
   const mac = bridge.bridgeId;
@@ -429,3 +438,44 @@ test("the owner asks a Mac to fetch WebDriverAgent again", { timeout }, async (t
     404,
   );
 });
+
+test(
+  "a simulator the bridge created for an earlier pairing is AgentPier's again when the owner adds it",
+  { timeout },
+  async (t) => {
+    const m = await macApp(t, { created: [OWNER_UDID] });
+    await until(() => m.hub.simulators(m.mac)[0]?.created === true, 5000);
+    const { status, body: device } = await m.add({ udid: OWNER_UDID, name: "Again" });
+    assert.equal(status, 201);
+    assert.equal(device.owned, true);
+    const deleted = await m.f.request(`/api/devices/${device.id}`, { method: "DELETE" });
+    assert.equal(deleted.status, 204);
+    assert.equal(m.xcode.device(OWNER_UDID), null);
+  },
+);
+
+test(
+  "a create whose answer the link lost is kept and adopted from the Mac's list when it comes back",
+  { timeout },
+  async (t) => {
+    const m = await macApp(t);
+    m.xcode.behave({ delayMs: { create: 2000 } });
+    const making = m.create({ name: "Lost answer" });
+    await until(() => m.simctl("create").length === 1, 5000);
+    m.bridge.dropLink();
+    const answer = await making;
+    assert.equal(answer.status, 409);
+    assert.equal(answer.body.reason, "DEVICE_BRIDGE_OFFLINE");
+    const [draft] = m.devices.store.list();
+    assert.equal(draft.bridge.identity, null);
+    // The bridge made it all the same, and says so once it is back.
+    await until(() => m.devices.store.get(draft.id).bridge.identity !== null, 30_000);
+    const udid = m.devices.store.get(draft.id).bridge.identity;
+    assert.equal(m.xcode.device(udid).name, "Lost answer");
+    await until(() => m.view(draft.id).presence?.online === true, 5000);
+    assert.equal(
+      m.f.application.audit.list({ action: "device.created" }).events.length,
+      1,
+    );
+  },
+);

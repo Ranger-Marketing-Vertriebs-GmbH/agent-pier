@@ -101,6 +101,11 @@ export function createDeviceBridges(services) {
     hub,
     bridges: store,
     changed,
+    // Records whose create left no udid: the Mac's list adopts or drops them.
+    drafts: {
+      creating: (id) => !!services.devices?.creating.has(id),
+      settle: (id, udid) => services.devices.settleDraft(id, udid),
+    },
     simulators: (bridgeId) =>
       services.devices.store
         .list()
