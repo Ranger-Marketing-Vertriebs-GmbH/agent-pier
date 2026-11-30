@@ -3,7 +3,9 @@
 // The calls go through DeviceService#call and the simulator's typed bridge
 // operations (the ones the iOS device actions use: ios/ios-actions.js), the video
 // through the live view as a visible view. It creates its own simulator unless
-// `udid` names a found one, and deletes only the one it created.
+// `udid` names a found one (which it boots, drives and leaves booted), and deletes
+// only the one it created: at the end, on SIGINT, and after a create whose answer
+// did not come (found by its unique name, `leftoverOf`).
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { collect } from "../server/features/devices/ios/ios-stream.js";
@@ -55,6 +57,23 @@ function pollCpu(set) {
   return times;
 }
 
+/**
+ * What this run left of its simulator `name` after a create without an answer: its
+ * device (`{ deviceId }`, owned, the record AgentPier kept as a draft), else the
+ * simulator the Mac lists as created under that name (`{ udid }`), else null. The
+ * name is this run's own (random), so nothing else matches.
+ */
+export function leftoverOf(name, { devices = [], listed = [] }) {
+  const device = devices.find(
+    (entry) => entry.kind === "simulator" && entry.owned === true && entry.name === name,
+  );
+  if (device) return { deviceId: device.id };
+  const simulator = listed.find(
+    (entry) => entry.created === true && entry.name === name && !entry.deviceId,
+  );
+  return simulator ? { udid: simulator.udid } : null;
+}
+
 /** Measures and prints the table; resolves the process's exit code. */
 export async function measureIos(
   services,
@@ -79,11 +98,40 @@ export async function measureIos(
   };
   let id = null;
   let created = false;
+  let name = null;
+  // Deletes the simulator this run created, once: at the end and on SIGINT.
+  let cleaned = null;
+  const cleanup = () =>
+    (cleaned ??= (async () => {
+      if (!id && name) {
+        // A create without an answer: what the Mac made under this run's name.
+        await sleep(6000);
+        const left = leftoverOf(name, {
+          devices: devices.view().devices,
+          listed: bridges.view().bridges.find((entry) => entry.id === mac.id)?.simulators,
+        });
+        if (left?.deviceId) id = left.deviceId;
+        else if (left?.udid)
+          ({ id } = await bridges.addSimulator(mac.id, { udid: left.udid, name }));
+        created = !!id;
+      }
+      if (id && created)
+        await devices.remove(id, { caller: owner }).catch((error) => {
+          console.error(
+            `Could not delete the measured simulator: ${error.code ?? error}`,
+          );
+        });
+    })());
+  const interrupted = () => {
+    console.error("Interrupted: deleting the measured simulator …");
+    cleanup().finally(() => process.exit(130));
+  };
+  process.once("SIGINT", interrupted);
   try {
     if (udid) {
       ({ id } = await bridges.addSimulator(mac.id, { udid, name: "Measured simulator" }));
     } else {
-      const name = `measure-${randomBytes(4).toString("hex")}`;
+      name = `measure-${randomBytes(4).toString("hex")}`;
       const options = devices.sources.simulator.placement(mac.id, {});
       const [createMs, made] = await timed(() =>
         devices.create({
@@ -191,10 +239,8 @@ export async function measureIos(
       ]);
     }
   } finally {
-    if (id && created)
-      await devices.remove(id, { caller: owner }).catch((error) => {
-        console.error(`Could not delete the measured simulator: ${error.code ?? error}`);
-      });
+    await cleanup();
+    process.off("SIGINT", interrupted);
   }
   console.log(`\n| ${["What", "p50", "p95", "Notes"].join(" | ")} |`);
   console.log(`| --- | --- | --- | --- |`);
