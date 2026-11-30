@@ -137,6 +137,8 @@ async function stream(page, id) {
             tabs: [{ targetId: "t1", title: "Shop", url: "https://shop.example/" }],
             control,
             busy: false,
+            // The owner's control keeps a tab of its own: the view offers to follow.
+            pinned: control.held === true,
             holder: control.held ? null : { sessionId: "deploy", name: "Homelab deploy" },
           },
         }),
@@ -249,6 +251,7 @@ test("the live view names the session using the browser and takes it over", asyn
   await shoot(page, "live-desktop");
   await take.click();
   await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Follow the session" })).toBeVisible();
   expect(commands.map((command) => command.type)).toContain("take");
   // Back leads to the browser.
   await page.getByRole("button", { name: "Shop testing", exact: true }).click();
@@ -277,7 +280,9 @@ test("without a browser app the page offers Install browser", async ({ page }) =
     },
   });
   await page.goto(`${baseURL}/browsers`);
-  await expect(page.getByText(/AgentPier has no browser app of its own on this computer/)).toBeVisible();
+  await expect(
+    page.getByText(/AgentPier has no browser app of its own on this computer/),
+  ).toBeVisible();
   await page.getByRole("button", { name: /Install browser/ }).click();
   await expect.poll(() => state.installs).toBe(1);
 });
