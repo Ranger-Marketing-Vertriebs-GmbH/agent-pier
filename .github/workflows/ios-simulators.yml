@@ -1,0 +1,55 @@
+name: iOS Simulators
+# The native contract of a device bridge's iOS Simulators: the real Xcode and the
+# pinned WebDriverAgent runner (downloaded from GitHub) on a hosted macOS runner.
+# Pull requests that touch the bridge's iOS side run it; so do the nightly and
+# release runs through full.yml, and a run on demand. Not a required check, like
+# android-devices.yml, and never a gate of the full suite's result: a hosted image
+# without a usable iOS runtime fails here, not the release.
+#
+# The test is opt-in (AGENTPIER_IOS_CONTRACT=1) and skips itself anywhere but on
+# macOS with a usable Xcode; this job only runs on a macOS runner. It works in a
+# simulator set of its own and deletes its simulator afterwards.
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - ".github/workflows/ios-simulators.yml"
+      - "server/features/devices/ios/**"
+      - "server/features/devices/ios-manifest.js"
+      - "server/features/devices/simulator-source.js"
+      - "server/features/device-bridges/client/ios/**"
+      - "server/features/device-bridges/client/pinned-fetch.js"
+      - "server/features/device-bridges/client/zip-extract.js"
+      - "server/features/device-bridges/protocol/mjpeg.js"
+      - "tests/integration/ios-simulator-contract.test.js"
+permissions:
+  contents: read
+concurrency:
+  group: ios-simulators-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  contract:
+    name: iOS Simulator contract (macOS, Xcode)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ">=24.22.1 <25"
+          cache: npm
+      - run: npm ci
+      # The image's selected Xcode and its iOS runtimes, so a run without one fails
+      # here with that said instead of the test skipping silently.
+      - name: Show Xcode and its iOS runtimes
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes iOS
+          xcrun simctl list runtimes -j | node -e 'let s="";process.stdin.on("data",(c)=>(s+=c)).on("end",()=>{const r=JSON.parse(s).runtimes.filter((x)=>x.isAvailable&&/iOS/.test(x.identifier));if(!r.length){console.error("No available iOS runtime on this image.");process.exit(1)}})'
+      - name: iOS Simulator contract
+        env:
+          AGENTPIER_IOS_CONTRACT: "1"
+        run: node --test tests/integration/ios-simulator-contract.test.js
