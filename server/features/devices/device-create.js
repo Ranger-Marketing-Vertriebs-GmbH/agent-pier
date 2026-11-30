@@ -107,6 +107,8 @@ export async function createDevice(
       throw error;
     }
     service.runtimeOf(record);
+    // A source that reports presence (a simulator) says now whether it is there.
+    target.announce?.(record);
     await service.measure(record);
     service.audited("device.created", record, record.creator);
     service.signal();

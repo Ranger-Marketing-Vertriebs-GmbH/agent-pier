@@ -44,8 +44,8 @@ import {
  *
  * Simulators: a bridge on a Mac reports the iOS Simulators it finds the same way
  * (`{ t: "simulators", list }`, bridge-simulators.js): `simulators(bridgeId)`
- * answers the latest list, `onSimulators` listeners hear each new one (`[]` when
- * the link ended), and the view's `simulators` lists them with the device each
+ * answers the latest list (`listed(bridgeId)`: one came on this link), `onSimulators`
+ * listeners hear each new one (`[]` when the link ended), and the view's `simulators` lists them with the device each
  * is (`simulatorIdOf(bridgeId, udid)`).
  *
  * `changed()` hears every change of the view; `onConnection` listeners hear a link
@@ -127,6 +127,8 @@ export class BridgeHub {
       offered: new Set(),
       phones: [],
       simulators: [],
+      // Whether the bridge sent its first list of simulators on this link.
+      listed: false,
     };
     link.mux = new Mux({
       side: "server",
@@ -216,6 +218,11 @@ export class BridgeHub {
   /** The simulators the online bridge `bridgeId` found (bridge-simulators.js). */
   simulators(bridgeId) {
     return this.connection(bridgeId) ? this.#links.get(bridgeId).simulators : [];
+  }
+
+  /** Whether the online bridge `bridgeId` listed its simulators on this link yet. */
+  listed(bridgeId) {
+    return !!this.connection(bridgeId) && this.#links.get(bridgeId).listed;
   }
 
   /** The adb serial phone `identity` of bridge `bridgeId` is reached by, or null. */
@@ -331,6 +338,7 @@ export class BridgeHub {
     // Only a Mac that reports iOS Simulators has any.
     if (!link.hello || link.ended || !link.hello.capabilities?.["ios-simulator"]) return;
     link.simulators = simulatorList(list);
+    link.listed = true;
     this.#tellAll(this.#simulatorListeners, link.id, link.simulators, "simulator");
     this.changed();
   }

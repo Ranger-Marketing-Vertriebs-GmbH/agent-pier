@@ -34,7 +34,9 @@ import { until } from "./live-hub-subscriber.js";
  * - `device(serialno)` is the phone's fake device (fake-android-device.mjs).
  * - `xcode` (tests/helpers/fake-xcode.js) makes it a Mac with that fake Xcode, its
  *   simulators in the fake's own set. Without it the bridge serves no simulators
- *   (AGENTPIER_DEVICE_BRIDGE_IOS=off), so it never reaches this Mac's own.
+ *   (AGENTPIER_DEVICE_BRIDGE_IOS=off), so it never reaches this Mac's own. `ios`
+ *   adds options of startIos (client/ios/ios.js): `pollMs`, `manifest`, `fetch`,
+ *   `arch`, `wdaPorts`.
  */
 const freePort = () =>
   new Promise((resolve) => {
@@ -48,7 +50,14 @@ const freePort = () =>
 export async function fakeBridge(
   t,
   f,
-  { phones = [], name = "Desk Mac", systemAdb = true, android = null, xcode = null } = {},
+  {
+    phones = [],
+    name = "Desk Mac",
+    systemAdb = true,
+    android = null,
+    xcode = null,
+    ios = {},
+  } = {},
 ) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fake-bridge-")));
   const state = path.join(dir, "fake-state");
@@ -94,7 +103,7 @@ export async function fakeBridge(
       startAndroid: (options) => startAndroid({ ...options, ...android }),
     }),
     ...(xcode && {
-      startIos: (options) => startIos({ ...options, platform: "darwin" }),
+      startIos: (options) => startIos({ ...options, platform: "darwin", ...ios }),
     }),
   });
   const phone = (serial, fields) =>

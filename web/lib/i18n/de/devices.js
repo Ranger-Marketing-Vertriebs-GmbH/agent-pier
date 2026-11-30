@@ -417,6 +417,8 @@ export const devicesCopy = {
       "AgentPier hat diesen Simulator nicht angelegt, deshalb löscht oder leert AgentPier ihn nie.",
     DEVICE_SIMULATOR_MISSING:
       "Diesen Simulator gibt es auf seinem Mac nicht mehr. Er wurde wahrscheinlich in Xcode gelöscht.",
+    DEVICE_SIMULATOR_RUNTIME_MISSING:
+      "Die iOS-Version, auf der dieser Simulator läuft, ist auf seinem Mac nicht mehr installiert. Installiere sie in Xcode › Einstellungen › Komponenten erneut.",
     DEVICE_APP_INVALID:
       "Das ist keine App, die der Simulator installieren kann. Nimm einen .app-Ordner, eine .zip mit genau einer .app darin oder eine für den Simulator gebaute .ipa.",
     DEVICE_APP_WRONG_PLATFORM:

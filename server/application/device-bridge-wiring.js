@@ -75,6 +75,9 @@ export function createDeviceBridges(services) {
     // A found phone names the device the owner added it as.
     deviceIdOf: (bridgeId, identity) =>
       services.devices?.store.phoneOf(bridgeId, identity)?.id ?? null,
+    // A found simulator names the device it was added or created as.
+    simulatorIdOf: (bridgeId, udid) =>
+      services.devices?.store.simulatorOf(bridgeId, udid)?.id ?? null,
     ...options.hub,
   });
   // A bridge that waits to be idle for its update hears of it at the first change.
@@ -90,6 +93,19 @@ export function createDeviceBridges(services) {
         .filter(
           (record) =>
             record.kind === "phone" &&
+            (bridgeId === undefined || record.bridge.id === bridgeId),
+        ),
+  });
+  // The simulators of the Macs the same way (devices/simulator-source.js).
+  services.devices?.sources?.simulator?.attach?.({
+    hub,
+    bridges: store,
+    simulators: (bridgeId) =>
+      services.devices.store
+        .list()
+        .filter(
+          (record) =>
+            record.kind === "simulator" &&
             (bridgeId === undefined || record.bridge.id === bridgeId),
         ),
   });
@@ -113,6 +129,33 @@ export function createDeviceBridges(services) {
       const device = await services.devices.addPhone({ bridgeId: id, identity, name });
       changed();
       return device;
+    },
+    /**
+     * The owner adds simulator `udid` of bridge `id` as a device (DeviceService
+     * #addSimulator), audited as `device.added`. Throws DEVICE_BRIDGE_NOT_FOUND
+     * (404).
+     */
+    async addSimulator(id, { udid, name } = {}) {
+      store.get(id);
+      const device = await services.devices.addSimulator({ bridgeId: id, udid, name });
+      changed();
+      return device;
+    },
+    /**
+     * The owner asks the Mac of bridge `id` to fetch WebDriverAgent again after a
+     * failed download (SimulatorSource#prepare); resolves `{ wda }`. Throws
+     * DEVICE_BRIDGE_NOT_FOUND (404), DEVICE_BRIDGE_OFFLINE or
+     * DEVICE_BRIDGE_IOS_UNAVAILABLE.
+     */
+    prepareIos(id, { retry = false } = {}) {
+      store.get(id);
+      const source = services.devices?.sources?.simulator;
+      if (!source)
+        throw Object.assign(Error("DEVICE_BRIDGE_IOS_UNAVAILABLE"), {
+          code: "DEVICE_BRIDGE_IOS_UNAVAILABLE",
+          status: 409,
+        });
+      return source.prepare(id, { retry });
     },
     /** From when bridge `bridgeId` may restart for an update (bridge-idle.js). */
     idleAt: (bridgeId) => idleAt(services, bridgeId),
@@ -151,7 +194,9 @@ export function createDeviceBridges(services) {
     /**
      * Unpairs bridge `id`, by the owner or by the bridge itself (`by: "bridge"`):
      * the record goes (its id is never reused), the link closes with 4003 and every
-     * phone of the bridge is forgotten. Throws DEVICE_BRIDGE_NOT_FOUND (404).
+     * phone and simulator of the bridge is forgotten. The simulators stay on the
+     * Mac, also those AgentPier created there (the owner deletes them in Xcode).
+     * Throws DEVICE_BRIDGE_NOT_FOUND (404).
      */
     unpair(id, { by = "owner" } = {}) {
       store.remove(id);
@@ -160,7 +205,7 @@ export function createDeviceBridges(services) {
       try {
         services.devices?.forgetBridge(id);
       } catch (error) {
-        failed("forget the phones of an unpaired device bridge")(error);
+        failed("forget the devices of an unpaired device bridge")(error);
       }
       audit(services, "device-bridge.unpaired", id, by === "owner" ? "user" : "system");
       changed();
