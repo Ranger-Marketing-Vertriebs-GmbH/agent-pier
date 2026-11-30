@@ -125,7 +125,7 @@ export function checkLast(last = "15m") {
 // Pixel coordinates, durations and text of the UI requests (wda-ops.js).
 const MAX_PIXEL = 100_000;
 const MAX_SWIPE_MS = 10_000;
-export const MAX_TEXT = 20_000;
+export const MAX_TEXT = 5000;
 export const UI_KEYS = Object.freeze(["homescreen", "lock"]);
 
 export function checkPoint(point) {

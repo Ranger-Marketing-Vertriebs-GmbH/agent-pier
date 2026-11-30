@@ -246,7 +246,7 @@ test("typing Grüße 👋 reaches /wda/keys unchanged", { timeout }, async (t) =
   assert.deepEqual(keys.body, { value: ["Grüße 👋"] });
   assert.match(keys.path, /^\/session\/[0-9A-F-]+\/wda\/keys$/);
   // Text that is no text, or too long, never reaches WDA.
-  for (const text of ["", "x".repeat(20_001)])
+  for (const text of ["", "x".repeat(5_001)])
     await assert.rejects(
       mac.ask("ios.ui.type", { text }),
       codeOf("DEVICE_BRIDGE_VERB_REFUSED"),
@@ -289,7 +289,7 @@ test("source streams WDA's element tree on the ios channel", { timeout }, async 
   );
   const opened = await mac.server.open("ios", { op: "source", udid: mac.udid });
   const [bytes, exit] = await Promise.all([collect(opened.stream(0)), opened.exit]);
-  assert.deepEqual(JSON.parse(bytes), tree);
+  assert.deepEqual(JSON.parse(bytes).value, tree);
   assert.equal(exit.code, 0);
 });
 
@@ -578,5 +578,51 @@ test(
       10_000,
     );
     await mac.ask("ios.ui.screen");
+  },
+);
+
+test(
+  "another WebDriverAgent on the simulator (the owner's Appium) is refused, not replaced",
+  { timeout },
+  async (t) => {
+    const mac = await wdaMac(t);
+    await mac.ask("ios.prepare");
+    await until(
+      () => mac.ios.capabilities()["ios-simulator"].wda.state === "ready",
+      10_000,
+    );
+    // The owner's runner, launched on this simulator outside the bridge.
+    mac.fake.addApp(mac.udid, { CFBundleIdentifier: WDA_BUNDLE, CFBundleName: "WDA" });
+    const [free] = await portRange(2);
+    const { spawnSync } = await import("node:child_process");
+    spawnSync(
+      mac.fake.xcrun,
+      ["simctl", "--set", mac.fake.set, "launch", mac.udid, WDA_BUNDLE],
+      {
+        env: {
+          ...mac.env,
+          SIMCTL_CHILD_USE_IP: "127.0.0.1",
+          SIMCTL_CHILD_USE_PORT: String(free),
+          SIMCTL_CHILD_MJPEG_SERVER_PORT: String(free + 1),
+        },
+      },
+    );
+    const owners = mac.wdaPid();
+    t.after(() => {
+      try {
+        process.kill(owners, "SIGKILL");
+      } catch {}
+    });
+    await until(() => alive(owners), 5000);
+    const launches = () =>
+      mac.fake.simctlCalls().filter((call) => call[0] === "launch").length;
+    const before = launches();
+    await assert.rejects(
+      mac.ask("ios.ui.screen"),
+      codeOf("DEVICE_SIMULATOR_DRIVER_IN_USE"),
+    );
+    assert.equal(launches(), before);
+    assert.ok(alive(owners));
+    assert.ok(!mac.fake.simctlCalls().some((call) => call[0] === "install"));
   },
 );

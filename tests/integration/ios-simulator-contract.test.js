@@ -137,7 +137,7 @@ test(
     const source = await server.open("ios", { op: "source", udid });
     const tree = JSON.parse(await collect(source.stream(0)));
     t.diagnostic(`source: ${ms(start)} ms`);
-    assert.equal(tree.type, "Application");
+    assert.equal(tree.value.type, "Application");
 
     // A screenshot through simctl and one through WDA.
     start = performance.now();
