@@ -274,6 +274,22 @@ test(
     assert.ok(Date.now() - started < 10_000);
     // Our xcodebuild is gone, and the lock with it.
     assert.ok(!fs.existsSync(path.join(mac.home.cache, "wda-device", ".lock")));
+    // So is a codesign that left its process group: it named our derived data.
+    const { pid } = JSON.parse(
+      fs.readFileSync(path.join(mac.fake.state, "wda-codesign.json"), "utf8"),
+    );
+    const gone = () => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    t.after(() => !gone() && process.kill(pid, "SIGKILL"));
+    for (const end = Date.now() + 5000; !gone() && Date.now() < end;)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(gone(), "the stray codesign still runs");
   },
 );
 

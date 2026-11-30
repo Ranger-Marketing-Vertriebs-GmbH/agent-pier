@@ -21,8 +21,9 @@
 //
 // State, beside fake-xcrun.mjs's:
 //   wda-build.json   { fail: "<xcodebuild's error text>", hang: true (prints a
-//                    CodeSign line and waits, as codesign does for a keychain prompt),
-//                    delayMs }
+//                    CodeSign line and waits, as codesign does for a keychain prompt,
+//                    with a stand-in codesign outside its process group whose pid is
+//                    in wda-codesign.json), delayMs }
 //   wda-session.json { fail: "<text>", once: true (only the next session fails) }
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -74,6 +75,19 @@ async function buildForTesting(args, { read, write, out, fail }) {
       `CodeSign ${named.derivedDataPath}/Build/Products/Debug-iphoneos/${APP}/Frameworks/WebDriverAgentLib.framework (in target 'WebDriverAgentRunner' from project 'WebDriverAgent')\n`,
     );
     out('    Signing Identity:     "Apple Development: Test Person (ABCDE12345)"\n');
+    // A codesign that left our process group (as one started through a helper
+    // can): only its command line, which names our derived data, tells it.
+    const codesign = spawn(
+      process.execPath,
+      [
+        "-e",
+        "setInterval(() => {}, 1 << 30)",
+        `${named.derivedDataPath}/Build/Products/Debug-iphoneos/${APP}`,
+      ],
+      { detached: true, stdio: "ignore" },
+    );
+    codesign.unref();
+    write("wda-codesign.json", { pid: codesign.pid });
     await new Promise(() => setInterval(() => {}, 1 << 30));
   }
   if (behaviour.fail) {
