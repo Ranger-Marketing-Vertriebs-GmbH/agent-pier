@@ -75,7 +75,8 @@ function FoundPhones({ bridge, devices, onAdd, pending }) {
  * phones it found, and on a Mac with Xcode its iOS Simulators (SimulatorRows.jsx).
  * `act(kind, bridge)` runs or asks for an action; `onAdd(phone)` and
  * `onAddSimulator(simulator)` ask to add what it found, `onCreate()` for a new
- * simulator there and `onRetry()` fetches WebDriverAgent again.
+ * simulator there, `onRetry()` fetches WebDriverAgent again and `onApps(allowed)`
+ * turns simulator apps on or off on that Mac.
  */
 export function BridgeRow({
   bridge,
@@ -86,6 +87,7 @@ export function BridgeRow({
   onAddSimulator,
   onCreate,
   onRetry,
+  onApps,
   error = "",
 }) {
   const shown = bridgeRowView(bridge, { time: moment });
@@ -136,6 +138,7 @@ export function BridgeRow({
         onRetry={onRetry}
         onCreate={onCreate}
         onAdd={onAddSimulator}
+        onApps={onApps}
       />
     </div>
   );

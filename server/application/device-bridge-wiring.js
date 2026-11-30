@@ -12,6 +12,8 @@ import { BridgeStore } from "../features/device-bridges/bridge-store.js";
 import { PhoneKit } from "../features/device-bridges/phone-kit.js";
 import { deviceBridgesChanged } from "../features/device-bridges/live-topics.js";
 import { CLOSE } from "../features/device-bridges/protocol/constants.js";
+import { deviceError } from "../features/devices/device-source.js";
+import { IOS_REQUEST_MS, iosFailure } from "../features/devices/simulator-source.js";
 import { deviceBridgesRoutes } from "../http/routes/device-bridges.js";
 import { projectDir } from "../lib/config.js";
 
@@ -162,6 +164,41 @@ export function createDeviceBridges(services) {
           status: 409,
         });
       return source.prepare(id, { retry });
+    },
+    /**
+     * The owner turns simulator apps on or off on the Mac of bridge `id`
+     * (`ios.settings`: the bridge writes its config and tells its capability's new
+     * `apps`, so the topic follows), audited as `device-bridge.simulator-apps-allowed`
+     * or `-blocked`; resolves `{ apps }`. A Mac whose Xcode has a problem still
+     * takes it. Throws DEVICE_BRIDGE_NOT_FOUND (404), DEVICE_BRIDGE_OFFLINE,
+     * DEVICE_BRIDGE_OUTDATED or DEVICE_BRIDGE_IOS_UNAVAILABLE.
+     */
+    async setSimulatorApps(id, allowed) {
+      store.get(id);
+      const connection = hub.connection(id);
+      if (!connection) throw deviceError("DEVICE_BRIDGE_OFFLINE");
+      if (!connection.supported) throw deviceError("DEVICE_BRIDGE_OUTDATED");
+      if (!connection.hello?.capabilities?.["ios-simulator"])
+        throw deviceError("DEVICE_BRIDGE_IOS_UNAVAILABLE");
+      let answer;
+      try {
+        answer = await connection.mux.request(
+          { t: "ios.settings", apps: allowed === true },
+          { timeoutMs: IOS_REQUEST_MS.settings },
+        );
+      } catch (error) {
+        throw iosFailure(error);
+      }
+      const apps = answer?.apps === true;
+      audit(
+        services,
+        apps
+          ? "device-bridge.simulator-apps-allowed"
+          : "device-bridge.simulator-apps-blocked",
+        id,
+        "user",
+      );
+      return { apps };
     },
     /** From when bridge `bridgeId` may restart for an update (bridge-idle.js). */
     idleAt: (bridgeId) => idleAt(services, bridgeId),

@@ -67,6 +67,8 @@ export const MESSAGES = Object.freeze({
   },
   // WebDriverAgent on the bridge (client/ios/wda-ops.js); pixels, checked again there.
   "ios.prepare": { id: "id", "retry?": "boolean" },
+  // The owner's simulator apps switch (client/ios/ios.js), written to its config.
+  "ios.settings": { id: "id", apps: "boolean" },
   "ios.ui.screen": { id: "id", udid: "string" },
   "ios.ui.tap": {
     id: "id",

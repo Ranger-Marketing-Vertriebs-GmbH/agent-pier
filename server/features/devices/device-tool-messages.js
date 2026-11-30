@@ -86,7 +86,7 @@ const sentences = (w) => ({
   DEVICE_SIMULATOR_FAILED:
     "The simulator tool on the owner's Mac reported an error. Look at the device again, then try once more; if it keeps failing, tell the owner.",
   DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
-    "The owner turned off putting apps or files onto this Mac's simulators, so nothing was installed or copied. Launching installed apps, opening links and copying files off the device still work. Ask the owner to turn it back on on that Mac.",
+    "The owner turned off putting apps or files onto this Mac's simulators, so nothing was installed or copied. Launching installed apps, opening links and copying files off the device still work. Ask the owner to turn Simulator apps back on for that Mac (Devices › Computers).",
   DEVICE_SIMULATOR_NOT_OWNED:
     "This simulator is the owner's own, so it is never erased or deleted. Use it as it is, or create a simulator of your own.",
   DEVICE_SIMULATOR_MISSING:

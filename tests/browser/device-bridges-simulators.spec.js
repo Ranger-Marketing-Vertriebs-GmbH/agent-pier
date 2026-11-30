@@ -9,8 +9,8 @@ import { fakeXcode } from "../helpers/fake-xcode.js";
 // A Mac's iOS Simulators on the Devices page for real, against the isolated test
 // server (no live stub): a Mac (tests/fixtures/fake-bridge.mjs with the fake Xcode
 // of tests/helpers/fake-xcode.js) is paired; its row says iOS Simulators are ready
-// with Xcode's and iOS's versions, that simulator apps are allowed (what that means,
-// and the command that turns them off), and lists the simulator it found. The owner adds it (use only:
+// with Xcode's and iOS's versions, its Simulator apps switch (on by default; the
+// owner turns it off and on, and the Mac follows), and lists the simulator it found. The owner adds it (use only:
 // Remove, no reset or delete), creates a new one (AgentPier's own: reset and delete),
 // and the unpair confirmation names the created one, which stays on the Mac.
 // Nothing reaches a real simulator or the network. Set AGENTPIER_SCREENSHOT_DIR to
@@ -81,11 +81,14 @@ test("a Mac's simulators are listed, added for use only, created, and named at u
     await expect(
       row.getByText(/^iOS Simulators: ready \(Xcode 26\.6, iOS 26\.5/),
     ).toBeVisible();
-    // Simulator apps are allowed by default: what that means, and the command that
-    // turns them off.
-    await expect(row.getByText(/^Simulator apps allowed/)).toBeVisible();
+    // Simulator apps are on by default; the switch turns them off and on on the Mac.
+    const apps = row.getByRole("switch", { name: `Simulator apps on ${MAC}` });
+    await expect(apps).toBeChecked();
     await expect(row.getByText(/runs as your user on that Mac/)).toBeVisible();
-    await expect(row.getByText("agentpier-device-bridge ios apps off")).toBeVisible();
+    await apps.click();
+    await expect(apps).not.toBeChecked();
+    await apps.click();
+    await expect(apps).toBeChecked();
     await expect(row.getByText(/^0 of 5 simulators created by AgentPier/)).toBeVisible();
     const found = row.getByRole("group", { name: `iOS Simulators on ${MAC}` });
     await expect(found.getByText("Owner's iPhone")).toBeVisible();

@@ -148,6 +148,32 @@ async function setup(page, { bridges = [], devices = [], shown, agents = [] } = 
       };
       return route.fulfill({ status: 201, json: added });
     }
+    const apps = /^\/bridges\/([^/]+)\/simulator-apps$/.exec(target);
+    if (apps) {
+      if (state.appsRefusal)
+        return route.fulfill({
+          status: 409,
+          json: { code: state.appsRefusal, error: state.appsRefusal },
+        });
+      state.bridges = {
+        ...state.bridges,
+        bridges: state.bridges.bridges.map((entry) =>
+          entry.id === apps[1]
+            ? {
+                ...entry,
+                capabilities: {
+                  ...entry.capabilities,
+                  "ios-simulator": {
+                    ...entry.capabilities["ios-simulator"],
+                    apps: body.allowed,
+                  },
+                },
+              }
+            : entry,
+        ),
+      };
+      return route.fulfill({ json: { apps: body.allowed } });
+    }
     if (/^\/bridges\/[^/]+\/ios\/prepare$/.test(target)) {
       const wda = { version: "16.15.3", state: "downloading", problem: null };
       state.bridges = {
@@ -826,10 +852,10 @@ test("a Mac without Xcode says what to install, and a failed WebDriverAgent down
   await expect(old.getByRole("button", { name: /New simulator/ })).toHaveCount(0);
   const studio = row(computers, "Studio Mac");
   await expect(studio.getByText(/could not be downloaded from GitHub/)).toBeVisible();
-  // Simulator apps are allowed there: the command that turns them off.
-  await expect(studio.getByText(/^Simulator apps allowed/)).toBeVisible();
-  await expect(studio.getByText("agentpier-device-bridge ios apps off")).toBeVisible();
-  await expect(studio.getByText("agentpier-device-bridge ios apps on")).toHaveCount(0);
+  // A Mac whose Xcode has a problem still takes the Simulator apps switch.
+  await expect(
+    old.getByRole("switch", { name: "Simulator apps on Old Mac" }),
+  ).toBeEnabled();
   await studio
     .getByRole("button", { name: "Download WebDriverAgent on Studio Mac again" })
     .click();
@@ -938,4 +964,71 @@ test("⌘K New simulator and Add simulator open their dialogs", async ({ page })
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dialog).toHaveCount(0);
   }
+});
+
+test("the Simulator apps switch turns apps off and on for its Mac, is disabled while the Mac is offline, and ⌘K brings it into view", async ({
+  page,
+}) => {
+  const state = await setup(page, {
+    bridges: [
+      mac(ios()),
+      mac(ios({ apps: false }), {
+        id: "b-0000000000a2",
+        name: "Old Mac",
+        online: false,
+      }),
+    ],
+  });
+  await page.route(
+    /\/api\/(pipelines|pipeline-profiles|projects|views|connections)\b/,
+    (route) => route.fulfill({ status: 404, json: { error: "Not in this fixture" } }),
+  );
+  await open(page);
+  const computers = group(page, "Computers");
+  const studio = row(computers, "Studio Mac");
+  const toggle = studio.getByRole("switch", { name: "Simulator apps on Studio Mac" });
+  await expect(toggle).toBeChecked();
+  await expect(studio.getByText(/runs as your user on that Mac/)).toBeVisible();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(state.requests).toContainEqual({
+    method: "PUT",
+    path: `/bridges/${bridgeId}/simulator-apps`,
+    body: { allowed: false },
+  });
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(state.requests).toContainEqual({
+    method: "PUT",
+    path: `/bridges/${bridgeId}/simulator-apps`,
+    body: { allowed: true },
+  });
+  // Offline: the last known state, not switchable.
+  const away = row(computers, "Old Mac").getByRole("switch", {
+    name: "Simulator apps on Old Mac",
+  });
+  await expect(away).not.toBeChecked();
+  await expect(away).toBeDisabled();
+  // A refusal is said in the row, and the switch keeps the Mac's state.
+  state.appsRefusal = "DEVICE_BRIDGE_OFFLINE";
+  await toggle.click();
+  await expect(studio.getByRole("alert")).toBeVisible();
+  await expect(toggle).toBeChecked();
+  await shoot(page, "simulator-apps", computers);
+
+  await page.goto(baseURL + "/settings");
+  await page
+    .getByRole("button", { name: /^Search/ })
+    .first()
+    .click();
+  const search = page.getByRole("dialog", { name: "Search" });
+  await search.getByRole("combobox").fill("Block simulator apps");
+  await search
+    .getByRole("option", { name: /Simulator apps/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/devices$/);
+  await expect(
+    page.getByRole("switch", { name: "Simulator apps on Studio Mac" }),
+  ).toBeFocused();
 });

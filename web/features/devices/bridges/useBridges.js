@@ -14,7 +14,8 @@ const worded = (error) =>
  * request each and resolve once the topic shows their result; they reject with the
  * refusal in words. `pending` holds the keys of the running ones (`update:<id>`,
  * `rename:<id>`, `unpair:<id>`, `add:<id>:<identity>` for a phone and
- * `add:<id>:<udid>` for a simulator, `prepare:<id>` for WebDriverAgent's download). `pair` is not locked: each
+ * `add:<id>:<udid>` for a simulator, `prepare:<id>` for WebDriverAgent's download, `apps:<id>` for the simulator
+ * apps switch). `pair` is not locked: each
  * opening of the pairing dialog wants a code of its own; its answer gets `deadline`,
  * the local time the code runs out (receipt plus the server's `expiresInMs`).
  */
@@ -93,6 +94,11 @@ export default function useBridges() {
     prepareIos: (id) =>
       run(`prepare:${id}`, () =>
         api(`${bridge(id)}/ios/prepare`, "POST", { retry: true }),
+      ),
+    // Simulator apps on or off on that Mac; the topic follows from its capability.
+    setSimulatorApps: (id, allowed) =>
+      run(`apps:${id}`, () =>
+        api(`${bridge(id)}/simulator-apps`, "PUT", { allowed: allowed === true }),
       ),
   };
 }

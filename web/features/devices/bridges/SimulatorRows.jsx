@@ -1,6 +1,6 @@
 import React, { useId } from "react";
-import CodeBlock from "../../../components/CodeBlock.jsx";
 import ListRow from "../../../components/ListRow.jsx";
+import Switch from "../../../components/Switch.jsx";
 import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
 import { foundSimulatorView, iosRowView } from "./simulator-view.js";
@@ -9,14 +9,14 @@ import { foundSimulatorView, iosRowView } from "./simulator-view.js";
  * The iOS part of a Mac's row (`ios`, simulator-view.js iosRowView): whether its
  * simulators can run, with Xcode's and iOS's versions or the problem in words;
  * WebDriverAgent's state, with **Try again** after a failed download
- * (`onRetry()`); whether simulator apps are allowed there (they are unless turned
- * off on the Mac), with what that means and the command that turns them off or on
- * again; the Mac's limits and **New simulator …**
- * (`onCreate()`).
+ * (`onRetry()`); the **Simulator apps** switch (`onApps(allowed)`, disabled while
+ * the Mac is offline or the change runs), with what it means; the Mac's limits and
+ * **New simulator …** (`onCreate()`).
  */
-export function IosLines({ bridge, ios, pending, onRetry, onCreate }) {
+export function IosLines({ bridge, ios, pending, onRetry, onCreate, onApps }) {
   const { ios: text } = copy.bridges;
   const retrying = pending.has(`prepare:${bridge.id}`);
+  const hintId = useId();
   return (
     <div className="bridge-ios" role="group" aria-label={ios.line}>
       <p className="bridge-ios-line">{ios.line}</p>
@@ -29,12 +29,18 @@ export function IosLines({ bridge, ios, pending, onRetry, onCreate }) {
         <p className={ios.wda.alert ? "devices-alert" : "devices-note"}>{ios.wda.text}</p>
       )}
       {ios.apps && (
-        <div className="devices-note bridge-ios-apps">
-          <p>{ios.apps.text}</p>
-          {ios.apps.note && <p>{ios.apps.note}</p>}
-          <CodeBlock copyText={ios.apps.command} aria-label={ios.apps.commandLabel}>
-            {ios.apps.command}
-          </CodeBlock>
+        <div className="bridge-ios-apps">
+          <Switch
+            label={ios.apps.label}
+            aria-label={ios.apps.name}
+            aria-describedby={hintId}
+            checked={ios.apps.allowed}
+            disabled={ios.apps.disabled || pending.has(`apps:${bridge.id}`)}
+            onChange={onApps}
+          />
+          <p id={hintId} className="device-row-hint">
+            {ios.apps.hint}
+          </p>
         </div>
       )}
       {!ios.problem && <p className="device-row-hint">{ios.limits}</p>}
@@ -126,6 +132,7 @@ export default function SimulatorRows({
   onRetry,
   onCreate,
   onAdd,
+  onApps,
 }) {
   const ios = iosRowView(bridge, devices);
   if (!ios) return null;
@@ -137,6 +144,7 @@ export default function SimulatorRows({
         pending={pending}
         onRetry={onRetry}
         onCreate={onCreate}
+        onApps={onApps}
       />
       {!ios.problem && bridge.online && (
         <FoundSimulators

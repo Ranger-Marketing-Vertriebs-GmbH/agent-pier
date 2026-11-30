@@ -4,10 +4,8 @@ import {
   IOS_ANSWER_MARGIN_MS,
   IOS_REQUEST_BUDGET_MS,
 } from "../../server/features/device-bridges/protocol/ios-budgets.js";
-import {
-  REQUESTS,
-  iosChannels,
-} from "../../server/features/device-bridges/client/ios/ios-channels.js";
+import { iosChannels } from "../../server/features/device-bridges/client/ios/ios-channels.js";
+import { IOS_REQUESTS } from "../../server/features/device-bridges/client/ios/ios.js";
 import { OP_TIMEOUTS } from "../../server/features/device-bridges/client/ios/simulator-ops.js";
 import { START_WAIT_MS } from "../../server/features/device-bridges/client/ios/wda-runner.js";
 import { IOS_REQUEST_MS } from "../../server/features/devices/simulator-source.js";
@@ -18,7 +16,7 @@ import { IOS_REQUEST_MS } from "../../server/features/devices/simulator-source.j
 test("AgentPier waits for each request its budget on the bridge and a margin", () => {
   assert.deepEqual(
     Object.keys(IOS_REQUEST_BUDGET_MS).sort(),
-    REQUESTS.map((type) => type.slice(4)).sort(),
+    IOS_REQUESTS.map((type) => type.slice(4)).sort(),
   );
   assert.deepEqual(
     Object.keys(IOS_REQUEST_MS).sort(),

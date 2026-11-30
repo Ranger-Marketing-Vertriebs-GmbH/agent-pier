@@ -17,8 +17,6 @@ import {
   validBridges,
 } from "../../web/features/devices/bridges/bridge-view.js";
 import {
-  SIMULATOR_APPS_OFF_COMMAND,
-  SIMULATOR_APPS_ON_COMMAND,
   creatableMacs,
   firstAddableSimulator,
   foundSimulatorView,
@@ -420,21 +418,23 @@ test("a ready Mac names Xcode and iOS, WebDriverAgent's state and its simulator 
   const shown = iosRowView(mac());
   assert.equal(shown.line, "iOS Simulators: ready (Xcode 26.6, iOS 26.5)");
   assert.equal(shown.wda.text, "WebDriverAgent 16.15.3 ready");
-  // Simulator apps are on: what that means and the command that turns them off.
-  assert.equal(shown.apps.allowed, true);
-  assert.match(shown.apps.text, /^Simulator apps allowed/);
-  assert.match(shown.apps.note, /runs as your user on that Mac/);
-  assert.equal(shown.apps.command, SIMULATOR_APPS_OFF_COMMAND);
-  assert.equal(SIMULATOR_APPS_OFF_COMMAND, "agentpier-device-bridge ios apps off");
-  assert.match(shown.apps.commandLabel, /turns simulator apps off/);
-  // Turned off on the Mac: the command that turns them on again, no note.
-  const off = iosRowView(mac(ios({ apps: false }))).apps;
-  assert.equal(off.allowed, false);
-  assert.match(off.text, /^Simulator apps are off/);
-  assert.equal(off.note, "");
-  assert.equal(off.command, SIMULATOR_APPS_ON_COMMAND);
-  assert.equal(SIMULATOR_APPS_ON_COMMAND, "agentpier-device-bridge ios apps on");
-  assert.match(off.commandLabel, /turns simulator apps on/);
+  // The Simulator apps switch: on, with what that means.
+  assert.deepEqual(shown.apps, {
+    allowed: true,
+    disabled: false,
+    label: "Simulator apps",
+    name: "Simulator apps on Studio Mac",
+    hint: shown.apps.hint,
+  });
+  assert.match(shown.apps.hint, /runs as your user on that Mac/);
+  // Turned off on the Mac or in AgentPier: the switch is off.
+  assert.equal(iosRowView(mac(ios({ apps: false }))).apps.allowed, false);
+  // A Mac whose Xcode has a problem still takes the switch; an offline one does not.
+  const problem = iosRowView(mac(ios({ problem: "XCODE_LICENSE" })));
+  assert.equal(problem.apps.disabled, false);
+  const offline = iosRowView(mac(ios(), { online: false }));
+  assert.equal(offline.apps.allowed, true);
+  assert.equal(offline.apps.disabled, true);
   // A failed download is offered again, a runner that did not start is not.
   const failed = iosRowView(
     mac(
@@ -538,7 +538,7 @@ test("an offline Mac says so for its simulators instead of its last hello's read
   const away = iosRowView(mac(ios(), { online: false }));
   assert.equal(away.line, "iOS Simulators: the Mac is offline");
   assert.equal(away.wda, null);
-  assert.equal(away.apps, null);
+  assert.equal(away.apps.disabled, true);
   assert.equal(away.create, false);
   assert.equal(away.problem, "");
   // A problem of its last hello is not said as current either.

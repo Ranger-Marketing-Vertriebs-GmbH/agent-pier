@@ -116,4 +116,7 @@ export const verbs = new Set([
   "unpaired",
   // The owner asked a device bridge to update now.
   "update-requested",
+  // The owner turned simulator apps on or off on a Mac from AgentPier.
+  "simulator-apps-allowed",
+  "simulator-apps-blocked",
 ]);

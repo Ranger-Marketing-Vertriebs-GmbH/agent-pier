@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { readConfig } from "../../server/features/device-bridges/client/bridge-home.js";
+import {
+  readConfig,
+  writeConfig,
+} from "../../server/features/device-bridges/client/bridge-home.js";
 import { applicationFixture } from "../helpers/application.js";
 import { fakeBridge, fakeKit } from "../helpers/fake-bridge.js";
 import {
@@ -13,7 +16,7 @@ import {
   fakeXcode,
   releaseFetch,
 } from "../helpers/fake-xcode.js";
-import { until } from "../helpers/live-hub-subscriber.js";
+import { subscribe, until } from "../helpers/live-hub-subscriber.js";
 import { issue } from "../helpers/session-mcp.js";
 
 // The iOS Simulators of a paired Mac as devices (devices/simulator-source.js), on a
@@ -438,6 +441,79 @@ test("the owner asks a Mac to fetch WebDriverAgent again", { timeout }, async (t
     404,
   );
 });
+
+test(
+  "the owner turns simulator apps off and on from AgentPier: the Mac writes its config and the topic follows",
+  { timeout },
+  async (t) => {
+    const m = await macApp(t);
+    const live = subscribe(m.f.application.live, "devices.bridges");
+    t.after(() => live.stop());
+    const appsOf = (frame) =>
+      frame.data?.bridges?.[0]?.capabilities?.["ios-simulator"]?.apps;
+    const put = async (body, mac = m.mac) => {
+      const response = await m.f.request(`/api/devices/bridges/${mac}/simulator-apps`, {
+        method: "PUT",
+        body,
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const audited = (action) => m.f.application.audit.list({ action }).events;
+    // On by default.
+    assert.equal(readConfig(m.bridge.home).simulatorApps, undefined);
+    assert.equal(m.hub.connection(m.mac).hello.capabilities["ios-simulator"].apps, true);
+
+    const off = await put({ allowed: false });
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+    assert.deepEqual(off.body, { apps: false });
+    assert.equal(readConfig(m.bridge.home).simulatorApps, false);
+    assert.equal(fs.statSync(m.bridge.home.config).mode & 0o777, 0o600);
+    await live.next((frame) => appsOf(frame) === false, 10_000);
+    const [blocked] = audited("device-bridge.simulator-apps-blocked");
+    assert.equal(blocked.resourceId, m.mac);
+    assert.equal(blocked.source, "user");
+
+    // `ios apps on` on the Mac and the switch in AgentPier: the last change wins.
+    writeConfig(m.bridge.home, { ...readConfig(m.bridge.home), simulatorApps: true });
+    await live.next((frame) => appsOf(frame) === true, 10_000);
+    assert.deepEqual((await put({ allowed: false })).body, { apps: false });
+    assert.deepEqual((await put({ allowed: true })).body, { apps: true });
+    assert.equal(readConfig(m.bridge.home).simulatorApps, true);
+    await live.next((frame) => appsOf(frame) === true, 10_000);
+    assert.equal(audited("device-bridge.simulator-apps-allowed").length, 1);
+
+    assert.equal((await put({ allowed: "no" })).status, 400);
+    assert.equal((await put({})).body.code, "DEVICE_BRIDGE_SIMULATOR_APPS_INVALID");
+    assert.equal((await put({ allowed: true }, "b-000000000099")).status, 404);
+    // An offline Mac cannot be asked.
+    assert.equal(await m.bridge.stop(), 0);
+    await until(() => !m.hub.connection(m.mac), 10_000);
+    const away = await put({ allowed: false });
+    assert.equal(away.status, 409);
+    assert.equal(away.body.code, "DEVICE_BRIDGE_OFFLINE");
+    assert.equal(readConfig(m.bridge.home).simulatorApps, true);
+  },
+);
+
+test(
+  "a computer without iOS Simulators refuses the simulator apps switch",
+  { timeout },
+  async (t) => {
+    const kit = fakeKit();
+    const f = await applicationFixture(t, {
+      deviceBridges: { kit: { manifest: kit.manifest, fetchImpl: kit.fetchImpl } },
+    });
+    const bridge = await fakeBridge(t, f, { name: "Linux box" });
+    await bridge.start().online();
+    const response = await f.request(
+      `/api/devices/bridges/${bridge.bridgeId}/simulator-apps`,
+      { method: "PUT", body: { allowed: false } },
+    );
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "DEVICE_BRIDGE_IOS_UNAVAILABLE");
+    assert.equal(readConfig(bridge.home).simulatorApps, undefined);
+  },
+);
 
 test(
   "a simulator the bridge created for an earlier pairing is AgentPier's again when the owner adds it",

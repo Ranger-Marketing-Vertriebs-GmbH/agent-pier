@@ -322,14 +322,10 @@ export const devicesCopy = {
         retry: "Erneut versuchen",
         retryNamed: (name) => `WebDriverAgent auf ${name} erneut laden`,
       },
-      appsOn:
-        "Simulator-Apps erlaubt: Agenten und Sessions dürfen Apps installieren und Dateien auf diese Simulatoren kopieren.",
-      appsNote:
-        "Eine App auf einem Simulator läuft unter deinem Benutzer auf diesem Mac. Um Simulator-Apps auszuschalten, führe auf diesem Mac aus:",
-      appsOff:
-        "Simulator-Apps sind aus: Agenten und Sessions können keine Apps installieren und keine Dateien auf diese Simulatoren kopieren. Um sie wieder einzuschalten, führe auf diesem Mac aus:",
-      appsOnCommand: "Befehl, der Simulator-Apps einschaltet",
-      appsOffCommand: "Befehl, der Simulator-Apps ausschaltet",
+      apps: "Simulator-Apps",
+      appsNamed: (name) => `Simulator-Apps auf ${name}`,
+      appsHint:
+        "Erlaubt Agenten und Sessions, Apps zu installieren und Dateien auf diese Simulatoren zu kopieren. Eine App auf einem Simulator läuft unter deinem Benutzer auf diesem Mac.",
       limits: (created, maxCreated, running, maxRunning) =>
         `${created} von ${maxCreated} Simulatoren von AgentPier angelegt, ${running} von ${maxRunning} laufen auf diesem Mac`,
       create: "Neuer Simulator …",
@@ -480,6 +476,9 @@ export const devicesCopy = {
       "Auf diesem Computer läuft ein Entwicklungs-Build der Brücke, der sich nicht selbst aktualisiert.",
     DEVICE_BRIDGE_NOT_FOUND: "Dieser Computer ist nicht mehr gekoppelt.",
     DEVICE_BRIDGE_NAME_INVALID: "Gib einen Namen mit 1 bis 64 Zeichen ein.",
+    DEVICE_BRIDGE_SIMULATOR_APPS_INVALID: "Gib an, ob Simulator-Apps an oder aus sind.",
+    DEVICE_BRIDGE_CONFIG_FAILED:
+      "Die Brücke auf diesem Mac konnte ihre Einstellungen nicht lesen. Starte sie dort mit agentpier-device-bridge start neu.",
     DEVICE_BRIDGE_UPDATE_OFF:
       "Automatische Aktualisierungen sind auf diesem Computer aus. Aktualisiere ihn mit „Jetzt aktualisieren“.",
     DEVICE_BRIDGE_UPDATE_FAILED_BEFORE:
@@ -534,7 +533,7 @@ export const devicesCopy = {
     DEVICE_SIMULATOR_FAILED:
       "Das Simulator-Tool des Macs (simctl) hat einen Fehler gemeldet. Versuche es noch einmal; wenn es weiter fehlschlägt, sieh dir den Simulator in Xcode auf diesem Mac an.",
     DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
-      "Apps zu installieren und Dateien auf die Simulatoren dieses Macs zu kopieren ist ausgeschaltet. Um es wieder einzuschalten, führe auf diesem Mac agentpier-device-bridge ios apps on aus.",
+      "Apps zu installieren und Dateien auf die Simulatoren dieses Macs zu kopieren ist ausgeschaltet. Schalte unter Geräte › Computer die Simulator-Apps für diesen Mac ein.",
     DEVICE_SIMULATOR_NOT_OWNED:
       "AgentPier hat diesen Simulator nicht angelegt, deshalb löscht oder leert AgentPier ihn nie.",
     DEVICE_SIMULATOR_MISSING:

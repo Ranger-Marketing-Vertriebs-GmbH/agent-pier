@@ -1092,8 +1092,10 @@ instead.
   connected and whether its autostart is on; `version` names the build.
 - **Apps on a Mac's iOS Simulators.** Agents and sessions may install apps
   (`device_install`) and copy files (`device_push`) onto a Mac's simulators unless
-  you turned that off on that Mac: `agentpier-device-bridge ios apps off` (or
-  `--no-simulator-apps` when pairing; `ios apps on` turns it on again). An app on a
+  you turned that off: with the Mac's **Simulator apps** switch under **Devices ›
+  Computers**, or on the Mac with `agentpier-device-bridge ios apps off` (or
+  `--no-simulator-apps` when pairing; `ios apps on` turns it on again). The last
+  change wins. An app on a
   simulator runs as your user on that Mac. Launching apps that are already
   installed, opening links and copying files off a simulator work either way:
   WebDriverAgent, which reads and operates the simulator's screen, can launch any
@@ -1327,23 +1329,26 @@ AgentPier, or stop Appium's session.
 
 Agents and sessions may install apps (`device_install`) and copy files
 (`device_push`) onto a Mac's simulators by default. An app on a simulator is a plain
-macOS process of your user on that Mac, so you can turn this off **on that Mac**:
+macOS process of your user on that Mac, so each Mac's row under **Devices ›
+Computers** has a **Simulator apps** switch (German: **Simulator-Apps**) with that
+note. Turning it off or on tells the Mac at once, which keeps the setting in its own
+configuration; the switch is disabled while the Mac is offline. You can also set it
+on the Mac itself:
 
 ```sh
 agentpier-device-bridge ios apps off
+agentpier-device-bridge ios apps on
 ```
 
-`--no-simulator-apps` at pairing does the same up front, and `ios apps on` turns it
-on again. A pairing again with the same AgentPier keeps the setting. The running
-bridge follows it at once. While apps are allowed, the row says "Simulator apps
-allowed" with the note that an app on a simulator runs as your user on that Mac and
-the command that turns them off; while they are off, it says "Simulator apps are
-off" with the command that turns them on again. While they are off, installs and
-pushes answer `DEVICE_BRIDGE_SIMULATOR_APPS_OFF`. Launching apps that are already
-installed, opening links and copying files off a simulator work either way, since
-WebDriverAgent can launch any installed app anyway. (⌘K: "Simulator apps",
-"Simulator-Apps", also "Allow simulator apps" and "Block simulator apps", brings
-**Computers** into view.)
+`--no-simulator-apps` at pairing turns them off up front, and a pairing again with
+the same AgentPier keeps the setting. Whichever change came last, in AgentPier or on
+the Mac, wins, and the running bridge follows it at once. While apps are off,
+installs and pushes answer `DEVICE_BRIDGE_SIMULATOR_APPS_OFF`. Launching apps that
+are already installed, opening links and copying files off a simulator work either
+way, since WebDriverAgent can launch any installed app anyway. Each change made in
+AgentPier is recorded in the audit log ("simulator apps allowed" or "simulator apps
+turned off"). (⌘K: "Simulator apps", "Simulator-Apps", also "Allow simulator apps"
+and "Block simulator apps", brings the first Mac's switch into view.)
 
 ### Found and created simulators
 
@@ -1473,8 +1478,9 @@ leaves simulators running.
   (`~/Library/Logs/agentpier-device-bridge.log`) names the cause.
 - **`DEVICE_SIMULATOR_DRIVER_IN_USE`.** Your Appium or an Xcode UI test runs
   WebDriverAgent on that simulator. Stop it, or use another simulator.
-- **`DEVICE_BRIDGE_SIMULATOR_APPS_OFF`.** Simulator apps are turned off on that Mac.
-  Run `agentpier-device-bridge ios apps on` there.
+- **`DEVICE_BRIDGE_SIMULATOR_APPS_OFF`.** Simulator apps are turned off for that Mac.
+  Turn on its **Simulator apps** switch under **Devices › Computers**, or run
+  `agentpier-device-bridge ios apps on` there.
 - **`DEVICE_APP_WRONG_PLATFORM`.** The app was built for iPhones. Build it for the
   simulator (`xcodebuild -sdk iphonesimulator …`) and install that build.
 - **A Mac paired by its LAN address stays Offline.** Allow the bridge on the local
