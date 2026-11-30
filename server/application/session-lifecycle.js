@@ -12,6 +12,7 @@ import { cliDefinition, isCodingCli } from "../features/clis/catalog.js";
 import { addGrant } from "../features/nono/sandbox-grants.js";
 import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
 import { talkAgentIds } from "../features/session-talk/live-topics.js";
+import { createSshProjectBinding } from "../features/ssh/ssh-project-scope.js";
 import { refusal } from "../features/devices/device-registry.js";
 import {
   checkedDeviceAccess,
@@ -143,6 +144,14 @@ export function createSessionLifecycle(services) {
         : null;
     if (grantsAnything(deviceAccess) && (login || trusted.pipeline))
       throw refusal("DEVICE_SESSION_INELIGIBLE");
+    // Browsers a coding session may use (`{ browserIds }`); never a sign-in session or a
+    // pipeline step. Without the grants service (not wired yet) nothing is recorded.
+    const browserIds =
+      services.sessionBrowserGrants && body.browserAccess !== undefined
+        ? services.sessionBrowserGrants.validate(body.browserAccess).browserIds
+        : [];
+    if (browserIds.length && (login || trusted.pipeline))
+      throw refusal("BROWSER_SESSION_INELIGIBLE");
     if (body.nonoProfile !== undefined && typeof body.nonoProfile !== "string")
       throw problem(serverMessages.sessions.invalidSandboxProfile);
     if (body.nonoProfile && login)
@@ -170,6 +179,7 @@ export function createSessionLifecycle(services) {
           secretIds,
           agentIds,
           deviceAccess,
+          browserIds,
         });
       } finally {
         unreserve();
@@ -184,7 +194,7 @@ export function createSessionLifecycle(services) {
     login,
     trusted,
     { account, selection },
-    { sshIds, secretIds, agentIds, deviceAccess },
+    { sshIds, secretIds, agentIds, deviceAccess, browserIds },
   ) {
     const nativeModelId = nativeModelFor(body, account, { login });
     trusted.validateAccount?.(account);
@@ -192,6 +202,8 @@ export function createSessionLifecycle(services) {
       throw problem(serverMessages.sessions.agentAccessCodingOnly);
     if (grantsAnything(deviceAccess) && !isCodingCli(account.tool))
       throw refusal("DEVICE_SESSION_INELIGIBLE");
+    if (browserIds.length && !isCodingCli(account.tool))
+      throw refusal("BROWSER_SESSION_INELIGIBLE");
     const cwd = await directory(
       body.cwd || (login ? config.home : preferences.get().defaultCwd),
     );
@@ -367,6 +379,19 @@ export function createSessionLifecycle(services) {
       if (agentIds.length) services.sessionAgentGrants.set(session, agentIds);
       if (grantsAnything(deviceAccess))
         setSessionDeviceAccess(services, session, deviceAccess);
+      // The project the session started in decides which browsers it inherits: the
+      // binding the SSH tools made, else one of the launch folder; none when unavailable.
+      if (
+        services.sessionBrowserGrants &&
+        !login &&
+        !trusted.pipeline &&
+        isCodingCli(account.tool)
+      ) {
+        const projectBinding =
+          agentLaunch.sshTools?.project ??
+          (await createSshProjectBinding(cwd).catch(() => null));
+        services.sessionBrowserGrants.record(session, { browserIds, projectBinding });
+      }
       // The agent's files catch up with the assignments and any change during the launch.
       await services.sshAgents?.sync(session).catch(() => {});
       // A secret change while the launch ran reached no file yet; this catches it up.
@@ -376,6 +401,7 @@ export function createSessionLifecycle(services) {
       sshSessions?.discard(id);
       services.sessionAgentGrants?.discard(id);
       services.sessionDeviceGrants?.discard(id);
+      services.sessionBrowserGrants?.discard(id);
       services.sessionSecrets?.discard(id);
       await services.sshAgents?.discard(id).catch(() => {});
       if (session) {
