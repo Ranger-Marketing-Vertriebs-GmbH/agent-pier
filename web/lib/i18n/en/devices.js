@@ -413,6 +413,9 @@ export const devicesCopy = {
     DEVICE_APP_WRONG_PLATFORM:
       "This app was built for iPhones, not for the simulator. Build it for the iOS Simulator and install that build.",
     DEVICE_APP_NOT_INSTALLED: "This app is not installed on the device.",
+    DEVICE_CONTAINER_PATH_INVALID:
+      "That path does not lie inside the app's data container, passes a link or names no file there.",
+    DEVICE_FOLDER_TOO_MANY_FILES: "That folder has more files than one transfer takes.",
     DEVICE_KEY_NOT_SUPPORTED:
       "An iOS Simulator has no such key. It has home, power, enter, tab and delete; for back, swipe from the left edge.",
     DEVICE_COMPUTER_REQUIRED:

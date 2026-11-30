@@ -340,6 +340,8 @@ export class DeviceActions {
       actions: this,
       devices: this.devices,
       limits: this.limits,
+      // When this call ends at the latest (DEVICE_CALL_TIMEOUT), from its start.
+      deadlineMs: this.deadline(context.callTimeoutMs),
       protectedRoots: context.protectedRoots ? context.protectedRoots() : [this.dataDir],
       devicesFor: () => this.devicesFor(caller, scope),
       caller,

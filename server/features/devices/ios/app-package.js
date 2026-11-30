@@ -36,16 +36,36 @@ const appName = (name) =>
   name !== "..";
 
 // Writes the zip that `fill(zip)` adds entries to into `file`; resolves its size.
+// A fill that fails (a corrupt entry, a name yazl refuses) ends both streams at
+// once: yazl would wait for the entry that never ends, and its own error has to be
+// heard. The caller's staged folder is removed by its owner (DeviceActions#staged).
 async function written(file, fill) {
   const zip = new yazl.ZipFile();
   const output = fs.createWriteStream(file, { mode: 0o600 });
-  const closed = once(output, "close");
+  const closed = once(output, "close").catch(() => {});
+  let failure = null;
+  const fail = (error) => {
+    failure ??= error;
+    zip.outputStream.destroy();
+    output.destroy();
+  };
+  zip.on("error", fail);
+  output.on("error", fail);
+  zip.outputStream.on("error", fail);
   zip.outputStream.pipe(output);
   try {
     await fill(zip);
-  } finally {
-    zip.end();
-    await closed;
+  } catch (error) {
+    fail(error);
+  }
+  if (!failure) zip.end();
+  await closed;
+  if (failure) {
+    if (failure.code === "DEVICE_APP_INVALID") throw failure;
+    // The disk of AgentPier's data folder, not the app.
+    if (["ENOSPC", "EDQUOT"].includes(failure.code))
+      throw refusal("DEVICE_TRANSFER_UNAVAILABLE", 409, { detail: failure.code });
+    throw invalid();
   }
   return fs.statSync(file).size;
 }

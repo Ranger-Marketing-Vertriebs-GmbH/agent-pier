@@ -39,6 +39,44 @@ import { collect } from "./ios-stream.js";
  * While the Mac fetches WebDriverAgent the screen's actions (ui, tap, swipe, key,
  * type) answer DEVICE_SIMULATOR_DRIVER_NOT_READY; a screenshot is simctl's and works.
  */
+/**
+ * How text is typed on a simulator: in parts of `part` characters, each its own
+ * request; WebDriverAgent takes about `msPerCharacter`, and `reserveMs` of a call
+ * are kept for a boot or the runner's start.
+ */
+export const IOS_TYPING = Object.freeze({
+  part: 400,
+  msPerCharacter: 60,
+  reserveMs: 30000,
+});
+/** The longest text one call of `deadlineMs` types on a simulator. */
+export const iosTypingMax = (deadlineMs = 110000) =>
+  Math.max(
+    IOS_TYPING.part,
+    Math.floor((deadlineMs - IOS_TYPING.reserveMs) / IOS_TYPING.msPerCharacter),
+  );
+// Refusals of a part that sent nothing to the simulator: a driver that is not
+// ready or not ours, a simulator that does not run or is gone, a request refused.
+const NOTHING_SENT = new Set([
+  "DEVICE_SIMULATOR_DRIVER_NOT_READY",
+  "DEVICE_SIMULATOR_DRIVER_IN_USE",
+  "DEVICE_NOT_RUNNING",
+  "DEVICE_FORBIDDEN",
+  "DEVICE_NOT_FOUND",
+  "DEVICE_BRIDGE_VERB_REFUSED",
+  "DEVICE_INPUT_INVALID",
+]);
+const GONE_BEFORE = new Set([
+  "DEVICE_SIMULATOR_MISSING",
+  "DEVICE_SIMULATOR_RUNTIME_MISSING",
+  "DEVICE_BRIDGE_IOS_UNAVAILABLE",
+  "DEVICE_BRIDGE_UNPAIRED",
+  "DEVICE_BRIDGE_OUTDATED",
+]);
+const untyped = (error) =>
+  NOTHING_SENT.has(error?.code) ||
+  (error?.code === "DEVICE_UNAVAILABLE" && GONE_BEFORE.has(error.reason));
+
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 // WebDriverAgent's tree of a busy screen is a few hundred KB.
 const SOURCE_BYTES = 16 * 2 ** 20;
@@ -157,17 +195,33 @@ export const iosActions = Object.freeze({
   async type(input, call) {
     const { id } = call.device(input.device);
     // The text is checked before a stopped device is booted for it.
-    typingRoute(input.text);
+    try {
+      typingRoute(input.text);
+    } catch (error) {
+      if (error?.code === "DEVICE_TEXT_UNSUPPORTED") error.platform = "ios";
+      throw error;
+    }
     const text = typedText(input.text);
+    // WebDriverAgent types about 50 ms a character: a text that cannot be typed
+    // within the call is refused whole rather than cut off (and typed twice on a
+    // retry).
+    const max = iosTypingMax(call.deadlineMs);
+    if (text.length > max)
+      throw refusal("DEVICE_TEXT_TOO_LONG", 400, { platform: "ios", maxCharacters: max });
     let typed = 0;
-    for (const part of textParts(text)) {
+    const uncertain = () =>
+      refusal("DEVICE_TEXT_UNCERTAIN", 409, {
+        detail: `The first ${typed} of ${text.length} characters were typed for certain.`,
+      });
+    for (const part of textParts(text, IOS_TYPING.part)) {
+      if (call.signal?.aborted)
+        throw typed ? uncertain() : refusal("DEVICE_ADB_CANCELLED");
       try {
         await call.ios(id, "ui.type", { text: part });
       } catch (error) {
-        if (!typed) throw error;
-        throw refusal("DEVICE_TEXT_UNCERTAIN", 409, {
-          detail: `The first ${typed} of ${text.length} characters were typed.`,
-        });
+        // Refused before anything was sent: nothing was typed of this part.
+        if (!typed && untyped(error)) throw error;
+        throw uncertain();
       }
       typed += part.length;
     }

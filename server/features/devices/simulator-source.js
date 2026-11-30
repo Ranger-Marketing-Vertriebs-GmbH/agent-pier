@@ -263,6 +263,19 @@ export class SimulatorSource {
     }
   }
 
+  /**
+   * Whether the owner allowed on the Mac of `record` that apps and files are put
+   * onto its simulators (its `ios-simulator` capability's `apps`, which the bridge
+   * reports within a poll of a change): false when it says not, null when it is not
+   * known. The bridge refuses again by its own config whatever this says.
+   */
+  appsAllowed(record) {
+    const ios = this.hub?.connection(record?.bridge?.id)?.hello?.capabilities?.[
+      "ios-simulator"
+    ];
+    return typeof ios?.apps === "boolean" ? ios.apps : null;
+  }
+
   /** The name of the computer the simulator of `record` belongs to, or null. */
   placeName(record) {
     try {
