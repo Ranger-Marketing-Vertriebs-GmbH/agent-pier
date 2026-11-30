@@ -75,7 +75,8 @@ export class SessionBrowserGrants {
     this.#store(next);
     this.#announce();
   }
-  #live(id) {
+  /** What the own file of session `id` says of it now, or null once it is removed. */
+  session(id) {
     if (!sessionId.test(String(id))) return null;
     try {
       const stored = readJSON(path.join(this.sessions, `${id}.json`), null);
@@ -160,7 +161,7 @@ export class SessionBrowserGrants {
   /** Explicit browsers plus inherited ones, the latter only while the folder still is the project. */
   async effective(session) {
     const entry = this.#entry(session);
-    if (!entry || !this.#live(session.id)) return [];
+    if (!entry || !this.session(session.id)) return [];
     const { browserIds, inherited } = this.get(session);
     const ids = new Set(browserIds);
     if (inherited.length) {
@@ -175,7 +176,7 @@ export class SessionBrowserGrants {
   }
   /** `effective` of the session with id `id`, as its own file has it; none without one. */
   async effectiveFor(id) {
-    const session = this.#live(id);
+    const session = this.session(id);
     return session ? this.effective(session) : [];
   }
   /** Session `id` was removed or its launch failed. Never throws. */

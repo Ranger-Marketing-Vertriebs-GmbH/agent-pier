@@ -91,6 +91,7 @@ import { OwnerInbox } from "../features/inbox/owner-inbox.js";
 import { createCraftRebuilds } from "./craft-rebuilds-wiring.js";
 import { createAssistantFeature } from "./assistants.js";
 import { createBrowserHost, managedBrowserInUse } from "./browser-host.js";
+import { connectBrowsers } from "./browser-wiring.js";
 import { SessionAgentGrants } from "../features/session-talk/session-agent-grants.js";
 
 export async function createServices(config) {
@@ -174,6 +175,8 @@ export async function createServices(config) {
     dataDir: config.dataDir,
     onStopped: async (session) => {
       revokeSessionMcp(config.dataDir, session.id);
+      // Another session may drive its browsers at once.
+      services.browserLease?.releaseSession(session.id);
       await previews?.closeSession(session.id, "session");
       await agentbus?.revoke(session.id);
       sshSessions.discard(session.id);
@@ -573,7 +576,9 @@ export async function createServices(config) {
   // socket, change every session's host list.
   watchSshCatalog(sshManagement.catalog, () => services.live);
   sshAgentRegistry.listen("session", (id) => sshToolsChanged(services.live, id));
-  // The managed browser stays while agents use it (browser-host.js).
+  // Browsers for coding sessions (browser-wiring.js), with or without agents; the
+  // managed browser stays while agents or session browsers use it (browser-host.js).
+  connectBrowsers(services);
   installer.chromiumInUse = () => managedBrowserInUse(services);
   services.previews = previews = createPreviewService(services);
   Object.assign(services, createTicketServices(services));
