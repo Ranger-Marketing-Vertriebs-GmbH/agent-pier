@@ -206,6 +206,8 @@ export function usbmux({
       const server = net.createServer((client) => {
         sockets.add(client);
         client.on("error", () => {});
+        // One that ends before its usbmux connect is not kept.
+        client.once("close", () => sockets.delete(client));
         client.pause();
         connect(udid, devicePort, { network }).then(
           (remote) => {
@@ -235,6 +237,8 @@ export function usbmux({
       const port = await listenInRange(server, ports);
       return {
         port,
+        /** The open connections, either side counted (for tests). */
+        connections: () => sockets.size,
         close() {
           server.close();
           for (const socket of sockets) socket.destroy();

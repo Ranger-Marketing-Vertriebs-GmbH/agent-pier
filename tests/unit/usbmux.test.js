@@ -160,3 +160,22 @@ test(
     await assert.rejects(client.listDevices(), { code: "DEVICE_IPHONE_FAILED" });
   },
 );
+
+test(
+  "a connection that ends before its usbmux connect is not kept",
+  { timeout },
+  async (t) => {
+    const { muxd, client } = await setup(t);
+    muxd.route(IPHONE_UDID, 47701, await echo(t));
+    const forward = await client.forward(IPHONE_UDID, 47701, { ports: [47000, 47999] });
+    t.after(() => forward.close());
+    for (let i = 0; i < 5; i++) {
+      const socket = net.connect(forward.port, "127.0.0.1");
+      socket.on("error", () => {});
+      socket.once("connect", () => socket.destroy());
+    }
+    await until(() => forward.connections() === 0, 2000);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(forward.connections(), 0);
+  },
+);
