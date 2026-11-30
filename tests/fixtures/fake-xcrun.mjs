@@ -18,7 +18,8 @@
 //   logs-<udid>.txt what `log show` prints
 //   xcode-defaults.json  Xcode's defaults, `{ <key>: value }` (`defaults read`
 //                   prints a key's value as JSON, which the fake plutil passes)
-//   behaviour.json  { fail: { <subcommand>: { code, stderr } }, delayMs: { <subcommand>: ms } }
+//   behaviour.json  { fail: { <subcommand>: { code, stderr } }, delayMs: { <subcommand>: ms },
+//                   defaults: { fail: true } (a `defaults read` that fails) }
 //   calls.jsonl     every call: { tool, argv, developerDir, childEnv } (`childEnv`:
 //                   the names of DEVICECTL_CHILD_* variables it got)
 //
@@ -424,6 +425,8 @@ async function main() {
   if (tool === "defaults") {
     if (argv[0] !== "read" || argv[1] !== "com.apple.dt.Xcode" || !argv[2])
       return fail(64, "fake defaults: read com.apple.dt.Xcode <key> only");
+    if (behaviour.defaults?.fail)
+      return fail(1, "Could not read the defaults (cfprefsd did not answer)");
     const value = read("xcode-defaults.json", {})[argv[2]];
     if (value === undefined)
       return fail(

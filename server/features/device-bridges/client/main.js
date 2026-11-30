@@ -478,6 +478,10 @@ async function iosTeam(c, positionals) {
     return EXIT.ok;
   }
   const teams = await (c.xcodeTeams ?? xcodeTeams)({ env: c.env });
+  if (!teams) {
+    c.err("Could not read the teams of Xcode's accounts on this Mac. Try again.\n");
+    return EXIT.failed;
+  }
   const found = teams.find((team) => team.id === wanted);
   const paid = teams.filter((team) => !team.free);
   if (!found || found.free) {

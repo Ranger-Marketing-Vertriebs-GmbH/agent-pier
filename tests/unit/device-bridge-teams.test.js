@@ -45,18 +45,23 @@ test("a team problem names what the owner has to do", () => {
   assert.equal(teamProblem([], null), "XCODE_NO_ACCOUNT");
 });
 
-test("no account, an unreadable key or a failing plutil is no team, never a throw", async (t) => {
+test("no account is no team; a read that fails is null (unknown), never a throw", async (t) => {
   const fake = fakeXcode(t);
+  // The key does not exist: Xcode has no account.
   assert.deepEqual(await xcodeTeams({ env: fake.env }), []);
   const garbage = async (file) =>
     file.endsWith("defaults")
       ? { code: 0, stdout: "{ broken", stderr: "" }
       : { code: 1, stdout: "", stderr: "Property List error" };
-  assert.deepEqual(await xcodeTeams({ run: garbage, env: {} }), []);
+  assert.equal(await xcodeTeams({ run: garbage, env: {} }), null);
+  const timedOut = async () => ({ code: -1, stdout: "", stderr: "" });
+  assert.equal(await xcodeTeams({ run: timedOut, env: {} }), null);
+  const otherError = async () => ({ code: 1, stdout: "", stderr: "cfprefsd went away" });
+  assert.equal(await xcodeTeams({ run: otherError, env: {} }), null);
   const throwing = async () => {
     throw new Error("spawn failed");
   };
-  assert.deepEqual(await xcodeTeams({ run: throwing, env: {} }), []);
+  assert.equal(await xcodeTeams({ run: throwing, env: {} }), null);
 });
 
 test("teams are read from the old plist text `defaults read` prints, deduplicated and bounded", () => {

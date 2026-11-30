@@ -167,6 +167,33 @@ test(
 );
 
 test(
+  "a failed read of the teams or one failed devicectl call keeps the capability as it was",
+  { timeout },
+  async (t) => {
+    const mac = await bridgeMac(t, { iphones: [{ udid: IPHONE_UDID }] });
+    await until(() => mac.lists.length > 0, 5000);
+    const problem = () => mac.phones.capabilities()["ios-device"].problem;
+    assert.equal(problem(), null);
+    // Xcode's defaults cannot be read for a moment: the teams Xcode listed stay.
+    mac.fake.behave({ defaults: { fail: true } });
+    await mac.ask("ios.settings", { team: null }).catch(() => {});
+    await mac.ask("ios.settings", { team: TEAM.id }).catch(() => {});
+    assert.deepEqual(mac.phones.capabilities()["ios-device"].teams, [TEAM]);
+    mac.fake.behave({});
+    assert.deepEqual(await mac.ask("ios.settings", { team: TEAM.id }), { team: TEAM });
+    // One failed list: still fine. Failing on: DEVICECTL_FAILED.
+    const calls = () => mac.fake.devicectlCalls().length;
+    mac.fake.behave({
+      devicectl: { fail: { "list devices": { code: 2, description: "broken" } } },
+    });
+    const before = calls();
+    await until(() => calls() === before + 1, 5000);
+    assert.equal(problem(), null);
+    await until(() => mac.told.at(-1)?.problem === "DEVICECTL_FAILED", 5000);
+  },
+);
+
+test(
   "ios.settings team with an id Xcode does not list answers DEVICE_BRIDGE_TEAM_UNKNOWN and keeps the config",
   { timeout },
   async (t) => {
