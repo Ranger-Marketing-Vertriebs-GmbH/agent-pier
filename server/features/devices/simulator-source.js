@@ -1,4 +1,8 @@
 import { PassThrough } from "node:stream";
+import {
+  IOS_ANSWER_MARGIN_MS,
+  IOS_REQUEST_BUDGET_MS,
+} from "../device-bridges/protocol/ios-budgets.js";
 import { BridgeAdb } from "./bridge-adb.js";
 import { deviceError } from "./device-source.js";
 import { SimulatorDrafts, macName } from "./simulator-drafts.js";
@@ -72,29 +76,18 @@ export { macName };
 // at once (constants in stage 2; the bridge keeps the same limits itself).
 export const SIMULATOR_LIMITS = Object.freeze({ created: 5, running: 3 });
 
-// How long AgentPier waits for each request: the bridge's own time limit for it
-// (client/ios/simulator-ops.js) and a margin; the screen's requests may start the
-// simulator's WebDriverAgent runner first, which takes seconds.
+// How long AgentPier waits for each request: the bridge answers within its budget
+// (protocol/ios-budgets.js, which covers the simctl calls a request is made of),
+// and a margin for the link.
 const RUNNER_MS = 90_000;
-export const IOS_REQUEST_MS = Object.freeze({
-  create: 75_000,
-  boot: 150_000,
-  shutdown: 75_000,
-  erase: 150_000,
-  delete: 75_000,
-  launch: 75_000,
-  terminate: 45_000,
-  openurl: 45_000,
-  apps: 45_000,
-  install: 330_000,
-  push: 90_000,
-  prepare: 15_000,
-  "ui.screen": RUNNER_MS,
-  "ui.tap": RUNNER_MS,
-  "ui.swipe": RUNNER_MS,
-  "ui.type": RUNNER_MS,
-  "ui.key": RUNNER_MS,
-});
+export const IOS_REQUEST_MS = Object.freeze(
+  Object.fromEntries(
+    Object.entries(IOS_REQUEST_BUDGET_MS).map(([op, ms]) => [
+      op,
+      ms + IOS_ANSWER_MARGIN_MS,
+    ]),
+  ),
+);
 // How long the bridge may take to accept an `ios` channel (`source` and `video`
 // may start the runner first).
 export const IOS_CHANNEL_MS = Object.freeze({
