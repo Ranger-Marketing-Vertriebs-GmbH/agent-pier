@@ -30,7 +30,9 @@ export { BROWSER_ACTIONS };
  * (BROWSER_BUSY, BROWSER_HELD); the browser is started when it is not running
  * (BROWSER_NO_APP, BROWSER_START_FAILED) and its idle stop starts over. A call ends
  * after `callTimeoutMs` with BROWSER_CALL_TIMEOUT. `list` and `request_takeover`
- * neither take the lease nor start the browser.
+ * neither take the lease nor start the browser; a start that fails frees a lease the
+ * call took. Once a call ended (its deadline, its caller gone), it sends nothing more
+ * to the browser. While the owner holds a browser, `list` names no tab of it.
  *
  * The element numbers of a session's last snapshot of a browser are remembered (at
  * most `limits.snapshots` sessions and browsers, the oldest forgotten first) with
@@ -55,6 +57,21 @@ const takeoverLink = (id) => ({
 });
 
 // The refusal `error` stands for, built anew: only its code and AgentPier's extras.
+// `target` whose every method first checks that the call still runs: once its deadline
+// passed or its caller is gone, nothing more reaches the browser.
+function guarded(target, signal) {
+  return new Proxy(target, {
+    get(object, name) {
+      const value = Reflect.get(object, name);
+      if (typeof value !== "function") return value;
+      return (...args) => {
+        if (signal.aborted) throw signal.reason ?? refusal("BROWSER_CALL_CANCELLED");
+        return value.apply(object, args);
+      };
+    },
+  });
+}
+
 function normalized(error) {
   const code = error?.code;
   if (!known.has(code)) return refusal("BROWSER_CDP_FAILED");
@@ -167,7 +184,7 @@ export class BrowserActions {
     for (const browser of await this.browsersFor(caller)) {
       const pipe = this.processes(browser.id)?.pipe?.() ?? null;
       const entry = { id: browser.id, name: browser.name, running: !!pipe };
-      if (pipe) {
+      if (pipe && !this.lease.held(browser.id)) {
         const tab = await pagesOf(pipe)
           .currentTab({ create: false })
           .catch(() => null);
@@ -189,17 +206,24 @@ export class BrowserActions {
       this.lease.request(browser.id, caller.id, input.reason ?? "");
       return takeoverLink(browser.id);
     }
+    const held = this.lease.holder(browser.id) === caller.id;
     this.lease.acquire(browser.id, caller.id);
     const process = this.processes(browser.id);
     this.#watch(process, browser.id);
-    const pipe = await process.start();
+    let pipe;
+    try {
+      pipe = await process.start();
+    } catch (error) {
+      if (!held) this.lease.release(browser.id, caller.id);
+      throw error;
+    }
     process.touch();
     this.store.touch(browser.id);
     if (signal.aborted) throw refusal("BROWSER_CALL_CANCELLED");
-    const tabs = pagesOf(pipe);
+    const tabs = guarded(pagesOf(pipe), signal);
     const call = {
       browser,
-      pipe,
+      pipe: guarded(pipe, signal),
       signal,
       limits: this.limits,
       lookup: this.lookup,
@@ -207,8 +231,11 @@ export class BrowserActions {
       area: async () => (await context.area?.()) || null,
       tabs: () => tabs,
       tab: () => tabs.currentTab(),
-      page: (tab) => tabs.page(tab.targetId),
-      element: (n) => this.#element(caller, browser.id, pipe, n),
+      page: async (tab) => guarded(await tabs.page(tab.targetId), signal),
+      element: async (n) => {
+        const found = await this.#element(caller, browser.id, pipe, n);
+        return { ...found, page: guarded(found.page, signal) };
+      },
       remember: (targetId, targets) =>
         this.#remember(caller, browser.id, pipe, targetId, targets),
     };
@@ -233,13 +260,13 @@ export class BrowserActions {
     if (!parsed?.success) throw refusal("BROWSER_INPUT_INVALID");
     if (context.signal?.aborted) throw refusal("BROWSER_CALL_CANCELLED");
     const controller = new AbortController();
-    const abort = () => controller.abort();
+    const abort = () => controller.abort(refusal("BROWSER_CALL_CANCELLED"));
     context.signal?.addEventListener("abort", abort, { once: true });
     let timer;
     const late = new Promise((_, reject) => {
       timer = setTimeout(() => {
         reject(refusal("BROWSER_CALL_TIMEOUT"));
-        abort();
+        controller.abort(refusal("BROWSER_CALL_TIMEOUT"));
       }, this.callTimeoutMs);
     });
     const cancelled = new Promise((_, reject) =>
