@@ -1,0 +1,33 @@
+{
+  "error": {
+    "code": 1000,
+    "domain": "com.apple.dt.CoreDeviceError",
+    "userInfo": {
+      "DeviceName": {
+        "string": "00000000-0000-0000-0000-000000000000"
+      },
+      "NSLocalizedDescription": {
+        "string": "The specified device was not found. (Name: 00000000-0000-0000-0000-000000000000)"
+      }
+    }
+  },
+  "info": {
+    "arguments": [
+      "devicectl",
+      "device",
+      "info",
+      "lockState",
+      "-d",
+      "00000000-0000-0000-0000-000000000000",
+      "--quiet",
+      "--timeout",
+      "20",
+      "--json-output",
+      "err-unknown-device.json"
+    ],
+    "commandType": "devicectl.device.info.lockState",
+    "jsonVersion": 3,
+    "outcome": "failed",
+    "version": "518.33"
+  }
+}

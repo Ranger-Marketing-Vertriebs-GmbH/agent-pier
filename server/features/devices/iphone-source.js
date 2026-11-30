@@ -93,7 +93,7 @@ const STATE_REASONS = Object.freeze({
   preparing: "DEVICE_IPHONE_PREPARING",
   "os-too-old": "DEVICE_IPHONE_OS_TOO_OLD",
 });
-// The Mac's problems that are about signing (bridge-hello.js IPHONE_PROBLEMS).
+// The Mac's problems that are about signing (bridge-hello.js IOS_DEVICE_PROBLEMS).
 const SIGNING = new Set([
   "XCODE_NO_ACCOUNT",
   "TEAM_NOT_SET",

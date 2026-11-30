@@ -174,85 +174,121 @@ test("an ios-simulator capability is kept only from a Mac", () => {
   );
 });
 
-// The iPhone side of a Mac (stage 3): Xcode, devicectl, the paid teams Xcode lists
-// and the one chosen, and the UI driver built for that team.
-const device = {
+// The iPhones' side of a Mac (client/ios/iphones.js).
+const iosDevice = {
   xcode: { version: "26.6", build: "17F113" },
   devicectl: "518.33",
-  teams: [{ id: "ABCDE12345", name: "Test Developer" }],
-  team: { id: "ABCDE12345", name: "Test Developer" },
-  wda: { version: "16.15.3", state: "ready", problem: null },
+  teams: [{ id: "ABCDE12345", name: "Test Person" }],
+  team: { id: "ABCDE12345", name: "Test Person" },
+  wda: { version: "16.15.3", state: "absent", problem: null },
   problem: null,
 };
 
-test("helloSummary keeps a valid ios-device capability from a Mac only", () => {
+test("helloSummary keeps a valid ios-device capability, from a Mac only", () => {
   assert.deepEqual(
-    helloSummary(hello({ "ios-device": device })).capabilities["ios-device"],
-    device,
+    helloSummary(hello({ "ios-device": iosDevice })).capabilities["ios-device"],
+    iosDevice,
   );
   assert.equal(
-    helloSummary(hello({ "ios-device": device }, "linux")).capabilities["ios-device"],
+    helloSummary(hello({ "ios-device": iosDevice }, "linux")).capabilities["ios-device"],
     null,
   );
-  // A capabilities message names only its own side.
-  const before = helloSummary(hello({ "ios-simulator": ios })).capabilities;
-  const after = capabilitiesUpdate(before, { "ios-device": device }, { os: "darwin" });
-  assert.deepEqual(after["ios-simulator"], ios);
-  assert.deepEqual(after["ios-device"], device);
+  // A team Xcode does not list has no name.
+  assert.deepEqual(
+    helloSummary(
+      hello({
+        "ios-device": {
+          ...iosDevice,
+          team: { id: "ZZZZZ99999" },
+          problem: "TEAM_UNKNOWN",
+        },
+      }),
+    ).capabilities["ios-device"].team,
+    { id: "ZZZZZ99999", name: null },
+  );
 });
 
-test("helloSummary bounds the team list and drops malformed teams, states and problems", () => {
-  const team = (n) => ({ id: `TEAM${String(n).padStart(6, "0")}`, name: `Team ${n}` });
+test("helloSummary bounds an oversized team list and drops malformed ios-device values", () => {
+  const teams = Array.from({ length: 30 }, (_, index) => ({
+    id: `TEAM${String(index).padStart(6, "0")}`,
+    name: "n".repeat(500),
+  }));
   const summary = helloSummary(
     hello({
       "ios-device": {
-        xcode: { version: "26.6", build: "17F113; rm" },
-        devicectl: "518.33 --evil",
-        teams: [
-          { id: "lowercase1", name: "x" },
-          { id: "ABCDE12345", name: "n".repeat(500) },
-          ...Array.from({ length: 30 }, (_, n) => team(n)),
-        ],
-        team: { id: "../etc", name: "x" },
-        wda: { version: "16.15.3", state: "exploded", problem: "WDA_EVIL" },
-        problem: "TEAM_EVIL",
+        xcode: { version: "x", build: "17F113" },
+        devicectl: "518.33; rm -rf /",
+        teams: [{ id: "lowercase1", name: "x" }, "nonsense", ...teams],
+        team: { id: "not a team" },
+        wda: { version: 7, state: "melting", problem: "WDA_FAILED" },
+        problem: "SOMETHING_NEW",
       },
     }),
   ).capabilities["ios-device"];
+  assert.equal(summary.teams.length, 10);
+  assert.ok(summary.teams.every((entry) => /^TEAM\d{6}$/.test(entry.id)));
+  assert.ok(summary.teams.every((entry) => entry.name.length === 60));
   assert.equal(summary.xcode, null);
   assert.equal(summary.devicectl, null);
-  assert.equal(summary.teams.length, 10);
-  assert.deepEqual(summary.teams[0], { id: "ABCDE12345", name: "n".repeat(60) });
   assert.equal(summary.team, null);
-  // A chosen team Xcode does not list (yet) has no name: null, never "".
-  assert.deepEqual(
-    helloSummary(
-      hello({ "ios-device": { ...device, team: { id: "ABCDE12345", name: null } } }),
-    ).capabilities["ios-device"].team,
-    { id: "ABCDE12345", name: null },
-  );
-  assert.deepEqual(summary.wda, { version: "16.15.3", state: "absent", problem: null });
+  // The simulators' WDA problem is not one of the iPhones' driver.
+  assert.deepEqual(summary.wda, { version: null, state: "absent", problem: null });
   assert.equal(summary.problem, null);
   for (const problem of ["TEAM_FREE", "XCODE_NO_ACCOUNT", "DEVICECTL_FAILED"])
     assert.equal(
-      helloSummary(hello({ "ios-device": { ...device, problem } })).capabilities[
-        "ios-device"
-      ].problem,
+      helloSummary(hello({ "ios-device": { problem } })).capabilities["ios-device"]
+        .problem,
       problem,
     );
+  assert.equal(
+    helloSummary(
+      hello({
+        "ios-device": {
+          wda: { version: "16.15.3", state: "building", problem: "WDA_KEYCHAIN_LOCKED" },
+        },
+      }),
+    ).capabilities["ios-device"].wda.problem,
+    "WDA_KEYCHAIN_LOCKED",
+  );
+});
+
+test("a capabilities message with ios-device leaves ios-simulator as it was", () => {
+  const before = helloSummary(hello({ "ios-simulator": ios })).capabilities;
+  const after = capabilitiesUpdate(
+    before,
+    { "ios-device": { ...iosDevice, problem: "TEAM_NOT_SET", team: null } },
+    { os: "darwin" },
+  );
+  assert.deepEqual(after["ios-simulator"], ios);
+  assert.equal(after["ios-device"].problem, "TEAM_NOT_SET");
+});
+
+test("helloSummary keeps the iPhones' UI driver states and problems", () => {
   for (const problem of ["WDA_SIGNING_FAILED", "WDA_KEYCHAIN_LOCKED", "WDA_BUILD_FAILED"])
     assert.equal(
       helloSummary(
         hello({
-          "ios-device": { ...device, wda: { ...device.wda, state: "failed", problem } },
+          "ios-device": {
+            ...iosDevice,
+            wda: { ...iosDevice.wda, state: "failed", problem },
+          },
         }),
       ).capabilities["ios-device"].wda.problem,
       problem,
     );
   assert.equal(
     helloSummary(
-      hello({ "ios-device": { ...device, wda: { ...device.wda, state: "building" } } }),
+      hello({
+        "ios-device": { ...iosDevice, wda: { ...iosDevice.wda, state: "building" } },
+      }),
     ).capabilities["ios-device"].wda.state,
     "building",
+  );
+  // A chosen team Xcode does not list (yet) has no name: null, never "".
+  assert.deepEqual(
+    helloSummary(
+      hello({ "ios-device": { ...iosDevice, team: { id: "ABCDE12345", name: null } } }),
+    ).capabilities["ios-device"].team,
+    { id: "ABCDE12345", name: null },
   );
 });
