@@ -38,7 +38,8 @@ import { until } from "./live-hub-subscriber.js";
  *   (AGENTPIER_DEVICE_BRIDGE_IOS=off), so it never reaches this Mac's own. `ios`
  *   adds options of startIos (client/ios/ios.js): `pollMs`, `manifest`, `fetch`,
  *   `arch`, `wdaPorts`. The Mac serves the fake's iPhones too (client/ios/iphones.js,
- *   fake-devicectl.mjs), on any system.
+ *   fake-devicectl.mjs), on any system, polled fast only when the fake has iPhones
+ *   at the start.
  */
 const freePort = () =>
   new Promise((resolve) => {
@@ -108,8 +109,14 @@ export async function fakeBridge(
     ...(xcode && {
       hostOs: "darwin",
       startIos: (options) => startIos({ ...options, platform: "darwin", ...ios }),
+      // Fast polls only for a test that plugs iPhones in; otherwise the bridge's own
+      // 10 s, so other tests do not spend their time on devicectl.
       startIphones: (options) =>
-        startIphones({ ...options, platform: "darwin", pollMs: ios.pollMs ?? 500 }),
+        startIphones({
+          ...options,
+          platform: "darwin",
+          pollMs: xcode.iphones().length ? (ios.pollMs ?? 500) : 10_000,
+        }),
     }),
   });
   const phone = (serial, fields) =>

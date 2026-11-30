@@ -106,8 +106,15 @@ if (values.xcode) {
         arch: "arm64",
         wdaPorts: ports,
       }),
+    // Fast polls only when the caller plugged iPhones in (fake-devicectl.mjs).
     startIphones: (options) =>
-      startIphones({ ...options, platform: "darwin", pollMs: 250 }),
+      startIphones({
+        ...options,
+        platform: "darwin",
+        pollMs: fs.existsSync(path.join(values.xcode, "state", "iphones.json"))
+          ? 250
+          : 10_000,
+      }),
   };
 }
 const plain = new URL(values.url).protocol === "http:";
