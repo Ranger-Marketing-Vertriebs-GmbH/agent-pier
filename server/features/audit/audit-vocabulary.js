@@ -119,4 +119,7 @@ export const verbs = new Set([
   // The owner turned simulator apps on or off on a Mac from AgentPier.
   "simulator-apps-allowed",
   "simulator-apps-blocked",
+  // The owner chose or cleared the Apple team that signs for a Mac's iPhones.
+  "ios-team-set",
+  "ios-team-cleared",
 ]);

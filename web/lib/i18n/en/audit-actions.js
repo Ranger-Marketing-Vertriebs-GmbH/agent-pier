@@ -93,5 +93,7 @@ export const auditActionCopy = {
     "update-requested": "asked to update",
     "simulator-apps-allowed": "simulator apps allowed",
     "simulator-apps-blocked": "simulator apps turned off",
+    "ios-team-set": "Apple team chosen",
+    "ios-team-cleared": "Apple team cleared",
   },
 };
