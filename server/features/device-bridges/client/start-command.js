@@ -133,6 +133,7 @@ export async function start(c) {
     home: c.home,
     env: c.env,
     platform: c.platform,
+    fetch: c.fetch,
     log,
     ...(blobs && { cache: blobs.cache }),
   });

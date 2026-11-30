@@ -4517,6 +4517,8 @@
   "devices:devicesCopy.codes.DEVICE_RUN_FORBIDDEN": "de:3585ff74cdd9 en:821fa06284a9",
   "devices:devicesCopy.codes.DEVICE_SCREEN_UNAVAILABLE": "de:4f777a8dd9d4 en:44e05226ac76",
   "devices:devicesCopy.codes.DEVICE_SESSION_INELIGIBLE": "de:9e4ef3e364d8 en:189369969aff",
+  "devices:devicesCopy.codes.DEVICE_SIMULATOR_DRIVER_FAILED": "de:2165fa7aacb4 en:a2f75b3f22e1",
+  "devices:devicesCopy.codes.DEVICE_SIMULATOR_DRIVER_NOT_READY": "de:096b393425ef en:33ab00aa26ea",
   "devices:devicesCopy.codes.DEVICE_SIMULATOR_FAILED": "de:e7ab98a05eb5 en:2f1874c154fa",
   "devices:devicesCopy.codes.DEVICE_SIMULATOR_MISSING": "de:b9f9f55f8dda en:cf164b6ce67d",
   "devices:devicesCopy.codes.DEVICE_SIMULATOR_NOT_OWNED": "de:c52b84faff8e en:bcd4b2fb5ab7",

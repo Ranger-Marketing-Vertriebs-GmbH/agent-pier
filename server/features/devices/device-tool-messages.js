@@ -81,6 +81,10 @@ const sentences = (w) => ({
     "That app was built for iPhones, not for the simulator. Build it with -sdk iphonesimulator (or -destination 'generic/platform=iOS Simulator') and install that build.",
   DEVICE_APP_NOT_INSTALLED:
     "That app is not installed on this device. Check the bundle id, or install the app first.",
+  DEVICE_SIMULATOR_DRIVER_NOT_READY:
+    "The Mac is still setting up WebDriverAgent, which reads and operates this simulator's screen. Screenshots, apps, files and logs work already; try the screen again in a minute, and tell the owner if it keeps failing.",
+  DEVICE_SIMULATOR_DRIVER_FAILED:
+    "WebDriverAgent could not do this on the simulator's screen (its reason is in the detail). Look at the screen again, then try once more.",
   DEVICE_BRIDGE_IOS_UNAVAILABLE:
     "The Mac this simulator belongs to cannot run simulators right now (its Xcode needs the owner). Tell the owner.",
   DEVICE_BRIDGE_PHONE_ADDED: `This phone is already a device. Call ${w.list} for the devices you may use.`,

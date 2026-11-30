@@ -65,6 +65,25 @@ export const MESSAGES = Object.freeze({
     path: "string",
     blob: "sha256",
   },
+  // WebDriverAgent on the bridge (client/ios/wda-ops.js); pixels, checked again there.
+  "ios.prepare": { id: "id", "retry?": "boolean" },
+  "ios.ui.screen": { id: "id", udid: "string" },
+  "ios.ui.tap": {
+    id: "id",
+    udid: "string",
+    x: "number",
+    y: "number",
+    "long?": "boolean",
+  },
+  "ios.ui.swipe": {
+    id: "id",
+    udid: "string",
+    from: "object",
+    to: "object",
+    ms: "integer",
+  },
+  "ios.ui.type": { id: "id", udid: "string", text: "string" },
+  "ios.ui.key": { id: "id", udid: "string", key: "string" },
 });
 
 const integer = (value, min, max) =>
@@ -83,6 +102,8 @@ const CHECKS = {
   sha256: (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value),
   string: (value) => typeof value === "string",
   boolean: (value) => typeof value === "boolean",
+  number: Number.isFinite,
+  integer: Number.isInteger,
   object,
   array: Array.isArray,
   "integer|null": (value) => value === null || Number.isInteger(value),

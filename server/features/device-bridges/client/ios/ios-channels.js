@@ -7,7 +7,9 @@ import {
   checkMaxBytes,
   checkPredicate,
   checkUdid,
+  checkUi,
   checkUrl,
+  WDA_BUNDLE,
 } from "./ios-guards.js";
 
 /*
@@ -27,6 +29,8 @@ import {
  *   ios.apps { udid, all? }                   -> { apps: [{ bundleId, name, type }] }
  *   ios.install { udid, blob }                -> { bundleId }
  *   ios.push { udid, bundleId, path, blob }   -> { bytes }
+ *   ios.prepare, ios.ui.screen, ios.ui.tap, ios.ui.swipe, ios.ui.type, ios.ui.key
+ *                                             WebDriverAgent (wda-ops.js)
  *
  * Channel `ios { op, udid, ... }` (stream 0 from the bridge, then `exit { code: 0 }`;
  * a failure refuses the open or closes the channel with its code):
@@ -35,13 +39,15 @@ import {
  *   pull { bundleId, path, maxBytes }         the file (DEVICE_FILE_TOO_LARGE)
  *   logs { predicate?, last?, maxBytes }      `log show --style compact` output
  *   crashes { bundleId?, count?, maxBytes }   one JSON line per report, newest first
+ *   source { maxBytes? }, video               WebDriverAgent (wda-ops.js)
  *
  * Guards: the udid must be one the tracker lists (DEVICE_SIMULATOR_MISSING, after
  * one fresh read); app, file and screen operations need it booted
  * (DEVICE_NOT_RUNNING); erase and delete need the bridge's own word that it created
  * it (DEVICE_SIMULATOR_NOT_OWNED), whatever the server asked. At most
  * MAX_IOS_CHANNELS (4) `ios` channels are open at once (DEVICE_BRIDGE_BUSY); the
- * limits on creating, booting and installing are simulator-ops.js's.
+ * limits on creating, booting and installing are simulator-ops.js's. Shutdown,
+ * erase and delete end the simulator's WebDriverAgent runner first.
  *
  * Apps: a simulator app is a plain process of the owner's user on this Mac, so
  * installing one and launching one that is not a system app needs the owner's
@@ -59,11 +65,21 @@ const BOOTED = new Set([
   "screenshot",
   "pull",
   "logs",
+  "ios.ui.screen",
+  "ios.ui.tap",
+  "ios.ui.swipe",
+  "ios.ui.type",
+  "ios.ui.key",
+  "source",
+  "video",
 ]);
 const OWNED = new Set(["ios.erase", "ios.delete"]);
 const MAX_LOG_BYTES = 16 << 20;
 const MAX_CRASH_BYTES = 16 << 20;
 const MAX_CRASHES = 5;
+const MAX_SOURCE_BYTES = 16 << 20;
+// What ends a simulator's WebDriverAgent runner first.
+const ENDS_RUNNER = new Set(["ios.shutdown", "ios.erase", "ios.delete"]);
 // `ios` channels open at once per bridge (DEVICE_BRIDGE_BUSY beyond).
 export const MAX_IOS_CHANNELS = 4;
 export const REQUESTS = Object.freeze([
@@ -78,8 +94,21 @@ export const REQUESTS = Object.freeze([
   "ios.apps",
   "ios.install",
   "ios.push",
+  "ios.prepare",
+  "ios.ui.screen",
+  "ios.ui.tap",
+  "ios.ui.swipe",
+  "ios.ui.type",
+  "ios.ui.key",
 ]);
-export const CHANNEL_OPS = Object.freeze(["screenshot", "pull", "logs", "crashes"]);
+export const CHANNEL_OPS = Object.freeze([
+  "screenshot",
+  "pull",
+  "logs",
+  "crashes",
+  "source",
+  "video",
+]);
 
 /**
  * The checked arguments of request or channel operation `op`: throws a refusal
@@ -89,6 +118,7 @@ export const CHANNEL_OPS = Object.freeze(["screenshot", "pull", "logs", "crashes
  */
 export async function checkIos(op, message, { simulator, owned, appsAllowed, appType }) {
   if (op === "ios.create") return checkCreate(message);
+  if (op === "ios.prepare") return { retry: message.retry === true };
   const udid = checkUdid(message.udid);
   let found = await simulator(udid);
   if (!found) throw bridgeError("DEVICE_SIMULATOR_MISSING");
@@ -146,6 +176,20 @@ export async function checkIos(op, message, { simulator, owned, appsAllowed, app
         last: checkLast(message.last),
         maxBytes: checkMaxBytes(message.maxBytes, MAX_LOG_BYTES),
       };
+    case "ios.ui.screen":
+    case "ios.ui.tap":
+    case "ios.ui.swipe":
+    case "ios.ui.type":
+    case "ios.ui.key":
+      return { udid, ...checkUi(op, message) };
+    case "source":
+      return {
+        udid,
+        maxBytes:
+          message.maxBytes === undefined
+            ? MAX_SOURCE_BYTES
+            : checkMaxBytes(message.maxBytes, MAX_SOURCE_BYTES),
+      };
     case "crashes":
       return {
         udid,
@@ -164,8 +208,12 @@ export async function checkIos(op, message, { simulator, owned, appsAllowed, app
   }
 }
 
-/** The `ios.*` request handlers and the `ios` channel's onOpen over `ops`. */
-export function iosChannels({ ops, tracker, created, appsAllowed }) {
+/**
+ * The `ios.*` request handlers and the `ios` channel's onOpen over `ops`
+ * (simulator-ops.js and wda-ops.js); `runners` (wda-runner.js) are ended before a
+ * simulator shuts down.
+ */
+export function iosChannels({ ops, tracker, created, appsAllowed, runners }) {
   const context = {
     async simulator(udid, { fresh = false } = {}) {
       if (!fresh && tracker.get(udid)) return tracker.get(udid);
@@ -176,10 +224,18 @@ export function iosChannels({ ops, tracker, created, appsAllowed }) {
     appsAllowed,
     appType: (udid, bundleId) => ops.appType(udid, bundleId),
   };
+  const run = async (type, args) => {
+    if (ENDS_RUNNER.has(type)) runners?.end(args.udid);
+    const answer = await ops[type.slice(4)](args);
+    // The runner is the bridge's, not one of the simulator's apps.
+    if (type === "ios.apps")
+      return { apps: answer.apps.filter((app) => app.bundleId !== WDA_BUNDLE) };
+    return answer;
+  };
   const messages = Object.fromEntries(
     REQUESTS.map((type) => [
       type,
-      async (message) => ops[type.slice(4)](await checkIos(type, message, context)),
+      async (message) => run(type, await checkIos(type, message, context)),
     ]),
   );
   let open = 0;
