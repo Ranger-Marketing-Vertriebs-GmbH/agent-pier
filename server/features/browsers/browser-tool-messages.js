@@ -10,6 +10,8 @@ const messages = Object.freeze({
     "Browsers for coding sessions are not available on this host right now (AgentPier is starting or stopping). Try again in a moment.",
   BROWSER_NO_APP:
     "There is no browser app on this host to run the browser with. Ask the owner to install one in AgentPier under Browsers (Install browser), then try again.",
+  BROWSER_NO_DISPLAY:
+    "This host has no display for a visible browser. Ask the owner to turn on Headless for this browser in AgentPier under Browsers, then try again.",
   BROWSER_SESSION_INELIGIBLE:
     "Browsers are available to the owner's own interactive coding sessions only.",
   BROWSER_NOT_FOUND:

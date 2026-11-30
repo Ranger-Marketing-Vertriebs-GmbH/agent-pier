@@ -79,7 +79,7 @@ export const browsersCopy = {
   handBack: "Hand back",
   host: {
     noApp:
-      "There is no browser app on this computer. Install one so that sessions can use browsers.",
+      "AgentPier has no browser app of its own on this computer. Install one so that sessions can use browsers.",
     startFailed: "The browser app could not be started on this computer.",
     unknown: "Browsers cannot start on this computer right now.",
     install: "Install browser",
@@ -91,7 +91,10 @@ export const browsersCopy = {
     BROWSER_INVALID: "Check the entries: the name needs 1 to 60 characters.",
     BROWSER_NOT_FOUND: "This browser no longer exists.",
     BROWSER_NAME_TAKEN: "A browser with this name exists already. Choose another name.",
-    BROWSER_NO_APP: "There is no browser app on this computer. Install one first.",
+    BROWSER_NO_APP:
+      "AgentPier has no browser app of its own on this computer. Install one first.",
+    BROWSER_NO_DISPLAY:
+      "This computer has no display for a visible browser. Turn on Headless for this browser.",
     BROWSER_START_FAILED: "The browser could not be started. Try again.",
     BROWSER_UNAVAILABLE: "Browsers are not available right now. Try again in a moment.",
     BROWSER_ASSIGNMENT_INVALID:

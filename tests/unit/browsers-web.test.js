@@ -59,6 +59,7 @@ test("refusals and host problems show by their code, never the server's words", 
     "The request was refused (BROWSER_SOMETHING_NEW).",
   );
   assert.equal(refusalText({ message: "Network down" }), "Network down");
+  assert.match(refusalText({ code: "BROWSER_NO_DISPLAY" }), /Headless/);
   const noApp = {
     available: false,
     problem: { code: "BROWSER_NO_APP" },

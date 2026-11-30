@@ -38,6 +38,22 @@ test("without a browser app detect is null and problem() names BROWSER_NO_APP", 
   assert.match(host.problem().message, /install/);
 });
 
+test("only another browser's app (no separate one) is BROWSER_NO_APP for the page", async () => {
+  const found = {
+    available: true,
+    name: "Google Chrome",
+    executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    visible: { available: false, reason: "noApp" },
+  };
+  const detection = { detect: () => found, prepare: async () => {} };
+  const host = createBrowserHost({ dataDir: "/nowhere", ...isolated, detection });
+  // Headless browsers may still start on it; the page offers Install browser.
+  assert.equal((await host.detect()).executablePath, found.executablePath);
+  assert.equal(host.problem().code, "BROWSER_NO_APP");
+  found.visible = { available: false, reason: "noDisplay" };
+  assert.equal(host.problem(), null);
+});
+
 test("an app the launch check finds not starting is no app for session browsers", async (t) => {
   const dir = dataDir(t);
   fakeManagedChromium(path.join(dir, "clis"));

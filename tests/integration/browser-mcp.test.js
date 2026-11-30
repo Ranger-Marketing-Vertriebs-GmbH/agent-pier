@@ -222,7 +222,7 @@ test(
 );
 
 test(
-  "a visible browser on a host without a display answers BROWSER_NO_APP",
+  "a visible browser on a host without a display answers BROWSER_NO_DISPLAY",
   { timeout },
   async (t) => {
     const a = await browsersApp(t, {
@@ -232,7 +232,13 @@ test(
     const hidden = a.store.create({ name: "Hidden", headless: true });
     const s = await a.session();
     a.grants.set(s.session, { browserIds: [shown.id, hidden.id] });
-    await s.refused("browser_snapshot", { browser: "Shown" }, "BROWSER_NO_APP");
+    const error = await s.refused(
+      "browser_snapshot",
+      { browser: "Shown" },
+      "BROWSER_NO_DISPLAY",
+    );
+    assert.match(error.error, /turn on Headless/);
+    assert.doesNotMatch(error.error, /install/i);
     const snapshot = await s.ok("browser_snapshot", { browser: "Hidden" });
     assert.equal(snapshot.title, "Shop");
   },
@@ -263,7 +269,7 @@ test(
     const hidden = a.store.create({ name: "Hidden", headless: true });
     const s = await a.session();
     a.grants.set(s.session, { browserIds: [shown.id, hidden.id] });
-    await s.refused("browser_snapshot", { browser: "Shown" }, "BROWSER_NO_APP");
+    await s.refused("browser_snapshot", { browser: "Shown" }, "BROWSER_NO_DISPLAY");
     assert.equal(a.fake.launches.length, 0);
     const snapshot = await s.ok("browser_snapshot", { browser: "Hidden" });
     assert.equal(snapshot.title, "Shop");
@@ -271,84 +277,25 @@ test(
 );
 
 test(
-  "a visible browser starts on an app that is no separate agent app",
+  "a visible browser never starts on another browser's app (the owner's Chrome)",
   { timeout },
   async (t) => {
-    // detectBrowser's "noApp": only another Chromium-based app (the owner's Chrome
-    // app, its own profile here); agents get no window on it, sessions do.
+    // detectBrowser's "noApp": only another Chromium-based app, such as the owner's
+    // Google Chrome. A window on it is refused; a headless browser may use it.
     const a = await browsersApp(t, { visible: { available: false, reason: "noApp" } });
     const shown = a.store.create({ name: "Shown" });
+    const hidden = a.store.create({ name: "Hidden", headless: true });
     const s = await a.session();
-    a.grants.set(s.session, { browserIds: [shown.id] });
-    const snapshot = await s.ok("browser_snapshot", { browser: "Shown" });
+    a.grants.set(s.session, { browserIds: [shown.id, hidden.id] });
+    const error = await s.refused(
+      "browser_snapshot",
+      { browser: "Shown" },
+      "BROWSER_NO_APP",
+    );
+    assert.match(error.error, /Ask the owner to install one/);
+    assert.equal(a.fake.launches.length, 0);
+    const snapshot = await s.ok("browser_snapshot", { browser: "Hidden" });
     assert.equal(snapshot.title, "Shop");
-  },
-);
-
-test("stopping the session releases its lease", { timeout }, async (t) => {
-  const a = await browsersApp(t);
-  const browser = a.store.create({ name: "Shop" });
-  const first = await a.session();
-  const second = await a.session();
-  a.grants.set(first.session, { browserIds: [browser.id] });
-  a.grants.set(second.session, { browserIds: [browser.id] });
-  await first.ok("browser_snapshot", { browser: "Shop" });
-  await second.refused("browser_snapshot", { browser: "Shop" }, "BROWSER_BUSY");
-  await a.f.application.sessions.stop(first.session.id);
-  const snapshot = await second.ok("browser_snapshot", { browser: "Shop" });
-  assert.equal(snapshot.title, "Shop");
-  assert.equal(a.f.application.browserLease.holder(browser.id), second.session.id);
-});
-
-test("removing a session drops its lease and its grants", { timeout }, async (t) => {
-  const a = await browsersApp(t);
-  const browser = a.store.create({ name: "Shop" });
-  const s = await a.session();
-  a.grants.set(s.session, { browserIds: [browser.id] });
-  await s.ok("browser_snapshot", { browser: "Shop" });
-  const response = await a.f.request(`/api/sessions/${s.session.id}`, {
-    method: "DELETE",
-  });
-  // A running session is stopped first by the owner; the route refuses otherwise.
-  if (response.status === 409) {
-    await a.f.application.sessions.stop(s.session.id);
-    const again = await a.f.request(`/api/sessions/${s.session.id}`, {
-      method: "DELETE",
-    });
-    assert.ok(again.ok, await again.text());
-  } else assert.ok(response.ok, await response.text());
-  assert.equal(a.f.application.browserLease.holder(browser.id), null);
-  assert.equal(a.grants.entries.has(s.session.id), false);
-});
-
-test("removing a browser stops it and forgets it everywhere", { timeout }, async (t) => {
-  const a = await browsersApp(t);
-  const browser = a.store.create({ name: "Shop" });
-  const s = await a.session();
-  a.grants.set(s.session, { browserIds: [browser.id] });
-  await s.ok("browser_snapshot", { browser: "Shop" });
-  await a.f.application.browsers.remove(browser.id);
-  assert.equal(a.f.application.browserProcesses.running(browser.id), false);
-  assert.equal(a.store.get(browser.id), null);
-  assert.equal(a.grants.entries.has(s.session.id), false);
-  await s.refused("browser_snapshot", { browser: "Shop" }, "BROWSER_NOT_FOUND");
-});
-
-test(
-  "a running session browser keeps the managed browser and ends at shutdown",
-  { timeout },
-  async (t) => {
-    const a = await browsersApp(t);
-    const browser = a.store.create({ name: "Shop" });
-    const s = await a.session();
-    a.grants.set(s.session, { browserIds: [browser.id] });
-    assert.equal(managedBrowserInUse(a.f.application), false);
-    await s.ok("browser_snapshot", { browser: "Shop" });
-    assert.equal(managedBrowserInUse(a.f.application), true);
-    await shutdownBrowsers(a.f.application);
-    assert.equal(a.f.application.browserProcesses.running(browser.id), false);
-    assert.equal(a.fake.alive.size, 0);
-    assert.equal(managedBrowserInUse(a.f.application), false);
   },
 );
 

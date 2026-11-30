@@ -277,7 +277,7 @@ test("without a browser app the page offers Install browser", async ({ page }) =
     },
   });
   await page.goto(`${baseURL}/browsers`);
-  await expect(page.getByText(/There is no browser app on this computer/)).toBeVisible();
+  await expect(page.getByText(/AgentPier has no browser app of its own on this computer/)).toBeVisible();
   await page.getByRole("button", { name: /Install browser/ }).click();
   await expect.poll(() => state.installs).toBe(1);
 });

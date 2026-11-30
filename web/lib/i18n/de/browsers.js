@@ -78,7 +78,7 @@ export const browsersCopy = {
   handBack: "Zurückgeben",
   host: {
     noApp:
-      "Auf diesem Computer gibt es keine Browser-App. Installiere eine, damit Sessions Browser verwenden können.",
+      "AgentPier hat auf diesem Computer keine eigene Browser-App. Installiere eine, damit Sessions Browser verwenden können.",
     startFailed: "Die Browser-App konnte auf diesem Computer nicht gestartet werden.",
     unknown: "Browser können auf diesem Computer gerade nicht starten.",
     install: "Browser installieren",
@@ -92,7 +92,9 @@ export const browsersCopy = {
     BROWSER_NAME_TAKEN:
       "Es gibt schon einen Browser mit diesem Namen. Wähle einen anderen Namen.",
     BROWSER_NO_APP:
-      "Auf diesem Computer gibt es keine Browser-App. Installiere zuerst eine.",
+      "AgentPier hat auf diesem Computer keine eigene Browser-App. Installiere zuerst eine.",
+    BROWSER_NO_DISPLAY:
+      "Dieser Computer hat keinen Bildschirm für einen sichtbaren Browser. Schalte für diesen Browser „Ohne Fenster“ ein.",
     BROWSER_START_FAILED:
       "Der Browser konnte nicht gestartet werden. Versuche es noch einmal.",
     BROWSER_UNAVAILABLE:

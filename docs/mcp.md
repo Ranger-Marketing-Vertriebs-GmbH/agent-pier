@@ -337,8 +337,10 @@ that needs it.
   after its last call; `list` and `request_takeover` take nothing. A call ends after
   60 s at the latest.
 - **Errors** are `{ error, code, status }` with an English sentence and a stable code:
-  `BROWSER_NO_APP` (no browser app on the host, or a visible browser on a Linux host
-  without a display: the owner installs one under **Browsers**), `BROWSER_NOT_FOUND`
+  `BROWSER_NO_APP` (no browser app on the host, or for a visible browser only another
+  browser's app such as the owner's Google Chrome: the owner installs one under
+  **Browsers**), `BROWSER_NO_DISPLAY` (a visible browser on a Linux host without a
+  display: the owner turns on **Headless** for it), `BROWSER_NOT_FOUND`
   (404, a browser the session was not given), `BROWSER_BUSY` (another session uses it,
   with when to try again), `BROWSER_HELD` (the owner took it over; wait for the
   `[AgentPier]` prompt), `BROWSER_CLOSED` (the browser exited during the call; the next

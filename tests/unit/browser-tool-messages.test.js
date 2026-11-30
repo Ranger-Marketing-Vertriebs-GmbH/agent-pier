@@ -10,6 +10,7 @@ import { BROWSER_ACTIONS } from "../../server/features/browsers/browser-actions.
 const required = [
   "BROWSER_UNAVAILABLE",
   "BROWSER_NO_APP",
+  "BROWSER_NO_DISPLAY",
   "BROWSER_SESSION_INELIGIBLE",
   "BROWSER_NOT_FOUND",
   "BROWSER_BUSY",
@@ -34,6 +35,10 @@ test("browserToolMessage has a sentence for every code", () => {
     assert.ok(!text.includes(code), `${code} names itself`);
   }
   assert.match(browserToolMessage({ code: "BROWSER_NO_APP" }), /install.*Browsers/);
+  const noDisplay = browserToolMessage({ code: "BROWSER_NO_DISPLAY" });
+  assert.match(noDisplay, /no display/);
+  assert.match(noDisplay, /Headless/);
+  assert.doesNotMatch(noDisplay, /install/i);
   assert.match(browserToolMessage({ code: "BROWSER_HELD" }), /hand(s|ed)? .*back/);
 });
 

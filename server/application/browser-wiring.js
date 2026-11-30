@@ -17,8 +17,6 @@ import { sessionBrowsersRoutes } from "../http/routes/session-browsers.js";
 import { sessionBrowserPath } from "../http/socket-access.js";
 import { agentAndPrivacyChanges } from "./live-wiring.js";
 
-const noDisplay = (visible) =>
-  visible?.available === false && visible.reason === "noDisplay";
 const failed = (what) => (error) =>
   console.error(`AgentPier could not ${what}: ${error?.code || "unknown error"}`);
 
@@ -91,18 +89,21 @@ export function browserProcesses({ store, settings, options = {}, changed = () =
 
 /**
  * The launch settings of browser `id`: the host's browser app, and the browser's own
- * headless and private-network switches; null without an app, or for a visible
- * browser on a host without a display (Linux), which then answers BROWSER_NO_APP.
- * The app's `visible` is detectBrowser's `{ available, reason }`; only its reason
- * "noDisplay" refuses a window. "noApp" (no separate app for the agents' windows,
- * only another Chromium-based one) does not: a session browser has its own profile
- * and may open its window on any app.
+ * headless and private-network switches; null without an app (BROWSER_NO_APP). A
+ * visible browser needs an app of its own and a display, as the agents' windows do
+ * (detectBrowser's `visible`): it never opens a window on another browser's app such
+ * as the owner's Google Chrome (reason "noApp": BROWSER_NO_APP, the owner installs
+ * one), nor on a host without a display (reason "noDisplay": BROWSER_NO_DISPLAY, the
+ * owner turns on Headless). A headless browser starts on any app.
  */
 async function launchSettings(store, detect, id) {
   const browser = store.get(id);
   const app = browser && (await detect());
   if (!app?.executablePath) return null;
-  if (!browser.headless && noDisplay(app.visible)) return null;
+  if (!browser.headless && app.visible?.available === false) {
+    if (app.visible.reason !== "noDisplay") return null;
+    throw Object.assign(Error("BROWSER_NO_DISPLAY"), { code: "BROWSER_NO_DISPLAY" });
+  }
   return {
     executablePath: app.executablePath,
     headless: browser.headless,
