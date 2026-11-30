@@ -207,6 +207,10 @@ export async function fakeBridge(
       }
     },
   };
+  // The fake Xcode's cleanup runs before this one; the bridge stops first there.
+  xcode?.beforeCleanup(async () => {
+    if (running) await bridge.stop();
+  });
   t.after(async () => {
     if (running) await bridge.stop();
     for (const socket of sockets) socket.terminate();
