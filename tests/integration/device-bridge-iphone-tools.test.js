@@ -31,6 +31,15 @@ const form = fs.readFileSync(
   "utf8",
 );
 
+// Waits until the async `check` resolves true (live-hub-subscriber.js `until` takes
+// a synchronous one only).
+async function reached(check, ms) {
+  for (const end = Date.now() + ms; !(await check());) {
+    if (Date.now() > end) throw new Error("condition not reached");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 async function portRange(size = 8) {
   const free = (port) =>
     new Promise((resolve) => {
@@ -249,7 +258,7 @@ test(
     assert.deepEqual(await ok("device_app_launch", { device: "Phone", package: APP }), {
       launched: APP,
     });
-    await until(async () => {
+    await reached(async () => {
       const read = await ok("device_logs", { device: "Phone", package: APP, tag: "net" });
       return read.lines.length === 1;
     }, 10_000);
@@ -324,8 +333,13 @@ test(
 
     // Locked with a passcode: nothing is tapped or typed, and the session is told
     // that only the owner can unlock it.
+    // A screenshot (it reads nothing on the phone) tells when the bridge sees it.
+    const lockedNow = async () => {
+      const result = await call("device_screenshot", { device: "Phone" });
+      return result.isError === true && errorOf(result).code === "DEVICE_LOCKED";
+    };
     xcode.iphone({ udid: IPHONE_UDID, locked: true, passcode: true });
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await reached(lockedNow, 10_000);
     const before = posted("/actions").length;
     const locked = await refused(
       "device_tap",
@@ -338,7 +352,10 @@ test(
     assert.equal(posted("/actions").length, before);
     // Unlocked by the owner: the next call works without a restart.
     xcode.iphone({ udid: IPHONE_UDID, locked: false });
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await reached(
+      async () => !(await call("device_screenshot", { device: "Phone" })).isError,
+      10_000,
+    );
     await ok("device_tap", { device: "Phone", x: 10, y: 10 });
   },
 );
