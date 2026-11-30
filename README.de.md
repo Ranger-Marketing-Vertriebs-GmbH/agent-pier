@@ -124,10 +124,13 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   genauso: Schließe eines an einen Mac oder Linux-Computer an, kopple diesen Computer
   unter **Geräte › Computer** mit einem Befehl und füge das Telefon für Agenten und
   Sessions hinzu. Ein gekoppelter Mac mit Xcode bietet auch seine iOS-Simulatoren an:
-  Füge die vorhandenen hinzu, oder lass AgentPier dort eigene anlegen
+  Füge die vorhandenen hinzu, oder lass AgentPier dort eigene anlegen. Mit deinem
+  bezahlten Apple-Entwicklerkonto in Xcode bietet er auch die per Kabel
+  angeschlossenen iPhones an, nur zur Nutzung
   ([Android-Geräte](docs/devices.md),
   [Telefone an anderen Computern](docs/devices.md#phones-on-other-computers),
-  [iOS-Simulatoren auf einem Mac](docs/devices.md#ios-simulators-on-a-mac), auf Englisch).
+  [iOS-Simulatoren auf einem Mac](docs/devices.md#ios-simulators-on-a-mac),
+  [iPhones an einem Mac](docs/devices.md#iphones-on-a-mac), auf Englisch).
 - **Secrets:** benannte Geheimnisse, etwa API-Tokens, die du Agenten und
   Coding-Sessions als Datei zuweist, nie als Umgebungsvariable
   ([Secrets](docs/secrets.md), auf Englisch).

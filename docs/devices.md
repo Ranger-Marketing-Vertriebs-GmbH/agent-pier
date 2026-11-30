@@ -2,7 +2,9 @@
 
 Android devices are emulated Android phones that run on the AgentPier host, in Google's
 Android Emulator, and real Android phones plugged into a computer you pair with
-AgentPier ([phones on other computers](#phones-on-other-computers)). They exist so that
+AgentPier ([phones on other computers](#phones-on-other-computers)); a paired Mac
+also offers its [iOS Simulators](#ios-simulators-on-a-mac) and the
+[iPhones](#iphones-on-a-mac) connected to it. They exist so that
 agents and coding sessions can test apps and websites on a phone. This version provides
 the installation, the devices and their lifecycle, the tools for coding sessions and
 for agents, and your own live view of a device with the takeover.
@@ -10,7 +12,8 @@ for agents, and your own live view of a device with the takeover.
 Everything is under **Devices** in the sidebar **Menu** (group **Work**, `/devices`),
 for the owner only: the installation, update and removal of the Android components,
 the devices, which agents may use and create them, their limits and each device's
-live view, and the computers whose phones you add (**Computers**). The entry is always
+live view, and the computers whose phones, iOS Simulators and iPhones you add
+(**Computers**). The entry is always
 there, also before the components are installed; the page then shows the installation
 and **Computers** (with the devices once a phone is added), and with components
 **Agents may create devices** on top, the devices with each one's **Access**,
@@ -20,7 +23,8 @@ and **Computers** (with the devices once a phone is added), and with components
 ("1 takeover request"), which takes precedence. ⌘K finds the page as "Devices",
 "Android devices", "Android", "Emulator", "Phone" or "Handy", the Computers group as
 "Computers", "Bridges" or "Gerätebrücke", and offers **New device**, **Pair a
-computer** and **Add phone**.
+computer**, **Add phone**, **Add simulator**, **New simulator**, **Add iPhone** and
+**Apple team**.
 
 In earlier versions the page was **Settings › General › Android devices**
 (`/settings/devices`). Nothing of it is left in Settings, and the old addresses are not
@@ -1487,6 +1491,249 @@ leaves simulators running.
 - **A Mac paired by its LAN address stays Offline.** Allow the bridge on the local
   network ([above](#macos-allow-the-bridge-on-the-local-network)).
 
+## iPhones on a Mac
+
+A paired Mac with Xcode ([iOS Simulators on a Mac](#ios-simulators-on-a-mac)) also
+offers the real iPhones connected to it. Once you add one, it works through the same
+device tools, grants, live view and takeover as a simulator, as far as a real iPhone
+allows: it is **for use only**. AgentPier never erases it, never deletes your apps on
+it, and never creates, starts or stops it. Its row under **Devices › Computers** shows
+an **iPhones** part below the simulators. This was verified with an iPhone 17 Pro Max
+on iOS 27.2.1, Xcode 26.6 and a Mac mini (M4). iPads take the same path but were not
+tried on hardware.
+
+### What the Mac and the iPhone need
+
+- **Xcode** on the Mac, as for the simulators (the Command Line Tools are not enough).
+- **A paid Apple developer account of your own**, signed in to Xcode under **Xcode ›
+  Settings › Accounts**. A free Apple ID ("Personal Team") cannot sign the UI driver
+  below and is never offered. If your account has several teams, you choose one.
+- **The bridge in your logged-in desktop session.** Signing the UI driver needs the
+  login keychain of the desktop session, so the bridge must run from its autostart
+  (the LaunchAgent the pairing sets up), not from a plain SSH login. Stay logged in to
+  the Mac's desktop.
+- **On the iPhone:** iOS 17 or later; connected to the Mac with a cable, unlocked and
+  **trusted** (tap **Trust** when it asks); **Developer Mode** on (**Settings ›
+  Privacy & Security › Developer Mode**, then restart the iPhone). At each new
+  connection the Mac prepares the iPhone for development (it mounts Apple's developer
+  disk image, which may need the internet the first time); the row says "Preparing"
+  meanwhile.
+
+A Linux computer has no iPhones, and `AGENTPIER_DEVICE_BRIDGE_IOS=off` turns them off
+on a Mac together with the simulators.
+
+### One-time setup
+
+1. **An Apple Development certificate** for this Mac: **Xcode › Settings › Accounts ›
+   <your team> › Manage Certificates › + › Apple Development**. When Xcode says your
+   account already has a certificate whose private key is not in this Mac's keychain
+   (it was made on another Mac), import that key from the other Mac, or let Xcode
+   revoke and recreate the certificate (revoking breaks signing on the other Mac).
+2. **Let codesign use the key without asking.** Without this, codesign waits for a
+   password dialog ("Always Allow") on the Mac's desktop, and the row says that
+   signing could not reach the keychain (`WDA_KEYCHAIN_LOCKED`). Run once in Terminal
+   on the Mac (it asks for your login password):
+
+   ```sh
+   security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db
+   ```
+
+3. **Choose the team.** The Mac's row has an **Apple team** select (German:
+   **Apple-Team**) with **None** and the paid teams Xcode lists on that Mac, nothing
+   else (⌘K: "Apple team", "Apple-Team", also "Team ID" and "Developer Mode"). You can
+   also set it on the Mac; whichever change came last wins:
+
+   ```sh
+   agentpier-device-bridge ios team <TEAM_ID>
+   agentpier-device-bridge ios team off
+   ```
+
+   The Mac accepts only a team that Xcode lists as paid there
+   (`DEVICE_BRIDGE_TEAM_UNKNOWN` otherwise). Each change made in AgentPier is recorded
+   in the audit log.
+
+4. **At the first start of the UI driver on the iPhone, keep it unlocked.** iOS may
+   ask for the passcode, and it may need **Settings › Developer › Enable UI
+   Automation** turned on, or the developer trusted under **Settings › General › VPN &
+   Device Management**. The live view says which.
+
+### The Mac's row and Add iPhone
+
+The iPhones part reads "iPhones: ready (team <name>)" when the Mac can sign, "iPhones:
+building the UI driver …" while it builds, "iPhones: the UI driver could not be built"
+after a failed build, and "iPhones: not ready" with the step to take:
+
+| Problem                                                | What the row says                                                                                                    |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `XCODE_MISSING`, `XCODE_LICENSE`, `XCODE_FIRST_LAUNCH` | Install Xcode, accept its licence, or open it once, as for the simulators.                                           |
+| `DEVICECTL_FAILED`                                     | Xcode's device tools did not answer. Restart the bridge.                                                             |
+| `XCODE_NO_ACCOUNT`                                     | Sign in to Xcode with your Apple developer account (Xcode › Settings › Accounts).                                    |
+| `TEAM_NOT_SET`                                         | Choose your Apple developer team.                                                                                    |
+| `TEAM_FREE`                                            | Free Apple IDs cannot sign the UI driver. Sign in with a paid account and choose its team.                           |
+| `TEAM_UNKNOWN`                                         | Xcode on this computer no longer lists that team (the select shows it as "not listed by Xcode"). Choose another one. |
+
+The UI driver's own problems come with **Try again**, which builds it once more:
+
+| Problem               | What the row says                                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `WDA_DOWNLOAD_FAILED` | The source could not be downloaded from GitHub. Check the Mac's internet connection.                                                |
+| `WDA_BUILD_FAILED`    | Xcode could not build it. The bridge's log names the build log.                                                                     |
+| `WDA_SIGNING_FAILED`  | Xcode could not sign it with your team. Check the certificate under Manage Certificates and that the team can register the iPhone.  |
+| `WDA_KEYCHAIN_LOCKED` | Signing needs the Mac's login keychain: start the bridge from the desktop, not over SSH, and run the command above (shown to copy). |
+
+Below it, **iPhones on <Mac>** lists every iPhone the Mac sees, with its model, iOS
+version, connection and state, and the step for one that is not ready:
+
+| State              | What the row says                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| Ready              | **Add iPhone …** (once the Mac can sign)                                               |
+| Not trusted        | Unlock the iPhone and tap Trust on it.                                                 |
+| Developer Mode off | Turn on Settings › Privacy & Security › Developer Mode on the iPhone, then restart it. |
+| Preparing          | Preparing the iPhone for development …                                                 |
+| iOS too old        | Needs iOS 17 or later.                                                                 |
+| Not connected      | Not connected. Plug it into this Mac with a cable and unlock it.                       |
+
+**Add iPhone …** (⌘K: "Add iPhone", "iPhone hinzufügen") names it by its name on the
+Mac and adds it with **Offer to agents and sessions**. The dialog says what that
+means: agents and sessions you give the iPhone to can open and operate every app on
+it, including your own, read and write the files of apps you built for development,
+and install apps signed for it. The **Simulator apps** switch does not apply to an
+iPhone: its apps run sandboxed on the phone, and only apps signed for it install, so
+adding it is the consent. A ready iPhone on a Mac that cannot sign yet shows that the
+Mac's line above says what to do. Nothing about a found iPhone is offered to an agent
+or a session until you add it and give it to them.
+
+The iPhone's row under **Devices** reads "iPhone on <Mac>", **Connected** or **Not
+connected** with the reason (for example "Developer Mode is off on this iPhone"), and
+offers **Remove …** only. A grant has no "may reset and delete" for it.
+
+### What agents and sessions can do with an iPhone
+
+The same tools as on a simulator, with these differences:
+
+| Tool or thing                                                    | On an iPhone                                                                                                                                                                                                                                                     | Why                                                                 |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `device_create`, `device_reset`, `device_delete`, start and stop | `DEVICE_NOT_SUPPORTED`; it runs while it is connected, and is never stopped when idle                                                                                                                                                                            | A real phone is never made, erased or deleted by AgentPier          |
+| `device_ui`, tap, swipe, type                                    | WebDriverAgent on the iPhone, reached through a USB forward                                                                                                                                                                                                      | The UI driver runs on the phone                                     |
+| Locked screen                                                    | `DEVICE_LOCKED` for the screen's tools while it is locked with a passcode; the agent is told to ask you. `device_key home` unlocks only a phone without a passcode                                                                                               | AgentPier cannot enter your passcode                                |
+| `device_key`                                                     | home, volume_up, volume_down, enter, tab and delete; **power is refused** (`DEVICE_KEY_NOT_SUPPORTED`)                                                                                                                                                           | A passcode iPhone that AgentPier locked could not be unlocked again |
+| `device_screenshot`                                              | PNG from WebDriverAgent only                                                                                                                                                                                                                                     | devicectl has no screenshot                                         |
+| Live view                                                        | WebDriverAgent's video only; while it does not run, the view says why                                                                                                                                                                                            | No picture without the UI driver                                    |
+| `device_install`                                                 | An `.app`, a `.zip` with one `.app`, or an `.ipa` **built for iPhone (`-sdk iphoneos`) and signed for this iPhone** (development or ad hoc with its UDID). Unsigned apps answer `DEVICE_APP_NOT_SIGNED_FOR_DEVICE`, simulator builds `DEVICE_APP_WRONG_PLATFORM` | iOS installs only signed apps; AgentPier never signs on your behalf |
+| `device_push`, `device_pull`                                     | The data container of a **development-signed** app only; an App Store app answers `DEVICE_APP_CONTAINER_UNAVAILABLE`                                                                                                                                             | The phone opens containers of debuggable apps only                  |
+| `device_apps`, launch, stop                                      | Through devicectl                                                                                                                                                                                                                                                |                                                                     |
+| `device_open_url`                                                | Through WebDriverAgent; while it is not ready, http and https open in Safari                                                                                                                                                                                     | devicectl has no "open URL"                                         |
+| `device_logs`                                                    | What the apps AgentPier launched printed (the last 2 MiB per app); `tag` filters as text, `priority` has no effect; an app AgentPier did not launch has no lines                                                                                                 | The phone's unified log needs root on the Mac                       |
+| `device_logs { crashes: true }`                                  | The newest 5 crash reports of the app from the phone (`.ips` of the last 7 days)                                                                                                                                                                                 | Reports live on the phone                                           |
+| `device_shell`                                                   | Refused (`DEVICE_NOT_SUPPORTED`)                                                                                                                                                                                                                                 | iOS has no shell                                                    |
+| `devices_list`                                                   | `kind: "phone"`, `platform: "ios"`, its `computer` and whether it is `connected`                                                                                                                                                                                 |                                                                     |
+
+Nothing an agent sends runs on the Mac: the bridge only unpacks an app (without links)
+and hands it to devicectl. It serves only typed operations with checked values, and
+refuses AgentPier's own driver apps in every request. Like the phones of other
+computers, the bridge serves any iPhone the Mac trusts; which one an agent may use is
+your grant.
+
+### The UI driver on the iPhone
+
+The screen is read and operated through Appium's **WebDriverAgent** (BSD-3), of the
+same pinned release as for the simulators (16.15.3). For an iPhone it cannot be
+downloaded ready-made, so the bridge fetches its source from GitHub once, checks it,
+and builds it with Xcode for your team under its own bundle id
+(`dev.agentpier.wda.<team>`, so it never clashes with your own Appium's). It builds only
+on demand (when an added iPhone is first used, or on **Try again**), once per release,
+Xcode build and team; a failed build is tried again only on **Try again**, a new team, a
+new Xcode, or a restart of the bridge. The first build registers the iPhone in your team.
+The build log stays on the Mac (`~/.cache/agentpier-device-bridge/wda-device/`).
+
+The runner starts at the first screen request on an unlocked iPhone connected by cable,
+inside an Xcode test session on the Mac (a plain app launch cannot start it). It listens
+on the **iPhone's own loopback** (ports 47701 and 47702), which nothing on the iPhone's
+Wi-Fi network can reach, and the bridge forwards the two ports through usbmuxd to
+ports of 47700 to 47799 on the **Mac's 127.0.0.1**. It ends after 10 minutes without a
+screen request, when the cable is pulled, and with the bridge's stop.
+
+**Your own Appium or Xcode UI tests.** A WebDriverAgent or UI test of yours on the
+same iPhone is never used or stopped: the screen's tools answer
+`DEVICE_IPHONE_DRIVER_IN_USE` until it ends.
+
+**The live view** shows the runner's video. While no picture comes, it says why:
+
+| The view says                                    | Meaning                                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| The Mac is building or starting WebDriverAgent … | The first start can take a few minutes; it shows as soon as it runs.              |
+| The iPhone is locked. Unlock it on the phone …   | AgentPier cannot enter the passcode; the view continues once you unlock it.       |
+| Trust the developer on the iPhone …              | Settings › General › VPN & Device Management.                                     |
+| Unlock the iPhone, enter the passcode …          | iOS is enabling UI automation: check Settings › Developer › Enable UI Automation. |
+| … only while it is connected to the Mac by cable | A phone on the network only; plug it in.                                          |
+| Another WebDriverAgent runs on this iPhone …     | Your Appium or Xcode tests; stop them.                                            |
+| WebDriverAgent could not stream …                | It tries again by itself; the Mac's row says if something is wrong.               |
+
+In a takeover the keys are **Home**, **Volume up** and **Volume down**; there is no
+lock key. Typing goes to the focused field as it is, umlauts and emoji included.
+
+**Keep the iPhone unlocked while agents work.** A locked iPhone can only be unlocked
+by you. Set **Settings › Display & Brightness › Auto-Lock** to a long time (or
+**Never**) for the session, and lock it yourself afterwards.
+
+### Speed of an iPhone
+
+Measured on a Mac mini (M4) with Xcode 26.6 and an iPhone 17 Pro Max on iOS 27.2.1 by
+cable, through the bridge on that Mac:
+
+| What                                        | Time                                                               |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| UI driver build (once per release and team) | about 12.5 s                                                       |
+| UI driver start (until it answers)          | about 3.7 s                                                        |
+| Screenshot (1320 × 2868 PNG, about 4 MB)    | about 0.36 s                                                       |
+| Tap                                         | about 0.63 s                                                       |
+| Screen overview (element tree)              | 5 to 15 s, depending on the app (the home screen took about 4.5 s) |
+| Live view                                   | about 28 frames a second, 660 × 1434 JPEGs, about 8 MB/s over USB  |
+
+`node scripts/measure-device-bridge.mjs --iphone <UDID>` measures a paired Mac's iPhone
+through a disposable AgentPier.
+
+### USB and the network
+
+Connect the iPhone **by cable**. An iPhone with "Connect via network" that is not
+plugged in keeps its apps, files, crash reports and logs, but its screen (the screen's
+tools and the live view) answers `DEVICE_IPHONE_SCREEN_NEEDS_USB`: the runner listens
+only on the iPhone's loopback, which is reached through the USB connection, and is
+never opened on its Wi-Fi interface, where anyone on that network could control the
+phone. Pulling the cable ends a call or the video at once with
+`DEVICE_IPHONE_DISCONNECTED` and ends a takeover; plugged in again, it is the same
+device with its grants, and the runner starts again on demand.
+
+### Removing and unpairing
+
+**Remove …** forgets the iPhone as a device; agents and sessions lose it. If it is
+connected, its Mac ends and uninstalls **AgentPier's own UI driver app** on it, and
+nothing else: your apps, files and settings stay. **Unpair …** of the Mac does the same
+for each of its iPhones and names them. Either way the iPhone stays under its Mac,
+where you can add it again.
+
+### Troubleshooting an iPhone
+
+- **"iPhones: not ready".** Follow the row's line (tables above). Teams and Xcode are
+  read again every minute.
+- **`WDA_KEYCHAIN_LOCKED`.** The bridge runs over SSH, or codesign may not use the key.
+  Start it from the desktop (its autostart, or `agentpier-device-bridge start` in
+  Terminal there), run the `security set-key-partition-list` command above once, then
+  **Try again**.
+- **`WDA_SIGNING_FAILED`.** The Apple Development certificate is missing or its key is
+  on another Mac (One-time setup, step 1), or your team cannot register more iPhones.
+- **The view says to trust the developer or to enable UI automation.** Do it on the
+  iPhone (Settings › General › VPN & Device Management, or Settings › Developer ›
+  Enable UI Automation); the view tries again by itself.
+- **`DEVICE_LOCKED`.** Unlock the iPhone; the next call works without a restart.
+- **`DEVICE_IPHONE_DRIVER_IN_USE`.** Your own Appium or Xcode UI test drives the
+  iPhone. Stop it.
+- **`DEVICE_APP_NOT_SIGNED_FOR_DEVICE` or `DEVICE_APP_WRONG_PLATFORM`.** Build the app
+  with `-sdk iphoneos` and sign it with a development or ad hoc profile that includes
+  this iPhone.
+- **The bridge's log** (`~/Library/Logs/agentpier-device-bridge.log`) names the cause
+  of a failed build and where its build log is.
+
 ## Limits and automatic stop
 
 Two limits, both under **Limits** on the page:
@@ -1509,9 +1756,10 @@ Decided for the first version (AGENTPIER-508), each with the ticket that would c
 it:
 
 - **Google's emulator, real Android phones on a paired computer, and the iOS Simulators
-  of a paired Mac.** No iPhone on USB yet (AGENTPIER-512, the next stage: it needs
-  signing with your Apple team and Developer Mode), no other backends such as
-  Cuttlefish or redroid (AGENTPIER-511). Those
+  and iPhones of a paired Mac.** An iPhone's screen needs the cable; AgentPier does not
+  re-sign apps for an iPhone, has no full system log of it (only what the apps it
+  launched print) and cannot enter its passcode; iPads were not tried on hardware
+  (AGENTPIER-512). No other backends such as Cuttlefish or redroid (AGENTPIER-511). Those
   two might be lighter or bring a live view of their own on Linux, but are Linux-only
   and were not measured. Inside AgentPier a device comes from an exchangeable source
   whose devices end up as adb serials, so such a source needs no change to the tools.
@@ -1862,5 +2110,11 @@ What this version does not do, and what was read or reasoned rather than tried:
   terminal emulators), fields that transform pasted text (Chrome's address bar drops
   blanks at the start of a pasted text), and a clipboard that holds something other
   than text.
+- **iPhones were tried with one iPhone 17 Pro Max** (iOS 27.2.1, Xcode 26.6, Mac mini
+  M4) by cable. Not tried on hardware: an iPad, an iPhone with "Connect via network"
+  only, a second iPhone in the same team, your own Appium or an Xcode UI test running
+  beside AgentPier's driver, and the passcode prompt on a locked iPhone during
+  `device_key home`; the tests cover them with fakes of devicectl, xcodebuild,
+  usbmuxd and WebDriverAgent.
 - **Browser tests** of the pages run in Chromium on pull requests; WebKit runs in the
   nightly and release suites and with the `webkit` label.

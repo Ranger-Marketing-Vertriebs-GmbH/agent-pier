@@ -220,13 +220,15 @@ See above. Belongs to nono, not to AgentPier.
 An emulated Android phone on the AgentPier host, with a name, a creator and its own
 state on disk, or a real phone the owner added from a paired computer. An emulator is
 created, started, stopped, reset and deleted; a phone is added and removed. Agents and
-sessions use either through adb.
+sessions use either through adb. A paired Mac's iOS Simulators and iPhones are devices
+too, used through the same tools.
 _Avoid_: Emulator (that is the program a device runs in), AVD, virtual device. "Phone"
 names the kind of device that is a real phone.
 
 **Device source**:
 The only code that knows how a device comes to exist and run: `emulator` for
-AgentPier's own emulators, `bridge` for the phones of paired computers.
+AgentPier's own emulators, `bridge` for the phones of paired computers, `simulator`
+for a Mac's iOS Simulators and `iphone` for the iPhones connected to a Mac.
 _Avoid_: Backend, driver, provider.
 
 **Android components**:
@@ -237,7 +239,8 @@ _Avoid_: SDK (in the interface), Android Studio.
 **Device bridge**:
 The program (`agentpier-device-bridge`) on a paired Mac or Linux computer that connects
 to AgentPier and runs adb for the Android phones plugged into it, and on a Mac with
-Xcode serves its iOS Simulators; the interface calls the paired computers **Computers**.
+Xcode serves its iOS Simulators and the iPhones connected to it; the interface calls
+the paired computers **Computers**.
 _Avoid_: agentpier-bridge (that is the Claude Code mod), agent, relay.
 
 **Found phone**:
@@ -263,3 +266,17 @@ The owner's choice per Mac whether apps and files may be put onto its simulators
 **Simulator apps** switch on its row in AgentPier or `agentpier-device-bridge ios apps
 on|off` on the Mac, the last change winning; on by default, and a simulator app runs
 as the owner's user on that Mac.
+
+**Found iPhone**:
+A real iPhone a paired Mac sees through Xcode's devicectl, with its state (ready, not
+trusted, Developer Mode off, preparing, iOS too old, not connected). It is offered to
+nobody until the owner adds it, which needs it ready and the Mac able to sign; added,
+it is a device for use only, and removing it uninstalls only AgentPier's UI driver.
+_Avoid_: Device (before it is added), simulator.
+
+**Apple team**:
+The paid Apple developer team that signs AgentPier's UI driver (WebDriverAgent) for a
+Mac's iPhones, chosen per Mac among the teams Xcode lists there (the **Apple team**
+select, or `agentpier-device-bridge ios team` on the Mac). Free Apple IDs are never
+offered.
+_Avoid_: Signing identity, certificate (those are Xcode's, inside the team).
