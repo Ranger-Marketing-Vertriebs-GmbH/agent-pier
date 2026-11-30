@@ -253,3 +253,24 @@ test("the simulator architecture is arm64 on Apple silicon, also under Rosetta",
   // An Intel Mac has no such key.
   assert.equal(await simulatorArch({ run: answer("", 1) }), "x86_64");
 });
+
+test("the bridge's stop ends a download that hangs", { timeout }, async (t) => {
+  const home = bridge(t);
+  const fake = await fakeWdaRunner();
+  const stop = new AbortController();
+  const wda = wdaSetup({
+    home,
+    manifest: fake.manifest,
+    arch: "arm64",
+    signal: stop.signal,
+    // An answer that never comes, until the signal ends it.
+    fetch: (url, { signal }) =>
+      new Promise((resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason)),
+      ),
+  });
+  const ensured = wda.ensure();
+  setTimeout(() => stop.abort(), 50);
+  assert.deepEqual(await ensured, { problem: "WDA_DOWNLOAD_FAILED" });
+  assert.deepEqual(fs.readdirSync(wdaFolder(home)), []);
+});
