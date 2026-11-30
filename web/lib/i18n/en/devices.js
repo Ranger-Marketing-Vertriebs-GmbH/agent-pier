@@ -413,6 +413,10 @@ export const devicesCopy = {
     DEVICE_APP_WRONG_PLATFORM:
       "This app was built for iPhones, not for the simulator. Build it for the iOS Simulator and install that build.",
     DEVICE_APP_NOT_INSTALLED: "This app is not installed on the device.",
+    DEVICE_KEY_NOT_SUPPORTED:
+      "An iOS Simulator has no such key. It has home, power, enter, tab and delete; for back, swipe from the left edge.",
+    DEVICE_COMPUTER_REQUIRED:
+      "Choose the Mac the simulator is created on: more than one paired Mac can run iOS Simulators, or the one named is not paired.",
     DEVICE_SIMULATOR_DRIVER_NOT_READY:
       "The Mac is still setting up WebDriverAgent, which reads and operates the simulator's screen. Try again in a moment; its entry under Computers says if it failed.",
     DEVICE_SIMULATOR_DRIVER_IN_USE:

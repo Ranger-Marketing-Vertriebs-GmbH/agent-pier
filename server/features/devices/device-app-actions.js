@@ -27,7 +27,9 @@ import { AREA_UNKNOWN, copyIn, copyOut, destination } from "./host-area.js";
  *   app_stop    { device, package }
  *   apps        { device, all? }                 third-party packages, or all
  *   open_url    { device, url }
- *   logs        { device, lines?, package?, tag?, priority? }
+ *   logs        { device, lines?, package?, tag?, priority?, crashes? }
+ *                                                `crashes`: logcat's crash buffer, of
+ *                                                `package` when given
  *   shell       { device, command, timeoutMs? }  inside the device, never on the host
  *
  * A host `path` is absolute or relative to the caller's area and must lie in it
@@ -38,7 +40,8 @@ import { AREA_UNKNOWN, copyIn, copyOut, destination } from "./host-area.js";
  * device arrives as the output of the device's `cat`, never through `adb pull`,
  * which would copy a whole folder to the host when the path names one.
  */
-const area = async (call) => {
+/** The caller's area (host-area.js), or DEVICE_PATH_OUTSIDE without one. */
+export const area = async (call) => {
   const folder = await call.area();
   if (!folder) throw refusal("DEVICE_PATH_OUTSIDE", 403, { detail: AREA_UNKNOWN });
   return folder;
@@ -48,11 +51,11 @@ const scrubbed = (answer, folder) => ({
   stderr: String(answer.stderr ?? "").replaceAll(`${folder}${path.sep}`, ""),
   stdout: String(answer.stdout ?? "").replaceAll(`${folder}${path.sep}`, ""),
 });
-const hostPath = (value) => {
+export const hostPath = (value) => {
   if (typeof value !== "string" || !value) throw invalid("path");
   return value;
 };
-const whole = (value, name, min, max, fallback) => {
+export const whole = (value, name, min, max, fallback) => {
   if (value === undefined) return fallback;
   if (!Number.isInteger(value) || value < min || value > max) throw invalid(name);
   return value;
@@ -64,7 +67,7 @@ const whole = (value, name, min, max, fallback) => {
  * folder of its own (`within`), so adb names it as the caller did, and a file pushed
  * onto a folder of the device keeps that name.
  */
-async function privateCopy(call, folder, requested) {
+export async function privateCopy(call, folder, requested) {
   const first = path.join(folder, "payload");
   const copied = await copyIn({
     area: await area(call),
@@ -80,6 +83,19 @@ async function privateCopy(call, folder, requested) {
   fs.renameSync(first, file);
   // `relative`: the file's path in the caller's area, as the answer names it.
   return { file, within, bytes, name, relative: copied.path };
+}
+
+// The crash buffer's lines of the crashes of app `name` (every line, without one):
+// a crash begins with `FATAL EXCEPTION` and names its process on the next line
+// (`Process: <name>, PID: …`); its lines share that pid.
+function crashLines(lines, name) {
+  if (!name) return lines;
+  const pids = new Set();
+  for (const line of lines) {
+    const found = /^\S+\s+\S+\s+(\d+)\s+\d+\s+\w\s.*Process: ([\w.]+), PID:/.exec(line);
+    if (found && found[2] === name) pids.add(found[1]);
+  }
+  return lines.filter((line) => pids.has(/^\S+\s+\S+\s+(\d+)\s/.exec(line)?.[1]));
 }
 
 export const appActions = {
@@ -105,6 +121,8 @@ export const appActions = {
   },
   async push(input, call) {
     const { id } = call.device(input.device);
+    // An app's container is iOS's (ios/ios-app-actions.js); an Android path is absolute.
+    if (input.package !== undefined) throw invalid("package");
     const requested = hostPath(input.path);
     const remote = devicePath(input.devicePath);
     return call.actions.staged(async (folder) => {
@@ -123,6 +141,7 @@ export const appActions = {
     // The server is in no sandbox: it would write where the caller's sandbox may
     // only let it read (nono gives the working folder read-only by default).
     if (!call.areaWritable()) throw refusal("DEVICE_PULL_SANDBOXED", 403);
+    if (input.package !== undefined) throw invalid("package");
     const remote = devicePath(input.devicePath);
     const requested = hostPath(input.path);
     const into = await area(call);
@@ -243,9 +262,13 @@ export const appActions = {
     const lines = whole(input.lines, "lines", 1, logLinesMax, logLines);
     const tag = input.tag === undefined ? null : logTag(input.tag);
     const priority = input.priority === undefined ? null : logPriority(input.priority);
+    if (input.crashes !== undefined && typeof input.crashes !== "boolean")
+      throw invalid("crashes");
+    const crashes = input.crashes === true;
     const name = input.package === undefined ? null : packageName(input.package);
     let pid = null;
-    if (name) {
+    // A crashed app runs no more: its crash is found by its package name instead.
+    if (name && !crashes) {
       const found = await call.shell(id, `pidof -s ${shellWord(name)}`);
       pid = /^\d+$/.exec(found.stdout.trim())?.[0] ?? null;
       if (!pid) return { lines: [], truncated: false, note: `${name} is not running.` };
@@ -257,16 +280,19 @@ export const appActions = {
       : priority
         ? ` ${shellWord(`*:${priority}`)}`
         : "";
-    const read = filter ? 5000 : lines;
+    const read = filter || (crashes && name) ? 5000 : lines;
     const answer = await call.shell(
       id,
-      `logcat -d -v threadtime -t ${read}${pid ? ` --pid=${pid}` : ""}${filter}`,
+      `logcat -d${crashes ? " -b crash" : ""} -v threadtime -t ${read}${pid ? ` --pid=${pid}` : ""}${filter}`,
       { maxBytes: 2 * 2 ** 20 },
     );
     if (answer.code !== 0 && !answer.truncated) throw commandFailed(answer);
-    const all = answer.stdout
-      .split("\n")
-      .filter((entry) => entry && !entry.startsWith("--------- beginning of"));
+    const all = crashLines(
+      answer.stdout
+        .split("\n")
+        .filter((entry) => entry && !entry.startsWith("--------- beginning of")),
+      crashes ? name : null,
+    );
     // The latest lines count; an entry cut by the byte limit of adb is dropped.
     const latest = (answer.truncated ? all.slice(0, -1) : all).slice(-lines);
     const cut = bounded(latest.join("\n"), outputBytes, { tail: true });

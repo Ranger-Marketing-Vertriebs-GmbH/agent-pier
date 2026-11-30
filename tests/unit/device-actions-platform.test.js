@@ -7,6 +7,7 @@ import { manualTimers } from "../helpers/manual-timers.js";
 import { memoryDeviceSource } from "../helpers/memory-device-source.js";
 import { memoryIosSource } from "../helpers/memory-ios-source.js";
 import {
+  ACTIONS,
   DeviceActions,
   handlerFor,
 } from "../../server/features/devices/device-actions.js";
@@ -137,7 +138,22 @@ test("handlerFor picks the iOS handler only for an iOS device and an action it h
       handlerFor(action, "ios", { [action]: () => {} }),
       handlerFor(action, "android"),
     );
-  assert.deepEqual(Object.keys(iosActions), ["shell"]);
+  // Every action but the shared ones has an iOS handler.
+  assert.deepEqual(
+    Object.keys(iosActions).sort(),
+    ACTIONS.filter(
+      (action) =>
+        ![
+          "list",
+          "create",
+          "start",
+          "stop",
+          "reset",
+          "delete",
+          "request_takeover",
+        ].includes(action),
+    ).sort(),
+  );
 });
 
 test("an iOS call waits on the device queue and ends with DEVICE_HELD when the owner takes over", async (t) => {
@@ -205,7 +221,8 @@ test("the transport of a source with iOS operations binds them to the record and
 });
 
 test("an action without an iOS handler refuses on an iOS device and runs nothing", async (t) => {
-  const { simulators, iphone, run } = fixture(t);
+  // Every action has one now; one added later without one fails closed.
+  const { simulators, iphone, run } = fixture(t, { ios: { shell: iosActions.shell } });
   for (const [action, input] of [
     ["screenshot", {}],
     ["logs", {}],

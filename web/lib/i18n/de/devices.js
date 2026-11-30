@@ -424,6 +424,10 @@ export const devicesCopy = {
     DEVICE_APP_WRONG_PLATFORM:
       "Diese App wurde für iPhones gebaut, nicht für den Simulator. Baue sie für den iOS-Simulator und installiere diesen Build.",
     DEVICE_APP_NOT_INSTALLED: "Diese App ist auf dem Gerät nicht installiert.",
+    DEVICE_KEY_NOT_SUPPORTED:
+      "Ein iOS-Simulator hat diese Taste nicht. Er hat Home, Ein/Aus, Eingabe, Tab und Löschen; für Zurück vom linken Rand wischen.",
+    DEVICE_COMPUTER_REQUIRED:
+      "Wähle den Mac, auf dem der Simulator angelegt wird: Mehrere gekoppelte Macs können iOS-Simulatoren ausführen, oder der genannte ist nicht gekoppelt.",
     DEVICE_SIMULATOR_DRIVER_NOT_READY:
       "Der Mac richtet WebDriverAgent noch ein, das den Bildschirm des Simulators liest und bedient. Versuche es gleich noch einmal; sein Eintrag unter Computer sagt, ob es fehlgeschlagen ist.",
     DEVICE_SIMULATOR_DRIVER_IN_USE:

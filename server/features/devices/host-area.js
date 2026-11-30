@@ -227,6 +227,118 @@ export async function copyIn({ area, requested, target, maxBytes, protectedRoots
 }
 
 /**
+ * Copies `requested` of `area` to the new private `target`: a regular file as
+ * `copyIn` does, or a folder (an iOS app, `<Name>.app`) with everything in it, read
+ * name by name from the area's root without following any link. A link anywhere in
+ * the folder, a file with several names or anything that is neither file nor folder
+ * is refused (DEVICE_PATH_OUTSIDE, its path in `detail`), so nothing outside the
+ * area is ever read through it. Executable files stay executable. At most
+ * `maxBytes` in all (DEVICE_FILE_TOO_LARGE) and `maxEntries` entries. Resolves
+ * `{ kind: "file" | "folder", bytes, entries, name, path }`; `target` does not exist
+ * after a refusal.
+ */
+export async function copyTreeIn({
+  area,
+  requested,
+  target,
+  maxBytes,
+  maxEntries = 50000,
+  protectedRoots,
+}) {
+  const place = locate(area, requested, { protectedRoots });
+  let native = new FileNative();
+  let bytes = 0;
+  let entries = 0;
+  // A handle left open by a refusal ends with the native helper (`close` below).
+  const close = (handle) => native.run("closeHandle", { handle });
+  const unsafe = (relative) =>
+    refusal("DEVICE_PATH_OUTSIDE", 403, {
+      detail: `${relative} is a link, a file with several names or no regular file; a folder is copied without any.`,
+    });
+  try {
+    const folder = await opened(native, place);
+    const top = await native.run("inspect", {
+      directory: folder.handle,
+      name: place.name,
+    });
+    if (top.type !== "directory") {
+      await native.close();
+      native = null;
+      const copied = await copyIn({ area, requested, target, maxBytes, protectedRoots });
+      return { kind: "file", entries: 1, ...copied };
+    }
+    fs.mkdirSync(target, { mode: 0o700 });
+    const walk = async (parent, name, expected, into, relative, depth) => {
+      if (depth > 64) throw unsafe(relative);
+      const dir = await native.run("openLookup", { directory: parent, path: name });
+      const now = await native.run("stat", { handle: dir.handle });
+      if (now.ino !== expected.ino || now.dev !== expected.dev) throw outside();
+      const stream = await native.run("openDirectory", {
+        directory: dir.handle,
+        path: "",
+      });
+      let entry;
+      while ((entry = await native.run("readDirectory", { handle: stream.handle }))) {
+        if (++entries > maxEntries) throw tooLarge(maxBytes);
+        const path_ = `${relative}/${entry.name}`;
+        const info = await native.run("inspect", {
+          directory: dir.handle,
+          name: entry.name,
+        });
+        const out = path.join(into, entry.name);
+        if (info.type === "directory") {
+          fs.mkdirSync(out, { mode: 0o700 });
+          await walk(dir.handle, entry.name, info, out, path_, depth + 1);
+          continue;
+        }
+        if (info.type !== "file" || info.nlink !== 1n) throw unsafe(path_);
+        if (bytes + Number(info.size) > maxBytes) throw tooLarge(maxBytes);
+        const file = await native.run("openFile", {
+          directory: dir.handle,
+          path: entry.name,
+        });
+        const before = await native.run("stat", { handle: file.handle });
+        if (before.ino !== info.ino || before.dev !== info.dev || before.nlink !== 1n)
+          throw unsafe(path_);
+        const output = fs.openSync(out, "wx", info.mode & 0o111n ? 0o700 : 0o600);
+        try {
+          for (let position = 0; ;) {
+            const chunk = await native.run("read", {
+              handle: file.handle,
+              length: nativeReadBytes,
+              position,
+            });
+            if (!chunk.length) break;
+            position += chunk.length;
+            bytes += chunk.length;
+            if (bytes > maxBytes) throw tooLarge(maxBytes);
+            fs.writeSync(output, chunk);
+          }
+        } finally {
+          fs.closeSync(output);
+          await close(file.handle);
+        }
+      }
+      await close(stream.handle);
+      await close(dir.handle);
+    };
+    await walk(folder.handle, place.name, top, target, place.name, 0);
+    return {
+      kind: "folder",
+      bytes,
+      entries,
+      name: place.name,
+      path: relativePath(place),
+    };
+  } catch (error) {
+    fs.rmSync(target, { recursive: true, force: true });
+    throw translate(error);
+  } finally {
+    await native?.close();
+  }
+}
+
+/**
  * Writes the private file `source` (at most `maxBytes`) to `requested` in `area`,
  * replacing a regular file of that name. Resolves `{ bytes, name, path }`. Throws
  * DEVICE_PATH_OUTSIDE (also for a link or folder in its place),

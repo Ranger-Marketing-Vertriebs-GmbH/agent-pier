@@ -71,7 +71,9 @@ const shortClass = (name) =>
     .at(-1)
     .split("$")
     .at(-1) || "View";
-const editable = (node) => /EditText$|AutoCompleteTextView$/.test(node.class || "");
+// An iOS overview (ios/ios-overview.js) says so itself; Android's classes tell.
+const editable = (node) =>
+  yes(node, "editable") || /EditText$|AutoCompleteTextView$/.test(node.class || "");
 
 function flags(node) {
   return [

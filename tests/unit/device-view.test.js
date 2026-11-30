@@ -54,6 +54,11 @@ function serverCodes() {
       .readdirSync(path.join(root, "features/devices"))
       .filter((name) => name.endsWith(".js"))
       .map((name) => path.join(root, "features/devices", name)),
+    // The iOS actions (ios/): what they refuse on a simulator.
+    ...fs
+      .readdirSync(path.join(root, "features/devices/ios"))
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => path.join(root, "features/devices/ios", name)),
     path.join(root, "http/routes/devices.js"),
     path.join(root, "http/device-websocket.js"),
     path.join(root, "application/device-wiring.js"),

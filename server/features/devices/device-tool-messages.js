@@ -67,6 +67,10 @@ const sentences = (w) => ({
   DEVICE_NOT_SUPPORTED:
     "A phone, or a simulator that AgentPier did not create, cannot do this: it cannot be created, reset or deleted from here, and its grant is for use only. Use it as it is; ask the owner if it needs a reset.",
   DEVICE_LOCKED: `Nothing was tapped, swiped or typed: the phone is locked; ask the owner to unlock it, or wake it with ${w.key} and look at the screen again.`,
+  DEVICE_KEY_NOT_SUPPORTED:
+    "An iOS Simulator has no such key; nothing was pressed. It has home, power (locks it), enter, tab and delete.",
+  DEVICE_COMPUTER_REQUIRED:
+    "Say on which computer the simulator is created: computer, the name or id of a paired Mac that can run iOS Simulators.",
   DEVICE_SIMULATOR_FAILED:
     "The simulator tool on the owner's Mac reported an error. Look at the device again, then try once more; if it keeps failing, tell the owner.",
   DEVICE_BRIDGE_SIMULATOR_APPS_OFF:
@@ -161,6 +165,15 @@ const phoneAway = (w) => ({
   DEVICE_BRIDGE_UNPAIRED:
     "The computer this phone was connected to was unpaired, so the phone is no longer a device. Do not use it again.",
 });
+// DEVICE_UNAVAILABLE of a simulator of a paired Mac, where its words differ from a
+// phone's (the refusal's `deviceKind`, device-actions.js).
+const simulatorAway = (w) => ({
+  DEVICE_BRIDGE_OFFLINE: `This simulator is not reachable: the Mac it runs on is not connected to AgentPier right now (asleep, off its network, or its bridge stopped). A call that was running was ended. Do not retry at once: call ${w.list} again in a while to see whether it is back, or tell the owner.`,
+  DEVICE_BRIDGE_OUTDATED:
+    "The Mac this simulator runs on has an outdated device bridge, so the simulator cannot be used until the owner updates it. Tell the owner.",
+  DEVICE_BRIDGE_UNPAIRED:
+    "The Mac this simulator ran on was unpaired, so the simulator is no longer a device. Do not use it again.",
+});
 // DEVICE_NOT_SUPPORTED by its `action`, where it is not what a phone cannot do.
 const unsupported = (w) => ({
   "shell-ios": `iOS has no shell. Use ${w.logs} (logs and crashes), ${w.apps}, ${w.files} (an app's files), ${w.openUrl} or ${w.launch}.`,
@@ -175,6 +188,12 @@ const unsupportedActions = Object.fromEntries(
 );
 const phoneReasons = Object.fromEntries(
   Object.keys(AUDIENCES).map((name) => [name, phoneAway(AUDIENCES[name])]),
+);
+const simulatorReasons = Object.fromEntries(
+  Object.keys(AUDIENCES).map((name) => [
+    name,
+    { ...phoneAway(AUDIENCES[name]), ...simulatorAway(AUDIENCES[name]) },
+  ]),
 );
 const byAudience = Object.fromEntries(
   Object.entries(AUDIENCES).map(([name, words]) => [name, sentences(words)]),
@@ -202,9 +221,8 @@ export const deviceCode = (code) =>
 export function deviceToolMessage(error, audience = "session") {
   const code = error?.code;
   const texts = Object.hasOwn(byAudience, audience) ? byAudience[audience] : messages;
-  const away = Object.hasOwn(phoneReasons, audience)
-    ? phoneReasons[audience]
-    : phoneReasons.session;
+  const reasons = error?.deviceKind === "simulator" ? simulatorReasons : phoneReasons;
+  const away = Object.hasOwn(reasons, audience) ? reasons[audience] : reasons.session;
   const actions = unsupportedActions[audience] ?? unsupportedActions.session;
   const known =
     code === "DEVICE_HELD" && error.note === false
@@ -225,6 +243,14 @@ export function deviceToolMessage(error, audience = "session") {
   const base =
     known ?? `The device call was refused (${deviceCode(code) ? code : "UNKNOWN"}).`;
   const extra = [
+    code === "DEVICE_KEY_NOT_SUPPORTED" &&
+      error.key === "back" &&
+      "For back, swipe from the left edge of the screen to the right instead (most apps go back that way), or tap the app's own back button.",
+    code === "DEVICE_COMPUTER_REQUIRED" &&
+      Array.isArray(error.computers) &&
+      (error.computers.length
+        ? `Paired Macs that can: ${error.computers.map((name) => JSON.stringify(String(name))).join(", ")}.`
+        : "No paired Mac can run iOS Simulators right now; tell the owner."),
     typeof error?.limit === "number" && `The limit is ${megabytes(error.limit)}.`,
     typeof error?.detail === "string" && error.detail && `Detail: ${error.detail}`,
     deviceCode(error?.reason) && `Reason: ${error.reason}.`,

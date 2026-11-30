@@ -224,6 +224,42 @@ test("logs are the latest lines, filtered and bounded", async (t) => {
   );
 });
 
+test("crashes on Android reads the crash buffer, of one app by its process", async (t) => {
+  const f = actionsFixture(t);
+  await f.owned("Pixel");
+  const crash = (pid, name) => [
+    `11-28 15:09:40.100  ${pid}  ${pid} E AndroidRuntime: FATAL EXCEPTION: main`,
+    `11-28 15:09:40.101  ${pid}  ${pid} E AndroidRuntime: Process: ${name}, PID: ${pid}`,
+    `11-28 15:09:40.102  ${pid}  ${pid} E AndroidRuntime: java.lang.IllegalStateException`,
+  ];
+  const all = [...crash(4100, "com.example.shop"), ...crash(4200, "com.other.app")];
+  f.answers(() => ({ stdout: `--------- beginning of crash\n${all.join("\n")}\n` }));
+  assert.deepEqual(await f.run("logs", { device: "Pixel", crashes: true }), {
+    lines: all,
+    truncated: false,
+  });
+  // A crashed app no longer runs: no pid is asked, its lines are found by name.
+  assert.deepEqual(
+    await f.run("logs", { device: "Pixel", crashes: true, package: "com.example.shop" }),
+    { lines: crash(4100, "com.example.shop"), truncated: false },
+  );
+  assert.deepEqual(first(f), [
+    ["shell", "logcat -d -b crash -v threadtime -t 100"],
+    ["shell", "logcat -d -b crash -v threadtime -t 5000"],
+  ]);
+  await assert.rejects(f.run("logs", { device: "Pixel", crashes: "yes" }), invalid);
+  // A container is iOS's: an Android push or pull names no package.
+  await assert.rejects(
+    f.run("push", {
+      device: "Pixel",
+      path: "build/app.apk",
+      devicePath: "/sdcard/a",
+      package: "a.b",
+    }),
+    invalid,
+  );
+});
+
 test("the logs of an app are those of its process", async (t) => {
   const f = actionsFixture(t);
   await f.owned("Pixel");
