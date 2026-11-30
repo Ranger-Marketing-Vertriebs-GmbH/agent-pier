@@ -124,6 +124,7 @@ async function phoneOverBridge(t, { host = null } = {}) {
       kind: "phone",
       platform: "android",
       computer,
+      computerId: bridgeId,
       connected: true,
       state: "running",
       own: false,

@@ -320,8 +320,14 @@ test("device_create with platform ios and no computer, with two ready bridges, a
     actions.run("create", input, { caller, canCreate: () => true });
   const error = await create({ name: "Agent phone", platform: "ios" }).catch((e) => e);
   assert.equal(error.code, "DEVICE_COMPUTER_REQUIRED");
-  assert.deepEqual(error.computers, ["Studio", "Laptop"]);
-  assert.match(deviceToolMessage(error), /Paired Macs that can: "Studio", "Laptop"\./);
+  assert.deepEqual(error.computers, [
+    { id: "b-000000000001", name: "Studio" },
+    { id: "b-000000000002", name: "Laptop" },
+  ]);
+  assert.match(
+    deviceToolMessage(error),
+    /Paired Macs that can: "Studio" \(id b-000000000001\), "Laptop" \(id b-000000000002\)\./,
+  );
   // A name that is no paired Mac is refused the same way.
   await assert.rejects(create({ name: "X", platform: "ios", computer: "Nope" }), {
     code: "DEVICE_COMPUTER_REQUIRED",
@@ -374,6 +380,7 @@ test("devices_list shows a simulator with platform ios and computer", async (t) 
       kind: listed.kind,
       platform: listed.platform,
       computer: listed.computer,
+      computerId: listed.computerId,
       connected: listed.connected,
       owned: listed.owned,
     },
@@ -381,8 +388,37 @@ test("devices_list shows a simulator with platform ios and computer", async (t) 
       kind: "simulator",
       platform: "ios",
       computer: "Studio",
+      computerId: "b-000000000001",
       connected: true,
       owned: false,
     },
   );
+});
+
+test("two Macs of one name are named by id: the name alone answers DEVICE_COMPUTER_REQUIRED with both ids", async (t) => {
+  const { service, simulators, actions } = fixture(t);
+  macs(simulators);
+  const list = simulators.bridges.list();
+  list[1].name = "Studio";
+  let made = 0;
+  simulators.created = (record) => ({
+    bridge: { id: record.bridge.id, identity: `TWIN-UDID-${++made}` },
+  });
+  const create = (input) =>
+    actions.run("create", input, { caller, canCreate: () => true });
+  const error = await create({ name: "Twin", platform: "ios", computer: "Studio" }).catch(
+    (caught) => caught,
+  );
+  assert.equal(error.code, "DEVICE_COMPUTER_REQUIRED");
+  assert.deepEqual(error.computers, [
+    { id: "b-000000000001", name: "Studio" },
+    { id: "b-000000000002", name: "Studio" },
+  ]);
+  assert.match(deviceToolMessage(error), /\(id b-000000000002\)/);
+  const { device } = await create({
+    name: "Twin",
+    platform: "ios",
+    computer: "b-000000000002",
+  });
+  assert.equal(service.store.get(device.id).bridge.id, "b-000000000002");
 });
