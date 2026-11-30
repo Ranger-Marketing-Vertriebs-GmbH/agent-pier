@@ -36,7 +36,9 @@ test("only paid teams are reported; a free team alone gives XCODE_NO_ACCOUNT, wi
 });
 
 test("a team problem names what the owner has to do", () => {
-  const teams = teamsOf({ a: [{ teamID: TEAM.id, teamName: TEAM.name }] });
+  const teams = teamsOf({
+    a: [{ teamID: TEAM.id, teamName: TEAM.name, isFreeProvisioningTeam: 0 }],
+  });
   assert.equal(teamProblem(teams, TEAM.id), null);
   assert.equal(teamProblem(teams, null), "TEAM_NOT_SET");
   assert.equal(teamProblem(teams, "ZZZZZ99999"), "TEAM_UNKNOWN");
@@ -82,4 +84,22 @@ test("teams are read from the old plist text `defaults read` prints, deduplicate
   assert.ok(teams.every((team) => team.name.length <= 60));
   assert.deepEqual(teamsOf(null), []);
   assert.deepEqual(teamsOf([1, 2]), []);
+});
+
+test("a team counts as paid only when Xcode says explicitly it is not free", () => {
+  const teams = teamsOf({
+    a: [
+      { teamID: "PAID000001", teamName: "Zero", isFreeProvisioningTeam: 0 },
+      { teamID: "PAID000002", teamName: "Text", isFreeProvisioningTeam: "0" },
+      { teamID: "PAID000003", teamName: "False", isFreeProvisioningTeam: false },
+      { teamID: "UNKN000001", teamName: "Missing" },
+      { teamID: "UNKN000002", teamName: "Odd", isFreeProvisioningTeam: "no" },
+      { teamID: "UNKN000003", teamName: "Two", isFreeProvisioningTeam: 2 },
+      { teamID: "UNKN000004", teamName: "Null", isFreeProvisioningTeam: null },
+    ],
+  });
+  assert.deepEqual(
+    paidTeams(teams).map((team) => team.id),
+    ["PAID000001", "PAID000002", "PAID000003"],
+  );
 });
