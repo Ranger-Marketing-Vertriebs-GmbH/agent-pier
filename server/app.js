@@ -101,7 +101,7 @@ import { admitSocket } from "./http/socket-access.js";
 import { UserScope } from "./features/users/user-scope.js";
 import { attachChatWebSocket } from "./http/chat-websocket.js";
 import { attachAssistantChatWebSocket } from "./http/assistant-chat-websocket.js";
-import { attachBrowserViews } from "./application/browser-wiring.js";
+import { attachBrowserViews, mountBrowsers } from "./application/browser-wiring.js";
 import { attachDictationWebSocket } from "./http/dictation-websocket.js";
 import { dictationRoutes } from "./http/routes/dictation.js";
 import { DictationService } from "./features/speech/dictation-service.js";
@@ -486,6 +486,7 @@ export async function createApplication(config) {
   mount(artifactsRoutes(services));
   mount(previewsRoutes(services));
   connectDevices(services, { mount, whenListening });
+  mountBrowsers(services, mount);
   mount(mcpAccessRoutes(services));
   mount(workspaceRoutes(services));
   mount(projectGroupsRoutes(services));

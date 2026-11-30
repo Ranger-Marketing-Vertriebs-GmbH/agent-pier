@@ -41,6 +41,9 @@ export const liveTopics = Object.freeze({
   previews: Object.freeze({ mode: "state", path: () => "/previews", interval: 5000 }),
   // Android devices and the installation of their SDK
   // (server/features/devices/live-topics.js).
+  // The owner's browsers for coding sessions and the host's browser app
+  // (server/features/browsers/live-topics.js).
+  browsers: Object.freeze({ mode: "state", path: () => "/browsers", interval: 5000 }),
   devices: Object.freeze({ mode: "state", path: () => "/devices", interval: 5000 }),
   "devices.installation": Object.freeze({
     mode: "state",
@@ -342,6 +345,13 @@ export const liveTopics = Object.freeze({
   "session.devices": Object.freeze({
     mode: "state",
     path: session("devices"),
+    interval: 5000,
+  }),
+  // The browsers a session may use (server/features/browsers/browser-views.js),
+  // pushed on every assignment and every change of a browser.
+  "session.browsers": Object.freeze({
+    mode: "state",
+    path: session("browsers"),
     interval: 5000,
   }),
   // Every agent's device grant for the Devices page

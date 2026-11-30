@@ -24,6 +24,7 @@ import { restartAuditDetails } from "./audit-restart-details.js";
 import { memoryArchiveAuditDetails } from "./audit-memory-archive-details.js";
 import { previewAuditDetails } from "./audit-preview-details.js";
 import { deviceAuditDetails } from "./audit-device-details.js";
+import { browserAuditDetails } from "./audit-browser-details.js";
 import { loginAuditDetails } from "./audit-login-details.js";
 import { projectDeletionAuditDetails } from "./audit-project-deletion-details.js";
 import { codingCliIds, isCodingCli } from "../clis/catalog.js";
@@ -182,6 +183,7 @@ export function auditEvent(input) {
       "secret-grants",
       // A session's Android devices changed by the owner (audit-http.js).
       "device-grants",
+      "browser-grants",
       "project-rebind",
       "member-grant",
       "member-reminder",
@@ -570,6 +572,7 @@ export function auditEvent(input) {
   if (input.resourceType === "preview") previewAuditDetails(details, event);
   if (input.resourceType === "device" || input.resourceId === "android-devices")
     deviceAuditDetails(details, event);
+  if (input.resourceType === "browser") browserAuditDetails(details, event);
   if (input.resourceType === "login") loginAuditDetails(details, event);
   projectDeletionAuditDetails(details, event, auditId);
   userAuditDetails(input, event, auditId);

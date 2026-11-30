@@ -2913,6 +2913,7 @@
   "audit-actions:auditActionCopy.resources.artifact": "de:545dc1ab2058 en:e06171a1c467",
   "audit-actions:auditActionCopy.resources.assistant": "de:11b39c93777e en:11b39c93777e",
   "audit-actions:auditActionCopy.resources.backup": "de:07ad3e683480 en:838557924a5c",
+  "audit-actions:auditActionCopy.resources.browser": "de:d31de1a5c5c8 en:d31de1a5c5c8",
   "audit-actions:auditActionCopy.resources.device": "de:506d481f8476 en:b9543b5e5273",
   "audit-actions:auditActionCopy.resources.device-bridge": "de:50bb891114fa en:a890ba7557d2",
   "audit-actions:auditActionCopy.resources.diagnostic": "de:64dd65edfeaa en:268f14bbfe11",
