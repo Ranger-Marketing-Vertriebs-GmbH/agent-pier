@@ -320,7 +320,9 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
               ? unpairText.simulators(simulators.devices.join(", "))
               : "",
             iphones.length
-              ? unpairText.iphones(iphones.map((device) => device.name).join(", "))
+              ? unpairText[target.online ? "iphones" : "iphonesOffline"](
+                  iphones.map((device) => device.name).join(", "),
+                )
               : "",
             simulators.created.length
               ? unpairText.created(simulators.created.join(", "))

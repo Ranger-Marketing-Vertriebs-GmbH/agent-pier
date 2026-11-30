@@ -284,6 +284,12 @@ test("an iPhone's device row names its Mac and why it is away, and offers only R
   }
   assert.match(
     en.devicesCopy.removeIphoneDialog.body,
-    /nothing else on the iPhone changes/,
+    /Nothing else on the iPhone changes/,
   );
+  // Only a connected iPhone loses the driver; an offline Mac removes nothing.
+  assert.match(en.devicesCopy.removeIphoneDialog.body, /otherwise that app stays/);
+  const { unpairDialog } = en.devicesCopy.bridges;
+  assert.match(unpairDialog.iphones("A"), /on the others it stays/);
+  assert.match(unpairDialog.iphonesOffline("A"), /The Mac is offline/);
+  assert.doesNotMatch(unpairDialog.iphonesOffline("A"), /removes/);
 });

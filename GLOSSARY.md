@@ -271,7 +271,8 @@ as the owner's user on that Mac.
 A real iPhone a paired Mac sees through Xcode's devicectl, with its state (ready, not
 trusted, Developer Mode off, preparing, iOS too old, not connected). It is offered to
 nobody until the owner adds it, which needs it ready and the Mac able to sign; added,
-it is a device for use only, and removing it uninstalls only AgentPier's UI driver.
+it is a device for use only, and removing it uninstalls only AgentPier's UI driver
+(when the iPhone is connected to its online Mac then).
 _Avoid_: Device (before it is added), simulator.
 
 **Apple team**:

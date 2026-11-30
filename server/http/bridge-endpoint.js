@@ -210,13 +210,13 @@ export function bridgeEndpoint(
       reply(res, 503, { error: "DEVICE_BRIDGE_UNAVAILABLE" });
     }
   });
-  router.post("/bridge/unpair", (req, res) => {
+  router.post("/bridge/unpair", async (req, res) => {
     const token = bearer(req);
     const bridges = services.deviceBridges;
     const bridge = token ? bridges.store.byTokenHash(tokenHash(token)) : null;
     if (!bridge) return reply(res, 401, { error: "DEVICE_BRIDGE_UNAUTHORIZED" });
     try {
-      bridges.unpair(bridge.id, { by: "bridge" });
+      await bridges.unpair(bridge.id, { by: "bridge" });
     } catch (error) {
       console.error(`Device bridge unpair failed: ${error?.code || "unknown error"}`);
       return reply(res, 503, { error: "DEVICE_BRIDGE_UNAVAILABLE" });

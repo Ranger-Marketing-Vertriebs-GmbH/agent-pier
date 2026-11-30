@@ -70,7 +70,9 @@ import { bridgeOrigin } from "../bridge-endpoint.js";
  * - `DELETE /devices/bridges/:id` unpairs it: its link closes with 4003 and its
  *   phones, simulators and iPhones are forgotten (every simulator stays on the Mac, also
  *   the ones AgentPier created there, which the bridge still knows as its own:
- *   paired again, they are AgentPier's once the owner adds them); `204`.
+ *   paired again, they are AgentPier's once the owner adds them); a connected Mac
+ *   is first asked to remove AgentPier's UI driver from each added iPhone, which
+ *   is waited for up to 10 s; `204`.
  *
  * Refusals answer `{ code, error: code }` as the device routes do
  * (DEVICE_BRIDGE_NOT_FOUND 404, DEVICE_BRIDGE_NAME_INVALID 400).
@@ -222,8 +224,8 @@ export function deviceBridgesRoutes(services) {
   );
   router.delete(
     "/devices/bridges/:id",
-    answering((req, res) => {
-      bridges().unpair(req.params.id, { by: "owner" });
+    answering(async (req, res) => {
+      await bridges().unpair(req.params.id, { by: "owner" });
       res.status(204).end();
     }),
   );

@@ -368,17 +368,23 @@ export class DeviceService extends DeviceRegistry {
    * Deletes device `id` with everything on it. Needs `manage`. A phone, and a
    * simulator AgentPier found, is only forgotten, by the owner alone
    * (DEVICE_NOT_SUPPORTED for anyone else): its record goes, and nothing reaches it.
+   * The source then tidies up what is its own there (an iPhone's Mac removes
+   * AgentPier's UI driver from it), which this waits for as long as the source
+   * bounds it (IphoneSource#forgotten).
    */
   async remove(id, { caller } = {}) {
     // By the record itself: only those are forgotten, an emulator always removed.
     if (!manageable(this.store.get(id))) {
       if (caller?.kind !== "owner") throw unsupported("delete");
-      return this.#operate(id, caller, "delete", (record) => {
+      let tidied = null;
+      const result = await this.#operate(id, caller, "delete", (record) => {
         this.forget(record);
         this.audited("device.forgotten", record, caller);
         // The source tidies up what is its own there (an iPhone's UI driver).
-        this.sourceOf(record).forgotten?.(record);
+        tidied = this.sourceOf(record).forgotten?.(record) ?? null;
       });
+      await tidied;
+      return result;
     }
     await this.#operate(id, caller, "delete", async (record, runtime) => {
       try {
