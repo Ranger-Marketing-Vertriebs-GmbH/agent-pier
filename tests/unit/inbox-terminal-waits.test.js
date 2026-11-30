@@ -24,6 +24,7 @@ async function collect({ sessions, activity, requests = [] }) {
     sessions: { list: async () => sessions },
     requests: { listAll: () => requests },
     activity: {
+      reported: async (s) => hookOf(activity[s.id]),
       read: async (s) => {
         read.push(s.id);
         return activity[s.id] ?? { state: "idle", source: "hook", event: "Stop" };
@@ -33,10 +34,23 @@ async function collect({ sessions, activity, requests = [] }) {
   return { items, read };
 }
 
+// The CLI's own report behind a reading: a reported dialog, else a finished turn.
+const hookOf = (reading) =>
+  reading?.source === "hook" && reading.state === "waiting"
+    ? { state: "waiting", event: reading.event, at: Date.now() }
+    : { state: "idle", event: "Stop", at: Date.now() };
+
 test("a wait the CLI reported itself counts; a terminal reading alone does not", () => {
   assert.equal(terminalWait(reported("PermissionRequest")), "approval");
   assert.equal(terminalWait(reported("Elicitation")), "question");
-  assert.equal(terminalWait(reported("PermissionRequest", "mod")), "approval");
+  // Claude's AskUserQuestion: approved as a tool, or still at its PreToolUse hook.
+  assert.equal(
+    terminalWait({ ...reported("PermissionRequest"), question: true }),
+    "question",
+  );
+  assert.equal(terminalWait(reported("PreToolUse")), "question");
+  // The bridge mod reports turns only, never a dialog (preferModActivity).
+  assert.equal(terminalWait(reported("PermissionRequest", "mod")), null);
   // A model picker or another dialog the owner opened is only seen on screen.
   assert.equal(terminalWait({ state: "waiting", source: "native-terminal" }), null);
   // An open AgentPier request is listed as itself.
@@ -46,7 +60,6 @@ test("a wait the CLI reported itself counts; a terminal reading alone does not",
     null,
   );
   assert.equal(terminalWait({ state: "idle", source: "hook", event: "Stop" }), null);
-  assert.equal(terminalWait(reported("PreToolUse")), null);
   assert.equal(terminalWait(null), null);
 });
 
@@ -100,8 +113,8 @@ test("screen-only dialogs, stopped and imported sessions and shells add nothing"
     },
   });
   assert.deepEqual(items, []);
-  // Only running coding sessions are read at all.
-  assert.deepEqual(read, ["picker"]);
+  // Only running coding sessions the CLI reported waiting are read from the screen.
+  assert.deepEqual(read, []);
 });
 
 test("a session with an open request shows that request, not a second terminal item", async () => {
@@ -131,6 +144,7 @@ test("a reading that fails leaves the other sessions listed", async () => {
   const items = await collectItems({
     sessions: { list: async () => [session("bad"), session("good")] },
     activity: {
+      reported: async () => ({ state: "waiting", event: "PermissionRequest" }),
       read: async (s) => {
         if (s.id === "bad") throw Error("capture failed");
         return reported("PermissionRequest");
@@ -148,4 +162,64 @@ test("a session id that is no address is left out; a change of kind changes the 
   const approval = terminalWaitItem(session("s1"), reported("PermissionRequest"));
   const question = terminalWaitItem(session("s1"), reported("Elicitation"), "question");
   assert.notEqual(itemsSignature([approval]), itemsSignature([question]));
+});
+
+test("slow screen captures of sessions not reported waiting never hold up the inbox", async () => {
+  const sessions = Array.from({ length: 12 }, (_, i) => session(`s${i}`));
+  const captured = [];
+  const slowRead = async (s) => {
+    captured.push(s.id);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return s.id === "s3" ? reported("PermissionRequest") : { state: "idle" };
+  };
+  const started = Date.now();
+  const items = await collectItems({
+    sessions: { list: async () => sessions },
+    activity: {
+      // The cheap report: only s3's CLI reported a dialog.
+      reported: async (s) =>
+        s.id === "s3"
+          ? { state: "waiting", event: "PermissionRequest" }
+          : { state: "working", event: "UserPromptSubmit" },
+      read: slowRead,
+    },
+  });
+  assert.deepEqual(captured, ["s3"]);
+  assert.deepEqual(
+    items.map((i) => i.id),
+    ["s3"],
+  );
+  // One capture's time, not twelve.
+  assert.ok(Date.now() - started < 2500);
+});
+
+test("terminal waits are read alongside the other sources, not after them", async () => {
+  const order = [];
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const items = collectItems({
+    sessions: { list: async () => [session("s1")] },
+    activity: {
+      reported: async () => ({ state: "waiting", event: "Elicitation" }),
+      read: async () => {
+        order.push("capture started");
+        await gate;
+        return reported("Elicitation");
+      },
+    },
+    craftRebuilds: {
+      list: () => {
+        order.push("rebuilds read");
+        return [];
+      },
+    },
+  });
+  // The rebuilds are read while the capture is still running.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(order.sort(), ["capture started", "rebuilds read"]);
+  release();
+  assert.deepEqual(
+    (await items).map((i) => [i.type, i.kind]),
+    [["terminal", "question"]],
+  );
 });

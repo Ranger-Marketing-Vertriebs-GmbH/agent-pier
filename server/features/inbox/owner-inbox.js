@@ -19,8 +19,9 @@ function reportOnce() {
 /**
  * Everything waiting for the owner, merged from the native CLI requests, waits in a
  * CLI's own terminal, pipeline gates, agent approvals and team proposals. The inbox
- * only reads: answers go through each source's own endpoint. Every change of the waiting set raises the revision and
- * is announced to subscribers (the live `inbox` topic) as counts and revision.
+ * only reads: answers go through each source's own endpoint. Every change of the
+ * waiting set raises the revision and is announced to subscribers (the live `inbox`
+ * topic) as counts and revision.
  * Sources announce changes through changed(); a timer catches what they do not
  * announce (expiry, a request's delivery state) while anyone listens.
  */

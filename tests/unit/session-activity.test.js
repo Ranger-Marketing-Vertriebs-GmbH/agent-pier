@@ -400,3 +400,58 @@ test("a dialog on screen outranks the mod's Working report", async () => {
   const item = await activity.read({ id: "plan", tool: "claude", status: "running" });
   assert.equal(item.state, "waiting");
 });
+
+test("invalidating keeps a reading in flight, and the next read after it looks again", async () => {
+  let captures = 0,
+    release;
+  const activity = new SessionActivity({
+    sessions: {},
+    screen: async () => {
+      captures++;
+      if (captures === 1) await new Promise((resolve) => (release = resolve));
+      return claude();
+    },
+    hooks: async () => ({ state: "waiting", event: "PermissionRequest", at: 1 }),
+  });
+  const session = { id: "s1", tool: "claude", status: "running" };
+  const first = activity.read(session);
+  await new Promise((resolve) => setImmediate(resolve));
+  activity.invalidate("s1");
+  // No second capture starts while the first is still running.
+  const second = activity.read(session);
+  assert.equal(captures, 1);
+  release();
+  assert.equal(await first, await second);
+  // The reading began before the change, so it is not reused afterwards.
+  await activity.read(session);
+  assert.equal(captures, 2);
+  // Without a change the fresh reading is cached as usual.
+  await activity.read(session);
+  assert.equal(captures, 2);
+});
+
+test("the CLI's own report reads without a screen capture", async () => {
+  let captures = 0;
+  const activity = new SessionActivity({
+    sessions: {},
+    screen: async () => {
+      captures++;
+      return claude();
+    },
+    hooks: async (s) => ({ state: "waiting", event: "Elicitation", at: 1, id: s.id }),
+  });
+  assert.deepEqual(await activity.reported({ id: "s1" }), {
+    state: "waiting",
+    event: "Elicitation",
+    at: 1,
+    id: "s1",
+  });
+  assert.equal(captures, 0);
+  const failing = new SessionActivity({
+    sessions: {},
+    hooks: async () => {
+      throw Error("unreadable");
+    },
+  });
+  assert.equal(await failing.reported({ id: "s1" }), null);
+});

@@ -143,7 +143,7 @@ export class SessionActivity {
     const cached = this.cache.get(session.id);
     if (
       cached?.key === key &&
-      (cached.pending || this.now() - cached.time < this.cacheMs)
+      (cached.pending || (!cached.stale && this.now() - cached.time < this.cacheMs))
     )
       return cached.promise;
     const entry = { key, time: this.now(), pending: true };
@@ -254,9 +254,22 @@ export class SessionActivity {
     this.states.set(id, next);
     return next.since;
   }
-  /** A report or request changed: the next read looks again instead of reusing. */
+  /**
+   * A report or request changed: the next read looks again instead of reusing. A
+   * reading still in flight is shared, not started twice, but not reused after it.
+   */
   invalidate(id) {
-    this.cache.delete(id);
+    const cached = this.cache.get(id);
+    if (cached?.pending) cached.stale = true;
+    else this.cache.delete(id);
+  }
+  /** The CLI's own report (hooks, bridge mod) without a screen capture, or null. */
+  async reported(session) {
+    try {
+      return (await this.hooks(session)) ?? null;
+    } catch {
+      return null;
+    }
   }
   remove(id) {
     this.cache.delete(id);

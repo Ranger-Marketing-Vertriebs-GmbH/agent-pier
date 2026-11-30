@@ -32,19 +32,57 @@ function escalationOf(assistants, entry) {
   return { agentId: a.assistantId, agentName: name, note: a.payload.note ?? null };
 }
 
-// The dialogs a CLI reports itself (native-session-activity.js), by what waits.
-const terminalWaits = { PermissionRequest: "approval", Elicitation: "question" };
+// The dialogs Claude Code reports through its hooks (native-session-activity.js), by
+// what waits: PreToolUse waits only for AskUserQuestion, and a PermissionRequest
+// carries `question` when it approves AskUserQuestion. Other CLIs report no dialogs.
+const terminalWaits = {
+  PermissionRequest: "approval",
+  Elicitation: "question",
+  PreToolUse: "question",
+};
+const reportedWait = (report) =>
+  report?.state === "waiting" && Object.hasOwn(terminalWaits, report.event);
 
 /**
  * What a session waits for in its own terminal, or null: a dialog the CLI reported
- * itself (hook or bridge mod). A dialog only seen on screen (a model picker the owner
- * opened) is no wait for the inbox, and an open AgentPier request (`request`) is
- * listed as itself.
+ * through its hooks (source `hook`; the bridge mod reports turns only, never a
+ * dialog). A dialog only seen on screen (a model picker the owner opened) is no wait
+ * for the inbox, and an open AgentPier request (`request`) is listed as itself.
  */
 export function terminalWait(activity) {
-  if (activity?.state !== "waiting" || !["hook", "mod"].includes(activity.source))
-    return null;
-  return terminalWaits[activity.event] ?? null;
+  if (activity?.state !== "waiting" || activity.source !== "hook") return null;
+  if (!Object.hasOwn(terminalWaits, activity.event)) return null;
+  return activity.question ? "question" : terminalWaits[activity.event];
+}
+
+/**
+ * The sessions waiting in their own terminal. Only a session whose CLI reported a
+ * dialog (a cheap file read) gets the full reading with its screen capture, which
+ * confirms the dialog is still open; sessions with an open request show as that.
+ */
+async function terminalWaitItems(activity, sessions, asking) {
+  if (!activity?.read || !activity.reported) return [];
+  const waiting = await Promise.all(
+    sessions
+      .filter(
+        (s) =>
+          !asking.has(s.id) &&
+          !s.imported?.historyOnly &&
+          s.purpose !== "login" &&
+          s.tool !== "shell",
+      )
+      .map(async (session) => {
+        try {
+          if (!reportedWait(await activity.reported(session))) return null;
+          const reading = await activity.read(session);
+          const kind = terminalWait(reading);
+          return kind ? terminalWaitItem(session, reading, kind) : null;
+        } catch {
+          return null;
+        }
+      }),
+  );
+  return waiting.filter(Boolean);
 }
 
 // Agent work that has not moved for this long is listed as unresolved.
@@ -156,17 +194,14 @@ export async function collectItems(
         .filter((s) => s.status === "running")
         .map((s) => [s.id, s]),
     ));
-  // Sessions with an open request: their wait shows as that request.
-  const asking = new Set();
+  // Every open request, read once; a stopped session's are discarded on its next
+  // read and never shown.
+  let open = [];
   await read("requests", async () => {
     if (!services.requests?.listAll) return [];
     const sessions = await runningSessions();
-    // A stopped session's requests are discarded on its next read; never shown.
-    const entries = services.requests
-      .listAll()
-      .filter((entry) => sessions.has(entry.sessionId));
-    for (const entry of entries) asking.add(entry.sessionId);
-    return entries.map((entry) =>
+    open = services.requests.listAll().filter((entry) => sessions.has(entry.sessionId));
+    return open.map((entry) =>
       requestItem(
         entry,
         sessions.get(entry.sessionId),
@@ -175,31 +210,15 @@ export async function collectItems(
     );
   });
   // A wait in a CLI's own terminal dialog (an approval handed off to the terminal),
-  // read from the session's activity; answered there, never here.
-  await read("terminal waits", async () => {
-    if (!services.activity?.read) return [];
-    const waiting = await Promise.all(
-      [...(await runningSessions()).values()]
-        .filter(
-          (s) =>
-            !asking.has(s.id) &&
-            !s.imported?.historyOnly &&
-            s.purpose !== "login" &&
-            s.tool !== "shell",
-        )
-        .map(async (session) => {
-          let activity;
-          try {
-            activity = await services.activity.read(session);
-          } catch {
-            return null;
-          }
-          const kind = terminalWait(activity);
-          return kind ? terminalWaitItem(session, activity, kind) : null;
-        }),
-    );
-    return waiting.filter(Boolean);
-  });
+  // answered there, never here. Its screen captures run while the other sources are
+  // read; a session with an open request shows as that request.
+  const terminal = read("terminal waits", async () =>
+    terminalWaitItems(
+      services.activity,
+      [...(await runningSessions()).values()],
+      new Set(open.map((entry) => entry.sessionId)),
+    ),
+  );
   await read("pipelines", () =>
     (services.pipelines?.store?.withStatus("awaiting-human") || [])
       .filter((run) => run.status === "awaiting-human" && !run.imported?.historyOnly)
@@ -209,7 +228,10 @@ export async function collectItems(
     (services.craftRebuilds?.list() || []).flatMap(craftItems),
   );
   const assistants = services.assistants;
-  if (!assistants || assistants.closed) return items;
+  if (!assistants || assistants.closed) {
+    await terminal;
+    return items;
+  }
   let agents = new Map(),
     conversations = [];
   await read("agents", () => {
@@ -254,5 +276,6 @@ export async function collectItems(
   await read("unresolved channel inputs", stale.channels);
   await read("unresolved chat turns", stale.attempts);
   await read("unresolved agent actions", stale.actions);
+  await terminal;
   return items;
 }
