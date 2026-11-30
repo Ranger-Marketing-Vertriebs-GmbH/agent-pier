@@ -177,16 +177,18 @@ test(
         codeOf("DEVICE_BRIDGE_TEAM_UNKNOWN"),
       );
     assert.equal(readConfig(mac.home).iosTeam, TEAM.id);
-    // With both fields and a team refused, the apps switch stays as it was too.
-    await assert.rejects(
-      mac.ask("ios.settings", { team: "ZZZZZ99999", apps: false }),
-      codeOf("DEVICE_BRIDGE_TEAM_UNKNOWN"),
-    );
-    assert.equal(readConfig(mac.home).simulatorApps, undefined);
-    // Both, accepted.
-    assert.deepEqual(await mac.ask("ios.settings", { team: TEAM.id, apps: false }), {
-      team: TEAM,
+    // With both fields and a team refused, the apps switch is applied anyway and
+    // the refusal reported beside it.
+    assert.deepEqual(await mac.ask("ios.settings", { team: "ZZZZZ99999", apps: false }), {
       apps: false,
+      refused: { team: "DEVICE_BRIDGE_TEAM_UNKNOWN" },
+    });
+    assert.equal(readConfig(mac.home).simulatorApps, false);
+    assert.equal(readConfig(mac.home).iosTeam, TEAM.id);
+    // Both, accepted.
+    assert.deepEqual(await mac.ask("ios.settings", { team: TEAM.id, apps: true }), {
+      team: TEAM,
+      apps: true,
     });
     // A message with neither field is refused.
     await assert.rejects(
