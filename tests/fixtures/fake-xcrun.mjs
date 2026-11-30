@@ -431,8 +431,26 @@ async function simctl(args) {
   }
 }
 
+// `sips -s format jpeg <in.png> --out <out.jpg>`: the fake PNG of a screen
+// (`fake <udid>`) as that screen's fake JPEG.
+function sips(args) {
+  const [s, format, type, input, flag, output] = args;
+  if (s !== "-s" || format !== "format" || type !== "jpeg" || flag !== "--out")
+    return fail(64, "fake sips: -s format jpeg <in> --out <out> only");
+  const png = fs.readFileSync(input);
+  if (!png.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
+    return fail(13, "fake sips: not a PNG");
+  const udid = png
+    .subarray(8)
+    .toString()
+    .replace(/^fake /, "");
+  fs.writeFileSync(output, fakeJpeg(udid));
+  return out(`${input}\n  ${output}\n`);
+}
+
 async function main() {
   if (tool === "plutil") return plutil(argv);
+  if (tool === "sips") return sips(argv);
   if (tool === "xcode-select") {
     if (argv[0] !== "-p") return fail(64, "fake xcode-select: -p only");
     const xcode = read("xcode.json", null);

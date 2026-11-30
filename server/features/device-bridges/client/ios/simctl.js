@@ -5,8 +5,9 @@ import { parseXmlPlist } from "./plist-xml.js";
 
 /*
  * The Mac's simulator tools as the device bridge runs them: `xcrun simctl`,
- * `xcodebuild`, `xcode-select`, `plutil` and `defaults` (Xcode's teams, teams.js),
- * always by absolute path and never through a shell.
+ * `xcodebuild`, `xcode-select`, `plutil`, `defaults` (Xcode's teams, teams.js) and
+ * `sips` (an iPhone's screenshot as a JPEG, iphone-wda.js), always by absolute path
+ * and never through a shell.
  *
  * - The tools are `/usr/bin/<name>`. A test sets AGENTPIER_DEVICE_BRIDGE_XCRUN to a
  *   fake `xcrun`; the others are then the files of the same names beside it
@@ -17,11 +18,11 @@ import { parseXmlPlist } from "./plist-xml.js";
  *   simctl call, so a test never sees the owner's simulators. Production uses the
  *   default set: the owner sees AgentPier's simulators in Simulator.app and Xcode.
  */
-const TOOLS = ["xcrun", "xcodebuild", "xcode-select", "plutil", "defaults"];
+const TOOLS = ["xcrun", "xcodebuild", "xcode-select", "plutil", "defaults", "sips"];
 const MAX_BUFFER = 8 << 20;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-/** The absolute paths of `{ xcrun, xcodebuild, "xcode-select", plutil, defaults }`. */
+/** The absolute paths of `{ xcrun, xcodebuild, "xcode-select", plutil, defaults, sips }`. */
 export function xcodeTools(env = process.env) {
   const fake = env.AGENTPIER_DEVICE_BRIDGE_XCRUN;
   const folder = fake && path.isAbsolute(fake) ? path.dirname(fake) : "/usr/bin";

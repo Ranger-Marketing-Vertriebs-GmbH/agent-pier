@@ -8,7 +8,7 @@ import { launcher, zip } from "./fake-android-sdk.js";
 
 /*
  * A fake Xcode for the device bridge's iOS side: a folder with launchers named
- * `xcrun`, `xcodebuild`, `xcode-select` and `plutil` for
+ * `xcrun`, `xcodebuild`, `xcode-select`, `plutil`, `defaults` and `sips` for
  * tests/fixtures/fake-xcrun.mjs, its state folder, and a simulator set folder of
  * its own. `env` points the client at them (AGENTPIER_DEVICE_BRIDGE_XCRUN, the set
  * through AGENTPIER_DEVICE_BRIDGE_SIM_SET, DEVELOPER_DIR so xcode-select is not
@@ -72,7 +72,14 @@ export function fakeXcode(
   const set = path.join(dir, "set");
   const diagnostics = path.join(dir, "DiagnosticReports");
   for (const folder of [bin, state, set, diagnostics]) fs.mkdirSync(folder);
-  for (const name of ["xcrun", "xcodebuild", "xcode-select", "plutil", "defaults"])
+  for (const name of [
+    "xcrun",
+    "xcodebuild",
+    "xcode-select",
+    "plutil",
+    "defaults",
+    "sips",
+  ])
     fs.writeFileSync(
       path.join(bin, name),
       launcher("fake-xcrun.mjs", state, {
