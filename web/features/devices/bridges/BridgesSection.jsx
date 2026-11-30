@@ -11,6 +11,7 @@ import { devicesCopy as copy } from "../../../lib/i18n/messages/devices.js";
 import {
   appleTeamAction,
   bridgePairAction,
+  foundIphonesAction,
   iphoneAddAction,
   phoneAddAction,
   simulatorAddAction,
@@ -121,11 +122,12 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
     () => (macs.length ? setAsking({ kind: "create", bridge: null }) : show("create")),
     ready,
   );
-  // ⌘K Simulator apps and Apple team: the first Mac's switch or select, in view and
-  // focused.
-  const reveal = (selector) => {
-    show("");
+  // ⌘K Simulator apps, Apple team and Found iPhones: the first Mac's switch,
+  // select or found iPhones, in view and focused; without one the group comes into
+  // view with what `missing` says (or nothing).
+  const reveal = (selector, missing = "") => {
     const control = section.current?.querySelector(selector);
+    show(control ? "" : missing);
     control?.scrollIntoView?.({ block: "center" });
     control?.focus({ preventScroll: true });
   };
@@ -134,7 +136,16 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
     () => reveal(".bridge-ios-apps [role='switch']"),
     ready,
   );
-  usePageAction(appleTeamAction, () => reveal(".bridge-iphone-team select"), ready);
+  usePageAction(
+    appleTeamAction,
+    () => reveal(".bridge-iphone-team select", "team"),
+    ready,
+  );
+  usePageAction(
+    foundIphonesAction,
+    () => reveal(".bridge-iphones-found", "found-iphones"),
+    ready,
+  );
   const addableIphone = firstAddableIphone(list, devices);
   usePageAction(
     iphoneAddAction,
@@ -196,6 +207,16 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
           {text.iphones.nothingToAdd}
         </p>
       )}
+      {nothing === "team" && (
+        <p className="field-description" role="status">
+          {text.iphones.noTeamSelect}
+        </p>
+      )}
+      {nothing === "found-iphones" && (
+        <p className="field-description" role="status">
+          {text.iphones.noFound}
+        </p>
+      )}
       {nothing === "create" && !macs.length && (
         <p className="field-description" role="status">
           {copy.createSimulatorDialog.nothing}
@@ -251,6 +272,12 @@ export default function BridgesSection({ bridges, devices, createSimulator }) {
                 setError(null);
                 void bridges
                   .prepareIphones(bridge.id)
+                  .then((answer) => {
+                    // The Mac builds only for an iPhone that is ready and connected
+                    // by cable: without one nothing happened, and the row says so.
+                    if (!["downloading", "building"].includes(answer?.wda?.state))
+                      setError({ id: bridge.id, message: text.iphones.retryWaits });
+                  })
                   .catch((failure) =>
                     setError({ id: bridge.id, message: failure.message }),
                   );

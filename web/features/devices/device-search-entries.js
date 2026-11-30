@@ -2,6 +2,7 @@ import { devicesCopy } from "../../lib/i18n/messages/devices.js";
 import {
   appleTeamAction,
   bridgePairAction,
+  foundIphonesAction,
   iphoneAddAction,
   deviceCreateAction,
   phoneAddAction,
@@ -137,10 +138,20 @@ const appleTeamWords = [
   "Signing team",
   "Signierteam",
   "ios team",
-  "Developer Mode",
-  "Entwicklermodus",
   "Code signing iPhone",
   "iPhone signieren",
+];
+const foundIphoneWords = [
+  "Found iPhones",
+  "Gefundene iPhones",
+  "Developer Mode",
+  "Entwicklermodus",
+  "Trust iPhone",
+  "Trust this computer",
+  "iPhone vertrauen",
+  "Diesem Computer vertrauen",
+  "iPhone not connected",
+  "iPhone nicht verbunden",
 ];
 
 // Words for the agents' access on the page, in both languages.
@@ -196,7 +207,8 @@ export function devicePageEntries(pageEntry, bilingual, menu) {
  * and "Add iPhone": each opens the page and its dialog (usePageAction in
  * DevicesPage.jsx and bridges/BridgesSection.jsx; "Add phone", "Add simulator" and
  * "Add iPhone" open the first one a computer found that can be added). "Simulator
- * apps" and "Apple team" bring the first Mac's switch or team select into view.
+ * apps", "Apple team" and "Found iPhones" bring the first Mac's switch, team
+ * select or found iPhones into view.
  */
 export const deviceActionEntries = (action, path) => [
   action(
@@ -247,6 +259,13 @@ export const deviceActionEntries = (action, path) => [
     path,
     { route: devicesRoute(), pending: appleTeamAction },
     { extra: appleTeamWords },
+  ),
+  action(
+    "found-iphones",
+    () => devicesCopy.search.foundIphones,
+    path,
+    { route: devicesRoute(), pending: foundIphonesAction },
+    { extra: foundIphoneWords },
   ),
   action(
     "new-device",

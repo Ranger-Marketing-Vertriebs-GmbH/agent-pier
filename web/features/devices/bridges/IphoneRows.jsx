@@ -21,10 +21,22 @@ function FoundIphones({ bridge, devices, onAdd, pending }) {
   const id = useId();
   const iphones = Array.isArray(bridge.iphones) ? bridge.iphones : [];
   if (!iphones.length)
-    return <p className="device-row-hint bridge-found-empty">{text.empty}</p>;
+    return (
+      <p
+        className="device-row-hint bridge-found-empty bridge-iphones-found"
+        tabIndex={-1}
+      >
+        {text.empty}
+      </p>
+    );
   const signing = canSign(bridge);
   return (
-    <div className="bridge-found" role="group" aria-labelledby={id}>
+    <div
+      className="bridge-found bridge-iphones-found"
+      role="group"
+      aria-labelledby={id}
+      tabIndex={-1}
+    >
       <h3 id={id} className="bridge-found-label">
         {text.label(bridge.name)}
       </h3>

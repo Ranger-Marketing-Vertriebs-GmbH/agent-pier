@@ -383,6 +383,12 @@ export const devicesCopy = {
         disconnected:
           "Nicht verbunden. Schließe es per Kabel an diesen Mac an und entsperre es.",
       },
+      noTeamSelect:
+        "Gerade bietet kein Mac ein Apple-Team an. Kopple einen Mac mit Xcode, melde dich dort bei deinem bezahlten Apple-Entwicklerkonto an (Xcode › Settings › Accounts) und lass ihn online.",
+      noFound:
+        "Gerade bietet kein gekoppelter Mac iPhones an. Kopple einen Mac mit Xcode, lass ihn online und schließe das iPhone per Kabel an.",
+      retryWaits:
+        "Es wurde nichts gebaut: Der Mac baut den UI-Treiber nur für ein iPhone, das bereit und per Kabel mit ihm verbunden ist. Schließe eines an, entsperre es und versuche es dann erneut.",
       needsSigning:
         "Dieser Mac kann noch nicht für iPhones signieren. Seine iPhone-Zeile oben sagt, was zu tun ist.",
     },
@@ -1058,5 +1064,6 @@ export const devicesCopy = {
     simulatorApps: "Simulator-Apps",
     addIphone: "iPhone hinzufügen",
     appleTeam: "Apple-Team",
+    foundIphones: "Gefundene iPhones",
   },
 };

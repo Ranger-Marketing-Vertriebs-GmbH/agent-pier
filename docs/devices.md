@@ -23,8 +23,8 @@ and **Computers** (with the devices once a phone is added), and with components
 ("1 takeover request"), which takes precedence. ⌘K finds the page as "Devices",
 "Android devices", "Android", "Emulator", "Phone" or "Handy", the Computers group as
 "Computers", "Bridges" or "Gerätebrücke", and offers **New device**, **Pair a
-computer**, **Add phone**, **Add simulator**, **New simulator**, **Add iPhone** and
-**Apple team**.
+computer**, **Add phone**, **Add simulator**, **New simulator**, **Add iPhone**,
+**Apple team** and **Found iPhones**.
 
 In earlier versions the page was **Settings › General › Android devices**
 (`/settings/devices`). Nothing of it is left in Settings, and the old addresses are not
@@ -1540,7 +1540,8 @@ on a Mac together with the simulators.
 
 3. **Choose the team.** The Mac's row has an **Apple team** select (German:
    **Apple-Team**) with **None** and the paid teams Xcode lists on that Mac, nothing
-   else (⌘K: "Apple team", "Apple-Team", also "Team ID" and "Developer Mode"). You can
+   else (⌘K: "Apple team", "Apple-Team", also "Team ID"; without a Mac that offers a
+   team it says so). You can
    also set it on the Mac; whichever change came last wins:
 
    ```sh
@@ -1595,7 +1596,9 @@ version, connection and state, and the step for one that is not ready:
 | iOS too old        | Needs iOS 17 or later.                                                                 |
 | Not connected      | Not connected. Plug it into this Mac with a cable and unlock it.                       |
 
-**Add iPhone …** (⌘K: "Add iPhone", "iPhone hinzufügen") names it by its name on the
+⌘K "Found iPhones" ("Gefundene iPhones", also "Developer Mode", "Entwicklermodus"
+and "Trust iPhone") brings the first Mac's found iPhones into view. **Add iPhone …**
+(⌘K: "Add iPhone", "iPhone hinzufügen") names it by its name on the
 Mac and adds it with **Offer to agents and sessions**. The dialog says what that
 means: agents and sessions you give the iPhone to can open and operate every app on
 it, including your own, read and write the files of apps you built for development,
