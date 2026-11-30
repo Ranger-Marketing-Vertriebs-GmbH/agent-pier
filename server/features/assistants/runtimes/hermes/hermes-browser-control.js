@@ -5,8 +5,8 @@
 // checks the owner's address against the agent browser's network rule before it
 // calls; this adds the scheme check, as OpenClaw's route does, and keeps cloud
 // metadata addresses blocked even with private networks allowed, as AgentPier's
-// navigation guard does (hermes-browser-guard.js, docs/hermes-runtime.md "Navigation
-// policy").
+// navigation guard does (../../browser-navigation-guard.js, docs/hermes-runtime.md
+// "Navigation policy").
 
 const problem = (code) => Object.assign(Error(code), { code });
 const timeoutMs = 10000;

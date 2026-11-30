@@ -976,7 +976,7 @@ written in a `browser_exec` call before running it unless **Allow private networ
 all agent browsers** is on (`tools/browser_url_policy.py`), and cloud metadata
 addresses always. That check reads only the addresses the code spells out, so
 AgentPier enforces the setting in the browser itself: each launch of the agent's
-Chromium starts AgentPier's navigation guard (`hermes-browser-guard.js`), one CDP
+Chromium starts AgentPier's navigation guard (`browser-navigation-guard.js`), one CDP
 connection on the browser target that
 
 - intercepts every request (`Fetch`, request stage), whatever tab, frame, worker,

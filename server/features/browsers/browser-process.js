@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import { privateFolder, readJSON, writePrivate } from "../../lib/storage.js";
 import { chromiumEnvironment, chromiumPipeArgs } from "../assistants/chromium-launch.js";
 import { BrowserWindowKeeper } from "../assistants/browser-window-keeper.js";
-import { NavigationGuard } from "../assistants/runtimes/hermes/hermes-browser-guard.js";
+import { NavigationGuard } from "../assistants/browser-navigation-guard.js";
 import { CdpPipe, socketLike } from "./cdp-pipe.js";
 
 const stopGraceMs = 5000;
@@ -47,7 +47,7 @@ const processCommand = (pid) =>
  * One session browser's Chromium, which AgentPier starts and owns. CDP runs over
  * `--remote-debugging-pipe` (fds 3 and 4, cdp-pipe.js) only: no TCP debugging port is
  * ever opened, so nothing in a session's shell can connect to the browser. Each
- * launch puts AgentPier's navigation guard on it (hermes-browser-guard.js) before it
+ * launch puts AgentPier's navigation guard on it (browser-navigation-guard.js) before it
  * counts as started; a browser whose guard cannot start or is lost is stopped. A
  * visible browser's windows are parked by the window keeper, as agent browsers' are.
  *

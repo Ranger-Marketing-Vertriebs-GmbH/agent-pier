@@ -9,7 +9,7 @@
 // DevTools channel handed to a page or a browser session, certificate errors switched
 // off for the whole browser, and navigation to anything but a web page or
 // about:blank (`file:`, `chrome:`, `devtools:`, `view-source:`, `javascript:`).
-// AgentPier's navigation guard on the browser (hermes-browser-guard.js) refuses
+// AgentPier's navigation guard on the browser (browser-navigation-guard.js) refuses
 // non-web documents as well; this keeps them from being asked for at all.
 
 export const cdpRefusals = Object.freeze({

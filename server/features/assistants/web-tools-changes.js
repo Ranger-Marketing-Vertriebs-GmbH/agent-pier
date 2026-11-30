@@ -99,7 +99,7 @@ export class WebToolsChanges {
       });
       this.assistants.changed?.();
       // A Hermes agent compiles the setting into its home and its browser's
-      // navigation guard (runtimes/hermes/hermes-browser-guard.js): an apply restarts
+      // navigation guard (browser-navigation-guard.js): an apply restarts
       // each one that browses, and with it that browser, once the setting is saved,
       // whatever becomes of the Gateway's restart.
       this.applyOwnProcessAgents(

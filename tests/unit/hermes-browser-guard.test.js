@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import {
   NavigationGuard,
   documentAllowed,
-} from "../../server/features/assistants/runtimes/hermes/hermes-browser-guard.js";
+} from "../../server/features/assistants/browser-navigation-guard.js";
 import {
   navigationAllowed,
   privateAddress,
 } from "../../server/features/assistants/browser-navigation.js";
 
-// AgentPier's navigation guard on a Hermes agent's Chromium (hermes-browser-guard.js),
+// AgentPier's navigation guard on a Hermes agent's Chromium (browser-navigation-guard.js),
 // AGENTPIER-479 review: addresses written as IPv6 forms of an IPv4 address, failed
 // lookups, non-web documents, browser pages, and an address the browser reached
 // after the guard's own lookup (DNS rebinding).

@@ -8,7 +8,7 @@ import { privateFolder, readJSON, writePrivate } from "../../../../lib/storage.j
 import { closeConnection } from "../../../../lib/socket-errors.js";
 import { setFileInputFiles, uploadTab } from "./hermes-browser-files.js";
 import { toolbarRoute } from "./hermes-browser-control.js";
-import { NavigationGuard } from "./hermes-browser-guard.js";
+import { NavigationGuard } from "../../browser-navigation-guard.js";
 import { chromiumArgs, chromiumEnvironment } from "../../chromium-launch.js";
 
 export { chromiumArgs, chromiumEnvironment };
@@ -56,7 +56,7 @@ function loopbackSocket(value, port) {
  * tools/browser_use_cli.py: a CDP override never launches a browser of Hermes's
  * own). Its profile lives in the agent's home (`directory`), its CDP port is chosen
  * once and kept (`port.json`), so the compiled `cdp_url` stays the same. Each launch
- * runs AgentPier's navigation guard on it (hermes-browser-guard.js), which holds
+ * runs AgentPier's navigation guard on it (../../browser-navigation-guard.js), which holds
  * every document the browser loads to the owner's private-network setting; a browser
  * whose guard cannot start or is lost is stopped.
  *
