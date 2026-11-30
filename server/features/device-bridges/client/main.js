@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { autostart } from "./autostart.js";
@@ -476,6 +477,13 @@ async function iosTeam(c, positionals) {
       `No Apple team is set: AgentPier cannot use iPhones on this Mac until you set one with: ${BRIDGE_COMMAND} ios team <TEAM_ID>\n`,
     );
     return EXIT.ok;
+  }
+  // A test's fake Xcode must be named by an absolute path, as for `start`
+  // (client/ios/iphones.js); anything else would fall back to this Mac's own.
+  const fake = c.env.AGENTPIER_DEVICE_BRIDGE_XCRUN;
+  if (fake !== undefined && fake !== "" && !path.isAbsolute(fake)) {
+    c.err("AGENTPIER_DEVICE_BRIDGE_XCRUN must be an absolute path.\n");
+    return EXIT.failed;
   }
   const teams = await (c.xcodeTeams ?? xcodeTeams)({ env: c.env });
   if (!teams) {

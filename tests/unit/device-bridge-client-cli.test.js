@@ -746,6 +746,14 @@ test("ios team ABCDE12345 writes iosTeam and the capability names it; only paid 
   assert.match(off.out, /ios team <TEAM_ID>/);
   assert.equal((await team("short")).code, 2);
   assert.equal((await team()).code, 2);
+  // A fake Xcode named by a relative path is refused, as the running bridge does.
+  const calls = fake.calls().length;
+  c.env.AGENTPIER_DEVICE_BRIDGE_XCRUN = "bin/xcrun";
+  const relative = await team(TEAM.id);
+  assert.equal(relative.code, 1);
+  assert.match(relative.err, /absolute path/);
+  assert.equal(fake.calls().length, calls);
+  c.env.AGENTPIER_DEVICE_BRIDGE_XCRUN = fake.env.AGENTPIER_DEVICE_BRIDGE_XCRUN;
   // Off a Mac there is nothing to sign for.
   const linux = await c.runWith(["ios", "team", TEAM.id], { platform: "linux" });
   assert.equal(linux.code, 1);
