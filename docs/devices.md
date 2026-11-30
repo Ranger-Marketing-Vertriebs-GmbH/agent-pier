@@ -1553,8 +1553,11 @@ on a Mac together with the simulators.
    (`DEVICE_BRIDGE_TEAM_UNKNOWN` otherwise). Each change made in AgentPier is recorded
    in the audit log.
 
-4. **At the first start of the UI driver on the iPhone, keep it unlocked.** iOS may
-   ask for the passcode, and it may need **Settings › Developer › Enable UI
+4. **At the first start of the UI driver on the iPhone, keep it unlocked.** At the
+   first start of AgentPier's UI driver (and again after it is reinstalled), the
+   iPhone asks for its passcode to allow UI automation: enter it on the iPhone. Until
+   you do, the start waits (about 40 seconds); if nobody enters it, the iPhone counts
+   as locked (`DEVICE_LOCKED`). It may also need **Settings › Developer › Enable UI
    Automation** turned on, or the developer trusted under **Settings › General › VPN &
    Device Management**. The live view says which.
 
@@ -1666,7 +1669,7 @@ same iPhone is never used or stopped: the screen's tools answer
 
 | The view says                                    | Meaning                                                                           |
 | ------------------------------------------------ | --------------------------------------------------------------------------------- |
-| The Mac is building or starting WebDriverAgent … | The first start can take a few minutes; it shows as soon as it runs.              |
+| The Mac is building or starting WebDriverAgent … | The first start can take minutes, and the iPhone asks for its passcode: enter it. |
 | The iPhone is locked. Unlock it on the phone …   | AgentPier cannot enter the passcode; the view continues once you unlock it.       |
 | Trust the developer on the iPhone …              | Settings › General › VPN & Device Management.                                     |
 | Unlock the iPhone, enter the passcode …          | iOS is enabling UI automation: check Settings › Developer › Enable UI Automation. |
@@ -1738,7 +1741,14 @@ Mac while that Mac is paired, where you can add it again.
 - **The view says to trust the developer or to enable UI automation.** Do it on the
   iPhone (Settings › General › VPN & Device Management, or Settings › Developer ›
   Enable UI Automation); the view tries again by itself.
-- **`DEVICE_LOCKED`.** Unlock the iPhone; the next call works without a restart.
+- **The view says "starting", then "locked".** At the first start of AgentPier's UI
+  driver (and again after it is reinstalled), the iPhone asks for its passcode to
+  allow UI automation: enter it on the iPhone. The start waits for it; if nobody
+  enters it, the iPhone counts as locked. Unlock it and enter the passcode; the view
+  tries again by itself.
+- **`DEVICE_LOCKED`.** Unlock the iPhone; the next call works without a restart. Right
+  after the UI driver's first start it can also mean the passcode prompt above went
+  unanswered.
 - **`DEVICE_IPHONE_DRIVER_IN_USE`.** Your own Appium or Xcode UI test drives the
   iPhone. Stop it.
 - **`DEVICE_APP_NOT_SIGNED_FOR_DEVICE` or `DEVICE_APP_WRONG_PLATFORM`.** Build the app

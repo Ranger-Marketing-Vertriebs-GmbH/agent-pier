@@ -237,8 +237,12 @@ const iphoneWords = (w) => ({
   DEVICE_TEXT_TOO_LONG:
     "This text is too long to type on an iPhone within one call (it types about 20 characters a second). Nothing was typed. Send it in parts.",
   DEVICE_PULL_SANDBOXED: `A sandboxed session cannot copy files from a device into its working folder: AgentPier runs outside the sandbox and cannot tell whether the sandbox lets this session write there. An iPhone has no shell to read the file with; ask the owner, or use ${w.logs} for what the app logs.`,
-  DEVICE_LOCKED: `Nothing was done: the iPhone is locked, and AgentPier cannot enter its passcode. Ask the owner to unlock it on the phone (${w.takeover}); ${w.key} home unlocks only an iPhone without a passcode. Look at the screen again afterwards.`,
+  DEVICE_LOCKED: `Nothing was done: the iPhone is locked, and AgentPier cannot enter its passcode. This can also follow the passcode prompt iOS shows at the UI driver's first start. Ask the owner to unlock it on the phone (${w.takeover}); ${w.key} home unlocks only an iPhone without a passcode. Look at the screen again afterwards.`,
 });
+// DEVICE_IPHONE_DRIVER_NOT_READY "starting": at the runner's first start after an
+// install, iOS asks for the passcode to enable UI automation, and the start waits.
+const IPHONE_DRIVER_STARTING =
+  "The Mac is still starting WebDriverAgent, which reads and operates this iPhone's screen. At its first start (and after it is reinstalled) the iPhone asks for its passcode to allow UI automation, and only the owner can enter it. Apps, files and logs work already. Ask the owner to enter the passcode on the iPhone if it asks, then try the screen again in a moment.";
 // What an iPhone says of an app it cannot take, whatever the code's simulator words.
 const IPHONE_APP = {
   DEVICE_APP_WRONG_PLATFORM:
@@ -329,21 +333,23 @@ export function deviceToolMessage(error, audience = "session") {
       ? TOO_LARGE(AUDIENCES[audience] ?? AUDIENCES.session)
       : code === "DEVICE_KEY_NOT_SUPPORTED" && error?.deviceKind === "iphone"
         ? KEY_WORDS[error.reason === "iphone-lock" ? "iphone-lock" : "iphone"]
-        : code === "DEVICE_HELD" && error.note === false
-          ? HELD_WITHOUT_NOTE
-          : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
-            ? Object.hasOwn(actions, error.action)
-              ? actions[error.action]
-              : error.action.endsWith("-ios")
-                ? IOS_MISSING
-                : phoneActions.has(error.action)
+        : code === "DEVICE_IPHONE_DRIVER_NOT_READY" && error.detail === "starting"
+          ? IPHONE_DRIVER_STARTING
+          : code === "DEVICE_HELD" && error.note === false
+            ? HELD_WITHOUT_NOTE
+            : code === "DEVICE_NOT_SUPPORTED" && typeof error?.action === "string"
+              ? Object.hasOwn(actions, error.action)
+                ? actions[error.action]
+                : error.action.endsWith("-ios")
+                  ? IOS_MISSING
+                  : phoneActions.has(error.action)
+                    ? texts[code]
+                    : NOT_SUPPORTED
+              : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
+                ? away[error.reason]
+                : Object.hasOwn(texts, code)
                   ? texts[code]
-                  : NOT_SUPPORTED
-            : code === "DEVICE_UNAVAILABLE" && Object.hasOwn(away, error?.reason ?? "")
-              ? away[error.reason]
-              : Object.hasOwn(texts, code)
-                ? texts[code]
-                : null;
+                  : null;
   const base =
     known ?? `The device call was refused (${deviceCode(code) ? code : "UNKNOWN"}).`;
   const extra = [
