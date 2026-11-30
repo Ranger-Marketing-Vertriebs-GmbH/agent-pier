@@ -413,6 +413,14 @@ export const devicesCopy = {
     DEVICE_APP_NOT_INSTALLED: "This app is not installed on the device.",
     DEVICE_BRIDGE_IOS_UNAVAILABLE:
       "This Mac cannot run iOS Simulators right now. Its entry under Computers says why.",
+    DEVICE_BRIDGE_VERB_REFUSED:
+      "The computer refused this request because a value in it is not allowed. Check the name, path or address and try again.",
+    DEVICE_BRIDGE_BUSY:
+      "The computer is busy with another installation or too many open requests. Try again in a moment.",
+    DEVICE_BRIDGE_BLOB_MISSING:
+      "The file to install or copy did not reach the computer in full. Try again.",
+    DEVICE_BRIDGE_DISK_FULL:
+      "The computer has too little free disk space for this app. Free some space on it and try again.",
     DEVICE_PHONE_AMBIGUOUS:
       "Another phone on this computer reports the same serial number, so AgentPier cannot tell them apart. Connect only one of them.",
     DEVICE_BRIDGE_PHONE_UNIDENTIFIED:

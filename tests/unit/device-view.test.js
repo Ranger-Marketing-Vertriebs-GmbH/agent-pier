@@ -67,6 +67,11 @@ function serverCodes() {
     path.join(root, "features/device-bridges/bridge-store.js"),
     path.join(root, "http/routes/device-bridges.js"),
     path.join(root, "application/device-bridge-wiring.js"),
+    // What a bridge Mac refuses for its simulators (ios.*, the ios channel).
+    ...fs
+      .readdirSync(path.join(root, "features/device-bridges/client/ios"))
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => path.join(root, "features/device-bridges/client/ios", name)),
     // The agents' side of the feature: their tool, its gate and what a lead passes on.
     ...["agent-devices.js", "agent-device-origin.js", "member-device-passes.js"].map(
       (name) => path.join(root, "features/assistants", name),
