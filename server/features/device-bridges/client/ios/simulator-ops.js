@@ -6,7 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { bridgeError } from "../../protocol/frames.js";
 import { plainName } from "../adb-channels.js";
 import { extractZip } from "../zip-extract.js";
-import { checkBundleId, openInContainer } from "./ios-guards.js";
+import { BUNDLE_ID, checkBundleId, openInContainer } from "./ios-guards.js";
 
 /*
  * What a device bridge does with its Mac's simulators, through `xcrun simctl`
@@ -25,8 +25,9 @@ import { checkBundleId, openInContainer } from "./ios-guards.js";
  *   DEVICE_APP_WRONG_PLATFORM), and only then is it installed.
  * - Files are only inside one app's data container (ios-guards.js).
  * - Crash reports are the Mac's `~/Library/Logs/DiagnosticReports/*.ips` of the last
- *   7 days that name this simulator's folder (`/Devices/<udid>/`), so never another
- *   program's or another simulator's.
+ *   7 days whose crashed process ran from this simulator's folder (`procPath`
+ *   below `…/CoreSimulator/Devices/<udid>/`), so never another program's or another
+ *   simulator's.
  */
 const TIMEOUTS = {
   create: 60_000,
@@ -371,7 +372,7 @@ export function simulatorOps({
           throw bridgeError("DEVICE_APP_INVALID");
         const app = path.join(folder, top);
         const bundleId = await infoValue(app, "CFBundleIdentifier", "raw");
-        if (typeof bundleId !== "string" || !/^[A-Za-z0-9.-]{1,200}$/.test(bundleId))
+        if (typeof bundleId !== "string" || !BUNDLE_ID.test(bundleId))
           throw bridgeError("DEVICE_APP_INVALID");
         const platforms = await infoValue(app, "CFBundleSupportedPlatforms", "json");
         if (!Array.isArray(platforms) || !platforms.includes("iPhoneSimulator"))
@@ -394,12 +395,12 @@ export function simulatorOps({
       const target = fs.createWriteStream(null, { fd });
       try {
         await pipeline(fs.createReadStream(cache.path(blob)), target);
+        return { bytes: target.bytesWritten };
       } catch (error) {
         if (["ENOSPC", "EDQUOT"].includes(error?.code))
           throw bridgeError("DEVICE_BRIDGE_DISK_FULL");
         throw bridgeError("DEVICE_SIMULATOR_FAILED", "the file could not be written");
       }
-      return { bytes: fs.statSync(cache.path(blob)).size };
     },
 
     /** `screenshot { type }` on an `ios` channel: the picture on stream 0. */
@@ -544,7 +545,18 @@ export function crashReports({ diagnostics, udid, bundleId, count, now = Date.no
     } catch {}
   }
   candidates.sort((a, b) => b.at - a.at);
-  const marker = `/Devices/${udid}/`;
+  // The crashed process ran from this simulator's folder.
+  const ranHere = (head) => {
+    const raw = /"procPath"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(head)?.[1];
+    let procPath = null;
+    try {
+      procPath = raw === undefined ? null : JSON.parse(`"${raw}"`);
+    } catch {}
+    return (
+      typeof procPath === "string" &&
+      new RegExp(`^/.+/Library/Developer/CoreSimulator/Devices/${udid}/`).test(procPath)
+    );
+  };
   const found = [];
   for (const entry of candidates.slice(0, CRASH_CANDIDATES)) {
     if (found.length >= count) break;
@@ -558,7 +570,7 @@ export function crashReports({ diagnostics, udid, bundleId, count, now = Date.no
         // The simulator's folder and the header are near the start of a report;
         // only a report that names them is read further.
         const head = readUpTo(fd, CRASH_HEAD_BYTES).toString("utf8");
-        if (!head.includes(marker)) continue;
+        if (!ranHere(head)) continue;
         if (bundleId) {
           let header = null;
           try {

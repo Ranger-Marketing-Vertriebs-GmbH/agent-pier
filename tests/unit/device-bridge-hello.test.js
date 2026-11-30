@@ -32,7 +32,12 @@ const ios = {
   apps: true,
   problem: null,
 };
-const hello = (capabilities) => ({ t: "hello", protocol: 1, capabilities });
+const hello = (capabilities, os = "darwin") => ({
+  t: "hello",
+  protocol: 1,
+  os,
+  capabilities,
+});
 
 test("helloSummary keeps a valid ios-simulator capability and drops what is over a bound", () => {
   assert.deepEqual(helloSummary(hello({ "ios-simulator": ios })).capabilities, {
@@ -121,14 +126,33 @@ test("a bridge without iOS (Linux, or an older client) reports a null ios-simula
 test("a capabilities message changes only the keys it names", () => {
   const android = { adb: { version: "1.0.41", origin: "system" }, problem: null };
   const before = helloSummary(hello({ android, "ios-simulator": ios })).capabilities;
-  const after = capabilitiesUpdate(before, {
-    "ios-simulator": { ...ios, wda: { version: "16.15.3", state: "ready" } },
-  });
+  const after = capabilitiesUpdate(
+    before,
+    { "ios-simulator": { ...ios, wda: { version: "16.15.3", state: "ready" } } },
+    { os: "darwin" },
+  );
   assert.deepEqual(after.android, android);
   assert.equal(after["ios-simulator"].wda.state, "ready");
-  const androidOnly = capabilitiesUpdate(after, {
-    android: { adb: null, problem: "ADB_DOWNLOADING" },
-  });
+  const androidOnly = capabilitiesUpdate(
+    after,
+    { android: { adb: null, problem: "ADB_DOWNLOADING" } },
+    { os: "darwin" },
+  );
   assert.equal(androidOnly["ios-simulator"].wda.state, "ready");
   assert.equal(androidOnly.android.problem, "ADB_DOWNLOADING");
+});
+
+test("an ios-simulator capability is kept only from a Mac", () => {
+  assert.equal(
+    helloSummary(hello({ "ios-simulator": ios }, "linux")).capabilities["ios-simulator"],
+    null,
+  );
+  // A capabilities message later is read against the hello's system.
+  const linux = helloSummary(hello({}, "linux"));
+  assert.equal(
+    capabilitiesUpdate(linux.capabilities, { "ios-simulator": ios }, { os: "linux" })[
+      "ios-simulator"
+    ],
+    null,
+  );
 });
