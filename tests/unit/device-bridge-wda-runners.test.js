@@ -35,13 +35,15 @@ function wdaServer(state, udid) {
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : null;
     const route = request.url.replace(/\/session\/[^/]+/, "/session/:id");
     state.log.push({ udid, method: request.method, route, body });
-    const delay = state.delays[route];
-    if (delay) await sleep(typeof delay === "function" ? delay(body) : delay);
+    // Only a delay this test set for the route, never one the object inherits.
+    const delay = Object.hasOwn(state.delays, route) ? state.delays[route] : null;
+    if (typeof delay === "function") await sleep(delay(body));
+    else if (typeof delay === "number") await sleep(delay);
     const answer = (value, extra = {}) => {
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify({ value, sessionId: "S", ...extra }));
     };
-    if (state.answers[route]) return response.end(state.answers[route]);
+    if (Object.hasOwn(state.answers, route)) return response.end(state.answers[route]);
     switch (route) {
       case "/status":
         return answer({ ready: true, udid });
