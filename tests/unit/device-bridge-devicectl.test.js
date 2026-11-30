@@ -27,7 +27,13 @@ function setUp(t, options = {}) {
     DEVICECTL_CHILD_SECRET: "never on the phone",
     DEVICECTL_CHILD_DYLD_INSERT_LIBRARIES: "/tmp/x.dylib",
   };
-  return { fake, runDir, ctl: devicectl({ env, runDir }) };
+  const logs = [];
+  return {
+    fake,
+    runDir,
+    logs,
+    ctl: devicectl({ env, runDir, log: (line) => logs.push(line) }),
+  };
 }
 
 test("devicectl writes its JSON to the run folder, removes it, and passes no DEVICECTL_CHILD_ variable", async (t) => {
@@ -81,16 +87,14 @@ test("the locked fixture maps to DEVICE_LOCKED, the unlocked one passes", async 
   await ctl.checkUnlocked(IPHONE_UDID);
 });
 
-test("any other failure is DEVICE_IPHONE_FAILED with the first line of its description", async (t) => {
-  const { fake, ctl } = setUp(t, { iphones: [{ udid: IPHONE_UDID }] });
+test("any other failure is DEVICE_IPHONE_FAILED with its domain and code; the description stays in the bridge log", async (t) => {
+  const { fake, ctl, logs } = setUp(t, { iphones: [{ udid: IPHONE_UDID }] });
+  const description =
+    "Could not open /Users/owner/Library/x for Owner's iPhone.\nSecond line\u0007";
   fake.behave({
     devicectl: {
       fail: {
-        "device info details": {
-          domain: "CoreDevice.ActionError",
-          code: 3,
-          description: "Something went wrong.\nSecond line\u0007",
-        },
+        "device info details": { domain: "CoreDevice.ActionError", code: 3, description },
       },
     },
   });
@@ -98,16 +102,19 @@ test("any other failure is DEVICE_IPHONE_FAILED with the first line of its descr
     ctl.json(["device", "info", "details", "-d", IPHONE_UDID]),
     (error) =>
       error.code === "DEVICE_IPHONE_FAILED" &&
-      error.detail === "Something went wrong." &&
-      error.devicectlCode === 3,
+      error.detail === "CoreDevice.ActionError 3" &&
+      error.devicectlCode === 3 &&
+      !error.message.includes("/Users/") &&
+      !error.message.includes("Owner"),
   );
-  // An answer with only a debug description, as a container error gives.
-  const failure = devicectlFailure({
-    code: 3,
-    domain: "CoreDevice.ActionError",
-    userInfo: { NSDebugDescription: { string: "x".repeat(500) } },
-  });
-  assert.equal(failure.detail.length, 200);
+  // The bridge's own log keeps the first line, without control characters.
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /Could not open \/Users\/owner\/Library\/x for Owner's iPhone\./);
+  assert.ok(!logs[0].includes("Second line"));
+  // An odd domain is no detail of its own.
+  const odd = devicectlFailure({ code: 7, domain: "x y/../z", userInfo: {} });
+  assert.equal(odd.detail, "devicectl 7");
+  assert.equal(devicectlFailure(null).detail, "devicectl");
 });
 
 test("a devicectl that writes no answer is DEVICE_IPHONE_FAILED", async (t) => {

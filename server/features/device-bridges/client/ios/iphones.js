@@ -37,8 +37,9 @@ import { xcodeBase } from "./xcode.js";
  *   config, tells the capability and resolves `{ team }`.
  * - `messages` and `open` are the iPhones' `ios.*` operations and `ios` channel
  *   (none yet: ios-router.js answers DEVICE_NOT_SUPPORTED for those).
- * - Nothing here logs a phone's name, an account or an email; a team id may be
- *   logged.
+ * - Nothing here logs an account or an email; a team id may be logged. A failed
+ *   devicectl call's own description goes to the bridge's log only (devicectl.js),
+ *   never to AgentPier.
  */
 export const RECHECK_MS = 60_000;
 
@@ -159,7 +160,7 @@ export async function startIphones({
     // Answers an earlier run left (it ended during a call).
     fs.rmSync(runDir, { recursive: true, force: true });
     tracker = new IphoneTracker({
-      devicectl: makeDevicectl({ run, env: base.env, runDir }),
+      devicectl: makeDevicectl({ run, env: base.env, runDir, log }),
       onChange: send,
       onRead: () => tell(),
       timers,
