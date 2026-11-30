@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { bridgeError } from "../../protocol/frames.js";
 import { iosManifest } from "../../../devices/ios-manifest.js";
@@ -69,6 +70,7 @@ export async function startIphones({
   run = runTool,
   exists,
   xcodes,
+  xcode = null,
   manifest = iosManifest,
   timers = globalThis,
   now,
@@ -96,7 +98,8 @@ export async function startIphones({
       return { xcode: null, problem: "XCODE_MISSING", env };
     }
   };
-  let base = await look();
+  // What the simulators' side found already (ios.js `xcodeBase`), else our own look.
+  let base = xcode ?? (await look());
   // The teams Xcode listed at the last read that worked.
   let teams = (await xcodeTeams({ run, env })) ?? [];
   let link = null;
@@ -150,14 +153,13 @@ export async function startIphones({
   };
   // The tracker, once this Mac's Xcode can run devicectl; its first read tells
   // whether devicectl works.
-  const setUp = async () => {
+  const setUp = () => {
     if (tracker || base.problem) return;
+    const runDir = path.join(home.cache, "ios-device-run");
+    // Answers an earlier run left (it ended during a call).
+    fs.rmSync(runDir, { recursive: true, force: true });
     tracker = new IphoneTracker({
-      devicectl: makeDevicectl({
-        run,
-        env: base.env,
-        runDir: path.join(home.cache, "ios-device-run"),
-      }),
+      devicectl: makeDevicectl({ run, env: base.env, runDir }),
       onChange: send,
       onRead: () => tell(),
       timers,
@@ -165,9 +167,11 @@ export async function startIphones({
       ...(pollMs && { pollMs }),
       log,
     });
-    await tracker.refresh();
+    // Not waited for: the link need not wait for devicectl. Its first answer is
+    // told in the capability (onRead).
+    tracker.refresh().catch(() => {});
   };
-  await setUp();
+  setUp();
   if (base.problem) log(`iPhones cannot be served here (${base.problem}).`);
 
   const track = async () => {
@@ -186,7 +190,7 @@ export async function startIphones({
       base = await look();
       if (!base.problem) {
         log("iPhones can be served now.");
-        await setUp();
+        setUp();
         await track();
       }
     }

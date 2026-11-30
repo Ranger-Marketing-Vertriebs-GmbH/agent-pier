@@ -149,6 +149,8 @@ export async function start(c) {
     home: c.home,
     env: c.env,
     platform: c.platform,
+    // The Xcode the simulators' side found: xcodebuild is not asked twice.
+    xcode: ios.xcodeBase?.() ?? null,
     log,
   });
   c.onExit?.(() => iphones.stopNow());

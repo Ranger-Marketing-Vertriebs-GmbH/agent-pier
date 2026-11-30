@@ -62,6 +62,8 @@ export const simulatorAppsAllowed = (config) =>
     ? config.simulatorApps
     : SIMULATOR_APPS_DEFAULT;
 
+// The problems of the Xcode itself, before anything simulator-specific.
+const BASE_PROBLEMS = ["XCODE_MISSING", "XCODE_LICENSE", "XCODE_FIRST_LAUNCH"];
 // How often a problem (an unaccepted licence, no runtime) is looked at again.
 export const RECHECK_MS = 60_000;
 // A test's fake Xcode or simulator set must be named by an absolute path: anything
@@ -313,6 +315,17 @@ export async function startIos({
 
   return {
     capabilities,
+    /**
+     * The Xcode this side found, as xcode.js `xcodeBase` says it (the iPhones'
+     * side takes it instead of asking xcodebuild again), or null when it has none
+     * to tell (off a Mac, switched off, or a lookup that failed).
+     */
+    xcodeBase() {
+      if (!status) return null;
+      const problem = BASE_PROBLEMS.includes(status.problem) ? status.problem : null;
+      if (!status.xcode && !problem) return null;
+      return { xcode: status.xcode, problem, env: status.env };
+    },
     messages,
     /** Accepts an `ios` channel. */
     open(channel, message) {
