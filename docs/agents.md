@@ -769,7 +769,8 @@ A switch with fresh chats also has the new model review the agent's memory; see
   take over the browser in its live view or drag the window in from the corner. It needs a browser app of the agents' own, Brave, Chromium or Chrome for
   Testing, never the owner's Chrome, and on Linux a display. Without one,
   **Install browser** installs a managed Chrome for Testing with progress, then offers
-  **Restart agent service**. **Open live view**, **Browser** in the chat header (an
+  **Restart agent service**. The same installer is on the **Browsers** page, for
+  [browsers for coding sessions](browsers.md), which work without agents too. **Open live view**, **Browser** in the chat header (an
   icon on a phone, an entry of ⋯ in a split-view pane; the small live preview takes
   its place while the browser runs) or "<agent>'s browser" in the search (⌘K or
   Ctrl+K) shows the browser live at `/agents/<id>/browser`, also while it is

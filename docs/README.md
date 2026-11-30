@@ -10,6 +10,7 @@ _(German)_ are not translated yet.
 | [Inbox](inbox.md)                                          | Everything waiting on you, answered in one place                        |
 | [Views](views.md)                                          | Sessions and agent chats side by side in split views                    |
 | [Android devices](devices.md)                              | Emulated Android phones: installation, devices, limits, what they reach |
+| [Browsers for coding sessions](browsers.md)                | Named browsers sessions drive, assignment, takeover and limits          |
 | [Providers and accounts](providers.md)                     | Provider connections, native CLI accounts and model catalogs            |
 | [Continue with another account](session-account-switch.md) | Moving a session to another account                                     |
 | [Reload and resume](session-reload.md)                     | Restarting a session onto the current CLI and release                   |
@@ -79,6 +80,7 @@ _(German)_ are not translated yet.
 | [ADR 0005](adr/0005-navigation-information-architecture.md) | Navigation: sidebar, menu, Connections, agent tabs      |
 | [ADR 0006](adr/0006-assistant-runtime-port.md)              | Agent runtime port: OpenClaw and Hermes side by side    |
 | [ADR 0007](adr/0007-runtime-descriptor.md)                  | Runtime descriptor: traits and runtime-owned UI         |
+| [ADR 0008](adr/0008-session-browser-pipe-cdp.md)            | Session browsers speak CDP over a pipe only             |
 | [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI           |
 | [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol |
 | [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads           |
