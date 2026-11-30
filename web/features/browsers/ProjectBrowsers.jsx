@@ -16,6 +16,8 @@ import "./browsers.css";
 /**
  * **Assign browser**: which browsers belong to the project, chosen in a GrantPicker
  * and saved with the dialog's Save (a PATCH of each changed browser's `projectIds`).
+ * It closes only once every change was applied; a refused one (also a change of the
+ * same browser still running elsewhere) stays open with the refusal.
  */
 function AssignDialog({ browsers, projectId, close }) {
   const copy = browsersCopy.project;

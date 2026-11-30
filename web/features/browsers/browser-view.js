@@ -30,6 +30,24 @@ export function refusalText(error) {
   return error?.message || copy.unknownCode("UNKNOWN");
 }
 
+/**
+ * Runs `request()` under `key` of `locks` (a Set) and resolves its answer; `changed()`
+ * hears the key come and go. A key that runs already is refused with BROWSER_PENDING
+ * (and sends nothing), so a change is never dropped without a word.
+ */
+export async function runLocked(locks, key, request, changed = () => {}) {
+  if (locks.has(key))
+    throw Object.assign(Error("BROWSER_PENDING"), { code: "BROWSER_PENDING" });
+  locks.add(key);
+  changed();
+  try {
+    return await request();
+  } finally {
+    locks.delete(key);
+    changed();
+  }
+}
+
 /** The host's problem in words, by its code only (Ruling 7), or "". */
 export function hostProblem(host) {
   if (!host || host.available) return "";

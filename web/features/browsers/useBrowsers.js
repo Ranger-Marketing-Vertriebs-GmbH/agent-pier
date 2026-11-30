@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../../lib/api.js";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
-import { refusalText, validBrowsers } from "./browser-view.js";
+import { refusalText, runLocked, validBrowsers } from "./browser-view.js";
 
 // A refusal in words (browser-view.js), with the code kept for callers that branch.
 const worded = (error) =>
@@ -18,7 +18,8 @@ const one = (id) => `/browsers/${encodeURIComponent(id)}`;
  * result; they reject with the refusal in words. `pending` holds the keys of the
  * requests that are running (`create`, `update:<id>`, `start:<id>`, `stop:<id>`,
  * `reset:<id>`, `delete:<id>`, `dismiss:<id>`, `install`): a control stays disabled
- * from its click until the answer, and a second click sends nothing.
+ * from its click until the answer, and a second request of a running key sends
+ * nothing and rejects (BROWSER_PENDING), so no caller takes it for done.
  */
 export default function useBrowsers(enabled = true) {
   const topic = useLiveTopic(enabled ? "browsers" : null);
@@ -34,18 +35,21 @@ export default function useBrowsers(enabled = true) {
   }, []);
   const run = useCallback(
     async (key, request) => {
-      if (locks.current.has(key)) return undefined;
-      locks.current.add(key);
-      setPending(new Set(locks.current));
       try {
-        const answer = await request();
-        await written();
-        return answer;
+        return await runLocked(
+          locks.current,
+          key,
+          async () => {
+            const answer = await request();
+            await written();
+            return answer;
+          },
+          () => {
+            if (alive.current) setPending(new Set(locks.current));
+          },
+        );
       } catch (error) {
         throw worded(error);
-      } finally {
-        locks.current.delete(key);
-        if (alive.current) setPending(new Set(locks.current));
       }
     },
     [written],

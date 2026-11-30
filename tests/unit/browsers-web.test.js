@@ -12,6 +12,7 @@ import {
   installOffered,
   keptIds,
   refusalText,
+  runLocked,
 } from "../../web/features/browsers/browser-view.js";
 import { takeoverBrowserId } from "../../web/features/browsers/browser-takeover-href.js";
 
@@ -60,6 +61,7 @@ test("refusals and host problems show by their code, never the server's words", 
   );
   assert.equal(refusalText({ message: "Network down" }), "Network down");
   assert.match(refusalText({ code: "BROWSER_NO_DISPLAY" }), /Headless/);
+  assert.match(refusalText({ code: "BROWSER_PENDING" }), /still running/);
   const noApp = {
     available: false,
     problem: { code: "BROWSER_NO_APP" },
@@ -118,4 +120,35 @@ test("the session dialog locks project browsers as Project managed", () => {
   assert.equal(keptIds(kept, browsers), kept);
   assert.deepEqual(keptIds(["b-000000000009", "b-000000000002"], browsers), kept);
   setLanguage("de");
+});
+
+test("a request whose key is still running is refused, never silently skipped", async () => {
+  const locks = new Set();
+  const seen = [];
+  let finish;
+  const first = runLocked(
+    locks,
+    "update:b1",
+    () => new Promise((resolve) => (finish = resolve)),
+    () => seen.push([...locks]),
+  );
+  let sent = false;
+  await assert.rejects(
+    runLocked(locks, "update:b1", async () => (sent = true)),
+    { code: "BROWSER_PENDING" },
+  );
+  assert.equal(sent, false);
+  // Another key runs meanwhile.
+  assert.equal(await runLocked(locks, "update:b2", async () => "other"), "other");
+  finish("done");
+  assert.equal(await first, "done");
+  assert.deepEqual(seen, [["update:b1"], []]);
+  assert.equal(await runLocked(locks, "update:b1", async () => "again"), "again");
+  await assert.rejects(
+    runLocked(locks, "x", async () => {
+      throw Object.assign(Error("no"), { code: "BROWSER_BUSY" });
+    }),
+    { code: "BROWSER_BUSY" },
+  );
+  assert.equal(locks.size, 0);
 });
