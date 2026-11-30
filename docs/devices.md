@@ -1680,20 +1680,22 @@ by you. Set **Settings › Display & Brightness › Auto-Lock** to a long time (
 
 ### Speed of an iPhone
 
-Measured on a Mac mini (M4) with Xcode 26.6 and an iPhone 17 Pro Max on iOS 27.2.1 by
-cable, through the bridge on that Mac:
+From one run of the real-iPhone contract (`tests/integration/iphone-contract.test.js`,
+[Testing](testing.md)) on a Mac mini (M4) with Xcode 26.6 and an iPhone 17 Pro Max on
+iOS 27.2.1 by cable, through the bridge on that Mac; the element tree's range is from
+the same runs on different screens:
 
-| What                                        | Time                                                               |
-| ------------------------------------------- | ------------------------------------------------------------------ |
-| UI driver build (once per release and team) | about 12.5 s                                                       |
-| UI driver start (until it answers)          | about 3.7 s                                                        |
-| Screenshot (1320 × 2868 PNG, about 4 MB)    | about 0.36 s                                                       |
-| Tap                                         | about 0.63 s                                                       |
-| Screen overview (element tree)              | 5 to 15 s, depending on the app (the home screen took about 4.5 s) |
-| Live view                                   | about 28 frames a second, 660 × 1434 JPEGs, about 8 MB/s over USB  |
+| What                                        | Time                               | Source                             |
+| ------------------------------------------- | ---------------------------------- | ---------------------------------- |
+| UI driver build (once per release and team) | 12.5 s                             | contract run                       |
+| UI driver start (until it answers)          | 3.7 s                              | contract run                       |
+| Screenshot                                  | 0.36 s                             | contract run                       |
+| Tap                                         | 0.63 s                             | contract run                       |
+| Live view                                   | 28 frames a second                 | contract run                       |
+| Screen overview (element tree)              | 5 to 15 s, depending on the screen | contract runs on different screens |
 
 `node scripts/measure-device-bridge.mjs --iphone <UDID>` measures a paired Mac's iPhone
-through a disposable AgentPier.
+through a disposable AgentPier ([Testing](testing.md)).
 
 ### USB and the network
 

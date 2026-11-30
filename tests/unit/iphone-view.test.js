@@ -48,7 +48,7 @@ const mac = (ios = capability(), patch = {}) => ({
 });
 const iphone = (patch = {}) => ({
   udid: "00008150-001A2B3C4D5E6F70",
-  name: "David's iPhone",
+  name: "Owner's iPhone",
   model: "iPhone 17 Pro Max",
   os: "27.2.1",
   transport: "usb",
@@ -233,7 +233,7 @@ test("an offline Mac says so, with no select or found list", () => {
 test("Add appears only for ready iPhones on a Mac that can sign", () => {
   const ready = foundIphoneView(iphone());
   assert.equal(ready.addable, true);
-  assert.equal(ready.label, "David's iPhone");
+  assert.equal(ready.label, "Owner's iPhone");
   assert.equal(ready.sub, "iPhone 17 Pro Max · iOS 27.2.1 · USB · Ready");
   assert.equal(ready.reason, "");
   for (const [state, words] of [
