@@ -217,20 +217,51 @@ test("start ends an orphan from pid.json before launching", async (t) => {
   assert.equal(saved.pid, fake.launches[0].child.pid);
 });
 
+test("start ends an orphan run through a wrapper's real binary", async (t) => {
+  // Linux: /usr/bin/google-chrome execs /opt/google/chrome/chrome, which ps shows.
+  const directory = folder(t);
+  const userData = path.join(directory, "user-data");
+  fs.writeFileSync(
+    path.join(directory, "pid.json"),
+    JSON.stringify({ pid: 997, startedAt: 1 }),
+  );
+  const { browser, fake } = make(t, {
+    directory,
+    process: {
+      settings: () => ({ ...settings, executablePath: "/usr/bin/google-chrome" }),
+      commandOf: async () =>
+        `/opt/google/chrome/chrome --remote-debugging-pipe --user-data-dir=${userData}`,
+    },
+  });
+  fake.orphan(997);
+  await browser.start();
+  assert.ok(fake.kills.some(([pid, signal]) => pid === 997 && signal === "SIGTERM"));
+  assert.equal(fake.alive.has(997), false);
+});
+
 test("start leaves a stored pid alone that is another program or gone", async (t) => {
   for (const [alive, command] of [
-    [true, "/usr/bin/vim notes.txt"],
-    [true, `${executablePath} --user-data-dir=/elsewhere about:blank`],
-    [false, ""],
+    [true, () => "/usr/bin/vim notes.txt"],
+    [true, () => `${executablePath} --remote-debugging-pipe --user-data-dir=/elsewhere`],
+    // Another profile whose folder name only starts with this one's.
+    [
+      true,
+      (userData) =>
+        `${executablePath} --remote-debugging-pipe --user-data-dir=${userData}-other about:blank`,
+    ],
+    // This profile, but not a pipe browser AgentPier launched.
+    [true, (userData) => `${executablePath} --user-data-dir=${userData} about:blank`],
+    [false, () => ""],
   ]) {
     const directory = folder(t);
+    const userData = path.join(directory, "user-data");
     fs.writeFileSync(
       path.join(directory, "pid.json"),
       JSON.stringify({ pid: 998, startedAt: 1 }),
     );
     const { browser, fake } = make(t, {
       directory,
-      process: { commandOf: async () => command },
+      process: { commandOf: async () => command(userData) },
     });
     if (alive) fake.orphan(998);
     await browser.start();
