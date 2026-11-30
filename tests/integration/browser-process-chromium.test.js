@@ -20,8 +20,12 @@ function testBrowser() {
 }
 const browser = testBrowser();
 
+const waitMs = 15000;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 // Navigates a fresh tab to `url` over the pipe; answers the page's body text, or the
-// navigation's error text.
+// navigation's error text. It waits, for `waitMs` at most, until the tab's main frame
+// shows `url` and has loaded: the blank page the tab opened with never counts.
 async function visit(pipe, url) {
   const { targetId } = await pipe.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await pipe.send("Target.attachToTarget", {
@@ -30,15 +34,24 @@ async function visit(pipe, url) {
   });
   const page = pipe.session(sessionId);
   await page.send("Page.enable");
-  const loaded = new Promise((resolve) => page.on("Page.loadEventFired", resolve));
   const { errorText } = await page.send("Page.navigate", { url });
   if (errorText) return { errorText };
-  await loaded;
-  const { result } = await page.send("Runtime.evaluate", {
-    expression: "document.body.innerText",
-    returnByValue: true,
-  });
-  return { text: result.value };
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    // A page in the middle of loading may have no context to evaluate in yet.
+    const answer = await page
+      .send("Runtime.evaluate", {
+        expression:
+          "({ href: location.href, ready: document.readyState, text: document.body ? document.body.innerText : '' })",
+        returnByValue: true,
+      })
+      .catch(() => null);
+    const { href, ready, text } = answer?.result?.value ?? {};
+    if (href === url && ready === "complete") return { text };
+    if (Date.now() > deadline)
+      throw Error(`The page did not load within ${waitMs} ms (at ${href}, ${ready}).`);
+    await pause(100);
+  }
 }
 
 test(
