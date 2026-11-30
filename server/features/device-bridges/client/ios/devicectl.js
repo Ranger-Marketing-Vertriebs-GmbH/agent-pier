@@ -18,9 +18,10 @@ import { runTool, xcodeTools } from "./simctl.js";
  *   those to every app it launches on the phone.
  * - A failed call throws a bridge error with `devicectlCode` and `domain`:
  *   CoreDeviceError 1000 (the device is unknown: unplugged, or never paired here)
- *   is DEVICE_IPHONE_DISCONNECTED, anything else DEVICE_IPHONE_FAILED with the
- *   first line of its description. A call that wrote no answer is
- *   DEVICE_IPHONE_FAILED too.
+ *   is DEVICE_IPHONE_DISCONNECTED, anything else DEVICE_IPHONE_FAILED with its
+ *   domain and code as the detail. The first line of its description goes to the
+ *   bridge's own log only: it may name the Mac's paths or the phone's name. A call
+ *   that wrote no answer is DEVICE_IPHONE_FAILED too.
  * - `info.version` of the last answer is devicectl's version (`version()`), which
  *   the `ios-device` capability reports.
  *
@@ -60,21 +61,34 @@ const text = (value) =>
       ? value.string
       : null;
 
-/** The bridge error for devicectl's `error` object. */
+/** The first line of devicectl's description of `error`, for the bridge's log only. */
+export function devicectlDescription(error) {
+  const description =
+    text(error?.userInfo?.NSLocalizedDescription) ??
+    text(error?.userInfo?.NSDebugDescription) ??
+    "";
+  return description
+    .split("\n")[0]
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .slice(0, MAX_DETAIL);
+}
+
+/**
+ * The bridge error for devicectl's `error` object. Its detail is the domain and
+ * code only: a description may name the Mac's paths or the phone's name.
+ */
 export function devicectlFailure(error) {
   const domain = typeof error?.domain === "string" ? error.domain.slice(0, 100) : null;
   const devicectlCode = Number.isInteger(error?.code) ? error.code : null;
   const known = ERRORS.find(
     (entry) => entry.domain === domain && entry.code === devicectlCode,
   );
-  const description =
-    text(error?.userInfo?.NSLocalizedDescription) ??
-    text(error?.userInfo?.NSDebugDescription) ??
-    "";
-  const detail = description
-    .split("\n")[0]
-    .replace(/[\u0000-\u001f\u007f]/g, "")
-    .slice(0, MAX_DETAIL);
+  const detail = [
+    domain && /^[\w.]{1,100}$/.test(domain) ? domain : "devicectl",
+    devicectlCode,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
   return Object.assign(
     bridgeError(known?.as ?? "DEVICE_IPHONE_FAILED", known ? undefined : detail),
     { devicectlCode, domain },
@@ -85,7 +99,7 @@ export function devicectlFailure(error) {
  * devicectl for the bridge, run with `env` (the Xcode's DEVELOPER_DIR, xcode.js).
  * `json(args, { timeoutS })` resolves the answer's `result`.
  */
-export function devicectl({ run = runTool, env = process.env, runDir }) {
+export function devicectl({ run = runTool, env = process.env, runDir, log = () => {} }) {
   const tools = xcodeTools(env);
   const childEnv = devicectlEnv(env);
   let version = null;
@@ -124,7 +138,14 @@ export function devicectl({ run = runTool, env = process.env, runDir }) {
         /^[\w.]{1,20}$/.test(answer.info.version)
       )
         version = answer.info.version;
-      if (answer.info?.outcome !== "success") throw devicectlFailure(answer.error);
+      if (answer.info?.outcome !== "success") {
+        const failure = devicectlFailure(answer.error);
+        if (failure.code === "DEVICE_IPHONE_FAILED")
+          log(
+            `devicectl ${args.slice(0, 3).join(" ")} failed (${failure.detail}): ${devicectlDescription(answer.error)}`,
+          );
+        throw failure;
+      }
       return answer.result ?? {};
     },
     /**
