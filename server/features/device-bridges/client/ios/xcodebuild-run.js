@@ -1,4 +1,4 @@
-import { spawn as spawnChild } from "node:child_process";
+import { execFileSync, spawn as spawnChild } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { xcodeTools } from "./simctl.js";
@@ -18,6 +18,9 @@ import { xcodeTools } from "./simctl.js";
  * - Its own process group, so `stop()` ends xcodebuild and what it started
  *   (codesign, the test session's helpers) together: SIGTERM, then SIGKILL after
  *   STOP_GRACE_MS. Nothing else on the Mac is signalled.
+ * - `endStray(folder)` ends what is left after it of processes whose command line
+ *   names `folder`, a folder of the bridge's own (the build's derived data): a
+ *   codesign started through a helper may have left the process group.
  * - Its output, stdout and stderr, goes line by line to `onLine`, and its last
  *   `maxLogBytes` to `logFile` when it ends. That file stays on the Mac: it names
  *   the Mac's paths, the team and the phone.
@@ -136,4 +139,38 @@ export function startXcodebuild({
       return exited.finally(() => clearTimeout(late));
     },
   };
+}
+
+// Every process of the Mac this user may see, `[{ pid, args }]`.
+const allProcesses = () =>
+  execFileSync("ps", ["-ax", "-o", "pid=,args="], {
+    encoding: "utf8",
+    maxBuffer: 16 << 20,
+    stdio: ["ignore", "pipe", "ignore"],
+  })
+    .split("\n")
+    .map((line) => /^\s*(\d+)\s+(.*)$/.exec(line))
+    .filter(Boolean)
+    .map((match) => ({ pid: Number(match[1]), args: match[2] }));
+
+/**
+ * Ends (SIGKILL) the processes other than this one whose command line names
+ * `folder`, an absolute folder of the bridge's own; resolves how many.
+ */
+export function endStray(folder, { processes = allProcesses } = {}) {
+  if (!path.isAbsolute(folder) || folder.length < 8) return 0;
+  let list = [];
+  try {
+    list = processes();
+  } catch {
+    return 0;
+  }
+  let ended = 0;
+  for (const { pid, args } of list)
+    if (pid !== process.pid && pid > 1 && args.includes(`${folder}/`))
+      try {
+        process.kill(pid, "SIGKILL");
+        ended++;
+      } catch {}
+  return ended;
 }

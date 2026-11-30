@@ -4,7 +4,7 @@ import path from "node:path";
 import { iosManifest } from "../../../devices/ios-manifest.js";
 import { downloadPinned } from "../pinned-fetch.js";
 import { extractZip } from "../zip-extract.js";
-import { startXcodebuild } from "./xcodebuild-run.js";
+import { endStray, startXcodebuild } from "./xcodebuild-run.js";
 
 /*
  * WebDriverAgent for the real iPhones of a bridge Mac: built here from the pinned
@@ -323,7 +323,13 @@ export function wdaDeviceBuild({
       clearInterval(watch);
       signal?.removeEventListener("abort", stopOnSignal);
     }
-    if (ended) throw Object.assign(new Error("build ended"), { problem: ended });
+    if (ended) {
+      // A codesign that left the process group still waits for the keychain.
+      const strays = endStray(derived);
+      if (strays)
+        log(`Ended ${strays} leftover process(es) of the WebDriverAgent build.`);
+      throw Object.assign(new Error("build ended"), { problem: ended });
+    }
     if (result.code !== 0)
       throw Object.assign(new Error(`xcodebuild ended with ${result.code}`), {
         problem: buildProblem(run.tail()),
