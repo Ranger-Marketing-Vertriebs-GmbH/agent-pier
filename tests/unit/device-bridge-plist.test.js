@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseXmlPlist } from "../../server/features/device-bridges/client/ios/plist-xml.js";
+import {
+  parseXmlPlist,
+  writeXmlPlist,
+} from "../../server/features/device-bridges/client/ios/plist-xml.js";
 import { readPlist } from "../../server/features/device-bridges/client/ios/simctl.js";
 
 // Property lists as simctl prints them (`listapps`), read through plutil
@@ -52,3 +55,20 @@ test(
     }
   },
 );
+
+test("the XML writer's plists read back as they were written", () => {
+  const value = {
+    MessageType: "Connect",
+    ClientVersionString: "agentpier-device-bridge",
+    DeviceID: 2,
+    PortNumber: 21946,
+    Escaped: "a & b <c>",
+    Ready: true,
+    List: ["x", 1, false, {}],
+  };
+  const xml = writeXmlPlist(value);
+  assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<!DOCTYPE plist/);
+  assert.deepEqual(parseXmlPlist(xml), value);
+  for (const bad of [1.5, null, undefined, () => {}, Symbol("x")])
+    assert.throws(() => writeXmlPlist({ bad }), TypeError);
+});
