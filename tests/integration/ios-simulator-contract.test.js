@@ -11,6 +11,7 @@ import {
 } from "../../server/features/device-bridges/client/bridge-home.js";
 import { startIos } from "../../server/features/device-bridges/client/ios/ios.js";
 import { runTool } from "../../server/features/device-bridges/client/ios/simctl.js";
+import { IOS_REQUEST_MS } from "../../server/features/devices/simulator-source.js";
 import { xcodeStatus } from "../../server/features/device-bridges/client/ios/xcode.js";
 import { readFrames } from "../../server/features/device-bridges/protocol/mjpeg.js";
 import { collect, muxPair } from "../helpers/device-bridge-link.js";
@@ -75,11 +76,7 @@ test(
     });
     for (const [type, handler] of Object.entries(ios.messages))
       client.onMessage(type, handler);
-    // What the bridge last told of the simulators.
-    let simulators = [];
-    server.onMessage("simulators", (message) => {
-      simulators = message.list ?? [];
-    });
+    server.onMessage("simulators", () => {});
     server.onMessage("capabilities", () => {});
     let end;
     await ios.welcomed({ mux: client, ended: new Promise((resolve) => (end = resolve)) });
@@ -102,27 +99,10 @@ test(
       deviceType: type.id,
       runtime: runtime.id,
     }));
-    // The very first boot of a new simulator sets up its data, which on a slow CI
-    // runner takes longer than the bridge's boot budget. It happens through simctl
-    // here, unbounded by that budget; the bridge then boots the simulator again
-    // from shut down, as it boots any simulator the Mac has booted before.
     let start = performance.now();
-    for (const args of [
-      ["boot", udid],
-      ["bootstatus", udid, "-b"],
-      ["shutdown", udid],
-    ]) {
-      const answer = await xcrun(args, 10 * 60_000);
-      assert.equal(answer.code, 0, `simctl ${args[0]}: ${answer.stderr}`);
-    }
-    t.diagnostic(`first boot and shutdown through simctl: ${ms(start)} ms`);
-    // The bridge has seen the shutdown, so its boot really boots.
-    await until(
-      () => simulators.find((entry) => entry.udid === udid)?.state === "shutdown",
-      60_000,
-    );
-    start = performance.now();
-    await ask("ios.boot");
+    // A new simulator's first boot may take minutes on a slow Mac (CI's runner);
+    // the bridge allows it, and AgentPier waits as long.
+    await ask("ios.boot", {}, IOS_REQUEST_MS.boot);
     t.diagnostic(`boot: ${ms(start)} ms (${type.name}, iOS ${runtime.version})`);
 
     start = performance.now();
@@ -132,15 +112,21 @@ test(
     t.diagnostic(`runner download and unpack: ${ms(start)} ms`);
 
     start = performance.now();
-    // A runner start that outlasts the request's budget goes on and serves the
-    // next request (protocol/ios-budgets.js), as a slow CI runner needs.
+    // A first runner start that takes longer than a request waits for it goes on
+    // and serves a later request (client/ios/wda-runner.js START_WAIT_MS).
     let screen = null;
     for (let attempt = 1; !screen; attempt++) {
       try {
         screen = await ask("ios.ui.screen");
       } catch (error) {
-        if (error.code !== "DEVICE_BRIDGE_TIMEOUT" || attempt === 4) throw error;
-        t.diagnostic(`runner start outlasted its budget in attempt ${attempt}`);
+        if (
+          error.code !== "DEVICE_SIMULATOR_DRIVER_NOT_READY" ||
+          error.detail !== "starting" ||
+          attempt === 10
+        )
+          throw error;
+        t.diagnostic(`runner still starting at attempt ${attempt}`);
+        await new Promise((resolve) => setTimeout(resolve, 5000));
       }
     }
     t.diagnostic(
