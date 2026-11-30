@@ -71,6 +71,19 @@ export function chromiumArgs({ port, userData, headless, platform = process.plat
 }
 
 /**
+ * The command line of a browser driven over a pipe (`--remote-debugging-pipe`, fds 3
+ * and 4): no TCP debugging port is opened.
+ */
+export function chromiumPipeArgs({ userData, headless, platform = process.platform }) {
+  return [
+    "--remote-debugging-pipe",
+    `--user-data-dir=${userData}`,
+    ...chromiumFlags({ headless, platform }),
+    "about:blank",
+  ];
+}
+
+/**
  * The launch environment: AgentPier's without the proxy variables, with Chromium's
  * Linux config and cache homes beside the agent's profile unless set, as OpenClaw
  * keeps them in its own folder.
