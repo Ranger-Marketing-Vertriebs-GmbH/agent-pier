@@ -40,7 +40,7 @@ import { until } from "./live-hub-subscriber.js";
  *   adds options of startIos (client/ios/ios.js): `pollMs`, `manifest`, `fetch`,
  *   `arch`, `wdaPorts`. The Mac serves the fake's iPhones too (client/ios/iphones.js,
  *   fake-devicectl.mjs), on any system, polled fast only when the fake has iPhones
- *   at the start.
+ *   at the start; `wdaPorts` and `wdaStartMs` reach their runners as well.
  */
 const freePort = () =>
   new Promise((resolve) => {
@@ -121,6 +121,9 @@ export async function fakeBridge(
           manifest: source.manifest,
           fetch: archiveFetch(new Map([[source.source.url, source.bytes]])).fetch,
           pollMs: xcode.iphones().length ? (ios.pollMs ?? 500) : 10_000,
+          // The iPhones' forwards on ports of the test's own, never 47700-47799.
+          ...(ios.wdaPorts && { wdaPorts: ios.wdaPorts }),
+          ...(ios.wdaStartMs && { wdaStartMs: ios.wdaStartMs }),
         });
       },
     }),

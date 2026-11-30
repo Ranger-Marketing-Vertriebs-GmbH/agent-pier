@@ -143,6 +143,25 @@ test("the description tells an agent what a session's tools tell a session", () 
   assert.ok(description.length < 4000, String(description.length));
 });
 
+test("the agents' description says what differs on an iPhone and that iOS types everything", () => {
+  const { description } = deviceDefinition.device;
+  assert.match(description, /iPhones/);
+  // Typing: the clipboard is Android's; iOS types every character as a key.
+  assert.match(description, /iOS types everything as keys/);
+  const iphone = description.slice(description.indexOf("iPhone (kind phone"));
+  assert.ok(iphone.length > 0);
+  for (const pattern of [
+    /iphoneos/,
+    /signed for it/,
+    /development-signed apps/,
+    /only what apps you launched printed/,
+    /volume_up, volume_down/,
+    /never power/,
+    /DEVICE_LOCKED/,
+  ])
+    assert.match(iphone, pattern);
+});
+
 test("the bridge serves agentpier_device to every run kind the gate then judges", () => {
   assert.ok(actions.has("device"));
   assert.equal(bridgeTool("device"), "agentpier_device");
