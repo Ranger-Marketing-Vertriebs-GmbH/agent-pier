@@ -23,7 +23,8 @@ const READ_TIMEOUT_MS = 10_000;
 const MAX_NAME = 60;
 
 const isTeamId = (value) => typeof value === "string" && TEAM_ID.test(value);
-const free = (value) => value === 1 || value === "1" || value === true;
+// Paid only when Xcode says so explicitly; anything else counts as free.
+const free = (value) => !(value === 0 || value === "0" || value === false);
 const name = (value) =>
   typeof value === "string"
     ? value.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, MAX_NAME)
