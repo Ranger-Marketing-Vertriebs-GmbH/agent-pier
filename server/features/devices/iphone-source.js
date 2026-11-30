@@ -114,11 +114,18 @@ export const iphoneFailure = (error) =>
   iosFailure(error, { gone: GONE, fallback: "DEVICE_IPHONE_FAILED" });
 
 export class IphoneSource {
-  /** `log(line)` hears what failed in the background. */
-  constructor({ log = (line) => console.warn(line) } = {}) {
+  /**
+   * `log(line)` hears what failed in the background; `note(line)` hears what is
+   * expected and needs no one's attention.
+   */
+  constructor({
+    log = (line) => console.warn(line),
+    note = (line) => console.info(line),
+  } = {}) {
     this.counted = false;
     this.managed = false;
     this.log = log;
+    this.note = note;
     this.hub = null;
     this.bridges = null;
     this.iphones = () => [];
@@ -275,9 +282,14 @@ export class IphoneSource {
         { timeoutMs: IPHONE_REQUEST_MS.forget },
       );
     } catch (error) {
-      this.log(
-        `iPhone ${record.id}: the UI driver was not removed (${iphoneFailure(error).code}).`,
-      );
+      // A bridge that has no remover yet does not know the request: expected, so
+      // only noted, never warned about.
+      if (error?.code === "DEVICE_BRIDGE_UNHANDLED")
+        this.note(`iPhone ${record.id}: its bridge does not remove the UI driver yet.`);
+      else
+        this.log(
+          `iPhone ${record.id}: the UI driver was not removed (${iphoneFailure(error).code}).`,
+        );
     }
   }
 
