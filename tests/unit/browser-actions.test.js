@@ -50,7 +50,7 @@ function temp(t, prefix) {
   return folder;
 }
 
-function fixture(t, { pages: pageOptions = {}, callTimeoutMs } = {}) {
+function fixture(t, { pages: pageOptions = {}, callTimeoutMs, app = () => true } = {}) {
   const pages = fakePages({ axNodes: form(), nodes: formNodes(), ...pageOptions });
   const fake = fakeChromium({ answer: pages.answer });
   const dataDir = temp(t, "browser-actions-data-");
@@ -70,7 +70,7 @@ function fixture(t, { pages: pageOptions = {}, callTimeoutMs } = {}) {
         new BrowserProcess({
           directory: store.folder(id),
           settings: () => ({
-            executablePath,
+            executablePath: app() ? executablePath : null,
             headless: true,
             allowPrivateNetwork: store.get(id)?.allowPrivateNetwork === true,
           }),
@@ -458,4 +458,102 @@ test("a call that takes too long is BROWSER_CALL_TIMEOUT", async (t) => {
   await run("tabs");
   hang = true;
   await assert.rejects(run("snapshot"), { code: "BROWSER_CALL_TIMEOUT" });
+});
+
+test("a start that fails frees the lease it took, not one held before", async (t) => {
+  let present = false;
+  const { lease, browser, run } = fixture(t, { app: () => present });
+  await assert.rejects(run("tabs"), { code: "BROWSER_NO_APP" });
+  assert.equal(lease.holder(browser.id), null);
+  // Another session may call at once.
+  present = true;
+  await run("tabs", {}, "s2");
+  assert.equal(lease.holder(browser.id), "s2");
+});
+
+test("a start that fails keeps a lease the session held before the call", async (t) => {
+  let present = false;
+  const { lease, browser, run } = fixture(t, { app: () => present });
+  lease.acquire(browser.id, "s1");
+  await assert.rejects(run("tabs"), { code: "BROWSER_NO_APP" });
+  assert.equal(lease.holder(browser.id), "s1");
+});
+
+test("a call past its deadline sends no further command to the page", async (t) => {
+  let slow = null;
+  const { pages, run } = fixture(t, {
+    callTimeoutMs: 300,
+    pages: {
+      override: (message, state, child) => {
+        if (message.method !== "DOM.scrollIntoViewIfNeeded") return undefined;
+        // Answered only after the call's deadline.
+        slow = new Promise((resolve) =>
+          setTimeout(() => {
+            child.output.write(
+              `${JSON.stringify({ id: message.id, result: {}, sessionId: message.sessionId })}\0`,
+            );
+            resolve();
+          }, 500),
+        );
+        return NO_REPLY;
+      },
+    },
+  });
+  await run("snapshot");
+  await assert.rejects(run("click", { element: 5 }), { code: "BROWSER_CALL_TIMEOUT" });
+  await slow;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(mine(pages, "Input.dispatchMouseEvent"), []);
+});
+
+test("a cancelled call sends no further command to the page", async (t) => {
+  const controller = new AbortController();
+  const { pages, actions, browser } = fixture(t, {
+    pages: {
+      override: (message, state, child) => {
+        if (message.method !== "DOM.focus") return undefined;
+        controller.abort();
+        setTimeout(() => {
+          child.output.write(
+            `${JSON.stringify({ id: message.id, result: {}, sessionId: message.sessionId })}\0`,
+          );
+        }, 50);
+        return NO_REPLY;
+      },
+    },
+  });
+  const caller = { kind: "session", id: "s1", name: "s1" };
+  await actions.run("snapshot", { browser: browser.id }, { caller });
+  await assert.rejects(
+    actions.run(
+      "type",
+      { browser: browser.id, element: 3, text: "secret" },
+      { caller, signal: controller.signal },
+    ),
+    { code: "BROWSER_CALL_CANCELLED" },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.deepEqual(mine(pages, "Input.insertText"), []);
+});
+
+test("list names no tab while the owner holds the browser", async (t) => {
+  const { lease, browser, run } = fixture(t);
+  await run("tabs");
+  lease.ownerTake(browser.id);
+  assert.deepEqual(await run("list"), {
+    browsers: [{ id: browser.id, name: "Shop", running: true }],
+  });
+  lease.ownerHandBack(browser.id);
+  assert.equal((await run("list")).browsers[0].tab.url, "https://example.com/");
+});
+
+test("type with clear but no element is BROWSER_INPUT_INVALID", async (t) => {
+  const { pages, run } = fixture(t);
+  await run("tabs");
+  await assert.rejects(run("type", { text: "x", clear: true }), (error) => {
+    assert.equal(error.code, "BROWSER_INPUT_INVALID");
+    assert.match(error.detail, /element/);
+    return true;
+  });
+  assert.deepEqual(mine(pages, "Input.insertText"), []);
 });

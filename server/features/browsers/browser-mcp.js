@@ -34,7 +34,7 @@ const describe = {
   element: "An element's number from the last browser_snapshot of this browser.",
   x: "A point's horizontal position as a fraction of the viewport's width (0 to 1).",
   y: "A point's vertical position as a fraction of the viewport's height (0 to 1).",
-  clear: "Empty the field before typing.",
+  clear: "Empty the field before typing (needs element).",
   submit: "Press Enter after typing.",
   key: "A key name (Enter, Tab, Escape, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Space) or one printable character.",
   modifiers: "Keys held while pressing: Alt, Control, Meta, Shift.",

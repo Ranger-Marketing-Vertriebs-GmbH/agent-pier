@@ -214,6 +214,10 @@ export const pageActions = Object.freeze({
   },
 
   async type(input, call) {
+    if (input.clear && input.element === undefined)
+      throw refusal("BROWSER_INPUT_INVALID", {
+        detail: "clear needs an element number: name the field to empty.",
+      });
     let page;
     if (input.element !== undefined) {
       const found = await call.element(input.element);
