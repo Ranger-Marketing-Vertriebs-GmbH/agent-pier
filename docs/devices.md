@@ -1441,6 +1441,13 @@ lists every device whose folder exists under `avd` again as **Recovered device 1
 assignments are lost, so rename the devices or delete the ones you do not need. The
 kept file is yours to inspect and delete.
 
+A record of a device kind this version does not know, written by a later AgentPier
+(after a downgrade), is no damage: AgentPier keeps it in `devices.json` unchanged,
+writes it back with every change, and names only how many such records there are in
+the server log. The device does not appear in the list, counts toward no limit and
+cannot be used or assigned until you upgrade again; an assignment of it does nothing
+meanwhile.
+
 The same holds for `session-grants.json` and `agent-grants.json`: a file that cannot
 be read, or that holds an entry AgentPier cannot read, assigns nothing there, is kept
 as `session-grants.json.damaged-<time>` or `agent-grants.json.damaged-<time>` and

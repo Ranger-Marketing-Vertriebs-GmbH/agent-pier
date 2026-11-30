@@ -34,6 +34,11 @@ import { avdImage, isDeviceId, listAvds, unknownImage } from "./avd-files.js";
  * that has no record left gets one again: named "Recovered device <n>", created by
  * the owner, on the image its `config.ini` names ("unknown" when it names none; a
  * reset moves such a device to the pinned image). A missing file is no damage.
+ *
+ * A well-formed record (an id, a name, a source, a creator) of a source this version
+ * does not know, written by a later one (the iOS Simulator's), is no damage either:
+ * it is kept aside, written back unchanged with every rewrite, and nothing else sees
+ * it, so a downgrade loses no device. Only its id stays taken.
  */
 const creators = ["owner", "agent", "session"];
 const changeable = ["name", "image", "provisioned", "lastUsedAt", "resetAt"];
@@ -56,12 +61,19 @@ const phoneShape = (record) =>
   bridgeId(record.bridge?.id) &&
   identity(record.bridge.identity);
 
-const valid = (record) =>
+// What each source this version knows needs beyond the basic fields.
+const sources = { emulator: (record) => text(record.image), bridge: phoneShape };
+
+const wellFormed = (record) =>
   isDeviceId(record?.id) &&
   text(record.name) &&
   text(record.source) &&
-  (record.source === "bridge" ? phoneShape(record) : text(record.image)) &&
   creators.includes(record.creator?.kind);
+const known = (record) => Object.hasOwn(sources, record.source);
+const valid = (record) =>
+  wellFormed(record) && known(record) && sources[record.source](record);
+// A record of a later version's source: kept as it is, never read.
+const later = (record) => wellFormed(record) && !known(record);
 
 // Copies the damaged `file` to `target`, for the owner only; never over another.
 function copyAside(file, target) {
@@ -94,8 +106,18 @@ export class DeviceStore {
     }
     const listed = Array.isArray(stored?.devices) ? stored.devices : null;
     this.devices = (listed ?? []).filter(valid);
+    // The records of sources this version does not know, written back as they are.
+    this.later = (listed ?? []).filter(later);
+    if (this.later.length)
+      this.log(
+        `Android devices: devices.json holds ${this.later.length} record(s) of a kind this version does not know; they are kept unchanged and not shown.`,
+      );
     if (!listed && fs.existsSync(this.file)) this.damaged = true;
-    if (this.damaged || this.devices.length !== (listed?.length ?? 0)) this.#recover();
+    const kept = this.devices.length + this.later.length;
+    if (this.damaged || kept !== (listed?.length ?? 0)) this.#recover();
+  }
+  #stored(devices) {
+    return { version: 1, devices: [...devices, ...this.later] };
   }
   #aside() {
     for (let time = this.now(); ; time++) {
@@ -113,7 +135,7 @@ export class DeviceStore {
   #recover() {
     this.damaged = true;
     const paths = { avd: this.avd };
-    const known = new Set(this.devices.map((device) => device.id));
+    const known = new Set([...this.devices, ...this.later].map((device) => device.id));
     const devices = [...this.devices];
     let number = 0;
     for (const id of listAvds(paths)) {
@@ -139,7 +161,7 @@ export class DeviceStore {
     let kept = null;
     try {
       kept = this.#aside();
-      this.write(this.file, { version: 1, devices });
+      this.write(this.file, this.#stored(devices));
     } catch {
       // Told below; while the copy is missing, every later write tries it again.
     }
@@ -152,7 +174,7 @@ export class DeviceStore {
   // The file is written first: a failed write changes nothing in memory either.
   #save(devices) {
     if (this.damaged) this.#aside();
-    this.write(this.file, { version: 1, devices });
+    this.write(this.file, this.#stored(devices));
     this.devices = devices;
   }
   #taken(name, except) {
@@ -173,7 +195,7 @@ export class DeviceStore {
   #id() {
     let id;
     do id = `d-${randomBytes(6).toString("hex")}`;
-    while (this.devices.some((device) => device.id === id));
+    while ([...this.devices, ...this.later].some((device) => device.id === id));
     return id;
   }
   /**
