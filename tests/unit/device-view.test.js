@@ -202,6 +202,21 @@ test("codes say what the owner can do; an unknown code shows itself", () => {
     codeText("DEVICE_UNAVAILABLE", { reason: "NEW_REASON" }),
     en.devicesCopy.codes.DEVICE_UNAVAILABLE,
   );
+  // An iPhone's starting UI driver may be waiting for its passcode.
+  assert.equal(
+    refusalText({ code: "DEVICE_IPHONE_DRIVER_NOT_READY", detail: "starting" }),
+    en.devicesCopy.iphoneDriverStarting,
+  );
+  // The live view's notes say so too, in both languages.
+  for (const copy of [en.devicesCopy, de.devicesCopy]) {
+    assert.match(copy.iphoneDriverStarting, /passcode|Code/);
+    assert.match(copy.viewer.iphone.driverStarting, /passcode|Code/);
+    assert.match(copy.viewer.iphone.driverLocked, /UI driver|UI-Treibers/);
+  }
+  assert.equal(
+    codeText("DEVICE_IPHONE_DRIVER_NOT_READY", { detail: "trust" }),
+    en.devicesCopy.codes.DEVICE_IPHONE_DRIVER_NOT_READY,
+  );
   assert.equal(codeText("DEVICE_NEW_CODE"), "Something went wrong (DEVICE_NEW_CODE).");
   assert.equal(codeText(undefined), "Something went wrong (UNKNOWN).");
   assert.equal(codeText("toString"), "Something went wrong (toString).");

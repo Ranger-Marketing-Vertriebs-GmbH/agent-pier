@@ -39,6 +39,8 @@ export const validDevices = (view) =>
  * devices are unavailable (DEVICE_UNAVAILABLE) or why adb could not be used
  * (DEVICE_ADB_FAILED), and that reason's text is the answer. `{ place }` names the
  * Mac whose own simulator limit refused (DEVICE_LIMIT_TOTAL, DEVICE_LIMIT_RUNNING).
+ * `{ detail: "starting" }` of DEVICE_IPHONE_DRIVER_NOT_READY says the iPhone's UI
+ * driver is starting, when iOS may be asking for the passcode.
  */
 export function codeText(code, detail) {
   const known = (value) => typeof value === "string" && Object.hasOwn(copy.codes, value);
@@ -52,6 +54,8 @@ export function codeText(code, detail) {
     );
     if (missing.length) return copy.sdkMissingLibraries(missing.join(", "));
   }
+  if (code === "DEVICE_IPHONE_DRIVER_NOT_READY" && detail?.detail === "starting")
+    return copy.iphoneDriverStarting;
   if (["DEVICE_UNAVAILABLE", "DEVICE_ADB_FAILED"].includes(code) && known(detail?.reason))
     return copy.codes[detail.reason];
   return known(code) ? copy.codes[code] : copy.unknownCode(String(code || "UNKNOWN"));

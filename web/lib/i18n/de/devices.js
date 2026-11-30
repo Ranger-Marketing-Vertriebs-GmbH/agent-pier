@@ -853,6 +853,8 @@ export const devicesCopy = {
   sdkMissingLibraries: (libraries) =>
     `Der geladene Emulator startet auf diesem Rechner nicht, weil diese Systembibliotheken fehlen: ${libraries}. Installiere die Pakete, die sie enthalten (unter Debian und Ubuntu enthält libx11-6 die libX11.so.6 und libx11-xcb1 die libX11-xcb.so.1), und versuche es dann erneut.`,
   unknownCode: (code) => `Etwas ist schiefgegangen (${code}).`,
+  iphoneDriverStarting:
+    "Der Mac startet WebDriverAgent, das den Bildschirm des iPhones liest und bedient. Beim ersten Start (und nach einer Neuinstallation) fragt das iPhone eventuell nach seinem Code, um die UI-Automatisierung zu erlauben: Gib ihn auf dem iPhone ein. Versuche es dann gleich noch einmal.",
   // Die Android-Geräte einer Coding-Session: der Dialog der Session und die Auswahl
   // im Dialog für eine neue Session.
   access: {
@@ -985,9 +987,9 @@ export const devicesCopy = {
       textHint:
         "Geht an das Feld, das auf dem iPhone den Fokus hat, und wird so getippt, wie es ist, mit Umlauten und Emoji.",
       driverStarting:
-        "Der Mac baut oder startet WebDriverAgent, das den Bildschirm des iPhones überträgt und deine Eingaben ausführt. Sein Bildschirm erscheint, sobald es läuft; der erste Start kann einige Minuten dauern.",
+        "Der Mac baut oder startet WebDriverAgent, das den Bildschirm des iPhones überträgt und deine Eingaben ausführt. Sein Bildschirm erscheint, sobald es läuft; der erste Start kann einige Minuten dauern. Bei diesem ersten Start (und nach einer Neuinstallation) fragt das iPhone nach seinem Code, um die UI-Automatisierung zu erlauben: Gib ihn auf dem iPhone ein.",
       driverLocked:
-        "Das iPhone ist gesperrt. Entsperre es am Telefon: AgentPier kann seinen Code nicht eingeben. Sein Bildschirm erscheint, sobald es entsperrt ist.",
+        "Das iPhone ist gesperrt. Entsperre es am Telefon: AgentPier kann seinen Code nicht eingeben. Hat es beim ersten Start des UI-Treibers nach seinem Code gefragt, gib ihn dort ein. Sein Bildschirm erscheint, sobald es entsperrt ist.",
       driverTrust:
         "Vertraue dem Entwickler auf dem iPhone: Einstellungen › Allgemein › VPN und Geräteverwaltung. Die Ansicht versucht es selbst erneut.",
       driverAutomation:

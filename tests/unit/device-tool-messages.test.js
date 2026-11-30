@@ -158,6 +158,35 @@ test("an iPhone's own refusals have a sentence", () => {
   assert.match(deviceToolMessage({ code: "DEVICE_IPHONE_FAILED" }), /devicectl/);
 });
 
+test("an iPhone's starting UI driver tells the caller the owner may have to enter the passcode", () => {
+  for (const audience of ["session", "agent"]) {
+    const starting = deviceToolMessage(
+      {
+        code: "DEVICE_IPHONE_DRIVER_NOT_READY",
+        detail: "starting",
+        deviceKind: "iphone",
+      },
+      audience,
+    );
+    assert.match(starting, /asks for its passcode/);
+    assert.match(starting, /Ask the owner to enter the passcode/);
+    assert.match(starting, /try the screen again in a moment/);
+    // Another detail keeps the general sentence.
+    assert.doesNotMatch(
+      deviceToolMessage(
+        { code: "DEVICE_IPHONE_DRIVER_NOT_READY", detail: "trust", deviceKind: "iphone" },
+        audience,
+      ),
+      /asks for its passcode/,
+    );
+    // A locked iPhone may follow the passcode prompt of the UI driver's first start.
+    assert.match(
+      deviceToolMessage({ code: "DEVICE_LOCKED", deviceKind: "iphone" }, audience),
+      /passcode prompt iOS shows at the UI driver's first start/,
+    );
+  }
+});
+
 test("a phone that is away says whether its computer or the phone itself is gone", () => {
   const offline = deviceToolMessage({
     code: "DEVICE_UNAVAILABLE",

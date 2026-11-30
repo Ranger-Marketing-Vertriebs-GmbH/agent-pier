@@ -826,6 +826,8 @@ export const devicesCopy = {
   sdkMissingLibraries: (libraries) =>
     `The downloaded emulator does not start on this computer because these system libraries are missing: ${libraries}. Install the packages that provide them (on Debian and Ubuntu, libx11-6 provides libX11.so.6 and libx11-xcb1 provides libX11-xcb.so.1), then try again.`,
   unknownCode: (code) => `Something went wrong (${code}).`,
+  iphoneDriverStarting:
+    "The Mac is starting WebDriverAgent, which reads and operates the iPhone's screen. At its first start (and after it is reinstalled) the iPhone may be asking for its passcode to allow UI automation: enter it on the iPhone. Then try again in a moment.",
   // The Android devices of one coding session: the session's dialog and the
   // new-session dialog's choice.
   access: {
@@ -954,9 +956,9 @@ export const devicesCopy = {
       textHint:
         "Goes to the field that is focused on the iPhone, typed as it is, umlauts and emoji included.",
       driverStarting:
-        "The Mac is building or starting WebDriverAgent, which streams the iPhone's screen and takes your input. Its screen shows as soon as it runs; the first start may take a few minutes.",
+        "The Mac is building or starting WebDriverAgent, which streams the iPhone's screen and takes your input. Its screen shows as soon as it runs; the first start may take a few minutes. At that first start (and after it is reinstalled) the iPhone asks for its passcode to allow UI automation: enter it on the iPhone.",
       driverLocked:
-        "The iPhone is locked. Unlock it on the phone: AgentPier cannot enter its passcode. Its screen shows as soon as it is unlocked.",
+        "The iPhone is locked. Unlock it on the phone: AgentPier cannot enter its passcode. If it asked for its passcode at the UI driver's first start, enter it there. Its screen shows as soon as it is unlocked.",
       driverTrust:
         "Trust the developer on the iPhone: Settings › General › VPN & Device Management. The view tries again by itself.",
       driverAutomation:
