@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { launcher } from "./fake-android-sdk.js";
+import { iosManifest } from "../../server/features/devices/ios-manifest.js";
+import { launcher, zip } from "./fake-android-sdk.js";
 
 /*
  * A fake Xcode for the device bridge's iOS side: a folder with launchers named
@@ -166,4 +167,81 @@ export function fakeXcode(
   };
   for (const entry of simulators) fake.simulator(entry);
   return fake;
+}
+
+/** WebDriverAgent's runner as the bridge installs it (fake-wda.mjs answers for it). */
+export const WDA_BUNDLE = "com.facebook.WebDriverAgentRunner.xctrunner";
+
+/**
+ * A stand-in for WDA's prebuilt simulator runner: a zip of
+ * `WebDriverAgentRunner-Runner.app` (an Info.plist the fake plutil reads and an
+ * executable), `extra` entries added, and the manifest that pins it at
+ * `https://github.com/…` for `arch`. `version` names the pin.
+ */
+export async function fakeWdaRunner({
+  arch = "arm64",
+  version = iosManifest.wda.version,
+  extra = [],
+} = {}) {
+  const app = iosManifest.wda.app;
+  const files = [
+    {
+      name: `${app}/Info.plist`,
+      content: JSON.stringify({
+        CFBundleIdentifier: WDA_BUNDLE,
+        CFBundleName: "WebDriverAgentRunner-Runner",
+        CFBundleExecutable: "WebDriverAgentRunner-Runner",
+        CFBundleSupportedPlatforms: ["iPhoneSimulator"],
+      }),
+      mode: 0o644,
+    },
+    { name: `${app}/WebDriverAgentRunner-Runner`, content: "fake runner", mode: 0o755 },
+    ...extra,
+  ];
+  const bytes = await zip(files);
+  const url = `https://github.com/appium/WebDriverAgent/releases/download/v${version}/WebDriverAgentRunner-Build-Sim-${arch}.zip`;
+  const runner = {
+    url,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    size: bytes.length,
+    files: files.length,
+    expandedBytes: files.reduce((sum, file) => sum + Buffer.byteLength(file.content), 0),
+  };
+  return {
+    bytes,
+    runner,
+    manifest: {
+      ...iosManifest,
+      wda: { ...iosManifest.wda, version, runners: { [arch]: runner } },
+      // Fast frames for tests.
+      mjpeg: { framerate: 50, quality: 50, scaling: 50 },
+    },
+  };
+}
+
+/**
+ * A fetch for GitHub's release downloads: each url of `served` (url -> bytes) is
+ * redirected to `release-assets.githubusercontent.com` as GitHub does, and answered
+ * there. `requests` lists every address asked.
+ */
+export function releaseFetch(served) {
+  const requests = [];
+  const fetchImpl = async (url, { signal } = {}) => {
+    requests.push(url);
+    signal?.throwIfAborted();
+    const parsed = new URL(url);
+    if (parsed.hostname === "github.com" && served.has(url))
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: `https://release-assets.githubusercontent.com/asset?from=${encodeURIComponent(url)}`,
+        },
+      });
+    if (parsed.hostname === "release-assets.githubusercontent.com") {
+      const bytes = served.get(parsed.searchParams.get("from"));
+      if (bytes) return new Response(bytes, { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  return { fetch: fetchImpl, requests };
 }
