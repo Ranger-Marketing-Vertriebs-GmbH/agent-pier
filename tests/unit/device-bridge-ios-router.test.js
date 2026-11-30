@@ -29,7 +29,8 @@ function sides({ iphoneMessages = {} } = {}) {
     open: (channel, message) => (calls.push(["iphone", "open", message]), "phone"),
     setTeam: async (team) => (calls.push(["iphone", "setTeam", team]), { team }),
   };
-  return { calls, router: iosRouter({ simulators, iphones }) };
+  const router = iosRouter({ simulators, iphones });
+  return { calls, router: Object.assign(router, { simulators, iphones }) };
 }
 
 test("a simulator UDID goes to the simulators, an iPhone UDID to the iPhones", async () => {
@@ -101,5 +102,32 @@ test("ios.prepare goes to its target; ios.settings splits team and apps", async 
   ]);
   await assert.rejects(router.messages["ios.settings"]({}), {
     code: "DEVICE_BRIDGE_VERB_REFUSED",
+  });
+});
+
+test("ios.settings applies apps and team each on its own and reports each result", async () => {
+  const { calls, router } = sides();
+  const refuse = (code) => async () => {
+    throw Object.assign(new Error(code), { code });
+  };
+  // A team Xcode does not list: the apps switch is applied anyway.
+  router.iphones.setTeam = refuse("DEVICE_BRIDGE_TEAM_UNKNOWN");
+  assert.deepEqual(
+    await router.messages["ios.settings"]({ team: "ZZZZZ99999", apps: false }),
+    { apps: false, refused: { team: "DEVICE_BRIDGE_TEAM_UNKNOWN" } },
+  );
+  assert.deepEqual(calls.at(-1), ["simulator", "ios.settings", { apps: false }]);
+  // Alone, the refusal is the answer's failure.
+  await assert.rejects(router.messages["ios.settings"]({ team: "ZZZZZ99999" }), {
+    code: "DEVICE_BRIDGE_TEAM_UNKNOWN",
+  });
+  // The other way round.
+  router.iphones.setTeam = async (team) => ({ team });
+  router.simulators.messages["ios.settings"] = () => {
+    throw Object.assign(new Error("x"), { code: "DEVICE_BRIDGE_CONFIG_FAILED" });
+  };
+  assert.deepEqual(await router.messages["ios.settings"]({ team: null, apps: true }), {
+    team: null,
+    refused: { apps: "DEVICE_BRIDGE_CONFIG_FAILED" },
   });
 });

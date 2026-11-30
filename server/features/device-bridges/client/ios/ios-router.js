@@ -16,9 +16,11 @@ import { REQUESTS } from "./ios-channels.js";
  *   lifecycle AgentPier drives) answers DEVICE_NOT_SUPPORTED and runs nothing;
  *   so does an operation the iPhones' side does not serve.
  * - `ios.settings { apps?, team? }`: `team` (an id, or null for none) goes to the
- *   iPhones first, which check it against Xcode's paid teams
- *   (DEVICE_BRIDGE_TEAM_UNKNOWN); `apps` then to the simulators. The answer has
- *   the fields asked for. A message with neither is refused.
+ *   iPhones, which check it against Xcode's paid teams
+ *   (DEVICE_BRIDGE_TEAM_UNKNOWN), and `apps` to the simulators, each applied on
+ *   its own. The answer has the fields applied, `{ team?, apps? }`, and
+ *   `refused: { <field>: code }` for one that was not; when none was applied the
+ *   request fails with the first refusal. A message with neither is refused.
  */
 const LIFECYCLE = new Set(["ios.boot", "ios.shutdown", "ios.erase", "ios.delete"]);
 const TARGETS = new Set(["simulator", "iphone"]);
@@ -47,16 +49,27 @@ export function iosRouter({ simulators, iphones }) {
     ]),
   );
   messages["ios.settings"] = async (message) => {
-    const asked = { apps: message.apps !== undefined, team: message.team !== undefined };
-    if (!asked.apps && !asked.team) throw bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
+    const settings = [
+      ["team", () => iphones.setTeam(message.team)],
+      ["apps", () => simulators.messages["ios.settings"]({ apps: message.apps })],
+    ].filter(([field]) => message[field] !== undefined);
+    if (!settings.length) throw bridgeError("DEVICE_BRIDGE_VERB_REFUSED");
     const answer = {};
-    if (asked.team) Object.assign(answer, await iphones.setTeam(message.team));
-    if (asked.apps)
-      Object.assign(
-        answer,
-        await simulators.messages["ios.settings"]({ apps: message.apps }),
-      );
-    return answer;
+    const refused = {};
+    let first = null;
+    for (const [field, apply] of settings)
+      try {
+        Object.assign(answer, await apply());
+      } catch (error) {
+        first ??= error;
+        refused[field] =
+          typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code)
+            ? error.code
+            : "DEVICE_BRIDGE_FAILED";
+      }
+    // Nothing applied: the refusal is the answer.
+    if (Object.keys(refused).length === settings.length) throw first;
+    return Object.keys(refused).length ? { ...answer, refused } : answer;
   };
   return {
     messages,
