@@ -66,7 +66,7 @@ export function createBrowserHost({
 
 /**
  * Whether the managed browser must stay (its removal is refused): an agent browser
- * runs, or the running Gateway was started with it and an agent has a browser profile
+ * or a session browser runs, or the running Gateway was started with it and an agent has a browser profile
  * there. Without one, a later switch-on finds the browser gone and restarts first
  * (web-tools-changes.js).
  */
@@ -80,6 +80,7 @@ export function managedBrowserInUse(services) {
     runtime.webTools?.browserExecutable;
   return (
     !!assistants?.browsers?.running.size ||
+    !!services.browserProcesses?.anyRunning() ||
     (typeof compiled === "string" &&
       compiled.startsWith(path.join(services.config.dataDir, "clis") + path.sep))
   );

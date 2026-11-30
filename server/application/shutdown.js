@@ -1,4 +1,5 @@
 import { serverMessages } from "../lib/i18n/de.js";
+import { shutdownBrowsers } from "./browser-wiring.js";
 import { shutdownDevices } from "./device-wiring.js";
 export function createShutdown({ services, wss, server }) {
   const { agentbus, installer, plugins, repositories, extensions, history, sessions } =
@@ -59,6 +60,8 @@ export function createShutdown({ services, wss, server }) {
     // Android devices stop and a running SDK download ends (bounded, about 3 s),
     // before the previews, which never forward to a device's ports.
     await shutdownDevices(services);
+    // Session browsers end (Browser.close, then signals; bounded per browser).
+    await shutdownBrowsers(services);
     // Preview listeners and their sockets; Tailscale Serve registrations stay.
     await services.previews?.shutdown();
     await services.files?.close();
