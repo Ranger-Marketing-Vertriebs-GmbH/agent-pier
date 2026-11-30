@@ -5,9 +5,11 @@ import {
   metadataHosts,
   navigationAllowed,
   privateAddress,
-} from "../../browser-navigation.js";
+} from "./browser-navigation.js";
 
-// AgentPier's navigation guard on a Hermes agent's own Chromium (hermes-browser.js).
+// AgentPier's navigation guard on a Hermes agent's own Chromium
+// (runtimes/hermes/hermes-browser.js) and on each session browser
+// (browsers/browser-process.js).
 // Hermes's browser_exec and browser_cdp drive the browser over raw CDP; Hermes
 // refuses only the private addresses it finds written in a call
 // (tools/browser_url_policy.py), so an address the code builds, a redirect or a

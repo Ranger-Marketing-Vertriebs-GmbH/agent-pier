@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CdpPipe, socketLike } from "../../server/features/browsers/cdp-pipe.js";
-import { NavigationGuard } from "../../server/features/assistants/runtimes/hermes/hermes-browser-guard.js";
+import { NavigationGuard } from "../../server/features/assistants/browser-navigation-guard.js";
 import { BrowserWindowKeeper } from "../../server/features/assistants/browser-window-keeper.js";
 import { CdpInput } from "../../server/features/assistants/browser-input.js";
 import { fakeChromium } from "../helpers/fake-chromium-pipe.js";

@@ -431,7 +431,7 @@ test("private networks allowed: only cloud metadata addresses fail", async (t) =
   const [guard] = chromium.guards;
   assert.equal(browser.navigationGuard.allowPrivateNetwork, true);
   const { documentAllowed } =
-    await import("../../server/features/assistants/runtimes/hermes/hermes-browser-guard.js");
+    await import("../../server/features/assistants/browser-navigation-guard.js");
   const lookup = async (host) =>
     host === "metadata.internal.test"
       ? [{ address: "169.254.169.254", family: 4 }]

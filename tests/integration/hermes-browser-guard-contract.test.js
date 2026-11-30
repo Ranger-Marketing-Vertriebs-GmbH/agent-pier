@@ -8,7 +8,7 @@ import { contractTimeout } from "../helpers/contract-timeout.js";
 import { hermesContractBrowser } from "../helpers/hermes-native.js";
 import { HermesBrowser } from "../../server/features/assistants/runtimes/hermes/hermes-browser.js";
 
-// AgentPier's navigation guard (hermes-browser-guard.js) on a real Chromium, the
+// AgentPier's navigation guard (browser-navigation-guard.js) on a real Chromium, the
 // browser app of the Hermes browser contracts: the ways a page or the agent's own
 // CDP calls reach a private or metadata address besides a plain navigation. The test
 // names resolve to the local server inside Chromium (--host-resolver-rules) while the
