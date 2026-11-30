@@ -62,6 +62,8 @@ test.describe("the expanded sidebar", () => {
     await expect(
       sidebar(page).locator("[aria-haspopup=menu]").filter({ hasText: "New" }),
     ).toHaveCount(0);
+    // The Agents group comes with its data, above Sessions: the + moves down then.
+    await expect(page.locator(".assistant-chats-group")).toBeVisible();
     await sessionsPlus(page).click();
     await expect(page.getByRole("dialog", { name: "New session" })).toBeVisible();
   });
@@ -142,6 +144,8 @@ test.describe("the phone drawer", () => {
     await fixture(page);
     await agentsOn(page);
     await openDrawer(page);
+    // The Agents group comes with its data, above Sessions: the + moves down then.
+    await expect(page.locator(".assistant-chats-group")).toBeVisible();
     await head(page, "sessions").getByRole("button", { name: "New session" }).click();
     await closesDrawer(page);
     await expect(page.getByRole("dialog", { name: "New session" })).toBeVisible();

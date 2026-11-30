@@ -20,6 +20,13 @@ async function routeStatus(page, options) {
   return calls;
 }
 
+// The workspace state arrives after the first paint and can add the notifications
+// notice above the tiles, which moves them down. A click on a tile waits for it, or
+// it lands where the tile was.
+async function startPageLoaded(page) {
+  await expect(page.locator(".start-sessions")).not.toHaveAttribute("aria-busy");
+}
+
 for (const [name, viewport] of [
   ["desktop", { width: 1440, height: 1000 }],
   ["phone", { width: 390, height: 844 }],
@@ -55,6 +62,7 @@ for (const [name, viewport] of [
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(viewport.width);
+    await startPageLoaded(page);
     await row.click();
     const dialog = page.getByRole("dialog", { name: "System status" });
     await expect(dialog).toBeVisible();
@@ -135,6 +143,7 @@ test("low disk space needs you on the start page and opens Storage", async ({ pa
   // Nothing waits in the Inbox, so there is no link to it.
   await expect(needs.getByRole("link", { name: "Open inbox" })).toHaveCount(0);
   await expect(page.locator(".start-disk.low")).toBeVisible();
+  await startPageLoaded(page);
   await card.getByRole("button", { name: "Free up space" }).click();
   const dialog = page.getByRole("dialog", { name: "System status" });
   await expect(dialog.getByRole("tab", { name: /Storage/ })).toHaveAttribute(
@@ -234,6 +243,7 @@ for (const [name, viewport] of [
     const calls = await routeStatus(page);
     const rounds = await routeChangingSessions(page);
     await page.goto("/");
+    await startPageLoaded(page);
     await page.getByRole("button", { name: /System status/ }).click();
     const dialog = page.getByRole("dialog", { name: "System status" });
     await expect(dialog.getByRole("heading", { name: "History" })).toBeVisible();
@@ -284,6 +294,7 @@ for (const [name, viewport] of [
 async function openDialog(page) {
   await routeStatus(page);
   await page.goto("/");
+  await startPageLoaded(page);
   await page.getByRole("button", { name: /System status/ }).click();
   const dialog = page.getByRole("dialog", { name: "System status" });
   await expect(dialog.getByRole("heading", { name: "History" })).toBeVisible();
