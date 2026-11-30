@@ -126,8 +126,37 @@ test("availability names why an iPhone is not there", () => {
       { device: capability({ problem: "XCODE_LICENSE" }) },
       "DEVICE_BRIDGE_IPHONE_UNAVAILABLE",
     ],
+    // While devicectl fails, an iPhone the Mac listed is judged by the list alone.
+    [{ device: capability({ problem: "DEVICECTL_FAILED" }) }, null],
     [
-      { device: capability({ problem: "DEVICECTL_FAILED" }) },
+      {
+        device: capability({ problem: "DEVICECTL_FAILED" }),
+        iphones: [entry({ state: "unpaired" })],
+      },
+      "DEVICE_IPHONE_UNPAIRED",
+    ],
+    [
+      { device: capability({ problem: "DEVICECTL_FAILED" }), listed: false, iphones: [] },
+      "DEVICE_BRIDGE_IPHONE_UNAVAILABLE",
+    ],
+    // The phone's own step comes before the Mac's team, but not before a Mac that
+    // cannot serve iPhones at all.
+    [
+      { device: capability({ problem: "TEAM_NOT_SET", team: null }), iphones: [] },
+      "DEVICE_IPHONE_DISCONNECTED",
+    ],
+    [
+      {
+        device: capability({ problem: "TEAM_FREE" }),
+        iphones: [entry({ state: "unpaired" })],
+      },
+      "DEVICE_IPHONE_UNPAIRED",
+    ],
+    [
+      {
+        device: capability({ problem: "XCODE_LICENSE" }),
+        iphones: [entry({ state: "unpaired" })],
+      },
       "DEVICE_BRIDGE_IPHONE_UNAVAILABLE",
     ],
     [{ device: capability({ problem: "TEAM_FREE" }) }, "DEVICE_IPHONE_NEEDS_SIGNING"],
@@ -274,6 +303,11 @@ test("found answers the Mac's entry and ready names the Mac's own reason", () =>
   assert.equal(s.source.found(mac, "00008110-0000000000000009"), null);
   assert.equal(s.source.found(mac, null), null);
   assert.equal(s.source.ready(mac), null);
+  // Nothing is added while devicectl fails.
+  assert.equal(
+    setup({ device: capability({ problem: "DEVICECTL_FAILED" }) }).source.ready(mac),
+    "DEVICE_BRIDGE_IPHONE_UNAVAILABLE",
+  );
   assert.equal(
     setup({ device: capability({ problem: "TEAM_UNKNOWN" }) }).source.ready(mac),
     "DEVICE_IPHONE_NEEDS_SIGNING",

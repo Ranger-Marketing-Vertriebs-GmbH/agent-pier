@@ -38,6 +38,11 @@ import { iosBridgeCalls, iosFailure } from "./ios/ios-bridge-calls.js";
  *                                      (mounting its developer disk image)
  *   DEVICE_IPHONE_OS_TOO_OLD           it runs an iOS older than 17
  *
+ * The phone's own reasons come before DEVICE_IPHONE_NEEDS_SIGNING (the owner plugs
+ * it in or trusts the Mac first), the Mac's other reasons before both. While only
+ * devicectl fails on the Mac (DEVICECTL_FAILED), an iPhone it listed on this link
+ * is judged by that list alone.
+ *
  * Every change of a bridge's link, capability or iPhone list is reported for each
  * of its iPhones (`onPresence(id, { online, reason })`), which ends a running call
  * and the owner's hold on a phone that went (device-registry.js).
@@ -123,7 +128,7 @@ export class IphoneSource {
       link: (bridgeId) => this.hub?.connection(bridgeId) ?? null,
       offline: (bridgeId) =>
         deviceError("DEVICE_UNAVAILABLE", {
-          reason: this.#bridgeReason(bridgeId) ?? "DEVICE_BRIDGE_OFFLINE",
+          reason: this.ready(bridgeId) ?? "DEVICE_BRIDGE_OFFLINE",
         }),
       budgets: IPHONE_REQUEST_MS,
       channelMs: IPHONE_CHANNEL_MS,
@@ -185,44 +190,56 @@ export class IphoneSource {
     return this.hub?.iphones(bridgeId).find((entry) => entry.udid === udid) ?? null;
   }
 
+  // Why the Mac of bridge `bridgeId` cannot serve iPhones now: `away`, a reason
+  // that keeps every one of them from working, and `signing`
+  // (DEVICE_IPHONE_NEEDS_SIGNING) while it has no paid team to sign with. With
+  // `listed`, a Mac whose devicectl fails is not away for an iPhone it listed on
+  // this link: the list it sent is the last word.
+  #macReason(bridgeId, { listed = false } = {}) {
+    const away = (reason) => ({ away: reason, signing: null });
+    if (!this.hub) return away("DEVICE_BRIDGE_OFFLINE");
+    try {
+      this.bridges.get(bridgeId);
+    } catch {
+      return away("DEVICE_BRIDGE_UNPAIRED");
+    }
+    const connection = this.hub.connection(bridgeId);
+    if (!connection) return away("DEVICE_BRIDGE_OFFLINE");
+    if (!connection.supported) return away("DEVICE_BRIDGE_OUTDATED");
+    const device = connection.hello?.capabilities?.["ios-device"];
+    if (!device) return away("DEVICE_BRIDGE_IPHONE_UNAVAILABLE");
+    const { problem } = device;
+    const signing =
+      SIGNING.has(problem) || !device.team ? "DEVICE_IPHONE_NEEDS_SIGNING" : null;
+    const judged =
+      listed && problem === "DEVICECTL_FAILED" && this.hub.listed(bridgeId, "iphones");
+    if (problem && !SIGNING.has(problem) && !judged)
+      return away("DEVICE_BRIDGE_IPHONE_UNAVAILABLE");
+    return { away: null, signing };
+  }
+
   /**
    * Null when the Mac of bridge `bridgeId` can serve an iPhone the owner adds now,
    * else why not: a reason of `availability` of the Mac itself
    * (DEVICE_IPHONE_NEEDS_SIGNING, DEVICE_BRIDGE_IPHONE_UNAVAILABLE, ...).
    */
   ready(bridgeId) {
-    return this.#bridgeReason(bridgeId);
+    const { away, signing } = this.#macReason(bridgeId);
+    return away ?? signing;
   }
 
-  // Null, or why no iPhone of bridge `bridgeId` can be reached now.
-  #bridgeReason(bridgeId) {
-    if (!this.hub) return "DEVICE_BRIDGE_OFFLINE";
-    try {
-      this.bridges.get(bridgeId);
-    } catch {
-      return "DEVICE_BRIDGE_UNPAIRED";
-    }
-    const connection = this.hub.connection(bridgeId);
-    if (!connection) return "DEVICE_BRIDGE_OFFLINE";
-    if (!connection.supported) return "DEVICE_BRIDGE_OUTDATED";
-    const device = connection.hello?.capabilities?.["ios-device"];
-    if (!device) return "DEVICE_BRIDGE_IPHONE_UNAVAILABLE";
-    if (SIGNING.has(device.problem) || (!device.problem && !device.team))
-      return "DEVICE_IPHONE_NEEDS_SIGNING";
-    if (device.problem) return "DEVICE_BRIDGE_IPHONE_UNAVAILABLE";
-    return null;
-  }
-
+  // The phone's own step (plug it in, trust the Mac) comes before the Mac's team;
+  // a Mac that cannot serve iPhones at all comes first.
   availability(record) {
     if (!record) return null;
     const bridgeId = record.bridge?.id;
-    const away = this.#bridgeReason(bridgeId);
+    const { away, signing } = this.#macReason(bridgeId, { listed: true });
     if (away) return away;
     // Until the link's first list, the Mac has not said which iPhones it sees.
     if (!this.hub.listed(bridgeId, "iphones")) return "DEVICE_BRIDGE_OFFLINE";
     const entry = this.found(bridgeId, record.bridge.identity);
     if (!entry) return "DEVICE_IPHONE_DISCONNECTED";
-    return STATE_REASONS[entry.state] ?? null;
+    return STATE_REASONS[entry.state] ?? signing;
   }
 
   state(record) {
