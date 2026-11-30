@@ -22,7 +22,7 @@
 // owner's default set fails its test. It implements `list -j [devices|runtimes]`,
 // create, boot, bootstatus, shutdown, erase, delete, install, launch, terminate,
 // openurl, listapps (printed as JSON, which the fake plutil passes through),
-// get_app_container, `io <udid> screenshot --type=png|jpeg -` and
+// get_app_container, `io <udid> screenshot --type=png|jpeg <file>` and
 // `spawn <udid> log show …`. Like the real one, every app and IO call needs a
 // booted device: "Unable to lookup in current state: Shutdown", exit 149.
 //
@@ -366,9 +366,12 @@ async function simctl(args) {
     case "io": {
       const [udid, operation, ...more] = rest;
       if (!booted(udid)) return;
-      if (operation !== "screenshot" || more.at(-1) !== "-")
-        return fail(64, `fake simctl: io ${operation}`);
-      return process.stdout.write(fakePng(udid));
+      if (operation !== "screenshot") return fail(64, `fake simctl: io ${operation}`);
+      // Xcode 26's simctl writes `-` as a file of that name, not to stdout.
+      const target = more.at(-1);
+      if (!target || !path.isAbsolute(target))
+        return fail(64, `fake simctl: screenshot needs an absolute file, not ${target}`);
+      return fs.writeFileSync(target, fakePng(udid));
     }
     case "spawn": {
       const [udid, executable, ...more] = rest;

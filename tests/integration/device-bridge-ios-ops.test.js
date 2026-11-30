@@ -227,6 +227,11 @@ test("screenshot streams a PNG on stream 0", { timeout }, async (t) => {
   });
   assert.deepEqual(bytes, fakePng(mac.found));
   assert.equal(exit.code, 0);
+  // The picture went through a file of the bridge's run folder (Xcode 26's simctl
+  // writes `-` as a file of that name), which is gone again.
+  const shot = mac.fake.simctlCalls().find((call) => call[0] === "io");
+  assert.ok(shot.at(-1).startsWith(path.join(mac.home.cache, "ios-run", "shot-")));
+  assert.deepEqual(fs.readdirSync(path.join(mac.home.cache, "ios-run")), []);
   // A simulator shut down since the last poll: the channel closes with the reason.
   mac.fake.setState(mac.found, "Shutdown");
   await assert.rejects(
