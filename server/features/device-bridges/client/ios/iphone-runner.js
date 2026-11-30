@@ -56,8 +56,9 @@ import { startXcodebuild } from "./xcodebuild-run.js";
  *   (`{ runners: [{ udid, pid, xctestrun }] }`): a bridge that starts again
  *   (`reclaim`) ends those whose command line is still our test session of our
  *   build, and no other process. The runner bundles installed on each phone are
- *   noted in `iphone-installed.json`; `forget(udid)` ends the runner and removes
- *   them (devicectl `uninstall app`), nothing else on the phone.
+ *   noted in `iphone-installed.json`; `forget(udid)` stops a start under way at
+ *   its next step, ends the runner and removes them (devicectl `uninstall app`),
+ *   nothing else on the phone.
  */
 export const DEVICE_PORT = 47701;
 export const DEVICE_MJPEG_PORT = 47702;
@@ -118,6 +119,8 @@ export class IphoneRunners {
   #ended = new Map();
   #idle = null;
   #stopped = false;
+  // Phones the owner is forgetting: no start of theirs may go on.
+  #forgotten = new Set();
 
   constructor({
     build,
@@ -287,7 +290,18 @@ export class IphoneRunners {
    * AgentPier's runner apps leave the phone when it is connected. `{ removed }`.
    */
   async forget(udid) {
-    this.end(udid);
+    this.#forgotten.add(udid);
+    try {
+      // A start under way stops at its next step, and what it launched ends.
+      await this.#starting.get(udid)?.catch(() => {});
+      this.end(udid);
+      return await this.#uninstall(udid);
+    } finally {
+      this.#forgotten.delete(udid);
+    }
+  }
+
+  async #uninstall(udid) {
     const installed = this.#installed();
     const ids = new Set(installed[udid] ?? []);
     const current = this.build.built()?.runnerId;
@@ -315,6 +329,7 @@ export class IphoneRunners {
   }
 
   async #start(udid) {
+    this.#check(udid);
     const phone = await this.#ready(udid);
     if (phone.transport !== "usb") throw bridgeError("DEVICE_IPHONE_SCREEN_NEEDS_USB");
     await this.devicectl.checkUnlocked(udid);
@@ -322,7 +337,7 @@ export class IphoneRunners {
     let registered = false;
     let retried = false;
     for (;;) {
-      this.#check();
+      this.#check(udid);
       try {
         const runner = await this.#launch(udid, product);
         this.#pending.delete(udid);
@@ -332,7 +347,7 @@ export class IphoneRunners {
         return runner;
       } catch (error) {
         this.end(udid);
-        if (this.#stopped) throw notReady("stopped");
+        this.#check(udid);
         const reason = error?.reason;
         if (reason === "profile" && !registered) {
           registered = true;
@@ -379,13 +394,14 @@ export class IphoneRunners {
     throw notReady(product.problem);
   }
 
-  #check() {
+  #check(udid) {
     if (this.#stopped) throw notReady("stopped");
+    if (this.#forgotten.has(udid)) throw notReady("forgotten");
   }
 
   async #launch(udid, { xctestrun, runnerId }) {
     await this.#settle(udid);
-    this.#check();
+    this.#check(udid);
     // Someone else's WebDriverAgent (the owner's Appium or Xcode tests) holds the
     // port: it is neither used nor stopped.
     if (await this.usbmux.listening(udid, DEVICE_PORT))
@@ -429,7 +445,7 @@ export class IphoneRunners {
       Object.assign(new Error("the test session ended"), {
         reason: sessionFailure(session.tail()),
       });
-    this.#check();
+    this.#check(udid);
     const ports = this.ports;
     entry.forwards.push(await this.usbmux.forward(udid, DEVICE_PORT, { ports }));
     entry.forwards.push(await this.usbmux.forward(udid, DEVICE_MJPEG_PORT, { ports }));
@@ -446,7 +462,7 @@ export class IphoneRunners {
     runner.entry = entry;
     const deadline = Date.now() + this.startMs;
     for (;;) {
-      this.#check();
+      this.#check(udid);
       if (exited) throw failed();
       if (await runner.alive({ strict: true })) break;
       if (Date.now() >= deadline)
