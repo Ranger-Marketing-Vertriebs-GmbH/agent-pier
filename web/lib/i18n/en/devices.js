@@ -372,6 +372,12 @@ export const devicesCopy = {
         "os-too-old": "Needs iOS 17 or later.",
         disconnected: "Not connected. Plug it into this Mac with a cable and unlock it.",
       },
+      noTeamSelect:
+        "No Mac offers an Apple team right now. Pair a Mac with Xcode, sign in there to your paid Apple developer account (Xcode › Settings › Accounts), and keep it online.",
+      noFound:
+        "No paired Mac serves iPhones right now. Pair a Mac with Xcode and keep it online, then connect the iPhone to it by cable.",
+      retryWaits:
+        "Nothing was built: the Mac builds the UI driver only for an iPhone that is ready and connected to it by cable. Connect one, unlock it, then try again.",
       needsSigning:
         "This Mac cannot sign for iPhones yet. Its iPhones line above says what to do.",
     },
@@ -1027,5 +1033,6 @@ export const devicesCopy = {
     simulatorApps: "Simulator apps",
     addIphone: "Add iPhone",
     appleTeam: "Apple team",
+    foundIphones: "Found iPhones",
   },
 };

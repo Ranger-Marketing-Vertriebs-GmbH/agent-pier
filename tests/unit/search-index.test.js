@@ -1113,7 +1113,7 @@ test("Add simulator, New simulator and Simulator apps are actions on the devices
     assert.deepEqual(index.find((entry) => entry.id === id).label, { de, en });
 });
 
-test("Add iPhone and Apple team are actions on the devices page, in both languages", () => {
+test("Add iPhone, Apple team and Found iPhones are actions on the devices page, in both languages", () => {
   for (const [queries, id, pending] of [
     [
       ["Add iPhone", "iPhone hinzufügen", "add real iphone", "Echtes iPhone hinzufügen"],
@@ -1121,17 +1121,21 @@ test("Add iPhone and Apple team are actions on the devices page, in both languag
       "device-iphone-add",
     ],
     [
-      [
-        "Apple team",
-        "Apple-Team",
-        "Team ID",
-        "Team-ID",
-        "Developer Mode",
-        "Entwicklermodus",
-        "ios team",
-      ],
+      ["Apple team", "Apple-Team", "Team ID", "Team-ID", "ios team"],
       "action:apple-team",
       "device-apple-team",
+    ],
+    [
+      [
+        "Found iPhones",
+        "Gefundene iPhones",
+        "Developer Mode",
+        "Entwicklermodus",
+        "Trust iPhone",
+        "iPhone vertrauen",
+      ],
+      "action:found-iphones",
+      "device-found-iphones",
     ],
   ])
     for (const query of queries) {
@@ -1143,6 +1147,7 @@ test("Add iPhone and Apple team are actions on the devices page, in both languag
   for (const [id, de, en] of [
     ["action:add-iphone", "iPhone hinzufügen", "Add iPhone"],
     ["action:apple-team", "Apple-Team", "Apple team"],
+    ["action:found-iphones", "Gefundene iPhones", "Found iPhones"],
   ])
     assert.deepEqual(index.find((entry) => entry.id === id).label, { de, en });
   // "Add iPhone simulator" still finds the simulator first.

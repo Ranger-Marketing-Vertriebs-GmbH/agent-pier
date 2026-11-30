@@ -174,6 +174,11 @@ async function setup(page, { bridges = [], devices = [], shown, agents = [] } = 
       };
       return route.fulfill({ json: { apps: body.allowed } });
     }
+    if (/^\/bridges\/[^/]+\/ios\/prepare$/.test(target) && body?.target === "iphone") {
+      // No ready iPhone by cable: the Mac builds nothing and says its state.
+      const wda = state.bridges.bridges[0].capabilities["ios-device"].wda;
+      return route.fulfill({ status: 202, json: { wda } });
+    }
     if (/^\/bridges\/[^/]+\/ios\/prepare$/.test(target)) {
       const wda = { version: "16.15.3", state: "downloading", problem: null };
       state.bridges = {
@@ -1031,4 +1036,91 @@ test("the Simulator apps switch turns apps off and on for its Mac, is disabled w
   await expect(
     page.getByRole("switch", { name: "Simulator apps on Studio Mac" }),
   ).toBeFocused();
+});
+
+// A Mac's `ios-device` capability (bridge-hello.js) and an iPhone it found.
+const iphoneMac = (ios = {}, iphones = []) =>
+  bridge({
+    capabilities: {
+      android: { adb: { version: "37.0.3", origin: "bundled" }, problem: null },
+      "ios-device": {
+        xcode: { version: "26.6", build: "17F113" },
+        devicectl: "518.33",
+        teams: [{ id: "ABCDE12345", name: "Test Person" }],
+        team: { id: "ABCDE12345", name: "Test Person" },
+        wda: { version: "16.15.3", state: "absent", problem: null },
+        problem: null,
+        ...ios,
+      },
+    },
+    iphones,
+  });
+async function searchFor(page, query, option) {
+  await page.route(
+    /\/api\/(pipelines|pipeline-profiles|projects|views|connections)\b/,
+    (route) => route.fulfill({ status: 404, json: { error: "Not in this fixture" } }),
+  );
+  await page.goto(baseURL + "/settings");
+  await page
+    .getByRole("button", { name: /^Search/ })
+    .first()
+    .click();
+  const search = page.getByRole("dialog", { name: "Search" });
+  await search.getByRole("combobox").fill(query);
+  await search.getByRole("option", { name: option }).first().click();
+  await expect(page).toHaveURL(/\/devices$/);
+}
+
+test("⌘K Apple team with no Mac that offers a team brings the Computers group into view and says so", async ({
+  page,
+}) => {
+  await setup(page, { bridges: [bridge()] });
+  await searchFor(page, "apple team", /Apple team/);
+  const computers = group(page, "Computers");
+  await expect(computers.getByRole("status")).toHaveText(/No Mac offers an Apple team/);
+  await expect(computers).toBeFocused();
+});
+
+test("⌘K Developer Mode points at a Mac's found iPhones", async ({ page }) => {
+  await setup(page, {
+    bridges: [
+      iphoneMac({}, [
+        {
+          udid: "00008110-0000000000000001",
+          name: "Test iPhone",
+          model: "iPhone 17 Pro Max",
+          os: "27.2.1",
+          transport: "usb",
+          state: "developer-mode-off",
+          deviceId: null,
+        },
+      ]),
+    ],
+  });
+  await searchFor(page, "developer mode", /Found iPhones/);
+  const foundIphones = page.getByRole("group", { name: "iPhones on Studio Mac" });
+  await expect(foundIphones).toBeFocused();
+  await expect(
+    foundIphones.getByText(/Privacy & Security › Developer Mode/),
+  ).toBeVisible();
+});
+
+test("Try again for the iPhones' UI driver says why nothing happened without a ready iPhone", async ({
+  page,
+}) => {
+  await setup(page, {
+    bridges: [
+      iphoneMac({
+        wda: { version: "16.15.3", state: "failed", problem: "WDA_BUILD_FAILED" },
+      }),
+    ],
+  });
+  await open(page);
+  const row = page.getByRole("group", { name: "Studio Mac", exact: true });
+  await row
+    .getByRole("button", { name: "Build WebDriverAgent for iPhones on Studio Mac again" })
+    .click();
+  await expect(
+    row.getByRole("alert").filter({ hasText: /Nothing was built/ }),
+  ).toBeVisible();
 });

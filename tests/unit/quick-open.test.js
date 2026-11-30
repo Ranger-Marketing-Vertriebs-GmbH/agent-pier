@@ -782,6 +782,7 @@ test("Pair a computer, Add phone, the simulator and the iPhone actions wait for 
     ["action:simulator-apps", "device-simulator-apps"],
     ["action:add-iphone", "device-iphone-add"],
     ["action:apple-team", "device-apple-team"],
+    ["action:found-iphones", "device-found-iphones"],
   ]) {
     const action = index.find((entry) => entry.id === id);
     assert.equal(action.target.pending, kind);
