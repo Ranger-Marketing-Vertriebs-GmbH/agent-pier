@@ -1,6 +1,9 @@
 import { PassThrough } from "node:stream";
 import { BridgeAdb } from "./bridge-adb.js";
 import { deviceError } from "./device-source.js";
+import { SimulatorDrafts, macName } from "./simulator-drafts.js";
+
+export { macName };
 
 /*
  * The device source `simulator` (the contract is in device-source.js): the iOS
@@ -33,8 +36,11 @@ import { deviceError } from "./device-source.js";
  * on it with DEVICE_NOT_RUNNING (device-registry.js).
  *
  * Lifecycle: `create` asks `ios.create` and resolves the udid as the record's
- * patch; `start` is `ios.boot`, `stop` `ios.shutdown` (which ends its
- * WebDriverAgent runner there), `reset` `ios.erase`, `remove` `ios.delete`. A
+ * patch (a simulator just created counts as there until the Mac's first list
+ * names it). A create that got no answer may have happened on the Mac: its record
+ * stays as a draft (`keepsDraft`) until a list settles it (simulator-drafts.js).
+ * `start` is `ios.boot`, `stop` `ios.shutdown` (which ends its WebDriverAgent
+ * runner there), `reset` `ios.erase`, `remove` `ios.delete`. A
  * simulator AgentPier did not create (`owned: false`) is never erased or deleted:
  * refused here with DEVICE_SIMULATOR_NOT_OWNED before anything is sent, and the
  * bridge refuses it again by its own list. A simulator already deleted on the Mac
@@ -139,16 +145,6 @@ function cancellable(promise, signal, code = "DEVICE_ADB_CANCELLED") {
   );
 }
 
-/**
- * A name simctl takes for `name` (ios-guards.js checkCreate: it begins with a
- * letter or digit, 64 UTF-16 units at most), cut at whole characters.
- */
-export function macName(name) {
-  const chars = [...(/^[A-Za-z0-9]/.test(name) ? name : `AgentPier ${name}`)];
-  while (chars.join("").length > 64) chars.pop();
-  return chars.join("");
-}
-
 export class SimulatorSource {
   constructor() {
     this.counted = false;
@@ -161,6 +157,12 @@ export class SimulatorSource {
     this.detach = [];
     // The links that were asked to prepare WebDriverAgent at their welcome.
     this.prepared = new WeakSet();
+    this.drafts = new SimulatorDrafts({
+      createMs: IOS_REQUEST_MS.create,
+      records: (bridgeId) => this.simulators(bridgeId),
+      list: (bridgeId) =>
+        this.hub?.listed(bridgeId) ? this.hub.simulators(bridgeId) : null,
+    });
     this.onExit = null;
     this.onPresence = null;
   }
@@ -170,10 +172,17 @@ export class SimulatorSource {
    * `simulators(bridgeId?)` lists the simulator records of a bridge, or of every
    * bridge; `changed()` signals the bridges' topic (a found simulator names its
    * device there). Every simulator's presence is reported now and at each change.
+   * `drafts` settles the records whose create left no udid (simulator-drafts.js):
+   * `creating(id)` says one is being created now, `settle(id, udid | null)`
+   * (DeviceService#settleDraft) adopts the udid or drops the record.
    */
-  attach({ hub, bridges, simulators, changed = () => {} }) {
+  attach({ hub, bridges, simulators, changed = () => {}, drafts }) {
     Object.assign(this, { hub, bridges, simulators, changed });
-    const tell = (bridgeId) => this.#announce(this.simulators(bridgeId));
+    if (drafts) this.drafts.hooks = drafts;
+    const tell = (bridgeId) => {
+      this.drafts.listed(bridgeId);
+      this.#announce(this.simulators(bridgeId));
+    };
     this.detach.push(
       hub.onConnection((bridgeId, connection) => {
         tell(bridgeId);
@@ -196,6 +205,16 @@ export class SimulatorSource {
       // The topic's failure is not the source's.
     }
     this.prepare(record.bridge.id).catch(() => {});
+  }
+
+  /**
+   * Whether the record of a create that failed with `error` stays as a draft:
+   * the request reached the Mac and no answer came (a timeout, a link that ended),
+   * so the simulator may exist there. The Mac's list settles it
+   * (simulator-drafts.js).
+   */
+  keepsDraft(_record, error) {
+    return error?.uncertain === true;
   }
 
   /** Bridge `bridgeId` was unpaired: what this source kept for it goes. */
@@ -274,7 +293,12 @@ export class SimulatorSource {
   found(bridgeId, udid) {
     const entry = this.#entry(bridgeId, udid);
     return entry
-      ? { name: entry.name, model: entry.deviceType.id, runtime: entry.runtime.id }
+      ? {
+          name: entry.name,
+          model: entry.deviceType.id,
+          runtime: entry.runtime.id,
+          created: entry.created,
+        }
       : null;
   }
 
@@ -342,11 +366,16 @@ export class SimulatorSource {
     const bridgeId = record.bridge?.id;
     const away = this.#bridgeReason(bridgeId);
     if (away) return away;
-    // A simulator being created has no udid yet: its Mac is what counts.
-    if (record.bridge.identity === null) return null;
+    // A simulator being created has no udid yet: its Mac is what counts. A draft
+    // no create works on waits for the Mac's list (`#settle`).
+    if (record.bridge.identity === null)
+      return record.id && !this.drafts.hooks.creating(record.id)
+        ? "DEVICE_SIMULATOR_MISSING"
+        : null;
     // Until the link's first list, the Mac has not said which simulators it has.
     if (!this.hub.listed(bridgeId)) return "DEVICE_BRIDGE_OFFLINE";
     const entry = this.#entry(bridgeId, record.bridge.identity);
+    if (!entry && this.drafts.fresh(record.bridge.identity)) return null;
     if (!entry) return "DEVICE_SIMULATOR_MISSING";
     if (!entry.available) return "DEVICE_SIMULATOR_RUNTIME_MISSING";
     return null;
@@ -486,11 +515,22 @@ export class SimulatorSource {
   }
 
   async create(record) {
-    const answer = await this.#request(record, "create", {
-      name: macName(record.name),
-      deviceType: record.model,
-      runtime: record.runtime,
-    });
+    // Refused before it is sent: nothing reached the Mac.
+    this.#reach(record);
+    let answer;
+    try {
+      answer = await this.#request(record, "create", {
+        name: macName(record.name),
+        deviceType: record.model,
+        runtime: record.runtime,
+      });
+    } catch (error) {
+      // No answer: the Mac may have made it (keepsDraft).
+      if (["DEVICE_BRIDGE_TIMEOUT", "DEVICE_UNAVAILABLE"].includes(error?.code))
+        error.uncertain = true;
+      throw error;
+    }
+    this.drafts.created(answer.udid);
     return { bridge: { id: record.bridge.id, identity: answer.udid } };
   }
 
@@ -546,6 +586,7 @@ export class SimulatorSource {
   /** The simulators stay as they are on their Macs; this source's channels end. */
   async close() {
     for (const off of this.detach.splice(0)) off();
+    this.drafts.close();
     for (const channel of [...this.channels]) channel.close();
     this.channels.clear();
   }
