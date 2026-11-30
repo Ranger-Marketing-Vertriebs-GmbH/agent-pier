@@ -152,3 +152,13 @@ test("inherit recorded at launch wins over startedBy and survives set", async (t
   assert.deepEqual(await grants.effective(session), [own.id]);
   assert.equal((await grants.effective(session)).includes(shop.id), false);
 });
+
+test("effectiveFor reads the session by its id", async (t) => {
+  const { save, store, grants } = fixture(t);
+  const shop = store.create({ name: "Shop" });
+  const session = save(running());
+  grants.record(session, { browserIds: [shop.id] });
+  assert.deepEqual(await grants.effectiveFor(session.id), [shop.id]);
+  assert.deepEqual(await grants.effectiveFor("session-2"), []);
+  assert.deepEqual(await grants.effectiveFor("../etc"), []);
+});

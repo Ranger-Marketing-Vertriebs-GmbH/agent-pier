@@ -1,0 +1,75 @@
+/*
+ * What a browser tool tells a coding session when it refuses: one English sentence
+ * per stable code that says what happened and what to do next. Coding agents read
+ * English; the owner's texts for the same codes are in the web catalogs. A sentence
+ * never repeats what Chromium or a page said (a CDP error's message), only the code's
+ * own words and the few values AgentPier itself put on the refusal.
+ */
+const messages = Object.freeze({
+  BROWSER_UNAVAILABLE:
+    "Browsers for coding sessions are not available on this host right now (AgentPier is starting or stopping). Try again in a moment.",
+  BROWSER_NO_APP:
+    "There is no browser app on this host to run the browser with. Ask the owner to install one in AgentPier under Browsers (Install browser), then try again.",
+  BROWSER_SESSION_INELIGIBLE:
+    "Browsers are available to the owner's own interactive coding sessions only.",
+  BROWSER_NOT_FOUND:
+    "There is no such browser for this session: it does not exist, was removed, or is not assigned to this session. Call browsers_list for the browsers you may use.",
+  BROWSER_BUSY:
+    "Another session is using this browser right now. Wait and try again; the browser is free a few minutes after that session's last call.",
+  BROWSER_HELD:
+    "The owner is using this browser right now (they took it over); calls are refused until then. Do not retry now: you get a message when the owner hands the browser back. Take a new snapshot then.",
+  BROWSER_CLOSED:
+    "The browser closed during the call (it crashed or the owner closed it), so the call did not finish. Element numbers are gone; the next call starts the browser again. Take a new snapshot.",
+  BROWSER_START_FAILED:
+    "The browser could not be started. Try again; if it keeps failing, tell the owner.",
+  BROWSER_ELEMENT_STALE:
+    "This element number is not from the current snapshot of this browser: none was taken yet, the number is not in it, the page changed, or the browser restarted since. Call browser_snapshot again and use a number from its result.",
+  BROWSER_NAVIGATION_BLOCKED:
+    "This address may not be opened: only http and https addresses, and no private, loopback or cloud metadata address unless the owner allows private networks for this browser. Nothing was opened.",
+  BROWSER_NAVIGATION_FAILED:
+    "The page could not be loaded (the address does not resolve, refuses the connection, or failed otherwise). Check the address and try again.",
+  BROWSER_PATH_OUTSIDE:
+    "A file to upload must lie inside this session's own working folder (its project folder or worktree), and must not be a link out of it. Nothing was uploaded.",
+  BROWSER_FILE_NOT_FOUND:
+    "There is no regular file at that path in the working folder. Nothing was uploaded.",
+  BROWSER_NOT_FILE_INPUT:
+    "That element is not a file input. Take a snapshot and pick the file field (often the button that opens a file dialog). Nothing was uploaded.",
+  BROWSER_INPUT_INVALID: "An argument is missing or malformed.",
+  BROWSER_CALL_TIMEOUT:
+    "The call took too long and was ended. The page may still be loading: take a snapshot to see where it is.",
+  BROWSER_CALL_CANCELLED: "The call was cancelled.",
+  BROWSER_CDP_FAILED:
+    "The browser refused this or did not answer. Take a new snapshot and try again.",
+});
+
+/** Whether `code` is a stable code of the browser feature. */
+export const browserCode = (code) =>
+  typeof code === "string" && /^BROWSERS?_[A-Z0-9_]+$/.test(code);
+
+function waitFor(ms) {
+  const seconds = Math.ceil(ms / 1000);
+  if (seconds < 90) return `Try again in about ${Math.max(1, seconds)} seconds.`;
+  return `Try again in about ${Math.ceil(ms / 60_000)} minutes.`;
+}
+
+/**
+ * The sentence for the refusal `error` (its `code`, and the `retryAfterMs` or
+ * `detail` AgentPier put on it). A code without a sentence of its own names itself.
+ */
+export function browserToolMessage(error) {
+  const code = error?.code;
+  const base = Object.hasOwn(messages, code ?? "")
+    ? messages[code]
+    : `The browser call was refused (${browserCode(code) ? code : "UNKNOWN"}).`;
+  const extra = [
+    code === "BROWSER_BUSY" &&
+      Number.isFinite(error.retryAfterMs) &&
+      error.retryAfterMs > 0 &&
+      waitFor(error.retryAfterMs),
+    typeof error?.detail === "string" && error.detail && `Detail: ${error.detail}`,
+  ].filter(Boolean);
+  return [base, ...extra].join(" ");
+}
+
+/** The codes that have a sentence of their own. */
+export const BROWSER_CODES = Object.freeze(Object.keys(messages));
