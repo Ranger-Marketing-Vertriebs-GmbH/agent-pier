@@ -6,7 +6,7 @@ import {
 import { BridgeAdb } from "./bridge-adb.js";
 import { deviceError } from "./device-source.js";
 import { SimulatorDrafts, macName } from "./simulator-drafts.js";
-import { SIMULATOR_LIMITS } from "./simulator-limits.js";
+import { SIMULATOR_LIMITS, createdOnMac, simulatorLimit } from "./simulator-limits.js";
 
 export { macName };
 
@@ -75,7 +75,7 @@ export { macName };
 
 // Per bridge: simulators AgentPier created there, and simulators it knows that run
 // at once (simulator-limits.js).
-export { SIMULATOR_LIMITS };
+export { SIMULATOR_LIMITS, createdOnMac };
 
 // How long AgentPier waits for each request: the bridge answers within its budget
 // (protocol/ios-budgets.js, which covers the simctl calls a request is made of),
@@ -99,7 +99,6 @@ export const IOS_CHANNEL_MS = Object.freeze({
   source: RUNNER_MS,
   video: RUNNER_MS,
 });
-const SLOTS = new Set(["starting", "running", "stopping"]);
 const stable = (code) => typeof code === "string" && /^DEVICES?_[A-Z0-9_]+$/.test(code);
 // The mux's own words for a link or channel that closed under a call; never shown.
 const link = (code) => /^DEVICE_BRIDGE_(?:CHANNEL_)?CLOSED$/.test(code ?? "");
@@ -400,26 +399,15 @@ export class SimulatorSource {
   }
 
   /**
-   * The Mac's own limits (SIMULATOR_LIMITS): at most `created` simulators
-   * AgentPier created on one bridge, and `running` of those it knows running at
-   * once there. `devices` are every simulator record with its state
-   * (device-create.js sourceDevices). Throws DEVICE_LIMIT_TOTAL or
-   * DEVICE_LIMIT_RUNNING with `place`, the bridge's id.
+   * The Mac's own limits (simulator-limits.js simulatorLimit, counted as the bridge
+   * counts them). Throws DEVICE_LIMIT_TOTAL or DEVICE_LIMIT_RUNNING with `place`,
+   * the bridge's id.
    */
   admit(record, intent, { devices = [] } = {}) {
     const place = record.bridge.id;
-    const here = devices.filter(
-      (device) => device.record.bridge?.id === place && device.record.id !== record.id,
-    );
-    if (intent === "create") {
-      if (here.filter((device) => device.record.owned).length >= SIMULATOR_LIMITS.created)
-        throw deviceError("DEVICE_LIMIT_TOTAL", { place });
-      return;
-    }
-    if (
-      here.filter((device) => SLOTS.has(device.state)).length >= SIMULATOR_LIMITS.running
-    )
-      throw deviceError("DEVICE_LIMIT_RUNNING", { place });
+    const listed = this.hub?.simulators(place) ?? [];
+    const code = simulatorLimit(record, intent, { devices, listed });
+    if (code) throw deviceError(code, { place });
   }
 
   // The link of the bridge of `record`, refused while the simulator is not there.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { assertSource } from "../../server/features/devices/device-source.js";
 import {
   SIMULATOR_LIMITS,
+  createdOnMac,
   SimulatorSource,
   iosFailure,
   macName,
@@ -146,6 +147,7 @@ function setup({
     client,
     change,
     connection,
+    hub,
   };
 }
 
@@ -426,6 +428,45 @@ test("admit keeps the Mac's limits per bridge, with the bridge as place", () => 
     place: mac,
   });
   s.source.admit(record, "start", { devices: running.slice(1) });
+});
+
+test("admit counts the Mac's created simulators as the bridge does: listed and owned, drafts too", () => {
+  const udid = (n) => `5A1E0000-0000-4000-8000-00000000000${n}`;
+  // Two the Mac lists as created but nobody added (an earlier pairing), one of them
+  // also an owned record, and a found one.
+  const s = setup({
+    simulators: [
+      entry({ udid: udid(1), created: true }),
+      entry({ udid: udid(2), created: true }),
+      entry({ udid: udid(3), created: false }),
+    ],
+  });
+  const owned = (n, identity) => ({
+    record: { id: `d-${n}`, owned: true, bridge: { id: mac, identity } },
+    state: "stopped",
+  });
+  const draft = { ...record, owned: true, bridge: { id: mac, identity: null } };
+  const devices = [
+    owned(1, udid(1)), // listed too: counted once
+    owned(4, null), // a draft without a udid yet
+    owned(5, udid(5)),
+  ];
+  // 1, 2 (listed only), the draft and 5: four, so one more fits.
+  s.source.admit(draft, "create", { devices });
+  assert.throws(
+    () => s.source.admit(draft, "create", { devices: [...devices, owned(6, udid(6))] }),
+    {
+      code: "DEVICE_LIMIT_TOTAL",
+      place: mac,
+    },
+  );
+  assert.equal(
+    createdOnMac({
+      owned: devices.map(({ record: r }) => ({ id: r.id, udid: r.bridge.identity })),
+      listed: s.hub.simulators(mac),
+    }),
+    4,
+  );
 });
 
 test("placement picks the newest runtime and the first iPhone, and checks what is asked", () => {
