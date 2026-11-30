@@ -37,6 +37,13 @@ const untranslated = new Map(
       "${method} timed out",
       "exited during start",
     ],
+    // CDP pipe errors are internal: they carry a code (BROWSER_CLOSED, BROWSER_CDP_TIMEOUT,
+    // BROWSER_CDP_FAILED) that is turned into the agent's tool sentence later.
+    "server/features/browsers/cdp-pipe.js": [
+      "Browser closed",
+      "${method} timed out",
+      "CDP error",
+    ],
     // MCP tool errors return to the coding agent through JSON-RPC.
     "server/features/mcp/session-capability.js": [
       "Invalid AgentPier session capability.",
