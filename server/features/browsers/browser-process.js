@@ -10,6 +10,10 @@ import { CdpPipe, socketLike } from "./cdp-pipe.js";
 
 const stopGraceMs = 5000;
 const pollMs = 100;
+// A cold start (first launch of a fresh browser app: system checks, slow disks) may
+// answer the first CDP calls late; the Hermes agent browser allows 30 s as well.
+// Ordinary calls keep the pipe's own 5 s afterwards.
+const startTimeoutMs = 30000;
 const problem = (code) => Object.assign(Error(code), { code });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.());
 const ended = (child) => child.exitCode !== null || (child.signalCode ?? null) !== null;
@@ -76,6 +80,8 @@ export class BrowserProcess extends EventEmitter {
     commandOf = processCommand,
     keeper = (options) => new BrowserWindowKeeper(null, options),
     graceMs = stopGraceMs,
+    startMs = startTimeoutMs,
+    callMs = 5000,
   }) {
     super();
     Object.assign(this, {
@@ -90,6 +96,8 @@ export class BrowserProcess extends EventEmitter {
       commandOf,
       keeper,
       graceMs,
+      startMs,
+      callMs,
     });
     this.child = null;
     this.cdp = null;
@@ -158,7 +166,9 @@ export class BrowserProcess extends EventEmitter {
       throw problem("BROWSER_START_FAILED");
     }
     writePrivate(this.pidFile, { pid: child.pid, startedAt: this.now() });
-    const cdp = new CdpPipe({ input, output });
+    // The handshake (guard start) may take startMs per call; the pipe's normal wait
+    // applies from the moment the browser counts as started.
+    const cdp = new CdpPipe({ input, output, timeoutMs: this.startMs });
     this.cdp = cdp;
     // Before any socket on the pipe: an exit is "exit", not a lost guard.
     cdp.once("close", () => this.gone(child));
@@ -183,6 +193,7 @@ export class BrowserProcess extends EventEmitter {
       guard.close();
       throw problem("BROWSER_START_FAILED");
     }
+    cdp.timeoutMs = this.callMs;
     if (!headless) {
       this.windowKeeper = this.keeper({
         connect: async () => socketLike(cdp),
