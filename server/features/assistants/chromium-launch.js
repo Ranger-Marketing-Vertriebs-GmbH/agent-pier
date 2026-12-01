@@ -76,12 +76,20 @@ export function chromiumArgs({ port, userData, headless, platform = process.plat
  * Blink's AutomationControlled feature (`navigator.webdriver` is true), and Google's
  * sign-in refuses such a browser as "not secure"; a session browser exists for the
  * owner's sign-ins, so the feature is switched off.
+ *
+ * The profile never signs into the browser itself: `--allow-browser-signin=false` turns
+ * off Chrome's account consistency (DICE), so a Google sign-in on a website stays a web
+ * sign-in and Chrome opens no "sign in to Chrome" interception tab
+ * (chrome://signin-dice-web-intercept.top-chrome), which the live view cannot show.
+ * The switch, not the profile pref: Chrome resets `signin.allowed` at every start from
+ * `signin.allowed_on_next_startup` unless the switch says false.
  */
 export function chromiumPipeArgs({ userData, headless, platform = process.platform }) {
   return [
     "--remote-debugging-pipe",
     `--user-data-dir=${userData}`,
     "--disable-blink-features=AutomationControlled",
+    "--allow-browser-signin=false",
     ...chromiumFlags({ headless, platform }),
     "about:blank",
   ];

@@ -75,3 +75,64 @@ test(
     }
   },
 );
+
+// A Google sign-in on a website made Chrome offer to sign the profile into the browser
+// in a tab of its own (chrome://signin-dice-web-intercept.top-chrome), which the live
+// view shows blank. That offer comes from account consistency (DICE), which announces
+// itself to Google's sign-in pages with the X-Chrome-ID-Consistency-Request header; with
+// browser sign-in off the header is never sent. The request is answered over Fetch, so
+// nothing reaches Google.
+test(
+  "never offers a browser sign-in on Google's sign-in page",
+  { skip, timeout: coldStartMs + 30000 },
+  async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cdp-signin-"));
+    const child = spawn(
+      browser.executablePath,
+      chromiumPipeArgs({ userData, headless: true }),
+      { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
+    );
+    const pipe = new CdpPipe({
+      input: child.stdio[3],
+      output: child.stdio[4],
+      timeoutMs: coldStartMs,
+    });
+    try {
+      const { targetId } = await pipe.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId } = await pipe.send("Target.attachToTarget", {
+        targetId,
+        flatten: true,
+      });
+      const page = pipe.session(sessionId);
+      const paused = new Promise((resolve) => page.on("Fetch.requestPaused", resolve));
+      await page.send("Fetch.enable", {
+        patterns: [{ urlPattern: "https://accounts.google.com/*" }],
+      });
+      const navigation = page
+        .send("Page.navigate", { url: "https://accounts.google.com/ServiceLogin" })
+        .catch(() => {});
+      const { requestId, request } = await paused;
+      await page.send("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: "content-type", value: "text/html" }],
+        body: Buffer.from("<p>sign in</p>").toString("base64"),
+      });
+      await navigation;
+      const names = Object.keys(request.headers).map((name) => name.toLowerCase());
+      assert.ok(!names.includes("x-chrome-id-consistency-request"), names.join(", "));
+      const closed = new Promise((resolve) => pipe.once("close", resolve));
+      await pipe.send("Browser.close").catch(() => {});
+      await closed;
+    } finally {
+      pipe.close();
+      child.kill("SIGKILL");
+      fs.rmSync(userData, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 200,
+      });
+    }
+  },
+);
