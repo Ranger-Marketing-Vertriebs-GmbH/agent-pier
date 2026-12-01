@@ -260,9 +260,10 @@ test.describe("manual stub", () => {
       .poll(async () => types(await raw.frames()))
       .toEqual(["hello", "error", "pong"]);
     // The app's own page follows `state`, its start page the inbox and the menu hints.
-    expect(liveStub.subscriptions().sort()).toEqual(
-      [...startTopics, "session.models:one"].sort(),
-    );
+    // It may subscribe after the raw socket has, depending on how its chunks load.
+    await expect
+      .poll(() => liveStub.subscriptions().sort())
+      .toEqual([...startTopics, "session.models:one"].sort());
     liveStub.push("session.models:one", { picker: null, pending: true });
     liveStub.push("session.models:one", { picker: null, pending: false });
     liveStub.changed("session.models:one");
