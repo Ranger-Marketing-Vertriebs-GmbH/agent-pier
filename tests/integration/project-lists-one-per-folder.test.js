@@ -365,3 +365,17 @@ test("a plain-folder row merges into the Git row only for a real .git directory"
   assert.equal(await f.application.projectDuplicates.mergeSameFolder(), 0);
   assert.ok(memory.hasProject(plain));
 });
+
+test("the start leaves an older row a session browser names, which stays listed", async (t) => {
+  const f = await applicationFixture(t);
+  const services = f.application;
+  const { cwd, ids, current } = await fourRows(f);
+  services.browserStore.create({ name: "Lab browser", projectIds: [ids[1]] });
+  // A merge would leave the browser naming a project that is gone.
+  assert.equal(await services.projectDuplicates.mergeSameFolder(), 2);
+  assert.deepEqual(folderIds(services.memory, cwd), [ids[1], current].sort());
+  // The Browsers page reads the SSH project list: the older row stays, marked.
+  const listed = folderRows((await read(f, "/api/ssh-projects")).projects, cwd);
+  assert.deepEqual(listed.map((row) => row.id).sort(), [ids[1], current].sort());
+  assert.equal(listed.find((row) => row.id === ids[1]).duplicateOf, current);
+});

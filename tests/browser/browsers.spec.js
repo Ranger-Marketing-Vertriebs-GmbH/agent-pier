@@ -29,7 +29,10 @@ const host = { available: true, problem: null, installing: false };
  * `state.grants[sessionId]` a session's explicit browsers, `state.posts`,
  * `state.patches` and `state.puts` the writes.
  */
-async function setup(page, { browsers = [], hostState = host } = {}) {
+async function setup(
+  page,
+  { browsers = [], hostState = host, projects = [homelab] } = {},
+) {
   const state = await talkFixture(page, { language: "en" });
   Object.assign(state, {
     browsers,
@@ -61,7 +64,7 @@ async function setup(page, { browsers = [], hostState = host } = {}) {
   });
   const list = () => ({ browsers: state.browsers.map(view), host: state.host });
   await page.route(/\/api\/ssh-projects$/, (route) =>
-    route.fulfill({ json: { projects: [homelab] } }),
+    route.fulfill({ json: { projects } }),
   );
   await page.route(/\/api\/tools\/chromium\/install$/, (route) => {
     state.installs++;
@@ -209,6 +212,26 @@ test("a new browser gets a project, and the project's session sees it as Project
   await expect(shop).toBeDisabled();
   await expect(shop).toHaveAccessibleDescription(/Project managed/);
   await shoot(page, "session-dialog-desktop");
+});
+
+test("project choices name each folder once, an older entry only for the browser naming it", async ({
+  page,
+}) => {
+  // The server's list: Homelab's current row and two older rows; one a browser names.
+  const older = (id) => ({ ...homelab, id, duplicateOf: homelab.id });
+  await setup(page, {
+    projects: [homelab, older("homelab-old"), older("homelab-oldest")],
+    browsers: [{ id: "b-000000000007", name: "Lab", projectIds: ["homelab-old"] }],
+  });
+  await page.goto(`${baseURL}/browsers/b-000000000007`);
+  const detail = page.locator(".browsers-detail");
+  await expect(detail.getByText("Homelab (older entry)", { exact: true })).toBeVisible();
+  await page.goto(`${baseURL}/browsers`);
+  await page.getByRole("button", { name: "New browser" }).click();
+  const form = dialog(page);
+  const field = form.getByRole("combobox", { name: "Add Project", exact: true });
+  await field.click();
+  await expect(form.getByRole("option")).toHaveText(["Homelab/work/homelab"]);
 });
 
 test("the session dialog saves the session's own browsers", async ({

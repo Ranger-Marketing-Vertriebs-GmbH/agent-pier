@@ -78,16 +78,20 @@ export class ProjectDuplicates {
   }
   /**
    * The projects of the SSH and Secrets owner pickers (SshManagement#projects), one
-   * per folder; an older row stays while SSH access or a secret names it.
+   * per folder; an older row stays while SSH access, a secret or a session browser
+   * names it (the Browsers page reads this list too).
    */
   async sshProjects() {
-    const { memory, sshManagement, secrets } = this.services;
+    const { memory, sshManagement, secrets, browserStore } = this.services;
     const registered = new Map(memory.projects().projects.map((row) => [row.id, row]));
     const rows = (await sshManagement.projects()).projects.map((row) => ({
       ...row,
       createdAt: registered.get(row.id)?.createdAt,
     }));
-    const owners = new Set((secrets?.list() || []).map((secret) => secret.projectId));
+    const owners = new Set([
+      ...(secrets?.list() || []).map((secret) => secret.projectId),
+      ...(browserStore?.list() || []).flatMap((browser) => browser.projectIds),
+    ]);
     const holds = (id) => sshManagement.ownsProject(id) || owners.has(id);
     return {
       projects: (await this.listed(rows, holds)).map(

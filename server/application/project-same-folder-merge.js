@@ -69,6 +69,12 @@ export function agentsHold(services, projectId) {
   }
 }
 
+/** Whether a session browser names the project (fails closed without the store). */
+function browsersHold(services, id) {
+  const store = services.browserStore;
+  return !store || store.list().some((browser) => browser.projectIds.includes(id));
+}
+
 /**
  * Whether the older row holds pipeline or ticket work: verification steps, its own
  * risk rules or queue settings, queued or past runs, a ticket link, ticket rules or a
@@ -91,8 +97,8 @@ function holdsWork(services, id) {
 
 /**
  * Whether start-up may merge `fromId` into `toId` without the owner. It refuses an
- * older row an agent holds, an approval rule names or that holds pipeline or ticket
- * work (holdsWork); rows whose SSH access would mix; a move or merge recorded for
+ * older row an agent holds, an approval rule or a session browser names, or that
+ * holds pipeline or ticket work (holdsWork); rows whose SSH access would mix; a move or merge recorded for
  * either row; and a plain-folder row and a Git row that both hold knowledge (the
  * `git init` rebind rule). Every such row stays for the owner's merge.
  */
@@ -108,6 +114,7 @@ export function mergesSafely(services, fromId, toId) {
     !agentsHold(services, fromId) &&
     !(requests?.approvals.list(fromId).length ?? 1) &&
     !holdsWork(services, fromId) &&
+    !browsersHold(services, fromId) &&
     !(
       memory.scopeOf(fromId).kind !== memory.scopeOf(toId).kind &&
       memory.ownsEntries(fromId) &&
