@@ -58,6 +58,7 @@ for (const [label, viewport] of [
           status: "exited",
           cwd: project,
         });
+        // Real live channel: the page runs against its own applicationFixture server.
         const context = await browser.newContext({ viewport });
         cleanups.push(() => context.close());
         await context.addCookies([
@@ -153,6 +154,7 @@ test("a player whose file fails to load offers a retry, not the format note", as
   try {
     const f = await applicationFixture({ after: (cleanup) => cleanups.push(cleanup) });
     await fs.writeFile(path.join(f.home, "clip.mp4"), await fixture("clip.mp4"));
+    // Real live channel: the page runs against its own applicationFixture server.
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     cleanups.push(() => context.close());
     await context.addCookies([
