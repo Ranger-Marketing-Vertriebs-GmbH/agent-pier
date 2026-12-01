@@ -9,7 +9,8 @@ what AgentPier writes into that home, which defaults it sets and how it talks to
 gateway. AgentPier pins the Hermes release `v0.23.5` (commit `a428f534`, pinned
 release since 2026-12-01); key names, file references, the gateway protocol and the
 approval and event shapes below were verified against it. AgentPier supports only the
-release it pins; an update can roll back to the previous pin (`v0.23.3`) only
+release it pins; an update rolls back only to the release it replaced: the previous
+pin (`v0.23.3`), or `v0.22.5` for an installation that still ran it
 ([updates](assistant-runtime-updates.md#hermes-agent-runtime)). The
 [spike](research/hermes-runtime-spike.md), on the earlier `main` commit `a4994d4e`,
 records the hands-on evidence.
@@ -414,7 +415,10 @@ before every `read_file`, `search_files`, `vision_analyze`, `write_file` and `pa
 so it is a read too), and `hermes-home-guard.js` (`userReadRefusal`) refuses any path
 outside those folders, a path that is no text, and any search whose folder lies
 outside them (so neither its `HERMES_HOME`, its `HOME`, another chat's folder on a
-shared agent nor another agent's workspace, chat files or Hermes home). Hermes itself
+shared agent nor another agent's workspace, chat files or Hermes home). Since v0.23.5
+`read_file` also lists a directory (`ls -la`) and reads a file's tail with a negative
+`offset`; the guard checks a directory's path like any other read path, so a listing
+reaches only folders the agent may read. Hermes itself
 refuses such an agent's writes outside its work folder and its folder of chat folders
 as well: its `.env` sets `HERMES_WRITE_SAFE_ROOT` to both (`hermes-config/tools.js`
 `writeRoots`; `agent/file_safety.py`, which `write_file`, `patch` and a
@@ -448,8 +452,9 @@ A Hermes agent keeps each chat's uploads (`agent-attachments.js`, `chat-file-fol
 in a folder of that chat alone, `<data>/assistants/chat-files/<agent id>/<chat id>/`
 (0700, each file 0600 under a stamped name, written and read as every upload is),
 outside its work folder: a `search_files` of the work folder, including Hermes's
-zero-match probe over hidden files (`_zero_match_probe`, `--hidden --no-ignore`), finds
-no chat's files. The note a turn carries names the folder and each file by absolute
+searches over hidden and ignored files (`--hidden --no-ignore`: the zero-match probe
+`_zero_match_probe` and, since v0.23.5, `hidden_match_counts`, which checks whether a
+search's answer is complete), finds no chat's files. The note a turn carries names the folder and each file by absolute
 path ("saved in this chat's file folder …"); the chat strips that note and the older
 one naming `attachments/`. On an agent shared with users a turn reads and writes only
 its own chat's folder; images the agent creates are kept in the folder of the chat
@@ -926,6 +931,14 @@ The compiled home turns the
 | ---------------------------- | ------------------------------------------------- |
 | `browser.cdp_url`            | `http://127.0.0.1:<port>` of the agent's browser  |
 | `browser.allow_private_urls` | **Allow private networks for all agent browsers** |
+
+A host-wide Hermes managed scope (`/etc/hermes/`, or the folder `HERMES_MANAGED_DIR`
+names) is administrator policy that Hermes lays over every compiled home: what it pins
+wins over the keys AgentPier writes, including `security.allow_private_urls` and
+`browser.allow_private_urls` for Hermes's own URL checks (`tools/url_safety.py`, which
+`browser_cdp` uses; since v0.23.5 such a pin also outranks `HERMES_ALLOW_PRIVATE_URLS`),
+while AgentPier's navigation guard on the agent's Chromium and `agentpier-fetch` do not
+read it and keep enforcing the setting.
 
 Hermes's browser is `browser_exec` (since v0.23 its only one): the agent writes Python
 against pre-imported helpers (`new_tab`, `goto_url`, `js`, `page_info`, `click_at_xy`,

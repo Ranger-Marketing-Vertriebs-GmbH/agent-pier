@@ -888,7 +888,9 @@ through `hermes_state_registry` on `v0.22.5`. `v0.23.5` keeps `config.yaml` at s
 version 54, as `v0.23.3` does, so a rollback between them meets no migrated
 configuration. A native contract (`tests/integration/hermes-update-contract.test.js`)
 updates an agent from the previous release to the pinned one this way, a rollback first
-and then a commit. Runtime retention keeps the installations a selection,
+and then a commit. The path from `v0.22.5` to `v0.23.5` (this contract and
+`hermes-rollback-browser-contract.test.js`, with a temporary `v0.22.5` previous-manifest
+fixture) was verified once with a v0.22.5 fixture on 2026-12-02. Runtime retention keeps the installations a selection,
 candidate or backup names. The owner's advanced settings apply to the Hermes version they were
 approved for ([Hermes runtime](hermes-runtime.md#advanced-settings)): each start writes
 them for the installation it runs, so an activated or rolled-back version they are not
