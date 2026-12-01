@@ -47,6 +47,18 @@ test(
       const target = await pipe.send("Target.createTarget", { url: "about:blank" });
       assert.equal(typeof target.targetId, "string");
       assert.equal(listeningPorts(child.pid), "");
+      // Google refuses sign-ins in a browser that reports automation
+      // (navigator.webdriver), which the pipe switch alone would turn on.
+      const { sessionId } = await pipe.send("Target.attachToTarget", {
+        targetId: target.targetId,
+        flatten: true,
+      });
+      const { result } = await pipe.send(
+        "Runtime.evaluate",
+        { expression: "navigator.webdriver", returnByValue: true },
+        sessionId,
+      );
+      assert.equal(result.value, false);
       const closed = new Promise((resolve) => pipe.once("close", resolve));
       await pipe.send("Browser.close").catch(() => {});
       await closed;

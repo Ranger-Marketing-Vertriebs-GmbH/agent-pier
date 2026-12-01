@@ -39,7 +39,10 @@ Two other ways were considered:
    with `--remote-debugging-port`. CDP runs as NUL-terminated JSON over the browser's
    file descriptors 3 and 4, which only AgentPier's process holds
    (`server/features/browsers/cdp-pipe.js`). No TCP endpoint exists for a session
-   browser.
+   browser. The pipe switch turns on Blink's `AutomationControlled` feature
+   (`navigator.webdriver` is true), and Google's sign-in refuses such a browser as
+   "not secure", so the launch adds `--disable-blink-features=AutomationControlled`
+   (`chromiumPipeArgs` in `server/features/assistants/chromium-launch.js`).
 2. **One pipe, many users.** The navigation guard, the window keeper, the tools, the
    owner's takeover input and the live view all share that one pipe, with flattened
    target sessions (`Target.attachToTarget` with `flatten`) for the tabs.

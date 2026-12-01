@@ -112,3 +112,14 @@ test("chromiumPipeArgs uses the pipe and no port", () => {
   assert.equal(args.at(-1), "about:blank");
   assert.ok(!args.some((a) => a.includes("remote-debugging-port")));
 });
+
+// --remote-debugging-pipe turns on Blink's AutomationControlled feature
+// (navigator.webdriver === true), and Google's sign-in refuses such a browser as
+// "not secure". A session browser exists for sign-ins, so the pipe launch switches it off.
+test("chromiumPipeArgs leaves no automation trace for sign-ins", () => {
+  for (const headless of [false, true]) {
+    const args = chromiumPipeArgs({ userData: "/u", headless, platform: "darwin" });
+    assert.ok(args.includes("--disable-blink-features=AutomationControlled"));
+    assert.ok(!args.includes("--enable-automation"));
+  }
+});
