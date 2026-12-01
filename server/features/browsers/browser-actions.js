@@ -1,6 +1,6 @@
 import path from "node:path";
-import { pageActions } from "./browser-page-actions.js";
-import { pagesOf, refusal } from "./browser-page.js";
+import { FILE_DIALOG_LIMITS, pageActions } from "./browser-page-actions.js";
+import { fileDialogs, pagesOf, refusal } from "./browser-page.js";
 import { SNAPSHOT_LIMITS } from "./browser-snapshot.js";
 import { tabActions } from "./browser-tab-actions.js";
 import { BROWSER_CODES } from "./browser-tool-messages.js";
@@ -47,6 +47,7 @@ export { BROWSER_ACTIONS };
 export const ACTION_LIMITS = Object.freeze({
   snapshot: SNAPSHOT_LIMITS,
   screenshot: SCREENSHOT_LIMITS,
+  fileDialog: FILE_DIALOG_LIMITS,
   snapshots: 200,
 });
 const handlers = Object.freeze({ ...pageActions, ...tabActions });
@@ -224,6 +225,8 @@ export class BrowserActions {
     const call = {
       browser,
       pipe: guarded(pipe, signal),
+      // Unguarded: its `stop()` must run after the call ended too.
+      fileDialogs: () => fileDialogs(pipe),
       signal,
       limits: this.limits,
       lookup: this.lookup,

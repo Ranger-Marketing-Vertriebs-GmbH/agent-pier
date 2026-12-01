@@ -84,7 +84,7 @@ export const browserTools = {
   ),
   browser_click: tool(
     "click",
-    "Click an element by its number from the last browser_snapshot, or a point by x and y as fractions of the viewport.",
+    "Click an element by its number from the last browser_snapshot, or a point by x and y as fractions of the viewport. To pick files, use browser_upload on the element that opens the file dialog instead: a file dialog a click opens is not shown, and the result says so.",
   ),
   browser_type: tool(
     "type",
@@ -101,7 +101,7 @@ export const browserTools = {
   ),
   browser_upload: tool(
     "upload",
-    "Set files from this session's working folder on a file input by its number from the last snapshot (up to 10 files). The page receives them.",
+    "Upload files from this session's working folder (up to 10) to the page. Name the file input, or the button or link that opens the page's file dialog (most sites hide the input itself), by its number from the last snapshot, or a point by x and y as fractions of the viewport (for a button inside a frame, which snapshots do not list). A button is clicked and the file dialog it opens gets the files; no dialog is shown. A dialog for one file takes one file only.",
   ),
   browser_wait: tool(
     "wait",

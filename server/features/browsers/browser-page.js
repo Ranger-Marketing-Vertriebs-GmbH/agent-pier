@@ -198,3 +198,40 @@ export async function poll(page, expression, { timeoutMs, signal, everyMs = 200 
 /** Waits up to `timeoutMs` for the page's document to finish loading. */
 export const settle = (page, { timeoutMs = 10000, signal } = {}) =>
   poll(page, 'document.readyState === "complete"', { timeoutMs, signal });
+
+/**
+ * Watches the browser behind `pipe` for the file dialogs its navigation guard
+ * intercepts (browser-navigation-guard.js `fileChooser`), on any page or frame:
+ * `opened(ms, signal)` resolves the first one since the watch began,
+ * `{ sessionId, mode, backendNodeId }` (the guard's session of that page or frame,
+ * the dialog's mode, its file input when it has one), or null when none opened within
+ * `ms`; `stop()` ends the watch. A dialog nobody answers is simply dropped: the page
+ * may open another.
+ */
+export function fileDialogs(pipe) {
+  let found = null;
+  let wake = null;
+  const onEvent = (method, params, sessionId) => {
+    if (method !== "Page.fileChooserOpened" || found) return;
+    found = { sessionId, mode: params?.mode, backendNodeId: params?.backendNodeId };
+    wake?.();
+  };
+  pipe.on("event", onEvent);
+  return {
+    opened: (ms, signal) =>
+      found || ms <= 0 || signal?.aborted
+        ? Promise.resolve(found)
+        : new Promise((resolve) => {
+            const timer = setTimeout(done, ms);
+            function done() {
+              clearTimeout(timer);
+              signal?.removeEventListener("abort", done);
+              wake = null;
+              resolve(found);
+            }
+            wake = done;
+            signal?.addEventListener("abort", done, { once: true });
+          }),
+    stop: () => pipe.off("event", onEvent),
+  };
+}

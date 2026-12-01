@@ -33,6 +33,11 @@ import {
 // a page reaches a private address over one only where the browser lets it), and the
 // time between a rebinding answer and the page's close. A browser whose guard is gone
 // is stopped (`onLost`).
+//
+// With `fileChooser` (session browsers), every page and frame also intercepts its file
+// dialogs from the start (Page.setInterceptFileChooserDialog): no native dialog opens,
+// and Chromium reports `Page.fileChooserOpened` on the guard's session of that page or
+// frame instead, for browser_upload to answer (browsers/browser-page-actions.js).
 
 const startTimeoutMs = 10000;
 // A verdict on a name holds this long (every subresource asks).
@@ -100,13 +105,15 @@ export class NavigationGuard {
    * `socketUrl`: the browser's own CDP WebSocket on loopback, or `connection`: a
    * browser-level socket already at hand (a session browser's pipe, socketLike in
    * browsers/cdp-pipe.js); `allowPrivateNetwork`: the owner's setting at launch;
-   * `onLost()`: the connection ended while the guard ran.
+   * `onLost()`: the connection ended while the guard ran; `fileChooser`: intercept
+   * the file dialogs of every page and frame.
    */
   constructor({
     socketUrl,
     connection = null,
     allowPrivateNetwork = false,
     onLost = () => {},
+    fileChooser = false,
     WebSocketImpl = globalThis.WebSocket,
     lookup,
     now = Date.now,
@@ -116,6 +123,7 @@ export class NavigationGuard {
       connection,
       allowPrivateNetwork,
       onLost,
+      fileChooser,
       WebSocketImpl,
       now,
     });
@@ -244,6 +252,12 @@ export class NavigationGuard {
         this.send("Network.enable", {}, sessionId),
         this.send("Target.setAutoAttach", attach, sessionId),
       );
+      // Chromium reports an intercepted dialog only to a session with Page enabled.
+      if (this.fileChooser)
+        calls.push(
+          this.send("Page.enable", {}, sessionId),
+          this.send("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId),
+        );
     }
     // Commands of one session run in order: the run comes after the watch.
     calls.push(this.send("Runtime.runIfWaitingForDebugger", {}, sessionId));

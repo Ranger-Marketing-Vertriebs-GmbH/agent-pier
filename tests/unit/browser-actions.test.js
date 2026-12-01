@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { areaOf } from "../../server/features/devices/host-area.js";
 import {
+  ACTION_LIMITS,
   BROWSER_ACTIONS,
   BrowserActions,
 } from "../../server/features/browsers/browser-actions.js";
@@ -50,7 +51,10 @@ function temp(t, prefix) {
   return folder;
 }
 
-function fixture(t, { pages: pageOptions = {}, callTimeoutMs, app = () => true } = {}) {
+function fixture(
+  t,
+  { pages: pageOptions = {}, callTimeoutMs, limits, app = () => true } = {},
+) {
   const pages = fakePages({ axNodes: form(), nodes: formNodes(), ...pageOptions });
   const fake = fakeChromium({ answer: pages.answer });
   const dataDir = temp(t, "browser-actions-data-");
@@ -89,6 +93,7 @@ function fixture(t, { pages: pageOptions = {}, callTimeoutMs, app = () => true }
     processes: processFor,
     lookup: async () => [{ address: "93.184.216.34", family: 4 }],
     ...(callTimeoutMs && { callTimeoutMs }),
+    ...(limits && { limits }),
   });
   const work = temp(t, "browser-actions-work-");
   const area = areaOf(work);
@@ -226,7 +231,7 @@ test("a navigation the guard blocks answers BROWSER_NAVIGATION_BLOCKED", async (
 });
 
 test("upload outside the working folder is BROWSER_PATH_OUTSIDE", async (t) => {
-  const { pages, work, run } = fixture(t);
+  const { pages, work, run } = fixture(t, { limits: quick });
   const elsewhere = temp(t, "browser-actions-elsewhere-");
   fs.writeFileSync(path.join(elsewhere, "secret.txt"), "x");
   fs.writeFileSync(path.join(work, "report.pdf"), "pdf");
@@ -556,4 +561,104 @@ test("type with clear but no element is BROWSER_INPUT_INVALID", async (t) => {
     return true;
   });
   assert.deepEqual(mine(pages, "Input.insertText"), []);
+});
+
+// A page whose upload button opens a hidden file input (in its own frame session `G7`,
+// as the navigation guard's session of that page or frame reports it).
+function dialogPage(dialog) {
+  return {
+    override(message, state, child) {
+      if (
+        message.method === "Input.dispatchMouseEvent" &&
+        message.params.type === "mouseReleased" &&
+        dialog.mode
+      ) {
+        state.nodes[77] = { nodeName: "INPUT", attributes: ["type", "file"] };
+        child.event(
+          "Page.fileChooserOpened",
+          {
+            frameId: "F2",
+            mode: dialog.mode,
+            ...(dialog.node !== false && { backendNodeId: 77 }),
+          },
+          "G7",
+        );
+      }
+      return undefined;
+    },
+  };
+}
+const quick = { ...ACTION_LIMITS, fileDialog: { uploadMs: 50, clickMs: 50 } };
+
+test("upload on a button answers the file dialog its click opens", async (t) => {
+  const dialog = { mode: "selectMultiple" };
+  const { pages, fake, work, run } = fixture(t, {
+    pages: dialogPage(dialog),
+    limits: quick,
+  });
+  fs.writeFileSync(path.join(work, "logo.png"), "png");
+  fs.writeFileSync(path.join(work, "banner.png"), "png");
+  await run("snapshot");
+  // A path outside the folder is refused before anything is clicked.
+  await assert.rejects(run("upload", { element: 5, paths: ["../x.png"] }), {
+    code: "BROWSER_PATH_OUTSIDE",
+  });
+  assert.equal(mine(pages, "Input.dispatchMouseEvent").length, 0);
+
+  const both = ["logo.png", "banner.png"];
+  assert.deepEqual(await run("upload", { element: 5, paths: both }), { files: both });
+  assert.deepEqual(pages.state.files, [
+    { backendNodeId: 77, files: both.map((name) => path.join(work, name)) },
+  ]);
+  const set = fake.launches[0].child.received.filter(
+    (m) => m.method === "DOM.setFileInputFiles",
+  );
+  assert.equal(set.at(-1).sessionId, "G7");
+  // The button was clicked at its centre.
+  const released = mine(pages, "Input.dispatchMouseEvent").at(-1).params;
+  assert.deepEqual([released.type, released.x, released.y], ["mouseReleased", 140, 215]);
+
+  // A point works as well (a button inside a frame).
+  assert.deepEqual(await run("upload", { x: 0.5, y: 0.25, paths: ["logo.png"] }), {
+    files: ["logo.png"],
+  });
+  await assert.rejects(run("upload", { x: 0.5, paths: ["logo.png"] }), {
+    code: "BROWSER_INPUT_INVALID",
+  });
+
+  // A dialog for one file takes one file.
+  dialog.mode = "selectSingle";
+  await assert.rejects(run("upload", { element: 5, paths: both }), (error) => {
+    assert.equal(error.code, "BROWSER_INPUT_INVALID");
+    assert.match(error.detail, /one file only/);
+    return true;
+  });
+  // A folder dialog, or one the page opened without a file input, takes none.
+  for (const changed of [
+    { mode: "uploadFolder" },
+    { mode: "selectSingle", node: false },
+  ]) {
+    Object.assign(dialog, { node: true }, changed);
+    await assert.rejects(run("upload", { element: 5, paths: ["logo.png"] }), {
+      code: "BROWSER_NOT_FILE_INPUT",
+    });
+  }
+  // No dialog within the wait: nothing was uploaded.
+  dialog.mode = null;
+  const files = pages.state.files.length;
+  await assert.rejects(run("upload", { element: 5, paths: ["logo.png"] }), {
+    code: "BROWSER_NOT_FILE_INPUT",
+  });
+  assert.equal(pages.state.files.length, files);
+});
+
+test("a click that opens a file dialog says so", async (t) => {
+  const dialog = { mode: "selectSingle" };
+  const { run } = fixture(t, { pages: dialogPage(dialog), limits: quick });
+  await run("snapshot");
+  const opened = await run("click", { element: 5 });
+  assert.equal(opened.clicked, 5);
+  assert.match(opened.fileDialog, /browser_upload/);
+  dialog.mode = null;
+  assert.deepEqual(await run("click", { element: 5 }), { clicked: 5 });
 });

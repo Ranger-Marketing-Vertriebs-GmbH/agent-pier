@@ -35,7 +35,7 @@ const messages = Object.freeze({
   BROWSER_FILE_NOT_FOUND:
     "There is no regular file at that path in the working folder. Nothing was uploaded.",
   BROWSER_NOT_FILE_INPUT:
-    "That element is not a file input. Take a snapshot and pick the file field (often the button that opens a file dialog). Nothing was uploaded.",
+    "No file dialog to upload to: that element is not a file input, and clicking it opened no file dialog within 5 seconds (the click itself went through). Take a new snapshot and name the button or link that opens the page's file dialog, or the file field itself; for a button inside a frame, use x and y from a screenshot. Nothing was uploaded.",
   BROWSER_INPUT_INVALID: "An argument is missing or malformed.",
   BROWSER_CALL_TIMEOUT:
     "The call took too long and was ended. The page may still be loading: take a snapshot to see where it is.",

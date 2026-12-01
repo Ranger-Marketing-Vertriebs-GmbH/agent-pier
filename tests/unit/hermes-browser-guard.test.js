@@ -240,3 +240,55 @@ test("with private networks allowed only a metadata answer closes the page", asy
   assert.equal(socket.sent.at(-1).method, "Target.closeTarget");
   guard.close();
 });
+
+test("with fileChooser every page and frame intercepts its file dialogs before it runs", async () => {
+  const { Socket, sockets } = fakeBrowser();
+  const guard = new NavigationGuard({
+    socketUrl: "ws://127.0.0.1:1/devtools/browser/b",
+    WebSocketImpl: Socket,
+    lookup: publicLookup,
+    fileChooser: true,
+  });
+  await guard.start();
+  const [socket] = sockets;
+  for (const [sessionId, type] of [
+    ["S1", "page"],
+    ["S2", "iframe"],
+  ]) {
+    const before = socket.sent.length;
+    socket.event("Target.attachedToTarget", {
+      sessionId,
+      targetInfo: { targetId: `T-${sessionId}`, type, url: "about:blank" },
+      waitingForDebugger: true,
+    });
+    await settle(socket, before);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(
+      socket.sent.slice(before).map((m) => [m.method, m.sessionId, m.params]),
+      [
+        ["Network.enable", sessionId, {}],
+        [
+          "Target.setAutoAttach",
+          sessionId,
+          { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+        ],
+        ["Page.enable", sessionId, {}],
+        ["Page.setInterceptFileChooserDialog", sessionId, { enabled: true }],
+        ["Runtime.runIfWaitingForDebugger", sessionId, {}],
+      ],
+    );
+  }
+  // A worker has no file dialogs.
+  const before = socket.sent.length;
+  socket.event("Target.attachedToTarget", {
+    sessionId: "S3",
+    targetInfo: { targetId: "W1", type: "worker", url: "https://a.example/w.js" },
+    waitingForDebugger: true,
+  });
+  await settle(socket, before);
+  assert.deepEqual(
+    socket.sent.slice(before).map((m) => m.method),
+    ["Runtime.runIfWaitingForDebugger"],
+  );
+  guard.close();
+});
