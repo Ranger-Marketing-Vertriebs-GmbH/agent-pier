@@ -6,6 +6,16 @@ import { explorerNavigationCopy as copy } from "../../lib/i18n/messages/explorer
 
 function TreeNode({ client, node, hidden, current, onNavigate }) {
   const onPath = containsPath(node.path, current);
+  const isCurrent = node.path === current;
+  const row = useRef(null);
+  // A deep tree scrolls sideways in its own box: bring the current folder into view.
+  useEffect(() => {
+    const root = isCurrent && row.current?.closest(".tree-root");
+    if (!root) return;
+    const overflow =
+      row.current.getBoundingClientRect().right - root.getBoundingClientRect().right;
+    if (overflow > 0) root.scrollLeft += overflow;
+  }, [isCurrent]);
   const [open, setOpen] = useState(onPath);
   // Navigating into a folder opens the tree down to it; it never closes a node.
   useEffect(() => {
@@ -80,7 +90,7 @@ function TreeNode({ client, node, hidden, current, onNavigate }) {
   }, [client, hidden, node.path, open]);
   return (
     <li>
-      <div className="tree-node-row">
+      <div className="tree-node-row" ref={row}>
         <button
           type="button"
           className="tree-expand"
@@ -92,7 +102,8 @@ function TreeNode({ client, node, hidden, current, onNavigate }) {
         </button>
         <button
           type="button"
-          aria-current={node.path === current ? "location" : undefined}
+          aria-current={isCurrent ? "location" : undefined}
+          title={node.name}
           onClick={() => onNavigate(node.path)}
         >
           <Icon name={node.type === "symlink" ? "link" : "folder"} />
@@ -175,6 +186,7 @@ export default function DirectoryTree({
             <button
               type="button"
               className="tree-shortcut"
+              title={item.name}
               onClick={() => onNavigate(item.path)}
             >
               <Icon name="star" />
@@ -195,6 +207,7 @@ export default function DirectoryTree({
             type="button"
             className="tree-shortcut"
             key={`project:${item.id}`}
+            title={item.name}
             onClick={() => onNavigate(item.path)}
           >
             <Icon name="folder" />

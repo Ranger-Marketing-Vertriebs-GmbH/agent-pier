@@ -38,7 +38,9 @@ these browser endpoints.
 
 The location field, breadcrumbs, favorites, project shortcuts, and directory tree change
 the current folder. The breadcrumbs keep the current folder in view on a long path, and
-the directory tree opens every folder on the way to it and marks it. Show hidden files
+the directory tree opens every folder on the way to it and marks it. Tree names stay on
+one line and end with an ellipsis (hover shows the full name); a deeply nested tree
+scrolls sideways in its own box and brings the current folder into view. Show hidden files
 explicitly when dot-prefixed names should appear.
 Sorting and paging operate on a 30-second directory snapshot. Refresh after a snapshot
 expires or when an external program changes the folder.

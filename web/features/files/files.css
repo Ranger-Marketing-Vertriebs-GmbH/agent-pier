@@ -62,13 +62,14 @@
 }
 .file-explorer-columns {
   display: grid;
-  grid-template-columns: 185px minmax(0, 1fr);
+  /* The tree column grows with the page; a deep tree scrolls inside it (.tree-root). */
+  grid-template-columns: clamp(220px, 20vw, 320px) minmax(0, 1fr);
   border: 1px solid var(--line);
   border-radius: 9px;
   align-items: start;
 }
 .has-preview .file-explorer-columns {
-  grid-template-columns: 170px minmax(240px, 1fr) minmax(280px, 0.8fr);
+  grid-template-columns: clamp(200px, 16vw, 280px) minmax(240px, 1fr) minmax(280px, 0.8fr);
 }
 .explorer-tree-column {
   align-self: stretch;
@@ -136,6 +137,14 @@
   margin: 0;
   padding: 0;
 }
+/* Rows keep room for a readable name; past that a deep tree scrolls sideways in its
+   own box instead of squeezing the names or the page. */
+.directory-tree .tree-root {
+  overflow-x: auto;
+}
+.directory-tree .tree-node-row {
+  min-width: 176px;
+}
 .tree-node-row,
 .tree-shortcut-row,
 .tree-shortcut {
@@ -169,7 +178,14 @@
 .tree-node-row span,
 .tree-shortcut span {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-node-row svg,
+.tree-shortcut svg,
+.tree-expand {
+  flex: none;
 }
 .tree-expand svg {
   width: 13px;
@@ -179,8 +195,8 @@
   transform: rotate(90deg);
 }
 .tree-children {
-  margin-left: 14px;
-  padding-left: 8px;
+  margin-left: 10px;
+  padding-left: 6px;
   border-left: 1px solid var(--line);
 }
 .tree-more {
