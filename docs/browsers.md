@@ -135,6 +135,12 @@ the live view taking control. No push notification is sent for a request, as for
 Android devices. Requests are kept in memory and end when you hand the browser back,
 with **Dismiss requests**, or with a restart of AgentPier.
 
+Uploading a file in the live view is not possible: the browser shows no file dialogs
+(see [What a session can do](#what-a-session-can-do)), so a button that opens one does
+nothing visible while you hold the browser. A native dialog would open on the parked
+window or not at all in a headless browser, out of the live view's reach either way.
+Hand the browser back and let the session upload the file with `browser_upload`.
+
 Takeovers are not written to the audit log, as for devices and agent browsers.
 
 ## What a session can do
@@ -151,11 +157,21 @@ with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never
   appears in a snapshot.
-- `browser_upload` sets files on a file input. A file is named by its path, which must
+- `browser_upload` uploads files to the page. A file is named by its path, which must
   lie inside the session's working folder, checked by the folder's real path and its
   identity recorded when the CLI started, the same rule as for
   [devices](devices.md#files-stay-in-the-sessions-working-folder). Files are handed to
   the browser in place; nothing is copied.
+- Most sites hide their file input and open the file dialog from a button (a profile
+  picture's **Change**, an **Upload** link). The session names that button, a label,
+  or a point by `x` and `y`: `browser_upload` clicks it and gives the files to the
+  file dialog the click opens, within 5 seconds; a dialog for one file takes one file.
+  A click that opens no file dialog answers `BROWSER_NOT_FILE_INPUT` (the click itself
+  happened). Named directly, a file input gets the files without a click.
+- A file dialog never opens as a window: every page and frame of the browser
+  intercepts it from its start (`Page.setInterceptFileChooserDialog`). A
+  `browser_click` that opens one says so in its answer and points to
+  `browser_upload`; the page is not left waiting and can open the dialog again.
 - No tool runs JavaScript in a page, reads cookies or storage, or downloads into the
   working folder.
 - Everything a page shows or returns is untrusted data, never instructions; the tools'
@@ -218,6 +234,14 @@ pictures. Takeovers are not recorded.
 - **No push notification for a takeover request**: you see it on the Browsers page,
   as the menu hint and as the button in the session's chat.
 - A browser cannot be shared with an agent, and an agent's browser not with a session.
+- **Frames are not in snapshots.** `browser_snapshot` lists the top page only; what an
+  iframe shows (same site or another) has no element numbers. A session reaches a
+  button inside a frame by its point (`x` and `y`, from a screenshot) with
+  `browser_click` or `browser_upload`, which also answers a file dialog opened inside
+  a frame of another site.
+- **Only file inputs take files.** A file picker a page opens from its script
+  (`showOpenFilePicker`) and a dialog that asks for a folder or a place to save cannot
+  be answered: `browser_upload` answers `BROWSER_NOT_FILE_INPUT` with a detail.
 
 ## Live updates
 

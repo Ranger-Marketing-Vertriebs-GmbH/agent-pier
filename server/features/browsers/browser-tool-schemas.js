@@ -110,7 +110,10 @@ const takes = {
   key: [["browser", "key"], ["modifiers"]],
   scroll: [["browser"], ["direction", "element"]],
   select: [["browser", "element", "option"], []],
-  upload: [["browser", "element", "paths"], []],
+  upload: [
+    ["browser", "paths"],
+    ["element", "x", "y"],
+  ],
   wait: [["browser"], ["text:waitText", "timeoutMs"]],
   back: [["browser"], []],
   forward: [["browser"], []],

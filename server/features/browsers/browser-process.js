@@ -176,6 +176,8 @@ export class BrowserProcess extends EventEmitter {
       connection: socketLike(cdp),
       allowPrivateNetwork: settings.allowPrivateNetwork === true,
       lookup: this.lookup,
+      // No native file dialog: browser_upload answers it (browser-page-actions.js).
+      fileChooser: true,
       // A browser without its guard does not go on.
       onLost: () => {
         if (this.child === child) this.stop("guard").catch(() => {});
