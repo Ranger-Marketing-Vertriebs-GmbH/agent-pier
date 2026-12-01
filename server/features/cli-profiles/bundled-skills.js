@@ -8,9 +8,12 @@ const skills = ["agentpier-composer"];
 
 // Helpers shipped earlier whose unchanged copy must not stay in a profile. The one of
 // 2.21.0-rc.2 and rc.3 passes its request to a child through a pipe, which on macOS
-// can stall for good on an order above 64 KiB.
+// can stall for good on an order above 64 KiB. The one of rc.4 to rc.6 stayed beside
+// a stock brief and kept that brief from being upgraded. Add the hash of the helper a
+// release replaces here, in the change that replaces it.
 const replacedOrderHelpers = new Set([
   "e3f6d2a4a4a5151e6b693c6dc262ea8229e60c3f669d4830a8d6bb67d3ee1c0f",
+  "e9795881b2f1a4dd54b24be1b174837f5cd4627180801cce837f87f43469ad11",
 ]);
 
 // Replaces such a helper with the shipped one. A helper the user edited, removed or
