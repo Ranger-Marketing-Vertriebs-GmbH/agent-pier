@@ -1,25 +1,22 @@
 import useSshAccesses from "../ssh/useSshAccesses.js";
-import { sshProjectCopy } from "../../lib/i18n/messages/ssh-projects.js";
+import { projectChoices, sshProjectsPath } from "../../lib/project-list.js";
 import { browsersCopy as copy } from "../../lib/i18n/messages/browsers.js";
 
 /**
  * The projects a browser can belong to: the project registry as the SSH accesses use
  * it (GET /api/ssh-projects; a browser's `projectIds` are these ids, the server's
- * project binding of a session). Same-named projects are told apart by their folder,
- * as in useSshCatalog.js. `list` is null until loaded.
+ * project binding of a session), each folder once (projectChoices): an older entry of
+ * a folder only while `keep` (the browser's own projectIds) names it, named as the
+ * older entry. Same-named projects are told apart by their folder, as in
+ * useSshCatalog.js. `list` is null until loaded.
  */
-export default function useBrowserProjects() {
-  const { data, error } = useSshAccesses("/ssh-projects");
-  const known = data?.projects ?? null;
-  const list = known
-    ? known.map((project) => ({
+export default function useBrowserProjects(keep = []) {
+  const { data, error } = useSshAccesses(sshProjectsPath);
+  const list = data?.projects
+    ? projectChoices(data.projects, keep).map((project) => ({
         id: project.id,
         cwd: project.cwd || "",
-        name: known.some(
-          (other) => other.id !== project.id && other.name === project.name,
-        )
-          ? sshProjectCopy.projectLocation(project.name, project.cwd || project.id)
-          : project.name || project.cwd || project.id,
+        name: project.name || project.cwd || project.id,
       }))
     : null;
   return { list, error };

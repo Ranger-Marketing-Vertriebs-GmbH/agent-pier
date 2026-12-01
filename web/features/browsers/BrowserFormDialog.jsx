@@ -22,7 +22,7 @@ export default function BrowserFormDialog({ browser = null, save, close }) {
     browser?.allowPrivateNetwork === true,
   );
   const [projectIds, setProjectIds] = useState(browser?.projectIds ?? []);
-  const projects = useBrowserProjects();
+  const projects = useBrowserProjects(browser?.projectIds);
   return (
     <Modal
       title={browser ? copy.editTitle(browser.name) : copy.createTitle}

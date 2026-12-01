@@ -24,7 +24,7 @@ const sessionRoute = (id) => ({ view: "workspace", sessionId: id });
 export default function BrowserDetail({ browser, browsers, navigate, removed }) {
   const copy = browsersCopy.detail;
   const id = useId();
-  const projects = useBrowserProjects();
+  const projects = useBrowserProjects(browser.projectIds);
   const [editing, setEditing] = useState(false),
     [confirm, setConfirm] = useState(null),
     [error, setError] = useState("");
