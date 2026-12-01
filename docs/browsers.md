@@ -20,9 +20,10 @@ and the number of takeover requests. **New browser** creates one:
 
 - **Name**: up to 60 characters, unique on this computer, for example "Google private".
 - **Headless**: runs without a window. Off by default, because Google and YouTube refuse
-  sign-ins in a headless browser. A visible browser's window is moved to the
-  bottom-right corner of the screen, as agent browsers' are; the live view works
-  either way.
+  sign-ins in a headless browser. A visible browser does not report itself as
+  automated (`navigator.webdriver` is false), so Google accepts sign-ins in it. Its
+  window is moved to the bottom-right corner of the screen, as agent browsers' are;
+  the live view works either way.
 - **Allow private networks**: lets the browser open addresses in your local network,
   on this computer (loopback) and cloud metadata addresses. Off by default, and
   independent of the agents' own switch.
