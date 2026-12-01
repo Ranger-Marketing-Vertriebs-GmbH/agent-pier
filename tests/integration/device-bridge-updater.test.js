@@ -59,6 +59,8 @@ async function fixture(t, serve) {
       route: ROUTE,
       self,
       running: sha(OLD),
+      // A fixed running Node, so an offered version never matches the test runner's.
+      nodeVersion: "26.12.1",
       ...options,
     });
   // Nothing of an update was left behind: the file, update.json and no .new.
