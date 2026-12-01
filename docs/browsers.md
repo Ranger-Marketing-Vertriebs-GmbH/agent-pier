@@ -184,6 +184,10 @@ navigation guard and the upload folder on every call.
 - A browser left running when AgentPier stopped is ended at the next start before its
   profile is used again.
 - Browsers and their profiles are not in [backups](backups.md).
+- Signing in on websites works, including Google's sign-in, but a browser profile never
+  signs into the browser itself: browser sign-in is switched off
+  (`--allow-browser-signin=false`), so Chrome neither offers "Sign in to Chrome" or
+  sync after a Google sign-in nor opens its sign-in interception tab.
 - The browser's sandbox is never switched off. On Linux the same launch check as for
   agent browsers passes over an app that cannot start with it (for example a Chromium
   without a setuid sandbox helper where AppArmor restricts unprivileged user

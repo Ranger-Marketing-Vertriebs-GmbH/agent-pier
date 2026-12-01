@@ -123,3 +123,13 @@ test("chromiumPipeArgs leaves no automation trace for sign-ins", () => {
     assert.ok(!args.includes("--enable-automation"));
   }
 });
+
+// A Google sign-in on a website made Chrome offer a browser sign-in in a tab of its own
+// (chrome://signin-dice-web-intercept.top-chrome), blank in the live view. The profile
+// never signs into Chrome, so account consistency (DICE) stays off.
+test("chromiumPipeArgs keeps the profile out of browser sign-in", () => {
+  for (const headless of [false, true]) {
+    const args = chromiumPipeArgs({ userData: "/u", headless, platform: "darwin" });
+    assert.ok(args.includes("--allow-browser-signin=false"));
+  }
+});

@@ -42,7 +42,13 @@ Two other ways were considered:
    browser. The pipe switch turns on Blink's `AutomationControlled` feature
    (`navigator.webdriver` is true), and Google's sign-in refuses such a browser as
    "not secure", so the launch adds `--disable-blink-features=AutomationControlled`
-   (`chromiumPipeArgs` in `server/features/assistants/chromium-launch.js`).
+   (`chromiumPipeArgs` in `server/features/assistants/chromium-launch.js`). The
+   profile never signs into the browser: `--allow-browser-signin=false` turns off
+   Chrome's account consistency (DICE), which after a Google sign-in on a website
+   opened a "sign in to Chrome" interception tab
+   (`chrome://signin-dice-web-intercept.top-chrome/`) that the live view cannot show.
+   The switch is used rather than the `signin.allowed` profile pref, which Chrome
+   resets at every start.
 2. **One pipe, many users.** The navigation guard, the window keeper, the tools, the
    owner's takeover input and the live view all share that one pipe, with flattened
    target sessions (`Target.attachToTarget` with `flatten`) for the tabs.
