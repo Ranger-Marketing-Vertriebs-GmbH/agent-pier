@@ -34,7 +34,8 @@ test("project diagnostics lists the memory projects that Doctor checks", async (
       ptyCheck: async () => true,
     });
     await operationsFixture(page);
-    await page.route("**/api/memory/projects", (route) =>
+    // The page reads every row (`?all=1`), keeping the one it checks.
+    await page.route(/\/api\/memory\/projects(\?.*)?$/, (route) =>
       route.fulfill({ json: { projects: [{ ...scope, name: repository.name }] } }),
     );
     const submitted = [];
