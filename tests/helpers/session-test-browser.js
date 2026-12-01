@@ -1,9 +1,47 @@
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { chromiumPipeArgs } from "../../server/features/assistants/chromium-launch.js";
+import { CdpPipe } from "../../server/features/browsers/cdp-pipe.js";
+import { contractTimeout } from "./contract-timeout.js";
 import {
   browserCandidates,
   detectBrowser,
 } from "../../server/features/assistants/browser-detection.js";
 import { BrowserLaunchCheck } from "../../server/features/assistants/browser-launch-check.js";
+
+// The first launch of a browser app on a runner is slow (the system checks the binary,
+// loads its libraries and writes a first profile): seen above the product's 5 s wait for
+// the first CDP answer on macOS and Ubuntu runners. The tests assert the browser's
+// behavior, not that first start, so it happens here once, with a generous bounded wait,
+// and the tests' own launches then start warm.
+export const coldStartMs = contractTimeout(60000);
+
+async function warmUp(executablePath) {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-browser-warmup-"));
+  const child = spawn(executablePath, chromiumPipeArgs({ userData, headless: true }), {
+    stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+  });
+  child.on("error", () => {});
+  const pipe = new CdpPipe({
+    input: child.stdio[3],
+    output: child.stdio[4],
+    timeoutMs: coldStartMs,
+  });
+  try {
+    await pipe.send("Browser.getVersion");
+    const closed = new Promise((resolve) => pipe.once("close", resolve));
+    await pipe.send("Browser.close").catch(() => {});
+    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5000))]);
+  } catch {
+    // A browser that does not start fails the tests that use it, with their own message.
+  } finally {
+    pipe.close();
+    child.kill("SIGKILL");
+    fs.rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
 
 /**
  * The browser app the real-Chromium session browser tests drive: the one named by
@@ -38,6 +76,7 @@ export async function sessionTestBrowser(what) {
         browser.problem ? ` (${browser.problem})` : ""
       }: install one or set AGENTPIER_TEST_BROWSER_PATH.`,
     );
+  if (browser.available && browser.executablePath) await warmUp(browser.executablePath);
   return {
     browser,
     skip:
