@@ -177,6 +177,45 @@ test("an unchanged earlier order helper is replaced, an edited or removed one is
   assert.equal(fs.existsSync(helper), false);
 });
 
+test("the package of 2.21.0-rc.4 to rc.9 is upgraded together with its helper", async (t) => {
+  const f = await applicationFixture(t);
+  const { accounts, sharedProfiles } = f.application;
+  const local = accounts.get("local-claude");
+  const directory = path.join(profileLocation(accounts, local.id).root, "skills", name);
+  const skill = path.join(directory, "SKILL.md");
+  const helper = path.join(directory, "scripts", "order-progress.mjs");
+  const fixture = (file) =>
+    fs.readFileSync(new URL(`../fixtures/composer/${file}`, import.meta.url), "utf8");
+  const shipped = fs.readFileSync(
+    new URL(
+      `../../server/features/cli-profiles/skills/${name}/scripts/order-progress.mjs`,
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  // A profile seeded by rc.4 to rc.6 and started under rc.7 to rc.9 kept that helper,
+  // which held the brief back from the release that added `autopilot_attach`.
+  const earlierSkill = fixture("SKILL-2.21.0-rc.9.md");
+  const earlierHelper = fixture("order-progress-2.21.0-rc.6.mjs");
+  assert.equal(earlierSkill.includes("autopilot_attach"), false);
+  assert.notEqual(earlierHelper, shipped);
+  sharedProfiles.prepare(local, {});
+
+  fs.writeFileSync(skill, earlierSkill);
+  fs.writeFileSync(helper, earlierHelper);
+  sharedProfiles.prepare(local, {});
+  assert.deepEqual(fs.readFileSync(skill), bundled);
+  assert.equal(fs.readFileSync(helper, "utf8"), shipped);
+
+  // An edited helper keeps the brief written for it.
+  const edited = `${earlierHelper}\n// mine\n`;
+  fs.writeFileSync(skill, earlierSkill);
+  fs.writeFileSync(helper, edited);
+  sharedProfiles.prepare(local, {});
+  assert.equal(fs.readFileSync(skill, "utf8"), earlierSkill);
+  assert.equal(fs.readFileSync(helper, "utf8"), edited);
+});
+
 test("the shipped Composer declares the managed-order protocol and its progress writer", () => {
   const skill = bundled.toString("utf8");
   for (const part of [
