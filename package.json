@@ -1,6 +1,6 @@
 {
   "name": "agentpier",
-  "version": "2.21.0-rc.12",
+  "version": "2.21.0-rc.13",
   "private": true,
   "type": "module",
   "scripts": {
