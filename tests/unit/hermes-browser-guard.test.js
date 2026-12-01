@@ -278,6 +278,25 @@ test("with fileChooser every page and frame intercepts its file dialogs before i
       ],
     );
   }
+  // The frame S2 attached under the page S1 belongs to S1's tab.
+  socket.event(
+    "Target.attachedToTarget",
+    { sessionId: "S4", targetInfo: { targetId: "F4", type: "iframe", url: "" } },
+    "S2",
+  );
+  socket.event(
+    "Target.attachedToTarget",
+    { sessionId: "S2", targetInfo: { targetId: "F2", type: "iframe", url: "" } },
+    "S1",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(guard.tabOf("S1"), "T-S1");
+  assert.equal(guard.tabOf("S2"), "T-S1");
+  assert.equal(guard.tabOf("S4"), "T-S1");
+  assert.equal(guard.tabOf("unknown"), null);
+  socket.event("Target.detachedFromTarget", { sessionId: "S1" });
+  assert.equal(guard.tabOf("S1"), null);
+  assert.equal(guard.tabOf("S2"), null);
   // A worker has no file dialogs.
   const before = socket.sent.length;
   socket.event("Target.attachedToTarget", {

@@ -22,12 +22,26 @@ import { centreOf, nodeGone, onNode, poll, refusal, viewportOf } from "./browser
  * and frame (browser-process.js). `upload` on a file input sets the files on it
  * directly; on anything else (the button or label that opens a page's hidden file
  * input, or a point by x and y, also inside a frame) it clicks and answers the file
- * dialog that click opens, within `limits.fileDialog.uploadMs`. A `click` that opens a
- * file dialog says so in its result; the dialog itself is dropped.
+ * dialog that click opens in the same tab, within `limits.fileDialog.uploadMs`. A
+ * `click` that opens a file dialog says so in its result; the dialog itself is dropped.
+ *
+ * A page may open a dialog late, from a timer of an earlier click. A dialog that
+ * arrives later than `promptMs` after the upload's own click, while a click in the same
+ * tab that opened no dialog lies less than `earlierMs` back, may be that click's: it is
+ * refused rather than given files meant for another input. A folder input
+ * (`webkitdirectory`) takes no files from here and is refused too.
  */
-/** How long `upload` waits for its click's file dialog, and `click` for one at all. */
-export const FILE_DIALOG_LIMITS = Object.freeze({ uploadMs: 5000, clickMs: 200 });
+/** How long `upload` and `click` wait for a file dialog, and when one is ambiguous. */
+export const FILE_DIALOG_LIMITS = Object.freeze({
+  uploadMs: 5000,
+  clickMs: 50,
+  promptMs: 300,
+  earlierMs: 5000,
+});
 const DIALOG_MODES = new Set(["selectSingle", "selectMultiple"]);
+const notFileInput = (detail) => refusal("BROWSER_NOT_FILE_INPUT", { detail });
+const FOLDER_INPUT =
+  "That file input asks for a folder (webkitdirectory); folders cannot be uploaded.";
 const ENTER = { key: "Enter", code: "Enter", text: "", modifiers: 0 };
 
 async function press(page, command) {
@@ -148,14 +162,16 @@ function hostFile(area, requested, protectedRoots) {
   return { file, shown: place.folder ? `${place.folder}/${place.name}` : place.name };
 }
 
-const isFileInput = (node) => {
+const attributeOf = (node, name) => {
   const attributes = node?.attributes ?? [];
-  if (String(node?.nodeName).toUpperCase() !== "INPUT") return false;
   for (let at = 0; at + 1 < attributes.length; at += 2)
-    if (String(attributes[at]).toLowerCase() === "type")
-      return String(attributes[at + 1]).toLowerCase() === "file";
-  return false;
+    if (String(attributes[at]).toLowerCase() === name) return String(attributes[at + 1]);
+  return undefined;
 };
+const isFileInput = (node) =>
+  String(node?.nodeName).toUpperCase() === "INPUT" &&
+  attributeOf(node, "type")?.toLowerCase() === "file";
+const isFolderInput = (node) => attributeOf(node, "webkitdirectory") !== undefined;
 
 async function screenshot(page, limits) {
   const { metrics } = await viewportOf(page);
@@ -212,10 +228,10 @@ async function setFiles(send, backendNodeId, files) {
     await send("DOM.setFileInputFiles", { files, backendNodeId });
   } catch (error) {
     if (nodeGone(error)) throw refusal("BROWSER_ELEMENT_STALE");
-    // Chromium refused the node (not a file input); anything else is passed on.
-    throw error?.code === "BROWSER_CDP_FAILED"
-      ? refusal("BROWSER_NOT_FILE_INPUT")
-      : error;
+    // Chromium refused the node as no file input; anything else is passed on.
+    if (/not a file input/i.test(String(error?.cdp?.message ?? "")))
+      throw notFileInput("Chromium did not take that element as a file input.");
+    throw error;
   }
 }
 
@@ -242,11 +258,13 @@ export const pageActions = Object.freeze({
 
   async click(input, call) {
     const { page, point, label } = await target(input, call);
-    const dialogs = call.fileDialogs();
+    const dialogs = call.fileDialogs(page.targetId);
     try {
+      const at = Date.now();
       await clickAt(page, point);
       const limits = call.limits.fileDialog ?? FILE_DIALOG_LIMITS;
       const dialog = await dialogs.opened(limits.clickMs, call.signal);
+      if (!dialog) call.quietClick(page.targetId, at);
       return {
         clicked: label,
         ...(dialog && {
@@ -355,43 +373,54 @@ export const pageActions = Object.freeze({
       const { page, backendNodeId } = await call.element(input.element);
       const { node } = await onNode(page, "DOM.describeNode", { backendNodeId });
       if (isFileInput(node)) {
+        if (isFolderInput(node)) throw notFileInput(FOLDER_INPUT);
         await setFiles(page.send, backendNodeId, paths);
         return answer;
       }
     }
     // Not a file input: click it and answer the file dialog the click opens.
     const { page, point } = await target(input, call);
-    const dialogs = call.fileDialogs();
-    let dialog;
+    const limits = call.limits.fileDialog ?? FILE_DIALOG_LIMITS;
+    const earlier = call.lastQuietClick(page.targetId);
+    const dialogs = call.fileDialogs(page.targetId);
+    let dialog, at;
     try {
+      at = Date.now();
       await clickAt(page, point);
-      const limits = call.limits.fileDialog ?? FILE_DIALOG_LIMITS;
       dialog = await dialogs.opened(limits.uploadMs, call.signal);
     } finally {
       dialogs.stop();
     }
     if (call.signal?.aborted) throw refusal("BROWSER_CALL_CANCELLED");
-    if (!dialog) throw refusal("BROWSER_NOT_FILE_INPUT");
+    if (!dialog) {
+      call.quietClick(page.targetId, at);
+      throw notFileInput(
+        "That element is not a file input, and clicking it opened no file dialog within 5 seconds (the click itself went through). Take a new snapshot and name the button or link that opens the page's file dialog, or the file field itself; for a button inside a frame, use x and y from a screenshot.",
+      );
+    }
+    if (dialog.at - at > limits.promptMs && at - earlier < limits.earlierMs)
+      throw notFileInput(
+        "A file dialog opened only some time after this click, and an earlier click on this page may have opened it; it was not given the files. Wait 5 seconds and try again.",
+      );
     if (!DIALOG_MODES.has(dialog.mode))
-      throw refusal("BROWSER_NOT_FILE_INPUT", {
-        detail:
-          "The click opened a file dialog that asks for a folder or a place to save, not for files to upload.",
-      });
+      throw notFileInput(
+        "The click opened a dialog that asks for a folder or a place to save, not for files to upload.",
+      );
     // A dialog from the page's script (showOpenFilePicker) has no file input to set.
     if (!Number.isInteger(dialog.backendNodeId))
-      throw refusal("BROWSER_NOT_FILE_INPUT", {
-        detail:
-          "The click opened a file picker of the page's script, not of a file input; it cannot be given files.",
-      });
+      throw notFileInput(
+        "The click opened a file picker of the page's script, not of a file input; it cannot be given files.",
+      );
+    const send = (method, params) => call.pipe.send(method, params, dialog.sessionId);
+    const { node } = await send("DOM.describeNode", {
+      backendNodeId: dialog.backendNodeId,
+    });
+    if (isFolderInput(node)) throw notFileInput(FOLDER_INPUT);
     if (dialog.mode === "selectSingle" && paths.length > 1)
       throw refusal("BROWSER_INPUT_INVALID", {
         detail: "The file dialog this click opened takes one file only. Upload one file.",
       });
-    await setFiles(
-      (method, params) => call.pipe.send(method, params, dialog.sessionId),
-      dialog.backendNodeId,
-      paths,
-    );
+    await setFiles(send, dialog.backendNodeId, paths);
     return answer;
   },
 

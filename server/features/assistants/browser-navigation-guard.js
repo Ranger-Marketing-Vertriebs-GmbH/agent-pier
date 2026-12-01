@@ -131,8 +131,10 @@ export class NavigationGuard {
     this.id = 0;
     this.pending = new Map();
     this.closed = false;
-    // Attached page and frame sessions: sessionId → targetId.
+    // Attached page and frame sessions: sessionId → targetId, and → the session they
+    // were attached under (none for a top-level page).
     this.sessions = new Map();
+    this.parents = new Map();
     this.verdicts = new Map();
   }
   /** Connects and puts the guard in place; rejects when that fails. */
@@ -205,10 +207,12 @@ export class NavigationGuard {
     const done = (promise) => promise.catch(() => {});
     if (message.method === "Fetch.requestPaused")
       done(this.paused(message.sessionId, params));
-    else if (message.method === "Target.attachedToTarget") done(this.attached(params));
-    else if (message.method === "Target.detachedFromTarget")
+    else if (message.method === "Target.attachedToTarget")
+      done(this.attached(params, message.sessionId));
+    else if (message.method === "Target.detachedFromTarget") {
       this.sessions.delete(params.sessionId);
-    else if (
+      this.parents.delete(params.sessionId);
+    } else if (
       ["Target.targetCreated", "Target.targetInfoChanged"].includes(message.method)
     )
       done(this.shown(params.targetInfo));
@@ -243,11 +247,12 @@ export class NavigationGuard {
         ));
   }
   // A page, frame or worker that started: watched before it runs on.
-  async attached({ sessionId, targetInfo }) {
+  async attached({ sessionId, targetInfo }, parent) {
     if (!sessionId) return;
     const calls = [];
     if (documentTargets.has(targetInfo?.type)) {
       this.sessions.set(sessionId, targetInfo.targetId);
+      if (parent) this.parents.set(sessionId, parent);
       calls.push(
         this.send("Network.enable", {}, sessionId),
         this.send("Target.setAutoAttach", attach, sessionId),
@@ -276,6 +281,16 @@ export class NavigationGuard {
     if (info?.type !== "page" || typeof info.url !== "string") return;
     if (!browserPage.test(info.url) || newTab.test(info.url)) return;
     await this.send("Target.closeTarget", { targetId: info.targetId });
+  }
+  /**
+   * The tab (top-level page target) that the guard's page or frame session
+   * `sessionId` belongs to, or null for a session the guard does not hold.
+   */
+  tabOf(sessionId) {
+    let session = sessionId;
+    for (let depth = 0; depth < 64 && this.parents.has(session); depth++)
+      session = this.parents.get(session);
+    return this.parents.has(session) ? null : (this.sessions.get(session) ?? null);
   }
   /** Ends the connection; no `onLost` follows. */
   close() {

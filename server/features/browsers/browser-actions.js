@@ -1,6 +1,12 @@
 import path from "node:path";
 import { FILE_DIALOG_LIMITS, pageActions } from "./browser-page-actions.js";
-import { fileDialogs, pagesOf, refusal } from "./browser-page.js";
+import {
+  fileDialogs,
+  lastQuietClick,
+  pagesOf,
+  quietClick,
+  refusal,
+} from "./browser-page.js";
 import { SNAPSHOT_LIMITS } from "./browser-snapshot.js";
 import { tabActions } from "./browser-tab-actions.js";
 import { BROWSER_CODES } from "./browser-tool-messages.js";
@@ -226,7 +232,10 @@ export class BrowserActions {
       browser,
       pipe: guarded(pipe, signal),
       // Unguarded: its `stop()` must run after the call ended too.
-      fileDialogs: () => fileDialogs(pipe),
+      fileDialogs: (tab) =>
+        fileDialogs(pipe, { tab, tabOf: (id) => process.guard?.tabOf(id) ?? null }),
+      quietClick: (tab, at) => quietClick(pipe, tab, at),
+      lastQuietClick: (tab) => lastQuietClick(pipe, tab),
       signal,
       limits: this.limits,
       lookup: this.lookup,
