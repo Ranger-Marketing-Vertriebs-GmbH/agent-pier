@@ -9,7 +9,7 @@ import { essentialSkills } from "./hermes-config/skills.js";
 import { teamDirectory } from "./hermes-config/team-plugin.js";
 
 // What Hermes offers one agent of its skills (hermes-config/skills.js), read from the
-// installation and the agent's home as Hermes reads them (v0.23.3): bundled skills in
+// installation and the agent's home as Hermes reads them (v0.23.5): bundled skills in
 // `<install>/src/skills/<category>/<name>/SKILL.md`, seeded into `<HERMES_HOME>/skills/`
 // and recorded in its `.bundled_manifest` (tools/skills_sync.py), skills the agent
 // wrote or installed there, and the folders of `skills.external_dirs`.

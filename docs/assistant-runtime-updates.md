@@ -817,8 +817,8 @@ exactly those items as [for OpenClaw](#pause-agents-and-update) (turns stopped t
 their Hermes session, unknown outcomes reviewed, routine runs waited for).
 
 **The pin.** `server/features/assistants/runtimes/hermes/hermes-manifest.json` names a
-release tag of `NousResearch/hermes-agent` and the commit it names (release `v0.23.3`,
-commit `caafe538`, since 2026-11-22), the SHA-256 of its source archive and of the
+release tag of `NousResearch/hermes-agent` and the commit it names (release `v0.23.5`,
+commit `a428f534`, since 2026-12-01), the SHA-256 of its source archive and of the
 `pyproject.toml` and `uv.lock` inside it, the extras (`messaging`, for the messaging
 gateway, `mcp`, for the agents' MCP servers, and `ddgs`, for DuckDuckGo web search), the CPython version, a uv version
 with the SHA-256 of its release archive per platform (macOS and Linux, x64 and arm64),
@@ -827,7 +827,7 @@ AgentPier's pdf tool reads PDF pages with ([Hermes runtime](hermes-runtime.md#pd
 is the commit's, so a moved
 tag cannot change what is installed. Hermes carries no version of its own in the archive
 (`pyproject.toml` says `0.0.0`); the version AgentPier shows is the tag without its `v`
-(`0.23.3`), or the first 12 characters of the commit for a pin of a bare commit, and
+(`0.23.5`), or the first 12 characters of the commit for a pin of a bare commit, and
 `hermes --version` reports the upstream release date it carries.
 
 **Installation** (`runtimes/hermes/hermes-install.js`, under its own installation lock
@@ -858,8 +858,9 @@ v0.23 nothing else is added: its browser runs on browser-harness from the locked
 environment. An installation of v0.22.5 still holds the agent-browser binary in its
 `tools/`, but nothing uses it any more: the agents' PATH no longer names that folder,
 and the homes this AgentPier compiles have no `browser.backend`, so v0.22.5 after a
-rollback runs its own `browser_exec` on browser-harness as v0.23.3 does, in the short
-engine folder AgentPier names (`hermes-rollback-browser-contract.test.js`).
+rollback runs its own `browser_exec` on browser-harness as v0.23.3 and later do, in the short
+engine folder AgentPier names (`hermes-rollback-browser-contract.test.js` runs it on the
+previous pin).
 
 **Updates.** At server start, and so after an AgentPier update, an enabled Hermes is
 installed when nothing is selected yet, or the newly pinned commit is staged beside
@@ -878,11 +879,14 @@ own `.env` backups are sealed with the snapshot's key, as in a host backup, and 
 restore unseals them. Hermes has no downgrade path and migrates its own `config.yaml` when
 it starts, so there is no migration step; a failed validation restores the snapshot
 and the previous selection. AgentPier supports only the release it pins; the one
-rollback target is the previous pin (now `v0.22.5`), and the homes it compiles run on
-both: a home from before `v0.23.3` loses `browser.backend` at its next start, before
-Hermes reads it, and keeps `agent.clarify_timeout` at an hour on either release; the
-RPC bridge writes through `persistence_assembly` on `v0.23.3` and through
-`hermes_state_registry` on `v0.22.5`. A native contract (`tests/integration/hermes-update-contract.test.js`)
+rollback target is the previous pin (now `v0.23.3`; an installation still on `v0.22.5`
+updates straight to the pinned release and rolls back to `v0.22.5`), and the homes it
+compiles run on all of them: a home from before `v0.23.3` loses `browser.backend` at its
+next start, before Hermes reads it, and keeps `agent.clarify_timeout` at an hour on
+every release; the RPC bridge writes through `persistence_assembly` since `v0.23.3` and
+through `hermes_state_registry` on `v0.22.5`. `v0.23.5` keeps `config.yaml` at schema
+version 54, as `v0.23.3` does, so a rollback between them meets no migrated
+configuration. A native contract (`tests/integration/hermes-update-contract.test.js`)
 updates an agent from the previous release to the pinned one this way, a rollback first
 and then a commit. Runtime retention keeps the installations a selection,
 candidate or backup names. The owner's advanced settings apply to the Hermes version they were

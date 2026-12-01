@@ -53,7 +53,7 @@ function loopbackSocket(value, port) {
 
 /**
  * One Hermes agent's own Chromium, which AgentPier starts and owns (ADR 0006 decision
- * 4) and Hermes attaches to through `browser.cdp_url` (Hermes v0.23.3
+ * 4) and Hermes attaches to through `browser.cdp_url` (Hermes v0.23.5
  * tools/browser_use_cli.py: a CDP override never launches a browser of Hermes's
  * own). Its profile lives in the agent's home (`directory`), its CDP port is chosen
  * once and kept (`port.json`), so the compiled `cdp_url` stays the same. Each launch

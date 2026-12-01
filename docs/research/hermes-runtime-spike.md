@@ -5,8 +5,9 @@ from source with `uv sync --frozen --python 3.14` (base 122 MiB venv, 162 MiB wi
 `messaging` extra). Platform: macOS arm64. This is recorded evidence, not a promise about
 later releases.
 
-Pinned release since 2026-11-22: AgentPier installs the Hermes release `v0.23.3`
-(commit `caafe538`; before it `v0.22.5`, commit `bf0203a7`, from 2026-11-01) instead of
+Pinned release since 2026-12-01: AgentPier installs the Hermes release `v0.23.5`
+(commit `a428f534`; before it `v0.23.3`, commit `caafe538`, from 2026-11-22, and
+`v0.22.5`, commit `bf0203a7`, from 2026-11-01) instead of
 `a4994d4e` (owner decision). Since v0.23 Hermes has no agent-browser and no built-in
 `browser_*` tools besides `browser_exec`, so the browser notes below describe the
 spike's release only. The observations below
