@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { BrowserProcess } from "../../server/features/browsers/browser-process.js";
-import { fakeChromium } from "../helpers/fake-chromium-pipe.js";
+import { fakeChromium, NO_REPLY } from "../helpers/fake-chromium-pipe.js";
 
 const executablePath = "/Applications/Fake Chromium.app/Contents/MacOS/Fake Chromium";
 const settings = { executablePath, headless: true, allowPrivateNetwork: false };
@@ -269,4 +269,28 @@ test("start leaves a stored pid alone that is another program or gone", async (t
     assert.equal(fake.alive.has(998), alive);
     await browser.stop();
   }
+});
+
+test("a cold browser's late first answer still starts; later calls time out normally", async (t) => {
+  let held = false;
+  const { browser, fake } = make(t, {
+    fake: {
+      answer: (message, child) => {
+        if (message.method === "Test.never") return NO_REPLY;
+        if (held) return undefined;
+        // The first call of the handshake is answered late, past the normal limit.
+        held = true;
+        setTimeout(() => {
+          child.output.write(`${JSON.stringify({ id: message.id, result: {} })}\0`);
+        }, 250);
+        return NO_REPLY;
+      },
+    },
+    process: { startMs: 2000, callMs: 100 },
+  });
+  const pipe = await browser.start();
+  assert.equal(browser.running(), true);
+  assert.equal(fake.launches.length, 1);
+  assert.equal(pipe.timeoutMs, 100);
+  await assert.rejects(pipe.send("Test.never"), { code: "BROWSER_CDP_TIMEOUT" });
 });
