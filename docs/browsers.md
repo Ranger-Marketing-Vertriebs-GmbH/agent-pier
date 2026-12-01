@@ -165,9 +165,14 @@ with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
 - Most sites hide their file input and open the file dialog from a button (a profile
   picture's **Change**, an **Upload** link). The session names that button, a label,
   or a point by `x` and `y`: `browser_upload` clicks it and gives the files to the
-  file dialog the click opens, within 5 seconds; a dialog for one file takes one file.
-  A click that opens no file dialog answers `BROWSER_NOT_FILE_INPUT` (the click itself
-  happened). Named directly, a file input gets the files without a click.
+  file dialog the click opens in the same tab (its page or one of its frames), within
+  5 seconds; a dialog for one file takes one file. A click that opens no file dialog
+  answers `BROWSER_NOT_FILE_INPUT` (the click itself happened). Named directly, a file
+  input gets the files without a click.
+- A page may open a file dialog late, from a timer of an earlier click. A dialog that
+  opens more than 300 ms after the upload's click, less than 5 seconds after another
+  click in that tab that opened none, may be that earlier click's: it gets no files,
+  and the answer asks the session to wait and try again.
 - A file dialog never opens as a window: every page and frame of the browser
   intercepts it from its start (`Page.setInterceptFileChooserDialog`). A
   `browser_click` that opens one says so in its answer and points to
@@ -239,9 +244,10 @@ pictures. Takeovers are not recorded.
   button inside a frame by its point (`x` and `y`, from a screenshot) with
   `browser_click` or `browser_upload`, which also answers a file dialog opened inside
   a frame of another site.
-- **Only file inputs take files.** A file picker a page opens from its script
-  (`showOpenFilePicker`) and a dialog that asks for a folder or a place to save cannot
-  be answered: `browser_upload` answers `BROWSER_NOT_FILE_INPUT` with a detail.
+- **Only file inputs take files, and no folders.** A folder input
+  (`<input type="file" webkitdirectory>`) and the pickers a page opens from its script
+  (`showOpenFilePicker`, `showDirectoryPicker`, `showSaveFilePicker`) cannot be given
+  files: `browser_upload` answers `BROWSER_NOT_FILE_INPUT` with a detail.
 
 ## Live updates
 

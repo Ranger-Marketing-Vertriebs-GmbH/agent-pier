@@ -33,7 +33,11 @@ const main = shell(`<h1>Branding</h1>
 <input type="file" id="picture" accept="image/*" style="display:none" onchange="report(this, 'Picture')">
 <button onclick="document.getElementById('picture').click()">Change picture</button>
 <label>Add banners<input type="file" multiple style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="report(this, 'Banners')"></label>
-<button onclick="document.getElementById('out').textContent += 'Saved;'">Publish</button>`);
+<button onclick="document.getElementById('out').textContent += 'Saved;'">Publish</button>
+<input type="file" id="folder" webkitdirectory style="display:none" onchange="report(this, 'Folder')">
+<button onclick="document.getElementById('folder').click()">Upload folder</button>
+<input type="file" id="late" style="display:none" onchange="report(this, 'Late')">
+<button onclick="setTimeout(() => document.getElementById('late').click(), 1000)">Later</button>`);
 const framed = (src) => shell(`<iframe src="${src}"></iframe>`);
 const inner = `<!doctype html><html><head><script>const report = ${report};</script>
 <style>body{margin:0} button{width:100vw;height:100vh}</style></head><body>
@@ -158,6 +162,30 @@ test(
       },
     );
     await received("Saved;");
+
+    // A folder input takes no files (Chromium reports its dialog as one for a file).
+    const folder = numberOf(snapshot, /button "Upload folder"/);
+    await assert.rejects(
+      run("upload", { element: folder, paths: ["brand/banner.png"] }),
+      {
+        code: "BROWSER_NOT_FILE_INPUT",
+        detail: /webkitdirectory/,
+      },
+    );
+
+    // A dialog the page opens a second after an earlier click is not given the files
+    // of the next upload on a button that opens none.
+    const later = numberOf(snapshot, /button "Later"/);
+    assert.equal((await run("click", { element: later })).fileDialog, undefined);
+    await assert.rejects(
+      run("upload", { element: publish, paths: ["brand/banner.png"] }),
+      {
+        code: "BROWSER_NOT_FILE_INPUT",
+        detail: /earlier click/,
+      },
+    );
+    const text = (await run("snapshot")).elements;
+    assert.doesNotMatch(text, /Late got|Folder got/);
 
     // A button inside a frame, same site or another (out of process), by its point:
     // snapshots do not list what a frame shows.

@@ -200,20 +200,27 @@ export const settle = (page, { timeoutMs = 10000, signal } = {}) =>
   poll(page, 'document.readyState === "complete"', { timeoutMs, signal });
 
 /**
- * Watches the browser behind `pipe` for the file dialogs its navigation guard
- * intercepts (browser-navigation-guard.js `fileChooser`), on any page or frame:
- * `opened(ms, signal)` resolves the first one since the watch began,
- * `{ sessionId, mode, backendNodeId }` (the guard's session of that page or frame,
- * the dialog's mode, its file input when it has one), or null when none opened within
- * `ms`; `stop()` ends the watch. A dialog nobody answers is simply dropped: the page
- * may open another.
+ * Watches tab `tab` of the browser behind `pipe` for the file dialogs its navigation
+ * guard intercepts (browser-navigation-guard.js `fileChooser`), in the tab's page and
+ * its frames: `tabOf(sessionId)` names the tab of the guard session that reports one,
+ * and a dialog of another tab is ignored. `opened(ms, signal)` resolves the first one
+ * since the watch began, `{ sessionId, mode, backendNodeId, at }` (the guard's session
+ * of that page or frame, the dialog's mode, its file input when it has one, when it
+ * arrived), or null when none opened within `ms`; `stop()` ends the watch. A dialog
+ * nobody answers is simply dropped: the page may open another.
  */
-export function fileDialogs(pipe) {
+export function fileDialogs(pipe, { tab, tabOf, now = Date.now }) {
   let found = null;
   let wake = null;
   const onEvent = (method, params, sessionId) => {
     if (method !== "Page.fileChooserOpened" || found) return;
-    found = { sessionId, mode: params?.mode, backendNodeId: params?.backendNodeId };
+    if (!tab || tabOf(sessionId) !== tab) return;
+    found = {
+      sessionId,
+      mode: params?.mode,
+      backendNodeId: params?.backendNodeId,
+      at: now(),
+    };
     wake?.();
   };
   pipe.on("event", onEvent);
@@ -234,4 +241,17 @@ export function fileDialogs(pipe) {
           }),
     stop: () => pipe.off("event", onEvent),
   };
+}
+
+const quietClicks = new WeakMap();
+/**
+ * When a tool last clicked in tab `tab` of the browser behind `pipe` without a file
+ * dialog opening (a page may still open one late, from a timer of that click), or 0;
+ * `quietClick(pipe, tab, at)` records such a click.
+ */
+export const lastQuietClick = (pipe, tab) => quietClicks.get(pipe)?.get(tab) ?? 0;
+export function quietClick(pipe, tab, at) {
+  let clicks = quietClicks.get(pipe);
+  if (!clicks) quietClicks.set(pipe, (clicks = new Map()));
+  clicks.set(tab, at);
 }
