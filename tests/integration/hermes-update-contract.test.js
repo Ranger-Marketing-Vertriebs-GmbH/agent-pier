@@ -34,7 +34,7 @@ import {
 
 // A real Hermes update between two pins, through AgentPier's Hermes update path
 // (runtimes/hermes/wiring.js: the fleet as the journal's host, its maintenance; runtime-updates.js):
-// the previous release (tests/fixtures/hermes-previous-manifest.json, v0.22.4) is
+// the previous release (tests/fixtures/hermes-previous-manifest.json, v0.23.3) is
 // installed and selected in a disposable data directory and runs an agent with a chat;
 // staging installs the pinned release beside it; a turn still running blocks the
 // activation, and "Pause agents and update" stops it through Hermes; an activation

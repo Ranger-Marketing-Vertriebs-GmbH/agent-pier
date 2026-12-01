@@ -16,11 +16,11 @@ import {
 } from "../../scripts/hermes-contract-downloads.mjs";
 
 // A rollback to the previous pin (tests/fixtures/hermes-previous-manifest.json,
-// v0.22.5) keeps a working browser: the home this AgentPier compiles has no
-// `browser.backend` and the previous pin's agent-browser is no longer on the agent's
-// PATH, so Hermes v0.22.5 runs its own browser_exec (browser-harness, a core
-// dependency there too) against AgentPier's Chromium. The previous installation is
-// built from its manifest (network: GitHub, PyPI), as in the update contract.
+// v0.23.3) keeps a working browser: the home this AgentPier compiles has no
+// `browser.backend` and no agent-browser on the agent's PATH, so the previous Hermes
+// runs its own browser_exec (browser-harness from its locked environment) against
+// AgentPier's Chromium. The previous installation is built from its manifest
+// (network: GitHub, PyPI), as in the update contract.
 const contractBrowser = hermesContractBrowser();
 const options = { skip: contractBrowser.skip, timeout: contractTimeout(1800000) };
 

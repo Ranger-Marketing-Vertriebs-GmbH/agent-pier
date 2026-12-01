@@ -1,5 +1,5 @@
 // AgentPier's routine model (../../routine-definition.js) in the cron jobs of Hermes's
-// messaging gateway and back (Hermes v0.23.3 cron/jobs.py, the gateway-hosted REST
+// messaging gateway and back (Hermes v0.23.5 cron/jobs.py, the gateway-hosted REST
 // routes hermes_cli/web_routers/cron.py). Hermes stores what it schedules and runs:
 // the name, the prompt, the schedule (a five-field cron expression, an interval in
 // minutes or one aware ISO time), a model override, `enabled`, delivery `local` (the

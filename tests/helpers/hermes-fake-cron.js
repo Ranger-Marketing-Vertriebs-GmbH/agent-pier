@@ -1,4 +1,4 @@
-// The cron REST routes a Hermes messaging gateway hosts (v0.23.3
+// The cron REST routes a Hermes messaging gateway hosts (v0.23.5
 // hermes_cli/web_routers/cron.py), as the RPC bridge's `agentpier.http` reaches them,
 // in memory for the fake gateway (hermes-fake-gateway.js). An update names only the
 // fields the route lets it update (_DASHBOARD_UPDATABLE_FIELDS; any other answers 400),
@@ -8,7 +8,7 @@
 // emits `cron.changed`.
 
 const iso = (ms) => new Date(ms).toISOString();
-// hermes_cli/web_routers/cron.py _DASHBOARD_UPDATABLE_FIELDS at v0.23.3.
+// hermes_cli/web_routers/cron.py _DASHBOARD_UPDATABLE_FIELDS at v0.23.5.
 const updatable = new Set(
   "name prompt schedule deliver failure_deliver skills skill repeat enabled model provider base_url reasoning_effort pinned script monitor_script monitor_url interpreter context_from enabled_toolsets attach_to_session workdir no_agent timezone grace_minutes catch_up wrap_response".split(
     " ",

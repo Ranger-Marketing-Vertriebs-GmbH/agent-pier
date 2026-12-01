@@ -613,7 +613,7 @@ Hermes Agent is off until the owner opts in: the **Hermes Agent** switch under
 **Agents › Runtime**, `--with-hermes`, or `PUT /api/assistant-runtime/hermes`. New
 agents can then choose it as their runtime
 ([Choose the runtime](agents.md#choose-the-runtime)). AgentPier
-installs a pinned Hermes release (`v0.23.3`, by its commit) into
+installs a pinned Hermes release (`v0.23.5`, by its commit) into
 `<data dir>/assistants/hermes/runtimes/`, about 540 MB: the checksum-verified source
 archive, a pinned `uv` and the Python 3.14 that uv installs there, and the locked
 Python environment, whose browser engine drives the agents' Chromium. No system Python, Homebrew Python or global `uv` is needed or

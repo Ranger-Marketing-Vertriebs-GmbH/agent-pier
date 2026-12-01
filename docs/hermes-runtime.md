@@ -6,10 +6,10 @@ in its own supervised process set, its messaging gateway and AgentPier's RPC bri
 with its own `HERMES_HOME` inside AgentPier's private runtime folder
 ([processes](assistant-runtime-updates.md#hermes-agent-runtime)). This guide describes
 what AgentPier writes into that home, which defaults it sets and how it talks to the
-gateway. AgentPier pins the Hermes release `v0.23.3` (commit `caafe538`, pinned
-release since 2026-11-22); key names, file references, the gateway protocol and the
+gateway. AgentPier pins the Hermes release `v0.23.5` (commit `a428f534`, pinned
+release since 2026-12-01); key names, file references, the gateway protocol and the
 approval and event shapes below were verified against it. AgentPier supports only the
-release it pins; an update can roll back to the previous pin (`v0.22.5`) only
+release it pins; an update can roll back to the previous pin (`v0.23.3`) only
 ([updates](assistant-runtime-updates.md#hermes-agent-runtime)). The
 [spike](research/hermes-runtime-spike.md), on the earlier `main` commit `a4994d4e`,
 records the hands-on evidence.
@@ -215,7 +215,7 @@ chat, adds an advisor to one and moves a frozen one, on the pinned Hermes.
 An agent's **Mixture of Agents** ([agents](agents.md#capabilities)) is stored as its
 Hermes options, `runtimeOptions.hermes.mixture.advisors` (one to three `{
 connectionId, modelId }`, [ADR 0007](adr/0007-runtime-descriptor.md#9-per-agent-runtime-options)).
-`hermes-config/mixture.js` compiles it, verified against Hermes v0.23.3:
+`hermes-config/mixture.js` compiles it, verified against Hermes v0.23.5:
 
 | Key                                     | Value                                                                                                                                                                                           |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -752,7 +752,7 @@ while no team bridge runs (`teams`).
 The owner's [advanced settings for all agents](agents.md#turn-agents-on) are
 AgentPier's (`runtimes/shared-settings.js`): each runtime states which of them it
 takes and how ([ADR 0007](adr/0007-runtime-descriptor.md), decision 5). Hermes takes
-the ones Hermes v0.23.3 has a faithful equivalent of, by the shared setting's id
+the ones Hermes v0.23.5 has a faithful equivalent of, by the shared setting's id
 (`hermes-config/advanced.js`): its own key, the translation of the value, and whether
 a running agent takes a change live or restarts. They are stored once, in the store
 OpenClaw's overrides always used. While Hermes is on and at least one Hermes agent
@@ -1024,7 +1024,7 @@ the page's file field over CDP (`DOM.setFileInputFiles` on the agent's own Chrom
 
 A Hermes agent with **Create images** creates and edits images with gpt-image-2
 through a ChatGPT login AgentPier holds, as an OpenClaw agent does with
-`image_generate` (`hermes-config/images.js`). Hermes v0.23.3 bundles the image
+`image_generate` (`hermes-config/images.js`). Hermes v0.23.5 bundles the image
 backend `openai-codex` (`plugins/image_gen/openai-codex/`, a bundled backend
 plugin Hermes loads without `plugins.enabled`): it posts to the Codex backend's own
 `images/generations` and `images/edits` endpoints with the Codex credential Hermes
@@ -1079,7 +1079,7 @@ folder; on an agent shared with users they leave it before the next start of its
 process set ([chat files](#chat-files)). The owner's and a user's own agents keep
 that folder. When the share fails, the tool result says so and names no file.
 Hermes's own media delivery into an AgentPier chat (`gateway/session_local.py`
-`LocalSessionAdapter`) has no image send in v0.23.3, so Hermes logs a
+`LocalSessionAdapter`) has no image send in v0.23.5, so Hermes logs a
 `send_image_file fallback` warning; the image reaches the chat through the share
 above. The agent's instructions name image creation as for OpenClaw.
 
@@ -1432,7 +1432,7 @@ After a model switch with fresh chats, AgentPier reviews the agent's `MEMORY.md`
 `USER.md` on its new model (`memory-review.js`) with one `llm.oneshot` call: the
 review task as `instructions`, the two files as `input`, `max_tokens` 4000 and no
 `session_id`, so no chat history goes with it. Checked against the pinned Hermes
-v0.23.3: a one-shot without a session runs its `task` on the route
+v0.23.5: a one-shot without a session runs its `task` on the route
 `auxiliary.<task>` configures, and AgentPier compiles no `auxiliary.memory_review`, so
 Hermes takes its `auto` route, the agent's main provider and model from its own
 `config.yaml` (`tui_gateway/methods_session.py` `llm.oneshot`,
