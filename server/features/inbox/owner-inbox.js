@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import { collectItems } from "./inbox-sources.js";
+import { collectItems, terminalWaitItems } from "./inbox-sources.js";
 import { countItems, itemsSignature, sortItems } from "./inbox-items.js";
 import { itemHistory } from "./inbox-history.js";
 
@@ -45,11 +45,15 @@ export class OwnerInbox {
     this.current = null;
     this.computedAt = 0;
     this.dirty = true;
+    // Sessions whose CLI reported activity since the last computation, and the
+    // running sessions that computation listed.
+    this.touched = new Set();
+    this.sessions = new Map();
     this.watchAssistants();
     // A CLI's own activity report can start or end a wait in its terminal
     // (inbox-sources.js terminal waits); the timer catches what only the screen shows.
     this.unwatchActivity = services.chatEvents?.subscribeAll?.((event) => {
-      if (event?.type === "native-activity") this.changed(event.sessionId);
+      if (event?.type === "native-activity") this.activityChanged(event.sessionId);
     });
   }
   /** The agent service can be created and replaced at runtime; follow the current one. */
@@ -72,6 +76,21 @@ export class OwnerInbox {
   changed(sessionId) {
     if (sessionId) this.services.activity?.invalidate?.(sessionId);
     this.dirty = true;
+    this.soon();
+  }
+  /**
+   * A running session's CLI reported activity: only its wait in the terminal can
+   * have changed, so only that is read again (computeTouched), not every source. A
+   * session the last computation did not list as running is computed in full.
+   */
+  activityChanged(sessionId) {
+    if (!this.sessions.has(sessionId)) return this.changed(sessionId);
+    this.services.activity?.invalidate?.(sessionId);
+    this.touched.add(sessionId);
+    this.soon();
+  }
+  /** Recompute after the debounce when someone listens, else on the next read. */
+  soon() {
     if (this.closed || !this.events.listenerCount("change") || this.debounce) return;
     this.debounce = setTimeout(() => {
       this.debounce = null;
@@ -82,8 +101,9 @@ export class OwnerInbox {
   async snapshot() {
     // A read during a computation shares it; only a change asks for another one.
     if (this.running) return this.running;
-    if (this.current && !this.dirty && this.now() - this.computedAt < this.maxAgeMs)
-      return this.current;
+    if (this.current && !this.dirty && this.now() - this.computedAt < this.maxAgeMs) {
+      if (!this.touched.size) return this.current;
+    } else this.dirty = true;
     return this.refresh();
   }
   async summary() {
@@ -98,8 +118,16 @@ export class OwnerInbox {
     this.running = (async () => {
       do {
         this.again = false;
-        this.dirty = false;
-        await this.compute();
+        // A change of one session's activity alone reads only its terminal wait.
+        if (this.dirty || !this.current || !this.touched.size) {
+          this.dirty = false;
+          this.touched.clear();
+          await this.compute();
+        } else {
+          const touched = [...this.touched];
+          this.touched.clear();
+          await this.computeTouched(touched);
+        }
       } while (this.again && !this.closed);
       return this.current;
     })().finally(() => {
@@ -110,13 +138,48 @@ export class OwnerInbox {
   async compute() {
     this.watchAssistants();
     const now = this.now();
-    const items = sortItems(
-      await collectItems(this.services, {
-        now,
-        onError: (source, error) => this.onError(error, source),
-      }),
+    let sessions = null;
+    const items = await collectItems(this.services, {
       now,
-    );
+      onError: (source, error) => this.onError(error, source),
+      onSessions: (running) => (sessions = running),
+    });
+    // A failed listing keeps the sessions known before.
+    if (sessions) this.sessions = sessions;
+    this.publish(items, now);
+    // Only a full computation is as fresh as its time (snapshot's maxAgeMs).
+    this.computedAt = now;
+  }
+  /**
+   * The last computation with the terminal waits of `ids` read again; the other
+   * sources stay as they were read. A session that is no longer listed as running,
+   * or a failure, computes everything.
+   */
+  async computeTouched(ids) {
+    const now = this.now();
+    let items = this.current.items;
+    try {
+      const asking = new Set(
+        (this.services.requests?.listAll?.() || []).map((entry) => entry.sessionId),
+      );
+      for (const id of ids) {
+        const session = this.sessions.get(id);
+        if (!session) return this.compute();
+        const waits = await terminalWaitItems(this.services.activity, [session], asking);
+        items = [
+          ...items.filter((item) => !(item.type === "terminal" && item.id === id)),
+          ...waits,
+        ];
+      }
+    } catch (error) {
+      this.onError(error, "terminal waits");
+      return this.compute();
+    }
+    this.publish(items, now);
+  }
+  /** Stores the items and announces them when the waiting set changed. */
+  publish(unsorted, now) {
+    const items = sortItems(unsorted, now);
     const signature = itemsSignature(items);
     const changed = signature !== this.signature;
     if (changed) {
@@ -129,7 +192,6 @@ export class OwnerInbox {
       counts: countItems(items),
       items,
     };
-    this.computedAt = now;
     if (changed)
       this.events.emit("change", {
         type: "inbox",
@@ -142,10 +204,11 @@ export class OwnerInbox {
   subscribe(listener) {
     this.events.on("change", listener);
     if (!this.timer && this.intervalMs > 0) {
-      this.timer = setInterval(
-        () => this.refresh().catch((error) => this.onError(error)),
-        this.intervalMs,
-      );
+      // The timer reads every source: it is there for what none announces.
+      this.timer = setInterval(() => {
+        this.dirty = true;
+        this.refresh().catch((error) => this.onError(error));
+      }, this.intervalMs);
       this.timer.unref?.();
     }
     return () => {

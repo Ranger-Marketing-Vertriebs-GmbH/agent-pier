@@ -1,9 +1,10 @@
 // The live `state` topic: the owner's workspace state (workspace-state.js) as rows,
 // the same value GET /api/state answers. It is read again after every
-// OperationsEvents collect (2.5 s, reusing the session list it read), on native
-// activity of any session, on inbox changes and on writes of accounts, provider
-// connections, preferences and the installer; the hub pushes a frame only when the
-// value changed. The topic has no hub sampler: the collect reads every 2.5 s, and
+// OperationsEvents collect (2.5 s, reusing the session list it read) and on writes
+// of accounts, provider connections, preferences and the installer; the hub pushes a
+// frame only when the value changed, as a delta of the rows that changed. A session's
+// native activity reads only that session's activity again (patchSessions), and an
+// inbox change only the inbox count: one row each, without listing every session. The topic has no hub sampler: the collect reads every 2.5 s, and
 // each read detects the slow parts (CLIs, PATH utilities) again once
 // workspace-state.js's 60 s cache has expired.
 import { withoutReadStamp, workspaceStateOf } from "./workspace-state.js";
@@ -24,26 +25,64 @@ export function stateTopic(services) {
     authorize: (principal) => principal?.role === "owner",
     scopeKey: () => "owner",
     read: (_principal, _param, context) => state.read({ basedOn: context?.basedOn }),
+    patch: (value, keys) => patchState(services, value, keys),
     // The read stamp (readStartedAt) changes on every read; only the state counts.
     digest: withoutReadStamp,
-    watch({ invalidate }) {
-      const changed = () => invalidate();
+    watch({ invalidate, patch }) {
       const stops = [
         // The collect has just listed the sessions: the read reuses that list.
         services.operationsEvents?.onSessions((sessions, listedAt) => {
           state.offerSessions(sessions, listedAt);
           invalidate();
         }),
-        services.chatEvents?.subscribeAll(
-          (event) => event?.type === "native-activity" && invalidate(),
-        ),
-        services.inbox?.subscribe(changed),
+        services.chatEvents?.subscribeAll((event) => {
+          if (event?.type !== "native-activity") return;
+          // The report changed the reading: the next one looks again.
+          services.activity?.invalidate?.(event.sessionId);
+          patch(sessionKey(event.sessionId));
+        }),
+        services.inbox?.subscribe(() => patch(INBOX_KEY)),
       ];
       return () => {
         for (const stop of stops) stop?.();
       };
     },
   };
+}
+
+const INBOX_KEY = "inbox";
+const sessionKey = (id) => `session:${id}`;
+
+/**
+ * The state with only `keys` read again: each `session:<id>` its activity (the
+ * session's stored record with the status of the last list), `inbox` the inbox
+ * count. Undefined, so the whole state is read, when a session is not in the state
+ * or its stored status differs from the listed one.
+ */
+export async function patchState(services, value, keys) {
+  if (!Array.isArray(value?.sessions)) return undefined;
+  const next = { ...value, sessions: [...value.sessions] };
+  for (const key of keys) {
+    if (key === INBOX_KEY) {
+      next.inbox = (await services.inbox?.summary?.().catch(() => null)) ?? null;
+      continue;
+    }
+    const id = String(key).slice("session:".length);
+    const index = next.sessions.findIndex((session) => session.id === id);
+    if (!String(key).startsWith("session:") || index < 0) return undefined;
+    const row = next.sessions[index];
+    let record;
+    try {
+      record = await services.sessions.metadata(id);
+    } catch {
+      return undefined;
+    }
+    if (record?.status !== row.status) return undefined;
+    // A stopped session's activity says stopped, whatever it reported.
+    if (row.status !== "running") continue;
+    next.sessions[index] = { ...row, activity: await services.activity.read(record) };
+  }
+  return next;
 }
 
 /** Calls `listener` after each call of `object[method]` (after it settles, if async). */

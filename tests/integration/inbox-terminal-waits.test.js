@@ -168,3 +168,38 @@ test("a dialog only seen on screen adds nothing to the inbox", async (t) => {
   assert.equal(reading.source, "native-terminal");
   assert.deepEqual((await inbox.snapshot()).items, []);
 });
+
+test("a listed session's report reads only its terminal wait, not every source", async (t) => {
+  const { inbox, services, report } = await fixture(t);
+  const pushed = [];
+  t.after(inbox.subscribe((event) => pushed.push(event)));
+  // The first computation lists the running sessions.
+  assert.deepEqual((await inbox.snapshot()).items, []);
+  let lists = 0;
+  const list = services.sessions.list;
+  services.sessions.list = async () => {
+    lists += 1;
+    return list();
+  };
+  report({ state: "waiting", event: "PermissionRequest" });
+  await until(
+    async () => pushed,
+    (p) => p.some((e) => e.counts.approvals === 1),
+    "the pushed terminal wait",
+  );
+  assert.equal(lists, 0);
+  report({ state: "idle", event: "Stop" });
+  await until(
+    async () => pushed,
+    (p) => p.at(-1).counts.all === 0,
+    "the pushed end of the wait",
+  );
+  assert.equal(lists, 0);
+  // An unknown session's report reads every source again.
+  services.chatEvents.publish("beta", "native-activity");
+  await until(
+    async () => lists,
+    (n) => n > 0,
+    "a full computation",
+  );
+});

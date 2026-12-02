@@ -3,7 +3,9 @@
 // signals (trailing debounce, maxWait, and a running/again loop so the last change
 // always gets a read), raises its revision only when the digest changes, and sends
 // each subscriber the frame its mode asks for. Samplers and change sources run only
-// while the instance has subscribers.
+// while the instance has subscribers. A topic with `patch` can also have one part of
+// its value read again (`patch(key)` from its watch): the rest stays as last read,
+// and a rows topic sends only the rows that changed.
 import { LIST_CURSOR, digestOf, listRows } from "./live-rows.js";
 import { readStamp } from "../../lib/read-stamp.js";
 
@@ -51,6 +53,8 @@ export class LiveInstance {
     // Whether the last read failed.
     this.failed = false;
     this.dirty = false;
+    // The parts to read again (patch); a full read covers them.
+    this.patches = new Set();
     this.sampleDue = false;
     this.running = false;
     this.closed = false;
@@ -97,6 +101,7 @@ export class LiveInstance {
         param: this.param,
         invalidate: () => this.invalidate(),
         nudge: () => this.nudge(),
+        patch: (key) => this.patch(key),
       });
     } catch (error) {
       this.report(error);
@@ -139,8 +144,9 @@ export class LiveInstance {
    */
   reset() {
     this.generation += 1;
-    this.value = this.rows = this.readAt = undefined;
+    this.value = this.rows = this.readAt = this.patchedAt = undefined;
     this.settled = false;
+    this.patches.clear();
     this.record.digest = undefined;
     if (this.closed || !this.subscribers.size) return;
     for (const subscriber of this.subscribers) {
@@ -155,6 +161,17 @@ export class LiveInstance {
     this.dirty = true;
     if (this.running) this.urgent = true;
     else this.flush();
+  }
+  /**
+   * One part of the value changed: read only that part again (coalesced like an
+   * invalidation). Without the topic's `patch`, or without a value to patch, the
+   * whole topic is read.
+   */
+  patch(key) {
+    if (!this.definition.patch) return this.invalidate();
+    if (this.closed || !this.subscribers.size) return;
+    this.patches.add(key);
+    this.schedule();
   }
   /** The sampled source may have changed: sample before the next tick (coalesced). */
   nudge() {
@@ -203,13 +220,15 @@ export class LiveInstance {
         if (this.urgent) {
           this.urgent = false;
           this.flush();
-        } else if (this.dirty || this.sampleDue) this.schedule();
+        } else if (this.dirty || this.sampleDue || this.patches.size) this.schedule();
         else this.arm();
       });
   }
   async cycle() {
     const forced = this.dirty;
+    const keys = [...this.patches];
     this.dirty = this.sampleDue = false;
+    this.patches.clear();
     if (this.mode === "signal") {
       this.raise();
       for (const subscriber of [...this.subscribers])
@@ -220,7 +239,14 @@ export class LiveInstance {
         });
       return;
     }
-    if (!forced && this.definition.sampling) {
+    // Only parts changed: patch the value read last, if the topic can.
+    const patched =
+      !forced && keys.length && this.settled && !this.failed
+        ? await this.patched(keys)
+        : undefined;
+    if (patched) return this.settle(patched.value, patched.readAt, readStamp());
+    if (this.closed) return;
+    if (!forced && !keys.length && this.definition.sampling) {
       let sampling = false;
       try {
         sampling = await this.definition.sampling(this.param);
@@ -262,12 +288,49 @@ export class LiveInstance {
     }
     // Read before a reset: the access it was read under is gone.
     if (this.closed || generation !== this.generation) return;
+    this.settle(value, readAt);
+  }
+  /**
+   * The value with `keys` read again by the topic's `patch(value, keys, principal,
+   * param)`, a new value that leaves `value` as it is, or undefined when it answers
+   * undefined or fails: then the whole topic is read. The rest of the value is as
+   * old as the read before, so the frame keeps that read's `readAt`: a REST answer
+   * read since is never undone by it. A full read asked for meanwhile still follows.
+   */
+  async patched(keys) {
+    const [reader] = this.subscribers;
+    const { generation, readAt } = this;
+    let value;
+    try {
+      value = await this.definition.patch(this.value, keys, reader.principal, this.param);
+    } catch (error) {
+      this.report(error);
+      return undefined;
+    }
+    if (value === undefined || this.closed || generation !== this.generation)
+      return undefined;
+    return { value, readAt };
+  }
+  /**
+   * Stores a value just read or patched and sends what it changed. A patched change
+   * (`patchedAt`, when it was made) carries the `readAt` of the read it builds on, so
+   * a tab holding a REST answer read since keeps that answer and skips it. Until a
+   * full read that began after the patch, every full read is therefore sent even
+   * when its value equals the patched one: its later `readAt` makes the tab take it.
+   */
+  settle(value, readAt, patchedAt) {
     this.failed = false;
     for (const subscriber of this.subscribers) subscriber.failed = false;
     const digest = digestOf(
       this.definition.digest ? this.definition.digest(value) : value,
     );
-    const changed = digest !== this.record.digest;
+    let changed = digest !== this.record.digest;
+    if (patchedAt !== undefined) {
+      if (changed) this.patchedAt = patchedAt;
+    } else if (this.patchedAt !== undefined) {
+      changed = true;
+      if (readAt >= this.patchedAt) this.patchedAt = undefined;
+    }
     this.value = value;
     this.readAt = readAt;
     this.rows = this.mode === "rows" ? listRows(value) : undefined;

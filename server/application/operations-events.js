@@ -76,6 +76,8 @@ export class OperationsEvents {
     this.announced = new Set();
     // Called with the listed sessions on every collect (the live `state` topic).
     this.sessionListeners = new Set();
+    // Sessions whose CLI pushed a report since they were last checked.
+    this.touched = new Set();
     if (intervalMs > 0) {
       this.timer = setInterval(() => this.poll().catch(onError), intervalMs);
       this.timer.unref();
@@ -270,22 +272,42 @@ export class OperationsEvents {
     } catch (error) {
       this.onError(error);
     }
-    // One more poll after the running one, however many pushes arrive meanwhile.
+    // One check of the reporting sessions after the running poll, however many
+    // pushes arrive meanwhile. Only they are read again (checkTouched); the other
+    // sessions keep the interval.
+    this.touched.add(sessionId);
     if (this.again) return;
-    this.again = Promise.resolve(this.pending)
-      .catch(() => {})
-      .then(() => {
-        this.again = null;
-        return this.poll();
-      })
-      .catch(this.onError);
+    const check = async () => {
+      while (this.pending) await this.pending.catch(() => {});
+      this.again = null;
+      return this.run(() => this.checkTouched());
+    };
+    // Never synchronous: `again` is set before check() clears it.
+    this.again = Promise.resolve().then(check).catch(this.onError);
   }
-  async poll() {
+  poll() {
+    return this.run(() => this.collect());
+  }
+  /** Runs `job` unless a poll or check runs: one at a time, never two at once. */
+  run(job) {
     if (this.pending || this.closed) return this.pending;
-    this.pending = this.collect().finally(() => {
+    this.pending = job().finally(() => {
       this.pending = null;
     });
     return this.pending;
+  }
+  /**
+   * Checks the sessions that pushed a report, as collect() checks each session.
+   * Without a manager that reads single sessions, collects everything.
+   */
+  async checkTouched() {
+    const ids = [...this.touched];
+    this.touched.clear();
+    if (!ids.length) return;
+    if (typeof this.sessions.some !== "function") return this.collect();
+    const enabled = this.notifications.status().subscriptions.length > 0;
+    for (const session of await this.sessions.some(ids))
+      await this.observe(session, enabled);
   }
   /**
    * Calls `listener(sessions, listedAt)` whenever collect() lists the sessions
@@ -296,6 +318,8 @@ export class OperationsEvents {
     return () => this.sessionListeners.delete(listener);
   }
   async collect() {
+    // Every session is read below, the reporting ones too.
+    this.touched.clear();
     const enabled = this.notifications.status().subscriptions.length > 0;
     // When the listing began (server/lib/read-stamp.js): what a reader of the list saw.
     const listedAt = readStamp();
@@ -320,73 +344,75 @@ export class OperationsEvents {
       this.onError(error);
     }
     if (this.held.size) await this.releaseHeld();
-    for (const session of sessions) {
-      if (
-        session.imported?.historyOnly ||
-        session.purpose === "login" ||
-        session.tool === "shell"
-      )
-        continue;
-      const change = this.transition(`session:${session.id}`, session.status);
-      if (change.changed && session.status === "stopped") {
-        this.emit({
-          action: "session.ended",
-          resourceType: "session",
-          resourceId: session.id,
-          sessionId: session.id,
-          source: "system",
-          outcome: "success",
-          details: { tool: session.tool },
-        });
-        await this.notifications.notify({
-          kind: "session-ended",
-          eventId: change.eventId,
-          ...sessionNotice(session),
-        });
-      }
-      if (session.status !== "running") continue;
-      if (!enabled) {
-        // Without devices nothing notifies; only a remembered request needs the
-        // reading, to forget it once its session no longer waits.
-        if (
-          this.requested.has(session.id) &&
-          (await this.activity.read(session)).state !== "waiting"
-        )
-          this.requested.delete(session.id);
-        continue;
-      }
-      const { state, source } = await this.activity.read(session);
-      await this.waiting(session, state, source);
-      if (!["working", "idle"].includes(state)) continue;
-      const activity = this.transition(`activity:${session.id}`, state);
-      if (activity.changed && activity.previous === "working" && state === "idle") {
-        this.emit({
-          action: "session.completed",
-          resourceType: "session",
-          resourceId: session.id,
-          sessionId: session.id,
-          source: "system",
-          outcome: "success",
-          details: { kind: "completion", tool: session.tool },
-        });
-        // An agent's session wakes the agent instead (session-wakes.js); a turn a
-        // background event started is no response to the owner.
-        if (this.ownerStarted(session.id) && !this.controlled(session.id))
-          await this.notifications.notify({
-            kind: "session-completed",
-            eventId: activity.eventId,
-            ...sessionNotice(session),
-            // Read only when a device shows previews.
-            preview: () => replyPreview(this.chat, session),
-          });
-      }
-    }
+    for (const session of sessions) await this.observe(session, enabled);
     for (const run of this.pipelines.store.all()) this.pipeline(run);
     await this.agentApprovals.poll();
     try {
       await this.releaseFailures?.poll();
     } catch (error) {
       this.onError(error);
+    }
+  }
+  /** One session's end, wait and finished turn, notified once each. */
+  async observe(session, enabled) {
+    if (
+      session.imported?.historyOnly ||
+      session.purpose === "login" ||
+      session.tool === "shell"
+    )
+      return;
+    const change = this.transition(`session:${session.id}`, session.status);
+    if (change.changed && session.status === "stopped") {
+      this.emit({
+        action: "session.ended",
+        resourceType: "session",
+        resourceId: session.id,
+        sessionId: session.id,
+        source: "system",
+        outcome: "success",
+        details: { tool: session.tool },
+      });
+      await this.notifications.notify({
+        kind: "session-ended",
+        eventId: change.eventId,
+        ...sessionNotice(session),
+      });
+    }
+    if (session.status !== "running") return;
+    if (!enabled) {
+      // Without devices nothing notifies; only a remembered request needs the
+      // reading, to forget it once its session no longer waits.
+      if (
+        this.requested.has(session.id) &&
+        (await this.activity.read(session)).state !== "waiting"
+      )
+        this.requested.delete(session.id);
+      return;
+    }
+    const { state, source } = await this.activity.read(session);
+    await this.waiting(session, state, source);
+    if (!["working", "idle"].includes(state)) return;
+    const activity = this.transition(`activity:${session.id}`, state);
+    if (activity.changed && activity.previous === "working" && state === "idle") {
+      this.emit({
+        action: "session.completed",
+        resourceType: "session",
+        resourceId: session.id,
+        sessionId: session.id,
+        source: "system",
+        outcome: "success",
+        details: { kind: "completion", tool: session.tool },
+      });
+      // An agent's session wakes the agent instead (session-wakes.js); a turn a
+      // background event started is no response to the owner.
+      if (this.ownerStarted(session.id) && !this.controlled(session.id))
+        await this.notifications.notify({
+          kind: "session-completed",
+          eventId: activity.eventId,
+          ...sessionNotice(session),
+          // Read only when a device shows previews.
+          preview: () => replyPreview(this.chat, session),
+        });
     }
   }
   /** A CLI reported that it waits for the owner, outside AgentPier's own requests. */

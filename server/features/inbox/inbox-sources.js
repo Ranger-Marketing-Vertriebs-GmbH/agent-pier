@@ -60,7 +60,7 @@ export function terminalWait(activity) {
  * dialog (a cheap file read) gets the full reading with its screen capture, which
  * confirms the dialog is still open; sessions with an open request show as that.
  */
-async function terminalWaitItems(activity, sessions, asking) {
+export async function terminalWaitItems(activity, sessions, asking) {
   if (!activity?.read || !activity.reported) return [];
   const waiting = await Promise.all(
     sessions
@@ -177,7 +177,7 @@ function unresolvedSources({ services, assistants, agents, conversations, users,
 // fails to read is reported and left out, so the others still show.
 export async function collectItems(
   services,
-  { now = Date.now(), onError = () => {} } = {},
+  { now = Date.now(), onError = () => {}, onSessions = () => {} } = {},
 ) {
   const items = [];
   const read = async (name, collect) => {
@@ -188,12 +188,19 @@ export async function collectItems(
     }
   };
   let running = null;
-  const runningSessions = async () =>
-    (running ??= new Map(
-      (await services.sessions.list())
-        .filter((s) => s.status === "running")
-        .map((s) => [s.id, s]),
-    ));
+  // The running sessions, listed once; `onSessions` hears them (owner-inbox.js reads
+  // one session's terminal wait again from them).
+  const runningSessions = async () => {
+    if (!running) {
+      running = new Map(
+        (await services.sessions.list())
+          .filter((s) => s.status === "running")
+          .map((s) => [s.id, s]),
+      );
+      onSessions(running);
+    }
+    return running;
+  };
   // Every open request, read once; a stopped session's are discarded on its next
   // read and never shown.
   let open = [];

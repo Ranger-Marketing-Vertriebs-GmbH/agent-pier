@@ -21,8 +21,8 @@ function setup(t, extra = {}, options = {}) {
       if (source.hold) await source.hold;
       return structuredClone(source.value);
     },
-    watch: ({ invalidate, nudge }) => {
-      Object.assign(hooks, { invalidate, nudge, watching: true });
+    watch: ({ invalidate, nudge, patch }) => {
+      Object.assign(hooks, { invalidate, nudge, patch, watching: true });
       return () => (hooks.watching = false);
     },
     ...extra,
@@ -462,4 +462,72 @@ test("a read that answers from earlier data dates its frame back with basedOn", 
   const { frames } = listen(instance);
   await clock.advance(0);
   assert.equal(frames[0].readAt, 5);
+});
+
+// A rows topic whose `patch` reads one item again (the `state` topic's sessions).
+function patching(t) {
+  const items = () =>
+    Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, state: "idle" }));
+  const patched = [];
+  const setup_ = setup(t, {
+    mode: "rows",
+    patch: async (value, keys) => {
+      patched.push(keys);
+      if (keys.includes("unknown")) return undefined;
+      return {
+        sessions: value.sessions.map((item) =>
+          keys.includes(item.id) ? { ...item, state: "working" } : item,
+        ),
+      };
+    },
+  });
+  setup_.source.value = { sessions: items() };
+  return { ...setup_, patched };
+}
+
+test("a patch sends a delta of the patched row alone, without a read", async (t) => {
+  const { clock, source, hooks, instance, patched } = patching(t);
+  const { frames } = listen(instance);
+  await clock.advance(0);
+  assert.equal(frames[0].type, "snapshot");
+  hooks.patch("s1");
+  hooks.patch("s1");
+  await clock.advance(200);
+  assert.equal(source.reads, 1);
+  assert.deepEqual(patched, [["s1"]]);
+  const delta = frames.at(-1);
+  assert.equal(delta.type, "delta");
+  assert.deepEqual(
+    delta.data.upserts.map((row) => row.id),
+    ["sessions/s1"],
+  );
+  // The rest of the value is as old as the read before: so is the frame.
+  assert.equal(delta.readAt, frames[0].readAt);
+  // A patch that changes nothing sends nothing.
+  hooks.patch("s1");
+  await clock.advance(200);
+  assert.equal(frames.at(-1), delta);
+});
+
+test("a patch that cannot answer, or a pending invalidation, reads it all", async (t) => {
+  const { clock, source, hooks, instance, patched } = patching(t);
+  listen(instance);
+  await clock.advance(0);
+  hooks.patch("unknown");
+  await clock.advance(200);
+  assert.equal(source.reads, 2);
+  hooks.patch("s2");
+  hooks.invalidate();
+  await clock.advance(200);
+  assert.equal(source.reads, 3);
+  assert.deepEqual(patched, [["unknown"]]);
+});
+
+test("without a patch in the definition, patch() reads the topic", async (t) => {
+  const { clock, source, hooks, instance } = setup(t);
+  listen(instance);
+  await clock.advance(0);
+  hooks.patch("anything");
+  await clock.advance(200);
+  assert.equal(source.reads, 2);
 });
