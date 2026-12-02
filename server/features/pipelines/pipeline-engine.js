@@ -388,7 +388,8 @@ export class PipelineEngine {
     if (this.closed || this.closing || this.ticking) return;
     this.ticking = true;
     try {
-      for (const r of this.store.all()) {
+      // Ended runs are skipped below anyway: only unfinished ones are parsed.
+      for (const r of this.store.unfinished?.() ?? this.store.all()) {
         if (this.closing) break;
         if (terminal(r) || r.imported?.historyOnly) continue;
         await this.lock(r.id, () => reconcileRun(this, this.store.get(r.id))).catch((e) =>

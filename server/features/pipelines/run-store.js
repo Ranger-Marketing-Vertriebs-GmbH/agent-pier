@@ -116,6 +116,15 @@ export class RunStore {
       .map((r) => normalizeRun(JSON.parse(r.doc)));
     return { runs, total: Number(total) };
   }
+  /** Runs that have not ended (completed, failed or cancelled), newest first. */
+  unfinished() {
+    return this.db
+      .prepare(
+        `SELECT doc FROM runs WHERE ${FIELDS.status} IS NULL OR ${FIELDS.status} NOT IN ('completed','failed','cancelled') ORDER BY rowid DESC`,
+      )
+      .all()
+      .map((r) => normalizeRun(JSON.parse(r.doc)));
+  }
   all() {
     return this.db
       .prepare("SELECT doc FROM runs ORDER BY rowid DESC")

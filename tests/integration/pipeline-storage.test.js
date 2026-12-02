@@ -277,3 +277,28 @@ test("a removed run is announced once, and run filters use the field indexes", (
   assert.equal(store.page({ status: "running", projectId: "p2" }).total, 1);
   assert.equal(store.page().total, 1);
 });
+test("unfinished() reads every run that has not ended, newest first", (t) => {
+  const dir = temporary(t),
+    store = new RunStore(dir);
+  t.after(() => store.close());
+  for (const [id, status] of [
+    ["a", "completed"],
+    ["b", "running"],
+    ["c", "failed"],
+    ["d", "awaiting-human"],
+    ["e", "cancelled"],
+    ["f", "pending"],
+    ["g", undefined],
+  ])
+    store.create({ id, status });
+  assert.deepEqual(
+    store.unfinished().map((run) => run.id),
+    ["g", "f", "d", "b"],
+  );
+  assert.deepEqual(
+    store.unfinished(),
+    store
+      .all()
+      .filter((run) => !["completed", "failed", "cancelled"].includes(run.status)),
+  );
+});
