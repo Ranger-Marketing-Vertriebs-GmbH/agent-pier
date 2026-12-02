@@ -6352,7 +6352,12 @@ channel's `agent.list` topic keeps the agent list and the sidebar current (see
   conversation is active (an attempt pending, accepted or running, a compaction, or a
   reply streaming), the feed also re-reads every 30 seconds. The reconciliation poll
   (every 2 s while a turn is unresolved) re-reads only the feeds whose history or
-  turns changed during the pass.
+  turns changed during the pass. The team tick (every second while an agent host is
+  ready, `team-scheduler.js`) calls a plain `changed()` only when the agents' database
+  was written since its last pass (SQLite `total_changes()` and
+  `PRAGMA data_version`) or an approval's time ran out (the list counts only
+  unexpired ones, and an exec approval's expiry is written only after its grace),
+  never on an idle pass.
 - The window also carries `actions`: what waits for the owner in this agent's chat
   (`AssistantWorkflows.pending`), the same rows as
   `GET /api/assistants/<id>/actions` limited to approvals still awaiting a decision
