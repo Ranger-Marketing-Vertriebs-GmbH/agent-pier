@@ -32,26 +32,6 @@ export function modelDefaults(agent) {
 export const modelDefaultKeys = Object.freeze(["thinkingDefault", "fastModeDefault"]);
 
 /**
- * Whether the agent's entry switches OpenClaw's rolling loop detectors on
- * (`tools.loopDetection.enabled`, off by default): the owner's choice
- * (openclaw-options.js `loopDetection`), else automatically for a model of an
- * endpoint connection, the owner's own and often a small or local model. A Gateway
- * start knows no model connection (`model` comes with a live apply) and keeps what
- * the last apply wrote into `entry`; the agent's next apply decides again. Off is
- * never written as `false`: that would also disable OpenClaw's guard after a
- * compaction, which stays on while the key is absent. 2026.11.13 replaced the
- * detectors with a repeat guard that is on unless the key is `false`, so there both
- * values protect the agent (docs/assistant-gateway.md "Loop protection per agent").
- */
-export function loopProtection(agent, entry) {
-  const desired = asDesired(agent);
-  const chosen = desired.runtimeOptions.loopDetection;
-  if (typeof chosen === "boolean") return chosen;
-  if (!desired.model) return entry?.tools?.loopDetection?.enabled === true;
-  return desired.model.kind === "endpoint";
-}
-
-/**
  * The agent's fallback models as its entry holds them (`model.fallbacks`): the model
  * refs of its options' fallbacks (openclaw-options.js; a temporary member's are its
  * lead's) that the start or the apply could resolve (`optionConnections`), in the
@@ -113,7 +93,8 @@ export function agentEntry(
         ...agentWikiTools(agent, { nativeReady, senderFacing }),
       ],
       ...(exec && { exec }),
-      ...(loopProtection(agent, entry) && { loopDetection: { enabled: true } }),
+      // No `loopDetection`: loop protection is OpenClaw's own repeat guard, always
+      // on (docs/assistant-gateway.md "Loop protection").
     };
   if (toolsManaged) {
     for (const key of modelDefaultKeys) delete next[key];

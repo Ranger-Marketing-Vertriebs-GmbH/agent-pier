@@ -294,11 +294,11 @@ export const goldenScenarios = {
       sshAgents: new Set(["temp", "lead"]),
       dreaming: { enabled: true, hour: 3, timeZone: "Europe/Berlin" },
     }),
-  // Each agent's thinking level, fast mode and loop protection
-  // (runtimeOptions.openclaw): a temporary member takes its lead's, and what an
-  // earlier start wrote for an agent that sets none any more is removed. Loop
-  // protection is written only as on: an agent that chose off loses the key, and one
-  // without a choice keeps what its last apply wrote (a start knows no model).
+  // Each agent's thinking level and fast mode (runtimeOptions.openclaw): a temporary
+  // member takes its lead's, and what an earlier start wrote for an agent that sets
+  // none any more is removed. A loop protection choice an earlier AgentPier stored is
+  // ignored, and the key an earlier start wrote is removed: OpenClaw's repeat guard
+  // is always on.
   "model-options": () => {
     const profiles = [
       agent("lead", {

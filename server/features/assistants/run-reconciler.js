@@ -1,4 +1,5 @@
 import { settleUnreviewable } from "./attempt-recovery.js";
+import { completionTranscriptLimit } from "./completion-runs.js";
 import { titleAfterReply } from "./generated-titles.js";
 import { runtimeForSession } from "./runtimes/runtime-for.js";
 import { runFailure } from "./routine-failures.js";
@@ -32,16 +33,48 @@ function providerFailure(result) {
 // OpenClaw's own commands that start the chat's next lifecycle (`/new <model>` too).
 const resetsChat = (text) =>
   typeof text === "string" && /^\/(?:reset|new)(?:\s|$)/i.test(text.trim());
-// OpenClaw 2026.11.13 ends the run of such a command with "session changed before
+// The bare commands: `/reset`, `/new` and `/new default`. Anything after them may be
+// a message body (`/reset soft <message>`, and `/new <text>` whose text names no
+// model), which such a refused run would lose.
+const bareReset = (text) =>
+  typeof text === "string" && /^\/(?:reset|new(?:\s+default)?)$/i.test(text.trim());
+// OpenClaw 2026.11.13 ends the run of a bare command with "session changed before
 // sessions.send" (SessionMutationAuthorizationChangedError) once the command itself
 // rotated the session it was authorized against: the reset took effect, and the
-// chat's next turn reads the new lifecycle (the heartbeat contract pins both).
+// chat's next turn reads the new lifecycle (the heartbeat contract pins both). Any
+// command with more text keeps its failure, so the owner sees it and sends again.
 export const resetRotated = (request, result) =>
-  resetsChat(request?.text) &&
+  bareReset(request?.text) &&
   result?.status === "error" &&
   /SessionMutationAuthorizationChangedError|session changed before sessions\.send/.test(
     String(result.error || ""),
   );
+// OpenClaw 2026.11.13 takes up work a Gateway restart or crash interrupted: after the
+// next start it sends the session "The Gateway restarted while you were working.
+// Resume your work: …" as its own turn (the entry's `resume`) and runs it without an
+// AgentPier attempt (docs/assistant-gateway.md "Interrupted turns after a restart").
+// The interrupted turn's own run is gone (`agent.wait` only times out), so its
+// attempt is settled as resumed once the session no longer runs it and its transcript
+// shows such a resume after the turn's own message (turnKey, the attempt id).
+export function resumedAfter(messages, attemptId) {
+  if (!Array.isArray(messages)) return false;
+  const own = messages.findIndex(
+    (m) => m?.entry?.role === "user" && m.entry.turnKey === attemptId,
+  );
+  return own >= 0 && messages.slice(own + 1).some((m) => m?.entry?.resume === true);
+}
+// The transcript is read only for a run the session no longer lists as active (a
+// runtime that names no active runs never resumes on its own).
+async function resumedByRuntime(sessions, key, session, runId, attemptId) {
+  const active = session?.activeRunIds;
+  if (!Array.isArray(active) || active.includes(runId)) return false;
+  const page = await sessions.get({
+    key,
+    limit: completionTranscriptLimit,
+    timeoutMs: 5000,
+  });
+  return resumedAfter(page?.messages, attemptId);
+}
 export async function reconcileRuns(service) {
   // The shared host, or a Hermes agent's own set: each run asks the runtime of its
   // chat's session, and only while that runtime takes calls.
@@ -97,9 +130,19 @@ export async function reconcileRuns(service) {
         const described = await sessions.describe({
           key: conversation.runtimeSessionKey,
         });
+        if (
+          await resumedByRuntime(
+            sessions,
+            conversation.runtimeSessionKey,
+            described.session,
+            runId || attempt.id,
+            attempt.id,
+          )
+        )
+          service.ledger.resume(attempt.id);
         // Only from the state this pass saw: a turn acknowledged or confirmed while
         // it awaited the Gateway stays live (the bridge refuses tools without one).
-        if (described.session?.subagentRunState === "interrupted")
+        else if (described.session?.subagentRunState === "interrupted")
           service.ledger.transition(
             attempt.id,
             "interrupted",

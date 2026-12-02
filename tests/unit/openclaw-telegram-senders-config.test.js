@@ -119,7 +119,9 @@ test("without native Telegram bots nothing is compiled and stale surfaces are re
   for (const key of ["bindings", "commands", "approvals", "accessGroups"])
     assert.equal(config[key], undefined, key);
   // Only AgentPier's own session maintenance stays (runtime-config.js).
-  assert.deepEqual(config.session, { maintenance: { archiveDashboardAfter: false } });
+  assert.deepEqual(config.session, {
+    maintenance: { archiveDashboardAfter: false, coldStorage: { enabled: false } },
+  });
   assert.equal(config.tools.agentToAgent, undefined);
   assert.equal(config.tools.media, undefined);
   assert.ok(!config.plugins.allow.includes("telegram"));
@@ -156,7 +158,7 @@ test("one bot per agent: an allowlisted account, its binding and per-sender sess
   ]);
   assert.deepEqual(config.session, {
     dmScope: "per-account-channel-peer",
-    maintenance: { archiveDashboardAfter: false },
+    maintenance: { archiveDashboardAfter: false, coldStorage: { enabled: false } },
   });
   assert.deepEqual(config.commands, {
     native: false,

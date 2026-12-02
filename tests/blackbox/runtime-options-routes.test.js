@@ -115,7 +115,7 @@ test("an OpenClaw agent takes no Hermes options and users never set any", async 
   );
 });
 
-test("the owner sets an OpenClaw agent's thinking, fast mode and loop protection", async (t) => {
+test("the owner sets an OpenClaw agent's thinking and fast mode", async (t) => {
   const f = await applicationFixture(t, enabledAssistants);
   const store = f.application.assistants.store;
   const created = await json(
@@ -159,20 +159,16 @@ test("the owner sets an OpenClaw agent's thinking, fast mode and loop protection
     409,
     "modelOptionsTaskMember",
   );
-  // Loop protection is a choice in both directions; off is stored, not dropped.
+  // The retired loop protection switch: a client that still sends it saves the
+  // other options, and the value is not stored.
   const loop = await patch(f, record, {
     runtimeOptions: { openclaw: { thinking: "high", loopDetection: false } },
   });
   assert.equal(loop.status, 200, await loop.clone().text());
   record = await json(loop);
   assert.deepEqual(store.storedAssistant(created.id).runtimeOptions, {
-    openclaw: { thinking: "high", loopDetection: false },
+    openclaw: { thinking: "high" },
   });
-  await refused(
-    await patch(f, record, { runtimeOptions: { openclaw: { loopDetection: "auto" } } }),
-    400,
-    "optionsInvalid",
-  );
   // "Default" for all of them stores no options at all.
   const cleared = await patch(f, record, { runtimeOptions: {} });
   assert.equal(cleared.status, 200, await cleared.clone().text());

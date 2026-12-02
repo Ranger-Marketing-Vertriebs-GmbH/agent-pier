@@ -15,7 +15,6 @@ import {
 import { compilerFor } from "../../server/features/assistants/runtimes/runtime-for.js";
 import {
   agentEntry,
-  loopProtection,
   modelDefaults,
 } from "../../server/features/assistants/runtimes/openclaw/openclaw-config/agent-entry.js";
 import {
@@ -346,9 +345,9 @@ test("the readback notices an entry that holds another level or mode", () => {
   );
 });
 
-// Loop protection (`runtimeOptions.openclaw.loopDetection`): OpenClaw's rolling loop
-// detectors for one agent. Unset is automatic, on for a model of an endpoint
-// connection; it reaches OpenClaw only as `enabled: true`, never as `false`.
+// Loop protection is OpenClaw's own repeat guard, always on: AgentPier stores and
+// compiles no per-agent switch. An earlier `runtimeOptions.openclaw.loopDetection` is
+// ignored on a write and never read, and a key an earlier apply wrote is removed.
 
 const live = (profile, kind, extra = {}) =>
   desiredAgent(profile, {
@@ -357,127 +356,66 @@ const live = (profile, kind, extra = {}) =>
   });
 const loopOf = (entry) => entry.tools?.loopDetection;
 
-test("loop protection is the owner's choice, stored in both directions", () => {
-  const own = agent("a1");
-  for (const value of [true, false])
-    assert.deepEqual(validateRuntimeOptions(own, options({ loopDetection: value })), {
-      openclaw: { loopDetection: value },
-    });
-  for (const value of ["on", "auto", null, 1])
-    refused(
-      () => validateRuntimeOptions(own, options({ loopDetection: value })),
-      "optionsInvalid",
-      400,
+test("a stored or sent loop protection choice is ignored", () => {
+  for (const value of [true, false, "auto", null]) {
+    assert.deepEqual(
+      validateRuntimeOptions(agent("a1"), options({ loopDetection: value })),
+      {},
     );
-  assert.deepEqual(runtimeOptionsOf(withOptions("a1", { loopDetection: false })), {
-    loopDetection: false,
-  });
-  assert.deepEqual(runtimeOptionsOf(withOptions("a1", { loopDetection: "yes" })), {});
-  // A temporary member stores none and takes over its lead's choice, not its rule.
-  refused(
-    () => validateRuntimeOptions(member("m1"), options({ loopDetection: true })),
-    "modelOptionsTaskMember",
-    409,
-  );
-  assert.deepEqual(
-    memberOptionsOf(member("m1"), withOptions("lead", { loopDetection: false })),
-    { loopDetection: false },
-  );
-  assert.deepEqual(memberOptionsOf(member("m1"), agent("lead")), {});
-});
-
-test("without a choice an endpoint model is protected and no other", () => {
-  const plain = agent("a1");
-  assert.equal(loopProtection(live(plain, "endpoint")), true);
-  assert.equal(loopProtection(live(plain, "openrouter")), false);
-  // A ChatGPT account's lease names no kind.
-  assert.equal(loopProtection(live(plain, undefined)), false);
-  // The owner's choice wins in both directions.
-  assert.equal(
-    loopProtection(live(withOptions("a1", { loopDetection: false }), "endpoint")),
-    false,
-  );
-  assert.equal(
-    loopProtection(live(withOptions("a1", { loopDetection: true }), "openrouter")),
-    true,
-  );
-  // A member: its lead's choice, else the rule for the model it runs on itself.
-  const chosen = withOptions("lead", { loopDetection: true });
-  assert.equal(loopProtection(live(member("m1"), "openrouter", { lead: chosen })), true);
-  assert.equal(
-    loopProtection(live(member("m1"), "endpoint", { lead: agent("lead") })),
-    true,
-  );
-  assert.equal(
-    loopProtection(live(member("m1"), "openrouter", { lead: agent("lead") })),
-    false,
-  );
-  // A start knows no model connection: it keeps what the last apply wrote.
-  const written = { tools: { loopDetection: { enabled: true } } };
-  assert.equal(loopProtection(plain, written), true);
-  assert.equal(loopProtection(plain, {}), false);
-  assert.equal(loopProtection(plain, undefined), false);
-  assert.equal(
-    loopProtection(withOptions("a1", { loopDetection: false }), written),
-    false,
-  );
-  assert.equal(loopProtection(withOptions("a1", { loopDetection: true }), {}), true);
-});
-
-test("the entry holds the key beside allow and exec, and never as false", () => {
-  const shell = agent("a1", { shell: "approval" });
-  const on = agentEntry({ id: "ap-a1" }, live(shell, "endpoint"), ready);
-  assert.deepEqual(loopOf(on), { enabled: true });
-  assert.ok(on.tools.allow.includes("exec"));
-  assert.ok(on.tools.exec);
-  for (const desired of [
-    live(shell, "openrouter"),
-    live(withOptions("a1", { loopDetection: false }), "endpoint"),
-  ]) {
-    const off = agentEntry(
-      { id: "ap-a1", tools: { loopDetection: { enabled: true } } },
-      desired,
-      ready,
+    // Beside another option, which still saves; a member is not refused for it.
+    assert.deepEqual(
+      validateRuntimeOptions(
+        agent("a1"),
+        options({ thinking: "high", loopDetection: value }),
+      ),
+      { openclaw: { thinking: "high" } },
     );
-    assert.equal("loopDetection" in off.tools, false);
-    assert.doesNotMatch(JSON.stringify(off), /"enabled":false/);
+    assert.deepEqual(
+      validateRuntimeOptions(member("m1"), options({ loopDetection: value })),
+      {},
+    );
   }
-  // No golden or compiled start ever disables OpenClaw's guard after a compaction.
+  assert.deepEqual(runtimeOptionsOf(withOptions("a1", { loopDetection: false })), {});
+  assert.deepEqual(
+    memberOptionsOf(member("m1"), withOptions("lead", { loopDetection: true })),
+    {},
+  );
+});
+
+test("no entry, compiled or applied, holds a loop protection key", () => {
+  for (const kind of ["endpoint", "openrouter", undefined])
+    for (const profile of [
+      agent("a1", { shell: "approval" }),
+      withOptions("a1", { loopDetection: true }),
+      withOptions("a1", { loopDetection: false }),
+    ]) {
+      const entry = agentEntry(
+        { id: "ap-a1", tools: { loopDetection: { enabled: true } } },
+        live(profile, kind),
+        ready,
+      );
+      assert.equal(loopOf(entry), undefined);
+    }
   const config = compile([
     withOptions("a1", { loopDetection: false }),
     withOptions("a2", { loopDetection: true }),
   ]);
   assert.equal(loopOf(config.agents.entries["ap-a1"]), undefined);
-  assert.deepEqual(loopOf(config.agents.entries["ap-a2"]), { enabled: true });
+  assert.equal(loopOf(config.agents.entries["ap-a2"]), undefined);
   assert.equal(config.tools.loopDetection, undefined);
+  // A live apply removes a key an earlier AgentPier wrote, and touches none else.
+  const patched = (config) =>
+    agentPatch(config, live(agent("a1"), "endpoint"), state).patch.agents.entries["ap-a1"]
+      .tools;
+  for (const written of [{ enabled: true }, { enabled: false }]) {
+    const old = compile([agent("a1")]);
+    old.agents.entries["ap-a1"].tools.loopDetection = written;
+    assert.equal(patched(old).loopDetection, null);
+  }
+  assert.equal("loopDetection" in patched(compile([agent("a1")])), false);
 });
 
-test("a live apply switches protection on and removes it with null", () => {
-  const config = compile([withOptions("a1", { loopDetection: true })]);
-  const patched = (desired) =>
-    agentPatch(config, desired, state).patch.agents.entries["ap-a1"].tools;
-  // Chosen off, or back to automatic on a model that needs none: the key goes.
-  assert.equal(
-    patched(live(withOptions("a1", { loopDetection: false }), "endpoint")).loopDetection,
-    null,
-  );
-  assert.equal(patched(live(agent("a1"), "openrouter")).loopDetection, null);
-  assert.deepEqual(patched(live(agent("a1"), "endpoint")).loopDetection, {
-    enabled: true,
-  });
-  // Nothing to remove where nothing was written.
-  const plain = compile([agent("a1")]);
-  const untouched = agentPatch(plain, live(agent("a1"), "openrouter"), state).patch.agents
-    .entries["ap-a1"].tools;
-  assert.equal("loopDetection" in untouched, false);
-  assert.deepEqual(
-    agentPatch(plain, live(agent("a1"), "endpoint"), state).patch.agents.entries["ap-a1"]
-      .tools.loopDetection,
-    { enabled: true },
-  );
-});
-
-test("the readback notices protection that is missing or left over", () => {
+test("the readback notices a loop protection key left over", () => {
   const config = compile([agent("a1")]);
   // As the apply's agents.update wrote it: the entry runs on the leased model.
   config.agents.entries["ap-a1"].model = "ap-c/m";
@@ -487,18 +425,14 @@ test("the readback notices protection that is missing or left over", () => {
     skills: [],
     shellGlobal: false,
   };
-  const withLoop = structuredClone(config);
-  withLoop.agents.entries["ap-a1"].tools.loopDetection = { enabled: true };
   const endpoint = live(agent("a1"), "endpoint");
-  const router = live(agent("a1"), "openrouter");
-  assert.equal(agentDrift(withLoop, endpoint, expected), false);
-  assert.equal(agentDrift(config, endpoint, expected), true);
-  assert.equal(agentDrift(config, router, expected), false);
-  assert.equal(agentDrift(withLoop, router, expected), true);
-  // An explicit false in the file is never what AgentPier wrote.
-  const disabled = structuredClone(config);
-  disabled.agents.entries["ap-a1"].tools.loopDetection = { enabled: false };
-  assert.equal(agentDrift(disabled, router, expected), true);
+  assert.equal(agentDrift(config, endpoint, expected), false);
+  for (const written of [{ enabled: true }, { enabled: false }]) {
+    const left = structuredClone(config);
+    left.agents.entries["ap-a1"].tools.loopDetection = written;
+    assert.equal(agentDrift(left, endpoint, expected), true);
+    assert.equal(agentDrift(left, endpoint, { ...expected, managed: false }), false);
+  }
 });
 
 test("the model lease names its connection's kind", () => {

@@ -403,9 +403,17 @@ export function compileOpenClawConfig({
   // idle days; an archived session takes no turn. AgentPier keeps archive state for
   // its chats itself (agent-chats.js), so that trigger stays off. `pruneAfter` and
   // `maxEntries` stay: pinning keeps the chats out of them (runtimes/openclaw/native-chat-archive.js).
+  // Cold transcript storage stays off: since 2026.11.13 it is on by default and moves
+  // transcripts inactive for 30 days into `.jsonl.zst` files beside SQLite, which
+  // AgentPier's chat deletion (agent-chats.js, assistant-gateway.md "Deleting a
+  // chat") does not know. Compiled on every start, before the Gateway runs.
   config.session = {
     ...config.session,
-    maintenance: { ...config.session?.maintenance, archiveDashboardAfter: false },
+    maintenance: {
+      ...config.session?.maintenance,
+      archiveDashboardAfter: false,
+      coldStorage: { enabled: false },
+    },
   };
   config.cron = { ...config.cron, enabled: !!(enabled && native && !maintenance) };
   // No skills for an agent without its own list: OpenClaw reads agents.defaults.skills

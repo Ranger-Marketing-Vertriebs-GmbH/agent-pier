@@ -870,8 +870,6 @@ test("an OpenClaw agent's model behaviour is found on its Identity tab", () => {
   for (const query of [
     "Owl Modellverhalten",
     "Owl Model behaviour",
-    "Owl Schleifenschutz",
-    "Owl Loop protection",
     "Owl Denkstufe",
     "Owl Thinking level",
     "Owl Schnellmodus",
@@ -923,8 +921,6 @@ test("an OpenClaw agent's model behaviour is found on its Identity tab", () => {
     "Thinking level",
     "Fast mode",
     "Schnellmodus",
-    "Loop protection",
-    "Schleifenschutz",
     "Fallback models",
     "Ersatzmodelle",
   ])

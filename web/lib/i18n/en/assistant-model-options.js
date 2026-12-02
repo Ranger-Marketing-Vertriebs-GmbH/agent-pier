@@ -14,10 +14,6 @@ export const assistantModelOptionsCopy = {
     on: "On",
     off: "Off",
   },
-  loop: {
-    label: "Loop protection",
-    sub: "Ends a turn in which the model keeps repeating the same tool call without getting anywhere. On by default for a model of your own endpoint, which is often a small or local model.",
-  },
   fallback: {
     label: "Fallback models",
     sub: "When this agent's model cannot answer, the first fallback model that can answers the same message instead, in this order: at once when a key is refused or the model is gone, and after the retries of a failing or rate-limited provider, which can take a few minutes. The next message tries the agent's own model first again. A fallback's provider then receives the conversation; a fallback that takes no images answers without them.",
@@ -43,13 +39,12 @@ export const assistantModelOptionsCopy = {
   },
   member: {
     label: "Follows the lead",
-    sub: "A temporary team member works with its lead's thinking level, fast mode, loop protection and fallback models.",
+    sub: "A temporary team member works with its lead's thinking level, fast mode and fallback models.",
   },
   search: {
     thinking: "Thinking level",
     fast: "Fast mode",
     effort: "Reasoning effort",
-    loop: "Loop protection",
     fallback: "Fallback models",
     failover: "Failover",
     backup: "Backup model",

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { completionRun } from "../../server/features/assistants/completion-runs.js";
+import {
+  completionRun,
+  resumeRun,
+} from "../../server/features/assistants/completion-runs.js";
+import { withOpenClawEntries } from "../../server/features/assistants/runtimes/openclaw/openclaw-sessions.js";
 
 const page = (provenance, entryRunId) => [
   { role: "user", content: "Start it", __openclaw: { runId: "owner" } },
@@ -27,4 +31,16 @@ test("an exec completion run is read from the entry before its first record", ()
   assert.equal(completionRun(page(null), "follow"), false);
   assert.equal(completionRun(page(exec), "owner"), false);
   assert.equal(completionRun(page(exec), "missing"), false);
+});
+
+test("a restart resume run is read from the entry before its first record", () => {
+  const restart = { kind: "internal_system", sourceTool: "restart" };
+  const resumed = withOpenClawEntries(page(restart));
+  assert.equal(resumeRun(resumed, "follow"), true);
+  // An exec completion, the owner's own turn, or a run without records is none.
+  assert.equal(resumeRun(withOpenClawEntries(page(exec)), "follow"), false);
+  assert.equal(completionRun(page(restart), "follow"), false);
+  assert.equal(resumeRun(resumed, "owner"), false);
+  assert.equal(resumeRun(resumed, "missing"), false);
+  assert.equal(resumeRun(null, "follow"), false);
 });

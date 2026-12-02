@@ -9,7 +9,10 @@ import { fixtureImage } from "../helpers/device-service-fixture.js";
 import { png } from "../helpers/image-bytes.js";
 import { memoryDeviceSource } from "../helpers/memory-device-source.js";
 import { GuardedRuntimeSupervisor as RuntimeSupervisor } from "../helpers/process-guard.js";
-import { deferredToolNames } from "../helpers/assistant-model-server.js";
+import {
+  deferredToolNames,
+  grantedToolNames,
+} from "../helpers/assistant-model-server.js";
 import { createDevices } from "../../server/application/device-wiring.js";
 import { AssistantStore } from "../../server/features/assistants/assistant-store.js";
 import { RequestLedger } from "../../server/features/assistants/request-ledger.js";
@@ -222,7 +225,14 @@ test(
       { timeoutMs: 95000 },
     );
     assert.equal(done.status, "ok");
-    assert.ok(deferredToolNames(requests[0]).includes("agentpier_device"), "listed");
+    // Its read actions are `repeatable` (team-plugin/device-tool.js), which OpenClaw
+    // 2026.11.13 offers directly instead of in the tool-search directory.
+    assert.ok(
+      [...deferredToolNames(requests[0]), ...grantedToolNames(requests[0])].includes(
+        "agentpier_device",
+      ),
+      "listed",
+    );
     const described = String(
       requests.flatMap((r) => r.messages).find((m) => m.role === "tool").content,
     );

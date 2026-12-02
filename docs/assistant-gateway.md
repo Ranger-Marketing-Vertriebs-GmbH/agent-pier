@@ -200,21 +200,55 @@ logged.
 
 ### Interrupted turns after a restart
 
-A turn that a Gateway crash, stop or restart interrupts is never run again on its
-own. AgentPier's ledger keeps it `interrupted` or `uncertain` until the owner reviews
-it in the chat's recovery flow. OpenClaw 2026.11.13 would resume such a turn itself:
-a graceful shutdown marks every session that was working, and after the next start
-OpenClaw sends each one "The Gateway restarted while you were working. Resume your
-work: …" and replays the messages queued behind it (it also resumes a run a crash
-orphaned inside a recorded restart window and adopts a 2026.11.3 recovery marker less
-than six hours old). There is no setting to turn that off, so the installer patches
-it (`no-restart-resume`, `no-restart-resume-clear` and `no-restart-resume-inputs` in
-`runtime-bundle-patches.js`, see `assistant-runtime-updates.md` "Package patches"):
-the start still clears every marker but sends no resume input, an orphaned run is
-settled as ended by the restart, and the queued messages are withdrawn like any other
-input the previous Gateway left behind. No model request and no channel message
-follow. (The 2026.11.6 installation, the rollback target, carries the same patches
-for its version.)
+OpenClaw 2026.11.13 takes up work a Gateway stop, restart or crash interrupted, and
+AgentPier lets it (owner decision; earlier pins were patched to resume nothing). A
+graceful shutdown marks every session that was working, a crash leaves its runs
+orphaned inside a recorded restart window, and after the next start OpenClaw sends
+each such session "The Gateway restarted while you were working. Resume your work: …"
+as its own turn (provenance `internal_system`, `sourceTool: "restart"`) and continues
+the messages queued behind it. The agent checks what was in progress and carries on;
+it may repeat a step whose result the restart lost.
+
+AgentPier follows that run like any run of the chat it did not start:
+
+- The resumed run's reply appears in the chat; OpenClaw's resume input is no owner
+  message and stays hidden, like an exec completion's.
+- The interrupted turn's own run is gone (`agent.wait` only times out). Once the
+  session no longer runs it and its transcript shows the resume input after the turn's
+  own message, the reconciler settles the attempt as `interrupted` with `resumed` and
+  marks it reviewed (`run-reconciler.js`, `RequestLedger.resume`). AgentPier never
+  sends it again, the chat offers no recovery for it and says that the agent took the
+  work up again, and new turns are no longer held back. Until then (a few seconds
+  after the start) AgentPier tools of the resumed run are refused as for any run of a
+  chat with an unresolved turn.
+- A turn from the paired Telegram chat sends nothing for its interrupted attempt (its
+  input closes as reviewed, `MODEL_RESUMED`); the resumed run's reply goes to that
+  chat once, as a follow-up (`telegram-follow-ups.js`), only while the chat's latest
+  turn came from there. An agent's own Telegram bot for other people is OpenClaw's
+  channel: OpenClaw answers the resumed turn there itself, once.
+- **Restart service and acknowledge uncertainty**, for a turn whose outcome stays
+  unknown (a lost connection while it ran), aborts the turn's run before the restart
+  and waits briefly for its end. Other agents' work running at that moment is resumed
+  after the start. Known gap: OpenClaw can still take the reviewed turn's chat up
+  again after that restart (a resume input that names no run; reproduced every time
+  when the recovery ran on a fresh Gateway, rarely after an earlier restart), so the
+  chat may show a reply after the review although the notice says nothing is sent
+  again. AgentPier itself sends nothing again.
+
+A background command still running when the Gateway went down is reported after the
+next start too, after a crash as after a graceful restart: OpenClaw settles it as a
+lost command ("This background command (started …) was stopped when the Gateway shut
+down …") with an exec completion notice that starts a model turn in its chat, and the
+agent takes the work up again. The notice carries the exec provenance, so its reply
+reaches the chat and, when the chat's latest turn came from the paired Telegram chat,
+goes there too, like any completion. OpenClaw records only a command whose exit always
+wakes its chat, silent success included (`tools.exec.notifyOnExitEmptySuccess`,
+left at upstream's default on). A command that exits while the Gateway runs wakes its
+chat with its result as before. The native contracts
+`assistant-restart-resume-contract.test.js` and
+`assistant-restart-background-contract.test.js` check both. The 2026.11.6
+installation, the rollback target, keeps its patches: after a rollback nothing is
+resumed and the ledger keeps an interrupted turn for the owner to review.
 
 A start that prepares agent databases in the background (the first start after an
 OpenClaw update that migrates them or rebuilds their indexes, or an inspection that
@@ -228,8 +262,9 @@ reads covers every agent already admitted, so the first one outside the capture 
 the pass (AGENTPIER-492). The pass for that agent is skipped for this start: its
 restart markers stay until the session's next turn or the next start, and the queued
 inputs the previous Gateway left behind (which no later Gateway sends) until the next
-start withdraws them. Nothing is lost that AgentPier would act on, since it resumes
-no turn. The `Session registry maintenance skipped` and `deferred` warnings of the
+start withdraws them. Its interrupted turns are not resumed on that start, so the
+ledger keeps them `interrupted` or `uncertain` for the owner to review in the chat.
+The `Session registry maintenance skipped` and `deferred` warnings of the
 same start are OpenClaw's maintenance waiting for that preparation; it retries on its
 own.
 
@@ -1951,56 +1986,29 @@ omitted key); the apply's readback compares both keys.
   ([Hermes runtime](hermes-runtime.md#advanced-settings)) and has no fast mode; a
   per-agent level there is not wired.
 
-#### Loop protection per agent
+#### Loop protection
 
-**2026.11.13 changed this.** OpenClaw replaced its rolling loop detectors with a tool
-repeat guard (openclaw#206754, 2026.11.12) that is **on by default** for every agent
-(`docs/tools/loop-detection.md` of the pinned runtime): the third identical call in a
-row gets a system note, the twentieth does not run and ends the turn with
-`tool_repeat_limit` ("OpenClaw stopped this turn: the model called <tool> with the
-same arguments 20 times in a row."). Only an explicit `enabled: false` turns it off.
-AgentPier still compiles the switch as below, so **On** and **Off** now both leave
-every agent protected; whether Off should write `false` or the switch should go is an
-open owner decision. The rest of this section describes 2026.11.6, the rollback
-target.
+Loop protection is always on and is OpenClaw's own: since 2026.11.12
+(openclaw#206754) its tool repeat guard protects every agent unless
+`tools.loopDetection.enabled` is `false` (`docs/tools/loop-detection.md` of the
+pinned runtime). The third identical call in a row gets a system note; the twentieth
+does not run and ends the turn with `tool_repeat_limit` ("OpenClaw stopped this
+turn: the model called <tool> with the same arguments 20 times in a row.").
 
-OpenClaw 2026.11.6's rolling loop detectors are off by default;
-`agents.entries.<id>.tools.loopDetection.enabled` switches them on for one agent.
-Since 2026-11-27 AgentPier compiles that key
-([agents](agents.md#model-behaviour); `loopProtection`,
-`openclaw-config/agent-entry.js`):
-
-- **The setting** is `runtimeOptions.openclaw.loopDetection`, held and inherited like
-  the thinking level above. Unset is automatic: on while the agent's model comes
-  from an `endpoint` connection (the owner's own OpenAI-compatible endpoint, often a
-  small or local model), off for OpenRouter and ChatGPT accounts. `true` and `false`
-  are the owner's choice against that rule. The switch in the app shows the rule for
-  the drafted model and stores a value only when the owner flips it against the rule.
-- **On** writes `tools.loopDetection: { enabled: true }` into the agent's entry,
-  beside `allow` and `exec`. **Off never writes `false`**: OpenClaw reads an explicit
-  `false` as "also disable the guard after a compaction", which stays on while the
-  key is absent. Off leaves the key out; a live apply removes a written one with
-  `null`, and the apply's readback compares the key.
-- **Which model** an agent runs on is known at a live apply (the model lease names its
-  connection's `kind`), not at a Gateway start, which reads no model connection. A
-  start therefore writes an explicit choice and otherwise keeps what the agent's last
-  apply wrote; the apply before the agent's next turn decides again. A temporary
-  member takes over its lead's explicit choice; without one the rule reads the
-  member's own model.
-- **Measured** by `tests/integration/assistant-model-options-contract.test.js` on
-  2026.11.6 with a model that repeats `exec` with the same command: unprotected it
-  runs all 40 calls. With the agent's key on, the tenth result carries a system note
-  ("Tool-loop warning after 10 repeated calls"), the twentieth call is answered with
-  "CRITICAL: Called exec with identical outcomes 20 times. Session execution blocked
-  to prevent runaway loops", and the run ends with status `error` after 22 model
-  requests. The key applies to the next turn and is removed again without a Gateway
-  restart. `assistant-web-tools-compiled-contract.test.js` runs AgentPier's own apply
-  with a lease of kind `endpoint`: the entries hold `{ enabled: true }`, the readback
-  accepts it, and a Gateway restart keeps it for agents not applied since.
-- **On 2026.11.13** the same contract measures the repeat guard: with the key absent
-  (Off), `{ enabled: true }` (On) and absent again, the third identical `exec` result
-  carries the note and the run stops at the twentieth request with status `error`;
-  an explicit `{ enabled: false }` lets the model run all its calls.
+- **AgentPier compiles nothing** for it ([agents](agents.md#model-behaviour)). The
+  earlier per-agent switch (`runtimeOptions.openclaw.loopDetection`) is gone: a
+  stored value is never read, and a write that still sends the key has it ignored
+  (`openclaw-options.js` `retiredKeys`), so the rest of the options save and the
+  next save drops it. A Gateway start rebuilds the entry's `tools` without the
+  key; a live apply removes a `tools.loopDetection` an earlier AgentPier wrote with
+  `null`, and the apply's readback treats a leftover key as drift.
+- **On 2026.11.6**, the rollback target, OpenClaw's rolling loop detectors are off
+  by default, so agents there run without loop protection (the owner's decision).
+- **Measured** by `tests/integration/assistant-model-options-contract.test.js`: with
+  no key in the configuration, a model that repeats `exec` with the same command
+  gets the note on the third result and the run stops at the twentieth request with
+  status `error`. `assistant-web-tools-compiled-contract.test.js` checks that
+  AgentPier's own applies and a Gateway restart leave no key in any entry.
 
 <a id="fallback-models"></a>
 
@@ -2415,7 +2423,9 @@ was compacted and the plan was gone. Four rules close that gap:
 - **Command completions and other runs of the owner's chat (AGENTPIER-185,
   AGENTPIER-276).** An owner turn may start a long background `exec` (a render, a
   build) and end before it exits. With `tools.exec.notifyOnExit` (OpenClaw's
-  default) the Gateway then runs the same session once more. OpenClaw sends an
+  default) the Gateway then runs the same session once more; since 2026.11.13 also
+  for a success without output (`tools.exec.notifyOnExitEmptySuccess`, now on by
+  default, which AgentPier keeps). OpenClaw sends an
   ordinary event turn (`enqueueSessionEventForHost`, source `exec`) whose prompt,
   behind OpenClaw's usual timestamp envelope, is headed `[OpenClaw exec completion]`.
   The pinned 2026.11.13 lists per process an `Exec <status> (<id8>, <exit>,
@@ -5077,8 +5087,12 @@ archived.`); the refusal comes before any run starts, and other refusals are not
   `assistants/` names the chat's text, for short chats (also one reset with
   `sessions.reset`, which keeps the earlier window in the session and writes no
   reset archive), an empty chat and a chat deleted before the purge; chats with Goals
-  and OpenClaw's cold storage (`session.maintenance.coldStorage`, off by default and
-  not set by AgentPier) are not covered by it. Free pages of the agent's database and
+  and OpenClaw's cold storage are not covered by it. Cold storage
+  (`session.maintenance.coldStorage`) moves transcripts inactive for `afterDays` into
+  `.jsonl.zst` files beside SQLite, which this purge does not know; it was off by
+  default up to 2026.11.6 and is on (30 days) since 2026.11.13, so AgentPier compiles
+  `coldStorage: { enabled: false }` on every start, before the Gateway runs
+  (`runtime-config.js`). Free pages of the agent's database and
   its WAL may still hold bytes of rows OpenClaw deleted, and old pages of the archive
   just removed, until SQLite overwrites them; backups made before the deletion keep
   what they held. Audited as `assistant.updated` with `details.kind:
@@ -5164,10 +5178,15 @@ its own `tools.allow`, because a global `deny` alone still offers the tool.
   only. Switching to Off first denies the agent's requests still awaiting the
   owner (their actions end with diagnostic `SHELL_OFF`; a deny the Gateway could
   not receive is sent again at the next ready), then aborts the agent's running
-  turns, which ends a command running in the foreground. **A command moved to the
-  background (`process`) keeps running:** OpenClaw 2026.9.8 offers no way to end
-  background sessions from outside the agent's own `process` tool, and neither an
-  abort nor a session reset stops them. A Gateway stop or restart (including stopping or
+  turns, which ends a command running in the foreground. **A command started in the
+  background (`background: true`, a `process` session) keeps running after the
+  abort:** OpenClaw offers no way to end it from outside the agent's own `process`
+  tool. Since 2026.11.13 a reset of the chat's session (`sessions.reset`, `/new`,
+  `/reset`) or its deletion stops the session's background commands
+  (openclaw#208578; durable ones excepted, which AgentPier refuses, see below), and
+  the team plugin forgets them in its record of background commands at `session_end`
+  (reasons `reset`, `new` and `deleted`), so they no longer hold a work goal's nudge.
+  A Gateway stop or restart (including stopping or
   updating AgentPier) ends them on Linux, where OpenClaw starts commands through
   its spawn broker, which terminates its children when the Gateway goes away, and
   on macOS as well (see the
@@ -5177,6 +5196,17 @@ its own `tools.allow`, because a global `deny` alone still offers the tool.
   denies its pending requests, so nothing keeps running at the higher level; the
   level stays pending (shown in the settings) and is retried with backoff and at
   every ready. A stopped Gateway compiles the stored level at its next start.
+- **No durable commands.** OpenClaw 2026.11.10 added `durable: true` on `exec`: the
+  command runs as a launchd job (macOS) or systemd user service (Linux) that
+  survives a Gateway stop, and with it stopping or updating AgentPier, switching the
+  level to Off and deleting the agent. The team plugin's tool guard
+  (`team-plugin/tool-guard.js`, `before_tool_call` on `exec`) refuses every call
+  whose `durable` is set to anything but `false`, before anything runs, and tells the
+  model to run the command again without it (`background: true` or `yieldMs` still
+  keep it running past the turn). `durable: false` and calls without the parameter
+  pass. The compiled contract
+  (`assistant-shell-compiled-contract.test.js`) pins the refusal on the pinned
+  runtime.
 
 **Warning shown before shell is turned on:** with shell access the agent works as
 the owner's user account, with the owner's logins, files and keys, and it can read
@@ -5770,7 +5800,16 @@ tool's own text, so a browser snapshot's page still reaches the model. It cut a 
 first request from about 21k to about 8k prompt tokens, and lets a 32k-context model
 work at all; the plain `"tools"` mode left small models unable to find their tools.
 The team plugin marks `agentpier_team_report` direct-only, as a member's only way to
-deliver its result. OpenClaw has no setting that marks a core tool (`web_search`,
+deliver its result. OpenClaw also keeps a tool that declares `repeatable` actions
+visible with its schema (`isDirectVisibleCatalogTool`). The team plugin declares them
+for its polling reads, so the tool repeat guard of 2026.11.12 (a note at the third
+identical call in a row, the turn's end at the twentieth) never stops a turn that
+polls: `agentpier_coding_session` `wait`, `agentpier_workspace` `coding_status`,
+`agentpier_ssh` `job`, `agentpier_ssh_access` `status`, `agentpier_craft` `status`
+and `agentpier_device` `ui`, `screenshot` and `logs` (`repeatable: { actions }` on
+the tool definition). These six tools therefore stand with their schemas beside the
+directory for every agent granted them. `assistant-coding-session-contract.test.js`
+pins 22 identical waits in one turn on the pinned runtime. OpenClaw has no setting that marks a core tool (`web_search`,
 `web_fetch`) or the bundled browser plugin's `browser` direct-only: `catalogMode` is
 a property the tool's own code sets, and the runtime keeps only `message` (plus
 `web_search` and `web_fetch` for a native Ollama model while the key is absent)
@@ -6030,7 +6069,9 @@ its run, then the attempt is marked reviewed), audited as `continuation-reviewed
 are asked with the Gateway method `agentpier.backgroundCommands` (team plugin,
 `background-commands.js`) for the chat's session once the delay is over, and then on every
 pass while that hold lasts; they hold for at most 2 hours from when the chat became idle
-around them, and an error counts as none running. The anchor is also read only then.
+around them, and an error counts as none running. A reset, new start or deletion of the
+chat's session ends its commands (OpenClaw 2026.11.13), and the plugin forgets them at
+`session_end`, so they hold nothing after it. The anchor is also read only then.
 
 **Brakes.** 3 technical failures (failed, interrupted or reviewed uncertain attempts) in a
 row, or 3 continuations without any tool call, end the goal as blocked. A tool call is a

@@ -70,13 +70,14 @@ const discoveredIn = (messages, searches) => [
   ),
 ];
 // By default the model calls `session_status` once; `tool` names another tool (with its
-// arguments) to call once instead, when that tool is offered (offeredToolNames). `tool`
-// may also be a function of the request returning such a call, or null for a plain
-// reply. With `discover` (a query), a session's model first calls tool_search with it,
-// as a model looks for MCP tools that the directory does not list, and may then call a
-// tool the search returned. `reply` (a function of the request) answers a request
-// itself: a string is the reply text, `{ status }` an HTTP error and `{ hang: true }`
-// no answer at all; undefined leaves the request to the rules above.
+// arguments) to call once instead, or `repeat` times in a row when the call names it,
+// when that tool is offered (offeredToolNames). `tool` may also be a function of the
+// request returning such a call, or null for a plain reply. With `discover` (a
+// query), a session's model first calls tool_search with it, as a model looks for MCP
+// tools that the directory does not list, and may then call a tool the search returned.
+// `reply` (a function of the request) answers a request itself: a string is the reply
+// text, `{ status }` an HTTP error and `{ hang: true }` no answer at all; undefined
+// leaves the request to the rules above.
 export async function assistantModelServer({
   tool = { name: "session_status", arguments: {} },
   discover,
@@ -90,7 +91,10 @@ export async function assistantModelServer({
     if (!bytes) return res.writeHead(404).end();
     const input = JSON.parse(bytes);
     requests.push(input);
-    if (input.messages?.some((m) => JSON.stringify(m.content).includes("HOLD_FOR_CRASH")))
+    // A held turn never answers; OpenClaw's resume of it after a restart does.
+    const said = (text) =>
+      input.messages?.some((m) => JSON.stringify(m.content).includes(text));
+    if (said("HOLD_FOR_CRASH") && !said("The Gateway restarted while you were working"))
       return;
     const own = reply?.(input);
     if (own?.hang) return;
@@ -103,20 +107,26 @@ export async function assistantModelServer({
       searching && results === 0
         ? { name: "tool_search", arguments: { query: discover, limit: 20 } }
         : wanted;
+    const first = searching && call === wanted ? 1 : 0;
     const useTool =
       typeof own !== "string" &&
       !!call &&
       (offered.includes(call.name) ||
         (searching && discoveredToolNames([input]).includes(call.name))) &&
-      // One call per session: after the search, if any, and before any other result.
-      results === (searching && call === wanted ? 1 : 0);
+      // One call per session (`repeat` times in a row when the call names it): after
+      // the search, if any, and before any other result.
+      results >= first &&
+      results < first + (call.repeat ?? 1);
     res.writeHead(200, { "content-type": "text/event-stream" });
     const delta = useTool
       ? {
           tool_calls: [
             {
               index: 0,
-              id: `${call.name}-call`,
+              id:
+                results && call.repeat
+                  ? `${call.name}-call-${results}`
+                  : `${call.name}-call`,
               type: "function",
               function: { name: call.name, arguments: JSON.stringify(call.arguments) },
             },

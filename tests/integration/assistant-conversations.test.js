@@ -202,10 +202,16 @@ test("recovery blocks new dispatch until the owned process exits and preserves u
   const runtime = new EventEmitter();
   let stopped = false,
     releaseStop;
+  const calls = [];
   runtime.client = {
     ready: true,
     subscribe: () => () => {},
-    call: async () => {
+    // The turn's own run is ended before the stop, so OpenClaw does not take it up
+    // again after the start; nothing else reaches the Gateway.
+    call: async (method, params) => {
+      calls.push([method, params.runId]);
+      if (method === "sessions.abort") return {};
+      if (method === "agent.wait") return { status: "timeout" };
       throw Error("must not dispatch during recovery");
     },
   };
@@ -230,6 +236,11 @@ test("recovery blocks new dispatch until the owned process exits and preserves u
   service.ledger.transition(attempt.id, "uncertain");
   const recovery = service.recover(attempt.id, { acknowledgeUnknownOutcome: true });
   assert.throws(() => service.requireReady(), { status: 503 });
+  while (!releaseStop) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(calls, [
+    ["sessions.abort", attempt.id],
+    ["agent.wait", attempt.id],
+  ]);
   releaseStop();
   await recovery;
   assert.equal(service.ledger.getAttempt(attempt.id).state, "uncertain");

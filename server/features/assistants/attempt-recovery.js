@@ -24,6 +24,11 @@ export async function recoverAttempt(service, id, input) {
   try {
     // The runtime of the attempt's agent: OpenClaw's Gateway, or a Hermes agent's set.
     const host = hostOf(service.runtime, attemptAgent(service, attempt));
+    // A Gateway stop marks every session still working, and OpenClaw 2026.11.13 takes
+    // those up again after the start: the turn's own run ends first. This narrows,
+    // but does not close, a resume of the reviewed turn after the restart
+    // (assistant-gateway.md "Interrupted turns after a restart").
+    await endRun(service, attempt);
     // Confirm the owned process has exited before permitting another delivery.
     await host.stop({ urgent: true });
     await Promise.allSettled(
@@ -36,6 +41,28 @@ export async function recoverAttempt(service, id, input) {
     return service.ledger.getAttempt(id);
   } finally {
     service.recovering = false;
+  }
+}
+
+const endWaitMs = 3000;
+// Aborts the attempt's run in its session, while the runtime holding it takes calls,
+// and waits briefly for its end: OpenClaw's shutdown marks no session whose work was
+// aborted. Never throws: the stop that follows ends the run anyway.
+async function endRun(service, attempt) {
+  try {
+    const { conversationId } = service.ledger.getRequest(attempt.requestId);
+    const key = service.store.getConversation(conversationId).runtimeSessionKey;
+    const runtime = runtimeForSession(key, service.runtime);
+    if (!runtime.host.ready()) return;
+    const runId = attempt.runtimeRunId || attempt.id;
+    await runtime.sessions.abort({ key, runId });
+    await runtime.sessions.wait({
+      runId,
+      waitMs: endWaitMs,
+      timeoutMs: endWaitMs + 2000,
+    });
+  } catch {
+    /* Unreachable or unknown: nothing more to end before the stop. */
   }
 }
 

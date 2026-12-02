@@ -22,6 +22,7 @@ import {
   silent,
 } from "../helpers/assistant-shell-gateway.js";
 import { shellQuote } from "../../server/lib/launch-serialization.js";
+import { appears } from "../helpers/file-appears.js";
 
 // docs/assistant-shell-qualification.md records what these tests establish. Every
 // command touches only the test's own temporary directory.
@@ -58,7 +59,7 @@ test("allow-once, allow-always, deny and the allowlist", options, async (t) => {
     "deny",
   ]);
   const touch = once.request.request.resolvedPath;
-  assert.equal(fs.existsSync(at("once")), true);
+  assert.equal(await appears(at("once")), true);
   const empty = await policy();
   t.diagnostic(`exec.approvals.get=${JSON.stringify(empty)}`);
   assert.equal(
@@ -105,7 +106,7 @@ test("allow-once, allow-always, deny and the allowlist", options, async (t) => {
     await run("always", `touch ${at("always")}`),
     "allow-always",
   );
-  assert.equal(fs.existsSync(at("always")), true);
+  assert.equal(await appears(at("always")), true);
   const always = await policy();
   t.diagnostic(`after allow-always=${JSON.stringify(always.file.agents)}`);
   const entries = always.file.agents.main.allowlist;
@@ -168,7 +169,7 @@ test("allow-once, allow-always, deny and the allowlist", options, async (t) => {
     file: { ...before.file, agents: { main: { allowlist: [{ pattern: touch }] } } },
   });
   await silent(gw, approver, await run("manual", `touch ${at("manual")}`));
-  assert.equal(fs.existsSync(at("manual")), true);
+  assert.equal(await appears(at("manual")), true);
   // A pipeline needs every segment allowlisted.
   const piped = await decide(
     gw,
@@ -253,16 +254,16 @@ test(
     assert.deepEqual(piped.plan, { kind: "paths", paths: owned, writable: owned });
     assert.equal(piped.written.written, true);
     assert.equal(piped.written.entries.length, 2);
-    assert.equal(fs.existsSync(at("p2")), true);
+    assert.equal(await appears(at("p2")), true);
     fs.rmSync(at("p1"));
     fs.rmSync(at("p2"));
     // The same pipeline, and each program alone with other arguments, run unasked.
     await silent(gw, approver, await gw.send("pipeline-again", pipeline));
-    assert.equal(fs.existsSync(at("p2")), true);
+    assert.equal(await appears(at("p2")), true);
     await silent(gw, approver, await gw.send("mark-alone", `${mark} ${at("m")}`));
-    assert.equal(fs.existsSync(at("m")), true);
+    assert.equal(await appears(at("m")), true);
     await silent(gw, approver, await gw.send("sink-alone", `${sink} ${at("s")}`));
-    assert.equal(fs.existsSync(at("s")), true);
+    assert.equal(await appears(at("s")), true);
     const redirected = await redirect("redirect-after", "r");
     assert.equal(redirected.request, undefined);
     assert.match(redirected.result, /cannot safely bind/);
@@ -281,7 +282,7 @@ test(
       reason: "interpreter",
       program: node,
     });
-    assert.equal(fs.existsSync(at("node")), true);
+    assert.equal(await appears(at("node")), true);
     assert.equal(await asks("interpreter-again", script), true);
     // A pipeline with an interpreter segment: no entries at all.
     const mixed = `${mark} ${at("x")} | ${nodeWord(node)} ${at("mark.js")} ${at("y")}`;
@@ -392,7 +393,7 @@ test("inline evaluation and strictInlineEval", options, async (t) => {
   assert.deepEqual(asked.unavailableDecisions, ["allow-always"]);
   assert.deepEqual(asked.commandAnalysis.riskKinds, ["inline-eval"]);
   assert.equal(asked.warningText, null);
-  assert.equal(fs.existsSync(at("plain")), true);
+  assert.equal(await appears(at("plain")), true);
 
   // With the interpreter allowlisted (no argPattern), only strictInlineEval asks.
   const policy = await approver.call("exec.approvals.get", {});
@@ -401,7 +402,7 @@ test("inline evaluation and strictInlineEval", options, async (t) => {
     file: { ...policy.file, agents: { main: { allowlist: [{ pattern: node }] } } },
   });
   await silent(gw, approver, await gw.send("listed", inline("listed")));
-  assert.equal(fs.existsSync(at("listed")), true);
+  assert.equal(await appears(at("listed")), true);
   await gw.configure({ tools: { exec: { mode: "ask", strictInlineEval: true } } });
   const strict = await decide(gw, approver, await gw.send("strict", inline("s")), "deny");
   t.diagnostic(`strict request=${JSON.stringify(strict.request?.request)}`);
@@ -422,7 +423,7 @@ test("inline evaluation and strictInlineEval", options, async (t) => {
   assert.equal(fs.existsSync(at("fs")), false);
   await gw.configure({ tools: { exec: { mode: "full", strictInlineEval: false } } });
   await silent(gw, approver, await gw.send("full-plain", inline("fp")));
-  assert.equal(fs.existsSync(at("fp")), true);
+  assert.equal(await appears(at("fp")), true);
 });
 
 test("a pending request is cancelled by a Gateway restart", options, async (t) => {

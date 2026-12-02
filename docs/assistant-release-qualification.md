@@ -1312,11 +1312,15 @@ runtime cross-version test checks schema 42.
 four installation guards were rewritten for text without whitespace (the guards
 accept both forms).
 
-- `lease-release-retry` is kept: the release code is unchanged.
-- `no-restart-resume` and `-inputs` are kept, and `-clear` is new. 2026.11.13 resumes
-  more than 2026.11.6 (a run a crash orphaned inside a recorded restart window, a
-  yielded session whose source is gone) and returns early for a session whose marker
-  it did not adopt, which would leave the marker in place.
+- `lease-release-retry` is kept: the release code is unchanged; it is the only patch
+  of 2026.11.13 (identity `ab2e89dad20d`).
+- `no-restart-resume` and `-inputs` are dropped, with the restart resume guard
+  (`tests/helpers/restart-resume-guard.js`): the owner decided that on 2026.11.13
+  agents take up interrupted work as upstream does (see "Restarts resume interrupted
+  work" below). A `-clear` edit was drafted only because the adoption patch made
+  2026.11.13 return early and keep markers it did not adopt; with adoption allowed the
+  start clears them itself, so it has no use. A drafted `no-lost-command-wake` patch
+  and its guard were dropped for the same decision.
 - `hydrated-tools-kept`, `-kept-list` and `-resolved` are dropped: upstream fixed
   openclaw#202415 in 2026.11.9 (#202436) by counting the run's callable directory
   tools as declared for the Chat Completions history. The guard
@@ -1352,15 +1356,28 @@ accept both forms).
   ("SessionMutationAuthorizationChangedError: session changed before sessions.send")
   although the reset took effect. The run reconciler counts such a run as completed
   (`resetRotated`, `run-reconciler.js`), so an owner's reset from Telegram is not
-  recorded as a failed turn.
+  recorded as a failed turn. Only the bare commands count (`/reset`, `/new`,
+  `/new default`): `/reset soft <message>` and `/new <text>` whose text names no model
+  carry a message body, which such a refused run may have lost, so they stay failed.
+- **Cold transcript storage off.** 2026.11.13 turns
+  `session.maintenance.coldStorage` on by default (30 inactive days): it moves
+  transcripts into `.jsonl.zst` files that AgentPier's chat purge does not know,
+  which would break the deletion guarantee. The compiler writes
+  `coldStorage: { enabled: false }` on every start (2026.11.6 accepts the key too),
+  so the configuration holds it before a 2026.11.13 Gateway or its Doctor first runs.
+- **Silent successes wake the chat.** 2026.11.13 turns
+  `tools.exec.notifyOnExitEmptySuccess` on by default, so a background command that
+  succeeds without output now also wakes its chat (a completion turn, possibly a
+  Telegram follow-up). AgentPier keeps upstream's default: the same setting decides
+  whether OpenClaw records the command for its restart notice (`hasExitWake`), which
+  the owner wants agents to get (see below).
 
 **Changed runtime behaviour the contracts now pin:**
 
 - The tool repeat guard (openclaw#206754, 2026.11.12) replaces the rolling loop
   detectors and is on by default: a note at the third identical call, a stop at the
-  twentieth. AgentPier's per-agent loop protection switch therefore no longer turns
-  protection off; see [Gateway](assistant-gateway.md) "Loop protection per agent"
-  (an owner decision is open).
+  twentieth. AgentPier therefore removed its per-agent loop protection switch and
+  compiles no loop key; see [Gateway](assistant-gateway.md) "Loop protection".
 - A changed system prompt section arrives as a separate trailing user message
   ("System prompt update. …"); the scripted model servers skip it
   (`tests/helpers/openclaw-model-input.js`).
@@ -1382,33 +1399,69 @@ accept both forms).
 - The exec environment puts OpenClaw's `agent-git` shim (a Git wrapper that runs the
   first native `git` further down the `PATH`) before `pathPrepend`, and the Gateway no
   longer writes caches into an owner `HOME`.
+- **Restarts resume interrupted work.** After a graceful restart and after a crash
+  (SIGKILL) the start sends every session that was working "The Gateway restarted
+  while you were working. Resume your work: …" (provenance `internal_system`,
+  `sourceTool: "restart"`) and runs it without an AgentPier attempt; the interrupted
+  turn's own run only times out in `agent.wait` (a graceful restart left its attempt
+  `accepted`, a crash `uncertain`). AgentPier now settles such an attempt as
+  `interrupted`, `resumed` and reviewed once the transcript shows the resume after
+  the turn's message, shows the resumed reply in the chat, delivers it to the paired
+  Telegram chat once when the turn came from there, and aborts the turn's run before
+  the restart of **Restart service and acknowledge uncertainty**. That abort does not
+  reliably keep OpenClaw from resuming the reviewed chat after the recovery's restart
+  (a resume naming no run: every run when the recovery came first on a fresh Gateway,
+  about 2 in 17 after earlier restarts), so the contract does not pin it; it stays an
+  open question whether the owner's recovery should end the run without restarting
+  the Gateway. A
+  background command still running at a graceful restart or a crash is reported after
+  the start with a lost command notice ("This background command (started …) was
+  stopped when the Gateway shut down …", exec provenance) that starts a turn in its
+  chat, so the agent takes it up again and may answer on Telegram; a command exiting
+  while the Gateway runs still gets its normal completion turn. New native contract
+  `assistant-restart-resume-contract.test.js`; `assistant-restart-background-contract`
+  and the runtime contract's crash step now pin the resume (see
+  [Gateway](assistant-gateway.md) "Interrupted turns after a restart").
+
+**Expected at the next bump.** OpenClaw's deprecation list demotes `api.pluginConfig`
+(review date 2026-12-01, `plugin-sdk-plugin-config-runtime-public-demotion`, see
+upstream's plugin SDK runtime migration guide). The team plugin reads its URL, token,
+workspaces and guard interval from it (`team-plugin/index.js`, `tool-guard.js`), so a
+later pin that drops it fails the team plugin's start; migrate the plugin first.
 
 **Not adopted.** Scheduled automatic updates (11.10) stay off: AgentPier compiles
 `update.auto.enabled: false` and sets `OPENCLAW_NO_AUTO_UPDATE`. ClawHub agent
 templates, OpenClaw ID, guest access, plugin side questions and the usage-ranked tool
 index are opt-in and not compiled.
 
-**Results** (macOS arm64, 2026-12-01 and 12-02).
+**Results** (macOS arm64, 2026-12-01 to 12-03).
 
-- The first run of all 85 files of the `native-contracts` job (without the semantic
-  memory contract, which runs on Linux in CI) failed at every Gateway start with the
-  team plugin (`skills.workshop`). After the adaptations above the final run gave 162
-  tests, 159 passed, 0 skipped. The three failures were fixed or reproduced as
-  flakes and rerun with every contract that shares the shell helpers (24 files, 53
-  tests): the MCP contract's stdio process count (now varies), a shell approval turn
-  read before its queued run ended (the shell helpers now wait with
-  `assistant-run-wait.js`), and the live web tools contract's browser `status`
-  (passed in the rerun). One pipeline check of the shell contract failed once in
-  that rerun and passed twice on its own.
+- The first run of all native contract files (without the semantic memory contract,
+  which runs on Linux in CI) failed at every Gateway start with the team plugin
+  (`skills.workshop`). The final run on the final patch set (`ab2e89dad20d`, lease
+  release only), 88 files: 164 tests, 161 passed, 0 skipped. The device tool
+  contract expected the tool in the tool-search directory, which its `repeatable`
+  read actions now leave (fixed, passed); two shell checks read a command's file
+  right after its turn while the approved command still ran in the background
+  (`tests/helpers/file-appears.js` now waits for it; both shell contract files then
+  passed 13 of 13). Earlier runs showed the MCP contract's stdio process count varies
+  and a shell approval turn read before its queued run ended; both are fixed.
+- The new restart contracts pass on that runtime: `assistant-restart-resume-contract`
+  (an owner turn interrupted by a graceful restart or a crash is resumed once, its
+  reply reaches the chat, the attempt ends resumed and reviewed) and
+  `assistant-restart-background-contract` (one lost-command notice turn after a
+  graceful restart and after a crash, the normal completion while the Gateway runs).
 - `assistant-runtime-cross-version`, `assistant-mcp-oauth-cross-version`,
   `assistant-doctor-credentials-cross-version`,
   `assistant-dreaming-rollback-cross-version` and
-  `assistant-chatgpt-access-cross-version` from 2026.11.6 (provisioned like `v2.21.0`:
-  lock `d10cc6cf1220…`, patches `1649f3229f2d`) to 2026.11.13: 8 of 8 passed, 0 skipped (the first run caught the Doctor reading `skills.workshop` as invalid; see above).
-- `scripts/verify-assistant-installation.mjs` passed (patch, restart resume,
-  superseded publication, deferred tools and Codex client guards included).
-- Unit and blackbox suites: 10,188 tests, 0 failures. The assistant integration
-  suites (384 files): 2,915 tests, 0 failures.
+  `assistant-chatgpt-access-cross-version` from 2026.11.6 (provisioned like
+  `v2.21.0`: lock `d10cc6cf1220…`, patches `1649f3229f2d`) to 2026.11.13: 8 of 8
+  passed, 0 skipped (an earlier run caught the Doctor reading `skills.workshop` as
+  invalid; see above).
+- `scripts/verify-assistant-installation.mjs` passed (lease release patch,
+  superseded publication, deferred tools and Codex client guards).
+- Unit and blackbox suites: 10,187 tests, 0 failures. The assistant integration
+  suites: 2,989 tests, 0 failures.
 - Not covered locally: Linux x64 and arm64, the Intel macOS installation and the
   semantic memory contract, which the `Assistant runtime` workflow runs.
 

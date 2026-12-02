@@ -464,7 +464,10 @@ writable: [<program>] }`. Always allow resolves allow-once, writes the entry
   It keeps running after its turn and after the abort of another turn. Up to
   2026.11.6 it also survived `sessions.reset`; since 2026.11.13 the reset stops the
   session's background commands except durable ones (openclaw#208578, "Stop a turn's
-  children with it, clean up leftover processes").
+  children with it, clean up leftover processes"). The team plugin's record of
+  background commands forgets them at `session_end` (reason `reset`, `new` or
+  `deleted`); `assistant-shell-compiled-contract.test.js` pins both on AgentPier's
+  compiled path.
 - A Gateway stop or restart depends on the platform. On `SIGTERM` the Gateway
   drains active work and waits for background sessions
   (`still draining active work before stop: backgroundExecSessions=1`), so
@@ -637,6 +640,11 @@ above; the contract now pins `Library/Caches/openclaw` on 2026.10.3 and older an
   availability for user-owned executables is unverified.
 - Background exec was qualified only for what ends it (h); PTY and the `process`
   actions themselves were not tested with the shell wrapper.
+- Durable exec (`durable: true`, OpenClaw 2026.11.10: a launchd job or systemd user
+  service that outlives a Gateway stop, the level Off and the agent's deletion) is
+  out of scope: the team plugin's tool guard refuses any `durable` but `false` before
+  the command runs, and `assistant-shell-compiled-contract.test.js` pins that the
+  model gets the refusal and nothing starts. A durable job itself was never run.
 - The allow-always plan resolves programs from AgentPier's own view of the file
   system; a program OpenClaw resolves elsewhere gives the plan `unresolved`
   (allowed once), by design.

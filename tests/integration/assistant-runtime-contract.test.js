@@ -314,26 +314,44 @@ test(
     // the next call arrives, so each restart below waits for the admission first.
     await admissionDone(runtime.client);
     step("crash-admitted");
-    // OpenClaw 2026.11.6 resumes only sessions a graceful shutdown marked, and the
-    // no-restart-resume patches (runtime-bundle-patches.js) keep even those from
-    // resuming; after a crash no model request may follow either. The startup resume
-    // runs once the agents are admitted, so a few seconds show it.
-    await delay(5000);
-    assert.equal(model.requests.length, countBeforeCrash, "the turn is not resumed");
+    // OpenClaw 2026.11.13 takes the turn up again after the crash, in a run of its own
+    // ("The Gateway restarted while you were working. Resume your work"), once the
+    // agents are admitted. AgentPier settles the turn as resumed: nothing is sent
+    // again and the owner has nothing to review (run-reconciler.js).
+    for (
+      let n = 0;
+      n < 150 && !service.ledger.getAttempt(crashed.attempt.id).resumed;
+      n++
+    ) {
+      await delay(100);
+      if (n % 10 === 0) await service.reconcile().catch(() => {});
+    }
     step("crash-settled");
-    await service.reconcile();
-    assert.ok(
-      ["interrupted", "uncertain"].includes(
-        service.ledger.getAttempt(crashed.attempt.id).state,
-      ),
+    const settled = service.ledger.getAttempt(crashed.attempt.id);
+    assert.deepEqual(
+      [settled.state, settled.resumed, !!settled.reviewedAt],
+      ["interrupted", true, true],
     );
-    assert.equal(model.requests.length, countBeforeCrash, "crashed work is not replayed");
-    await service.recover(crashed.attempt.id, { acknowledgeUnknownOutcome: true });
-    // The recovery's urgent stop may end in SIGKILL (a Gateway busy admitting).
-    await admissionDone(runtime.client);
-    assert.ok(service.ledger.getAttempt(crashed.attempt.id).reviewedAt);
-    assert.equal(model.requests.length, countBeforeCrash);
-    step("recovered");
+    const resumes = model.requests
+      .slice(countBeforeCrash)
+      .filter((r) => JSON.stringify(r).includes("The Gateway restarted while you were"));
+    assert.ok(resumes.length >= 1, "OpenClaw resumed the turn");
+    assert.ok(
+      resumes.every((r) => JSON.stringify(r).includes("HOLD_FOR_CRASH")),
+      "in the crashed turn's chat",
+    );
+    // AgentPier sent the crashed turn once: every later request is the resume's.
+    assert.equal(
+      model.requests
+        .slice(countBeforeCrash)
+        .filter(
+          (r) => !JSON.stringify(r).includes("The Gateway restarted while you were"),
+        ).length,
+      0,
+      "crashed work is not sent again",
+    );
+    assert.equal(service.ledger.unresolved().length, 0);
+    step("resumed");
     clearInterval(service.poll);
     service.unsubscribe?.();
     runtime.off("status", service.onStatus);

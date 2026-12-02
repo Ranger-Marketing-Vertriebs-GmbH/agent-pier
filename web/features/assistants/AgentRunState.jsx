@@ -196,7 +196,11 @@ export default function AgentRunState({
       {awaiting && <p className="assistant-notice">{assistantCopy.unconfirmed}</p>}
       {uncertain && explainUncertain && (
         <p className="assistant-notice">
-          {attempt.reviewedAt ? assistantCopy.reviewed : assistantCopy.uncertain}
+          {attempt.resumed
+            ? assistantCopy.resumed
+            : attempt.reviewedAt
+              ? assistantCopy.reviewed
+              : assistantCopy.uncertain}
         </p>
       )}
       {uncertain && !attempt.reviewedAt && onRecover && (

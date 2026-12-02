@@ -46,9 +46,6 @@
           "exec": {
             "mode": "ask",
             "strictInlineEval": true
-          },
-          "loopDetection": {
-            "enabled": true
           }
         },
         "thinkingDefault": "high",
@@ -74,10 +71,7 @@
             "agentpier_workspace",
             "agentpier_share_file",
             "agentpier_pinboard"
-          ],
-          "loopDetection": {
-            "enabled": true
-          }
+          ]
         },
         "thinkingDefault": "high",
         "fastModeDefault": true,
@@ -163,10 +157,7 @@
             "agentpier_mail",
             "agentpier_project",
             "agentpier_preview"
-          ],
-          "loopDetection": {
-            "enabled": true
-          }
+          ]
         },
         "memory": {
           "search": {
@@ -365,7 +356,10 @@
   },
   "session": {
     "maintenance": {
-      "archiveDashboardAfter": false
+      "archiveDashboardAfter": false,
+      "coldStorage": {
+        "enabled": false
+      }
     }
   },
   "logging": {

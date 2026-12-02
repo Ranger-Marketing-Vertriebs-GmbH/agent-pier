@@ -223,6 +223,7 @@ test("OpenClaw history messages carry their entry, which the chat reads", async 
         runId: null,
         turnKey: "attempt-1",
         internal: false,
+        resume: false,
         status: false,
         compaction: null,
       },
@@ -234,6 +235,7 @@ test("OpenClaw history messages carry their entry, which the chat reads", async 
         runId: null,
         turnKey: null,
         internal: true,
+        resume: false,
         status: false,
         compaction: null,
       },
@@ -245,6 +247,7 @@ test("OpenClaw history messages carry their entry, which the chat reads", async 
         runId: "attempt-1",
         turnKey: null,
         internal: false,
+        resume: false,
         status: false,
         compaction: null,
       },
@@ -256,6 +259,7 @@ test("OpenClaw history messages carry their entry, which the chat reads", async 
         runId: null,
         turnKey: null,
         internal: false,
+        resume: false,
         status: false,
         compaction: { id: "c1", tokensBefore: 9, tokensAfter: 2 },
       },
@@ -276,6 +280,28 @@ test("OpenClaw history messages carry their entry, which the chat reads", async 
   assert.deepEqual(publicMessages(messages), []);
   assert.deepEqual(withOpenClawEntries([null]), [null]);
   assert.equal(openClawEntry({ role: "user", content: { odd: true } }).text, "");
+  // OpenClaw's own turn that takes up work a Gateway restart interrupted (2026.11.13).
+  const resume = openClawEntry({
+    role: "user",
+    content: "The Gateway restarted while you were working. Resume your work: …",
+    provenance: { kind: "internal_system", sourceTool: "restart" },
+  });
+  assert.equal(resume.internal, true);
+  assert.equal(resume.resume, true);
+  // An exec completion is internal, but no resume.
+  const exec = { kind: "internal_system", sourceTool: "exec" };
+  assert.equal(
+    openClawEntry({ role: "user", content: "x", provenance: exec }).resume,
+    false,
+  );
+  assert.equal(
+    openClawEntry({
+      role: "assistant",
+      content: "x",
+      provenance: { kind: "internal_system", sourceTool: "restart" },
+    }).resume,
+    false,
+  );
 });
 
 // Hermes's frames of one turn over a scripted gateway whose client knows the agent's
