@@ -94,6 +94,7 @@ test(
         "browser_snapshot",
         "browser_screenshot",
         "browser_click",
+        "browser_drag",
         "browser_type",
         "browser_key",
         "browser_scroll",
@@ -117,6 +118,10 @@ test(
     );
     assert.deepEqual(
       [hints.browser_click.readOnlyHint, hints.browser_click.destructiveHint],
+      [false, false],
+    );
+    assert.deepEqual(
+      [hints.browser_drag.readOnlyHint, hints.browser_drag.destructiveHint],
       [false, false],
     );
     for (const tool of offered) assert.ok(tool.description.length < 700, tool.name);

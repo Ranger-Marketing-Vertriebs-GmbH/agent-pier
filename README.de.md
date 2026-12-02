@@ -133,8 +133,8 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   [iPhones an einem Mac](docs/devices.md#iphones-on-a-mac), auf Englisch).
 - **Browser für Coding-Sessions:** benannte Browser unter **Browser** im Menü, jeder mit
   eigenem, dauerhaftem Profil, die Coding-Sessions über ihre AgentPier-Werkzeuge
-  bedienen: Seiten öffnen, als nummerierte Elemente lesen, klicken, tippen und Dateien
-  aus dem Arbeitsordner hochladen. Weise einen Browser einem Projekt zu (jede Session,
+  bedienen: Seiten öffnen, als nummerierte Elemente lesen, klicken, ziehen, tippen und
+  Dateien aus dem Arbeitsordner hochladen. Weise einen Browser einem Projekt zu (jede Session,
   die du dort startest, darf ihn nutzen) oder einer einzelnen Session; ein Browser
   wird von einer Session zur Zeit genutzt. Du siehst ihm live zu und übernimmst ihn,
   um dich selbst anzumelden, und die Session erfährt, wenn du ihn zurückgibst.

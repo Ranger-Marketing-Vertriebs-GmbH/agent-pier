@@ -1,8 +1,8 @@
 # Browsers for coding sessions
 
 A coding session (Claude Code, Codex, OpenCode) can drive a real browser of its own:
-open pages, read them as numbered elements, click, type, choose options and upload
-files from its working folder. You create the browsers, give each a name, and decide
+open pages, read them as numbered elements, click, drag, type, choose options and
+upload files from its working folder. You create the browsers, give each a name, and decide
 which sessions may use them. Each browser keeps its own profile, so you sign in once
 (for example to Google with two-factor authentication) and every session that uses the
 browser later works signed in. The session never signs in by itself: you watch the
@@ -146,7 +146,7 @@ Takeovers are not written to the audit log, as for devices and agent browsers.
 ## What a session can do
 
 The tools (`browsers_list`, `browser_open`, `browser_snapshot`, `browser_click`,
-`browser_type`, `browser_upload`, `browser_request_takeover` and others) are listed
+`browser_drag`, `browser_type`, `browser_upload`, `browser_request_takeover` and others) are listed
 with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
 
 - A session reads a page with `browser_snapshot`: its accessibility tree as numbered
@@ -157,6 +157,15 @@ with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never
   appears in a snapshot.
+- `browser_drag` drags with the left mouse button, from an element number or a point
+  to another element, a point or by an offset: it presses, holds for `holdMs` (at most
+  3 s, for handles that need a long press), moves in steps over `durationMs` (300 ms by
+  default, 50 ms to 5 s) and releases. Editors and canvases that follow pointer events
+  move with it. An HTML5 drag (a `draggable` element) does not start from synthetic
+  mouse events in Chromium; for the length of the drag the browser hands it over
+  (`Input.setInterceptDrags`) and the drag ends as a drop on the destination, which the
+  answer reports as `html5Drop`. The element to drag to must already be in the
+  viewport.
 - `browser_upload` uploads files to the page. A file is named by its path, which must
   lie inside the session's working folder, checked by the folder's real path and its
   identity recorded when the CLI started, the same rule as for

@@ -9,6 +9,7 @@ import {
   BROWSER_ACTIONS,
   BrowserActions,
 } from "../../server/features/browsers/browser-actions.js";
+import { dragPath } from "../../server/features/browsers/browser-drag.js";
 import { BrowserLease } from "../../server/features/browsers/browser-lease.js";
 import { BrowserProcess } from "../../server/features/browsers/browser-process.js";
 import { BrowserStore } from "../../server/features/browsers/browser-store.js";
@@ -120,6 +121,7 @@ test("BROWSER_ACTIONS lists every action", () => {
     "snapshot",
     "screenshot",
     "click",
+    "drag",
     "type",
     "key",
     "scroll",
@@ -164,6 +166,162 @@ test("click at a point takes fractions of the viewport", async (t) => {
   const [moved] = mine(pages, "Input.dispatchMouseEvent").map((i) => i.params);
   assert.deepEqual([moved.x, moved.y], [500, 200]);
   await assert.rejects(run("click", {}), { code: "BROWSER_INPUT_INVALID" });
+});
+
+// A page that records drag interception and drag events, and with `intercept` hands
+// over an HTML5 drag on the first move with the button down (from `from`, its own
+// session by default) or fails the second one with `failMove`.
+function dragPage({ intercept = false, from, failMove = false } = {}) {
+  let moves = 0;
+  return {
+    override(message, state, child) {
+      const { method, params, sessionId } = message;
+      if (method === "Input.setInterceptDrags" || method === "Input.dispatchDragEvent") {
+        state.inputs.push({ method, params, sessionId });
+        return {};
+      }
+      if (method === "Input.dispatchMouseEvent" && params.type === "mouseMoved") {
+        if (params.buttons !== 1) return undefined;
+        moves++;
+        if (failMove && moves === 2) return { error: { code: -32000, message: "gone" } };
+        if (intercept && moves === 1)
+          setImmediate(() =>
+            child.event(
+              "Input.dragIntercepted",
+              { data: { items: [], dragOperationsMask: 1 } },
+              from ?? sessionId,
+            ),
+          );
+      }
+      return undefined;
+    },
+  };
+}
+const dragged = (pages) =>
+  pages.state.inputs
+    .filter((i) => i.method !== "Runtime.callFunctionOn")
+    .map(({ method, params }) =>
+      method === "Input.setInterceptDrags"
+        ? ["intercept", params.enabled]
+        : method === "Input.dispatchDragEvent"
+          ? [params.type, params.x, params.y]
+          : [params.type, params.x, params.y, params.buttons],
+    );
+
+test("dragPath moves in even steps of about 20 ms, 5 to 50 of them", () => {
+  const from = { x: 0, y: 100 };
+  assert.deepEqual(dragPath(from, { x: 100, y: 0 }, 100), {
+    points: [
+      { x: 20, y: 80 },
+      { x: 40, y: 60 },
+      { x: 60, y: 40 },
+      { x: 80, y: 20 },
+      { x: 100, y: 0 },
+    ],
+    everyMs: 20,
+  });
+  assert.equal(dragPath(from, from).points.length, 15);
+  assert.equal(dragPath(from, from, 50).points.length, 5);
+  assert.equal(dragPath(from, from, 5000).points.length, 50);
+});
+
+test("drag presses, moves in steps with the button down and releases", async (t) => {
+  const { pages, run } = fixture(t, { pages: dragPage() });
+  await run("snapshot");
+  const answer = await run("drag", { element: 5, dx: 0.1, dy: -0.1, durationMs: 100 });
+  assert.deepEqual(answer, {
+    dragged: { from: { x: 140, y: 215 }, to: { x: 240, y: 135 } },
+    html5Drop: false,
+  });
+  assert.deepEqual(dragged(pages), [
+    ["intercept", true],
+    ["mouseMoved", 140, 215, 0],
+    ["mousePressed", 140, 215, 1],
+    ["mouseMoved", 160, 199, 1],
+    ["mouseMoved", 180, 183, 1],
+    ["mouseMoved", 200, 167, 1],
+    ["mouseMoved", 220, 151, 1],
+    ["mouseMoved", 240, 135, 1],
+    ["mouseReleased", 240, 135, 0],
+    ["intercept", false],
+  ]);
+  const press = mine(pages, "Input.dispatchMouseEvent")[1].params;
+  assert.equal(press.button, "left");
+  // To a point by fractions, and an offset that leaves the viewport stops at its edge.
+  pages.state.inputs = [];
+  const point = await run("drag", { x: 0.5, y: 0.5, toX: 0.25, toY: 1 });
+  assert.deepEqual(point.dragged, { from: { x: 500, y: 400 }, to: { x: 250, y: 799 } });
+  const edge = await run("drag", { x: 0.5, y: 0.5, dx: -1 });
+  assert.deepEqual(edge.dragged.to, { x: 0, y: 400 });
+  // To another element by number.
+  const element = await run("drag", { x: 0, y: 0, toElement: 5, holdMs: 10 });
+  assert.deepEqual(element.dragged.to, { x: 140, y: 215 });
+});
+
+test("an HTML5 drag the page starts is dropped by drag events", async (t) => {
+  const { pages, run } = fixture(t, { pages: dragPage({ intercept: true }) });
+  const answer = await run("drag", { x: 0, y: 0, toX: 0.1, toY: 0.1, durationMs: 100 });
+  assert.equal(answer.html5Drop, true);
+  const events = dragged(pages);
+  assert.deepEqual(events.slice(0, 4), [
+    ["intercept", true],
+    ["mouseMoved", 0, 0, 0],
+    ["mousePressed", 0, 0, 1],
+    ["mouseMoved", 20, 16, 1],
+  ]);
+  assert.deepEqual(events.slice(4, 8), [
+    ["dragEnter", 40, 32],
+    ["dragOver", 60, 48],
+    ["dragOver", 80, 64],
+    ["dragOver", 100, 80],
+  ]);
+  assert.deepEqual(events.slice(-4), [
+    ["dragOver", 100, 80],
+    ["drop", 100, 80],
+    ["mouseReleased", 100, 80, 0],
+    ["intercept", false],
+  ]);
+  const drop = pages.state.inputs.find((i) => i.params.type === "drop");
+  assert.deepEqual(drop.params.data, { items: [], dragOperationsMask: 1 });
+});
+
+test("a drag of another tab's session is not this drag's", async (t) => {
+  const { pages, run } = fixture(t, { pages: dragPage({ intercept: true, from: "G9" }) });
+  const answer = await run("drag", { x: 0, y: 0, dx: 0.1, durationMs: 50 });
+  assert.equal(answer.html5Drop, false);
+  assert.equal(mine(pages, "Input.dispatchDragEvent").length, 0);
+});
+
+test("drag refuses a missing or mixed destination and an end outside the view", async (t) => {
+  const { pages, run } = fixture(t, { pages: dragPage({ failMove: true }) });
+  for (const input of [
+    { x: 0.1, y: 0.1 },
+    { x: 0.1, y: 0.1, toX: 0.2 },
+    { x: 0.1, y: 0.1, toX: 0.2, toY: 0.2, dx: 0.1 },
+    { x: 0.1, y: 0.1, toElement: 1, dy: 0.1 },
+    { x: 0.1, dx: 0.1 },
+    { x: 0.1, y: 0.1, dx: 2 },
+    { x: 0.1, y: 0.1, dx: 0.1, durationMs: 10 },
+    { x: 0.1, y: 0.1, dx: 0.1, durationMs: 6000 },
+    { x: 0.1, y: 0.1, dx: 0.1, holdMs: 5000 },
+  ])
+    await assert.rejects(run("drag", input), { code: "BROWSER_INPUT_INVALID" }, input);
+  await assert.rejects(run("drag", { x: 0.1, y: 0.1, toElement: 5 }), {
+    code: "BROWSER_ELEMENT_STALE",
+  });
+  await run("snapshot");
+  pages.state.nodes[6].box = [10, 2000, 10, 10];
+  await assert.rejects(run("drag", { x: 0.1, y: 0.1, toElement: 5 }), (error) => {
+    assert.equal(error.code, "BROWSER_INPUT_INVALID");
+    assert.match(error.detail, /outside the viewport/);
+    return true;
+  });
+  assert.equal(mine(pages, "Input.dispatchMouseEvent").length, 0);
+  // A step that fails still turns interception off.
+  await assert.rejects(run("drag", { x: 0.1, y: 0.1, dx: 0.1, durationMs: 50 }), {
+    code: "BROWSER_CDP_FAILED",
+  });
+  assert.deepEqual(dragged(pages).at(-1), ["intercept", false]);
 });
 
 test("click with a number from an older snapshot is BROWSER_ELEMENT_STALE", async (t) => {

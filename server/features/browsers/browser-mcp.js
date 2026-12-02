@@ -34,6 +34,14 @@ const describe = {
   element: "An element's number from the last browser_snapshot of this browser.",
   x: "A point's horizontal position as a fraction of the viewport's width (0 to 1).",
   y: "A point's vertical position as a fraction of the viewport's height (0 to 1).",
+  toElement: "The number of the element to drag to, from the same last browser_snapshot.",
+  toX: "Where to drag to: horizontal position as a fraction of the viewport's width (0 to 1).",
+  toY: "Where to drag to: vertical position as a fraction of the viewport's height (0 to 1).",
+  dx: "How far to drag right (negative: left) as a fraction of the viewport's width (-1 to 1).",
+  dy: "How far to drag down (negative: up) as a fraction of the viewport's height (-1 to 1).",
+  durationMs: "How long the move takes, in milliseconds (default 300, 50 to 5000).",
+  holdMs:
+    "How long to hold the button down before moving, in milliseconds (at most 3000), for handles that need a long press.",
   clear: "Empty the field before typing (needs element).",
   submit: "Press Enter after typing.",
   key: "A key name (Enter, Tab, Escape, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Space) or one printable character.",
@@ -76,7 +84,7 @@ export const browserTools = {
   browser_tab_close: tool("tab_close", "Close a tab."),
   browser_snapshot: tool(
     "snapshot",
-    `List what the current tab shows as numbered elements (role, name, value, state), from its accessibility tree, capped in size with a note when cut. Use an element's number with browser_click, browser_type, browser_select or browser_upload. Take a new snapshot after the page changed: numbers of an earlier one are refused. ${untrusted}`,
+    `List what the current tab shows as numbered elements (role, name, value, state), from its accessibility tree, capped in size with a note when cut. Use an element's number with browser_click, browser_drag, browser_type, browser_select or browser_upload. Take a new snapshot after the page changed: numbers of an earlier one are refused. ${untrusted}`,
   ),
   browser_screenshot: tool(
     "screenshot",
@@ -85,6 +93,10 @@ export const browserTools = {
   browser_click: tool(
     "click",
     "Click an element by its number from the last browser_snapshot, or a point by x and y as fractions of the viewport. To pick files, use browser_upload on the element that opens the file dialog instead: a file dialog a click opens is not shown, and the result says so.",
+  ),
+  browser_drag: tool(
+    "drag",
+    "Drag with the left mouse button: from an element by its number from the last browser_snapshot, or a point by x and y, to another element (toElement), a point (toX and toY) or by an offset (dx and dy); points and offsets are fractions of the viewport. It presses, optionally holds (holdMs), moves in steps over durationMs and releases, which moves things in editors and on canvases; a draggable element's HTML5 drag is dropped at the end. Answers the from and to points in CSS pixels and html5Drop.",
   ),
   browser_type: tool(
     "type",

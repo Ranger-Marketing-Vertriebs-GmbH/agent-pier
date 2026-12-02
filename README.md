@@ -117,8 +117,8 @@ and agents that work as a team.
   [iPhones on a Mac](docs/devices.md#iphones-on-a-mac)).
 - **Browsers for coding sessions:** named browsers under **Browsers** in the menu, each
   with its own persistent profile, that coding sessions drive through their AgentPier
-  tools: open pages, read them as numbered elements, click, type and upload files from
-  the working folder. Assign a browser to a project (every session you start there
+  tools: open pages, read them as numbered elements, click, drag, type and upload files
+  from the working folder. Assign a browser to a project (every session you start there
   may use it) or to one session; one session uses a browser at a time. You watch it
   live and take it over to sign in yourself, and the session is told when you hand it
   back. AgentPier talks to the browser over a pipe only, so no other process can
