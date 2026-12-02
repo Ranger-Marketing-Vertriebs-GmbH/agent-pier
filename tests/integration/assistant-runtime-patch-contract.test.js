@@ -12,14 +12,14 @@ import {
 import { assertCodexClientVersionFloor } from "../helpers/codex-client-version-floor.js";
 import { assertNoRestartResume } from "../helpers/restart-resume-guard.js";
 import { assertSupersededPublicationRetried } from "../helpers/superseded-publication-guard.js";
-import { assertHydratedToolsKept } from "../helpers/hydrated-tools-guard.js";
+import { assertDeferredToolsNative } from "../helpers/deferred-tools-guard.js";
 
 // The pinned runtime as the installer provisioned it carries AgentPier's patches of
 // its version (runtime-bundle-patches.js): the patched text, the receipt that records
 // them, and OpenClaw's content inventory naming the patched file's digest and size.
 const installed = process.env.AGENTPIER_ASSISTANT_PROVIDER_RUNTIME;
 test(
-  "the provisioned pinned runtime carries the lease release, restart resume and hydrated tools patches",
+  "the provisioned pinned runtime carries the lease release and restart resume patches",
   { skip: !installed },
   () => {
     const app = path.join(installed, "app", "node_modules", "openclaw");
@@ -45,7 +45,8 @@ test(
 );
 
 // Independent of any patch: the installed package asks the ChatGPT model catalog as a
-// Codex client of at least 0.169.0, so a pin bump cannot drop the patch unnoticed.
+// Codex client of at least 0.169.0 (2026.11.13: its own calendar version), so a pin
+// bump cannot fall below it unnoticed.
 test(
   "the provisioned pinned runtime asks the Codex catalog as a recent client",
   { skip: !installed },
@@ -67,8 +68,8 @@ test(
     const app = path.join(installed, "app", "node_modules", "openclaw");
     const found = assertNoRestartResume(app);
     assert.deepEqual(
-      found.map((site) => [site.adopts, site.reserves]),
-      [[0, 0]],
+      found.map((site) => [site.adopts, site.reserves, site.keeps]),
+      [[0, 0, 0]],
     );
   },
 );
@@ -87,16 +88,15 @@ test(
   },
 );
 
-// Independent of any patch: a tool-search directory tool the model called by name is
-// still declared in the next turn, so its call and result stay native.
+// Independent of any patch: a tool-search directory tool the model called by name
+// keeps its call and result native in the next request (upstream #202436, 2026.11.9).
 test(
-  "the provisioned pinned runtime keeps hydrated tool-search tools for the next turn",
+  "the provisioned pinned runtime keeps hydrated tool-search calls native",
   { skip: !installed },
   () => {
     const app = path.join(installed, "app", "node_modules", "openclaw");
-    assert.deepEqual(
-      assertHydratedToolsKept(app).map((site) => site.keeps),
-      [true],
-    );
+    const found = assertDeferredToolsNative(app);
+    assert.equal(found.handed.length, 1, JSON.stringify(found));
+    assert.equal(found.declared.length, 1, JSON.stringify(found));
   },
 );

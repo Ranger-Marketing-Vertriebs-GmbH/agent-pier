@@ -41,7 +41,7 @@ export const guardedTools = ["write", "edit"];
 // keeps on workspace files and the model AgentPier names (tool-guard.js pdfCall).
 export const guardGatedTools = [...guardedTools, "browser", "image_generate", "pdf"];
 const guardGatedCapabilities = ["browser", "createImages", "readPdfs"];
-export const writeGuardRuntimes = ["2026.11.3", "2026.11.6"];
+export const writeGuardRuntimes = ["2026.11.6", "2026.11.13"];
 export const delegationTools = [
   "agentpier_team_propose",
   "agentpier_team_status",

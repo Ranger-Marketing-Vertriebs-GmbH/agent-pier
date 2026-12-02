@@ -16,7 +16,7 @@ import { readJSON, writePrivate } from "../../server/lib/storage.js";
 // "failed" is not "disabled"), which threw, so the update ended in
 // recovery_required, recover() failed the same way and activate() was refused: no
 // way forward from AgentPier (AGENTPIER-490). Found while qualifying the v2.19.0 ->
-// 2026.11.6 upgrade path on real runtimes.
+// 2026.11.13 upgrade path on real runtimes.
 function fixture(
   t,
   { previous = "2026.10.9", startable = previous !== "2026.10.9" } = {},
@@ -26,7 +26,7 @@ function fixture(
   const paths = runtimePaths(dataDir);
   const selected = path.join(paths.root, "runtime.json");
   const old = { version: previous, nodeVersion: "26.12.1" };
-  const target = { version: "2026.11.6", nodeVersion: "26.12.1" };
+  const target = { version: "2026.11.13", nodeVersion: "26.12.1" };
   writePrivate(selected, old);
   fs.writeFileSync(path.join(paths.state, "history"), "before");
   const starts = [];
@@ -109,7 +109,7 @@ test("a failed activation from a runtime this build cannot start leaves a way to
   // The previous state and selection are back, and 2026.10.9 was never started.
   assert.deepEqual(readJSON(f.selected), f.old);
   assert.equal(fs.readFileSync(path.join(f.paths.state, "history"), "utf8"), "before");
-  assert.deepEqual(f.starts, ["2026.11.6"]);
+  assert.deepEqual(f.starts, ["2026.11.13"]);
   assert.equal(f.runtime.availability, "disabled");
   const status = f.updates.status();
   assert.equal(status.phase, "rolled_back");
@@ -147,7 +147,7 @@ test("recover() ends a rollback stranded on a runtime this build cannot start", 
   assert.equal(recovered.recoveryRequired, false);
   assert.deepEqual(readJSON(f.selected), f.old);
   assert.equal(fs.readFileSync(path.join(f.paths.state, "history"), "utf8"), "before");
-  assert.deepEqual(f.starts, ["2026.11.6"]);
+  assert.deepEqual(f.starts, ["2026.11.13"]);
   f.accept();
   await updates.activate();
   assert.equal(updates.status().phase, "complete");
@@ -155,20 +155,20 @@ test("recover() ends a rollback stranded on a runtime this build cannot start", 
 });
 
 test("the rollback target is restarted after a failed activation as before", async (t) => {
-  const f = fixture(t, { previous: "2026.11.3" });
+  const f = fixture(t, { previous: "2026.11.6" });
   f.runtime.availability = "ready";
   await f.updates.stage();
   await assert.rejects(f.updates.activate(), { code: "UPDATE_ROLLED_BACK" });
-  assert.deepEqual(f.starts, ["2026.11.6", "2026.11.3"]);
+  assert.deepEqual(f.starts, ["2026.11.13", "2026.11.6"]);
   assert.equal(f.runtime.availability, "ready");
   assert.equal(f.updates.status().phase, "rolled_back");
 });
 
 test("a rollback target that failed before the activation and fails again is left as it was", async (t) => {
-  const f = fixture(t, { previous: "2026.11.3", startable: false });
+  const f = fixture(t, { previous: "2026.11.6", startable: false });
   await f.updates.stage();
   await assert.rejects(f.updates.activate(), { code: "UPDATE_ROLLED_BACK" });
-  assert.deepEqual(f.starts, ["2026.11.6", "2026.11.3"]);
+  assert.deepEqual(f.starts, ["2026.11.13", "2026.11.6"]);
   const status = f.updates.status();
   assert.equal(status.phase, "rolled_back");
   assert.equal(status.recoveryRequired, false);
@@ -180,7 +180,7 @@ test("a rollback target that failed before the activation and fails again is lef
 });
 
 test("a rollback target that was running and fails to start again requires recovery", async (t) => {
-  const f = fixture(t, { previous: "2026.11.3", startable: false });
+  const f = fixture(t, { previous: "2026.11.6", startable: false });
   f.runtime.availability = "ready";
   await f.updates.stage();
   await assert.rejects(f.updates.activate(), { code: "UPDATE_RECOVERY_REQUIRED" });
@@ -192,7 +192,7 @@ test("the status never reports the version a rollback left behind", async (t) =>
   await f.updates.stage();
   await assert.rejects(f.updates.activate(), { code: "UPDATE_ROLLED_BACK" });
   // The candidate's start set its version; the restored selection is 2026.10.9.
-  assert.deepEqual(f.starts, ["2026.11.6"]);
+  assert.deepEqual(f.starts, ["2026.11.13"]);
   assert.equal(f.updates.host.status().version, "2026.10.9");
   assert.equal(f.updates.host.version(), "2026.10.9");
 });
@@ -206,7 +206,7 @@ test("an owner who stops the agents after a rollback keeps them stopped on the r
   f.accept();
   await f.updates.activate();
   assert.equal(f.updates.status().phase, "complete");
-  assert.deepEqual(f.starts, ["2026.11.6", "2026.11.6"]);
+  assert.deepEqual(f.starts, ["2026.11.13", "2026.11.13"]);
   assert.equal(f.runtime.availability, "disabled");
 });
 

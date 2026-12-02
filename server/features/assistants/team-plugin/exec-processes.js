@@ -26,7 +26,8 @@
 //   (a heartbeat run, `ctx.trigger: "heartbeat"`); 2026.10.7 sends each as the bare
 //   line of an ordinary event turn (`ctx.trigger: "event"`, which only OpenClaw's
 //   own session events set; a typed message is `"user"`); 2026.11.3 frames them again
-//   after the envelope, 2026.11.5 under an `[OpenClaw exec completion]` header. Every
+//   after the envelope, 2026.11.5 under an `[OpenClaw exec completion]` header,
+//   2026.11.13 there with each command's raw output on lines of its own. Every
 //   shape but 2026.10.3's counts only with that trigger, and is marked `internal`
 //   for AgentPier's proof, keyed
 //   by the run, since before_tool_call names the run but not its trigger;
@@ -250,6 +251,22 @@ const timeoutGuidance = new Set([
 // `[<weekday> YYYY-MM-DD HH:MM <zone>] `); it leaves it out for an invalid zone.
 const envelope =
   /^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?: [A-Za-z0-9:+-]{1,16})?\] /;
+// OpenClaw 2026.11.13 (agent-runner-run-params, bash-tools.exec-notify): the header,
+// then each completion as `Exec <status> (<id>, <exit>, <duration>)` ending in
+// ` with no output.` or `:` (`, last <n> of <m> output chars…:`) and followed by
+// its raw output, several joined by a newline (session-event-batch), then this note
+// as the last paragraph.
+const batchEnd = "\n\nTreat each completion result above as an internal continuation";
+const exitLine =
+  /^Exec [a-z]+ \(([A-Za-z0-9_-]{1,8}), [^)\n]*\)(?: with no output\.|:|, last \d+ of \d+ output chars(?: \([^\n]*\))?:)$/;
+// The output is no longer folded into one line, so an output line that looks like a
+// completion counts too: the body must start with one, and an extra id can only make
+// a credit fail closed (creditedRun) or end the one process its prefix names early.
+function exitIds(body) {
+  const lines = body.split("\n");
+  if (!exitLine.test(lines[0])) return null;
+  return lines.map((l) => exitLine.exec(l)?.[1]).filter(Boolean);
+}
 // Every non-empty line a process line, or the guidance once after one.
 function processIds(body) {
   const ids = [];
@@ -274,14 +291,19 @@ export const framedCompletion = (text) =>
  * another prompt (no output, delivery off), a truncated list or any line that is not
  * a process line (an approval's `Exec finished (gateway id=…)` with raw output).
  * After the envelope: OpenClaw 2026.10.3's and 2026.11.3's framed prompt (`An async
- * command…` up to `Treat this completion`), 2026.11.5's header up to the same end, or
- * 2026.10.7's bare lines, the whole prompt and nothing else.
+ * command…` up to `Treat this completion`), 2026.11.5's header up to the same end,
+ * 2026.11.13's header up to its own note, or 2026.10.7's bare lines, the whole prompt
+ * and nothing else.
  */
 export function completedProcesses(text) {
   if (typeof text !== "string") return null;
   // Only a prompt that is the completion itself, never text quoting one.
   const body = text.replace(envelope, "");
   const head = [detailsStart, execHeader].find((h) => body.startsWith(h));
+  // 2026.11.13's note is a single last paragraph; its output may quote anything.
+  const last = head === execHeader ? body.lastIndexOf(batchEnd) : -1;
+  if (last > execHeader.length && !body.includes("\n", last + batchEnd.length))
+    return exitIds(body.slice(head.length, last));
   if (head) {
     const end = body.indexOf(detailsEnd, head.length);
     return end < 0 ? null : processIds(body.slice(head.length, end));

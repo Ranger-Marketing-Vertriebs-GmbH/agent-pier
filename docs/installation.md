@@ -517,7 +517,7 @@ When activating a staged version, the confirmation offers **Move running session
 The assistant service is optional and off initially: until the owner turns on
 **Enable agents** (under **Agents**, or **Agents › Runtime › Function**), nothing is created, downloaded or started. Installations that
 already used agents before this switch existed come back enabled. Enabling it provisions a
-private OpenClaw 2026.11.6 installation and Node 26.12.1 under the data directory's
+private OpenClaw 2026.11.13 installation and Node 26.12.1 under the data directory's
 `assistants/runtimes/` directory. AgentPier itself retains its supported Node range `^24.22.1 || >=26.12.1`.
 Downloads are checked against pinned official Node checksums and npm package
 integrity before activation. Failed staging preserves the previously selected runtime.
@@ -586,20 +586,19 @@ reach uv:
   update download with `PROXY_REQUIRES_NEWER_NODE` instead of trying a direct
   connection. Upgrade the Node that runs AgentPier to the supported range `^24.22.1 || >=26.12.1`.
 
-**The update to OpenClaw 2026.11.6 cannot be undone once committed.** Activation
+**The update to OpenClaw 2026.11.13 cannot be undone once committed.** Activation
 runs OpenClaw's own database migration before the agents start (status "Migrating
 data"; a migration still running after 10 minutes is stopped, and the activation
-rolls back): the state database moves from schema 22 to 36 and each agent's OpenClaw
-database from 27 to 38, OpenClaw's own heartbeat monitors become ordinary
-automations, and OpenClaw 2026.11.3 refuses the migrated databases. If activation
-fails before the update is committed, AgentPier rolls back to the snapshot it took
-beforehand. After commit, neither **Agents › Runtime** nor an older AgentPier can
-return the agent service to 2026.11.3. Create a host backup under **Settings →
-Operations → Backups** before you activate 2026.11.6.
+rolls back): the state database moves from schema 36 to 40 and each agent's OpenClaw
+database from 38 to 42, and OpenClaw 2026.11.6 refuses the migrated databases. If
+activation fails before the update is committed, AgentPier rolls back to the
+snapshot it took beforehand. After commit, neither **Agents › Runtime** nor an older
+AgentPier can return the agent service to 2026.11.6. Create a host backup under
+**Settings → Operations → Backups** before you activate 2026.11.13.
 
 AgentPier supports only the OpenClaw version it pins and rolls back only to the one
-before it (2026.11.3). An installation whose agents still run an older OpenClaw
-starts no agents after the AgentPier update until the owner activates 2026.11.6
+before it (2026.11.6). An installation whose agents still run an older OpenClaw
+starts no agents after the AgentPier update until the owner activates 2026.11.13
 under **Agents › Runtime**; that activation runs every migration in between in one
 pass.
 

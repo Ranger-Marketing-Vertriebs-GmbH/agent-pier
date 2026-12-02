@@ -144,11 +144,6 @@
         "/golden/assistants/skill-catalog/skills"
       ],
       "watch": true
-    },
-    "workshop": {
-      "autonomous": {
-        "mode": "off"
-      }
     }
   },
   "tools": {
@@ -240,7 +235,8 @@
       "memory-core",
       "brave",
       "web-readability",
-      "document-extract"
+      "document-extract",
+      "skill-workshop"
     ],
     "load": {
       "paths": [
@@ -277,7 +273,21 @@
             "apiKey": "brave-key"
           }
         }
+      },
+      "skill-workshop": {
+        "enabled": true,
+        "config": {
+          "autonomous": {
+            "mode": "off"
+          }
+        }
       }
+    }
+  },
+  "meta": {
+    "migrations": {
+      "skillWorkshopPlugin": true,
+      "skillLibraryToolSplit": true
     }
   },
   "memory": {

@@ -202,18 +202,19 @@ logged.
 
 A turn that a Gateway crash, stop or restart interrupts is never run again on its
 own. AgentPier's ledger keeps it `interrupted` or `uncertain` until the owner reviews
-it in the chat's recovery flow. OpenClaw 2026.11.6 would resume such a turn itself:
+it in the chat's recovery flow. OpenClaw 2026.11.13 would resume such a turn itself:
 a graceful shutdown marks every session that was working, and after the next start
 OpenClaw sends each one "The Gateway restarted while you were working. Resume your
-work: …" and replays the messages queued behind it (it also adopts a 2026.11.3
-recovery marker less than six hours old). There is no setting to turn that off, so
-the installer patches it (`no-restart-resume` and `no-restart-resume-inputs` in
+work: …" and replays the messages queued behind it (it also resumes a run a crash
+orphaned inside a recorded restart window and adopts a 2026.11.3 recovery marker less
+than six hours old). There is no setting to turn that off, so the installer patches
+it (`no-restart-resume`, `no-restart-resume-clear` and `no-restart-resume-inputs` in
 `runtime-bundle-patches.js`, see `assistant-runtime-updates.md` "Package patches"):
-the start still clears every marker but sends no resume input, and the queued
-messages are withdrawn like any other input the previous Gateway left behind. No
-model request and no channel message follow. (The 2026.11.3 installation, the
-rollback target, carries the earlier patch of that version's main-session recovery,
-which settled such a turn with a local transcript notice instead.)
+the start still clears every marker but sends no resume input, an orphaned run is
+settled as ended by the restart, and the queued messages are withdrawn like any other
+input the previous Gateway left behind. No model request and no channel message
+follow. (The 2026.11.6 installation, the rollback target, carries the same patches
+for its version.)
 
 A start that prepares agent databases in the background (the first start after an
 OpenClaw update that migrates them or rebuilds their indexes, or an inspection that
@@ -643,9 +644,11 @@ a start waits with it; in the native contract two agents took about 5 s, and the
 grows with the number and size of the agent databases.
 
 OpenClaw answers each of these writes only once the active Gateway applied it. A
-`config.patch` that reloads a plugin is answered only after the running turns that
-use it, so it keeps the client's default 10 s: a save during a turn times out and is
-converged later (`assistant-dreaming-contract.test.js`). `agents.delete` gets 30 s
+`config.patch` that reloads a plugin keeps the client's default 10 s: up to 2026.11.6
+it was answered only after the running turns that use it, so a save during a turn
+timed out and was converged later; 2026.11.13 answers it while the turn runs. The
+dreaming contract (`assistant-dreaming-contract.test.js`) accepts both and checks that
+the change applies without interrupting the turn. `agents.delete` gets 30 s
 (`agentDeleteTimeoutMs` in `runtimes/openclaw/gateway-client.js`; `agents.create` has
 its own 30 s): only an archived agent is deleted, so no turn of it holds the answer,
 and on 2026.11.3 the journaled delete took more than 10 s on slow macOS runners. A
@@ -817,12 +820,13 @@ is not used: OpenClaw scopes it to personal accounts of an authenticated Gateway
 user and refuses the agent's own OAuth profiles with `FORBIDDEN`.
 
 Live discovery asks `chatgpt.com/backend-api/codex/models` with a `client_version`,
-and the backend lists newer models only for a recent enough client. OpenClaw sends
-its bundled Codex client version, because AgentPier does not install OpenClaw's Codex
-plugin that would report another one. 2026.11.6 asks as client `0.169.0`, so current
-models such as GPT-6.2-Astra are listed (2026.11.3 shipped `0.164.0`, which the
-installer patched; see `assistant-runtime-updates.md` "Package patches"). The
-installation check fails a pinned runtime that asks as an older client.
+and the backend lists newer models only for a recent enough client. 2026.11.13 sends
+its OpenAI attribution version, which is its own calendar version (`2026.11.13`, or
+`99.0.0` for a version without one), so current models such as GPT-6.2-Astra are
+listed (2026.11.6 sent its bundled Codex client version `0.169.0`; 2026.11.3 shipped
+`0.164.0`, which the installer patched; see `assistant-runtime-updates.md` "Package
+patches"). The installation check fails a pinned runtime that asks as a client older
+than `0.169.0`.
 
 The list is cached in memory for ten minutes; a failed or stale read is retried
 after one minute, and the retry after a stale `openai` discovery is forced. Loading
@@ -1676,7 +1680,8 @@ cross-conversation recall stay off,
 scheduled check-ins replace OpenClaw's own heartbeat (see
 [Proactivity](#proactivity-check-ins-2026-10-12)), and dreaming runs only when the owner
 switches it on ([Dreaming](#dreaming)).
-`skills.workshop.autonomous.mode` is explicitly `off`, so
+Skill Workshop's review mode (`plugins.entries.skill-workshop.config.autonomous.mode`
+since 2026.11.13) is explicitly `off`, so
 enabling cron does not also start OpenClaw's skill reviews, unless an agent has
 **Learns its own skills** switched on ([Self-learning skills](#self-learning-skills)).
 Explicit repository memory access is now described in [agent workflows](assistant-workflows.md).
@@ -1856,9 +1861,16 @@ proves it on the pinned Gateway with the real plugin, server and model
 
 OpenClaw's Skill Workshop (`docs/tools/self-learning.md` and `skill-workshop.md` of
 the pinned runtime) lets an agent save procedures as **learned skills** in
-`<agentDir>/workshop-skills/`. Its review mode, `skills.workshop.autonomous.mode`, is
-Gateway-wide (`auto` is OpenClaw's default); what it has per agent is tool policy: an
-agent whose tools lack `skill_workshop` is never reviewed and saves nothing.
+`<agentDir>/workshop-skills/`. Since 2026.11.13 it is the bundled `skill-workshop`
+plugin: AgentPier lists it in its restrictive `plugins.allow` and writes its review
+mode to `plugins.entries.skill-workshop.config.autonomous.mode` (the rollback target
+2026.11.6 keeps the built-in `skills.workshop.autonomous.mode`; 2026.11.13 refuses to
+start with that key). It also stamps OpenClaw's migration markers
+(`meta.migrations.skillWorkshopPlugin` and `skillLibraryToolSplit`), so Doctor leaves
+the policies as written and does not grant the new `skill_library` tool (authoring and
+sharing a personal skill library) next to `skill_workshop`. The mode is Gateway-wide
+(`auto` is OpenClaw's default); what it has per agent is tool policy: an agent whose
+tools lack `skill_workshop` is never reviewed and saves nothing.
 AgentPier maps the agent's **Learns its own skills** (`skillLearning`,
 `skill-learning.js`) onto both (`openclaw-config/skill-learning.js`):
 
@@ -1871,8 +1883,8 @@ AgentPier maps the agent's **Learns its own skills** (`skillLearning`,
   and the compiler leaves every other runtime's agents out.
 - A change applies live with the agent's entry: one `config.patch` moves the entry,
   the global tool and the mode, and the readback checks all three
-  (`agent-apply.js`). `skills.workshop` stays a locked path: only the compiler
-  writes it, never an override.
+  (`agent-apply.js`), in the layout the running configuration uses. `skills.workshop`
+  and `plugins` stay locked paths: only the compiler writes them, never an override.
 - Never for an archived agent, a task member, an agent of restricted users (a learned
   skill bypasses `agents.entries.<id>.skills`, the list that limits what such an
   agent reads; refused with 409 `USER_AGENT_SKILL_LEARNING` on create and update,
@@ -1941,10 +1953,20 @@ omitted key); the apply's readback compares both keys.
 
 #### Loop protection per agent
 
-OpenClaw's rolling loop detectors are off by default
-(`docs/tools/loop-detection.md` of the pinned runtime, which recommends them for
-smaller models); `agents.entries.<id>.tools.loopDetection.enabled` switches them on
-for one agent. Since 2026-11-27 AgentPier compiles that key
+**2026.11.13 changed this.** OpenClaw replaced its rolling loop detectors with a tool
+repeat guard (openclaw#206754, 2026.11.12) that is **on by default** for every agent
+(`docs/tools/loop-detection.md` of the pinned runtime): the third identical call in a
+row gets a system note, the twentieth does not run and ends the turn with
+`tool_repeat_limit` ("OpenClaw stopped this turn: the model called <tool> with the
+same arguments 20 times in a row."). Only an explicit `enabled: false` turns it off.
+AgentPier still compiles the switch as below, so **On** and **Off** now both leave
+every agent protected; whether Off should write `false` or the switch should go is an
+open owner decision. The rest of this section describes 2026.11.6, the rollback
+target.
+
+OpenClaw 2026.11.6's rolling loop detectors are off by default;
+`agents.entries.<id>.tools.loopDetection.enabled` switches them on for one agent.
+Since 2026-11-27 AgentPier compiles that key
 ([agents](agents.md#model-behaviour); `loopProtection`,
 `openclaw-config/agent-entry.js`):
 
@@ -1975,6 +1997,10 @@ for one agent. Since 2026-11-27 AgentPier compiles that key
   restart. `assistant-web-tools-compiled-contract.test.js` runs AgentPier's own apply
   with a lease of kind `endpoint`: the entries hold `{ enabled: true }`, the readback
   accepts it, and a Gateway restart keeps it for agents not applied since.
+- **On 2026.11.13** the same contract measures the repeat guard: with the key absent
+  (Off), `{ enabled: true }` (On) and absent again, the third identical `exec` result
+  carries the note and the run stops at the twentieth request with status `error`;
+  an explicit `{ enabled: false }` lets the model run all its calls.
 
 <a id="fallback-models"></a>
 
@@ -2389,12 +2415,19 @@ was compacted and the plan was gone. Four rules close that gap:
 - **Command completions and other runs of the owner's chat (AGENTPIER-185,
   AGENTPIER-276).** An owner turn may start a long background `exec` (a render, a
   build) and end before it exits. With `tools.exec.notifyOnExit` (OpenClaw's
-  default) the Gateway then runs the same session once more. The pinned OpenClaw
-  2026.11.6 sends an ordinary event turn (`enqueueSessionEventForHost`, source
-  `exec`) whose prompt, behind OpenClaw's usual timestamp envelope, is headed
-  `[OpenClaw exec completion]` and lists one line
-  `Exec <status> (<id8>, <exit>) :: <output>` per process; 2026.11.3 frames the same
-  lines with "An async command you ran earlier has completed. …". Its agent events
+  default) the Gateway then runs the same session once more. OpenClaw sends an
+  ordinary event turn (`enqueueSessionEventForHost`, source `exec`) whose prompt,
+  behind OpenClaw's usual timestamp envelope, is headed `[OpenClaw exec completion]`.
+  The pinned 2026.11.13 lists per process an `Exec <status> (<id8>, <exit>,
+<duration>)` line ending in `:` followed by the raw output (or ` with no output.`),
+  joined by newlines, and closes with "Treat each completion result above as an
+  internal continuation, …"; the transcript entry keeps only that body.
+  `team-plugin/exec-processes.js` reads it and the older shapes: 2026.11.6's one line
+  `Exec <status> (<id8>, <exit>) :: <output>` per process, and 2026.11.3's framing
+  "An async command you ran earlier has completed. …". Because the output is no
+  longer folded onto one line, a line of command output that imitates a completion
+  line counts too; at worst the plugin refuses crediting or ends that one process
+  early. Its agent events
   carry no mark (`isHeartbeat: false`). It writes the completion's user entry with the
   input provenance `{ kind: "internal_system", sourceTool: "exec" }` (2026.11.6 adds
   the `runId` of the run that started the command; `completionRun` accepts exactly
@@ -2753,9 +2786,10 @@ with the other native contracts) runs the pinned runtime with AgentPier's compil
 configuration and a local fake of the OpenAI Images API (OpenClaw's QA switch
 `OPENCLAW_QA_ALLOW_LOCAL_IMAGE_PROVIDER` admits the loopback endpoint) and verifies the
 tool, the completion message and the copy into the chat. Its fake model reads images,
-and the contract pins the known limit that the completion turn reaches it without the
-picture (see [Deferred work and known limits](#deferred-work-and-known-limits)). It
-uses an API-key route: the
+and the contract pins that the completion turn shows it the picture: since 2026.11.13
+OpenClaw hands the generated image to that turn as an inter-session message, so the
+agent sees what it made before it replies (2026.11.6 named the file only in its runtime
+context, which the prompt image loader does not read). It uses an API-key route: the
 ChatGPT OAuth route through the Codex backend is not qualified without a real account.
 
 ### Managed agent browser
@@ -5559,11 +5593,11 @@ sync opens it when the agent has none yet):
   created. In the web chat AgentPier answers `/reset` and `/new` itself: `/new` opens
   a separate chat and `/reset` is refused, so neither reaches the Gateway. Sent from
   the owner's Telegram chat they start the conversation's next lifecycle (same
-  session id, new lifecycle revision). OpenClaw 2026.11.6 lets the jobs follow the
-  conversation into it (openclaw#199512). OpenClaw 2026.11.3, the rollback target,
-  records the conversation's lifecycle when a job with a chat target is created and
-  refuses to commit into a later one ("session rebound for sessionKey …",
-  `not-delivered`); on it (`pinsChat`, `openclaw-routines.js`) AgentPier re-creates
+  session id, new lifecycle revision). OpenClaw 2026.11.6 and later let the jobs
+  follow the conversation into it (openclaw#199512). OpenClaw 2026.11.3, no longer a
+  rollback target, recorded the conversation's lifecycle when a job with a chat target is created and
+  refused to commit into a later one ("session rebound for sessionKey …",
+  `not-delivered`); on it (`pinsChat`, `openclaw-routines.js`) AgentPier re-created
   the check-in job and every routine job that commits into
   that conversation (`chat-rebind.js`): once the command's turn completed (the run
   reconciler), and, for a reset that reached the Gateway another way, once such a
@@ -5885,7 +5919,7 @@ deleted or forgotten chat stays out, a live hour change during a turn) and
 `assistant-dreaming-scope-contract.test.js` (a temporary member is swept, a shared
 agent dreams over every chat while memory search returns no raw corpus, a sweep during
 a running turn, the managed schedule without a heartbeat monitor, no corpus under a
-symlinked data directory). On the rollback target (2026.11.3), which runs this
+symlinked data directory). On the rollback target (2026.11.6), which runs this
 release's compiled configuration after a failed activation,
 `assistant-dreaming-rollback-cross-version.test.js` pins in the cross-version job that
 the section is accepted, the managed job follows the switch and a live hour change
@@ -6455,8 +6489,10 @@ by
   `browser`; the search forms come from OpenClaw's `tool-display` source.
 - There is no event for "waiting for the model" between tool calls: a finished tool
   hands back to the model.
-- `chat.history` returns `sessionInfo`: `totalTokens` is the size of the last
-  model call's prompt and current only while `totalTokensFresh` is true (a failed turn
+- `chat.history` returns `sessionInfo`: `totalTokens` is the context the last model
+  call occupied (since 2026.11.13 its prompt plus its completion; up to 2026.11.6 the
+  prompt alone, and such older sizes read as unknown after the update until the
+  chat's next turn) and current only while `totalTokensFresh` is true (a failed turn
   or a compaction clears it); `contextTokens` is the model's window.
 
 AgentPier's side:
@@ -7172,19 +7208,6 @@ follows the requalification checklist in
 - Plain-language team authorization has the accepted limits described under Visible
   teams. Rollback or restore after a credential revocation needs a new login, and
   works on the same host only (see [runtime updates](assistant-runtime-updates.md)).
-- **Generated images in the delivery turn.** A vision model gets the `image_generate`
-  completion turn without the picture (checked up to 2026.11.6). The turn names the
-  image in `state/media/tool-image-generation/`, outside the agent's workspace.
-  Since 2026.11.6 that path stands only in OpenClaw's runtime context of the turn,
-  which the prompt image loader does not read, so no load is tried and nothing is
-  logged. In 2026.11.3 the loader tried it and refused: it loads the images a prompt
-  names only from the agent's workspace while `tools.fs.workspaceOnly` is on (still
-  so in 2026.11.6), `tools.fs` knows no key besides `workspaceOnly`, and the Gateway
-  logged that the local media path "is not under an allowed directory". Delivery is
-  unaffected (OpenClaw sends the media, AgentPier copies the artifact), and
-  `view_image` still reads the shared media folder. Switching `workspaceOnly` off is
-  not an option. The image contract pins this with a vision-capable fake model, so a
-  bump that changes it fails there, in the `native-contracts` job.
 - **Allowlist warnings from memory search.** AgentPier's own memory search calls
   `memory_search` through `tools.invoke`, where OpenClaw builds only Gateway-scope
   tools. The Gateway then logs once that `read`, `write`, `edit`, `view_image` and

@@ -9,109 +9,76 @@ import { createHash } from "node:crypto";
  * entry when the pin moves to a release with the fix; a version without entries is
  * installed unchanged. The rollback target keeps the patches it was installed with:
  * its installation is never patched again, and one whose version has no entries
- * here starts without a check of them (runtime-install.js).
+ * here starts without a check of them (runtime-install.js). Since 2026.11.13 the
+ * package ships minified, so the texts carry no whitespace.
  *
- * 2026.11.6, "lease-release-retry": `releaseOpenClawStateLeaseBestEffort`
+ * 2026.11.13, "lease-release-retry": `releaseOpenClawStateLeaseBestEffort`
  * (src/state/openclaw-state-lease-storage.ts) retries a lease release that met a
  * SQLite lock only until `OPENCLAW_SQLITE_BUSY_TIMEOUT_MS` (5 s) after its first
- * attempt (2026.11.3: `LEASE_CONTENTION_RETRY_TIMEOUT_MS`, 2 s). A release that meets
- * one lock held for about 5 s (another writer of the state database, as during an
- * agents.create on a slow disk) is then retried hardly or not at all: the plugin
- * lifecycle lease stays held for its 5 minutes and every configuration write waits on
- * it ("config reload failed: database is locked", then `Waiting for plugin lifecycle
- * lease`). The patch gives the lock case 30 s, in the release alone; the shared
- * `LEASE_CONTENTION_RETRY_TIMEOUT_MS`, which 2026.11.6 also reads in the agent
- * execution, stays as shipped. 30 s ended the wedge in a throttled reproduction on
- * 2026.11.3 (0 of 11 runs against 6 of 16; docs/assistant-release-qualification.md
- * "Lease release patch").
+ * attempt. A release that meets one lock held for about 5 s (another writer of the
+ * state database, as during an agents.create on a slow disk) is then retried hardly
+ * or not at all: the plugin lifecycle lease stays held for its 5 minutes and every
+ * configuration write waits on it ("config reload failed: database is locked", then
+ * `Waiting for plugin lifecycle lease`). The patch gives the lock case 30 s, in the
+ * release alone; the shared `LEASE_CONTENTION_RETRY_TIMEOUT_MS`, which the agent
+ * execution also reads, stays as shipped. 30 s ended the wedge in a throttled
+ * reproduction on 2026.11.3 (0 of 11 runs against 6 of 16;
+ * docs/assistant-release-qualification.md "Lease release patch").
  *
- * 2026.11.6, "no-restart-resume" (and "-inputs"): OpenClaw marks the sessions that
- * were working when the Gateway shut down (`persistRunningSessionsForRestart`) and,
- * after the next start, sends each one "The Gateway restarted while you were
- * working. Resume your work: …" and replays the user messages queued behind it
- * (`resumeMarkedSessions`, src/gateway/session-restart-resume.ts). It also adopts a
- * 2026.11.3 main-session recovery marker less than six hours old the same way.
- * AgentPier never replays interrupted work: its ledger records the turn as
- * interrupted or uncertain for the owner to review (assistant-gateway.md). There is
- * no configuration switch, so the startup pass adopts no marker: it still clears
- * every marker (`resumeAfterRestart`, `mainRestartRecovery`) but admits no resume
- * input, and the queued messages a marker reserved are withdrawn with every other
- * orphaned input of the previous Gateway instead of being sent again.
- *
- * 2026.11.6, "hydrated-tools-kept" (and "-list"): with tool search in directory mode a
- * model may call a directory tool by name; the run hydrates it into the turn's tool
- * list (agent-core `resolveToolCallTool`). The next turn's context then starts again
- * from the session's tools (`createSessionPrepareNextTurnWithContext`), so the
- * hydrated tool is no longer declared, and the Chat Completions request builder
- * (openclaw#174797, new in 2026.11.6) replays the call and its result as assistant
- * text: "[tool call id=… name=…]", "[tool result …]". Strict providers refuse that
- * trailing assistant message, and a model may call the tool again (openclaw#202415,
- * fixed upstream by #202436 after 2026.11.6). The next turn now keeps the hydrated
- * tools while the session's own tool list is unchanged, so the exchange stays a
- * native tool call and result; a tool list the policy changed drops them, and a later
- * call hydrates the tool again. Only tools the session's deferred resolver returned
- * are kept, by identity ("hydrated-tools-resolved" records them on the preparation
- * function, `createSessionPrepareNextTurnWithContext.hydrated`), never another tool
- * a turn's context carries.
+ * 2026.11.13, "no-restart-resume" (with "-clear" and "-inputs"): OpenClaw marks the
+ * sessions that were working when the Gateway shut down
+ * (`persistRunningSessionsForRestart`) and, after the next start, sends each one
+ * "The Gateway restarted while you were working. Resume your work: …" and replays the
+ * user messages queued behind it (`resumeRestartStore`, src/gateway/session-restart-
+ * resume.ts). In 2026.11.13 the same pass also resumes a run a crash orphaned inside
+ * a recorded restart window, a yielded session whose source is gone, and a 2026.11.3
+ * main-session recovery marker less than six hours old. AgentPier never replays
+ * interrupted work: its ledger records the turn as interrupted or uncertain for the
+ * owner to review (assistant-gateway.md). There is no configuration switch, so the
+ * startup pass adopts no marker ("no-restart-resume"), still clears every marker it
+ * finds ("-clear": unpatched, a session without an adopted marker would keep it),
+ * and the queued messages a marker reserved are withdrawn with every other orphaned
+ * input of the previous Gateway instead of being sent again ("-inputs"). An orphaned
+ * run is still settled as aborted by the restart.
  */
 export const runtimeBundlePatches = Object.freeze({
-  "2026.11.6": Object.freeze([
+  "2026.11.13": Object.freeze([
     Object.freeze({
       id: "lease-release-retry",
-      file: "dist/openclaw-state-lease-storage-BBSi-Imk.mjs",
+      file: "dist/openclaw-state-lease-storage-DibOjvAL.mjs",
       before:
-        "const o = n + (a ? OPENCLAW_SQLITE_BUSY_TIMEOUT_MS : LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
-      after: "const o = n + (a ? 3e4 : LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
+        "const o=n+(a?OPENCLAW_SQLITE_BUSY_TIMEOUT_MS:LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
+      after: "const o=n+(a?3e4:LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
     }),
-    // Carry both restart resume entries forward on every pin bump until upstream
+    // Carry the restart resume entries forward on every pin bump until upstream
     // offers a switch that turns automatic resumption off; the patch contract and
     // verify-assistant-installation.mjs fail otherwise
     // (tests/helpers/restart-resume-guard.js).
     Object.freeze({
       id: "no-restart-resume",
-      file: "dist/session-restart-resume-BzRgzT_h.mjs",
+      file: "dist/session-restart-resume-BxpIDUOk.mjs",
       before:
-        "const r = n.resumeAfterRestart ?? (n.mainRestartRecovery && " +
-        'n.abortedLastRun === true && n.status === "interrupted" && ' +
-        "n.updatedAt <= o && n.updatedAt >= o - LEGACY_RESTART_RESUME_WINDOW_MS ? " +
-        "{ queuedInputIds: [] } : void 0);",
-      after: "const r = void 0 /* AgentPier never resumes an interrupted turn */;",
+        "const l=t.resumeAfterRestart??(s||c&&o?.some(e=>t.startedAt!==void 0&&" +
+        "t.startedAt>=e.startedAt&&t.startedAt<e.endedAt)||t.mainRestartRecovery&&" +
+        "t.abortedLastRun===true&&t.status===`interrupted`&&" +
+        "t.updatedAt<=performance.timeOrigin&&" +
+        "t.updatedAt>=performance.timeOrigin-LEGACY_RESTART_RESUME_WINDOW_MS?" +
+        "{queuedInputIds:[],...c?{sourceRunId:t.lifecycleRunId}:{}}:void 0);",
+      after: "const l=void 0 /* AgentPier never resumes an interrupted turn */;",
+    }),
+    Object.freeze({
+      id: "no-restart-resume-clear",
+      file: "dist/session-restart-resume-BxpIDUOk.mjs",
+      before: "if(!l&&!t.mainRestartRecovery&&!c)return{result:void 0};",
+      after:
+        "if(!t.resumeAfterRestart&&!t.mainRestartRecovery&&!c)return{result:void 0}" +
+        " /* AgentPier clears every marker */;",
     }),
     Object.freeze({
       id: "no-restart-resume-inputs",
-      file: "dist/session-restart-resume-BzRgzT_h.mjs",
-      before: "s.flatMap(({ entry: e }) => e.resumeAfterRestart?.queuedInputIds ?? [])",
+      file: "dist/session-restart-resume-BxpIDUOk.mjs",
+      before: "i.flatMap(({entry:e})=>e.resumeAfterRestart?.queuedInputIds??[])",
       after: "[] /* AgentPier never replays a queued message after a restart */",
-    }),
-    // Drop the hydrated-tools entries once the pin carries openclaw#202436; the patch
-    // contract and verify-assistant-installation.mjs fail while neither is in place
-    // (tests/helpers/hydrated-tools-guard.js).
-    Object.freeze({
-      id: "hydrated-tools-kept",
-      file: "dist/tool-send-receipts-oBTeJUW8.mjs",
-      before: "const v = d || !sameTools(m, s);",
-      after:
-        "const keepHydrated = s.length === 0 || sameTools(m, s) /* AgentPier */; " +
-        "const v = !sameTools(m, s) || d;",
-    }),
-    Object.freeze({
-      id: "hydrated-tools-kept-list",
-      file: "dist/tool-send-receipts-oBTeJUW8.mjs",
-      before: "tools: v ? m.slice() : c.context.tools?.slice()",
-      after:
-        "tools: v ? [...m, ...(keepHydrated ? (c.context.tools ?? []).filter((e) => " +
-        "createSessionPrepareNextTurnWithContext.hydrated?.has(e) && " +
-        "!m.some((t) => t.name === e.name)) : [])] : c.context.tools?.slice()",
-    }),
-    Object.freeze({
-      id: "hydrated-tools-resolved",
-      file: "dist/tool-send-receipts-oBTeJUW8.mjs",
-      before: "resolveDeferredTool: e.resolveDeferredTool,",
-      after:
-        "resolveDeferredTool: e.resolveDeferredTool && (async (...t) => { " +
-        'const n = await e.resolveDeferredTool(...t); if (n && typeof n === "object") ' +
-        "(createSessionPrepareNextTurnWithContext.hydrated ??= new WeakSet()).add(n); " +
-        "return n; }) /* AgentPier */,",
     }),
   ]),
 });

@@ -327,12 +327,12 @@ test(
     await f.job();
 
     // The hour change as DreamingService applies it, while a turn waits on its model
-    // longer than the client's 10 s call timeout. OpenClaw writes the change at once
-    // but answers config.patch only once it applied it, which waits for the running
-    // turn: the call times out (DreamingService marks the change pending), config.get
-    // already holds the new section (so DreamingService.converge clears it without a
-    // second patch), and the job moves once the turn has ended. The turn is neither
-    // interrupted nor is the Gateway restarted.
+    // longer than the client's 10 s call timeout. 2026.11.6 wrote the change at once
+    // but answered config.patch only once it applied it, which waited for the running
+    // turn: the call timed out (DreamingService marks the change pending) and config.get
+    // already held the new section (so DreamingService.converge clears it without a
+    // second patch). 2026.11.13 answers the patch while the turn runs. Either way the
+    // job moves, and the turn is neither interrupted nor is the Gateway restarted.
     let slowSeen = false;
     f.model.reply = (request) => {
       if (JSON.stringify(request.messages).includes("DREAMSLOW")) {
@@ -345,18 +345,21 @@ test(
     const runId = await f.send(await f.open(fern), "Think slowly DREAMSLOW.");
     await f.until(() => slowSeen, 30000, "the slow turn's model call");
     const next = { enabled: true, hour: 4, timeZone: "Europe/Berlin" };
-    await assert.rejects(
-      patchConfig(client, () => ({
-        patch: {
-          plugins: {
-            entries: { "memory-core": { config: { dreaming: dreamingSection(next) } } },
-          },
+    const patched = await patchConfig(client, () => ({
+      patch: {
+        plugins: {
+          entries: { "memory-core": { config: { dreaming: dreamingSection(next) } } },
         },
-        replacePaths: ["plugins.entries.memory-core.config.dreaming"],
-      })),
-      { code: "TIMEOUT" },
-      "config.patch answers only after the running turn",
+      },
+      replacePaths: ["plugins.entries.memory-core.config.dreaming"],
+    })).then(
+      () => "answered",
+      (error) => {
+        assert.equal(error.code, "TIMEOUT", "config.patch answers or times out");
+        return "timed out";
+      },
     );
+    t.diagnostic(`hour change during the turn: ${patched}`);
     const written = (await client.call("config.get", {})).config;
     assert.deepEqual(
       written.plugins.entries["memory-core"].config.dreaming,

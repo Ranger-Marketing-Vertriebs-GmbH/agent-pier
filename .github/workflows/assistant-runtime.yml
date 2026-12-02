@@ -359,9 +359,9 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-latest]
-        # v2.20.0-rc.1-v2.20.0-rc.8 pinned OpenClaw 2026.11.3 (rc.8: the last lock
-        # and patches of that version).
-        from: [v2.20.0-rc.8]
+        # v2.20.0-rc.10-v2.21.0 pinned OpenClaw 2026.11.6 (v2.21.0: the last lock,
+        # with the embedding plugin, and patches of that version).
+        from: [v2.21.0]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

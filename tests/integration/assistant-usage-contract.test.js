@@ -197,8 +197,11 @@ test(
     assert.deepEqual(plain.chat.tokens, tokens);
     assert.equal(plain.chat.cost, null);
     assert.equal(plain.chat.pending, false);
-    // The context is the prompt of its last call, of the model's window.
-    assert.deepEqual(plain.chat.context, { used: 1200, limit: 32768 });
+    // The context is what its last call occupies, of the model's window. Since
+    // 2026.11.13 OpenClaw's session `totalTokens` counts that call's completion too
+    // (deriveSessionTotalTokens: prompt + output; docs/reference/token-use.md), so
+    // 1,200 prompt plus 300 completion tokens; 2026.11.6 reported the prompt alone.
+    assert.deepEqual(plain.chat.context, { used: 1500, limit: 32768 });
     assert.deepEqual(plain.agentUsage.tokens, tokens);
     assert.equal(plain.agentUsage.cost, null);
     assert.equal(plain.agentUsage.to, dayKey(new Date(now)));

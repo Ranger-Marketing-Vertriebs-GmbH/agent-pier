@@ -15,6 +15,7 @@ import {
   proactivityModel,
 } from "../helpers/assistant-proactivity-model.js";
 import { grantedToolNames } from "../helpers/assistant-model-server.js";
+import { waitForRun } from "../helpers/assistant-run-wait.js";
 
 // The write guard against the pinned Gateway: a turn that is not the owner's own
 // message (here a forwarded Telegram message) must not change any file, whichever
@@ -153,11 +154,7 @@ test(
       },
       long,
     );
-    await runtime.client.call(
-      "agent.wait",
-      { runId: sent.runId, timeoutMs: 60000 },
-      { timeoutMs: 65000 },
-    );
+    await waitForRun(runtime.client, sent.runId);
     const requests = model.requests.slice(from);
     const tools = offered(requests[0]);
     const results = requests
@@ -212,11 +209,9 @@ test(
       { key: session.key, message: "Note this down.", idempotencyKey: randomUUID() },
       long,
     );
-    await runtime.client.call(
-      "agent.wait",
-      { runId: owned.runId, timeoutMs: 60000 },
-      { timeoutMs: 65000 },
-    );
+    // OpenClaw 2026.11.13 still has work on the session after the forwarded turn
+    // and queues this one: agent.wait answers `pending` at once, so wait it out.
+    await waitForRun(runtime.client, owned.runId);
     assert.equal(
       fs.readFileSync(path.join(workspace, "notes/owner.md"), "utf8"),
       "OWNER\n",
@@ -250,11 +245,7 @@ test(
       { key: session.key, message: "Hello.", idempotencyKey: randomUUID() },
       long,
     );
-    await runtime.client.call(
-      "agent.wait",
-      { runId: plain.runId, timeoutMs: 60000 },
-      { timeoutMs: 65000 },
-    );
+    await waitForRun(runtime.client, plain.runId);
     const unproven = offered(model.requests[before]);
     t.diagnostic(`offered without guard=${JSON.stringify(unproven)}`);
     for (const name of ["write", "edit", "apply_patch"])

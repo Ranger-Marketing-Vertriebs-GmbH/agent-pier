@@ -8,7 +8,9 @@ import { isDeepStrictEqual } from "node:util";
 // mark (the team plugin counts those, background-commands.js). Each writes the
 // completion's user entry with the input provenance
 // `{ kind: "internal_system", sourceTool: "exec" }` (2026.11.6 adds the starting run's
-// `runId` and frames the model prompt as "[OpenClaw exec completion]"). Such a run works like any run
+// `runId` and frames the model prompt as "[OpenClaw exec completion]"; 2026.11.13 adds
+// each command's duration and keeps its raw output, see
+// team-plugin/exec-processes.js). Such a run works like any run
 // of its chat (owner-runs.js); AgentPier only needs to know that it runs (a work
 // goal waits for it, work-goal-nudges.js) and, for Telegram, that it was one
 // (telegram-follow-ups.js).

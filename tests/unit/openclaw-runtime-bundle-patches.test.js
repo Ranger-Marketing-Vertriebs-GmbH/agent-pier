@@ -134,26 +134,24 @@ test("the pinned version's patches", () => {
     [
       "lease-release-retry",
       "no-restart-resume",
+      "no-restart-resume-clear",
       "no-restart-resume-inputs",
-      "hydrated-tools-kept",
-      "hydrated-tools-kept-list",
-      "hydrated-tools-resolved",
     ],
   );
-  const [lease, resume, inputs] = list;
+  const [lease, resume, clear, inputs] = list;
   // A lease release that met a SQLite lock is retried for 30 s instead of 5 s; the
   // shared contention constant, which the agent execution also reads, stays as is.
-  assert.equal(lease.file, "dist/openclaw-state-lease-storage-BBSi-Imk.mjs");
-  assert.match(lease.before, /a \? OPENCLAW_SQLITE_BUSY_TIMEOUT_MS : /);
-  assert.equal(
-    lease.after,
-    "const o = n + (a ? 3e4 : LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
-  );
-  // The startup resume adopts no restart marker and reserves no queued message.
-  for (const patch of [resume, inputs])
-    assert.equal(patch.file, "dist/session-restart-resume-BzRgzT_h.mjs");
-  assert.match(resume.before, /^const r = n\.resumeAfterRestart \?\? \(/);
+  assert.equal(lease.file, "dist/openclaw-state-lease-storage-DibOjvAL.mjs");
+  assert.match(lease.before, /a\?OPENCLAW_SQLITE_BUSY_TIMEOUT_MS:/);
+  assert.equal(lease.after, "const o=n+(a?3e4:LEASE_CONTENTION_RETRY_TIMEOUT_MS);");
+  // The startup resume adopts no restart marker, clears every one and reserves no
+  // queued message.
+  for (const patch of [resume, clear, inputs])
+    assert.equal(patch.file, "dist/session-restart-resume-BxpIDUOk.mjs");
+  assert.match(resume.before, /^const l=t\.resumeAfterRestart\?\?\(/);
   assert.doesNotMatch(resume.after, /resumeAfterRestart|mainRestartRecovery/);
+  assert.match(clear.before, /^if\(!l&&/);
+  assert.match(clear.after, /^if\(!t\.resumeAfterRestart&&/);
   assert.match(inputs.before, /resumeAfterRestart\?\.queuedInputIds/);
   assert.doesNotMatch(inputs.after, /resumeAfterRestart/);
   // The rollback target keeps the patches its installation carries; none is applied
@@ -162,52 +160,72 @@ test("the pinned version's patches", () => {
     assert.equal(bundlePatchId(version), undefined);
 });
 
-// The marker read of OpenClaw 2026.11.6's resumeAgentSessions (session-restart-
-// resume-BzRgzT_h.mjs) as shipped, inside its applySessionEntryExactReplacements
-// update: the patched text must still parse, clear every marker and resume nothing.
-const markerSite = (line) => `
+// The marker read of OpenClaw 2026.11.13's resumeRestartStore (session-restart-
+// resume-BxpIDUOk.mjs) as shipped, inside its applySessionEntryExactReplacements
+// update, with its helpers stubbed: the patched text must still parse, clear every
+// marker, settle an orphaned run and resume nothing.
+const markerSite = (adoption, early) => `
 const LEGACY_RESTART_RESUME_WINDOW_MS = 216e5;
-const canResumeSession = () => true;
-export function update(e, t, o) {
-\tconst n = e.find((e) => e.sessionKey === t)?.entry;
-\tif (!n || !n.resumeAfterRestart && !n.mainRestartRecovery) return { result: void 0 };
-\t${line}
-\tconst i = {
-\t\t...n,
-\t\tresumeAfterRestart: canResumeSession(t, n) ? r : void 0,
-\t\tmainRestartRecovery: void 0
-\t};
-\treturn {
-\t\tresult: r ? { entry: i, marker: r } : void 0,
-\t\treplacements: n.mainRestartRecovery || i.resumeAfterRestart !== n.resumeAfterRestart ? [{ sessionKey: t, entry: i }] : void 0
-\t};
+const restartResumeSkipReason = () => void 0;
+const resolveSessionYieldWait = (a, t) => t.yieldWait;
+const hasAgentRunContextExecutionOwner = () => false;
+const derivePersistedSessionLifecyclePatch = () => ({ status: "interrupted" });
+export function update(e, a, u, o) {
+const t = e.find((e) => e.sessionKey === a)?.entry;
+if (!t) return { result: void 0 };
+const n = restartResumeSkipReason(a, t);
+let s = resolveSessionYieldWait(a, t);
+s = s === "unreachable" && !n ? "resume" : s;
+const c = (!s || s === "resume") && t.lifecycleRunId && t.lifecycleRunId === u.lifecycleRunId && t.status === void 0 && !n && !hasAgentRunContextExecutionOwner(t.lifecycleRunId);
+${adoption}
+${early}
+const d = { ...t, resumeAfterRestart: (!s || s === "resume") && (!n || s && n === "subagent") ? l : void 0, mainRestartRecovery: void 0, ...c ? derivePersistedSessionLifecyclePatch() : {} };
+return { result: l ? { entry: d, marker: l, parked: s, skip: n } : void 0, replacements: c || t.mainRestartRecovery || d.resumeAfterRestart !== t.resumeAfterRestart ? [{ sessionKey: a, entry: d }] : void 0 };
 }
 `;
 
-test("the restart resume patch clears markers without resuming a session", async () => {
-  const [, patch] = runtimeBundlePatches[runtimeManifest.version];
+test("the restart resume patches clear markers without resuming a session", async () => {
+  const [, resume, clear] = runtimeBundlePatches[runtimeManifest.version];
   const load = (text) =>
     import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`);
-  const original = await load(markerSite(patch.before));
-  const patched = await load(markerSite(patch.after));
-  const now = 1_000_000_000;
-  const entries = {
+  const original = await load(markerSite(resume.before, clear.before));
+  const patched = await load(markerSite(resume.after, clear.after));
+  const now = performance.timeOrigin;
+  const window = [{ startedAt: now - 120_000, endedAt: now - 10_000 }];
+  const cases = {
     // A graceful shutdown's marker, with a queued message it reserved.
-    marked: { sessionId: "s1", resumeAfterRestart: { queuedInputIds: ["q1"] } },
+    marked: [{ sessionId: "s1", resumeAfterRestart: { queuedInputIds: ["q1"] } }, {}],
     // A 2026.11.3 main-session recovery marker less than six hours old.
-    legacy: {
-      sessionId: "s2",
-      mainRestartRecovery: { cycleId: "c" },
-      abortedLastRun: true,
-      status: "interrupted",
-      updatedAt: now - 60_000,
-    },
+    legacy: [
+      {
+        sessionId: "s2",
+        mainRestartRecovery: { cycleId: "c" },
+        abortedLastRun: true,
+        status: "interrupted",
+        updatedAt: now - 60_000,
+      },
+      {},
+    ],
+    // A run a crash orphaned inside a recorded restart window, without a marker.
+    orphaned: [
+      { sessionId: "s3", lifecycleRunId: "r1", startedAt: now - 60_000 },
+      { lifecycleRunId: "r1" },
+    ],
+    // A yielded session whose source is gone.
+    yielded: [
+      {
+        sessionId: "s4",
+        resumeAfterRestart: { queuedInputIds: [] },
+        yieldWait: "unreachable",
+      },
+      {},
+    ],
   };
-  for (const [key, entry] of Object.entries(entries)) {
+  for (const [key, [entry, summary]] of Object.entries(cases)) {
     const rows = [{ sessionKey: key, entry }];
-    // Unpatched, the marker is adopted and the session resumed.
-    assert.ok(original.update(rows, key, now).result, key);
-    const { result, replacements } = patched.update(rows, key, now);
+    // Unpatched, the session is resumed.
+    assert.ok(original.update(rows, key, summary, window).result, key);
+    const { result, replacements } = patched.update(rows, key, summary, window);
     assert.equal(result, undefined, key);
     assert.equal(replacements.length, 1, key);
     const [{ entry: cleared }] = replacements;
@@ -215,11 +233,19 @@ test("the restart resume patch clears markers without resuming a session", async
     assert.equal(cleared.mainRestartRecovery, undefined, key);
     assert.equal(cleared.sessionId, entry.sessionId, key);
   }
+  // The orphaned run is still settled as ended by the restart.
+  const orphaned = patched.update(
+    [{ sessionKey: "o", entry: cases.orphaned[0] }],
+    "o",
+    cases.orphaned[1],
+    window,
+  );
+  assert.equal(orphaned.replacements[0].entry.status, "interrupted");
 });
 
 test("the restart resume inputs patch withdraws every queued message", () => {
-  const [, , patch] = runtimeBundlePatches[runtimeManifest.version];
-  const site = (text) => new Function("s", `return ${text};`);
+  const [, , , patch] = runtimeBundlePatches[runtimeManifest.version];
+  const site = (text) => new Function("i", `return ${text};`);
   const summaries = [
     { entry: { resumeAfterRestart: { queuedInputIds: ["q1", "q2"] } } },
     { entry: {} },

@@ -158,11 +158,6 @@
         "/golden/assistants/skill-catalog/skills"
       ],
       "watch": true
-    },
-    "workshop": {
-      "autonomous": {
-        "mode": "off"
-      }
     }
   },
   "tools": {
@@ -245,7 +240,8 @@
     "allow": [
       "agentpier-teams",
       "openai",
-      "memory-core"
+      "memory-core",
+      "skill-workshop"
     ],
     "load": {
       "paths": [
@@ -274,7 +270,21 @@
             "enabled": false
           }
         }
+      },
+      "skill-workshop": {
+        "enabled": true,
+        "config": {
+          "autonomous": {
+            "mode": "off"
+          }
+        }
       }
+    }
+  },
+  "meta": {
+    "migrations": {
+      "skillWorkshopPlugin": true,
+      "skillLibraryToolSplit": true
     }
   },
   "memory": {

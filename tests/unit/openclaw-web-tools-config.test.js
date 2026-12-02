@@ -175,6 +175,7 @@ test("available web tools compile before any agent uses them, granted to nobody"
     "memory-core",
     "duckduckgo",
     "browser",
+    "skill-workshop",
   ]);
   // The global list is only an upper bound: no agent is offered any of them.
   for (const id of ["ap-a2", "ap-m1"])
@@ -208,6 +209,7 @@ test("web search uses the configured provider and its key", () => {
     "memory-core",
     "duckduckgo",
     "browser",
+    "skill-workshop",
   ]);
   assert.deepEqual(duck.plugins.load.paths, [
     "/private/plugin",
@@ -227,6 +229,7 @@ test("web search uses the configured provider and its key", () => {
     "memory-core",
     "brave",
     "browser",
+    "skill-workshop",
   ]);
   assert.deepEqual(brave.plugins.load.paths, [
     "/private/plugin",

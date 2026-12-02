@@ -11,6 +11,7 @@ import { patchConfig } from "../../server/features/assistants/runtimes/openclaw/
 import { assistantModelServer, grantedToolNames } from "./assistant-model-server.js";
 import { createGatewaySession } from "../../server/features/assistants/runtimes/openclaw/session-create.js";
 import { openClawApprovals } from "../../server/features/assistants/runtimes/openclaw/openclaw-approvals.js";
+import { waitForRun } from "./assistant-run-wait.js";
 
 // Shared fixture for the shell contract: an isolated Gateway on the deterministic
 // model, whose exec calls are set per turn through `gateway.tool`. `environment`
@@ -121,11 +122,9 @@ export async function shellGateway(
       return { session, runId: sent.runId, from };
     },
     async settle(run) {
-      const done = await runtime.client.call(
-        "agent.wait",
-        { runId: run.runId, timeoutMs: 60000 },
-        { timeoutMs: 65000 },
-      );
+      // A turn queued behind the session's previous work answers `pending` at once
+      // (seen more often on 2026.11.13); wait until it has ended.
+      const done = await waitForRun(runtime.client, run.runId);
       assert.equal(done.status, "ok");
       const requests = model.requests.slice(run.from);
       return {

@@ -11,12 +11,16 @@ import {
   recallTools,
 } from "../../native-capabilities.js";
 import { agentEntry, modelDefaultKeys } from "./openclaw-config/agent-entry.js";
-import { hardenedDefaults, heartbeatDefault } from "./openclaw-config/locked-core.js";
+import { hardenedDefaults } from "./openclaw-config/locked-core.js";
 import { applyOverrides } from "./openclaw-config/overrides.js";
 import { applyShell, shellSections, withoutShell } from "./openclaw-config/shell.js";
 import { dreamingSection } from "./openclaw-config/dreaming.js";
 import { applyMcp, mcpSections } from "./openclaw-config/mcp-servers.js";
-import { applyLearning, hostLearns } from "./openclaw-config/skill-learning.js";
+import {
+  applyLearning,
+  hostLearns,
+  stampWorkshopLayout,
+} from "./openclaw-config/skill-learning.js";
 import { applyMemoryWiki, hostWiki } from "./openclaw-config/memory-wiki.js";
 import {
   applySemanticMemory,
@@ -218,12 +222,10 @@ export function compileOpenClawConfig({
   // Compiler-owned, never from overrides: the only extra skill root is AgentPier's
   // catalog; each agent's own list decides which of its skills it sees.
   config.skills.load = { extraDirs: [paths.catalogSkills], watch: true };
-  // OpenClaw's heartbeat monitor stays off: `every: "0m"` on 2026.11.3, whose default
-  // is 30 minutes; from 2026.11.6, which retired it and refuses to start with the key,
-  // removed from the defaults and every agent (heartbeatDefault, locked-core.js).
-  const heartbeat = heartbeatDefault(version);
-  if (heartbeat) config.agents.defaults.heartbeat = heartbeat;
-  else delete config.agents.defaults.heartbeat;
+  // OpenClaw retired its heartbeat monitor in 2026.11.6 and refuses to start while a
+  // configuration names it (AgentPier's check-ins are its own routines,
+  // native-heartbeats.js): removed from the defaults and every agent.
+  delete config.agents.defaults.heartbeat;
   for (const entry of Object.values(config.agents.entries || config.agents.list || {}))
     if (entry && typeof entry === "object") delete entry.heartbeat;
   // Compiler-owned: only applyWebTools sets the image model, while an agent creates
@@ -300,6 +302,9 @@ export function compileOpenClawConfig({
         }
       : {}),
   };
+  // Skill Workshop's layout for the version this start runs (skill-learning.js): no
+  // built-in section on 2026.11.13 and later, and policies marked as written for it.
+  stampWorkshopLayout(config, version);
   // The agents' own bots, compiled below; their agents lose the session tools.
   const telegramCompiled = telegramSections({
     profiles: agents,
@@ -307,7 +312,7 @@ export function compileOpenClawConfig({
     agents: configuredAgents(config),
   });
   if (enabled && native) {
-    // memory and skills.workshop are written only here; otherwise they stay inert
+    // memory and Skill Workshop are written only here; otherwise they stay inert
     // (memory slot "none", cron off).
     config.plugins.slots.memory = "memory-core";
     config.plugins.allow.push("memory-core");
@@ -344,7 +349,7 @@ export function compileOpenClawConfig({
     // agent holds the tool (openclaw-config/skill-learning.js).
     // An agent whose bot for other people this start runs never learns.
     const senderFacing = (agent) => !!telegramCompiled.accounts[agent.runtimeAgentId];
-    applyLearning(config, hostLearns(agents, { senderFacing }));
+    applyLearning(config, hostLearns(agents, { senderFacing }), version);
     // The memory wiki's plugin and tools, only while an agent keeps a wiki.
     applyMemoryWiki(config, hostWiki(agents, { senderFacing }));
     const available = webToolsAvailability(host.webTools);

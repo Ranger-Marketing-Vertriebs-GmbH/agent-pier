@@ -47,7 +47,10 @@ async function applied(t, { senderFacing }) {
   const learner = store.createAssistant({ name: "Learner", model, skillLearning: true });
   const config = {
     tools: { allow: ["session_status"] },
-    skills: { workshop: { autonomous: { mode: "off" } } },
+    // The Skill Workshop plugin's layout (OpenClaw 2026.11.13).
+    plugins: {
+      entries: { "skill-workshop": { config: { autonomous: { mode: "off" } } } },
+    },
     agents: { entries: { [learner.runtimeAgentId]: { model: "c/m" } } },
   };
   const merge = (target, patch) => {
@@ -95,14 +98,14 @@ async function applied(t, { senderFacing }) {
 
 test("an agent apply switches the host on for a learner", async (t) => {
   const { config, entry } = await applied(t, { senderFacing: false });
-  assert.equal(config.skills.workshop.autonomous.mode, "auto");
+  assert.equal(config.plugins.entries["skill-workshop"].config.autonomous.mode, "auto");
   assert.ok(config.tools.allow.includes(learningTool));
   assert.ok(entry.tools.allow.includes(learningTool));
 });
 
 test("an agent apply keeps the host off when the only learner has a bot", async (t) => {
   const { config, entry } = await applied(t, { senderFacing: true });
-  assert.equal(config.skills.workshop.autonomous.mode, "off");
+  assert.equal(config.plugins.entries["skill-workshop"].config.autonomous.mode, "off");
   assert.ok(!config.tools.allow.includes(learningTool));
   assert.ok(!entry.tools.allow.includes(learningTool));
 });

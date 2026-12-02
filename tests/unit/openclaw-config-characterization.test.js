@@ -151,7 +151,12 @@ test("native teams wire the plugin, memory, tools, cron and skills", (t) => {
   const paths = fixture(t);
   prepareRuntimeConfig(paths, 1234, teams({ native: { token: "hook" }, profiles: [] }));
   const config = readJSON(paths.config);
-  assert.deepEqual(config.plugins.allow, ["agentpier-teams", "openai", "memory-core"]);
+  assert.deepEqual(config.plugins.allow, [
+    "agentpier-teams",
+    "openai",
+    "memory-core",
+    "skill-workshop",
+  ]);
   assert.deepEqual(config.plugins.load, { paths: ["/private/plugin"] });
   assert.deepEqual(config.plugins.entries["agentpier-teams"], {
     enabled: true,
@@ -236,5 +241,9 @@ test("native teams wire the plugin, memory, tools, cron and skills", (t) => {
     webhookToken: "hook",
     webhookSsrfPolicy: { allowedHostnames: ["127.0.0.1"] },
   });
-  assert.deepEqual(config.skills.workshop.autonomous, { mode: "off" });
+  assert.deepEqual(config.plugins.entries["skill-workshop"], {
+    enabled: true,
+    config: { autonomous: { mode: "off" } },
+  });
+  assert.equal(config.skills.workshop, undefined);
 });

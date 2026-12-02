@@ -305,6 +305,8 @@ test(
       "web-readability",
       "document-extract",
       ...(browser.available ? ["browser"] : []),
+      // Skill Workshop is a bundled plugin since 2026.11.13 (skill-learning.js).
+      "skill-workshop",
     ]);
     assert.deepEqual(running.plugins.load.paths, [teamDirectory, ddg.directory]);
     assert.equal(

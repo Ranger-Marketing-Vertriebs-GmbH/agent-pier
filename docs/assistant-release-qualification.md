@@ -92,15 +92,15 @@ variables, skip without it and run in the `native-contracts` CI job.
 
 What is real and what is a double:
 
-| Part               | In the run                                                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gateway            | The pinned OpenClaw 2026.11.6 runtime (Node 26.12.1, lock `d10cc6cf1220…`) with the installed team plugin, started by AgentPier's `RuntimeSupervisor`; only its runtime selection points at the provisioned installation. |
-| AgentPier services | All production services and their wiring: `AssistantService`, `TeamService` with its scheduler and lead requests, `TeamBridge`, `NativeReminders`, `ChannelService`, `AssistantWorkflows`, `LeadShares`, `McpTools`.      |
-| Model              | A scripted OpenAI-compatible loopback endpoint behind a real endpoint provider connection (`ProviderConnections`, preset `custom`); it decides each turn from its text and tool results.                                  |
-| Telegram           | The loopback Bot API of the agents' own bots contract (`tests/helpers/assistant-telegram-fakes.js`), reached through `TelegramClient`'s `apiRoot` test seam.                                                              |
-| Transcription      | AgentPier's `SpeechService` and `DeepgramTranscriber`; only the request to `api.deepgram.com` is redirected to a loopback `/v1/listen` fake with a fixture key.                                                           |
-| Coding run         | AgentPier's real `PipelineEngine` with a one-stage pipeline; its stage driver launches no coding CLI and no tmux session but writes a passing verdict and an artifact into the run's workspace.                           |
-| Timing             | No clock hooks: the reminder is due 15 seconds after the agent creates it and fires through OpenClaw's own scheduler.                                                                                                     |
+| Part               | In the run                                                                                                                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gateway            | The pinned OpenClaw runtime (2026.11.13 since 2026-12-01, Node 26.12.1, lock `65f5dcbfab0c…`) with the installed team plugin, started by AgentPier's `RuntimeSupervisor`; only its runtime selection points at the provisioned installation. |
+| AgentPier services | All production services and their wiring: `AssistantService`, `TeamService` with its scheduler and lead requests, `TeamBridge`, `NativeReminders`, `ChannelService`, `AssistantWorkflows`, `LeadShares`, `McpTools`.                         |
+| Model              | A scripted OpenAI-compatible loopback endpoint behind a real endpoint provider connection (`ProviderConnections`, preset `custom`); it decides each turn from its text and tool results.                                                     |
+| Telegram           | The loopback Bot API of the agents' own bots contract (`tests/helpers/assistant-telegram-fakes.js`), reached through `TelegramClient`'s `apiRoot` test seam.                                                                                 |
+| Transcription      | AgentPier's `SpeechService` and `DeepgramTranscriber`; only the request to `api.deepgram.com` is redirected to a loopback `/v1/listen` fake with a fixture key.                                                                              |
+| Coding run         | AgentPier's real `PipelineEngine` with a one-stage pipeline; its stage driver launches no coding CLI and no tmux session but writes a passing verdict and an artifact into the run's workspace.                                              |
+| Timing             | No clock hooks: the reminder is due 15 seconds after the agent creates it and fires through OpenClaw's own scheduler.                                                                                                                        |
 
 **Voice note to reminder** (`tests/integration/assistant-voice-reminder-e2e-contract.test.js`).
 The owner creates an agent with reminders, saves the speech key, connects and pairs
@@ -343,16 +343,17 @@ the directly previous pin: the team plugin refuses every other version, so the a
 of an installation still on an older runtime stay stopped until the owner activates
 the current pin, whose Doctor runs every migration in between in one pass.
 
-| AgentPier release           | Pinned OpenClaw (Node) | Rollback target | Update path to the current pin (2026.11.6, Node 26.12.1) |
-| --------------------------- | ---------------------- | --------------- | -------------------------------------------------------- |
-| v2.20.0-rc.1 – v2.20.0-rc.8 | 2026.11.3 (26.12.1)    | 2026.10.9       | 2026.11.3 → 2026.11.6 (qualified, rollback target)       |
-| v2.13.0 – v2.19.0           | 2026.10.9              | –               | activate 2026.11.6 (qualified manually, see below)       |
-| v2.12.x and earlier         | older than 2026.10.9   | –               | activate 2026.11.6 (not qualified; agents wait for it)   |
+| AgentPier release           | Pinned OpenClaw (Node) | Rollback target | Update path to the current pin (2026.11.13, Node 26.12.1) |
+| --------------------------- | ---------------------- | --------------- | --------------------------------------------------------- |
+| v2.20.0-rc.10 – v2.21.0     | 2026.11.6 (26.12.1)    | 2026.11.3       | 2026.11.6 → 2026.11.13 (qualified, rollback target)       |
+| v2.20.0-rc.1 – v2.20.0-rc.9 | 2026.11.3 (26.12.1)    | 2026.10.9       | activate 2026.11.13 (not qualified; agents wait for it)   |
+| v2.19.0 and earlier         | 2026.10.9 or older     | –               | activate 2026.11.13 (not qualified; agents wait for it)   |
 
-The `cross-version` job qualifies the rollback target with `v2.20.0-rc.8`, the last
-release candidate that pins 2026.11.3 with its final lock `b6416c1203e6…` and patches
-`5621321a947d`. It cannot cover 2026.10.9: this build's team plugin refuses that
-version, so the harness cannot start it as the previous runtime.
+The `cross-version` job qualifies the rollback target with `v2.21.0`, the last release
+that pins 2026.11.6, with its final lock `d10cc6cf1220…` (the embedding plugin
+included) and patches `1649f3229f2d`. It cannot cover 2026.11.3 or older: this
+build's team plugin refuses those versions, so the harness cannot start them as the
+previous runtime.
 
 #### AgentPier v2.19.0 (OpenClaw 2026.10.9) → 2026.11.6 (2026-11-23)
 
@@ -1261,6 +1262,155 @@ release's Upgrade notes must say.
 
 The semantic memory contract passed against the installation with this lock on macOS
 arm64 and Linux arm64 ([memory qualification](assistant-memory-qualification.md#semantic-memory-search)).
+
+### OpenClaw 2026.11.6 → 2026.11.13 (2026-12-01)
+
+The update skips 2026.11.7 to 2026.11.12 (2026.12.1 was still in beta). It was
+qualified on macOS arm64 (Darwin 25.5) in disposable data directories; the upstream
+release notes of every version in between were reviewed for breaking changes,
+configuration and schema changes, migrations and the tools AgentPier uses or
+patches.
+
+**Pins.** `openclaw` 2026.11.13 (`sha512-OILKeVkI…dEuJEA==`, the integrity in the
+upstream release notes, the npm registry's `dist.integrity` and the downloaded
+archive), the search plugins `@openclaw/{duckduckgo,perplexity,brave}-plugin` and
+the embedding plugin `@openclaw/llama-cpp-provider` at 2026.11.13 (peer dependency
+`openclaw >=2026.11.13`). Node stays 26.12.1 with npm 11.20.0; `engines` is unchanged
+(`>=24.16.0 <25 || >=26.1.0`). `rollbackTargets` is `["2026.11.6"]`, the `cross-version`
+job checks out `v2.21.0` (the last release that pins 2026.11.6, lock `d10cc6cf1220…`,
+patches `1649f3229f2d`), `writeGuardRuntimes` names 2026.11.6 and 2026.11.13, and
+`advancedSettingsRuntime` moves to 2026.11.13 (the native interfaces contract finds
+every allowed path's schema and `reloadKind` unchanged). The 2026.11.13 embedding
+plugin names the same llama.cpp release (`b10809`), archive digests and model
+revision as the manifest, so `embeddingServer` and `embeddingModel` stay. The
+compatibility code for 2026.11.3 is gone: the MCP `--issuer` version gate and the
+compiler's `heartbeat: { every: "0m" }` (every start removes the key).
+
+**Lock changes.** Resolved in full twice with `scripts/refresh-assistant-runtime-lock.mjs`
+(no `--keep-graph`), byte for byte the same: 446 entries (was 444), digest
+`65f5dcbfab0c…`. Added `@acemir/cssom`, `marked-cjk-friendly` and three nested
+`entities` 8.1.0; removed `acorn` (now bundled inside the OpenClaw archive), `cssom`
+and `highlight.js`; 67 entries move, among them `@agentclientprotocol/sdk` 1.9 → 2.1,
+`@hono/node-server` 1.19.19 → 2.1.11, `cross-spawn` 7.0.6 → 7.1.2,
+`@modelcontextprotocol/{client,core,server}` 2.3.1 → 2.4.0, `openai` 7.39 → 7.47,
+`@openclaw/fs-safe` 0.26.13 → 0.27.1 with its platform packages, npm 12.2.0 → 12.2.1.
+OpenClaw pins `ws` 8.22.0 exactly, which Dependabot reports (alert #83, pong flood
+memory exhaustion), so `dependencyOverrides` gains `{ ws: "8.23.0" }`; the lock holds
+8.23.0 for every copy. The refresh fixes Dependabot alerts #76 (`@hono/node-server`),
+#80 (`cross-spawn`) and #83 (`ws`). Still open: #84 `tar` 7.5.22 and #82 `minimatch`
+10.2.6, both pinned exactly by OpenClaw and fixed only in a new major (8.0.0, 11.0.8);
+`npm audit --omit=dev` reports only these two.
+
+**Database (one-way).** Doctor migrates the state database from schema 36 to 40 and
+each agent database from 38 to 42 (`OPENCLAW_STATE_SCHEMA_VERSION`,
+`OPENCLAW_AGENT_SCHEMA_VERSION`); 2026.11.6 refuses the migrated data. Rollback before
+commit restores the snapshot as before; after commit there is no downgrade. The
+runtime cross-version test checks schema 42.
+
+**Package patches** (`runtime-bundle-patches.js`, `assistant-runtime-updates.md`
+"Package patches"). The 2026.11.13 package ships minified, so every patch text and the
+four installation guards were rewritten for text without whitespace (the guards
+accept both forms).
+
+- `lease-release-retry` is kept: the release code is unchanged.
+- `no-restart-resume` and `-inputs` are kept, and `-clear` is new. 2026.11.13 resumes
+  more than 2026.11.6 (a run a crash orphaned inside a recorded restart window, a
+  yielded session whose source is gone) and returns early for a session whose marker
+  it did not adopt, which would leave the marker in place.
+- `hydrated-tools-kept`, `-kept-list` and `-resolved` are dropped: upstream fixed
+  openclaw#202415 in 2026.11.9 (#202436) by counting the run's callable directory
+  tools as declared for the Chat Completions history. The guard
+  (`tests/helpers/deferred-tools-guard.js`, formerly `hydrated-tools-guard.js`) now
+  checks both halves of that fix.
+- The Codex client version guard accepts 2026.11.13's new source: the models endpoint
+  sends the OpenAI attribution version, which is OpenClaw's calendar version
+  (2026.11.13) or `99.0.0`.
+
+**Adaptations.**
+
+- **Skill Workshop is a plugin.** 2026.11.13 moved Skill Workshop into the bundled
+  `skill-workshop` plugin and refuses to start with `skills.workshop` ("skills:
+  Unrecognized key: \"workshop\"", `INVALID_CONFIG`): every native contract with the
+  team plugin failed at the Gateway start. The compiler now writes the layout of the
+  version it starts (`openclaw-config/skill-learning.js`): on 2026.11.13 the review
+  mode in `plugins.entries.skill-workshop.config.autonomous.mode`, `skill-workshop` in
+  the restrictive `plugins.allow`, and OpenClaw's markers
+  `meta.migrations.skillWorkshopPlugin` and `skillLibraryToolSplit`, so Doctor keeps
+  the policies and does not grant the new `skill_library` tool next to
+  `skill_workshop`; on 2026.11.6 the built-in section. A live apply writes the mode
+  where the running configuration keeps it. The activation moves a stored
+  `skills.workshop` into the plugin's entry before the candidate's Doctor reads the
+  file (`prepareConfigForVersion`): without it the ChatGPT cross-version test caught
+  2026.11.13's Doctor reading the configuration as invalid ("Config unavailable;
+  using environment and default agent directory settings", AGENTPIER-487).
+- **Exec completions.** 2026.11.13 frames a background command's completion as
+  `Exec <status> (<id8>, <exit>, <duration>)` followed by the raw output and a new
+  closing note; the team plugin no longer recognised it, so finished processes stayed
+  open and work goals waited (owner run contract). `team-plugin/exec-processes.js`
+  reads the new shape and the older ones.
+- **`/reset` and `/new`.** Their run now ends with status `error`
+  ("SessionMutationAuthorizationChangedError: session changed before sessions.send")
+  although the reset took effect. The run reconciler counts such a run as completed
+  (`resetRotated`, `run-reconciler.js`), so an owner's reset from Telegram is not
+  recorded as a failed turn.
+
+**Changed runtime behaviour the contracts now pin:**
+
+- The tool repeat guard (openclaw#206754, 2026.11.12) replaces the rolling loop
+  detectors and is on by default: a note at the third identical call, a stop at the
+  twentieth. AgentPier's per-agent loop protection switch therefore no longer turns
+  protection off; see [Gateway](assistant-gateway.md) "Loop protection per agent"
+  (an owner decision is open).
+- A changed system prompt section arrives as a separate trailing user message
+  ("System prompt update. …"); the scripted model servers skip it
+  (`tests/helpers/openclaw-model-input.js`).
+- The `image_generate` completion turn shows the vision model the generated image
+  (openclaw#198227); the known limit in the Gateway guide is gone.
+- `config.patch` of a plugin is answered while a turn runs (the dreaming contract
+  accepts both answers).
+- A session reset stops the session's non-durable background commands
+  (openclaw#208578).
+- MCP: an orphaned OAuth login is dropped instead of kept, and a server without a
+  usable login may still list its tools from its known catalog, whose calls then fail
+  (see [MCP OAuth qualification](mcp-oauth-qualification.md#openclaw-20261113)). A new
+  session of an unbound agent may start a stdio server more than once.
+- `agent.wait` answers `pending` for a turn queued behind another more often; the
+  write guard and SSH contracts wait with `tests/helpers/assistant-run-wait.js`.
+- The reported context of the last model call includes its completion
+  (`deriveSessionTotalTokens`); older prompt-only sizes read as unknown until a
+  chat's next turn.
+- The exec environment puts OpenClaw's `agent-git` shim (a Git wrapper that runs the
+  first native `git` further down the `PATH`) before `pathPrepend`, and the Gateway no
+  longer writes caches into an owner `HOME`.
+
+**Not adopted.** Scheduled automatic updates (11.10) stay off: AgentPier compiles
+`update.auto.enabled: false` and sets `OPENCLAW_NO_AUTO_UPDATE`. ClawHub agent
+templates, OpenClaw ID, guest access, plugin side questions and the usage-ranked tool
+index are opt-in and not compiled.
+
+**Results** (macOS arm64, 2026-12-01 and 12-02).
+
+- The first run of all 85 files of the `native-contracts` job (without the semantic
+  memory contract, which runs on Linux in CI) failed at every Gateway start with the
+  team plugin (`skills.workshop`). After the adaptations above the final run gave 162
+  tests, 159 passed, 0 skipped. The three failures were fixed or reproduced as
+  flakes and rerun with every contract that shares the shell helpers (24 files, 53
+  tests): the MCP contract's stdio process count (now varies), a shell approval turn
+  read before its queued run ended (the shell helpers now wait with
+  `assistant-run-wait.js`), and the live web tools contract's browser `status`
+  (passed in the rerun). One pipeline check of the shell contract failed once in
+  that rerun and passed twice on its own.
+- `assistant-runtime-cross-version`, `assistant-mcp-oauth-cross-version`,
+  `assistant-doctor-credentials-cross-version`,
+  `assistant-dreaming-rollback-cross-version` and
+  `assistant-chatgpt-access-cross-version` from 2026.11.6 (provisioned like `v2.21.0`:
+  lock `d10cc6cf1220…`, patches `1649f3229f2d`) to 2026.11.13: 8 of 8 passed, 0 skipped (the first run caught the Doctor reading `skills.workshop` as invalid; see above).
+- `scripts/verify-assistant-installation.mjs` passed (patch, restart resume,
+  superseded publication, deferred tools and Codex client guards included).
+- Unit and blackbox suites: 10,188 tests, 0 failures. The assistant integration
+  suites (384 files): 2,915 tests, 0 failures.
+- Not covered locally: Linux x64 and arm64, the Intel macOS installation and the
+  semantic memory contract, which the `Assistant runtime` workflow runs.
 
 ### Native architectures (2026-10-19)
 

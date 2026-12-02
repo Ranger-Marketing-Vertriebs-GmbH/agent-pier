@@ -12,9 +12,13 @@ import path from "node:path";
  */
 const definition = /\basync function resumeMarkedSessions\s*\(/;
 // The marker adoption (`resumeAfterRestart ?? (… mainRestartRecovery …)`) and the
-// queued messages a marker keeps from the orphan withdrawal.
-const adoption = /\.resumeAfterRestart \?\? \(/g;
+// queued messages a marker keeps from the orphan withdrawal, formatted (2026.11.6)
+// or minified (2026.11.13).
+const adoption = /\.resumeAfterRestart\s*\?\?\s*\(/g;
 const reserved = /\.resumeAfterRestart\?\.queuedInputIds/g;
+// 2026.11.13 returns early, leaving the marker in place, when it adopted none
+// (`if(!l&&!t.mainRestartRecovery&&!c)return…`); patched, it clears every marker.
+const kept = /if\s*\(\s*![\w$]+\s*&&\s*![\w$]+\.mainRestartRecovery\b/g;
 
 function* scripts(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -26,9 +30,9 @@ function* scripts(directory) {
 
 /**
  * Every script in the package's `dist` that defines `resumeMarkedSessions`, as
- * `{ file, adopts, reserves }` with `file` relative to `packageDir`, `adopts` the
- * number of marker adoptions and `reserves` the number of queued message
- * reservations left in it.
+ * `{ file, adopts, reserves, keeps }` with `file` relative to `packageDir`, `adopts`
+ * the number of marker adoptions, `reserves` the number of queued message
+ * reservations and `keeps` the number of early returns that leave a marker in it.
  */
 export function restartResumeSites(packageDir) {
   const found = [];
@@ -39,14 +43,15 @@ export function restartResumeSites(packageDir) {
       file: path.relative(packageDir, file).split(path.sep).join("/"),
       adopts: text.match(adoption)?.length ?? 0,
       reserves: text.match(reserved)?.length ?? 0,
+      keeps: text.match(kept)?.length ?? 0,
     });
   }
   return found;
 }
 
 /**
- * Throws unless the package's startup resume adopts no restart marker and keeps no
- * queued message for a replay. Finding no `resumeMarkedSessions` fails too: upstream
+ * Throws unless the package's startup resume adopts no restart marker, clears every
+ * one and keeps no queued message for a replay. Finding no `resumeMarkedSessions` fails too: upstream
  * may have renamed or moved the resume, and the guard must then be updated rather
  * than pass silently.
  */
@@ -56,7 +61,7 @@ export function assertNoRestartResume(packageDir) {
     throw Error(
       `No resumeMarkedSessions found in ${packageDir}/dist; update the restart resume guard.`,
     );
-  const resuming = found.filter((site) => site.adopts || site.reserves);
+  const resuming = found.filter((site) => site.adopts || site.reserves || site.keeps);
   if (resuming.length)
     throw Error(
       `OpenClaw resumes interrupted turns after a restart: ${resuming

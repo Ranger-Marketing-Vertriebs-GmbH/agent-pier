@@ -278,7 +278,8 @@ refresh (or answers 403 `insufficient_scope`). `expiresAt` follows the token's
   "not-connected" (or "login-required" for a server connected before).
 - Renaming the server (same URL) shows the new name `unauthenticated`; changing the
   URL (here `127.0.0.1` to `localhost`) shows `unauthenticated`; restoring the
-  original name and URL shows `authorized` again. The row stays in
+  original name and URL shows `authorized` again up to 2026.11.6 (2026.11.13 drops
+  the orphan, see [OpenClaw 2026.11.13](#openclaw-20261113)). The row stays in
   `<state>/state/openclaw.sqlite` as an orphan, keyed by name and URL. AgentPier must
   run `logout` under the old name and URL before renaming or changing it.
 - `logout` also works when the Gateway's config no longer names the server: with
@@ -477,6 +478,27 @@ as the application does; each route call waits for the window's start.
 Once a release ships the Gateway's `mcp.authLogout` (upstream #188824, on upstream
 `main`, not in 2026.11.3 or 2026.11.5-beta.3), the logout can use that RPC
 (`operator.admin`) without a window; the login keeps the window.
+
+## OpenClaw 2026.11.13
+
+Requalified on 2026-12-01 (macOS arm64) against the pinned 2026.11.13 runtime; the
+CLI facts above, the `status --json` shape and the maintenance windows are unchanged.
+Three behaviours differ from 2026.11.6:
+
+- **Orphaned logins are dropped.** After a rename away and back, or a URL change and
+  back, the server reads `unauthenticated` under its old name and URL: OpenClaw no
+  longer keeps the orphaned row of (e). AgentPier's logout before a rename or URL
+  change and its one-server logout of an orphan still succeed (there is nothing left
+  to clear), so no product change was needed; the contract pins the new outcome.
+- **Known catalogs.** A server without a usable login (refresh token revoked, a token
+  the server keeps refusing, or after logout) may still list its tools in a new
+  turn, from the server's known catalog (openclaw#202902, "Stop known MCP catalogs
+  from delaying new chats"). A call then reaches no server and the agent gets an
+  error; 2026.11.6 offered no tool. The contract now calls the tool in those states
+  and checks that it never answers.
+- **Revoked refresh token.** The Gateway still logs the refusal ("MCP OAuth refresh
+  failed (400): invalid_grant …"), but a later call logs `bundle-mcp server "docs" is
+not connected` after it, so the contract looks for the refusal anywhere in the log.
 
 ## Compiled path
 

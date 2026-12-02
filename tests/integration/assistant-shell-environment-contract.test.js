@@ -135,7 +135,8 @@ test(
     // Configuration and approvals stay in the private state directory ...
     const approvals = await (await gw.approver()).call("exec.approvals.get", {});
     assert.ok(approvals.path.startsWith(gw.runtime.paths.state + path.sep));
-    // ... but the Gateway itself writes caches into the owner's HOME.
+    // ... but up to 2026.11.6 the Gateway itself wrote caches into the owner's HOME;
+    // 2026.11.13 writes nothing there.
     const written = listTree(owner.home).filter((f) => !owner.tree.includes(f));
     t.diagnostic(`written into the owner's HOME=${JSON.stringify(written)}`);
     t.diagnostic(`private home=${JSON.stringify(listTree(gw.runtime.paths.home))}`);
@@ -149,7 +150,9 @@ test(
     const cache = /^2026\.(9\.|10\.[0-5]$)/.test(version)
       ? "Library/Caches/openclaw"
       : `Library/Caches/openclaw-${process.getuid()}`;
-    if (process.platform === "darwin")
+    if (/^2026\.11\.(1[3-9]|[2-9]\d)$|^2026\.1[2-9]\./.test(version))
+      assert.deepEqual(written, []);
+    else if (process.platform === "darwin")
       assert.ok(written.includes(cache), JSON.stringify(written));
   },
 );
@@ -168,10 +171,13 @@ test(
     const { seen } = await probe(gw, "wrapper");
     t.diagnostic(`wrapper=${JSON.stringify(seen)}`);
     assert.equal(seen.home, owner.home);
-    assert.equal(
-      seen.path[1],
-      owner.bin,
-      "pathPrepend follows OpenClaw's agent-cli shim",
+    // OpenClaw's own shims come first: agent-cli, and since 2026.11.13 agent-git, a
+    // Git wrapper that runs the first native git further down the PATH.
+    const shims = seen.path.slice(0, seen.path.indexOf(owner.bin));
+    assert.ok(shims.length >= 1, "pathPrepend follows OpenClaw's shims");
+    assert.ok(
+      shims.every((entry) => /[/\\]agent-(cli|git)$/.test(entry)),
+      JSON.stringify(shims),
     );
     assert.equal(seen.gh, path.join(owner.bin, "gh"));
     assert.equal(seen.ghOutput, "fake-gh   user: fixture");

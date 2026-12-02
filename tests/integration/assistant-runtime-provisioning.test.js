@@ -75,7 +75,7 @@ test("a Node-only pin change stages a separate candidate beside the selection", 
   assert.equal(staged.version, selected.version);
   assert.equal(staged.dependencyLockSha256, selected.dependencyLockSha256);
   assert.equal(staged.nodeVersion, "26.12.1");
-  assert.match(staged.nodePath, /\/2026\.11\.3-node26\.12\.1-darwin-arm64-lock/);
+  assert.match(staged.nodePath, /\/2026\.11\.6-node26\.12\.1-darwin-arm64-lock/);
   assert.notEqual(path.dirname(staged.nodePath), path.dirname(selected.nodePath));
   assert.ok(downloads.includes(nodeUrl("26.12.1")));
   assert.equal(
@@ -223,7 +223,7 @@ test("the installer enables and pre-provisions assistants with --with-assistants
   const provisioned = [];
   const assistantRuntime = async (options) => {
     provisioned.push(options.dataDir);
-    return { version: "2026.11.3" };
+    return { version: "2026.11.6" };
   };
   const result = await runInstaller(
     [
@@ -241,7 +241,7 @@ test("the installer enables and pre-provisions assistants with --with-assistants
   assert.deepEqual(read(path.join(f.dataDir, "assistant-feature.json")), {
     enabled: true,
   });
-  assert.deepEqual(result.assistantRuntime, { status: "ready", version: "2026.11.3" });
+  assert.deepEqual(result.assistantRuntime, { status: "ready", version: "2026.11.6" });
 });
 
 test("the interactive installer provisions the runtime when assistants are enabled", async (t) => {
@@ -282,7 +282,7 @@ test("installer provisioning uses the shared provisioner and enabled flag", asyn
   assert.equal(result.status, "ready");
   assert.equal(
     read(path.join(f.dataDir, "assistants/runtime.json")).version,
-    "2026.11.3",
+    "2026.11.6",
   );
 });
 
@@ -344,7 +344,7 @@ test("an installer rerun next to an older selection reports the staged runtime",
   );
   assert.deepEqual(result, {
     status: "staged",
-    version: "2026.11.3",
+    version: "2026.11.6",
     selected: "2026.11.2",
   });
   assert.deepEqual(read(path.join(f.dataDir, "assistants/runtime.json")), previous);

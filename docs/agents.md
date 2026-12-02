@@ -634,15 +634,17 @@ An OpenClaw agent shows **Model behaviour** below the model, saved with the tab:
   does. Other models and custom endpoints ignore it.
 
 - **Loop protection**: ends a turn in which the model keeps repeating the same tool
-  call without getting anywhere. The model is warned after 10 identical calls with
-  identical results and stopped after 20; the turn then ends with an error instead of
-  running on. The switch is on by default for a model of your own endpoint
+  call without getting anywhere. Since OpenClaw 2026.11.13 every agent has this
+  protection, whatever the switch says: the model is warned at the third identical
+  call in a row and stopped at the twentieth, and the turn then ends with an error
+  instead of running on. On the previous OpenClaw (2026.11.6) the switch decides: the
+  model is warned after 10 identical calls with identical results and stopped after 20. The switch is on by default for a model of your own endpoint
   (**Connections › Model access**, an OpenAI-compatible endpoint such as Ollama or
   llama.cpp), which is often a small or local model, and off for every other model.
   Flip it to decide yourself; a switch you set back to its default follows the
-  agent's model again when you change it. Off keeps OpenClaw's two narrower guards:
-  three identical failing calls in a row, and a repeated call right after the chat
-  was compacted.
+  agent's model again when you change it. On 2026.11.6 Off keeps OpenClaw's two
+  narrower guards: three identical failing calls in a row, and a repeated call right
+  after the chat was compacted.
 
 **Default** leaves the thinking level and fast mode to the one for all agents (**Agents › Runtime ›
 Advanced · for all agents › Thinking level**) and, without one, to the model's own

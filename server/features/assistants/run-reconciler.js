@@ -32,6 +32,16 @@ function providerFailure(result) {
 // OpenClaw's own commands that start the chat's next lifecycle (`/new <model>` too).
 const resetsChat = (text) =>
   typeof text === "string" && /^\/(?:reset|new)(?:\s|$)/i.test(text.trim());
+// OpenClaw 2026.11.13 ends the run of such a command with "session changed before
+// sessions.send" (SessionMutationAuthorizationChangedError) once the command itself
+// rotated the session it was authorized against: the reset took effect, and the
+// chat's next turn reads the new lifecycle (the heartbeat contract pins both).
+export const resetRotated = (request, result) =>
+  resetsChat(request?.text) &&
+  result?.status === "error" &&
+  /SessionMutationAuthorizationChangedError|session changed before sessions\.send/.test(
+    String(result.error || ""),
+  );
 export async function reconcileRuns(service) {
   // The shared host, or a Hermes agent's own set: each run asks the runtime of its
   // chat's session, and only while that runtime takes calls.
@@ -66,7 +76,11 @@ export async function reconcileRuns(service) {
       const stalled =
         service.runFailures?.get(runId || attempt.id) === "stalled" &&
         terminalState(result) === "cancelled";
-      const state = stalled ? "failed" : terminalState(result);
+      const state = stalled
+        ? "failed"
+        : resetRotated(request, result)
+          ? "completed"
+          : terminalState(result);
       if (state)
         service.ledger.transition(attempt.id, state, {
           runtimeRunId: runId,

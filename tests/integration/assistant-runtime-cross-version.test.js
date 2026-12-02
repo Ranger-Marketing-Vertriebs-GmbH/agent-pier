@@ -37,7 +37,7 @@ const agentDatabases = (paths) => {
     .filter((file) => fs.existsSync(file));
 };
 // The agent database schema of the rollback target and the pin.
-const agentSchemas = { "2026.11.3": 27, "2026.11.6": 38 };
+const agentSchemas = { "2026.11.6": 38, "2026.11.13": 42 };
 const schemas = (paths) =>
   Object.fromEntries(
     agentDatabases(paths).map((file) => {
@@ -265,10 +265,10 @@ for (const [variant, title] of Object.entries(variants))
         stage: async () => candidate,
       });
       // AgentPier reloads OpenClaw's logins once a Gateway is ready (assistant-graph.js
-      // afterReady). After the Doctor migration 2026.11.3 publishes each agent once it
-      // listens, and a models.authRefresh meanwhile left the agent being published
-      // degraded: the reload waits for admission (openclaw-models.js), and the
-      // superseded-publication-retry patch publishes such an agent again.
+      // afterReady). After the Doctor migration the candidate publishes each agent once
+      // it listens, and on 2026.11.3 a models.authRefresh meanwhile left the agent being
+      // published degraded: the reload waits for admission (openclaw-models.js), and
+      // OpenClaw retries such a publication since 2026.11.6.
       const reloads = [];
       if (variant === "authRefresh")
         runtime.afterReady = async () => {
@@ -310,8 +310,8 @@ for (const [variant, title] of Object.entries(variants))
       });
       assert.ok(JSON.stringify(history.messages).includes(input.text));
       assert.ok(JSON.stringify(history.messages).includes("A useful assistant reply."));
-      // OpenClaw 2026.11.6 migrates each agent database from schema 27 to 38
-      // (one-way: 2026.11.3 refuses it), and a committed activation must have done so.
+      // OpenClaw 2026.11.13 migrates each agent database from schema 38 to 42
+      // (one-way: 2026.11.6 refuses it), and a committed activation must have done so.
       if (!rejectCandidate) {
         const files = agentDatabases(runtime.paths);
         assert.ok(

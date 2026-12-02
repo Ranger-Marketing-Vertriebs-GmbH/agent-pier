@@ -206,7 +206,7 @@ test(
         .at(-1)
         .messages.filter((m) => m.role === "tool")
         .map((m) => String(m.content));
-      return { status: done.status, requests: seen.length, results };
+      return { status: done.status, error: done.error, requests: seen.length, results };
     };
     const loop = async (value) => {
       await patchConfig(gw.client, () => ({
@@ -215,35 +215,31 @@ test(
       const { config } = await gw.client.call("config.get", {});
       return config.agents.entries.main.tools.loopDetection;
     };
-    // OpenClaw's default: the rolling detectors are off, the model repeats until it
-    // stops by itself.
-    const off = await run("unprotected");
-    assert.equal(off.status, "ok");
-    assert.equal(off.requests, limit + 1);
-    assert.ok(off.results.every((text) => text === "same"));
+    // Since 2026.11.12 ("Repeated model output", #206754) OpenClaw has no rolling
+    // loop detectors any more: `tools.loopDetection.enabled` switches its tool repeat
+    // guard, on unless `false`. It adds a note to the third identical call's result
+    // and ends the turn at the twentieth (docs/tools/loop-detection.md).
+    const guarded = (result) => {
+      assert.equal(result.status, "error");
+      assert.equal(result.requests, 20);
+      assert.match(result.error, /called exec with the same arguments 20 times in a row/);
+      assert.match(result.results[2], /same arguments 3 times in a row/);
+      assert.ok(result.results.every((text) => text.startsWith("same")));
+    };
+    // Off is the absent key: the guard stays on.
+    guarded(await run("unprotected"));
     // The agent's own switch (agents.entries.<id>.tools.loopDetection.enabled, as
-    // agentEntry compiles it) applies to its next turn: a warning in the tool result
-    // after 10 identical calls, then the block, and the turn ends.
+    // agentEntry compiles it) is accepted and applies to its next turn.
     assert.deepEqual(await loop({ enabled: true }), { enabled: true });
-    const on = await run("protected");
-    t.diagnostic(`protected: ${on.status} after ${on.requests} requests`);
-    assert.equal(on.status, "error");
-    assert.ok(on.requests < limit, String(on.requests));
-    assert.ok(
-      on.results.some((text) =>
-        text.includes("Tool-loop warning after 10 repeated calls"),
-      ),
-    );
-    assert.match(
-      on.results.at(-1),
-      /CRITICAL: Called exec with identical outcomes 20 times\. Session execution blocked/,
-    );
-    // Off is the absent key, which a merge patch removes with null (never `false`,
-    // which would also switch off OpenClaw's guard after a compaction).
+    guarded(await run("protected"));
+    // Off removes the key with a merge patch null, never `false`, which would switch
+    // the guard off: the model then repeats until it stops by itself.
     assert.equal(await loop(null), undefined);
-    const again = await run("unprotected-again");
-    assert.equal(again.status, "ok");
-    assert.equal(again.requests, limit + 1);
+    guarded(await run("unprotected-again"));
+    assert.deepEqual(await loop({ enabled: false }), { enabled: false });
+    const disabled = await run("disabled");
+    assert.equal(disabled.status, "ok");
+    assert.equal(disabled.requests, limit + 1);
     // All of it without a Gateway restart.
     assert.equal(gw.runtime.child.pid, pid);
   },

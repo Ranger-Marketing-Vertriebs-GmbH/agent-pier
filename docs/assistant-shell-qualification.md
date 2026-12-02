@@ -461,8 +461,10 @@ writable: [<program>] }`. Always allow resolves allow-once, writes the entry
   turns whenever its level goes to Off.
 - A command started with `background: true` (or one that outlives `backgroundMs`
   while `process` is offered) becomes a `process` session in its own process group.
-  It keeps running after its turn, after the abort of another turn and after
-  `sessions.reset`.
+  It keeps running after its turn and after the abort of another turn. Up to
+  2026.11.6 it also survived `sessions.reset`; since 2026.11.13 the reset stops the
+  session's background commands except durable ones (openclaw#208578, "Stop a turn's
+  children with it, clean up leftover processes").
 - A Gateway stop or restart depends on the platform. On `SIGTERM` the Gateway
   drains active work and waits for background sessions
   (`still draining active work before stop: backgroundExecSessions=1`), so
