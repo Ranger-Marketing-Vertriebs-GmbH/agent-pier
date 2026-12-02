@@ -71,3 +71,13 @@ export function imagesFor(models, runtimeInfo) {
   if (signedIn.some((m) => m.holder === "agentpier")) return "ready";
   return signedIn.length ? "move" : "none";
 }
+
+/**
+ * Whether the recovery notice of `assistant` may promise that its interrupted work is
+ * taken up after the restart: the shared host's runtime view `runtime` says the host
+ * resumes work (`resumesWork`), and the agent runs on that shared host. An agent with
+ * a host of its own resumes nothing.
+ */
+export const resumesWorkFor = (assistant, runtime) =>
+  !!runtime?.resumesWork &&
+  traitOf(assistant?.runtimeInfo, "host", "process") === "shared";

@@ -1412,7 +1412,9 @@ accept both forms).
   work goal each get the real result once; its tool calls bind to it, and a stop
   aborts the resumed run. A call naming a run no attempt knows never binds to another
   live turn of its session (`TURN_UNCONFIRMED`, retried). Without a resume within
-  three minutes the attempt becomes `interrupted` for the owner's review, as before.
+  three minutes the attempt becomes `interrupted` for the owner's review, as before; a
+  turn its own run confirms meanwhile waits for nothing, and on the 2026.11.6 rollback
+  target nothing is awaited at all.
   **Restart service and acknowledge uncertainty** keeps its Gateway restart, after
   which the agent may continue the interrupted turn and reply (owner decision; the
   notice says so only on a runtime that resumes, as does the restart dialog). A

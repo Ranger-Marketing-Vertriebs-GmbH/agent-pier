@@ -1,3 +1,4 @@
+import { atLeast } from "../tools/cli-version-compare.js";
 import { completionTranscriptLimit } from "./completion-runs.js";
 import { ownHostSessionKey } from "./runtimes/runtime-for.js";
 
@@ -41,6 +42,18 @@ import { ownHostSessionKey } from "./runtimes/runtime-for.js";
  */
 export const resumeWindowMs = 3 * 60 * 1000;
 
+// OpenClaw takes up interrupted work from this version on; earlier pins were patched
+// to resume nothing, and the 2026.11.6 rollback target keeps its patches.
+const resumesFrom = "2026.11.13";
+
+/**
+ * Whether the shared host's OpenClaw `version` resumes interrupted work (the runtime
+ * view's `resumesWork`, runtime-view.js). An unknown version counts as the pinned one
+ * only where `unknown` says so.
+ */
+export const resumesWork = (version, { unknown = false } = {}) =>
+  version ? atLeast(version, resumesFrom) : unknown;
+
 const open = new Set(["accepted", "running", "uncertain", "interrupted"]);
 const unknownOutcome = new Set(["uncertain", "interrupted"]);
 
@@ -52,11 +65,13 @@ export function noteLaunch(service, attemptId, generation) {
 /**
  * Whether `attempt` (unreviewed and open) of a chat with session `sessionKey` may
  * have lost its run to a restart of OpenClaw's Gateway and await its resume. Hermes
- * agents' sessions never resume on their own.
+ * agents' sessions never resume on their own, nor does an OpenClaw before 2026.11.13
+ * (the rollback target): its turns settle at once, as before OpenClaw resumed work.
  */
 export function adoptable(service, attempt, sessionKey) {
   if (attempt.reviewedAt || !open.has(attempt.state)) return false;
   if (service.sending?.has(attempt.id) || ownHostSessionKey(sessionKey)) return false;
+  if (!resumesWork(hostVersion(service), { unknown: true })) return false;
   if (unknownOutcome.has(attempt.state)) return true;
   const launches = service.launches;
   return (
@@ -65,6 +80,14 @@ export function adoptable(service, attempt, sessionKey) {
 }
 
 const currentLaunch = (service) => service.runtime?.generationId ?? null;
+// The shared host's OpenClaw version, or null while unknown.
+function hostVersion(service) {
+  try {
+    return service.runtime?.status?.()?.version ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The run that takes up `attempt` in `messages` (a `sessions.get` page with port
@@ -91,21 +114,29 @@ export function resumedRun(messages, attempt, candidate, known) {
 }
 
 /**
- * The turn's own run when `messages` show it ended before the restart: after the
- * turn's own message no resume input, and the page's last record is that run's
- * final reply (the port entry's `ended`). Its end event was lost with the Gateway,
- * and `agent.wait` no longer knows the run; null otherwise.
+ * The turn's latest run when `messages` show it ended before the restart: the page's
+ * last record is that run's final reply (the port entry's `ended`) and no resume
+ * input follows it. Before any resume input that run is the turn's own; after one it
+ * is the run adopted for the latest resume input (its `runtimeRunId`), which ended
+ * just before a further restart. Its end event was lost
+ * with the Gateway, and `agent.wait` no longer knows the run; null otherwise.
  */
 export function endedRun(messages, attempt) {
   if (!Array.isArray(messages)) return null;
   const own = messages.findIndex(
     (m) => m?.entry?.role === "user" && m.entry.turnKey === attempt.id,
   );
-  if (own < 0 || messages.slice(own + 1).some((m) => m?.entry?.resume === true))
-    return null;
+  if (own < 0) return null;
+  let from = own;
+  for (let n = messages.length - 1; n > own && from === own; n--)
+    if (messages[n]?.entry?.resume === true) from = n;
+  // Before its adoption the attempt's run is its own (the sessions.send run id).
+  const adopted = attempt.runtimeRunId !== attempt.id ? attempt.runtimeRunId : null;
+  const runs = from === own ? [attempt.id, attempt.runtimeRunId] : [adopted];
   const last = messages.at(-1)?.entry;
-  const runs = [attempt.id, attempt.runtimeRunId].filter(Boolean);
-  return messages.length - 1 > own && last?.ended === true && runs.includes(last.runId)
+  return messages.length - 1 > from &&
+    last?.ended === true &&
+    runs.filter(Boolean).includes(last.runId)
     ? last.runId
     : null;
 }
@@ -149,9 +180,14 @@ function awaiting(service, conversation) {
  */
 export async function adoptResumed(service, attempt, conversation, sessions) {
   const key = conversation.runtimeSessionKey;
-  if (!adoptable(service, attempt, key)) return null;
-  const candidate = service.resumeRuns?.get(key) ?? null;
   const waits = (service.resumeWaits ??= new Map());
+  // A turn confirmed meanwhile (a late send acknowledgement, a run event) awaits no
+  // resume: its window starts afresh should a restart end its run later.
+  if (!adoptable(service, attempt, key)) {
+    waits.delete(attempt.id);
+    return null;
+  }
+  const candidate = service.resumeRuns?.get(key) ?? null;
   const now = service.now?.() ?? Date.now();
   if (!waits.has(attempt.id)) waits.set(attempt.id, now);
   if (!candidate && now - waits.get(attempt.id) >= resumeWindowMs) return null;
@@ -188,10 +224,16 @@ export async function adoptResumed(service, attempt, conversation, sessions) {
 }
 
 /**
- * Whether an adoptable `attempt` waited for its resume longer than `resumeWindowMs`:
- * the reconciler then settles an accepted or running one as interrupted.
+ * Whether `attempt` of a chat with session `sessionKey`, still adoptable, waited for
+ * its resume longer than `resumeWindowMs`: the reconciler then settles an accepted or
+ * running one as interrupted. One no longer adoptable (confirmed by its own run on
+ * the running Gateway) is never overdue, and its wait is forgotten.
  */
-export function resumeOverdue(service, attempt) {
+export function resumeOverdue(service, attempt, sessionKey) {
+  if (!adoptable(service, attempt, sessionKey)) {
+    service.resumeWaits?.delete(attempt.id);
+    return false;
+  }
   const since = service.resumeWaits?.get(attempt.id);
   const now = service.now?.() ?? Date.now();
   return since !== undefined && now - since >= resumeWindowMs;

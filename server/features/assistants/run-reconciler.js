@@ -135,7 +135,7 @@ export async function reconcileRuns(service) {
       // OpenClaw's resume of a turn a restart interrupted (resume-adoption.js).
       else if (!(await adoptResumed(service, attempt, conversation, sessions))) {
         const key = conversation.runtimeSessionKey;
-        const overdue = resumeOverdue(service, attempt);
+        const overdue = resumeOverdue(service, attempt, key);
         // While a resume may still come, the turn stays as it is.
         const waiting = !overdue && adoptable(service, attempt, key);
         const described = await sessions.describe({ key });
