@@ -521,6 +521,7 @@ export default function AssistantChat({
                   awaiting={awaiting}
                   explainUncertain
                   onRecover={recover}
+                  resumesWork={Boolean(runtime?.resumesWork)}
                 />
               </div>
             </CardActions.Provider>

@@ -1402,20 +1402,27 @@ accept both forms).
 - **Restarts resume interrupted work.** After a graceful restart and after a crash
   (SIGKILL) the start sends every session that was working "The Gateway restarted
   while you were working. Resume your work: …" (provenance `internal_system`,
-  `sourceTool: "restart"`) and runs it without an AgentPier attempt; the interrupted
-  turn's own run only times out in `agent.wait` (a graceful restart left its attempt
-  `accepted`, a crash `uncertain`). AgentPier now settles such an attempt as
-  `interrupted`, `resumed` and reviewed once the transcript shows the resume after
-  the turn's message, shows the resumed reply in the chat, delivers it to the paired
-  Telegram chat once when the turn came from there. **Restart service and acknowledge
-  uncertainty** keeps its Gateway restart, after which the agent may continue the
-  interrupted turn and reply (owner decision; the notice says so). A
+  `sourceTool: "restart"`) and runs it under a new run id; the interrupted turn's own
+  run only times out in `agent.wait` (a graceful restart left its attempt `accepted`,
+  a crash `uncertain`). AgentPier adopts that run into the interrupted attempt
+  (`resume-adoption.js`): proven by the transcript (the turn's message, the resume
+  input, then the run's first record) or, before the run wrote anything, by the first
+  unknown run of the session on the new connection. The attempt runs on and ends with
+  the resumed run's outcome, so the chat, Telegram, a lead, a team, a session ask and a
+  work goal each get the real result once; its tool calls bind to it, and a stop
+  aborts the resumed run. A call naming a run no attempt knows never binds to another
+  live turn of its session (`TURN_UNCONFIRMED`, retried). Without a resume within
+  three minutes the attempt becomes `interrupted` for the owner's review, as before.
+  **Restart service and acknowledge uncertainty** keeps its Gateway restart, after
+  which the agent may continue the interrupted turn and reply (owner decision; the
+  notice says so only on a runtime that resumes, as does the restart dialog). A
   background command still running at a graceful restart or a crash is reported after
   the start with a lost command notice ("This background command (started …) was
   stopped when the Gateway shut down …", exec provenance) that starts a turn in its
   chat, so the agent takes it up again and may answer on Telegram; a command exiting
-  while the Gateway runs still gets its normal completion turn. New native contract
-  `assistant-restart-resume-contract.test.js`; `assistant-restart-background-contract`
+  while the Gateway runs still gets its normal completion turn. New native contracts
+  `assistant-restart-resume-contract.test.js` and
+  `assistant-restart-waiters-contract.test.js`; `assistant-restart-background-contract`
   and the runtime contract's crash step now pin the resume (see
   [Gateway](assistant-gateway.md) "Interrupted turns after a restart").
 
@@ -1443,8 +1450,12 @@ index are opt-in and not compiled.
   passed 13 of 13). Earlier runs showed the MCP contract's stdio process count varies
   and a shell approval turn read before its queued run ended; both are fixed.
 - The new restart contracts pass on that runtime: `assistant-restart-resume-contract`
-  (an owner turn interrupted by a graceful restart or a crash is resumed once, its
-  reply reaches the chat, the attempt ends resumed and reviewed) and
+  (an owner turn interrupted by a graceful restart or a crash is resumed once, the
+  attempt adopts the resumed run and completes with its reply in the chat),
+  `assistant-restart-waiters-contract` (a graceful restart during a member's team
+  task and during a lead's request to its member, and a crash during a coding
+  session's ask: each turn is sent once, resumed once, and its real result reaches the
+  team, the lead and the session exactly once) and
   `assistant-restart-background-contract` (one lost-command notice turn after a
   graceful restart and after a crash, the normal completion while the Gateway runs).
 - `assistant-runtime-cross-version`, `assistant-mcp-oauth-cross-version`,

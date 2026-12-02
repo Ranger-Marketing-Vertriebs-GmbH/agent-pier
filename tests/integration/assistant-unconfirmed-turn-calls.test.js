@@ -116,3 +116,36 @@ test("a turn that failed or ended stays refused as FORBIDDEN", async (t) => {
   f.assistants.ledger.transition(lost.attemptId, "uncertain");
   await assert.rejects(f.filesList(f.owner, lost.attemptId), code("FORBIDDEN"));
 });
+
+// A call names its run (the plugin's `runId`): it binds only to that run's own turn.
+// A run no attempt knows (OpenClaw's resume of a turn before AgentPier adopted it, a
+// command's completion run while a turn is open) never borrows another live turn's
+// grants; it waits, and binds once its run is the turn's (resume-adoption.js).
+test("a call of a run no attempt knows never binds to the session's live turn", async (t) => {
+  const f = await setup(t);
+  const turn = await f.turn(f.channel.conversationId);
+  // The turn's own run, and a plugin that names no run, bind as before.
+  assert.ok((await f.prepare(f.owner, "workspace", turn.attemptId)).ticket);
+  assert.ok((await f.prepare(f.owner, "workspace")).ticket);
+  // Another run of the same session waits instead of taking the turn's grants.
+  await assert.rejects(
+    f.prepare(f.owner, "workspace", "resume-1"),
+    code("TURN_UNCONFIRMED"),
+  );
+  // A run of an earlier turn of the session is refused for good.
+  const earlier = await f.turn(f.memberChat.id);
+  f.assistants.ledger.transition(earlier.attemptId, "completed");
+  await assert.rejects(
+    f.prepare(f.owner, "workspace", earlier.attemptId),
+    code("FORBIDDEN"),
+  );
+  // Once the turn adopted the run, its calls are the turn's.
+  f.assistants.ledger.adopt(turn.attemptId, "resume-1");
+  const { ticket } = await f.prepare(f.owner, "workspace", "resume-1");
+  assert.equal(f.bridge.tickets.get(ticket).attemptId, turn.attemptId);
+  // Once the turn ended, another run of the owner's chat is an owner run again.
+  f.assistants.ledger.transition(turn.attemptId, "completed");
+  const after = await f.prepare(f.owner, "workspace", "completion-1");
+  assert.equal(f.bridge.tickets.get(after.ticket).attemptId, null);
+  assert.ok(f.bridge.tickets.get(after.ticket).ownerRun);
+});

@@ -43,14 +43,18 @@ export default function PendingRestartNotice({ className = "" }) {
       <ListRow label={copy.title} sub={sub} />
       <ListRow
         label={copy.restartNow}
-        sub={copy.restartNowDescription}
+        sub={
+          runtime?.resumesWork
+            ? copy.restartNowDescriptionResumes
+            : copy.restartNowDescription
+        }
         disabled={pending.running}
         onClick={pending.running ? undefined : () => setConfirming(true)}
       />
       {confirming && (
         <ConfirmDialog
           title={copy.confirmTitle}
-          body={copy.confirmBody}
+          body={runtime?.resumesWork ? copy.confirmBodyResumes : copy.confirmBody}
           confirmLabel={copy.restartNow}
           focusCancel
           onConfirm={restart}

@@ -209,27 +209,56 @@ as its own turn (provenance `internal_system`, `sourceTool: "restart"`) and cont
 the messages queued behind it. The agent checks what was in progress and carries on;
 it may repeat a step whose result the restart lost.
 
-AgentPier follows that run like any run of the chat it did not start:
+AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
+`RequestLedger.adopt`):
 
-- The resumed run's reply appears in the chat; OpenClaw's resume input is no owner
-  message and stays hidden, like an exec completion's.
-- The interrupted turn's own run is gone (`agent.wait` only times out). Once the
-  session no longer runs it and its transcript shows the resume input after the turn's
-  own message, the reconciler settles the attempt as `interrupted` with `resumed` and
-  marks it reviewed (`run-reconciler.js`, `RequestLedger.resume`). AgentPier never
-  sends it again, the chat offers no recovery for it and says that the agent took the
-  work up again, and new turns are no longer held back. Until then (a few seconds
-  after the start) AgentPier tools of the resumed run are refused as for any run of a
-  chat with an unresolved turn.
-- A turn from the paired Telegram chat sends nothing for its interrupted attempt (its
-  input closes as reviewed, `MODEL_RESUMED`); the resumed run's reply goes to that
-  chat once, as a follow-up (`telegram-follow-ups.js`), only while the chat's latest
-  turn came from there. An agent's own Telegram bot for other people is OpenClaw's
-  channel: OpenClaw answers the resumed turn there itself, once.
+- **Proof.** The transcript (`sessions.get`) shows the turn's own message (its delivery
+  key, the attempt id), then OpenClaw's resume input, then the run: the first record
+  after that input names it; before the run wrote anything, the first run of that
+  session no attempt knows, heard of on the current Gateway connection by a run event
+  or a tool call, while nothing follows the resume input. Another input between the
+  resume input and the run's first record proves nothing. OpenClaw admits the resume
+  during its start, before the messages queued behind it.
+- **Which turns.** Only a turn whose run a restart may have ended: one AgentPier sent to
+  an earlier Gateway start of the same AgentPier process (a graceful restart leaves it
+  `accepted` or `running`), or one already `uncertain` or `interrupted` (a crash that
+  failed the Gateway, an AgentPier restart, the timeout below). A reviewed turn is
+  never adopted. Hermes agents' sessions never resume on their own.
+- **Adopted.** The attempt runs again with the resumed run as its `runtimeRunId`; the
+  run it had before stays recorded (`resumedFrom`) and keeps naming the turn in the
+  chat history. The turn then ends with the resumed run's real outcome through the
+  normal reconciliation, so every waiter hears it once: the chat (the resumed reply is
+  the turn's reply; OpenClaw's resume input stays hidden), the paired Telegram chat,
+  a lead waiting for its member's task, a team waiting for its member, a coding
+  session's ask, and a work goal. The chat stays busy meanwhile, and Stop, a user's
+  acknowledgement and her removal abort the resumed run. AgentPier never sends the
+  turn again.
+- **Tools.** A call to an AgentPier tool names its run (the team plugin's `runId`), and
+  binds only to that run's own turn (`session-bindings.js` `runTurns`). A run no
+  attempt knows never borrows another live turn of its session: beside an unresolved
+  turn its call is told to retry in a moment (`TURN_UNCONFIRMED`) and its session is
+  reconciled at once, so the resumed run's next call binds to its adopted turn with
+  that turn's origin and grants, no more and no less. Native writes follow the same
+  rule. A run of the owner's chat without any open turn (a command's completion run,
+  a check-in) keeps its owner-run grants (`owner-runs.js`), as do routine and hook
+  runs in their own sessions.
+- **Ended just before.** A turn whose run wrote its final reply (`stopReason: "stop"`,
+  the port entry's `ended`) right before the restart, with no resume input after its
+  message, is completed from the transcript: its end event and `agent.wait`'s answer
+  went with the Gateway.
+- **Timeout.** The transcript is read for a turn during three minutes after a pass
+  first found its run possibly ended, and afterwards only when a run of its session no
+  attempt knows shows up. OpenClaw sends its resumes within seconds of its start;
+  three minutes also cover a slow start with many sessions. Without a resume by then,
+  an `accepted` or `running` turn becomes `interrupted` and waits for the owner's
+  review, as before 2026.11.13 (an `uncertain` one stays so); a resume that still
+  comes later is adopted while the turn is unreviewed.
 - **Restart service and acknowledge uncertainty**, for a turn whose outcome stays
   unknown (a lost connection while it ran), records the owner's review and restarts
   the service. After the start the agent may continue the interrupted turn and reply,
-  as after any restart; the notice says so. AgentPier itself sends nothing again.
+  as after any restart; the notice says so when the running OpenClaw resumes work
+  (2026.11.13 or later, `resumesWork` in the runtime view). That reviewed turn is not
+  adopted: its resumed run works like any run of the chat without a turn.
 
 A background command still running when the Gateway went down is reported after the
 next start too, after a crash as after a graceful restart: OpenClaw settles it as a
@@ -3379,8 +3408,10 @@ The agent settings, the connection details, the web search, PDF reading and Tele
 settings and **Agents › Runtime › Agent service** show **Agent service
 restart pending** with what it is for and what it waits for. **Restart now** asks
 first and then restarts at once (`POST /api/assistant-runtime/pending-restart`,
-exempt from the maintenance guard). It interrupts running agent work, which the agents pick up again after the restart
-(see "Interrupted turns after a restart"), and can take
+exempt from the maintenance guard). It interrupts running agent work, which agents on
+OpenClaw 2026.11.13 or later pick up again after the restart (see "Interrupted turns
+after a restart"; the dialog promises it only then, from the runtime view's
+`resumesWork`), and can take
 about a minute or longer, but it still waits for an account sign-in in progress and
 for a workflow that is executing. It never just joins an automatic try that may stop
 at busy work: it runs after it unless that one restarted.

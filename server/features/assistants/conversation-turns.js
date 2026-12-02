@@ -1,3 +1,4 @@
+import { noteLaunch } from "./resume-adoption.js";
 import { assistantProblem, validateSendInput } from "./assistant-validation.js";
 import { memberLevel } from "../users/user-access.js";
 import { plainTurnText } from "./plain-turn-text.js";
@@ -165,6 +166,8 @@ export async function sendTurn(service, conversationId, input, trustedContext) {
   const sending = (service.sending ??= new Set());
   sending.add(attempt.id);
   const generation = service.runtime.generationId ?? null;
+  // The Gateway start the turn goes to: a later one may resume it (resume-adoption.js).
+  noteLaunch(service, attempt.id, generation);
   try {
     // A user's chat (web, her Telegram bot, queued) never sends OpenClaw commands,
     // and its files are announced as hers.

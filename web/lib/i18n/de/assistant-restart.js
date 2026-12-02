@@ -29,10 +29,16 @@ export const assistantRestartCopy = {
   },
   restartNow: "Jetzt neu starten",
   restartNowDescription:
+    "Startet sofort neu und unterbricht alle laufende Agentenarbeit.",
+  // On an agent service that takes up interrupted work after a restart (OpenClaw
+  // 2026.11.13 and later).
+  restartNowDescriptionResumes:
     "Startet sofort neu und unterbricht laufende Agentenarbeit; Agenten nehmen sie nach dem Neustart wieder auf.",
   affected: (names, members = 0) =>
     `Unterbrochen: ${names || "keine Agenten"}${members ? ` (+${members} Teammitglied${members === 1 ? "" : "er"})` : ""}`,
   confirmTitle: "Agentendienst jetzt neu starten?",
   confirmBody:
+    "Alle laufende Agentenarbeit wird unterbrochen, und Agenten sind nicht erreichbar, bis der Dienst wieder läuft. Das kann etwa eine Minute oder länger dauern. Eine Kontoanmeldung oder ein laufender Workflow wird noch abgeschlossen.",
+  confirmBodyResumes:
     "Laufende Agentenarbeit wird unterbrochen, und Agenten nehmen sie nach dem Neustart wieder auf. Agenten sind nicht erreichbar, bis der Dienst wieder läuft. Das kann etwa eine Minute oder länger dauern. Eine Kontoanmeldung oder ein laufender Workflow wird noch abgeschlossen.",
 };

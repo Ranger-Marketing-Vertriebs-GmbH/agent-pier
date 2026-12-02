@@ -2,6 +2,7 @@
 // events of the current connection (streamed replies, finished runs, generated
 // images). Extracted from assistant-service.js; `service` is the AssistantService.
 import { confirmFromEvent } from "./run-confirmation.js";
+import { noteResumeRun } from "./resume-adoption.js";
 import { admissionDoneOn } from "./agent-admission.js";
 import { keepOpenDue } from "./chat-reconcile.js";
 import { compilerFor, hostConnection, runtimeFor } from "./runtimes/runtime-for.js";
@@ -75,6 +76,9 @@ export function bindChatEvents(service) {
   // A new connection starts every run with a snapshot; old baselines are stale.
   service.chatStreams.clear();
   service.feeds?.clearRuns();
+  // The runs no attempt knows are heard of anew on each connection (resume-adoption.js).
+  service.resumeRuns?.clear();
+  service.unknownRuns?.clear();
   service.runSteps.reconnected();
   service.unsubscribe = runtimeFor(null, service.runtime).events.subscribe(
     chatEventListener(service),
@@ -95,6 +99,14 @@ export function chatEventListener(service) {
     if (!conversation) return service.generatedImages.observeRun(event);
     // Any frame of the turn's run proves a send whose acknowledgement was lost.
     confirmFromEvent(service, conversation, event);
+    // A run no attempt knows may be OpenClaw's resume of an interrupted turn; each
+    // run is looked at once (resume-adoption.js).
+    const seen = (service.unknownRuns ??= new Set());
+    if (runId && !seen.has(runId)) {
+      seen.add(runId);
+      if (seen.size > 256) seen.delete(seen.values().next().value);
+      noteResumeRun(service, event.sessionKey, runId);
+    }
     // Its live steps, and any frame at all as a sign of life (run-steps.js).
     publishSteps(service, conversation, event);
     // A wiki tool call that ended may have changed the agent's memory wiki (only the

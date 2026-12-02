@@ -2,7 +2,6 @@ import { followUpTelegram } from "../assistants/follow-up-target.js";
 import {
   completionRun,
   completionTranscriptLimit,
-  resumeRun,
 } from "../assistants/completion-runs.js";
 import { boundedText, completeMessage, withNote } from "../assistants/history-text.js";
 import { telegramMessages } from "./telegram-messages.js";
@@ -17,15 +16,11 @@ import { runtimeForSession } from "../assistants/runtimes/runtime-for.js";
  * final text then goes out as one outbox notice (`follow-up-reply`), sent, split and
  * retried like every other notice (telegram-outbox.js).
  *
- * The same holds for OpenClaw's run that takes up a turn a Gateway restart
- * interrupted (2026.11.13): that turn's attempt is settled as resumed and sends
- * nothing (telegram-delivery.js), so the resumed run's reply is the one answer the
- * paired chat gets.
- *
- * Only a run the session's transcript shows as an exec completion or such a resume
- * qualifies: every other run without an attempt (a check-in, a routine's or hook's
- * run in its own session, a memory flush) has its own delivery or none. A run with an attempt is
- * an AgentPier turn, delivered as that turn's reply (telegram-delivery.js). Nothing
+ * Only a run the session's transcript shows as an exec completion qualifies: every
+ * other run without an attempt (a check-in, a routine's or hook's run in its own
+ * session, a memory flush) has its own delivery or none. A run with an attempt is
+ * an AgentPier turn, delivered as that turn's reply (telegram-delivery.js), OpenClaw's
+ * run that takes up a turn a restart interrupted too (resume-adoption.js). Nothing
  * is read back from older history: a run is recorded only from its live end event.
  */
 const schema =
@@ -148,10 +143,7 @@ export class TelegramFollowUps {
           .catch(() => null);
       if (signal.aborted) return;
       if (!page) return expired ? this.drop(row, "TRANSCRIPT_UNAVAILABLE") : undefined;
-      if (
-        !completionRun(page.messages, row.runId) &&
-        !resumeRun(page.messages, row.runId)
-      )
+      if (!completionRun(page.messages, row.runId))
         return this.drop(row, "NOT_COMPLETION");
       row = this.patch(row, { proven: true });
     }

@@ -15,15 +15,15 @@ import { admissionDone } from "../../server/features/assistants/runtimes/opencla
 
 // An owner turn a Gateway restart or crash interrupts is taken up again by OpenClaw
 // after the start ("The Gateway restarted while you were working. Resume your work",
-// docs/assistant-gateway.md "Interrupted turns after a restart"): the resumed run's
-// reply reaches the chat, and AgentPier settles the turn as resumed instead of
-// sending it again or asking the owner to review it.
+// docs/assistant-gateway.md "Interrupted turns after a restart"): AgentPier adopts
+// the resumed run into the turn (resume-adoption.js), which ends with that run's
+// outcome and reply, without sending it again or asking the owner to review it.
 const installed = process.env.AGENTPIER_SHELL_CONTRACT_RUNTIME;
 const resumeText = "The Gateway restarted while you were working";
 const resumedReply = "RESUMED_REPLY_MARKER";
 
 test(
-  "an owner turn a restart or crash interrupted is resumed by OpenClaw once",
+  "an owner turn a restart or crash interrupted ends with OpenClaw's resumed run",
   {
     skip: !installed && "set AGENTPIER_SHELL_CONTRACT_RUNTIME",
     timeout: contractTimeout(360000),
@@ -127,17 +127,21 @@ test(
         await delay(100);
       assert.ok(runtime.client?.ready, "the Gateway started again");
     };
-    // The chat's turn is settled as resumed, OpenClaw's run answers in the chat and
-    // nothing was sent again.
+    // The chat's turn adopted OpenClaw's run and completed with its reply; nothing
+    // was sent again.
     const resumed = async ({ conversation, attempt, marker }, from, name) => {
-      for (let n = 0; n < 200 && !service.ledger.getAttempt(attempt.id).resumed; n++) {
+      for (
+        let n = 0;
+        n < 300 && service.ledger.getAttempt(attempt.id).state !== "completed";
+        n++
+      ) {
         await delay(100);
         if (n % 10 === 0) await service.reconcile().catch(() => {});
       }
       const settled = service.ledger.getAttempt(attempt.id);
       assert.deepEqual(
-        [settled.state, settled.resumed, !!settled.reviewedAt],
-        ["interrupted", true, true],
+        [settled.state, settled.reviewedAt, settled.runtimeRunId !== attempt.id],
+        ["completed", null, true],
         `${name}: ${JSON.stringify(settled)}`,
       );
       // OpenClaw's own resume turn, in this chat: the held turn's text in its history.
@@ -157,7 +161,7 @@ test(
       }
       const reply = history.messages.find((m) => m.text === resumedReply);
       assert.ok(reply, `${name}: the resumed reply reaches the chat`);
-      assert.notEqual(reply.runId, attempt.id, `${name}: in a run of its own`);
+      assert.equal(reply.runId, settled.runtimeRunId, `${name}: the adopted run's reply`);
       assert.equal(
         history.messages.some((m) => m.text.includes(resumeText)),
         false,

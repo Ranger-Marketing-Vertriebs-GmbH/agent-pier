@@ -6,7 +6,10 @@ import path from "node:path";
 import { EventEmitter } from "node:events";
 import { AssistantStore } from "../../server/features/assistants/assistant-store.js";
 import { AssistantService } from "../../server/features/assistants/assistant-service.js";
-import { resumedAfter } from "../../server/features/assistants/run-reconciler.js";
+import {
+  resumedRun,
+  resumeWindowMs,
+} from "../../server/features/assistants/resume-adoption.js";
 import { withOpenClawEntries } from "../../server/features/assistants/runtimes/openclaw/openclaw-sessions.js";
 
 const key = "agent:home:resume";
@@ -17,9 +20,9 @@ const resumeInput = {
   provenance: restart,
 };
 
-// A Gateway whose turn runs (`active` names its runs), then a restart ends it: the
-// run is gone (`agent.wait` times out) and OpenClaw may write its resume input into
-// the transcript. `calls` records every call.
+// A Gateway whose turn runs; a restart (a new launch id) ends it: its run is gone
+// (`agent.wait` times out) and OpenClaw may write its resume input into the
+// transcript and run it as `runs[id]`. `calls` records every call.
 function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-resumed-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
@@ -32,7 +35,7 @@ function setup(t) {
     assistantId: assistant.id,
     runtimeSessionKey: key,
   });
-  const gateway = { active: [], transcript: [], calls: [] };
+  const gateway = { runs: {}, transcript: [], calls: [], aborts: [] };
   const client = new EventEmitter();
   client.ready = true;
   client.subscribe = (f) => {
@@ -41,18 +44,15 @@ function setup(t) {
   };
   client.call = async (method, params) => {
     gateway.calls.push(method);
-    if (method === "sessions.send") {
-      gateway.active.push(params.idempotencyKey);
-      return { runId: params.idempotencyKey };
-    }
+    if (method === "sessions.send") return { runId: params.idempotencyKey };
     if (method === "sessions.messages.subscribe") return {};
     if (method === "chat.history") return { messages: gateway.transcript };
     if (method === "sessions.get") return { messages: gateway.transcript };
-    if (method === "sessions.describe")
-      return { session: { status: "done", activeRunIds: gateway.active } };
-    if (method === "agent.wait") return { runId: params.runId, status: "timeout" };
+    if (method === "sessions.describe") return { session: { status: "running" } };
+    if (method === "agent.wait")
+      return gateway.runs[params.runId] || { runId: params.runId, status: "timeout" };
     if (method === "sessions.abort") {
-      gateway.active = gateway.active.filter((id) => id !== params.runId);
+      gateway.aborts.push(params.runId);
       return {};
     }
     assert.fail(method);
@@ -64,18 +64,17 @@ function setup(t) {
   runtime.setState = () => {};
   runtime.stop = async () => gateway.calls.push("stop");
   runtime.start = async () => gateway.calls.push("start");
+  let now = 1_000_000;
   const service = new AssistantService({
     store,
     runtime,
     models: { listCapabilities: () => [], resolve: () => ({ release() {} }) },
     config: { apply: async () => {}, reset() {} },
+    now: () => now,
   });
   t.after(() => (service.closed ? undefined : service.close()));
   const send = async (text) => {
-    const sent = await service.send(conversation.id, {
-      clientRequestId: text,
-      text,
-    });
+    const sent = await service.send(conversation.id, { clientRequestId: text, text });
     gateway.transcript.push({
       role: "user",
       content: text,
@@ -84,33 +83,47 @@ function setup(t) {
     });
     return sent.attempt;
   };
-  return { service, gateway, conversation, send };
+  // A run event of the session, as the Gateway pushes it.
+  const event = (runId) =>
+    client.emit("event", {
+      type: "event",
+      event: "agent",
+      payload: { runId, sessionKey: key, stream: "lifecycle", data: { phase: "start" } },
+    });
+  const later = (ms) => (now += ms);
+  return { service, gateway, conversation, runtime, send, event, later };
 }
 
-test("a turn OpenClaw took up again after a restart is settled as resumed", async (t) => {
-  const { service, gateway, conversation, send } = setup(t);
+test("the run OpenClaw takes a turn up again with after a restart is adopted", async (t) => {
+  const { service, gateway, conversation, runtime, send, event } = setup(t);
   const attempt = await send("Sort the photos");
-  // While its run is active, the transcript is not even read.
+  // While the turn's launch runs, the transcript is not even read.
   await service.reconcile();
   assert.equal(service.ledger.getAttempt(attempt.id).state, "accepted");
   assert.equal(gateway.calls.includes("sessions.get"), false);
-  // A restart ended the run; before OpenClaw's resume nothing is decided.
-  gateway.active = [];
+  // A restart ended the run; before OpenClaw's resume nothing changes.
+  runtime.generationId = "launch-2";
   await service.reconcile();
-  assert.equal(service.ledger.getAttempt(attempt.id).reviewedAt, null);
-  // OpenClaw resumed the session in a run of its own.
-  gateway.transcript.push(resumeInput, {
+  assert.equal(service.ledger.getAttempt(attempt.id).state, "accepted");
+  // OpenClaw resumed the session: its input is written, its run starts.
+  gateway.transcript.push(resumeInput);
+  event("resume-1");
+  await service.reconcile();
+  let current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual(
+    [current.state, current.runtimeRunId, current.reviewedAt],
+    ["running", "resume-1", null],
+  );
+  // The turn ends with the resumed run's outcome, its reply in the chat.
+  gateway.transcript.push({
     role: "assistant",
     content: "Sorted by date.",
     __openclaw: { id: "a1", runId: "resume-1" },
   });
+  gateway.runs["resume-1"] = { runId: "resume-1", status: "ok" };
   await service.reconcile();
-  const settled = service.ledger.getAttempt(attempt.id);
-  assert.deepEqual(
-    [settled.state, settled.resumed, !!settled.reviewedAt],
-    ["interrupted", true, true],
-  );
-  // Nothing is sent again, the chat takes new turns, and the resumed reply shows.
+  current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([current.state, current.runtimeRunId], ["completed", "resume-1"]);
   assert.equal(gateway.calls.filter((m) => m === "sessions.send").length, 1);
   assert.equal(service.ledger.unresolved().length, 0);
   const history = await service.history(conversation.id);
@@ -124,16 +137,147 @@ test("a turn OpenClaw took up again after a restart is settled as resumed", asyn
   assert.equal(service.ledger.getAttempt(next.id).state, "accepted");
 });
 
-test("a resume before the turn's own message proves nothing", () => {
-  const messages = withOpenClawEntries([
-    { role: "user", content: "Earlier", idempotencyKey: "old:user" },
-    resumeInput,
-    { role: "user", content: "Sort the photos", idempotencyKey: "turn:user" },
-  ]);
-  assert.equal(resumedAfter(messages, "old"), true);
-  assert.equal(resumedAfter(messages, "turn"), false);
-  assert.equal(resumedAfter(messages, "missing"), false);
-  assert.equal(resumedAfter(null, "turn"), false);
+test("a resumed run that already wrote its reply is adopted from the transcript", async (t) => {
+  const { service, gateway, runtime, send } = setup(t);
+  // A crash: the turn's outcome became unknown, then OpenClaw resumed it.
+  const attempt = await send("Sort the photos");
+  service.ledger.transition(attempt.id, "uncertain");
+  runtime.generationId = "launch-2";
+  gateway.transcript.push(resumeInput, {
+    role: "assistant",
+    content: "Sorted by date.",
+    __openclaw: { id: "a1", runId: "resume-1" },
+  });
+  gateway.runs["resume-1"] = { runId: "resume-1", status: "ok" };
+  await service.reconcile();
+  await service.reconcile();
+  const current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([current.state, current.runtimeRunId], ["completed", "resume-1"]);
+});
+
+test("without a resume a turn the restart ended is interrupted after the window", async (t) => {
+  const { service, gateway, runtime, send, later } = setup(t);
+  const attempt = await send("Sort the photos");
+  runtime.generationId = "launch-2";
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(attempt.id).state, "accepted");
+  later(resumeWindowMs - 1000);
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(attempt.id).state, "accepted");
+  later(2000);
+  await service.reconcile();
+  const settled = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([settled.state, settled.reviewedAt], ["interrupted", null]);
+  // The transcript is no longer read every pass.
+  const reads = gateway.calls.filter((m) => m === "sessions.get").length;
+  await service.reconcile();
+  assert.equal(gateway.calls.filter((m) => m === "sessions.get").length, reads);
+});
+
+test("a turn whose run ended just before the restart completes from its transcript", async (t) => {
+  const { service, gateway, runtime, send } = setup(t);
+  const attempt = await send("Sort the photos");
+  // Its final reply was written, but the end event and agent.wait went with the Gateway.
+  gateway.transcript.push({
+    role: "assistant",
+    content: "Sorted by date.",
+    stopReason: "stop",
+    __openclaw: { id: "a1", runId: attempt.id },
+  });
+  runtime.generationId = "launch-2";
+  await service.reconcile();
+  const current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([current.state, current.runtimeRunId], ["completed", attempt.id]);
+  // A reply that is no final one (a tool call) proves nothing.
+  const next = await send("Rename them");
+  gateway.transcript.push({
+    role: "assistant",
+    content: "Renaming.",
+    stopReason: "toolUse",
+    __openclaw: { id: "a2", runId: next.id },
+  });
+  runtime.generationId = "launch-3";
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(next.id).state, "accepted");
+});
+
+test("a late resume is still adopted while the turn awaits its review", async (t) => {
+  const { service, gateway, runtime, send, event, later } = setup(t);
+  const attempt = await send("Sort the photos");
+  runtime.generationId = "launch-2";
+  await service.reconcile();
+  later(resumeWindowMs + 1000);
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(attempt.id).state, "interrupted");
+  // OpenClaw's run shows up after all: its first event brings the reconciler.
+  gateway.transcript.push(resumeInput);
+  event("resume-late");
+  await service.reconcile();
+  const current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([current.state, current.runtimeRunId], ["running", "resume-late"]);
+});
+
+test("a user's acknowledgement stops the run that took her turn up again", async (t) => {
+  const { service, gateway, runtime, send } = setup(t);
+  const attempt = await send("Sort the photos");
+  service.ledger.transition(attempt.id, "uncertain");
+  runtime.generationId = "launch-2";
+  gateway.transcript.push(resumeInput, {
+    role: "assistant",
+    content: "Looking at the photos.",
+    __openclaw: { id: "a1", runId: "resume-1" },
+  });
+  await service.acknowledge(attempt.id, { acknowledgeUnknownOutcome: true });
+  assert.deepEqual(gateway.aborts, ["resume-1"]);
+  gateway.runs["resume-1"] = { runId: "resume-1", status: "aborted" };
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(attempt.id).state, "cancelled");
+});
+
+test("only the run that follows the turn's resume input is adopted", () => {
+  const attempt = { id: "turn", runtimeRunId: "turn" };
+  const known = (id) => ["turn", "old"].includes(id);
+  const page = (...messages) => withOpenClawEntries(messages);
+  const own = { role: "user", content: "Sort", idempotencyKey: "turn:user" };
+  const reply = (runId) => ({ role: "assistant", content: "x", __openclaw: { runId } });
+  // Its first record names the run; before any record, the candidate does.
+  assert.equal(
+    resumedRun(page(own, resumeInput, reply("r1")), attempt, null, known),
+    "r1",
+  );
+  assert.equal(resumedRun(page(own, resumeInput), attempt, "r2", known), "r2");
+  // No candidate, a candidate a turn knows, a run a turn knows.
+  assert.equal(resumedRun(page(own, resumeInput), attempt, null, known), null);
+  assert.equal(resumedRun(page(own, resumeInput), attempt, "old", known), null);
+  assert.equal(
+    resumedRun(page(own, resumeInput, reply("old")), attempt, null, known),
+    null,
+  );
+  // A resume before the turn's own message, or none at all.
+  assert.equal(resumedRun(page(resumeInput, own), attempt, "r2", known), null);
+  assert.equal(resumedRun(page(own, reply("r1")), attempt, "r2", known), null);
+  // Another input after the resume input: which run serves it is unclear.
+  const exec = {
+    role: "user",
+    content: "Exec completed",
+    provenance: { kind: "internal_system", sourceTool: "exec" },
+  };
+  assert.equal(
+    resumedRun(page(own, resumeInput, exec, reply("r1")), attempt, null, known),
+    null,
+  );
+  assert.equal(resumedRun(page(own, resumeInput, exec), attempt, "r2", known), null);
+  // The latest resume counts after a second restart.
+  assert.equal(
+    resumedRun(
+      page(own, resumeInput, reply("r1"), resumeInput, reply("r3")),
+      { id: "turn", runtimeRunId: "r1" },
+      null,
+      (id) => ["turn", "r1"].includes(id),
+    ),
+    "r3",
+  );
+  assert.equal(resumedRun(null, attempt, "r2", known), null);
 });
 
 // The owner's recovery restarts the service and lets OpenClaw continue the turn

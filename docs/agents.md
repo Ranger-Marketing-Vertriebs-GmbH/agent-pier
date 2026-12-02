@@ -33,9 +33,11 @@ agents**.
    **Teams** limit, [Dreaming](#dreaming) and **Storage** (the agents' installed
    dependencies, with the same clean-up as the system status dialog). After a restart
    or a crash of the service, an OpenClaw agent takes up the work it was interrupted
-   in on its own and answers in the same chat (and on Telegram when the request came
-   from there); a chat with an interrupted background command gets a notice, and the
-   agent takes that work up again too
+   in on its own: the request stays open and ends with the agent's answer, in the same
+   chat, on Telegram when the request came from there, and for whoever waits for it
+   (a lead, a team, a coding session). Without such a resume within a few minutes the
+   request waits for your review as before. A chat with an interrupted background
+   command gets a notice, and the agent takes that work up again too
    ([details](assistant-gateway.md#interrupted-turns-after-a-restart)).
 3. **Agents › Runtime › Advanced · for all agents** offers a short, allow-listed set of
    runtime settings for all agents: **Time limit per task**, **Thinking level**,
@@ -1004,8 +1006,9 @@ Telegram bot for an agent, and the first agent with a **Memory wiki**. AgentPier
 **Agent service restart pending**, with what it is for and what it waits for. The
 service restarts by itself as soon as no agent is busy; further changes join the same
 restart. **Restart now** restarts at once after you confirm; it interrupts running agent
-work, which the agents pick up again after the restart, and can take about a minute or
-longer. Revoking access still restarts at
+work, which agents on OpenClaw 2026.11.13 or later pick up again after the restart (the
+dialog promises that only then), and can take about a minute or longer. Revoking
+access still restarts at
 once after you confirm and is refused while an agent is busy: deleting a connection
 agents use or changing or removing its key, removing an agent's bot or replacing its
 token, and changing or removing the speech key a bot uses. See "Pending restart" in

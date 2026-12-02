@@ -30,7 +30,8 @@ function deliveryKey(message) {
  * itself (provenance `internal_system`: 2026.10.7 shows an exec completion's event
  * turn, 2026.10.3 hid its heartbeat), whether that turn is OpenClaw's resume of work a
  * Gateway restart interrupted (provenance `sourceTool: "restart"`, 2026.11.13: "The
- * Gateway restarted while you were working…"), a compaction marker's id and token counts
+ * Gateway restarted while you were working…"), whether an assistant message ended
+ * its run with a final reply (`stopReason: "stop"`), a compaction marker's id and token counts
  * (a system message with `__openclaw.kind: "compaction"`), and whether it is
  * OpenClaw's own status line: after a model fallback it mirrors "Model switched from
  * <provider/model> to <provider/model> (reason)." into the transcript as an assistant
@@ -58,6 +59,7 @@ export function openClawEntry(message) {
       m.role === "user" &&
       m.provenance?.kind === "internal_system" &&
       m.provenance.sourceTool === "restart",
+    ended: m.role === "assistant" && m.stopReason === "stop",
     status: m.openclawDeliveryMirror?.kind === "model-fallback",
     compaction:
       m.role === "system" && meta.kind === "compaction" && typeof meta.id === "string"

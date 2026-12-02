@@ -566,10 +566,12 @@ that starts a turn in its chat (`settleLostOrdinaryProcess` in
 `dist/bash-process-durable-*.mjs`, upstream `docs/gateway/background-process.md` "Lost
 background commands"). The notice is written only for a command whose exit always
 wakes its chat, silent success included; AgentPier leaves
-`tools.exec.notifyOnExitEmptySuccess` at upstream's default (on). How AgentPier's
-ledger, chat and Telegram follow these runs is in `assistant-gateway.md`, "Interrupted
-turns after a restart"; `assistant-restart-resume-contract.test.js` and
-`assistant-restart-background-contract.test.js` check both against a running Gateway.
+`tools.exec.notifyOnExitEmptySuccess` at upstream's default (on). How AgentPier adopts
+a resumed run into its interrupted turn, so the chat, Telegram and every waiter get its
+result, is in `assistant-gateway.md`, "Interrupted turns after a restart";
+`assistant-restart-resume-contract.test.js`, `assistant-restart-waiters-contract.test.js`
+and `assistant-restart-background-contract.test.js` check them against a running
+Gateway.
 The patches 2026.11.13 first carried for this (`no-restart-resume`, `-clear`, `-inputs`
 and `no-lost-command-wake`) and their package guards are gone; `-clear` only existed
 because the first patch left markers in place, and has no use once the start adopts

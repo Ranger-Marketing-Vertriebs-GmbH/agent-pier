@@ -38,6 +38,11 @@ const failures = new Set([
   "refused",
   "provider",
 ]);
+// The runs an attempt had before the runtime took its turn up again (adopt).
+const resumedFrom = (r) => {
+  const runs = r ? evidenceOf(r).resumedFrom : null;
+  return Array.isArray(runs) ? runs.filter((id) => typeof id === "string") : [];
+};
 const failureMessageOf = (r) => {
   const message = evidenceOf(r).failureMessage;
   return typeof message === "string" && message ? { failureMessage: message } : {};
@@ -55,11 +60,6 @@ const attemptRecord = (r) =>
     state: r.state,
     createdAt: r.created_at,
     ...(unconfirmedSend(r) ? { unconfirmed: true } : {}),
-    // A turn a runtime restart interrupted and the runtime took up again on its own
-    // (RequestLedger.resume, run-reconciler.js).
-    ...(r.state === "interrupted" && evidenceOf(r).resumed === true
-      ? { resumed: true }
-      : {}),
     // Why a failed turn ended, when AgentPier knows (run-reconciler.js,
     // run-stall-guard.js, conversation-turns.js): one of `failures`.
     ...(r.state === "failed" && failures.has(evidenceOf(r).failure)
@@ -183,11 +183,13 @@ export class RequestLedger {
     const keys = new Map();
     for (const row of this.db
       .prepare(
-        "SELECT a.id, a.runtime_run_id, a.request_id FROM attempts a JOIN requests r ON r.id=a.request_id WHERE r.conversation_id=?",
+        "SELECT a.id, a.runtime_run_id, a.request_id, a.evidence FROM attempts a JOIN requests r ON r.id=a.request_id WHERE r.conversation_id=?",
       )
       .all(conversationId)) {
       keys.set(row.id, row.request_id);
       if (row.runtime_run_id) keys.set(row.runtime_run_id, row.request_id);
+      // The runs a restart ended before the runtime took the turn up again (adopt).
+      for (const runId of resumedFrom(row)) keys.set(runId, row.request_id);
     }
     return keys;
   }
@@ -206,13 +208,21 @@ export class RequestLedger {
       return current;
     if (from !== undefined && current.state !== from) return current;
     const runtimeRunId = evidence.runtimeRunId || current.runtimeRunId;
+    // The runs an adopted turn had before (adopt) stay recorded with every move.
+    const earlier = resumedFrom(
+      this.db.prepare("SELECT evidence FROM attempts WHERE id=?").get(id),
+    );
+    const recorded =
+      earlier.length && !evidence.resumedFrom
+        ? { ...evidence, resumedFrom: earlier }
+        : evidence;
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const moved = this.db
         .prepare(
           "UPDATE attempts SET state=?,runtime_run_id=?,evidence=? WHERE id=? AND state=?",
         )
-        .run(state, runtimeRunId, JSON.stringify(evidence), id, from ?? current.state);
+        .run(state, runtimeRunId, JSON.stringify(recorded), id, from ?? current.state);
       if (moved.changes === 0) {
         this.db.exec("ROLLBACK");
         return this.getAttempt(id);
@@ -263,20 +273,25 @@ export class RequestLedger {
     return this.getAttempt(id);
   }
   /**
-   * Settles an open attempt whose run a runtime restart ended and whose session the
-   * runtime then took up again on its own, as a turn of its own (OpenClaw 2026.11.13,
-   * run-reconciler.js): interrupted, `resumed` and reviewed at once, so nothing waits
-   * for the owner and AgentPier never sends it again. The resumed run's reply reaches
-   * the chat like any run without an attempt. An attempt already ended or reviewed is
-   * left as it is.
+   * Adopts `runId`, the runtime's own run that takes up the turn a restart of the
+   * runtime interrupted (OpenClaw 2026.11.13, resume-adoption.js), into the open
+   * attempt `id`: it runs again, with `runId` as its run, and ends with that run's
+   * outcome like any turn. The run it had before is kept in `resumedFrom`. An
+   * attempt already ended or reviewed is left as it is; returns the attempt.
    */
-  resume(id) {
+  adopt(id, runId) {
     const current = this.getAttempt(id);
-    if (current.reviewedAt || terminal.has(current.state)) return current;
-    const from = current.state;
-    const moved = this.transition(id, "interrupted", { resumed: true }, { from });
-    if (!moved.resumed) return moved;
-    return this.review(id);
+    if (current.reviewedAt || terminal.has(current.state) || current.state === "pending")
+      return current;
+    if (runId === current.runtimeRunId || runId === id) return current;
+    const row = this.db.prepare("SELECT evidence FROM attempts WHERE id=?").get(id);
+    const earlier = [...resumedFrom(row), current.runtimeRunId || id];
+    return this.transition(
+      id,
+      "running",
+      { runtimeRunId: runId, resumedFrom: earlier },
+      { from: current.state },
+    );
   }
   pending() {
     return this.unresolved();

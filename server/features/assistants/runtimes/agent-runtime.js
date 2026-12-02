@@ -95,7 +95,9 @@ export { RUNTIME_SLOTS } from "./runtime-surfaces.js";
  *   attempt id) when the runtime keeps it on the turn's user message, else null;
  *   `internal` true for a user turn the runtime made itself, never the owner's words;
  *   `resume` true for such a turn that takes up work a restart of the runtime
- *   interrupted (absent or false otherwise, run-reconciler.js);
+ *   interrupted (absent or false otherwise, resume-adoption.js); `ended` true for an
+ *   assistant message that ended its run with a final reply (absent or false
+ *   otherwise);
  *   `compaction` null, or `{ id, tokensBefore, tokensAfter }` for a compaction marker.
  *   - downloadArtifact({ sessionKey, artifactId, maxBytes, timeoutMs }): `{ body }`;
  *     an error with `artifactRefusal` ("gone", "location", "size") never changes on
