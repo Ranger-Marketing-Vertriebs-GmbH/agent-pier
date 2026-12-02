@@ -3,6 +3,7 @@ import { recordManualInput } from "./manual-input-guard.js";
 import { prepareModelViewport } from "../models/model-viewport.js";
 import { drainSessionLists, getSessionList, listSessionNames } from "./session-list.js";
 import { SessionOperations } from "./session-operations.js";
+import { SessionMetadataCache } from "./session-metadata-cache.js";
 import { sendSlashCommand } from "./session-slash-command.js";
 import { inputChat, withChatInput } from "./session-chat-input.js";
 import { serverMessages } from "../../lib/i18n/de.js";
@@ -60,6 +61,7 @@ export class SessionManager {
     this.replacing = new Set();
     this.pendingTerminalInput = new Set();
     this.operations = new SessionOperations(() => this.ready);
+    this.records = new SessionMetadataCache();
     this.ready = this.initialize();
   }
   async initialize() {
@@ -102,7 +104,7 @@ export class SessionManager {
   }
   async metadata(id) {
     try {
-      return JSON.parse(await readFile(this.file(id), "utf8"));
+      return await this.records.read(this.file(id));
     } catch (error) {
       if (error.code === "ENOENT") throw failure(serverMessages.sessions.notFound, 404);
       throw error;
@@ -111,6 +113,7 @@ export class SessionManager {
   async save(session) {
     const filename = `${validId(session.id)}.json`;
     await privateWrite(this.directory, filename, JSON.stringify(session, null, 2));
+    this.records.forget(this.file(session.id));
   }
   async capture(id) {
     return this.tmux(["capture-pane", "-p", "-t", `${this.target(id)}:0.0`, "-S", "-"]);
@@ -325,7 +328,9 @@ export class SessionManager {
     }, id);
   }
   remove(id) {
-    return removeSession(this, id);
+    return removeSession(this, id).finally(() =>
+      this.records.forget(path.join(this.directory, `${id}.json`)),
+    );
   }
   screen(id) {
     return this.serial(async () => {
