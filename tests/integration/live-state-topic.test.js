@@ -114,7 +114,7 @@ test("a created account pushes a delta by itself", async (t) => {
   live.ws.close();
 });
 
-test("native activity of a session reads the state again", async (t) => {
+test("native activity of a session the state does not show reads it again", async (t) => {
   const f = await applicationFixture(t);
   await settledState(f);
   const { live } = await subscribedState(f);
@@ -130,6 +130,37 @@ test("native activity of a session reads the state again", async (t) => {
   f.application.chatEvents.publish("any-session", "native-activity");
   await delay(400);
   assert.equal(reads, 1);
+  live.ws.close();
+});
+
+test("native activity of a listed session reads only its row, never the list", async (t) => {
+  const f = await applicationFixture(t);
+  await f.application.sessions.save({
+    id: "listed",
+    name: "Gelistet",
+    tool: "shell",
+    accountId: "local-shell",
+    status: "stopped",
+    cwd: f.project,
+  });
+  await settledState(f);
+  const { live, snapshot } = await subscribedState(f);
+  assert.ok(
+    applyListSync(null, snapshot.data).list.sessions.some((s) => s.id === "listed"),
+  );
+  clearInterval(f.application.operationsEvents.timer);
+  let reads = 0;
+  const state = f.application.workspaceState;
+  const read = state.read;
+  state.read = (...args) => {
+    reads += 1;
+    return read(...args);
+  };
+  f.application.chatEvents.publish("listed", "native-activity");
+  await delay(400);
+  assert.equal(reads, 0);
+  // Its row did not change: nothing is sent.
+  assert.deepEqual(live.frames.filter(forState).slice(1), []);
   live.ws.close();
 });
 

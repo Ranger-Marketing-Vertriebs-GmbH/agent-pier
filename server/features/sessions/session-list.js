@@ -52,6 +52,29 @@ export function getSessionList(manager) {
   return manager.nextListing.then((sessions) => structuredClone(sessions));
 }
 
+/**
+ * The sessions of `ids` as a list reads them (status reconciled with one shared tmux
+ * snapshot), skipping those that are gone: what a list would show of them, without
+ * reading every other session.
+ */
+export async function getSessions(manager, ids) {
+  await Promise.all([manager.ready, manager.operations.barrier]);
+  let panes;
+  const sessions = [];
+  for (const id of ids)
+    try {
+      sessions.push(
+        await manager.serial(
+          async () => manager.current(id, await (panes ||= readPaneSnapshot(manager))),
+          id,
+        ),
+      );
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+  return sessions;
+}
+
 export async function drainSessionLists(manager) {
   while (manager.listings?.size) await Promise.allSettled([...manager.listings]);
 }

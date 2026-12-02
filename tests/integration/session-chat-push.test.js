@@ -96,6 +96,32 @@ test("a turn that starts and ends between two polls still notifies once, with a 
   assert.equal(ctx.sent.length, 2);
 });
 
+test("a pushed report checks only its own session, not every session", async (t) => {
+  const ctx = await fixture(t);
+  let lists = 0;
+  const checked = [];
+  ctx.events.sessions.list = async () => {
+    lists += 1;
+    return [ctx.session];
+  };
+  ctx.events.sessions.some = async (ids) => {
+    checked.push(ids);
+    return [ctx.session];
+  };
+  await ctx.push("UserPromptSubmit", "working");
+  await ctx.push("Stop", "idle");
+  assert.deepEqual(ctx.kinds(), ["session-completed"]);
+  assert.equal(lists, 0);
+  assert.deepEqual(checked, [["chat-one"], ["chat-one"]]);
+  // A session that ended since is recorded as ended by the same check.
+  const ended = [];
+  ctx.events.emit = (event) => ended.push(event.action);
+  ctx.session = { ...ctx.session, status: "stopped" };
+  await ctx.push("SessionEnd");
+  assert.deepEqual(ended, ["session.ended"]);
+  assert.equal(lists, 0);
+});
+
 test("an open chat, a device's choice and its quiet hours hold the finished push back", async (t) => {
   const ctx = await fixture(t);
   // The owner looks at this session's chat: nothing is pushed.

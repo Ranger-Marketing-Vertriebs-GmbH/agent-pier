@@ -1,7 +1,12 @@
 import { removeSession } from "./session-removal.js";
 import { recordManualInput } from "./manual-input-guard.js";
 import { prepareModelViewport } from "../models/model-viewport.js";
-import { drainSessionLists, getSessionList, listSessionNames } from "./session-list.js";
+import {
+  drainSessionLists,
+  getSessionList,
+  getSessions,
+  listSessionNames,
+} from "./session-list.js";
 import { SessionOperations } from "./session-operations.js";
 import { SessionMetadataCache } from "./session-metadata-cache.js";
 import { sendSlashCommand } from "./session-slash-command.js";
@@ -289,6 +294,10 @@ export class SessionManager {
   }
   list() {
     return getSessionList(this);
+  }
+  /** The sessions of `ids` as list() shows them; unknown ones are left out. */
+  some(ids) {
+    return getSessions(this, ids);
   }
   /** IDs and names from stored metadata only (artifact search). */
   names() {
