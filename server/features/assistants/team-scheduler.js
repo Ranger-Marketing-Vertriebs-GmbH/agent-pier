@@ -11,6 +11,36 @@ function leadNameOf(assistants, id) {
   }
 }
 
+/**
+ * A fingerprint of the agents' database that moves with every committed write: this
+ * connection's own (total_changes) and other connections' (data_version), and with
+ * every approval whose time ran out (the agent list counts only unexpired ones, and
+ * an expiry is written later, an exec approval's only after its grace). Null when it
+ * cannot be read, which counts as a change.
+ */
+export function agentDbVersion(db, now = Date.now()) {
+  try {
+    const own = db.prepare("SELECT total_changes() AS n").get().n;
+    const other = db.prepare("PRAGMA data_version").get().data_version;
+    return `${own}:${other}:${expiredApprovals(db, now)}`;
+  } catch {
+    return null;
+  }
+}
+
+// Approvals still awaiting a decision whose time has passed; 0 without the table.
+function expiredApprovals(db, now) {
+  try {
+    return db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM assistant_actions WHERE json_extract(body,'$.state')='awaiting_approval' AND json_extract(body,'$.expiresAt') <= ?",
+      )
+      .get(now).n;
+  } catch {
+    return 0;
+  }
+}
+
 export class TeamScheduler {
   constructor({ teams, assistants, now = Date.now, mcp = null }) {
     Object.assign(this, { teams, assistants, now, mcp });
@@ -83,7 +113,11 @@ export class TeamScheduler {
         if (error.status !== 409) failure ??= error;
       }
     }
-    a.changed();
+    // Only a tick after a write announces a change: an idle tick every second would
+    // re-read every chat feed and agent list for nothing (agentDbVersion).
+    const version = agentDbVersion(teams.db, this.now());
+    if (version === null || version !== this.version) a.changed();
+    this.version = version;
     if (failure) throw failure;
   }
   // New members get their servers before provisioning applies their profile, and

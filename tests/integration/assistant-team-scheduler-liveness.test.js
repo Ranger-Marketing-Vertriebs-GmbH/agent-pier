@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { teamFixture } from "../helpers/assistant-team-fixture.js";
 import { TeamService } from "../../server/features/assistants/team-service.js";
+import { AssistantActionStore } from "../../server/features/assistants/assistant-action-store.js";
 const phases = (f, teamId) => f.service.store.members(teamId).map((m) => m.phase);
 const count = (f, method) => f.calls.filter((c) => c.method === method).length;
 async function ticks(service, n = 3) {
@@ -162,4 +163,55 @@ test("a concurrent team write does not abort the tick for other teams", async (t
   );
   await f.service.reconcile();
   assert.equal(f.runs.size, 3);
+});
+test("an idle tick announces no change; a tick after a write does", async (t) => {
+  const f = teamFixture(t),
+    { team } = await f.proposal({ count: 1 });
+  await ticks(f.service);
+  const changes = [];
+  const stop = f.assistants.events.subscribe((event) => {
+    if (event?.type === "change") changes.push(event);
+  });
+  t.after(stop);
+  // Settled: the next ticks write nothing, so they announce nothing.
+  await ticks(f.service, 2);
+  changes.length = 0;
+  await ticks(f.service, 3);
+  assert.equal(changes.length, 0);
+  // Any write to the agents' database since the last tick is announced once.
+  const [member] = f.service.store.members(team.id);
+  f.service.store.write(member, { diagnostic: "TEST" });
+  await f.service.reconcile();
+  assert.equal(changes.length, 1);
+  await ticks(f.service, 2);
+  assert.equal(changes.length, 1);
+});
+
+test("an approval whose time ran out is announced once, before its expiry is written", async (t) => {
+  const f = teamFixture(t),
+    { parent } = await f.proposal({ count: 1 });
+  const actions = new AssistantActionStore(f.assistants.store.db);
+  f.clock(1000);
+  actions.reserve({
+    key: "approval-1",
+    assistantId: parent.id,
+    state: "awaiting_approval",
+    payload: { action: "exec" },
+    origin: {},
+    expiresAt: 5000,
+  });
+  await ticks(f.service);
+  const changes = [];
+  const stop = f.assistants.events.subscribe((event) => {
+    if (event?.type === "change") changes.push(event);
+  });
+  t.after(stop);
+  await ticks(f.service, 2);
+  changes.length = 0;
+  await ticks(f.service, 2);
+  assert.equal(changes.length, 0);
+  // Its time passes without a write: the agent list no longer counts it.
+  f.clock(6000);
+  await ticks(f.service, 3);
+  assert.equal(changes.length, 1);
 });
