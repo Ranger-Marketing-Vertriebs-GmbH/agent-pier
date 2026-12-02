@@ -223,8 +223,8 @@ routine results, so they stay quiet there until you switch those on).
 
 A coding CLI's own activity reports (Claude Code's hooks, the Codex app-server proxy
 and the OpenCode plugin) trigger these session events at once instead of at the next
-check every few seconds, and a turn that starts and finishes between two checks still
-counts as **Response ready**. A question or approval that AgentPier brokers notifies
+check every few seconds (only the reporting session is checked then), and a turn that
+starts and finishes between two checks still counts as **Response ready**. A question or approval that AgentPier brokers notifies
 as **Question from a CLI** or **Approval for a CLI** only; **Session waiting in the
 terminal** is sent only for a wait that no such request covers. Every push opens the
 session's chat, where a question or approval shows its card.
