@@ -1,6 +1,6 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { parseModelPicker } from "../models/model-parser.js";
 import { isCodingCli } from "../clis/catalog.js";
@@ -52,6 +52,30 @@ export function parseSessionActivity(tool, raw) {
   });
   return result(state, extra);
 }
+// Screens one tmux process captures at most, so its command line stays short.
+const CAPTURE_BATCH = 64;
+
+/**
+ * The screens of a batched capture: the output between `marker:<i>` and
+ * `marker:<i+1>`, each marker on a line of its own. Throws when one is missing.
+ */
+export function splitCaptures(output, marker, count) {
+  const screens = [];
+  let position = 0;
+  for (let index = 0; index < count; index++) {
+    const start = output.indexOf(`${marker}:${index}\n`, position);
+    if (start < 0 || (start > 0 && output[start - 1] !== "\n"))
+      throw new Error("Unexpected capture output");
+    const from = start + `${marker}:${index}\n`.length;
+    const end = output.indexOf(`${marker}:${index + 1}\n`, from);
+    if (end < 0 || (end > from && output[end - 1] !== "\n"))
+      throw new Error("Unexpected capture output");
+    screens.push(output.slice(from, end));
+    position = end;
+  }
+  return screens;
+}
+
 export class SessionActivity {
   constructor({
     sessions,
@@ -83,35 +107,98 @@ export class SessionActivity {
     this.queue = [];
     this.cache = new Map();
     this.observations = new Map();
-    this.screen =
-      screen ||
-      (async (session) => {
-        const { stdout } = await execute(
-          sessions.tmuxPath,
-          [
-            "-u",
-            "-S",
-            sessions.socketPath,
-            "-f",
-            sessions.configPath,
-            "capture-pane",
-            "-e",
-            "-p",
-            "-t",
-            `${sessions.target(session.id)}:0.0`,
-          ],
-          {
-            timeout: 1200,
-            maxBuffer: 256 * 1024,
-            env: {
-              PATH: process.env.PATH || "",
-              HOME: process.env.HOME || "",
-              LANG: "en_US.UTF-8",
-            },
-          },
-        );
-        return stdout;
-      });
+    // Screens asked for in the same turn are captured by one tmux process
+    // (captureBatch); a given `screen` captures each on its own, in `limit` slots.
+    this.batched = !screen;
+    this.captures = [];
+    this.screen = screen || ((session) => this.capture(session));
+  }
+  /** One tmux process for `args` (after the socket and config), with its stdout. */
+  async tmux(args, { timeout = 1200, maxBuffer = 256 * 1024 } = {}) {
+    const { sessions } = this;
+    const { stdout } = await execute(
+      sessions.tmuxPath,
+      ["-u", "-S", sessions.socketPath, "-f", sessions.configPath, ...args],
+      {
+        timeout,
+        maxBuffer,
+        env: {
+          PATH: process.env.PATH || "",
+          HOME: process.env.HOME || "",
+          LANG: "en_US.UTF-8",
+        },
+      },
+    );
+    return stdout;
+  }
+  /** The visible screen of one session, with its colours. */
+  captureOne(session) {
+    return this.tmux([
+      "capture-pane",
+      "-e",
+      "-p",
+      "-t",
+      `${this.sessions.target(session.id)}:0.0`,
+    ]);
+  }
+  /** Queues a capture; all queued in this turn run together (flushCaptures). */
+  capture(session) {
+    return new Promise((resolve, reject) => {
+      this.captures.push({ session, resolve, reject });
+      if (this.captures.length === 1) setImmediate(() => this.flushCaptures());
+    });
+  }
+  flushCaptures() {
+    const queued = this.captures.splice(0);
+    for (let start = 0; start < queued.length; start += CAPTURE_BATCH)
+      this.captureBatch(queued.slice(start, start + CAPTURE_BATCH));
+  }
+  /**
+   * Captures several screens with one tmux process: the captures run as one
+   * command sequence, each after a marker line, and the output is split at the
+   * markers, so each screen is exactly what its own capture prints. A failure (a
+   * session ended meanwhile stops the sequence) captures each screen on its own.
+   */
+  async captureBatch(batch) {
+    if (batch.length === 1) {
+      const [{ session, resolve, reject }] = batch;
+      return this.captureOne(session).then(resolve, reject);
+    }
+    const marker = `agentpier-capture-${randomUUID()}`;
+    const args = [];
+    batch.forEach(({ session }, index) =>
+      args.push(
+        ...(index ? [";"] : []),
+        "display-message",
+        "-p",
+        `${marker}:${index}`,
+        ";",
+        "capture-pane",
+        "-e",
+        "-p",
+        "-t",
+        `${this.sessions.target(session.id)}:0.0`,
+      ),
+    );
+    args.push(";", "display-message", "-p", `${marker}:${batch.length}`);
+    let screens;
+    try {
+      screens = splitCaptures(
+        await this.tmux(args, {
+          timeout: Math.min(5000, 1200 + 100 * batch.length),
+          maxBuffer: 256 * 1024 * batch.length,
+        }),
+        marker,
+        batch.length,
+      );
+    } catch {
+      screens = null;
+    }
+    batch.forEach(({ session, resolve, reject }, index) => {
+      if (screens) resolve(screens[index]);
+      // On its own, as many at once as the slots allow.
+      else this.slot(() => this.captureOne(session)).then(resolve, reject);
+    });
   }
   async slot(fn) {
     if (this.active >= this.limit)
@@ -149,7 +236,11 @@ export class SessionActivity {
     )
       return cached.promise;
     const entry = { key, time: this.now(), pending: true };
-    entry.promise = this.slot(async () => {
+    // A batched capture bounds its tmux processes itself; the rest of the reading
+    // (the CLI's report, AgentPier's requests) takes a slot like an unbatched one.
+    const run = this.batched ? (fn) => fn() : (fn) => this.slot(fn);
+    const slotted = this.batched ? (fn) => this.slot(fn) : (fn) => fn();
+    entry.promise = run(async () => {
       let parsed;
       try {
         const raw = await this.screen(session);
@@ -176,7 +267,7 @@ export class SessionActivity {
         )
           state = "unknown";
       } else this.observations.delete(key);
-      const merged = await this.combine(session, state, time);
+      const merged = await slotted(() => this.combine(session, state, time));
       entry.pending = false;
       entry.time = time;
       const reading = result(merged.state, {

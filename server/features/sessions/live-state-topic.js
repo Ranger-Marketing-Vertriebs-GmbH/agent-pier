@@ -62,26 +62,30 @@ const sessionKey = (id) => `session:${id}`;
 export async function patchState(services, value, keys) {
   if (!Array.isArray(value?.sessions)) return undefined;
   const next = { ...value, sessions: [...value.sessions] };
-  for (const key of keys) {
-    if (key === INBOX_KEY) {
-      next.inbox = (await services.inbox?.summary?.().catch(() => null)) ?? null;
-      continue;
-    }
+  const ids = keys.filter((key) => key !== INBOX_KEY);
+  if (ids.some((key) => !String(key).startsWith("session:"))) return undefined;
+  const rows = ids.map((key) => {
     const id = String(key).slice("session:".length);
-    const index = next.sessions.findIndex((session) => session.id === id);
-    if (!String(key).startsWith("session:") || index < 0) return undefined;
-    const row = next.sessions[index];
-    let record;
-    try {
-      record = await services.sessions.metadata(id);
-    } catch {
-      return undefined;
-    }
-    if (record?.status !== row.status) return undefined;
-    // A stopped session's activity says stopped, whatever it reported.
-    if (row.status !== "running") continue;
-    next.sessions[index] = { ...row, activity: await services.activity.read(record) };
-  }
+    return { id, index: next.sessions.findIndex((session) => session.id === id) };
+  });
+  if (rows.some(({ index }) => index < 0)) return undefined;
+  const records = await Promise.all(
+    rows.map(({ id }) => services.sessions.metadata(id).catch(() => null)),
+  );
+  if (records.some((record, i) => record?.status !== next.sessions[rows[i].index].status))
+    return undefined;
+  // Started in one turn, so their screens are captured by one tmux process. A stopped
+  // session's activity says stopped, whatever it reported.
+  const read = await Promise.all(
+    rows.map(async ({ index }, i) => {
+      const row = next.sessions[index];
+      if (row.status !== "running") return row;
+      return { ...row, activity: await services.activity.read(records[i]) };
+    }),
+  );
+  rows.forEach(({ index }, position) => (next.sessions[index] = read[position]));
+  if (keys.includes(INBOX_KEY))
+    next.inbox = (await services.inbox?.summary?.().catch(() => null)) ?? null;
   return next;
 }
 
