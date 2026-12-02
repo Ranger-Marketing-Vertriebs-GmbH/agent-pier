@@ -96,7 +96,7 @@ export const browserTools = {
   ),
   browser_drag: tool(
     "drag",
-    "Drag with the left mouse button: from an element by its number from the last browser_snapshot, or a point by x and y, to another element (toElement), a point (toX and toY) or by an offset (dx and dy); points and offsets are fractions of the viewport. It presses, optionally holds (holdMs), moves in steps over durationMs and releases, which moves things in editors and on canvases; a draggable element's HTML5 drag is dropped at the end. Answers the from and to points in CSS pixels and html5Drop.",
+    "Drag with the left mouse button: from an element by its number from the last browser_snapshot, or a point by x and y, to another element (toElement), a point (toX and toY) or by an offset (dx and dy); points and offsets are fractions of the viewport. It presses, optionally holds (holdMs), moves in steps over durationMs and releases, which moves things in editors and on canvases; a draggable element's HTML5 drag is dropped at the end. Answers the from and to points in CSS pixels and html5Drag: true when an HTML5 drag started and a drop was sent, which does not confirm the page accepted it; check with browser_snapshot or browser_screenshot.",
   ),
   browser_type: tool(
     "type",

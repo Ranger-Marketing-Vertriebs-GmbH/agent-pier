@@ -265,11 +265,14 @@ export function quietClick(pipe, tab, at) {
  * Turns on drag interception (`Input.setInterceptDrags`) for the page session
  * `sessionId` of the browser behind `pipe`, so that an HTML5 drag the page starts
  * (dragstart) is handed to the caller instead of to the system: `data()` is the drag
- * data of the first one since, or null. `stop(held)` turns interception off again over
- * the pipe itself, also after the call that began it ended: a page must not be left
- * with its drags intercepted (the owner's own drags in the live view among them). With
- * `held`, the point where a drag that failed or was cancelled still holds the left
- * button down, it first releases the button there, for the same reason.
+ * data of the first one since, or null.
+ *
+ * `stop({ at, release, dropped })` cleans up over the pipe itself, also after the call
+ * that began it ended: a page must never be left in a drag, since it, and the owner's
+ * live view with it, would take no more mouse input. A drag handed over and not
+ * `dropped` (also one handed over after the caller last asked `data()`) is cancelled
+ * at `at`; with `release`, the left button the caller still holds is released at
+ * `at`; and interception is turned off again.
  */
 export async function interceptDrags(pipe, sessionId) {
   let data = null;
@@ -278,8 +281,8 @@ export async function interceptDrags(pipe, sessionId) {
       data = params?.data ?? null;
   };
   pipe.on("event", onEvent);
-  const off = () =>
-    pipe.send("Input.setInterceptDrags", { enabled: false }, sessionId).catch(() => {});
+  const send = (method, params) => pipe.send(method, params, sessionId).catch(() => {});
+  const off = () => send("Input.setInterceptDrags", { enabled: false });
   try {
     await pipe.send("Input.setInterceptDrags", { enabled: true }, sessionId);
   } catch (error) {
@@ -289,24 +292,58 @@ export async function interceptDrags(pipe, sessionId) {
   }
   return {
     data: () => data,
-    stop: async (held = null) => {
+    stop: async ({ at = null, release = false, dropped = false } = {}) => {
       pipe.off("event", onEvent);
-      if (held)
-        await pipe
-          .send(
-            "Input.dispatchMouseEvent",
-            {
-              type: "mouseReleased",
-              ...held,
-              modifiers: 0,
-              button: "left",
-              buttons: 0,
-              clickCount: 1,
-            },
-            sessionId,
-          )
-          .catch(() => {});
+      if (at && data && !dropped)
+        await send("Input.dispatchDragEvent", {
+          type: "dragCancel",
+          ...at,
+          data,
+          modifiers: 0,
+        });
+      if (at && release)
+        await send("Input.dispatchMouseEvent", {
+          type: "mouseReleased",
+          ...at,
+          modifiers: 0,
+          button: "left",
+          buttons: 0,
+          clickCount: 1,
+        });
       await off();
     },
   };
+}
+
+const dragTurns = new WeakMap();
+/**
+ * Waits until no other drag runs in the browser behind `pipe` (they would share the
+ * page's interception and take each other's drags), then resolves the function that
+ * ends this one's turn. A caller that is gone (`signal`) stops waiting:
+ * BROWSER_CALL_CANCELLED.
+ */
+export async function dragTurn(pipe, signal) {
+  const before = dragTurns.get(pipe) ?? Promise.resolve();
+  let end;
+  const mine = new Promise((resolve) => (end = resolve));
+  const turn = before.then(() => mine);
+  dragTurns.set(pipe, turn);
+  turn.then(() => {
+    if (dragTurns.get(pipe) === turn) dragTurns.delete(pipe);
+  });
+  let stopWaiting;
+  const cancelled = new Promise((_, reject) => {
+    stopWaiting = () => reject(refusal("BROWSER_CALL_CANCELLED"));
+    if (signal?.aborted) stopWaiting();
+    else signal?.addEventListener("abort", stopWaiting, { once: true });
+  });
+  try {
+    await Promise.race([before, cancelled]);
+  } catch (error) {
+    end();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", stopWaiting);
+  }
+  return end;
 }

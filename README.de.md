@@ -134,10 +134,10 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
 - **Browser für Coding-Sessions:** benannte Browser unter **Browser** im Menü, jeder mit
   eigenem, dauerhaftem Profil, die Coding-Sessions über ihre AgentPier-Werkzeuge
   bedienen: Seiten öffnen, als nummerierte Elemente lesen, klicken, ziehen, tippen und
-  Dateien aus dem Arbeitsordner hochladen. Weise einen Browser einem Projekt zu (jede Session,
-  die du dort startest, darf ihn nutzen) oder einer einzelnen Session; ein Browser
-  wird von einer Session zur Zeit genutzt. Du siehst ihm live zu und übernimmst ihn,
-  um dich selbst anzumelden, und die Session erfährt, wenn du ihn zurückgibst.
+  Dateien aus dem Arbeitsordner hochladen. Weise einen Browser einem Projekt zu (jede
+  Session, die du dort startest, darf ihn nutzen) oder einer einzelnen Session; ein
+  Browser wird von einer Session zur Zeit genutzt. Du siehst ihm live zu und übernimmst
+  ihn, um dich selbst anzumelden, und die Session erfährt, wenn du ihn zurückgibst.
   AgentPier spricht nur über eine Pipe mit dem Browser, kein anderer Prozess kann sich
   mit ihm verbinden ([Browser](docs/browsers.md), auf Englisch).
 - **Secrets:** benannte Geheimnisse, etwa API-Tokens, die du Agenten und
