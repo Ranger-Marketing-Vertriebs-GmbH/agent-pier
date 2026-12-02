@@ -58,7 +58,10 @@ test("the owner switches learning on and off for an own agent", async (t) => {
     "skillLearning" in f.application.assistants.store.storedAssistant(agent.id),
     false,
   );
-  assert.equal(compiled(f).skills.workshop.autonomous.mode, "off");
+  assert.equal(
+    compiled(f).plugins.entries["skill-workshop"].config.autonomous.mode,
+    "off",
+  );
   assert.equal(JSON.stringify(compiled(f)).includes(tool), false);
 
   const invalid = await f.request(`/api/assistants/${agent.id}`, {
@@ -74,7 +77,7 @@ test("the owner switches learning on and off for an own agent", async (t) => {
   const saved = await json(on);
   assert.equal(saved.skillLearning, true);
   const start = compiled(f);
-  assert.equal(start.skills.workshop.autonomous.mode, "auto");
+  assert.equal(start.plugins.entries["skill-workshop"].config.autonomous.mode, "auto");
   assert.ok(start.agents.entries[saved.runtimeAgentId].tools.allow.includes(tool));
   assert.ok(start.tools.allow.includes(tool));
 
@@ -196,7 +199,7 @@ test("an agent that serves users stops learning, whatever its record says", asyn
   assert.equal(view.skillLearning, false);
   assert.equal(view.skillLearningLocked, "userAgent");
   const start = compiled(f);
-  assert.equal(start.skills.workshop.autonomous.mode, "off");
+  assert.equal(start.plugins.entries["skill-workshop"].config.autonomous.mode, "off");
   assert.equal(
     start.agents.entries[agent.runtimeAgentId].tools.allow.includes(tool),
     false,

@@ -1,58 +1,58 @@
-// Official npm distribution integrity verified 2026-11-22 (OpenClaw 2026.11.6 and its
-// search plugins; the embedding plugin on 2026-11-27); nodejs.org SHASUMS256 for Node
+// Official npm distribution integrity verified 2026-12-01 (OpenClaw 2026.11.13, its
+// search plugins and the embedding plugin); nodejs.org SHASUMS256 for Node
 // 26.12.1 verified 2026-10-23 (signed by release key
 // 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356).
 export const runtimeManifest = {
-  version: "2026.11.6",
+  version: "2026.11.13",
   // The directly previous pin, the only version an activation may roll back to (see
   // the release qualification); the managed team plugin must stay compatible with it.
-  rollbackTargets: ["2026.11.3"],
+  rollbackTargets: ["2026.11.6"],
   nodeVersion: "26.12.1",
   npmVersion: "11.20.0",
   dependencyLockSha256:
-    "d10cc6cf1220dd6ea9ee1363149781033d1f6368c091c0563936adebc9ee3d96",
+    "65f5dcbfab0c5f2dccaf2ac2dd795d2daa383e9d163dc6ba1e3670524481d58e",
   // Security fixes for transitive packages OpenClaw pins exactly, as npm `overrides`
   // in the locked package.json; the lock must resolve every copy to these versions.
-  // Remove an entry once the pinned OpenClaw ships the fixed version itself (2026.11.6
-  // ships zod 4.6.7, so the zod override is gone).
-  dependencyOverrides: {},
-  packageUrl: "https://registry.npmjs.org/openclaw/-/openclaw-2026.11.6.tgz",
+  // Remove an entry once the pinned OpenClaw ships the fixed version itself.
+  // OpenClaw 2026.11.13 pins ws 8.22.0 (pong flood memory exhaustion, fixed in 8.23.0).
+  dependencyOverrides: { ws: "8.23.0" },
+  packageUrl: "https://registry.npmjs.org/openclaw/-/openclaw-2026.11.13.tgz",
   packageIntegrity:
-    "4MGjAMv8QlVrul3ZbCu8KjM7GhXfLdLzf0IrsO5QZ8LC3oYkduqs2rZiZpPDmTRpT6kXYke/OVaWrB+YmhBHLw==",
-  // Official OpenClaw web search plugins (npm dist integrity, verified 2026-11-22).
+    "OILKeVkIL4DREGf+s2abDV3Mv9oz3HdBrqXyAq+X66//3R3mFsl3KVQGIi29yYyc/RJppwj3mLB4Y1Q2dEuJEA==",
+  // Official OpenClaw web search plugins (npm dist integrity, verified 2026-12-01).
   // They join the locked graph; a Gateway only loads one its configuration uses.
   searchPlugins: {
     duckduckgo: {
       id: "duckduckgo",
       package: "@openclaw/duckduckgo-plugin",
-      version: "2026.11.6",
+      version: "2026.11.13",
       integrity:
-        "Q7FpnyV++qS6loE4mI+yEYg40Hla/R1ysS1ipaLYsDcZgDodw+1DVrukb0e3miKje5xbUcGHEioZmMc6Y/2XuA==",
+        "FcQJowc9Y17qB+70iawK+6/uJcFMK9Swec28q9WgCtHAAgvRyiPyr4Dg6jDunJEPE10cfbzrByaeNIz53BAgig==",
     },
     perplexity: {
       id: "perplexity",
       package: "@openclaw/perplexity-plugin",
-      version: "2026.11.6",
+      version: "2026.11.13",
       integrity:
-        "T7yMXABrF+GBX9CGAAFegmUeSUb3kQi3X267LkRnAK7xRw1ylElInDi4m8qoRVn8G+JVclyKg2EySr6TUMRzAg==",
+        "WdLtaNmRWOF2QjSVtLJwT/IAEUvRjeUkEzaliAuMnz4Xo8wZBVyKVGfx4SZk/P1ZkhsLcomg678ggfRA7RxXAA==",
     },
     brave: {
       id: "brave",
       package: "@openclaw/brave-plugin",
-      version: "2026.11.6",
+      version: "2026.11.13",
       integrity:
-        "c7SgHOuhgqKn2o6tiPxCCBvIb4bW8OK4XI31Dy+ztrgHG624cxrsl0f5sa3tnPc2hTrJHYbwrqrJPUOPXBGaZQ==",
+        "KWcQ1YcL/iRxt+v3VwkH5AR3bU1aVE+Z3UIoZ/ojCfK3wH2Y9bD2yK8k6KmQPMvHYP1RLWRSmqazvGCFTC/Rtw==",
     },
   },
   // OpenClaw's llama.cpp provider: the plugin behind `memory.search.provider:
-  // "local"` (npm dist integrity, verified 2026-11-27). It joins the locked graph; a
+  // "local"` (npm dist integrity, verified 2026-12-01). It joins the locked graph; a
   // Gateway loads it only while the owner's semantic memory search is on.
   embeddingPlugin: {
     id: "llama-cpp",
     package: "@openclaw/llama-cpp-provider",
-    version: "2026.11.6",
+    version: "2026.11.13",
     integrity:
-      "DyCvx93Z6JIBtcheaHKYd0dGyEST2mqCKYQ+CrORpS+yqKea2C+LrFWuAWFEu3c5d83kNZ3snMKWk5RY0bdpUg==",
+      "94YO5iSMk5sVey1n9St3aBmO0KefGa4u3d/JJJe2xt1sAy2NjY8OQrE22NZ91zJOoMwft45eU8qNroMJOhlr+g==",
   },
   // The llama.cpp server that plugin starts for embeddings: the build it was made
   // for (its own LLAMA_SERVER_RELEASE and archive digests), as GitHub release

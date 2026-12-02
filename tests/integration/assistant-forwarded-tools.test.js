@@ -221,7 +221,7 @@ test("native write tools never let forwarded or scheduled turns rewrite instruct
 test("the Gateway plugin reports its live write guard before writes are granted", async (t) => {
   const f = await workflowFixture(t);
   let availability = "ready";
-  f.assistants.runtime.status = () => ({ version: "2026.11.6", availability });
+  f.assistants.runtime.status = () => ({ version: "2026.11.13", availability });
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { bridge, retire } = await nativeWriteGuard(t, f);
   const settle = async () => {
@@ -232,9 +232,9 @@ test("the Gateway plugin reports its live write guard before writes are granted"
   assert.equal(bridge.guardLive(), true);
   f.assistants.runtime.status = () => ({ version: "2026.10.9", availability });
   assert.equal(bridge.guardLive(), false, "unsupported runtimes keep memory read-only");
-  f.assistants.runtime.status = () => ({ version: "2026.11.3", availability });
-  assert.equal(bridge.guardLive(), true, "the rollback target keeps writes");
   f.assistants.runtime.status = () => ({ version: "2026.11.6", availability });
+  assert.equal(bridge.guardLive(), true, "the rollback target keeps writes");
+  f.assistants.runtime.status = () => ({ version: "2026.11.13", availability });
   f.assistants.runtime.child = { pid: 1 };
   const other = await fetch(bridge.connection.url + "/guard", {
     method: "POST",
@@ -314,7 +314,7 @@ test("the Gateway plugin reports its live write guard before writes are granted"
 
 test("only the active Gateway registry reports a guard, and setup loads never throw", async (t) => {
   const f = await workflowFixture(t);
-  f.assistants.runtime.status = () => ({ version: "2026.11.6" });
+  f.assistants.runtime.status = () => ({ version: "2026.11.13" });
   const { bridge } = await nativeWriteGuard(t, f, { registrationMode: "discovery" });
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(bridge.guardLive(), false, "discovery registries carry no live hook");

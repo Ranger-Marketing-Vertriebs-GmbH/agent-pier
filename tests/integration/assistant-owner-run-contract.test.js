@@ -338,13 +338,14 @@ test(
       });
       // 2026.10.7 – 2026.10.9 keep no projection; 2026.11.2 keeps the framed prompt
       // of 2026.10.3 again (version 1), naming the same processes as the line.
+      // 2026.11.13's content is the completions with their raw output, which only
+      // the framed projection reads (exec-processes.js completedProcesses).
       const projection = entry.__openclaw?.modelPromptProjection;
       if (projection !== undefined) {
         assert.equal(projection.version, 1);
-        assert.deepEqual(
-          completedProcesses(projection.text),
-          completedProcesses(text(entry)),
-        );
+        const bare = completedProcesses(text(entry));
+        if (bare) assert.deepEqual(completedProcesses(projection.text), bare);
+        else assert.ok(projection.text.includes(`\n${text(entry)}\n\n`));
       }
     }
     t.diagnostic(`started=${started.sessionId} reported=${JSON.stringify(reported)}`);

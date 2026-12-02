@@ -18,6 +18,7 @@ import {
   fixtureModels,
   proactivityModel,
 } from "../helpers/assistant-proactivity-model.js";
+import { resetRotated } from "../../server/features/assistants/run-reconciler.js";
 import { cronJobs } from "../helpers/native-cron-jobs.js";
 import { grantedToolNames } from "../helpers/assistant-model-server.js";
 
@@ -347,9 +348,9 @@ test(
     await delay(1000);
     assert.equal(midTurn().length, 1, "the chat receives the check-in once");
     // 4. After an owner /reset and /new (from Telegram) the check-in reads the new
-    // session and commits into it. OpenClaw 2026.11.6 follows the chat itself
-    // (openclaw#199512), so the job stays as it is; on the 2026.11.3 rollback target
-    // chat-rebind.js re-creates it (below).
+    // session and commits into it. OpenClaw 2026.11.6 and later follow the chat
+    // themselves (openclaw#199512), so the job stays as it is; on 2026.11.3
+    // chat-rebind.js re-created it (below).
     const commit = async (marker, command) => {
       checkIn = `${marker} check-in HEARTBEATCONTRACT`;
       offset = model.requests.length;
@@ -377,17 +378,22 @@ test(
         await delay(100);
       assert.equal(f.service.outbox.all(f.channel.id).length, sent + 1);
     };
+    // 2026.11.13 ends the command's own run with "session changed before
+    // sessions.send" once it rotated the session; AgentPier counts that as done
+    // (run-reconciler.js resetRotated).
+    const done = (result, text) =>
+      result.status === "ok" || resetRotated({ text }, result);
     const first = jobId();
     // 2026.11.3 keeps the chat as it was when the job was created and refuses a later
     // one ("session rebound"): AgentPier re-creates the job after the command's turn,
     // as the run reconciler does, or once a reset refused a commit.
     const rebinds = /^2026\.11\.[0-5]$/.test(runtimeVersion);
-    assert.equal((await wait(await send("/reset"))).status, "ok");
+    assert.ok(done(await wait(await send("/reset")), "/reset"));
     assert.equal((await wait(await send("AFTERRESETTOKEN a new topic."))).status, "ok");
     assert.equal(await reminders.followChat(f.channel.conversationId), rebinds ? 1 : 0);
     if (rebinds) assert.notEqual(jobId(), first, "/reset: the job is re-created");
     await commit("AFTERRESETTOKEN", "/reset");
-    assert.equal((await wait(await send("/new"))).status, "ok");
+    assert.ok(done(await wait(await send("/new")), "/new"));
     assert.equal((await wait(await send("AFTERNEWTOKEN a new topic."))).status, "ok");
     if (rebinds) {
       // /new without that step: the refused commit re-creates the job.

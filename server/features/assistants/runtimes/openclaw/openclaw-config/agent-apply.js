@@ -7,7 +7,12 @@ import {
   modelDefaultKeys,
   modelDefaults,
 } from "./agent-entry.js";
-import { learningAllow, learningApplied, learningModeChange } from "./skill-learning.js";
+import {
+  learningAllow,
+  learningApplied,
+  learningModeChange,
+  learningModePatch,
+} from "./skill-learning.js";
 import { wikiAllow, wikiApplied } from "./memory-wiki.js";
 
 /**
@@ -143,7 +148,7 @@ export function agentPatch(config, desired, state) {
     patch: {
       agents: patch,
       ...(globalAllow && { tools: { allow: globalAllow } }),
-      ...(mode && { skills: { workshop: { autonomous: { mode } } } }),
+      ...(mode && learningModePatch(config, mode)),
     },
     replacePaths,
   };

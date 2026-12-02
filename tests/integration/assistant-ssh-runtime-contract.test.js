@@ -20,6 +20,7 @@ import {
 } from "../helpers/assistant-proactivity-model.js";
 import { lastUserIndex } from "../helpers/openclaw-model-input.js";
 import { grantedToolNames } from "../helpers/assistant-model-server.js";
+import { waitForRun } from "../helpers/assistant-run-wait.js";
 
 const installed = process.env.AGENTPIER_ASSISTANT_ROUTINE_RUNTIME;
 // The whole approval hold plus a command (agent-ssh-approvals.js), or a quick 12 s.
@@ -212,11 +213,11 @@ test(
       f.assistants.ledger.transition(attempt.id, "accepted", {
         runtimeRunId: sent.runId,
       });
-      const done = await runtime.client.call(
-        "agent.wait",
-        { runId: sent.runId, timeoutMs: holdMs + 60000 },
-        { timeoutMs: holdMs + 65000 },
-      );
+      // OpenClaw 2026.11.13 queues a turn while the session still has work from the
+      // previous one and agent.wait answers `pending` at once: wait until it ended.
+      const done = await waitForRun(runtime.client, sent.runId, {
+        timeoutMs: holdMs + 60000,
+      });
       f.assistants.ledger.transition(attempt.id, "completed");
       return { done, attempt };
     }

@@ -64,9 +64,33 @@ test("a package without the constant fails instead of passing silently", (t) => 
   );
 });
 
+// OpenClaw 2026.11.13 (minified): the models endpoint asks with the OpenAI
+// attribution version, which is OpenClaw's calendar version or 99.0.0.
+const endpoint =
+  "const t=e({provider:`openai`,baseUrl:`https://chatgpt.com/backend-api/codex`})" +
+  ".attributionHeaders?.version??`99.0.0`;" +
+  "return`${OPENAI_CODEX_RESPONSES_BASE_URL}/models?client_version=${encodeURIComponent(t)}`\n";
+const policy =
+  "case`openai`:case`xai`:{const e=/^(\\d{4})\\.\\d+\\.\\d+/u.exec(r);" +
+  "const t=e&&Number(e[1])>=2026?e[0]:`99.0.0`;return{...a,version:t}}\n";
+
+test("an attribution version from the OpenClaw calendar version passes", (t) => {
+  const dir = packageDir(t, {
+    "dist/base-url-Bj7R0VNs.mjs": endpoint,
+    "dist/provider-attribution-JD1bPk3I.mjs": `const attributionHeaders=1;${policy}`,
+  });
+  assert.deepEqual(
+    assertCodexClientVersionFloor(dir).map((item) => item.version),
+    ["99.0.0", "2026.0.0", "99.0.0"],
+  );
+  // Without the attribution's own version rule the source of the version is unknown.
+  const alone = packageDir(t, { "dist/base-url-Bj7R0VNs.mjs": endpoint });
+  assert.throws(() => assertCodexClientVersionFloor(alone), /No OpenAI attribution/);
+});
+
 test("the pinned version reaches the floor without a Codex client patch", () => {
-  // OpenClaw 2026.11.6 ships 0.169.0 itself (dist/base-url-*.mjs and the openai
-  // plugin's setup bundle), so none of its patches touches the constant.
+  // OpenClaw 2026.11.13 asks with its own calendar version (dist/base-url-*.mjs and
+  // the openai plugin's setup bundle), so none of its patches touches it.
   const patches = runtimeBundlePatches[runtimeManifest.version] || [];
   assert.ok(!patches.some((patch) => patch.before.includes("CODEX_CLIENT_VERSION")));
   assert.ok(!patches.some((patch) => patch.id.startsWith("codex-catalog")));

@@ -6,7 +6,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { contractTimeout } from "../helpers/contract-timeout.js";
 import { compiledShell } from "../helpers/assistant-shell-compiled.js";
 import { createGatewaySession } from "../../server/features/assistants/runtimes/openclaw/session-create.js";
-import { learningTool } from "../../server/features/assistants/runtimes/openclaw/openclaw-config/skill-learning.js";
+import {
+  learningTool,
+  writtenMode,
+} from "../../server/features/assistants/runtimes/openclaw/openclaw-config/skill-learning.js";
 import { runtimeFor } from "../../server/features/assistants/runtimes/runtime-for.js";
 
 // "Learns its own skills" against the pinned Gateway (ADR 0007, step 6): OpenClaw's
@@ -52,7 +55,7 @@ test(
     const state = async () => {
       const running = await h.running();
       return {
-        mode: running.skills?.workshop?.autonomous?.mode,
+        mode: writtenMode(running),
         global: running.tools.allow.includes(learningTool),
         learner: running.agents.entries[idOf(learner)].tools.allow.includes(learningTool),
         other: running.agents.entries[idOf(other)].tools.allow.includes(learningTool),
@@ -164,7 +167,9 @@ test(
     for (const agent of [learner, user]) await h.config.apply(agent.id);
     const running = await h.running();
     const idOf = (agent) => store.getAssistant(agent.id).runtimeAgentId;
-    assert.equal(running.skills.workshop.autonomous.mode, "auto");
+    assert.equal(writtenMode(running), "auto");
+    // 2026.11.13: Skill Workshop is a plugin that the restrictive allow list names.
+    assert.ok(running.plugins.allow.includes("skill-workshop"));
     assert.ok(running.agents.entries[idOf(learner)].tools.allow.includes(learningTool));
     assert.ok(!running.agents.entries[idOf(user)].tools.allow.includes(learningTool));
     const offered = await effective(h, idOf(user), "user-effective");

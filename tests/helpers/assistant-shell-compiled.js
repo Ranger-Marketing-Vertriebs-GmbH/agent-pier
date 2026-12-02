@@ -15,6 +15,7 @@ import { provisionTeamPlugin } from "../../server/features/assistants/team-plugi
 import { createGatewaySession } from "../../server/features/assistants/runtimes/openclaw/session-create.js";
 import { assistantModelServer, grantedToolNames } from "./assistant-model-server.js";
 import { listTree, ownerAccount } from "./assistant-shell-gateway.js";
+import { waitForRun } from "./assistant-run-wait.js";
 
 const fixtureModel = { connectionId: "fixture", modelId: "fixture-model" };
 export const confirmFull = { confirmShell: true, confirmFull: true };
@@ -177,11 +178,9 @@ export async function compiledShell(t, installed, { prefix, tool: custom, reply 
         turn.runId ||
         assistants.ledger.getAttempt(turn.attempt.id).runtimeRunId ||
         turn.attempt.id;
-      const done = await runtime.client.call(
-        "agent.wait",
-        { runId, timeoutMs: 60000 },
-        { timeoutMs: 65000 },
-      );
+      // A turn queued behind the session's previous work answers `pending` at once
+      // (seen more often on 2026.11.13); wait until it has ended.
+      const done = await waitForRun(runtime.client, runId);
       t.diagnostic(`${turn.label} wait=${done.status}`);
       const requests = model.requests.filter((r) =>
         JSON.stringify(r.messages).includes(`[cmd:${turn.label}]`),

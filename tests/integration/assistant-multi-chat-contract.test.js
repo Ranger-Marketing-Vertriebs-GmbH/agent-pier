@@ -72,8 +72,10 @@ const text = (messages) =>
 
 // The pinned runtime's own session maintenance functions, found by name in the
 // chunk that exports them (2026.10.3: dist/store-maintenance-*.mjs, 2026.10.7:
-// dist/session-accessor.sqlite-entry-worker-publication-*.mjs); the bundler's
-// one-letter export aliases differ between releases.
+// dist/session-accessor.sqlite-entry-worker-publication-*.mjs, 2026.11.13:
+// dist/store-maintenance-*.mjs again); the bundler's one-letter export aliases differ
+// between releases, and 2026.11.13 puts the export clause at the end of the last
+// code line instead of on a line of its own.
 const maintenanceExports = {
   archiveDashboard: "archiveStaleDashboardEntries",
   prune: "pruneStaleEntries",
@@ -86,7 +88,7 @@ async function runtimeMaintenance(runtime) {
   for (const name of fs.readdirSync(dist)) {
     if (!name.endsWith(".mjs")) continue;
     const source = fs.readFileSync(path.join(dist, name), "utf8");
-    const clause = source.match(/^export \{([^}]*)\};?$/m)?.[1];
+    const clause = source.match(/(?:^|[;}])\s*export ?\{([^}]*)\};?$/m)?.[1];
     if (!clause) continue;
     const aliases = Object.fromEntries(
       clause.split(",").map((entry) => entry.trim().split(/\s+as\s+/)),

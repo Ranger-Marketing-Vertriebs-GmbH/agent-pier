@@ -277,13 +277,12 @@ test(
       JSON.stringify(m.content).includes("artifact_managed_image_"),
     );
     t.diagnostic(`completion=${JSON.stringify(completion).slice(0, 1200)}`);
-    // Known limit (docs/assistant-gateway.md): the completion turn names the image in
-    // state/media/tool-image-generation/ only inside OpenClaw's runtime context, which
-    // its prompt image loader does not read (2026.11.6; 2026.11.3 still tried and
-    // refused the path outside the workspace, logging "Native image: failed to
-    // load"). So the vision model gets that turn without the picture. When a bump
-    // changes this, the entry in the doc goes (or the new setting is wired into
-    // runtime-config.js).
+    // Since 2026.11.13 (openclaw#198227, "have the agent review generated images before
+    // delivery") the completion turn carries the picture itself: an inter-session user
+    // message from image_generate with the image as `image_url`, so a vision model
+    // sees what it made (2026.11.6 named it only in the runtime context, unread by the
+    // prompt image loader). The path in state/media/tool-image-generation/ still
+    // stands only in that context.
     // The completion turn starts after the image is in the history: wait for its
     // request to the model.
     const names = (value) => JSON.stringify(value).includes("tool-image-generation/");
@@ -292,11 +291,17 @@ test(
       await delay(250);
     const delivery = model.requests.find((r) => names(r.messages));
     assert.ok(delivery, "the completion turn named the generated image to the model");
-    assert.doesNotMatch(
-      JSON.stringify(delivery.messages),
-      /"image_url"/,
-      "the completion turn reached the vision model without the image",
+    const shown = delivery.messages.filter(
+      (m) =>
+        Array.isArray(m.content) && m.content.some((part) => part.type === "image_url"),
     );
+    assert.equal(shown.length, 1, "the completion turn shows the vision model the image");
+    assert.equal(shown[0].role, "user");
+    assert.match(
+      JSON.stringify(shown[0].content),
+      /\[Inter-session message\] sourceSession=image_generate:/,
+    );
+    assert.match(JSON.stringify(shown[0].content), /data:image\/png;base64,/);
     const naming = delivery.messages.filter((m) => names(m.content));
     t.diagnostic(`image named by=${JSON.stringify(naming).slice(0, 300)}`);
     assert.ok(

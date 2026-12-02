@@ -10,8 +10,10 @@ import {
 } from "../../server/features/assistants/runtimes/openclaw/openclaw-config/agent-apply.js";
 import {
   hostLearns,
+  learningModePatch,
   learningTool,
   learningTools,
+  workshopIsPlugin,
 } from "../../server/features/assistants/runtimes/openclaw/openclaw-config/skill-learning.js";
 import { openClawSkills } from "../../server/features/assistants/runtimes/openclaw/openclaw-skills.js";
 import { skillCatalog } from "../../server/features/assistants/agent-skills.js";
@@ -38,7 +40,7 @@ const agent = (id, extra = {}) => ({
   ...extra,
 });
 const ready = { teamsReady: true, nativeReady: true, guardProven: true };
-const compile = (profiles, telegram) => {
+const compile = (profiles, telegram, version) => {
   const scenario = goldenScenarios["no-tools"]();
   return compilerFor(null).compile({
     desired: desiredState({
@@ -59,7 +61,7 @@ const compile = (profiles, telegram) => {
     port: scenario.port,
     token: scenario.token,
     overrides: [],
-    runtime: { maintenance: false },
+    runtime: { maintenance: false, version },
     shell: scenario.shell,
     skillShadows: {},
   });
@@ -125,12 +127,20 @@ test("no user agent, archived agent, task member or bot for other people learns"
 
 test("a start compiles mode auto and the tool only while an agent learns", () => {
   const off = compile([agent("a1"), agent("a2", { skillLearning: false })]);
-  assert.deepEqual(off.skills.workshop, { autonomous: { mode: "off" } });
+  assert.deepEqual(off.plugins.entries["skill-workshop"].config, {
+    autonomous: { mode: "off" },
+  });
+  assert.equal(off.skills.workshop, undefined);
+  assert.ok(off.plugins.allow.includes("skill-workshop"));
   assert.equal(off.tools.allow.includes(learningTool), false);
   assert.equal(JSON.stringify(off).includes(learningTool), false);
 
   const on = compile([agent("a1", { skillLearning: true }), agent("a2")]);
-  assert.deepEqual(on.skills.workshop, { autonomous: { mode: "auto" } });
+  assert.deepEqual(on.plugins.entries["skill-workshop"].config, {
+    autonomous: { mode: "auto" },
+  });
+  assert.equal(on.skills.workshop, undefined);
+  assert.ok(on.plugins.allow.includes("skill-workshop"));
   // The global list is every agent's upper bound; nothing else joins it.
   assert.deepEqual(on.tools.allow, [...off.tools.allow, learningTool]);
   assert.ok(on.agents.entries["ap-a1"].tools.allow.includes(learningTool));
@@ -143,8 +153,40 @@ test("a start compiles mode auto and the tool only while an agent learns", () =>
     agent("a1", { skillLearning: true, archivedAt: "2026-11-01T00:00:00Z" }),
     agent("a2", { skillLearning: true, userAccess }),
   ]);
-  assert.equal(none.skills.workshop.autonomous.mode, "off");
+  assert.equal(none.plugins.entries["skill-workshop"].config.autonomous.mode, "off");
   assert.equal(JSON.stringify(none).includes(learningTool), false);
+});
+
+test("Skill Workshop follows the layout of the version the start runs", () => {
+  // 2026.11.13 moved it into the bundled plugin and refuses skills.workshop; the
+  // rollback target 2026.11.6 still has it built in.
+  assert.equal(workshopIsPlugin("2026.11.13"), true);
+  assert.equal(workshopIsPlugin(undefined), true);
+  assert.equal(workshopIsPlugin("2026.11.6"), false);
+  const learner = [agent("a1", { skillLearning: true })];
+  const plugin = compile(learner, undefined, "2026.11.13");
+  assert.equal(plugin.skills.workshop, undefined);
+  assert.ok(plugin.plugins.allow.includes("skill-workshop"));
+  assert.deepEqual(plugin.meta.migrations, {
+    skillWorkshopPlugin: true,
+    skillLibraryToolSplit: true,
+  });
+  // Learning agents get skill_workshop alone, not Doctor's added skill_library.
+  assert.equal(JSON.stringify(plugin).includes("skill_library"), false);
+  const builtIn = compile(learner, undefined, "2026.11.6");
+  assert.deepEqual(builtIn.skills.workshop, { autonomous: { mode: "auto" } });
+  assert.equal(builtIn.plugins.allow.includes("skill-workshop"), false);
+  assert.equal(builtIn.plugins.entries["skill-workshop"], undefined);
+  assert.equal(builtIn.meta, undefined);
+  // A live apply writes the mode where the running configuration keeps it.
+  assert.deepEqual(learningModePatch(builtIn, "off"), {
+    skills: { workshop: { autonomous: { mode: "off" } } },
+  });
+  assert.deepEqual(learningModePatch(plugin, "off"), {
+    plugins: {
+      entries: { "skill-workshop": { config: { autonomous: { mode: "off" } } } },
+    },
+  });
 });
 
 test("the owner's overrides still cannot reach skills.workshop", () => {
@@ -171,7 +213,9 @@ test("a live apply switches the tool and the mode with the agent's entry", () =>
   const on = agentPatch(config, desired, state({ learningGlobal: true }));
   assert.ok(on.patch.agents.entries["ap-a1"].tools.allow.includes(learningTool));
   assert.deepEqual(on.patch.tools.allow, [...config.tools.allow, learningTool]);
-  assert.deepEqual(on.patch.skills, { workshop: { autonomous: { mode: "auto" } } });
+  assert.deepEqual(on.patch.plugins, {
+    entries: { "skill-workshop": { config: { autonomous: { mode: "auto" } } } },
+  });
   assert.ok(on.replacePaths.includes("tools.allow"));
 
   // Back off: the last learner stops, so the tool and the mode go.
@@ -184,20 +228,22 @@ test("a live apply switches the tool and the mode with the agent's entry", () =>
     false,
   );
   assert.deepEqual(off.patch.tools.allow, config.tools.allow);
-  assert.deepEqual(off.patch.skills, { workshop: { autonomous: { mode: "off" } } });
+  assert.deepEqual(off.patch.plugins, {
+    entries: { "skill-workshop": { config: { autonomous: { mode: "off" } } } },
+  });
 
   // Another agent still learns: the host keeps both.
   const kept = agentPatch(live, stopped, state({ learningGlobal: true }));
   assert.equal(kept.patch.tools, undefined);
-  assert.equal(kept.patch.skills, undefined);
+  assert.equal(kept.patch.plugins, undefined);
 
   // Unmanaged (`learningGlobal` undefined) and unchanged: nothing of the host moves.
   const idle = agentPatch(config, desired, state());
   assert.equal(idle.patch.tools, undefined);
-  assert.equal(idle.patch.skills, undefined);
+  assert.equal(idle.patch.plugins, undefined);
   const same = agentPatch(config, stopped, state({ learningGlobal: false }));
   assert.equal(same.patch.tools, undefined);
-  assert.equal(same.patch.skills, undefined);
+  assert.equal(same.patch.plugins, undefined);
 });
 
 test("a live apply moves the shell tools and the learning tool together", () => {
@@ -233,7 +279,7 @@ test("the readback notices a host that does not hold what the apply wrote", () =
   noTool.tools.allow = noTool.tools.allow.filter((tool) => tool !== learningTool);
   assert.equal(agentDrift(noTool, desired, expected), true);
   const noMode = structuredClone(config);
-  noMode.skills.workshop.autonomous.mode = "off";
+  noMode.plugins.entries["skill-workshop"].config.autonomous.mode = "off";
   assert.equal(agentDrift(noMode, desired, expected), true);
   assert.equal(agentDrift(config, desired, { ...expected, learningGlobal: false }), true);
   // Not managed: the host's learning state is not compared.
@@ -361,12 +407,12 @@ test("a start whose only learner has a bot for other people keeps the mode off",
   const profiles = [agent("a1", { skillLearning: true }), agent("a2")];
   const config = compile(profiles, bot("a1"));
   assert.ok(config.channels.telegram.accounts["ap-a1"], "the bot is compiled");
-  assert.equal(config.skills.workshop.autonomous.mode, "off");
+  assert.equal(config.plugins.entries["skill-workshop"].config.autonomous.mode, "off");
   assert.equal(config.tools.allow.includes(learningTool), false);
   assert.equal(JSON.stringify(config).includes(learningTool), false);
   // Another learner without a bot still switches the host on, for itself alone.
   const two = compile([...profiles, agent("a3", { skillLearning: true })], bot("a1"));
-  assert.equal(two.skills.workshop.autonomous.mode, "auto");
+  assert.equal(two.plugins.entries["skill-workshop"].config.autonomous.mode, "auto");
   assert.ok(two.agents.entries["ap-a3"].tools.allow.includes(learningTool));
   assert.ok(!two.agents.entries["ap-a1"].tools.allow.includes(learningTool));
 });
@@ -413,6 +459,6 @@ test("an agent of another runtime never switches the Gateway's mode", () => {
     [],
   );
   const config = compile(mixed);
-  assert.equal(config.skills.workshop.autonomous.mode, "off");
+  assert.equal(config.plugins.entries["skill-workshop"].config.autonomous.mode, "off");
   assert.equal(JSON.stringify(config).includes(learningTool), false);
 });

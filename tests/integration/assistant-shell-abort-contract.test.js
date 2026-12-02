@@ -52,7 +52,7 @@ async function gateway(t, prefix) {
 }
 
 test(
-  "an abort ends a running foreground exec, but not a background one; a restart ends it on Linux only",
+  "an abort ends a running foreground exec, but not a background one; a reset or a restart ends it",
   options,
   async (t) => {
     const gw = await gateway(t, "shell-abort-");
@@ -61,10 +61,9 @@ test(
       tools: { allow: tools, exec: { mode: "deny" } },
       agents: { entries: { main: { tools: { allow: tools, exec: { mode: "full" } } } } },
     });
-    // A background session outlives its turn, the abort of the next one and the
-    // session's reset: OpenClaw 2026.9.8 ends it only through the agent's own
-    // `process` tool, which no Gateway RPC reaches (tools.invoke answers "Tool not
-    // available: process").
+    // A background session outlives its turn and the abort of the next one; no
+    // Gateway RPC reaches the agent's own `process` tool (tools.invoke answers "Tool
+    // not available: process").
     const background = await gw.sleeper({ background: true });
     const settled = await gw.settle(background.run);
     assert.match(settled.result, /Command still running/);
@@ -78,17 +77,21 @@ test(
       sessionKey: background.run.session.key,
     });
     assert.deepEqual([invoked.ok, invoked.error?.code], [false, "not_found"]);
+    // Up to 2026.11.6 it outlived the session's reset too. 2026.11.13 stops the
+    // session's background commands with it (session-reset-cleanup
+    // stopSessionExecProcesses, durable ones excepted; #208578).
     await gw.client.call("sessions.reset", { key: background.run.session.key });
-    await delay(1500);
-    assert.equal(alive(background.pid), true, "background exec survives a reset");
+    assert.ok(await gone(background.pid), "a reset ends background exec");
     // A Gateway stop waits for background sessions while draining, so AgentPier ends
     // it with SIGKILL after its grace. On Linux OpenClaw spawns exec children through
     // its spawn broker, a separate process that terminates every child it owns once
     // the Gateway disconnects. Up to 2026.10.9 the Gateway spawned them itself
     // elsewhere, in their own process group, so they outlived it; since 2026.11.2
     // (its @openclaw/proc-safe process supervision) a restart ends them on macOS too.
+    const survivor = await gw.sleeper({ background: true });
+    assert.match((await gw.settle(survivor.run)).result, /Command still running/);
     await gw.runtime.restart();
-    assert.ok(await gone(background.pid), "a restart ends background exec");
+    assert.ok(await gone(survivor.pid), "a restart ends background exec");
   },
 );
 

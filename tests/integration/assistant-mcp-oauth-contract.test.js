@@ -66,6 +66,20 @@ test(
     const { runtime, turn, cli, login, status, allow, servers, gatewayEnv } = h;
     const client = runtime.client;
     const grants = () => oauth.log.filter((e) => e.grant).map((e) => e.grant);
+    // A server without a usable login offers no working tool. 2026.11.13 may still
+    // list it from the server's known catalog (openclaw#202902); a call then reaches
+    // no server (2026.11.6 offered none).
+    const unusable = async (label) => {
+      const result = await turn(
+        { name: "docs__echo", arguments: { text: label } },
+        label,
+      );
+      assert.ok(
+        result.offered.every((name) => name === "docs__echo"),
+        JSON.stringify(result.offered),
+      );
+      assert.notEqual(result.result, `echo:${label}`, label);
+    };
     const state = async (name, env) => (await status(name, env)).server.authStatus;
     const gatewayLog = () =>
       fs
@@ -224,7 +238,9 @@ test(
     // (d) A revoked refresh token needs a new login; turns still run without tools.
     oauth.revokeRefreshTokens();
     oauth.expireAccessTokens();
-    assert.deepEqual((await turn(null, "revoked")).offered, []);
+    // 2026.11.13 may still offer the tool from the server's known catalog
+    // (openclaw#202902); a call then reaches no server.
+    await unusable("revoked");
     // 2026.11.6 keeps the stored tokens after invalid_grant and still reports
     // `authorized` (2026.11.3 dropped them and reported `pending-authorization`); the
     // server stays without tools, and the Gateway logs the refusal as an outage it
@@ -233,9 +249,12 @@ test(
     t.diagnostic(`after a revoked refresh token: ${JSON.stringify(revoked)}`);
     assert.equal(revoked.hasClientInformation, true);
     assert.equal(revoked.hasCodeVerifier, false);
-    assert.match(
-      gatewayLog().at(-1),
-      /requires OAuth authorization\. Run openclaw mcp login docs|MCP OAuth refresh failed \(400\): invalid_grant/,
+    assert.ok(
+      gatewayLog().some((line) =>
+        /requires OAuth authorization\. Run openclaw mcp login docs|MCP OAuth refresh failed \(400\): invalid_grant/.test(
+          line,
+        ),
+      ),
     );
 
     // A new login right after a failed start: the login's maintenance window
@@ -255,7 +274,7 @@ test(
     // (c) A token the server still refuses after one refresh: `requires-authorization`.
     oauth.state.rejectTokens = true;
     const rejectedFrom = grants().length;
-    assert.deepEqual((await turn(null, "rejected")).offered, []);
+    await unusable("rejected");
     assert.deepEqual(grants().slice(rejectedFrom), ["refresh_token"]);
     const rejected = await state("docs");
     assert.deepEqual(rejected, {
@@ -286,7 +305,7 @@ test(
     await patchConfig(runtime.client, (config) => ({
       patch: { mcp: { sessionIdleTtlMs: nudgedIdleTtl(config.mcp?.sessionIdleTtlMs) } },
     }));
-    assert.deepEqual((await turn(null, "logged-out")).offered, []);
+    await unusable("logged-out");
     assert.deepEqual(await state("docs"), {
       ...noFlags,
       state: "pending-authorization",
@@ -320,9 +339,12 @@ test(
     await servers({ renamed: null, docs: moved }, ["mcp.servers.renamed"]);
     assert.equal((await state("docs")).state, "unauthenticated");
     await servers({ docs }, []);
-    assert.equal((await state("docs")).state, "authorized", "orphaned row kept");
-    // AgentPier clears such an orphan with a one-server config of its own while the
-    // Gateway's config no longer names it (McpOAuthLogins deferred logouts).
+    // 2026.11.13 no longer keeps the orphaned login: back under its old name and URL
+    // the server needs a new sign-in (2026.11.6 still found the login).
+    assert.equal((await state("docs")).state, "unauthenticated", "orphaned row dropped");
+    // AgentPier clears an orphan with a one-server config of its own while the
+    // Gateway's config no longer names it (McpOAuthLogins deferred logouts); with
+    // nothing left to clear that logout still succeeds.
     await servers({ docs: null, renamed: docs }, ["mcp.servers.docs"]);
     const own = createMcpCli({
       runtime: { ...runtime.runtime, cwd: runtime.paths.root },

@@ -109,6 +109,12 @@
       }
     }
   },
+  "meta": {
+    "migrations": {
+      "skillWorkshopPlugin": true,
+      "skillLibraryToolSplit": true
+    }
+  },
   "session": {
     "maintenance": {
       "archiveDashboardAfter": false

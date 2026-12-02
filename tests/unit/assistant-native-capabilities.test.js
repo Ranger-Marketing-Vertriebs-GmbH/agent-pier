@@ -93,7 +93,7 @@ test("managed native runtime enables upstream capabilities without automatic rec
   assert.equal(config.plugins.entries["memory-core"].config.dreaming.enabled, false);
   assert.equal(config.memory.search.provider, "none");
   assert.equal(config.memory.search.rememberAcrossConversations, false);
-  assert.equal(config.skills.workshop.autonomous.mode, "off");
+  assert.equal(config.plugins.entries["skill-workshop"].config.autonomous.mode, "off");
   assert.equal(config.cron.enabled, true);
   assert.equal(config.cron.webhookToken, "private-native-token");
   assert.deepEqual(config.cron.webhookSsrfPolicy.allowedHostnames, ["127.0.0.1"]);

@@ -39,7 +39,9 @@ export const modelDefaultKeys = Object.freeze(["thinkingDefault", "fastModeDefau
  * start knows no model connection (`model` comes with a live apply) and keeps what
  * the last apply wrote into `entry`; the agent's next apply decides again. Off is
  * never written as `false`: that would also disable OpenClaw's guard after a
- * compaction, which stays on while the key is absent.
+ * compaction, which stays on while the key is absent. 2026.11.13 replaced the
+ * detectors with a repeat guard that is on unless the key is `false`, so there both
+ * values protect the agent (docs/assistant-gateway.md "Loop protection per agent").
  */
 export function loopProtection(agent, entry) {
   const desired = asDesired(agent);

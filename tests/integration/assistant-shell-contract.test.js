@@ -304,38 +304,45 @@ test("AgentPier's interpreter list covers OpenClaw's own lists", options, (t) =>
     assert.ok(found.length, `no ${prefix}*.mjs in the dist`);
     return found.map((f) => fs.readFileSync(path.join(dist, f), "utf8")).join("\n");
   };
-  const strings = (text) => [...text.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  // Formatted (2026.11.6: "name", `x = [`) or minified (2026.11.13: `name`, `x=[`).
+  const strings = (text) => [...text.matchAll(/["`]([^"`]+)["`]/g)].map((m) => m[1]);
   const between = (text, start, end) => {
-    const a = text.indexOf(start);
-    assert.ok(a >= 0, `${start} not found`);
-    const b = text.indexOf(end, a + start.length);
+    const match = new RegExp(start).exec(text);
+    assert.ok(match, `${start} not found`);
+    const a = match.index + match[0].length;
+    const b = text.indexOf(end, a);
     assert.ok(b > a, `${end} not found after ${start}`);
-    return text.slice(a + start.length, b);
+    return text.slice(a, b);
   };
+  const assigned = (name) => `\\b${name}\\s*=\\s*(?:/\\* @__PURE__ \\*/\\s*)?`;
   const lists = {};
   const risks = source("risks-");
   lists.inlineEval = [
     ...between(
       risks,
-      "FLAG_INTERPRETER_INLINE_EVAL_SPECS = [",
-      "const INTERPRETER_ALLOWLIST_NAMES",
+      `${assigned("FLAG_INTERPRETER_INLINE_EVAL_SPECS")}\\[`,
+      "INTERPRETER_ALLOWLIST_NAMES",
     ).matchAll(/names:\s*\[([^\]]*)\]/g),
   ].flatMap((m) => strings(m[1]));
   const safeBins = source("exec-safe-bin-runtime-policy-");
-  lists.safeBins = strings(between(safeBins, "INTERPRETER_LIKE_SAFE_BINS = ", "]);"));
+  lists.safeBins = strings(
+    between(safeBins, assigned("INTERPRETER_LIKE_SAFE_BINS"), "])"),
+  );
   const binding = source("system-run-approval-binding-");
   for (const name of [
     "PACKAGE_MANAGER_EXECUTABLES",
     "GENERIC_MUTABLE_SCRIPT_RUNNERS",
     "OPAQUE_MUTABLE_SCRIPT_RUNNERS",
   ])
-    lists[name] = strings(between(binding, `${name} = `, "]);"));
+    lists[name] = strings(between(binding, assigned(name), "])"));
   const wrappers = source("shell-wrapper-resolution-");
-  lists.SOURCE_EXECUTABLES = strings(between(wrappers, "SOURCE_EXECUTABLES = ", "]);"));
+  lists.SOURCE_EXECUTABLES = strings(
+    between(wrappers, assigned("SOURCE_EXECUTABLES"), "])"),
+  );
   // Since 2026.11.6 the command carriers are the cases of resolveCarrierCommandArgv.
   lists.carriers = [
-    ...between(wrappers, "function resolveCarrierCommandArgv(", "//#endregion").matchAll(
-      /case "([^"]+)":/g,
+    ...between(wrappers, "function resolveCarrierCommandArgv\\(", "default:").matchAll(
+      /case\s*["`]([^"`]+)["`]:/g,
     ),
   ].map((m) => m[1]);
   for (const name of [
@@ -344,11 +351,13 @@ test("AgentPier's interpreter list covers OpenClaw's own lists", options, (t) =>
     "POWERSHELL_WRAPPER_NAMES",
     "SHELL_MULTIPLEXER_WRAPPER_NAMES",
   ])
-    lists[name] = strings(between(wrappers, `${name} = [`, "]"));
+    lists[name] = strings(between(wrappers, `${assigned(name)}\\[`, "]"));
   lists.dispatch = [
-    ...between(wrappers, "DISPATCH_WRAPPER_SPEC_BY_NAME = new Map([", "].map(").matchAll(
-      /name: "([^"]+)"/g,
-    ),
+    ...between(
+      wrappers,
+      `${assigned("DISPATCH_WRAPPER_SPEC_BY_NAME")}new Map\\(\\[`,
+      "].map(",
+    ).matchAll(/name:\s*["`]([^"`]+)["`]/g),
   ].map((m) => m[1]);
   for (const [name, list] of Object.entries(lists)) {
     assert.ok(list.length, `${name} is empty`);
@@ -535,7 +544,12 @@ test(
     });
     const marker = path.join(gw.dataDir, "team");
     const { config } = await gw.client.call("config.get", {});
-    assert.deepEqual(config.plugins.allow, ["agentpier-teams", "openai", "memory-core"]);
+    assert.deepEqual(config.plugins.allow, [
+      "agentpier-teams",
+      "openai",
+      "memory-core",
+      "skill-workshop",
+    ]);
     assert.equal(config.tools.allow.includes("exec"), false);
     for (const key of ["tools.allow", "tools.exec", "agents.entries.*.tools.exec"]) {
       const lookup = await gw.client.call("config.schema.lookup", { path: key });
