@@ -16,6 +16,7 @@ export const BROWSER_ACTIONS = Object.freeze([
   "snapshot",
   "screenshot",
   "click",
+  "drag",
   "type",
   "key",
   "scroll",
@@ -30,6 +31,13 @@ export const BROWSER_ACTIONS = Object.freeze([
 
 /** A screenshot: JPEG, its longer side at most `pixels`, at most `bytes`. */
 export const SCREENSHOT_LIMITS = Object.freeze({ bytes: 4 * 2 ** 20, pixels: 1280 });
+/** How long a drag moves and holds before it moves, at most and when it is not told. */
+export const DRAG_LIMITS = Object.freeze({
+  minMs: 50,
+  maxMs: 5000,
+  defaultMs: 300,
+  maxHoldMs: 3000,
+});
 /** How long `wait` waits at most, and when it is not told. */
 export const WAIT_LIMITS = Object.freeze({ maxMs: 30000, defaultMs: 5000 });
 
@@ -74,6 +82,10 @@ export const browserFields = Object.freeze({
   // A point as fractions of the viewport's width and height.
   x: fraction,
   y: fraction,
+  // A distance as a fraction of the viewport's width or height, either way.
+  offset: z.number().min(-1).max(1),
+  durationMs: z.number().int().min(DRAG_LIMITS.minMs).max(DRAG_LIMITS.maxMs),
+  holdMs: z.number().int().min(0).max(DRAG_LIMITS.maxHoldMs),
   text: z.string().min(1).max(10000),
   // Empties the field before typing.
   clear: z.boolean(),
@@ -103,6 +115,21 @@ const takes = {
   snapshot: [["browser"], []],
   screenshot: [["browser"], []],
   click: [["browser"], ["element", "x", "y"]],
+  drag: [
+    ["browser"],
+    [
+      "element",
+      "x",
+      "y",
+      "toElement:element",
+      "toX:x",
+      "toY:y",
+      "dx:offset",
+      "dy:offset",
+      "durationMs",
+      "holdMs",
+    ],
+  ],
   type: [
     ["browser", "text"],
     ["element", "clear", "submit"],

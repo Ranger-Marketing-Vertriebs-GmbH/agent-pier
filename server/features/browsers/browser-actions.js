@@ -1,7 +1,9 @@
 import path from "node:path";
+import { dragActions } from "./browser-drag.js";
 import { FILE_DIALOG_LIMITS, pageActions } from "./browser-page-actions.js";
 import {
   fileDialogs,
+  interceptDrags,
   lastQuietClick,
   pagesOf,
   quietClick,
@@ -38,7 +40,7 @@ export { BROWSER_ACTIONS };
  * after `callTimeoutMs` with BROWSER_CALL_TIMEOUT. `list` and `request_takeover`
  * neither take the lease nor start the browser; a start that fails frees a lease the
  * call took. Once a call ended (its deadline, its caller gone), it sends nothing more
- * to the browser. While the owner holds a browser, `list` names no tab of it.
+ * to the browser, but for turning off the drag interception a `drag` turned on. While the owner holds a browser, `list` names no tab of it.
  *
  * The element numbers of a session's last snapshot of a browser are remembered (at
  * most `limits.snapshots` sessions and browsers, the oldest forgotten first) with
@@ -56,7 +58,7 @@ export const ACTION_LIMITS = Object.freeze({
   fileDialog: FILE_DIALOG_LIMITS,
   snapshots: 200,
 });
-const handlers = Object.freeze({ ...pageActions, ...tabActions });
+const handlers = Object.freeze({ ...pageActions, ...dragActions, ...tabActions });
 const known = new Set(BROWSER_CODES);
 const takeoverLink = (id) => ({
   link: `/browsers/${id}/live?take=1`,
@@ -234,6 +236,8 @@ export class BrowserActions {
       // Unguarded: its `stop()` must run after the call ended too.
       fileDialogs: (tab) =>
         fileDialogs(pipe, { tab, tabOf: (id) => process.guard?.tabOf(id) ?? null }),
+      // Unguarded too: its `stop()` turns interception off after the call ended.
+      interceptDrags: (sessionId) => interceptDrags(pipe, sessionId),
       quietClick: (tab, at) => quietClick(pipe, tab, at),
       lastQuietClick: (tab) => lastQuietClick(pipe, tab),
       signal,

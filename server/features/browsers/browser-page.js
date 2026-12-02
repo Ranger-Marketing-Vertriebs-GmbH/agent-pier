@@ -136,12 +136,16 @@ export async function onNode(page, method, params) {
   }
 }
 
-/** The centre of node `backendNodeId` in viewport CSS pixels, scrolled into view first. */
-export async function centreOf(page, backendNodeId) {
-  await onNode(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch((error) => {
-    // A node without a layout box of its own cannot be scrolled to; getBoxModel says.
-    if (error?.code === "BROWSER_ELEMENT_STALE") throw error;
-  });
+/**
+ * The centre of node `backendNodeId` in viewport CSS pixels, scrolled into view first
+ * unless `scroll` is false.
+ */
+export async function centreOf(page, backendNodeId, { scroll = true } = {}) {
+  if (scroll)
+    await onNode(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch((error) => {
+      // A node without a layout box of its own cannot be scrolled to; getBoxModel says.
+      if (error?.code === "BROWSER_ELEMENT_STALE") throw error;
+    });
   const { model } = await onNode(page, "DOM.getBoxModel", { backendNodeId });
   const quad = Array.isArray(model?.content) ? model.content : [];
   if (quad.length !== 8 || !quad.every(Number.isFinite))
@@ -163,7 +167,8 @@ export async function viewportOf(page) {
   return { cssWidth: layout.clientWidth, cssHeight: layout.clientHeight, metrics };
 }
 
-const pause = (ms, signal) =>
+/** Resolves after `ms`, or as soon as `signal` aborts. */
+export const pause = (ms, signal) =>
   new Promise((resolve) => {
     const timer = setTimeout(done, ms);
     function done() {
@@ -254,4 +259,37 @@ export function quietClick(pipe, tab, at) {
   let clicks = quietClicks.get(pipe);
   if (!clicks) quietClicks.set(pipe, (clicks = new Map()));
   clicks.set(tab, at);
+}
+
+/**
+ * Turns on drag interception (`Input.setInterceptDrags`) for the page session
+ * `sessionId` of the browser behind `pipe`, so that an HTML5 drag the page starts
+ * (dragstart) is handed to the caller instead of to the system: `data()` is the drag
+ * data of the first one since, or null. `stop()` turns interception off again over the
+ * pipe itself, also after the call that began it ended: a page must not be left with
+ * its drags intercepted (the owner's own drags in the live view among them).
+ */
+export async function interceptDrags(pipe, sessionId) {
+  let data = null;
+  const onEvent = (method, params, from) => {
+    if (method === "Input.dragIntercepted" && from === sessionId && !data)
+      data = params?.data ?? null;
+  };
+  pipe.on("event", onEvent);
+  const off = () =>
+    pipe.send("Input.setInterceptDrags", { enabled: false }, sessionId).catch(() => {});
+  try {
+    await pipe.send("Input.setInterceptDrags", { enabled: true }, sessionId);
+  } catch (error) {
+    pipe.off("event", onEvent);
+    await off();
+    throw error;
+  }
+  return {
+    data: () => data,
+    stop: async () => {
+      pipe.off("event", onEvent);
+      await off();
+    },
+  };
 }

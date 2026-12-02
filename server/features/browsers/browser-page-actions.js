@@ -202,7 +202,7 @@ async function screenshot(page, limits) {
 }
 
 // The page and viewport point of an element number or of x and y (both, as fractions).
-async function target(input, call) {
+export async function target(input, call) {
   if (input.element !== undefined) {
     const { page, backendNodeId } = await call.element(input.element);
     return {
