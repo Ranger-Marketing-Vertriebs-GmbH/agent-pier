@@ -104,6 +104,9 @@ export const dragActions = Object.freeze({
     const drags = await call.interceptDrags(page.sessionId);
     let data = null;
     let entered = false;
+    // Where the button is down, while it is: a drag that fails or is cancelled
+    // releases it there, so no page is left with the button held.
+    let held = null;
     const drag = async (point, type = entered ? "dragOver" : "dragEnter") => {
       await page.send("Input.dispatchDragEvent", { type, ...point, data, modifiers: 0 });
       entered = true;
@@ -111,12 +114,14 @@ export const dragActions = Object.freeze({
     try {
       await mouse("mouseMoved", from, { button: "none", buttons: 0 });
       await mouse("mousePressed", from, { clickCount: 1 });
+      held = from;
       if (input.holdMs) await pause(input.holdMs, call.signal);
       for (const point of points) {
         await pause(everyMs, call.signal);
         data ??= drags.data();
         if (data) await drag(point);
         else await mouse("mouseMoved", point);
+        held = point;
       }
       // A drag the last move started may be handed over a moment later.
       if (!data) await pause(Math.max(everyMs, 50), call.signal);
@@ -128,8 +133,9 @@ export const dragActions = Object.freeze({
         await drag(to, "drop");
       }
       await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
+      held = null;
     } finally {
-      await drags.stop();
+      await drags.stop(held);
     }
     return { dragged: { from, to }, html5Drop: !!data };
   },

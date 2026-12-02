@@ -265,9 +265,11 @@ export function quietClick(pipe, tab, at) {
  * Turns on drag interception (`Input.setInterceptDrags`) for the page session
  * `sessionId` of the browser behind `pipe`, so that an HTML5 drag the page starts
  * (dragstart) is handed to the caller instead of to the system: `data()` is the drag
- * data of the first one since, or null. `stop()` turns interception off again over the
- * pipe itself, also after the call that began it ended: a page must not be left with
- * its drags intercepted (the owner's own drags in the live view among them).
+ * data of the first one since, or null. `stop(held)` turns interception off again over
+ * the pipe itself, also after the call that began it ended: a page must not be left
+ * with its drags intercepted (the owner's own drags in the live view among them). With
+ * `held`, the point where a drag that failed or was cancelled still holds the left
+ * button down, it first releases the button there, for the same reason.
  */
 export async function interceptDrags(pipe, sessionId) {
   let data = null;
@@ -287,8 +289,23 @@ export async function interceptDrags(pipe, sessionId) {
   }
   return {
     data: () => data,
-    stop: async () => {
+    stop: async (held = null) => {
       pipe.off("event", onEvent);
+      if (held)
+        await pipe
+          .send(
+            "Input.dispatchMouseEvent",
+            {
+              type: "mouseReleased",
+              ...held,
+              modifiers: 0,
+              button: "left",
+              buttons: 0,
+              clickCount: 1,
+            },
+            sessionId,
+          )
+          .catch(() => {});
       await off();
     },
   };
