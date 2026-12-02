@@ -231,3 +231,18 @@ test("renaming a device keeps its delivery state; a new push subscription resets
   assert.equal(rotated.lastSuccessAt, undefined);
   assert.equal(rotated.lastFailure, undefined);
 });
+
+test("an observation answers whether it changed and writes only a new value", async (t) => {
+  const f = await fixture(t);
+  const { service } = f;
+  const writes = () => service.db.prepare("SELECT total_changes() AS n").get().n;
+  assert.equal(service.observe("session:a", "running"), null);
+  const before = writes();
+  assert.equal(service.observe("session:a", "running"), false);
+  assert.equal(writes(), before);
+  assert.equal(service.observe("session:a", "stopped"), true);
+  assert.equal(writes(), before + 1);
+  assert.equal(service.observation("session:a"), "stopped");
+  await f.reopen();
+  assert.equal(f.service.observation("session:a"), "stopped");
+});

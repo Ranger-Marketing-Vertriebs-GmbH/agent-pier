@@ -499,11 +499,14 @@ export class NotificationService {
     const previous = this.db
       .prepare("SELECT value FROM observations WHERE id=?")
       .get(id)?.value;
-    this.db
-      .prepare(
-        "INSERT INTO observations VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
-      )
-      .run(id, value);
+    // Every collect observes every session and run again: most values are unchanged,
+    // and an unchanged one is not written again.
+    if (previous !== value)
+      this.db
+        .prepare(
+          "INSERT INTO observations VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+        )
+        .run(id, value);
     return previous === undefined ? null : previous !== value;
   }
   async close() {
