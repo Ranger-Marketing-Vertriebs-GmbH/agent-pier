@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  ownerChatIndex,
   ownerChatsOf,
   paneDraggable,
   resolveAgentChat,
@@ -81,4 +82,28 @@ test("an agent without a chat opens one and refreshes, as a click does", async (
     }),
     "c9",
   );
+});
+
+test("the chat index answers as ownerChatsOf for every agent", () => {
+  const conversations = [
+    { id: "c1", assistantId: "a1", createdAt: "2026-11-01" },
+    { id: "c2", assistantId: "a1", main: true, createdAt: "2026-10-01" },
+    { id: "c3", assistantId: "a2", createdAt: "2026-11-02" },
+    { id: "c4", assistantId: "a1", archivedAt: "2026-11-03", createdAt: "2026-11-03" },
+    { id: "c5", assistantId: "a2", userId: "u1", createdAt: "2026-11-04" },
+    { id: "c6", assistantId: "a1", channel: "telegram", createdAt: "2026-11-05" },
+  ];
+  const chatsOf = ownerChatIndex(conversations);
+  for (const agent of [
+    a1,
+    { id: "a2" },
+    { id: "a2", userAccess: { mode: "own" } },
+    { id: "none" },
+  ])
+    assert.deepEqual(chatsOf(agent), ownerChatsOf(agent, conversations));
+  assert.deepEqual(
+    chatsOf(a1).map((c) => c.id),
+    ["c2", "c1"],
+  );
+  assert.deepEqual(ownerChatIndex(undefined)(a1), []);
 });

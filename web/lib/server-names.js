@@ -10,12 +10,23 @@ export const localName = (record) =>
     ? serverText(record.name, record.nameKey, record.nameArgs)
     : record?.name;
 
+// Each record's localized copy, kept while its name reads the same: a pushed row
+// that did not change keeps its identity, so memoized rows skip rendering.
+const copies = new WeakMap();
+const localizedRecord = (record) => {
+  if (!record?.nameKey) return record;
+  const name = localName(record);
+  const kept = copies.get(record);
+  if (kept?.name === name) return kept;
+  const copy = { ...record, name };
+  copies.set(record, copy);
+  return copy;
+};
+
 const localized = (records) => {
   if (!Array.isArray(records) || !records.some((record) => record?.nameKey))
     return records;
-  return records.map((record) =>
-    record?.nameKey ? { ...record, name: localName(record) } : record,
-  );
+  return records.map(localizedRecord);
 };
 
 /** The workspace state with its generated account and session names localized. */

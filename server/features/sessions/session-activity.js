@@ -73,6 +73,8 @@ export class SessionActivity {
     this.ended = new Map();
     // Since when each running session is in its current state (`since`).
     this.states = new Map();
+    // Each running session's last reading and when it was first observed.
+    this.readings = new Map();
     this.cacheMs = cacheMs;
     this.now = now;
     this.staleMs = staleMs;
@@ -177,11 +179,11 @@ export class SessionActivity {
       const merged = await this.combine(session, state, time);
       entry.pending = false;
       entry.time = time;
-      return result(merged.state, {
+      const reading = result(merged.state, {
         ...merged,
-        observedAt: new Date(time).toISOString(),
         since: this.since(session.id, merged.state, time),
       });
+      return { ...reading, observedAt: this.observed(session.id, reading, time) };
     });
     this.cache.set(session.id, entry);
     return entry.promise;
@@ -225,6 +227,20 @@ export class SessionActivity {
     const pane = parseSessionActivity(session.tool, raw).state;
     const merged = await this.combine(session, pane, this.now());
     return result(merged.state, merged);
+  }
+  /**
+   * When this reading was first observed: kept while each read finds the same one,
+   * so an unchanged session leaves the workspace state unchanged too (the live
+   * `state` topic pushes only changed rows). The browser compares it with the time of
+   * a live report (web/features/chat/live-status.js): the newer change wins.
+   */
+  observed(id, reading, time) {
+    const signature = JSON.stringify(reading);
+    const previous = this.readings.get(id);
+    if (previous?.signature === signature) return previous.observedAt;
+    const observedAt = new Date(time).toISOString();
+    this.readings.set(id, { signature, observedAt });
+    return observedAt;
   }
   /** Remember when the screen last changed; a working CLI keeps animating it. */
   screenChanged(id, raw) {
@@ -274,6 +290,7 @@ export class SessionActivity {
   remove(id) {
     this.cache.delete(id);
     this.states.delete(id);
+    this.readings.delete(id);
     this.screens.delete(id);
     this.ended.delete(id);
     for (const key of this.observations.keys())

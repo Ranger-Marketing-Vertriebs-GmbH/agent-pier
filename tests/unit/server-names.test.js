@@ -90,3 +90,21 @@ test("the access mode says how AgentPier is reached and by how many users", asyn
     users: 0,
   });
 });
+
+test("an unchanged record keeps its localized copy; a language change renames it", async (t) => {
+  t.after(() => setLanguage("de", { persist: false }));
+  setLanguage("de", { persist: false });
+  const first = state();
+  const before = localizeNames(first);
+  // The next push keeps the unchanged row objects in a new array.
+  const next = { ...first, sessions: [...first.sessions] };
+  const after = localizeNames(next);
+  assert.notEqual(after.sessions, before.sessions);
+  assert.equal(after.sessions[0], before.sessions[0]);
+  assert.equal(after.sessions[1], first.sessions[1]);
+  setLanguage("en", { persist: false });
+  await serverMessagesReady();
+  const english = localizeNames(next);
+  assert.notEqual(english.sessions[0], before.sessions[0]);
+  assert.equal(english.sessions[0].name, "Work · Sign-in");
+});

@@ -26,8 +26,10 @@ export function liveValue(frame) {
 }
 
 /**
- * The header's activity with the live status: a newer live report decides Working
- * or Ready (a dialog the polled activity shows keeps waiting), and `detail` says
+ * The header's activity with the live status: a live report newer than the polled
+ * reading decides Working or Ready (a dialog the polled activity shows keeps
+ * waiting). The reading's `observedAt` is when it was first seen, kept while later
+ * reads find the same (session-activity.js), so the newer change wins. `detail` says
  * what the turn does now. `preparing` names the tool call the model is writing
  * while that merged state is Working, for the line below the live replies.
  */
