@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { capabilityOf, unavailableText } from "../../web/components/capability-gate.js";
 import {
+  resumesWorkFor,
   runtimeLabel,
   runtimeName,
   surfaceCapabilities,
@@ -133,4 +134,19 @@ test("an agent's runtime is named with its version once known", () => {
   assert.equal(runtimeName({}, [openClaw, partial]), "OpenClaw");
   assert.equal(runtimeLabel(undefined, [openClaw]), "OpenClaw");
   assert.equal(runtimeName({}), "Die Laufzeit des Agenten");
+});
+
+// The recovery notice promises a resume only for an agent on the shared host whose
+// running version resumes work; an agent with a host of its own resumes nothing.
+test("only an agent on the shared host is promised its interrupted work back", () => {
+  const resumes = { resumesWork: true };
+  const own = {
+    runtimeInfo: { ...partial, capabilities: { host: { process: "perAgent" } } },
+  };
+  assert.equal(resumesWorkFor({ runtimeInfo: openClaw }, resumes), true);
+  assert.equal(resumesWorkFor({ runtimeInfo: openClaw }, { resumesWork: false }), false);
+  assert.equal(resumesWorkFor({ runtimeInfo: openClaw }, null), false);
+  assert.equal(resumesWorkFor(own, resumes), false);
+  // An agent whose view is not loaded yet runs on the default, shared host.
+  assert.equal(resumesWorkFor({}, resumes), true);
 });

@@ -223,7 +223,11 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
   an earlier Gateway start of the same AgentPier process (a graceful restart leaves it
   `accepted` or `running`), or one already `uncertain` or `interrupted` (a crash that
   failed the Gateway, an AgentPier restart, the timeout below). A reviewed turn is
-  never adopted. Hermes agents' sessions never resume on their own.
+  never adopted, nor a turn its own run confirmed on the running Gateway meanwhile (a
+  late send acknowledgement, a run event): its wait ends, and a later restart starts a
+  new one. Hermes agents' sessions never resume on their own, nor does an OpenClaw
+  before 2026.11.13 (the 2026.11.6 rollback target, the shared host's version below
+  `resumesWork`): there a turn is settled on the first pass, as before.
 - **Adopted.** The attempt runs again with the resumed run as its `runtimeRunId`; the
   run it had before stays recorded (`resumedFrom`) and keeps naming the turn in the
   chat history. The turn then ends with the resumed run's real outcome through the
@@ -238,14 +242,17 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
   attempt knows never borrows another live turn of its session: beside an unresolved
   turn its call is told to retry in a moment (`TURN_UNCONFIRMED`) and its session is
   reconciled at once, so the resumed run's next call binds to its adopted turn with
-  that turn's origin and grants, no more and no less. Native writes follow the same
-  rule. A run of the owner's chat without any open turn (a command's completion run,
+  that turn's origin and grants, no more and no less. A native write of such a run is
+  refused outright (no retry; the run's events reconcile its session as well), so
+  writes bind only after the adoption. A run of the owner's chat without any open turn (a command's completion run,
   a check-in) keeps its owner-run grants (`owner-runs.js`), as do routine and hook
   runs in their own sessions.
 - **Ended just before.** A turn whose run wrote its final reply (`stopReason: "stop"`,
-  the port entry's `ended`) right before the restart, with no resume input after its
-  message, is completed from the transcript: its end event and `agent.wait`'s answer
-  went with the Gateway.
+  the port entry's `ended`) right before the restart, with no resume input after it,
+  is completed from the transcript: its end event and `agent.wait`'s answer went with
+  the Gateway. That run is the turn's own before any resume input, and the run
+  adopted for the latest resume input after one (an adopted run that ended just
+  before a second restart).
 - **Timeout.** The transcript is read for a turn during three minutes after a pass
   first found its run possibly ended, and afterwards only when a run of its session no
   attempt knows shows up. OpenClaw sends its resumes within seconds of its start;
@@ -256,8 +263,9 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
 - **Restart service and acknowledge uncertainty**, for a turn whose outcome stays
   unknown (a lost connection while it ran), records the owner's review and restarts
   the service. After the start the agent may continue the interrupted turn and reply,
-  as after any restart; the notice says so when the running OpenClaw resumes work
-  (2026.11.13 or later, `resumesWork` in the runtime view). That reviewed turn is not
+  as after any restart; the notice says so when the agent runs on the shared host
+  and the running OpenClaw resumes work (2026.11.13 or later, `resumesWork` in the
+  runtime view), never for a Hermes agent. That reviewed turn is not
   adopted: its resumed run works like any run of the chat without a turn.
 
 A background command still running when the Gateway went down is reported after the

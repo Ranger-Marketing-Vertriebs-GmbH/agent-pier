@@ -35,6 +35,7 @@ import { sendRoute } from "./send-route.js";
 import useSendingMessage, { SendingMessage } from "./useSendingMessage.jsx";
 import useAwaitingConfirmation from "./unconfirmed-turn.js";
 import AgentRunState from "./AgentRunState.jsx";
+import { resumesWorkFor } from "./runtime-capabilities.js";
 import useLongChat from "./useLongChat.js";
 import useModelHint, { openOwnerChat } from "./useModelHint.js";
 import summariseAction from "./chats/summarise-action.js";
@@ -521,7 +522,7 @@ export default function AssistantChat({
                   awaiting={awaiting}
                   explainUncertain
                   onRecover={recover}
-                  resumesWork={Boolean(runtime?.resumesWork)}
+                  resumesWork={resumesWorkFor(assistant, runtime)}
                 />
               </div>
             </CardActions.Provider>

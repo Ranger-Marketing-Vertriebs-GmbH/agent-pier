@@ -2,12 +2,7 @@
 // runtime status with the write guard diagnostic and whether agents can drive a browser.
 import { chromiumUnavailable } from "../tools/chromium-installer.js";
 import { runtimeStatus } from "./team-bridge.js";
-import { atLeast } from "../tools/cli-version-compare.js";
-
-// OpenClaw takes up work a restart interrupted from this version on; earlier pins
-// were patched to resume nothing (docs/assistant-gateway.md "Interrupted turns after
-// a restart"). The restart dialog and the recovery notice say so only then.
-const resumesFrom = "2026.11.13";
+import { resumesWork } from "./resume-adoption.js";
 
 /** The runtime view of `runtime` for the AssistantService `assistants`. */
 export function runtimeView({ runtime, assistants, bridge, webTools }) {
@@ -26,7 +21,10 @@ export function runtimeView({ runtime, assistants, bridge, webTools }) {
     // Whether the agents can drive a browser; the settings page gates its switch on it.
     browser: browserStatus(webTools),
     pendingRestart,
-    resumesWork: atLeast(status.version, resumesFrom),
+    // Whether OpenClaw takes up work a restart interrupted (docs/assistant-gateway.md
+    // "Interrupted turns after a restart"): the restart dialog and the recovery notice
+    // of an agent on the shared host say so only then.
+    resumesWork: resumesWork(status.version),
   };
 }
 const offlineReasons = ["memoryForget", "mcpLogout"];
