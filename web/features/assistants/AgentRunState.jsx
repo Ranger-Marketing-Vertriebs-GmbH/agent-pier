@@ -67,7 +67,8 @@ function AdvisorStep({ step }) {
  * The state of a chat's latest turn below its messages, for the owner's and a user's
  * chat: the attempt's status, while it runs its live steps (collapsed, the newest
  * last), a turn that hears nothing from the model with Stop and Try again, a turn
- * of unknown outcome (`explainUncertain` says why; `onRecover` reviews it), why a
+ * of unknown outcome (`explainUncertain` says why; `onRecover` reviews it, and
+ * `resumesWork` says whether the agent may continue it after that restart), why a
  * failed turn ended, and a hint when the chat grew very long. `compacting` also shows
  * a summary the person asked for outside a turn ("memory" while its memory step runs
  * first), `compactOutcome` how one ended that outlived its request, and
@@ -95,6 +96,7 @@ export default function AgentRunState({
   awaiting,
   explainUncertain = false,
   onRecover,
+  resumesWork = false,
 }) {
   const running = Boolean(active && !uncertain);
   const view = running && !compacting ? steps : null;
@@ -196,16 +198,16 @@ export default function AgentRunState({
       {awaiting && <p className="assistant-notice">{assistantCopy.unconfirmed}</p>}
       {uncertain && explainUncertain && (
         <p className="assistant-notice">
-          {attempt.resumed
-            ? assistantCopy.resumed
-            : attempt.reviewedAt
-              ? assistantCopy.reviewed
-              : assistantCopy.uncertain}
+          {attempt.reviewedAt ? assistantCopy.reviewed : assistantCopy.uncertain}
         </p>
       )}
       {uncertain && !attempt.reviewedAt && onRecover && (
         <div className="assistant-notice">
-          <p>{assistantCopy.recoverNotice}</p>
+          <p>
+            {resumesWork
+              ? assistantCopy.recoverNoticeResumes
+              : assistantCopy.recoverNotice}
+          </p>
           <button
             type="button"
             className="button secondary"

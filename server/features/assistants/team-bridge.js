@@ -43,6 +43,8 @@ import {
   agentByRuntimeId,
   attemptTurn,
   boundAttempts,
+  callRefusal,
+  runTurns,
 } from "./session-bindings.js";
 import { hostOf, hostReady } from "./runtimes/runtime-for.js";
 const leavingReady = new Set([
@@ -188,12 +190,9 @@ export class TeamBridge {
     if (this.tickets.size >= 1000) throw assistantProblem("active", 409);
     // A call of a turn whose send went unacknowledged proves that turn runs.
     if (input.runId) confirmFromCall(this.assistants, input.sessionKey, input.runId);
-    const matches = this.bound(input.sessionKey);
-    // No live turn: one whose send is only unacknowledged is told to wait.
-    const refuse = () => {
-      const turns = this.bound(input.sessionKey, true);
-      return turnRefusal(turns.length === 1 ? turns[0] : null);
-    };
+    // Only the turn of the call's run (session-bindings.js runTurns).
+    const live = this.bound(input.sessionKey);
+    const matches = runTurns(live, input);
     const issue = (bound) => {
       const record = this.valid({
         ...input,
@@ -206,7 +205,7 @@ export class TeamBridge {
       return { ticket };
     };
     if (matches.length === 1) return issue({ attemptId: matches[0].id });
-    if (!matches.length) {
+    if (!live.length) {
       // A hook's or a routine's run, or a share for the owner (owner-shares.js).
       const bound = turnlessBinding(this, input);
       if (bound) return issue({ attemptId: null, ...bound });
@@ -214,7 +213,7 @@ export class TeamBridge {
       const ownerRun = ownerRunBinding(this, input);
       if (ownerRun) return issue({ attemptId: null, ownerRun });
     }
-    throw refuse();
+    throw callRefusal(this.assistants, this.bound(input.sessionKey, true), input);
   }
   // The Gateway's own plugin reports its write guard once the hook is registered;
   // write/edit stay withheld until then and after every runtime restart.
@@ -397,7 +396,7 @@ export class TeamBridge {
       }
       return allowed;
     }
-    if (matches.length !== 1) return false;
+    if (runTurns(matches, input).length !== 1) return false;
     const { attempt, parent, origin, current } = this.turn(matches[0], input.agentId);
     // A lead's follow-up on its member's result writes like the lead's own work.
     if (current && origin?.kind === "member-result") {

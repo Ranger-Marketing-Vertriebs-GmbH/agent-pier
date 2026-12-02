@@ -316,11 +316,12 @@ test(
     step("crash-admitted");
     // OpenClaw 2026.11.13 takes the turn up again after the crash, in a run of its own
     // ("The Gateway restarted while you were working. Resume your work"), once the
-    // agents are admitted. AgentPier settles the turn as resumed: nothing is sent
-    // again and the owner has nothing to review (run-reconciler.js).
+    // agents are admitted. AgentPier adopts that run into the turn, which ends with
+    // its outcome: nothing is sent again and the owner has nothing to review
+    // (resume-adoption.js).
     for (
       let n = 0;
-      n < 150 && !service.ledger.getAttempt(crashed.attempt.id).resumed;
+      n < 150 && service.ledger.getAttempt(crashed.attempt.id).state !== "completed";
       n++
     ) {
       await delay(100);
@@ -329,8 +330,8 @@ test(
     step("crash-settled");
     const settled = service.ledger.getAttempt(crashed.attempt.id);
     assert.deepEqual(
-      [settled.state, settled.resumed, !!settled.reviewedAt],
-      ["interrupted", true, true],
+      [settled.state, settled.reviewedAt, settled.runtimeRunId !== crashed.attempt.id],
+      ["completed", null, true],
     );
     const resumes = model.requests
       .slice(countBeforeCrash)

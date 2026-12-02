@@ -1,5 +1,10 @@
 import { settleUnreviewable } from "./attempt-recovery.js";
-import { completionTranscriptLimit } from "./completion-runs.js";
+import {
+  adoptable,
+  adoptResumed,
+  forgetResumes,
+  resumeOverdue,
+} from "./resume-adoption.js";
 import { titleAfterReply } from "./generated-titles.js";
 import { runtimeForSession } from "./runtimes/runtime-for.js";
 import { runFailure } from "./routine-failures.js";
@@ -38,48 +43,44 @@ const resetsChat = (text) =>
 // model), which such a refused run would lose.
 const bareReset = (text) =>
   typeof text === "string" && /^\/(?:reset|new(?:\s+default)?)$/i.test(text.trim());
-// OpenClaw 2026.11.13 ends the run of a bare command with "session changed before
+// `/new <model>`: the one word after it, when it is no `default`.
+const newModel = (text) => {
+  const named = /^\/new\s+(\S+)$/i.exec(typeof text === "string" ? text.trim() : "");
+  return named && named[1].toLowerCase() !== "default" ? named[1].toLowerCase() : null;
+};
+// Whether the session now runs the model `/new <model>` named: its id, or
+// `provider/id`. An alias or another spelling proves nothing.
+const switchedTo = (session, named) => {
+  const model = typeof session?.model === "string" ? session.model.toLowerCase() : "";
+  const provider =
+    typeof session?.modelProvider === "string" ? session.modelProvider.toLowerCase() : "";
+  return !!model && (named === model || (!!provider && named === `${provider}/${model}`));
+};
+// OpenClaw 2026.11.13 ends the run of a reset command with "session changed before
 // sessions.send" (SessionMutationAuthorizationChangedError) once the command itself
 // rotated the session it was authorized against: the reset took effect, and the
-// chat's next turn reads the new lifecycle (the heartbeat contract pins both). Any
-// command with more text keeps its failure, so the owner sees it and sends again.
-export const resetRotated = (request, result) =>
-  bareReset(request?.text) &&
+// chat's next turn reads the new lifecycle (the heartbeat contract pins both). That
+// counts as completed for the bare commands, and for `/new <model>` once the session
+// (`session`, its `sessions.describe` row) runs that model. Any other command with
+// more text keeps its failure, so the owner sees it and sends again.
+export const resetRotated = (request, result, session = null) =>
   result?.status === "error" &&
   /SessionMutationAuthorizationChangedError|session changed before sessions\.send/.test(
     String(result.error || ""),
-  );
-// OpenClaw 2026.11.13 takes up work a Gateway restart or crash interrupted: after the
-// next start it sends the session "The Gateway restarted while you were working.
-// Resume your work: …" as its own turn (the entry's `resume`) and runs it without an
-// AgentPier attempt (docs/assistant-gateway.md "Interrupted turns after a restart").
-// The interrupted turn's own run is gone (`agent.wait` only times out), so its
-// attempt is settled as resumed once the session no longer runs it and its transcript
-// shows such a resume after the turn's own message (turnKey, the attempt id).
-export function resumedAfter(messages, attemptId) {
-  if (!Array.isArray(messages)) return false;
-  const own = messages.findIndex(
-    (m) => m?.entry?.role === "user" && m.entry.turnKey === attemptId,
-  );
-  return own >= 0 && messages.slice(own + 1).some((m) => m?.entry?.resume === true);
-}
-// The transcript is read only for a run the session no longer lists as active (a
-// runtime that names no active runs never resumes on its own).
-async function resumedByRuntime(sessions, key, session, runId, attemptId) {
-  const active = session?.activeRunIds;
-  if (!Array.isArray(active) || active.includes(runId)) return false;
-  const page = await sessions.get({
-    key,
-    limit: completionTranscriptLimit,
-    timeoutMs: 5000,
-  });
-  return resumedAfter(page?.messages, attemptId);
-}
+  ) &&
+  (bareReset(request?.text) ||
+    (!!newModel(request?.text) && switchedTo(session, newModel(request?.text))));
+// Whether the failure of a `/new <model>` run may be its rotation (resetRotated):
+// only then is the session described.
+const rotatedModel = (request, result) =>
+  !!newModel(request?.text) && result?.status === "error";
 export async function reconcileRuns(service) {
   // The shared host, or a Hermes agent's own set: each run asks the runtime of its
   // chat's session, and only while that runtime takes calls.
   if (service.closed) return;
-  for (const listed of service.ledger.unresolved()) {
+  const unresolved = service.ledger.unresolved();
+  forgetResumes(service, new Set(unresolved.map((a) => a.id)));
+  for (const listed of unresolved) {
     if (service.closed) return;
     // Its send decides first (conversation-turns.js).
     if (service.sending?.has(listed.id)) continue;
@@ -109,11 +110,16 @@ export async function reconcileRuns(service) {
       const stalled =
         service.runFailures?.get(runId || attempt.id) === "stalled" &&
         terminalState(result) === "cancelled";
-      const state = stalled
-        ? "failed"
-        : resetRotated(request, result)
-          ? "completed"
-          : terminalState(result);
+      const rotated =
+        !stalled &&
+        resetRotated(
+          request,
+          result,
+          rotatedModel(request, result)
+            ? (await sessions.describe({ key: conversation.runtimeSessionKey }))?.session
+            : null,
+        );
+      const state = stalled ? "failed" : rotated ? "completed" : terminalState(result);
       if (state)
         service.ledger.transition(attempt.id, state, {
           runtimeRunId: runId,
@@ -126,23 +132,24 @@ export async function reconcileRuns(service) {
                 ? providerFailure(result)
                 : {}),
         });
-      else {
-        const described = await sessions.describe({
-          key: conversation.runtimeSessionKey,
-        });
-        if (
-          await resumedByRuntime(
-            sessions,
-            conversation.runtimeSessionKey,
-            described.session,
-            runId || attempt.id,
+      // OpenClaw's resume of a turn a restart interrupted (resume-adoption.js).
+      else if (!(await adoptResumed(service, attempt, conversation, sessions))) {
+        const key = conversation.runtimeSessionKey;
+        const overdue = resumeOverdue(service, attempt);
+        // While a resume may still come, the turn stays as it is.
+        const waiting = !overdue && adoptable(service, attempt, key);
+        const described = await sessions.describe({ key });
+        // No resume came: a run the restart ended is interrupted, for the owner's review.
+        if (overdue && ["accepted", "running"].includes(attempt.state))
+          service.ledger.transition(
             attempt.id,
-          )
-        )
-          service.ledger.resume(attempt.id);
+            "interrupted",
+            {},
+            { from: attempt.state },
+          );
         // Only from the state this pass saw: a turn acknowledged or confirmed while
         // it awaited the Gateway stays live (the bridge refuses tools without one).
-        else if (described.session?.subagentRunState === "interrupted")
+        else if (!waiting && described.session?.subagentRunState === "interrupted")
           service.ledger.transition(
             attempt.id,
             "interrupted",

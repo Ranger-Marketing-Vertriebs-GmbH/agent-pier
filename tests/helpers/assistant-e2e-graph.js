@@ -32,9 +32,10 @@ import { grantedToolNames } from "./assistant-model-server.js";
  * through a real provider connection (`h.model.reply`), the coding run is AgentPier's
  * real PipelineEngine with a stub stage driver that writes a passing verdict (no
  * coding CLI, no tmux), and the owner's shell environment is a temporary home.
- * Nothing leaves the machine.
+ * Nothing leaves the machine. `services` adds host services the graph reads (such
+ * as `sessions`, the coding sessions session talk reaches).
  */
-export async function e2eGraph(t, installed, { prefix }) {
+export async function e2eGraph(t, installed, { prefix, services: extra = {} }) {
   assert.ok(path.isAbsolute(installed));
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   const owner = path.join(dataDir, "owner-home");
@@ -57,6 +58,7 @@ export async function e2eGraph(t, installed, { prefix }) {
     pipelineDefinitions: pipelines.definitions,
     pipelines: pipelines.engine,
     assistantFeature: { enabled: true },
+    ...extra,
   };
   host.mcpTools = new McpTools(host, { scope: fixtureProjectScope });
   const graph = connectAssistantServices(constructAssistantGraph(host));

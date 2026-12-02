@@ -22,7 +22,7 @@ const connection = {
   updatedAt: "2026-09-07T12:00:00Z",
 };
 
-async function setup(page) {
+async function setup(page, { resumesWork = true } = {}) {
   const controls = await fixture(page);
   controls.state.providerConnections = [connection];
   controls.assistantConnections.add(connection.id);
@@ -41,6 +41,8 @@ async function setup(page) {
     availability: "ready",
     sync: "ready",
     pendingRestart: state.pending,
+    // OpenClaw 2026.11.13 and later take up interrupted work after a restart.
+    resumesWork,
   });
   await page.route("**/api/assistant-feature", fulfillEnabledAssistantFeature);
   await page.route("**/api/assistant-runtime", (route) =>
@@ -65,6 +67,7 @@ test("the agent service shows a pending restart and restarts at once after confi
   );
   await expect(notice).toContainText("Needed for: a provider connection, web search");
   await expect(notice).toContainText("Waiting for: agents at work");
+  await expect(notice).toContainText("agents pick it up again after the restart");
   await shoot(page, "agent-service-pending");
   await notice.getByRole("button", { name: /Restart now/ }).click();
   const dialog = page.getByRole("dialog", { name: "Restart the agent service now?" });
@@ -79,6 +82,17 @@ test("the agent service shows a pending restart and restarts at once after confi
   await dialog.getByRole("button", { name: "Restart now", exact: true }).click();
   await expect(notice).toHaveCount(0);
   expect(state.posts).toBe(1);
+});
+
+test("a runtime that resumes nothing promises no resume", async ({ page }) => {
+  await setup(page, { resumesWork: false });
+  await page.goto(baseURL + "/settings/assistants");
+  const notice = page.getByRole("group", { name: "Agent service restart pending" });
+  await expect(notice).toContainText("interrupts all running agent work.");
+  await notice.getByRole("button", { name: /Restart now/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Restart the agent service now?" });
+  await expect(dialog).toContainText("All running agent work is interrupted");
+  await expect(dialog).not.toContainText("pick it up again");
 });
 
 test("a connection agents use shows the pending restart beside its settings", async ({

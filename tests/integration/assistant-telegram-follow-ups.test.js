@@ -198,10 +198,11 @@ test("the run that takes up a Telegram turn a restart interrupted answers there 
   await f.service.ingress.receive(f.channel.id, [telegramMessage(1, "Sort the photos")]);
   await f.service.ingress.dispatch(f.channel.id);
   const entry = f.service.ledger.list(f.channel.id).at(-1);
-  // A Gateway restart ended the turn's run; after the start OpenClaw took the session
-  // up again on its own and the reconciler settled the attempt (run-reconciler.js).
-  f.assistants.ledger.transition(entry.attemptId, "uncertain");
-  f.assistants.ledger.resume(entry.attemptId);
+  // A graceful Gateway restart ended the turn's run; the turn stays open meanwhile.
+  await f.work();
+  assert.deepEqual(f.texts(), []);
+  // After the start OpenClaw took the session up again; the reconciler adopted that
+  // run into the turn (resume-adoption.js), which ends with its outcome.
   f.transcript.push(
     { role: "user", content: "Sort the photos", __openclaw: { runId: entry.attemptId } },
     {
@@ -211,13 +212,18 @@ test("the run that takes up a Telegram turn a restart interrupted answers there 
     },
     { role: "assistant", content: "Sorted by date.", __openclaw: { runId: "resume-1" } },
   );
+  f.assistants.ledger.adopt(entry.attemptId, "resume-1");
   f.history.push({ role: "assistant", runId: "resume-1", text: "Sorted by date." });
+  // Its end is a turn's, never a follow-up.
   f.service.followUps.observe(end("resume-1"));
+  f.assistants.ledger.transition(entry.attemptId, "completed", {
+    runtimeRunId: "resume-1",
+  });
   await f.work();
-  // The resumed run's reply is the one answer; the input needs no review.
+  // The resumed run's reply is the turn's one answer; nothing says it was not sent.
   assert.deepEqual(f.texts(), ["Sorted by date."]);
-  const input = f.service.ledger.get(entry.id);
-  assert.deepEqual([input.state, input.diagnostic], ["reviewed", "MODEL_RESUMED"]);
+  assert.equal(f.service.ledger.get(entry.id).diagnostic ?? null, null);
+  assert.equal(f.service.followUps.all(f.channel.id).length, 0);
   f.service.followUps.observe(end("resume-1"));
   await f.work();
   assert.deepEqual(f.texts(), ["Sorted by date."]);

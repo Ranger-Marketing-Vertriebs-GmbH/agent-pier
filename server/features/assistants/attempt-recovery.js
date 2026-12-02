@@ -1,4 +1,5 @@
 import { assistantProblem } from "./assistant-validation.js";
+import { adoptResumed } from "./resume-adoption.js";
 import {
   anyHostReady,
   hostOf,
@@ -109,18 +110,22 @@ const unknownOutcome = (attempt) => ["uncertain", "interrupted"].includes(attemp
 
 // Only once the Gateway took the abort of the run in its own session is the attempt
 // marked reviewed and a new turn may follow: a send that timed out may still run there.
+// A run OpenClaw already took the turn up with after a restart is adopted first
+// (resume-adoption.js), so the abort stops that run; the turn then ends as cancelled.
 export async function abortAndReview(service, attempt) {
   const conversation = service.store.getConversation(
     service.ledger.getRequest(attempt.requestId).conversationId,
   );
   try {
     // The runtime holding the chat's session (a Hermes agent's set, else OpenClaw).
-    await runtimeForSession(
+    const { sessions } = runtimeForSession(
       conversation.runtimeSessionKey,
       service.runtime,
-    ).sessions.abort({
+    );
+    const run = (await adoptResumed(service, attempt, conversation, sessions)) ?? attempt;
+    await sessions.abort({
       key: conversation.runtimeSessionKey,
-      runId: attempt.runtimeRunId || attempt.id,
+      runId: run.runtimeRunId || run.id,
     });
   } catch {
     throw assistantProblem("active", 409);

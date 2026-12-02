@@ -77,17 +77,3 @@ export function completionRun(messages, runId) {
     execProvenance(entry.provenance)
   );
 }
-
-/**
- * Whether a `sessions.get` page shows `runId` as the runtime's own run that takes up
- * work a restart interrupted (OpenClaw 2026.11.13, "The Gateway restarted while you
- * were working…"): the entry right before the run's first record is that resume
- * input (the port's `entry.resume`). Its reply continues the chat's latest turn like
- * an exec completion's (telegram-follow-ups.js).
- */
-export function resumeRun(messages, runId) {
-  if (!Array.isArray(messages) || typeof runId !== "string") return false;
-  const first = messages.findIndex((m) => m?.__openclaw?.runId === runId);
-  const entry = first > 0 ? messages[first - 1] : null;
-  return entry?.entry?.resume === true;
-}
