@@ -736,7 +736,7 @@ export const assistantCopy = {
   unconfirmed:
     "Waiting for the agent service to confirm. The request is probably running already; it will not be sent again.",
   recoverNotice:
-    "Review the history first. This restarts the service and lets you continue; previous effects remain unknown. Nothing is resent automatically.",
+    "Review the history first. This restarts the service and lets you continue; previous effects remain unknown. After the restart the agent may continue the interrupted request and reply.",
   // A turn the service restart interrupted and the agent took up again on its own.
   resumed:
     "The agent service restarted during this request. The agent took the work up again on its own; its answer follows in this chat.",

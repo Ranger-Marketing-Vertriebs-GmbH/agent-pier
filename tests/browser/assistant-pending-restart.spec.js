@@ -68,7 +68,7 @@ test("the agent service shows a pending restart and restarts at once after confi
   await shoot(page, "agent-service-pending");
   await notice.getByRole("button", { name: /Restart now/ }).click();
   const dialog = page.getByRole("dialog", { name: "Restart the agent service now?" });
-  await expect(dialog).toContainText("All running agent work is interrupted");
+  await expect(dialog).toContainText("agents pick it up again after the restart");
   await expect(dialog).toContainText("about a minute or longer");
   await expect(dialog).toContainText("Interrupted: Olli (+2 team members)");
   await shoot(page, "restart-now-confirm");

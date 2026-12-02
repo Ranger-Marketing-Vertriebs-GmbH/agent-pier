@@ -227,13 +227,9 @@ AgentPier follows that run like any run of the chat it did not start:
   turn came from there. An agent's own Telegram bot for other people is OpenClaw's
   channel: OpenClaw answers the resumed turn there itself, once.
 - **Restart service and acknowledge uncertainty**, for a turn whose outcome stays
-  unknown (a lost connection while it ran), aborts the turn's run before the restart
-  and waits briefly for its end. Other agents' work running at that moment is resumed
-  after the start. Known gap: OpenClaw can still take the reviewed turn's chat up
-  again after that restart (a resume input that names no run; reproduced every time
-  when the recovery ran on a fresh Gateway, rarely after an earlier restart), so the
-  chat may show a reply after the review although the notice says nothing is sent
-  again. AgentPier itself sends nothing again.
+  unknown (a lost connection while it ran), records the owner's review and restarts
+  the service. After the start the agent may continue the interrupted turn and reply,
+  as after any restart; the notice says so. AgentPier itself sends nothing again.
 
 A background command still running when the Gateway went down is reported after the
 next start too, after a crash as after a graceful restart: OpenClaw settles it as a
@@ -607,8 +603,9 @@ Normal stop/restart rejects outstanding work. Unknown-outcome recovery is a
 separate deliberate chat action: review the history, acknowledge uncertainty, stop
 the owned process, record that review, then restart. This does not declare the
 original request successful or undo previous effects. The record retains its
-unknown outcome and can accept later terminal evidence. No recovery path resends
-the request automatically; a manually repeated message gets a new delivery ID.
+unknown outcome and can accept later terminal evidence. AgentPier never resends the
+request; since 2026.11.13 OpenClaw may continue the interrupted turn after the
+restart and reply. A manually repeated message gets a new delivery ID.
 
 A restricted user reviews her own turns of unknown outcome in her app; the owner
 cannot see her chat. So that a turn she never reviews cannot block the owner for good,
@@ -3382,7 +3379,8 @@ The agent settings, the connection details, the web search, PDF reading and Tele
 settings and **Agents › Runtime › Agent service** show **Agent service
 restart pending** with what it is for and what it waits for. **Restart now** asks
 first and then restarts at once (`POST /api/assistant-runtime/pending-restart`,
-exempt from the maintenance guard). It interrupts all running agent work and can take
+exempt from the maintenance guard). It interrupts running agent work, which the agents pick up again after the restart
+(see "Interrupted turns after a restart"), and can take
 about a minute or longer, but it still waits for an account sign-in in progress and
 for a workflow that is executing. It never just joins an automatic try that may stop
 at busy work: it runs after it unless that one restarted.
