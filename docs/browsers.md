@@ -2,10 +2,10 @@
 
 A coding session (Claude Code, Codex, OpenCode) can drive a real browser of its own:
 open pages, read them as numbered elements, click, drag, type, choose options and
-upload files from its working folder. You create the browsers, give each a name, and decide
-which sessions may use them. Each browser keeps its own profile, so you sign in once
-(for example to Google with two-factor authentication) and every session that uses the
-browser later works signed in. The session never signs in by itself: you watch the
+upload files from its working folder. You create the browsers, give each a name, and
+decide which sessions may use them. Each browser keeps its own profile, so you sign in
+once (for example to Google with two-factor authentication) and every session that
+uses the browser later works signed in. The session never signs in by itself: you watch the
 browser live, take it over to sign in or solve a check, and hand it back.
 
 Browsers for coding sessions are separate from an [agent's browser](agents.md) and work
@@ -146,8 +146,9 @@ Takeovers are not written to the audit log, as for devices and agent browsers.
 ## What a session can do
 
 The tools (`browsers_list`, `browser_open`, `browser_snapshot`, `browser_click`,
-`browser_drag`, `browser_type`, `browser_upload`, `browser_request_takeover` and others) are listed
-with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
+`browser_drag`, `browser_type`, `browser_upload`, `browser_request_takeover` and
+others) are listed with their arguments in [MCP](mcp.md#browsers-from-sessions). In
+short:
 
 - A session reads a page with `browser_snapshot`: its accessibility tree as numbered
   elements (role, name, value, state), at most 150 elements and 16,000 bytes, each
@@ -164,8 +165,14 @@ with their arguments in [MCP](mcp.md#browsers-from-sessions). In short:
   move with it. An HTML5 drag (a `draggable` element) does not start from synthetic
   mouse events in Chromium; for the length of the drag the browser hands it over
   (`Input.setInterceptDrags`) and the drag ends as a drop on the destination, which the
-  answer reports as `html5Drop`. The element to drag to must already be in the
-  viewport.
+  answer reports as `html5Drag`. That only says a drop was sent, not that anything on
+  the page accepted it; the session checks the page with a snapshot or screenshot. The
+  element to drag to must already be in the viewport.
+- Drags in one browser run one at a time; a second one waits for the first. A drag
+  that fails or is cancelled midway is cleaned up: an HTML5 drag it did not drop is
+  cancelled and the mouse button released, so the page, and your live view, keep
+  taking mouse input. A takeover does not interrupt a drag that is already running
+  (at most about 8 seconds with its hold); it applies from the next call on.
 - `browser_upload` uploads files to the page. A file is named by its path, which must
   lie inside the session's working folder, checked by the folder's real path and its
   identity recorded when the CLI started, the same rule as for

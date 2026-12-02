@@ -29,6 +29,7 @@ body { margin: 0; overflow: hidden; }
 <div id="sticker" role="button" aria-label="Link sticker"></div>
 <div id="card" draggable="true" role="button" aria-label="Card">Card</div>
 <div id="zone" role="region" aria-label="Drop zone">Drop here</div>
+<button id="press" style="position: absolute; left: 20px; top: 300px">Press</button>
 <script>
 const sticker = document.getElementById("sticker");
 window.moves = 0;
@@ -45,6 +46,8 @@ sticker.addEventListener("pointermove", (event) => {
 });
 sticker.addEventListener("pointerup", () => (grab = null));
 window.events = [];
+window.clicks = 0;
+document.getElementById("press").addEventListener("click", () => window.clicks++);
 const card = document.getElementById("card");
 const zone = document.getElementById("zone");
 card.addEventListener("dragstart", (event) => {
@@ -114,11 +117,11 @@ test(
       processes: () => process,
     });
     const area = areaOf(temp(t, "browser-drag-work-"));
-    const run = (action, input = {}) =>
+    const run = (action, input = {}, signal) =>
       actions.run(
         action,
         { browser: entry.id, ...input },
-        { caller: { kind: "session", id: "s1", name: "s1" }, area: () => area },
+        { caller: { kind: "session", id: "s1", name: "s1" }, area: () => area, signal },
       );
     await run("open", { url });
     const evaluate = async (expression) => {
@@ -147,7 +150,7 @@ test(
       dx: 100 / width,
       dy: 50 / height,
     });
-    assert.equal(moved.html5Drop, false);
+    assert.equal(moved.html5Drag, false);
     assert.deepEqual(moved.dragged.from, { x: 140, y: 120 });
     assert.deepEqual(moved.dragged.to, { x: 240, y: 170 });
     let at = await stickerAt();
@@ -163,7 +166,7 @@ test(
       durationMs: 100,
       holdMs: 100,
     });
-    assert.equal(dropped.html5Drop, false);
+    assert.equal(dropped.html5Drag, false);
     assert.deepEqual(dropped.dragged.from, { x: 240, y: 170 });
     at = await stickerAt();
     assert.deepEqual([at.left, at.top], [260, 330]);
@@ -174,7 +177,7 @@ test(
       element: numberOf(snapshot, /button "Card"/),
       toElement: numberOf(snapshot, /region "Drop zone"/),
     });
-    assert.equal(html5.html5Drop, true);
+    assert.equal(html5.html5Drag, true);
     assert.deepEqual(html5.dragged.to, { x: 551, y: 301 });
     assert.equal((await run("wait", { text: "Dropped", timeoutMs: 5000 })).found, true);
     // Without interception Chromium starts no HTML5 drag from these events at all.
@@ -192,5 +195,28 @@ test(
     await assert.rejects(run("drag", { x: 0.1, y: 0.1, toX: 0.2, dx: 0.1 }), {
       code: "BROWSER_INPUT_INVALID",
     });
+
+    // An HTML5 drag cancelled midway leaves the page taking mouse input: a click
+    // registers and the next drag drops.
+    await evaluate("window.events = []; zone.textContent = 'Drop here'");
+    snapshot = await run("snapshot");
+    const card = numberOf(snapshot, /button "Card"/);
+    const caller = new AbortController();
+    setTimeout(() => caller.abort(), 600);
+    await assert.rejects(
+      run("drag", { element: card, toX: 0.6, toY: 0.6, durationMs: 3000 }, caller.signal),
+      { code: "BROWSER_CALL_CANCELLED" },
+    );
+    // Its cleanup runs after the call ended.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(await evaluate("window.events"), ["dragstart", "dragend"]);
+    await run("click", { element: numberOf(snapshot, /button "Press"/) });
+    assert.equal(await evaluate("window.clicks"), 1);
+    const again = await run("drag", {
+      element: card,
+      toElement: numberOf(snapshot, /region "Drop zone"/),
+    });
+    assert.equal(again.html5Drag, true);
+    assert.equal((await run("wait", { text: "Dropped", timeoutMs: 5000 })).found, true);
   },
 );

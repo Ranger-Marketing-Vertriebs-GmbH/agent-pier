@@ -2,6 +2,7 @@ import path from "node:path";
 import { dragActions } from "./browser-drag.js";
 import { FILE_DIALOG_LIMITS, pageActions } from "./browser-page-actions.js";
 import {
+  dragTurn,
   fileDialogs,
   interceptDrags,
   lastQuietClick,
@@ -40,8 +41,9 @@ export { BROWSER_ACTIONS };
  * after `callTimeoutMs` with BROWSER_CALL_TIMEOUT. `list` and `request_takeover`
  * neither take the lease nor start the browser; a start that fails frees a lease the
  * call took. Once a call ended (its deadline, its caller gone), it sends nothing more
- * to the browser, but for the cleanup of a `drag`: releasing the mouse button it still
- * holds and turning off the drag interception it turned on. While the owner holds a
+ * to the browser, but for the cleanup of a `drag`: cancelling an HTML5 drag it did not
+ * drop, releasing the mouse button it still holds and turning off the drag
+ * interception it turned on. Drags in one browser run one at a time. While the owner holds a
  * browser, `list` names no tab of it.
  *
  * The element numbers of a session's last snapshot of a browser are remembered (at
@@ -238,9 +240,9 @@ export class BrowserActions {
       // Unguarded: its `stop()` must run after the call ended too.
       fileDialogs: (tab) =>
         fileDialogs(pipe, { tab, tabOf: (id) => process.guard?.tabOf(id) ?? null }),
-      // Unguarded too: its `stop()` releases the button and turns interception off
-      // after the call ended.
+      // Unguarded too: its `stop()` cleans the drag up after the call ended.
       interceptDrags: (sessionId) => interceptDrags(pipe, sessionId),
+      dragTurn: () => dragTurn(pipe, signal),
       quietClick: (tab, at) => quietClick(pipe, tab, at),
       lastQuietClick: (tab) => lastQuietClick(pipe, tab),
       signal,

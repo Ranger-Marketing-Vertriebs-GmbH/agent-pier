@@ -171,7 +171,8 @@ test("click at a point takes fractions of the viewport", async (t) => {
 // A page that records drag interception and drag events, and with `intercept` hands
 // over an HTML5 drag on the first move with the button down (from `from`, its own
 // session by default) or fails the second one with `failMove`.
-function dragPage({ intercept = false, from, failMove = false } = {}) {
+// With `late`, the drag is handed over only as the button is released.
+function dragPage({ intercept = false, from, failMove = false, late = false } = {}) {
   let moves = 0;
   return {
     override(message, state, child) {
@@ -180,6 +181,16 @@ function dragPage({ intercept = false, from, failMove = false } = {}) {
         state.inputs.push({ method, params, sessionId });
         return {};
       }
+      if (
+        late &&
+        method === "Input.dispatchMouseEvent" &&
+        params.type === "mouseReleased"
+      )
+        child.event(
+          "Input.dragIntercepted",
+          { data: { items: [], dragOperationsMask: 1 } },
+          sessionId,
+        );
       if (method === "Input.dispatchMouseEvent" && params.type === "mouseMoved") {
         if (params.buttons !== 1) return undefined;
         moves++;
@@ -231,7 +242,7 @@ test("drag presses, moves in steps with the button down and releases", async (t)
   const answer = await run("drag", { element: 5, dx: 0.1, dy: -0.1, durationMs: 100 });
   assert.deepEqual(answer, {
     dragged: { from: { x: 140, y: 215 }, to: { x: 240, y: 135 } },
-    html5Drop: false,
+    html5Drag: false,
   });
   assert.deepEqual(dragged(pages), [
     ["intercept", true],
@@ -261,7 +272,7 @@ test("drag presses, moves in steps with the button down and releases", async (t)
 test("an HTML5 drag the page starts is dropped by drag events", async (t) => {
   const { pages, run } = fixture(t, { pages: dragPage({ intercept: true }) });
   const answer = await run("drag", { x: 0, y: 0, toX: 0.1, toY: 0.1, durationMs: 100 });
-  assert.equal(answer.html5Drop, true);
+  assert.equal(answer.html5Drag, true);
   const events = dragged(pages);
   assert.deepEqual(events.slice(0, 4), [
     ["intercept", true],
@@ -288,7 +299,7 @@ test("an HTML5 drag the page starts is dropped by drag events", async (t) => {
 test("a drag of another tab's session is not this drag's", async (t) => {
   const { pages, run } = fixture(t, { pages: dragPage({ intercept: true, from: "G9" }) });
   const answer = await run("drag", { x: 0, y: 0, dx: 0.1, durationMs: 50 });
-  assert.equal(answer.html5Drop, false);
+  assert.equal(answer.html5Drag, false);
   assert.equal(mine(pages, "Input.dispatchDragEvent").length, 0);
 });
 
@@ -337,15 +348,84 @@ test("a drag that is cancelled while it holds the button releases it", async (t)
     code: "BROWSER_CALL_TIMEOUT",
   });
   // The cleanup runs after the call ended.
-  const end = Date.now() + 2000;
-  while (dragged(pages).at(-1)?.[0] !== "intercept" && Date.now() < end)
-    await new Promise((resolve) => setTimeout(resolve, 10));
+  await cleanedUp(pages);
   assert.deepEqual(dragged(pages).slice(1), [
     ["mouseMoved", 100, 80, 0],
     ["mousePressed", 100, 80, 1],
     ["mouseReleased", 100, 80, 0],
     ["intercept", false],
   ]);
+});
+
+// Waits until the cleanup that runs after a call ended turned interception off.
+async function cleanedUp(pages) {
+  const end = Date.now() + 2000;
+  while (dragged(pages).at(-1)?.[0] !== "intercept" && Date.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+test("an HTML5 drag cancelled midway is cancelled in the page too", async (t) => {
+  const { pages, run } = fixture(t, {
+    pages: dragPage({ intercept: true }),
+    callTimeoutMs: 300,
+  });
+  await assert.rejects(
+    run("drag", { x: 0, y: 0, toX: 0.5, toY: 0.5, durationMs: 3000 }),
+    { code: "BROWSER_CALL_TIMEOUT" },
+  );
+  await cleanedUp(pages);
+  const events = dragged(pages);
+  const at = events.findIndex(([type]) => type === "dragCancel");
+  assert.ok(at > 0, JSON.stringify(events));
+  assert.ok(!events.some(([type]) => type === "drop"));
+  const [, x, y] = events[at - 1];
+  // Cancelled and released where the drag was, then interception off.
+  assert.deepEqual(events.slice(at), [
+    ["dragCancel", x, y],
+    ["mouseReleased", x, y, 0],
+    ["intercept", false],
+  ]);
+});
+
+test("a drag handed over after the last look is cancelled, not left open", async (t) => {
+  const { pages, run } = fixture(t, { pages: dragPage({ late: true }) });
+  const answer = await run("drag", { x: 0, y: 0, dx: 0.1, durationMs: 50 });
+  assert.equal(answer.html5Drag, false);
+  assert.deepEqual(dragged(pages).slice(-3), [
+    ["mouseReleased", 100, 0, 0],
+    ["dragCancel", 100, 0],
+    ["intercept", false],
+  ]);
+});
+
+test("drags in one browser run one at a time", async (t) => {
+  const { pages, run } = fixture(t, { pages: dragPage() });
+  const [first, second] = await Promise.all([
+    run("drag", { x: 0, y: 0, dx: 0.1, durationMs: 200 }),
+    run("drag", { x: 0.5, y: 0.5, dy: 0.1, durationMs: 50 }),
+  ]);
+  assert.deepEqual(first.dragged.to, { x: 100, y: 0 });
+  assert.deepEqual(second.dragged.to, { x: 500, y: 480 });
+  const types = dragged(pages).map(([type]) => type);
+  // The second turns interception on only after the first turned it off.
+  const flags = dragged(pages)
+    .filter(([type]) => type === "intercept")
+    .map(([, enabled]) => enabled);
+  assert.deepEqual(flags, [true, false, true, false]);
+  const firstEnd = types.indexOf("intercept", 1);
+  assert.equal(types.indexOf("mousePressed", firstEnd) > firstEnd, true);
+  assert.equal(types.slice(0, firstEnd).filter((t) => t === "mousePressed").length, 1);
+});
+
+test("toElement of another tab than the start is stale, with a detail", async (t) => {
+  const { run } = fixture(t, { pages: dragPage() });
+  await run("snapshot");
+  await run("open", { url: "https://example.com/other", newTab: true });
+  await assert.rejects(run("drag", { x: 0.1, y: 0.1, toElement: 5 }), (error) => {
+    assert.equal(error.code, "BROWSER_ELEMENT_STALE");
+    assert.match(error.detail, /another tab/);
+    return true;
+  });
 });
 
 test("a drag that fails before its press releases nothing", async (t) => {

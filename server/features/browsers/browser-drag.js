@@ -16,10 +16,16 @@ import { DRAG_LIMITS } from "./browser-tool-schemas.js";
  * events alone: for the length of the drag, Chromium hands it over instead
  * (`Input.setInterceptDrags`, browser-page.js `interceptDrags`), and once it has, the
  * remaining steps go in as drag events (dragenter, dragover) and the drag ends with a
- * drop at the destination. The answer says whether that happened (`html5Drop`).
+ * drop at the destination. The answer says whether that happened (`html5Drag`); it
+ * does not say whether anything on the page accepted the drop.
  *
  * The element to drag from is scrolled into view; the one to drag to is not (it would
  * move the start), so it must already be in the viewport. Both are of the same tab.
+ *
+ * Drags in one browser run one at a time (browser-page.js `dragTurn`): they would share
+ * the page's interception and take each other's drags. However a drag ends, its cleanup
+ * (`interceptDrags` `stop`) cancels an HTML5 drag it did not drop, releases the button
+ * and turns interception off, so the page keeps taking mouse input.
  */
 const outsideViewport = () =>
   refusal("BROWSER_INPUT_INVALID", {
@@ -79,64 +85,80 @@ async function destination(kind, input, call, page, from) {
     };
   }
   const found = await call.element(input.toElement);
-  if (found.page.targetId !== page.targetId) throw refusal("BROWSER_ELEMENT_STALE");
+  if (found.page.targetId !== page.targetId)
+    throw refusal("BROWSER_ELEMENT_STALE", {
+      detail:
+        "toElement is of another tab than the start. Take a snapshot of the current tab, or drag from an element of the snapshot's tab.",
+    });
   const point = await centreOf(page, found.backendNodeId, { scroll: false });
   if (point.x < 0 || point.y < 0 || point.x >= width || point.y >= height)
     throw outsideViewport();
   return point;
 }
 
+async function dragOnce(kind, input, call) {
+  const { page, point: from } = await target(input, call);
+  const to = await destination(kind, input, call, page, from);
+  const { points, everyMs } = dragPath(from, to, input.durationMs);
+  const mouse = (type, point, extra = {}) =>
+    page.send("Input.dispatchMouseEvent", {
+      type,
+      ...point,
+      modifiers: 0,
+      button: "left",
+      buttons: 1,
+      ...extra,
+    });
+  const drags = await call.interceptDrags(page.sessionId);
+  let data = null;
+  let entered = false;
+  // Where the button is down, while it is: a drag that fails or is cancelled
+  // releases it there, so no page is left with the button held.
+  let held = null;
+  let dropped = false;
+  const drag = async (point, type = entered ? "dragOver" : "dragEnter") => {
+    await page.send("Input.dispatchDragEvent", { type, ...point, data, modifiers: 0 });
+    entered = true;
+  };
+  try {
+    await mouse("mouseMoved", from, { button: "none", buttons: 0 });
+    await mouse("mousePressed", from, { clickCount: 1 });
+    held = from;
+    if (input.holdMs) await pause(input.holdMs, call.signal);
+    for (const point of points) {
+      await pause(everyMs, call.signal);
+      data ??= drags.data();
+      if (data) await drag(point);
+      else await mouse("mouseMoved", point);
+      held = point;
+    }
+    // A drag the last move started may be handed over a moment later.
+    if (!data) await pause(Math.max(everyMs, 50), call.signal);
+    data ??= drags.data();
+    if (data) {
+      // A drop zone takes a drop only after a dragover at it.
+      if (!entered) await drag(to);
+      await drag(to);
+      await drag(to, "drop");
+      dropped = true;
+    }
+    await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
+    held = null;
+  } finally {
+    await drags.stop({ at: held ?? to, release: held !== null, dropped });
+  }
+  return { dragged: { from, to }, html5Drag: dropped };
+}
+
 export const dragActions = Object.freeze({
   async drag(input, call) {
     const kind = destinationOf(input);
-    const { page, point: from } = await target(input, call);
-    const to = await destination(kind, input, call, page, from);
-    const { points, everyMs } = dragPath(from, to, input.durationMs);
-    const mouse = (type, point, extra = {}) =>
-      page.send("Input.dispatchMouseEvent", {
-        type,
-        ...point,
-        modifiers: 0,
-        button: "left",
-        buttons: 1,
-        ...extra,
-      });
-    const drags = await call.interceptDrags(page.sessionId);
-    let data = null;
-    let entered = false;
-    // Where the button is down, while it is: a drag that fails or is cancelled
-    // releases it there, so no page is left with the button held.
-    let held = null;
-    const drag = async (point, type = entered ? "dragOver" : "dragEnter") => {
-      await page.send("Input.dispatchDragEvent", { type, ...point, data, modifiers: 0 });
-      entered = true;
-    };
+    // One drag at a time per browser; the next waits for its turn.
+    const endTurn = await call.dragTurn();
     try {
-      await mouse("mouseMoved", from, { button: "none", buttons: 0 });
-      await mouse("mousePressed", from, { clickCount: 1 });
-      held = from;
-      if (input.holdMs) await pause(input.holdMs, call.signal);
-      for (const point of points) {
-        await pause(everyMs, call.signal);
-        data ??= drags.data();
-        if (data) await drag(point);
-        else await mouse("mouseMoved", point);
-        held = point;
-      }
-      // A drag the last move started may be handed over a moment later.
-      if (!data) await pause(Math.max(everyMs, 50), call.signal);
-      data ??= drags.data();
-      if (data) {
-        // A drop zone takes a drop only after a dragover at it.
-        if (!entered) await drag(to);
-        await drag(to);
-        await drag(to, "drop");
-      }
-      await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
-      held = null;
+      return await dragOnce(kind, input, call);
     } finally {
-      await drags.stop(held);
+      endTurn();
     }
-    return { dragged: { from, to }, html5Drop: !!data };
   },
 });
