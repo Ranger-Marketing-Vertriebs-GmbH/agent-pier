@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { assistantApi } from "./assistant-api.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import SidebarGroup from "../../app/SidebarGroup.jsx";
@@ -21,7 +21,7 @@ import {
 import SidebarChats from "./chats/SidebarChats.jsx";
 import { usersCopy } from "../../lib/i18n/messages/users.js";
 import { groupedMembers } from "./member-group-view.js";
-import { ownerChatsOf, paneDraggable } from "./agent-chat-target.js";
+import { ownerChatIndex, paneDraggable } from "./agent-chat-target.js";
 import { writePayload } from "../views/drag-payload.js";
 import AreaSection from "./groups/AreaSection.jsx";
 import { AgentGroupMenu } from "./groups/GroupMenu.jsx";
@@ -93,6 +93,13 @@ export default function AssistantSidebar({ navigate, route }) {
     [error, setError] = useState(""),
     [expanded, setExpanded] = useState(readExpanded);
   const request = useRef(null);
+  // Each agent's own chats and team member, indexed once per list (not per row).
+  const chatsOf = useMemo(() => ownerChatIndex(conversations), [conversations]);
+  const memberOf = useMemo(() => {
+    const index = new Map();
+    for (const m of members) if (!index.has(m.assistantId)) index.set(m.assistantId, m);
+    return index;
+  }, [members]);
   useEffect(
     () => () => {
       request.current = null;
@@ -191,9 +198,8 @@ export default function AssistantSidebar({ navigate, route }) {
   ]);
   const quiet = (phase) =>
     ["ready", "completed", "failed", "cancelled", "declined", "partial"].includes(phase);
-  const chatsOf = (assistant) => ownerChatsOf(assistant, conversations);
   function item(assistant, nested = false) {
-    const member = members.find((m) => m.assistantId === assistant.id);
+    const member = memberOf.get(assistant.id);
     const chat = chatsOf(assistant)[0];
     const entry = activityFor(activity, assistant.id);
     const dot = activityDot(entry);

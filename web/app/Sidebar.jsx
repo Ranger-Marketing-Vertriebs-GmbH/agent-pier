@@ -1,7 +1,7 @@
 import useAssistantFeature from "../features/assistants/useAssistantFeature.js";
 import { commonCopy } from "../lib/i18n/messages/common.js";
 import { sidebarCopy as copy } from "../lib/i18n/messages/app.js";
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useCallback, useRef } from "react";
 import Icon from "../components/Icon.jsx";
 import { isPlainClick } from "../components/link-click.js";
 import { names } from "../lib/providers.js";
@@ -119,6 +119,11 @@ export default function Sidebar({
     hostname === "localhost" ||
     hostname === "[::1]" ||
     /^127(?:\.\d{1,3}){3}$/.test(hostname);
+  // One click handler for every render, calling the current one: the memoized rows
+  // then render again only when their own session changed.
+  const openLatest = useRef(openSession);
+  openLatest.current = openSession;
+  const onSelect = useCallback((session) => openLatest.current(session), []);
   const sessions = state.sessions.filter(
     (session) => !(session.pipeline?.headless && session.status === "stopped"),
   );
@@ -217,7 +222,7 @@ export default function Sidebar({
                   key={s.id}
                   session={s}
                   selected={selected === s.id && view === "workspace"}
-                  onSelect={openSession}
+                  onSelect={onSelect}
                   names={names}
                   draggable={viewsOffered}
                   inView={shown.session(s.id)}

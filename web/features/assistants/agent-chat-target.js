@@ -25,6 +25,19 @@ export function ownerChatsOf(assistant, conversations) {
     );
 }
 
+/**
+ * ownerChatsOf for many agents: the conversations are grouped by agent once, so a
+ * list of agents costs one pass over the conversations instead of one per agent.
+ */
+export function ownerChatIndex(conversations) {
+  const byAgent = new Map();
+  for (const c of conversations || []) {
+    if (!byAgent.has(c.assistantId)) byAgent.set(c.assistantId, []);
+    byAgent.get(c.assistantId).push(c);
+  }
+  return (assistant) => ownerChatsOf(assistant, byAgent.get(assistant.id) || []);
+}
+
 /** Whether an agent row offers its chat to a view (a click on it opens a chat). */
 export function paneDraggable(assistant, models) {
   return Boolean(

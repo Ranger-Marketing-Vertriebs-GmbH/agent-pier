@@ -55,3 +55,33 @@ test("a passing unknown reading keeps the span of the state around it", () => {
   assert.equal(activity.since("t", "idle", at(6)), iso(5));
   assert.equal(activity.since("t", "working", at(7)), iso(7));
 });
+
+test("observedAt stays while the reading stays and moves when it changes", async () => {
+  let now = Date.parse("2026-10-27T18:00:00Z");
+  let pending = false;
+  const activity = new SessionActivity({
+    sessions: {},
+    screen: async () => codex(),
+    pending: () => pending,
+    cacheMs: 0,
+    now: () => now,
+  });
+  const session = { id: "observed", tool: "codex", status: "running" };
+  const first = await activity.read(session);
+  assert.equal(first.observedAt, "2026-10-27T18:00:00.000Z");
+  now += 5_000;
+  const again = await activity.read(session);
+  // The same reading is the same value: the workspace state does not change.
+  assert.deepEqual(again, first);
+  pending = true;
+  now += 5_000;
+  const waiting = await activity.read(session);
+  assert.equal(waiting.observedAt, "2026-10-27T18:00:10.000Z");
+  pending = false;
+  now += 5_000;
+  assert.equal((await activity.read(session)).observedAt, "2026-10-27T18:00:15.000Z");
+  // A stopped session forgets it; a new run observes afresh.
+  await activity.read({ ...session, status: "stopped" });
+  now += 5_000;
+  assert.equal((await activity.read(session)).observedAt, "2026-10-27T18:00:20.000Z");
+});
