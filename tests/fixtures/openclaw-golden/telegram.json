@@ -347,7 +347,10 @@
   "session": {
     "dmScope": "per-account-channel-peer",
     "maintenance": {
-      "archiveDashboardAfter": false
+      "archiveDashboardAfter": false,
+      "coldStorage": {
+        "enabled": false
+      }
     }
   },
   "commands": {

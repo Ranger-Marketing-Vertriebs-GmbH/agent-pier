@@ -18,14 +18,11 @@ import { isShared, isUserAgent } from "../../../users/user-access.js";
 // (user-agent-settings.js locks runtimeOptions for users). A temporary team member
 // stores none: it runs with its lead's (`inherited`).
 //
-// `loopDetection`: loop protection, OpenClaw's rolling loop detectors
-// (`agents.entries.*.tools.loopDetection.enabled`, the pinned runtime's
-// docs/tools/loop-detection.md), which are off by default. Unset is automatic: on
-// while the agent's model comes from an endpoint connection (the owner's own, often
-// a small or local model, which OpenClaw recommends them for), else off. `true` and
-// `false` are the owner's choice against that rule. Held and inherited as the two
-// above. Off never reaches OpenClaw as `false`, which would also switch off its
-// guard after a compaction: agent-entry.js leaves the key out.
+// `loopDetection` is retired: loop protection is always on, OpenClaw's own tool repeat
+// guard (the pinned runtime's docs/tools/loop-detection.md), and AgentPier compiles
+// no key for it. A stored value is never read, and a write that still sends one (a
+// client that predates the removal, or a draft holding the stored value) has it
+// ignored, so its other options still save; the next save drops it.
 //
 // `fallbacks: [{ connectionId, modelId }]`: up to two fallback models, in order,
 // OpenClaw's `agents.entries.*.model.fallbacks` (the pinned runtime's
@@ -64,20 +61,15 @@ const fallbackKeys = new Set(["connectionId", "modelId"]);
 const sameModel = (a) => (b) =>
   a?.connectionId === b?.connectionId && a?.modelId === b?.modelId;
 
-const optionKeys = new Set([
-  "memoryWiki",
-  "thinking",
-  "fastMode",
-  "loopDetection",
-  "fallbacks",
-]);
+const optionKeys = new Set(["memoryWiki", "thinking", "fastMode", "fallbacks"]);
+// Keys an earlier AgentPier stored: a write that sends one has it ignored.
+const retiredKeys = new Set(["loopDetection"]);
 // How the model works: what a temporary member takes over from its lead.
-const modelKeys = ["thinking", "fastMode", "loopDetection"];
+const modelKeys = ["thinking", "fastMode"];
 const inheritedKeys = [...modelKeys, "fallbacks"];
 const validModelOption = {
   thinking: (value) => thinkingLevels.includes(value),
   fastMode: (value) => typeof value === "boolean",
-  loopDetection: (value) => typeof value === "boolean",
 };
 const isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -205,7 +197,7 @@ export const inheritedOpenClawOptions = (options) =>
 
 /**
  * OpenClaw's options of a write (`value`) for `agent`, or a translated refusal: an
- * unknown key, a value of the wrong kind (a thinking level OpenClaw does not name),
+ * unknown key (a retired one is ignored), a value of the wrong kind (a thinking level OpenClaw does not name),
  * the wiki for an agent that may not keep one (409), model options or fallbacks for a
  * temporary member, which follows its lead (409), and a fallback that cannot be one
  * (validFallbacks; `models` is AssistantModels). Returns the stored form, `{}`
@@ -213,7 +205,9 @@ export const inheritedOpenClawOptions = (options) =>
  */
 export function validateOpenClawOptions(value, { agent, senderFacing, models } = {}) {
   if (!isRecord(value)) throw assistantProblem("optionsInvalid");
-  const unknown = Object.keys(value).find((key) => !optionKeys.has(key));
+  const unknown = Object.keys(value).find(
+    (key) => !optionKeys.has(key) && !retiredKeys.has(key),
+  );
   if (unknown) throw assistantProblem("optionsUnknownKey", 400, unknown);
   const stored = {};
   if ("memoryWiki" in value) {

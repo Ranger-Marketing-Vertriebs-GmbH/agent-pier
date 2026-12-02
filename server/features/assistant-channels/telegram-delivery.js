@@ -127,6 +127,14 @@ export class TelegramDelivery {
         assistants.changed({ conversationId: entry.conversationId });
         return;
       }
+      // A Gateway restart interrupted the turn and OpenClaw took it up again on its
+      // own (run-reconciler.js): the resumed run's reply goes out once, as a
+      // follow-up (telegram-follow-ups.js), so this input needs no review.
+      if (attempt.resumed) {
+        ledger.patch(entry.id, { state: "reviewed", diagnostic: "MODEL_RESUMED" });
+        assistants.changed({ conversationId: entry.conversationId });
+        return;
+      }
       // A reviewed attempt is never polled again, so no late completion can
       // follow: hand the input to the owner and let later inputs proceed.
       if (attempt.reviewedAt && attempt.state !== "completed") {

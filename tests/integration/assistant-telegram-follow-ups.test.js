@@ -192,3 +192,33 @@ test("a follow-up reply that trails the run's end is waited for", async (t) => {
   assert.equal(f.service.followUps.all(f.channel.id)[0].state, "queued");
   assert.deepEqual(f.texts(), ["Starting the login.", "Finished."]);
 });
+
+test("the run that takes up a Telegram turn a restart interrupted answers there once", async (t) => {
+  const f = setup(t);
+  await f.service.ingress.receive(f.channel.id, [telegramMessage(1, "Sort the photos")]);
+  await f.service.ingress.dispatch(f.channel.id);
+  const entry = f.service.ledger.list(f.channel.id).at(-1);
+  // A Gateway restart ended the turn's run; after the start OpenClaw took the session
+  // up again on its own and the reconciler settled the attempt (run-reconciler.js).
+  f.assistants.ledger.transition(entry.attemptId, "uncertain");
+  f.assistants.ledger.resume(entry.attemptId);
+  f.transcript.push(
+    { role: "user", content: "Sort the photos", __openclaw: { runId: entry.attemptId } },
+    {
+      role: "user",
+      content: "The Gateway restarted while you were working. Resume your work: …",
+      provenance: { kind: "internal_system", sourceTool: "restart" },
+    },
+    { role: "assistant", content: "Sorted by date.", __openclaw: { runId: "resume-1" } },
+  );
+  f.history.push({ role: "assistant", runId: "resume-1", text: "Sorted by date." });
+  f.service.followUps.observe(end("resume-1"));
+  await f.work();
+  // The resumed run's reply is the one answer; the input needs no review.
+  assert.deepEqual(f.texts(), ["Sorted by date."]);
+  const input = f.service.ledger.get(entry.id);
+  assert.deepEqual([input.state, input.diagnostic], ["reviewed", "MODEL_RESUMED"]);
+  f.service.followUps.observe(end("resume-1"));
+  await f.work();
+  assert.deepEqual(f.texts(), ["Sorted by date."]);
+});

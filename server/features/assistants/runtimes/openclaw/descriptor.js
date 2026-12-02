@@ -10,7 +10,7 @@ export const openClawDescriptor = defineRuntimeDescriptor({
   name: "OpenClaw",
   surfaces: [
     // An agent's Identity tab › Model behaviour: its thinking level, fast mode and
-    // loop protection (runtimeOptions.openclaw, openclaw-options.js).
+    // fallback models (runtimeOptions.openclaw, openclaw-options.js).
     { id: "modelOptions", slot: "agent.identity", kind: "built" },
     // An agent's Capabilities tab › Memory wiki: the switch (runtimeOptions.openclaw,
     // openclaw-options.js) and a link to the agent's wiki while it is on.

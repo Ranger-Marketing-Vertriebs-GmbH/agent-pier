@@ -15,7 +15,9 @@ import { grantedToolNames } from "../helpers/assistant-model-server.js";
 // compiles the tool for an own agent and never for a user agent, names the agent's
 // session projects in its AGENTS.md, a model call reaches TeamBridge and
 // AgentCodingSessions with the agent's own projects, a routine run's toolsAllow
-// admits it, and a wait of the full 100 s finishes inside the plugin's 125 s timeout.
+// admits it, a wait of the full 100 s finishes inside the plugin's 125 s timeout, and
+// OpenClaw's tool repeat guard lets a turn wait with the same arguments again and
+// again (the tool's `repeatable` wait).
 const installed = process.env.AGENTPIER_SHELL_CONTRACT_RUNTIME;
 const tool = "agentpier_coding_session";
 const userAccess = {
@@ -33,13 +35,16 @@ test(
   },
   async (t) => {
     // The model calls the tool with the arguments registered for `[cmd:<label>]`.
-    const calls = new Map();
+    const calls = new Map(),
+      repeats = new Map();
     const h = await compiledShell(t, installed, {
       prefix: "coding-session-contract-",
       tool: (input) => {
         const text = JSON.stringify(input.messages);
         const label = [...calls.keys()].find((l) => text.includes(`[cmd:${l}]`));
-        return label ? { name: tool, arguments: calls.get(label) } : null;
+        return label
+          ? { name: tool, arguments: calls.get(label), repeat: repeats.get(label) }
+          : null;
       },
     });
     const { store, workflows, runtime, config } = h;
@@ -202,5 +207,31 @@ test(
     assert.ok(elapsed >= 99000, "the wait used its 100 s");
     assert.match(result, /"state":\s*"working"/);
     assert.match(result, /"reason":\s*"timeout"/);
+
+    // 5. 2026.11.13's repeat guard notes the third identical call in a row and ends
+    // the turn at the twentieth, except for a tool's repeatable actions: 22 identical
+    // waits on the now idle session all run and the turn ends with its reply.
+    activity.set(sessionId, "idle");
+    const waits = 22;
+    calls.set("repeat", { action: "wait", sessionId, timeoutSeconds: 1 });
+    repeats.set("repeat", waits);
+    const repeated = await h.settle(await h.send(owner, "repeat", "unused"));
+    const turnRequests = h.model.requests.filter((r) =>
+      JSON.stringify(r.messages).includes("[cmd:repeat]"),
+    );
+    const results = (turnRequests.at(-1)?.messages || [])
+      .filter((m) => m.role === "tool")
+      .map((m) => String(m.content));
+    t.diagnostic(`repeat=${repeated.status} results=${results.length}`);
+    assert.equal(repeated.status, "ok");
+    assert.equal(results.length, waits, "every wait ran");
+    assert.ok(
+      results.every((r) => /"state":\s*"idle"/.test(r)),
+      "each wait answered from AgentPier",
+    );
+    assert.ok(
+      !results.some((r) => /same arguments|Not executed/.test(r)),
+      "no repeat note and no stop",
+    );
   },
 );

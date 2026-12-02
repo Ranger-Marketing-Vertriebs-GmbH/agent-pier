@@ -46,3 +46,20 @@ test("the retired heartbeat key is gone from the defaults and every agent", (t) 
   assert.equal("heartbeat" in config.agents.defaults, false);
   assert.equal(config.agents.entries.main.heartbeat, undefined);
 });
+
+// 2026.11.13 turned cold transcript storage on by default: it moves inactive
+// transcripts into files the chat purge does not know.
+test("cold transcript storage stays off on every start", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-config-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const paths = runtimePaths(dir);
+  prepareRuntimeConfig(paths, 1234);
+  let config = readJSON(paths.config);
+  // A stored or hand-edited configuration that switched them on.
+  config.session.maintenance.coldStorage = { enabled: true, afterDays: 1 };
+  writePrivate(paths.config, config);
+  prepareRuntimeConfig(paths, 1234);
+  config = readJSON(paths.config);
+  assert.deepEqual(config.session.maintenance.coldStorage, { enabled: false });
+  assert.equal(config.session.maintenance.archiveDashboardAfter, false);
+});

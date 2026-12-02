@@ -31,7 +31,12 @@ agents**.
    roll back OpenClaw updates under **OpenClaw updates**
    ([runtime updates](assistant-runtime-updates.md)). The same tab holds the host-wide
    **Teams** limit, [Dreaming](#dreaming) and **Storage** (the agents' installed
-   dependencies, with the same clean-up as the system status dialog).
+   dependencies, with the same clean-up as the system status dialog). After a restart
+   or a crash of the service, an OpenClaw agent takes up the work it was interrupted
+   in on its own and answers in the same chat (and on Telegram when the request came
+   from there); a chat with an interrupted background command gets a notice, and the
+   agent takes that work up again too
+   ([details](assistant-gateway.md#interrupted-turns-after-a-restart)).
 3. **Agents › Runtime › Advanced · for all agents** offers a short, allow-listed set of
    runtime settings for all agents: **Time limit per task**, **Thinking level**,
    **Time zone**, **Image quality**, **Maximum image size** and **Media file
@@ -420,7 +425,7 @@ What works on Hermes today:
 - Advanced settings: **Thinking level** and **Time zone** of
   **Agents › Runtime › Advanced · for all agents** apply to Hermes agents too; the
   other four have no Hermes equivalent and stay OpenClaw's.
-- A thinking level, fast mode and loop protection of its own
+- A thinking level and fast mode of its own
   ([Model behaviour](#model-behaviour)) are OpenClaw's: a Hermes agent thinks
   at the level for all agents.
 
@@ -633,28 +638,19 @@ An OpenClaw agent shows **Model behaviour** below the model, saved with the tab:
   (priority processing at OpenAI and Anthropic, which can cost more), **Off** never
   does. Other models and custom endpoints ignore it.
 
-- **Loop protection**: ends a turn in which the model keeps repeating the same tool
-  call without getting anywhere. Since OpenClaw 2026.11.13 every agent has this
-  protection, whatever the switch says: the model is warned at the third identical
-  call in a row and stopped at the twentieth, and the turn then ends with an error
-  instead of running on. On the previous OpenClaw (2026.11.6) the switch decides: the
-  model is warned after 10 identical calls with identical results and stopped after 20. The switch is on by default for a model of your own endpoint
-  (**Connections › Model access**, an OpenAI-compatible endpoint such as Ollama or
-  llama.cpp), which is often a small or local model, and off for every other model.
-  Flip it to decide yourself; a switch you set back to its default follows the
-  agent's model again when you change it. On 2026.11.6 Off keeps OpenClaw's two
-  narrower guards: three identical failing calls in a row, and a repeated call right
-  after the chat was compacted.
+Loop protection needs no setting: every OpenClaw agent has it. A model that keeps
+repeating the same tool call is warned at the third identical call in a row and
+stopped at the twentieth, and the turn then ends with an error instead of running on.
+After a rollback to OpenClaw 2026.11.6, agents run without it.
 
 **Default** leaves the thinking level and fast mode to the one for all agents (**Agents › Runtime ›
 Advanced · for all agents › Thinking level**) and, without one, to the model's own
 default. A change applies from the agent's next message, without a restart, in chats
-that already run too. You set all three for your own agents, shared agents and users'
+that already run too. You set them for your own agents, shared agents and users'
 agents; users cannot change them. A temporary team member shows **Follows the lead**
-instead: it works with its lead's thinking level, fast mode and loop protection choice
-(without one, the default for the member's own model), also on a model of its own. A
-Hermes agent has no such group and follows the thinking level for all agents. Search
-for it with ⌘K ("Thinking level", "Fast mode", "Loop protection", "Denkstufe").
+instead: it works with its lead's thinking level and fast mode, also on a model of its
+own. A Hermes agent has no such group and follows the thinking level for all agents.
+Search for it with ⌘K ("Thinking level", "Fast mode", "Denkstufe").
 
 <a id="fallback-models"></a>
 

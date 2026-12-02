@@ -94,6 +94,8 @@ export { RUNTIME_SLOTS } from "./runtime-surfaces.js";
  *   that wrote it or null; `turnKey` the run id AgentPier sent the turn with (the
  *   attempt id) when the runtime keeps it on the turn's user message, else null;
  *   `internal` true for a user turn the runtime made itself, never the owner's words;
+ *   `resume` true for such a turn that takes up work a restart of the runtime
+ *   interrupted (absent or false otherwise, run-reconciler.js);
  *   `compaction` null, or `{ id, tokensBefore, tokensAfter }` for a compaction marker.
  *   - downloadArtifact({ sessionKey, artifactId, maxBytes, timeoutMs }): `{ body }`;
  *     an error with `artifactRefusal` ("gone", "location", "size") never changes on

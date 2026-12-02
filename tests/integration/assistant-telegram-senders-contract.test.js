@@ -76,7 +76,7 @@ test("agents' own bots on the compiled path", options, async (t) => {
   assert.notEqual(account.botToken, token1, "config.get redacts the token");
   assert.deepEqual(running.session, {
     dmScope: "per-account-channel-peer",
-    maintenance: { archiveDashboardAfter: false },
+    maintenance: { archiveDashboardAfter: false, coldStorage: { enabled: false } },
   });
   assert.deepEqual(running.tools.agentToAgent, { enabled: false });
   assert.ok(running.plugins.allow.includes("telegram"));

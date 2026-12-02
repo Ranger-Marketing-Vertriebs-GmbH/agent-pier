@@ -1,7 +1,7 @@
 import React, { useId } from "react";
 import GroupLabel from "../../../../components/GroupLabel.jsx";
 import ListCard from "../../../../components/ListCard.jsx";
-import ListRow, { SelectRow, ToggleRow } from "../../../../components/ListRow.jsx";
+import ListRow, { SelectRow } from "../../../../components/ListRow.jsx";
 import { assistantAdvancedCopy } from "../../../../lib/i18n/messages/assistant-advanced.js";
 import { assistantModelOptionsCopy as copy } from "../../../../lib/i18n/messages/assistant-model-options.js";
 import useAssistants from "../../useAssistants.js";
@@ -10,25 +10,21 @@ import {
   fastChoice,
   fastValue,
   followsLead,
-  loopChecked,
   thinkingChoice,
   thinkingLevels,
-  withLoop,
   withOption,
 } from "./model-option-rules.js";
 
 /**
  * How an OpenClaw agent's model works (docs/agents.md): OpenClaw's built surface in
  * the slot `agent.identity`, below the model on the agent's Identity tab. The rows
- * edit the tab's draft (`runtimeOptions.openclaw.thinking`, `.fastMode`,
- * `.loopDetection` and `.fallbacks`, the fallback models of FallbackRows.jsx) and are
- * saved with its PATCH; "Default" stores nothing, and the
- * loop protection switch shows the automatic rule for the drafted model
- * (`context.connection`) until the owner chooses against it. A temporary team member
- * shows that it follows its lead instead.
+ * edit the tab's draft (`runtimeOptions.openclaw.thinking`, `.fastMode` and
+ * `.fallbacks`, the fallback models of FallbackRows.jsx) and are saved with its PATCH;
+ * "Default" stores nothing. Loop protection has no switch: OpenClaw's repeat guard is
+ * always on. A temporary team member shows that it follows its lead instead.
  */
 export default function ModelOptionsSurface({ context }) {
-  const { assistant, options, setOptions, connection, model } = context;
+  const { assistant, options, setOptions, model } = context;
   const { models = [] } = useAssistants();
   const id = useId();
   const levels = assistantAdvancedCopy.settings.thinkingDefault.options;
@@ -70,12 +66,6 @@ export default function ModelOptionsSurface({ context }) {
               onChange={(value) =>
                 setOptions(withOption(options, "fastMode", fastValue(value)))
               }
-            />
-            <ToggleRow
-              label={copy.loop.label}
-              sub={copy.loop.sub}
-              checked={loopChecked(options, connection)}
-              onChange={(next) => setOptions(withLoop(options, next, connection))}
             />
             <FallbackRows
               options={options}

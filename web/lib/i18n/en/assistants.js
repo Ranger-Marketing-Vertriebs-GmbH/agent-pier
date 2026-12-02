@@ -544,6 +544,8 @@ export const assistantCopy = {
         "The Telegram queue is full. New messages are declined until queued inputs are processed or reviewed.",
       DECISION_FAILED:
         "A decision from Telegram could not be saved. Decide in AgentPier instead.",
+      MODEL_RESUMED:
+        "The agent service restarted during this request. The agent took it up again on its own; its answer comes as a new message.",
       MODEL_OUTCOME_REVIEWED:
         "The unknown request was reviewed in the agent chat. Nothing was sent to Telegram.",
       CALLBACK_FAILED:
@@ -735,6 +737,9 @@ export const assistantCopy = {
     "Waiting for the agent service to confirm. The request is probably running already; it will not be sent again.",
   recoverNotice:
     "Review the history first. This restarts the service and lets you continue; previous effects remain unknown. Nothing is resent automatically.",
+  // A turn the service restart interrupted and the agent took up again on its own.
+  resumed:
+    "The agent service restarted during this request. The agent took the work up again on its own; its answer follows in this chat.",
   reviewed:
     "Unknown outcome acknowledged. Check previous effects before repeating this request.",
   pending: "Request received. Waiting for the agent.",

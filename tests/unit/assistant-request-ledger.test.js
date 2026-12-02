@@ -148,3 +148,49 @@ test("the newest request of a conversation is read on its own", (t) => {
   assert.deepEqual(ledger.latestRequest(c.id), ledger.requests(c.id).at(-1));
   assert.equal(ledger.latestRequest(c.id).id, second.id);
 });
+
+test("an attempt the runtime took up again after a restart is settled as resumed", (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-resume-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const store = new AssistantStore({ dataDir });
+  t.after(() => store.close());
+  const a = store.createAssistant({
+    name: "Home",
+    model: { connectionId: "c", modelId: "m" },
+  });
+  const c = store.saveConversation({ assistantId: a.id, runtimeSessionKey: "c" });
+  const ledger = new RequestLedger(store.db);
+  // A graceful restart leaves the turn accepted, a crash uncertain: both settle.
+  for (const state of ["accepted", "running", "uncertain", "interrupted"]) {
+    const r = ledger.accept(c.id, { clientRequestId: state, text: "Sort the photos" });
+    const attempt = ledger.recordAttempt(r.id);
+    ledger.transition(attempt.id, state, { runtimeRunId: `run-${state}` });
+    const resumed = ledger.resume(attempt.id);
+    assert.equal(resumed.state, "interrupted", state);
+    assert.equal(resumed.resumed, true, state);
+    assert.ok(resumed.reviewedAt, state);
+    assert.equal(resumed.runtimeRunId, `run-${state}`, state);
+    assert.equal(ledger.getRequest(r.id).state, "interrupted", state);
+  }
+  assert.equal(ledger.unresolved().length, 0);
+  // An ended or already reviewed attempt keeps its outcome.
+  const done = ledger.recordAttempt(
+    ledger.accept(c.id, { clientRequestId: "done", text: "x" }).id,
+  );
+  ledger.transition(done.id, "completed");
+  assert.equal(ledger.resume(done.id).state, "completed");
+  assert.equal(ledger.getAttempt(done.id).resumed, undefined);
+  const reviewed = ledger.recordAttempt(
+    ledger.accept(c.id, { clientRequestId: "reviewed", text: "y" }).id,
+  );
+  ledger.transition(reviewed.id, "uncertain");
+  ledger.review(reviewed.id);
+  const kept = ledger.resume(reviewed.id);
+  assert.deepEqual([kept.state, kept.resumed], ["uncertain", undefined]);
+  // A plain interrupted turn is no resumed one.
+  const plain = ledger.recordAttempt(
+    ledger.accept(c.id, { clientRequestId: "plain", text: "z" }).id,
+  );
+  ledger.transition(plain.id, "interrupted");
+  assert.equal(ledger.getAttempt(plain.id).resumed, undefined);
+});

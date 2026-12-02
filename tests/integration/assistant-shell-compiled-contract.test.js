@@ -9,6 +9,10 @@ import {
   confirmFull,
   ownerProgram,
 } from "../helpers/assistant-shell-compiled.js";
+import { eventually } from "../helpers/assistant-shell-gateway.js";
+import { backgroundMethod } from "../../server/features/assistants/team-plugin/background-commands.js";
+import { durableRefusal } from "../../server/features/assistants/team-plugin/tool-guard.js";
+import { appears } from "../helpers/file-appears.js";
 
 // Unlike assistant-shell-contract.test.js, which patches tools.exec by hand to
 // qualify OpenClaw (docs/assistant-shell-qualification.md), this contract drives
@@ -52,7 +56,7 @@ test(
     assert.equal(h.workflows.project(asked).allowAlwaysByAgentPier, false);
     await h.decide(asked, "allow-once");
     await h.settle(once);
-    assert.equal(fs.existsSync(at("once")), true);
+    assert.equal(await appears(at("once")), true);
     assert.deepEqual(
       [state(asked).state, state(asked).result],
       ["completed", { decision: "allow-once" }],
@@ -72,7 +76,7 @@ test(
     await h.settle(always);
     fs.rmSync(at("always"));
     await h.silent(await h.send(agent, "always-again", `touch ${at("always")}`));
-    assert.equal(fs.existsSync(at("always")), true);
+    assert.equal(await appears(at("always")), true);
     const openclaw = (await assistants.allowlist.list(agent.id)).entries;
     t.diagnostic(`allowlist=${JSON.stringify(openclaw)}`);
     assert.equal(openclaw.length, 1);
@@ -102,7 +106,7 @@ test(
     });
     await h.decide(fallback, "allow-always");
     await h.settle(owned);
-    assert.equal(fs.existsSync(at("m1")), true);
+    assert.equal(await appears(at("m1")), true);
     const written = state(fallback).result;
     assert.equal(written.decision, "allow-always");
     assert.equal(written.resolvedAs, "allow-once");
@@ -134,7 +138,7 @@ test(
     });
     await h.decide(once2, "allow-always");
     await h.settle(interpreted);
-    assert.equal(fs.existsSync(at("n1")), true);
+    assert.equal(await appears(at("n1")), true);
     assert.equal(state(once2).result.allowlist.skipped, "interpreter");
     assert.equal(state(once2).result.allowlist.remembered, true);
     const reasked = await h.send(agent, "interpreter-again", script("n2"));
@@ -263,7 +267,7 @@ test(
 
     const kept = await h.direct(keeper.runtimeAgentId, "keeper", `touch ${at("keeper")}`);
     assert.ok(kept.offered.includes("exec"));
-    assert.equal(fs.existsSync(at("keeper")), true);
+    assert.equal(await appears(at("keeper")), true);
     for (const agent of [helper, lead]) {
       const turn = await h.direct(
         agent.runtimeAgentId,
@@ -297,5 +301,92 @@ test("a restart with a pending approval ends its action", options, async (t) => 
   const next = await h.send(agent, "after", `touch ${at("after")}`);
   await h.decide(await h.action(next), "allow-once");
   await h.settle(next);
-  assert.equal(fs.existsSync(at("after")), true);
+  assert.equal(await appears(at("after")), true);
 });
+
+test(
+  "a durable exec is refused; a reset ends the chat's background commands and its record",
+  options,
+  async (t) => {
+    // The model calls exec with the arguments registered for `[cmd:<label>]`.
+    const calls = new Map();
+    const h = await compiledShell(t, installed, {
+      prefix: "shell-compiled-reset-",
+      tool: (input) => {
+        const text = JSON.stringify(input.messages);
+        const label = [...calls.keys()].find((l) => text.includes(`[cmd:${l}]`));
+        return label ? { name: "exec", arguments: calls.get(label) } : null;
+      },
+    });
+    const { at } = h;
+    const agent = h.create("Home");
+    await h.level(agent, "full", confirmFull);
+    await h.runtime.start();
+    await h.config.apply(agent.id);
+    const alive = (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const started = [];
+    t.after(() => {
+      for (const pid of started) if (alive(pid)) process.kill(pid, "SIGKILL");
+    });
+    const sessionOf = (turn) =>
+      h.store.getConversation(
+        h.assistants.ledger.getRequest(
+          h.assistants.ledger.getAttempt(turn.attempt.id).requestId,
+        ).conversationId,
+      ).runtimeSessionKey;
+
+    // 1. durable: true is refused before anything runs (tool-guard.js). Its timeout
+    // bounds a durable job should the guard ever miss it.
+    calls.set("durable", {
+      command: `echo $$ > ${at("durable.pid")}; exec sleep 5`,
+      background: true,
+      durable: true,
+      timeoutSeconds: 10,
+    });
+    const durable = await h.silent(await h.send(agent, "durable", "unused"));
+    t.diagnostic(`durable=${durable.result?.slice(0, 300)}`);
+    assert.ok(durable.result.includes(durableRefusal), "the model reads the refusal");
+    assert.equal(fs.existsSync(at("durable.pid")), false, "the command never ran");
+
+    // 2. A background command counts as running in the plugin's record.
+    const pidFile = at("background.pid");
+    calls.set("background", {
+      command: `echo $$ > ${pidFile}; exec sleep 300`,
+      background: true,
+      timeoutSeconds: 3600,
+    });
+    const turn = await h.send(agent, "background", "unused");
+    assert.match((await h.silent(turn)).result, /Command still running/);
+    const pid = Number(
+      await eventually(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8")),
+    );
+    assert.ok(pid > 0);
+    started.push(pid);
+    const key = sessionOf(turn);
+    const record = () => h.runtime.client.call(backgroundMethod, { sessionKey: key });
+    assert.deepEqual(await record(), { complete: true, running: 1, completing: 0 });
+
+    // 3. The chat's reset stops it (openclaw#208578), and session_end clears the
+    // record, which would otherwise hold a work goal's nudge until its timeout.
+    await h.runtime.client.call("sessions.reset", { key });
+    assert.ok(
+      await eventually(() => !alive(pid), { tries: 50, ms: 100 }),
+      "the reset ends the command",
+    );
+    // session_end runs detached after the reset answers.
+    let cleared = await record();
+    for (let n = 0; n < 50 && cleared.running; n++) {
+      await new Promise((r) => setTimeout(r, 100));
+      cleared = await record();
+    }
+    t.diagnostic(`after reset=${JSON.stringify(cleared)}`);
+    assert.deepEqual(cleared, { complete: true, running: 0, completing: 0 });
+  },
+);

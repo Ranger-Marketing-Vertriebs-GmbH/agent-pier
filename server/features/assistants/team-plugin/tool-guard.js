@@ -70,6 +70,19 @@ async function lockedToolCall(event, ctx, bridge) {
   if (policy?.allow === true) return undefined;
   return { block: true, blockReason: "This agent may not use this tool." };
 }
+// OpenClaw 2026.11.10's `durable: true` on exec runs the command as a launchd job or
+// systemd user service that outlives a Gateway (and AgentPier) stop, the shell level
+// switched to Off and the agent's deletion: nothing AgentPier controls ends it. Only
+// `true` makes a command durable (OpenClaw refuses a non-boolean); `false` passes.
+export const durableRefusal =
+  "Durable commands are not available in AgentPier. Run the command again without durable: background: true or yieldMs still keeps it running after this turn (a chat reset or a restart of AgentPier ends it).";
+export function durableExecCall(event) {
+  if (event?.toolKind === "code_mode_exec") return undefined;
+  const durable = event?.params?.durable;
+  return durable === undefined || durable === null || durable === false
+    ? undefined
+    : { block: true, blockReason: durableRefusal };
+}
 // Why the step hook refused a tool call, for the model: only the bridge's own
 // memory-step answer names the memory step; no answer (unreachable, timeout, an
 // error status, a closing bridge) says AgentPier could not confirm the call.
@@ -453,6 +466,10 @@ export function registerToolGuard(api) {
   });
   api.on("before_tool_call", (event) => dreamsCall(event), {
     matcher: dreamsTools,
+    priority: 1000,
+  });
+  api.on("before_tool_call", (event) => durableExecCall(event), {
+    matcher: ["exec"],
     priority: 1000,
   });
   api.on("before_tool_call", (event, ctx) => pdfCall(event, ctx, bridge), {

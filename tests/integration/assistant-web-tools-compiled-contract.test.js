@@ -172,7 +172,7 @@ test(
     });
     const spare = { ...fixtureModel(model.url), apiKey: "spare-key" };
     spare.models = [{ ...spare.models[0], id: "spare-model" }];
-    // As a model of the owner's own endpoint: loop protection is on by default.
+    // As a model of the owner's own endpoint.
     const lease = (providerId, modelId, provider) => ({
       providerId,
       kind: "endpoint",
@@ -344,10 +344,10 @@ test(
     for (const name of ["web_search", "web_fetch", "view_image", "pdf"])
       assert.ok(granted.includes(name), name);
     assert.equal(granted.includes("browser"), browser.available);
-    // Each apply wrote loop protection and its readback accepted it; the restart
-    // kept it for the agents not applied since (a start knows no model connection).
+    // No apply or start writes loop protection: OpenClaw's repeat guard is on
+    // while the key is absent.
     for (const agent of [web, member, isolated])
-      assert.deepEqual(entry(agent).tools.loopDetection, { enabled: true }, agent.name);
+      assert.equal(entry(agent).tools.loopDetection, undefined, agent.name);
     // Fallback models: applies and the start wrote the list and its provider, the
     // readback accepted them. A temporary member runs with its lead's; none is `[]`.
     const backed = ["ap-spare-1/spare-model"];

@@ -567,6 +567,8 @@ export const assistantCopy = {
         "Die Telegram-Warteschlange ist voll. Neue Nachrichten werden abgelehnt, bis wartende Eingänge verarbeitet oder geprüft sind.",
       DECISION_FAILED:
         "Eine Entscheidung aus Telegram konnte nicht gespeichert werden. Entscheide stattdessen in AgentPier.",
+      MODEL_RESUMED:
+        "Der Agentendienst wurde während dieser Anfrage neu gestartet. Der Agent hat sie von selbst wieder aufgenommen; seine Antwort kommt als neue Nachricht.",
       MODEL_OUTCOME_REVIEWED:
         "Die ungewisse Anfrage wurde im Agenten-Chat geprüft. An Telegram wurde nichts gesendet.",
       CALLBACK_FAILED:
@@ -765,6 +767,9 @@ export const assistantCopy = {
     "Bestätigung vom Agenten-Dienst steht aus. Die Anfrage läuft vermutlich bereits; sie wird nicht erneut gesendet.",
   recoverNotice:
     "Prüfe zuerst den Verlauf. Der Dienst wird neu gestartet und der Chat freigegeben; bisherige Auswirkungen bleiben unklar. Es wird nichts automatisch erneut gesendet.",
+  // A turn the service restart interrupted and the agent took up again on its own.
+  resumed:
+    "Der Agentendienst wurde während dieser Anfrage neu gestartet. Der Agent hat die Arbeit von selbst wieder aufgenommen; seine Antwort folgt in diesem Chat.",
   reviewed:
     "Unklaren Ausgang zur Kenntnis genommen. Prüfe bisherige Auswirkungen, bevor du diese Anfrage wiederholst.",
   pending: "Anfrage empfangen. Warte auf den Agenten.",

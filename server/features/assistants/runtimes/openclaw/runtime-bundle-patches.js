@@ -24,22 +24,6 @@ import { createHash } from "node:crypto";
  * execution also reads, stays as shipped. 30 s ended the wedge in a throttled
  * reproduction on 2026.11.3 (0 of 11 runs against 6 of 16;
  * docs/assistant-release-qualification.md "Lease release patch").
- *
- * 2026.11.13, "no-restart-resume" (with "-clear" and "-inputs"): OpenClaw marks the
- * sessions that were working when the Gateway shut down
- * (`persistRunningSessionsForRestart`) and, after the next start, sends each one
- * "The Gateway restarted while you were working. Resume your work: …" and replays the
- * user messages queued behind it (`resumeRestartStore`, src/gateway/session-restart-
- * resume.ts). In 2026.11.13 the same pass also resumes a run a crash orphaned inside
- * a recorded restart window, a yielded session whose source is gone, and a 2026.11.3
- * main-session recovery marker less than six hours old. AgentPier never replays
- * interrupted work: its ledger records the turn as interrupted or uncertain for the
- * owner to review (assistant-gateway.md). There is no configuration switch, so the
- * startup pass adopts no marker ("no-restart-resume"), still clears every marker it
- * finds ("-clear": unpatched, a session without an adopted marker would keep it),
- * and the queued messages a marker reserved are withdrawn with every other orphaned
- * input of the previous Gateway instead of being sent again ("-inputs"). An orphaned
- * run is still settled as aborted by the restart.
  */
 export const runtimeBundlePatches = Object.freeze({
   "2026.11.13": Object.freeze([
@@ -49,36 +33,6 @@ export const runtimeBundlePatches = Object.freeze({
       before:
         "const o=n+(a?OPENCLAW_SQLITE_BUSY_TIMEOUT_MS:LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
       after: "const o=n+(a?3e4:LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
-    }),
-    // Carry the restart resume entries forward on every pin bump until upstream
-    // offers a switch that turns automatic resumption off; the patch contract and
-    // verify-assistant-installation.mjs fail otherwise
-    // (tests/helpers/restart-resume-guard.js).
-    Object.freeze({
-      id: "no-restart-resume",
-      file: "dist/session-restart-resume-BxpIDUOk.mjs",
-      before:
-        "const l=t.resumeAfterRestart??(s||c&&o?.some(e=>t.startedAt!==void 0&&" +
-        "t.startedAt>=e.startedAt&&t.startedAt<e.endedAt)||t.mainRestartRecovery&&" +
-        "t.abortedLastRun===true&&t.status===`interrupted`&&" +
-        "t.updatedAt<=performance.timeOrigin&&" +
-        "t.updatedAt>=performance.timeOrigin-LEGACY_RESTART_RESUME_WINDOW_MS?" +
-        "{queuedInputIds:[],...c?{sourceRunId:t.lifecycleRunId}:{}}:void 0);",
-      after: "const l=void 0 /* AgentPier never resumes an interrupted turn */;",
-    }),
-    Object.freeze({
-      id: "no-restart-resume-clear",
-      file: "dist/session-restart-resume-BxpIDUOk.mjs",
-      before: "if(!l&&!t.mainRestartRecovery&&!c)return{result:void 0};",
-      after:
-        "if(!t.resumeAfterRestart&&!t.mainRestartRecovery&&!c)return{result:void 0}" +
-        " /* AgentPier clears every marker */;",
-    }),
-    Object.freeze({
-      id: "no-restart-resume-inputs",
-      file: "dist/session-restart-resume-BxpIDUOk.mjs",
-      before: "i.flatMap(({entry:e})=>e.resumeAfterRestart?.queuedInputIds??[])",
-      after: "[] /* AgentPier never replays a queued message after a restart */",
     }),
   ]),
 });

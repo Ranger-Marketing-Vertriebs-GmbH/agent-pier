@@ -150,3 +150,63 @@ test("the method answers counts only, admin scope, and refuses bad input", async
     [true, { complete: true, running: 1, completing: 0 }],
   ]);
 });
+
+test("a reset, a new session or a deletion forgets the session's commands", (t) => {
+  for (const reason of ["reset", "new", "deleted"]) {
+    const emit = fresh(t);
+    for (const [key, id] of [
+      ["s", "brisk-otter"],
+      ["other", "calm-heron"],
+    ])
+      recordExec(
+        execRecord(),
+        {
+          result: { details: { status: "running", sessionId: id } },
+          params: { timeoutSeconds: 7200 },
+        },
+        { sessionKey: key, runId: `${key}-r` },
+      );
+    recordExec(
+      execRecord(),
+      { result: { details: { status: "approval-pending" } } },
+      { sessionKey: "s", runId: "s-r" },
+    );
+    const prompt = "[Sat 2026-10-24 14:31 GMT+2] Exec completed (calm-her, code 0) :: ok";
+    emit("llm_input", { runId: "c1", prompt }, { sessionKey: "s", trigger: "event" });
+    assert.deepEqual(liveProcesses("s"), { complete: true, running: 1, completing: 1 });
+    // OpenClaw 2026.11.13 stopped them before session_end (openclaw#208578).
+    emit(
+      "session_end",
+      { sessionId: "old", sessionKey: "s", reason, nextSessionId: "next" },
+      { sessionId: "old", sessionKey: "s", agentId: "a" },
+    );
+    assert.deepEqual(liveProcesses("s"), { complete: true, running: 0, completing: 0 });
+    assert.equal(execRecord().sessions.has("s"), false, reason);
+    assert.deepEqual(liveProcesses("other"), {
+      complete: true,
+      running: 1,
+      completing: 0,
+    });
+  }
+});
+
+test("other session ends keep the session's commands", (t) => {
+  const emit = fresh(t);
+  recordExec(
+    execRecord(),
+    { result: { details: { status: "running", sessionId: "brisk-otter" } } },
+    { sessionKey: "s", runId: "r" },
+  );
+  for (const reason of [
+    "idle",
+    "daily",
+    "compaction",
+    "shutdown",
+    "restart",
+    "unknown",
+    undefined,
+  ])
+    emit("session_end", { sessionKey: "s", reason }, { sessionKey: "s" });
+  emit("session_end", { reason: "reset" }, {});
+  assert.equal(liveProcesses("s").running, 1);
+});

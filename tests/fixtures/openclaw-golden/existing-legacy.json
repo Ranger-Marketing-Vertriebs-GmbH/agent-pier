@@ -281,7 +281,10 @@
   },
   "session": {
     "maintenance": {
-      "archiveDashboardAfter": false
+      "archiveDashboardAfter": false,
+      "coldStorage": {
+        "enabled": false
+      }
     }
   },
   "logging": {

@@ -544,8 +544,8 @@ staged beside it and the owner activates it through the usual update flow (same
 OpenClaw version, so no Doctor migration). Until then the unpatched runtime keeps
 running as installed. Starting a patched installation verifies its patches again.
 
-2026.11.13 carries these patches (its package ships minified, so they match text
-without whitespace):
+2026.11.13 carries this patch (its package ships minified, so it matches text without
+whitespace):
 
 - `lease-release-retry`: the lease release (`releaseOpenClawStateLeaseBestEffort` in
   `dist/openclaw-state-lease-storage-*.mjs`) retries a release that met a SQLite lock
@@ -555,29 +555,32 @@ without whitespace):
   release patch"). Only the release's own window changes: the shared
   `LEASE_CONTENTION_RETRY_TIMEOUT_MS`, which the agent execution also reads, stays as
   shipped. The code is unchanged since 2026.11.6.
-- `no-restart-resume`, `no-restart-resume-clear` and `no-restart-resume-inputs`:
-  OpenClaw's startup resume (`resumeRestartStore` in
-  `dist/session-restart-resume-*.mjs`) no longer continues work a Gateway restart
-  interrupted. Unpatched, a graceful shutdown marks every session that was working
-  (`resumeAfterRestart`), and the next start sends each one "The Gateway restarted
-  while you were working. Resume your work: …" and replays the user messages queued
-  behind it. 2026.11.13 resumes more than 2026.11.6 did: also a run a crash orphaned
-  inside a recorded restart window, a yielded session whose source is gone, and a
-  2026.11.3 main-session recovery marker less than six hours old. The first patch
-  makes the start adopt no marker. The second keeps clearing every marker it finds:
-  2026.11.13 returns early for a session whose marker it did not adopt, which would
-  leave the marker in place. The third withdraws the queued messages a marker reserved
-  with every other input the previous Gateway left behind, instead of sending them
-  again. An orphaned run is still settled as ended by the restart. No model request
-  and no channel delivery follow. AgentPier's ledger keeps the turn interrupted or
-  uncertain for the owner to review (see `assistant-gateway.md`, "Interrupted turns
-  after a restart"). OpenClaw has no setting for this.
+
+2026.11.13 takes up interrupted work as upstream ships it; AgentPier no longer patches
+that out (owner decision for this pin). After a graceful restart or a crash the start
+sends each session that was working "The Gateway restarted while you were working.
+Resume your work: …" (`resumeMarkedSessions` in `dist/session-restart-resume-*.mjs`,
+which also continues the user messages queued behind it), and it reports every
+ordinary background command the previous Gateway lost with an exec completion notice
+that starts a turn in its chat (`settleLostOrdinaryProcess` in
+`dist/bash-process-durable-*.mjs`, upstream `docs/gateway/background-process.md` "Lost
+background commands"). The notice is written only for a command whose exit always
+wakes its chat, silent success included; AgentPier leaves
+`tools.exec.notifyOnExitEmptySuccess` at upstream's default (on). How AgentPier's
+ledger, chat and Telegram follow these runs is in `assistant-gateway.md`, "Interrupted
+turns after a restart"; `assistant-restart-resume-contract.test.js` and
+`assistant-restart-background-contract.test.js` check both against a running Gateway.
+The patches 2026.11.13 first carried for this (`no-restart-resume`, `-clear`, `-inputs`
+and `no-lost-command-wake`) and their package guards are gone; `-clear` only existed
+because the first patch left markers in place, and has no use once the start adopts
+them again.
 
 The 2026.11.6 installation, the rollback target, keeps the patches it was installed
-with (`1649f3229f2d`): the lease release window, the restart resume and the hydrated
-tool-search tools (`hydrated-tools-kept`, `-kept-list`, `-resolved`). They are no
-longer listed here: an installation is never patched again, and starting a runtime
-whose version has no list skips the check of its patches.
+with (`1649f3229f2d`): the lease release window, the restart resume (so a rollback
+to it resumes no interrupted turn) and the hydrated tool-search tools
+(`hydrated-tools-kept`, `-kept-list`, `-resolved`). They are no longer listed here:
+an installation is never patched again, and starting a runtime whose version has no
+list skips the check of its patches.
 
 Upstream fixed what the other patches did, so 2026.11.13 has none of them:
 
@@ -606,7 +609,7 @@ Remove an entry, and with it its part of the patch identity, once the pinned Ope
 fixes the problem itself.
 
 Patches are keyed by OpenClaw version, so a pin bump drops them unless they are
-carried forward. Four guards read the installed package itself, independent of the
+carried forward. Three guards read the installed package itself, independent of the
 patch list, in the runtime patch contract (`assistant-runtime-patch-contract.test.js`)
 and `scripts/verify-assistant-installation.mjs`; they accept the formatted (2026.11.6)
 and the minified (2026.11.13) package:
@@ -615,13 +618,6 @@ and the minified (2026.11.13) package:
   `client_version=` or attribution fallback in `dist` is older than 0.169.0, when an
   attribution-based version has no attribution rule beside it, or when none is found
   at all (`tests/helpers/codex-client-version-floor.js`).
-- The restart resume: both fail when the package's resume still adopts a restart
-  marker (`resumeAfterRestart ?? (…)`), keeps a marker's queued messages from the
-  withdrawal, or returns early with a marker it did not adopt, or when
-  `resumeMarkedSessions` is not found at all (`tests/helpers/restart-resume-guard.js`).
-  Carry the `no-restart-resume` entries forward to every new version (with its file
-  name and, if the code changed, its text) until upstream offers a switch that turns
-  automatic resumption off; then configure that switch and drop the patches.
 - The superseded publication retry: both fail when no plugin lifecycle failure check
   counts `PreparedModelRuntimePublicationSupersededError`, when `publishAgent` no
   longer converts such a failure into `AgentDatabaseStartupSupersededError`, or when no

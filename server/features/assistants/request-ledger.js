@@ -55,6 +55,11 @@ const attemptRecord = (r) =>
     state: r.state,
     createdAt: r.created_at,
     ...(unconfirmedSend(r) ? { unconfirmed: true } : {}),
+    // A turn a runtime restart interrupted and the runtime took up again on its own
+    // (RequestLedger.resume, run-reconciler.js).
+    ...(r.state === "interrupted" && evidenceOf(r).resumed === true
+      ? { resumed: true }
+      : {}),
     // Why a failed turn ended, when AgentPier knows (run-reconciler.js,
     // run-stall-guard.js, conversation-turns.js): one of `failures`.
     ...(r.state === "failed" && failures.has(evidenceOf(r).failure)
@@ -256,6 +261,22 @@ export class RequestLedger {
       .prepare("INSERT OR IGNORE INTO attempt_reviews VALUES (?,?)")
       .run(id, new Date().toISOString());
     return this.getAttempt(id);
+  }
+  /**
+   * Settles an open attempt whose run a runtime restart ended and whose session the
+   * runtime then took up again on its own, as a turn of its own (OpenClaw 2026.11.13,
+   * run-reconciler.js): interrupted, `resumed` and reviewed at once, so nothing waits
+   * for the owner and AgentPier never sends it again. The resumed run's reply reaches
+   * the chat like any run without an attempt. An attempt already ended or reviewed is
+   * left as it is.
+   */
+  resume(id) {
+    const current = this.getAttempt(id);
+    if (current.reviewedAt || terminal.has(current.state)) return current;
+    const from = current.state;
+    const moved = this.transition(id, "interrupted", { resumed: true }, { from });
+    if (!moved.resumed) return moved;
+    return this.review(id);
   }
   pending() {
     return this.unresolved();

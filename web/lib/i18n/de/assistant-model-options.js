@@ -14,10 +14,6 @@ export const assistantModelOptionsCopy = {
     on: "An",
     off: "Aus",
   },
-  loop: {
-    label: "Schleifenschutz",
-    sub: "Beendet einen Auftrag, in dem das Modell denselben Tool-Aufruf immer wieder wiederholt, ohne voranzukommen. Standardmäßig an bei einem Modell deines eigenen Endpunkts, das oft ein kleines oder lokales Modell ist.",
-  },
   fallback: {
     label: "Ersatzmodelle",
     sub: "Kann das Modell dieses Agenten nicht antworten, beantwortet das erste Ersatzmodell, das es kann, dieselbe Nachricht, in dieser Reihenfolge: sofort, wenn ein Schlüssel abgelehnt wird oder es das Modell nicht mehr gibt, und nach den Wiederholungen bei einem gestörten Anbieter oder einem Ratenlimit, was einige Minuten dauern kann. Die nächste Nachricht versucht zuerst wieder das eigene Modell des Agenten. Der Anbieter eines Ersatzmodells erhält dann die Unterhaltung; ein Ersatzmodell, das keine Bilder annimmt, antwortet ohne sie.",
@@ -43,13 +39,12 @@ export const assistantModelOptionsCopy = {
   },
   member: {
     label: "Folgt dem leitenden Agenten",
-    sub: "Ein temporäres Teammitglied arbeitet mit der Denkstufe, dem Schnellmodus, dem Schleifenschutz und den Ersatzmodellen seines leitenden Agenten.",
+    sub: "Ein temporäres Teammitglied arbeitet mit der Denkstufe, dem Schnellmodus und den Ersatzmodellen seines leitenden Agenten.",
   },
   search: {
     thinking: "Denkstufe",
     fast: "Schnellmodus",
     effort: "Denkaufwand",
-    loop: "Schleifenschutz",
     fallback: "Ersatzmodelle",
     failover: "Ausweichmodell",
     backup: "Reservemodell",

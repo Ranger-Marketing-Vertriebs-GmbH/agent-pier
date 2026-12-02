@@ -25,7 +25,6 @@ export const openClawSearch = Object.freeze({
         () => modelCopy.search.thinking,
         () => modelCopy.search.fast,
         () => modelCopy.search.effort,
-        () => modelCopy.search.loop,
         () => modelCopy.search.fallback,
         () => modelCopy.search.failover,
         () => modelCopy.search.backup,

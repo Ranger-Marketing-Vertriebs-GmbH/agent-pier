@@ -46,7 +46,10 @@
 //   `sessionId`);
 // - its own hard bound passed: the call's `timeoutSeconds` above zero, plus
 //   `marginMs`; its prefix then stays refused for another `dropAfterMs`
-//   (`dropped`), in case its completion is still on its way.
+//   (`dropped`), in case its completion is still on its way;
+// - its session was reset, started anew or deleted (session_end): since 2026.11.13
+//   that stops every non-durable command of the session, so the whole session's
+//   entry and completion runs go at once.
 // An ended process leaves the record `dropAfterMs` after its end, past any window
 // its completion run can still prove in. A process without a known end or bound
 // stays (with timeout 0 or none, a silent success that is never polled): its
@@ -461,6 +464,19 @@ export function recordExec(record, event, ctx) {
   unknownProcess(record, key, runId);
 }
 
+// The session_end reasons whose session OpenClaw stopped every command of.
+const sessionEnds = new Set(["reset", "new", "deleted"]);
+/**
+ * Forgets what the record holds of a session whose commands all stopped: its
+ * processes, those just removed, unknown ones and its completion runs. A session the
+ * bit filter forgot stays uncertain (session()).
+ */
+export function forgetSession(record, key) {
+  record.sessions.delete(key);
+  for (const [runId, completion] of record.completions)
+    if (completion.sessionKey === key) record.completions.delete(runId);
+}
+
 export function registerExecProcesses(api) {
   const record = execRecord();
   // The first registration in a Gateway process precedes its start; a record that
@@ -539,6 +555,15 @@ export function registerExecProcesses(api) {
         entry.unknown = (entry.unknown ?? []).filter((u) => u.by !== ctx.runId);
     // A completion is read only while its run lasts.
     if (typeof ctx?.runId === "string") record.completions.delete(ctx.runId);
+  });
+  // OpenClaw 2026.11.13 stops a session's background commands (durable ones aside,
+  // which tool-guard.js refuses) and retires its completion runs when the session is
+  // reset, started anew or deleted (session-reset-cleanup stopSessionExecProcesses,
+  // openclaw#208578), before session_end names the session key that stays.
+  api.on("session_end", (event, ctx) => {
+    if (!sessionEnds.has(event?.reason)) return;
+    const key = event?.sessionKey ?? ctx?.sessionKey;
+    if (typeof key === "string") forgetSession(record, key);
   });
   // Conversation access (runtime-config.js): the model input of a completion run.
   api.on("llm_input", (event, ctx) => {

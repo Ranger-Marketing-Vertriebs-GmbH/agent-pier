@@ -14,8 +14,11 @@ const rotated = {
 };
 
 test("a reset or new command whose own rotation refused its run counts as done", () => {
-  for (const text of ["/reset", "/new", "/new gpt-6", " /RESET "])
+  for (const text of ["/reset", "/new", "/new default", " /RESET "])
     assert.equal(resetRotated({ text }, rotated), true, text);
+  // More text may be a message body the refused run lost: it stays failed.
+  for (const text of ["/new gpt-6", "/new let's start over", "/reset soft keep going"])
+    assert.equal(resetRotated({ text }, rotated), false, text);
   assert.equal(terminalState(rotated), "failed");
 });
 
