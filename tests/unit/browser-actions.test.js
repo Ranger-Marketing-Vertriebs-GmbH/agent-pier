@@ -317,11 +317,59 @@ test("drag refuses a missing or mixed destination and an end outside the view", 
     return true;
   });
   assert.equal(mine(pages, "Input.dispatchMouseEvent").length, 0);
-  // A step that fails still turns interception off.
-  await assert.rejects(run("drag", { x: 0.1, y: 0.1, dx: 0.1, durationMs: 50 }), {
+  // A step that fails releases the button where it is and turns interception off.
+  await assert.rejects(run("drag", { x: 0.1, y: 0.1, dx: 0.1, durationMs: 100 }), {
     code: "BROWSER_CDP_FAILED",
   });
-  assert.deepEqual(dragged(pages).at(-1), ["intercept", false]);
+  // (The failed move to 140,80 never reached the page.)
+  assert.deepEqual(dragged(pages).slice(-5), [
+    ["mouseMoved", 100, 80, 0],
+    ["mousePressed", 100, 80, 1],
+    ["mouseMoved", 120, 80, 1],
+    ["mouseReleased", 120, 80, 0],
+    ["intercept", false],
+  ]);
+});
+
+test("a drag that is cancelled while it holds the button releases it", async (t) => {
+  const { pages, run } = fixture(t, { pages: dragPage(), callTimeoutMs: 200 });
+  await assert.rejects(run("drag", { x: 0.1, y: 0.1, dx: 0.1, holdMs: 3000 }), {
+    code: "BROWSER_CALL_TIMEOUT",
+  });
+  // The cleanup runs after the call ended.
+  const end = Date.now() + 2000;
+  while (dragged(pages).at(-1)?.[0] !== "intercept" && Date.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(dragged(pages).slice(1), [
+    ["mouseMoved", 100, 80, 0],
+    ["mousePressed", 100, 80, 1],
+    ["mouseReleased", 100, 80, 0],
+    ["intercept", false],
+  ]);
+});
+
+test("a drag that fails before its press releases nothing", async (t) => {
+  const { pages, run } = fixture(t, {
+    pages: {
+      override: (message, state) => {
+        const { method, params, sessionId } = message;
+        if (method === "Input.setInterceptDrags") {
+          state.inputs.push({ method, params, sessionId });
+          return {};
+        }
+        if (method === "Input.dispatchMouseEvent" && params.type === "mousePressed")
+          return { error: { code: -32000, message: "gone" } };
+        return undefined;
+      },
+    },
+  });
+  await assert.rejects(run("drag", { x: 0.1, y: 0.1, dx: 0.1 }), {
+    code: "BROWSER_CDP_FAILED",
+  });
+  assert.deepEqual(
+    dragged(pages).map(([type]) => type),
+    ["intercept", "mouseMoved", "intercept"],
+  );
 });
 
 test("click with a number from an older snapshot is BROWSER_ELEMENT_STALE", async (t) => {
