@@ -306,8 +306,30 @@ export class OperationsEvents {
     if (!ids.length) return;
     if (typeof this.sessions.some !== "function") return this.collect();
     const enabled = this.notifications.status().subscriptions.length > 0;
-    for (const session of await this.sessions.some(ids))
-      await this.observe(session, enabled);
+    const sessions = await this.sessions.some(ids);
+    const prefetched = this.prefetch(sessions, enabled);
+    if (prefetched) await prefetched;
+    for (const session of sessions) await this.observe(session, enabled);
+  }
+  /**
+   * Reads together the activity observe() reads one by one below, so the screens
+   * are captured by one tmux process (session-activity.js); observe() then finds
+   * them in the reading cache.
+   */
+  prefetch(sessions, enabled) {
+    const due = sessions.filter(
+      (session) =>
+        session.status === "running" &&
+        !session.imported?.historyOnly &&
+        session.purpose !== "login" &&
+        session.tool !== "shell" &&
+        (enabled || this.requested.has(session.id)),
+    );
+    // Nothing to read: no wait, so a collect without readings keeps its old pace.
+    if (due.length < 2) return null;
+    return Promise.all(
+      due.map((session) => Promise.resolve(this.activity.read(session)).catch(() => {})),
+    );
   }
   /**
    * Calls `listener(sessions, listedAt)` whenever collect() lists the sessions
@@ -344,6 +366,8 @@ export class OperationsEvents {
       this.onError(error);
     }
     if (this.held.size) await this.releaseHeld();
+    const prefetched = this.prefetch(sessions, enabled);
+    if (prefetched) await prefetched;
     for (const session of sessions) await this.observe(session, enabled);
     for (const run of this.pipelines.store.all()) this.pipeline(run);
     await this.agentApprovals.poll();
