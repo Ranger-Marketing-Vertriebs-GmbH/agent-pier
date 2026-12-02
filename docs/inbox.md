@@ -449,9 +449,10 @@ every inbox item.
   (`/sessions/<id>/terminal`). The inbox first reads each session's hook report, a
   file without a screen capture; only a session reported waiting gets the full
   activity reading with its screen capture, in parallel with the other sources. A
-  request change or CLI activity report reads that session again (sharing a reading
-  already under way) and recomputes the `inbox` topic, and the topic's timer catches
-  a wait that ends on screen only.
+  request change reads that session again (sharing a reading already under way) and
+  recomputes the `inbox` topic; a CLI activity report of a running session reads only
+  that session's terminal wait again, keeping the other sources as last computed. The
+  topic's timer computes every source and catches a wait that ends on screen only.
 - An agent's question (`type` `question`, `kind` `agent-question`, `source.kind`
   `agent`) also carries its chat (`conversationId`) and its `questions` as the chat's
   card shows them; the card answers through the chat's own route
