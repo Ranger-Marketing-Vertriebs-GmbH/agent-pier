@@ -766,7 +766,7 @@ export const assistantCopy = {
   unconfirmed:
     "Bestätigung vom Agenten-Dienst steht aus. Die Anfrage läuft vermutlich bereits; sie wird nicht erneut gesendet.",
   recoverNotice:
-    "Prüfe zuerst den Verlauf. Der Dienst wird neu gestartet und der Chat freigegeben; bisherige Auswirkungen bleiben unklar. Es wird nichts automatisch erneut gesendet.",
+    "Prüfe zuerst den Verlauf. Der Dienst wird neu gestartet und der Chat freigegeben; bisherige Auswirkungen bleiben unklar. Nach dem Neustart kann der Agent die unterbrochene Anfrage fortsetzen und antworten.",
   // A turn the service restart interrupted and the agent took up again on its own.
   resumed:
     "Der Agentendienst wurde während dieser Anfrage neu gestartet. Der Agent hat die Arbeit von selbst wieder aufgenommen; seine Antwort folgt in diesem Chat.",

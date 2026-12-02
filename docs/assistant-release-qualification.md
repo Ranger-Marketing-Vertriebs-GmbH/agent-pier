@@ -1407,13 +1407,9 @@ accept both forms).
   `accepted`, a crash `uncertain`). AgentPier now settles such an attempt as
   `interrupted`, `resumed` and reviewed once the transcript shows the resume after
   the turn's message, shows the resumed reply in the chat, delivers it to the paired
-  Telegram chat once when the turn came from there, and aborts the turn's run before
-  the restart of **Restart service and acknowledge uncertainty**. That abort does not
-  reliably keep OpenClaw from resuming the reviewed chat after the recovery's restart
-  (a resume naming no run: every run when the recovery came first on a fresh Gateway,
-  about 2 in 17 after earlier restarts), so the contract does not pin it; it stays an
-  open question whether the owner's recovery should end the run without restarting
-  the Gateway. A
+  Telegram chat once when the turn came from there. **Restart service and acknowledge
+  uncertainty** keeps its Gateway restart, after which the agent may continue the
+  interrupted turn and reply (owner decision; the notice says so). A
   background command still running at a graceful restart or a crash is reported after
   the start with a lost command notice ("This background command (started …) was
   stopped when the Gateway shut down …", exec provenance) that starts a turn in its

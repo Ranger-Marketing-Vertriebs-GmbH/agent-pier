@@ -136,7 +136,9 @@ test("a resume before the turn's own message proves nothing", () => {
   assert.equal(resumedAfter(null, "turn"), false);
 });
 
-test("recovery ends the turn's run before the restart", async (t) => {
+// The owner's recovery restarts the service and lets OpenClaw continue the turn
+// afterwards (owner decision): it aborts nothing first.
+test("recovery restarts the service and records the review", async (t) => {
   const { service, gateway, send } = setup(t);
   const attempt = await send("Sort the photos");
   // The Gateway connection broke while the turn ran.
@@ -145,7 +147,7 @@ test("recovery ends the turn's run before the restart", async (t) => {
   await service.recover(attempt.id, { acknowledgeUnknownOutcome: true });
   assert.deepEqual(
     gateway.calls.filter((m) => ["sessions.abort", "stop", "start"].includes(m)),
-    ["sessions.abort", "stop", "start"],
+    ["stop", "start"],
   );
   assert.ok(service.ledger.getAttempt(attempt.id).reviewedAt);
 });
