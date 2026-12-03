@@ -223,8 +223,11 @@ export function createSessionLifecycle(services) {
         .map((t) => [t.id, t.path]),
     );
     await accounts.verifyEndpointTarget(account.id);
+    // Read once per launch; sessions already running keep the environment they have.
+    const ownSshAgent = preferences.get().sessionsUseOwnSshAgent !== false;
     let launch = await accounts.command(account.id, binaries, login, body.launchMode, {
       modelId: trusted.modelId ?? nativeModelId,
+      ownSshAgent,
     });
     // A managed account whose login is still in the keychain, with nothing in this
     // launch signing it in otherwise, would start signed out in a sandbox: refused
@@ -309,6 +312,7 @@ export function createSessionLifecycle(services) {
         launch: sshLaunch,
         purpose: login ? "login" : undefined,
         pipeline: trusted.pipeline,
+        ownSshAgent,
       });
       // The session's secrets file, outside the checkout; the launch names its path.
       const secretLaunch = services.sessionSecrets

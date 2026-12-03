@@ -36,6 +36,7 @@ export class Preferences {
       defaultCwd: this.value.defaultCwd || this.home,
       defaultAccountIds,
       autoResumeInterrupted: this.value.autoResumeInterrupted !== false,
+      sessionsUseOwnSshAgent: this.value.sessionsUseOwnSshAgent !== false,
       mcpDirectory: directorySettings(this.value.mcpDirectory),
     };
   }
@@ -77,16 +78,15 @@ export class Preferences {
             "defaultCwd",
             "defaultAccountIds",
             "autoResumeInterrupted",
+            "sessionsUseOwnSshAgent",
             "mcpDirectory",
           ].includes(key),
       )
     )
       throw problem(serverMessages.settings.invalidPreferences);
-    if (
-      Object.hasOwn(body, "autoResumeInterrupted") &&
-      typeof body.autoResumeInterrupted !== "boolean"
-    )
-      throw problem(serverMessages.settings.invalidPreferences);
+    for (const key of ["autoResumeInterrupted", "sessionsUseOwnSshAgent"])
+      if (Object.hasOwn(body, key) && typeof body[key] !== "boolean")
+        throw problem(serverMessages.settings.invalidPreferences);
     const mcpDirectory = Object.hasOwn(body, "mcpDirectory")
       ? this.directoryChange(body.mcpDirectory)
       : undefined;
@@ -99,6 +99,8 @@ export class Preferences {
       next.defaultAccountIds = this.accountDefaults(body.defaultAccountIds);
     if (Object.hasOwn(body, "autoResumeInterrupted"))
       next.autoResumeInterrupted = body.autoResumeInterrupted;
+    if (Object.hasOwn(body, "sessionsUseOwnSshAgent"))
+      next.sessionsUseOwnSshAgent = body.sessionsUseOwnSshAgent;
     if (defaultCwd !== undefined) next.defaultCwd = defaultCwd;
     if (mcpDirectory) next.mcpDirectory = mcpDirectory;
     writePrivate(this.file, next);
