@@ -144,3 +144,70 @@ test("file mode does not read identity.pub when connecting", async (t) => {
   t.mock.restoreAll();
   assert.equal(fs.readFileSync(file, "utf8"), "");
 });
+
+const mkfifo = (() => {
+  try {
+    execFileSync("sh", ["-c", "command -v mkfifo"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+// Each damage puts something at identity.pub that must be replaced without reading it.
+async function replacedWithoutReading(t, damage) {
+  const { dataDir, store, input } = fixture(t, { vault: true });
+  const access = await store.create(input);
+  const key = store.keyStore.get(access.keyId);
+  const file = publicFile(dataDir, key.id);
+  fs.rmSync(file);
+  const check = damage(file, dataDir);
+  const reads = t.mock.method(fs, "readFileSync");
+  const connection = store.connection(access.id);
+  t.after(() => connection.cleanup());
+  const readIt = reads.mock.calls.some(
+    ({ arguments: [target] }) => String(target) === file,
+  );
+  t.mock.restoreAll();
+  assert.equal(readIt, false, "the entry was not read");
+  const stat = fs.lstatSync(file);
+  assert.ok(stat.isFile());
+  assert.equal(fs.readFileSync(file, "utf8"), `${key.publicKey}\n`);
+  check?.();
+}
+
+test("vault mode replaces a symlink at identity.pub without following it", async (t) => {
+  await replacedWithoutReading(t, (file, dataDir) => {
+    const target = path.join(dataDir, "elsewhere");
+    fs.writeFileSync(target, "kept\n");
+    fs.symlinkSync(target, file);
+    return () => assert.equal(fs.readFileSync(target, "utf8"), "kept\n");
+  });
+});
+
+test(
+  "vault mode replaces a FIFO at identity.pub without opening it",
+  { skip: mkfifo ? false : "mkfifo is not available" },
+  async (t) => {
+    await replacedWithoutReading(t, (file) => {
+      execFileSync("mkfifo", [file]);
+    });
+  },
+);
+
+test("vault mode replaces an oversized identity.pub without reading it", async (t) => {
+  await replacedWithoutReading(t, (file) =>
+    fs.writeFileSync(file, "x".repeat(17 * 1024)),
+  );
+});
+
+test("vault mode refuses a directory at identity.pub and leaves it", async (t) => {
+  const { dataDir, store, input } = fixture(t, { vault: true });
+  const access = await store.create(input);
+  const file = publicFile(dataDir, access.keyId);
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  fs.writeFileSync(path.join(file, "inside"), "kept");
+  assert.throws(() => store.connection(access.id), { status: 409 });
+  assert.equal(fs.readFileSync(path.join(file, "inside"), "utf8"), "kept");
+});

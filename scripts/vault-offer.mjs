@@ -116,8 +116,8 @@ async function shielded(action, onInterrupt = () => {}) {
  * Asks once whether to set up the key vault and runs the command the SSH settings show
  * (`sudo <node> <release>/scripts/vault.mjs install --user <user> --data-dir <data>`)
  * on yes. Asked only for a `fresh` installation, with a terminal, `sudo`, a supported
- * service manager, no opt-out and no enrollment for this data directory yet. Resolves
- * with what happened ("skipped", "declined", "failed", "installed"); never throws.
+ * service manager, no opt-out and no enrollment for this data directory yet; no answer
+ * within `answerTimeoutMs` (120 s) counts as no. Resolves with what happened ("skipped", "declined", "failed", "installed"); never throws.
  */
 export async function offerVaultSetup(
   { installRoot, dataDir, fresh },
@@ -130,6 +130,7 @@ export async function offerVaultSetup(
     user = () => os.userInfo().username,
     enrolled = (real) => readEnrollment({ dataDir: real }) !== null,
     stderr = (text) => process.stderr.write(text),
+    answerTimeoutMs = 120_000,
   } = {},
 ) {
   let terminal = null;
@@ -151,11 +152,19 @@ export async function offerVaultSetup(
       return "skipped";
     }
     terminal.write(`\n${question}`);
+    // Ctrl+C or no answer in time is a no: an unattended installer does not wait.
     const interrupt = new AbortController();
-    const answer = await shielded(
-      () => terminal.readLine(interrupt.signal),
-      () => interrupt.abort(),
-    );
+    const timer = setTimeout(() => interrupt.abort(), answerTimeoutMs);
+    timer.unref();
+    let answer;
+    try {
+      answer = await shielded(
+        () => terminal.readLine(interrupt.signal),
+        () => interrupt.abort(),
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     if (answer === null || !/^\s*y(es)?\s*$/i.test(answer)) {
       terminal.write(`${answer === null ? "\n" : ""}${later}`);
       return "declined";
