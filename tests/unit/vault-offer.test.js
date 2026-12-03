@@ -263,3 +263,56 @@ test("the installer prints its result unchanged and keeps its exit status whatev
   assert.deepEqual(errors, ["install failed"]);
   assert.deepEqual(offers, []);
 });
+
+test("no answer within the timeout counts as no and runs nothing", async (t) => {
+  const f = installation(t);
+  const screen = terminal(undefined);
+  let aborted = false;
+  // Waits for an answer that never comes; only the timeout ends the read.
+  screen.readLine = (signal) =>
+    new Promise((resolve) =>
+      signal.addEventListener("abort", () => {
+        aborted = true;
+        resolve(null);
+      }),
+    );
+  const runs = [];
+  const writes = t.mock.method(process.stdout, "write");
+  const started = Date.now();
+  const outcome = await offerVaultSetup(
+    { installRoot: f.installRoot, dataDir: f.dataDir, fresh: true },
+    {
+      env: { PATH: f.bin },
+      platform: "darwin",
+      tty: () => screen,
+      run: (...args) => runs.push(args),
+      user: () => "alice",
+      enrolled: () => false,
+      stderr: () => {},
+      answerTimeoutMs: 50,
+    },
+  );
+  t.mock.restoreAll();
+  assert.equal(outcome, "declined");
+  assert.equal(aborted, true);
+  assert.ok(Date.now() - started < 2000);
+  assert.deepEqual(runs, []);
+  assert.match(screen.written.at(-1), /can be set up later in the SSH settings/);
+  // The test runner itself may report meanwhile; none of the offer's text is there.
+  assert.equal(
+    writes.mock.calls.some(({ arguments: [text] }) =>
+      /SSH key vault now|set up later in the SSH settings/.test(String(text)),
+    ),
+    false,
+  );
+});
+
+test("an answer clears the timeout so it never holds the process", async (t) => {
+  const f = installation(t);
+  const cleared = [];
+  t.mock.method(globalThis, "clearTimeout", (timer) => cleared.push(timer));
+  const o = offer(f, { answer: "n" });
+  assert.equal(await o.go(), "declined");
+  t.mock.restoreAll();
+  assert.equal(cleared.length, 1);
+});

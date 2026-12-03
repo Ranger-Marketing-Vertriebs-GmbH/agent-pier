@@ -22,6 +22,27 @@ import { prepareVaultIdentity } from "./ssh-vault-identity.js";
 
 const preparations = new WeakMap();
 
+// The text of the regular file `stat` describes, or null when the path now holds
+// something else: opened without following a link or blocking on a FIFO.
+function readSmallFile(file, stat) {
+  let fd;
+  try {
+    fd = fs.openSync(
+      file,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+    );
+  } catch {
+    return null;
+  }
+  try {
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile() || opened.ino !== stat.ino || opened.size > 16384) return null;
+    return fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export class SshKeyStore {
   constructor({
     root,
@@ -280,7 +301,9 @@ export class SshKeyStore {
   /**
    * Vault mode: `ssh` signs in with `-i identity.pub` (ssh-identity-args.js), so a file
    * that a power cut left empty, or that is missing or names another key, is written
-   * again from the catalog row. One read per use; an intact file is left as it is.
+   * again from the catalog row. Only a regular file of at most 16 KiB is read, without
+   * following a link or waiting on a FIFO; anything else but a directory is replaced
+   * (the rename never follows it), a directory is refused. An intact file is left.
    */
   restorePublicFile(id) {
     const directory = this.identityDirectory(id);
@@ -288,11 +311,15 @@ export class SshKeyStore {
     if (!key) throw problem(serverMessages.ssh.keyNotFound, 404);
     const file = path.join(directory, "identity.pub");
     const wanted = `${publicKeyValue(key.publicKey)}\n`;
+    let stat = null;
     try {
-      if (fs.readFileSync(file, "utf8") === wanted) return;
+      stat = fs.lstatSync(file);
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
+    if (stat?.isDirectory()) throw problem(serverMessages.ssh.invalidIdentity, 409);
+    if (stat?.isFile() && stat.size <= 16384 && readSmallFile(file, stat) === wanted)
+      return;
     privateDirectory(directory);
     writePrivateText(file, wanted, 0o600, { durable: true });
   }
