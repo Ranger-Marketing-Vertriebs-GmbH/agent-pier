@@ -16,6 +16,7 @@ import {
   userauth,
   verifyWithPublic,
 } from "../helpers/ssh-agent-client.js";
+import { signUserauth } from "../../server/features/ssh/ssh-agent-keys.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ap-agent-limits-"));
 process.on("exit", () => fs.rmSync(root, { recursive: true, force: true }));
@@ -51,7 +52,8 @@ function agentAt(file, options = {}) {
   const agent = new SessionAgentSocket({
     socketPath: file,
     authorize: async () => ({ hosts }),
-    readIdentity: () => userKey.privateText,
+    sign: async (_id, data, flags, options) =>
+      signUserauth(userKey.privateText, data, flags, options),
     onSigned: (host) => signed.push(host),
     onDenied: () => {},
     ...options,

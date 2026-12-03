@@ -20,6 +20,7 @@ import {
   userauth,
   verifyWithPublic,
 } from "../helpers/ssh-agent-client.js";
+import { signUserauth } from "../../server/features/ssh/ssh-agent-keys.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ap-agent-"));
 process.on("exit", () => fs.rmSync(root, { recursive: true, force: true }));
@@ -63,7 +64,8 @@ async function start(t, options = {}) {
       state.authorizeCalls += 1;
       return typeof state.grants === "function" ? state.grants() : state.grants;
     },
-    readIdentity: (id) => state.identity(id),
+    sign: async (id, data, flags, options) =>
+      signUserauth(state.identity(id), data, flags, options),
     onSigned: (host) => state.signed.push(host),
     onDenied: (code) => state.denied.push(code),
     ...options,
@@ -157,7 +159,8 @@ test("an agent in the home layout creates every folder owner-only", async (t) =>
     socketPath: location.socketPath,
     root: location.root,
     authorize: async () => ({ hosts: agentHosts([accessA], ["access-a"]) }),
-    readIdentity: () => userKey.privateText,
+    sign: async (_id, data, flags, options) =>
+      signUserauth(userKey.privateText, data, flags, options),
     onSigned: () => {},
     onDenied: () => {},
   });
@@ -179,7 +182,9 @@ test("a root that does not contain the socket is refused", async () => {
     socketPath: path.join(root, "x", "agent.sock"),
     root: path.join(root, "elsewhere"),
     authorize: async () => null,
-    readIdentity: () => "",
+    sign: async () => {
+      throw new Error("no key");
+    },
     onSigned: () => {},
     onDenied: () => {},
   });
@@ -215,7 +220,9 @@ test("a symlinked socket folder is refused", async () => {
   const agent = new SessionAgentSocket({
     socketPath: path.join(parent, "sock", "agent.sock"),
     authorize: async () => null,
-    readIdentity: () => "",
+    sign: async () => {
+      throw new Error("no key");
+    },
     onSigned: () => {},
     onDenied: () => {},
   });
@@ -491,7 +498,9 @@ test("a symlink at the home root is refused and nothing is written behind it", a
       socketPath: location.socketPath,
       root: location.root,
       authorize: async () => null,
-      readIdentity: () => "",
+      sign: async () => {
+        throw new Error("no key");
+      },
       onSigned: () => {},
       onDenied: () => {},
     });

@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { clearStaleSocket } from "../../lib/stale-socket.js";
 import { privateFolder } from "../../lib/storage.js";
-import { signUserauth, verifySessionBind } from "./ssh-agent-keys.js";
+import { verifySessionBind } from "./ssh-agent-keys.js";
 import {
   agentIdentities,
   agentRefusalCodes,
@@ -112,7 +112,7 @@ export class SessionAgentSocket {
     socketPath,
     root,
     authorize,
-    readIdentity,
+    sign,
     onSigned,
     onDenied,
     maxConnections = 32,
@@ -123,7 +123,7 @@ export class SessionAgentSocket {
     this.socketPath = socketPath;
     this.root = root;
     this.authorize = authorize;
-    this.readIdentity = readIdentity;
+    this.signWith = sign;
     this.onSigned = onSigned;
     this.onDenied = onDenied;
     this.maxConnections = maxConnections;
@@ -313,12 +313,10 @@ export class SessionAgentSocket {
     if (!decision.ok) return this.denied(decision.code);
     let signature;
     try {
-      signature = signUserauth(
-        this.readIdentity(decision.host.keyId),
-        request.data,
-        request.flags,
-        { allowSha1: decision.host.legacy, keyBlob: request.keyBlob },
-      );
+      signature = await this.signWith(decision.host.keyId, request.data, request.flags, {
+        allowSha1: decision.host.legacy,
+        keyBlob: request.keyBlob,
+      });
     } catch (error) {
       return this.denied(deniedCode(error, "SSH_AGENT_KEY_UNSUPPORTED"));
     }
