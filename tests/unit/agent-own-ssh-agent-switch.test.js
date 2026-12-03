@@ -119,3 +119,19 @@ test("the Craft builder child (an AI builder that runs commands) follows the swi
     assert.equal(f.spawned[0].SSH_AUTH_SOCK, expected);
   }
 });
+
+test("a failing preference read fails the Craft child start, as a launch fails", async (t) => {
+  const f = children(() => {
+    throw Error("preferences unreadable");
+  });
+  t.after(() => fs.rmSync(f.dataDir, { recursive: true, force: true }));
+  await assert.rejects(
+    f.result.use("account", "deep", async () => {}),
+    {
+      status: 409,
+      message: /preferences unreadable/,
+    },
+  );
+  assert.equal(f.spawned.length, 0);
+  assert.equal(f.result.size, 0);
+});
