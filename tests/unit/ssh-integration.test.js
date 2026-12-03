@@ -172,6 +172,54 @@ test("a sandboxed session with an assigned host grants the SSH store and the ses
   assert.ok(granted.includes(sshManagementSocket(dataDir)));
 });
 
+for (const mode of ["vault", "file"])
+  test(`a sandboxed session in ${mode} mode ${mode === "vault" ? "is granted the vault socket and the enrollment" : "gets no vault grant"}`, async (t) => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-vault-"));
+    t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+    const enrollment = path.join(dataDir, "etc", "enrolled.json");
+    const keyBackend =
+      mode === "vault"
+        ? {
+            mode,
+            agentSocket: "/var/run/agentpier-vault/501-abc.sock",
+            enrollment: {
+              socket: "/var/run/agentpier-vault/501-abc.sock",
+              file: enrollment,
+            },
+          }
+        : { mode, agentSocket: null };
+    const integration = new SshIntegration({
+      dataDir,
+      accesses: { list: () => [], keyBackend },
+    });
+    const prepared = await integration.prepare({
+      id: `sandboxed-${mode}`,
+      account: { id: "account", tool: "codex" },
+      cwd: dataDir,
+      launch: { command: "codex", args: [], env: {} },
+      sandboxProfile: "codex-default",
+      sshAccessIds: ["access-one"],
+    });
+    const extra = prepared.sandboxGrants.filter(
+      (grant) =>
+        grant.path.includes("agentpier-vault") || grant.path === path.dirname(enrollment),
+    );
+    assert.deepEqual(
+      extra,
+      mode === "vault"
+        ? [
+            { access: "socket", path: "/var/run/agentpier-vault/501-abc.sock" },
+            { access: "read", path: path.dirname(enrollment) },
+          ]
+        : [],
+    );
+    assert.equal(
+      prepared.sandboxGrants.filter((grant) => grant.access === "socket").length,
+      mode === "vault" ? 2 : 1,
+      "the management socket, plus the vault's in vault mode",
+    );
+  });
+
 test("a sandboxed session inheriting a project host grants the SSH store", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-inherited-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));

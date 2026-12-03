@@ -50,8 +50,15 @@ async function stopDaemon(daemon) {
   await daemon.exited;
 }
 
+// The audit log's signature records (it also records generate, import and remove).
 const auditLines = (file) =>
-  fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  fs.existsSync(file)
+    ? fs
+        .readFileSync(file, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .filter((line) => JSON.parse(line).action === "sign")
+    : [];
 
 const blobOf = (line) => line.trim().split(/\s+/)[1];
 
@@ -129,7 +136,14 @@ describe("vault keys with real OpenSSH", { skip: unsupported }, () => {
     });
     const connection = f.store.sftpConnection(sftp.id);
     assert.equal(connection.privateKey, undefined);
-    assert.deepEqual(connection.agent, { socket: v.socket, publicKey: f.key.publicKey });
+    const { probe, ...agent } = connection.agent;
+    assert.deepEqual(agent, { socket: v.socket, publicKey: f.key.publicKey });
+    // The pre-check asks through the key backend, so its answer reaches the status.
+    const seen = [];
+    f.store.keyBackend.onReachability = (reachable) => seen.push(reachable);
+    assert.equal(await probe(), 1);
+    assert.deepEqual(seen, [true]);
+    f.store.keyBackend.onReachability = null;
     assert.deepEqual(await f.store.test(sftp.id), { ok: true });
     assert.ok(server.offeredKeys().length > 0);
     assert.deepEqual(new Set(server.offeredKeys()), new Set([blobOf(f.key.publicKey)]));

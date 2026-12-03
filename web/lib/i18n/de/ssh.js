@@ -193,7 +193,7 @@ export const sshCopy = {
       "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel zurück in Dateien exportieren.",
     exportTitle: "Schlüssel zurück in Dateien exportieren",
     exportIntro:
-      "Holt alle Schlüssel dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",
+      "Holt alle Schlüssel dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Damit endet der Schutz durch den Vault: Danach sind die Schlüssel wieder lesbare Dateien, Sessions und Agenten können sie lesen, und dieses AgentPier nutzt den Vault nicht mehr. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",
     exportCommand: "Exportbefehl",
     preVault: "Vor dem Vault erstellt",
     preVaultHint:
@@ -204,6 +204,6 @@ export const sshCopy = {
     ownAgentGroup: "SSH-Agent",
     ownAgentLabel: "Sessions dürfen meinen eigenen SSH-Agent nutzen",
     ownAgentSub:
-      "Sessions und Agenten können dann jeden Schlüssel deines eigenen ssh-agent nutzen, aber nicht lesen, für jeden Host; nötig zum Beispiel für Git über SSH mit deinem persönlichen Schlüssel. Ausschalten gilt für Sessions, die danach starten, und für Agenten ab ihrem nächsten Abgleich.",
+      "Sessions und der Craft-Builder können dann jeden Schlüssel deines eigenen ssh-agent nutzen, aber nicht lesen, für jeden Host; nötig zum Beispiel für Git über SSH mit deinem persönlichen Schlüssel. Ausschalten gilt für Sessions, die danach starten.",
   },
 };

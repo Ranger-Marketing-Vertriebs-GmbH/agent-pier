@@ -24,32 +24,17 @@ export function trustedStat(stat, { directory }) {
   return stat.uid === 0 && (stat.mode & 0o022) === 0;
 }
 
-/**
- * Reads the enrollment file. Returns the entry for this uid and data directory as
- * `{ instanceId, socket, passwordlessSudo }`, or null. `warn(message)` is called once
- * when the file exists but cannot be trusted or understood.
- *
- * `AGENTPIER_VAULT_ENROLLMENT` is a test hook: when it names an absolute path, that file
- * is read without the ownership check (tests cannot create root-owned files). A relative
- * value is ignored, so it cannot redirect a real installation to a file in the current
- * directory.
- */
-export function readEnrollment({
-  dataDir,
-  file = process.env.AGENTPIER_VAULT_ENROLLMENT,
-  uid = process.getuid?.(),
-  warn = () => {},
-}) {
-  const override = typeof file === "string" && path.isAbsolute(file);
-  const target = override ? file : enrollmentFile;
+// The entries of one enrollment file, or null when it is missing, untrusted or
+// malformed (each but a missing file is reported through `warn`).
+function readInstances(target, { checkTrust, isTrusted, warn }) {
   let text;
   try {
     const stat = fs.lstatSync(target);
-    if (!override) {
+    if (checkTrust) {
       const parent = fs.lstatSync(path.dirname(target));
       if (
-        !trustedStat(stat, { directory: false }) ||
-        !trustedStat(parent, { directory: true })
+        !isTrusted(stat, { directory: false }) ||
+        !isTrusted(parent, { directory: true })
       ) {
         warn(
           `Ignoring the vault enrollment ${target}: it is not owned by root or is writable by others`,
@@ -64,29 +49,81 @@ export function readEnrollment({
     warn(`Ignoring the vault enrollment ${target}: it cannot be read`);
     return null;
   }
-  let instances;
   try {
     const parsed = JSON.parse(text);
     if (parsed?.version !== 1 || !Array.isArray(parsed.instances))
       throw new Error("shape");
-    instances = parsed.instances;
+    return parsed.instances;
   } catch {
     warn(`Ignoring the vault enrollment ${target}: it is malformed`);
     return null;
   }
+}
+
+// This instance's entry of `instances`; `listed` says whether any entry names this uid.
+function findEntry(instances, { dataDir, uid }) {
   const own = realOrLiteral(path.resolve(dataDir));
-  for (const entry of instances) {
+  let listed = false;
+  for (const entry of instances ?? []) {
     if (!entry || typeof entry !== "object") continue;
     if (entry.uid !== uid) continue;
+    listed = true;
     if (typeof entry.dataDir !== "string" || !path.isAbsolute(entry.dataDir)) continue;
     if (realOrLiteral(entry.dataDir) !== own) continue;
     if (typeof entry.socket !== "string" || !path.isAbsolute(entry.socket)) continue;
     if (typeof entry.instanceId !== "string" || !entry.instanceId) continue;
     return {
-      instanceId: entry.instanceId,
-      socket: entry.socket,
-      passwordlessSudo: entry.passwordlessSudo === true,
+      listed,
+      entry: {
+        instanceId: entry.instanceId,
+        socket: entry.socket,
+        passwordlessSudo: entry.passwordlessSudo === true,
+      },
     };
   }
+  return { listed, entry: null };
+}
+
+/**
+ * Reads the enrollment. Returns the entry for this uid and data directory as
+ * `{ instanceId, socket, passwordlessSudo, file }` (`file`: the enrollment file it came
+ * from), or null. `warn(message)` is called once when a file exists but cannot be
+ * trusted or understood; `notice(message)` when the file lists this uid but no entry
+ * matches this data directory.
+ *
+ * The root-owned file (`systemFile`) is read first and must be owned by root and
+ * writable by nobody else. `AGENTPIER_VAULT_ENROLLMENT` is a test hook: when it names
+ * an absolute path, that file is read without the ownership check, but only when the
+ * root-owned file does not enroll this instance, so it can add vault mode and never
+ * remove it. A relative value is ignored. `file`, `systemFile` and `isTrusted` are for
+ * tests and only passed in code: an absolute `file` replaces both files.
+ */
+export function readEnrollment({
+  dataDir,
+  file,
+  uid = process.getuid?.(),
+  warn = () => {},
+  notice = () => {},
+  systemFile = enrollmentFile,
+  isTrusted = trustedStat,
+}) {
+  const absolute = (value) => typeof value === "string" && path.isAbsolute(value);
+  const sources = absolute(file)
+    ? [[file, false]]
+    : [
+        [systemFile, true],
+        ...(absolute(process.env.AGENTPIER_VAULT_ENROLLMENT)
+          ? [[process.env.AGENTPIER_VAULT_ENROLLMENT, false]]
+          : []),
+      ];
+  let listed = false;
+  for (const [target, checkTrust] of sources) {
+    const instances = readInstances(target, { checkTrust, isTrusted, warn });
+    const found = findEntry(instances, { dataDir, uid });
+    if (found.entry) return { ...found.entry, file: target };
+    listed ||= found.listed;
+  }
+  if (listed)
+    notice("This data directory is not enrolled in the key vault; using key files.");
   return null;
 }

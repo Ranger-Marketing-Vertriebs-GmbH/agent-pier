@@ -9,6 +9,7 @@ import {
   createVaultStatus,
   vaultExportCommand,
   vaultSetupCommand,
+  wireSshVault,
 } from "../../server/features/ssh/vault-status.js";
 import {
   VAULT_PROTOCOL,
@@ -246,7 +247,111 @@ test("the vault backend reports reachability from its operations", async (t) => 
   await new Promise((resolve) => server.listen(socket, resolve));
   await assert.rejects(backend.generate(), { code: "SSH_VAULT_REFUSED" });
   assert.deepEqual(seen, [false, true]);
+  // The reachability probe (assertKeysReachable, the SFTP pre-check) reports as well:
+  // this agent refuses the version extension, which counts as not usable.
+  await assert.rejects(backend.probe(), { code: "SSH_VAULT_UNREACHABLE" });
+  assert.deepEqual(seen, [false, true, false]);
+  seen.length = 2;
   // An error before the vault is asked says nothing about it.
   await assert.rejects(backend.has({ id: "x" }), { code: "SSH_AGENT_KEY_UNSUPPORTED" });
   assert.deepEqual(seen, [false, true]);
+});
+
+test("an in-flight probe does not overwrite a newer observation", async () => {
+  let release;
+  const backend = Object.assign(fakeVault(), {
+    probe: () => new Promise((resolve) => (release = resolve)),
+  });
+  const { value, changes } = status({ keyBackend: backend });
+  const reading = value.read();
+  // The probe started while the vault answered; then an operation finds it down.
+  value.observe(false);
+  release(VAULT_PROTOCOL);
+  assert.equal((await reading).reachable, false);
+  assert.equal(changes.length, 1);
+});
+
+test("the status takes sudo from the backend's enrollment, not from the file", async () => {
+  const backend = Object.assign(fakeVault(), {
+    enrollment: { socket: "/x.sock", passwordlessSudo: true },
+  });
+  const invalidated = [];
+  const wired = await wireSshVault(
+    { dataDir: os.tmpdir() },
+    { store: { keyBackend: backend, keyStore: keys() } },
+    () => ({ invalidate: (topic) => invalidated.push(topic) }),
+  );
+  assert.equal((await wired.read()).passwordlessSudo, true);
+});
+
+test("wireSshVault swallows only a live hub that is not ready yet", async () => {
+  const backend = createFileKeyBackend({ dataDir: os.tmpdir() });
+  const wiring = (hub) =>
+    wireSshVault(
+      { dataDir: os.tmpdir() },
+      { store: { keyBackend: backend, keyStore: keys() } },
+      hub,
+      {
+        log: { warn() {} },
+      },
+    );
+  await wiring(() => {
+    throw new ReferenceError("Cannot access 'services' before initialization");
+  });
+  await wiring(() => undefined);
+  await assert.rejects(
+    wiring(() => {
+      throw new TypeError("broken hub");
+    }),
+    TypeError,
+  );
+});
+
+test("wireSshVault in vault mode: a failing operation flips the status and signals the topic", async (t) => {
+  const dir = fs.mkdtempSync("/tmp/apvw-");
+  const socket = path.join(dir, "v.sock");
+  let server = null;
+  const clients = new Set();
+  // A vault that answers listings (no keys) and the version extension (1).
+  const start = () =>
+    new Promise((resolve) => {
+      server = net.createServer((client) => {
+        clients.add(client);
+        client.on("data", (chunk) => {
+          if (chunk[4] === 11) client.write(Buffer.from([0, 0, 0, 5, 12, 0, 0, 0, 0]));
+          else client.write(Buffer.from([0, 0, 0, 5, 29, 0, 0, 0, 1]));
+        });
+      });
+      server.listen(socket, resolve);
+    });
+  const stop = () =>
+    new Promise((resolve) => {
+      for (const client of clients) client.destroy();
+      server.close(resolve);
+    });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const keyBackend = Object.assign(createVaultBackend({ socket, timeoutMs: 500 }), {
+    enrollment: { socket, passwordlessSudo: false },
+  });
+  const invalidated = [];
+  const hub = { invalidate: (topic) => invalidated.push(topic) };
+  await start();
+  const wired = await wireSshVault(
+    { dataDir: dir },
+    { store: { keyBackend, keyStore: keys() } },
+    () => hub,
+  );
+  assert.equal((await wired.read()).reachable, true);
+  invalidated.length = 0;
+  await stop();
+  await assert.rejects(keyBackend.has({ id: "k", publicKey: PUBLIC_KEY }), {
+    code: "SSH_VAULT_UNREACHABLE",
+  });
+  assert.deepEqual(invalidated, ["ssh.vault"], "the topic hears the vault went away");
+  assert.equal((await wired.read()).reachable, false);
+  await start();
+  assert.equal(await keyBackend.has({ id: "k", publicKey: PUBLIC_KEY }), false);
+  assert.deepEqual(invalidated, ["ssh.vault", "ssh.vault"], "and that it is back");
+  assert.equal((await wired.read()).reachable, true);
+  await stop();
 });

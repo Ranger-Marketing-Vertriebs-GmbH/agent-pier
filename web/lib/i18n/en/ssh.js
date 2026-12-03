@@ -189,7 +189,7 @@ export const sshCopy = {
       "The private key cannot be downloaded from the vault. An administrator can export all keys back to files.",
     exportTitle: "Export keys back to files",
     exportIntro:
-      "Moves every key of this AgentPier out of the vault, back into files your user can read. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
+      "Moves every key of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards the keys are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
     exportCommand: "Export command",
     preVault: "Created before the vault",
     preVaultHint:
@@ -199,6 +199,6 @@ export const sshCopy = {
     ownAgentGroup: "SSH agent",
     ownAgentLabel: "Sessions may use my own SSH agent",
     ownAgentSub:
-      "Sessions and agents can then use, but not read, every key your own ssh-agent holds, for any host; needed for example for Git over SSH with your personal key. Switching it off applies to sessions started afterwards, and to agents from their next sync.",
+      "Sessions and the Craft builder can then use, but not read, every key your own ssh-agent holds, for any host; needed for example for Git over SSH with your personal key. Switching it off applies to sessions started afterwards.",
   },
 };
