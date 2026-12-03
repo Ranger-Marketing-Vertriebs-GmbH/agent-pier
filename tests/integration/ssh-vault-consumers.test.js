@@ -136,7 +136,7 @@ describe("vault keys with real OpenSSH", { skip: unsupported }, () => {
 
     // A key the vault does not hold fails as a missing key, without asking the host.
     const gone = await f.store.keyStore.create({ name: "Not in the vault" });
-    fs.rmSync(path.join(f.dataDir, "ssh", "identities", gone.id, "identity"));
+    await v.keyBackend.remove(gone);
     const missing = await f.store.create({
       name: "Missing key",
       host: server.host,

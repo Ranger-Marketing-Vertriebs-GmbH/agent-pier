@@ -184,3 +184,31 @@ test("private downloads share an owner limit and reject excess requests before o
   assert.equal(open.mock.callCount(), 20);
   assert.equal((await f.request("/api/ssh-keys")).status, 200);
 });
+
+test("a vault key's download answers 409 SSH_KEY_IN_VAULT and is not reported as exported", async (t) => {
+  const f = await applicationFixture(t);
+  const key = await (
+    await f.request("/api/ssh-keys", { method: "POST", body: { name: "Vault key" } })
+  ).json();
+  const store = f.application.sshAccesses.keyStore;
+  const fileBackend = store.keyBackend;
+  // Only the mode matters: openPrivate refuses before any vault or file access.
+  store.keyBackend = { mode: "vault" };
+  const emit = t.mock.method(f.application.sshManagement, "emit");
+  const exported = () =>
+    emit.mock.calls.filter(({ arguments: [event] }) => event === "ssh.key.exported");
+  const download = () =>
+    f.request(`/api/ssh-keys/${key.id}/download`, { method: "POST" });
+  const response = await download();
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    code: "SSH_KEY_IN_VAULT",
+    error: serverMessages.ssh.keyInVault,
+    messageKey: "ssh.keyInVault",
+  });
+  assert.equal(exported().length, 0);
+  // The same key in file mode downloads and is reported, so the spy sees the route.
+  store.keyBackend = fileBackend;
+  assert.equal((await download()).status, 200);
+  assert.equal(exported().length, 1);
+});

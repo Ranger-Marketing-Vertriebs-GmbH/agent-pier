@@ -8,6 +8,9 @@ export const SFTP_HINT_ENV = "AGENTPIER_SSH_SFTP";
 export const SSH_HINT_ENV = "AGENTPIER_SSH_HINT";
 // "1" when a coding CLI session has its own SSH agent (ssh-session-agents.js).
 export const SSH_AGENT_HINT_ENV = "AGENTPIER_SSH_AGENT";
+// "1" when the managed keys live in the key vault, which offers no download
+// (ssh-integration.js).
+export const SSH_VAULT_HINT_ENV = "AGENTPIER_SSH_VAULT";
 
 function sftpReminder(prefix) {
   const tools = [
@@ -36,9 +39,11 @@ export function sshReminder(
     sftp = process.env[SFTP_HINT_ENV] === "1",
     secretsFile = process.env[SECRETS_FILE_ENV],
     agent = process.env[SSH_AGENT_HINT_ENV] === "1",
+    vault = process.env[SSH_VAULT_HINT_ENV] === "1",
   } = {},
 ) {
-  return `Project SSH tools are available, including projects with no saved hosts. Discover keys with ${prefix}ssh_list_keys and hosts with ${prefix}ssh_list_hosts. Generate a managed key or import an existing local key by sourcePath; retrieve its public key. Bootstrap only through existing authorized SSH access or a provider workflow, preserving existing authorized keys and selecting the intended remote user. Verify host identity through an independent trusted source before ssh_register_host, then ssh_test_host. ${prefix}ssh_list_hosts says per host how to reach it ("use"); there is no remote-command tool. A scan is unverified; ask for a trusted fingerprint when none is available. Reuse request IDs after uncertain outcomes. Share only public metadata in chat; private-key download is available in the AgentPier UI. Do not automatically provision or connect.${sftp ? sftpReminder(prefix) : ""}${agent ? agentReminder(prefix) : ""}${secretsHint(secretsFile)}`;
+  const download = vault ? "" : "; private-key download is available in the AgentPier UI";
+  return `Project SSH tools are available, including projects with no saved hosts. Discover keys with ${prefix}ssh_list_keys and hosts with ${prefix}ssh_list_hosts. Generate a managed key or import an existing local key by sourcePath; retrieve its public key. Bootstrap only through existing authorized SSH access or a provider workflow, preserving existing authorized keys and selecting the intended remote user. Verify host identity through an independent trusted source before ssh_register_host, then ssh_test_host. ${prefix}ssh_list_hosts says per host how to reach it ("use"); there is no remote-command tool. A scan is unverified; ask for a trusted fingerprint when none is available. Reuse request IDs after uncertain outcomes. Share only public metadata in chat${download}. Do not automatically provision or connect.${sftp ? sftpReminder(prefix) : ""}${agent ? agentReminder(prefix) : ""}${secretsHint(secretsFile)}`;
 }
 
 /** The start hint of this session: SSH discovery, or only the secrets hint. */

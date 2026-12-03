@@ -10,6 +10,8 @@ export const ssh = Object.freeze({
   downloadRateLimited:
     "Zu viele Downloads privater Schlüssel. Bitte in einer Minute erneut versuchen.",
   downloadFailed: "Der Download des SSH-Schlüssels ist fehlgeschlagen.",
+  keyInVault:
+    "Dieser Key liegt im Vault und kann nicht heruntergeladen werden. Ein Administrator kann ihn mit „npm run vault -- export“ herausholen.",
   managementRequired: "Der SSH-Katalog benötigt seinen Verwaltungsdienst.",
   keyNotFound: "SSH-Schlüssel nicht gefunden.",
   vaultUnreachable: "Der Key-Vault läuft nicht. Starte den Dienst dev.agentpier.vault.",

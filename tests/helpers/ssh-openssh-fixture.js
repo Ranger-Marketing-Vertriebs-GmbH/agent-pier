@@ -85,8 +85,8 @@ export async function openSshFixture({ openssh, keyBackend }) {
   }
 }
 
-// With a vault `keyBackend`, the managed key moves into the vault and only its public
-// file stays in the identities folder.
+// With a vault `keyBackend`, the managed key is generated in the vault and only its
+// public file is in the identities folder.
 async function setUp({ openssh, keyBackend, cleanups }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-ossh-")));
   // A short stand-in home: the agent sockets live under it (sun_path limit).
@@ -109,11 +109,6 @@ async function setUp({ openssh, keyBackend, cleanups }) {
   const grants = new SshSessions({ dataDir, store });
   const key = await store.keyStore.create({ name: "Deploy key" });
   const publicKey = store.keyStore.get(key.id).publicKey;
-  if (keyBackend?.mode === "vault") {
-    const identity = path.join(dataDir, "ssh", "identities", key.id, "identity");
-    await keyBackend.import(fs.readFileSync(identity, "utf8"));
-    fs.rmSync(identity);
-  }
   // The granted host accepts a second user, so only the agent can refuse it.
   const server = await startExecServer({
     authorizedKeys: [publicKey],
