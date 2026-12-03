@@ -38,7 +38,8 @@ captured the same way. With a custom provider 0.173.0 lists the OpenAI catalog i
 `-effort-max.ansi` (Max is the current level), `-advanced.ansi`, `-advanced-max.ansi`
 and `-advanced-ultra.ansi` (Ultra focused, "enter apply") are Codex 0.173.0 screens
 (120 × 40) from a disposable `CODEX_HOME`, a custom loopback provider and a private
-tmux socket; the header path was replaced with `/fixture`. Selecting "More reasoning…"
+tmux socket; the header path was replaced with `/fixture` (`/private/fixture` where Codex printed the
+resolved macOS path). Selecting "More reasoning…"
 opens Codex's "Advanced Reasoning" list (Max, Ultra), a picker of its own. Ultra applies
 to the conversation only and turns the composer prompt into a purple `»`
 (`tests/fixtures/tui-input/codex-0173-ultra.json`).

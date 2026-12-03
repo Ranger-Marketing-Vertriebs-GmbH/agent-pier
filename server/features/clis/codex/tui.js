@@ -19,9 +19,11 @@ import {
 } from "../tui-screen.js";
 
 // Codex 0.173 draws its prompt as a purple » while Ultra reasoning is on for the
-// conversation (the transcript keeps ›). The readers below take it for the bold ›;
+// conversation (the transcript keeps ›), in truecolor or, in a 256-color tmux, as a
+// palette color. The readers below take it for the bold ›;
 // only the styled glyph counts, never a » typed or quoted in a row.
-const ultraPrompt = /^\x1b\[1m\x1b\[38;2;\d{1,3};\d{1,3};\d{1,3}m»\x1b\[0m /;
+const ultraPrompt =
+  /^\x1b\[1m\x1b\[38;(?:2;\d{1,3};\d{1,3};\d{1,3}|5;\d{1,3})m»\x1b\[0m /;
 const promptGlyph = (raw) =>
   raw.replace(new RegExp(ultraPrompt.source, "gm"), "\x1b[1m›\x1b[0m ");
 

@@ -39,3 +39,14 @@ test("a » that is not Codex's styled prompt stays unread", () => {
   assert.notEqual(typed, idle.raw);
   assert.equal(inspectChatComposer("codex", typed, idle.pane).state, "unknown");
 });
+
+test("the Ultra prompt also reads in a 256-color tmux", () => {
+  const styled = "\x1b[1m\x1b[38;2;186;130;255m»\x1b[0m ";
+  const palette = (raw) => raw.replace(styled, "\x1b[1m\x1b[38;5;141m»\x1b[0m ");
+  assert.ok(idle.raw.includes(styled) && draft.raw.includes(styled));
+  assert.equal(inspectChatComposer("codex", palette(idle.raw), idle.pane).state, "empty");
+  assert.deepEqual(inspectChatComposer("codex", palette(draft.raw), draft.pane), {
+    state: "text",
+    text: "hello draft",
+  });
+});
