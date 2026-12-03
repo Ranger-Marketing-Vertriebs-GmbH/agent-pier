@@ -6,6 +6,8 @@ import {
   privateDirectory,
   readJSON,
   writePrivate,
+  writePrivateText,
+  syncDirectory,
   problem,
   nameValue,
 } from "../../lib/storage.js";
@@ -197,6 +199,7 @@ export class SshKeyStore {
     const { key, directory } = state;
     const finalDirectory = this.identityDirectory(key.id);
     fs.renameSync(directory, finalDirectory);
+    syncDirectory(this.directory);
     state.published = true;
     const unpublish = () => {
       fs.rmSync(finalDirectory, { recursive: true, force: true });
@@ -273,6 +276,25 @@ export class SshKeyStore {
   async discardVaultFor(id, stored) {
     if (!(await this.discardVaultKey(stored.publicKey, id)))
       console.warn(`SSH key ${id} could not be removed from the key vault.`);
+  }
+  /**
+   * Vault mode: `ssh` signs in with `-i identity.pub` (ssh-identity-args.js), so a file
+   * that a power cut left empty, or that is missing or names another key, is written
+   * again from the catalog row. One read per use; an intact file is left as it is.
+   */
+  restorePublicFile(id) {
+    const directory = this.identityDirectory(id);
+    const key = this.raw().find((row) => row.id === id);
+    if (!key) throw problem(serverMessages.ssh.keyNotFound, 404);
+    const file = path.join(directory, "identity.pub");
+    const wanted = `${publicKeyValue(key.publicKey)}\n`;
+    try {
+      if (fs.readFileSync(file, "utf8") === wanted) return;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    privateDirectory(directory);
+    writePrivateText(file, wanted, 0o600, { durable: true });
   }
   openPrivate(id) {
     this.get(id);

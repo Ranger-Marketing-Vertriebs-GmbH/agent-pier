@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { problem } from "../../lib/storage.js";
+import { problem, writePrivateText } from "../../lib/storage.js";
 
 export const runOpenSsh = promisify(execFile);
 export const processOptions = {
@@ -125,8 +125,8 @@ export async function prepareIdentity(directory, privateKey, run = runOpenSsh) {
       processOptions,
     );
     const publicKey = publicKeyValue(stdout.trim());
-    fs.writeFileSync(`${file}.pub`, `${publicKey}\n`, { mode: 0o600 });
-    fs.chmodSync(`${file}.pub`, 0o600);
+    // `ssh -i` in vault mode reads this file: it must survive a power cut.
+    writePrivateText(`${file}.pub`, `${publicKey}\n`, 0o600, { durable: true });
     return { publicKey, fingerprint: await fingerprint(publicKey, directory, run) };
   } catch {
     throw problem(serverMessages.ssh.keyPreparationFailed);

@@ -2,9 +2,8 @@
 // the installer loads before dependencies exist: this module needs ssh2 (through
 // ssh-agent-keys.js) and only the key store's vault path uses it.
 import { serverMessages } from "../../lib/i18n/de.js";
-import fs from "node:fs";
 import path from "node:path";
-import { problem } from "../../lib/storage.js";
+import { problem, writePrivateText } from "../../lib/storage.js";
 import { privateKeyPublicLine } from "./ssh-agent-keys.js";
 import { vaultUnreachable } from "./ssh-errors.js";
 import { fingerprint, privateKeyText, publicKeyValue, runOpenSsh } from "./ssh-keys.js";
@@ -50,9 +49,10 @@ export async function prepareVaultIdentity(
   try {
     const publicKey = publicKeyValue(line);
     if (expected !== undefined && publicKey !== expected) throw new Error();
-    const file = path.join(directory, "identity.pub");
-    fs.writeFileSync(file, `${publicKey}\n`, { mode: 0o600, flag: "wx" });
-    fs.chmodSync(file, 0o600);
+    // `ssh -i` reads this file: it must survive a power cut.
+    writePrivateText(path.join(directory, "identity.pub"), `${publicKey}\n`, 0o600, {
+      durable: true,
+    });
     return {
       publicKey,
       fingerprint: await fingerprint(publicKey, directory, run),

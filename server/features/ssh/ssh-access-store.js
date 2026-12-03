@@ -371,6 +371,7 @@ export class SshAccessStore {
     const { host, port, username } = endpoint(access);
     // Checked before the invocation folder exists, so a refusal leaves nothing behind.
     const agentOption = identityAgentOption(this.keyBackend);
+    if (this.keyBackend?.mode === "vault") this.keyStore.restorePublicFile(access.keyId);
     const snapshots = privateDirectory(path.join(this.root, "connections"));
     const directory = fs.mkdtempSync(path.join(snapshots, "invocation-"));
     const pinnedHost = port === 22 ? host : `[${host}]:${port}`;
