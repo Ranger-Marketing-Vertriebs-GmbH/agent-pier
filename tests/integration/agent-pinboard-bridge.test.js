@@ -151,9 +151,12 @@ test("a restricted user's turn is refused at the bridge too", async (t) => {
     },
   });
   f.store.updateConversation(f.channel.conversationId, { userId: "anna" });
-  await f.invocation(randomUUID(), { kind: "user", userId: "anna" });
+  const { attemptId } = await f.invocation(randomUUID(), {
+    kind: "user",
+    userId: "anna",
+  });
   await assert.rejects(
-    f.pin({ action: "list" }),
+    f.pin({ action: "list" }, attemptId),
     (error) => toolError(error).code === "PINBOARD_OWNER_ONLY",
   );
 });
@@ -167,9 +170,12 @@ test("a user's own agent is refused at the bridge", async (t) => {
     },
   });
   f.store.updateConversation(f.channel.conversationId, { userId: "anna" });
-  await f.invocation(randomUUID(), { kind: "user", userId: "anna" });
+  const { attemptId } = await f.invocation(randomUUID(), {
+    kind: "user",
+    userId: "anna",
+  });
   await assert.rejects(
-    f.pin({ action: "list" }),
+    f.pin({ action: "list" }, attemptId),
     (error) => toolError(error).code === "PINBOARD_OWNER_ONLY",
   );
   assert.deepEqual(f.pinboard.store.lists(f.id), []);

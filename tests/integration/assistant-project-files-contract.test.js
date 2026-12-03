@@ -150,7 +150,9 @@ test(
       {
         key: session.key,
         message: "Write the plan into the project.",
-        idempotencyKey: randomUUID(),
+        // The turn's run is the attempt's (the sessions.send contract): its tool
+        // calls bind only to that turn (session-bindings.js runTurns).
+        idempotencyKey: attempt.id,
       },
       long,
     );
