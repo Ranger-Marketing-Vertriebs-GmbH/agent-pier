@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { appendAudit } from "../../vault/audit.mjs";
-import { KeyFiles } from "../../vault/key-files.mjs";
+import { KeyFiles, nameOf } from "../../vault/key-files.mjs";
+import ssh2 from "ssh2";
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-vault-keys-"));
 process.on("exit", () => fs.rmSync(folder, { recursive: true, force: true }));
@@ -28,6 +29,8 @@ const ed25519 = keyPair("ed", ["ed25519", "-N", ""]);
 const rsa = keyPair("rsa", ["rsa", "-b", "2048", "-N", ""]);
 const ecdsa = keyPair("ec", ["ecdsa", "-b", "256", "-N", ""]);
 const encrypted = keyPair("enc", ["ed25519", "-N", "secret"]);
+
+const nameOfPublic = (pair) => nameOf(ssh2.utils.parseKey(pair.publicKey).getPublicSSH());
 
 function instance(name) {
   return new KeyFiles({ root: path.join(folder, name, "instance") });
@@ -166,4 +169,29 @@ test("appendAudit writes one parseable line per call", () => {
     { action: "sign", uid: 501, instanceId: "abc", fingerprint: "SHA256:x" },
   );
   assert.equal(new Date(entry.time).toISOString(), entry.time);
+});
+
+test("list parses a key file once until it changes", (t) => {
+  const keys = instance("cache");
+  const root = path.join(folder, "cache", "instance");
+  const stored = [ed25519, rsa, ecdsa].map((pair) => keys.put(pair.privateText));
+  const reads = t.mock.method(fs, "readFileSync");
+  assert.equal(keys.list().length, 3);
+  const first = reads.mock.callCount();
+  assert.equal(keys.list().length, 3);
+  assert.equal(reads.mock.callCount(), first, "an unchanged folder is not read again");
+  keys.remove(stored[1].blob);
+  assert.deepEqual(
+    keys
+      .list()
+      .map((entry) => entry.publicKey)
+      .sort(),
+    [ed25519.publicKey, ecdsa.publicKey].sort(),
+  );
+  const [name] = fs.readdirSync(root).filter((file) => file === nameOfPublic(ed25519));
+  fs.writeFileSync(path.join(root, name), "");
+  assert.deepEqual(
+    keys.list().map((entry) => entry.publicKey),
+    [ecdsa.publicKey],
+  );
 });

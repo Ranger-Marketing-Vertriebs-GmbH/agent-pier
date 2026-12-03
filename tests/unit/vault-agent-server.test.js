@@ -9,11 +9,15 @@ import { promisify } from "node:util";
 import fc from "fast-check";
 import ssh2 from "ssh2";
 import { serveVault } from "../../vault/agent-server.mjs";
-import { KeyFiles } from "../../vault/key-files.mjs";
+import { KeyFiles, maxListingBytes, nameOf } from "../../vault/key-files.mjs";
 import {
   agentMessage,
+  encodeFrame,
+  WireReader,
   wireString,
 } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { VaultClient } from "../../server/features/ssh/vault-client.js";
+import { ed25519KeyText, widenedRsaKeyText } from "../helpers/openssh-key-text.js";
 import { exchange, extension } from "../helpers/vault-agent-client.js";
 
 // The vault runs in this process, so OpenSSH tools must not block the event loop.
@@ -364,14 +368,92 @@ test("a key beyond the instance's cap is refused, an existing one is still accep
   await v.close();
 });
 
-test("KeyFiles caps an instance at 100 keys: the 101st is refused", () => {
-  const root = path.join(fs.mkdtempSync(path.join(base, "cap-")), "keys");
-  const keys = new KeyFiles({ root });
-  for (let index = 0; index < 100; index++)
-    fs.writeFileSync(path.join(root, `${String(index).padStart(64, "0")}.key`), "x");
-  assert.throws(() => keys.put(ed.text), { code: "VAULT_KEY_LIMIT" });
-  fs.rmSync(path.join(root, `${"0".repeat(64)}.key`));
-  assert.equal(keys.put(ed.text).publicKey.split(" ")[0], "ssh-ed25519");
+// Key files written straight into the folder, as the daemon leaves them: putting them
+// one by one would fsync each.
+function plant(keyFiles, texts) {
+  for (const text of texts)
+    fs.writeFileSync(path.join(keyFiles.root, nameOf(blobOf(text))), text, {
+      mode: 0o600,
+    });
+}
+const listingEntry = (blob) => 4 + blob.length + 4;
+
+test("1000 keys are accepted and listed in one reply the server's client reads; the 1001st is refused", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  plant(
+    v.keyFiles,
+    Array.from({ length: 999 }, () => ed25519KeyText()),
+  );
+  const client = new VaultClient({ socket: v.socket });
+  const last = ed25519KeyText();
+  assert.match(await client.importKey(last), /^ssh-ed25519 /);
+  const listed = await client.identities();
+  assert.equal(listed.length, 1000);
+  assert.ok(listed.some((blob) => blob.equals(blobOf(last))));
+  await assert.rejects(client.importKey(ed25519KeyText()), {
+    code: "SSH_VAULT_REFUSED",
+  });
+  await assert.rejects(client.generate(), { code: "SSH_VAULT_REFUSED" });
+  // A key the vault holds already is still accepted.
+  assert.match(await client.importKey(last), /^ssh-ed25519 /);
+  assert.equal((await client.identities()).length, 1000);
+  assert.ok(v.logged.includes("request failed: VAULT_KEY_LIMIT"));
+});
+
+test("large RSA keys reach the listing size limit before the key count", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const big = Array.from({ length: 98 }, () => widenedRsaKeyText(rsa.text, 16384));
+  let size = 9 + big.reduce((sum, text) => sum + listingEntry(blobOf(text)), 0);
+  const small = [];
+  const rsaEntry = listingEntry(blobOf(rsa.text));
+  while (maxListingBytes - size >= rsaEntry) {
+    const text = ed25519KeyText();
+    small.push(text);
+    size += listingEntry(blobOf(text));
+  }
+  plant(v.keyFiles, [...big, ...small]);
+  const client = new VaultClient({ socket: v.socket });
+  await assert.rejects(client.importKey(rsa.text), { code: "SSH_VAULT_REFUSED" });
+  assert.ok(v.logged.includes("request failed: VAULT_KEY_LIMIT"));
+  assert.match(await client.importKey(ed.text), /^ssh-ed25519 /);
+  const listed = await client.identities();
+  assert.equal(listed.length, big.length + small.length + 1);
+  assert.ok(listed.length < 1000);
+});
+
+test("an instance over a limit still lists, signs and removes", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const texts = Array.from({ length: 1001 }, () => ed25519KeyText());
+  plant(v.keyFiles, texts);
+  const client = new VaultClient({ socket: v.socket });
+  assert.equal((await client.identities()).length, 1001);
+  const blob = blobOf(texts[0]);
+  const data = Buffer.from("still signs");
+  const reply = new WireReader(await client.sign(blob, data));
+  assert.equal(reply.text(), "ssh-ed25519");
+  assert.equal(ssh2.utils.parseKey(texts[0]).verify(data, reply.string()), true);
+  await client.remove(blob);
+  assert.equal((await client.identities()).length, 1000);
+  await assert.rejects(client.importKey(ed.text), { code: "SSH_VAULT_REFUSED" });
+});
+
+test("an RSA key larger than 16384 bits is refused before any signing", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const huge = widenedRsaKeyText(rsa.text, 16392);
+  const started = Date.now();
+  const { frames } = await exchange(v.socket, [extension("import@agentpier.dev", huge)]);
+  assert.equal(frames[0][0], 5);
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+  assert.ok(v.logged.includes("request failed: VAULT_KEY_TOO_LARGE"), v.logged.join());
+  assert.deepEqual(v.keyFiles.list(), []);
+  // 16384 bits is still a size the vault takes (its halves do not match here).
+  assert.throws(() => v.keyFiles.put(widenedRsaKeyText(rsa.text, 16384)), {
+    code: "VAULT_KEY_UNSUPPORTED",
+  });
 });
 
 test("connections beyond maxConnections are dropped, the daemon stays up and serves later ones", async () => {
@@ -427,4 +509,60 @@ test("a client that sends without reading is not read further while its replies 
   );
   client.destroy();
   await v.close();
+});
+
+test("a queue of slow requests on one connection does not hold another connection's request", async (t) => {
+  const dir = fs.mkdtempSync(path.join(base, "slow-"));
+  const socket = path.join(dir, `s${counter++}.sock`);
+  const server = net.createServer();
+  // A key operation that blocks like an RSA-16384 signature.
+  const slowKeys = {
+    list() {
+      const until = Date.now() + 40;
+      while (Date.now() < until);
+      return [];
+    },
+  };
+  serveVault({ server, keyFiles: slowKeys, auditFile: path.join(dir, "audit.log") });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  const order = [];
+  const busy = net.connect(socket);
+  const other = net.connect(socket);
+  t.after(() => {
+    busy.destroy();
+    other.destroy();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  await Promise.all(
+    [busy, other].map(
+      (client) => new Promise((resolve) => client.once("connect", resolve)),
+    ),
+  );
+  const queued = 10;
+  const listing = Buffer.from([0, 0, 0, 1, agentMessage.REQUEST_IDENTITIES]);
+  let received = 0;
+  let counted = 0;
+  const done = new Promise((resolve) => {
+    busy.on("data", (chunk) => {
+      // An empty listing is 9 bytes.
+      received += chunk.length;
+      for (; counted < Math.floor(received / 9); counted++) order.push("busy");
+      if (counted === queued) resolve();
+    });
+  });
+  const answered = new Promise((resolve) =>
+    other.on("data", () => {
+      order.push("other");
+      resolve();
+    }),
+  );
+  busy.write(Buffer.concat(Array.from({ length: queued }, () => listing)));
+  // The second request is on its way while the first connection's queue is worked off.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  other.write(encodeFrame(extension("version@agentpier.dev")));
+  await Promise.all([done, answered]);
+  assert.ok(
+    order.indexOf("other") < order.length - 1,
+    `the version request waited for the whole queue: ${order.join(",")}`,
+  );
 });
