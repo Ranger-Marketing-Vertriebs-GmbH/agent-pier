@@ -48,6 +48,7 @@ export const searchCopy = {
   actions: {
     addSsh: "SSH-Zugang hinzufügen",
     addSshKey: "SSH-Schlüssel hinzufügen",
+    setUpSshVault: "SSH-Key-Vault einrichten",
     addMcp: "MCP-Server hinzufügen",
     addModel: "Modell-Zugang hinzufügen",
     addSecret: "Geheimnis hinzufügen",

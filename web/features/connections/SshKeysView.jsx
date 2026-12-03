@@ -12,7 +12,8 @@ const byName = (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id
 
 /**
  * The SSH keys of Zugänge › SSH/SFTP-Zugänge: search, the key list with the hosts that
- * use each key, and the key card (fingerprint, copy, download, edit, delete).
+ * use each key, and the key card (fingerprint, copy, download, edit, delete);
+ * `vaultMode` takes the download off the card.
  */
 export default function SshKeysView({
   catalog,
@@ -23,6 +24,7 @@ export default function SshKeysView({
   projectOptions,
   onProjectFilter,
   canAdd,
+  vaultMode = false,
 }) {
   const [query, setQuery] = useState("");
   const rowRefs = useRef(new Map());
@@ -125,6 +127,7 @@ export default function SshKeysView({
                 .map(({ id, name }) => ({ id, name })),
             }}
             project={catalog.projectFor(selected)}
+            vaultMode={vaultMode}
             edited={editKey}
             removed={(id) => {
               select(null);

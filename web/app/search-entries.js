@@ -23,6 +23,7 @@ import { pipelineCopy } from "../lib/i18n/messages/pipelines.js";
 import { pipelineQueueCopy } from "../lib/i18n/messages/pipeline-queue.js";
 import { reaCopy } from "../lib/i18n/messages/rea.js";
 import { searchCopy } from "../lib/i18n/messages/search.js";
+import { sshCopy } from "../lib/i18n/messages/ssh.js";
 import { settingsHubCopy, settingsPageCopy } from "../lib/i18n/messages/settings.js";
 import { systemStatusCopy } from "../lib/i18n/messages/system-status.js";
 import { agentsHubRoute } from "../features/assistants/hub-routes.js";
@@ -302,6 +303,13 @@ export function pageEntries() {
       [...connections, bilingual(() => connectionsAreaCopy.sections.ssh)],
       { route: connectionsRoute("ssh"), pending: "ssh-keys" },
     ),
+    pageEntry(
+      "connections-ssh-own-agent",
+      () => sshCopy.vault.ownAgentLabel,
+      [...connections, bilingual(() => connectionsAreaCopy.sections.ssh)],
+      { route: connectionsRoute("ssh"), pending: "ssh-own-agent" },
+      { extra: ["ssh-agent", "SSH_AUTH_SOCK", "SSH-Agent"] },
+    ),
     area(
       "settings",
       menuSetup,
@@ -451,6 +459,13 @@ export function actionEntries() {
       route: connectionsRoute("ssh"),
       pending: "ssh-key-add",
     }),
+    action(
+      "set-up-ssh-vault",
+      () => searchCopy.actions.setUpSshVault,
+      inSection("ssh"),
+      { route: connectionsRoute("ssh"), pending: "ssh-vault-setup" },
+      { extra: ["vault", "key vault", "Tresor", "Schlüssel-Vault", "Key-Vault"] },
+    ),
     action("add-mcp", () => searchCopy.actions.addMcp, inSection("mcp-servers"), {
       route: connectionsRoute("mcp-servers", "new"),
     }),

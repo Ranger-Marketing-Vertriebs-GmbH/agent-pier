@@ -6,7 +6,10 @@ import { sshProjectCopy as projectCopy } from "../../lib/i18n/messages/ssh-proje
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import SshAccessForm from "../ssh/SshAccessForm.jsx";
 import SshKeyForm from "../ssh/SshKeyForm.jsx";
+import SshOwnAgentSetting from "../ssh/SshOwnAgentSetting.jsx";
 import SshProjectReassign from "../ssh/SshProjectReassign.jsx";
+import SshVaultNotice, { SshVaultSetupDialog } from "../ssh/SshVaultNotice.jsx";
+import useSshVault from "../ssh/useSshVault.js";
 import UnderlineTabs from "../../components/UnderlineTabs.jsx";
 import CategorySection from "./CategorySection.jsx";
 import EmptyCategory from "./EmptyCategory.jsx";
@@ -55,7 +58,8 @@ export const lastUseNote = (covers) =>
 /**
  * Zugänge › SSH/SFTP-Zugänge: the long list of accesses with views, filters, groups,
  * bulk actions and the detail pane, or the SSH keys; the add and edit dialogs, the
- * security notes and project reassignment.
+ * security notes and project reassignment; the key vault above the keys and the
+ * own SSH agent switch (`ownAgent`: the saved preference, null until known).
  */
 export default function SshCategory({
   catalog,
@@ -66,6 +70,8 @@ export default function SshCategory({
   assistants,
   navigate,
   narrow,
+  ownAgent,
+  refresh,
   list,
   activeId,
   setActiveId,
@@ -77,6 +83,8 @@ export default function SshCategory({
   const [editing, setEditing] = useState(null);
   const [editingKey, setEditingKey] = useState(null);
   const [reassigning, setReassigning] = useState(false);
+  const [vaultSetup, setVaultSetup] = useState(false);
+  const vault = useSshVault();
   const covers = connectionUsage?.lastUseCovers ?? null;
   const items = useMemo(
     () =>
@@ -147,6 +155,23 @@ export default function SshCategory({
     },
     catalog.ready,
   );
+  // ⌘K: setting up the vault (its dialog only while the keys are files), the switch.
+  usePageAction(
+    "ssh-vault-setup",
+    () => {
+      setView("keys");
+      if (vault.value?.mode === "file") setVaultSetup(true);
+    },
+    Boolean(vault.value),
+  );
+  usePageAction(
+    "ssh-own-agent",
+    () =>
+      requestAnimationFrame(() =>
+        document.querySelector('#ssh-own-agent [role="switch"]')?.focus(),
+      ),
+    ownAgent !== null,
+  );
   const projectOptions = [
     { value: globalProject, label: projectCopy.global },
     ...catalog.ownerProjects.map((p) => ({ value: p.id, label: p.name })),
@@ -164,6 +189,7 @@ export default function SshCategory({
         selectedId={keyId}
         select={setKeyId}
         editKey={setEditingKey}
+        vaultMode={vault.vaultMode}
       />
     ) : catalog.ready && !catalog.accesses.length ? (
       <EmptyCategory
@@ -340,8 +366,17 @@ export default function SshCategory({
         role="tabpanel"
         aria-labelledby={`ssh-tab-${view}`}
       >
+        {/* The key vault, directly above the key list. */}
+        {view === "keys" && catalog.keysLoaded && vault.value && (
+          <SshVaultNotice
+            vault={vault.value}
+            ownAgent={ownAgent === true}
+            onSetup={() => setVaultSetup(true)}
+          />
+        )}
         {(view === "keys" ? catalog.keysLoaded : catalog.ready) && content}
       </div>
+      {ownAgent !== null && <SshOwnAgentSetting stored={ownAgent} refresh={refresh} />}
       <footer className="ssh-settings-footer">
         <details>
           <summary>{sshCopy.securityNotes}</summary>
@@ -407,6 +442,12 @@ export default function SshCategory({
             setEditing(null);
             reloadUsage();
           }}
+        />
+      )}
+      {vaultSetup && vault.value?.setupCommand && (
+        <SshVaultSetupDialog
+          command={vault.value.setupCommand}
+          close={() => setVaultSetup(false)}
         />
       )}
       {reassigning && (

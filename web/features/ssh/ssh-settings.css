@@ -327,3 +327,69 @@
   color: var(--warning);
   font-size: var(--font-size-sm);
 }
+
+/* The SSH key vault above the key list (SshVaultNotice.jsx); tokens only. */
+.ssh-vault-notice {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+  color: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+.ssh-vault-notice p {
+  margin: 0;
+  max-width: 760px;
+}
+.ssh-vault-warnings {
+  display: grid;
+  gap: 8px;
+  justify-self: stretch;
+}
+.ssh-vault-warnings:empty {
+  display: none;
+}
+.ssh-vault-warnings p {
+  color: var(--warning);
+}
+.ssh-vault-notice .ssh-copy {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 8px 0 0;
+}
+.ssh-vault-notice .ssh-copy pre {
+  justify-self: stretch;
+}
+/* A key the vault could not take (SshKeyCard.jsx, SshResourceList.jsx). */
+.badge.ssh-badge-warning {
+  border-color: currentColor;
+  color: var(--warning);
+}
+.ssh-card .ssh-vault-marks {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.ssh-card .ssh-vault-marks p {
+  margin: 0;
+}
+.ssh-vault-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ssh-vault-export code {
+  display: inline-block;
+  margin-bottom: 12px;
+  user-select: text;
+}
+.ssh-own-agent {
+  margin-top: 24px;
+}

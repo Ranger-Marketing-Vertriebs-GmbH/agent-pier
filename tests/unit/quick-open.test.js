@@ -448,7 +448,18 @@ test("a restricted user's index holds only the user's agents and pages", () => {
     "/agents/helper/settings?page=memory",
   );
   assert.equal(userRoutePath(search("Konto")[0].target.route), "/account");
-  for (const owners of ["Sessions", "Pipelines", "Zugänge", "SSH", "Projekte", "Eingang"])
+  for (const owners of [
+    "Sessions",
+    "Pipelines",
+    "Zugänge",
+    "SSH",
+    "Projekte",
+    "Eingang",
+    // The SSH key vault and the own-agent switch are the owner's.
+    "vault",
+    "Tresor",
+    "SSH_AUTH_SOCK",
+  ])
     assert.deepEqual(search(owners), [], owners);
 });
 

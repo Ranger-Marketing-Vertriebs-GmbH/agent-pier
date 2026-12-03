@@ -156,4 +156,43 @@ export const sshCopy = {
   launchHint:
     "Assign optional SSH accesses. After launch, open SSH accesses to check SSH tool readiness.",
   manage: "Manage SSH accesses",
+  // The SSH key vault (SshVaultNotice.jsx, SshKeyCard.jsx) and the own-agent switch.
+  vault: {
+    title: "SSH key vault",
+    fileNotice:
+      "Sessions and agents run as your user and can read these key files. The key vault keeps the keys with a separate system user, so they can be used but not read.",
+    setUp: "Set up vault",
+    setupTitle: "Set up the SSH key vault",
+    setupIntro:
+      "Run this command in a terminal on the computer AgentPier runs on. It needs administrator rights (sudo).",
+    setupCommand: "Setup command",
+    setupRestart: "Afterwards, restart AgentPier. It then moves the keys into the vault.",
+    setupPreVault:
+      "Keys that exist before then stay marked, because they were readable until then.",
+    active:
+      "Your keys are in the key vault. Sessions can use granted keys but cannot read them.",
+    ownAgentAdvice:
+      "Sessions may still use your own SSH agent and every key it holds. To limit them to the keys in the vault, switch it off below.",
+    unreachable:
+      "The key vault service dev.agentpier.vault does not answer. SSH with keys fails until it runs again; AgentPier does not fall back to key files.",
+    updateNeeded:
+      "The installed key vault is older than this AgentPier version needs. Run the setup command again:",
+    passwordlessSudo:
+      "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys as intended.",
+    keysNeedingAttention: (count) =>
+      count === 1
+        ? "1 key could not be moved into the vault and is still a file. It is marked “Needs attention”."
+        : `${count} keys could not be moved into the vault and are still files. They are marked “Needs attention”.`,
+    noDownload:
+      "The private key cannot be downloaded from the vault. To export all keys back to files, an administrator runs:",
+    preVault: "Created before the vault",
+    preVaultHint:
+      "This key was readable as a file before the vault took it over and may still exist in backups or snapshots. Replace it with a new key.",
+    needsAttention: "Needs attention",
+    needsAttentionHint: "This key could not be moved into the vault and is still a file.",
+    ownAgentGroup: "SSH agent",
+    ownAgentLabel: "Sessions may use my own SSH agent",
+    ownAgentSub:
+      "Sessions and agents can then use, but not read, every key your own ssh-agent holds, for any host; needed for example for Git over SSH with your personal key. Switching it off applies to sessions started afterwards, and to agents from their next sync.",
+  },
 };
