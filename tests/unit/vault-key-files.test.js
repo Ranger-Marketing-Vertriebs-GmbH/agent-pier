@@ -46,6 +46,38 @@ test("put stores a key once and returns its public half", () => {
   assert.equal(fs.statSync(root).mode & 0o777, 0o700);
 });
 
+test("put repairs a truncated or empty file of the same key", () => {
+  const keys = instance("repair");
+  const root = path.join(folder, "repair", "instance");
+  const { blob } = keys.put(ed25519.privateText);
+  const [name] = fs.readdirSync(root);
+  for (const broken of ["", ed25519.privateText.slice(0, 40), rsa.privateText]) {
+    fs.writeFileSync(path.join(root, name), broken);
+    assert.equal(keys.read(blob), broken);
+    assert.equal(keys.list().length, broken === rsa.privateText ? 1 : 0);
+    assert.equal(keys.put(ed25519.privateText).publicKey, ed25519.publicKey);
+    assert.equal(keys.read(blob), ed25519.privateText);
+    assert.deepEqual(
+      keys.list().map((entry) => entry.publicKey),
+      [ed25519.publicKey],
+    );
+    assert.deepEqual(fs.readdirSync(root), [name]);
+    assert.equal(fs.statSync(path.join(root, name)).mode & 0o777, 0o600);
+  }
+});
+
+test("put leaves an intact file of the same key untouched", () => {
+  const keys = instance("intact");
+  const root = path.join(folder, "intact", "instance");
+  keys.put(ed25519.privateText);
+  const [name] = fs.readdirSync(root);
+  const before = fs.statSync(path.join(root, name));
+  keys.put(ed25519.privateText.replace(/\n/g, "\r\n"));
+  const after = fs.statSync(path.join(root, name));
+  assert.equal(after.ino, before.ino);
+  assert.equal(fs.readFileSync(path.join(root, name), "utf8"), ed25519.privateText);
+});
+
 test("put refuses an encrypted or malformed key", () => {
   const keys = instance("refuse");
   for (const text of [encrypted.privateText, "not a key", "", ed25519.publicKey]) {
