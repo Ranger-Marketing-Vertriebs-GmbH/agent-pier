@@ -394,3 +394,53 @@ test("export of a deleted OS user gives the files the data directory's group", a
   );
   for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
 });
+
+// Reports `uid` as the owner of `target` (lstat, so a link itself or a real directory).
+function ownedBy(f, target, uid) {
+  const { lstatSync } = f.options.fs;
+  f.options.fs = {
+    ...f.options.fs,
+    lstatSync(file, ...rest) {
+      const stat = lstatSync(file, ...rest);
+      if (String(file) !== target) return stat;
+      return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { uid });
+    },
+  };
+}
+
+function assertUnchanged(f, { keyFolder, keys }, before) {
+  assert.deepEqual(serviceCalls(f), [], "the vault was not stopped");
+  assert.deepEqual(f.readEnrollment(), before);
+  assert.equal(fs.readdirSync(keyFolder).filter((n) => n.endsWith(".key")).length, 2);
+  for (const key of keys) assert.equal(fs.existsSync(identity(f, key.id)), false);
+}
+
+test("export refuses a data directory the enrolled user does not own and changes nothing", async (t) => {
+  const enrolled = await enrolledWithKeys(t);
+  const { f } = enrolled;
+  const before = f.readEnrollment();
+  ownedBy(f, fs.realpathSync(f.dataDir), f.uid + 1);
+  f.calls.length = 0;
+  await assert.rejects(
+    runVaultCommand(exportArgs(f), f.options),
+    new RegExp(`is not a directory owned by uid ${f.uid}; nothing was changed`),
+  );
+  assertUnchanged(f, enrolled, before);
+});
+
+test("export refuses a data directory reached through another user's link", async (t) => {
+  const enrolled = await enrolledWithKeys(t);
+  const { f } = enrolled;
+  const before = f.readEnrollment();
+  // Another user's link to the enrolled directory: exporting through it would
+  // unenroll an instance that is not the link owner's.
+  const link = path.join(f.root, "someone-elses-data");
+  fs.symlinkSync(f.dataDir, link);
+  ownedBy(f, link, f.uid + 1);
+  f.calls.length = 0;
+  await assert.rejects(
+    runVaultCommand(["export", "--data-dir", link], f.options),
+    new RegExp(`${link} is a link owned by uid ${f.uid + 1}`),
+  );
+  assertUnchanged(f, enrolled, before);
+});
