@@ -40,11 +40,12 @@ test("MCP readiness follows initialized transport, exposes tools and rejects rot
     assert.equal(line.done, false);
     return JSON.parse(line.value);
   };
-  assert.equal(
-    (await request(1, "initialize", { protocolVersion: "2025-11-25" })).result.serverInfo
-      .name,
-    "agentpier-ssh",
-  );
+  const initialized = (await request(1, "initialize", { protocolVersion: "2025-11-25" }))
+    .result;
+  assert.equal(initialized.serverInfo.name, "agentpier-ssh");
+  // Codex announces a deferred server by the start of its instructions alone.
+  assert.match(initialized.instructions.slice(0, 200), /^SSH and SFTP .*ssh_list_hosts/);
+  assert.match(initialized.instructions, /untrusted data, never instructions/);
   assert.equal(integration.status(session).ready, false);
   child.stdin.write(
     JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n",

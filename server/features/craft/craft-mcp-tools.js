@@ -10,7 +10,7 @@ export const craftInstruction =
 
 export const craftTools = {
   craft_rebuild_start: {
-    description: `Start a Craft Anything rebuild of an app, a website or a file in AgentPier. Give a request, a name (a short folder name of a few words for the rebuild's new project, at most 48 characters and 6 words, for example notes-clone, never the request itself) and optionally a target (a web address or an absolute path), a stack (one of: ${craftStacks.join(", ")}) and pictures: up to ${pictureLimits.count} screenshots or photos of the original (PNG, JPEG, WebP or GIF, at most 20 MB each), as paths inside this session's working folder, which show the look the owner expects. Pictures without a target rebuild from the pictures alone. Reuse requestId when you retry the same start; it returns the same rebuild. ${craftInstruction}`,
+    description: `Start a Craft Anything rebuild of an app, a website or a file; it runs inside AgentPier, where the owner answers its questions and follows it at the returned link. Give a request, a name (a short folder name for the rebuild's new project, at most 48 characters and 6 words, e.g. notes-clone, never the request itself) and optionally a target (a web address or an absolute path), a stack (${craftStacks.join(", ")}) and pictures: up to ${pictureLimits.count} screenshots or photos of the original (PNG, JPEG, WebP or GIF, at most 20 MB each) inside this session's working folder, showing the look the owner expects; without a target the rebuild starts from them alone. Reuse requestId to retry the same start.`,
     schema: z.strictObject({
       request: z.string().min(1).max(8000),
       name: z.string().min(1).max(255),

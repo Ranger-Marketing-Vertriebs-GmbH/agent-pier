@@ -41,13 +41,13 @@ export const sftpTools = [
   ),
   tool(
     "sftp_download",
-    `Download a remote file or folder (recursive) into the session's launch folder. localPath defaults to the remote name. ${paths}`,
+    "Download a remote file or folder (recursive) into the session's launch folder. localPath defaults to the remote name. Paths as for sftp_list.",
     { accessId: id, remotePath: remote, localPath: local, ...transfer },
     ["accessId", "remotePath"],
   ),
   tool(
     "sftp_upload",
-    `Upload a local file or folder (recursive), creating folders and overwriting files. Changes remote state; follow the user's authorization. ${paths}`,
+    "Upload a local file or folder (recursive), creating folders and overwriting files. Changes remote state; follow the user's authorization. Paths as for sftp_list.",
     { accessId: id, localPath: local, remotePath: remote, ...transfer },
     ["accessId", "localPath", "remotePath"],
   ),

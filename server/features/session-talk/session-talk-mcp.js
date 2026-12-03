@@ -13,7 +13,8 @@ const text = z.string().min(1).max(8000);
 
 export const talkTools = {
   agents_list: {
-    description: `List the AgentPier agents this session may talk to, with their agentId, name and how the owner granted them (via "project" or "session"). ${talkInstruction}`,
+    description:
+      'List the AgentPier agents this session may talk to, with their agentId, name and how the owner granted them (via "project" or "session"). A message that starts with [From agent "<name>"] comes from that agent, not from the user.',
     schema: z.strictObject({}),
     readOnly: true,
   },

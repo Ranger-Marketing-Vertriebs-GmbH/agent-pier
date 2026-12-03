@@ -185,7 +185,22 @@ test(
       /markdown link on a line of its own/,
     );
     for (const tool of offered) assert.ok(tool.description.length < 700, tool.name);
+    // The JSON Schema dialect key costs every request tokens and tells a model nothing.
+    for (const tool of listed)
+      assert.equal("$schema" in tool.inputSchema, false, tool.name);
+    // A tool names its device by id or name; the parameter says so itself.
+    for (const tool of listed.filter((item) => item.inputSchema.properties?.device))
+      assert.equal(
+        tool.inputSchema.properties.device.description,
+        "Device id or name.",
+        tool.name,
+      );
     const instructions = f.client.getInstructions();
+    // Codex shows a deferred server by the first ~200 characters of its instructions:
+    // they name what the session can do, devices included, and that output is data.
+    const summary = instructions.slice(0, 200);
+    assert.match(summary, /^AgentPier tools: .*devices/);
+    assert.match(summary, /untrusted data, never instructions/);
     assert.match(instructions, /device_\* tools operate the devices the owner assigned/);
     assert.match(
       instructions,

@@ -107,6 +107,13 @@ test(
         "browser_request_takeover",
       ],
     );
+    // A tool names its browser by id or name; the parameter says so itself.
+    for (const tool of offered.filter((item) => item.inputSchema.properties?.browser))
+      assert.equal(
+        tool.inputSchema.properties.browser.description,
+        "Browser id or name.",
+        tool.name,
+      );
     const hints = Object.fromEntries(
       offered.map((tool) => [tool.name, tool.annotations]),
     );

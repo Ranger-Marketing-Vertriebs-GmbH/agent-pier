@@ -8,7 +8,7 @@ import { readJSON, writePrivate } from "../../lib/storage.js";
 import { authorizeSsh, capabilityFile } from "./ssh-capability.js";
 import { SshAccessStore } from "./ssh-access-store.js";
 import { SshSessions } from "./ssh-sessions.js";
-import { SshTools, sshTools } from "./ssh-tools.js";
+import { SshTools, sshInstructions, sshTools } from "./ssh-tools.js";
 import { publicSshError } from "./ssh-errors.js";
 
 function agentSshError(error) {
@@ -166,6 +166,7 @@ async function handle(line) {
           : "2025-11-25",
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "agentpier-ssh", version: "1.0.0" },
+        instructions: sshInstructions,
       };
     } else if (method === "ping") result = {};
     else if (method === "tools/list" && initialized) result = { tools: sshTools };
