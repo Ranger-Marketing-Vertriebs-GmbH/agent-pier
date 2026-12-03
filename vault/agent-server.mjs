@@ -40,7 +40,14 @@ async function generate(keyFiles) {
   }
 }
 
-export function serveVault({ server, keyFiles, auditFile, uid, instanceId }) {
+export function serveVault({
+  server,
+  keyFiles,
+  auditFile,
+  uid,
+  instanceId,
+  log = () => {},
+}) {
   function sign(reader) {
     const keyBlob = reader.string();
     const data = reader.string();
@@ -114,7 +121,8 @@ export function serveVault({ server, keyFiles, auditFile, uid, instanceId }) {
           let reply;
           try {
             reply = await handle(message);
-          } catch {
+          } catch (error) {
+            log(`request failed: ${error?.code ?? "unknown"}`);
             reply = agentReply.failure();
           }
           if (!socket.destroyed) socket.write(reply);

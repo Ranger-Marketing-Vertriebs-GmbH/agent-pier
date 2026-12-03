@@ -1,0 +1,12 @@
+{
+  "files": [
+    "vault/agent-server.mjs",
+    "vault/audit.mjs",
+    "vault/key-files.mjs",
+    "vault/main.mjs",
+    "server/features/ssh/ssh-agent-keys.js",
+    "server/features/ssh/ssh-agent-protocol.js",
+    "server/features/ssh/ssh-agent-shared.js"
+  ],
+  "modules": ["ssh2", "asn1", "bcrypt-pbkdf", "safer-buffer", "tweetnacl"]
+}
