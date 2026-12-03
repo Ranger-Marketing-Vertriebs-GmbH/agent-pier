@@ -771,9 +771,14 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    `<dataDir>/ssh` stays as it is, but the private keys are no longer below it: the
    store then holds public keys and catalog data, and still the SFTP passwords, which
    the vault does not cover. Signatures come from the vault through its socket
-   `/var/run/agentpier-vault/<uid>-<instanceId>.sock`, which is not granted to a
-   session. On a macOS profile with network access a sandboxed session can still
-   connect to it for the reason above and get signatures for every key of the
+   `/var/run/agentpier-vault/<uid>-<instanceId>.sock`. A sandboxed session with the
+   SSH tools is granted that socket and read access to the enrollment folder
+   (`/etc/agentpier-vault`), because the SFTP tools with key sign-in and the console
+   helper connect to the vault from inside the session. Such a session can therefore
+   use, not read, every vault key of the instance, for any host; in file mode it can
+   read every key file through the store grant. A sandboxed session without the SSH
+   tools gets no vault grant, but on a macOS profile with network access it can still
+   connect to the socket for the reason above and get signatures for every key of the
    instance, though never a key itself.
 
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI

@@ -27,7 +27,7 @@ _(German)_ are not translated yet.
 | [Artifacts](artifacts.md)                                  | Private pages published from sessions and agents                        |
 | [Craft Anything](craft.md)                                 | Craft Anything rebuilds of apps and websites as new projects            |
 | [MCP](mcp.md)                                              | AgentPier's MCP access for CLIs and central MCP servers                 |
-| [SSH accesses](ssh-access.md)                              | SSH keys and hosts, Used by, last test and bulk actions                 |
+| [SSH accesses](ssh-access.md)                              | SSH keys and hosts, the key vault, Used by, last test, bulk actions     |
 | [SFTP access](sftp-access.md)                              | SFTP hosts and file transfers for agents and coding CLIs                |
 | [Secrets](secrets.md)                                      | Tokens for agents and coding sessions, delivered as files               |
 | [GitHub connections](github-agents.md)                     | Tokens for clones and pull requests                                     |
@@ -81,6 +81,7 @@ _(German)_ are not translated yet.
 | [ADR 0006](adr/0006-assistant-runtime-port.md)              | Agent runtime port: OpenClaw and Hermes side by side    |
 | [ADR 0007](adr/0007-runtime-descriptor.md)                  | Runtime descriptor: traits and runtime-owned UI         |
 | [ADR 0008](adr/0008-session-browser-pipe-cdp.md)            | Session browsers speak CDP over a pipe only             |
+| [ADR 0009](adr/0009-ssh-key-vault.md)                       | SSH private keys in a sign-only vault                   |
 | [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI           |
 | [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol |
 | [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads           |

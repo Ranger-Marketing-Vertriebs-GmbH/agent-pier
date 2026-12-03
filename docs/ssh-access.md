@@ -374,7 +374,7 @@ The vault needs administrator rights once at setup and for each vault update. It
 
    In a source checkout, `npm run vault -- install --user "$USER" --data-dir .data` prints the same `sudo` command with full paths (any command except `status` does that when it runs without root); run what it prints. The data directory must exist and belong to the named user, and the user must not be root.
 
-2. Run the command in a terminal on the computer AgentPier runs on. It creates the system user, copies the Node that runs the command and the vault's own code into a root-owned folder, enrolls the instance, writes and starts the service, and waits up to 15 seconds for the vault to answer. When the user can run `sudo` without a password, it warns: an agent could then become root and read the vault (see [limits](#limits-of-the-vault)). The install continues, and the SSH settings repeat the warning.
+2. Run the command in a terminal on the computer AgentPier runs on. It creates the system user, copies the Node that runs the command and the vault's own code into a root-owned folder, enrolls the instance, writes and starts the service, and waits up to 15 seconds for the vault to answer. When the vault does not answer by then, the command says that the vault did not answer, names the vault's log and exits with an error; the instance stays enrolled. When the user can run `sudo` without a password, it warns: an agent could then become root and read the vault (see [limits](#limits-of-the-vault)). The install continues, and the SSH settings repeat the warning.
 
 3. Restart AgentPier. At start it moves every key file into the vault: it imports the key, checks that the vault now lists exactly that key, and only then deletes the file (and older per-host copies of the same key). An interrupted move finishes at the next start; while the vault does not answer, the files stay. A key that cannot be moved (the file holds another key than the catalog says, or it cannot be read or parsed) keeps its file, is marked **Needs attention**, and cannot be used in vault mode; replace it with a new key.
 
@@ -383,7 +383,8 @@ Keys that existed before the vault are marked **Created before the vault**. They
 ### What changes in vault mode
 
 - **Generate** creates the Ed25519 key inside the vault; only the public key comes back. The vault runs `/usr/bin/ssh-keygen` for it.
-- **Import** (settings and `ssh_import_key`) sends the key text to the vault. The source file is not AgentPier's and stays as it is. The vault accepts unencrypted Ed25519, RSA and ECDSA keys.
+- **Import** (settings and `ssh_import_key`) sends the key text to the vault. The source file is not AgentPier's and stays as it is. The vault accepts unencrypted Ed25519, RSA and ECDSA keys of at most 32 KiB of key text, and only a key whose private part signs for the public key the file states.
+- **At most 100 keys** per instance: beyond that the vault refuses to generate or import another key. The limit keeps the vault's answer listing all keys within its size limit even for the largest RSA keys.
 - **Download private key** is gone: the key card says the key cannot be downloaded from the vault. The vault notice above the key list has **Export keys back to files** with this installation's exact export command and a copy button. The session start hint no longer mentions a download.
 - **Signing.** The session and agent SSH agents, **Test connection**, agents' `agentpier_ssh`, the manual helper and SFTP key sign-in all sign through the vault. Host policy is unchanged: it stays in AgentPier, and the vault itself knows no hosts or sessions.
 - **Vault down.** SSH and SFTP with keys fail with "The key vault is not running. Start the service dev.agentpier.vault." AgentPier never falls back to key files. Start the service with `sudo systemctl start dev.agentpier.vault.service` on Linux, or `sudo launchctl kickstart -k system/dev.agentpier.vault` on macOS (`sudo launchctl bootstrap system /Library/LaunchDaemons/dev.agentpier.vault.plist` when it is not loaded).
@@ -395,7 +396,7 @@ In vault mode a line above the key list says that the keys are in the vault, and
 - your user can run `sudo` without a password, so the vault does not protect the keys as intended on this computer;
 - keys could not be moved and are still files (**Needs attention**).
 
-The notice follows the `ssh.vault` live topic. Whether the vault answers is seen when AgentPier signs, generates, imports, lists or removes keys, and when the page reads the status (at most every 5 seconds). SFTP transfers and AgentPier's own `ssh` commands talk to the vault socket directly and do not report, so after the vault stops the warning can appear only with the next signature, key change or page load.
+The notice follows the `ssh.vault` live topic. Whether the vault answers is seen when AgentPier signs, generates, imports, lists or removes keys, when it checks the vault before **Test connection**, an agent's SSH command or an SFTP sign-in, and when the page reads the status (at most every 5 seconds). The signatures of AgentPier's own `ssh` commands and of SFTP transfers, and the SFTP tools and the manual helper inside sessions, talk to the vault socket directly and do not report, so after the vault stops the warning can appear only with the next of the events above.
 
 ### Status, update, export and removal
 
@@ -409,8 +410,8 @@ All commands are the same `scripts/vault.mjs` as in the setup command (`npm run 
 `status` shows the service file, whether the enrollment file is present and trusted, and for each enrolled instance its user id, data directory, instance id, socket and whether the vault answers (with its protocol version). Without root it asks the vault only for the calling user's instances.
 
 - **Update.** Run the install command again (the one **Set up vault** shows). It keeps the instance and its keys, replaces the vault's code and Node with the current ones, refreshes the `sudo` check and restarts the service. AgentPier updates do not need it unless the SSH settings say the vault is older than AgentPier needs.
-- **Export.** `sudo <node> <install>/scripts/vault.mjs export --data-dir <data directory>` (the exact command is under **Export keys back to files** in the vault notice) is the only way key material leaves the vault. It stops the vault for a few seconds (other enrolled instances cannot sign meanwhile), writes each key back as `ssh/identities/<keyId>/identity` in the data directory, owned by the instance's user with mode 0600, removes the instance from the enrollment, deletes its keys from the vault and starts the vault again. Then restart AgentPier: it is in file mode again, and sessions can read the key files again. A vault key that no catalog row names is written to `ssh/vault-export-orphans/<hash>.key`. If writing a key fails, the export stops; keys written so far stay, and the vault and the enrollment are unchanged.
-- **Remove.** `sudo <node> <install>/scripts/vault.mjs remove` takes the vault off the machine: the service, its code, run and state folders, the enrollment, the log and the system user. It refuses while any instance is enrolled (it lists the export command for each) or while key files remain in the state folder.
+- **Export.** `sudo <node> <install>/scripts/vault.mjs export --data-dir <data directory>` (the exact command is under **Export keys back to files** in the vault notice) is the only way key material leaves the vault. It stops the vault for a few seconds (other enrolled instances cannot sign meanwhile), writes each key back as `ssh/identities/<keyId>/identity` in the data directory, owned by the instance's user with mode 0600, removes the instance from the enrollment, deletes its keys from the vault and starts the vault again. An `identity` file that is already there and holds the same key is left; one that holds something else is renamed to `identity.before-export-<time>` beside it, and the export names it. Then restart AgentPier: until then it still uses the vault, which no longer serves this instance, so SSH and SFTP with keys fail. After the restart it is in file mode again, and sessions can read the key files again. A vault key that no catalog row names is written to `ssh/vault-export-orphans/<hash>.key`. If writing a key fails, the export stops; keys written so far stay, and the vault and the enrollment are unchanged.
+- **Remove.** `sudo <node> <install>/scripts/vault.mjs remove` takes the vault off the machine: the service, its code, the run folder, the state folder with the audit log, the enrollment, the service log and the system user. It refuses while any instance is enrolled (it lists the export command for each) or while key files remain in the state folder.
 
 ### Names and paths
 
@@ -428,18 +429,19 @@ Each enrolled instance has its own socket, owned by its user with mode 0600 in a
 
 ### Audit log
 
-The vault writes one line per signature to `audit.log` in its state folder (`/var/db/agentpier-vault/audit.log` on macOS, `/var/lib/agentpier-vault/audit.log` on Linux):
+The vault writes one line per signature and per key it generates, imports or removes to `audit.log` in its state folder (`/var/db/agentpier-vault/audit.log` on macOS, `/var/lib/agentpier-vault/audit.log` on Linux):
 
 ```json
 {
   "time": "2026-12-03T14:20:38.000Z",
+  "action": "sign",
   "uid": 501,
   "instanceId": "…",
   "fingerprint": "SHA256:…"
 }
 ```
 
-It names the time, the calling user id, the instance and the key's SHA-256 fingerprint, and never key material or what was signed. Every local user can read it; only the vault user can write it. Generating, importing, listing and removing keys are not logged. AgentPier does not show the log and does not rotate it.
+It names the time, the action (`sign`, `generate`, `import` or `remove`), the user id the instance's socket belongs to, the instance and the key's SHA-256 fingerprint, and never key material or what was signed. Every local user can read it; only the vault user can write it. Listing keys is not logged. AgentPier does not show the log and does not rotate it.
 
 ### Backups and moving an installation
 
@@ -450,12 +452,14 @@ SSH keys are not part of AgentPier backups in either mode. In vault mode they ar
 The vault narrows one thing: reading a managed SSH private key by a process that runs as your user. It does not make sessions or agents trustworthy.
 
 - A session or agent can still **use** a key it is granted, as designed.
-- Any process of your user can ask the vault to sign directly, because it has the same user id as AgentPier. The vault is a standard SSH agent, so this takes one option (`ssh -o IdentityAgent=/var/run/agentpier-vault/<uid>-<instanceId>.sock …`) and bypasses AgentPier's host policy and grants. The process never obtains the key, the misuse ends when it ends, and every signature is in the audit log. The same process can also add keys to the vault or delete keys from it.
+- Any process of your user can ask the vault to sign directly, because it has the same user id as AgentPier. The vault is a standard SSH agent, so this takes one option (`ssh -o IdentityAgent=/var/run/agentpier-vault/<uid>-<instanceId>.sock …`) and bypasses AgentPier's host policy and grants. The process never obtains the key, the misuse ends when it ends, and every signature is in the audit log. The same process can also add keys to the vault or delete keys from it; that is in the audit log as well.
 - With [your own SSH agent](#your-own-ssh-agent-in-sessions) on, sessions can use every key that agent holds, for any host.
-- On macOS a sandboxed session on a profile with network access can connect to the vault socket too ([sandbox limitation 7](sandbox.md#known-limitations)).
+- A sandboxed session with the SSH tools is granted the vault socket and read access to the enrollment folder, because its SFTP tools with key sign-in and the manual helper connect to the vault from inside the session. Such a session can use, not read, every vault key of the instance, for any host. On macOS a sandboxed session without the SSH tools, on a profile with network access, can connect to the vault socket too ([sandbox limitation 7](sandbox.md#known-limitations)).
 - Root can read the vault, and so can an agent whose user can run `sudo` without a password. Setup warns, and the SSH settings repeat it.
 - Keys that existed before the vault were readable and may persist in backups or snapshots; the vault cannot undo that.
-- AgentPier's program and data directory belong to your user. A hostile process of your user could change AgentPier and intercept key text while a key is imported. Keys generated inside the vault are not affected.
+- AgentPier's program and data directory belong to your user. A hostile process of your user could change AgentPier and intercept key text while a key is imported. Keys generated inside the vault are not affected by this, but they are by the next limit.
+- The administrator command and the vault service it installs come from your AgentPier installation, which belongs to your user. A process of your user that changes those files beforehand runs as root the next time an administrator runs `install` (also as an update), `export` or `remove`, and can then read every vault key. Set the vault up on a fresh installation before agents run on the machine, and run the command only from a release you trust: the installers check a release's SHA-256 checksum when they download it ([installation](installation.md)), but nothing checks the installed release folder afterwards.
+- The vault serves every enrolled instance of the machine. It limits what one connection can make it do (64 connections per socket, a 60-second idle timeout, one request at a time, the import and key limits above), but a process of one enrolled user can still keep it busy for the others.
 - The sandbox grant on `<data>/ssh` stays: in vault mode it exposes public keys and still the SFTP passwords ([sandbox limitation 7](sandbox.md#known-limitations)).
 - A key that reached the vault but has no catalog row (for example after a crash during import) stays in the vault. AgentPier does not delete such keys automatically, because a damaged catalog would then delete every key; `export` writes them to `ssh/vault-export-orphans/`.
 - On macOS the vault flushes key files with `fsync`, which does not flush the drive's cache (`F_FULLFSYNC` would). A power loss right after a key was stored can lose it.
@@ -466,10 +470,10 @@ Not covered by the vault: SFTP passwords, HTTP tokens (MCP headers, provider key
 
 **Connections › SSH/SFTP accesses** has the switch **Sessions may use my own SSH agent** (group **SSH agent**, below the list; in the ⌘K search too). It is independent of the vault and on by default, so an update changes nothing.
 
-- **On:** sessions inherit the `SSH_AUTH_SOCK` AgentPier was started with, so `git` over SSH with your personal key works in them. A session can then use, but not read, every key your own `ssh-agent` holds, for any host. The Craft Anything builder receives it as well.
+- **On:** sessions and the Craft Anything builder inherit the `SSH_AUTH_SOCK` AgentPier was started with, so `git` over SSH with your personal key works in them. They can then use, but not read, every key your own `ssh-agent` holds, for any host.
 - **Off:** sessions no longer receive your `SSH_AUTH_SOCK`; a session with SSH hosts gets its session agent's socket instead, one without has none. Agents with [plain SSH](#plain-ssh-from-agents) always get their own agent's socket, and the Craft Anything builder gets no socket.
 
-The switch saves at once. It applies to sessions started afterwards (running sessions keep their environment until [Reload & resume](session-reload.md)), to agents from their next SSH sync, and to the Craft Anything builder from its next start. Pipeline verification steps never receive your agent, whatever the switch says. In vault mode the notice above the key list recommends switching it off while it is on.
+The switch saves at once. It applies to sessions started afterwards (running sessions keep their environment until [Reload & resume](session-reload.md)) and to the Craft Anything builder from its next start. Agents are not governed by it: they never receive your agent. Pipeline verification steps never receive it either, whatever the switch says. In vault mode the notice above the key list recommends switching it off while it is on.
 
 ## Scope and storage
 

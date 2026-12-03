@@ -82,13 +82,14 @@ passwordlessSudo, enrolledAt }] }`); nothing in the user-writable data directory
    proves the vault holds the key, and only then deletes the file; moved keys stay
    marked as created before the vault. `export` is the only way key material leaves
    the vault. The installers do not offer the step.
-8. **Audit.** The vault appends one JSON line per signature (time, caller uid,
-   instance id, key fingerprint) to a log every local user can read and only the
-   vault user can write.
+8. **Audit.** The vault appends one JSON line per signature and per key it generates,
+   imports or removes (time, action `sign`, `generate`, `import` or `remove`, the
+   enrolled uid of the socket, instance id, key fingerprint) to a log every local user
+   can read and only the vault user can write. Listings are not logged.
 9. **Own SSH agent switch.** Independent of the mode, **Sessions may use my own SSH
-   agent** (on by default) decides whether sessions, agents with plain SSH and the
-   Craft Anything builder may use the owner's `SSH_AUTH_SOCK`. Pipeline verification steps
-   never do.
+   agent** (on by default) decides whether sessions and the Craft Anything builder
+   inherit the owner's `SSH_AUTH_SOCK`. Agents with plain SSH always use their own
+   agent's socket, and pipeline verification steps never receive the owner's.
 
 ## Trust boundary
 
@@ -101,8 +102,8 @@ boundary, and so is anyone who can become root without a password.
 
 ## Consequences
 
-- With the vault set up, no process of the AgentPier user can read a managed private
-  key from files or obtain one from the vault.
+- For every key the vault holds, no process of the AgentPier user can read it from
+  files or obtain it from the vault. A key marked **Needs attention** is still a file.
 - SSH through the session and agent SSH agents and the SFTP tools work as before.
   Installations without the vault are unchanged.
 - The private-key download disappears in vault mode. The keys are not in the data
@@ -117,7 +118,8 @@ boundary, and so is anyone who can become root without a password.
 
 ## Limits
 
-Stated to the owner and accepted:
+The first six were approved by the owner with the design; the others were found while
+building.
 
 - A session or agent can still use a key it is granted, as designed.
 - Every process of the AgentPier user has the server's user id, so it can ask the
@@ -125,7 +127,7 @@ Stated to the owner and accepted:
   the misuse ends when the process ends and is recorded in the audit log. Because the
   vault is a standard SSH agent, this takes one `ssh` option
   (`-o IdentityAgent=<socket>`). The same access lets such a process add keys to the
-  vault or delete keys from it.
+  vault or delete keys from it; each addition and deletion is in the audit log too.
 - On macOS a nono-sandboxed session on a profile with network access can connect to
   the vault socket as well, because macOS does not check Unix-socket connections there
   ([sandbox limitation 7](../sandbox.md#known-limitations)).
@@ -136,7 +138,21 @@ Stated to the owner and accepted:
   them.
 - The server's code and data directory belong to the AgentPier user. A hostile
   process of that user could alter the server and intercept key text while a key is
-  imported. Keys generated inside the vault are not affected.
+  imported. Keys generated inside the vault are not affected by this, but they are by
+  the next limit.
+- The administrator command and the daemon it installs come from the AgentPier
+  installation, which belongs to the AgentPier user. A process of that user that
+  changes those files beforehand runs as root the next time an administrator runs
+  `install` (also as an update), `export` or `remove`, and can then read every vault
+  key, generated ones included. Set the vault up on a fresh installation before agents
+  run on the machine, and run the command only from a release you trust: the
+  installers check a release's SHA-256 checksum when they download it, but nothing
+  checks the installed release folder afterwards.
+- In vault mode a sandboxed session with the SSH tools is granted the vault socket and
+  read access to the enrollment folder, because the SFTP tools with key sign-in and
+  the console helper connect to the vault from inside the session. Such a session can
+  use, not read, every vault key of the instance, for any host (in file mode it can
+  read every key file through the store grant).
 - The sandbox grant on `<data>/ssh` stays, because the SSH MCP server needs the folder
   at start. In vault mode it exposes public keys and still the SFTP passwords.
 - A vault key without a catalog row (for example after a crash during an import) is
@@ -145,6 +161,11 @@ Stated to the owner and accepted:
 - On macOS the vault's key writes use `fsync`, which does not flush the drive cache;
   Node offers no `F_FULLFSYNC`.
 - The vault stores keys unencrypted, protected by file ownership only.
+- The vault is shared by every enrolled instance of the machine. It bounds what one
+  client can make it do (64 connections per socket, a 60-second idle timeout, one
+  request at a time per connection, 32 KiB of key text per import, 100 keys per
+  instance), but a process of one enrolled user can still keep it busy for the
+  others.
 
 Out of scope of this decision: SFTP passwords, HTTP tokens (MCP headers, provider
 keys, GitHub, ticket sources), the secrets store, CLI logins, session capability
