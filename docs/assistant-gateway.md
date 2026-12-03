@@ -6843,9 +6843,12 @@ type.
   accounts have it, and an OpenRouter model has it when OpenRouter's catalog lists
   `image` among its `architecture.input_modalities`. AgentPier then compiles that
   model with `input: ["text", "image"]`, which the Gateway's `modelSupportsInput`
-  reads; without it the Gateway treats the model as text-only and describes images
-  instead. A model outside the catalog stays text-only. The composer says so before
-  sending when the agent's model cannot see images.
+  reads; every other model gets `input: ["text"]`, and the Gateway describes images
+  instead. A model outside the catalog stays text-only. The list is always written:
+  2026.11.13 reads it before a turn (`configuredModelSupportsNativeVideo`), and a
+  configuration written into the Gateway's start runs without the defaults that
+  would fill it, so a model without one failed its next turn. The composer says so
+  before sending when the agent's model cannot see images.
 - **History.** OpenClaw keeps the sent text; the history strips the note again and
   returns the files by id. Thumbnails and downloads are served by
   `GET /api/assistant-attachments/:id` behind the login, with `nosniff`, a sandboxed

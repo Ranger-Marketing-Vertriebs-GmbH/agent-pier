@@ -127,8 +127,8 @@ test("OpenRouter models the catalog lists with image input get it in their trans
     return resolved.provider.models[0];
   };
   assert.deepEqual(lease("google/gemini-3.8-flash").input, ["text", "image"]);
-  assert.equal(lease("z-ai/glm-5.3").input, undefined);
-  assert.equal(lease("custom/unknown").input, undefined);
+  assert.deepEqual(lease("z-ai/glm-5.3").input, ["text"]);
+  assert.deepEqual(lease("custom/unknown").input, ["text"]);
   const imageInput = (modelId) => models.imageInput({ connectionId: c.id, modelId });
   assert.equal(imageInput("google/gemini-3.8-flash"), true);
   assert.equal(imageInput("z-ai/glm-5.3"), false);

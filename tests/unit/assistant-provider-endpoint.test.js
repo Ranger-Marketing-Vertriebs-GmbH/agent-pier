@@ -47,7 +47,13 @@ for (const preset of ["ollama", "llamacpp", "custom"]) {
     assert.equal(lease.provider.api, "openai-completions");
     assert.equal(lease.provider.apiKey, undefined);
     assert.deepEqual(lease.provider.models, [
-      { id: "local/model:latest", name: "Local", contextWindow: 32768, maxTokens: 4096 },
+      {
+        id: "local/model:latest",
+        name: "Local",
+        contextWindow: 32768,
+        maxTokens: 4096,
+        input: ["text"],
+      },
     ]);
     assert.equal(lease.modelRef, `${lease.providerId}/local/model:latest`);
     // Agents name the owner's connection and model label, never the opaque provider.
@@ -75,7 +81,13 @@ for (const opencode of ["off", "responses"]) {
     assert.equal(lease.provider.api, "openai-completions");
     assert.equal(lease.provider.baseUrl, "http://127.0.0.1:8080/v1");
     assert.deepEqual(lease.provider.models, [
-      { id: "local/model:latest", name: "Local", contextWindow: 32768, maxTokens: 4096 },
+      {
+        id: "local/model:latest",
+        name: "Local",
+        contextWindow: 32768,
+        maxTokens: 4096,
+        input: ["text"],
+      },
     ]);
     lease.release();
     assert.equal(connections.get(c.id).endpoint.routing.opencode, opencode);
@@ -282,7 +294,14 @@ test("endpoint image support and chat adapter options map to native model fields
   ]);
   for (const modelId of ["text-only", "unknown-images"])
     assert.deepEqual(provider(modelId).models, [
-      { id: modelId, name: "Local", contextWindow: 32768, maxTokens: 4096, compat },
+      {
+        id: modelId,
+        name: "Local",
+        contextWindow: 32768,
+        maxTokens: 4096,
+        input: ["text"],
+        compat,
+      },
     ]);
   const serialized = JSON.stringify(provider("text-only"));
   for (const field of ["routing", "adapterCapabilities", "thinkTag", "promptCache"])
@@ -352,6 +371,7 @@ test("a keyed connection that offers Responses runs agents on Responses", (t) =>
       name: "gpt-6.2-sol",
       contextWindow: 200000,
       maxTokens: 32000,
+      input: ["text"],
       compat: { supportsPromptCacheKey: true },
     },
   ]);

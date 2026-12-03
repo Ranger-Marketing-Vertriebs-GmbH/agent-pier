@@ -13,7 +13,7 @@ export class AssistantModels {
     Object.assign(this, { connections, accounts, catalog });
   }
   // OpenRouter lists input modalities per model; a model outside the catalog
-  // stays text-only, as the runtime treats a provider model without `input`.
+  // stays text-only.
   #openRouterImages(modelId) {
     try {
       return this.catalog?.get("openrouter", modelId).capabilities?.imageInput === true;
@@ -125,7 +125,8 @@ export class AssistantModels {
                 {
                   id: modelId,
                   name: modelId,
-                  ...(this.#openRouterImages(modelId) && { input: ["text", "image"] }),
+                  // Explicit, as for an endpoint (assistant-provider-endpoint.js).
+                  input: this.#openRouterImages(modelId) ? ["text", "image"] : ["text"],
                   ...(cost && { cost }),
                 },
               ],
