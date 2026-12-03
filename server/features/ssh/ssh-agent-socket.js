@@ -90,7 +90,10 @@ function folderChain(socketPath, root) {
   );
 }
 
+// A vault that does not answer is named as such (key-backend-vault.js); OpenSSH only
+// sees the agent's failure.
 function deniedCode(error, fallback) {
+  if (error?.code === "SSH_VAULT_UNREACHABLE") return error.code;
   return agentRefusalCodes.has(error?.code) ? error.code : fallback;
 }
 

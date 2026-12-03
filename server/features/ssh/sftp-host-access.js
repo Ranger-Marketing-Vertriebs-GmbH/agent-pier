@@ -5,7 +5,7 @@ import { problem, nameValue } from "../../lib/storage.js";
 import { endpoint, publicKeyValue, fingerprint } from "./ssh-keys.js";
 import { passwordValue } from "./ssh-password-store.js";
 import { hostTypes, sftpAuths, remoteRootValue } from "./sftp-host-fields.js";
-import { sshProblem } from "./ssh-errors.js";
+import { isKeyBackendProblem, sshProblem } from "./ssh-errors.js";
 import { openSftp } from "../sftp/sftp-client.js";
 import { isSftpProblem } from "../sftp/sftp-errors.js";
 import { withTestOutcome } from "./ssh-test-results.js";
@@ -125,7 +125,11 @@ export async function updateSftp(store, id, input, previous) {
   return store.project(access);
 }
 
-/** In-process SFTP credentials; never leaves the server process. */
+/**
+ * In-process SFTP credentials; never leaves the server process. A key sign-in carries
+ * the private key in file mode and `agent: { socket, publicKey }` in vault mode
+ * (sftp-key-agent.js signs through the vault with exactly that key).
+ */
 export function sftpConnection(store, id) {
   store.get(id);
   const row = store.row(id);
@@ -144,7 +148,12 @@ export function sftpConnection(store, id) {
     connection.password = store.passwords.read(id, row.credentialRevision);
   else {
     if (store.project(row).keyMissing) throw problem(serverMessages.ssh.keyNotFound, 409);
-    connection.privateKey = readPrivateKey(store.keyStore, row.keyId);
+    if (store.keyBackend.mode === "vault")
+      connection.agent = {
+        socket: store.keyBackend.agentSocket,
+        publicKey: store.keyStore.get(row.keyId).publicKey,
+      };
+    else connection.privateKey = readPrivateKey(store.keyStore, row.keyId);
   }
   return connection;
 }
@@ -174,6 +183,8 @@ export async function testSftp(store, id) {
     if ((await session.lstat(root))?.type !== "dir") throw new Error("no folder");
     return { ok: true };
   } catch (error) {
+    // The vault's problems name the vault, not the host: passed on, unrecorded.
+    if (isKeyBackendProblem(error)) throw error;
     // The SFTP client's stable problem code names the cause, never a host or secret.
     const code = isSftpProblem(error) ? error.code : null;
     throw withTestOutcome(problem(serverMessages.ssh.connectionFailed, 502), {

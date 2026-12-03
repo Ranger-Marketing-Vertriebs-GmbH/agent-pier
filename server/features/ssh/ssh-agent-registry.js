@@ -9,7 +9,6 @@ import os from "node:os";
 import path from "node:path";
 import { SyncQueue } from "../../lib/sync-queue.js";
 import { createKeyBackend } from "./key-backend.js";
-import { readIdentityFile } from "./key-backend-file.js";
 import { createAgentAudit } from "./ssh-agent-audit.js";
 import { codedError, ownerKey, tokenPattern } from "./ssh-agent-shared.js";
 import { agentSocketLocation, SessionAgentSocket } from "./ssh-agent-socket.js";
@@ -87,11 +86,6 @@ export class SshAgentRegistry {
 
   binaries(pathEnv) {
     return resolveOpenSshBinaries(pathEnv ?? process.env.PATH, [this.agentsRoot]);
-  }
-
-  /** The private key file of one catalog key, read per call and never kept. */
-  identity(keyId) {
-    return readIdentityFile(this.dataDir, keyId);
   }
 
   get(owner) {

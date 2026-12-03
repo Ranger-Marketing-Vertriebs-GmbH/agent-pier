@@ -49,6 +49,7 @@ const codes = {
   sshConsoleControl: "SSH_CONSOLE_CONTROL",
   sftpRoutineDelete: "SFTP_ROUTINE_DELETE",
   sftpApprovalLimit: "SFTP_APPROVAL_LIMIT",
+  sshVaultUnreachable: "SSH_VAULT_UNREACHABLE",
 };
 const auditableId = (value) =>
   typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(value);
@@ -349,6 +350,11 @@ export class AgentSsh {
     let connection;
     try {
       try {
+        await this.catalog.assertKeysReachable();
+      } catch (error) {
+        throw this.refuse(caller, cls, input, "sshVaultUnreachable", { problem: error });
+      }
+      try {
         connection = this.catalog.connection(host.id);
       } catch {
         throw this.refuse(caller, cls, input, "sshHostUnavailable");
@@ -458,7 +464,8 @@ export class AgentSsh {
     this.w.a.changed({ feeds: false });
   }
   // `sftp`: a refusal of a file action (agent-sftp.js), audited as `sftp.denied`.
-  refuse(caller, cls, input, key, { sftp = false, details = {} } = {}) {
+  // `problem`: the error to answer with instead of the key's own (the vault's).
+  refuse(caller, cls, input, key, { sftp = false, details = {}, problem } = {}) {
     this.audit(sftp ? "sftp.denied" : "ssh.denied", "failure", input?.accessId, {
       assistantId: caller.assistant.id,
       code: codes[key],
@@ -468,7 +475,7 @@ export class AgentSsh {
         : {}),
       ...details,
     });
-    return this.problem(key);
+    return problem ?? this.problem(key);
   }
   // Model-supplied ids that are not ids are left out instead of failing the record.
   audit(action, outcome, accessId, details) {

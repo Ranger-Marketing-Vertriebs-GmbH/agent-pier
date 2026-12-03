@@ -79,6 +79,7 @@ export function fakeCatalog(cwd, hosts = defaultHosts) {
       catalog.get(id);
       return rows.get(id).revision;
     },
+    async assertKeysReachable() {},
     connection(id) {
       const revision = catalog.revision(id);
       if (rows.get(id).type === "sftp") throw typeError();

@@ -29,6 +29,8 @@ try {
   const grants = new SshSessions({ dataDir, store });
   const invocation = await grants.resolve(args[3], args[5]);
   try {
+    // A vault that is down is named as such, not as a refused sign-in.
+    await store.assertKeysReachable();
     if (store.revision(args[5]) !== invocation.revision)
       throw problem("SSH access changed. Please try again.", 409);
     const command = args.slice(7);

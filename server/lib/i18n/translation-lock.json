@@ -1983,6 +1983,8 @@
   "ssh.targetProjectRequired": "de:3e4216870e9e en:34479dbde736",
   "ssh.unknownManagementAction": "de:7a6d176fa895 en:008de0aabd17",
   "ssh.unsupportedAccount": "de:04ff24dc872b en:f5d384b11f37",
+  "ssh.vaultSocketUnusable": "de:d53aff060393 en:7e1b3c87cb69",
+  "ssh.vaultUnreachable": "de:9e06404d1f3c en:599d15eced74",
   "storageCleanup.agentBusy": "de:f1d5925e32f2 en:a61cabad50d2",
   "storageCleanup.busy": "de:3e7ed70e8ae3 en:25d91ae70d57",
   "storageCleanup.invalidAge": "de:cc7e7dde17e6 en:c32e15f47623",

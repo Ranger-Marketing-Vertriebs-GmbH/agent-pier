@@ -12,6 +12,9 @@ export const ssh = Object.freeze({
   downloadFailed: "Der Download des SSH-Schlüssels ist fehlgeschlagen.",
   managementRequired: "Der SSH-Katalog benötigt seinen Verwaltungsdienst.",
   keyNotFound: "SSH-Schlüssel nicht gefunden.",
+  vaultUnreachable: "Der Key-Vault läuft nicht. Starte den Dienst dev.agentpier.vault.",
+  vaultSocketUnusable:
+    "Der Socket-Pfad des Key-Vaults ist nicht verwendbar. Richte den Key-Vault neu ein.",
   keySaveFailed: "Der SSH-Schlüssel konnte nicht gespeichert werden.",
   invalidKeyPreparation: "Ungültige Vorbereitung des SSH-Schlüssels.",
   keyNameTaken: (name) =>

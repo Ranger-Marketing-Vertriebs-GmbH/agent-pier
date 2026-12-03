@@ -112,10 +112,6 @@ export class SessionSshAgents {
     return this.registry.binaries(pathEnv);
   }
 
-  identity(keyId) {
-    return this.registry.identity(keyId);
-  }
-
   agent(id) {
     return validSessionId(id) ? this.registry.get(sessionOwner(id)) : undefined;
   }

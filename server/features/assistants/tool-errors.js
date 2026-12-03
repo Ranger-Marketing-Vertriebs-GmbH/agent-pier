@@ -78,6 +78,8 @@ const reasons = {
     "This SSH host is not granted to you. Use agentpier_ssh with action hosts and an accessId from it; ask the owner to grant other hosts.",
   SSH_HOST_UNAVAILABLE:
     "This SSH host is unavailable: it was removed or OpenSSH is missing. Tell the owner; do not retry.",
+  SSH_VAULT_UNREACHABLE:
+    "The key vault that signs for this host is not running. Tell the owner to start the service dev.agentpier.vault; retry only after that.",
   SSH_ROUTINE_NOT_TRUSTED:
     "In routines only hosts the owner marked 'Trusted' run commands. Do not retry; say in the routine's result that SSH was refused for this host.",
   SSH_ORIGIN_REFUSED:
@@ -446,9 +448,12 @@ const byStatus = {
 };
 /** The fixed English reason for a code, or the generic one. */
 export const toolReason = (code) => reasons[code] ?? reasons.UNAVAILABLE;
-// SFTP problems (sftp-errors.js) carry their stable code instead of a message key.
+// SFTP problems (sftp-errors.js) and the key vault's (ssh-errors.js) carry their
+// stable code instead of a message key.
 const sftpCode = (error) =>
-  !error?.key && /^SFTP_[A-Z_]+$/.test(error?.code ?? "") && reasons[error.code]
+  !error?.key &&
+  /^(SFTP_[A-Z_]+|SSH_VAULT_UNREACHABLE)$/.test(error?.code ?? "") &&
+  reasons[error.code]
     ? error.code
     : null;
 // Preview problems (previews/preview-errors.js) carry their stable code and a catalog
