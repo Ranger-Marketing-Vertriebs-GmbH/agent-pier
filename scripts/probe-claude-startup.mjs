@@ -56,7 +56,8 @@ export async function prepareClaude({
     // The message waits for the startup approval; nothing reaches the dialog.
     const held = await blocked.json();
     assert.equal(held.status, "pending", JSON.stringify(held));
-    assert.equal(held.waiting, "request", JSON.stringify(held));
+    // Behind the messages still held from the first-run dialogs, if any.
+    assert.equal(held.waiting, fresh ? "queue" : "request", JSON.stringify(held));
     assert.equal(
       fixture.application.chatDelivery.read(
         fixture.application.chatDelivery.file(session.id, deliveryId),
@@ -120,7 +121,7 @@ export async function prepareClaude({
   }
 }
 
-/** Answers Claude's first-run dialogs only through chat requests; chat sends stay blocked. */
+/** Answers Claude's first-run dialogs only through chat requests; chat sends wait. */
 async function walkOnboarding({ fixture, session, capture, waitFor }) {
   const steps = [
     ["theme", "Choose the text style", "3"],
@@ -137,10 +138,11 @@ async function walkOnboarding({ fixture, session, capture, waitFor }) {
     const request = find(
       await waitFor(() => fixture.application.requests.list(session.id), find),
     );
+    const deliveryId = randomUUID();
     const blocked = await fixture.request(`/api/sessions/${session.id}/input`, {
       method: "POST",
       body: {
-        deliveryId: randomUUID(),
+        deliveryId,
         deliveryScope: JSON.stringify([
           session.id,
           session.accountId,
@@ -151,7 +153,22 @@ async function walkOnboarding({ fixture, session, capture, waitFor }) {
         submit: true,
       },
     });
-    assert.equal((await blocked.json()).status, "rejected", dialog);
+    // The message waits for the startup dialog, later ones behind the first;
+    // nothing reaches the dialog.
+    const held = await blocked.json();
+    assert.equal(held.status, "pending", `${dialog} ${JSON.stringify(held)}`);
+    assert.equal(
+      held.waiting,
+      walked.length ? "queue" : "request",
+      `${dialog} ${JSON.stringify(held)}`,
+    );
+    assert.equal(
+      fixture.application.chatDelivery.read(
+        fixture.application.chatDelivery.file(session.id, deliveryId),
+      ).journal.phase,
+      "reserved",
+      dialog,
+    );
     const result = await fixture.request(
       `/api/sessions/${session.id}/requests/${request.id}/answer`,
       { method: "POST", body: { choice, expectedRevision: request.revision } },
@@ -160,7 +177,7 @@ async function walkOnboarding({ fixture, session, capture, waitFor }) {
     if (result.status !== 200)
       console.error((await capture()).replaceAll(fixture.root, "<fixture>"));
     assert.equal(result.status, 200, JSON.stringify(answer));
-    walked.push({ dialog, choice, blockedChatSend: true });
+    walked.push({ dialog, choice, heldChatSend: true });
   }
   console.log(JSON.stringify({ onboarding: walked }));
 }
