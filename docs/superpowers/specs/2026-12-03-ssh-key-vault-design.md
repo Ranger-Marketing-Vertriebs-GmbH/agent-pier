@@ -176,10 +176,11 @@ sessions or grants.
 
 ### Changes that ride along
 
-- The owner's own `SSH_AUTH_SOCK`: OPEN, owner decision pending. Today a session keeps
-  the owner's personal agent whenever the variable is set, without host limits, and
-  sessions may rely on it (Git over SSH with personal keys). See the question put to
-  the owner; the answer is recorded here.
+- The owner's own `SSH_AUTH_SOCK` stays passed into sessions, unchanged (owner
+  decision 2026-12-03: acceptable). No switch in this stage. A session can use, not
+  read, whatever keys the owner's personal agent holds, for any host; `SECURITY.md`
+  and the vault notice in the SSH settings state that. A switch to stop passing it is
+  a possible follow-up.
 - In vault mode, narrow the sandbox grant on `<data>/ssh` so a sandboxed session no
   longer receives the key directory (which is then empty anyway), and update
   `docs/sandbox.md`.
