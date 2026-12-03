@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { builtinModules, createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+import { findUntrustedComponent } from "../../vault/main.mjs";
+
+const root = path.resolve(".");
+const require = createRequire(import.meta.url);
+const manifest = JSON.parse(fs.readFileSync("vault/manifest.json", "utf8"));
+const specifier =
+  /(?:\bimport\s+(?:[^'"()]*?\s+from\s+)?|\bexport\s+[^'"()]*?\s+from\s+|\bimport\(\s*|\brequire\(\s*|createRequire\([^)]*\)\(\s*)(["'])([^"']+)\1/g;
+
+function packageName(name) {
+  const parts = name.split("/");
+  return name.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+}
+
+// Walks local imports starting at the daemon's entry point.
+function walk() {
+  const files = new Set();
+  const bare = new Set();
+  const queue = [path.join(root, "vault/main.mjs")];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (files.has(file)) continue;
+    files.add(file);
+    for (const match of fs.readFileSync(file, "utf8").matchAll(specifier)) {
+      const name = match[2];
+      if (name.startsWith("node:") || builtinModules.includes(name)) continue;
+      if (name.startsWith(".")) queue.push(path.resolve(path.dirname(file), name));
+      else bare.add(packageName(name));
+    }
+  }
+  return { files: [...files].map((f) => path.relative(root, f)), bare: [...bare] };
+}
+
+function dependencyClosure(names) {
+  const seen = new Set();
+  const queue = [...names];
+  while (queue.length > 0) {
+    const name = queue.pop();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const info = JSON.parse(
+      fs.readFileSync(path.join(root, "node_modules", name, "package.json"), "utf8"),
+    );
+    queue.push(...Object.keys(info.dependencies ?? {}));
+  }
+  return [...seen];
+}
+
+test("the manifest covers every import the daemon reaches", () => {
+  const { files, bare } = walk();
+  assert.deepEqual(files.sort(), [...manifest.files].sort());
+  const needed = dependencyClosure(bare);
+  assert.deepEqual(needed.sort(), [...manifest.modules].sort());
+  for (const file of manifest.files)
+    assert.ok(fs.existsSync(path.join(root, file)), file);
+  assert.ok(require.resolve("ssh2"));
+});
+
+test("the daemon imports nothing from server/ or web/ outside the manifest", () => {
+  const allowed = new Set(manifest.files);
+  for (const file of walk().files) {
+    assert.ok(allowed.has(file), `${file} is not in the manifest`);
+    if (!file.startsWith("vault/"))
+      assert.match(file, /^server\/features\/ssh\/ssh-agent-/);
+  }
+});
+
+test("a path is untrusted when a component is not root-owned or is group or world writable", () => {
+  const entries = new Map([
+    ["/", { uid: 0, mode: 0o40755 }],
+    ["/opt", { uid: 0, mode: 0o40755 }],
+    ["/opt/app", { uid: 0, mode: 0o40755 }],
+    ["/opt/app/file", { uid: 0, mode: 0o100644 }],
+  ]);
+  const stat = (p) => ({ ...entries.get(p) });
+  assert.equal(findUntrustedComponent("/opt/app/file", stat), null);
+  entries.set("/opt/app", { uid: 501, mode: 0o40755 });
+  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt/app");
+  entries.set("/opt/app", { uid: 0, mode: 0o40775 });
+  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt/app");
+  entries.set("/opt/app", { uid: 0, mode: 0o40755 });
+  entries.set("/opt", { uid: 0, mode: 0o41777 });
+  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt");
+  entries.set("/opt", { uid: 0, mode: 0o40755 });
+  entries.set("/opt/app/file", { uid: 0, mode: 0o100666 });
+  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt/app/file");
+});

@@ -11,11 +11,10 @@ import ssh2 from "ssh2";
 import { serveVault } from "../../vault/agent-server.mjs";
 import { KeyFiles } from "../../vault/key-files.mjs";
 import {
-  AgentFrameReader,
   agentMessage,
-  encodeFrame,
   wireString,
 } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { exchange, extension } from "../helpers/vault-agent-client.js";
 
 // The vault runs in this process, so OpenSSH tools must not block the event loop.
 const run = promisify(execFile);
@@ -46,35 +45,6 @@ async function vault() {
     close: () => new Promise((resolve) => server.close(resolve)),
   };
 }
-
-// Sends frames on one connection and collects every reply frame until it ends.
-function exchange(socket, payloads, { raw } = {}) {
-  return new Promise((resolve, reject) => {
-    const client = net.connect(socket);
-    const reader = new AgentFrameReader({ maxMessage: 1 << 24 });
-    const frames = [];
-    const chunks = [];
-    let sent = 0;
-    client.on("error", reject);
-    client.on("data", (chunk) => {
-      chunks.push(chunk);
-      frames.push(...reader.push(chunk));
-      if (!raw && frames.length === payloads.length) client.end();
-    });
-    client.on("close", () => resolve({ frames, bytes: Buffer.concat(chunks) }));
-    client.on("connect", () => {
-      if (raw) client.write(raw);
-      else for (const payload of payloads) client.write(encodeFrame(payload)) && sent++;
-    });
-  });
-}
-
-const extension = (name, ...args) =>
-  Buffer.concat([
-    Buffer.from([agentMessage.EXTENSION]),
-    wireString(name),
-    ...args.map(wireString),
-  ]);
 
 function blobOf(text) {
   return ssh2.utils.parseKey(text).getPublicSSH();
