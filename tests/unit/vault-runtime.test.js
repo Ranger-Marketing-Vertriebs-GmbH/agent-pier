@@ -129,17 +129,15 @@ const darwinOutput = (...libs) =>
 const rootDir = { uid: 0, mode: 0o40755 };
 const rootFile = { uid: 0, mode: 0o100644 };
 
-function fakeFs(entries) {
+function fakeFs(entries, links = new Map()) {
   return {
     stat(file) {
+      if (links.has(file)) return { uid: 0, mode: 0o120777, ...entries.get(file) };
       const info = entries.get(file);
       if (!info) throw Object.assign(new Error("missing"), { code: "ENOENT" });
       return { ...info };
     },
-    realpath(file) {
-      if (!entries.has(file)) throw Object.assign(new Error("m"), { code: "ENOENT" });
-      return file;
-    },
+    readlink: (file) => links.get(file),
   };
 }
 
@@ -156,7 +154,7 @@ const trustedEntries = () =>
     ["/opt/lib/libnode.dylib", rootFile],
   ]);
 
-const verify = (output, entries, platform) =>
+const verify = (output, entries, platform, links) =>
   verifyRuntime({
     target: "/nonexistent",
     node: "/x/node",
@@ -166,7 +164,7 @@ const verify = (output, entries, platform) =>
       return output;
     },
     getuid: () => 501,
-    ...fakeFs(entries),
+    ...fakeFs(entries, links),
   });
 
 test("verifyRuntime accepts root-owned libraries and macOS shared-cache system libraries", () => {
@@ -245,4 +243,54 @@ test("verifyRuntime checks the copied tree when running as root", () => {
   if (process.getuid() !== 0)
     assert.throws(() => asRoot({}), { code: "VAULT_RUNTIME_UNSAFE" });
   assert.doesNotThrow(() => asRoot({ stat: () => ({ uid: 0, mode: 0o40755 }) }));
+});
+
+test("verifyRuntime checks the directory that holds a symlink on the way", () => {
+  const entries = trustedEntries();
+  entries.set("/Users", rootDir);
+  entries.set("/Users/me", { uid: 501, mode: 0o40755 });
+  entries.set("/opt/lib/libnode.dylib", rootFile);
+  const links = new Map([["/Users/me/libfoo.dylib", "/opt/lib/libnode.dylib"]]);
+  assert.throws(
+    () => verify(darwinOutput("/Users/me/libfoo.dylib"), entries, "darwin", links),
+    { code: "VAULT_RUNTIME_UNSAFE", message: /\/Users\/me\/libfoo\.dylib/ },
+  );
+});
+
+test("verifyRuntime accepts root-owned symlinks such as /lib -> usr/lib", () => {
+  const entries = trustedEntries();
+  entries.set("/lib", { uid: 0, mode: 0o120777 });
+  const links = new Map([["/lib", "usr/lib"]]);
+  verify("\tlibc.so.6 => /lib/libc.so.6 (0x1)\n", entries, "linux", links);
+});
+
+test("verifyRuntime refuses a symlink loop", () => {
+  const entries = trustedEntries();
+  const links = new Map([
+    ["/opt/a", "/opt/b"],
+    ["/opt/b", "/opt/a"],
+  ]);
+  assert.throws(() => verify(darwinOutput("/opt/a"), entries, "darwin", links), {
+    code: "VAULT_RUNTIME_UNSAFE",
+  });
+});
+
+test("verifyRuntime refuses unresolved and disguised dependencies", () => {
+  const unsafe = { code: "VAULT_RUNTIME_UNSAFE" };
+  assert.throws(
+    () => verify(darwinOutput("@rpath/libnode.dylib"), trustedEntries(), "darwin"),
+    { ...unsafe, message: /@rpath\/libnode\.dylib/ },
+  );
+  assert.throws(
+    () => verify("\tlibx.so => not found\n", trustedEntries(), "linux"),
+    unsafe,
+  );
+  assert.throws(
+    () => verify(darwinOutput("/usr/lib/../../tmp/x.dylib"), trustedEntries(), "darwin"),
+    unsafe,
+  );
+  assert.throws(
+    () => verify(darwinOutput("/usr/lib-evil/x.dylib"), trustedEntries(), "darwin"),
+    unsafe,
+  );
 });

@@ -124,3 +124,10 @@ test("the unit passes systemd-analyze verify when it is available", (t) => {
   const result = spawnSync("systemd-analyze", ["verify", file], { encoding: "utf8" });
   assert.doesNotMatch(result.stderr, /Unknown|Invalid|Failed to parse/i);
 });
+
+test("both renderers refuse a missing or odd service user", () => {
+  for (const user of [undefined, "", "a b", "-x", "a\nb", 5, 'a"b']) {
+    assert.throws(() => renderLaunchDaemon({ ...options("/node"), user }), /Ungültig/);
+    assert.throws(() => renderSystemdUnit({ ...options("/node"), user }), /Ungültig/);
+  }
+});

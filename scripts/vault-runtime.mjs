@@ -94,13 +94,55 @@ export function copyRuntime({
   };
 }
 
-function libraryPaths(output, platform) {
+const maxLinkHops = 40;
+const isLink = (info) => (info.mode & 0o170000) === 0o120000;
+
+// Follows the path one component at a time. A symlink's own mode bits do not matter;
+// what matters is who can replace it, so the directory holding each link must be
+// trusted, and so must the final real file and its directories. Returns the first
+// untrusted path or null; a missing component throws ENOENT.
+function findUntrustedPath(file, { stat, readlink }) {
+  const pending = path.resolve(file).split("/").filter(Boolean);
+  let current = "/";
+  let hops = 0;
+  while (pending.length > 0) {
+    const name = pending.shift();
+    if (name === ".") continue;
+    if (name === "..") {
+      current = path.dirname(current);
+      continue;
+    }
+    const next = path.join(current, name);
+    if (!isLink(stat(next))) {
+      current = next;
+      continue;
+    }
+    if (++hops > maxLinkHops) return next;
+    const holder = findUntrustedComponent(current, { stat });
+    if (holder) return holder;
+    const target = readlink(next);
+    if (path.isAbsolute(target)) current = "/";
+    pending.unshift(...target.split("/").filter(Boolean));
+  }
+  return findUntrustedComponent(current, { stat });
+}
+
+function libraryPaths(output, platform, hint) {
   const paths = [];
   for (const line of String(output).split("\n")) {
     if (platform === "darwin") {
-      const match = /^\s+(\/\S.*?) \(compatibility version/.exec(line);
-      if (match) paths.push(match[1]);
+      const match = /^\s+(\S.*?) \(compatibility version/.exec(line);
+      if (!match) continue;
+      if (!path.isAbsolute(match[1]))
+        throw unsafe(
+          `The Node.js runtime loads ${match[1]}, which is not an absolute path. ${hint}`,
+        );
+      paths.push(match[1]);
     } else {
+      if (/not found/.test(line))
+        throw unsafe(
+          `The Node.js runtime needs a library that is missing: ${line.trim()}. ${hint}`,
+        );
       if (/linux-vdso|not a dynamic executable|statically linked/.test(line)) continue;
       const match = /(?:=>\s*|^\s*)(\/\S+)\s+\(0x[0-9a-f]+\)/i.exec(line);
       if (match) paths.push(match[1]);
@@ -115,28 +157,33 @@ export function verifyRuntime({
   run,
   platform = process.platform,
   stat = fs.lstatSync,
-  realpath = fs.realpathSync,
+  readlink = fs.readlinkSync,
   getuid = () => process.getuid?.(),
 }) {
   const hint =
     "The vault needs an official Node.js build that links only system libraries.";
   const check = (file, what) => {
     let bad;
-    try {
-      bad = findUntrustedComponent(realpath(file), { stat });
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      // macOS system libraries live in the dyld shared cache and are not files.
-      if (platform === "darwin" && systemPrefixes.some((p) => file.startsWith(p))) return;
-      throw unsafe(`${what} ${file} does not exist. ${hint}`);
+    if (file.split("/").includes("..")) bad = file;
+    else {
+      const clean = path.normalize(file);
+      try {
+        bad = findUntrustedPath(clean, { stat, readlink });
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        // macOS system libraries live in the dyld shared cache and are not files.
+        if (platform === "darwin" && systemPrefixes.some((p) => clean.startsWith(p)))
+          return;
+        throw unsafe(`${what} ${file} does not exist. ${hint}`);
+      }
     }
     if (bad)
       throw unsafe(
-        `${what} ${file} is not trustworthy: ${bad} is not root-owned or is writable by others. ${hint}`,
+        `${what} ${file} is not trustworthy: ${bad} is not root-owned, is writable by others or is a symlink loop. ${hint}`,
       );
   };
   const command = platform === "darwin" ? ["otool", ["-L", node]] : ["ldd", [node]];
-  for (const library of libraryPaths(run(command[0], command[1]), platform))
+  for (const library of libraryPaths(run(command[0], command[1]), platform, hint))
     check(library, "The Node.js runtime loads the library");
   if (getuid() === 0) {
     check(path.join(target, "bin/node"), "The copied runtime file");
