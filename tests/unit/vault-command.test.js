@@ -54,6 +54,7 @@ test("install writes the enrollment, the service file and the runtime", async (t
   const copied = path.join(f.paths.codeDir, "bin/node");
   assert.deepEqual(commands(f), [
     "id -u alice",
+    "systemctl --version",
     "id -u agentpier-vault",
     "getent group agentpier-vault",
     "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin agentpier-vault",
@@ -91,6 +92,7 @@ test("install on macOS creates the hidden account with a free id and loads the d
   const name = "_agentpier-vault";
   assert.deepEqual(commands(f), [
     "id -u alice",
+    "launchctl version",
     `dscl . -read /Users/${name} RecordName`,
     `dscl . -read /Groups/${name} RecordName`,
     "dscl . -list /Users UniqueID",
@@ -208,7 +210,7 @@ test("an unsafe runtime aborts install before the enrollment is written", async 
   assert.ok(!fs.existsSync(f.paths.enrollmentFile));
   assert.ok(!fs.existsSync(f.paths.serviceFile));
   assert.ok(!fs.existsSync(f.paths.codeDir));
-  assert.ok(!commands(f).some((call) => call.startsWith("launchctl")));
+  assert.ok(!commands(f).some((call) => /^launchctl boot/.test(call)));
 });
 
 test("install refuses a missing user, root and a data directory of someone else", async (t) => {
@@ -236,6 +238,29 @@ test("install refuses a missing user, root and a data directory of someone else"
     command === "id" && args[0] === "-u" ? "4242\n" : "";
   await assert.rejects(install(foreign), /is not owned by alice/);
   assert.ok(!fs.existsSync(f.paths.enrollmentFile));
+});
+
+for (const [what, prepare] of [
+  ["not booted with systemd", (f) => fs.rmdirSync(f.paths.systemdDir)],
+  ["systemctl cannot run", (f) => f.failing.add("systemctl --version")],
+])
+  test(`install refuses and changes nothing when ${what}`, async (t) => {
+    const f = vaultCommandFixture(t);
+    prepare(f);
+    await assert.rejects(install(f), /needs systemd as the service manager/);
+    assert.ok(!fs.existsSync(f.paths.enrollmentFile));
+    assert.ok(!fs.existsSync(f.paths.enrollmentDir));
+    assert.ok(!fs.existsSync(f.paths.serviceFile));
+    assert.ok(!fs.existsSync(f.paths.codeDir));
+    assert.ok(!commands(f).some((call) => /^(useradd|ldd|sudo)/.test(call)));
+  });
+
+test("install on macOS refuses and changes nothing without launchctl", async (t) => {
+  const f = vaultCommandFixture(t, { platform: "darwin" });
+  f.failing.add("launchctl version");
+  await assert.rejects(install(f), /needs launchd/);
+  assert.ok(!fs.existsSync(f.paths.enrollmentFile));
+  assert.ok(!commands(f).some((call) => call.startsWith("dscl")));
 });
 
 test("install keeps the enrollment and fails when the vault does not answer", async (t) => {
@@ -286,6 +311,7 @@ test("vaultPaths names the fixed system locations", () => {
     enrollmentFile: "/etc/agentpier-vault/enrolled.json",
     serviceFile: "/Library/LaunchDaemons/dev.agentpier.vault.plist",
     logFile: "/var/log/dev.agentpier.vault.log",
+    systemdDir: null,
   });
   assert.deepEqual(vaultPaths("linux"), {
     codeDir: "/usr/local/libexec/agentpier-vault",
@@ -295,6 +321,7 @@ test("vaultPaths names the fixed system locations", () => {
     enrollmentFile: "/etc/agentpier-vault/enrolled.json",
     serviceFile: "/etc/systemd/system/dev.agentpier.vault.service",
     logFile: null,
+    systemdDir: "/run/systemd/system",
   });
 });
 
@@ -376,6 +403,7 @@ test("remove refuses while the state directory still holds a key file", async (t
   fs.writeFileSync(path.join(folder, `${"a".repeat(64)}.key`), "secret");
   assert.equal(await runVaultCommand(["remove"], f.options), 1);
   assert.ok(f.output().includes(path.join(folder, `${"a".repeat(64)}.key`)));
+  assert.match(f.output(), /Run export again for the data directory/);
   assert.equal(f.calls.length, 0);
   assert.ok(fs.existsSync(f.paths.enrollmentFile));
 });

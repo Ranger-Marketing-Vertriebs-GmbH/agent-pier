@@ -150,19 +150,18 @@ export async function exportVault(options, { dataDir }) {
   );
   stopService(options);
   let lines;
-  let started;
   try {
     lines = moveKeys(options, { real, entry, owner, keyFolder, data });
   } finally {
-    started = await restart(options);
-    if (!started)
+    // The export itself is complete either way; other instances need the vault back.
+    if (!(await restart(options)))
       log(
         `Warning: the vault service did not start again. Start it with: ${startHint(options)}`,
       );
   }
   lines.push("Restart AgentPier.");
   log(lines.join("\n"));
-  return started ? 0 : 1;
+  return 0;
 }
 
 async function restart(options) {
@@ -267,6 +266,7 @@ export async function removeVault(options) {
       [
         "The vault's state directory still holds keys; nothing was removed:",
         ...keys.map((file) => `  ${file}`),
+        "Run export again for the data directory these keys belong to, or delete the folder knowingly (its keys are then lost).",
       ].join("\n"),
     );
     return 1;

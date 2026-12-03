@@ -38,7 +38,9 @@ export function vaultCommandFixture(
     enrollmentFile: path.join(root, "etc", "enrolled.json"),
     serviceFile: path.join(root, "services", service),
     logFile: path.join(root, "vault.log"),
+    systemdDir: platform === "darwin" ? null : path.join(root, "run-systemd"),
   };
+  if (paths.systemdDir) fs.mkdirSync(paths.systemdDir);
   const node = path.join(root, "node-binary");
   fs.writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
   const dataDir = path.join(root, "data");
@@ -46,8 +48,9 @@ export function vaultCommandFixture(
   const calls = [];
   const lines = [];
   let current = null;
-  // Commands (joined by spaces) the host refuses.
+  // Commands (joined by spaces) the host refuses, and fixed answers to others.
   const failing = new Set();
+  const answers = new Map();
 
   function stopCurrent() {
     if (current) current.kill("SIGKILL");
@@ -119,6 +122,11 @@ export function vaultCommandFixture(
       throw failure("sudo: a password is required");
     }
     if (failing.has(joined)) throw failure(`${joined} failed`);
+    if (answers.has(joined)) return answers.get(joined);
+    if (joined === "systemctl is-active dev.agentpier.vault.service") {
+      if (current) return "active\n";
+      throw Object.assign(failure("inactive"), { status: 3 });
+    }
     if (
       joined === "systemctl stop dev.agentpier.vault.service" ||
       joined === "launchctl bootout system/dev.agentpier.vault"
@@ -169,6 +177,7 @@ export function vaultCommandFixture(
     calls,
     lines,
     failing,
+    answers,
     output: () => lines.join("\n"),
     options,
     stopDaemon: async () => {
