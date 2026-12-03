@@ -32,6 +32,7 @@ async function fixture(t) {
     "vendor",
     "dist",
     "scripts",
+    "vault",
     "node_modules",
   ])
     await fs.mkdir(path.join(source, name), { recursive: true });

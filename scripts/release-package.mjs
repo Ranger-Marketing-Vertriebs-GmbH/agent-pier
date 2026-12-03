@@ -117,6 +117,7 @@ export async function buildRelease({
       "vendor",
       "dist",
       "scripts",
+      "vault",
       "package.json",
       "package-lock.json",
       "LICENSE",

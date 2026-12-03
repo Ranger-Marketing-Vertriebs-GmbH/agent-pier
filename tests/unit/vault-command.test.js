@@ -1,0 +1,430 @@
+// The vault setup command (scripts/vault.mjs): install, status and remove against an
+// injected command runner and temporary system paths. The service "restart" starts the
+// real daemon unprivileged, so install waits for a real `version` answer.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
+import { runVaultCommand } from "../../scripts/vault.mjs";
+import { shellQuote, vaultPaths } from "../../scripts/vault-setup.mjs";
+import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
+
+const install = (f, dataDir = f.dataDir) =>
+  runVaultCommand(["install", "--user", "alice", "--data-dir", dataDir], f.options);
+
+const commands = (f) =>
+  f.calls.map((call) => call.join(" ")).filter((call) => !call.startsWith("id -g"));
+
+test("install writes the enrollment, the service file and the runtime", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await install(f), 0);
+  const enrollment = f.readEnrollment();
+  assert.equal(enrollment.version, 1);
+  assert.equal(enrollment.instances.length, 1);
+  const [entry] = enrollment.instances;
+  assert.equal(entry.uid, f.uid);
+  assert.equal(entry.dataDir, fs.realpathSync(f.dataDir));
+  assert.match(entry.instanceId, /^[0-9a-f-]{36}$/);
+  assert.equal(
+    entry.socket,
+    path.join(f.paths.runDir, `${f.uid}-${entry.instanceId}.sock`),
+  );
+  assert.equal(entry.passwordlessSudo, false);
+  assert.ok(!Number.isNaN(Date.parse(entry.enrolledAt)));
+  assert.equal(fs.statSync(f.paths.enrollmentFile).mode & 0o777, 0o644);
+  assert.equal(fs.statSync(f.paths.enrollmentDir).mode & 0o777, 0o755);
+  assert.equal(fs.statSync(f.paths.stateDir).mode & 0o777, 0o700);
+  assert.deepEqual(
+    fs.readdirSync(f.paths.enrollmentDir),
+    ["enrolled.json"],
+    "no temporary file is left beside the enrollment",
+  );
+
+  const unit = fs.readFileSync(f.paths.serviceFile, "utf8");
+  assert.equal(fs.statSync(f.paths.serviceFile).mode & 0o777, 0o644);
+  assert.ok(unit.includes(`"${path.join(f.paths.codeDir, "bin/node")}"`));
+  assert.ok(unit.includes(`"${path.join(f.paths.codeDir, "vault/main.mjs")}"`));
+  assert.ok(unit.includes(`"${f.paths.enrollmentFile}"`));
+  assert.ok(unit.includes(`"--user" "agentpier-vault"`));
+  assert.ok(fs.existsSync(path.join(f.paths.codeDir, "vault/main.mjs")));
+  assert.ok(fs.existsSync(path.join(f.paths.codeDir, "node_modules/ssh2/package.json")));
+
+  const copied = path.join(f.paths.codeDir, "bin/node");
+  assert.deepEqual(commands(f), [
+    "id -u alice",
+    "id -u agentpier-vault",
+    "getent group agentpier-vault",
+    "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin agentpier-vault",
+    `ldd ${f.options.node}`,
+    `ldd ${copied}`,
+    "sudo -n -u alice sudo -n true",
+    "systemctl daemon-reload",
+    "systemctl enable dev.agentpier.vault.service",
+    "systemctl restart dev.agentpier.vault.service",
+  ]);
+  assert.match(f.output(), /protocol version 1/);
+  assert.match(f.output(), /Restart AgentPier to move the keys into the vault\./);
+});
+
+test("install skips creating a system user and group that exist (linux)", async (t) => {
+  const f = vaultCommandFixture(t, { existing: { user: true, group: true } });
+  assert.equal(await install(f), 0);
+  assert.ok(!commands(f).some((call) => call.startsWith("useradd")));
+});
+
+test("install reuses an existing group when only the user is missing (linux)", async (t) => {
+  const f = vaultCommandFixture(t, { existing: { group: true } });
+  assert.equal(await install(f), 0);
+  assert.ok(
+    commands(f).includes(
+      "useradd --system --gid agentpier-vault --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin agentpier-vault",
+    ),
+  );
+});
+
+test("install on macOS creates the hidden account with a free id and loads the daemon", async (t) => {
+  const f = vaultCommandFixture(t, { platform: "darwin" });
+  assert.equal(await install(f), 0);
+  const copied = path.join(f.paths.codeDir, "bin/node");
+  const name = "_agentpier-vault";
+  assert.deepEqual(commands(f), [
+    "id -u alice",
+    `dscl . -read /Users/${name} RecordName`,
+    `dscl . -read /Groups/${name} RecordName`,
+    "dscl . -list /Users UniqueID",
+    "dscl . -list /Groups PrimaryGroupID",
+    `dscl . -create /Groups/${name}`,
+    `dscl . -create /Groups/${name} PrimaryGroupID 398`,
+    `dscl . -create /Groups/${name} Password *`,
+    `dscl . -create /Users/${name}`,
+    `dscl . -create /Users/${name} UniqueID 398`,
+    `dscl . -create /Users/${name} PrimaryGroupID 398`,
+    `dscl . -create /Users/${name} UserShell /usr/bin/false`,
+    `dscl . -create /Users/${name} NFSHomeDirectory /var/empty`,
+    `dscl . -create /Users/${name} IsHidden 1`,
+    `dscl . -create /Users/${name} Password *`,
+    `otool -L ${f.options.node}`,
+    `otool -L ${copied}`,
+    "sudo -n -u alice sudo -n true",
+    `plutil -lint ${f.paths.serviceFile}`,
+    "launchctl bootout system/dev.agentpier.vault",
+    `launchctl bootstrap system ${f.paths.serviceFile}`,
+  ]);
+  const plist = fs.readFileSync(f.paths.serviceFile, "utf8");
+  assert.ok(plist.includes("<string>_agentpier-vault</string>"));
+  assert.ok(plist.includes(`<string>${f.paths.runDir}</string>`));
+});
+
+test("install on macOS skips the account when user and group exist", async (t) => {
+  const f = vaultCommandFixture(t, {
+    platform: "darwin",
+    existing: { user: true, group: true },
+  });
+  assert.equal(await install(f), 0);
+  assert.ok(!commands(f).some((call) => call.startsWith("dscl . -create")));
+  assert.ok(!commands(f).some((call) => call.startsWith("dscl . -list")));
+});
+
+test("install on macOS gives a missing user the existing group's id", async (t) => {
+  const f = vaultCommandFixture(t, { platform: "darwin", existing: { group: true } });
+  assert.equal(await install(f), 0);
+  const created = commands(f).filter((call) => call.startsWith("dscl . -create"));
+  assert.ok(created.includes("dscl . -create /Users/_agentpier-vault UniqueID 395"));
+  assert.ok(
+    created.includes("dscl . -create /Users/_agentpier-vault PrimaryGroupID 395"),
+  );
+  assert.ok(!created.some((call) => call.startsWith("dscl . -create /Groups")));
+});
+
+test("install twice keeps the instance id", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await install(f), 0);
+  const first = f.readEnrollment().instances[0];
+  assert.equal(await install(f), 0);
+  const { instances } = f.readEnrollment();
+  assert.equal(instances.length, 1);
+  assert.equal(instances[0].instanceId, first.instanceId);
+  assert.equal(instances[0].socket, first.socket);
+  assert.equal(instances[0].enrolledAt, first.enrolledAt);
+});
+
+test("install for a second data directory of the same user adds a second instance", async (t) => {
+  const f = vaultCommandFixture(t);
+  const second = path.join(f.root, "data2");
+  fs.mkdirSync(second, { mode: 0o700 });
+  assert.equal(await install(f), 0);
+  assert.equal(await install(f, second), 0);
+  const { instances } = f.readEnrollment();
+  assert.equal(instances.length, 2);
+  assert.notEqual(instances[0].instanceId, instances[1].instanceId);
+  assert.deepEqual(
+    instances.map((entry) => entry.dataDir),
+    [fs.realpathSync(f.dataDir), fs.realpathSync(second)],
+  );
+});
+
+test("install records passwordless sudo and warns that the vault does not protect", async (t) => {
+  const f = vaultCommandFixture(t, { sudo: true });
+  assert.equal(await install(f), 0);
+  assert.equal(f.readEnrollment().instances[0].passwordlessSudo, true);
+  assert.match(f.output(), /could become root and read the vault/);
+  assert.match(f.output(), /continues/);
+});
+
+test("the enrollment install writes is accepted by the server and selects the vault", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await install(f), 0);
+  const enrollment = readEnrollment({
+    dataDir: f.dataDir,
+    file: f.paths.enrollmentFile,
+  });
+  assert.equal(enrollment.instanceId, f.readEnrollment().instances[0].instanceId);
+  const backend = createKeyBackend({ dataDir: f.dataDir, enrollment });
+  assert.equal(backend.mode, "vault");
+  await backend.probe();
+});
+
+test("a malformed enrollment file aborts install without overwriting it", async (t) => {
+  const f = vaultCommandFixture(t);
+  fs.mkdirSync(f.paths.enrollmentDir, { recursive: true });
+  fs.writeFileSync(f.paths.enrollmentFile, "{ not json");
+  await assert.rejects(install(f), (error) => {
+    assert.match(error.message, /malformed/);
+    assert.ok(error.message.includes(`sudo cat ${f.paths.enrollmentFile}`));
+    return true;
+  });
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), "{ not json");
+  assert.ok(!fs.existsSync(f.paths.serviceFile));
+});
+
+test("an unsafe runtime aborts install before the enrollment is written", async (t) => {
+  const f = vaultCommandFixture(t, {
+    platform: "darwin",
+    libraries: "/x/node:\n\t@rpath/libnode.dylib (compatibility version 1.0.0)\n",
+  });
+  await assert.rejects(install(f), { code: "VAULT_RUNTIME_UNSAFE" });
+  assert.ok(!fs.existsSync(f.paths.enrollmentFile));
+  assert.ok(!fs.existsSync(f.paths.serviceFile));
+  assert.ok(!fs.existsSync(f.paths.codeDir));
+  assert.ok(!commands(f).some((call) => call.startsWith("launchctl")));
+});
+
+test("install refuses a missing user, root and a data directory of someone else", async (t) => {
+  const f = vaultCommandFixture(t);
+  await assert.rejects(
+    runVaultCommand(
+      ["install", "--user", "nobody-here", "--data-dir", f.dataDir],
+      f.options,
+    ),
+    /The user nobody-here does not exist/,
+  );
+  await assert.rejects(
+    runVaultCommand(["install", "--user", "rooty", "--data-dir", f.dataDir], f.options),
+    /not for root/,
+  );
+  await assert.rejects(
+    runVaultCommand(
+      ["install", "--user", "alice", "--data-dir", path.join(f.root, "missing")],
+      f.options,
+    ),
+    /is not an existing directory/,
+  );
+  const foreign = vaultCommandFixture(t);
+  foreign.options.run = (command, args) =>
+    command === "id" && args[0] === "-u" ? "4242\n" : "";
+  await assert.rejects(install(foreign), /is not owned by alice/);
+  assert.ok(!fs.existsSync(f.paths.enrollmentFile));
+});
+
+test("install keeps the enrollment and fails when the vault does not answer", async (t) => {
+  const f = vaultCommandFixture(t, { daemon: false });
+  f.options.waitMs = 300;
+  assert.equal(await install(f), 1);
+  assert.equal(f.readEnrollment().instances.length, 1);
+  assert.match(f.output(), /did not answer/);
+  assert.match(f.output(), /journalctl -u dev\.agentpier\.vault\.service/);
+});
+
+test("every subcommand except status refuses without root and names the sudo command", async (t) => {
+  const f = vaultCommandFixture(t);
+  f.options.getuid = () => 501;
+  const argvs = [
+    ["install", "--user", "alice", "--data-dir", "/Users/a b/it's"],
+    ["export", "--data-dir", f.dataDir],
+    ["remove"],
+  ];
+  for (const argv of argvs) {
+    f.lines.length = 0;
+    assert.equal(await runVaultCommand(argv, f.options), 1);
+    const expected = ["sudo", f.options.node, f.options.script, ...argv]
+      .map(shellQuote)
+      .join(" ");
+    assert.ok(f.output().includes(expected), `${f.output()}\n!=\n${expected}`);
+  }
+  assert.equal(f.calls.length, 0, "nothing ran");
+  assert.ok(!fs.existsSync(f.paths.enrollmentFile));
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status"], f.options), 0);
+});
+
+test("shellQuote produces POSIX words", () => {
+  assert.equal(shellQuote("plain/path-1.0"), "plain/path-1.0");
+  assert.equal(shellQuote("a b"), "'a b'");
+  assert.equal(shellQuote("it's"), "'it'\\''s'");
+  assert.equal(shellQuote(""), "''");
+  assert.equal(shellQuote("$HOME"), "'$HOME'");
+});
+
+test("vaultPaths names the fixed system locations", () => {
+  assert.deepEqual(vaultPaths("darwin"), {
+    codeDir: "/Library/PrivilegedHelperTools/dev.agentpier.vault",
+    stateDir: "/var/db/agentpier-vault",
+    runDir: "/var/run/agentpier-vault",
+    enrollmentDir: "/etc/agentpier-vault",
+    enrollmentFile: "/etc/agentpier-vault/enrolled.json",
+    serviceFile: "/Library/LaunchDaemons/dev.agentpier.vault.plist",
+    logFile: "/var/log/dev.agentpier.vault.log",
+  });
+  assert.deepEqual(vaultPaths("linux"), {
+    codeDir: "/usr/local/libexec/agentpier-vault",
+    stateDir: "/var/lib/agentpier-vault",
+    runDir: "/var/run/agentpier-vault",
+    enrollmentDir: "/etc/agentpier-vault",
+    enrollmentFile: "/etc/agentpier-vault/enrolled.json",
+    serviceFile: "/etc/systemd/system/dev.agentpier.vault.service",
+    logFile: null,
+  });
+});
+
+test("status reports service, enrollment and the vault's answer, also as JSON", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await install(f), 0);
+  f.options.getuid = () => f.uid;
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status", "--json"], f.options), 0);
+  const status = JSON.parse(f.output());
+  const [entry] = f.readEnrollment().instances;
+  assert.deepEqual(status, {
+    platform: "linux",
+    serviceFile: f.paths.serviceFile,
+    serviceInstalled: true,
+    enrollmentFile: f.paths.enrollmentFile,
+    enrollmentPresent: true,
+    // Temporary files are not root-owned.
+    enrollmentTrusted: false,
+    enrollmentValid: true,
+    instances: [
+      {
+        uid: f.uid,
+        dataDir: entry.dataDir,
+        instanceId: entry.instanceId,
+        socket: entry.socket,
+        socketPresent: true,
+        passwordlessSudo: false,
+        checked: true,
+        reachable: true,
+        protocolVersion: 1,
+      },
+    ],
+  });
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status"], f.options), 0);
+  assert.match(f.output(), /answers, protocol version 1/);
+  assert.equal(await runVaultCommand(["status", "--bogus"], f.options), 2);
+});
+
+test("status of a machine without the vault", async (t) => {
+  const f = vaultCommandFixture(t);
+  f.options.getuid = () => f.uid;
+  assert.equal(await runVaultCommand(["status", "--json"], f.options), 0);
+  const status = JSON.parse(f.output());
+  assert.equal(status.serviceInstalled, false);
+  assert.equal(status.enrollmentPresent, false);
+  assert.deepEqual(status.instances, []);
+});
+
+test("unknown subcommands and missing options are usage errors", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await runVaultCommand([], f.options), 2);
+  assert.equal(await runVaultCommand(["frobnicate"], f.options), 2);
+  assert.equal(await runVaultCommand(["install", "--user", "alice"], f.options), 2);
+  assert.equal(await runVaultCommand(["export"], f.options), 2);
+  assert.equal(await runVaultCommand(["remove", "--now"], f.options), 2);
+});
+
+test("remove refuses while an instance is enrolled", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await install(f), 0);
+  f.calls.length = 0;
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["remove"], f.options), 1);
+  assert.match(f.output(), /still enrolled/);
+  assert.ok(f.output().includes(fs.realpathSync(f.dataDir)));
+  assert.ok(f.output().includes("export --data-dir"));
+  assert.equal(f.calls.length, 0);
+  assert.ok(fs.existsSync(f.paths.serviceFile));
+});
+
+test("remove refuses while the state directory still holds a key file", async (t) => {
+  const f = vaultCommandFixture(t);
+  fs.mkdirSync(f.paths.enrollmentDir, { recursive: true });
+  fs.writeFileSync(f.paths.enrollmentFile, JSON.stringify({ version: 1, instances: [] }));
+  const folder = path.join(f.paths.stateDir, "501", "gone");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, `${"a".repeat(64)}.key`), "secret");
+  assert.equal(await runVaultCommand(["remove"], f.options), 1);
+  assert.ok(f.output().includes(path.join(folder, `${"a".repeat(64)}.key`)));
+  assert.equal(f.calls.length, 0);
+  assert.ok(fs.existsSync(f.paths.enrollmentFile));
+});
+
+for (const platform of ["linux", "darwin"])
+  test(`remove unloads the service and deletes everything it installed (${platform})`, async (t) => {
+    const f = vaultCommandFixture(t, { platform, existing: { user: true, group: true } });
+    assert.equal(await install(f), 0);
+    const [entry] = f.readEnrollment().instances;
+    await f.stopDaemon();
+    // As after `export`: no instance left, an empty key folder and the audit log.
+    fs.writeFileSync(
+      f.paths.enrollmentFile,
+      JSON.stringify({ version: 1, instances: [] }),
+    );
+    assert.ok(
+      fs.existsSync(path.join(f.paths.stateDir, String(f.uid), entry.instanceId)),
+    );
+    fs.writeFileSync(f.paths.logFile, "log");
+    f.calls.length = 0;
+    assert.equal(await runVaultCommand(["remove"], f.options), 0);
+    for (const gone of [
+      f.paths.serviceFile,
+      f.paths.codeDir,
+      f.paths.runDir,
+      f.paths.stateDir,
+      f.paths.enrollmentFile,
+      f.paths.enrollmentDir,
+    ])
+      assert.ok(!fs.existsSync(gone), `${gone} is gone`);
+    const expected =
+      platform === "darwin"
+        ? [
+            "launchctl bootout system/dev.agentpier.vault",
+            "dscl . -read /Users/_agentpier-vault RecordName",
+            "dscl . -delete /Users/_agentpier-vault",
+            "dscl . -read /Groups/_agentpier-vault RecordName",
+            "dscl . -delete /Groups/_agentpier-vault",
+          ]
+        : [
+            "systemctl disable --now dev.agentpier.vault.service",
+            "systemctl daemon-reload",
+            "id -u agentpier-vault",
+            "userdel agentpier-vault",
+            "getent group agentpier-vault",
+            "groupdel agentpier-vault",
+          ];
+    assert.deepEqual(commands(f), expected);
+    if (platform === "darwin") assert.ok(!fs.existsSync(f.paths.logFile));
+    // A second run finds nothing to do and still succeeds.
+    assert.equal(await runVaultCommand(["remove"], f.options), 0);
+  });

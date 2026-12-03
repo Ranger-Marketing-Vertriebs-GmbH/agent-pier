@@ -1,0 +1,159 @@
+// `vault.mjs export` against real key files: keys are created through the server's key
+// store in vault mode while the real daemon runs (unprivileged), the daemon stops, and
+// export writes them back as identity files that sign in file mode.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import ssh2 from "ssh2";
+import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { createFileKeyBackend } from "../../server/features/ssh/key-backend-file.js";
+import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
+import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { VaultClient } from "../../server/features/ssh/vault-client.js";
+import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
+import { runVaultCommand } from "../../scripts/vault.mjs";
+import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
+
+const exportArgs = (f) => ["export", "--data-dir", f.dataDir];
+
+function keyPair(root, name) {
+  const file = path.join(root, name);
+  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", file]);
+  return fs.readFileSync(file, "utf8");
+}
+
+/** Installs, creates two catalog keys (one of them twice) and an orphan, stops the vault. */
+async function enrolledWithKeys(t, { orphan = false } = {}) {
+  const f = vaultCommandFixture(t);
+  assert.equal(
+    await runVaultCommand(
+      ["install", "--user", "alice", "--data-dir", f.dataDir],
+      f.options,
+    ),
+    0,
+  );
+  const enrollment = readEnrollment({ dataDir: f.dataDir, file: f.paths.enrollmentFile });
+  const keyBackend = createKeyBackend({ dataDir: f.dataDir, enrollment });
+  const catalog = new SshCatalog({ dataDir: f.dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({ dataDir: f.dataDir, catalog, keyBackend });
+  const generated = await store.keyStore.create({ name: "Generated" });
+  const imported = keyPair(f.root, "imported");
+  const first = await store.keyStore.create({ name: "First", privateKey: imported });
+  const second = await store.keyStore.create({ name: "Second", privateKey: imported });
+  let orphanKey = null;
+  if (orphan) {
+    const text = keyPair(f.root, "orphan");
+    orphanKey = await new VaultClient({ socket: enrollment.socket }).importKey(text);
+  }
+  await f.stopDaemon();
+  const keyFolder = path.join(f.paths.stateDir, String(f.uid), enrollment.instanceId);
+  return { f, enrollment, keys: [generated, first, second], orphanKey, keyFolder };
+}
+
+async function assertSignsFromFile(dataDir, key) {
+  const backend = createFileKeyBackend({ dataDir });
+  const data = Buffer.from(`sign as ${key.id}`);
+  const reply = new WireReader(await backend.sign(key, data, 0));
+  assert.equal(reply.text(), "ssh-ed25519");
+  assert.equal(ssh2.utils.parseKey(key.publicKey).verify(data, reply.string()), true);
+}
+
+const identity = (f, id) => path.join(f.dataDir, "ssh", "identities", id, "identity");
+
+test("export restores key files with the catalog's key ids and unenrolls", async (t) => {
+  const { f, keys, keyFolder } = await enrolledWithKeys(t);
+  assert.equal(fs.readdirSync(keyFolder).filter((n) => n.endsWith(".key")).length, 2);
+  f.calls.length = 0;
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  for (const key of keys) {
+    const file = identity(f, key.id);
+    const stat = fs.lstatSync(file);
+    assert.ok(stat.isFile());
+    assert.equal(stat.mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+    await assertSignsFromFile(f.dataDir, key);
+  }
+  assert.deepEqual(f.readEnrollment().instances, []);
+  assert.equal(fs.existsSync(keyFolder), false);
+  assert.equal(fs.existsSync(path.join(f.dataDir, "ssh", "vault-export-orphans")), false);
+  assert.ok(
+    f.calls.some(
+      (call) => call.join(" ") === "systemctl restart dev.agentpier.vault.service",
+    ),
+  );
+  assert.match(f.output(), /Restart AgentPier\./);
+  // The server now reads no enrollment and uses its files again.
+  assert.equal(
+    readEnrollment({ dataDir: f.dataDir, file: f.paths.enrollmentFile }),
+    null,
+  );
+  await f.stopDaemon();
+
+  f.lines.length = 0;
+  assert.equal(
+    await runVaultCommand(exportArgs(f), f.options),
+    0,
+    "a second run is harmless",
+  );
+  assert.match(f.output(), /not enrolled/);
+});
+
+test("export writes vault keys without a catalog row to vault-export-orphans", async (t) => {
+  const { f, orphanKey } = await enrolledWithKeys(t, { orphan: true });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  const blob = Buffer.from(orphanKey.split(" ")[1], "base64");
+  const name = `${createHash("sha256").update(blob).digest("hex")}.key`;
+  const file = path.join(f.dataDir, "ssh", "vault-export-orphans", name);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+  const parsed = ssh2.utils.parseKey(fs.readFileSync(file, "utf8"));
+  assert.equal(`${parsed.type} ${parsed.getPublicSSH().toString("base64")}`, orphanKey);
+  assert.ok(f.output().includes(file));
+});
+
+test("export refuses a symlinked identity target and changes nothing in the vault", async (t) => {
+  const { f, keys, keyFolder } = await enrolledWithKeys(t);
+  const elsewhere = path.join(f.root, "elsewhere");
+  fs.writeFileSync(elsewhere, "untouched");
+  fs.symlinkSync(elsewhere, identity(f, keys[1].id));
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), (error) => {
+    assert.match(error.message, /symlink/);
+    assert.match(error.message, /unchanged/);
+    return true;
+  });
+  assert.equal(fs.readFileSync(elsewhere, "utf8"), "untouched");
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.equal(fs.readdirSync(keyFolder).filter((n) => n.endsWith(".key")).length, 2);
+});
+
+test("a failure while writing the second key leaves enrollment and vault untouched", async (t) => {
+  const { f, keyFolder } = await enrolledWithKeys(t);
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  const keysBefore = fs.readdirSync(keyFolder).sort();
+  let writes = 0;
+  const openSync = f.options.fs.openSync;
+  f.options.fs = {
+    ...f.options.fs,
+    openSync(file, flags, mode) {
+      if (String(file).endsWith("/identity") && ++writes === 2)
+        throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+      return openSync(file, flags, mode);
+    },
+  };
+  f.calls.length = 0;
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), (error) => {
+    assert.match(error.message, /may already be written/);
+    return true;
+  });
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.deepEqual(fs.readdirSync(keyFolder).sort(), keysBefore);
+  assert.ok(!f.calls.some((call) => call[0] === "systemctl"));
+});

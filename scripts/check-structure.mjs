@@ -3,7 +3,7 @@ import path from "node:path";
 import { inspectNodeVersions } from "./ci-node-versions.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const roots = ["server", "web", "scripts"];
+const roots = ["server", "web", "scripts", "vault"];
 const limit = 600;
 // Language catalogs grow with the product's copy, not with its logic: they are
 // exempt, and so is everything under tests/ (not walked), as AGENTS.md and
