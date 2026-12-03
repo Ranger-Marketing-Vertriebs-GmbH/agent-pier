@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 import { copyRuntime, verifyRuntime } from "../../scripts/vault-runtime.mjs";
+import { findUntrustedCode } from "../../vault/main.mjs";
 import { exchange, extension } from "../helpers/vault-agent-client.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 
@@ -37,7 +38,7 @@ test("copyRuntime copies exactly the manifest, the node binary and the modules",
   });
   const files = tree(target).filter((entry) => !entry.endsWith("/"));
   const own = files.filter((f) => !f.startsWith("node_modules/"));
-  assert.deepEqual(own, [...manifest.files, "bin/node"].sort());
+  assert.deepEqual(own, [...manifest.files, "vault/manifest.json", "bin/node"].sort());
   for (const name of manifest.modules)
     assert.ok(fs.existsSync(path.join(target, "node_modules", name, "package.json")));
   const modules = fs.readdirSync(path.join(target, "node_modules")).sort();
@@ -292,5 +293,27 @@ test("verifyRuntime refuses unresolved and disguised dependencies", () => {
   assert.throws(
     () => verify(darwinOutput("/usr/lib-evil/x.dylib"), trustedEntries(), "darwin"),
     unsafe,
+  );
+});
+
+// The daemon's root-only start-up check reads the copied manifest and resolves every
+// file and module in the copy: run it against a copied tree as if root owned it.
+test("the daemon's start-up code check passes on a copied runtime", () => {
+  const target = freshTarget();
+  const { node } = copyRuntime({ projectDir, target });
+  const rootOwned = (file) => {
+    const info = fs.lstatSync(file);
+    return { uid: 0, gid: 0, mode: info.mode & ~0o022 };
+  };
+  assert.equal(
+    findUntrustedCode({ root: target, execPath: node, stat: rootOwned }),
+    null,
+  );
+  // The real ownership (this unprivileged user) is refused.
+  assert.ok(findUntrustedCode({ root: target, execPath: node }));
+  fs.rmSync(path.join(target, "vault/manifest.json"));
+  assert.throws(
+    () => findUntrustedCode({ root: target, execPath: node, stat: rootOwned }),
+    { code: "ENOENT" },
   );
 });

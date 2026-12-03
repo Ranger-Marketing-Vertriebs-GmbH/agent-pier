@@ -36,6 +36,24 @@ test("serves each instance from its own socket and key folder", async () => {
   assert.equal(fs.existsSync(b), false);
 });
 
+test("the audit log is reachable through the state root, the key folders are private", async () => {
+  const l = layout([{ instanceId: "a" }]);
+  // Folders left with wider modes (an earlier run, a hand-made folder) are corrected.
+  fs.mkdirSync(path.join(l.state, "501", "a"), { recursive: true, mode: 0o755 });
+  fs.chmodSync(l.state, 0o755);
+  fs.chmodSync(path.join(l.state, "501"), 0o755);
+  fs.chmodSync(path.join(l.state, "501", "a"), 0o755);
+  const d = start(l);
+  await d.ready;
+  const mode = (...parts) => fs.statSync(path.join(l.state, ...parts)).mode & 0o777;
+  assert.equal(mode(), 0o711);
+  assert.equal(mode("501"), 0o700);
+  assert.equal(mode("501", "a"), 0o700);
+  assert.equal(mode("audit.log"), 0o644);
+  d.child.kill("SIGTERM");
+  assert.equal(await d.exited, 0);
+});
+
 test("exits 0 on SIGHUP", async () => {
   const l = layout([{ instanceId: "a" }]);
   const d = start(l);

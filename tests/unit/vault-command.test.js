@@ -35,7 +35,7 @@ test("install writes the enrollment, the service file and the runtime", async (t
   assert.ok(!Number.isNaN(Date.parse(entry.enrolledAt)));
   assert.equal(fs.statSync(f.paths.enrollmentFile).mode & 0o777, 0o644);
   assert.equal(fs.statSync(f.paths.enrollmentDir).mode & 0o777, 0o755);
-  assert.equal(fs.statSync(f.paths.stateDir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(f.paths.stateDir).mode & 0o777, 0o711);
   assert.deepEqual(
     fs.readdirSync(f.paths.enrollmentDir),
     ["enrolled.json"],
