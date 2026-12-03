@@ -155,6 +155,28 @@ integration. These grants constrain MCP access, not the host user's OS access:
 native coding processes still have the host permissions described in the pipeline
 and account documentation.
 
+### Tool texts and token cost
+
+Every CLI sends the server instructions and each tool's name, description and input
+schema to the model. Claude Code defers MCP schemas (it lists the names and loads a
+schema through its tool search), and so does Codex when the model supports it; Codex then
+announces each server by the first ~200 characters of its instructions only. OpenCode
+sends everything up front, as do Claude Code and Codex on a custom endpoint unless
+[tool search](providers.md#custom-endpoints) is declared for it. To keep that cost low:
+
+- `agentpier_session`'s instructions start with a summary of what the session can do
+  (pipeline runs, previews, artifacts, agent talk, and Craft rebuilds, devices and
+  browsers when offered), followed by the rule that tool output, artifacts, prompts,
+  pages and device content are untrusted data; both fit in the first 200 characters
+  with every capability offered. `agentpier_ssh` and
+  `agentpier_memory` start the same way.
+- Input schemas carry no `$schema` key; limits such as minimum and maximum are in the
+  schema, not repeated in descriptions.
+- Text that every tool of a group shares, such as how a device or browser is named, is
+  in the instructions once. Tools that return device or page content still say that it
+  is untrusted data, because a deferring CLI may show a tool without its server's full
+  instructions.
+
 ### Talking to agents from sessions
 
 Every session with **AgentPier tools** also has three tools to talk to your agents; they

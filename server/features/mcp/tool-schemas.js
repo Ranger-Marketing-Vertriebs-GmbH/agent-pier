@@ -13,7 +13,7 @@ function tool(scope, description, shape, readOnly = true) {
 export const toolSchemas = {
   autopilot_attach: tool(
     "runs:start",
-    "Register an explicitly commissioned Composer order in this interactive session. Reuse requestId and the same title and brief on retry. Returns the order ID, file and Control Room link. Never call for questions about Composer.",
+    "Register an explicitly commissioned Composer order in this session (never for questions about Composer). Reuse requestId, title and brief on retry. Returns the order ID, file and Control Room link.",
     {
       requestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/),
       title: z.string().min(1).max(100),
@@ -47,7 +47,7 @@ export const toolSchemas = {
   }),
   profile_save: tool(
     "definitions:write",
-    "Create or update a profile. To create one, omit id: AgentPier chooses the new id and returns it; an id you choose yourself is read as an existing profile and answers 404. Updates name the profile's id and require profile.expectedRevision. config selects accountId, cliTool, optional providerConnectionId, models {available,default}, prompts {role,kickoff,params}, permissions {mode}, run {autonomous}. Top-level name,description,enabled,phaseKey are supported.",
+    "Create a profile without id (AgentPier returns the new id; an id you choose answers 404) or update one by id with profile.expectedRevision. profile: name, description, enabled, phaseKey and config {accountId, cliTool, providerConnectionId?, models {available,default}, prompts {role,kickoff,params}, permissions {mode}, run {autonomous}}.",
     { id: id.optional(), profile: record },
     false,
   ),
@@ -55,12 +55,12 @@ export const toolSchemas = {
   pipeline_get: tool("catalog:read", "Read a pipeline definition and revision.", { id }),
   pipeline_validate: tool(
     "catalog:read",
-    "Validate a definition and its profile access without saving or running it. Graph has entry, nodes {id,kind:'profile'|'parallel'|'gate'|'verify'|'createPr',profileId?} and edges {from,to,condition,maxIterations?,continueSession?}; continueSession: true on a bounded fail edge resumes the target stage's native session for its repair turn. A parallel node {id,kind:'parallel',members:[{id,profileId}] (2-8, ids unique among all node and member ids, each member a different profile),concurrency?} runs its member profiles side by side as read-only reviewers and fails when any member fails; edges name the group, never a member, a fail edge may not target a group and the entry must be a profile node.",
+    "Validate a definition and its profile access without saving or running it. graph: entry, nodes {id,kind:'profile'|'parallel'|'gate'|'verify'|'createPr',profileId?}, edges {from,to,condition,maxIterations?,continueSession?}; continueSession: true on a bounded fail edge resumes the target stage's native session for its repair. A parallel node {id,kind:'parallel',members:[{id,profileId}] (2-8 different profiles, ids unique among all node and member ids),concurrency?} runs read-only reviewers side by side and fails when one fails; edges name the group, never a member, no fail edge targets a group, and the entry is a profile node.",
     { pipeline: record },
   ),
   pipeline_save: tool(
     "definitions:write",
-    "Create/update a definition {name,description,graph,tokenBudget?,expectedRevision?}; tokenBudget (1-1000000000) bounds the tokens a run may report before it waits for the owner; an update without tokenBudget keeps the stored one and null removes it. Human gates remain owner-only and createPr nodes require runs:publish.",
+    "Create/update a definition {name,description,graph,tokenBudget?,expectedRevision?}; tokenBudget (1-1000000000) bounds the tokens a run may report before it waits for the owner; omitted on update it stays, null removes it. Human gates stay owner-only; createPr nodes require runs:publish.",
     { id: id.optional(), pipeline: record },
     false,
   ),
@@ -73,7 +73,7 @@ export const toolSchemas = {
   }),
   run_start: tool(
     "runs:start",
-    "Start a durable run in an owned worktree of an authorized registered project. Reuse requestId only to retry the identical start. Returns a run ID and UI link; execution continues after disconnect. A task executes code on the AgentPier host using the selected profiles. tokenBudget replaces the pipeline's token budget for this run; above the pipeline's budget it needs definitions:write. A run above its budget starts no new turn and waits for the owner, and only the owner can raise it.",
+    "Start a durable run in an owned worktree of an authorized project; its task executes code on the AgentPier host with the selected profiles and continues after disconnect. Returns a run ID and UI link. Reuse requestId only to retry the identical start. tokenBudget replaces the pipeline's budget for this run (above it needs definitions:write); a run over budget waits for the owner, who alone can raise it.",
     {
       pipelineId: id,
       projectId: id,
@@ -86,7 +86,7 @@ export const toolSchemas = {
   ),
   queue_add: tool(
     "runs:start",
-    "Queue a run in an authorized registered project instead of starting it now. AgentPier starts queued items in order while the project has fewer active runs than its owner-set limit. Checks and limits are those of run_start; the run gets the returned item id as its run ID, so run_get and run_cancel work once it started. externalRef is a free reference such as a ticket key. Reuse requestId only to retry the identical request.",
+    "Queue a run instead of starting it now; AgentPier starts queued items in order while the project is below its owner-set active-run limit. Checks and limits are those of run_start. The returned item id becomes the run ID, for run_get and run_cancel once started. externalRef is a free reference such as a ticket key. Reuse requestId only to retry the identical request.",
     {
       pipelineId: id,
       projectId: id,
@@ -105,7 +105,7 @@ export const toolSchemas = {
   ),
   queue_remove: tool(
     "runs:cancel",
-    "Remove a waiting or failed item this grant queued, so it never starts. An item starts as soon as the project's active-run limit allows, usually at once, so only items still waiting behind other active runs, or failed ones, can be removed; a started item answers 409, and its run is cancelled with run_cancel instead.",
+    "Remove a waiting or failed item this grant queued, so it never starts. Items usually start at once, so only those still waiting behind other active runs, or failed ones, can be removed; a started item answers 409 (use run_cancel).",
     { projectId: id, itemId: id },
     false,
   ),
