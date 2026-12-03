@@ -48,8 +48,27 @@ export function vaultSetupCommand({
 }
 
 /**
+ * The command an administrator runs to move this instance's keys back to files
+ * (scripts/vault.mjs export); quoted as the setup command.
+ */
+export function vaultExportCommand({
+  dataDir,
+  nodePath = process.execPath,
+  script = vaultScript,
+}) {
+  return [
+    "sudo",
+    shellQuote(nodePath),
+    shellQuote(script),
+    "export",
+    "--data-dir",
+    shellQuote(realPath(dataDir)),
+  ].join(" ");
+}
+
+/**
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
- * keysNeedingAttention }`. In vault mode it probes the vault, at most once per 5 s
+ * exportCommand, keysNeedingAttention }`. In vault mode it probes the vault, at most once per 5 s
  * (concurrent readers share one probe). `enrollment` is this instance's entry
  * (vault-enrollment.js) or null.
  */
@@ -64,6 +83,11 @@ export function createVaultStatus({
 }) {
   const vault = keyBackend?.mode === "vault";
   const setupCommand = vaultSetupCommand({ dataDir, ...setupOptions });
+  const exportCommand = vaultExportCommand({
+    dataDir,
+    nodePath: setupOptions.nodePath,
+    script: setupOptions.script,
+  });
   // Reachable until a vault operation says otherwise.
   let reachable = true;
   let probed = null; // { at, answer: Promise } of the last probe
@@ -112,6 +136,7 @@ export function createVaultStatus({
       updateNeeded: answer.updateNeeded,
       passwordlessSudo: vault && enrollment?.passwordlessSudo === true,
       setupCommand,
+      exportCommand,
       keysNeedingAttention: keyStore.raw().filter((key) => key?.needsAttention === true)
         .length,
     };

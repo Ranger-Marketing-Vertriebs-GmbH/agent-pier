@@ -190,6 +190,7 @@ export default function SshCategory({
         select={setKeyId}
         editKey={setEditingKey}
         vaultMode={vault.vaultMode}
+        exportOffered={Boolean(vault.value?.exportCommand)}
       />
     ) : catalog.ready && !catalog.accesses.length ? (
       <EmptyCategory

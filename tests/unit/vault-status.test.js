@@ -7,6 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   createVaultStatus,
+  vaultExportCommand,
   vaultSetupCommand,
 } from "../../server/features/ssh/vault-status.js";
 import {
@@ -61,18 +62,23 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
   value.observe(false); // ignored: there is no vault to reach
   const read = await value.read();
   assert.deepEqual(
-    { ...read, setupCommand: undefined },
+    { ...read, setupCommand: undefined, exportCommand: undefined },
     {
       mode: "file",
       reachable: true,
       updateNeeded: false,
       passwordlessSudo: false,
       setupCommand: undefined,
+      exportCommand: undefined,
       keysNeedingAttention: 1,
     },
   );
   assert.deepEqual(changes, []);
   assert.match(read.setupCommand, /^sudo '.*' '.*scripts\/vault\.mjs' install --user /);
+  assert.match(
+    read.exportCommand,
+    /^sudo '.*' '.*scripts\/vault\.mjs' export --data-dir '/,
+  );
 });
 
 test("vault mode: reachable, current, with the enrollment's sudo and attention keys", async () => {
@@ -90,6 +96,8 @@ test("vault mode: reachable, current, with the enrollment's sudo and attention k
   assert.equal(read.updateNeeded, false);
   assert.equal(read.passwordlessSudo, true);
   assert.equal(read.keysNeedingAttention, 2);
+  // Taking the keys back out is offered in vault mode too.
+  assert.equal(read.exportCommand, vaultExportCommand({ dataDir: os.tmpdir() }));
 });
 
 test("an older vault protocol needs an update; an unreachable vault does not", async () => {
@@ -167,11 +175,52 @@ test("the setup command quotes a data directory and a node path with spaces and 
   }
 });
 
+test("the export command quotes a data directory and a node path with spaces and quotes", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "vault export's dir "));
+  try {
+    const command = vaultExportCommand({
+      dataDir: base,
+      nodePath: "/opt/no de/it's node",
+      script: "/srv/agent pier/scripts/vault.mjs",
+    });
+    const words = JSON.parse(
+      execFileSync("sh", [
+        "-c",
+        `set -- ${command.replace(/^sudo /, "")}; node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- "$@"`,
+      ]).toString(),
+    );
+    assert.deepEqual(words, [
+      "/opt/no de/it's node",
+      "/srv/agent pier/scripts/vault.mjs",
+      "export",
+      "--data-dir",
+      fs.realpathSync(base),
+    ]);
+    assert.ok(command.startsWith("sudo '"));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("the status's export command takes the setup options' node and script", async () => {
+  const setupOptions = { nodePath: "/n/node", script: "/s/vault.mjs", user: "x" };
+  const read = await status({ setupOptions }).value.read();
+  assert.equal(
+    read.exportCommand,
+    `sudo '/n/node' '/s/vault.mjs' export --data-dir '${fs.realpathSync(os.tmpdir())}'`,
+  );
+});
+
 test("the default command names this node, this installation's script and the user", () => {
   const command = vaultSetupCommand({ dataDir: os.tmpdir() });
   assert.ok(command.includes(`'${process.execPath}'`));
   assert.ok(command.includes(`'${path.resolve("scripts/vault.mjs")}'`));
   assert.ok(command.includes(`--user '${os.userInfo().username}'`));
+  const exported = vaultExportCommand({ dataDir: os.tmpdir() });
+  assert.ok(exported.includes(`'${process.execPath}'`));
+  assert.ok(
+    exported.includes(`'${path.resolve("scripts/vault.mjs")}' export --data-dir`),
+  );
 });
 
 test("the vault backend reports reachability from its operations", async (t) => {

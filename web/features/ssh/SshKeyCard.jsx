@@ -7,13 +7,11 @@ import SshCopy from "./SshCopy.jsx";
 import { sshCopy as copy } from "../../lib/i18n/messages/ssh.js";
 import { sshProjectCopy as projectCopy } from "../../lib/i18n/messages/ssh-projects.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
-// The command an administrator runs to take every key out of the vault (scripts/vault.mjs).
-const exportCommand = "npm run vault -- export";
-
 /**
  * One SSH key. In vault mode (`vaultMode`, only from a loaded ssh.vault value) the
- * private key cannot be downloaded; `preVault` and `needsAttention` rows carry a badge
- * with what to do.
+ * private key cannot be downloaded; the hint points to the export command in the
+ * vault notice while the value has one (`exportOffered`). `preVault` and
+ * `needsAttention` rows carry a badge with what to do.
  */
 export default function SshKeyCard({
   sshKey,
@@ -21,6 +19,7 @@ export default function SshKeyCard({
   edited,
   removed,
   vaultMode = false,
+  exportOffered = false,
 }) {
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
@@ -56,10 +55,7 @@ export default function SshKeyCard({
       <SshCopy label={copy.publicKey} text={sshKey.publicKey} button={copy.copyKey} />
       <p>{copy.publicKeyHint}</p>
       {vaultMode ? (
-        <div className="ssh-vault-export">
-          <p>{copy.vault.noDownload}</p>
-          <code>{exportCommand}</code>
-        </div>
+        <p>{exportOffered ? copy.vault.noDownload : copy.vault.noDownloadNoCommand}</p>
       ) : (
         <p>{projectCopy.downloadHint}</p>
       )}
