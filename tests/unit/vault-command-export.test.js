@@ -172,6 +172,9 @@ test("export on macOS boots the daemon out and back in", async (t) => {
   assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
   assert.deepEqual(serviceCalls(f), [
     "launchctl bootout system/dev.agentpier.vault",
+    // The fixture's bootout fails as a real one does for an unloaded daemon; print
+    // confirms the daemon is gone.
+    "launchctl print system/dev.agentpier.vault",
     `launchctl bootstrap system ${f.paths.serviceFile}`,
   ]);
   for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
@@ -222,4 +225,172 @@ test("export aborts unchanged when stopping fails while the vault is active", as
   assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
   assert.deepEqual(fs.readdirSync(keyFolder).sort(), keysBefore);
   for (const key of keys) assert.equal(fs.existsSync(identity(f, key.id)), false);
+});
+
+const runWith = (f, override) => {
+  const run = f.options.run;
+  f.options.run = (command, args, ...rest) => {
+    const answer = override([command, ...args].join(" "));
+    return answer === undefined ? run(command, args, ...rest) : answer;
+  };
+};
+const exitWith = (status, stdout) =>
+  Object.assign(new Error("exit"), { status, stdout, stderr: "" });
+
+for (const [state, goesOn] of [
+  ["failed", true],
+  ["unknown", true],
+  ["activating", false],
+  ["deactivating", false],
+  ["reloading", false],
+])
+  test(`a failed stop with is-active "${state}" ${goesOn ? "counts as stopped" : "aborts"}`, async (t) => {
+    const { f, keys, keyFolder } = await enrolledWithKeys(t);
+    f.failing.add("systemctl stop dev.agentpier.vault.service");
+    runWith(f, (call) => {
+      if (call === "systemctl is-active dev.agentpier.vault.service")
+        throw exitWith(state === "reloading" ? 0 : 3, `${state}\n`);
+    });
+    const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+    if (goesOn) {
+      assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+      for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
+      await f.stopDaemon();
+      return;
+    }
+    await assert.rejects(runVaultCommand(exportArgs(f), f.options), /failed/);
+    assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+    assert.equal(fs.readdirSync(keyFolder).filter((n) => n.endsWith(".key")).length, 2);
+  });
+
+test("a failed stop counts as stopped when systemd itself is gone", async (t) => {
+  const { f, keys } = await enrolledWithKeys(t);
+  f.failing.add("systemctl stop dev.agentpier.vault.service");
+  runWith(f, (call) => {
+    if (call === "systemctl is-active dev.agentpier.vault.service")
+      throw Object.assign(new Error("spawn systemctl ENOENT"), { code: "ENOENT" });
+  });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
+  await f.stopDaemon();
+});
+
+test("export on macOS aborts unchanged when bootout fails and the daemon is still loaded", async (t) => {
+  const { f, keyFolder } = await enrolledWithKeys(t, { platform: "darwin" });
+  runWith(f, (call) => {
+    if (call === "launchctl bootout system/dev.agentpier.vault") throw exitWith(5, "");
+    if (call === "launchctl print system/dev.agentpier.vault") return "state = running\n";
+  });
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  f.calls.length = 0;
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), /exit/);
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.equal(fs.readdirSync(keyFolder).filter((n) => n.endsWith(".key")).length, 2);
+});
+
+test("export keeps a different existing identity file aside and leaves an identical one", async (t) => {
+  const { f, keys } = await enrolledWithKeys(t);
+  const other = keyPair(f.root, "other");
+  // keys[0] has a stale file holding another key; keys[1] already holds its own key.
+  fs.writeFileSync(identity(f, keys[0].id), other, { mode: 0o600 });
+  const vaultText = fs
+    .readdirSync(path.join(f.paths.stateDir, String(f.uid)), { recursive: true })
+    .map((name) => path.join(f.paths.stateDir, String(f.uid), name))
+    .filter((file) => file.endsWith(".key"))
+    .map((file) => fs.readFileSync(file, "utf8"))
+    .find(
+      (text) =>
+        ssh2.utils.parseKey(text).getPublicSSH().toString("base64") ===
+        keys[1].publicKey.split(" ")[1],
+    );
+  fs.writeFileSync(identity(f, keys[1].id), vaultText, { mode: 0o600 });
+  const identicalBefore = fs.statSync(identity(f, keys[1].id)).ino;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  const folder = path.dirname(identity(f, keys[0].id));
+  const aside = fs
+    .readdirSync(folder)
+    .filter((name) => name.startsWith("identity.before-export-"));
+  assert.equal(aside.length, 1);
+  assert.equal(fs.readFileSync(path.join(folder, aside[0]), "utf8"), other);
+  assert.equal(fs.statSync(path.join(folder, aside[0])).mode & 0o777, 0o600);
+  assert.ok(f.output().includes(path.join(folder, aside[0])));
+  await assertSignsFromFile(f.dataDir, keys[0]);
+  assert.equal(fs.statSync(identity(f, keys[1].id)).ino, identicalBefore);
+  assert.equal(
+    fs
+      .readdirSync(path.dirname(identity(f, keys[1].id)))
+      .some((n) => n.includes("before-export")),
+    false,
+  );
+});
+
+test("export makes newly created folders durable in their parents", async (t) => {
+  const { f, keys } = await enrolledWithKeys(t, { orphan: true });
+  fs.rmSync(path.dirname(identity(f, keys[0].id)), { recursive: true });
+  const synced = [];
+  const { fsyncSync, openSync } = f.options.fs;
+  const directories = new Map();
+  f.options.fs = {
+    ...f.options.fs,
+    openSync(file, flags, mode) {
+      const descriptor = openSync(file, flags, mode);
+      if (flags === "r") directories.set(descriptor, String(file));
+      return descriptor;
+    },
+    fsyncSync(descriptor) {
+      if (directories.has(descriptor)) synced.push(directories.get(descriptor));
+      return fsyncSync(descriptor);
+    },
+  };
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  const real = fs.realpathSync(f.dataDir);
+  for (const parent of [
+    path.join(real, "ssh", "identities"),
+    path.join(real, "ssh"),
+    path.join(real, "ssh", "identities", keys[0].id),
+    path.join(real, "ssh", "vault-export-orphans"),
+  ])
+    assert.ok(synced.includes(parent), `${parent} was synced: ${synced.join(", ")}`);
+});
+
+test("export matches the stored data directory as text and never resolves it", async (t) => {
+  const { f, keys } = await enrolledWithKeys(t);
+  const resolved = [];
+  const { realpathSync } = f.options.fs;
+  f.options.fs = {
+    ...f.options.fs,
+    realpathSync(target) {
+      resolved.push(String(target));
+      return realpathSync(target);
+    },
+  };
+  const link = path.join(f.root, "data-link");
+  fs.symlinkSync(f.dataDir, link);
+  assert.equal(await runVaultCommand(["export", "--data-dir", link], f.options), 0);
+  await f.stopDaemon();
+  assert.deepEqual(resolved, [link]);
+  for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
+});
+
+test("export of a deleted OS user gives the files the data directory's group", async (t) => {
+  const { f, keys } = await enrolledWithKeys(t);
+  runWith(f, (call) => {
+    if (call.startsWith("id -g ")) throw exitWith(1, "");
+  });
+  const owners = [];
+  f.options.asUser = (owner, action) => {
+    owners.push(owner);
+    return action();
+  };
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  const gid = fs.statSync(f.dataDir).gid;
+  assert.deepEqual(owners, [{ uid: f.uid, gid }]);
+  assert.match(
+    f.output(),
+    new RegExp(`no user with uid ${f.uid} exists any more.*gid ${gid}`),
+  );
+  for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
 });

@@ -194,11 +194,14 @@ function refuseUntrustedCode() {
     );
 }
 
+// Once bound, a server keeps an `error` listener for good: a failed accept must not end
+// the daemon. serveVault installs its own when serving starts.
 function listen(server, socket) {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(socket, () => {
       server.off("error", reject);
+      server.on("error", (error) => log(`socket error: ${error?.code ?? "unknown"}`));
       resolve();
     });
   });
@@ -319,6 +322,7 @@ async function main() {
       continue;
     }
     instance.server.removeAllListeners("connection");
+    instance.server.removeAllListeners("error");
     serveVault({
       server: instance.server,
       keyFiles: new KeyFiles({ root: instance.keyRoot }),

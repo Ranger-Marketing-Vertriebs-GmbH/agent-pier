@@ -46,11 +46,14 @@ function finalizeTree(fsImpl, directory, owner) {
   }
 }
 
+// `verify(staging)` runs on the finished copy before it replaces the installed one; a
+// copy it refuses is removed and the installed runtime stays.
 export function copyRuntime({
   projectDir,
   target,
   node = process.execPath,
   fsImpl = fs,
+  verify = () => {},
 }) {
   const manifest = JSON.parse(
     fsImpl.readFileSync(path.join(projectDir, "vault/manifest.json"), "utf8"),
@@ -72,6 +75,7 @@ export function copyRuntime({
         path.join(staging, "node_modules", name),
       );
     finalizeTree(fsImpl, staging, process.getuid?.() === 0);
+    verify(staging);
   } catch (error) {
     fsImpl.rmSync(staging, { recursive: true, force: true });
     throw error;
@@ -171,7 +175,8 @@ export function verifyRuntime({
       try {
         bad = findUntrustedPath(clean, { stat, readlink });
       } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+        if (error.code !== "ENOENT")
+          throw unsafe(`${what} ${file} cannot be checked (${error.code}). ${hint}`);
         // macOS system libraries live in the dyld shared cache and are not files.
         if (platform === "darwin" && systemPrefixes.some((p) => clean.startsWith(p)))
           return;

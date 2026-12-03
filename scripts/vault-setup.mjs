@@ -9,9 +9,14 @@ import path from "node:path";
 import { VaultClient } from "../server/features/ssh/vault-client.js";
 import { enrollmentFile, trustedStat } from "../server/features/ssh/vault-enrollment.js";
 import { copyRuntime, verifyRuntime } from "./vault-runtime.mjs";
-import { renderLaunchDaemon, renderSystemdUnit, vaultLabel } from "./vault-service.mjs";
-
-export const serviceUnit = `${vaultLabel}.service`;
+import {
+  loadService,
+  renderLaunchDaemon,
+  renderSystemdUnit,
+  requireServiceManager,
+  serviceUnit,
+  vaultLabel,
+} from "./vault-service.mjs";
 export const systemAccount = (platform) =>
   platform === "darwin" ? "_agentpier-vault" : "agentpier-vault";
 
@@ -89,6 +94,7 @@ export function vaultOptions(overrides = {}) {
     waitMs: 15000,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     asUser,
+    umask: (mask) => process.umask(mask),
     ...overrides,
   };
 }
@@ -302,16 +308,22 @@ function installRuntime({ platform, run, fs: fsImpl, paths, projectDir, node }) 
   // The libraries of the running Node first: a runtime that would be refused never
   // replaces the installed one. (No ownership check here: it applies to the copy.)
   verifyRuntime({ target: paths.codeDir, node, run, platform, getuid: () => undefined });
-  const copied = copyRuntime({ projectDir, target: paths.codeDir, node, fsImpl });
-  try {
-    // The copy is root-owned only when this process really is root (copyRuntime), so
-    // its ownership is checked against the real uid.
-    verifyRuntime({ target: paths.codeDir, node: copied.node, run, platform });
-  } catch (error) {
-    fsImpl.rmSync(paths.codeDir, { recursive: true, force: true });
-    throw error;
-  }
-  return copied;
+  // The new copy is checked beside the installed one before it replaces it, so a copy
+  // that fails leaves a working runtime in place. It is root-owned only when this
+  // process really is root (copyRuntime), so ownership is checked against the real uid.
+  return copyRuntime({
+    projectDir,
+    target: paths.codeDir,
+    node,
+    fsImpl,
+    verify: (staging) =>
+      verifyRuntime({
+        target: staging,
+        node: path.join(staging, "bin/node"),
+        run,
+        platform,
+      }),
+  });
 }
 
 function hasPasswordlessSudo(run, user) {
@@ -321,74 +333,6 @@ function hasPasswordlessSudo(run, user) {
   } catch {
     return false;
   }
-}
-
-// launchd may still be tearing down the previous instance after bootout returns.
-async function bootstrap({ run, paths, sleep }) {
-  for (let tries = 0; ; tries++) {
-    try {
-      run("launchctl", ["bootstrap", "system", paths.serviceFile]);
-      return;
-    } catch (error) {
-      if (error.status !== 5 || tries >= 24) throw error;
-      await sleep(250);
-    }
-  }
-}
-
-/** Stops the vault service; on macOS a daemon that is not loaded counts as stopped. */
-/**
- * Stops the vault service. A service that is not loaded or not running counts as
- * stopped; on Linux a failed stop aborts only while the unit still reports active.
- */
-export function stopService({ platform, run }) {
-  if (platform === "darwin") {
-    attempt(run, "launchctl", ["bootout", `system/${vaultLabel}`]);
-    return;
-  }
-  try {
-    run("systemctl", ["stop", serviceUnit]);
-  } catch (error) {
-    if (attempt(run, "systemctl", ["is-active", serviceUnit]) !== null) throw error;
-  }
-}
-
-// Checked before install changes anything: without a usable service manager the
-// enrollment would name a vault that never starts.
-function requireServiceManager({ platform, run, fs: fsImpl, paths }) {
-  if (platform === "darwin") {
-    if (attempt(run, "launchctl", ["version"]) === null)
-      throw new Error("The key vault needs launchd, but launchctl cannot be run.");
-    return;
-  }
-  let systemd = false;
-  try {
-    systemd = fsImpl.statSync(paths.systemdDir).isDirectory();
-  } catch {
-    // Not booted with systemd.
-  }
-  if (!systemd || attempt(run, "systemctl", ["--version"]) === null)
-    throw new Error(
-      "The key vault needs systemd as the service manager, and this system was not started with systemd (for example WSL without systemd or a container). Nothing was changed.",
-    );
-}
-
-export async function startService(options) {
-  if (options.platform === "darwin") await bootstrap(options);
-  else options.run("systemctl", ["start", serviceUnit]);
-}
-
-async function loadService(options) {
-  const { platform, run, paths } = options;
-  if (platform !== "darwin") {
-    run("systemctl", ["daemon-reload"]);
-    run("systemctl", ["enable", serviceUnit]);
-    run("systemctl", ["restart", serviceUnit]);
-    return;
-  }
-  run("plutil", ["-lint", paths.serviceFile]);
-  stopService(options);
-  await bootstrap(options);
 }
 
 async function vaultVersion(socket, timeoutMs) {

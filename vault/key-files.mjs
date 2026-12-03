@@ -14,6 +14,12 @@ const keyTypes = new Set([
   "ecdsa-sha2-nistp521",
 ]);
 const suffix = ".key";
+// The most keys one instance holds. A listing answers string(blob) + string("") per key:
+// an RSA-16384 blob, the largest key an import of at most 32 KiB can carry, is 2,071
+// bytes, so 100 keys need at most 100 × (2,071 + 8) bytes ≈ 203 KiB, under the 256 KiB
+// reply limit of the vault and the server's client. Ed25519 keys need 59 bytes each.
+export const maxKeys = 100;
+const challenge = Buffer.from("agentpier vault key check");
 
 function unsupported() {
   return Object.assign(new Error("SSH key type or format not supported"), {
@@ -37,6 +43,27 @@ export function parsePrivate(text) {
   return { blob, publicKey: `${key.type} ${blob.toString("base64")}` };
 }
 
+function limit() {
+  return Object.assign(new Error("The vault holds the most keys it allows"), {
+    code: "VAULT_KEY_LIMIT",
+  });
+}
+
+// The public half an OpenSSH file states is taken from the file, not derived from the
+// private half: a signature made with the private half must verify with it, so a file
+// is always stored under the public key of the private key it holds.
+function assertMatchingHalves(text) {
+  const key = utils.parseKey(text);
+  const hash = key.type === "ssh-rsa" ? "sha256" : undefined;
+  let verified = false;
+  try {
+    verified = key.verify(challenge, key.sign(challenge, hash), hash) === true;
+  } catch {
+    verified = false;
+  }
+  if (!verified) throw unsupported();
+}
+
 export function nameOf(blob) {
   return `${createHash("sha256").update(blob).digest("hex")}${suffix}`;
 }
@@ -44,8 +71,11 @@ export function nameOf(blob) {
 export class KeyFiles {
   #root;
 
-  constructor({ root }) {
+  #maxKeys;
+
+  constructor({ root, maxKeys: most = maxKeys }) {
     this.#root = root;
+    this.#maxKeys = most;
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
     fs.chmodSync(root, 0o700);
   }
@@ -57,11 +87,24 @@ export class KeyFiles {
   // Stores the key unless a usable file of the same key is there already: a truncated or
   // otherwise broken file (a power loss before its data reached the disk) is replaced.
   // Callers delete their own copy on the strength of this write, so it is durable.
+  // A new key beyond maxKeys is refused (VAULT_KEY_LIMIT).
   put(keyText) {
     const { blob, publicKey } = parsePrivate(keyText);
+    assertMatchingHalves(keyText);
     const target = path.join(this.#root, nameOf(blob));
-    if (!this.#holds(target, blob)) this.#write(target, keyText);
+    if (!this.#holds(target, blob)) {
+      if (!fs.existsSync(target)) this.assertRoom();
+      this.#write(target, keyText);
+    }
     return { blob, publicKey };
+  }
+
+  /** Throws VAULT_KEY_LIMIT when the folder already holds maxKeys key files. */
+  assertRoom() {
+    const count = fs
+      .readdirSync(this.#root)
+      .filter((name) => name.endsWith(suffix)).length;
+    if (count >= this.#maxKeys) throw limit();
   }
 
   #holds(target, blob) {

@@ -60,6 +60,10 @@ export async function runVaultCommand(argv, overrides = {}) {
     );
     return 1;
   }
+  // Every file and folder the root subcommands create gets an explicit mode or is
+  // meant to be readable (the runtime's parents); a restrictive umask of the
+  // administrator's shell must not lock the vault user out of its code.
+  if (command !== "status") options.umask(0o022);
   if (command === "install")
     return installVault(options, {
       user: values["--user"],

@@ -10,15 +10,12 @@ import { nameOf, parsePrivate } from "../vault/key-files.mjs";
 import {
   loadEnrollment,
   realOrLiteral,
-  serviceUnit,
   shellCommand,
-  startService,
-  stopService,
   syncDirectory,
   systemAccount,
   writeEnrollment,
 } from "./vault-setup.mjs";
-import { vaultLabel } from "./vault-service.mjs";
+import { serviceUnit, startService, stopService, vaultLabel } from "./vault-service.mjs";
 
 const maxKeyBytes = 65536;
 const { O_CREAT, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = fs.constants;
@@ -81,10 +78,31 @@ function catalogKeys(dataDir) {
   return readJSON(path.join(catalog.root, "keys.json"), []);
 }
 
-// Never through a link at the target or its folder; a stale regular file is replaced.
+// Folders made on the way (identities/<id>, vault-export-orphans) become durable before
+// the vault copy is deleted: each new folder's entry in its parent is synced as well.
+function makeDirectory(fsImpl, directory) {
+  const first = fsImpl.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (!first) return;
+  for (let made = directory; ; made = path.dirname(made)) {
+    syncDirectory(fsImpl, path.dirname(made));
+    if (made === first) break;
+  }
+}
+
+function sameText(fsImpl, file, text) {
+  try {
+    return readPlainFile(fsImpl, file) === text;
+  } catch {
+    return false;
+  }
+}
+
+// Never through a link at the target or its folder. A file with the same key text is
+// left; a different one (another key a row still pointed at) is renamed aside, never
+// deleted.
 function writeKeyFile(fsImpl, file, text, owner) {
   const directory = path.dirname(file);
-  fsImpl.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  makeDirectory(fsImpl, directory);
   if (!fsImpl.lstatSync(directory).isDirectory())
     throw new Error(`${directory} is a symlink or not a directory`);
   fsImpl.lchownSync(directory, owner.uid, owner.gid);
@@ -96,7 +114,14 @@ function writeKeyFile(fsImpl, file, text, owner) {
     if (error.code !== "ENOENT") throw error;
   }
   if (existing?.isSymbolicLink()) throw new Error(`${file} is a symlink`);
-  if (existing) fsImpl.unlinkSync(file);
+  if (existing && sameText(fsImpl, file, text)) return null;
+  let aside = null;
+  if (existing) {
+    const stamp = new Date().toISOString().replace(/[-:.]/g, "");
+    aside = `${file}.before-export-${stamp}`;
+    if (fsImpl.existsSync(aside)) throw new Error(`${aside} exists already`);
+    fsImpl.renameSync(file, aside);
+  }
   const descriptor = fsImpl.openSync(
     file,
     O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
@@ -111,6 +136,7 @@ function writeKeyFile(fsImpl, file, text, owner) {
     fsImpl.closeSync(descriptor);
   }
   syncDirectory(fsImpl, directory);
+  return aside;
 }
 
 function validInstance(entry) {
@@ -123,25 +149,41 @@ function validInstance(entry) {
   );
 }
 
+// The group the exported files get: the user's, or the data directory's when the user
+// no longer exists.
+function ownerOf({ run, fs: fsImpl, log }, entry) {
+  let gid = null;
+  try {
+    gid = Number(String(run("id", ["-g", String(entry.uid)])).trim());
+  } catch {
+    // Reported below.
+  }
+  if (Number.isInteger(gid) && gid >= 0) return { uid: entry.uid, gid };
+  gid = fsImpl.statSync(entry.dataDir).gid;
+  log(
+    `Note: no user with uid ${entry.uid} exists any more; the exported files get the group of the data directory (gid ${gid}).`,
+  );
+  return { uid: entry.uid, gid };
+}
+
 export async function exportVault(options, { dataDir }) {
-  const { run, fs: fsImpl, paths, log } = options;
-  const real = realOrLiteral(fsImpl, path.resolve(dataDir));
+  const { fs: fsImpl, paths, log } = options;
+  // Stored data directories are real paths written by install; they are compared as
+  // text, never resolved as root.
+  const literal = path.resolve(dataDir);
+  const resolved = realOrLiteral(fsImpl, literal);
   const data = loadEnrollment(options);
   const entry = data.instances.find(
-    (candidate) =>
-      typeof candidate?.dataDir === "string" &&
-      realOrLiteral(fsImpl, candidate.dataDir) === real,
+    (candidate) => candidate?.dataDir === resolved || candidate?.dataDir === literal,
   );
   if (!entry) {
-    log(`${real} is not enrolled in the key vault; there is nothing to export.`);
+    log(`${resolved} is not enrolled in the key vault; there is nothing to export.`);
     return 0;
   }
+  const real = entry.dataDir;
   if (!validInstance(entry))
     throw new Error(`The enrollment of ${real} is invalid; nothing was changed.`);
-  const owner = {
-    uid: entry.uid,
-    gid: Number(String(run("id", ["-g", String(entry.uid)])).trim()),
-  };
+  const owner = ownerOf(options, entry);
   const keyFolder = path.join(paths.stateDir, String(entry.uid), entry.instanceId);
   // Stopped, the daemon cannot store a key in the folder between reading and deleting
   // it. It starts again however the export ends.
@@ -200,8 +242,8 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
         );
         for (const row of matches) {
           const file = path.join(real, "ssh", "identities", row.id, "identity");
-          writeKeyFile(fsImpl, file, key.text, owner);
-          written.push({ id: row.id, file });
+          const aside = writeKeyFile(fsImpl, file, key.text, owner);
+          written.push({ id: row.id, file, aside });
         }
         if (matches.length === 0) {
           const file = path.join(real, "ssh", "vault-export-orphans", key.name);
@@ -222,7 +264,10 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
     // Another instance of the same user still has keys there.
   }
   const lines = [`Exported ${vaultKeys.length} key(s) of ${real} from the key vault.`];
-  for (const { id, file } of written) lines.push(`  key ${id}: ${file}`);
+  for (const { id, file, aside } of written) {
+    lines.push(`  key ${id}: ${file}`);
+    if (aside) lines.push(`    the different file that was there is kept as ${aside}`);
+  }
   if (orphans.length) {
     lines.push("Keys without a catalog entry were written to:");
     for (const file of orphans) lines.push(`  ${file}`);

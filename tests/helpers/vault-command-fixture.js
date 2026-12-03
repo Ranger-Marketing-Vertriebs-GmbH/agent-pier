@@ -47,6 +47,7 @@ export function vaultCommandFixture(
   fs.mkdirSync(dataDir, { mode: 0o700 });
   const calls = [];
   const lines = [];
+  const umasks = [];
   let current = null;
   // Commands (joined by spaces) the host refuses, and fixed answers to others.
   const failing = new Set();
@@ -125,7 +126,12 @@ export function vaultCommandFixture(
     if (answers.has(joined)) return answers.get(joined);
     if (joined === "systemctl is-active dev.agentpier.vault.service") {
       if (current) return "active\n";
-      throw Object.assign(failure("inactive"), { status: 3 });
+      // As systemctl does: the state on stdout, exit status 3.
+      throw Object.assign(failure("inactive"), { status: 3, stdout: "inactive\n" });
+    }
+    if (joined === "launchctl print system/dev.agentpier.vault") {
+      if (current) return "system/dev.agentpier.vault = {\n\tstate = running\n}\n";
+      throw Object.assign(failure("Could not find service"), { status: 113 });
     }
     if (
       joined === "systemctl stop dev.agentpier.vault.service" ||
@@ -166,6 +172,7 @@ export function vaultCommandFixture(
     waitMs: 10000,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     asUser: (owner, action) => action(),
+    umask: (mask) => umasks.push(mask),
   };
 
   return {
@@ -176,6 +183,7 @@ export function vaultCommandFixture(
     gid,
     calls,
     lines,
+    umasks,
     failing,
     answers,
     output: () => lines.join("\n"),

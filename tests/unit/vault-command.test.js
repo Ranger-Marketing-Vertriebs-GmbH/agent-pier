@@ -14,8 +14,12 @@ import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 const install = (f, dataDir = f.dataDir) =>
   runVaultCommand(["install", "--user", "alice", "--data-dir", dataDir], f.options);
 
+// The new runtime is checked in its staging folder (<code>.new-<random>) before it
+// replaces the installed one.
 const commands = (f) =>
-  f.calls.map((call) => call.join(" ")).filter((call) => !call.startsWith("id -g"));
+  f.calls
+    .map((call) => call.join(" ").replace(/\.new-[0-9a-f]{12}\//, ".new-*/"))
+    .filter((call) => !call.startsWith("id -g"));
 
 test("install writes the enrollment, the service file and the runtime", async (t) => {
   const f = vaultCommandFixture(t);
@@ -51,7 +55,7 @@ test("install writes the enrollment, the service file and the runtime", async (t
   assert.ok(fs.existsSync(path.join(f.paths.codeDir, "vault/main.mjs")));
   assert.ok(fs.existsSync(path.join(f.paths.codeDir, "node_modules/ssh2/package.json")));
 
-  const copied = path.join(f.paths.codeDir, "bin/node");
+  const copied = `${f.paths.codeDir}.new-*/bin/node`;
   assert.deepEqual(commands(f), [
     "id -u alice",
     "systemctl --version",
@@ -88,7 +92,7 @@ test("install reuses an existing group when only the user is missing (linux)", a
 test("install on macOS creates the hidden account with a free id and loads the daemon", async (t) => {
   const f = vaultCommandFixture(t, { platform: "darwin" });
   assert.equal(await install(f), 0);
-  const copied = path.join(f.paths.codeDir, "bin/node");
+  const copied = `${f.paths.codeDir}.new-*/bin/node`;
   const name = "_agentpier-vault";
   assert.deepEqual(commands(f), [
     "id -u alice",
@@ -112,6 +116,8 @@ test("install on macOS creates the hidden account with a free id and loads the d
     "sudo -n -u alice sudo -n true",
     `plutil -lint ${f.paths.serviceFile}`,
     "launchctl bootout system/dev.agentpier.vault",
+    // bootout failed (nothing loaded yet); print confirms the daemon is not loaded.
+    "launchctl print system/dev.agentpier.vault",
     `launchctl bootstrap system ${f.paths.serviceFile}`,
   ]);
   const plist = fs.readFileSync(f.paths.serviceFile, "utf8");
@@ -292,6 +298,18 @@ test("every subcommand except status refuses without root and names the sudo com
   assert.ok(!fs.existsSync(f.paths.enrollmentFile));
   f.lines.length = 0;
   assert.equal(await runVaultCommand(["status"], f.options), 0);
+});
+
+test("root subcommands set the umask to 022 first, status leaves it", async (t) => {
+  const f = vaultCommandFixture(t);
+  f.options.waitMs = 300;
+  await install(f);
+  assert.deepEqual(f.umasks, [0o022]);
+  await runVaultCommand(["status"], f.options);
+  assert.deepEqual(f.umasks, [0o022]);
+  await runVaultCommand(["remove"], f.options);
+  assert.deepEqual(f.umasks, [0o022, 0o022]);
+  await f.stopDaemon();
 });
 
 test("shellQuote produces POSIX words", () => {

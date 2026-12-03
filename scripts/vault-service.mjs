@@ -1,11 +1,12 @@
-// Service definitions of the SSH key vault: a launchd daemon on macOS and a systemd
-// unit on Linux. The daemon starts as root, binds its sockets and drops privileges
-// itself, so neither definition names a user.
+// Service definitions of the SSH key vault and their control: a launchd daemon on macOS
+// and a systemd unit on Linux. The daemon starts as root, binds its sockets and drops
+// privileges itself, so neither definition names a user.
 import path from "node:path";
 import { serverMessages } from "../server/lib/i18n/de.js";
 import { unitQuote, xml } from "./service.mjs";
 
 export const vaultLabel = "dev.agentpier.vault";
+export const serviceUnit = `${vaultLabel}.service`;
 const logFile = `/var/log/${vaultLabel}.log`;
 const servicePath = "/usr/bin:/bin:/usr/sbin:/sbin";
 
@@ -71,4 +72,97 @@ ProtectSystem=full
 [Install]
 WantedBy=multi-user.target
 `;
+}
+
+const attempt = (run, command, args) => {
+  try {
+    return run(command, args);
+  } catch {
+    return null;
+  }
+};
+
+// launchd may still be tearing down the previous instance after bootout returns.
+async function bootstrap({ run, paths, sleep }) {
+  for (let tries = 0; ; tries++) {
+    try {
+      run("launchctl", ["bootstrap", "system", paths.serviceFile]);
+      return;
+    } catch (error) {
+      if (error.status !== 5 || tries >= 24) throw error;
+      await sleep(250);
+    }
+  }
+}
+
+// What `systemctl is-active` prints, also when it exits non-zero; "gone" when systemd
+// itself cannot answer.
+function unitState(run) {
+  try {
+    return String(run("systemctl", ["is-active", serviceUnit])).trim();
+  } catch (error) {
+    if (
+      error.code === "ENOENT" ||
+      /not been booted with systemd/.test(error.stderr ?? "")
+    )
+      return "gone";
+    return String(error.stdout ?? "").trim();
+  }
+}
+
+/**
+ * Stops the vault service. When the stop command fails, the service counts as stopped
+ * only when the service manager says so: on Linux `is-active` prints inactive, failed
+ * or unknown (or systemd is gone); on macOS `launchctl print` no longer finds the
+ * daemon. Anything else (active, activating, deactivating, reloading, loaded) aborts.
+ */
+export function stopService({ platform, run }) {
+  try {
+    if (platform === "darwin") run("launchctl", ["bootout", `system/${vaultLabel}`]);
+    else run("systemctl", ["stop", serviceUnit]);
+  } catch (error) {
+    const stopped =
+      platform === "darwin"
+        ? attempt(run, "launchctl", ["print", `system/${vaultLabel}`]) === null
+        : ["inactive", "failed", "unknown", "gone"].includes(unitState(run));
+    if (!stopped) throw error;
+  }
+}
+
+// Checked before install changes anything: without a usable service manager the
+// enrollment would name a vault that never starts.
+export function requireServiceManager({ platform, run, fs: fsImpl, paths }) {
+  if (platform === "darwin") {
+    if (attempt(run, "launchctl", ["version"]) === null)
+      throw new Error("The key vault needs launchd, but launchctl cannot be run.");
+    return;
+  }
+  let systemd = false;
+  try {
+    systemd = fsImpl.statSync(paths.systemdDir).isDirectory();
+  } catch {
+    // Not booted with systemd.
+  }
+  if (!systemd || attempt(run, "systemctl", ["--version"]) === null)
+    throw new Error(
+      "The key vault needs systemd as the service manager, and this system was not started with systemd (for example WSL without systemd or a container). Nothing was changed.",
+    );
+}
+
+export async function startService(options) {
+  if (options.platform === "darwin") await bootstrap(options);
+  else options.run("systemctl", ["start", serviceUnit]);
+}
+
+export async function loadService(options) {
+  const { platform, run, paths } = options;
+  if (platform !== "darwin") {
+    run("systemctl", ["daemon-reload"]);
+    run("systemctl", ["enable", serviceUnit]);
+    run("systemctl", ["restart", serviceUnit]);
+    return;
+  }
+  run("plutil", ["-lint", paths.serviceFile]);
+  stopService(options);
+  await bootstrap(options);
 }
