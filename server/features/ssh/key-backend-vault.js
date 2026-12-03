@@ -5,6 +5,9 @@ import { WireReader } from "./ssh-agent-protocol.js";
 import { codedError } from "./ssh-agent-shared.js";
 import { VaultClient } from "./vault-client.js";
 
+/** The vault protocol version this server needs (`version@agentpier.dev`). */
+export const VAULT_PROTOCOL = 1;
+
 const unsupported = () =>
   codedError("SSH_AGENT_KEY_UNSUPPORTED", "The SSH key cannot be used with the vault");
 
@@ -14,13 +17,17 @@ function blobOf(key, options) {
   return publicKeyBlob(key.publicKey);
 }
 
-export function createVaultBackend({ socket, timeoutMs }) {
+// `backend.onReachability(reachable)`, when set (also by `createVaultBackend`'s option),
+// hears every vault operation's outcome: false when the vault did not answer, true when
+// it did (also with a refusal). Errors found before the vault is asked report nothing.
+export function createVaultBackend({ socket, timeoutMs, onReachability = null }) {
   const client = new VaultClient({ socket, timeoutMs });
   const has = async (blob) =>
     (await client.identities()).some((candidate) => candidate.equals(blob));
-  return {
+  const backend = {
     mode: "vault",
     agentSocket: socket,
+    onReachability,
     async generate() {
       return { publicKey: await client.generate() };
     },
@@ -42,12 +49,28 @@ export function createVaultBackend({ socket, timeoutMs }) {
       return has(blobOf(key));
     },
     // A cheap round trip; any failure means the vault cannot be used now.
+    // Resolves with the vault's protocol version.
     async probe() {
       try {
-        await client.version();
+        return await client.version();
       } catch {
         throw codedError("SSH_VAULT_UNREACHABLE", "The SSH key vault is not reachable");
       }
     },
   };
+  for (const name of ["generate", "import", "sign", "remove", "has"]) {
+    const operation = backend[name];
+    backend[name] = async (...args) => {
+      try {
+        const result = await operation(...args);
+        backend.onReachability?.(true);
+        return result;
+      } catch (error) {
+        if (error?.code === "SSH_VAULT_UNREACHABLE") backend.onReachability?.(false);
+        else if (error?.code === "SSH_VAULT_REFUSED") backend.onReachability?.(true);
+        throw error;
+      }
+    };
+  }
+  return backend;
 }

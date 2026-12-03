@@ -13,6 +13,7 @@ export function sshRoutes({
   sshIntegration,
   sshManagement,
   sshAgents,
+  sshVault,
   projectDuplicates,
 }) {
   const router = Router();
@@ -98,6 +99,9 @@ export function sshRoutes({
       fs.closeSync(file.fd);
     }
   });
+  // The key vault's state (vault-status.js); no route where no status is wired.
+  if (sshVault)
+    router.get("/ssh-vault", async (_req, res) => res.json(await sshVault.read()));
   router.get("/ssh-keys", (_req, res) => res.json({ keys: sshAccesses.keyStore.list() }));
   // The owner names keys here: a second key of the same owner may not take a name.
   const freeName = (body, projectId, id) => {

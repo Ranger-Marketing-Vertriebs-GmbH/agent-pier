@@ -33,7 +33,7 @@ import { craftRebuildTopic, craftRebuildsTopic } from "../features/craft/live-to
 import { defineJobTopic } from "../features/live/job-topics.js";
 import { mcpPackageJob } from "../features/mcp-packages/live-topics.js";
 import { pluginsJob } from "../features/plugins/live-topics.js";
-import { sshToolsJob } from "../features/ssh/live-topics.js";
+import { sshToolsJob, sshVaultTopic } from "../features/ssh/live-topics.js";
 import { chatgptLoginJob } from "../features/assistants/live-login-topics.js";
 import { sessionReloadTopic } from "../features/sessions/live-reload-topic.js";
 import { filesJobsTopic } from "../features/files/live-topics.js";
@@ -141,6 +141,7 @@ export function createLiveHub(services, options = {}) {
   defineJobTopic(hub, mcpPackageJob(services));
   defineJobTopic(hub, pluginsJob(services));
   defineJobTopic(hub, sshToolsJob(services));
+  if (services.sshVault) hub.define(sshVaultTopic(services));
   defineJobTopic(hub, chatgptLoginJob(services));
   hub.define(sessionReloadTopic(services));
   hub.define(filesJobsTopic(services));

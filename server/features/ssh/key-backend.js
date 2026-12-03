@@ -12,7 +12,8 @@
 // await backend.remove(key)          void; the file backend does nothing (the key store
 //                                    deletes its own files)
 // await backend.has(key)             boolean
-// await backend.probe()              void; throws SSH_VAULT_UNREACHABLE when the vault
+// await backend.probe()              the vault's protocol version (the file backend: void);
+//                                    throws SSH_VAULT_UNREACHABLE when the vault
 //                                    does not answer; the file backend always passes
 //
 // `key` is `{ id, publicKey? }`, a catalog key row; `id` is enough for the file backend.
@@ -26,8 +27,10 @@ import { readEnrollment } from "./vault-enrollment.js";
 export function createKeyBackend({
   dataDir,
   log = console,
+  onReachability = null,
   enrollment = readEnrollment({ dataDir, warn: (message) => log.warn(message) }),
 }) {
-  if (enrollment) return createVaultBackend({ socket: enrollment.socket });
+  if (enrollment)
+    return createVaultBackend({ socket: enrollment.socket, onReachability });
   return createFileKeyBackend({ dataDir });
 }
