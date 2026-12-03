@@ -15,13 +15,18 @@ test("the route answers the file-mode value for the owner only", async (t) => {
   assert.equal(answer.status, 200);
   const value = await answer.json();
   assert.deepEqual(
-    { ...value, setupCommand: typeof value.setupCommand },
+    {
+      ...value,
+      setupCommand: typeof value.setupCommand,
+      exportCommand: typeof value.exportCommand,
+    },
     {
       mode: "file",
       reachable: true,
       updateNeeded: false,
       passwordlessSudo: false,
       setupCommand: "string",
+      exportCommand: "string",
       keysNeedingAttention: 0,
     },
   );

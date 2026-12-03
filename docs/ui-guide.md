@@ -409,7 +409,10 @@ Until they land, follow the rule for each and use the closest existing piece.
 ### Binary settings
 
 A setting that is on or off is a switch: `ToggleRow` in a list card, `Switch`
-elsewhere, saved through the save bar. Checkboxes (`Checkbox`, `CheckboxRow`,
+elsewhere, saved through the save bar. On a page without a save bar a switch saves at once: it
+shows the requested state and is disabled while saving, and on failure returns to the
+stored value with the error below it (Craft Anything's auto mode, the SSH page's own
+SSH agent switch). Checkboxes (`Checkbox`, `CheckboxRow`,
 `CheckRow`) choose several items from a list or set an option of one action. Both share
 one look (`web/components/choice.css`); no `accent-color` or bespoke switch styles.
 

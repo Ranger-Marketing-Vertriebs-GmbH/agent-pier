@@ -179,7 +179,8 @@ export const sshCopy = {
     unreachable:
       "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln schlägt fehl, bis er wieder läuft; AgentPier weicht nicht auf Schlüsseldateien aus.",
     updateNeeded:
-      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Führe den Einrichtungsbefehl erneut aus:",
+      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht.",
+    updateAgain: "Führe den Einrichtungsbefehl erneut aus:",
     passwordlessSudo:
       "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel nicht wie vorgesehen.",
     keysNeedingAttention: (count) =>
@@ -187,7 +188,13 @@ export const sshCopy = {
         ? "1 Schlüssel konnte nicht in den Vault verschoben werden und liegt noch als Datei vor. Er ist mit „Bitte prüfen“ markiert."
         : `${count} Schlüssel konnten nicht in den Vault verschoben werden und liegen noch als Dateien vor. Sie sind mit „Bitte prüfen“ markiert.`,
     noDownload:
-      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel zurück in Dateien zu exportieren, führt ein Administrator aus:",
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel zurück in Dateien exportieren“ über der Schlüsselliste aus.",
+    noDownloadNoCommand:
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel zurück in Dateien exportieren.",
+    exportTitle: "Schlüssel zurück in Dateien exportieren",
+    exportIntro:
+      "Holt alle Schlüssel dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",
+    exportCommand: "Exportbefehl",
     preVault: "Vor dem Vault erstellt",
     preVaultHint:
       "Dieser Schlüssel war als Datei lesbar, bevor der Vault ihn übernahm, und kann noch in Backups oder Snapshots stecken. Ersetze ihn durch einen neuen Schlüssel.",

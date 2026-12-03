@@ -175,8 +175,8 @@ export const sshCopy = {
       "Sessions may still use your own SSH agent and every key it holds. To limit them to the keys in the vault, switch it off below.",
     unreachable:
       "The key vault service dev.agentpier.vault does not answer. SSH with keys fails until it runs again; AgentPier does not fall back to key files.",
-    updateNeeded:
-      "The installed key vault is older than this AgentPier version needs. Run the setup command again:",
+    updateNeeded: "The installed key vault is older than this AgentPier version needs.",
+    updateAgain: "Run the setup command again:",
     passwordlessSudo:
       "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys as intended.",
     keysNeedingAttention: (count) =>
@@ -184,7 +184,13 @@ export const sshCopy = {
         ? "1 key could not be moved into the vault and is still a file. It is marked “Needs attention”."
         : `${count} keys could not be moved into the vault and are still files. They are marked “Needs attention”.`,
     noDownload:
-      "The private key cannot be downloaded from the vault. To export all keys back to files, an administrator runs:",
+      "The private key cannot be downloaded from the vault. To export all keys back to files, an administrator runs the command under “Export keys back to files” above the key list.",
+    noDownloadNoCommand:
+      "The private key cannot be downloaded from the vault. An administrator can export all keys back to files.",
+    exportTitle: "Export keys back to files",
+    exportIntro:
+      "Moves every key of this AgentPier out of the vault, back into files your user can read. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
+    exportCommand: "Export command",
     preVault: "Created before the vault",
     preVaultHint:
       "This key was readable as a file before the vault took it over and may still exist in backups or snapshots. Replace it with a new key.",

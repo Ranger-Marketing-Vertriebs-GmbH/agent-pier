@@ -385,10 +385,8 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.ssh-vault-export code {
-  display: inline-block;
-  margin-bottom: 12px;
-  user-select: text;
+.ssh-vault-notice .learn-more-hint {
+  justify-self: stretch;
 }
 .ssh-own-agent {
   margin-top: 24px;

@@ -9,12 +9,15 @@ import { detail as card, openKey, showKeys } from "./ssh-settings-helpers.js";
 
 const setupCommand =
   "sudo '/usr/local/bin/node' '/opt/agentpier/scripts/vault.mjs' install --user 'dev' --data-dir '/fixture/data'";
+const exportCommand =
+  "sudo '/usr/local/bin/node' '/opt/agentpier/scripts/vault.mjs' export --data-dir '/fixture/data'";
 const fileMode = {
   mode: "file",
   reachable: true,
   updateNeeded: false,
   passwordlessSudo: false,
   setupCommand,
+  exportCommand,
   keysNeedingAttention: 0,
 };
 const vaultMode = { ...fileMode, mode: "vault" };
@@ -90,9 +93,8 @@ test("vault mode hides the key download and shows the pre-vault badge", async ({
     keyCard.getByRole("button", { name: "Download private key", exact: true }),
   ).toHaveCount(0);
   await expect(keyCard).toContainText("cannot be downloaded from the vault");
-  await expect(
-    keyCard.locator("code", { hasText: "npm run vault -- export" }),
-  ).toBeVisible();
+  await expect(keyCard).toContainText("Export keys back to files");
+  await expect(keyCard).not.toContainText("npm run vault");
   await expect(
     keyCard.getByText("Created before the vault", { exact: true }),
   ).toBeVisible();
@@ -103,6 +105,60 @@ test("vault mode hides the key download and shows the pre-vault badge", async ({
   await expect(
     keyCard.getByRole("button", { name: "Delete", exact: true }),
   ).toBeVisible();
+});
+
+test("vault mode offers the server's export command once, above the key list", async ({
+  page,
+}) => {
+  await vaultFixture(page, vaultMode);
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await notice(page).getByText("Export keys back to files", { exact: true }).click();
+  // Read-only, exactly the value's command, with a copy action.
+  await expect(notice(page).getByLabel("Export command", { exact: true })).toHaveText(
+    exportCommand,
+  );
+  await expect(notice(page).getByRole("textbox")).toHaveCount(0);
+  await notice(page).getByRole("button", { name: "Copy command", exact: true }).click();
+  expect(await page.evaluate(() => window.copiedText)).toBe(exportCommand);
+  await expect(notice(page)).toContainText("administrator rights (sudo)");
+});
+
+test("without an export command the card says so without naming one", async ({
+  page,
+}) => {
+  const value = { ...vaultMode };
+  delete value.exportCommand;
+  await vaultFixture(page, value);
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(vaultLine);
+  await expect(notice(page).getByText("Export keys back to files")).toHaveCount(0);
+  await openKey(page, "Deployment key");
+  const keyCard = card(page, "Deployment key");
+  await expect(keyCard).toContainText(
+    "An administrator can export all keys back to files.",
+  );
+  await expect(keyCard).not.toContainText("Export keys back to files");
+  // The fingerprint is the card's only code.
+  await expect(keyCard.locator("code")).toHaveText(["SHA256:public"]);
+  await expect(keyCard).not.toContainText(/vault\.mjs|npm run vault/);
+});
+
+test("without a setup command there is no dead button and no empty field", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await vaultFixture(page, { ...fileMode, setupCommand: "" });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(fileNotice);
+  await expect(notice(page).getByRole("button", { name: "Set up vault" })).toHaveCount(0);
+  state.vault = { ...vaultMode, updateNeeded: true, setupCommand: undefined };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("older than this AgentPier version needs");
+  await expect(notice(page).getByLabel("Setup command")).toHaveCount(0);
+  await expect(notice(page)).not.toContainText("Run the setup command again");
 });
 
 test("an unreachable vault shows the warning", async ({ page, liveStub }) => {
@@ -253,5 +309,6 @@ test("screenshots for the pull request", async ({ page }) => {
   await showKeys(page);
   await openKey(page, "Deployment key");
   await expect(notice(page)).toContainText(vaultLine);
+  await notice(page).getByText("Export keys back to files", { exact: true }).click();
   await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png`, fullPage: true });
 });
