@@ -1,13 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   SSH_AGENT_HINT_ENV,
   SSH_HINT_ENV,
   SFTP_HINT_ENV,
+  SSH_VAULT_HINT_ENV,
   sshReminder,
 } from "../../server/features/ssh/ssh-hook.js";
+import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
 
 const hook = fileURLToPath(
   new URL("../../server/features/ssh/ssh-hook.js", import.meta.url),
@@ -15,7 +20,13 @@ const hook = fileURLToPath(
 
 function startHint(env) {
   const base = { ...process.env };
-  for (const name of [SSH_AGENT_HINT_ENV, SSH_HINT_ENV, SFTP_HINT_ENV]) delete base[name];
+  for (const name of [
+    SSH_AGENT_HINT_ENV,
+    SSH_HINT_ENV,
+    SFTP_HINT_ENV,
+    SSH_VAULT_HINT_ENV,
+  ])
+    delete base[name];
   const result = spawnSync(process.execPath, [hook], {
     input: "{}",
     env: { ...base, ...env },
@@ -45,4 +56,33 @@ test("the start hook reads the agent flag from the launch environment", () => {
   assert.match(startHint({ [SSH_AGENT_HINT_ENV]: "1" }), /plain OpenSSH/);
   assert.doesNotMatch(startHint({}), /plain OpenSSH/);
   assert.doesNotMatch(startHint({ [SSH_AGENT_HINT_ENV]: "0" }), /plain OpenSSH/);
+});
+
+const download = /private-key download is available in the AgentPier UI/;
+
+test("the hint offers the private-key download only when the keys are not in the vault", () => {
+  assert.match(sshReminder("", { sftp: false }), download);
+  const vault = sshReminder("", { sftp: false, vault: true });
+  assert.doesNotMatch(vault, download);
+  assert.match(vault, /Share only public metadata in chat\. Do not automatically/);
+  assert.equal(SSH_VAULT_HINT_ENV, "AGENTPIER_SSH_VAULT");
+  assert.doesNotMatch(startHint({ [SSH_VAULT_HINT_ENV]: "1" }), download);
+  assert.match(startHint({}), download);
+});
+
+test("a session launch marks vault mode for the start hint", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-hook-vault-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const launchWith = (mode) =>
+    new SshIntegration({
+      dataDir,
+      accesses: { list: () => [], keyBackend: { mode } },
+    }).prepare({
+      id: `session-${mode}`,
+      account: { id: "account", tool: "codex" },
+      cwd: dataDir,
+      launch: { command: "codex", args: [], env: { [SSH_VAULT_HINT_ENV]: "1" } },
+    });
+  assert.equal((await launchWith("vault")).env[SSH_VAULT_HINT_ENV], "1");
+  assert.equal((await launchWith("file")).env[SSH_VAULT_HINT_ENV], undefined);
 });

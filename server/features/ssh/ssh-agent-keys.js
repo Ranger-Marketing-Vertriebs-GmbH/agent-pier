@@ -134,6 +134,12 @@ function parsePrivate(identityText) {
   return key;
 }
 
+/** The public key line "<type> <base64>" of a supported, unencrypted private key. */
+export function privateKeyPublicLine(identityText) {
+  const key = parsePrivate(identityText);
+  return `${key.type} ${key.getPublicSSH().toString("base64")}`;
+}
+
 // Signs `data` with the private key in `identityText`. With `keyBlob`, a private key
 // whose public half is not exactly that blob is refused (SSH_AGENT_KEY_UNSUPPORTED).
 export function signUserauth(

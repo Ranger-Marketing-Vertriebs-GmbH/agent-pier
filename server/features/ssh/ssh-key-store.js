@@ -9,8 +9,10 @@ import {
   problem,
   nameValue,
 } from "../../lib/storage.js";
+import { sshProblem } from "./ssh-errors.js";
 import {
   prepareIdentity,
+  prepareVaultIdentity,
   publicKeyValue,
   validateFields,
   runOpenSsh,
@@ -26,6 +28,7 @@ export class SshKeyStore {
     run = runOpenSsh,
     accesses = () => [],
     migrate = () => {},
+    keyBackend = null,
   }) {
     root ||= path.join(path.resolve(dataDir), "ssh");
     this.catalog = catalog;
@@ -37,6 +40,26 @@ export class SshKeyStore {
     this.run = run;
     this.accesses = accesses;
     this.migrate = migrate;
+    // Where the private keys live (key-backend.js); without one, files as always.
+    this.keyBackend = keyBackend;
+  }
+  get inVault() {
+    return this.keyBackend?.mode === "vault";
+  }
+  /**
+   * Removes a vault key unless another catalog key (not `id`) still names its public
+   * key: two catalog keys can share one vault key (the same key imported twice). Never
+   * throws; returns whether the key is gone or was kept on purpose.
+   */
+  async discardVaultKey(publicKey, id) {
+    if (this.raw().some((key) => key.id !== id && key.publicKey === publicKey))
+      return true;
+    try {
+      await this.keyBackend.remove({ publicKey });
+      return true;
+    } catch {
+      return false;
+    }
   }
   raw() {
     return this.catalog
@@ -116,7 +139,14 @@ export class SshKeyStore {
     if (this.catalog)
       fs.writeFileSync(path.join(directory, ".catalog-owned"), "", { mode: 0o600 });
     try {
-      const identity = await prepareIdentity(directory, input.privateKey, this.run);
+      const { added, ...identity } = this.inVault
+        ? await prepareVaultIdentity(
+            directory,
+            input.privateKey,
+            this.keyBackend,
+            this.run,
+          )
+        : await prepareIdentity(directory, input.privateKey, this.run);
       const key = {
         id,
         name,
@@ -124,11 +154,14 @@ export class SshKeyStore {
         projectId: input.projectId ?? null,
         createdAt: new Date().toISOString(),
       };
-      const state = { key, directory, owner: this, published: false };
+      // Only a key this preparation put into the vault leaves it again unpublished.
+      const state = { key, directory, owner: this, published: false, added };
       const prepared = {
         ...key,
         cleanup: () => {
-          if (!state.published) fs.rmSync(directory, { recursive: true, force: true });
+          if (state.published) return;
+          fs.rmSync(directory, { recursive: true, force: true });
+          if (state.added) return this.discardVaultKey(key.publicKey, key.id);
         },
       };
       preparations.set(prepared, state);
@@ -152,15 +185,17 @@ export class SshKeyStore {
     const finalDirectory = this.identityDirectory(key.id);
     fs.renameSync(directory, finalDirectory);
     state.published = true;
-    if (this.catalog)
-      this.catalog.afterRollback(() =>
-        fs.rmSync(finalDirectory, { recursive: true, force: true }),
-      );
+    const unpublish = () => {
+      fs.rmSync(finalDirectory, { recursive: true, force: true });
+      // A rollback still reads the draft that names this key.
+      if (state.added) return this.discardVaultKey(key.publicKey, key.id);
+    };
+    if (this.catalog) this.catalog.afterRollback(unpublish);
     try {
       this.save([...this.raw(), key]);
       return this.project(key);
     } catch (error) {
-      fs.rmSync(finalDirectory, { recursive: true, force: true });
+      unpublish();
       throw error;
     }
   }
@@ -198,9 +233,18 @@ export class SshKeyStore {
       for (const name of ["identity", "identity.pub"])
         fs.rmSync(path.join(this.root, "keys", hostId, name), { force: true });
     }
+    if (this.inVault) return this.discardVaultFor(id, stored);
+  }
+  // The catalog row is gone already; a vault that cannot remove the key now leaves a
+  // harmless orphan (unusable without its row), named in the log.
+  async discardVaultFor(id, stored) {
+    if (!(await this.discardVaultKey(stored.publicKey, id)))
+      console.warn(`SSH key ${id} could not be removed from the key vault.`);
   }
   openPrivate(id) {
     this.get(id);
+    if (this.inVault)
+      throw sshProblem("SSH_KEY_IN_VAULT", serverMessages.ssh.keyInVault, 409);
     const directory = this.identityDirectory(id);
     const file = path.join(directory, "identity");
     if (

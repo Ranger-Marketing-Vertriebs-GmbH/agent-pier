@@ -74,6 +74,7 @@ export class SshAccessStore {
       run,
       accesses: () => this.raw(),
       migrate: () => this.migrate(),
+      keyBackend,
     });
   }
   // SSH rows live in `hosts`, SFTP rows in `sftpHosts`: older releases read only SSH.

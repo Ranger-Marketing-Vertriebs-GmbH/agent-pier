@@ -9,7 +9,7 @@ import { SshSessions } from "./ssh-sessions.js";
 import { validateSshProjectBinding } from "./ssh-project-scope.js";
 import { mainWorkTree } from "../memory/project-folders.js";
 import { projectScope } from "../memory/project-scope.js";
-import { readSshImport, sshImportPath } from "./ssh-import.js";
+import { readCatalogImport, sshImportPath } from "./ssh-import.js";
 import { requestReceipt, replayReceipt, saveReceipt } from "./ssh-receipts.js";
 import { isKeyBackendProblem, publicSshError, sshProblem } from "./ssh-errors.js";
 import { validateFields, publicKeyValue } from "./ssh-keys.js";
@@ -363,19 +363,7 @@ export class SshManagement {
     try {
       const privateKey =
         name === "ssh_import_key"
-          ? readSshImport({
-              sourcePath: canonical.sourcePath,
-              home: this.home,
-              dataDir: this.dataDir,
-              identityPaths: this.catalog
-                .read()
-                .keys.flatMap((key) => [
-                  path.join(this.catalog.root, "identities", key.id, "identity"),
-                  ...(key.legacyHostIds || []).map((id) =>
-                    path.join(this.catalog.root, "keys", id, "identity"),
-                  ),
-                ]),
-            }).toString("utf8")
+          ? readCatalogImport(this, canonical.sourcePath).toString("utf8")
           : undefined;
       try {
         prepared = await this.store.keyStore.prepare({
@@ -384,7 +372,7 @@ export class SshManagement {
           ...(privateKey === undefined ? {} : { privateKey }),
         });
       } catch (error) {
-        if (error.status)
+        if (error.status && !isKeyBackendProblem(error))
           throw sshProblem("SSH_KEY_UNSUPPORTED", "SSH key is invalid or encrypted.");
         throw error;
       }

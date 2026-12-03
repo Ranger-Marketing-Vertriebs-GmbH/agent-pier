@@ -90,3 +90,24 @@ export function readSshImport({ sourcePath, home, dataDir, identityPaths = [] })
     if (fd !== undefined) fs.closeSync(fd);
   }
 }
+
+/**
+ * An import source of `ssh_import_key` for `management` (its catalog, home and data
+ * directory). The managed private key files of catalog keys are refused by identity, so
+ * an import cannot take AgentPier's own key file; in vault mode they do not exist.
+ */
+export function readCatalogImport({ catalog, home, dataDir }, sourcePath) {
+  return readSshImport({
+    sourcePath,
+    home,
+    dataDir,
+    identityPaths: catalog
+      .read()
+      .keys.flatMap((key) => [
+        path.join(catalog.root, "identities", key.id, "identity"),
+        ...(key.legacyHostIds || []).map((id) =>
+          path.join(catalog.root, "keys", id, "identity"),
+        ),
+      ]),
+  });
+}

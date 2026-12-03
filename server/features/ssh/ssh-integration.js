@@ -8,7 +8,7 @@ import { capabilityFile, authorizeSsh, revokeSsh } from "./ssh-capability.js";
 import { sshManagementSocket } from "./ssh-management-client.js";
 import { createSshProjectBinding } from "./ssh-project-scope.js";
 import { prepareSshDiscovery } from "./ssh-discovery.js";
-import { SFTP_HINT_ENV } from "./ssh-hook.js";
+import { SFTP_HINT_ENV, SSH_VAULT_HINT_ENV } from "./ssh-hook.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
@@ -83,6 +83,9 @@ export class SshIntegration {
     )
       env[SFTP_HINT_ENV] = "1";
     else delete env[SFTP_HINT_ENV];
+    // A vault key cannot be downloaded, so the hint does not offer it.
+    if (this.accesses?.keyBackend?.mode === "vault") env[SSH_VAULT_HINT_ENV] = "1";
+    else delete env[SSH_VAULT_HINT_ENV];
     const file = capabilityFile(this.dataDir, id);
     const generation = randomUUID();
     // Each process receives an immutable generation-specific credential file.

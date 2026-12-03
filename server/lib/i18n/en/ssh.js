@@ -8,6 +8,8 @@ export const ssh = Object.freeze({
   projectCollision: "The target project already contains a matching key or host.",
   downloadRateLimited: "Too many private key downloads. Try again in a minute.",
   downloadFailed: "SSH key download failed.",
+  keyInVault:
+    'This key is in the vault and cannot be downloaded. An administrator can take it out with "npm run vault -- export".',
   managementRequired: "SSH catalog requires its management service.",
   keyNotFound: "SSH key not found.",
   vaultUnreachable:

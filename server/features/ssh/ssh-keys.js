@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { problem } from "../../lib/storage.js";
+import { privateKeyPublicLine } from "./ssh-agent-keys.js";
+import { vaultUnreachable } from "./ssh-errors.js";
 
 export const runOpenSsh = promisify(execFile);
 export const processOptions = {
@@ -88,20 +90,28 @@ export async function fingerprint(publicKey, directory, run = runOpenSsh) {
   }
 }
 
+/**
+ * The text of a private key to import, its envelope normalised; throws a plain Error
+ * for text that cannot be a key (callers report keyPreparationFailed).
+ */
+export function privateKeyText(privateKey) {
+  if (
+    typeof privateKey !== "string" ||
+    privateKey.length > 65536 ||
+    !privateKey.trim() ||
+    privateKey.includes("\0")
+  )
+    throw new Error();
+  // Textarea/clipboard input may omit the final LF or use CRLF. OpenSSH
+  // rejects these otherwise valid keys; normalize only the text envelope.
+  return privateKey.replace(/\r\n?/g, "\n").trim() + "\n";
+}
+
 export async function prepareIdentity(directory, privateKey, run = runOpenSsh) {
   const file = path.join(directory, "identity");
   try {
     if (privateKey !== undefined) {
-      if (
-        typeof privateKey !== "string" ||
-        privateKey.length > 65536 ||
-        !privateKey.trim() ||
-        privateKey.includes("\0")
-      )
-        throw new Error();
-      // Textarea/clipboard input may omit the final LF or use CRLF. OpenSSH
-      // rejects these otherwise valid keys; normalize only the text envelope.
-      const normalized = privateKey.replace(/\r\n?/g, "\n").trim() + "\n";
+      const normalized = privateKeyText(privateKey);
       fs.writeFileSync(file, normalized, { mode: 0o600, flag: "wx" });
     } else {
       await run(
@@ -121,6 +131,61 @@ export async function prepareIdentity(directory, privateKey, run = runOpenSsh) {
     fs.chmodSync(`${file}.pub`, 0o600);
     return { publicKey, fingerprint: await fingerprint(publicKey, directory, run) };
   } catch {
+    throw problem(serverMessages.ssh.keyPreparationFailed);
+  }
+}
+
+// A vault call during preparation: an unreachable vault keeps its own problem, any other
+// failure (a refused, e.g. encrypted, key) is an unusable key as in file mode.
+async function vaultStep(call) {
+  try {
+    return await call();
+  } catch (error) {
+    if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+    throw problem(serverMessages.ssh.keyPreparationFailed);
+  }
+}
+
+/**
+ * Vault mode: the private key is generated in or imported into the vault and never
+ * written to disk; only `identity.pub` goes to `directory`. `added` says whether this
+ * call put the key into the vault: one the vault already held must outlive an
+ * abandoned preparation.
+ */
+export async function prepareVaultIdentity(
+  directory,
+  privateKey,
+  backend,
+  run = runOpenSsh,
+) {
+  let text, expected;
+  if (privateKey !== undefined) {
+    try {
+      text = privateKeyText(privateKey);
+      expected = privateKeyPublicLine(text);
+    } catch {
+      throw problem(serverMessages.ssh.keyPreparationFailed);
+    }
+  }
+  const had =
+    expected !== undefined &&
+    (await vaultStep(() => backend.has({ publicKey: expected })));
+  const { publicKey: line } = await vaultStep(() =>
+    text === undefined ? backend.generate() : backend.import(text),
+  );
+  try {
+    const publicKey = publicKeyValue(line);
+    if (expected !== undefined && publicKey !== expected) throw new Error();
+    const file = path.join(directory, "identity.pub");
+    fs.writeFileSync(file, `${publicKey}\n`, { mode: 0o600, flag: "wx" });
+    fs.chmodSync(file, 0o600);
+    return {
+      publicKey,
+      fingerprint: await fingerprint(publicKey, directory, run),
+      added: !had,
+    };
+  } catch {
+    if (!had) await backend.remove({ publicKey: line }).catch(() => {});
     throw problem(serverMessages.ssh.keyPreparationFailed);
   }
 }
