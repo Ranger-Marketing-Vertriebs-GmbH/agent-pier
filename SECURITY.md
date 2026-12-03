@@ -75,11 +75,20 @@ every process of the AgentPier user, including sessions and agents. The optional
 of that user can no longer read a managed SSH private key; a service under its own
 system user holds the keys and only signs with them. It changes nothing else. A
 process of the AgentPier user can still ask the vault to sign with any of its
-instance's keys, bypassing AgentPier's host policy (each signature is in the vault's
-audit log), and can add or delete vault keys; root, and an agent whose user can run
-`sudo` without a password, can read the vault; keys that existed before the vault
-may persist in backups and snapshots; a hostile process of that user could alter
-AgentPier and intercept a key while it is imported. SFTP passwords, tokens, the
-secrets store and CLI logins keep the protection described above. See
+instance's keys, bypassing AgentPier's host policy, and can add or delete vault keys;
+the vault's audit log records every signature and every key generated, imported or
+removed (time, action, the socket's user id, instance, key fingerprint). Root, and an
+agent whose user can run `sudo` without a password, can read the vault; keys that
+existed before the vault may persist in backups and snapshots; a hostile process of
+that user could alter AgentPier and intercept a key while it is imported. The
+administrator command and the vault service it installs come from the AgentPier
+installation, which belongs to that user: a process that changes those files
+beforehand runs as root the next time an administrator runs `install`, `export` or
+`remove`, and can then read every vault key, generated ones included. Set the vault
+up on a fresh installation before agents run on the machine, and run the command only
+from a release you trust. A sandboxed session with the SSH tools is granted the vault
+socket and can use, not read, every vault key of its instance. SFTP passwords,
+tokens, the secrets store and CLI logins are not covered by the vault and stay as
+described above. See
 [ADR 0009](docs/adr/0009-ssh-key-vault.md) for the trust boundary and the full list of
 limits.
