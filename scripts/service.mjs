@@ -11,7 +11,7 @@ import { hostEnvironment } from "../server/lib/host-environment.js";
 import { proxyEnvironment } from "../server/lib/proxy-environment.js";
 import { setupCodeNotice } from "./setup-code.mjs";
 const label = "dev.agentpier.server";
-const xml = (v) =>
+export const xml = (v) =>
   String(v).replace(
     /[<>&"']/g,
     (c) =>
@@ -53,12 +53,12 @@ export function renderLaunchAgent({
 const unitName = `${label}.service`;
 const marker = (project) =>
   `# AgentPier project ${createHash("sha256").update(path.resolve(project)).digest("hex")}`;
-function unitValue(value) {
+export function unitValue(value) {
   if (typeof value !== "string" || !value || /[\x00-\x1f\x7f]/.test(value))
     throw new Error(serverMessages.scripts.invalidSystemdValue);
   return value.replaceAll("%", "%%");
 }
-const unitQuote = (value) =>
+export const unitQuote = (value) =>
   `"${unitValue(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 export function renderSystemdUnit({
   projectDir,
