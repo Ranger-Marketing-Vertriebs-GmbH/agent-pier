@@ -16,7 +16,7 @@ const recordText = (record) => {
 // with a closing tag of the same id is a block; text that merely mentions the tag
 // stays as written. Keep in sync with web/features/chat/delivery-content.js.
 const PASTE_OPEN = '<pasted_content id="';
-const PASTE_ID = /([0-9a-f]{1,16})">\n/y;
+const PASTE_ID = /([0-9a-f]{4})">\n/y;
 function unwrapClaudePaste(text) {
   const parts = [];
   let end = 0;
