@@ -15,7 +15,17 @@
 //
 // `key` is `{ id, publicKey? }`, a catalog key row; `id` is enough for the file backend.
 import { createFileKeyBackend } from "./key-backend-file.js";
+import { createVaultBackend } from "./key-backend-vault.js";
+import { readEnrollment } from "./vault-enrollment.js";
 
-export function createKeyBackend({ dataDir }) {
+// An enrolled instance always gets the vault backend, even when the vault is down: the
+// socket is never probed here, so signing fails visibly instead of falling back to files.
+// `enrollment` is for tests; otherwise the enrollment file decides.
+export function createKeyBackend({
+  dataDir,
+  log = console,
+  enrollment = readEnrollment({ dataDir, warn: (message) => log.warn(message) }),
+}) {
+  if (enrollment) return createVaultBackend({ socket: enrollment.socket });
   return createFileKeyBackend({ dataDir });
 }
