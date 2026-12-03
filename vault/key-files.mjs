@@ -14,11 +14,20 @@ const keyTypes = new Set([
   "ecdsa-sha2-nistp521",
 ]);
 const suffix = ".key";
-// The most keys one instance holds. A listing answers string(blob) + string("") per key:
-// an RSA-16384 blob, the largest key an import of at most 32 KiB can carry, is 2,071
-// bytes, so 100 keys need at most 100 × (2,071 + 8) bytes ≈ 203 KiB, under the 256 KiB
-// reply limit of the vault and the server's client. Ed25519 keys need 59 bytes each.
-export const maxKeys = 100;
+// What one instance may hold. A listing answers string(blob) + string("") per key after
+// a 9-byte header (frame length, type, count), and must stay under the 256 KiB reply
+// limit of the vault and of the server's client. A new key is refused when the instance
+// would then hold more than 1000 keys or its listing would exceed 200 KiB: 1000 Ed25519
+// keys (59 bytes each) list in about 58 KiB, while RSA-16384 keys (2,079 bytes each, the
+// largest RSA size taken) fill 200 KiB after 98.
+export const maxKeys = 1000;
+export const maxListingBytes = 200 * 1024;
+const listingHeaderBytes = 9;
+const listingEntryBytes = (blob) => 4 + blob.length + 4;
+// An Ed25519 blob: string("ssh-ed25519") + string(32 bytes).
+const ed25519BlobBytes = 4 + 11 + 4 + 32;
+// OpenSSH refuses larger RSA keys too; signing with one would also hold the daemon.
+export const maxRsaBits = 16384;
 const challenge = Buffer.from("agentpier vault key check");
 
 function unsupported() {
@@ -41,6 +50,28 @@ export function parsePrivate(text) {
   const blob = key.getPublicSSH();
   if (!Buffer.isBuffer(blob)) throw unsupported();
   return { blob, publicKey: `${key.type} ${blob.toString("base64")}` };
+}
+
+// The modulus size of an ssh-rsa blob: string type, mpint e, mpint n.
+function rsaBits(blob) {
+  let at = 0;
+  let value;
+  for (let field = 0; field < 3; field++) {
+    const length = blob.readUInt32BE(at);
+    value = blob.subarray(at + 4, at + 4 + length);
+    at += 4 + length;
+  }
+  let first = 0;
+  while (first < value.length && value[first] === 0) first++;
+  if (first === value.length) return 0;
+  return (value.length - first - 1) * 8 + (32 - Math.clz32(value[first]));
+}
+
+function assertSupportedSize({ blob, publicKey }) {
+  if (publicKey.startsWith("ssh-rsa ") && rsaBits(blob) > maxRsaBits)
+    throw Object.assign(new Error("The RSA key is larger than the vault accepts"), {
+      code: "VAULT_KEY_TOO_LARGE",
+    });
 }
 
 function limit() {
@@ -73,9 +104,20 @@ export class KeyFiles {
 
   #maxKeys;
 
-  constructor({ root, maxKeys: most = maxKeys }) {
+  #maxListingBytes;
+
+  // File name → { stamp, entry }: each key file is parsed once until it changes, so a
+  // listing of many keys costs a directory read and a stat per file.
+  #parsed = new Map();
+
+  constructor({
+    root,
+    maxKeys: most = maxKeys,
+    maxListingBytes: largest = maxListingBytes,
+  }) {
     this.#root = root;
     this.#maxKeys = most;
+    this.#maxListingBytes = largest;
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
     fs.chmodSync(root, 0o700);
   }
@@ -87,24 +129,37 @@ export class KeyFiles {
   // Stores the key unless a usable file of the same key is there already: a truncated or
   // otherwise broken file (a power loss before its data reached the disk) is replaced.
   // Callers delete their own copy on the strength of this write, so it is durable.
-  // A new key beyond maxKeys is refused (VAULT_KEY_LIMIT).
+  // A new key the instance has no room for is refused (VAULT_KEY_LIMIT), an RSA key
+  // above maxRsaBits before any signing (VAULT_KEY_TOO_LARGE). Synchronous from the
+  // room check to the write, so concurrent requests of one instance cannot both pass.
   put(keyText) {
-    const { blob, publicKey } = parsePrivate(keyText);
+    const parsed = parsePrivate(keyText);
+    assertSupportedSize(parsed);
     assertMatchingHalves(keyText);
+    const { blob, publicKey } = parsed;
     const target = path.join(this.#root, nameOf(blob));
     if (!this.#holds(target, blob)) {
-      if (!fs.existsSync(target)) this.assertRoom();
+      if (!fs.existsSync(target)) this.assertRoom(blob.length);
       this.#write(target, keyText);
     }
     return { blob, publicKey };
   }
 
-  /** Throws VAULT_KEY_LIMIT when the folder already holds maxKeys key files. */
-  assertRoom() {
-    const count = fs
-      .readdirSync(this.#root)
-      .filter((name) => name.endsWith(suffix)).length;
-    if (count >= this.#maxKeys) throw limit();
+  /**
+   * Throws VAULT_KEY_LIMIT when one more key with a public blob of `blobBytes` bytes
+   * (an Ed25519 key by default) would exceed the key count or the listing size.
+   */
+  assertRoom(blobBytes = ed25519BlobBytes) {
+    const entries = this.list();
+    const listing = entries.reduce(
+      (sum, { blob }) => sum + listingEntryBytes(blob),
+      listingHeaderBytes,
+    );
+    if (
+      entries.length + 1 > this.#maxKeys ||
+      listing + 4 + blobBytes + 4 > this.#maxListingBytes
+    )
+      throw limit();
   }
 
   #holds(target, blob) {
@@ -162,15 +217,39 @@ export class KeyFiles {
 
   list() {
     const entries = [];
+    const seen = new Set();
     for (const name of fs.readdirSync(this.#root)) {
       if (!name.endsWith(suffix)) continue;
-      try {
-        entries.push(parsePrivate(fs.readFileSync(path.join(this.#root, name), "utf8")));
-      } catch {
-        // A file that is not a usable key is not listed.
-      }
+      seen.add(name);
+      const entry = this.#entry(name);
+      if (entry) entries.push(entry);
     }
+    for (const name of this.#parsed.keys())
+      if (!seen.has(name)) this.#parsed.delete(name);
     return entries;
+  }
+
+  // A file that is not a usable key is not listed.
+  #entry(name) {
+    const file = path.join(this.#root, name);
+    let stamp;
+    try {
+      const stat = fs.statSync(file);
+      stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+    } catch {
+      this.#parsed.delete(name);
+      return null;
+    }
+    const known = this.#parsed.get(name);
+    if (known?.stamp === stamp) return known.entry;
+    let entry = null;
+    try {
+      entry = parsePrivate(fs.readFileSync(file, "utf8"));
+    } catch {
+      entry = null;
+    }
+    this.#parsed.set(name, { stamp, entry });
+    return entry;
   }
 
   remove(blob) {

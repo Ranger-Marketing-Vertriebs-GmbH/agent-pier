@@ -157,7 +157,9 @@ export function serveVault({
       });
     // One request at a time, in order: nothing more is read while a request is in flight
     // or while its reply has not left, so a client that sends without reading holds at
-    // most one read chunk and one reply in the daemon.
+    // most one read chunk and one reply in the daemon. Between two requests the daemon
+    // returns to the event loop, so one connection's queue of slow requests (an
+    // RSA-16384 signature takes a while) does not hold the other connections.
     async function work() {
       busy = true;
       socket.pause();
@@ -165,6 +167,7 @@ export function serveVault({
         const reply = await answer(pending.shift());
         if (socket.destroyed) break;
         if (!socket.write(reply)) await drained();
+        if (pending.length > 0) await new Promise(setImmediate);
       }
       busy = false;
       if (!socket.destroyed) socket.resume();

@@ -163,9 +163,10 @@ building.
 - The vault stores keys unencrypted, protected by file ownership only.
 - The vault is shared by every enrolled instance of the machine. It bounds what one
   client can make it do (64 connections per socket, a 60-second idle timeout, one
-  request at a time per connection, 32 KiB of key text per import, 100 keys per
-  instance), but a process of one enrolled user can still keep it busy for the
-  others.
+  request at a time per connection with a return to the event loop between two
+  requests, 32 KiB of key text and at most 16384 RSA bits per import, and per
+  instance at most 1000 keys and a key listing of at most 200 KiB), but a process of
+  one enrolled user can still keep it busy for the others.
 
 Out of scope of this decision: SFTP passwords, HTTP tokens (MCP headers, provider
 keys, GitHub, ticket sources), the secrets store, CLI logins, session capability
