@@ -64,6 +64,22 @@ test("Claude 2.1.329's picker reads at 50 columns with its footer wrapped", asyn
     assert.equal(parseModelPicker("claude", raw + suffix), null);
 });
 
+test("Claude 2.1.335's captured picker reads at 50 columns with a clipped label", async () => {
+  // 2.1.335 draws the same picker below a ▔ rule and clips the first label.
+  const raw = await fixture("claude-2.1.335-model-50.ansi");
+  const menu = parseModelPicker("claude", raw);
+  assert.ok(menu);
+  assert.deepEqual(
+    menu.options.map((option) => option.label),
+    ["Default (recommende…", "Opus", "Fable", "Sonnet", "Haiku"],
+  );
+  assert.equal(menu.selected, "0");
+  assert.equal(menu.currentModel, "Opus 5.5");
+  assert.equal(menu.selectKey, "s");
+  assert.equal(menu.options[0].description, "Use the default model (currently Opus 5.5)");
+  assert.equal(modelPromptReady("claude", raw), false);
+});
+
 test("a picker that would only save the default stays undriven", async () => {
   const raw = (await fixture("claude-2.1.329-model.ansi")).replace(
     "s to use this session only · ",
