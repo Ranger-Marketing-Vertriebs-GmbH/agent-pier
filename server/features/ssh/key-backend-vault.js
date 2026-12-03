@@ -58,7 +58,7 @@ export function createVaultBackend({ socket, timeoutMs, onReachability = null })
       }
     },
   };
-  for (const name of ["generate", "import", "sign", "remove", "has"]) {
+  for (const name of ["generate", "import", "sign", "remove", "has", "probe"]) {
     const operation = backend[name];
     backend[name] = async (...args) => {
       try {

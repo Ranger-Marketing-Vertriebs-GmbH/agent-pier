@@ -127,8 +127,9 @@ export async function updateSftp(store, id, input, previous) {
 
 /**
  * In-process SFTP credentials; never leaves the server process. A key sign-in carries
- * the private key in file mode and `agent: { socket, publicKey }` in vault mode
- * (sftp-key-agent.js signs through the vault with exactly that key).
+ * the private key in file mode and `agent: { socket, publicKey, probe }` in vault mode
+ * (sftp-key-agent.js signs through the vault with exactly that key; `probe` is the key
+ * backend's reachability check).
  */
 export function sftpConnection(store, id) {
   store.get(id);
@@ -152,6 +153,7 @@ export function sftpConnection(store, id) {
       connection.agent = {
         socket: store.keyBackend.agentSocket,
         publicKey: store.keyStore.get(row.keyId).publicKey,
+        probe: () => store.keyBackend.probe(),
       };
     else connection.privateKey = readPrivateKey(store.keyStore, row.keyId);
   }

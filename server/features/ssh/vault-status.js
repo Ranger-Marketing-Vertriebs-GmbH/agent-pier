@@ -91,6 +91,9 @@ export function createVaultStatus({
   // Reachable until a vault operation says otherwise.
   let reachable = true;
   let probed = null; // { at, answer: Promise } of the last probe
+  // Counts observations: a probe answers only if none arrived while it ran, so an
+  // older answer never overwrites newer news.
+  let generation = 0;
 
   // Remembers what was seen; true when that differs from before.
   function record(next) {
@@ -105,13 +108,16 @@ export function createVaultStatus({
   };
 
   function observe(next) {
-    if (!vault || typeof next !== "boolean" || !record(next)) return;
+    if (!vault || typeof next !== "boolean") return;
+    generation += 1;
+    if (!record(next)) return;
     // The cached probe is older than this news.
     probed = null;
     announce();
   }
 
   async function probe() {
+    const started = generation;
     let answer;
     try {
       const version = await keyBackend.probe();
@@ -119,6 +125,7 @@ export function createVaultStatus({
     } catch {
       answer = { reachable: false, updateNeeded: false };
     }
+    if (started !== generation) return { ...answer, reachable };
     if (record(answer.reachable)) announce();
     return answer;
   }
@@ -148,23 +155,33 @@ export function createVaultStatus({
 /**
  * Wires the vault status of a starting server: moves the key files into the vault (never
  * fails the start), makes the key backend report reachability, and signals the live topic
- * through `hub()` (the live hub starts later, so it may not exist yet). Returns the status.
+ * through `hub()`. The live hub starts later: until then `hub()` reads a binding that
+ * is not initialised yet (a ReferenceError) or answers undefined, and nothing is
+ * signalled; any other error is not swallowed. Returns the status. In file mode it
+ * notes once when the enrollment lists this user for another data directory.
  */
-export async function wireSshVault(config, sshManagement, hub) {
+export async function wireSshVault(config, sshManagement, hub, { log = console } = {}) {
   const { keyBackend, keyStore } = sshManagement.store;
-  const changed = () => {
+  const currentHub = () => {
     try {
-      vaultStatusChanged(hub());
-    } catch {}
+      return hub();
+    } catch (error) {
+      if (error instanceof ReferenceError) return undefined;
+      throw error;
+    }
   };
+  const changed = () => vaultStatusChanged(currentHub());
+  const vault = keyBackend.mode === "vault";
+  if (!vault)
+    readEnrollment({ dataDir: config.dataDir, notice: (message) => log.warn(message) });
   const status = createVaultStatus({
     dataDir: config.dataDir,
     keyBackend,
     keyStore,
-    enrollment: readEnrollment({ dataDir: config.dataDir }),
+    enrollment: vault ? keyBackend.enrollment : null,
     onChange: changed,
   });
-  if (keyBackend.mode === "vault") keyBackend.onReachability = status.observe;
+  if (vault) keyBackend.onReachability = status.observe;
   await moveKeysToVault({ keyStore, backend: keyBackend, onChange: changed });
   changed();
   return status;

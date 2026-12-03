@@ -42,6 +42,7 @@ test("an instance with a matching uid and data directory is enrolled", () => {
     instanceId: "abc",
     socket,
     passwordlessSudo: true,
+    file,
   });
 });
 
@@ -126,6 +127,74 @@ test("the environment override is read from the environment when no file is give
     if (previous === undefined) delete process.env.AGENTPIER_VAULT_ENROLLMENT;
     else process.env.AGENTPIER_VAULT_ENROLLMENT = previous;
   }
+});
+
+// With the environment override set, as a same-user process could set it for the server.
+function withOverride(file, action) {
+  const previous = process.env.AGENTPIER_VAULT_ENROLLMENT;
+  process.env.AGENTPIER_VAULT_ENROLLMENT = file;
+  try {
+    return action();
+  } finally {
+    if (previous === undefined) delete process.env.AGENTPIER_VAULT_ENROLLMENT;
+    else process.env.AGENTPIER_VAULT_ENROLLMENT = previous;
+  }
+}
+const trusting = () => true;
+
+test("the root-owned file's enrollment wins over the environment override", () => {
+  const systemFile = list(entry({ instanceId: "system" }));
+  const elsewhere = list(entry({ dataDir: other }));
+  const found = withOverride(elsewhere, () =>
+    readEnrollment({ dataDir, uid, systemFile, isTrusted: trusting }),
+  );
+  assert.equal(found.instanceId, "system");
+  assert.equal(found.file, systemFile);
+  // An untrusted root file decides nothing: the override is read.
+  const untrusted = withOverride(list(entry({ instanceId: "env" })), () =>
+    readEnrollment({ dataDir, uid, systemFile }),
+  );
+  assert.equal(untrusted.instanceId, "env");
+});
+
+test("the environment override can add vault mode when the root-owned file does not enroll", () => {
+  const systemFile = list(entry({ dataDir: other }));
+  const override = list(entry({ instanceId: "env" }));
+  const found = withOverride(override, () =>
+    readEnrollment({ dataDir, uid, systemFile, isTrusted: trusting }),
+  );
+  assert.equal(found.instanceId, "env");
+  assert.equal(found.file, override);
+  const missing = path.join(root, "no-system.json");
+  assert.equal(
+    withOverride(override, () => readEnrollment({ dataDir, uid, systemFile: missing }))
+      .instanceId,
+    "env",
+  );
+});
+
+test("an explicit file passed in code replaces the root-owned file", () => {
+  const systemFile = list(entry({ instanceId: "system" }));
+  const file = list(entry({ instanceId: "explicit" }));
+  assert.equal(
+    readEnrollment({ dataDir, uid, file, systemFile, isTrusted: trusting }).instanceId,
+    "explicit",
+  );
+});
+
+test("a file that lists this uid for another data directory is noted once", () => {
+  const notes = [];
+  const file = list(entry({ dataDir: other }));
+  assert.equal(
+    readEnrollment({ dataDir, file, uid, notice: (m) => notes.push(m) }),
+    null,
+  );
+  assert.deepEqual(notes, [
+    "This data directory is not enrolled in the key vault; using key files.",
+  ]);
+  readEnrollment({ dataDir, file, uid: uid + 1, notice: (m) => notes.push(m) });
+  readEnrollment({ dataDir: other, file, uid, notice: (m) => notes.push(m) });
+  assert.equal(notes.length, 1, "another uid or a match is not noted");
 });
 
 test("createKeyBackend picks the backend from the enrollment", () => {

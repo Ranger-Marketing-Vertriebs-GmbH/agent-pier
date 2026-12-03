@@ -37,10 +37,15 @@ export class HostKeyAgent extends BaseAgent {
   }
 }
 
-/** Fails with the translated SSH_VAULT_UNREACHABLE problem when the vault does not answer. */
-export async function assertAgentReachable({ socket }) {
+/**
+ * Fails with the translated SSH_VAULT_UNREACHABLE problem when the vault does not
+ * answer. `probe` is the key backend's (key-backend-vault.js), so the answer also
+ * reaches the vault status; without it the socket is asked directly.
+ */
+export async function assertAgentReachable({ socket, probe }) {
   try {
-    await new VaultClient({ socket }).version();
+    if (probe) await probe();
+    else await new VaultClient({ socket }).version();
   } catch {
     throw vaultUnreachable();
   }

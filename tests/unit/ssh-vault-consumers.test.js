@@ -69,4 +69,11 @@ test("vault problems carry stable codes, translations and an agent reason", () =
   assert.equal(result.code, "SSH_VAULT_UNREACHABLE");
   assert.equal(result.status, 503);
   assert.match(result.reason, /dev\.agentpier\.vault/);
+  const missing = toolError(keyNotInVault());
+  assert.equal(missing.code, "SSH_KEY_NOT_FOUND");
+  assert.equal(missing.status, 409);
+  assert.equal(
+    missing.reason,
+    "The key for this host is not in the key vault. Tell the owner; do not retry.",
+  );
 });
