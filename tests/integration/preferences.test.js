@@ -29,6 +29,7 @@ test("default directory persists independently of service configuration and reso
     defaultCwd: home,
     defaultAccountIds: {},
     autoResumeInterrupted: true,
+    sessionsUseOwnSshAgent: true,
     mcpDirectory,
   });
   await prefs.update({ defaultCwd: "~/project" });
@@ -36,6 +37,7 @@ test("default directory persists independently of service configuration and reso
     defaultCwd: target,
     defaultAccountIds: {},
     autoResumeInterrupted: true,
+    sessionsUseOwnSshAgent: true,
     mcpDirectory,
   });
   assert.equal(fs.readFileSync(path.join(dir, "config.json"), "utf8"), '{"port":9911}');
@@ -53,6 +55,7 @@ test("default directory persists independently of service configuration and reso
     defaultCwd: target,
     defaultAccountIds: {},
     autoResumeInterrupted: true,
+    sessionsUseOwnSshAgent: true,
     mcpDirectory,
   });
 });
@@ -83,6 +86,7 @@ test("preference API requires same-origin mutation and new work launches use exp
     defaultCwd: work,
     defaultAccountIds: {},
     autoResumeInterrupted: true,
+    sessionsUseOwnSshAgent: true,
     mcpDirectory,
   });
   for (const body of [

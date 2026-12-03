@@ -66,6 +66,7 @@ export function createReloadLifecycle(services) {
     await accounts.verifyEndpointTarget(account.id);
     let launch = await accounts.command(account.id, binaries, false, session.launchMode, {
       modelId,
+      ownSshAgent: services.preferences?.get().sessionsUseOwnSshAgent !== false,
     });
     // A task profile session keeps the permission settings it was launched with;
     // records from before these were stored fall back to the launch mode alone.
@@ -199,6 +200,8 @@ export function createReloadLifecycle(services) {
             ...input(),
             purpose: session.purpose,
             pipeline: session.pipeline,
+            // Read again here: the plan may be older than the owner's last change.
+            ownSshAgent: services.preferences?.get().sessionsUseOwnSshAgent !== false,
           });
           // No longer eligible (or it failed): the previous listener goes with it.
           if (!launch.sshAgent && services.sshAgents?.launchDetails(session.id))

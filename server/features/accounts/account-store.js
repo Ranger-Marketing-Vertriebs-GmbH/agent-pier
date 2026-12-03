@@ -277,16 +277,16 @@ export class AccountStore {
     this.accounts = this.accounts.filter((a) => a.id !== id);
     this.save();
   }
-  environment(id) {
+  environment(id, options) {
     const account = this.get(id);
-    const env = this.accountEnvironment(account);
+    const env = this.accountEnvironment(account, options);
     return account.kind === "managed" && this.logins
       ? this.logins.environment(account, this.profile(id), env)
       : env;
   }
-  accountEnvironment(account) {
+  accountEnvironment(account, { ownSshAgent = true } = {}) {
     const id = account.id;
-    const env = { ...cleanEnvironment(), HOME: this.home };
+    const env = { ...cleanEnvironment(process.env, { ownSshAgent }), HOME: this.home };
     if (account.tool === "shell") return env;
     env.PATH = [
       path.dirname(process.execPath),
@@ -400,7 +400,7 @@ export class AccountStore {
     executables,
     login = false,
     launchMode = "default",
-    { modelId, cliVersion } = {},
+    { modelId, cliVersion, ownSshAgent = true } = {},
   ) {
     let account = this.get(id);
     const endpoint = this.endpointFor(account);
@@ -457,7 +457,7 @@ export class AccountStore {
       command,
       args,
       env: {
-        ...this.environment(id),
+        ...this.environment(id, { ownSshAgent }),
         ...(account.tool === "shell" ? { SHELL: command } : {}),
       },
       launchMode,

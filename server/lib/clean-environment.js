@@ -6,7 +6,7 @@ import { withUtf8Locale } from "./session-locale.js";
  * lives in a module without npm dependencies, because the installer scripts load it
  * (through the Android device paths) before `npm ci` has run.
  */
-export function cleanEnvironment(source = process.env) {
+export function cleanEnvironment(source = process.env, { ownSshAgent = true } = {}) {
   const env = {};
   for (const key of [
     "PATH",
@@ -32,6 +32,8 @@ export function cleanEnvironment(source = process.env) {
     "http_proxy",
     "no_proxy",
   ])
-    if (typeof source[key] === "string") env[key] = source[key];
+    // A session may be launched without the owner's own agent (`ownSshAgent: false`).
+    if (typeof source[key] === "string" && (ownSshAgent || key !== "SSH_AUTH_SOCK"))
+      env[key] = source[key];
   return { ...withUtf8Locale(env), TERM: "xterm-256color", COLORTERM: "truecolor" };
 }
