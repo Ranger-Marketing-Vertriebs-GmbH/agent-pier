@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import test, { after } from "node:test";
+import { copyRuntime, verifyRuntime } from "../../scripts/vault-runtime.mjs";
+import { exchange, extension } from "../helpers/vault-agent-client.js";
+import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+
+const projectDir = path.resolve(".");
+const manifest = JSON.parse(fs.readFileSync("vault/manifest.json", "utf8"));
+const { base, layout, cleanup } = createVaultDaemonFixture();
+after(cleanup);
+
+// Everything below a directory as sorted relative paths; directories end in "/".
+function tree(root, relative = "") {
+  const out = [];
+  for (const entry of fs.readdirSync(path.join(root, relative), {
+    withFileTypes: true,
+  })) {
+    const name = path.join(relative, entry.name);
+    if (entry.isDirectory()) out.push(`${name}/`, ...tree(root, name));
+    else out.push(name);
+  }
+  return out.sort();
+}
+
+let counter = 0;
+const freshTarget = () => path.join(base, `rt${counter++}`, "runtime");
+
+test("copyRuntime copies exactly the manifest, the node binary and the modules", () => {
+  const target = freshTarget();
+  const result = copyRuntime({ projectDir, target });
+  assert.deepEqual(result, {
+    node: path.join(target, "bin/node"),
+    main: path.join(target, "vault/main.mjs"),
+  });
+  const files = tree(target).filter((entry) => !entry.endsWith("/"));
+  const own = files.filter((f) => !f.startsWith("node_modules/"));
+  assert.deepEqual(own, [...manifest.files, "bin/node"].sort());
+  for (const name of manifest.modules)
+    assert.ok(fs.existsSync(path.join(target, "node_modules", name, "package.json")));
+  const modules = fs.readdirSync(path.join(target, "node_modules")).sort();
+  assert.deepEqual(modules, [...manifest.modules].sort());
+  for (const entry of tree(target)) {
+    assert.doesNotMatch(entry, /\.node$/);
+    assert.doesNotMatch(entry, /(^|\/)(build|prebuilds)\/$/);
+  }
+  assert.equal(fs.statSync(path.join(target, "bin/node")).mode & 0o777, 0o755);
+  assert.equal(fs.statSync(path.join(target, "vault/main.mjs")).mode & 0o777, 0o644);
+  assert.equal(fs.statSync(path.join(target, "vault")).mode & 0o777, 0o755);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(target)),
+    ["runtime"],
+    "no staging directory is left behind",
+  );
+});
+
+test("the copied runtime starts on its own and answers version", async () => {
+  const target = freshTarget();
+  const { node, main } = copyRuntime({ projectDir, target });
+  const l = layout([{ instanceId: "copy" }]);
+  const daemon = spawn(
+    node,
+    [
+      main,
+      "--no-drop",
+      "--enrollment",
+      l.enrollment,
+      "--state",
+      l.state,
+      "--run-dir",
+      l.runDir,
+    ],
+    { cwd: target, stdio: ["ignore", "ignore", "pipe"] },
+  );
+  let stderr = "";
+  const ready = new Promise((resolve) => {
+    daemon.stderr.on("data", (chunk) => {
+      stderr += chunk;
+      if (/serving/.test(stderr)) resolve();
+    });
+    daemon.on("exit", resolve);
+  });
+  try {
+    await ready;
+    assert.match(stderr, /serving 1 instance/);
+    const { frames } = await exchange(l.entries[0].socket, [
+      extension("version@agentpier.dev"),
+    ]);
+    assert.equal(frames.length, 1);
+    assert.equal(frames[0][0], 29);
+  } finally {
+    daemon.kill("SIGKILL");
+  }
+});
+
+test("an interrupted copy leaves the installed runtime untouched", () => {
+  const target = freshTarget();
+  copyRuntime({ projectDir, target });
+  const before = tree(target);
+  const marker = path.join(target, "vault/main.mjs");
+  const original = fs.readFileSync(marker, "utf8");
+  let copied = 0;
+  const failing = {
+    ...fs,
+    copyFileSync(...args) {
+      if (++copied === 4) throw new Error("disk full");
+      return fs.copyFileSync(...args);
+    },
+  };
+  assert.throws(() => copyRuntime({ projectDir, target, fsImpl: failing }), /disk full/);
+  assert.deepEqual(tree(target), before);
+  assert.equal(fs.readFileSync(marker, "utf8"), original);
+  assert.deepEqual(fs.readdirSync(path.dirname(target)), ["runtime"]);
+});
+
+test("a second copy replaces the first and removes the old tree", () => {
+  const target = freshTarget();
+  copyRuntime({ projectDir, target });
+  fs.writeFileSync(path.join(target, "stale.txt"), "old");
+  copyRuntime({ projectDir, target });
+  assert.equal(fs.existsSync(path.join(target, "stale.txt")), false);
+  assert.deepEqual(fs.readdirSync(path.dirname(target)), ["runtime"]);
+});
+
+const darwinOutput = (...libs) =>
+  `/x/node:\n${libs.map((lib) => `\t${lib} (compatibility version 1.0.0, current version 1.0.0)`).join("\n")}\n`;
+const rootDir = { uid: 0, mode: 0o40755 };
+const rootFile = { uid: 0, mode: 0o100644 };
+
+function fakeFs(entries) {
+  return {
+    stat(file) {
+      const info = entries.get(file);
+      if (!info) throw Object.assign(new Error("missing"), { code: "ENOENT" });
+      return { ...info };
+    },
+    realpath(file) {
+      if (!entries.has(file)) throw Object.assign(new Error("m"), { code: "ENOENT" });
+      return file;
+    },
+  };
+}
+
+const trustedEntries = () =>
+  new Map([
+    ["/", rootDir],
+    ["/usr", rootDir],
+    ["/usr/lib", rootDir],
+    ["/usr/lib/libc.so.6", rootFile],
+    ["/lib64", rootDir],
+    ["/lib64/ld-linux-x86-64.so.2", rootFile],
+    ["/opt", rootDir],
+    ["/opt/lib", rootDir],
+    ["/opt/lib/libnode.dylib", rootFile],
+  ]);
+
+const verify = (output, entries, platform) =>
+  verifyRuntime({
+    target: "/nonexistent",
+    node: "/x/node",
+    platform,
+    run: (command) => {
+      assert.equal(command, platform === "darwin" ? "otool" : "ldd");
+      return output;
+    },
+    getuid: () => 501,
+    ...fakeFs(entries),
+  });
+
+test("verifyRuntime accepts root-owned libraries and macOS shared-cache system libraries", () => {
+  verify(
+    darwinOutput(
+      "/usr/lib/libSystem.B.dylib",
+      "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+      "/opt/lib/libnode.dylib",
+    ),
+    trustedEntries(),
+    "darwin",
+  );
+  verify(
+    [
+      "\tlinux-vdso.so.1 (0x00007ffd)",
+      "\tlibc.so.6 => /usr/lib/libc.so.6 (0x00007f)",
+      "\t/lib64/ld-linux-x86-64.so.2 (0x00007f)",
+      "\tstatic-thing => not a path",
+    ].join("\n"),
+    trustedEntries(),
+    "linux",
+  );
+});
+
+test("verifyRuntime accepts statically linked output", () => {
+  verify("\tnot a dynamic executable\n", trustedEntries(), "linux");
+  verify("\tstatically linked\n", trustedEntries(), "linux");
+});
+
+test("verifyRuntime refuses a library in a user-writable path", () => {
+  const entries = trustedEntries();
+  entries.set("/Users/me/lib", { uid: 501, mode: 0o40755 });
+  entries.set("/Users/me", { uid: 501, mode: 0o40755 });
+  entries.set("/Users", rootDir);
+  entries.set("/Users/me/lib/libfoo.dylib", rootFile);
+  assert.throws(
+    () => verify(darwinOutput("/Users/me/lib/libfoo.dylib"), entries, "darwin"),
+    (error) => {
+      assert.equal(error.code, "VAULT_RUNTIME_UNSAFE");
+      assert.match(error.message, /\/Users\/me\/lib\/libfoo\.dylib/);
+      assert.match(error.message, /official Node\.js build/);
+      return true;
+    },
+  );
+  entries.set("/opt/lib/libnode.dylib", { uid: 0, mode: 0o100666 });
+  assert.throws(() => verify(darwinOutput("/opt/lib/libnode.dylib"), entries, "darwin"), {
+    code: "VAULT_RUNTIME_UNSAFE",
+  });
+});
+
+test("verifyRuntime refuses a missing library outside the macOS system prefixes", () => {
+  assert.throws(
+    () => verify(darwinOutput("/opt/lib/libgone.dylib"), trustedEntries(), "darwin"),
+    { code: "VAULT_RUNTIME_UNSAFE", message: /libgone/ },
+  );
+  assert.throws(
+    () =>
+      verify("\tlibgone.so => /usr/lib/libgone.so (0x1)\n", trustedEntries(), "linux"),
+    { code: "VAULT_RUNTIME_UNSAFE" },
+  );
+});
+
+test("verifyRuntime checks the copied tree when running as root", () => {
+  const target = freshTarget();
+  copyRuntime({ projectDir, target });
+  const asRoot = (extra) =>
+    verifyRuntime({
+      target,
+      node: path.join(target, "bin/node"),
+      platform: "linux",
+      run: () => "\tnot a dynamic executable\n",
+      getuid: () => 0,
+      ...extra,
+    });
+  // Not root-owned in the test environment, so the tree check must refuse it.
+  if (process.getuid() !== 0)
+    assert.throws(() => asRoot({}), { code: "VAULT_RUNTIME_UNSAFE" });
+  assert.doesNotThrow(() => asRoot({ stat: () => ({ uid: 0, mode: 0o40755 }) }));
+});
