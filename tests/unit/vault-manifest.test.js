@@ -77,17 +77,17 @@ test("a path is untrusted when a component is not root-owned or is group or worl
     ["/opt/app/file", { uid: 0, mode: 0o100644 }],
   ]);
   const stat = (p) => ({ ...entries.get(p) });
-  assert.equal(findUntrustedComponent("/opt/app/file", stat), null);
+  assert.equal(findUntrustedComponent("/opt/app/file", { stat }), null);
   entries.set("/opt/app", { uid: 501, mode: 0o40755 });
-  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt/app");
+  assert.equal(findUntrustedComponent("/opt/app/file", { stat }), "/opt/app");
   entries.set("/opt/app", { uid: 0, mode: 0o40775 });
-  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt/app");
+  assert.equal(findUntrustedComponent("/opt/app/file", { stat }), "/opt/app");
   entries.set("/opt/app", { uid: 0, mode: 0o40755 });
   entries.set("/opt", { uid: 0, mode: 0o41777 });
-  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt");
+  assert.equal(findUntrustedComponent("/opt/app/file", { stat }), "/opt");
   entries.set("/opt", { uid: 0, mode: 0o40755 });
   entries.set("/opt/app/file", { uid: 0, mode: 0o100666 });
-  assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt/app/file");
+  assert.equal(findUntrustedComponent("/opt/app/file", { stat }), "/opt/app/file");
 });
 
 test("a run directory the vault user could modify is untrusted", () => {
@@ -99,7 +99,7 @@ test("a run directory the vault user could modify is untrusted", () => {
   ]);
   const stat = (p) => ({ ...entries.get(p) });
   assert.equal(
-    findUntrustedComponent("/var/run/agentpier-vault", stat),
+    findUntrustedComponent("/var/run/agentpier-vault", { stat }),
     "/var/run/agentpier-vault",
   );
 });
@@ -115,4 +115,32 @@ test("removing sockets after the privilege drop never throws", () => {
   };
   assert.doesNotThrow(() => closeAndRemove(entries, denied));
   assert.deepEqual(closed, ["a", "b"]);
+});
+
+test("the run-directory check accepts a root:daemon group-writable ancestor only", () => {
+  const dir = { uid: 0, gid: 0, mode: 0o40755 };
+  const entries = new Map([
+    ["/", dir],
+    ["/private", dir],
+    ["/private/var", dir],
+    ["/private/var/run", { uid: 0, gid: 1, mode: 0o40775 }],
+    ["/private/var/run/agentpier-vault", dir],
+  ]);
+  const stat = (p) => ({ ...entries.get(p) });
+  const run = "/private/var/run/agentpier-vault";
+  assert.equal(findUntrustedComponent(run, { stat, trustedGroups: [0, 1] }), null);
+  assert.equal(findUntrustedComponent(run, { stat }), "/private/var/run");
+  entries.set("/private/var/run", { uid: 0, gid: 20, mode: 0o40775 });
+  assert.equal(
+    findUntrustedComponent(run, { stat, trustedGroups: [0, 1] }),
+    "/private/var/run",
+  );
+  entries.set("/private/var/run", { uid: 0, gid: 1, mode: 0o40777 });
+  assert.equal(
+    findUntrustedComponent(run, { stat, trustedGroups: [0, 1] }),
+    "/private/var/run",
+  );
+  entries.set("/private/var/run", { uid: 0, gid: 1, mode: 0o40775 });
+  entries.set(run, { uid: 0, gid: 1, mode: 0o40775 });
+  assert.equal(findUntrustedComponent(run, { stat, trustedGroups: [0, 1] }), run);
 });
