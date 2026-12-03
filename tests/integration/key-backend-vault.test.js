@@ -143,18 +143,29 @@ test("a missing socket path is unreachable", async () => {
   await assert.rejects(client.version(), { code: "SSH_VAULT_UNREACHABLE" });
 });
 
+async function until(condition) {
+  const deadline = Date.now() + 2000;
+  while (!condition()) {
+    assert.ok(Date.now() < deadline, "condition not met in time");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 async function fakeServer(onData) {
   const dir = fs.mkdtempSync("/tmp/apv-f");
   const socket = path.join(dir, "s.sock");
   const sockets = new Set();
+  const closed = [];
   const server = net.createServer((connection) => {
     sockets.add(connection);
     connection.on("error", () => {});
+    connection.on("close", () => closed.push(connection));
     connection.on("data", () => onData(connection));
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   return {
     socket,
+    closed,
     close() {
       for (const connection of sockets) connection.destroy();
       server.close();
@@ -167,6 +178,16 @@ test("a silent server times out as unreachable and the socket is destroyed", asy
   const fake = await fakeServer(() => {});
   const client = new VaultClient({ socket: fake.socket, timeoutMs: 100 });
   await assert.rejects(client.version(), { code: "SSH_VAULT_UNREACHABLE" });
+  await until(() => fake.closed.length === 1);
+  fake.close();
+});
+
+test("the client destroys the socket after a reply the server never closes", async () => {
+  const fake = await fakeServer((connection) =>
+    connection.write(Buffer.from([0, 0, 0, 5, 29, 0, 0, 0, 1])),
+  );
+  assert.equal(await new VaultClient({ socket: fake.socket }).version(), 1);
+  await until(() => fake.closed.length === 1);
   fake.close();
 });
 
