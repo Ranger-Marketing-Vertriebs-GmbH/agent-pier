@@ -7,7 +7,7 @@ import {
   validateAdapterCapabilities,
   validateRouting,
 } from "./endpoint-routing.js";
-import { codingCliIds } from "../clis/catalog.js";
+import { cliDefinition, codingCliIds } from "../clis/catalog.js";
 
 const messages = serverMessages.providers;
 export const FORBIDDEN_HEADERS = new Set([
@@ -29,6 +29,7 @@ const BLOCK_KEYS = [
   "routing",
   "adapterCapabilities",
   "thinkTagExtraction",
+  "toolSearch",
 ];
 const MODEL_KEYS = [
   "modelId",
@@ -152,6 +153,33 @@ function lastTest(value) {
   };
 }
 
+/**
+ * Which CLIs may defer MCP tool schemas on this endpoint's direct route: Claude Code's
+ * tool search needs its beta features on the Messages API, Codex's sends a
+ * `tool_search` tool on the Responses API. Nothing detects that support, so the owner
+ * declares it; both stay off by default (docs/providers.md).
+ */
+export const TOOL_SEARCH_CLIS = Object.freeze(
+  codingCliIds().filter((id) => cliDefinition(id).capabilities.endpointToolSearch),
+);
+
+function validateToolSearch(value) {
+  const result = Object.fromEntries(TOOL_SEARCH_CLIS.map((tool) => [tool, false]));
+  if (value === undefined || value === null) return result;
+  if (
+    !plainObject(value) ||
+    Object.entries(value).some(
+      ([tool, on]) => !TOOL_SEARCH_CLIS.includes(tool) || typeof on !== "boolean",
+    )
+  )
+    throw problem(messages.invalidEndpoint);
+  return { ...result, ...value };
+}
+
+/** Whether `tool` may defer its tool schemas on `route` of `endpoint`. */
+export const endpointToolSearch = (endpoint, tool, route) =>
+  route?.mode === "native" && endpoint?.toolSearch?.[tool] === true;
+
 export function validateEndpoint(input) {
   if (!plainObject(input) || Object.keys(input).some((key) => !BLOCK_KEYS.includes(key)))
     throw problem(messages.invalidEndpoint);
@@ -198,6 +226,7 @@ export function validateEndpoint(input) {
     routing: validateRouting(input.routing),
     adapterCapabilities: validateAdapterCapabilities(input.adapterCapabilities),
     thinkTagExtraction: input.thinkTagExtraction === true,
+    toolSearch: validateToolSearch(input.toolSearch),
   };
 }
 
@@ -215,6 +244,7 @@ export function inheritAdapterSettings(input, stored) {
     routing: input.routing ?? stored.routing,
     adapterCapabilities: input.adapterCapabilities ?? stored.adapterCapabilities,
     thinkTagExtraction: input.thinkTagExtraction ?? stored.thinkTagExtraction,
+    toolSearch: input.toolSearch ?? stored.toolSearch,
     models: Array.isArray(input.models)
       ? input.models.map((m) =>
           plainObject(m) && m.images === undefined && images.has(m.modelId)

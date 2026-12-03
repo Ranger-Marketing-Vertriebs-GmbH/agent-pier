@@ -3,6 +3,10 @@
 // tests/unit/endpoint-routes-parity.test.js) so the dialog shows routes before saving.
 import { cliDefinition, codingCliIds } from "../../../server/features/clis/catalog.js";
 export const ROUTE_TOOLS = codingCliIds().sort();
+/** The CLIs whose deferred tool schemas an endpoint may declare (providers.md). */
+export const TOOL_SEARCH_TOOLS = ROUTE_TOOLS.filter(
+  (tool) => cliDefinition(tool).capabilities.endpointToolSearch,
+);
 /** The wire protocol each native-routed CLI speaks; SDK-routed CLIs have none. */
 export const NATIVE_SOURCE = Object.fromEntries(
   ROUTE_TOOLS.filter((id) => !cliDefinition(id).capabilities.endpointSdkRouting).map(

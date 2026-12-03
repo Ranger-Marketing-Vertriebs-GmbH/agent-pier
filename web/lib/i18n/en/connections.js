@@ -81,6 +81,14 @@ export const connectionCopy = {
       resolved: (route) => `Uses: ${route}`,
       unavailable: (reason) => `Not available: ${reason}`,
       choiceUnavailable: (choice, reason) => `${choice} – not available: ${reason}`,
+      toolSearch: (cli) => `Tool search for ${cli}`,
+      toolSearchHelp: {
+        claude:
+          "Claude Code then loads MCP tool definitions only when it needs them. This re-enables all of Claude Code's beta features on the Messages API for this connection. Turn it on only if this endpoint accepts them all, as Anthropic's own API does; otherwise its requests may fail.",
+        codex:
+          "Codex then loads MCP tool definitions only when it needs them. Turn it on only if this endpoint's Responses API accepts Codex's tool_search tool, as OpenAI's own API does; otherwise its requests may fail.",
+      },
+      toolSearchInactive: "Inactive: applies only to the native route.",
       reasons: {
         protocolOff: "protocol not enabled",
         anthropicUrlMissing: "Anthropic-compatible base URL missing",

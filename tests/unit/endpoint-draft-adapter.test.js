@@ -34,6 +34,7 @@ const stored = {
     routing: { claude: "adapter:chatCompletions", codex: "off", opencode: "auto" },
     adapterCapabilities: { chatCompletions: { reasoningEffort: true } },
     thinkTagExtraction: true,
+    toolSearch: { claude: true, codex: false },
   },
 };
 
@@ -42,6 +43,7 @@ test("an untouched stored connection round-trips its adapter fields", () => {
   assert.deepEqual(payload.routing, stored.endpoint.routing);
   assert.deepEqual(payload.adapterCapabilities, stored.endpoint.adapterCapabilities);
   assert.equal(payload.thinkTagExtraction, true);
+  assert.deepEqual(payload.toolSearch, { claude: true, codex: false });
   assert.deepEqual(
     payload.models.map((m) => m.images),
     [false, null],
@@ -54,6 +56,7 @@ test("new drafts start with auto routing, no capabilities and no think extractio
   assert.deepEqual(draft.routing, { claude: "auto", codex: "auto", opencode: "auto" });
   assert.deepEqual(draft.adapterCapabilities, {});
   assert.equal(draft.thinkTagExtraction, false);
+  assert.deepEqual(draft.toolSearch, { claude: false, codex: false });
   assert.deepEqual(draft.capabilityProposal, {});
 });
 
@@ -62,12 +65,14 @@ test("records without adapter fields load as auto with defaults", () => {
     routing: _r,
     adapterCapabilities: _a,
     thinkTagExtraction: _t,
+    toolSearch: _s,
     ...legacy
   } = stored.endpoint;
   const draft = initialEndpoint({ id: "c2", endpoint: legacy });
   assert.deepEqual(draft.routing, { claude: "auto", codex: "auto", opencode: "auto" });
   assert.deepEqual(draft.adapterCapabilities, {});
   assert.equal(draft.thinkTagExtraction, false);
+  assert.deepEqual(draft.toolSearch, { claude: false, codex: false });
 });
 
 test("a re-test keeps the image choice of detected models", () => {

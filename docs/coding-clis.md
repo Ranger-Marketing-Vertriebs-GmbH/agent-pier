@@ -91,6 +91,7 @@ Capabilities (every one is read; a new CLI states each of them):
 | `pluginBridge`        | runs AgentPier's bridge in process as a CLI plugin instead of hook subprocesses       | no    | no     | yes      |
 | `keychainCredentials` | may leave keychain entries behind when its account is deleted                         | no    | yes    | no       |
 | `endpointSdkRouting`  | reaches a custom endpoint through its own SDK providers, so routes name a protocol    | no    | no     | yes      |
+| `endpointToolSearch`  | can defer MCP tool schemas on a custom endpoint that declares tool search             | yes   | yes    | no       |
 | `npmPlugins`          | can install plugins as npm packages when no catalog is available                      | no    | no     | yes      |
 | `clearResetsBinding`  | starts a new native thread on `/clear`, which the web app waits to confirm            | yes   | no     | no       |
 

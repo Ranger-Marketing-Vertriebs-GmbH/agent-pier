@@ -93,6 +93,28 @@ starts; if the route changes during the run, its next stage launch is refused wi
 request to start a new run. A new run takes the new route; saving the profile again is
 not needed.
 
+**Tool search.** Below the routes of Claude Code and Codex, _Tool search for Claude Code_
+and _Tool search for Codex_ (both off by default) let the CLI load MCP tool definitions
+only when it needs them instead of sending every schema with each request, which saves
+several thousand tokens per request in a session with many AgentPier tools. Nothing
+detects whether an endpoint supports it, so turn it on only when you know it does:
+
+- Claude Code needs its beta features on the Messages API (the `anthropic-beta` header,
+  `defer_loading` on tools, `tool_reference` blocks), as Anthropic's own API accepts them.
+  With the option on, AgentPier no longer sets `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`
+  for this connection; that variable switches tool search off, and `ENABLE_TOOL_SEARCH`
+  does not override it. Turning the option on therefore re-enables **all** of Claude
+  Code's experimental beta features for this connection, not only tool search: an
+  endpoint that rejects any beta header Claude Code sends can then fail its requests.
+- Codex needs the endpoint's Responses API to accept its `tool_search` tool, as OpenAI's
+  own API does. With the option on, the model catalog AgentPier writes for the session
+  marks the model with `supports_search_tool`.
+
+The option applies only to the native route (_Inactive_ otherwise): through the protocol
+adapter every tool definition is sent as before. It takes effect when a session starts.
+
+![Tool search choices below the routes](screenshots/endpoint-tool-search.png)
+
 **Adapter options.** Servers differ in which optional request fields they accept. Each
 connection stores options for the upstream protocol; the defaults suit most servers.
 
@@ -227,7 +249,8 @@ reasoning effort on Responses. See
 
 **Launch.** Custom model contexts need a Claude Code whose version AgentPier could read
 (every release from its [minimum](cli-updates.md#minimum-cli-versions) supports them); AgentPier sets
-`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` for endpoint launches. Codex receives a
+`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` for endpoint launches, except on a native route
+with [tool search](#custom-endpoints) declared. Codex receives a
 provider named after the connection. Keys reach the CLI only through the child
 environment.
 

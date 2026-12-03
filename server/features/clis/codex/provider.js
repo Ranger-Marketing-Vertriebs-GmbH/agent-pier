@@ -21,9 +21,12 @@ export function environment(
 
 export function endpointLaunch(
   result,
-  { description, secret, connectionName, endpoint },
+  { description, secret, connectionName, endpoint, toolSearch },
 ) {
-  endpointCodexLaunch(result, description, secret, connectionName, { endpoint });
+  endpointCodexLaunch(result, description, secret, connectionName, {
+    endpoint,
+    toolSearch,
+  });
   return result;
 }
 

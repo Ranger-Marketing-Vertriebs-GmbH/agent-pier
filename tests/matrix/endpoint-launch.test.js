@@ -290,3 +290,54 @@ for (const [protocols, npm, keyOption, sdkHeader] of [
         );
       });
     }
+
+const catalogOf = (result) => {
+  const config = parseToml(
+    fs.readFileSync(path.join(result.env.CODEX_HOME, "config.toml"), "utf8"),
+  );
+  return JSON.parse(fs.readFileSync(config.model_catalog_json, "utf8")).models[0];
+};
+
+test("tool search stays off for endpoint launches unless the connection declares it", (t) => {
+  const claude = launch(t, "claude");
+  assert.equal(claude.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS, "1");
+  assert.equal(catalogOf(launch(t, "codex")).supports_search_tool, undefined);
+});
+
+test("a declared tool search lifts Claude Code's beta suppression on the direct route", (t) => {
+  const endpoint = endpointBlock({ toolSearch: { claude: true } });
+  const result = launch(t, "claude", { endpoint });
+  assert.equal(result.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS, undefined);
+  assert.deepEqual(result.provider.route, { mode: "native", source: "messages" });
+  // Declared for Claude Code only: Codex keeps loading every tool.
+  assert.equal(
+    catalogOf(launch(t, "codex", { endpoint })).supports_search_tool,
+    undefined,
+  );
+});
+
+test("a declared tool search marks the Codex endpoint model as searching", (t) => {
+  const result = launch(t, "codex", {
+    endpoint: endpointBlock({ toolSearch: { codex: true } }),
+  });
+  assert.equal(catalogOf(result).supports_search_tool, true);
+});
+
+test("adapter routes ignore a declared tool search", (t) => {
+  const claude = launch(t, "claude", {
+    endpoint: endpointBlock({
+      toolSearch: { claude: true, codex: true },
+      routing: { claude: "adapter:chatCompletions" },
+    }),
+  });
+  assert.equal(claude.provider.route.mode, "adapter");
+  assert.equal(claude.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS, "1");
+  const codex = launch(t, "codex", {
+    endpoint: endpointBlock({
+      toolSearch: { claude: true, codex: true },
+      routing: { codex: "adapter:chatCompletions" },
+    }),
+  });
+  assert.equal(codex.provider.route.mode, "adapter");
+  assert.equal(catalogOf(codex).supports_search_tool, undefined);
+});

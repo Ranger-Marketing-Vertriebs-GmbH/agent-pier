@@ -432,6 +432,7 @@ test("updates from a client without adapter fields keep the stored routing, capa
         chatCompletions: { maxTokensField: "max_completion_tokens" },
       },
       thinkTagExtraction: true,
+      toolSearch: { codex: true },
       models: chatOnly.models.map((m) => ({ ...m, images: true })),
     },
   });
@@ -448,6 +449,7 @@ test("updates from a client without adapter fields keep the stored routing, capa
     chatCompletions: { maxTokensField: "max_completion_tokens" },
   });
   assert.equal(updated.endpoint.thinkTagExtraction, true);
+  assert.deepEqual(updated.endpoint.toolSearch, { claude: false, codex: true });
   assert.equal(updated.endpoint.models[0].images, true);
   assert.equal(updated.toolRoutes.codex, null);
   assert.deepEqual(updated.toolRoutes.claude, {
@@ -482,6 +484,7 @@ test("stored PR #176 records without adapter fields load as auto and stay on dis
   });
   assert.deepEqual(loaded.endpoint.adapterCapabilities, {});
   assert.equal(loaded.endpoint.thinkTagExtraction, false);
+  assert.deepEqual(loaded.endpoint.toolSearch, { claude: false, codex: false });
   assert.equal(loaded.endpoint.models[0].images, null);
   assert.deepEqual(loaded.toolRoutes, {
     claude: { mode: "adapter", source: "chatCompletions" },

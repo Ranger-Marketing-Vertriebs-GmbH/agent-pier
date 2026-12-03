@@ -6,7 +6,7 @@ export function configureClaudeProvider(
   launch,
   metadata,
   cliVersion,
-  { forceCustom = false } = {},
+  { forceCustom = false, toolSearch = false } = {},
 ) {
   const env = launch.env;
   const window =
@@ -48,7 +48,11 @@ export function configureClaudeProvider(
     );
   if (metadata.providerId === "openrouter")
     env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = "1";
-  if (forceCustom) env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = "1";
+  // Third-party endpoints may refuse Claude Code's beta headers and fields. Its tool
+  // search (deferred MCP schemas) is one of them and cannot be kept on alone: with this
+  // variable set, ENABLE_TOOL_SEARCH has no effect (Claude Code 2.1.335). An endpoint
+  // whose owner declared tool search therefore gets the betas.
+  if (forceCustom && !toolSearch) env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = "1";
   return {
     ...launch,
     args: [...launch.args, "--model", cliModelId],

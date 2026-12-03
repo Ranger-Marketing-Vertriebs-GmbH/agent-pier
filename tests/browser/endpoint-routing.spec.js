@@ -252,3 +252,38 @@ test.describe("German UI", () => {
     );
   });
 });
+
+test("tool search is declared per CLI and only on its native route", async ({ page }) => {
+  const { controls, dialog, routing, select } = await openNewEndpoint(page, "ollama");
+  const search = (cli) =>
+    routing.getByRole("switch", { name: `Tool search for ${cli}`, exact: true });
+  // Ollama offers both native protocols; OpenCode has no such choice.
+  await expect(search("Claude Code")).toBeEnabled();
+  await expect(search("Codex")).toBeEnabled();
+  await expect(search("Claude Code")).not.toBeChecked();
+  await expect(search("OpenCode")).toHaveCount(0);
+  await expect(search("Claude Code")).toHaveAccessibleDescription(
+    /beta features on the Messages API/,
+  );
+  await search("Codex").check();
+  if (updateDocScreenshots)
+    await routing.screenshot({
+      path: docScreenshot("docs/screenshots/endpoint-tool-search.png"),
+      animations: "disabled",
+    });
+  // Through the adapter every tool is sent: the choice stays but is inactive.
+  await select("Codex").selectOption("adapter:chatCompletions");
+  await expect(search("Codex")).toBeDisabled();
+  await expect(search("Codex")).toBeChecked();
+  await expect(search("Codex")).toHaveAccessibleDescription(
+    /Inactive: applies only to the native route\./,
+  );
+  await select("Codex").selectOption("auto");
+  await expect(search("Codex")).toBeEnabled();
+  await dialog.getByRole("button", { name: "Save connection", exact: true }).click();
+  await expect(saveBar(page)).toHaveCount(0);
+  const created = controls.calls
+    .filter((call) => call.path === "/api/provider-connections" && call.method === "POST")
+    .at(-1).body;
+  expect(created.endpoint.toolSearch).toEqual({ claude: false, codex: true });
+});

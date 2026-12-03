@@ -72,6 +72,7 @@ test("payload carries only server-known fields", () => {
     "protocols",
     "routing",
     "thinkTagExtraction",
+    "toolSearch",
   ]);
   assert.deepEqual(Object.keys(payload.models[0]).sort(), [
     "contextEdited",
