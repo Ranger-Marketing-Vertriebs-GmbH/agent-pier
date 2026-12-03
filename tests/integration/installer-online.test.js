@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
@@ -197,4 +197,40 @@ test("online expansion stops at the installer size limit before archive inspecti
     /Expanded installer exceeds size limit/,
   );
   await assert.rejects(fs.access(ctx.env.SETUP_LOG));
+});
+
+// The setup signals its whole process group as Ctrl+C would; run detached so the
+// group is the installer's own. Resolves with the exit code and signal.
+function interrupted(ctx) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("/bin/sh", [ctx.script], {
+      detached: true,
+      stdio: "ignore",
+      env: ctx.env,
+    });
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ code, signal }));
+  });
+}
+
+test("online installer keeps the setup's status when the setup survives Ctrl+C", async (t) => {
+  // As after a cancelled sudo at the key vault offer: the setup goes on and succeeds.
+  const ctx = await script(t, [
+    {
+      ...setup,
+      content: Buffer.from("trap : INT\nkill -INT 0\nsleep 0.2\nexit 0\n"),
+    },
+  ]);
+  assert.deepEqual(await interrupted(ctx), { code: 0, signal: null });
+});
+
+test("online installer ends with status 130 when Ctrl+C ends the setup", async (t) => {
+  const ctx = await script(t, [
+    { ...setup, content: Buffer.from("kill -INT 0\nsleep 1\nexit 0\n") },
+  ]);
+  const result = await interrupted(ctx);
+  assert.ok(
+    result.code === 130 || result.signal === "SIGINT",
+    `ended with ${JSON.stringify(result)}`,
+  );
 });

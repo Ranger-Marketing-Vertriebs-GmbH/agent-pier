@@ -364,7 +364,7 @@ Coding sessions and agents run as the same operating-system user as AgentPier. B
 
 ### Set up the vault
 
-The vault needs administrator rights once at setup and for each vault update. It runs on macOS (launchd) and on Linux with systemd as the service manager; on a Linux system that was not started with systemd (for example WSL without systemd, or a container) setup refuses before it changes anything. The installers do not offer the step.
+The vault needs administrator rights once at setup and for each vault update. It runs on macOS (launchd) and on Linux with systemd as the service manager; on a Linux system that was not started with systemd (for example WSL without systemd, or a container) setup refuses before it changes anything. A first installation run in a terminal asks once at its end whether to set up the vault now (`[y/N]`, default no) and on yes runs the same command as the dialog below; sudo asks for your password in the terminal. A no, a cancelled sudo or a failed setup leaves the installation complete, and the step stays available in the settings. Updates, installations over existing data, runs without a terminal, systems without `sudo` or the service manager, and data directories that are already enrolled are not asked; `AGENTPIER_NO_VAULT_PROMPT=1` turns the question off.
 
 1. In **Connections › SSH/SFTP accesses**, open the **Keys** tab and choose **Set up vault** (also in the ⌘K search as **Set up SSH key vault**). The dialog shows the exact command for this installation, with its Node, its program folder, your user name and the data directory:
 

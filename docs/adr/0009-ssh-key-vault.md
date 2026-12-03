@@ -81,7 +81,10 @@ passwordlessSudo, enrolledAt }] }`); nothing in the user-writable data directory
    command. After setup the server moves every key file into the vault at start,
    proves the vault holds the key, and only then deletes the file; moved keys stay
    marked as created before the vault. `export` is the only way key material leaves
-   the vault. The installers do not offer the step.
+   the vault. A first installation run in a terminal offers the step once
+   (`scripts/vault-offer.mjs`, default no, `AGENTPIER_NO_VAULT_PROMPT=1` turns it
+   off); it runs the same command on yes and never changes the installation's result
+   or exit status. Updates and runs without a terminal never ask.
 8. **Audit.** The vault appends one JSON line per signature and per key it generates,
    imports or removes (time, action `sign`, `generate`, `import` or `remove`, the
    enrolled uid of the socket, instance id, key fingerprint) to a log every local user

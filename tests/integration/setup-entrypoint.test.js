@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -57,6 +57,7 @@ async function fixture(t, overrides = {}) {
   await tool(
     "node",
     `if [ "$(basename "$1")" = setup-options.mjs ]; then exec ${JSON.stringify(process.execPath)} --require "$FIXTURE_PLATFORM" "$@"; fi
+${overrides.installer ? `if [ "$(basename "$1")" = release-install.mjs ]; then ${overrides.installer}; fi` : ""}
 printf 'node-argc=%s\n' "$#" >> "$FIXTURE_CALLS"
 for argument in "$@"; do printf 'node-arg=%s\n' "$argument" >> "$FIXTURE_CALLS"; done`,
   );
@@ -280,4 +281,44 @@ test("direct setup rejects invalid package metadata before release installation"
     /Invalid installer version/,
   );
   assert.doesNotMatch(await ctx.readCalls(), /release-install\.mjs/);
+});
+
+// Runs setup in a process group of its own, as a terminal does, so that the fixture can
+// signal the whole group like Ctrl+C. Resolves with the exit code and stderr.
+function interruptedSetup(ctx) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("/bin/sh", [path.join(ctx.root, "scripts/setup.sh")], {
+      detached: true,
+      stdio: ["ignore", "ignore", "pipe"],
+      env: {
+        HOME: path.join(ctx.root, "home"),
+        PATH: `${path.join(ctx.root, "bin")}:/usr/bin:/bin`,
+        FIXTURE_CALLS: ctx.calls,
+        FIXTURE_PLATFORM: path.join(ctx.root, "platform.cjs"),
+      },
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ code, signal, stderr }));
+  });
+}
+
+test("Ctrl+C that the installer survives (a cancelled vault sudo) keeps its exit status", async (t) => {
+  // The installer signals its whole process group, as Ctrl+C at sudo's password
+  // prompt does, then ends successfully.
+  const ctx = await fixture(t, {
+    installer: "trap : INT; kill -INT 0; sleep 0.2; exit 0",
+  });
+  assert.deepEqual(await interruptedSetup(ctx), { code: 0, signal: null, stderr: "" });
+  assert.match(await ctx.readCalls(), /release-install\.mjs/);
+});
+
+test("Ctrl+C that ends the installer still ends the setup", async (t) => {
+  const ctx = await fixture(t, { installer: "kill -INT 0; sleep 1; exit 0" });
+  const result = await interruptedSetup(ctx);
+  assert.ok(
+    result.code === 130 || result.signal === "SIGINT",
+    `ended with ${JSON.stringify(result)}`,
+  );
 });
