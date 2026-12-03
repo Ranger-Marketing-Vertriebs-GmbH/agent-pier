@@ -41,5 +41,6 @@ export function createFileKeyBackend({ dataDir }) {
       if (typeof key?.id !== "string" || !keyIdPattern.test(key.id)) return false;
       return fs.existsSync(identityPath(root, key.id));
     },
+    async probe() {},
   };
 }

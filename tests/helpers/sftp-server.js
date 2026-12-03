@@ -102,6 +102,8 @@ export async function startSftpServer({
   const drops = new Set();
   const log = [];
   let attempts = 0;
+  // The public key blobs (base64) a client offered or signed with, in order.
+  const offered = [];
   let dropAt = Infinity;
   let transferred = 0;
 
@@ -126,6 +128,7 @@ export async function startSftpServer({
           ? ctx.accept()
           : ctx.reject(allowed),
       );
+    offered.push(ctx.key.data.toString("base64"));
     const key = user.publicKey ? utils.parseKey(user.publicKey) : null;
     if (
       !key ||
@@ -322,6 +325,7 @@ export async function startSftpServer({
     otherHostKey: publicLine(otherPair),
     root,
     authAttempts: () => attempts,
+    offeredKeys: () => [...offered],
     ops: () => [...log],
     dropAfterBytes(bytes) {
       transferred = 0;

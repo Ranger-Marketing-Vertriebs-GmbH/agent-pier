@@ -1,6 +1,8 @@
 import { PassThrough } from "node:stream";
 import ssh2 from "ssh2";
 import { isSftpProblem, sftpProblem } from "./sftp-errors.js";
+import { assertAgentReachable, HostKeyAgent } from "./sftp-key-agent.js";
+import { isKeyBackendProblem } from "../ssh/ssh-errors.js";
 
 // Pure-JS SFTP client: credentials stay in this process (no argv, env or helper
 // process) and the server must present exactly the pinned host key.
@@ -30,7 +32,7 @@ function pinnedKey(line) {
 }
 
 function connectProblem(error, hostRejected) {
-  if (isSftpProblem(error)) return error;
+  if (isSftpProblem(error) || isKeyBackendProblem(error)) return error;
   if (hostRejected) return sftpProblem("SFTP_HOST_KEY_MISMATCH");
   if (error?.level === "client-authentication") return sftpProblem("SFTP_AUTH_FAILED");
   if (error?.level === "client-timeout" || error?.code === "ETIMEDOUT")
@@ -41,8 +43,9 @@ function connectProblem(error, hostRejected) {
   return sftpProblem("SFTP_FAILED");
 }
 
-function authMethods({ username, password, privateKey }) {
+function authMethods({ username, password, privateKey, agent }) {
   if (privateKey) return [{ type: "publickey", username, key: privateKey }];
+  if (agent) return [{ type: "agent", username, agent: new HostKeyAgent(agent) }];
   if (typeof password !== "string" || !password) return [];
   let answered = false;
   return [
@@ -301,7 +304,18 @@ class SftpSession {
   }
 }
 
-export function openSftp(connection, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
+/**
+ * Opens an SFTP session with `connection` (sftpConnection). A key the vault holds
+ * (`connection.agent`) first checks that the vault answers, so a stopped vault fails
+ * with its own translated problem instead of a refused sign-in.
+ */
+export async function openSftp(connection, options = {}) {
+  if (connection?.agent && !options.signal?.aborted)
+    await assertAgentReachable(connection.agent);
+  return connect(connection, options);
+}
+
+function connect(connection, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
   if (signal?.aborted) return Promise.reject(sftpProblem("SFTP_CANCELLED"));
   const pin = pinnedKey(connection?.hostKey);
   if (!pin) return Promise.reject(sftpProblem("SFTP_HOST_KEY_MISMATCH"));

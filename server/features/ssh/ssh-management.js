@@ -11,7 +11,7 @@ import { mainWorkTree } from "../memory/project-folders.js";
 import { projectScope } from "../memory/project-scope.js";
 import { readSshImport, sshImportPath } from "./ssh-import.js";
 import { requestReceipt, replayReceipt, saveReceipt } from "./ssh-receipts.js";
-import { publicSshError, sshProblem } from "./ssh-errors.js";
+import { isKeyBackendProblem, publicSshError, sshProblem } from "./ssh-errors.js";
 import { validateFields, publicKeyValue } from "./ssh-keys.js";
 import { nameValue } from "../../lib/storage.js";
 import {
@@ -327,7 +327,8 @@ export class SshManagement {
       let result;
       try {
         result = await this.store.test(input.accessId);
-      } catch {
+      } catch (error) {
+        if (isKeyBackendProblem(error)) throw error;
         throw sshProblem("SSH_OPERATION_FAILED", "SSH connection test failed.", 502);
       }
       await this.context(capability, signal);

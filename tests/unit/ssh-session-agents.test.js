@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { readIdentityFile } from "../../server/features/ssh/key-backend-file.js";
 import { agentSocketLocation } from "../../server/features/ssh/ssh-agent-socket.js";
 import { SSH_AGENT_HINT_ENV } from "../../server/features/ssh/ssh-hook.js";
 import {
@@ -277,14 +278,15 @@ test("a signature is audited as ssh.connected, a refusal as ssh.denied", async (
 
 test("identities are read only by a valid key id and never through a link", async (t) => {
   const f = fixture(t);
-  assert.equal(f.agents.identity(keyId), userKey.privateText);
+  const identity = (id) => readIdentityFile(f.dataDir, id);
+  assert.equal(identity(keyId), userKey.privateText);
   for (const bad of ["../x", "", "../../etc/passwd", `${keyId}/..`, null])
-    assert.throws(() => f.agents.identity(bad), { code: "SSH_AGENT_KEY_UNSUPPORTED" });
+    assert.throws(() => identity(bad), { code: "SSH_AGENT_KEY_UNSUPPORTED" });
   const other = "99999999-1111-2222-3333-444444444444";
   const folder = path.join(f.dataDir, "ssh", "identities", other);
   fs.mkdirSync(folder, { mode: 0o700 });
   fs.symlinkSync(path.join(root, "user"), path.join(folder, "identity"));
-  assert.throws(() => f.agents.identity(other));
+  assert.throws(() => identity(other));
 });
 
 test("a reload keeps the socket path and changes the generation", async (t) => {

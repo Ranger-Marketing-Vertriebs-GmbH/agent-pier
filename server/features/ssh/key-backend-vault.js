@@ -41,5 +41,13 @@ export function createVaultBackend({ socket, timeoutMs }) {
     async has(key) {
       return has(blobOf(key));
     },
+    // A cheap round trip; any failure means the vault cannot be used now.
+    async probe() {
+      try {
+        await client.version();
+      } catch {
+        throw codedError("SSH_VAULT_UNREACHABLE", "The SSH key vault is not reachable");
+      }
+    },
   };
 }

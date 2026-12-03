@@ -20,7 +20,9 @@ import {
 
 import { SshKeyStore } from "./ssh-key-store.js";
 import { SshPasswordStore } from "./ssh-password-store.js";
-import { sshProblem } from "./ssh-errors.js";
+import { sshProblem, vaultUnreachable } from "./ssh-errors.js";
+import { createKeyBackend } from "./key-backend.js";
+import { identityAgentOption, identityFileArgs } from "./ssh-identity-args.js";
 import {
   legacyAlgorithmsValue,
   legacyOptionArgs,
@@ -44,8 +46,16 @@ import {
 } from "./sftp-host-access.js";
 
 export class SshAccessStore {
-  constructor({ dataDir, catalog, run = runOpenSsh, runConsole = runInteractiveSsh }) {
+  constructor({
+    dataDir,
+    catalog,
+    run = runOpenSsh,
+    runConsole = runInteractiveSsh,
+    keyBackend = createKeyBackend({ dataDir }),
+  }) {
     this.catalog = catalog;
+    // Where the managed private keys live (key-backend.js).
+    this.keyBackend = keyBackend;
     this.root = path.join(path.resolve(dataDir), "ssh");
     this.keys = path.join(this.root, "keys");
     if (catalog || !fs.existsSync(path.join(this.root, "catalog.json"))) {
@@ -358,6 +368,8 @@ export class SshAccessStore {
     if (access.type === "sftp")
       throw sshProblem("SSH_HOST_TYPE", serverMessages.ssh.sftpOnly, 409);
     const { host, port, username } = endpoint(access);
+    // Checked before the invocation folder exists, so a refusal leaves nothing behind.
+    const agentOption = identityAgentOption(this.keyBackend);
     const snapshots = privateDirectory(path.join(this.root, "connections"));
     const directory = fs.mkdtempSync(path.join(snapshots, "invocation-"));
     const pinnedHost = port === 22 ? host : `[${host}]:${port}`;
@@ -376,7 +388,7 @@ export class SshAccessStore {
         "-F",
         "/dev/null",
         ...[
-          "IdentityAgent=none",
+          agentOption,
           "IdentitiesOnly=yes",
           "BatchMode=yes",
           "StrictHostKeyChecking=yes",
@@ -394,8 +406,7 @@ export class SshAccessStore {
         ].flatMap((option) => ["-o", option]),
         ...legacyOptionArgs(access),
         ...interactiveShellArgs(access),
-        "-i",
-        `../../identities/${access.keyId}/identity`,
+        ...identityFileArgs(this.keyBackend, access.keyId),
         "-p",
         String(port),
         "-l",
@@ -404,6 +415,18 @@ export class SshAccessStore {
         host,
       ],
     };
+  }
+  /**
+   * Before a connection signs in: in vault mode, a vault that does not answer fails
+   * with the translated SSH_VAULT_UNREACHABLE problem (503) instead of a bare
+   * sign-in failure. File mode always passes.
+   */
+  async assertKeysReachable() {
+    try {
+      await this.keyBackend.probe();
+    } catch {
+      throw vaultUnreachable();
+    }
   }
   revision(id) {
     this.get(id);

@@ -1,3 +1,4 @@
+import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 
 export function sshProblem(code, message, status = 400) {
@@ -13,3 +14,19 @@ export function publicSshError(error) {
     status: error?.status || 500,
   };
 }
+
+/** The vault holding this instance's keys does not answer (key-backend-vault.js). */
+export const vaultUnreachable = () =>
+  sshProblem("SSH_VAULT_UNREACHABLE", serverMessages.ssh.vaultUnreachable, 503);
+
+/** The vault does not hold the host's key. */
+export const keyNotInVault = () =>
+  sshProblem("SSH_KEY_NOT_FOUND", serverMessages.ssh.keyNotFound, 409);
+
+/**
+ * Whether `error` is a key backend problem that a connection test or SFTP failure
+ * mapping passes on unchanged: it names the vault, not the host.
+ */
+export const isKeyBackendProblem = (error) =>
+  Number.isInteger(error?.status) &&
+  (error.code === "SSH_VAULT_UNREACHABLE" || error.code === "SSH_KEY_NOT_FOUND");

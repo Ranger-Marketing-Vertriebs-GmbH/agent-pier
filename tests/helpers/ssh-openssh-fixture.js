@@ -75,17 +75,19 @@ async function unwind(cleanups) {
 }
 
 /** The fixture; a setup that fails midway closes what it already started. */
-export async function openSshFixture({ openssh }) {
+export async function openSshFixture({ openssh, keyBackend }) {
   const cleanups = [];
   try {
-    return await setUp({ openssh, cleanups });
+    return await setUp({ openssh, keyBackend, cleanups });
   } catch (error) {
     await unwind(cleanups).catch(() => {});
     throw error;
   }
 }
 
-async function setUp({ openssh, cleanups }) {
+// With a vault `keyBackend`, the managed key moves into the vault and only its public
+// file stays in the identities folder.
+async function setUp({ openssh, keyBackend, cleanups }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-ossh-")));
   // A short stand-in home: the agent sockets live under it (sun_path limit).
   cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -99,10 +101,19 @@ async function setUp({ openssh, cleanups }) {
 
   const catalog = new SshCatalog({ dataDir });
   catalog.migrate();
-  const store = new SshAccessStore({ dataDir, catalog });
+  const store = new SshAccessStore({
+    dataDir,
+    catalog,
+    ...(keyBackend ? { keyBackend } : {}),
+  });
   const grants = new SshSessions({ dataDir, store });
   const key = await store.keyStore.create({ name: "Deploy key" });
   const publicKey = store.keyStore.get(key.id).publicKey;
+  if (keyBackend?.mode === "vault") {
+    const identity = path.join(dataDir, "ssh", "identities", key.id, "identity");
+    await keyBackend.import(fs.readFileSync(identity, "utf8"));
+    fs.rmSync(identity);
+  }
   // The granted host accepts a second user, so only the agent can refuse it.
   const server = await startExecServer({
     authorizedKeys: [publicKey],
@@ -138,6 +149,7 @@ async function setUp({ openssh, cleanups }) {
     openssh,
     home,
     log,
+    ...(keyBackend ? { keyBackend } : {}),
   });
   cleanups.push(() => registry.close());
   const agents = new SessionSshAgents({
