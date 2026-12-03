@@ -46,6 +46,13 @@ export function vaultCommandFixture(
   const calls = [];
   const lines = [];
   let current = null;
+  // Commands (joined by spaces) the host refuses.
+  const failing = new Set();
+
+  function stopCurrent() {
+    if (current) current.kill("SIGKILL");
+    current = null;
+  }
 
   function startDaemon() {
     if (current) current.kill("SIGKILL");
@@ -111,13 +118,19 @@ export function vaultCommandFixture(
       if (sudo) return "";
       throw failure("sudo: a password is required");
     }
+    if (failing.has(joined)) throw failure(`${joined} failed`);
+    if (
+      joined === "systemctl stop dev.agentpier.vault.service" ||
+      joined === "launchctl bootout system/dev.agentpier.vault"
+    )
+      stopCurrent();
     if (joined === "launchctl bootout system/dev.agentpier.vault")
       throw failure("Boot-out failed: 3: No such process");
     if (
       daemon &&
       (joined === "systemctl restart dev.agentpier.vault.service" ||
-        joined.startsWith("launchctl bootstrap system ") ||
-        joined === "launchctl kickstart -k system/dev.agentpier.vault")
+        joined === "systemctl start dev.agentpier.vault.service" ||
+        joined.startsWith("launchctl bootstrap system "))
     )
       startDaemon();
     return "";
@@ -155,6 +168,7 @@ export function vaultCommandFixture(
     gid,
     calls,
     lines,
+    failing,
     output: () => lines.join("\n"),
     options,
     stopDaemon: async () => {

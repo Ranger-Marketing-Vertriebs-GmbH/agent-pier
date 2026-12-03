@@ -42,15 +42,17 @@ export function vaultPaths(platform) {
 /**
  * Runs `action` with the effective user and group of `owner`, so files it creates
  * belong to that user and no link the user planted can lead a root write elsewhere.
- * Synchronous actions only.
+ * Synchronous actions only. The only code path that changes ids; tests inject a
+ * pass-through, so it runs for real only as root.
  */
 export function asUser({ uid, gid }, action) {
   const groups = process.getgroups();
   const egid = process.getegid();
-  process.setgroups([gid]);
-  process.setegid(gid);
-  process.seteuid(uid);
+  // The switch sits inside the try: a step that fails half-way is undone as well.
   try {
+    process.setgroups([gid]);
+    process.setegid(gid);
+    process.seteuid(uid);
     return action();
   } finally {
     process.seteuid(0);
@@ -317,16 +319,8 @@ function hasPasswordlessSudo(run, user) {
   }
 }
 
-async function loadService({ platform, run, paths, sleep }) {
-  if (platform !== "darwin") {
-    run("systemctl", ["daemon-reload"]);
-    run("systemctl", ["enable", serviceUnit]);
-    run("systemctl", ["restart", serviceUnit]);
-    return;
-  }
-  run("plutil", ["-lint", paths.serviceFile]);
-  attempt(run, "launchctl", ["bootout", `system/${vaultLabel}`]);
-  // launchd may still be tearing down the previous instance after bootout returns.
+// launchd may still be tearing down the previous instance after bootout returns.
+async function bootstrap({ run, paths, sleep }) {
   for (let tries = 0; ; tries++) {
     try {
       run("launchctl", ["bootstrap", "system", paths.serviceFile]);
@@ -336,6 +330,31 @@ async function loadService({ platform, run, paths, sleep }) {
       await sleep(250);
     }
   }
+}
+
+/** Stops the vault service; on macOS a daemon that is not loaded counts as stopped. */
+export function stopService({ platform, run }) {
+  if (platform === "darwin")
+    attempt(run, "launchctl", ["bootout", `system/${vaultLabel}`]);
+  else run("systemctl", ["stop", serviceUnit]);
+}
+
+export async function startService(options) {
+  if (options.platform === "darwin") await bootstrap(options);
+  else options.run("systemctl", ["start", serviceUnit]);
+}
+
+async function loadService(options) {
+  const { platform, run, paths } = options;
+  if (platform !== "darwin") {
+    run("systemctl", ["daemon-reload"]);
+    run("systemctl", ["enable", serviceUnit]);
+    run("systemctl", ["restart", serviceUnit]);
+    return;
+  }
+  run("plutil", ["-lint", paths.serviceFile]);
+  stopService(options);
+  await bootstrap(options);
 }
 
 async function vaultVersion(socket, timeoutMs) {
