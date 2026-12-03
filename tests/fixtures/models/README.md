@@ -33,3 +33,12 @@ socket); the header shows `~/project`. At 120 columns 2.1.335 draws the same scr
 a custom provider parse to the same results, and they equal Codex 0.172.0's screens
 captured the same way. With a custom provider 0.173.0 lists the OpenAI catalog in
 `/model` rather than only the configured model.
+
+`codex-0173-effort.ansi`, `-effort-more.ansi` (the "More reasoning…" row focused),
+`-effort-max.ansi` (Max is the current level), `-advanced.ansi`, `-advanced-max.ansi`
+and `-advanced-ultra.ansi` (Ultra focused, "enter apply") are Codex 0.173.0 screens
+(120 × 40) from a disposable `CODEX_HOME`, a custom loopback provider and a private
+tmux socket; the header path was replaced with `/fixture`. Selecting "More reasoning…"
+opens Codex's "Advanced Reasoning" list (Max, Ultra), a picker of its own. Ultra applies
+to the conversation only and turns the composer prompt into a purple `»`
+(`tests/fixtures/tui-input/codex-0173-ultra.json`).

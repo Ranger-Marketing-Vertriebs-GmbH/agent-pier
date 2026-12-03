@@ -18,8 +18,18 @@ import {
   unknownComposer,
 } from "../tui-screen.js";
 
+// Codex 0.173 draws its prompt as a purple » while Ultra reasoning is on for the
+// conversation (the transcript keeps ›). The readers below take it for the bold ›;
+// only the styled glyph counts, never a » typed or quoted in a row.
+const ultraPrompt = /^\x1b\[1m\x1b\[38;2;\d{1,3};\d{1,3};\d{1,3}m»\x1b\[0m /;
+const promptGlyph = (raw) =>
+  raw.replace(new RegExp(ultraPrompt.source, "gm"), "\x1b[1m›\x1b[0m ");
+
 /** `{ lines, original }`: the last screen rows, plain and styled. */
-export function activity({ lines, original }) {
+export function activity({ lines: rows, original }) {
+  const lines = rows.map((line, i) =>
+    ultraPrompt.test(original[i] || "") ? `›${line.slice(1)}` : line,
+  );
   const prompt = nativePromptRow(lines, { near: 10 });
   if (prompt < 0) return { state: "unknown" };
   let index = prompt - 1;
@@ -38,7 +48,8 @@ export function activity({ lines, original }) {
 }
 
 /** `{ lines, row, line, plain, pane }`: the screen around the cursor row. */
-export function composer({ lines, row, line, plain: text, pane }) {
+export function composer({ lines, row, line: styled, plain: text, pane }) {
+  const line = promptGlyph(styled);
   if (
     !line.startsWith("\x1b[1m›\x1b[0m ") ||
     clean(lines[row + 1] || "").trim() ||
@@ -60,8 +71,12 @@ export function composer({ lines, row, line, plain: text, pane }) {
 
 function parsePicker(raw) {
   const lines = styledLines(raw);
+  // "More reasoning…" in the reasoning list opens a list of its own, "Advanced
+  // Reasoning" (Max, Ultra), with the same footer.
   const found = pickerTitle(lines, (title) =>
-    /^Select (?:Model(?: and Effort)?|Reasoning Level for .+)$/.test(title),
+    /^(?:Select (?:Model(?: and Effort)?|Reasoning Level for .+)|Advanced Reasoning)$/.test(
+      title,
+    ),
   );
   if (!found) return null;
   const { start, kind } = found;
@@ -78,7 +93,8 @@ function parsePicker(raw) {
   });
 }
 
-function promptReady(raw) {
+function promptReady(screen) {
+  const raw = promptGlyph(screen);
   const text = plain(raw);
   const lines = styledLines(raw);
   const { index, footerText } = promptRow(lines);
@@ -149,7 +165,7 @@ export const modelPicker = {
   // Codex coalesces rapid keystrokes as a paste burst, including a following Enter.
   openKeys: [{ type: "/model" }, { pauseMs: 250 }, { keys: ["Enter"] }],
   parse: parsePicker,
-  current: (raw) => currentCodexModel(plain(raw)),
+  current: (raw) => currentCodexModel(plain(promptGlyph(raw))),
   promptReady,
   unsupported: () => false,
   resolveDisplayed,
@@ -216,7 +232,8 @@ export function queuedInputs({ styled, lines, row, pane, hashes }) {
  * `{ raw, pane }`: the native prompt box Codex draws (`empty` or `draft` with its
  * `rows`), `dialog` for a native selector, or undefined when neither shows.
  */
-export function promptState({ raw, pane }) {
+export function promptState({ raw: screen, pane }) {
+  const raw = promptGlyph(screen);
   const rows = raw.split("\n").slice(0, pane.height);
   const lines = rows.map(clean);
   const cursor = pane.cursorY;

@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { inspectChatComposer } from "../../server/features/sessions/session-chat-input.js";
+import { parseSessionActivity } from "../../server/features/sessions/session-activity.js";
+import { nativePromptState } from "../../server/features/sessions/native-prompt.js";
+import {
+  currentModel,
+  modelPromptReady,
+} from "../../server/features/models/model-parser.js";
+
+// Codex 0.173 draws its prompt as a purple » once Ultra is chosen for the
+// conversation (/model › More reasoning… › Ultra); the transcript keeps ›.
+const { idle, draft } = JSON.parse(
+  fs.readFileSync(
+    new URL("../fixtures/tui-input/codex-0173-ultra.json", import.meta.url),
+  ),
+);
+
+test("the Codex Ultra prompt reads like the normal composer", () => {
+  assert.match(idle.raw, /»/);
+  assert.deepEqual(inspectChatComposer("codex", idle.raw, idle.pane), {
+    state: "empty",
+    text: "",
+  });
+  assert.deepEqual(inspectChatComposer("codex", draft.raw, draft.pane), {
+    state: "text",
+    text: "hello draft",
+  });
+  assert.equal(nativePromptState("codex", idle).state, "empty");
+  assert.equal(currentModel("codex", idle.raw), "GPT-6.2-Sol ultra");
+  assert.equal(modelPromptReady("codex", idle.raw), true);
+  assert.equal(modelPromptReady("codex", draft.raw), false);
+  assert.equal(parseSessionActivity("codex", idle.raw).state, "idle");
+});
+
+test("a » that is not Codex's styled prompt stays unread", () => {
+  const typed = idle.raw.replace("\x1b[1m\x1b[38;2;186;130;255m»\x1b[0m ", "» ");
+  assert.notEqual(typed, idle.raw);
+  assert.equal(inspectChatComposer("codex", typed, idle.pane).state, "unknown");
+});

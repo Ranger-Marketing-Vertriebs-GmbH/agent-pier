@@ -1,0 +1,40 @@
+
+  [38;2;99;168;248m>_ [1m[39mOpenAI Codex[0;2m (v0.173.0)[0m
+     [2m/private/fixture[0m
+
+[2m  To get started, describe a task or try one of these commands:[0m
+
+  /init[2m - create an AGENTS.md file with instructions for Codex[0m
+  /status[2m - show current session configuration[0m
+  /permissions[2m - choose what Codex is allowed to do[0m
+  /model[2m - choose what model and reasoning effort to use[0m
+  /review[2m - review any changes and find issues[0m
+
+
+  [1mSelect Reasoning Level for GPT-6.2-Sol[0m
+
+
+  1. Low (default)    [2mFast responses with lighter reasoning[0m
+  2. Medium           [2mBalances speed and reasoning depth for everyday tasks[0m
+  3. High             [2mGreater reasoning depth for complex problems[0m
+  4. Extra high       [2mExtra high reasoning depth for complex problems[0m
+[1;7m› 5. More reasoning…  [0;7mMax and Ultra consume usage limits faster[1m
+[0m
+  [1menter[0;2m select · [0;1mesc[0;2m back
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
