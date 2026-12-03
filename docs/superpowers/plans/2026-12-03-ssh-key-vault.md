@@ -42,7 +42,7 @@ Fixed names (all tasks use these):
 | --- | --- |
 | Service label | `dev.agentpier.vault` |
 | System user / group | macOS `_agentpier-vault`, Linux `agentpier-vault` |
-| Code directory (root-owned) | `/usr/local/libexec/agentpier-vault/` |
+| Code directory (root-owned) | macOS `/Library/PrivilegedHelperTools/dev.agentpier.vault/`, Linux `/usr/local/libexec/agentpier-vault/` |
 | Key state (vault user, 0700) | macOS `/var/db/agentpier-vault/`, Linux `/var/lib/agentpier-vault/` |
 | Enrollment file (root-owned, 0644) | `/etc/agentpier-vault/enrolled.json` |
 | Socket (owner: enrolled user, 0600, in root-owned 0755 dir) | `/var/run/agentpier-vault/<uid>-<instanceId>.sock` |
