@@ -10,8 +10,10 @@ export const agentMessage = Object.freeze({
   SIGN_REQUEST: 13,
   SIGN_RESPONSE: 14,
   ADD_IDENTITY: 17,
+  REMOVE_IDENTITY: 18,
   EXTENSION: 27,
   EXTENSION_FAILURE: 28,
+  EXTENSION_RESPONSE: 29,
 });
 
 export const signFlags = Object.freeze({ RSA_SHA2_256: 2, RSA_SHA2_512: 4 });
@@ -223,6 +225,8 @@ export const agentReply = Object.freeze({
   failure: () => single(agentMessage.FAILURE),
   success: () => single(agentMessage.SUCCESS),
   extensionFailure: () => single(agentMessage.EXTENSION_FAILURE),
+  extensionResponse: (body) =>
+    encodeFrame(Buffer.concat([Buffer.from([agentMessage.EXTENSION_RESPONSE]), body])),
   identities: (list) =>
     encodeFrame(
       Buffer.concat([

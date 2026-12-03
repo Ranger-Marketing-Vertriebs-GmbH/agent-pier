@@ -49,6 +49,10 @@ export class KeyFiles {
     fs.chmodSync(root, 0o700);
   }
 
+  get root() {
+    return this.#root;
+  }
+
   put(keyText) {
     const { blob, publicKey } = parsePrivate(keyText);
     const target = path.join(this.#root, nameOf(blob));

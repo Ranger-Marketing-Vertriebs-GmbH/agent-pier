@@ -76,8 +76,10 @@ test("message numbers and sign flags follow the agent protocol", () => {
     SIGN_REQUEST: 13,
     SIGN_RESPONSE: 14,
     ADD_IDENTITY: 17,
+    REMOVE_IDENTITY: 18,
     EXTENSION: 27,
     EXTENSION_FAILURE: 28,
+    EXTENSION_RESPONSE: 29,
   });
   assert.deepEqual(signFlags, { RSA_SHA2_256: 2, RSA_SHA2_512: 4 });
 });
