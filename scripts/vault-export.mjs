@@ -166,6 +166,45 @@ function ownerOf({ run, fs: fsImpl, log }, entry) {
   return { uid: entry.uid, gid };
 }
 
+// Resolves `target` one component at a time without realpath, so every link followed on
+// the way is seen: each must belong to root or to `uid`, and the directory reached to
+// `uid`. Otherwise another user's link to an enrolled directory would let an
+// administrator's export unenroll an instance that is not the link owner's.
+function assertOwnedPath(fsImpl, target, uid) {
+  const refuse = (reason) => new Error(`${reason}; nothing was changed.`);
+  const pending = target.split("/").filter(Boolean);
+  let current = "/";
+  let links = 0;
+  while (pending.length > 0) {
+    const part = pending.shift();
+    if (part === ".") continue;
+    if (part === "..") {
+      current = path.dirname(current);
+      continue;
+    }
+    const next = path.join(current, part);
+    let stat;
+    try {
+      stat = fsImpl.lstatSync(next);
+    } catch {
+      throw refuse(`${next} cannot be read`);
+    }
+    if (!stat.isSymbolicLink()) {
+      current = next;
+      continue;
+    }
+    if (stat.uid !== 0 && stat.uid !== uid)
+      throw refuse(`${next} is a link owned by uid ${stat.uid}, not by uid ${uid}`);
+    if (++links > 40) throw refuse(`${target} has too many links`);
+    const destination = fsImpl.readlinkSync(next);
+    if (path.isAbsolute(destination)) current = "/";
+    pending.unshift(...destination.split("/").filter(Boolean));
+  }
+  const stat = fsImpl.lstatSync(current);
+  if (!stat.isDirectory() || stat.uid !== uid)
+    throw refuse(`${current} is not a directory owned by uid ${uid}`);
+}
+
 export async function exportVault(options, { dataDir }) {
   const { fs: fsImpl, paths, log } = options;
   // Stored data directories are real paths written by install; they are compared as
@@ -183,6 +222,9 @@ export async function exportVault(options, { dataDir }) {
   const real = entry.dataDir;
   if (!validInstance(entry))
     throw new Error(`The enrollment of ${real} is invalid; nothing was changed.`);
+  // Before anything is stopped or read: the directory given, and every link on the way
+  // to it, must be the enrolled user's.
+  assertOwnedPath(fsImpl, literal, entry.uid);
   const owner = ownerOf(options, entry);
   const keyFolder = path.join(paths.stateDir, String(entry.uid), entry.instanceId);
   // Stopped, the daemon cannot store a key in the folder between reading and deleting
