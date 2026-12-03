@@ -124,8 +124,11 @@ export function assistantEndpointProvider(connection, modelId, apiKey) {
         name: model.label,
         contextWindow: model.contextTokens,
         maxTokens: model.outputTokens,
-        // The runtime treats a missing input list as text-only.
-        ...(images === true ? { input: ["text", "image"] } : {}),
+        // Always an explicit input list: 2026.11.13 reads `input` of the configured
+        // model before a turn, and a configuration a write into the Gateway's start
+        // left without its defaults has none, so the turn failed ("reading
+        // 'includes'", model-input.ts configuredModelSupportsNativeVideo).
+        input: images === true ? ["text", "image"] : ["text"],
         ...(refusesReasoning(connection.endpoint, api) ? { reasoning: false } : {}),
         ...(Object.keys(compat).length ? { compat } : {}),
       },
