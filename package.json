@@ -16,6 +16,7 @@
     "tailscale": "node scripts/tailscale.mjs",
     "remote": "node scripts/remote.mjs",
     "setup-code": "node scripts/setup-code.mjs",
+    "vault": "node scripts/vault.mjs",
     "postinstall": "node scripts/postinstall.mjs",
     "test:unit": "node scripts/test.mjs unit",
     "test:integration": "node scripts/test.mjs integration",

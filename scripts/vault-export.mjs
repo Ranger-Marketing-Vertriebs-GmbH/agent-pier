@@ -1,0 +1,281 @@
+// The way back out of the SSH key vault (scripts/vault.mjs): `export` writes one
+// instance's keys back to its data directory as identity files and unenrolls it;
+// `remove` takes the whole vault off a machine once no instance is enrolled.
+import fs from "node:fs";
+import path from "node:path";
+import { readJSON } from "../server/lib/storage.js";
+import { keyIdPattern } from "../server/features/ssh/ssh-agent-shared.js";
+import { SshCatalog } from "../server/features/ssh/ssh-catalog.js";
+import { nameOf, parsePrivate } from "../vault/key-files.mjs";
+import {
+  loadEnrollment,
+  realOrLiteral,
+  serviceUnit,
+  shellCommand,
+  syncDirectory,
+  systemAccount,
+  writeEnrollment,
+} from "./vault-setup.mjs";
+import { vaultLabel } from "./vault-service.mjs";
+
+const maxKeyBytes = 65536;
+const { O_CREAT, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = fs.constants;
+
+const publicPart = (line) =>
+  String(line ?? "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(" ");
+
+function readPlainFile(fsImpl, file) {
+  const descriptor = fsImpl.openSync(file, O_RDONLY | O_NOFOLLOW);
+  try {
+    const stat = fsImpl.fstatSync(descriptor);
+    if (!stat.isFile() || stat.size > maxKeyBytes)
+      throw new Error(`${file} is not a regular key file.`);
+    return fsImpl.readFileSync(descriptor, "utf8");
+  } finally {
+    fsImpl.closeSync(descriptor);
+  }
+}
+
+// The key folder belongs to the vault user: no link on the way is followed, so root
+// reads nothing but files in that folder. A file that is not a usable key stops the
+// export, because the folder is deleted afterwards.
+function readVaultKeys(fsImpl, stateDir, keyFolder) {
+  for (const directory of [stateDir, path.dirname(keyFolder), keyFolder]) {
+    let stat;
+    try {
+      stat = fsImpl.lstatSync(directory);
+    } catch (error) {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
+    if (!stat.isDirectory())
+      throw new Error(`${directory} is not a directory; no key is read through it.`);
+  }
+  const keys = [];
+  for (const name of fsImpl.readdirSync(keyFolder).sort()) {
+    if (!name.endsWith(".key")) continue;
+    const file = path.join(keyFolder, name);
+    let parsed;
+    let text;
+    try {
+      text = readPlainFile(fsImpl, file);
+      parsed = parsePrivate(text);
+    } catch {
+      throw new Error(`${file} is not a usable SSH private key.`);
+    }
+    keys.push({ name: nameOf(parsed.blob), text, publicKey: parsed.publicKey });
+  }
+  return keys;
+}
+
+// The catalog's key rows, read as the server reads them (no write, no migration).
+function catalogKeys(dataDir) {
+  const catalog = new SshCatalog({ dataDir });
+  if (fs.existsSync(catalog.file)) return catalog.read().keys;
+  return readJSON(path.join(catalog.root, "keys.json"), []);
+}
+
+// Never through a link at the target or its folder; a stale regular file is replaced.
+function writeKeyFile(fsImpl, file, text, owner) {
+  const directory = path.dirname(file);
+  fsImpl.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (!fsImpl.lstatSync(directory).isDirectory())
+    throw new Error(`${directory} is a symlink or not a directory`);
+  fsImpl.lchownSync(directory, owner.uid, owner.gid);
+  fsImpl.chmodSync(directory, 0o700);
+  let existing = null;
+  try {
+    existing = fsImpl.lstatSync(file);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (existing?.isSymbolicLink()) throw new Error(`${file} is a symlink`);
+  if (existing) fsImpl.unlinkSync(file);
+  const descriptor = fsImpl.openSync(
+    file,
+    O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    fsImpl.writeFileSync(descriptor, text);
+    fsImpl.fchmodSync(descriptor, 0o600);
+    fsImpl.fchownSync(descriptor, owner.uid, owner.gid);
+    fsImpl.fsyncSync(descriptor);
+  } finally {
+    fsImpl.closeSync(descriptor);
+  }
+  syncDirectory(fsImpl, directory);
+}
+
+function validInstance(entry) {
+  return (
+    Number.isInteger(entry.uid) &&
+    entry.uid > 0 &&
+    typeof entry.instanceId === "string" &&
+    /^[A-Za-z0-9._-]+$/.test(entry.instanceId) &&
+    !entry.instanceId.startsWith(".")
+  );
+}
+
+export async function exportVault(options, { dataDir }) {
+  const { platform, run, fs: fsImpl, paths, log, asUser } = options;
+  const real = realOrLiteral(fsImpl, path.resolve(dataDir));
+  const data = loadEnrollment(options);
+  const entry = data.instances.find(
+    (candidate) =>
+      typeof candidate?.dataDir === "string" &&
+      realOrLiteral(fsImpl, candidate.dataDir) === real,
+  );
+  if (!entry) {
+    log(`${real} is not enrolled in the key vault; there is nothing to export.`);
+    return 0;
+  }
+  if (!validInstance(entry))
+    throw new Error(`The enrollment of ${real} is invalid; nothing was changed.`);
+  const owner = {
+    uid: entry.uid,
+    gid: Number(String(run("id", ["-g", String(entry.uid)])).trim()),
+  };
+  const keyFolder = path.join(paths.stateDir, String(entry.uid), entry.instanceId);
+  const stopped = (reason) =>
+    new Error(
+      `Export stopped: ${reason}. Keys may already be written to ${path.join(real, "ssh")}; the vault and its enrollment are unchanged.`,
+    );
+
+  const vaultKeys = readVaultKeys(fsImpl, paths.stateDir, keyFolder);
+  const written = [];
+  const orphans = [];
+  try {
+    asUser(owner, () => {
+      const rows = catalogKeys(real);
+      for (const key of vaultKeys) {
+        const matches = rows.filter(
+          (row) =>
+            keyIdPattern.test(row?.id ?? "") &&
+            publicPart(row.publicKey) === key.publicKey,
+        );
+        for (const row of matches) {
+          const file = path.join(real, "ssh", "identities", row.id, "identity");
+          writeKeyFile(fsImpl, file, key.text, owner);
+          written.push({ id: row.id, file });
+        }
+        if (matches.length === 0) {
+          const file = path.join(real, "ssh", "vault-export-orphans", key.name);
+          writeKeyFile(fsImpl, file, key.text, owner);
+          orphans.push(file);
+        }
+      }
+    });
+  } catch (error) {
+    throw stopped(error.message);
+  }
+  // A key the vault stored while this ran would be lost with the folder.
+  const after = readVaultKeys(fsImpl, paths.stateDir, keyFolder).map((key) => key.name);
+  if (after.join() !== vaultKeys.map((key) => key.name).join())
+    throw stopped("the vault's keys changed meanwhile; stop AgentPier and run it again");
+
+  data.instances = data.instances.filter((candidate) => candidate !== entry);
+  writeEnrollment(options, data);
+  fsImpl.rmSync(keyFolder, { recursive: true, force: true });
+  try {
+    fsImpl.rmdirSync(path.dirname(keyFolder));
+  } catch {
+    // Another instance of the same user still has keys there.
+  }
+  const lines = [`Exported ${vaultKeys.length} key(s) of ${real} from the key vault.`];
+  for (const { id, file } of written) lines.push(`  key ${id}: ${file}`);
+  if (orphans.length) {
+    lines.push("Keys without a catalog entry were written to:");
+    for (const file of orphans) lines.push(`  ${file}`);
+  }
+  try {
+    if (platform === "darwin")
+      run("launchctl", ["kickstart", "-k", `system/${vaultLabel}`]);
+    else run("systemctl", ["restart", serviceUnit]);
+  } catch {
+    lines.push(
+      "Warning: the vault service could not be restarted; it serves the old socket until it restarts.",
+    );
+  }
+  lines.push("Restart AgentPier.");
+  log(lines.join("\n"));
+  return 0;
+}
+
+function keyFilesBelow(fsImpl, directory) {
+  let entries;
+  try {
+    entries = fsImpl.readdirSync(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return [];
+    throw error;
+  }
+  return entries.flatMap((entry) => {
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) return keyFilesBelow(fsImpl, file);
+    return entry.name.endsWith(".key") ? [file] : [];
+  });
+}
+
+export async function removeVault(options) {
+  const { platform, run, fs: fsImpl, paths, log } = options;
+  const enrolled = loadEnrollment(options).instances.filter(
+    (entry) => entry && typeof entry === "object",
+  );
+  if (enrolled.length) {
+    const lines = ["Instances are still enrolled in the key vault. Export each first:"];
+    for (const entry of enrolled)
+      lines.push(
+        `  uid ${entry.uid}, data directory ${entry.dataDir}`,
+        `    ${shellCommand(["sudo", options.node, options.script, "export", "--data-dir", entry.dataDir])}`,
+      );
+    log(lines.join("\n"));
+    return 1;
+  }
+  const keys = keyFilesBelow(fsImpl, paths.stateDir);
+  if (keys.length) {
+    log(
+      [
+        "The vault's state directory still holds keys; nothing was removed:",
+        ...keys.map((file) => `  ${file}`),
+      ].join("\n"),
+    );
+    return 1;
+  }
+  const attempt = (command, args) => {
+    try {
+      run(command, args);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (platform === "darwin") attempt("launchctl", ["bootout", `system/${vaultLabel}`]);
+  else attempt("systemctl", ["disable", "--now", serviceUnit]);
+  fsImpl.rmSync(paths.serviceFile, { force: true });
+  if (platform !== "darwin") attempt("systemctl", ["daemon-reload"]);
+  for (const target of [
+    paths.codeDir,
+    paths.runDir,
+    paths.stateDir,
+    paths.enrollmentFile,
+    paths.enrollmentDir,
+    paths.logFile,
+  ])
+    if (target) fsImpl.rmSync(target, { recursive: true, force: true });
+  const name = systemAccount(platform);
+  if (platform === "darwin") {
+    for (const kind of ["Users", "Groups"])
+      if (attempt("dscl", [".", "-read", `/${kind}/${name}`, "RecordName"]))
+        run("dscl", [".", "-delete", `/${kind}/${name}`]);
+  } else {
+    if (attempt("id", ["-u", name])) run("userdel", [name]);
+    if (attempt("getent", ["group", name])) run("groupdel", [name]);
+  }
+  log("The key vault is removed.");
+  return 0;
+}

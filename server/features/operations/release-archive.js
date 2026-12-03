@@ -293,6 +293,7 @@ export function packageRelease({
     "dist",
     "node_modules",
     "scripts",
+    "vault",
     "package.json",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",

@@ -19,7 +19,14 @@ async function fixture(t, exitCode = 0) {
   const source = path.join(root, "source"),
     parent = path.join(root, "shared output"),
     alias = path.join(root, "alias");
-  for (const name of ["server", "vendor", "dist", "scripts", "node_modules/node-pty"])
+  for (const name of [
+    "server",
+    "vendor",
+    "dist",
+    "scripts",
+    "vault",
+    "node_modules/node-pty",
+  ])
     await fs.mkdir(path.join(source, name), { recursive: true });
   await fs.mkdir(parent, { mode: 0o755 });
   await fs.chmod(parent, 0o755);
@@ -31,6 +38,7 @@ async function fixture(t, exitCode = 0) {
     "THIRD_PARTY_NOTICES.md": "Dependency notices fixture",
     "server/index.js": "",
     "server/app.js": "",
+    "vault/main.mjs": "// vault fixture",
     "dist/index.html": "fixture",
     "node_modules/node-pty/package.json": "{}",
   }))
@@ -77,6 +85,8 @@ test("release builder accepts a declared output parent alias without changing it
     LICENSE: "Project license fixture",
     "THIRD_PARTY_NOTICES.md": "Dependency notices fixture",
     "third-party/node-LICENSE.txt": "Node license fixture",
+    // The key vault's setup command copies its runtime from the installed release.
+    "vault/main.mjs": "// vault fixture",
   })) {
     assert.equal(await fs.readFile(path.join(unpacked, name), "utf8"), expected);
   }

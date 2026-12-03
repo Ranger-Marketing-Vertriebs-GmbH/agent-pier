@@ -21,7 +21,8 @@ function unsupported() {
   });
 }
 
-function parsePrivate(text) {
+// Also used by the setup command (scripts/vault-export.mjs) to name keys it exports.
+export function parsePrivate(text) {
   if (typeof text !== "string") throw unsupported();
   let key;
   try {
@@ -36,7 +37,7 @@ function parsePrivate(text) {
   return { blob, publicKey: `${key.type} ${blob.toString("base64")}` };
 }
 
-function nameOf(blob) {
+export function nameOf(blob) {
   return `${createHash("sha256").update(blob).digest("hex")}${suffix}`;
 }
 
