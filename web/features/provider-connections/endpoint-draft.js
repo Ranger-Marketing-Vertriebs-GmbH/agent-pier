@@ -1,4 +1,4 @@
-import { adapterSources, DEFAULT_ROUTING } from "./endpoint-routes.js";
+import { adapterSources, DEFAULT_ROUTING, TOOL_SEARCH_TOOLS } from "./endpoint-routes.js";
 
 const adapterFields = (endpoint) => ({
   routing: { ...DEFAULT_ROUTING, ...(endpoint?.routing || {}) },
@@ -6,6 +6,9 @@ const adapterFields = (endpoint) => ({
   // Draft-only: the saved values, restored where an unshown proposal replaced them.
   savedCapabilities: structuredClone(endpoint?.adapterCapabilities || {}),
   thinkTagExtraction: endpoint?.thinkTagExtraction === true,
+  toolSearch: Object.fromEntries(
+    TOOL_SEARCH_TOOLS.map((tool) => [tool, endpoint?.toolSearch?.[tool] === true]),
+  ),
   capabilityProposal: {},
   // Draft-only: fields the user changed, which a re-test never overwrites.
   capabilityEdits: {},
@@ -384,6 +387,7 @@ export function endpointPayload(draft) {
     routing: draft.routing,
     adapterCapabilities: withoutUnusedProposals(draft).adapterCapabilities,
     thinkTagExtraction: draft.thinkTagExtraction,
+    toolSearch: draft.toolSearch,
   };
 }
 

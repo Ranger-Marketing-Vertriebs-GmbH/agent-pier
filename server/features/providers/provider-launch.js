@@ -2,6 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { cliDriver } from "../clis/drivers.js";
 import { launchDescription } from "./launch-description.js";
+import { endpointToolSearch } from "./endpoint-config.js";
 import { providerEnvironment } from "./provider-environment.js";
 import {
   adapterBlock,
@@ -72,6 +73,8 @@ export function prepareProviderLaunch(
     cliVersion,
     adapterRoute,
     endpointKind,
+    toolSearch:
+      endpointKind && endpointToolSearch(endpoint, account.tool, description.route),
   };
   if (driver.launch) return driver.launch(result, ctx);
   if (endpointKind) {

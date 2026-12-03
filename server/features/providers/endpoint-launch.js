@@ -13,7 +13,7 @@ export function endpointCodexLaunch(
   description,
   secret,
   connectionName,
-  { endpoint } = {},
+  { endpoint, toolSearch = false } = {},
 ) {
   const { model, auth } = description;
   const key = secret?.apiKey?.trim();
@@ -51,6 +51,7 @@ export function endpointCodexLaunch(
       description: "Custom endpoint model",
       reasoning: adapter && adapterReasoning(endpoint, description.route.source),
       images: model.images === true,
+      toolSearch,
     }),
   );
   writeTomlConfig(path.join(env.CODEX_HOME, "config.toml"), config, {

@@ -59,6 +59,7 @@ test("definitions carry every required field", () => {
       "imagePaste",
       "mcpSse",
       "endpointSdkRouting",
+      "endpointToolSearch",
       "mcpStdioCwd",
       "requestHandoff",
       "hookTrust",

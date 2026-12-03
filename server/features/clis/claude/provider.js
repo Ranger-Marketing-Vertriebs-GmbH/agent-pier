@@ -38,12 +38,12 @@ export function environment(
   return env;
 }
 
-export function launch(result, { metadata, cliVersion, endpointKind }) {
+export function launch(result, { metadata, cliVersion, endpointKind, toolSearch }) {
   return configureClaudeProvider(
     result,
     metadata,
     // Probed asynchronously by the caller (accounts.command); never read here.
     cliVersion ?? null,
-    { forceCustom: endpointKind },
+    { forceCustom: endpointKind, toolSearch },
   );
 }

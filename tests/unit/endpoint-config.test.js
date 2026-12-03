@@ -142,6 +142,16 @@ test("validateEndpoint fills routing defaults and keeps adapter settings", () =>
   assert.deepEqual(block.routing, { claude: "auto", codex: "auto", opencode: "auto" });
   assert.deepEqual(block.adapterCapabilities, {});
   assert.equal(block.thinkTagExtraction, false);
+  assert.deepEqual(block.toolSearch, { claude: false, codex: false });
+  assert.deepEqual(
+    validateEndpoint({ ...base, toolSearch: { codex: true } }).toolSearch,
+    {
+      claude: false,
+      codex: true,
+    },
+  );
+  for (const toolSearch of ["yes", { opencode: true }, { claude: "yes" }, []])
+    assert.throws(() => validateEndpoint({ ...base, toolSearch }), { status: 400 });
   assert.equal(block.models[0].images, true);
   assert.equal(validateEndpoint(base).models[0].images, null);
   assert.deepEqual(

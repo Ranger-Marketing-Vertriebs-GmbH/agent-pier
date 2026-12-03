@@ -48,6 +48,7 @@ const definition = {
     imagePaste: false,
     mcpSse: true,
     endpointSdkRouting: true,
+    endpointToolSearch: false,
     mcpStdioCwd: true,
     requestHandoff: false,
     hookTrust: false,

@@ -1,9 +1,15 @@
 import React, { useId } from "react";
 import AnchoredSelect from "../../components/AnchoredSelect.jsx";
+import Switch from "../../components/Switch.jsx";
 import { cliDefinition } from "../../../server/features/clis/catalog.js";
 import { names } from "../../lib/providers.js";
 import { connectionCopy } from "../../lib/i18n/messages/connections.js";
-import { resolveDraftRoute, routeOptions, ROUTE_TOOLS } from "./endpoint-routes.js";
+import {
+  resolveDraftRoute,
+  routeOptions,
+  ROUTE_TOOLS,
+  TOOL_SEARCH_TOOLS,
+} from "./endpoint-routes.js";
 import { protocolShortName, routeLabel } from "./route-label.js";
 import { setRoute } from "./endpoint-draft.js";
 
@@ -20,6 +26,38 @@ const reasonText = (reason) => {
   const reasons = connectionCopy.endpoint.routing.reasons;
   return reasons[reason] ?? reasons.other;
 };
+
+/** Claude Code's and Codex's declared tool search; it applies on the native route only. */
+function ToolSearchChoice({ draft, setDraft, tool, id }) {
+  const copy = connectionCopy.endpoint.routing;
+  const active = resolveDraftRoute(draft, tool)?.mode === "native";
+  const help = `${id}-${tool}-search-help`;
+  const inactive = `${id}-${tool}-search-inactive`;
+  return (
+    <div className="endpoint-capability">
+      <Switch
+        label={copy.toolSearch(names[tool])}
+        checked={draft.toolSearch[tool]}
+        disabled={!active}
+        aria-describedby={active ? help : `${help} ${inactive}`}
+        onChange={(checked) =>
+          setDraft((current) => ({
+            ...current,
+            toolSearch: { ...current.toolSearch, [tool]: checked },
+          }))
+        }
+      />
+      <small id={help} className="endpoint-capability-marker">
+        {copy.toolSearchHelp[tool]}
+      </small>
+      {!active && (
+        <small id={inactive} className="endpoint-capability-marker">
+          {copy.toolSearchInactive}
+        </small>
+      )}
+    </div>
+  );
+}
 
 export default function EndpointRouting({ draft, setDraft }) {
   const copy = connectionCopy.endpoint.routing;
@@ -75,6 +113,9 @@ export default function EndpointRouting({ draft, setDraft }) {
                 </small>
               )}
             </div>
+            {TOOL_SEARCH_TOOLS.includes(tool) && (
+              <ToolSearchChoice draft={draft} setDraft={setDraft} tool={tool} id={id} />
+            )}
           </div>
         );
       })}

@@ -29,11 +29,13 @@ export function writeTomlConfig(file, additions, { remove = [] } = {}) {
 
 /**
  * Codex accepts only "freeform" for `apply_patch_tool_type` (0.159.x rejects the whole
- * catalog otherwise); omitting it would disable apply_patch entirely.
+ * catalog otherwise); omitting it would disable apply_patch entirely. `toolSearch` sets
+ * `supports_search_tool`, with which Codex defers MCP schemas behind a `tool_search`
+ * tool; only for endpoints whose owner declared that their Responses API accepts it.
  */
 export function codexModelCatalog(
   model,
-  { contextTokens, description, reasoning, images = false },
+  { contextTokens, description, reasoning, images = false, toolSearch = false },
 ) {
   return {
     models: [
@@ -64,6 +66,7 @@ export function codexModelCatalog(
         supports_parallel_tool_calls: true,
         experimental_supported_tools: [],
         input_modalities: images ? ["text", "image"] : ["text"],
+        ...(toolSearch ? { supports_search_tool: true } : {}),
       },
     ],
   };
