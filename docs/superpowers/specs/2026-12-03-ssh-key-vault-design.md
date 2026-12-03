@@ -99,10 +99,9 @@ The mode belongs to one AgentPier instance (one data directory), not to the OS u
 (author's call). Setup enrolls the instance that ran the command; the vault keeps a
 separate key namespace per user and instance. Another instance of the same user, a
 stage instance or a source checkout stays in file mode until it is enrolled itself,
-and tests never talk to an installed vault. The vault, not a flag in the user-writable
-data directory, is the authority on whether an instance is enrolled: the server asks
-it at start, so editing local state cannot switch an enrolled instance back to key
-files.
+and tests never talk to an installed vault. A root-owned enrollment file, not a flag in the user-writable data directory, says
+whether an instance is enrolled, so editing local state cannot switch an enrolled
+instance back to key files.
 
 The SSH settings show which mode is active. In file mode they show a clear notice that
 sessions can read the keys, with a **Set up vault** action. Nothing is blocked in file
@@ -121,12 +120,13 @@ backend implements; file-mode-only paths (the UI download) are explicit about th
   install root, data directory or PATH.
 - Stores keys in a directory only the vault user can read, separated per calling
   user ID.
-- Listens on one Unix socket per enrolled user, protected by file permissions so that
-  only that user can connect (author's call: no native peer-credential addon in the
-  root-owned vault). Setup enrolls the user who invoked it; another OS user runs setup
-  again.
-- Protocol operations: `generate`, `import` (key text in), `publicKey`, `sign`,
-  `delete`, `list`, `version`. No export operation exists on the socket.
+- Listens on one Unix socket per enrolled instance, owned by that instance's user and
+  protected by file permissions so that only that user can connect (author's call: no
+  native peer-credential addon in the root-owned vault). The daemon starts as root to
+  create the sockets and drops to the vault user before it serves anything.
+- Speaks the SSH agent protocol (list, sign, remove) with extensions for generate,
+  import and version (planning decision), so `ssh` and the `ssh2` library can use it
+  directly. No message returns private-key material.
 - The protocol is versioned. The vault stays small so that ordinary AgentPier updates
   do not need to touch it.
 - Writes one audit record per signature (time, caller user ID, key ID, key
@@ -184,9 +184,10 @@ sessions or grants.
   session can use, not read, whatever keys the personal agent holds, for any host.
   The switch is independent of the mode and available in file mode too. It needs
   German and English texts and a search index entry.
-- In vault mode, narrow the sandbox grant on `<data>/ssh` so a sandboxed session no
-  longer receives the key directory (which is then empty anyway), and update
-  `docs/sandbox.md`.
+- The sandbox grant on `<data>/ssh` stays as it is (planning found that the SSH MCP
+  server still needs the folder at start). In vault mode it no longer exposes private
+  keys, only public ones; it still exposes SFTP passwords, which the second stage
+  covers. `docs/sandbox.md` is updated to say so.
 
 ## Limits (stated to the owner and accepted)
 
@@ -194,7 +195,9 @@ sessions or grants.
 - Every process of the AgentPier user has the same user ID as the server, so it can
   ask the vault to sign directly and bypass the server's host policy. It cannot
   obtain the key; misuse ends when the process ends and is recorded in the vault's
-  audit log.
+  audit log. Because the vault is a standard SSH agent, this takes one `ssh` option.
+- On macOS a nono-sandboxed session with network access can connect to the vault
+  socket too (macOS does not check sockets there, `docs/sandbox.md`).
 - Keys that existed before the vault were exposed; the vault cannot undo that.
 - An administrator (root) can read the vault, and so can an agent whose user has
   passwordless `sudo`.
