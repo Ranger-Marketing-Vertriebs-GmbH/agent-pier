@@ -34,8 +34,10 @@ export class RebuildChildren {
     idleMs,
     running,
     lost,
+    ownSshAgent = () => true,
   }) {
     Object.assign(this, { dataDir, craft, accounts, clientFactory, timers, idleMs });
+    this.ownSshAgent = ownSshAgent;
     this.running = running;
     this.lost = lost;
     this.entries = new Map(); // key → { ready, client, spawned, busy, idle }
@@ -94,7 +96,8 @@ export class RebuildChildren {
     const configDir = rebuildsConfigDir(this.dataDir);
     this.craft.writeConfig(undefined, configDir, { builder: true });
     const env = {
-      ...this.accounts.environment(accountId),
+      // The builder runs commands for a model: it follows the owner's SSH agent switch.
+      ...this.accounts.environment(accountId, { ownSshAgent: this.ownSshAgent() }),
       ...craftEnvironment(this.dataDir),
       CRAFT_ANYTHING_CONFIG_DIR: configDir,
     };

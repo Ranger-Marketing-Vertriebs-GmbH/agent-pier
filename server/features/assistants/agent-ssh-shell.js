@@ -55,15 +55,18 @@ export function agentSshEligible(assistant, sshAgents) {
 /**
  * The agent's `shell-env.sh`: POSIX lines that point `SSH_AUTH_SOCK`, Git and rsync at
  * the agent's socket and `ssh` wrapper only while the variable is unset, and always
- * name the config and socket for hints and fallbacks.
+ * name the config and socket for hints and fallbacks. With `ownSshAgent: false` the
+ * socket is set unconditionally: the owner's own agent is not offered to the agent.
  */
-export function agentShellEnv({ socketPath, configPath, binDir }) {
+export function agentShellEnv({ socketPath, configPath, binDir, ownSshAgent = true }) {
   const ssh = path.join(binDir, "ssh");
   const unset = (name, value) =>
     `[ -n "\${${name}+x}" ] || export ${name}=${shellQuote(value)}`;
   return [
     "# Written by AgentPier: this agent's SSH agent and host aliases.",
-    unset("SSH_AUTH_SOCK", socketPath),
+    ownSshAgent
+      ? unset("SSH_AUTH_SOCK", socketPath)
+      : `export SSH_AUTH_SOCK=${shellQuote(socketPath)}`,
     unset("GIT_SSH_COMMAND", shellWord(ssh)),
     unset("RSYNC_RSH", rsyncWord(ssh)),
     `export ${SSH_CONFIG_ENV}=${shellQuote(configPath)}`,
@@ -132,12 +135,22 @@ export class AgentShellSsh {
     store,
     access,
     maintenance = () => false,
+    ownSshAgent = () => true,
     restored,
     pathEnv,
     log = console,
     onClose = null,
   }) {
-    Object.assign(this, { registry, agents, store, access, maintenance, pathEnv, log });
+    Object.assign(this, {
+      registry,
+      agents,
+      store,
+      access,
+      maintenance,
+      ownSshAgent,
+      pathEnv,
+      log,
+    });
     this.onClose = onClose;
     this.restored = Promise.resolve(restored).catch(() => {});
     // id -> "no-openssh" | "failed" for eligible agents that run without a socket.
@@ -422,6 +435,8 @@ export class AgentShellSsh {
       socketPath: entry.location.socketPath,
       configPath: path.join(folder, "ssh_config"),
       binDir: path.join(folder, "bin"),
+      // Read when the file is written: a change reaches an agent at its next sync.
+      ownSshAgent: this.ownSshAgent(),
     });
     const result = await this.registry.write(owner, async () => this.hosts(assistant), {
       shellEnv,

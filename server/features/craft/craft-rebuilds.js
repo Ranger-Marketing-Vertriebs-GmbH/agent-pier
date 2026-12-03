@@ -81,6 +81,7 @@ export class CraftRebuilds {
       idleMs,
       running: (key) => this.runningOn(key).length > 0,
       lost: (key) => this.childLost(key),
+      ownSshAgent: () => this.preferences.get().sessionsUseOwnSshAgent !== false,
     });
   }
 
