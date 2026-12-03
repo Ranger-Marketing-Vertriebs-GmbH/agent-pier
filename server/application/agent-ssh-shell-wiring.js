@@ -46,6 +46,7 @@ export function connectAgentShellSsh(services, graph, { syncMs = turnSyncMs } = 
     store: sshManagement.store,
     access: workflows.access,
     maintenance: () => !!assistants.maintenance,
+    ownSshAgent: () => services.preferences?.get().sessionsUseOwnSshAgent !== false,
     // Every session's token is known before an agent picks one.
     restored: services.sshAgentsRestored,
     // Shutdown and switch-off: hooks and listeners go before the sockets.
