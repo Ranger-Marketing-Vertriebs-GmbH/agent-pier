@@ -32,9 +32,8 @@ The native percentage is also baseline-normalized, rather than simply
 `100 * (1 - used / limit)`. With 53,247 used tokens and a limit of 258,400, Codex's
 12,000-token baseline produces 83% remaining. AgentPier uses that same calculation.
 
-For model status, current Codex versions render the model and effort in the live
-composer footer. Older versions also render a boxed startup header. AgentPier
-recognizes those structures and retains the last valid observation when native
+For model status, Codex renders the model and effort in the live composer footer.
+AgentPier reads only that footer and retains the last valid observation when native
 status is unavailable. Model-like prose, tool schemas such as `model: string,`,
 and quoted change receipts do not establish the selected model.
 
