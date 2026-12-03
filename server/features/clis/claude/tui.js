@@ -347,7 +347,14 @@ export function limitWarning({ raw, pane, lines }) {
 
 /**
  * `{ raw, styled, lines, row, pane, hashes }`: the hashes of the prompts Claude Code
- * queued above its composer; multi-row and clipped entries read as none.
+ * queued; multi-row and clipped entries read as none.
+ *
+ * Claude Code 2.1.335 draws queued prompts at the end of the transcript, above
+ * the spinner: rows `❯ text` in gray (wrapped and multi-line entries continue
+ * indented), usually under a "⎿  Queued · ctrl+x ctrl+s to send now" hint. A
+ * prompt Claude took keeps the same `❯` but white text, so a colored pane tells
+ * the two apart by the text color alone. Without color only the hint does: it
+ * sits right below the last queued entry.
  */
 export function queuedInputs({ raw, styled, lines, row, pane, hashes }) {
   // Narrow panes truncate the placeholder ("Press up to edit queu…").
@@ -359,65 +366,87 @@ export function queuedInputs({ raw, styled, lines, row, pane, hashes }) {
     })
   )
     return [];
-  let index = row - 2;
-  // Optional right-aligned native hint (effort, Ctrl+Y, …) or a blank row
-  // above the ruled composer.
-  if (
-    /^\s*● \w+ · \/effort\s*$/.test(lines[index] || "") ||
-    /^ {20,}\S[^\n]*$/.test(lines[index] || "")
-  )
-    index--;
-  // Unindented rows, blank separators and the send-now hint below them.
-  const hint = sendNowHint(lines, lines[index]?.trim() ? index : index - 1);
-  if (hint < 0) return [];
-  return hashes(claudeQueue(styled, lines, hint - 1), pane, pane.width - 2);
+  const screen = { rows: lines.map(plain), cells: styledLines(raw) };
+  const colorless = colorlessScreen(raw);
+  const bottom = queueBottom(screen, row - 2, colorless);
+  if (bottom.row < 0) return [];
+  // Without color a queued row looks like a sent one: only the hinted row counts.
+  const values = colorless
+    ? bottom.hinted && /^❯ \S/.test(screen.rows[bottom.row])
+      ? [screen.rows[bottom.row].slice(2).trimEnd()]
+      : []
+    : claudeQueue(screen, bottom.row);
+  return hashes(values, pane, pane.width - 2);
 }
 
-const gray = "\x1b\\[38;2;153;153;153m";
-const claudeHead = new RegExp(
-  `^(?:\x1b\\[[0-9;]*m)*❯[ \u00a0]${gray}([^\x1b]+)\x1b\\[39m[ ]*(?:\x1b\\[49m)?$`,
-);
-const claudeContinuation = new RegExp(`^(?:\x1b\\[[0-9;]*m)*  ${gray}[^\x1b]*\x1b\\[39m`);
-// NO_COLOR/FORCE_COLOR=0: the same layout without any styling.
-const plainHead = /^❯[ \u00a0]([^\x1b]+?) *$/;
-const plainContinuation = /^  \S[^\x1b]*$/;
+const gray = "2;153;153;153";
 const sendNow = "ctrl+x ctrl+s to send now";
+// "⎿  Queued · <chord> to send now" below the last entry; narrow panes show the
+// chord alone and truncate it.
+const queueHint = (row) => {
+  const text = row.trim();
+  return (
+    /^(?:[^\s❯]\s+)?Queued · \S.* to send now$/.test(text) ||
+    text === sendNow ||
+    (text.length > 4 && text.endsWith("…") && sendNow.startsWith(text.slice(0, -1)))
+  );
+};
+// Every visible cell from `from` on is gray; the cells must spell the plain row
+// (a hyperlink or other control sequence leaves the row unread).
+function grayFrom({ rows, cells }, index, from) {
+  const line = cells[index];
+  if (!line || line.text.trimEnd() !== rows[index].trimEnd()) return false;
+  const visible = line.cells.slice(from).filter((cell) => cell.ch.trim());
+  return visible.length > 0 && visible.every((cell) => cell.fg === gray);
+}
+const queuedHead = (screen, index) =>
+  /^❯ \S/.test(screen.rows[index] || "") && grayFrom(screen, index, 0);
+const queuedContinuation = (screen, index) =>
+  /^ {2}\S/.test(screen.rows[index] || "") &&
+  !queueHint(screen.rows[index]) &&
+  grayFrom(screen, index, 0);
 
-/** Top row of the send-now hint ending at `end`; narrow panes wrap it. */
-function sendNowHint(lines, end) {
-  let text = "";
-  for (let index = end; index >= Math.max(0, end - 3); index--) {
-    if (!/^  \S/.test(lines[index])) return -1;
-    text = text ? `${lines[index].trim()} ${text}` : lines[index].trim();
-    if (text === sendNow) return index;
-    if (!sendNow.endsWith(` ${text}`)) return -1;
+/**
+ * The last row of the queue, walking up from `start` (above the prompt box) over
+ * the effort hint, blank rows, at most one spinner row and the send-now hint.
+ * Any other row (a reply, a sent prompt) ends the search: the queue is the tail.
+ */
+function queueBottom(screen, start, colorless) {
+  let other = false;
+  for (let index = start; index >= 0; index--) {
+    const text = screen.rows[index];
+    if (!text.trim()) continue;
+    if (queueHint(text)) return { row: index - 1, hinted: true };
+    if (/^\s/.test(text)) continue;
+    if (!colorless && queuedHead(screen, index)) {
+      let end = index;
+      while (queuedContinuation(screen, end + 1)) end++;
+      return { row: end, hinted: false };
+    }
+    // The spinner ("✢ Clauding…"); a reply (⏺) or a prompt (❯) is no spinner.
+    if (other || !/^[^\s❯⏺] \S/.test(text)) break;
+    other = true;
   }
-  return -1;
+  return { row: -1 };
 }
 
-/** Queue rows above the send-now hint, bottom-up; multi-row entries stay unknown. */
-function claudeQueue(styled, lines, start) {
-  const colorless = !styled.some((line) => /\x1b\[[34]8;/.test(line));
-  const head = colorless ? plainHead : claudeHead;
-  const continuation = colorless ? plainContinuation : claudeContinuation;
+/** Queued entries ending at `start`, top-down; multi-row entries stay unknown. */
+function claudeQueue(screen, start) {
   const values = [];
   let continued = false;
   for (let index = start; index >= 0; index--) {
-    if (!lines[index].trim()) {
-      // Entries are separated by exactly one blank row; a wider gap (or a
-      // blank below a headless continuation) ends the queue region, so older
-      // transcript prompts above a missing spinner row are never read.
-      if (continued || !lines[index - 1]?.trim()) return values;
+    if (!screen.rows[index].trim()) {
+      // A blank row may separate entries; a wider gap ends the queue region.
+      if (continued || !screen.rows[index - 1]?.trim()) return values;
       continue;
     }
-    if (continuation.test(styled[index])) {
+    if (queuedContinuation(screen, index)) {
       continued = true;
       continue;
     }
-    const match = head.exec(styled[index]);
-    if (!match) break;
+    if (!queuedHead(screen, index)) break;
     // A wrapped row and an embedded newline look alike: never confirm either.
-    if (!continued) values.unshift(match[1]);
+    if (!continued) values.unshift(screen.rows[index].slice(2).trimEnd());
     continued = false;
   }
   return values;
