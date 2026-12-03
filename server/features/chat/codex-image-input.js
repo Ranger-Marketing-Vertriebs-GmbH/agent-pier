@@ -13,7 +13,8 @@ export function codexImageInput(content) {
   )
     return {};
   const text = texts[0].text;
-  const elements = texts[0].textElements ?? texts[0].text_elements;
+  // The app-server's userMessage names them `text_elements`, each with a `byteRange`.
+  const elements = texts[0].text_elements;
   if (typeof text !== "string" || !Array.isArray(elements)) return {};
   let offset = 0;
   // AgentPier pastes image chips first. Require Codex's explicit placeholder
@@ -23,7 +24,7 @@ export function codexImageInput(content) {
     if (
       !label ||
       !elements.some((element) => {
-        const range = element?.byteRange ?? element?.byte_range;
+        const range = element?.byteRange;
         return (
           element?.placeholder === label &&
           range?.start === offset &&
@@ -38,8 +39,8 @@ export function codexImageInput(content) {
   }
   const hashes = [];
   for (const image of images) {
-    // Codex 0.164 and later name the data URL `url` (0.169.1 recorded).
-    const url = image.url ?? image.imageUrl ?? image.image_url;
+    // Codex names the data URL `url` (0.169.1 recorded, 0.173.0 schema).
+    const url = image.url;
     if (typeof url !== "string" || url.length > Math.ceil(MAX_BYTES / 3) * 4 + 64)
       return {};
     const match =

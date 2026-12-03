@@ -28,7 +28,7 @@ function launch(t, tool, id, options = {}) {
       args: options.args || [],
       env: { PATH: "/bin", HOME: root },
     },
-    { root, catalog, cliVersion: options.cliVersion ?? "2.1.329" },
+    { root, catalog, cliVersion: options.cliVersion ?? "2.1.335" },
   );
 }
 

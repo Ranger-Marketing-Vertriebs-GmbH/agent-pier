@@ -20,7 +20,7 @@ const claude = (overrides = {}) => ({
   installed: true,
   path: "/opt/homebrew/bin/claude",
   version: "2.1.300",
-  minimumVersion: "2.1.329",
+  minimumVersion: "2.1.335",
   versionStatus: "update-required",
   managedInstall: false,
   installMethod: "homebrew",
@@ -72,7 +72,7 @@ for (const [device, viewport] of viewports) {
     const state = await openChat(page, { language: "en", viewport, tool: claude() });
     const notice = page.getByRole("status", { name: "CLI out of date", exact: true });
     await expect(notice).toContainText(
-      "This Claude Code 2.1.300 is older than AgentPier supports (2.1.329). Some chat features may not work. Update it:",
+      "This Claude Code 2.1.300 is older than AgentPier supports (2.1.335). Some chat features may not work. Update it:",
     );
     await expect(notice).toContainText("With Homebrew, in a terminal:");
     await expect(notice.locator("code")).toHaveText("brew upgrade --cask claude-code");
@@ -89,8 +89,8 @@ for (const [device, viewport] of viewports) {
       path: `test-results/chat-cli-version-notice-${device}.png`,
       animations: "disabled",
     });
-    // `brew upgrade` ran: the next tool detection reads 2.1.329 and the topic pushes it.
-    state.value = workspace(claude({ version: "2.1.329", versionStatus: "ok" }));
+    // `brew upgrade` ran: the next tool detection reads 2.1.335 and the topic pushes it.
+    state.value = workspace(claude({ version: "2.1.335", versionStatus: "ok" }));
     liveStub.push("state", state.value);
     await expect(notice).toHaveCount(0);
   });
@@ -110,7 +110,7 @@ test("a managed CLI offers AgentPier's update dialog, in German on a phone", asy
   });
   const notice = page.getByRole("status", { name: "CLI veraltet", exact: true });
   await expect(notice).toContainText(
-    "Dieses Claude Code 2.1.300 ist älter, als AgentPier unterstützt (2.1.329).",
+    "Dieses Claude Code 2.1.300 ist älter, als AgentPier unterstützt (2.1.335).",
   );
   await expect(notice.locator("code")).toHaveCount(0);
   await notice

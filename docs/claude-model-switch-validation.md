@@ -38,9 +38,8 @@ adjust`) and a `/fast` hint sit below the options, and the footer starts with th
 session-only key: `s to use this session only · Enter to save · Esc to cancel`.
 AgentPier did not recognise that footer, so the chat showed "the CLI is waiting for
 another selection" without models. A footer without the session-only key would save
-the default and stays undriven. Claude Code 2.1.329 is the minimum AgentPier supports,
-so the older footer (`Enter to set as default · s to use this session only · Esc to
-cancel`) is no longer read.
+the default and stays undriven. The older footer (`Enter to set as default · s to use
+this session only · Esc to cancel`) of releases below the minimum is no longer read.
 
 Subscription accounts also see an unnumbered `▸ More models` row after the first
 models. Enter on it toggles the list (`▾ More models`); the hidden models follow it,
@@ -57,6 +56,12 @@ opened the picker and switched to Sonnet for the session there. The expander scr
 are reconstructed from an owner screenshot and Claude Code's renderer, because the
 expander only appears with a subscription's model catalog; see
 `tests/fixtures/models/README.md`.
+
+Claude Code 2.1.335, the minimum AgentPier supports, draws the same picker: a capture at
+120 and 50 columns in a disposable HOME reads the same options, current model and
+session-only key. The rule above the picker is now `▔`, and at 50 columns the first
+label is clipped (`Default (recommende…`), which the chat shows as it is
+(`claude-2.1.335-model-50.ansi`).
 
 ## Codex 0.169.1
 
