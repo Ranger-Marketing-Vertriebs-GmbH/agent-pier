@@ -95,9 +95,16 @@ export class RebuildChildren {
     if (!component) throw problem(messages.notInstalled, 409);
     const configDir = rebuildsConfigDir(this.dataDir);
     this.craft.writeConfig(undefined, configDir, { builder: true });
+    // The builder runs commands for a model: it follows the owner's SSH agent switch.
+    // An unreadable preference fails the start, as it fails a session launch.
+    let ownSshAgent;
+    try {
+      ownSshAgent = this.ownSshAgent();
+    } catch (error) {
+      throw problem(messages.rebuildUnavailable(error.message), 409);
+    }
     const env = {
-      // The builder runs commands for a model: it follows the owner's SSH agent switch.
-      ...this.accounts.environment(accountId, { ownSshAgent: this.ownSshAgent() }),
+      ...this.accounts.environment(accountId, { ownSshAgent }),
       ...craftEnvironment(this.dataDir),
       CRAFT_ANYTHING_CONFIG_DIR: configDir,
     };
