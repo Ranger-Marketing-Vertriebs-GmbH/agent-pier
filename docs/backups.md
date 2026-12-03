@@ -263,7 +263,9 @@ for agents without the `ap-<id>` form, a work folder of its own (`workspaces/`).
 ## SFTP hosts in backups
 
 SSH hosts, SSH keys and session grants are never part of a backup (see
-[SSH accesses](ssh-access.md#scope-and-storage)). SFTP hosts that sign in with a
+[SSH accesses](ssh-access.md#scope-and-storage); with the
+[SSH key vault](ssh-access.md#ssh-key-vault) the keys are not in the data directory at
+all). SFTP hosts that sign in with a
 password are the exception, because their password cannot be recreated from a key:
 
 - An ordinary backup and a backup without **Include encrypted credentials** leave them
@@ -659,4 +661,8 @@ paths: one built in another folder is installed again on the next start of a Her
 agent, as after a restore. Not followed: skills AgentPier installed into its
 own CLI profiles keep the old folder in their record, so after a move they show as
 read-only in **Extensions**, without their origin, and cannot be updated or removed
-there; the shared settings of managed CLI profiles are imported once more.
+there; the shared settings of managed CLI profiles are imported once more. SSH keys in the
+[SSH key vault](ssh-access.md#backups-and-moving-an-installation) do not follow either:
+the vault knows an instance by the path of its data directory, so a moved or copied
+directory starts without usable keys. Export the keys before moving and set up the
+vault again for the new folder.

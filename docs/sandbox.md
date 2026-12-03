@@ -767,6 +767,15 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    sessions holds (verified on macOS; Linux is unverified). Closing this gap needs the store brokered outside the sandbox and a
    peer check on the agent socket.
 
+   With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, the grant on
+   `<dataDir>/ssh` stays as it is, but the private keys are no longer below it: the
+   store then holds public keys and catalog data, and still the SFTP passwords, which
+   the vault does not cover. Signatures come from the vault through its socket
+   `/var/run/agentpier-vault/<uid>-<instanceId>.sock`, which is not granted to a
+   session. On a macOS profile with network access a sandboxed session can still
+   connect to it for the reason above and get signatures for every key of the
+   instance, though never a key itself.
+
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads
    more files while it runs (for example `npx` with its package cache) needs the

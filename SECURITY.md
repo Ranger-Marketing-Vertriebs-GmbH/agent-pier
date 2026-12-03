@@ -68,3 +68,18 @@ loopback proxy, never a refresh token. During an MCP OAuth login or renewal, and
 its MCP proxy follows a redirect of such a server, AgentPier
 connects only to the server's own origin and to addresses no more internal than that
 server; the server's access token is sent to its own origin only ([details](docs/mcp.md#oauth-logins-held-by-agentpier)). See [login](docs/login.md) and [remote access](docs/remote-access.md).
+
+Managed SSH private keys are files in the data directory by default, readable by
+every process of the AgentPier user, including sessions and agents. The optional
+[SSH key vault](docs/ssh-access.md#ssh-key-vault) narrows exactly one thing: a process
+of that user can no longer read a managed SSH private key; a service under its own
+system user holds the keys and only signs with them. It changes nothing else. A
+process of the AgentPier user can still ask the vault to sign with any of its
+instance's keys, bypassing AgentPier's host policy (each signature is in the vault's
+audit log), and can add or delete vault keys; root, and an agent whose user can run
+`sudo` without a password, can read the vault; keys that existed before the vault
+may persist in backups and snapshots; a hostile process of that user could alter
+AgentPier and intercept a key while it is imported. SFTP passwords, tokens, the
+secrets store and CLI logins keep the protection described above. See
+[ADR 0009](docs/adr/0009-ssh-key-vault.md) for the trust boundary and the full list of
+limits.

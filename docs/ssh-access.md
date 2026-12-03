@@ -47,7 +47,7 @@ Create a named SSH key in settings. Generate a dedicated Ed25519 key or import a
 
 Names can be changed without changing the key or its host assignments. Two keys of the same owner (one project, or global) cannot share a name, case and spacing aside; adding or renaming one to a taken name is refused with `409`. One key may be selected by multiple hosts; its entry shows the hosts using it. A referenced key cannot be deleted: its **Delete** stays off and the key says why. **Add SSH access** without any key opens **Add SSH key** first, says that an access needs a key, and opens the access form once the key is saved. To rotate a key, create a replacement, select it on the relevant hosts, then delete the unused old key. Deleting a host leaves its reusable key available. Editing, rotation, deletion and ownership changes are owner UI operations.
 
-Ordinary API results and every MCP result contain public metadata only. **Download private key** is an explicit owner action in settings for generated and imported keys. It downloads the **unencrypted private key** through an authenticated POST; it does not render the contents in the page. Protect the downloaded file as a credential. No private key needs to be pasted into a conversation.
+Ordinary API results and every MCP result contain public metadata only. **Download private key** is an explicit owner action in settings for generated and imported keys. It downloads the **unencrypted private key** through an authenticated POST; it does not render the contents in the page. Protect the downloaded file as a credential. No private key needs to be pasted into a conversation. With the [SSH key vault](#ssh-key-vault) set up there is no download: the key card says so and points to **Export keys back to files** above the key list, which shows this installation's export command.
 
 ## Add a server
 
@@ -141,7 +141,7 @@ The provisioning sequence is:
 4. Verify the target host key through an independent trusted channel. `ssh_scan_host` returns an unverified observation. `ssh_register_host` requires a supplied pin and provenance from an assigned pinned access, provider verification or user verification. Stop and obtain trusted verification when none is available.
 5. Register the project host, call `ssh_test_host`, then reach it as `ssh_list_hosts` says (`use`): `ssh <alias>` for authorized work, the helper command for an interactive-shell device.
 
-Import accepts a local absolute path or `~/...`, including a key outside the project. It copies an unencrypted key into managed storage and leaves the source bytes and permissions unchanged. It rejects final-component symlinks, special files, oversized inputs, managed AgentPier identities and any file in AgentPier's data directory, recognised by device and inode on every folder, so another case or the macOS firmlink `/System/Volumes/Data` does not get past. Matching public identities within the same project reuse the existing key. MCP never accepts or returns private-key contents.
+Import accepts a local absolute path or `~/...`, including a key outside the project. It copies an unencrypted key into managed storage (in vault mode: into the [key vault](#ssh-key-vault)) and leaves the source bytes and permissions unchanged. It rejects final-component symlinks, special files, oversized inputs, managed AgentPier identities and any file in AgentPier's data directory, recognised by device and inode on every folder, so another case or the macOS firmlink `/System/Volumes/Data` does not get past. Matching public identities within the same project reuse the existing key. MCP never accepts or returns private-key contents.
 
 Generation, import and registration require a caller-generated `requestId`. After an uncertain connection outcome, retry the same operation with the same request ID and input. A committed import retry does not reread a changed or missing source. Changing the input conflicts. Deleting or reassigning the resulting resource makes its old request receipts terminal; retries cannot recreate it or transfer authority. Host registration reuses an identical saved connection and rejects conflicting keys or pins that require an owner UI change.
 
@@ -163,7 +163,7 @@ The session's environment gets:
 
 - `PATH` with the wrapper folder first.
 - `GIT_SSH_COMMAND` and `RSYNC_RSH` pointing at the `ssh` wrapper, so `git clone <alias>:repo.git` and `rsync <alias>:/path .` work. Values the session's environment already sets are kept.
-- `SSH_AUTH_SOCK` set to the session agent only when the session has none. Your own agent stays in `SSH_AUTH_SOCK` when you started AgentPier with one; the aliases still use the session agent through `IdentityAgent`, and other hosts still use your keys.
+- `SSH_AUTH_SOCK` set to the session agent only when the session has none. Your own agent stays in `SSH_AUTH_SOCK` when you started AgentPier with one; the aliases still use the session agent through `IdentityAgent`, and other hosts still use your keys. With **Sessions may use my own SSH agent** off, `SSH_AUTH_SOCK` is always the session agent ([your own SSH agent](#your-own-ssh-agent-in-sessions)).
 - `AGENTPIER_SSH_CONFIG` (the session's `ssh_config`) and `AGENTPIER_SSH_AUTH_SOCK` (the agent socket). Codex, Claude Code and OpenCode also get `AGENTPIER_SSH_AGENT=1`; their startup hint then names the aliases and the fallback `ssh -F "$AGENTPIER_SSH_CONFIG" <alias>`.
 
 The agent socket is `~/.agentpier-ssh/<hash>/<token>/agent.sock` (folders 0700, socket 0600), where the hash names the data folder and the token is random per session. When that path would be longer than a Unix socket path allows (a home folder longer than about 41 characters), it falls back to `/tmp/agentpier-sshagent-<uid>-<hash>/<token>/agent.sock` and logs `SSH_AGENT_SOCKET_TMP_FALLBACK`. The socket keeps its path across [Reload & resume](session-reload.md) and a web-service restart; stopping the session removes the socket and the session folder.
@@ -217,7 +217,7 @@ Agents with shell access get the same: `ssh <alias>`, `scp`, `sftp`, `rsync`, `g
 - **Which agents.** An agent gets one while its **Shell access** is not **Off** and it holds at least one SSH grant of any mode. Agents of restricted users and shared agents never get one, and neither do archived agents. A temporary team member gets one while its lead shares shell and SSH with it (**Team members may use shell and SSH**); its hosts are the lead's, read live.
 - **Which hosts.** Only hosts granted as **Trusted** get an alias and a signature. Hosts set to **With approval** never enter the agent's SSH agent: they stay behind `agentpier_ssh` and its approval card. SFTP hosts and hosts in [interactive shell](#interactive-shell-network-devices) mode get no alias, as for sessions.
 - **Where the aliases show.** The agent's **Access › SSH/SFTP** page (and a temporary member's read-only access view) shows a **Plain ssh** block with one copyable `ssh <alias>` per trusted host. The agent's instructions list the name and alias of each trusted host, and `agentpier_ssh` `hosts` reports `alias` on hosts that have one.
-- **Files and environment.** The agent's folder is `<dataDir>/ssh-agents/_agents/<agent id>/` (0700) with the same files as a session's, plus `shell-env.sh` and `state.json` (both 0600). `state.json` keeps the socket's token, so the socket keeps its path across an AgentPier restart. The agent's `bin/` folder comes first on its command `PATH`, and the Gateway's exec shell sources `shell-env.sh` from it, which sets `SSH_AUTH_SOCK`, `GIT_SSH_COMMAND` and `RSYNC_RSH` only when they are unset, and always `AGENTPIER_SSH_CONFIG` and `AGENTPIER_SSH_AUTH_SOCK`. Agents' commands run with your `HOME`, so the [marked block](#the-marked-block-in-your-ssh-config) resolves bare `ssh <alias>` there too.
+- **Files and environment.** The agent's folder is `<dataDir>/ssh-agents/_agents/<agent id>/` (0700) with the same files as a session's, plus `shell-env.sh` and `state.json` (both 0600). `state.json` keeps the socket's token, so the socket keeps its path across an AgentPier restart. The agent's `bin/` folder comes first on its command `PATH`, and the Gateway's exec shell sources `shell-env.sh` from it, which sets `SSH_AUTH_SOCK`, `GIT_SSH_COMMAND` and `RSYNC_RSH` only when they are unset, and always `AGENTPIER_SSH_CONFIG` and `AGENTPIER_SSH_AUTH_SOCK` (with **Sessions may use my own SSH agent** off, it always sets `SSH_AUTH_SOCK` too). Agents' commands run with your `HOME`, so the [marked block](#the-marked-block-in-your-ssh-config) resolves bare `ssh <alias>` there too.
 - **Routines and hooks.** The SSH agent cannot tell which run a connection comes from. A routine or a hook run that has shell can therefore reach every **Trusted** host of the agent by plain ssh, also a host the hook's **SSH hosts** do not list.
 - **Shell approvals.** With **Shell access** set to **With approval**, every `ssh`, `scp` or `sftp` command still asks. **Always allow** is offered for the agent's own `ssh`, `scp` and `sftp` wrappers and writes a program entry for that wrapper. Such an entry accepts any arguments, including options that run local programs (such as `-o ProxyCommand=…` or `-o LocalCommand=…`) and sftp `!` commands, so allow it only for agents you would let run those.
 - **Revoke.** Revoking a host, removing it or switching it to **With approval** refuses the agent's next connection to it at once, also while an older shell still has the agent on its `PATH`. Open connections and tunnels stay open until they close.
@@ -353,16 +353,134 @@ mode and public key when it was created, and can check its proposals with action
 or a code, never the purpose, the host key or a key; the host itself is recorded as
 `ssh.created` and the grant as an `assistant.updated` with reason `proposal`.
 
+## SSH key vault
+
+Coding sessions and agents run as the same operating-system user as AgentPier. By default they can therefore read every managed private key with a plain file read (`<data>/ssh/identities/<keyId>/identity`) and send it anywhere, by mistake or because a prompt told them to. The optional key vault closes that one path: a small service under its own system user holds the keys and only signs with them. Sessions and agents keep working as before, through the same session and agent SSH agents; they can use a granted key but no longer read it.
+
+### File mode and vault mode
+
+- **File mode** is the default for every installation and the only mode for tests. Keys are files in the data directory, as described under [scope and storage](#scope-and-storage). Nothing is blocked; the **Keys** tab of **Connections › SSH/SFTP accesses** says above the key list that sessions and agents can read the key files, with **Set up vault**.
+- **Vault mode** belongs to one AgentPier instance, that is one data directory of one operating-system user. Whether an instance is enrolled is decided by the root-owned file `/etc/agentpier-vault/enrolled.json`, never by anything in the data directory, so editing AgentPier's own files cannot switch an enrolled instance back to key files. Another instance of the same user, a stage instance or a source checkout stays in file mode until it is enrolled itself. AgentPier ignores an enrollment file that is not owned by root or that others can write.
+
+### Set up the vault
+
+The vault needs administrator rights once at setup and for each vault update. It runs on macOS (launchd) and on Linux with systemd as the service manager; on a Linux system that was not started with systemd (for example WSL without systemd, or a container) setup refuses before it changes anything. The installers do not offer the step.
+
+1. In **Connections › SSH/SFTP accesses**, open the **Keys** tab and choose **Set up vault** (also in the ⌘K search as **Set up SSH key vault**). The dialog shows the exact command for this installation, with its Node, its program folder, your user name and the data directory:
+
+   ```sh
+   sudo <node> <install>/scripts/vault.mjs install --user <name> --data-dir <data directory>
+   ```
+
+   In a source checkout, `npm run vault -- install --user "$USER" --data-dir .data` prints the same `sudo` command with full paths (any command except `status` does that when it runs without root); run what it prints. The data directory must exist and belong to the named user, and the user must not be root.
+
+2. Run the command in a terminal on the computer AgentPier runs on. It creates the system user, copies the Node that runs the command and the vault's own code into a root-owned folder, enrolls the instance, writes and starts the service, and waits up to 15 seconds for the vault to answer. When the user can run `sudo` without a password, it warns: an agent could then become root and read the vault (see [limits](#limits-of-the-vault)). The install continues, and the SSH settings repeat the warning.
+
+3. Restart AgentPier. At start it moves every key file into the vault: it imports the key, checks that the vault now lists exactly that key, and only then deletes the file (and older per-host copies of the same key). An interrupted move finishes at the next start; while the vault does not answer, the files stay. A key that cannot be moved (the file holds another key than the catalog says, or it cannot be read or parsed) keeps its file, is marked **Needs attention**, and cannot be used in vault mode; replace it with a new key.
+
+Keys that existed before the vault are marked **Created before the vault**. They were readable as files until then and may still exist in backups, snapshots or Time Machine; replace them with new keys (create a key, select it on the hosts, delete the old one, as in [manage named keys](#manage-named-keys)). AgentPier has no tooling that rotates keys on remote hosts.
+
+### What changes in vault mode
+
+- **Generate** creates the Ed25519 key inside the vault; only the public key comes back. The vault runs `/usr/bin/ssh-keygen` for it.
+- **Import** (settings and `ssh_import_key`) sends the key text to the vault. The source file is not AgentPier's and stays as it is. The vault accepts unencrypted Ed25519, RSA and ECDSA keys.
+- **Download private key** is gone: the key card says the key cannot be downloaded from the vault. The vault notice above the key list has **Export keys back to files** with this installation's exact export command and a copy button. The session start hint no longer mentions a download.
+- **Signing.** The session and agent SSH agents, **Test connection**, agents' `agentpier_ssh`, the manual helper and SFTP key sign-in all sign through the vault. Host policy is unchanged: it stays in AgentPier, and the vault itself knows no hosts or sessions.
+- **Vault down.** SSH and SFTP with keys fail with "The key vault is not running. Start the service dev.agentpier.vault." AgentPier never falls back to key files. Start the service with `sudo systemctl start dev.agentpier.vault.service` on Linux, or `sudo launchctl kickstart -k system/dev.agentpier.vault` on macOS (`sudo launchctl bootstrap system /Library/LaunchDaemons/dev.agentpier.vault.plist` when it is not loaded).
+
+In vault mode a line above the key list says that the keys are in the vault, and warns, each only when it applies:
+
+- the service does not answer (SSH with keys fails until it runs again);
+- the installed vault is older than this AgentPier needs, with the setup command to run again;
+- your user can run `sudo` without a password, so the vault does not protect the keys as intended on this computer;
+- keys could not be moved and are still files (**Needs attention**).
+
+The notice follows the `ssh.vault` live topic. Whether the vault answers is seen when AgentPier signs, generates, imports, lists or removes keys, and when the page reads the status (at most every 5 seconds). SFTP transfers and AgentPier's own `ssh` commands talk to the vault socket directly and do not report, so after the vault stops the warning can appear only with the next signature, key change or page load.
+
+### Status, update, export and removal
+
+All commands are the same `scripts/vault.mjs` as in the setup command (`npm run vault -- <command>` in a source checkout). Every command except `status` needs root.
+
+```sh
+<node> <install>/scripts/vault.mjs status            # without sudo: your own instances
+<node> <install>/scripts/vault.mjs status --json
+```
+
+`status` shows the service file, whether the enrollment file is present and trusted, and for each enrolled instance its user id, data directory, instance id, socket and whether the vault answers (with its protocol version). Without root it asks the vault only for the calling user's instances.
+
+- **Update.** Run the install command again (the one **Set up vault** shows). It keeps the instance and its keys, replaces the vault's code and Node with the current ones, refreshes the `sudo` check and restarts the service. AgentPier updates do not need it unless the SSH settings say the vault is older than AgentPier needs.
+- **Export.** `sudo <node> <install>/scripts/vault.mjs export --data-dir <data directory>` (the exact command is under **Export keys back to files** in the vault notice) is the only way key material leaves the vault. It stops the vault for a few seconds (other enrolled instances cannot sign meanwhile), writes each key back as `ssh/identities/<keyId>/identity` in the data directory, owned by the instance's user with mode 0600, removes the instance from the enrollment, deletes its keys from the vault and starts the vault again. Then restart AgentPier: it is in file mode again, and sessions can read the key files again. A vault key that no catalog row names is written to `ssh/vault-export-orphans/<hash>.key`. If writing a key fails, the export stops; keys written so far stay, and the vault and the enrollment are unchanged.
+- **Remove.** `sudo <node> <install>/scripts/vault.mjs remove` takes the vault off the machine: the service, its code, run and state folders, the enrollment, the log and the system user. It refuses while any instance is enrolled (it lists the export command for each) or while key files remain in the state folder.
+
+### Names and paths
+
+|                                 | macOS                                                                                  | Linux                                                                                                |
+| ------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Service                         | LaunchDaemon `dev.agentpier.vault`, `/Library/LaunchDaemons/dev.agentpier.vault.plist` | systemd system unit `dev.agentpier.vault.service`, `/etc/systemd/system/dev.agentpier.vault.service` |
+| System user and group           | `_agentpier-vault`                                                                     | `agentpier-vault`                                                                                    |
+| Code and Node (root-owned)      | `/Library/PrivilegedHelperTools/dev.agentpier.vault/`                                  | `/usr/local/libexec/agentpier-vault/`                                                                |
+| Keys and audit log (vault user) | `/var/db/agentpier-vault/`                                                             | `/var/lib/agentpier-vault/`                                                                          |
+| Service log                     | `/var/log/dev.agentpier.vault.log`                                                     | `journalctl -u dev.agentpier.vault.service`                                                          |
+| Enrollment (root-owned, 0644)   | `/etc/agentpier-vault/enrolled.json`                                                   | the same                                                                                             |
+| Sockets                         | `/var/run/agentpier-vault/<uid>-<instanceId>.sock`                                     | the same                                                                                             |
+
+Each enrolled instance has its own socket, owned by its user with mode 0600 in a root-owned folder, so only that user can connect. The service starts as root, creates the sockets, then switches to the vault user before it serves anything; it refuses to start when its code, its Node or a folder above them can be written by anyone but root. Keys are stored per user and instance as unencrypted files below the state folder, in folders only the vault user can open. The vault reads the enrollment once at start; install and export restart it.
+
+### Audit log
+
+The vault writes one line per signature to `audit.log` in its state folder (`/var/db/agentpier-vault/audit.log` on macOS, `/var/lib/agentpier-vault/audit.log` on Linux):
+
+```json
+{
+  "time": "2026-12-03T14:20:38.000Z",
+  "uid": 501,
+  "instanceId": "…",
+  "fingerprint": "SHA256:…"
+}
+```
+
+It names the time, the calling user id, the instance and the key's SHA-256 fingerprint, and never key material or what was signed. Every local user can read it; only the vault user can write it. Generating, importing, listing and removing keys are not logged. AgentPier does not show the log and does not rotate it.
+
+### Backups and moving an installation
+
+SSH keys are not part of AgentPier backups in either mode. In vault mode they are not in the data directory at all, and the vault knows an instance by the path of its data directory: a data directory that is moved, or copied or restored into another folder, starts in file mode without key files, so its keys cannot be used. Before you move an installation to another folder or another computer, export its keys (`export --data-dir <current data directory>`), move it, and set up the vault again for the new data directory if you want it there. Keep an independent, secure copy of keys you cannot replace; the vault offers no download.
+
+### Limits of the vault
+
+The vault narrows one thing: reading a managed SSH private key by a process that runs as your user. It does not make sessions or agents trustworthy.
+
+- A session or agent can still **use** a key it is granted, as designed.
+- Any process of your user can ask the vault to sign directly, because it has the same user id as AgentPier. The vault is a standard SSH agent, so this takes one option (`ssh -o IdentityAgent=/var/run/agentpier-vault/<uid>-<instanceId>.sock …`) and bypasses AgentPier's host policy and grants. The process never obtains the key, the misuse ends when it ends, and every signature is in the audit log. The same process can also add keys to the vault or delete keys from it.
+- With [your own SSH agent](#your-own-ssh-agent-in-sessions) on, sessions can use every key that agent holds, for any host.
+- On macOS a sandboxed session on a profile with network access can connect to the vault socket too ([sandbox limitation 7](sandbox.md#known-limitations)).
+- Root can read the vault, and so can an agent whose user can run `sudo` without a password. Setup warns, and the SSH settings repeat it.
+- Keys that existed before the vault were readable and may persist in backups or snapshots; the vault cannot undo that.
+- AgentPier's program and data directory belong to your user. A hostile process of your user could change AgentPier and intercept key text while a key is imported. Keys generated inside the vault are not affected.
+- The sandbox grant on `<data>/ssh` stays: in vault mode it exposes public keys and still the SFTP passwords ([sandbox limitation 7](sandbox.md#known-limitations)).
+- A key that reached the vault but has no catalog row (for example after a crash during import) stays in the vault. AgentPier does not delete such keys automatically, because a damaged catalog would then delete every key; `export` writes them to `ssh/vault-export-orphans/`.
+- On macOS the vault flushes key files with `fsync`, which does not flush the drive's cache (`F_FULLFSYNC` would). A power loss right after a key was stored can lose it.
+
+Not covered by the vault: SFTP passwords, HTTP tokens (MCP headers, provider keys, GitHub, ticket sources), the secrets store, CLI logins, hardware-bound keys (Secure Enclave, TPM, FIDO), a confirmation per use, and tooling that rotates keys on remote hosts. The design is recorded in [ADR 0009](adr/0009-ssh-key-vault.md).
+
+## Your own SSH agent in sessions
+
+**Connections › SSH/SFTP accesses** has the switch **Sessions may use my own SSH agent** (group **SSH agent**, below the list; in the ⌘K search too). It is independent of the vault and on by default, so an update changes nothing.
+
+- **On:** sessions inherit the `SSH_AUTH_SOCK` AgentPier was started with, so `git` over SSH with your personal key works in them. A session can then use, but not read, every key your own `ssh-agent` holds, for any host. The Craft Anything builder receives it as well.
+- **Off:** sessions no longer receive your `SSH_AUTH_SOCK`; a session with SSH hosts gets its session agent's socket instead, one without has none. Agents with [plain SSH](#plain-ssh-from-agents) always get their own agent's socket, and the Craft Anything builder gets no socket.
+
+The switch saves at once. It applies to sessions started afterwards (running sessions keep their environment until [Reload & resume](session-reload.md)), to agents from their next SSH sync, and to the Craft Anything builder from its next start. Pipeline verification steps never receive your agent, whatever the switch says. In vault mode the notice above the key list recommends switching it off while it is on.
+
 ## Scope and storage
 
-This is convenience scoping under one OS user, **not an operating-system sandbox**. Processes with that user's filesystem permissions may read the same private files. Use OS/container isolation when that must be prevented. Existing personal `~/.ssh` access is not revoked. The only change to `~/.ssh` is the [marked block in your SSH config](#the-marked-block-in-your-ssh-config), which acts only inside sessions.
+This is convenience scoping under one OS user, **not an operating-system sandbox**. Processes with that user's filesystem permissions may read the same private files. Use OS/container isolation when that must be prevented; the [SSH key vault](#ssh-key-vault) takes the managed private keys out of their reach. Existing personal `~/.ssh` access is not revoked. The only change to `~/.ssh` is the [marked block in your SSH config](#the-marked-block-in-your-ssh-config), which acts only inside sessions.
 
-Private keys live in owner-only files (0600) under `AGENTPIER_DATA_DIR/ssh/identities`, inside owner-only directories (0700). The versioned `ssh/catalog.json` contains keys, hosts, project records and mutation receipts. The application owns catalog writes through a private local management socket; standalone MCP/helper processes read published state and delegate mutations. Prepared identities use `ssh/staging`; each connection receives an immutable pin snapshot under `ssh/connections` and cleans up its own snapshot. Session agents keep their per-session files under `ssh-agents/<session id>`, agents' SSH agents theirs under `ssh-agents/_agents/<agent id>`, and both their sockets under `~/.agentpier-ssh` ([plain SSH](#how-it-works)); none of them holds a private key.
+In file mode, private keys live in owner-only files (0600) under `AGENTPIER_DATA_DIR/ssh/identities`, inside owner-only directories (0700). The versioned `ssh/catalog.json` contains keys, hosts, project records and mutation receipts. The application owns catalog writes through a private local management socket; standalone MCP/helper processes read published state and delegate mutations. Prepared identities use `ssh/staging`; each connection receives an immutable pin snapshot under `ssh/connections` and cleans up its own snapshot. Session agents keep their per-session files under `ssh-agents/<session id>`, agents' SSH agents theirs under `ssh-agents/_agents/<agent id>`, and both their sockets under `~/.agentpier-ssh` ([plain SSH](#how-it-works)); none of them holds a private key.
 
 Catalog publication is atomic. Receipts are retained, with a 16 MiB limit on new catalog growth; deletion and size-reducing changes remain available. Legacy migration preserves oversized catalogs instead of dropping records. Generated keys are unencrypted at rest and rely on local account/filesystem protection. Private bytes are excluded from ordinary responses, prompts and audit records; the explicit authenticated owner download is the export path. Host keys are pinned, and the managed helper disables inherited SSH configuration, other agents, password fallback, agent forwarding and connection multiplexing.
 
 SFTP hosts live in the same catalog (`sftpHosts`). Their passwords are 0600 files under `ssh/passwords/<host>/`, unencrypted at rest like keys. Ordinary backups omit them; a backup with a passphrase and credentials seals password hosts (see [backups](backups.md#sftp-hosts-in-backups)).
 
-SSH accesses, private keys, project records, receipts and session grants are **omitted from AgentPier backups**, including backups with credentials. Keep an independent secure key backup through the owner download or retain imported source keys. Do not put the runtime SSH directory into Git.
+SSH accesses, private keys, project records, receipts and session grants are **omitted from AgentPier backups**, including backups with credentials. Keep an independent secure key backup through the owner download or retain imported source keys. In vault mode the keys live outside the data directory and there is no download; see [backups and moving an installation](#backups-and-moving-an-installation). Do not put the runtime SSH directory into Git.
 
 OpenSSH 8.9 or newer (`ssh`, `ssh-keygen`, `ssh-keyscan`) must be installed on the AgentPier host; installation and updates check it. No Proxmox-specific integration or remote CLI hosting is included. A session's or an agent's aliases can serve as each other's jump host (`ssh -J <alias> <alias>` or `-o ProxyJump=<alias>`); AgentPier adds no other jump-host configuration.
