@@ -30,21 +30,41 @@ function keyPair(name, args) {
 const rsa = keyPair("rsa", ["rsa", "-b", "2048", "-N", ""]);
 const ed = keyPair("ed", ["ed25519", "-N", ""]);
 
-async function vault() {
+async function vault({ limits, maxKeys } = {}) {
   const dir = fs.mkdtempSync(path.join(base, "v-"));
-  const keyFiles = new KeyFiles({ root: path.join(dir, "keys") });
+  const keyFiles = new KeyFiles({ root: path.join(dir, "keys"), maxKeys });
   const auditFile = path.join(dir, "audit.log");
   const socket = path.join(dir, `s${counter++}.sock`);
   const server = net.createServer();
-  serveVault({ server, keyFiles, auditFile, uid: 501, instanceId: "inst" });
+  const logged = [];
+  const connections = [];
+  server.on("connection", (client) => connections.push(client));
+  serveVault({
+    server,
+    keyFiles,
+    auditFile,
+    uid: 501,
+    instanceId: "inst",
+    log: (text) => logged.push(text),
+    ...(limits ? { limits } : {}),
+  });
   await new Promise((resolve) => server.listen(socket, resolve));
   return {
     keyFiles,
     auditFile,
     socket,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    server,
+    logged,
+    connections,
+    close: () => {
+      for (const client of connections) client.destroy();
+      return new Promise((resolve) => server.close(resolve));
+    },
   };
 }
+
+const auditLines = (file) =>
+  fs.readFileSync(file, "utf8").trim().split("\n").map(JSON.parse);
 
 function blobOf(text) {
   return ssh2.utils.parseKey(text).getPublicSSH();
@@ -201,7 +221,7 @@ test("each signature appends one audit line", async () => {
     signRequest(blob, Buffer.from("b"), 0),
     signRequest(Buffer.from("unknown"), Buffer.from("c"), 0),
   ]);
-  const lines = fs.readFileSync(v.auditFile, "utf8").trim().split("\n").map(JSON.parse);
+  const lines = auditLines(v.auditFile).filter((line) => line.action === "sign");
   assert.equal(lines.length, 2);
   const fingerprint = `SHA256:${createHash("sha256").update(blob).digest("base64").replace(/=+$/, "")}`;
   assert.equal(lines[0].fingerprint, fingerprint);
@@ -243,5 +263,168 @@ test("no message returns private material", async () => {
     ),
     { numRuns: 40 },
   );
+  await v.close();
+});
+
+const fingerprintOf = (blob) =>
+  `SHA256:${createHash("sha256").update(blob).digest("base64").replace(/=+$/, "")}`;
+const removeRequest = (blob) =>
+  Buffer.concat([Buffer.from([agentMessage.REMOVE_IDENTITY]), wireString(blob)]);
+
+test("generate, import and remove each write one audit record with its action", async () => {
+  const v = await vault();
+  const { frames } = await exchange(v.socket, [
+    extension("generate@agentpier.dev"),
+    extension("import@agentpier.dev", ed.text),
+    extension("import@agentpier.dev", "nonsense"),
+  ]);
+  const generated = Buffer.from(publicLine(frames[0]).split(" ")[1], "base64");
+  const imported = blobOf(ed.text);
+  await exchange(v.socket, [
+    signRequest(imported, Buffer.from("d"), 0),
+    removeRequest(imported),
+    removeRequest(imported),
+  ]);
+  const lines = auditLines(v.auditFile);
+  assert.deepEqual(
+    lines.map(({ action, uid, instanceId, fingerprint }) => ({
+      action,
+      uid,
+      instanceId,
+      fingerprint,
+    })),
+    [
+      {
+        action: "generate",
+        uid: 501,
+        instanceId: "inst",
+        fingerprint: fingerprintOf(generated),
+      },
+      {
+        action: "import",
+        uid: 501,
+        instanceId: "inst",
+        fingerprint: fingerprintOf(imported),
+      },
+      {
+        action: "sign",
+        uid: 501,
+        instanceId: "inst",
+        fingerprint: fingerprintOf(imported),
+      },
+      {
+        action: "remove",
+        uid: 501,
+        instanceId: "inst",
+        fingerprint: fingerprintOf(imported),
+      },
+    ],
+  );
+  await v.close();
+});
+
+test("an import text over 32 KiB is refused at once and nothing is stored", async () => {
+  const v = await vault();
+  // The legacy PEM parser backtracks on this text (64 KiB, about 0.4 s of parsing); the
+  // cap refuses it before parsing.
+  const junk = `-----BEGIN RSA PRIVATE KEY-----\n${"a:b\n".repeat(16 * 1024)}`;
+  const padded = `${ed.text}${" ".repeat(33 * 1024)}`;
+  const started = Date.now();
+  const { frames } = await exchange(v.socket, [
+    extension("import@agentpier.dev", junk),
+    extension("import@agentpier.dev", padded),
+    extension("version@agentpier.dev"),
+  ]);
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(
+    frames.map((frame) => frame[0]),
+    [5, 5, 29],
+  );
+  assert.deepEqual(v.keyFiles.list(), []);
+  assert.equal(fs.existsSync(v.auditFile), false);
+  await v.close();
+});
+
+test("a key beyond the instance's cap is refused, an existing one is still accepted", async () => {
+  const v = await vault({ maxKeys: 2 });
+  const third = keyPair("third", ["ed25519", "-N", ""]);
+  const { frames } = await exchange(v.socket, [
+    extension("import@agentpier.dev", ed.text),
+    extension("import@agentpier.dev", rsa.text),
+    extension("import@agentpier.dev", third.text),
+    extension("generate@agentpier.dev"),
+    extension("import@agentpier.dev", ed.text),
+  ]);
+  assert.deepEqual(
+    frames.map((frame) => frame[0]),
+    [29, 29, 5, 5, 29],
+  );
+  assert.equal(v.keyFiles.list().length, 2);
+  assert.ok(v.logged.includes("request failed: VAULT_KEY_LIMIT"));
+  await v.close();
+});
+
+test("KeyFiles caps an instance at 100 keys: the 101st is refused", () => {
+  const root = path.join(fs.mkdtempSync(path.join(base, "cap-")), "keys");
+  const keys = new KeyFiles({ root });
+  for (let index = 0; index < 100; index++)
+    fs.writeFileSync(path.join(root, `${String(index).padStart(64, "0")}.key`), "x");
+  assert.throws(() => keys.put(ed.text), { code: "VAULT_KEY_LIMIT" });
+  fs.rmSync(path.join(root, `${"0".repeat(64)}.key`));
+  assert.equal(keys.put(ed.text).publicKey.split(" ")[0], "ssh-ed25519");
+});
+
+test("connections beyond maxConnections are dropped, the daemon stays up and serves later ones", async () => {
+  const v = await vault({ limits: { maxConnections: 4, idleTimeoutMs: 60_000 } });
+  const held = [];
+  const closed = [];
+  for (let index = 0; index < 12; index++) {
+    const client = net.connect(v.socket);
+    client.on("error", () => {});
+    client.on("close", () => closed.push(index));
+    await new Promise((resolve) => client.once("connect", resolve));
+    held.push(client);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(closed.length, 8, "every connection beyond the cap was closed");
+  assert.equal(v.server.listening, true);
+  // A failed accept reaches the server as an error event: logged, not fatal.
+  v.server.emit("error", Object.assign(new Error("accept"), { code: "EMFILE" }));
+  assert.ok(v.logged.includes("socket error: EMFILE"));
+  for (const client of held) client.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
+  assert.deepEqual([...frames[0]], [29, 0, 0, 0, 1]);
+  await v.close();
+});
+
+test("an idle connection is closed after the idle timeout", async () => {
+  const v = await vault({ limits: { maxConnections: 64, idleTimeoutMs: 150 } });
+  const client = net.connect(v.socket);
+  const started = Date.now();
+  await new Promise((resolve) => client.on("close", resolve));
+  assert.ok(Date.now() - started >= 100);
+  await v.close();
+});
+
+test("a client that sends without reading is not read further while its replies wait", async () => {
+  const v = await vault();
+  v.keyFiles.put(rsa.text);
+  const client = net.connect(v.socket);
+  client.on("error", () => {});
+  await new Promise((resolve) => client.once("connect", resolve));
+  client.pause();
+  const request = Buffer.from([0, 0, 0, 1, agentMessage.REQUEST_IDENTITIES]);
+  // 20,000 listings of one RSA key would be about 6 MB of replies if all were queued.
+  client.write(Buffer.concat(Array.from({ length: 20_000 }, () => request)));
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const [served] = v.connections;
+  assert.equal(served.isPaused(), true, "the daemon stopped reading");
+  // At most the socket's high-water mark plus the one reply that crossed it.
+  assert.ok(
+    served.writableLength < served.writableHighWaterMark + 1024,
+    `the daemon buffers ${served.writableLength} bytes of replies`,
+  );
+  client.destroy();
   await v.close();
 });

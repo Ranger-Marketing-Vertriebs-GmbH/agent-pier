@@ -116,6 +116,54 @@ test("an interrupted copy leaves the installed runtime untouched", () => {
   assert.deepEqual(fs.readdirSync(path.dirname(target)), ["runtime"]);
 });
 
+test("an update whose copy fails verification keeps the installed runtime", () => {
+  const target = freshTarget();
+  copyRuntime({ projectDir, target });
+  const before = tree(target);
+  const marker = path.join(target, "vault/main.mjs");
+  fs.appendFileSync(marker, "// installed\n");
+  let checked = null;
+  assert.throws(
+    () =>
+      copyRuntime({
+        projectDir,
+        target,
+        verify: (staging) => {
+          checked = staging;
+          assert.equal(path.dirname(staging), path.dirname(target));
+          assert.ok(fs.existsSync(path.join(staging, "bin/node")));
+          throw Object.assign(new Error("refused"), { code: "VAULT_RUNTIME_UNSAFE" });
+        },
+      }),
+    { code: "VAULT_RUNTIME_UNSAFE" },
+  );
+  assert.ok(checked);
+  assert.deepEqual(tree(target), before);
+  assert.match(fs.readFileSync(marker, "utf8"), /\/\/ installed\n$/);
+  assert.deepEqual(fs.readdirSync(path.dirname(target)), ["runtime"]);
+});
+
+test("verifyRuntime reports a path it cannot check as unsafe", () => {
+  const entries = trustedEntries();
+  assert.throws(
+    () =>
+      verifyRuntime({
+        target: "/nonexistent",
+        node: "/x/node",
+        platform: "linux",
+        run: () => "\tlibc.so.6 => /usr/lib/libc.so.6 (0x1)\n",
+        getuid: () => 501,
+        stat: (file) => {
+          if (file === "/usr/lib")
+            throw Object.assign(new Error("denied"), { code: "EACCES" });
+          return fakeFs(entries).stat(file);
+        },
+        readlink: () => null,
+      }),
+    { code: "VAULT_RUNTIME_UNSAFE", message: /cannot be checked \(EACCES\)/ },
+  );
+});
+
 test("a second copy replaces the first and removes the old tree", () => {
   const target = freshTarget();
   copyRuntime({ projectDir, target });

@@ -16,8 +16,13 @@ import {
 import { appendAudit } from "./audit.mjs";
 
 const run = promisify(execFile);
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 const sshKeygen = "/usr/bin/ssh-keygen";
 const maxMessage = 256 * 1024;
+// The largest realistic key text (RSA-16384, OpenSSH format) is about 13 KiB. A larger
+// text is refused before any parsing, which also bounds the time one import can take.
+export const maxImportBytes = 32 * 1024;
+export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");
@@ -29,12 +34,13 @@ function extensionText(text) {
 }
 
 async function generate(keyFiles) {
+  keyFiles.assertRoom();
   const temp = fs.mkdtempSync(path.join(keyFiles.root, ".gen-"));
   try {
     fs.chmodSync(temp, 0o700);
     const file = path.join(temp, "key");
     await run(sshKeygen, ["-q", "-t", "ed25519", "-N", "", "-f", file]);
-    return keyFiles.put(fs.readFileSync(file, "utf8")).publicKey;
+    return keyFiles.put(fs.readFileSync(file, "utf8"));
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -47,7 +53,16 @@ export function serveVault({
   uid,
   instanceId,
   log = () => {},
+  limits = defaultLimits,
 }) {
+  const audit = (action, blob) =>
+    appendAudit(auditFile, { action, uid, instanceId, fingerprint: fingerprintOf(blob) });
+
+  function stored({ blob, publicKey }, action) {
+    audit(action, blob);
+    return extensionText(publicKey);
+  }
+
   function sign(reader) {
     const keyBlob = reader.string();
     const data = reader.string();
@@ -60,7 +75,7 @@ export function serveVault({
       allowSha1: true,
       keyBlob: Buffer.from(keyBlob),
     });
-    appendAudit(auditFile, { uid, instanceId, fingerprint: fingerprintOf(keyBlob) });
+    audit("sign", keyBlob);
     return agentReply.signature(signature);
   }
 
@@ -71,11 +86,19 @@ export function serveVault({
       version.writeUInt32BE(1);
       return agentReply.extensionResponse(version);
     }
-    if (name === "generate@agentpier.dev") return extensionText(await generate(keyFiles));
+    if (name === "generate@agentpier.dev")
+      return stored(await generate(keyFiles), "generate");
     if (name === "import@agentpier.dev") {
-      const text = reader.text();
-      if (text === undefined) return agentReply.failure();
-      return extensionText(keyFiles.put(text).publicKey);
+      const bytes = reader.string();
+      if (bytes === undefined || bytes.length > maxImportBytes)
+        return agentReply.failure();
+      let text;
+      try {
+        text = strictUtf8.decode(bytes);
+      } catch {
+        return agentReply.failure();
+      }
+      return stored(keyFiles.put(text), "import");
     }
     return agentReply.failure();
   }
@@ -91,10 +114,10 @@ export function serveVault({
         return sign(reader);
       case agentMessage.REMOVE_IDENTITY: {
         const blob = reader.string();
-        if (blob === undefined) return agentReply.failure();
-        return keyFiles.remove(Buffer.from(blob))
-          ? agentReply.success()
-          : agentReply.failure();
+        if (blob === undefined || !keyFiles.remove(Buffer.from(blob)))
+          return agentReply.failure();
+        audit("remove", blob);
+        return agentReply.success();
       }
       case agentMessage.EXTENSION:
         return extension(reader);
@@ -103,31 +126,57 @@ export function serveVault({
     }
   }
 
+  async function answer(message) {
+    try {
+      return await handle(message);
+    } catch (error) {
+      log(`request failed: ${error?.code ?? "unknown"}`);
+      return agentReply.failure();
+    }
+  }
+
+  // A failed accept (for example out of descriptors) must not end the daemon, which
+  // serves every enrolled instance.
+  server.on("error", (error) => log(`socket error: ${error?.code ?? "unknown"}`));
+  server.maxConnections = limits.maxConnections;
   server.on("connection", (socket) => {
     const frames = new AgentFrameReader({ maxMessage });
-    let queue = Promise.resolve();
+    const pending = [];
+    let busy = false;
+    socket.setTimeout(limits.idleTimeoutMs, () => socket.destroy());
     socket.on("error", () => socket.destroy());
+    const drained = () =>
+      new Promise((resolve) => {
+        const done = () => {
+          socket.off("drain", done);
+          socket.off("close", done);
+          resolve();
+        };
+        socket.on("drain", done);
+        socket.on("close", done);
+      });
+    // One request at a time, in order: nothing more is read while a request is in flight
+    // or while its reply has not left, so a client that sends without reading holds at
+    // most one read chunk and one reply in the daemon.
+    async function work() {
+      busy = true;
+      socket.pause();
+      while (pending.length > 0 && !socket.destroyed) {
+        const reply = await answer(pending.shift());
+        if (socket.destroyed) break;
+        if (!socket.write(reply)) await drained();
+      }
+      busy = false;
+      if (!socket.destroyed) socket.resume();
+    }
     socket.on("data", (chunk) => {
-      let messages;
       try {
-        messages = frames.push(chunk);
+        pending.push(...frames.push(chunk));
       } catch {
         socket.destroy();
         return;
       }
-      for (const message of messages) {
-        // Replies keep the order of the requests even when one of them is asynchronous.
-        queue = queue.then(async () => {
-          let reply;
-          try {
-            reply = await handle(message);
-          } catch (error) {
-            log(`request failed: ${error?.code ?? "unknown"}`);
-            reply = agentReply.failure();
-          }
-          if (!socket.destroyed) socket.write(reply);
-        });
-      }
+      if (!busy && pending.length > 0) work();
     });
   });
 }

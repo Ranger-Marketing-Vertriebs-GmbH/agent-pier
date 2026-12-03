@@ -90,6 +90,37 @@ test("put refuses an encrypted or malformed key", () => {
   assert.deepEqual(fs.readdirSync(path.join(folder, "refuse", "instance")), []);
 });
 
+// An OpenSSH Ed25519 file states its public half twice (the outer public key and the
+// private section's copy); ssh2 trusts the copy. This builds a file that names
+// another key's public half while holding this key's seed.
+function swappedPublicHalf(text, otherPublicKey) {
+  const lines = text.trim().split("\n");
+  const body = Buffer.from(lines.slice(1, -1).join(""), "base64");
+  const own = Buffer.from(ed25519.publicKey.split(" ")[1], "base64").subarray(-32);
+  const other = Buffer.from(otherPublicKey.split(" ")[1], "base64").subarray(-32);
+  let at = body.indexOf(own);
+  assert.notEqual(at, -1);
+  while (at !== -1) {
+    other.copy(body, at);
+    at = body.indexOf(own, at + 32);
+  }
+  const base64 = body
+    .toString("base64")
+    .match(/.{1,70}/g)
+    .join("\n");
+  return `${lines[0]}\n${base64}\n${lines.at(-1)}\n`;
+}
+
+test("put refuses a key file whose stated public half does not belong to its private half", () => {
+  const other = keyPair("other", ["ed25519", "-N", ""]);
+  const forged = swappedPublicHalf(ed25519.privateText, other.publicKey);
+  const keys = instance("forged");
+  assert.throws(() => keys.put(forged), { code: "VAULT_KEY_UNSUPPORTED" });
+  assert.deepEqual(fs.readdirSync(path.join(folder, "forged", "instance")), []);
+  for (const pair of [ed25519, rsa, ecdsa])
+    assert.equal(keys.put(pair.privateText).publicKey, pair.publicKey);
+});
+
 test("read, list and remove address keys by public blob", () => {
   const keys = instance("addr");
   const stored = [ed25519, rsa, ecdsa].map((pair) => keys.put(pair.privateText));
@@ -110,14 +141,29 @@ test("read, list and remove address keys by public blob", () => {
 
 test("appendAudit writes one parseable line per call", () => {
   const file = path.join(folder, "audit.log");
-  appendAudit(file, { uid: 501, instanceId: "abc", fingerprint: "SHA256:x" });
-  appendAudit(file, { uid: 501, instanceId: "abc", fingerprint: "SHA256:y" });
+  appendAudit(file, {
+    action: "sign",
+    uid: 501,
+    instanceId: "abc",
+    fingerprint: "SHA256:x",
+  });
+  appendAudit(file, {
+    action: "remove",
+    uid: 501,
+    instanceId: "abc",
+    fingerprint: "SHA256:y",
+  });
   const lines = fs.readFileSync(file, "utf8").trimEnd().split("\n");
   assert.equal(lines.length, 2);
   const entry = JSON.parse(lines[0]);
   assert.deepEqual(
-    { uid: entry.uid, instanceId: entry.instanceId, fingerprint: entry.fingerprint },
-    { uid: 501, instanceId: "abc", fingerprint: "SHA256:x" },
+    {
+      action: entry.action,
+      uid: entry.uid,
+      instanceId: entry.instanceId,
+      fingerprint: entry.fingerprint,
+    },
+    { action: "sign", uid: 501, instanceId: "abc", fingerprint: "SHA256:x" },
   );
   assert.equal(new Date(entry.time).toISOString(), entry.time);
 });
