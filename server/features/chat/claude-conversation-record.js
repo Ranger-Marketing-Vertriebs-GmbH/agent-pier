@@ -9,16 +9,43 @@ const recordText = (record) => {
   return texts.length === 1 && typeof texts[0].text === "string" ? texts[0].text : null;
 };
 // Claude Code 2.1.288+ stores longer bracketed pastes as
-// "\n\n<pasted_content id=\"e8ae\">\n" + text + "\n</pasted_content id=\"e8ae\">\n".
-// Only that exact shape with the same id at both ends is unwrapped; text that merely
-// mentions the tag stays as written. Keep in sync with web/features/chat/delivery-content.js.
-const PASTED_CONTENT =
-  /\n\n<pasted_content id="([0-9a-f]{1,16})">\n([\s\S]*?)\n<\/pasted_content id="\1">\n/g;
-const unwrapClaudePaste = (text) =>
-  text.replace(PASTED_CONTENT, (match, _id, inner, offset, whole) => {
-    const rest = whole.slice(offset + match.length);
-    return `${offset ? "\n" : ""}${inner}${rest && !rest.startsWith("\n") ? "\n" : ""}`;
-  });
+// '<pasted_content id="e8ae">\n' + text + '\n</pasted_content id="e8ae">', with up to
+// two newlines around the tags: a prompt sent at once has "\n\n" before and "\n"
+// after, a queued prompt (2.1.335) none. Like Claude's own reader, each block becomes
+// its text and the parts around it are joined by one newline. Only an opening tag
+// with a closing tag of the same id is a block; text that merely mentions the tag
+// stays as written. Keep in sync with web/features/chat/delivery-content.js.
+const PASTE_OPEN = '<pasted_content id="';
+const PASTE_ID = /([0-9a-f]{1,16})">\n/y;
+function unwrapClaudePaste(text) {
+  const parts = [];
+  let end = 0;
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf(PASTE_OPEN, from);
+    if (start < 0) break;
+    PASTE_ID.lastIndex = start + PASTE_OPEN.length;
+    const id = PASTE_ID.exec(text)?.[1];
+    if (!id) {
+      from = start + PASTE_OPEN.length;
+      continue;
+    }
+    const body = PASTE_ID.lastIndex;
+    const closer = `\n</pasted_content id="${id}">`;
+    const close = text.indexOf(closer, body - 1);
+    if (close < 0) break;
+    let before = start;
+    for (let n = 0; n < 2 && before > end && text[before - 1] === "\n"; n++) before--;
+    if (before > end) parts.push(text.slice(end, before));
+    parts.push(text.slice(body, Math.max(body, close)));
+    end = close + closer.length;
+    for (let n = 0; n < 2 && text[end] === "\n"; n++) end++;
+    from = end;
+  }
+  if (!parts.length) return text;
+  if (end < text.length) parts.push(text.slice(end));
+  return parts.join("\n");
+}
 function unwrapPastes(record) {
   if (record?.type !== "user") return record;
   const content = record.message?.content;

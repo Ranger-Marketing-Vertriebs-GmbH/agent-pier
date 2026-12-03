@@ -1,0 +1,65 @@
+{
+  "note": "User records Claude Code 2.1.335 wrote for texts AgentPier pasted with tmux paste-buffer -p (synthetic text, local mock provider). idle: sent while Claude waited for input; queued: sent while a turn ran.",
+  "cases": [
+    {
+      "name": "idle terminal",
+      "sent": "/Users/someone/Projects/demo/scripts/check.sh finish   \n===== Thu Dec 3 16:18:06 CET 2026 phase=finish node=demo-host == 1 state (ok)   \nKey vault (darwin) service file /Library/LaunchDaemons/demo.plist (installed)  \n  - uid 501, data directory /var/demo/data socket /var/demo/s.sock (present) vault: ok \n  - uid 502, data directory /var/demo/data2 socket /var/demo/s2.sock (missing) vault: none\nAP_PROBE_TERMINAL xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    indented tail line   ",
+      "content": "\n\n<pasted_content id=\"990e\">\n/Users/someone/Projects/demo/scripts/check.sh finish   \n===== Thu Dec 3 16:18:06 CET 2026 phase=finish node=demo-host == 1 state (ok)   \nKey vault (darwin) service file /Library/LaunchDaemons/demo.plist (installed)  \n  - uid 501, data directory /var/demo/data socket /var/demo/s.sock (present) vault: ok \n  - uid 502, data directory /var/demo/data2 socket /var/demo/s2.sock (missing) vault: none\nAP_PROBE_TERMINAL xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    indented tail line   \n</pasted_content id=\"990e\">\n"
+    },
+    {
+      "name": "idle tabs",
+      "sent": "AP_PROBE_TABS\na\tb\tc\n\tindented\nend",
+      "content": "\n\n<pasted_content id=\"990e\">\nAP_PROBE_TABS\na    b    c\n    indented\nend\n</pasted_content id=\"990e\">\n"
+    },
+    {
+      "name": "idle two",
+      "sent": "AP_PROBE_TWO first\nsecond",
+      "content": "AP_PROBE_TWO first\nsecond"
+    },
+    {
+      "name": "idle trailnl",
+      "sent": "AP_PROBE_TRAILNL first\nsecond\nthird\n",
+      "content": "\n\n<pasted_content id=\"990e\">\nAP_PROBE_TRAILNL first\nsecond\nthird\n</pasted_content id=\"990e\">\n"
+    },
+    {
+      "name": "idle blanks",
+      "sent": "\n\nAP_PROBE_BLANKS first\nsecond\nthird\n\n",
+      "content": "\n\n<pasted_content id=\"990e\">\n\n\nAP_PROBE_BLANKS first\nsecond\nthird\n\n</pasted_content id=\"990e\">\n"
+    },
+    {
+      "name": "idle longone",
+      "sent": "AP_PROBE_LONGONE yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "content": "\n\n<pasted_content id=\"990e\">\nAP_PROBE_LONGONE yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n</pasted_content id=\"990e\">\n"
+    },
+    {
+      "name": "queued terminal",
+      "sent": "/Users/someone/Projects/demo/scripts/check.sh finish   \n===== Thu Dec 3 16:18:06 CET 2026 phase=finish node=demo-host == 1 state (ok)   \nKey vault (darwin) service file /Library/LaunchDaemons/demo.plist (installed)  \n  - uid 501, data directory /var/demo/data socket /var/demo/s.sock (present) vault: ok \n  - uid 502, data directory /var/demo/data2 socket /var/demo/s2.sock (missing) vault: none\nAP_PROBE_TERMINAL xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    indented tail line   ",
+      "content": "<pasted_content id=\"f8a6\">\n/Users/someone/Projects/demo/scripts/check.sh finish   \n===== Thu Dec 3 16:18:06 CET 2026 phase=finish node=demo-host == 1 state (ok)   \nKey vault (darwin) service file /Library/LaunchDaemons/demo.plist (installed)  \n  - uid 501, data directory /var/demo/data socket /var/demo/s.sock (present) vault: ok \n  - uid 502, data directory /var/demo/data2 socket /var/demo/s2.sock (missing) vault: none\nAP_PROBE_TERMINAL xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    indented tail line   \n</pasted_content id=\"f8a6\">"
+    },
+    {
+      "name": "queued tabs",
+      "sent": "AP_PROBE_TABS\na\tb\tc\n\tindented\nend",
+      "content": "<pasted_content id=\"f8a6\">\nAP_PROBE_TABS\na    b    c\n    indented\nend\n</pasted_content id=\"f8a6\">"
+    },
+    {
+      "name": "queued two",
+      "sent": "AP_PROBE_TWO first\nsecond",
+      "content": "AP_PROBE_TWO first\nsecond"
+    },
+    {
+      "name": "queued trailnl",
+      "sent": "AP_PROBE_TRAILNL first\nsecond\nthird\n",
+      "content": "<pasted_content id=\"f8a6\">\nAP_PROBE_TRAILNL first\nsecond\nthird\n</pasted_content id=\"f8a6\">"
+    },
+    {
+      "name": "queued blanks",
+      "sent": "\n\nAP_PROBE_BLANKS first\nsecond\nthird\n\n",
+      "content": "<pasted_content id=\"f8a6\">\n\n\nAP_PROBE_BLANKS first\nsecond\nthird\n\n</pasted_content id=\"f8a6\">"
+    },
+    {
+      "name": "queued longone",
+      "sent": "AP_PROBE_LONGONE yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "content": "<pasted_content id=\"f8a6\">\nAP_PROBE_LONGONE yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n</pasted_content id=\"f8a6\">"
+    }
+  ]
+}

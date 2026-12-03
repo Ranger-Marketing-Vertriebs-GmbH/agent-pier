@@ -386,6 +386,39 @@ test("a cached wrapped row from before the server fix still clears the handoff n
   await expect(page.locator(".chat-delivery-status")).toHaveCount(0);
 });
 
+// Claude Code 2.1.335 records a prompt queued during a turn without newlines around
+// the tags, and a pasted tab as four spaces (synthetic terminal output).
+test("a queued paste of terminal output clears its handoff notice", async ({ page }) => {
+  const { normalizeClaude } =
+    await import("../../server/features/chat/history-parsers.js");
+  const lines = [
+    "/tmp/demo/check.sh finish   ",
+    "== 1 state (ok)  ",
+    "  - uid 501\tvault: ok ",
+  ];
+  const state = await fixture(page);
+  await input(page).fill(lines.join("\n"));
+  await send(page).click();
+  await expect(page.locator(".chat-delivery-message")).toHaveCount(1);
+  const stored = lines.join("\n").replace("\t", "    ");
+  state.messages = normalizeClaude([
+    {
+      type: "user",
+      uuid: "queued",
+      timestamp: new Date(Date.now() + 1000).toISOString(),
+      message: {
+        role: "user",
+        content: `<pasted_content id="f8a6">\n${stored}\n</pasted_content id="f8a6">`,
+      },
+    },
+  ]).messages;
+  await state.publish();
+  await expect(page.locator(".chat-delivery-message")).toHaveCount(0);
+  await expect(page.locator(".chat-delivery-status")).toHaveCount(0);
+  await expect(page.locator(".chat-message.user")).toHaveCount(1);
+  await expect(page.locator("body")).not.toContainText("pasted_content");
+});
+
 // Claude Code bash mode records `! ls` as <bash-input> plus a <bash-stdout> record.
 for (const copy of [
   { locale: "de-DE", label: "Nachricht", send: "Senden", mine: "Deine Nachricht" },

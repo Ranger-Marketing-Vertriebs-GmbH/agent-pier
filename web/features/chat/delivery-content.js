@@ -1,12 +1,37 @@
-// Claude Code 2.1.288+ wraps longer bracketed pastes in its transcript. The server
-// unwraps them; this copy covers rows cached before that (see claude-conversation-record.js).
-const PASTED_CONTENT =
-  /\n\n<pasted_content id="([0-9a-f]{1,16})">\n([\s\S]*?)\n<\/pasted_content id="\1">\n/g;
-const unwrapped = (text) =>
-  text.replace(PASTED_CONTENT, (match, _id, inner, offset, whole) => {
-    const rest = whole.slice(offset + match.length);
-    return `${offset ? "\n" : ""}${inner}${rest && !rest.startsWith("\n") ? "\n" : ""}`;
-  });
+// Claude Code 2.1.288+ wraps longer bracketed pastes in its transcript, with up to
+// two newlines around the tags (none for a queued prompt). The server unwraps them;
+// this copy covers rows cached before that (see claude-conversation-record.js).
+const PASTE_OPEN = '<pasted_content id="';
+const PASTE_ID = /([0-9a-f]{1,16})">\n/y;
+function unwrapped(text) {
+  const parts = [];
+  let end = 0;
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf(PASTE_OPEN, from);
+    if (start < 0) break;
+    PASTE_ID.lastIndex = start + PASTE_OPEN.length;
+    const id = PASTE_ID.exec(text)?.[1];
+    if (!id) {
+      from = start + PASTE_OPEN.length;
+      continue;
+    }
+    const body = PASTE_ID.lastIndex;
+    const closer = `\n</pasted_content id="${id}">`;
+    const close = text.indexOf(closer, body - 1);
+    if (close < 0) break;
+    let before = start;
+    for (let n = 0; n < 2 && before > end && text[before - 1] === "\n"; n++) before--;
+    if (before > end) parts.push(text.slice(end, before));
+    parts.push(text.slice(body, Math.max(body, close)));
+    end = close + closer.length;
+    for (let n = 0; n < 2 && text[end] === "\n"; n++) end++;
+    from = end;
+  }
+  if (!parts.length) return text;
+  if (end < text.length) parts.push(text.slice(end));
+  return parts.join("\n");
+}
 // Claude bash mode: the server shows "<bash-input> ls</bash-input>" as "! ls"; this
 // copy covers rows cached before that. `!ls` and `! ls` are the same command.
 const bashInput = (text) => {
@@ -16,9 +41,11 @@ const bashInput = (text) => {
     : text;
 };
 const bang = (text) => text.replace(/^\s*!\s*/, "! ");
-const normalized = (text) => text.replaceAll("\r\n", "\n").trim();
-// Exact evidence tolerates only the trailing whitespace Claude trims from a prompt.
-const exactly = (text) => text.trimEnd();
+// Claude stores a pasted tab as four spaces.
+const tabs = (text) => text.replaceAll("\t", "    ");
+const normalized = (text) => tabs(text.replaceAll("\r\n", "\n")).trim();
+// Exact evidence tolerates only the trailing whitespace and the tabs Claude changes.
+const exactly = (text) => tabs(text).trimEnd();
 
 const words = (text) => text.replace(/\s+/g, " ").trim();
 // The image files the server pastes as chips (claude-image-paste.js): absolute paths.
