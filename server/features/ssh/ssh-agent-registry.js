@@ -8,9 +8,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SyncQueue } from "../../lib/sync-queue.js";
-import { privateFile } from "../memory/memory-validation.js";
+import { createKeyBackend } from "./key-backend.js";
+import { readIdentityFile } from "./key-backend-file.js";
 import { createAgentAudit } from "./ssh-agent-audit.js";
-import { codedError, keyIdPattern, ownerKey, tokenPattern } from "./ssh-agent-shared.js";
+import { codedError, ownerKey, tokenPattern } from "./ssh-agent-shared.js";
 import { agentSocketLocation, SessionAgentSocket } from "./ssh-agent-socket.js";
 import { supportsSessionBind } from "./ssh-openssh-version.js";
 import { removeBelow } from "./ssh-session-agent-files.js";
@@ -22,7 +23,6 @@ import {
   writeOwnerFiles,
 } from "./ssh-session-config.js";
 
-const maxIdentity = 65536;
 const labels = { session: "Session SSH agent", agent: "Agent SSH agent" };
 
 // What a written set of files depends on; equal fingerprints need no rewrite.
@@ -57,8 +57,11 @@ export class SshAgentRegistry {
     log = console,
     retryDelays = [1000, 5000, 30000],
     userConfig = null,
+    keyBackend = createKeyBackend({ dataDir }),
   }) {
     this.dataDir = path.resolve(dataDir);
+    // Signs for the session agents (key-backend.js).
+    this.keyBackend = keyBackend;
     Object.assign(this, { openssh, home, log, retryDelays });
     // The ~/.ssh/config block and its dispatcher (ssh-user-config.js), when wired.
     this.userConfig = userConfig;
@@ -86,13 +89,9 @@ export class SshAgentRegistry {
     return resolveOpenSshBinaries(pathEnv ?? process.env.PATH, [this.agentsRoot]);
   }
 
-  /** The private key of one catalog key, read per signature and never kept. */
+  /** The private key file of one catalog key, read per call and never kept. */
   identity(keyId) {
-    if (typeof keyId !== "string" || !keyIdPattern.test(keyId))
-      throw codedError("SSH_AGENT_KEY_UNSUPPORTED", "Invalid SSH key id");
-    return privateFile(path.join(this.dataDir, "ssh", "identities", keyId, "identity"), {
-      max: maxIdentity,
-    });
+    return readIdentityFile(this.dataDir, keyId);
   }
 
   get(owner) {
@@ -155,7 +154,8 @@ export class SshAgentRegistry {
         if ("projectId" in grant) entry.projectId = grant.projectId;
         return { hosts: grant.hosts };
       },
-      readIdentity: (keyId) => this.identity(keyId),
+      sign: (keyId, data, flags, options) =>
+        this.keyBackend.sign({ id: keyId }, data, flags, options),
       onSigned: (host) => this.agentAudit.connected({ ...scope(), host }),
       onDenied: (code) => this.agentAudit.denied({ ...scope(), code }),
     });
