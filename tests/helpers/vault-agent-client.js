@@ -13,7 +13,6 @@ export function exchange(socket, payloads, { raw } = {}) {
     const reader = new AgentFrameReader({ maxMessage: 1 << 24 });
     const frames = [];
     const chunks = [];
-    let sent = 0;
     client.on("error", reject);
     client.on("data", (chunk) => {
       chunks.push(chunk);
@@ -23,7 +22,7 @@ export function exchange(socket, payloads, { raw } = {}) {
     client.on("close", () => resolve({ frames, bytes: Buffer.concat(chunks) }));
     client.on("connect", () => {
       if (raw) client.write(raw);
-      else for (const payload of payloads) client.write(encodeFrame(payload)) && sent++;
+      else for (const payload of payloads) client.write(encodeFrame(payload));
     });
   });
 }

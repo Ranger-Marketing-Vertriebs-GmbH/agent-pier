@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
-import { findUntrustedComponent } from "../../vault/main.mjs";
+import { closeAndRemove, findUntrustedComponent } from "../../vault/main.mjs";
 
 const root = path.resolve(".");
 const require = createRequire(import.meta.url);
@@ -88,4 +88,31 @@ test("a path is untrusted when a component is not root-owned or is group or worl
   entries.set("/opt", { uid: 0, mode: 0o40755 });
   entries.set("/opt/app/file", { uid: 0, mode: 0o100666 });
   assert.equal(findUntrustedComponent("/opt/app/file", stat), "/opt/app/file");
+});
+
+test("a run directory the vault user could modify is untrusted", () => {
+  const entries = new Map([
+    ["/", { uid: 0, mode: 0o40755 }],
+    ["/var", { uid: 0, mode: 0o40755 }],
+    ["/var/run", { uid: 0, mode: 0o40755 }],
+    ["/var/run/agentpier-vault", { uid: 501, mode: 0o40755 }],
+  ]);
+  const stat = (p) => ({ ...entries.get(p) });
+  assert.equal(
+    findUntrustedComponent("/var/run/agentpier-vault", stat),
+    "/var/run/agentpier-vault",
+  );
+});
+
+test("removing sockets after the privilege drop never throws", () => {
+  const closed = [];
+  const entries = ["a", "b"].map((name) => ({
+    socket: `/run/${name}.sock`,
+    server: { close: () => closed.push(name) },
+  }));
+  const denied = () => {
+    throw Object.assign(new Error("denied"), { code: "EACCES" });
+  };
+  assert.doesNotThrow(() => closeAndRemove(entries, denied));
+  assert.deepEqual(closed, ["a", "b"]);
 });
