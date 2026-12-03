@@ -211,6 +211,10 @@ test("the operations and artifact topics name their routes at their former polls
     ["state", 5000, false],
   );
   assert.equal(topicInfo("devices.bridges:x"), null);
+  const vault = topicInfo("ssh.vault");
+  assert.equal(vault.path(), "/ssh-vault");
+  assert.deepEqual([vault.mode, vault.sampled], ["state", false]);
+  assert.equal(topicInfo("ssh.vault:x"), null);
   const views = topicInfo("views");
   assert.equal(views.path(), "/views");
   assert.deepEqual([views.mode, views.interval], ["state", 30000]);

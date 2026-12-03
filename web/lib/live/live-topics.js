@@ -68,6 +68,12 @@ export const liveTopics = Object.freeze({
     interval: 60000,
     sampled: true,
   }),
+  // The SSH key vault's state (server/features/ssh/vault-status.js), pushed per change.
+  "ssh.vault": Object.freeze({
+    mode: "state",
+    path: () => "/ssh-vault",
+    interval: 30000,
+  }),
   // The owner's split views (server/features/views/live-topics.js), pushed per write.
   views: Object.freeze({ mode: "state", path: () => "/views", interval: 30000 }),
   // The owner's ticket sources (server/features/tickets/live-topics.js): the Plane

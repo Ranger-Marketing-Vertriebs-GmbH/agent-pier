@@ -8,7 +8,7 @@ import { SshIntegration } from "../features/ssh/ssh-integration.js";
 import { SshManagement } from "../features/ssh/ssh-management.js";
 import { SessionSshAgents } from "../features/ssh/ssh-session-agents.js";
 import { SshAgentRegistry } from "../features/ssh/ssh-agent-registry.js";
-import { moveKeysToVault } from "../features/ssh/vault-move.js";
+import { wireSshVault } from "../features/ssh/vault-status.js";
 import { detectOpenSsh } from "../features/ssh/ssh-openssh-version.js";
 import { AgencyStore } from "../features/agency/agency-store.js";
 import { AgencyTemplates } from "../features/agency/agency-templates.js";
@@ -151,10 +151,7 @@ export async function createServices(config) {
     throw error;
   }
   // Key files move into the vault before agents sign; never fails the start.
-  await moveKeysToVault({
-    keyStore: sshManagement.store.keyStore,
-    backend: sshManagement.store.keyBackend,
-  });
+  const sshVault = await wireSshVault(config, sshManagement, () => services.live);
   const secrets = new SecretStore({ dataDir: config.dataDir, audit });
   // Agents' email accounts; passwords stay in 0600 files under mail/passwords.
   const mailAccounts = new MailAccountStore({ dataDir: config.dataDir, audit });
@@ -208,6 +205,7 @@ export async function createServices(config) {
   const sshAgentRegistry = new SshAgentRegistry({
     dataDir: config.dataDir,
     audit,
+    keyBackend: sshManagement.store.keyBackend,
     openssh: await detectOpenSsh().catch(() => null),
     home: config.home,
     // The marked ~/.ssh/config block for bare `ssh <alias>` (docs/ssh-access.md), not
@@ -505,6 +503,7 @@ export async function createServices(config) {
     sshIntegration,
     sshManagement,
     sshAgents,
+    sshVault,
     sshAgentRegistry,
     sshAgentsRestored,
     secrets,

@@ -25,7 +25,26 @@ export function sshToolsChanged(hub, sessionId) {
  * Returns the unsubscribe.
  */
 export function watchSshCatalog(catalog, hub) {
-  return catalog.onPublished(() => sshToolsChanged(hub()));
+  return catalog.onPublished(() => {
+    sshToolsChanged(hub());
+    vaultStatusChanged(hub());
+  });
+}
+
+/** The `ssh.vault` topic definition for LiveHub#define. */
+export function sshVaultTopic(services) {
+  return {
+    name: "ssh.vault",
+    mode: "state",
+    authorize: (principal) => principal?.role === "owner",
+    scopeKey: () => "owner",
+    read: () => services.sshVault.read(),
+  };
+}
+
+/** The vault status changed. */
+export function vaultStatusChanged(hub) {
+  hub?.invalidate("ssh.vault");
 }
 
 /** The `job.ssh-tools` options for defineJobTopic (live/job-topics.js). */
