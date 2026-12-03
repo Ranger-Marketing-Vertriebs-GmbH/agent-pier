@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { normalizeClaude } from "../../server/features/chat/history-parsers.js";
 import {
   deliveryMatches,
@@ -96,4 +97,67 @@ test("Claude history strips the paste wrapper from strings, text blocks and queu
       .messages[0].text,
     mention,
   );
+});
+
+// Real records from Claude Code 2.1.335 for texts AgentPier pasted (synthetic text).
+const recorded = JSON.parse(
+  readFileSync(
+    new URL("../fixtures/chat-delivery/claude-pasted-content.json", import.meta.url),
+    "utf8",
+  ),
+).cases;
+
+test("every paste shape Claude 2.1.335 records clears its delivery", () => {
+  assert.ok(recorded.some((c) => c.content.startsWith("<pasted_content id=")));
+  assert.ok(recorded.some((c) => c.content.startsWith("\n\n<pasted_content id=")));
+  for (const { name, sent, content } of recorded) {
+    const [message] = normalizeClaude([
+      { type: "user", uuid: "m", message: { role: "user", content } },
+    ]).messages;
+    assert.doesNotMatch(message.text, /pasted_content/, name);
+    const delivery = item(sent);
+    const row = { ...message, timestamp: now + 1 };
+    assert.equal(deliveryMatches([delivery], [row]).get("delivery"), "m", name);
+    assert.equal(deliveryContentMatches(delivery, row, true), true, name);
+    // The cached raw row (before the server unwrapped it) matches as well.
+    assert.equal(deliveryContentMatches(delivery, { ...row, text: content }, true), true);
+  }
+});
+
+test("a queued paste row does not clear a delivery with other content", () => {
+  const queued = recorded.find((c) => c.name === "queued terminal");
+  const native = row(queued.content);
+  const changed = queued.sent.replace("(present)", "(missing)");
+  assert.equal(deliveryContentMatches(item(changed), native), false);
+  assert.equal(deliveryContentMatches(item(changed), native, true), false);
+  const tabs = recorded.find((c) => c.name === "queued tabs");
+  // Claude turns a tab into four spaces; other whitespace changes stay differences.
+  assert.equal(deliveryContentMatches(item(tabs.sent), row(tabs.content), true), true);
+  assert.equal(
+    deliveryContentMatches(item(tabs.sent.replace("\t", "  ")), row(tabs.content), true),
+    false,
+  );
+});
+
+test("pastes with text around them, several pastes and broken tags unwrap like Claude", () => {
+  const open = (id) => `<pasted_content id="${id}">\n`;
+  const close = (id) => `\n</pasted_content id="${id}">`;
+  const cases = [
+    [`${open("a1b2")}x\ny${close("a1b2")}`, "x\ny"],
+    [`Intro:${open("a1b2")}x\ny${close("a1b2")}after`, "Intro:\nx\ny\nafter"],
+    [`Intro:\n${open("a1b2")}x${close("a1b2")}\nafter`, "Intro:\nx\nafter"],
+    [`${open("a1b2")}x${close("a1b2")}${open("c3d4")}y${close("c3d4")}`, "x\ny"],
+    [`${open("a1b2")}x${close("a1b2")}\n\n\nend`, "x\n\nend"],
+    [`${open("a1b2")}x${close("c3d4")}`, `${open("a1b2")}x${close("c3d4")}`],
+    [`${open("a1b2")}x`, `${open("a1b2")}x`],
+  ];
+  for (const [content, text] of cases) {
+    assert.equal(
+      normalizeClaude([{ type: "user", uuid: "u", message: { content } }]).messages[0]
+        .text,
+      text,
+      JSON.stringify(content),
+    );
+    assert.equal(deliveryContentMatches(item(text), row(content), true), true);
+  }
 });
