@@ -38,8 +38,7 @@ export class VaultClient {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        if (error) client.destroy();
-        else client.end();
+        client.destroy();
         if (error) reject(error);
         else resolve(frame);
       };
