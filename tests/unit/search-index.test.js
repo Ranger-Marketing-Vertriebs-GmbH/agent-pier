@@ -291,6 +291,44 @@ test("REA is found in both languages and opens its card on CLIs & extensions ›
     );
 });
 
+test("the SSH key vault and the own-agent switch are found in both languages", () => {
+  const vault = index.find((item) => item.id === "action:set-up-ssh-vault");
+  assert.equal(vault.label.de, "SSH-Key-Vault einrichten");
+  assert.equal(vault.label.en, "Set up SSH key vault");
+  assert.equal(vault.path.en, "Connections › SSH/SFTP accesses");
+  for (const query of [
+    "SSH-Key-Vault einrichten",
+    "Set up SSH key vault",
+    "vault",
+    "Tresor",
+    "Schlüssel-Vault",
+    "key vault",
+  ]) {
+    const hit = results(query).find((item) => item.id === vault.id);
+    assert.ok(hit, query);
+    assert.equal(pathOf(hit), "/connections?section=ssh", query);
+    assert.equal(hit.target.pending, "ssh-vault-setup", query);
+  }
+  const own = index.find((item) => item.id === "page:connections-ssh-own-agent");
+  assert.equal(own.label.de, "Sessions dürfen meinen eigenen SSH-Agent nutzen");
+  assert.equal(own.label.en, "Sessions may use my own SSH agent");
+  assert.equal(
+    own.path.de,
+    "Zugänge › SSH/SFTP-Zugänge › Sessions dürfen meinen eigenen SSH-Agent nutzen",
+  );
+  for (const query of [
+    "eigenen SSH-Agent",
+    "own SSH agent",
+    "ssh-agent",
+    "SSH_AUTH_SOCK",
+  ]) {
+    const hit = results(query).find((item) => item.id === own.id);
+    assert.ok(hit, query);
+    assert.equal(pathOf(hit), "/connections?section=ssh", query);
+    assert.equal(hit.target.pending, "ssh-own-agent", query);
+  }
+});
+
 test("Craft Anything is a work area, found in both languages and by its old names", () => {
   const entry = index.find((item) => item.id === "page:craft");
   assert.ok(entry);

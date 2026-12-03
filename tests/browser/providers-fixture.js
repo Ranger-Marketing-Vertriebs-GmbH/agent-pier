@@ -299,6 +299,9 @@ export async function fixture(page, { account, session } = {}) {
     // Zugänge loads the SSH catalog and its usage and problem summaries.
     if (path === "/api/ssh-keys") return route.fulfill({ json: { keys: [] } });
     if (path === "/api/ssh-projects") return route.fulfill({ json: { projects: [] } });
+    // The SSH key vault's state (the live topic ssh.vault) stays unknown here.
+    if (path === "/api/ssh-vault")
+      return route.fulfill({ status: 404, json: { error: "Not in this fixture" } });
     if (path === "/api/connections/usage")
       return route.fulfill({ json: controls.connectionUsage ?? null });
     if (path === "/api/connections/problems")

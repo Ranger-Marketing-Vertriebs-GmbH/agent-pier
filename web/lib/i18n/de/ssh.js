@@ -158,4 +158,45 @@ export const sshCopy = {
   launchHint:
     "Weise bei Bedarf SSH-Zugänge zu. Prüfe nach dem Start unter SSH-Zugänge, ob die SSH-Tools bereit sind.",
   manage: "SSH-Zugänge verwalten",
+  // Der SSH-Key-Vault (SshVaultNotice.jsx, SshKeyCard.jsx) und der Schalter für den eigenen Agenten.
+  vault: {
+    title: "SSH-Key-Vault",
+    fileNotice:
+      "Sessions und Agenten laufen unter deinem Benutzer und können diese Schlüsseldateien lesen. Der Key-Vault verwahrt die Schlüssel bei einem eigenen Systembenutzer: Sie lassen sich nutzen, aber nicht lesen.",
+    setUp: "Vault einrichten",
+    setupTitle: "SSH-Key-Vault einrichten",
+    setupIntro:
+      "Führe diesen Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft. Er braucht Administratorrechte (sudo).",
+    setupCommand: "Einrichtungsbefehl",
+    setupRestart:
+      "Starte AgentPier danach neu. AgentPier verschiebt die Schlüssel dann in den Vault.",
+    setupPreVault:
+      "Schlüssel, die es vorher schon gab, bleiben markiert, weil sie bis dahin lesbar waren.",
+    active:
+      "Deine Schlüssel liegen im Key-Vault. Sessions können freigegebene Schlüssel nutzen, aber nicht lesen.",
+    ownAgentAdvice:
+      "Sessions dürfen noch deinen eigenen SSH-Agent mit allen seinen Schlüsseln nutzen. Damit sie nur die Schlüssel im Vault nutzen, schalte das unten aus.",
+    unreachable:
+      "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln schlägt fehl, bis er wieder läuft; AgentPier weicht nicht auf Schlüsseldateien aus.",
+    updateNeeded:
+      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Führe den Einrichtungsbefehl erneut aus:",
+    passwordlessSudo:
+      "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel nicht wie vorgesehen.",
+    keysNeedingAttention: (count) =>
+      count === 1
+        ? "1 Schlüssel konnte nicht in den Vault verschoben werden und liegt noch als Datei vor. Er ist mit „Bitte prüfen“ markiert."
+        : `${count} Schlüssel konnten nicht in den Vault verschoben werden und liegen noch als Dateien vor. Sie sind mit „Bitte prüfen“ markiert.`,
+    noDownload:
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel zurück in Dateien zu exportieren, führt ein Administrator aus:",
+    preVault: "Vor dem Vault erstellt",
+    preVaultHint:
+      "Dieser Schlüssel war als Datei lesbar, bevor der Vault ihn übernahm, und kann noch in Backups oder Snapshots stecken. Ersetze ihn durch einen neuen Schlüssel.",
+    needsAttention: "Bitte prüfen",
+    needsAttentionHint:
+      "Dieser Schlüssel konnte nicht in den Vault verschoben werden und liegt noch als Datei vor.",
+    ownAgentGroup: "SSH-Agent",
+    ownAgentLabel: "Sessions dürfen meinen eigenen SSH-Agent nutzen",
+    ownAgentSub:
+      "Sessions und Agenten können dann jeden Schlüssel deines eigenen ssh-agent nutzen, aber nicht lesen, für jeden Host; nötig zum Beispiel für Git über SSH mit deinem persönlichen Schlüssel. Ausschalten gilt für Sessions, die danach starten, und für Agenten ab ihrem nächsten Abgleich.",
+  },
 };

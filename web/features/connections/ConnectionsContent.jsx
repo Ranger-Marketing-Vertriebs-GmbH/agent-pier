@@ -197,6 +197,8 @@ export default function ConnectionsContent({ section, route, entry, shared, narr
         assistants={shared.assistants}
         navigate={shared.navigate}
         narrow={narrow}
+        ownAgent={shared.ready ? shared.state.sessionsUseOwnSshAgent !== false : null}
+        refresh={shared.refresh}
         list={shared.lists.ssh}
         activeId={shared.active.ssh}
         setActiveId={(id) => shared.setActive((current) => ({ ...current, ssh: id }))}

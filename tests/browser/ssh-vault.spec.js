@@ -1,0 +1,257 @@
+// Zugänge › SSH/SFTP-Zugänge › Schlüssel with the SSH key vault (ssh.vault topic,
+// GET /api/ssh-vault): the file mode notice and its setup dialog, vault mode with its
+// warnings and the key card without a download, and the "Sessions may use my own SSH
+// agent" switch (preference sessionsUseOwnSshAgent).
+import { test, expect } from "../helpers/browser-test.js";
+import { baseURL } from "../helpers/browser.js";
+import { fixture } from "./ssh-fixture.js";
+import { detail as card, openKey, showKeys } from "./ssh-settings-helpers.js";
+
+const setupCommand =
+  "sudo '/usr/local/bin/node' '/opt/agentpier/scripts/vault.mjs' install --user 'dev' --data-dir '/fixture/data'";
+const fileMode = {
+  mode: "file",
+  reachable: true,
+  updateNeeded: false,
+  passwordlessSudo: false,
+  setupCommand,
+  keysNeedingAttention: 0,
+};
+const vaultMode = { ...fileMode, mode: "vault" };
+
+const fileNotice = "Sessions and agents run as your user and can read these key files.";
+const vaultLine = "Your keys are in the key vault.";
+const switchLabel = "Sessions may use my own SSH agent";
+
+/** The SSH fixture plus GET /api/ssh-vault answering `state.vault` (null: no answer). */
+async function vaultFixture(page, vault, { english = true } = {}) {
+  const state = await fixture(page);
+  state.vault = vault;
+  await page.route("**/api/ssh-vault", async (route) => {
+    if (state.vault === null) return; // Never answers: the value stays unknown.
+    if (state.vault === "error")
+      return route.fulfill({ status: 500, json: { error: "Fixture outage" } });
+    return route.fulfill({ json: state.vault });
+  });
+  if (english)
+    await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
+  return state;
+}
+
+const notice = (page) => page.getByRole("region", { name: "SSH key vault" });
+
+test("file mode shows the notice and the setup command", async ({ page }) => {
+  await vaultFixture(page, fileMode);
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(fileNotice);
+  await expect(notice(page)).toContainText("can be used but not read");
+  await expect(notice(page)).not.toContainText(vaultLine);
+  // The key card keeps today's download in file mode.
+  await openKey(page, "Deployment key");
+  await expect(
+    card(page, "Deployment key").getByRole("button", {
+      name: "Download private key",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await notice(page).getByRole("button", { name: "Set up vault", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Set up the SSH key vault" });
+  await expect(dialog).toBeVisible();
+  // The command exactly as the server built it, read-only, with a copy action.
+  await expect(dialog.getByLabel("Setup command", { exact: true })).toHaveText(
+    setupCommand,
+  );
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Copy command", exact: true }).click();
+  expect(await page.evaluate(() => window.copiedText)).toBe(setupCommand);
+  await expect(dialog).toContainText("administrator rights (sudo)");
+  await expect(dialog).toContainText("restart AgentPier");
+  await expect(dialog).toContainText("moves the keys into the vault");
+  await expect(dialog).toContainText("stay marked");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("vault mode hides the key download and shows the pre-vault badge", async ({
+  page,
+}) => {
+  const state = await vaultFixture(page, vaultMode);
+  state.keys[0] = { ...state.keys[0], preVault: true, needsAttention: false };
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(vaultLine);
+  await expect(notice(page)).toContainText("cannot read them");
+  await expect(notice(page)).not.toContainText(fileNotice);
+  await expect(notice(page).getByRole("button", { name: "Set up vault" })).toHaveCount(0);
+  await openKey(page, "Deployment key");
+  const keyCard = card(page, "Deployment key");
+  await expect(
+    keyCard.getByRole("button", { name: "Download private key", exact: true }),
+  ).toHaveCount(0);
+  await expect(keyCard).toContainText("cannot be downloaded from the vault");
+  await expect(
+    keyCard.locator("code", { hasText: "npm run vault -- export" }),
+  ).toBeVisible();
+  await expect(
+    keyCard.getByText("Created before the vault", { exact: true }),
+  ).toBeVisible();
+  await expect(keyCard).toContainText("Replace it with a new key");
+  await expect(keyCard.getByText("Needs attention", { exact: true })).toHaveCount(0);
+  // Edit and Delete stay.
+  await expect(keyCard.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  await expect(
+    keyCard.getByRole("button", { name: "Delete", exact: true }),
+  ).toBeVisible();
+});
+
+test("an unreachable vault shows the warning", async ({ page, liveStub }) => {
+  const state = await vaultFixture(page, vaultMode);
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(vaultLine);
+  await expect(notice(page)).not.toContainText("dev.agentpier.vault");
+  // The topic pushes the change; the page follows without a reload.
+  state.vault = { ...vaultMode, reachable: false };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("dev.agentpier.vault");
+  await expect(notice(page)).toContainText("does not fall back to key files");
+});
+
+test("vault warnings: update, passwordless sudo and keys needing attention", async ({
+  page,
+}) => {
+  const state = await vaultFixture(page, {
+    ...vaultMode,
+    updateNeeded: true,
+    passwordlessSudo: true,
+    keysNeedingAttention: 2,
+  });
+  state.keys[0] = { ...state.keys[0], preVault: true, needsAttention: true };
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText("older than this AgentPier version needs");
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
+    setupCommand,
+  );
+  await expect(notice(page)).toContainText("without a password");
+  await expect(notice(page)).toContainText("2 keys could not be moved into the vault");
+  await openKey(page, "Deployment key");
+  await expect(
+    card(page, "Deployment key").getByText("Needs attention", { exact: true }),
+  ).toBeVisible();
+});
+
+for (const [name, vault] of [
+  ["while it loads", null],
+  ["after a failed read", "error"],
+])
+  test(`an unknown vault state ${name} shows neither notice and keeps the key card`, async ({
+    page,
+  }) => {
+    await vaultFixture(page, vault);
+    await page.goto(baseURL + "/settings/ssh");
+    await openKey(page, "Deployment key");
+    const keyCard = card(page, "Deployment key");
+    await expect(
+      keyCard.getByRole("button", { name: "Download private key", exact: true }),
+    ).toBeVisible();
+    await expect(keyCard).not.toContainText("cannot be downloaded from the vault");
+    await expect(notice(page)).toHaveCount(0);
+    await expect(page.getByText(fileNotice)).toHaveCount(0);
+    await expect(page.getByText(vaultLine)).toHaveCount(0);
+  });
+
+test("the own-agent switch saves and survives a reload", async ({ page }) => {
+  const state = await vaultFixture(page, fileMode);
+  await page.goto(baseURL + "/settings/ssh");
+  const toggle = page.getByRole("switch", { name: switchLabel });
+  await expect(toggle).toBeChecked();
+  await expect(
+    page.getByText("use, but not read, every key your own ssh-agent"),
+  ).toBeVisible();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect
+    .poll(() =>
+      state.base.calls.find(
+        (call) => call.path === "/preferences" && call.method === "PATCH",
+      ),
+    )
+    .toMatchObject({ body: { sessionsUseOwnSshAgent: false } });
+  await page.reload();
+  await expect(page.getByRole("switch", { name: switchLabel })).not.toBeChecked();
+  // A failed save says so and shows the stored value again.
+  state.base.fail = "/preferences";
+  await page.getByRole("switch", { name: switchLabel }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Fixture conflict" }),
+  ).toBeVisible();
+  await expect(page.getByRole("switch", { name: switchLabel })).not.toBeChecked();
+});
+
+test("vault mode recommends switching the own agent off only while it is on", async ({
+  page,
+}) => {
+  const state = await vaultFixture(page, vaultMode);
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  const advice = "switch it off";
+  await expect(notice(page)).toContainText(advice);
+  await page.getByRole("switch", { name: switchLabel }).click();
+  await expect(page.getByRole("switch", { name: switchLabel })).not.toBeChecked();
+  await expect(notice(page)).not.toContainText(advice);
+  await page.reload();
+  await showKeys(page);
+  await expect(notice(page)).toContainText(vaultLine);
+  await expect(notice(page)).not.toContainText(advice);
+  expect(state.base.preferences.sessionsUseOwnSshAgent).toBe(false);
+});
+
+test("the page reads correctly in English", async ({ page }) => {
+  await vaultFixture(page, fileMode);
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  const german = /Schlüssel|Vault einrichten|Sessions dürfen|Befehl|Rechner/;
+  await expect(notice(page)).not.toContainText(german);
+  await expect(page.getByRole("switch", { name: switchLabel })).toBeVisible();
+  await notice(page).getByRole("button", { name: "Set up vault", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Set up the SSH key vault" });
+  await expect(dialog).not.toContainText(german);
+});
+
+test("the page reads correctly in German", async ({ page }) => {
+  await vaultFixture(page, vaultMode, { english: false });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  const region = page.getByRole("region", { name: "SSH-Key-Vault" });
+  await expect(region).toContainText("Deine Schlüssel liegen im Key-Vault.");
+  await expect(
+    page.getByRole("switch", { name: "Sessions dürfen meinen eigenen SSH-Agent nutzen" }),
+  ).toBeChecked();
+});
+
+// Pull request screenshots: SSH_VAULT_SCREENSHOTS=<folder> npx playwright test …
+test("screenshots for the pull request", async ({ page }) => {
+  const folder = process.env.SSH_VAULT_SCREENSHOTS;
+  test.skip(!folder, "only with SSH_VAULT_SCREENSHOTS");
+  const state = await vaultFixture(page, fileMode);
+  state.keys.push({
+    ...state.keys[0],
+    id: "key-two",
+    name: "Release signing",
+    fingerprint: "SHA256:release",
+  });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(fileNotice);
+  await page.screenshot({ path: `${folder}/ssh-vault-file-mode.png`, fullPage: true });
+  state.vault = { ...vaultMode, passwordlessSudo: true, keysNeedingAttention: 1 };
+  state.keys[0] = { ...state.keys[0], preVault: true, needsAttention: true };
+  state.keys[1] = { ...state.keys[1], preVault: true };
+  await page.reload();
+  await showKeys(page);
+  await openKey(page, "Deployment key");
+  await expect(notice(page)).toContainText(vaultLine);
+  await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png`, fullPage: true });
+});

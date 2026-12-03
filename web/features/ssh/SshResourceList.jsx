@@ -44,6 +44,12 @@ export default function SshResourceList({
                     {isAccess && item.type === "sftp" && (
                       <span className="badge ssh-type-badge">{copy.sftpBadge}</span>
                     )}
+                    {/* A key the vault could not take is findable in the list. */}
+                    {!isAccess && item.needsAttention && (
+                      <span className="badge ssh-type-badge ssh-badge-warning">
+                        {copy.vault.needsAttention}
+                      </span>
+                    )}
                   </strong>
                   {isAccess && (
                     <small id={`${idPrefix}-${item.id}-endpoint`}>

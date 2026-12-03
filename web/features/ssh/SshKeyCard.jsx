@@ -7,7 +7,21 @@ import SshCopy from "./SshCopy.jsx";
 import { sshCopy as copy } from "../../lib/i18n/messages/ssh.js";
 import { sshProjectCopy as projectCopy } from "../../lib/i18n/messages/ssh-projects.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
-export default function SshKeyCard({ sshKey, project, edited, removed }) {
+// The command an administrator runs to take every key out of the vault (scripts/vault.mjs).
+const exportCommand = "npm run vault -- export";
+
+/**
+ * One SSH key. In vault mode (`vaultMode`, only from a loaded ssh.vault value) the
+ * private key cannot be downloaded; `preVault` and `needsAttention` rows carry a badge
+ * with what to do.
+ */
+export default function SshKeyCard({
+  sshKey,
+  project,
+  edited,
+  removed,
+  vaultMode = false,
+}) {
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -19,13 +33,36 @@ export default function SshKeyCard({ sshKey, project, edited, removed }) {
       <p className="ssh-owner-badge">
         {projectCopy.owner}: {project?.name || projectCopy.global}
       </p>
+      {(sshKey.preVault || sshKey.needsAttention) && (
+        <div className="ssh-vault-marks">
+          <p className="ssh-vault-badges">
+            {sshKey.preVault && <span className="badge">{copy.vault.preVault}</span>}
+            {sshKey.needsAttention && (
+              <span className="badge ssh-badge-warning">{copy.vault.needsAttention}</span>
+            )}
+          </p>
+          {sshKey.preVault && (
+            <p className="field-description">{copy.vault.preVaultHint}</p>
+          )}
+          {sshKey.needsAttention && (
+            <p className="field-description">{copy.vault.needsAttentionHint}</p>
+          )}
+        </div>
+      )}
       <details className="ssh-detail-section">
         <summary>{copy.keyFingerprint}</summary>
         <code className="ssh-fingerprint">{sshKey.fingerprint}</code>
       </details>
       <SshCopy label={copy.publicKey} text={sshKey.publicKey} button={copy.copyKey} />
       <p>{copy.publicKeyHint}</p>
-      <p>{projectCopy.downloadHint}</p>
+      {vaultMode ? (
+        <div className="ssh-vault-export">
+          <p>{copy.vault.noDownload}</p>
+          <code>{exportCommand}</code>
+        </div>
+      ) : (
+        <p>{projectCopy.downloadHint}</p>
+      )}
       <p>
         {inUse
           ? `${copy.keyInUse}: ${sshKey.hosts.map((host) => host.name).join(", ")}`
@@ -35,30 +72,32 @@ export default function SshKeyCard({ sshKey, project, edited, removed }) {
         <button className="button" disabled={busy} onClick={() => edited(sshKey)}>
           {copy.edit}
         </button>
-        <button
-          className="button"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError("");
-            try {
-              const response = observeBuild(
-                await fetch(`/api/ssh-keys/${encodeURIComponent(sshKey.id)}/download`, {
-                  method: "POST",
-                }),
-              );
-              if (!response.ok) throw await apiError(response);
-              // The share sheet in a standalone app (lib/standalone.js).
-              await saveBlob(await response.blob(), `agentpier-${sshKey.id}.key`);
-            } catch (err) {
-              setError(err.message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {projectCopy.download}
-        </button>
+        {!vaultMode && (
+          <button
+            className="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                const response = observeBuild(
+                  await fetch(`/api/ssh-keys/${encodeURIComponent(sshKey.id)}/download`, {
+                    method: "POST",
+                  }),
+                );
+                if (!response.ok) throw await apiError(response);
+                // The share sheet in a standalone app (lib/standalone.js).
+                await saveBlob(await response.blob(), `agentpier-${sshKey.id}.key`);
+              } catch (err) {
+                setError(err.message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {projectCopy.download}
+          </button>
+        )}
         <button
           className="button"
           disabled={busy || inUse}

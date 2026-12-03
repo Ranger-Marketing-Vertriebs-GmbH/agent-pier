@@ -159,6 +159,7 @@ export default function ConnectionsPage({
     navigate(level === "detail" ? connectionsRoute(section) : connectionsRoute());
   const shared = {
     state,
+    ready,
     data,
     refresh,
     act,

@@ -265,6 +265,10 @@ export async function operationsFixture(page, { tool = "codex", session = {} } =
     // server without the list offers no choice.
     else if (path === "/assistant-runtimes" && method === "GET")
       return route.fulfill({ status: 404, json: { error: "Not in this fixture" } });
+    // The SSH key vault's state (the live topic `ssh.vault`): unknown here, so the
+    // SSH keys look as without a vault; tests/browser/ssh-vault.spec.js answers it.
+    else if (path === "/ssh-vault" && method === "GET")
+      return route.fulfill({ status: 404, json: { error: "Not in this fixture" } });
     else throw Error(`Unexpected operations fixture request ${method} ${path}`);
     await route.fulfill({ json: result });
   });
