@@ -153,9 +153,10 @@ sessions or grants.
 
 ### Setup, update, removal
 
-- The UI cannot run `sudo`. **Set up vault** shows a terminal command. The installer
-  offers the same step when it runs in a terminal; Homebrew installations use the same
-  command. Setup is always optional and never fails an installation.
+- The UI cannot run `sudo`. **Set up vault** shows a terminal command; the guides
+  name the same command, also for Homebrew installations. The installers do not offer
+  it (planning found they never prompt and hand over without a shell step afterwards).
+  Setup is always optional and never fails an installation.
 - Setup checks whether the AgentPier user can run `sudo` without a password. If so it
   warns, and the SSH settings repeat the warning: an agent could then become root and
   read the vault. Setup is not refused (author's call); `SECURITY.md` records the
