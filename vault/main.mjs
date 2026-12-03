@@ -22,11 +22,19 @@ function fail(text) {
 
 // Returns the first component of the path (from the file up to /) that is not owned by
 // root or is writable by group or others, or null. `stat` is injectable for tests.
-export function findUntrustedComponent(file, stat = fs.lstatSync) {
-  let current = path.resolve(file);
+// `trustedGroups` lists gids whose group-write bit is acceptable on ancestors (never on
+// the path itself); world-writable is always refused.
+export function findUntrustedComponent(
+  file,
+  { stat = fs.lstatSync, trustedGroups = [] } = {},
+) {
+  const start = path.resolve(file);
+  let current = start;
   for (;;) {
     const info = stat(current);
-    if (info.uid !== 0 || (info.mode & 0o022) !== 0) return current;
+    const groupOk = current !== start && trustedGroups.includes(info.gid);
+    const writable = info.mode & (groupOk ? 0o002 : 0o022);
+    if (info.uid !== 0 || writable !== 0) return current;
     const parent = path.dirname(current);
     if (parent === current) return null;
     current = parent;
@@ -227,7 +235,10 @@ async function main() {
     // symlink before root changes its owner.
     fs.lchownSync(runDir, 0, 0);
     fs.chmodSync(runDir, 0o755);
-    const bad = findUntrustedComponent(fs.realpathSync(runDir));
+    const bad = findUntrustedComponent(fs.realpathSync(runDir), {
+      // /private/var/run is root:daemon 0775 on macOS; the daemon group has no members.
+      trustedGroups: [0, 1],
+    });
     if (bad) fail(`refusing to run: ${bad} (above the run directory) is not root-only`);
   }
   try {
