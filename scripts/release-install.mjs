@@ -24,6 +24,7 @@ import {
 } from "../server/features/devices/device-provisioning.js";
 import { provisionInstallerHermes } from "../server/features/assistants/runtimes/hermes/hermes-provisioning.js";
 import { provisionGithubMcp } from "../server/features/tools/github-mcp-installer.js";
+import { firstInstallation, offerVaultSetup } from "./vault-offer.mjs";
 export async function installRelease(options, dependencies = {}) {
   if (options.resume) return resumeSetup(options, dependencies);
   return installInitialRelease(options, dependencies);
@@ -151,7 +152,7 @@ async function installInitialRelease(
     ...(devicesResult ? { androidDevices: devicesResult } : {}),
   };
 }
-export async function runInstaller(args, dependencies = {}) {
+function installerOptions(args) {
   const options = {};
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
@@ -185,6 +186,10 @@ export async function runInstaller(args, dependencies = {}) {
       options[key] = args[++i];
     else throw Error("Invalid installer option.");
   }
+  return options;
+}
+export async function runInstaller(args, dependencies = {}) {
+  const options = installerOptions(args);
   if (
     options["--skip-dependencies"] &&
     (options["--install-dependencies"] || options["--dependencies-only"])
@@ -224,11 +229,43 @@ export async function runInstaller(args, dependencies = {}) {
     dependencies,
   );
 }
-if (isMainModule(import.meta.url)) {
+/**
+ * The installer's command line: prints the result as JSON on stdout and resolves with
+ * the exit status. After a first installation it offers the key vault setup on the
+ * terminal; the offer changes neither the output nor the status.
+ */
+export async function installerMain(
+  args,
+  {
+    install = runInstaller,
+    offer = offerVaultSetup,
+    print = (text) => console.log(text),
+    printError = (text) => console.error(text),
+  } = {},
+) {
+  let result;
+  let fresh = false;
   try {
-    console.log(JSON.stringify(await runInstaller(process.argv.slice(2)), null, 2));
+    const options = installerOptions(args);
+    fresh =
+      !options["--dependencies-only"] &&
+      firstInstallation({
+        installRoot: options["--install-root"],
+        dataDir: options["--data-dir"],
+      });
+    result = await install(args);
   } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
+    printError(error.message);
+    return 1;
   }
+  print(JSON.stringify(result, null, 2));
+  if (fresh)
+    try {
+      await offer({ installRoot: result.installRoot, dataDir: result.dataDir, fresh });
+    } catch {
+      // The installation is complete; the vault can be set up later.
+    }
+  return 0;
 }
+if (isMainModule(import.meta.url))
+  process.exitCode = await installerMain(process.argv.slice(2));

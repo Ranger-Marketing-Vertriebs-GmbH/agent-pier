@@ -460,10 +460,13 @@ backup taken with 1.x before the update.
 Sessions and agents run as your user and can read AgentPier's managed SSH private
 keys. The optional [SSH key vault](ssh-access.md#ssh-key-vault) moves them to a
 LaunchDaemon under its own system user (`_agentpier-vault`) that only signs with
-them. The installers do not set it up; it needs administrator rights once. Copy the
-command from **Connections › SSH/SFTP accesses › Keys › Set up vault**; for an
-installation with the default paths it has this form (the dialog names the exact
-release folder):
+them. It needs administrator rights once. A first installation run in a terminal asks
+at its end whether to set it up now (default no) and runs the command below on yes;
+sudo asks for your password there. A no, a cancelled sudo or a failed vault setup
+leaves AgentPier installed. Updates and runs without a terminal never ask, and
+`AGENTPIER_NO_VAULT_PROMPT=1` turns the question off. Later, copy the command from
+**Connections › SSH/SFTP accesses › Keys › Set up vault**; for an installation with
+the default paths it has this form (the dialog names the exact release folder):
 
 ```sh
 sudo "$HOME/.local/share/agentpier-app/current/bin/node" "$HOME/.local/share/agentpier-app/current/scripts/vault.mjs" install --user "$USER" --data-dir "$HOME/Library/Application Support/AgentPier"

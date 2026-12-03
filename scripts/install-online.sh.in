@@ -87,4 +87,7 @@ END { if(bad || skip || position || endings<2) exit 1 }
 mkdir "$TEMP_ROOT/source"
 tar -xf "$TEMP_ROOT/bundle.tar" -C "$TEMP_ROOT/source" --no-same-owner
 [ -f "$TEMP_ROOT/source/scripts/setup.sh" ] || fail 'Installer setup entrypoint is missing.'
+# From here on the setup handles Ctrl+C itself (its key vault offer survives a cancelled
+# sudo); its exit status, 130 when Ctrl+C ended it, is the installer's.
+trap : INT
 /bin/sh "$TEMP_ROOT/source/scripts/setup.sh" "$@"

@@ -1,5 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
+import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "../server/lib/is-main-module.js";
@@ -128,6 +129,9 @@ if (isMainModule(import.meta.url)) {
       platform: process.platform,
       arch: process.arch,
     });
+    // Ctrl+C reaches this process as well. The installer decides what it ends (its key
+    // vault offer survives a cancelled sudo), and its exit status is the setup's.
+    process.on("SIGINT", () => {});
     const result = spawnSync(
       "/bin/sh",
       [
@@ -137,7 +141,8 @@ if (isMainModule(import.meta.url)) {
       { stdio: "inherit", env: process.env },
     );
     if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
+    process.exitCode =
+      result.status ?? (result.signal ? 128 + os.constants.signals[result.signal] : 1);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
