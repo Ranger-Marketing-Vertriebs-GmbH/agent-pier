@@ -141,6 +141,20 @@ npm run ssh-config:remove
 
 Die Daten und laufenden tmux-Sessions werden dadurch nicht gelöscht. Falls Lingering eigens für diesen Dienst aktiviert wurde, vor dem Abschalten prüfen, ob andere Benutzerdienste davon abhängen.
 
+## Optional: SSH-Key-Vault
+
+Sessions und Agenten laufen unter deinem Benutzer und können die verwalteten privaten SSH-Schlüssel von AgentPier lesen. Der optionale [SSH-Key-Vault](ssh-access.md#ssh-key-vault) (auf Englisch) verlegt sie in einen systemd-Systemdienst unter einem eigenen Systembenutzer (`agentpier-vault`), der mit ihnen nur signiert. Die Installer richten ihn nicht ein; er braucht einmal Administratorrechte und systemd als Dienstverwaltung. Auf einem System, das nicht mit systemd gestartet wurde (etwa WSL ohne systemd oder ein Container), bricht die Einrichtung ab, ohne etwas zu ändern.
+
+Den Befehl unter **Zugänge › SSH/SFTP-Zugänge › Schlüssel › Vault einrichten** kopieren und in einem Terminal auf dem AgentPier-Rechner ausführen. Er hat diese Form:
+
+```sh
+sudo <node> <installation>/scripts/vault.mjs install --user <name> --data-dir <datenverzeichnis>
+```
+
+In einem Source-Checkout gibt `npm run vault -- install --user "$USER" --data-dir <datenverzeichnis>` denselben Befehl mit vollständigen Pfaden aus. Danach AgentPier neu starten; es verschiebt die Schlüssel dann in den Vault. Der Dienst heißt `dev.agentpier.vault.service` (`/etc/systemd/system/`), Code und Node liegen in `/usr/local/libexec/agentpier-vault/`, Schlüssel und Audit-Log in `/var/lib/agentpier-vault/`, das Protokoll zeigt `journalctl -u dev.agentpier.vault.service`. Läuft der Dienst nicht, schlägt SSH mit Schlüsseln fehl; starten mit `sudo systemctl start dev.agentpier.vault.service`.
+
+Updates von AgentPier lassen den Vault unverändert. Melden die SSH-Einstellungen, dass der Vault älter ist, als AgentPier braucht, den Einrichtungsbefehl erneut ausführen; die Schlüssel bleiben. Vor dem Umzug des Datenverzeichnisses in einen anderen Ordner oder auf einen anderen Rechner und vor dem Entfernen von AgentPier die Schlüssel mit dem Befehl unter **Schlüssel zurück in Dateien exportieren** in den SSH-Einstellungen zurück in Dateien holen (`sudo <node> <installation>/scripts/vault.mjs export --data-dir <datenverzeichnis>`); `remove` entfernt den Vault danach vom Rechner. Einzelheiten: [Status, Update, Export und Entfernen](ssh-access.md#status-update-export-and-removal).
+
 ## Prüfung und Grenzen
 
 Linux kann Attribute in privilegierten Namespaces vor einem normalen Benutzer verbergen.
