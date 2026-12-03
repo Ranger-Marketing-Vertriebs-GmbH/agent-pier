@@ -27,8 +27,8 @@ function keyPair(root, name) {
 }
 
 /** Installs, creates two catalog keys (one of them twice) and an orphan, stops the vault. */
-async function enrolledWithKeys(t, { orphan = false } = {}) {
-  const f = vaultCommandFixture(t);
+async function enrolledWithKeys(t, { orphan = false, platform = "linux" } = {}) {
+  const f = vaultCommandFixture(t, { platform });
   assert.equal(
     await runVaultCommand(
       ["install", "--user", "alice", "--data-dir", f.dataDir],
@@ -63,6 +63,15 @@ async function assertSignsFromFile(dataDir, key) {
   assert.equal(ssh2.utils.parseKey(key.publicKey).verify(data, reply.string()), true);
 }
 
+const serviceCalls = (f) =>
+  f.calls
+    .map((call) => call.join(" "))
+    .filter((call) => /^(systemctl|launchctl)/.test(call));
+const stopThenStart = [
+  "systemctl stop dev.agentpier.vault.service",
+  "systemctl start dev.agentpier.vault.service",
+];
+
 const identity = (f, id) => path.join(f.dataDir, "ssh", "identities", id, "identity");
 
 test("export restores key files with the catalog's key ids and unenrolls", async (t) => {
@@ -82,11 +91,8 @@ test("export restores key files with the catalog's key ids and unenrolls", async
   assert.deepEqual(f.readEnrollment().instances, []);
   assert.equal(fs.existsSync(keyFolder), false);
   assert.equal(fs.existsSync(path.join(f.dataDir, "ssh", "vault-export-orphans")), false);
-  assert.ok(
-    f.calls.some(
-      (call) => call.join(" ") === "systemctl restart dev.agentpier.vault.service",
-    ),
-  );
+  assert.deepEqual(serviceCalls(f), stopThenStart);
+  assert.match(f.output(), /other enrolled AgentPier instances cannot use their keys/);
   assert.match(f.output(), /Restart AgentPier\./);
   // The server now reads no enrollment and uses its files again.
   assert.equal(
@@ -124,12 +130,14 @@ test("export refuses a symlinked identity target and changes nothing in the vaul
   fs.writeFileSync(elsewhere, "untouched");
   fs.symlinkSync(elsewhere, identity(f, keys[1].id));
   const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  f.calls.length = 0;
   await assert.rejects(runVaultCommand(exportArgs(f), f.options), (error) => {
     assert.match(error.message, /symlink/);
     assert.match(error.message, /unchanged/);
     return true;
   });
   assert.equal(fs.readFileSync(elsewhere, "utf8"), "untouched");
+  assert.deepEqual(serviceCalls(f), stopThenStart, "the vault is started again");
   assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
   assert.equal(fs.readdirSync(keyFolder).filter((n) => n.endsWith(".key")).length, 2);
 });
@@ -155,5 +163,30 @@ test("a failure while writing the second key leaves enrollment and vault untouch
   });
   assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
   assert.deepEqual(fs.readdirSync(keyFolder).sort(), keysBefore);
-  assert.ok(!f.calls.some((call) => call[0] === "systemctl"));
+  assert.deepEqual(serviceCalls(f), stopThenStart, "the vault is started again");
+});
+
+test("export on macOS boots the daemon out and back in", async (t) => {
+  const { f, keys } = await enrolledWithKeys(t, { platform: "darwin" });
+  f.calls.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  assert.deepEqual(serviceCalls(f), [
+    "launchctl bootout system/dev.agentpier.vault",
+    `launchctl bootstrap system ${f.paths.serviceFile}`,
+  ]);
+  for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
+  await f.stopDaemon();
+});
+
+test("export fails visibly when the vault does not start again", async (t) => {
+  const { f, keys } = await enrolledWithKeys(t);
+  f.failing.add("systemctl start dev.agentpier.vault.service");
+  f.calls.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 1);
+  assert.deepEqual(serviceCalls(f), stopThenStart);
+  assert.match(f.output(), /did not start again/);
+  assert.match(f.output(), /sudo systemctl start dev\.agentpier\.vault\.service/);
+  // The keys are out and the instance is unenrolled all the same.
+  for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
+  assert.deepEqual(f.readEnrollment().instances, []);
 });

@@ -12,11 +12,11 @@ import {
 import { sshProblem } from "./ssh-errors.js";
 import {
   prepareIdentity,
-  prepareVaultIdentity,
   publicKeyValue,
   validateFields,
   runOpenSsh,
 } from "./ssh-keys.js";
+import { prepareVaultIdentity } from "./ssh-vault-identity.js";
 
 const preparations = new WeakMap();
 

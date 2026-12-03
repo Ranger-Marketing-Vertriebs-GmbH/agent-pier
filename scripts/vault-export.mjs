@@ -12,6 +12,8 @@ import {
   realOrLiteral,
   serviceUnit,
   shellCommand,
+  startService,
+  stopService,
   syncDirectory,
   systemAccount,
   writeEnrollment,
@@ -122,7 +124,7 @@ function validInstance(entry) {
 }
 
 export async function exportVault(options, { dataDir }) {
-  const { platform, run, fs: fsImpl, paths, log, asUser } = options;
+  const { run, fs: fsImpl, paths, log } = options;
   const real = realOrLiteral(fsImpl, path.resolve(dataDir));
   const data = loadEnrollment(options);
   const entry = data.instances.find(
@@ -141,11 +143,50 @@ export async function exportVault(options, { dataDir }) {
     gid: Number(String(run("id", ["-g", String(entry.uid)])).trim()),
   };
   const keyFolder = path.join(paths.stateDir, String(entry.uid), entry.instanceId);
+  // Stopped, the daemon cannot store a key in the folder between reading and deleting
+  // it. It starts again however the export ends.
+  log(
+    "Stopping the key vault: other enrolled AgentPier instances cannot use their keys until it is back in a few seconds.",
+  );
+  stopService(options);
+  let lines;
+  let started;
+  try {
+    lines = moveKeys(options, { real, entry, owner, keyFolder, data });
+  } finally {
+    started = await restart(options);
+    if (!started)
+      log(
+        `Warning: the vault service did not start again. Start it with: ${startHint(options)}`,
+      );
+  }
+  lines.push("Restart AgentPier.");
+  log(lines.join("\n"));
+  return started ? 0 : 1;
+}
+
+async function restart(options) {
+  try {
+    await startService(options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const startHint = ({ platform, paths }) =>
+  platform === "darwin"
+    ? shellCommand(["sudo", "launchctl", "bootstrap", "system", paths.serviceFile])
+    : `sudo systemctl start ${serviceUnit}`;
+
+// Runs with the vault stopped: reads the key folder as root, writes the keys as the
+// instance user, then unenrolls the instance and deletes its key folder.
+function moveKeys(options, { real, entry, owner, keyFolder, data }) {
+  const { fs: fsImpl, paths, asUser } = options;
   const stopped = (reason) =>
     new Error(
       `Export stopped: ${reason}. Keys may already be written to ${path.join(real, "ssh")}; the vault and its enrollment are unchanged.`,
     );
-
   const vaultKeys = readVaultKeys(fsImpl, paths.stateDir, keyFolder);
   const written = [];
   const orphans = [];
@@ -173,11 +214,6 @@ export async function exportVault(options, { dataDir }) {
   } catch (error) {
     throw stopped(error.message);
   }
-  // A key the vault stored while this ran would be lost with the folder.
-  const after = readVaultKeys(fsImpl, paths.stateDir, keyFolder).map((key) => key.name);
-  if (after.join() !== vaultKeys.map((key) => key.name).join())
-    throw stopped("the vault's keys changed meanwhile; stop AgentPier and run it again");
-
   data.instances = data.instances.filter((candidate) => candidate !== entry);
   writeEnrollment(options, data);
   fsImpl.rmSync(keyFolder, { recursive: true, force: true });
@@ -192,18 +228,7 @@ export async function exportVault(options, { dataDir }) {
     lines.push("Keys without a catalog entry were written to:");
     for (const file of orphans) lines.push(`  ${file}`);
   }
-  try {
-    if (platform === "darwin")
-      run("launchctl", ["kickstart", "-k", `system/${vaultLabel}`]);
-    else run("systemctl", ["restart", serviceUnit]);
-  } catch {
-    lines.push(
-      "Warning: the vault service could not be restarted; it serves the old socket until it restarts.",
-    );
-  }
-  lines.push("Restart AgentPier.");
-  log(lines.join("\n"));
-  return 0;
+  return lines;
 }
 
 function keyFilesBelow(fsImpl, directory) {
