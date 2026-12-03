@@ -294,7 +294,8 @@ function prepareDirectories({ fs: fsImpl, paths }) {
   rootDirectory(fsImpl, paths.enrollmentDir, 0o755);
   fsImpl.mkdirSync(path.dirname(paths.codeDir), { recursive: true, mode: 0o755 });
   // The daemon gives the state root to the vault user at start; an existing one is its.
-  if (!fsImpl.existsSync(paths.stateDir)) rootDirectory(fsImpl, paths.stateDir, 0o700);
+  // 0711 as the daemon keeps it: the audit log below is readable, the folder not listable.
+  if (!fsImpl.existsSync(paths.stateDir)) rootDirectory(fsImpl, paths.stateDir, 0o711);
 }
 
 function installRuntime({ platform, run, fs: fsImpl, paths, projectDir, node }) {

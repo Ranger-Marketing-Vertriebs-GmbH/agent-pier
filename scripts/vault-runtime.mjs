@@ -62,7 +62,8 @@ export function copyRuntime({
   try {
     fsImpl.mkdirSync(staging, { mode: 0o755 });
     copyFile(fsImpl, node, path.join(staging, "bin/node"), 0o755);
-    for (const file of manifest.files)
+    // The daemon reads its manifest at start; it does not list itself.
+    for (const file of new Set(["vault/manifest.json", ...manifest.files]))
       copyFile(fsImpl, path.join(projectDir, file), path.join(staging, file), 0o644);
     for (const name of manifest.modules)
       copyTree(

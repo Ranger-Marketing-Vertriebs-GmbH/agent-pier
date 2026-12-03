@@ -129,11 +129,13 @@ function ensureRealDirectory(dir, mode) {
 
 // Root only touches the state folder itself; everything below it is created by the vault
 // user after the drop, so nothing planted there can redirect a root-owned operation.
+// 0711: anyone may pass through to the audit log (0644), nobody else may list the
+// folder; the per-uid and key folders below are 0700.
 function prepareStateRoot(state, owner) {
   fs.mkdirSync(path.dirname(state), { recursive: true });
-  ensureRealDirectory(state, 0o700);
+  ensureRealDirectory(state, 0o711);
   if (owner) fs.lchownSync(state, owner.uid, owner.gid);
-  fs.chmodSync(state, 0o700);
+  fs.chmodSync(state, 0o711);
 }
 
 function openAuditLog(file) {
@@ -155,24 +157,41 @@ function lookupUser(name) {
   }
 }
 
-function trustedCodePaths() {
-  const require = createRequire(import.meta.url);
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(path.dirname(here), "manifest.json")),
-  );
-  const files = manifest.files.map((file) => path.join(codeRoot, file));
-  files.push(path.join(path.dirname(here), "manifest.json"));
+function trustedCodePaths(root, execPath) {
+  const manifestFile = path.join(root, "vault/manifest.json");
+  const require = createRequire(path.join(root, "vault/main.mjs"));
+  const manifest = JSON.parse(fs.readFileSync(manifestFile));
+  const files = manifest.files.map((file) => path.join(root, file));
+  files.push(manifestFile);
   for (const name of manifest.modules)
     files.push(require.resolve(`${name}/package.json`));
-  return [...files, process.execPath].map((file) => fs.realpathSync(file));
+  return [...files, execPath].map((file) => fs.realpathSync(file));
+}
+
+/**
+ * The root-only start-up check of the code the daemon runs: every file of the manifest,
+ * the manifest itself, its modules and the Node binary must sit in root-owned paths no
+ * one else can write. Returns `{ bad, file }` for the first offender or null; a missing
+ * file throws (ENOENT). `root`, `execPath` and `stat` are for tests on a copied tree.
+ */
+export function findUntrustedCode({
+  root = codeRoot,
+  execPath = process.execPath,
+  stat = fs.lstatSync,
+} = {}) {
+  for (const file of trustedCodePaths(root, execPath)) {
+    const bad = findUntrustedComponent(file, { stat });
+    if (bad) return { bad, file };
+  }
+  return null;
 }
 
 function refuseUntrustedCode() {
-  for (const file of trustedCodePaths()) {
-    const bad = findUntrustedComponent(file);
-    if (bad)
-      fail(`refusing to run: ${bad} (above ${file}) is writable by a non-root user`);
-  }
+  const found = findUntrustedCode();
+  if (found)
+    fail(
+      `refusing to run: ${found.bad} (above ${found.file}) is writable by a non-root user`,
+    );
 }
 
 function listen(server, socket) {
@@ -288,8 +307,11 @@ async function main() {
   for (const instance of [...bound]) {
     try {
       instance.keyRoot = path.join(state, String(instance.uid), instance.instanceId);
-      ensureRealDirectory(path.dirname(instance.keyRoot), 0o700);
-      ensureRealDirectory(instance.keyRoot, 0o700);
+      // Explicit modes: an existing folder keeps whatever it had otherwise.
+      for (const folder of [path.dirname(instance.keyRoot), instance.keyRoot]) {
+        ensureRealDirectory(folder, 0o700);
+        fs.chmodSync(folder, 0o700);
+      }
     } catch {
       log(`cannot use the key folder of instance ${instance.instanceId}`);
       closeAndRemove([instance]);
@@ -326,5 +348,11 @@ async function main() {
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(here)) {
-  main().catch((error) => fail(`fatal: ${error.code ?? "error"}`));
+  // Start-up errors concern files and sockets, never key material: naming the call and
+  // the path tells the administrator what is missing.
+  main().catch((error) =>
+    fail(
+      `fatal: ${[error.code ?? "error", error.syscall, error.path].filter(Boolean).join(" ")}`,
+    ),
+  );
 }
