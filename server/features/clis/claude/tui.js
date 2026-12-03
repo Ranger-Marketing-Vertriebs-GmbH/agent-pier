@@ -350,7 +350,6 @@ export function limitWarning({ raw, pane, lines }) {
  * queued above its composer; multi-row and clipped entries read as none.
  */
 export function queuedInputs({ raw, styled, lines, row, pane, hashes }) {
-  const values = [];
   // Narrow panes truncate the placeholder ("Press up to edit queu…").
   if (
     !claudePlaceholder(styled[row], pane, {
@@ -368,18 +367,10 @@ export function queuedInputs({ raw, styled, lines, row, pane, hashes }) {
     /^ {20,}\S[^\n]*$/.test(lines[index] || "")
   )
     index--;
-  // Claude Code 2.1.2xx+: unindented rows, blank separators, send-now hint.
+  // Unindented rows, blank separators and the send-now hint below them.
   const hint = sendNowHint(lines, lines[index]?.trim() ? index : index - 1);
-  if (hint >= 0)
-    return hashes(claudeQueue(styled, lines, hint - 1), pane, pane.width - 2);
-  for (; index >= 0; index--) {
-    const match = styled[index].match(
-      /^  \x1b\[38;2;80;80;80m\x1b\[48;2;55;55;55m❯ \x1b\[38;2;255;255;255m([^\x1b]+)\x1b\[39m *\x1b\[49m$/,
-    );
-    if (!match) break;
-    values.unshift(match[1]);
-  }
-  return hashes(values, pane);
+  if (hint < 0) return [];
+  return hashes(claudeQueue(styled, lines, hint - 1), pane, pane.width - 2);
 }
 
 const gray = "\x1b\\[38;2;153;153;153m";

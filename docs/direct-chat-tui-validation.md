@@ -610,6 +610,9 @@ placeholder. The parser uses cursor position, styling, composer boundaries, and
 complete visible input; unknown states must reject before writing.
 
 Observed states include idle, busy, queued-while-busy, and a short Unicode draft.
+The Claude Code and Codex captures were refreshed with Claude Code 2.1.335 and Codex
+0.173.0 on 2026-12-03 (the idle, busy and queued frames from the bound native probe,
+the drafts typed into a disposable profile); the OpenCode captures are older.
 OpenCode also has a native Plan-mode composer capture produced by Tab; its message
 benchmark ran in Build mode.
 Codex uses a dim placeholder and bold `›`; Claude uses a `❯` composer between

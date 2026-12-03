@@ -25,7 +25,7 @@ import {
   toolActionShortLabel,
 } from "./tool-action-view.js";
 
-// "Update required · 2.1.100 · Requires 2.1.329 or later", as the full grid says it.
+// "Update required · 2.1.100 · Requires 2.1.335 or later", as the full grid says it.
 function stateLine(tool) {
   if (unsupported(tool))
     return [toolInstallerCopy.unsupportedBadge, tool.version].filter(Boolean).join(" · ");

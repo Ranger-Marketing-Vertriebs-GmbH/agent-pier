@@ -22,3 +22,14 @@ a deep working directory) are idle Codex 0.169.1 screens from a disposable
 `CODEX_HOME` with a synthetic API key and an unreachable API address. Temporary path
 segments were replaced with placeholders of the same length, so the footer wraps as
 captured.
+
+`claude-2.1.335-model-50.ansi` (50 × 40) was captured from Claude Code 2.1.335 in the
+same way (disposable home, synthetic API key, unreachable API address, private tmux
+socket); the header shows `~/project`. At 120 columns 2.1.335 draws the same screen as
+`claude-2.1.329-model.ansi` apart from the `▔` rule above the picker.
+
+`codex-0160-*.ansi` and `codex-0169-*.ansi` still match Codex 0.173.0: its composer,
+`/model` and effort screens captured on 2026-12-03 from a disposable `CODEX_HOME` with
+a custom provider parse to the same results, and they equal Codex 0.172.0's screens
+captured the same way. With a custom provider 0.173.0 lists the OpenAI catalog in
+`/model` rather than only the configured model.

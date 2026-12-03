@@ -15,14 +15,16 @@ const png = Buffer.from(
 );
 const other = Buffer.concat([png, Buffer.from("different image")]);
 const nativeInput = { generation: "launch", providerSessionId: "thread", queue: [] };
-function snapshot(text, images = [png], camel = false) {
+// The app-server's userMessage as Codex 0.173.0 describes it: `url`, `text_elements`
+// and `byteRange`.
+function snapshot(text, images = [png]) {
   let prefix = "";
   const elements = images.map((_, i) => {
     const placeholder = `[Image #${i + 1}]`;
     const start = prefix.length;
     prefix += `${placeholder} `;
     return {
-      [camel ? "byteRange" : "byte_range"]: { start, end: start + placeholder.length },
+      byteRange: { start, end: start + placeholder.length },
       placeholder,
     };
   });
@@ -37,13 +39,12 @@ function snapshot(text, images = [png], camel = false) {
             content: [
               ...images.map((bytes) => ({
                 type: "image",
-                [camel ? "imageUrl" : "image_url"]:
-                  `data:image/png;base64,${bytes.toString("base64")}`,
+                url: `data:image/png;base64,${bytes.toString("base64")}`,
               })),
               {
                 type: "text",
                 text: prefix + text,
-                [camel ? "textElements" : "text_elements"]: elements,
+                text_elements: elements,
               },
             ],
           },
@@ -85,19 +86,17 @@ async function fixture(t) {
 
 test("Codex image history reconciles an existing upload and native acceptance without exposing image data", async (t) => {
   const f = await fixture(t);
-  for (const camel of [false, true]) {
-    const raw = snapshot("What is wrong?", [png], camel);
-    assert.ok(!JSON.stringify(raw).includes(png.toString("base64")));
-    const messages = await f.decorate(raw);
-    const item = f.delivery(); // Old drafts need no new hash or receipt fields.
-    assert.deepEqual(visibleDeliveries([item], messages), []);
-    assert.equal(
-      nativeDeliveryStates([item], messages, nativeInput, "codex").get(item.id)?.state,
-      "nativeAccepted",
-    );
-    assert.equal(messages[0].text, "[Image #1] What is wrong?");
-    assert.equal(item.status, "handed-off");
-  }
+  const raw = snapshot("What is wrong?");
+  assert.ok(!JSON.stringify(raw).includes(png.toString("base64")));
+  const messages = await f.decorate(raw);
+  const item = f.delivery(); // Old drafts need no new hash or receipt fields.
+  assert.deepEqual(visibleDeliveries([item], messages), []);
+  assert.equal(
+    nativeDeliveryStates([item], messages, nativeInput, "codex").get(item.id)?.state,
+    "nativeAccepted",
+  );
+  assert.equal(messages[0].text, "[Image #1] What is wrong?");
+  assert.equal(item.status, "handed-off");
 });
 
 test("uploads in legacy sessions without a launch grant also reconcile", async (t) => {

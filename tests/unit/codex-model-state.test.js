@@ -85,16 +85,9 @@ test("Codex ignores old footer lookalikes above the live prompt and dialog outpu
   );
 });
 
-test("Codex legacy boxed startup supports custom IDs without accepting loose model fields", () => {
+test("a boxed startup header of older Codex releases names no model", () => {
   assert.equal(
     currentModel("codex", header("provider/custom-model") + composer("? for shortcuts")),
-    "provider/custom-model",
-  );
-  assert.equal(
-    currentModel(
-      "codex",
-      header() + "\n• Completed a turn\n" + composer("? for shortcuts"),
-    ),
     null,
   );
 });
