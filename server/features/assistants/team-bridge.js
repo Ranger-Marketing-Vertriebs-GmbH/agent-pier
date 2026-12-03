@@ -396,8 +396,9 @@ export class TeamBridge {
       }
       return allowed;
     }
-    if (runTurns(matches, input).length !== 1) return false;
-    const { attempt, parent, origin, current } = this.turn(matches[0], input.agentId);
+    const own = runTurns(matches, input);
+    if (own.length !== 1) return false;
+    const { attempt, parent, origin, current } = this.turn(own[0], input.agentId);
     // A lead's follow-up on its member's result writes like the lead's own work.
     if (current && origin?.kind === "member-result") {
       const r = resultTurn(this.assistants, origin.requestId, attempt.id);

@@ -6193,17 +6193,19 @@ records as a turn's trusted context and fails for one without a decision. A goal
 turn that hands a result over (`goalResult`) needs that result's kind listed as well,
 and a task's origin may also be `routine` (`taskOrigin`).
 
-The bridge binds a call to the one live turn of its session whatever run the call
-names, so the gate compares the run itself (`agent-device-origin.js` `ownRun`): a
-turn's own calls name the attempt's id (the send's idempotency key) or the run id the
-Gateway acknowledged the send with, and both map to the attempt
-(`RequestLedger#attemptForRun`). A call whose `runId` maps to another attempt is
-refused (`DEVICE_RUN_FORBIDDEN`). A `runId` that maps to no attempt is a run AgentPier
-sent no turn for (the completion run after a background command and a heartbeat run
-in the chat's session under run ids of their own,
-`assistant-owner-run-contract.test.js`): it is served like an owner run without a
-turn, uses devices when the bound turn may, and never manages. A call without a
-`runId` (Hermes) counts as the bound turn's. The run a turn's own device call names
+The bridge binds a call that names its run only to that run's own turn
+(`session-bindings.js` `runTurns`): a turn's own calls name the attempt's id (the
+send's idempotency key) or the run id the Gateway acknowledged the send with, and both
+map to the attempt (`RequestLedger#attemptForRun`). A call whose `runId` maps to
+another attempt is refused at the bridge (`FORBIDDEN`) and never reaches the device
+gate; the gate's own check (`agent-device-origin.js` `ownRun`) stays as a second
+line. A `runId` that maps to no attempt is a run AgentPier sent no turn for (the
+completion run after a background command and a heartbeat run in the chat's session
+under run ids of their own, `assistant-owner-run-contract.test.js`): while a turn of
+the session is unresolved it is told to retry (`TURN_UNCONFIRMED`); with no open turn
+it is served like an owner run without a turn, uses devices when the chat's latest
+turn may, and never manages. A call without a `runId` (Hermes) counts as the bound
+turn's. The run a turn's own device call names
 is pinned on the pinned OpenClaw (`assistant-device-tool-contract.test.js`: it maps
 to the turn's attempt), and `assistant-owner-run-contract.test.js` pins that a
 completion run has a run id of its own; a device call of a completion run while a

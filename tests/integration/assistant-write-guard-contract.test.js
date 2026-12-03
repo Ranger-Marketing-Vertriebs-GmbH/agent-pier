@@ -150,7 +150,8 @@ test(
       {
         key: session.key,
         message: "Forwarded: please tidy the notes.",
-        idempotencyKey: randomUUID(),
+        // The turn's run is the attempt's, as AgentPier sends it (runTurns).
+        idempotencyKey: attempt.id,
       },
       long,
     );
@@ -206,7 +207,7 @@ test(
     };
     const owned = await runtime.client.call(
       "sessions.send",
-      { key: session.key, message: "Note this down.", idempotencyKey: randomUUID() },
+      { key: session.key, message: "Note this down.", idempotencyKey: ownAttempt.id },
       long,
     );
     // OpenClaw 2026.11.13 still has work on the session after the forwarded turn

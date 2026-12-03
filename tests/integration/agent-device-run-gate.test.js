@@ -79,7 +79,9 @@ test("a call that names another turn's run is not served as the session's curren
   const foreign = f.turn("Fwd: reset the phone", { kind: "telegram", forwarded: true });
   f.settle();
   const own = f.turn("Thanks", { kind: "owner" });
-  // A late call of the forwarded turn's run arrives while the owner's turn is bound.
+  // A late call of the forwarded turn's run arrives while the owner's turn is bound:
+  // the bridge binds it to no turn (session-bindings.js runTurns), so it never
+  // reaches a device.
   for (const input of [
     { action: "list" },
     { action: "shell", device: "Pixel", command: "id" },
@@ -87,7 +89,7 @@ test("a call that names another turn's run is not served as the session's curren
   ])
     assert.equal(
       await f.code(callOfRun(f, foreign.attemptId, input)),
-      "DEVICE_RUN_FORBIDDEN",
+      "FORBIDDEN",
       input.action,
     );
   assert.deepEqual(f.adb, []);
@@ -99,19 +101,15 @@ test("a call that names another turn's run is not served as the session's curren
   f.assistants.ledger.transition(own.attemptId, "accepted", { runtimeRunId: "gw-run-7" });
   assert.deepEqual(names(await callOfRun(f, "gw-run-7", { action: "list" })), ["Pixel"]);
   // A run AgentPier sent no turn for (OpenClaw's follow-up after a background
-  // command runs in the chat's session under a run id of its own) uses devices like
-  // a run without a turn, and never manages on the bound turn's account.
-  assert.deepEqual(names(await callOfRun(f, "completion-run-1", { action: "list" })), [
-    "Pixel",
-  ]);
-  assert.equal(
-    await f.code(callOfRun(f, "completion-run-1", { action: "reset", device: "Pixel" })),
-    "DEVICE_OWNER_TURN_REQUIRED",
-  );
-  assert.equal(
-    await f.code(callOfRun(f, "completion-run-1", { action: "create", name: "Fresh" })),
-    "DEVICE_OWNER_TURN_REQUIRED",
-  );
+  // command runs in the chat's session under a run id of its own) waits while the
+  // turn is open: it gets none of the bound turn's grants.
+  for (const input of [{ action: "list" }, { action: "reset", device: "Pixel" }])
+    assert.equal(
+      await f.code(callOfRun(f, "completion-run-1", input)),
+      "TURN_UNCONFIRMED",
+      input.action,
+    );
+  assert.deepEqual(f.adb, []);
   // The bound turn's own call manages; so does a call that names no run (Hermes).
   assert.equal(
     (await callOfRun(f, "gw-run-7", { action: "reset", device: "Pixel" })).device.name,
@@ -122,6 +120,20 @@ test("a call that names another turn's run is not served as the session's curren
     "Pixel",
   );
   f.settle();
+  // Once the turn is over, that run uses devices like a run without a turn, and
+  // never manages.
+  assert.deepEqual(names(await callOfRun(f, "completion-run-1", { action: "list" })), [
+    "Pixel",
+  ]);
+  for (const input of [
+    { action: "reset", device: "Pixel" },
+    { action: "create", name: "Fresh" },
+  ])
+    assert.equal(
+      await f.code(callOfRun(f, "completion-run-1", input)),
+      "DEVICE_OWNER_TURN_REQUIRED",
+      input.action,
+    );
 });
 
 test("a run without a turn gets a device only when the chat's latest turn could have used one", async (t) => {

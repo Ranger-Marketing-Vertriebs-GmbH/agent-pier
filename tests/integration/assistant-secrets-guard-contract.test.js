@@ -123,7 +123,8 @@ test(
     const from = model.requests.length;
     const sent = await runtime.client.call(
       "sessions.send",
-      { key: session.key, message: "Rotate my token.", idempotencyKey: randomUUID() },
+      // The turn's run is the attempt's, as AgentPier sends it (runTurns).
+      { key: session.key, message: "Rotate my token.", idempotencyKey: attempt.id },
       long,
     );
     await runtime.client.call(
