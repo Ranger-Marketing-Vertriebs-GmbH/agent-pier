@@ -92,10 +92,50 @@ function validInstances(entries, runDir) {
   return instances;
 }
 
-function chownTree(target, uid, gid) {
-  fs.lchownSync(target, uid, gid);
-  if (!fs.lstatSync(target).isDirectory()) return;
-  for (const name of fs.readdirSync(target)) chownTree(path.join(target, name), uid, gid);
+// Removes the socket files of the given servers. After the privilege drop the vault user
+// cannot unlink in the root-owned run directory; the next start removes stale sockets.
+export function closeAndRemove(entries, remove = fs.unlinkSync) {
+  for (const { server, socket } of entries) {
+    try {
+      server.close();
+    } catch {
+      // Already closed.
+    }
+    try {
+      remove(socket);
+    } catch {
+      // Best effort.
+    }
+  }
+}
+
+// Makes sure dir is a real directory (never a symlink); creates it when missing.
+function ensureRealDirectory(dir, mode) {
+  try {
+    fs.mkdirSync(dir, { mode });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  if (!fs.lstatSync(dir).isDirectory()) throw new Error("not a directory");
+}
+
+// Root only touches the state folder itself; everything below it is created by the vault
+// user after the drop, so nothing planted there can redirect a root-owned operation.
+function prepareStateRoot(state, owner) {
+  fs.mkdirSync(path.dirname(state), { recursive: true });
+  ensureRealDirectory(state, 0o700);
+  if (owner) fs.lchownSync(state, owner.uid, owner.gid);
+  fs.chmodSync(state, 0o700);
+}
+
+function openAuditLog(file) {
+  const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT;
+  const descriptor = fs.openSync(file, flags | fs.constants.O_NOFOLLOW, 0o644);
+  try {
+    fs.fchmodSync(descriptor, 0o644);
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
 
 function lookupUser(name) {
@@ -182,24 +222,22 @@ async function main() {
 
   process.umask(0o077);
   fs.mkdirSync(runDir, { recursive: true, mode: 0o755 });
-  if (options.drop) fs.chmodSync(runDir, 0o755);
-  fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-  const auditFile = path.join(state, "audit.log");
-  fs.closeSync(fs.openSync(auditFile, "a", 0o644));
-  fs.chmodSync(auditFile, 0o644);
-  for (const instance of instances) {
-    instance.keyRoot = path.join(state, String(instance.uid), instance.instanceId);
-    fs.mkdirSync(instance.keyRoot, { recursive: true, mode: 0o700 });
+  if (options.drop) {
+    // A run directory the vault user or anyone else controls could swap a socket for a
+    // symlink before root changes its owner.
+    fs.lchownSync(runDir, 0, 0);
+    fs.chmodSync(runDir, 0o755);
+    const bad = findUntrustedComponent(fs.realpathSync(runDir));
+    if (bad) fail(`refusing to run: ${bad} (above the run directory) is not root-only`);
   }
-  if (options.drop) chownTree(state, target.uid, target.gid);
+  try {
+    prepareStateRoot(state, target);
+  } catch {
+    fail(`cannot use the state directory ${state}`);
+  }
 
   const bound = [];
-  function cleanup() {
-    for (const { server, socket } of bound) {
-      server.close();
-      fs.rmSync(socket, { force: true });
-    }
-  }
+  const cleanup = () => closeAndRemove(bound);
   for (const instance of instances) {
     removeStaleSocket(instance.socket);
     const server = net.createServer();
@@ -225,9 +263,28 @@ async function main() {
     fail("could not drop privileges; not serving");
   }
 
+  // Running as the vault user from here on: the audit log and key folders are created
+  // without ever following a link planted below the state directory.
+  const auditFile = path.join(state, "audit.log");
+  try {
+    openAuditLog(auditFile);
+  } catch {
+    cleanup();
+    fail(`cannot use the audit log ${auditFile}`);
+  }
   const { serveVault } = await import("./agent-server.mjs");
   const { KeyFiles } = await import("./key-files.mjs");
-  for (const instance of bound) {
+  for (const instance of [...bound]) {
+    try {
+      instance.keyRoot = path.join(state, String(instance.uid), instance.instanceId);
+      ensureRealDirectory(path.dirname(instance.keyRoot), 0o700);
+      ensureRealDirectory(instance.keyRoot, 0o700);
+    } catch {
+      log(`cannot use the key folder of instance ${instance.instanceId}`);
+      closeAndRemove([instance]);
+      bound.splice(bound.indexOf(instance), 1);
+      continue;
+    }
     instance.server.removeAllListeners("connection");
     serveVault({
       server: instance.server,

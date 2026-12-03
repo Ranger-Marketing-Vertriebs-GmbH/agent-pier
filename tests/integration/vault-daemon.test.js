@@ -166,3 +166,32 @@ test("logs only the error code when a request fails", async () => {
   d.child.kill("SIGTERM");
   await d.exited;
 });
+
+test("refuses a symlinked audit log and leaves its target untouched", async () => {
+  const l = layout([{ instanceId: "a" }]);
+  const target = path.join(l.dir, "secret");
+  fs.writeFileSync(target, "private", { mode: 0o600 });
+  fs.mkdirSync(l.state, { recursive: true });
+  fs.symlinkSync(target, path.join(l.state, "audit.log"));
+  const d = start(l, { waitFor: /never/ });
+  assert.notEqual(await d.exited, 0);
+  assert.match(d.stderr(), /cannot use the audit log/);
+  assert.equal(fs.statSync(target).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(target, "utf8"), "private");
+});
+
+test("does not create key folders behind a planted symlink", async () => {
+  const l = layout([{ instanceId: "a" }, { instanceId: "b", uid: 502 }]);
+  const elsewhere = path.join(l.dir, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.mkdirSync(l.state, { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(l.state, "501"));
+  const d = start(l);
+  await d.ready;
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+  assert.match(d.stderr(), /cannot use the key folder of instance a/);
+  assert.equal(fs.existsSync(l.entries[0].socket), false);
+  assert.equal(await identities(l.entries[1].socket), 0);
+  d.child.kill("SIGTERM");
+  assert.equal(await d.exited, 0);
+});
