@@ -34,20 +34,35 @@ export function privateFolder(folder, unsafe = () => new Error("Unsafe private f
 /**
  * Write text to a private file in an existing folder: a fresh exclusive temp name
  * (never a followed link), then an atomic rename that replaces whatever is at `file`.
+ * `durable` also syncs the data before the rename and the folder after it, so the file
+ * survives a power cut with its content.
  */
-export function writePrivateText(file, text, mode = 0o600) {
+export function writePrivateText(file, text, mode = 0o600, { durable = false } = {}) {
   const tmp = `${file}.${randomUUID()}.tmp`;
   try {
     const fd = fs.openSync(tmp, "wx", mode);
     try {
       fs.fchmodSync(fd, mode);
       fs.writeFileSync(fd, text);
+      if (durable) fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
     }
     fs.renameSync(tmp, file);
   } finally {
     fs.rmSync(tmp, { force: true });
+  }
+  if (durable) syncDirectory(path.dirname(file));
+}
+/** Makes a folder's entries durable; a file system that cannot sync a folder is skipped. */
+export function syncDirectory(dir) {
+  const fd = fs.openSync(dir, "r");
+  try {
+    fs.fsyncSync(fd);
+  } catch (error) {
+    if (!["EINVAL", "ENOTSUP", "EISDIR", "EPERM"].includes(error.code)) throw error;
+  } finally {
+    fs.closeSync(fd);
   }
 }
 export function readJSON(file, fallback) {
