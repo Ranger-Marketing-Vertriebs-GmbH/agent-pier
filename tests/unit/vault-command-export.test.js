@@ -178,15 +178,48 @@ test("export on macOS boots the daemon out and back in", async (t) => {
   await f.stopDaemon();
 });
 
-test("export fails visibly when the vault does not start again", async (t) => {
+test("export succeeds with a warning when the vault does not start again", async (t) => {
   const { f, keys } = await enrolledWithKeys(t);
   f.failing.add("systemctl start dev.agentpier.vault.service");
   f.calls.length = 0;
-  assert.equal(await runVaultCommand(exportArgs(f), f.options), 1);
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
   assert.deepEqual(serviceCalls(f), stopThenStart);
   assert.match(f.output(), /did not start again/);
   assert.match(f.output(), /sudo systemctl start dev\.agentpier\.vault\.service/);
-  // The keys are out and the instance is unenrolled all the same.
   for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
   assert.deepEqual(f.readEnrollment().instances, []);
+});
+
+test("export goes on when stopping fails because the vault is not running", async (t) => {
+  // As on a host where the unit was never loaded: stop fails, is-active says inactive.
+  const { f, keys, keyFolder } = await enrolledWithKeys(t);
+  f.failing.add("systemctl stop dev.agentpier.vault.service");
+  f.calls.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  assert.deepEqual(serviceCalls(f), [
+    "systemctl stop dev.agentpier.vault.service",
+    "systemctl is-active dev.agentpier.vault.service",
+    "systemctl start dev.agentpier.vault.service",
+  ]);
+  for (const key of keys) assert.ok(fs.existsSync(identity(f, key.id)));
+  assert.deepEqual(f.readEnrollment().instances, []);
+  assert.equal(fs.existsSync(keyFolder), false);
+  await f.stopDaemon();
+});
+
+test("export aborts unchanged when stopping fails while the vault is active", async (t) => {
+  const { f, keys, keyFolder } = await enrolledWithKeys(t);
+  f.failing.add("systemctl stop dev.agentpier.vault.service");
+  f.answers.set("systemctl is-active dev.agentpier.vault.service", "active\n");
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  const keysBefore = fs.readdirSync(keyFolder).sort();
+  f.calls.length = 0;
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), /stop/);
+  assert.deepEqual(serviceCalls(f), [
+    "systemctl stop dev.agentpier.vault.service",
+    "systemctl is-active dev.agentpier.vault.service",
+  ]);
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.deepEqual(fs.readdirSync(keyFolder).sort(), keysBefore);
+  for (const key of keys) assert.equal(fs.existsSync(identity(f, key.id)), false);
 });

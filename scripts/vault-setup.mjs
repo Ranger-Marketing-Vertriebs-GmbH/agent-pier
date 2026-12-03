@@ -29,6 +29,7 @@ export function vaultPaths(platform) {
       stateDir: "/var/db/agentpier-vault",
       serviceFile: `/Library/LaunchDaemons/${vaultLabel}.plist`,
       logFile: `/var/log/${vaultLabel}.log`,
+      systemdDir: null,
     };
   return {
     ...shared,
@@ -36,6 +37,8 @@ export function vaultPaths(platform) {
     stateDir: "/var/lib/agentpier-vault",
     serviceFile: `/etc/systemd/system/${serviceUnit}`,
     logFile: null,
+    // Exists only when systemd is the init system (sd_booted(3)).
+    systemdDir: "/run/systemd/system",
   };
 }
 
@@ -333,10 +336,40 @@ async function bootstrap({ run, paths, sleep }) {
 }
 
 /** Stops the vault service; on macOS a daemon that is not loaded counts as stopped. */
+/**
+ * Stops the vault service. A service that is not loaded or not running counts as
+ * stopped; on Linux a failed stop aborts only while the unit still reports active.
+ */
 export function stopService({ platform, run }) {
-  if (platform === "darwin")
+  if (platform === "darwin") {
     attempt(run, "launchctl", ["bootout", `system/${vaultLabel}`]);
-  else run("systemctl", ["stop", serviceUnit]);
+    return;
+  }
+  try {
+    run("systemctl", ["stop", serviceUnit]);
+  } catch (error) {
+    if (attempt(run, "systemctl", ["is-active", serviceUnit]) !== null) throw error;
+  }
+}
+
+// Checked before install changes anything: without a usable service manager the
+// enrollment would name a vault that never starts.
+function requireServiceManager({ platform, run, fs: fsImpl, paths }) {
+  if (platform === "darwin") {
+    if (attempt(run, "launchctl", ["version"]) === null)
+      throw new Error("The key vault needs launchd, but launchctl cannot be run.");
+    return;
+  }
+  let systemd = false;
+  try {
+    systemd = fsImpl.statSync(paths.systemdDir).isDirectory();
+  } catch {
+    // Not booted with systemd.
+  }
+  if (!systemd || attempt(run, "systemctl", ["--version"]) === null)
+    throw new Error(
+      "The key vault needs systemd as the service manager, and this system was not started with systemd (for example WSL without systemd or a container). Nothing was changed.",
+    );
 }
 
 export async function startService(options) {
@@ -383,8 +416,10 @@ export async function installVault(options, { user, dataDir }) {
   if (uid === 0)
     throw new Error("The key vault is not for root: name the user AgentPier runs as.");
   const realDataDir = ownedDirectory(fsImpl, dataDir, uid, user);
-  // A malformed enrollment stops the install before anything changes.
+  // A malformed enrollment or a missing service manager stops the install before
+  // anything changes.
   const data = loadEnrollment(options);
+  requireServiceManager(options);
 
   const account = systemAccount(platform);
   if (platform === "darwin") ensureDarwinAccount(run, account);
