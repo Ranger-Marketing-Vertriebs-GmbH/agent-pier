@@ -2,7 +2,7 @@
 // two newlines around the tags (none for a queued prompt). The server unwraps them;
 // this copy covers rows cached before that (see claude-conversation-record.js).
 const PASTE_OPEN = '<pasted_content id="';
-const PASTE_ID = /([0-9a-f]{1,16})">\n/y;
+const PASTE_ID = /([0-9a-f]{4})">\n/y;
 function unwrapped(text) {
   const parts = [];
   let end = 0;

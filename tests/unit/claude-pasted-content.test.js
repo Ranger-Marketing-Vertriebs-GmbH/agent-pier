@@ -44,6 +44,12 @@ test("text that only mentions the paste tag or uses mismatched ids stays untouch
   assert.equal(deliveryContentMatches(item("a\nb\nc"), row(mismatched)), false);
   const unbounded = wrap("a\nb\nc", "not-hex");
   assert.equal(deliveryContentMatches(item("a\nb\nc"), row(unbounded)), false);
+  // Claude's ids are exactly four hex digits; other lengths are ordinary text.
+  for (const id of ["ab", "e8ae0"])
+    assert.equal(
+      deliveryContentMatches(item("a\nb\nc"), row(wrap("a\nb\nc", id))),
+      false,
+    );
 });
 
 test("several pasted segments and a paste after typed text are unwrapped in place", () => {
