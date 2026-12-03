@@ -1,6 +1,6 @@
 # SSH key vault — design
 
-Status: draft for owner approval, 2026-12-03. Working document; delete before the pull
+Status: approved by the owner, 2026-12-03. Working document; delete before the pull
 request (lasting guidance moves to `docs/ssh-access.md`, `docs/installation.md`,
 `docs/linux.md`, `docs/sandbox.md`, `SECURITY.md` and an ADR).
 
@@ -176,11 +176,14 @@ sessions or grants.
 
 ### Changes that ride along
 
-- The owner's own `SSH_AUTH_SOCK` stays passed into sessions, unchanged (owner
-  decision 2026-12-03: acceptable). No switch in this stage. A session can use, not
-  read, whatever keys the owner's personal agent holds, for any host; `SECURITY.md`
-  and the vault notice in the SSH settings state that. A switch to stop passing it is
-  a possible follow-up.
+- The owner's own `SSH_AUTH_SOCK` gets a switch in the SSH settings: "Sessions may use
+  my own SSH agent" (owner decision 2026-12-03). Default on, for existing and new
+  installations, so no update changes behaviour. Off: the variable is not passed and
+  the session agent's socket is always set. The switch applies to sessions started
+  after the change. The vault notice recommends switching it off and says why: a
+  session can use, not read, whatever keys the personal agent holds, for any host.
+  The switch is independent of the mode and available in file mode too. It needs
+  German and English texts and a search index entry.
 - In vault mode, narrow the sandbox grant on `<data>/ssh` so a sandboxed session no
   longer receives the key directory (which is then empty anyway), and update
   `docs/sandbox.md`.
