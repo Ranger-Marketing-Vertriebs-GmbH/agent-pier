@@ -46,6 +46,73 @@ test("Codex 0.160 pickers with short key-hint footers are recognized", async () 
     null,
   );
 });
+test("Codex 0.173 lists Max and Ultra behind its More reasoning… row", async () => {
+  const effort = parseModelPicker("codex", await fixture("codex-0173-effort.ansi"));
+  assert.equal(effort?.kind, "effort");
+  assert.deepEqual(
+    effort.options.map((o) => o.label),
+    ["Low (default)", "Medium", "High", "Extra high", "More reasoning…"],
+  );
+  // Enter on the row opens Codex's own "Advanced Reasoning" list, a picker of its own.
+  for (const [name, current] of [
+    ["codex-0173-advanced.ansi", null],
+    ["codex-0173-advanced-max.ansi", "Max"],
+  ]) {
+    const advanced = parseModelPicker("codex", await fixture(name));
+    assert.equal(advanced?.kind, "effort", name);
+    assert.equal(advanced.title, "Advanced Reasoning");
+    assert.deepEqual(
+      advanced.options.map((o) => o.label),
+      ["Max", "Ultra"],
+    );
+    assert.equal(advanced.options.find((o) => o.current)?.label ?? null, current);
+    assert.equal(advanced.selected, "0");
+    assert.equal(advanced.selectKey, "Enter");
+  }
+  // The same title quoted above the composer is no picker.
+  const quoted = await fixture("codex-0173-advanced.ansi");
+  assert.equal(
+    parseModelPicker("codex", quoted.trimEnd() + "\n› Ask Codex\n  model medium"),
+    null,
+  );
+});
+test("choosing More reasoning… in the chat shows the advanced levels", async () => {
+  const { sessions, state, calls } = fakeManager(
+    "codex",
+    await fixture("codex-0173-effort.ansi"),
+  );
+  const focused = await fixture("codex-0173-effort-more.ansi");
+  const advanced = await fixture("codex-0173-advanced.ansi");
+  const ultra = await fixture("codex-0173-advanced-ultra.ansi");
+  const applied = "• Model changed to gpt-6.2-sol ultra for this conversation\n› x\n";
+  state.onKeys = (keys) => {
+    if (keys.join() === "Down,Down,Down,Down") state.screen = focused;
+    else if (keys.join() === "Enter")
+      state.screen = state.screen === focused ? advanced : applied;
+    else if (keys.join() === "Down") state.screen = ultra;
+  };
+  const models = new ModelController({ sessions, timeout: 300 });
+  const opened = await models.read("one");
+  const result = await models.select("one", {
+    token: opened.picker.token,
+    optionId: "4",
+  });
+  assert.deepEqual(calls, [["Down", "Down", "Down", "Down"], ["Enter"]]);
+  assert.equal(result.picker?.title, "Advanced Reasoning");
+  assert.deepEqual(
+    result.picker.options.map((o) => o.label),
+    ["Max", "Ultra"],
+  );
+  assert.equal(result.notice, null);
+  // Ultra applies to this conversation only: its footer reads "enter apply".
+  assert.equal(parseModelPicker("codex", ultra)?.selected, "1");
+  const chosen = await models.select("one", {
+    token: result.picker.token,
+    optionId: "1",
+  });
+  assert.deepEqual(calls.slice(2), [["Down"], ["Enter"]]);
+  assert.equal(chosen.picker, null);
+});
 test("Codex 0.160 composer with a shortcut hint below the model line is ready", async () => {
   for (const name of ["codex-0160-composer.ansi", "codex-0160-composer-agents.ansi"]) {
     const raw = await fixture(name);
