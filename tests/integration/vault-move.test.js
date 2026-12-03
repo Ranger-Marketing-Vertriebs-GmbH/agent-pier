@@ -5,6 +5,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,11 +21,20 @@ import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 
 const vault = createVaultDaemonFixture();
 let socket;
+let keyRoot;
 before(async () => {
   const layout = vault.layout([{ instanceId: "a" }]);
   await vault.start(layout).ready;
   socket = layout.entries[0].socket;
+  keyRoot = path.join(layout.state, "501", "a");
 });
+
+// The vault's own file of a key (vault/key-files.mjs: named by its public blob).
+const vaultFile = (publicKey) =>
+  path.join(
+    keyRoot,
+    `${createHash("sha256").update(publicKeyBlob(publicKey)).digest("hex")}.key`,
+  );
 after(() => vault.cleanup());
 
 const quiet = { warn: () => {} };
@@ -345,6 +355,82 @@ test("a key with neither a file nor a vault copy is flagged; a vault-only key is
   assert.equal(untouched.preVault, false);
   assert.equal(untouched.needsAttention, false);
   assert.equal("preVault" in row(vaultMode.keys, created.id), false);
+});
+
+test("a truncated vault file of the key is repaired before the key file goes", async (t) => {
+  const f = fixture(t);
+  const [key] = await createKeys(f, 1);
+  // A power loss after an earlier import left the vault's file empty: not listed.
+  fs.mkdirSync(keyRoot, { recursive: true });
+  fs.writeFileSync(vaultFile(key.publicKey), "", { mode: 0o600 });
+  assert.equal(await vaultCount(key.publicKey), 0);
+  const vaultMode = f.enroll();
+  const result = await moveKeysToVault({
+    keyStore: vaultMode.keys,
+    backend: vaultMode.backend,
+    log: quiet,
+  });
+  assert.deepEqual(result, { moved: [key.id], kept: [] });
+  assert.equal(await vaultCount(key.publicKey), 1);
+  assert.match(fs.readFileSync(vaultFile(key.publicKey), "utf8"), /PRIVATE KEY/);
+  await assertSigns(vaultMode.backend, key);
+  assert.equal(fs.existsSync(identity(f, key.id)), false);
+});
+
+test("an import the vault does not list afterwards keeps the key file", async (t) => {
+  const f = fixture(t);
+  const [key, other] = await createKeys(f, 2);
+  const vaultMode = f.enroll();
+  // Answers like a successful import, but the key never shows up in the vault.
+  const backend = {
+    ...vaultMode.backend,
+    import: async () => ({ publicKey: key.publicKey }),
+    has: async ({ publicKey }) =>
+      publicKey === key.publicKey ? false : vaultMode.backend.has({ publicKey }),
+  };
+  const result = await moveKeysToVault({ keyStore: vaultMode.keys, backend, log: quiet });
+  assert.deepEqual(result, { moved: [], kept: [key.id, other.id] });
+  assert.equal(fs.existsSync(identity(f, key.id)), true);
+  const listed = vaultMode.keys.get(key.id);
+  assert.equal(listed.needsAttention, true);
+  assert.equal(listed.preVault, false);
+});
+
+test("a legacy copy holding another key stays and flags its row", async (t) => {
+  const f = fixture(t);
+  const [key] = await createKeys(f, 1);
+  const [matching, foreign] = [
+    "11111111-2222-4333-8444-555555555555",
+    "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  ];
+  const copy = (host) => path.join(f.ssh, "keys", host, "identity");
+  for (const host of [matching, foreign])
+    fs.mkdirSync(path.dirname(copy(host)), { recursive: true, mode: 0o700 });
+  fs.copyFileSync(identity(f, key.id), copy(matching));
+  const stranger = generatedKey(f.root, "stranger");
+  fs.writeFileSync(copy(foreign), stranger.privateKey, { mode: 0o600 });
+  await f.files.catalog.run(() =>
+    f.files.keys.save(
+      f.files.keys.raw().map((row) => ({ ...row, legacyHostIds: [matching, foreign] })),
+    ),
+  );
+  const vaultMode = f.enroll();
+  const options = { keyStore: vaultMode.keys, backend: vaultMode.backend, log: quiet };
+  assert.deepEqual(await moveKeysToVault(options), { moved: [key.id], kept: [key.id] });
+  assert.equal(fs.existsSync(identity(f, key.id)), false);
+  assert.equal(fs.existsSync(copy(matching)), false);
+  assert.equal(fs.readFileSync(copy(foreign), "utf8"), stranger.privateKey);
+  assert.equal(await vaultCount(stranger.publicKey), 0);
+  const listed = vaultMode.keys.get(key.id);
+  assert.equal(listed.preVault, true);
+  assert.equal(listed.needsAttention, true);
+  await assertSigns(vaultMode.backend, key);
+  // The next start (no identity file left) keeps the copy and writes nothing.
+  const count = writes(vaultMode.catalog);
+  assert.deepEqual(await moveKeysToVault(options), { moved: [], kept: [key.id] });
+  assert.equal(count(), 0);
+  assert.equal(fs.existsSync(copy(foreign)), true);
+  assert.deepEqual(privateFiles(f.dataDir), [copy(foreign)]);
 });
 
 test("legacy keys/<hostId>/identity copies are removed", async (t) => {

@@ -53,20 +53,57 @@ export class KeyFiles {
     return this.#root;
   }
 
+  // Stores the key unless a usable file of the same key is there already: a truncated or
+  // otherwise broken file (a power loss before its data reached the disk) is replaced.
+  // Callers delete their own copy on the strength of this write, so it is durable.
   put(keyText) {
     const { blob, publicKey } = parsePrivate(keyText);
     const target = path.join(this.#root, nameOf(blob));
-    if (!fs.existsSync(target)) {
-      const temp = path.join(this.#root, `.tmp-${randomBytes(8).toString("hex")}`);
-      try {
-        fs.writeFileSync(temp, keyText, { mode: 0o600, flag: "wx" });
-        fs.renameSync(temp, target);
-      } catch (error) {
-        fs.rmSync(temp, { force: true });
-        throw error;
-      }
-    }
+    if (!this.#holds(target, blob)) this.#write(target, keyText);
     return { blob, publicKey };
+  }
+
+  #holds(target, blob) {
+    let text;
+    try {
+      text = fs.readFileSync(target, "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+    try {
+      return parsePrivate(text).blob.equals(blob);
+    } catch {
+      return false;
+    }
+  }
+
+  // Temp file, fsync, rename, fsync of the folder. On macOS fsync does not flush the
+  // drive cache (F_FULLFSYNC would), and Node's fs offers no F_FULLFSYNC without a native
+  // addon, so plain fsync is what the vault gets there.
+  #write(target, keyText) {
+    const temp = path.join(this.#root, `.tmp-${randomBytes(8).toString("hex")}`);
+    try {
+      const fd = fs.openSync(temp, "wx", 0o600);
+      try {
+        fs.writeFileSync(fd, keyText);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(temp, target);
+    } catch (error) {
+      fs.rmSync(temp, { force: true });
+      throw error;
+    }
+    const directory = fs.openSync(this.#root, "r");
+    try {
+      fs.fsyncSync(directory);
+    } catch (error) {
+      if (!["EINVAL", "ENOTSUP", "EISDIR"].includes(error.code)) throw error;
+    } finally {
+      fs.closeSync(directory);
+    }
   }
 
   read(blob) {
