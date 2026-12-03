@@ -8,6 +8,7 @@ import { SshIntegration } from "../features/ssh/ssh-integration.js";
 import { SshManagement } from "../features/ssh/ssh-management.js";
 import { SessionSshAgents } from "../features/ssh/ssh-session-agents.js";
 import { SshAgentRegistry } from "../features/ssh/ssh-agent-registry.js";
+import { moveKeysToVault } from "../features/ssh/vault-move.js";
 import { detectOpenSsh } from "../features/ssh/ssh-openssh-version.js";
 import { AgencyStore } from "../features/agency/agency-store.js";
 import { AgencyTemplates } from "../features/agency/agency-templates.js";
@@ -149,6 +150,11 @@ export async function createServices(config) {
     memory.close();
     throw error;
   }
+  // Key files move into the vault before agents sign; never fails the start.
+  await moveKeysToVault({
+    keyStore: sshManagement.store.keyStore,
+    backend: sshManagement.store.keyBackend,
+  });
   const secrets = new SecretStore({ dataDir: config.dataDir, audit });
   // Agents' email accounts; passwords stay in 0600 files under mail/passwords.
   const mailAccounts = new MailAccountStore({ dataDir: config.dataDir, audit });
