@@ -81,7 +81,16 @@ export class SshKeyStore {
       throw problem(serverMessages.ssh.keyNotFound, 404);
     return path.join(this.directory, id);
   }
-  project({ id, name, publicKey, fingerprint, createdAt, projectId = null }) {
+  project({
+    id,
+    name,
+    publicKey,
+    fingerprint,
+    createdAt,
+    projectId = null,
+    preVault,
+    needsAttention,
+  }) {
     return {
       id,
       name,
@@ -89,6 +98,10 @@ export class SshKeyStore {
       fingerprint,
       createdAt,
       projectId,
+      // Set by the move into the vault (vault-move.js): the key once rested on disk in
+      // the clear; its file needs the owner (wrong, unreadable or lost key).
+      preVault: preVault === true,
+      needsAttention: needsAttention === true,
       hosts: this.accesses()
         .filter((host) => host.keyId === id)
         .map(({ id, name }) => ({ id, name })),
@@ -210,6 +223,26 @@ export class SshKeyStore {
     this.get(id);
     this.save(this.raw().map((key) => (key.id === id ? { ...key, name } : key)));
     return this.get(id);
+  }
+  /**
+   * Sets (true) or clears (false) the boolean flags `preVault` and `needsAttention` of
+   * one key row; a cleared flag leaves the row. Resolves once the row is saved.
+   */
+  async mark(id, flags) {
+    this.assertWriter();
+    const write = () =>
+      this.save(
+        this.raw().map((key) => {
+          if (key.id !== id) return key;
+          const next = { ...key };
+          for (const [name, value] of Object.entries(flags))
+            if (value) next[name] = true;
+            else delete next[name];
+          return next;
+        }),
+      );
+    if (this.catalog) await this.catalog.run(write);
+    else write();
   }
   remove(id) {
     this.assertWriter();
