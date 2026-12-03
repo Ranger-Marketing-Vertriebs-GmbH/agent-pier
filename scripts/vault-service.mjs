@@ -13,6 +13,8 @@ function argumentsOf({ node, main, enrollment, state, runDir, user }) {
   for (const value of [node, main, enrollment, state, runDir])
     if (typeof value !== "string" || !path.isAbsolute(value))
       throw new Error(serverMessages.scripts.invalidServicePath);
+  if (typeof user !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(user))
+    throw new Error(serverMessages.scripts.invalidServicePath);
   return [
     node,
     main,
