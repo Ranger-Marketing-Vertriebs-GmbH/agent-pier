@@ -24,8 +24,8 @@ protects nothing. It stays secret only if the vault itself opens the SSH connect
    session tools, agents' SFTP, **Test connection**, the allowed remote folder.
 3. New in vault mode: password SFTP accesses without an allowed folder are reachable
    with stock `sftp <alias>` and `scp` from a session, like key accesses are today.
-4. A sandboxed session can no longer read passwords of accesses it was not assigned,
-   in both modes.
+4. In vault mode a sandboxed session can read no password at all (there are no
+   password files left).
 
 ## Non-goals
 
@@ -34,7 +34,10 @@ protects nothing. It stays secret only if the vault itself opens the SSH connect
 - Mail passwords, HTTP tokens, provider keys, the secrets store, CLI logins (later
   steps of AGENTPIER-526).
 - Replacing a password by a vault key on the host (possible later addition).
-- Any change to file mode beyond goal 4.
+- Any change to file mode. There the session's SSH MCP child reads the password file
+  itself and holds a grant on all of `<data>/ssh`; closing that would need a broker in
+  the server. The answer to that exposure is the vault. Only the wrong comment on
+  `sftpConnection` ("never leaves the server process") is corrected.
 
 ## Anti-goals
 
@@ -69,10 +72,13 @@ The owner chose approach 1 and limited it to SFTP.
   vault user only: `{ accessId, revision, host, port, username, hostKey, password }`.
   `hostKey` is the pinned public host key line of the access.
 - **New extensions on the existing agent socket:**
-  - `password-put@agentpier.dev` (all seven fields): creates or replaces the record of
-    `accessId`. There is no message that changes the binding (host, port, username,
-    host key) of a stored password without supplying the password again.
-  - `password-remove@agentpier.dev` (`accessId`, optional `keepRevision`).
+  - `password-put@agentpier.dev` (all seven fields): adds the record
+    (`accessId`, `revision`); an existing pair is never overwritten with different
+    content. Several revisions of one access can exist for a short time. There is no
+    message that changes the binding (host, port, username, host key) of a stored
+    password without supplying the password again.
+  - `password-remove@agentpier.dev` (`accessId`, and either one `revision` or
+    `keepRevision` = remove all others, or neither = remove all).
   - `password-list@agentpier.dev`: `accessId`, `revision` and the binding per record,
     never the password.
   - `version@agentpier.dev` answers 2 and names the relay socket and the relay's
@@ -82,8 +88,9 @@ The owner chose approach 1 and limited it to SFTP.
   folder (`<uid>-<instanceId>.relay.sock`, owner the instance user, 0600; the path must
   stay under the 104-byte limit of macOS). It speaks the SSH server protocol:
   - one host key per instance, generated and kept by the vault;
-  - authentication method `none` only; the user name of the connection is the
-    `accessId`; an unknown id is refused;
+  - authentication method `none` only; the user name of the connection names
+    `accessId` and `revision`; an unknown pair is refused, so a stale revision never
+    connects;
   - only `session` channels with `subsystem sftp`; `exec`, `shell`, `pty-req`, agent
     and X11 forwarding, `direct-tcpip` and `tcpip-forward` are refused;
   - per front connection one back connection (`ssh2` client) to the record's host,
@@ -120,6 +127,17 @@ The owner chose approach 1 and limited it to SFTP.
 - **Saving an access.** In vault mode, changing host, port, user name or pinned host
   key of a password access requires the password again (the vault cannot rebind).
   The API refuses the change without it with a clear message; the form asks for it.
+  A save follows today's transaction: `password-put` of the new revision before the
+  catalog commit, removal of the other revisions after it, removal of the new one on
+  rollback. The session config is rendered with the current revision.
+- **Deleting an access** removes its records after the commit. Because that call can
+  fail, the catalog keeps the ids of deleted password accesses until the vault has
+  confirmed the removal and retries at start. There is no sweep of vault records the
+  catalog does not know (same reason as for keys: a damaged catalog must not delete
+  them); `export` writes such records to an orphans folder.
+- **Backups and snapshots** (`sftp-backup.js`): in vault mode a password access is
+  kept in the backup without its password instead of being dropped; after a restore
+  it exists, shows that the password is missing and asks for it. File mode unchanged.
 - **Move at start.** Like keys: for every password file of an enrolled instance,
   `password-put`, confirm through `password-list` (id and revision), then delete the
   file; resumable; a password that cannot be moved stays a file and is counted as
@@ -143,10 +161,8 @@ The owner chose approach 1 and limited it to SFTP.
 - Accesses with an allowed folder stay behind the `sftp_*` tools (same rule as key
   accesses, `nativeSftpHost`).
 - **Sandbox.** In vault mode a sandboxed session with SSH tools is additionally
-  granted the relay socket. In both modes the grant on `<data>/ssh` no longer exposes
-  password files of accesses the session is not assigned (file mode) or any password
-  file (vault mode). How (narrower grants, a deny rule, or moving the folder) is the
-  builder's call; if nono cannot express it, stop and report.
+  granted the relay socket. After the move there are no password files under
+  `<data>/ssh`; `docs/sandbox.md` limitation 7 is updated to say so.
 
 ### Administrator command
 
@@ -192,7 +208,8 @@ what the vault holds, ADR 0009's out-of-scope list.
 - Server: backend seam, move at start incl. interruption, save rules, `sftpConnection`
   through the relay for tools, agents and **Test connection**, protocol-1 vault.
 - Session config rendering and a real `sftp` through a session config.
-- Sandbox grant tests for both modes.
+- Sandbox grant test for vault mode; backup and restore of a password access in vault
+  mode; deletion with a failing vault and the retry.
 - Before the pull request: a real-root run in a Linux VM (install as update from
   protocol 1 with existing keys and password files, move, `sftp`/`scp` through a
   session, export, remove). macOS real-root run by the owner.
@@ -201,7 +218,8 @@ what the vault holds, ADR 0009's out-of-scope list.
 
 Record format and file layout in the vault, wire format of the new extensions, the
 failure-reason carrier, exact bounds, helper location and name, how the sandbox grant
-is narrowed, whether the relay lives in the daemon's process or a child of it.
+is
+worded in the profile, how revision and id are joined in the login name, whether the relay lives in the daemon's process or a child of it.
 
 ## Delivery
 
