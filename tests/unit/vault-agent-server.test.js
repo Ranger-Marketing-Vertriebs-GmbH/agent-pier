@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -10,6 +10,7 @@ import fc from "fast-check";
 import ssh2 from "ssh2";
 import { serveVault } from "../../vault/agent-server.mjs";
 import { KeyFiles, maxListingBytes, nameOf } from "../../vault/key-files.mjs";
+import { PasswordFiles } from "../../vault/password-files.mjs";
 import {
   agentMessage,
   encodeFrame,
@@ -34,9 +35,12 @@ function keyPair(name, args) {
 const rsa = keyPair("rsa", ["rsa", "-b", "2048", "-N", ""]);
 const ed = keyPair("ed", ["ed25519", "-N", ""]);
 
-async function vault({ limits, maxKeys } = {}) {
+async function vault({ limits, maxKeys, relay = null, withPasswords = true } = {}) {
   const dir = fs.mkdtempSync(path.join(base, "v-"));
   const keyFiles = new KeyFiles({ root: path.join(dir, "keys"), maxKeys });
+  const passwords = withPasswords
+    ? new PasswordFiles({ root: path.join(dir, "passwords") })
+    : null;
   const auditFile = path.join(dir, "audit.log");
   const socket = path.join(dir, `s${counter++}.sock`);
   const server = net.createServer();
@@ -51,10 +55,13 @@ async function vault({ limits, maxKeys } = {}) {
     instanceId: "inst",
     log: (text) => logged.push(text),
     ...(limits ? { limits } : {}),
+    passwords,
+    relay,
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   return {
     keyFiles,
+    passwords,
     auditFile,
     socket,
     server,
@@ -85,17 +92,73 @@ function signRequest(blob, data, flags) {
   ]);
 }
 
+const accessId = randomUUID();
+const passwordHostKey = `ssh-ed25519 ${blobOf(ed25519KeyText()).toString("base64")}`;
+const marker = "vault-marker-pä'\"%🔑-password";
+
+function passwordRecord(overrides = {}) {
+  return {
+    accessId,
+    revision: randomUUID(),
+    host: "files.marker-host.test",
+    port: 2222,
+    username: "deploy",
+    hostKey: passwordHostKey,
+    password: marker,
+    ...overrides,
+  };
+}
+
+const bindingOf = ({ password: _password, ...binding }) => binding;
+
 function publicLine(frame) {
   assert.equal(frame[0], 29);
   const len = frame.readUInt32BE(1);
   return frame.subarray(5, 5 + len).toString("utf8");
 }
 
-test("version extension answers uint32 1", async () => {
+const relayHostKey = `ssh-ed25519 ${blobOf(ed25519KeyText()).toString("base64")}`;
+// The version reply without a relay and without records: u32 2, two empty strings and
+// u32 0.
+const plainVersion = [29, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+test("version extension answers 2, the relay socket, its host key and the record count", async () => {
+  const v = await vault({ relay: { socket: "/tmp/r.sock", hostKey: relayHostKey } });
+  assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
+    version: 2,
+    relaySocket: "/tmp/r.sock",
+    relayHostKey,
+    passwords: 0,
+  });
+  assert.equal(await new VaultClient({ socket: v.socket }).version(), 2);
+  v.passwords.put(passwordRecord());
+  v.passwords.put(passwordRecord({ accessId: randomUUID() }));
+  assert.equal((await new VaultClient({ socket: v.socket }).versionInfo()).passwords, 2);
+  await v.close();
+});
+
+test("without a relay the version reply carries empty relay fields", async () => {
   const v = await vault();
   const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
-  assert.deepEqual([...frames[0]], [29, 0, 0, 0, 1]);
+  assert.deepEqual([...frames[0]], plainVersion);
+  assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
+    version: 2,
+    relaySocket: null,
+    relayHostKey: null,
+    passwords: 0,
+  });
   await v.close();
+  // A daemon without password storage answers the same and refuses password requests.
+  const bare = await vault({ withPasswords: false });
+  const client = new VaultClient({ socket: bare.socket });
+  assert.deepEqual(await client.versionInfo(), {
+    version: 2,
+    relaySocket: null,
+    relayHostKey: null,
+    passwords: 0,
+  });
+  await assert.rejects(client.listPasswords(accessId), { code: "SSH_VAULT_REFUSED" });
+  await bare.close();
 });
 
 test("ssh-add -L lists a generated key and ssh-keygen verifies its signature", async () => {
@@ -476,7 +539,7 @@ test("connections beyond maxConnections are dropped, the daemon stays up and ser
   for (const client of held) client.destroy();
   await new Promise((resolve) => setTimeout(resolve, 100));
   const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
-  assert.deepEqual([...frames[0]], [29, 0, 0, 0, 1]);
+  assert.deepEqual([...frames[0]], plainVersion);
   await v.close();
 });
 
@@ -565,4 +628,168 @@ test("a queue of slow requests on one connection does not hold another connectio
     order.indexOf("other") < order.length - 1,
     `the version request waited for the whole queue: ${order.join(",")}`,
   );
+});
+
+const byRevision = (a, b) => (a.revision < b.revision ? -1 : 1);
+
+test("password-put, -list and -remove round-trip through VaultClient", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const client = new VaultClient({ socket: v.socket });
+  const records = [passwordRecord(), passwordRecord({ port: 22 }), passwordRecord()];
+  for (const { password, ...binding } of records)
+    await client.putPassword(binding, password);
+  // An identical put succeeds again.
+  await client.putPassword(bindingOf(records[0]), records[0].password);
+  for (const record of records)
+    assert.deepEqual(v.passwords.get(accessId, record.revision), record);
+  const expected = records
+    .map(({ accessId: _id, password: _p, ...rest }) => rest)
+    .sort(byRevision);
+  assert.deepEqual(await client.listPasswords(accessId), expected);
+  assert.deepEqual(await client.listPasswords(randomUUID()), []);
+  assert.equal((await client.versionInfo()).passwords, 3);
+  await client.removePasswords(accessId, { revision: records[0].revision });
+  assert.equal((await client.listPasswords(accessId)).length, 2);
+  await client.removePasswords(accessId, { keepRevision: records[1].revision });
+  assert.deepEqual(
+    (await client.listPasswords(accessId)).map(({ revision }) => revision),
+    [records[1].revision],
+  );
+  await client.removePasswords(accessId);
+  assert.deepEqual(await client.listPasswords(accessId), []);
+  // Nothing left to remove is still a success.
+  await client.removePasswords(accessId);
+  assert.equal((await client.versionInfo()).passwords, 0);
+});
+
+test("a conflicting or invalid put and a remove naming both revision forms fail", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const client = new VaultClient({ socket: v.socket });
+  const record = passwordRecord();
+  await client.putPassword(bindingOf(record), record.password);
+  const refused = { code: "SSH_VAULT_REFUSED" };
+  await assert.rejects(
+    client.putPassword(bindingOf(record), "another password"),
+    refused,
+  );
+  await assert.rejects(
+    client.putPassword({ ...bindingOf(record), host: "other.test" }, record.password),
+    refused,
+  );
+  for (const change of [
+    { accessId: "x" },
+    { port: 0 },
+    { port: 70000 },
+    { port: -1 },
+    { host: "a b" },
+    { username: "-x" },
+    { hostKey: "ssh-dss AAAA" },
+  ])
+    await assert.rejects(
+      client.putPassword({ ...bindingOf(passwordRecord()), ...change }, marker),
+      refused,
+    );
+  await assert.rejects(client.putPassword(bindingOf(passwordRecord()), ""), refused);
+  await assert.rejects(
+    client.removePasswords(accessId, {
+      revision: record.revision,
+      keepRevision: record.revision,
+    }),
+    refused,
+  );
+  await assert.rejects(client.listPasswords("x"), refused);
+  assert.deepEqual(v.passwords.get(accessId, record.revision), record);
+  assert.equal(v.passwords.count(), 1);
+  // Invalid UTF-8, a missing field and trailing bytes fail on the wire.
+  const raw = (password, ...extra) =>
+    Buffer.concat([
+      extension("password-put@agentpier.dev", randomUUID(), randomUUID(), "h.test"),
+      Buffer.from([0, 0, 0, 22]),
+      wireString("deploy"),
+      wireString(passwordHostKey),
+      wireString(password),
+      ...extra,
+    ]);
+  const { frames } = await exchange(v.socket, [
+    raw(Buffer.from([0xff])),
+    raw(Buffer.from("fine"), Buffer.from([1])),
+    extension("password-put@agentpier.dev", randomUUID()),
+    extension("password-remove@agentpier.dev", accessId),
+    extension("password-list@agentpier.dev"),
+  ]);
+  assert.deepEqual(
+    frames.map((frame) => frame[0]),
+    [5, 5, 5, 5, 5],
+  );
+  assert.equal(v.passwords.count(), 1);
+});
+
+test("no reply carries a stored password", async (t) => {
+  const v = await vault({ relay: { socket: "/tmp/r.sock", hostKey: relayHostKey } });
+  t.after(() => v.close());
+  v.keyFiles.put(ed.text);
+  const client = new VaultClient({ socket: v.socket });
+  const record = passwordRecord();
+  await client.putPassword(bindingOf(record), record.password);
+  const { frames, bytes } = await exchange(v.socket, [
+    extension("version@agentpier.dev"),
+    extension("password-list@agentpier.dev", accessId),
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+    extension("password-put@agentpier.dev", accessId, record.revision),
+    extension("nope@agentpier.dev", accessId, record.revision),
+    extension("password-get@agentpier.dev", accessId, record.revision),
+    extension("password-remove@agentpier.dev", accessId, record.revision, ""),
+  ]);
+  assert.deepEqual(
+    frames.map((frame) => frame[0]),
+    [29, 29, 12, 5, 5, 5, 6],
+  );
+  for (const secret of [Buffer.from(marker), Buffer.from("vault-marker")])
+    assert.equal(bytes.includes(secret), false);
+  assert.ok(!v.logged.join("\n").includes("vault-marker"));
+});
+
+test("password-put and password-remove each write one audit line without host or password", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const client = new VaultClient({ socket: v.socket });
+  const record = passwordRecord();
+  await client.putPassword(bindingOf(record), record.password);
+  // A refused put writes nothing.
+  await assert.rejects(client.putPassword(bindingOf(record), "changed"), {
+    code: "SSH_VAULT_REFUSED",
+  });
+  await client.removePasswords(accessId, { revision: record.revision });
+  const lines = auditLines(v.auditFile);
+  assert.deepEqual(
+    lines.map(({ time, ...rest }) => {
+      assert.ok(!Number.isNaN(Date.parse(time)));
+      return rest;
+    }),
+    [
+      {
+        action: "password-put",
+        uid: 501,
+        instanceId: "inst",
+        accessId,
+        revision: record.revision,
+      },
+      {
+        action: "password-remove",
+        uid: 501,
+        instanceId: "inst",
+        accessId,
+        removed: 1,
+      },
+    ],
+  );
+  const text = fs.readFileSync(v.auditFile, "utf8");
+  assert.ok(!text.includes(record.host));
+  assert.ok(!text.includes("vault-marker"));
+  const logs = v.logged.join("\n");
+  assert.ok(!logs.includes(record.host));
+  assert.ok(!logs.includes("vault-marker"));
+  assert.ok(v.logged.includes("request failed: VAULT_PASSWORD_CONFLICT"));
 });

@@ -22,6 +22,12 @@ function u32(value) {
   return buffer;
 }
 
+// A port the wire can carry; anything else goes as 0, which the vault refuses.
+const wirePort = (port) =>
+  Number.isInteger(port) && port >= 0 && port <= 0xffffffff ? port : 0;
+// The vault keeps at most 8 revisions per access.
+const maxListed = 64;
+
 export class VaultClient {
   constructor({ socket, timeoutMs = 5000 }) {
     this.socket = socket;
@@ -64,6 +70,14 @@ export class VaultClient {
     const reply = await this.#call(payload);
     if (reply[0] !== type) throw refused();
     return new WireReader(reply, 1);
+  }
+
+  #extension(name, ...args) {
+    return Buffer.concat([
+      Buffer.from([agentMessage.EXTENSION]),
+      wireString(name),
+      ...args.map((arg) => (Buffer.isBuffer(arg) ? arg : wireString(arg))),
+    ]);
   }
 
   async #extensionText(name, ...args) {
@@ -130,16 +144,96 @@ export class VaultClient {
     return this.#extensionText("import@agentpier.dev", text);
   }
 
+  /** The protocol version only; a reply of any protocol answers it. */
   async version() {
     const reader = await this.#expect(
-      Buffer.concat([
-        Buffer.from([agentMessage.EXTENSION]),
-        wireString("version@agentpier.dev"),
-      ]),
+      this.#extension("version@agentpier.dev"),
       agentMessage.EXTENSION_RESPONSE,
     );
     const version = reader.u32();
     if (version === undefined) throw refused();
     return version;
+  }
+
+  /**
+   * The protocol version, the relay socket and its host key line (null without a
+   * relay) and the number of password records (null from a protocol-1 vault).
+   */
+  async versionInfo() {
+    const reader = await this.#expect(
+      this.#extension("version@agentpier.dev"),
+      agentMessage.EXTENSION_RESPONSE,
+    );
+    const version = reader.u32();
+    if (version === undefined) throw refused();
+    if (reader.done)
+      return { version, relaySocket: null, relayHostKey: null, passwords: null };
+    const relaySocket = reader.text();
+    const relayHostKey = reader.text();
+    const passwords = reader.u32();
+    if (
+      relaySocket === undefined ||
+      relayHostKey === undefined ||
+      passwords === undefined
+    )
+      throw refused();
+    return {
+      version,
+      relaySocket: relaySocket || null,
+      relayHostKey: relayHostKey || null,
+      passwords,
+    };
+  }
+
+  /** Stores a password bound to an access revision's host, port, user and host key. */
+  async putPassword({ accessId, revision, host, port, username, hostKey }, password) {
+    await this.#expect(
+      this.#extension(
+        "password-put@agentpier.dev",
+        accessId,
+        revision,
+        host,
+        u32(wirePort(port)),
+        username,
+        hostKey,
+        password,
+      ),
+      agentMessage.SUCCESS,
+    );
+  }
+
+  /** Removes one revision, all but `keepRevision`, or every record of an access. */
+  async removePasswords(accessId, { revision, keepRevision } = {}) {
+    await this.#expect(
+      this.#extension(
+        "password-remove@agentpier.dev",
+        accessId,
+        revision ?? "",
+        keepRevision ?? "",
+      ),
+      agentMessage.SUCCESS,
+    );
+  }
+
+  /** The revisions and bindings the vault holds for an access, sorted by revision. */
+  async listPasswords(accessId) {
+    const reader = await this.#expect(
+      this.#extension("password-list@agentpier.dev", accessId),
+      agentMessage.EXTENSION_RESPONSE,
+    );
+    const count = reader.u32();
+    if (count === undefined || count > maxListed) throw refused();
+    const entries = [];
+    for (let index = 0; index < count; index += 1) {
+      const revision = reader.text();
+      const host = reader.text();
+      const port = reader.u32();
+      const username = reader.text();
+      const hostKey = reader.text();
+      if ([revision, host, port, username, hostKey].includes(undefined)) throw refused();
+      entries.push({ revision, host, port, username, hostKey });
+    }
+    if (!reader.done) throw refused();
+    return entries;
   }
 }

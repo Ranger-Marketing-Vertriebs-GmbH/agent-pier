@@ -141,7 +141,7 @@ describe("vault keys with real OpenSSH", { skip: unsupported }, () => {
     // The pre-check asks through the key backend, so its answer reaches the status.
     const seen = [];
     f.store.keyBackend.onReachability = (reachable) => seen.push(reachable);
-    assert.equal(await probe(), 1);
+    assert.equal(await probe(), 2);
     assert.deepEqual(seen, [true]);
     f.store.keyBackend.onReachability = null;
     assert.deepEqual(await f.store.test(sftp.id), { ok: true });
