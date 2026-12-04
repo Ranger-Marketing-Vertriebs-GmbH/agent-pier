@@ -48,6 +48,7 @@ import {
   sftpFields,
   updateSftp,
   sftpConnection,
+  relayLogins,
   testSftp,
 } from "./sftp-host-access.js";
 
@@ -78,8 +79,10 @@ export class SshAccessStore {
     this.passwordBackend =
       passwordBackend ??
       createPasswordBackend({ dataDir, keyBackend, passwords: this.passwords });
-    // The drain of queued vault password removals the last commit started.
+    // The drain of queued vault password removals the last commit started, and what
+    // runs first (session configs take the new relay login, ssh-session-agents.js).
     this.passwordDrain = Promise.resolve();
+    this.beforePasswordDrain = null;
     this.testResults = new SshTestResults({ root: this.root });
     this.keyStore = new SshKeyStore({
       root: this.root,
@@ -402,9 +405,13 @@ export class SshAccessStore {
     queuePasswordRemoval(this.catalog, accessId);
     this.catalog.afterCommit(() => {
       // Outside the transaction: the drain's own transaction waits for this one.
-      this.passwordDrain = this.catalog.context.exit(() =>
-        drainPasswordRemovals({ catalog: this.catalog, backend: this.passwordBackend }),
-      );
+      this.passwordDrain = this.catalog.context.exit(async () => {
+        await Promise.resolve(this.beforePasswordDrain?.()).catch(() => {});
+        return drainPasswordRemovals({
+          catalog: this.catalog,
+          backend: this.passwordBackend,
+        });
+      });
     });
   }
   /**
@@ -515,6 +522,10 @@ export class SshAccessStore {
    */
   sftpConnection(id) {
     return sftpConnection(this, id);
+  }
+  /** Access id -> `<accessId>.<revision>` of passwords stock sftp reaches via the relay. */
+  relayLogins() {
+    return relayLogins(this);
   }
   async scan(input = {}) {
     validateFields(input, ["host", "port"]);

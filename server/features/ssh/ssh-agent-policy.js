@@ -32,8 +32,9 @@ function blobOrNull(line) {
 
 /**
  * An SFTP host that plain `sftp`/`scp` can reach through a session agent: it signs in
- * with a key and has no allowed remote folder. Password hosts and folder-restricted
- * hosts stay behind the sftp_* tools, which enforce the folder.
+ * with a key and has no allowed remote folder. Folder-restricted hosts stay behind the
+ * sftp_* tools, which enforce the folder; password hosts too, unless the vault's relay
+ * signs in for them (relayHosts).
  */
 export function nativeSftpHost(access) {
   return Boolean(
@@ -90,6 +91,32 @@ export function agentHosts(accesses, effectiveIds, { sftpKeyHosts = false } = {}
     seen.add(id);
     const host = agentHost(byId.get(id), sftpKeyHosts);
     if (host) hosts.push(host);
+  }
+  return hosts;
+}
+
+/**
+ * The password SFTP hosts of `accesses` named by `effectiveIds` that plain `sftp`/`scp`
+ * reach through the vault's relay, in that order: no allowed remote folder, and a relay
+ * login in `logins` (SshAccessStore.relayLogins: the password is in the vault). None
+ * without a relay. They never sign: the relay signs in with the stored password.
+ */
+export function relayHosts(accesses, effectiveIds, { logins, relay } = {}) {
+  if (!relay || !Array.isArray(accesses) || !Array.isArray(effectiveIds)) return [];
+  const byId = new Map(accesses.map((access) => [access?.id, access]));
+  const hosts = [];
+  for (const id of new Set(effectiveIds)) {
+    const access = byId.get(id);
+    const login = logins?.get(id);
+    if (access?.type !== "sftp" || access.auth !== "password" || access.remoteRoot)
+      continue;
+    if (typeof login !== "string") continue;
+    hosts.push({
+      accessId: id,
+      name: access.name,
+      createdAt: access.createdAt,
+      relay: { login, socket: relay.socket, hostKey: relay.hostKey },
+    });
   }
   return hosts;
 }

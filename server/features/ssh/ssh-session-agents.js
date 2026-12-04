@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { SshAgentRegistry } from "./ssh-agent-registry.js";
-import { agentHosts } from "./ssh-agent-policy.js";
+import { agentHosts, relayHosts } from "./ssh-agent-policy.js";
 import { ownerKey, validSessionId } from "./ssh-agent-shared.js";
 import { newAgentToken } from "./ssh-agent-socket.js";
 import {
@@ -34,6 +34,15 @@ const codingTools = new Set(codingCliIds());
 // Coding sessions also reach key-only SFTP hosts without a folder natively; a shell
 // session neither lists nor inherits SFTP hosts (ssh-sessions.js).
 const hostOptions = (session) => ({ sftpKeyHosts: codingTools.has(session?.tool) });
+
+// Password SFTP hosts without a folder whose password the vault's relay signs in with
+// (coding sessions only); the store names them only while the vault has a relay.
+function sessionRelayHosts(store, accesses, ids, session) {
+  if (!codingTools.has(session?.tool) || typeof store.relayLogins !== "function")
+    return [];
+  const relay = store.passwordBackend?.relay ?? null;
+  return relayHosts(accesses, ids, { logins: store.relayLogins(), relay });
+}
 
 /**
  * Whether a launch or a session record gets an agent (R15, R27). Shell sessions do;
@@ -241,15 +250,28 @@ export class SessionSshAgents {
   }
 
   // The session's granted hosts, read inside the registry's write so that a catalog
-  // or grant failure fails the write like a file error (withoutHosts, retry).
+  // or grant failure fails the write like a file error (withoutHosts, retry). Relay
+  // hosts get a config block, never a signature (`authorize` leaves them out).
   syncAgent(agent, session) {
-    return this.registry.write(sessionOwner(agent.id), async () =>
-      agentHosts(
-        this.store.list(),
-        await this.grants.effective(session),
-        hostOptions(session),
-      ),
-    );
+    return this.registry.write(sessionOwner(agent.id), async () => {
+      const accesses = this.store.list();
+      const ids = await this.grants.effective(session);
+      return [
+        ...agentHosts(accesses, ids, hostOptions(session)),
+        ...sessionRelayHosts(this.store, accesses, ids, session),
+      ];
+    });
+  }
+
+  /**
+   * Host, key, project and password edits reach the sessions' files: after every
+   * publish of `catalog`, and before a drain removes a password record an older relay
+   * login names (SshAccessStore.beforePasswordDrain), so a running session never keeps
+   * a login the vault no longer has.
+   */
+  follow(catalog) {
+    catalog.onPublished(() => this.refresh().catch(() => {}));
+    this.store.beforePasswordDrain = () => this.refresh();
   }
 
   /** Resolves "written" or "unchanged"; syncs run one at a time. */

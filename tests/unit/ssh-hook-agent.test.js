@@ -86,3 +86,11 @@ test("a session launch marks vault mode for the start hint", async (t) => {
   assert.equal((await launchWith("vault")).env[SSH_VAULT_HINT_ENV], "1");
   assert.equal((await launchWith("file")).env[SSH_VAULT_HINT_ENV], undefined);
 });
+
+test("the SFTP hint says which hosts take plain sftp and scp", () => {
+  const hint = sshReminder("", { sftp: true });
+  // A password host the vault's relay signs in for reports "sftp", not "sftp_tools".
+  assert.doesNotMatch(hint, /"sftp_tools" \(password sign-in or/);
+  assert.match(hint, /a password sign-in plain sftp cannot use/);
+  assert.match(hint, /scp -s with OpenSSH before 9\.0/);
+});

@@ -12,6 +12,8 @@ import {
 } from "../../server/features/ssh/ssh-capability.js";
 import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { writePrivate } from "../../server/lib/storage.js";
+import { relayProxyScript } from "../../server/features/ssh/ssh-session-config.js";
+import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 
 for (const tool of ["codex", "claude", "opencode"]) {
   test(`scoped SSH launch for ${tool} rotates and requires live initialization`, async (t) => {
@@ -202,7 +204,9 @@ for (const mode of ["vault", "file"])
     });
     const extra = prepared.sandboxGrants.filter(
       (grant) =>
-        grant.path.includes("agentpier-vault") || grant.path === path.dirname(enrollment),
+        grant.path.includes("agentpier-vault") ||
+        grant.path === path.dirname(enrollment) ||
+        grant.path === relayProxyScript,
     );
     assert.deepEqual(
       extra,
@@ -210,13 +214,15 @@ for (const mode of ["vault", "file"])
         ? [
             { access: "socket", path: "/var/run/agentpier-vault/501-abc.sock" },
             { access: "read", path: path.dirname(enrollment) },
+            { access: "socket", path: "/var/run/agentpier-vault/501-abc.relay.sock" },
+            { access: "read", path: relayProxyScript },
           ]
         : [],
     );
     assert.equal(
       prepared.sandboxGrants.filter((grant) => grant.access === "socket").length,
-      mode === "vault" ? 2 : 1,
-      "the management socket, plus the vault's in vault mode",
+      mode === "vault" ? 3 : 1,
+      "the management socket, plus the vault's and its relay's in vault mode",
     );
   });
 
@@ -285,4 +291,57 @@ test("the discovery hint names the sftp tools only when an SFTP host is reachabl
   );
   assert.match(sshReminder("", { sftp: true }), /sftp_job/);
   assert.doesNotMatch(sshReminder("", { sftp: false }), /sftp_/);
+});
+
+test("vault mode grants the relay socket and the proxy helper", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-relay-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const agentSocket = "/var/run/agentpier-vault/501-def.sock";
+  const grantsFor = async (keyBackend) =>
+    (
+      await new SshIntegration({
+        dataDir,
+        accesses: { list: () => [], keyBackend },
+      }).prepare({
+        id: `relay-${keyBackend.mode}`,
+        account: { id: "account", tool: "codex" },
+        cwd: dataDir,
+        launch: { command: "codex", args: [], env: {} },
+        sandboxProfile: "codex-default",
+        sshAccessIds: ["access-one"],
+      })
+    ).sandboxGrants;
+  const vault = await grantsFor({
+    mode: "vault",
+    agentSocket,
+    enrollment: { socket: agentSocket, file: path.join(dataDir, "enrolled.json") },
+  });
+  assert.ok(
+    vault.some(
+      (grant) => grant.access === "socket" && grant.path === relaySocketFor(agentSocket),
+    ),
+  );
+  assert.ok(
+    vault.some((grant) => grant.access === "read" && grant.path === relayProxyScript),
+  );
+  assert.ok(
+    vault.some((grant) => grant.access === "read" && grant.path === process.execPath),
+  );
+  const relayGrant = /\.relay\.sock$|vault-relay-proxy\.js$/;
+  const file = await grantsFor({ mode: "file", agentSocket: null });
+  assert.equal(
+    file.some((grant) => relayGrant.test(grant.path)),
+    false,
+  );
+  // An agent socket the relay cannot sit beside (path too long) adds no relay grant.
+  const long = `/var/run/${"x".repeat(90)}.sock`;
+  const noRelay = await grantsFor({
+    mode: "vault",
+    agentSocket: long,
+    enrollment: { socket: long, file: path.join(dataDir, "enrolled.json") },
+  });
+  assert.equal(
+    noRelay.some((grant) => relayGrant.test(grant.path)),
+    false,
+  );
 });

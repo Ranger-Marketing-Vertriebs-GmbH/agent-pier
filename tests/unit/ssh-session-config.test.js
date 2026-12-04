@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { agentHosts } from "../../server/features/ssh/ssh-agent-policy.js";
+import { agentHosts, relayHosts } from "../../server/features/ssh/ssh-agent-policy.js";
 import {
   aliasBase,
+  relayProxyScript,
   readSessionAliases,
   renderKnownHosts,
   renderSshConfig,
@@ -527,4 +529,245 @@ test("readSessionAliases does not follow a planted aliases.json link", () => {
   fs.writeFileSync(outside, JSON.stringify({ a: "outside" }));
   fs.symlinkSync(outside, path.join(folder, "aliases.json"));
   assert.deepEqual(readSessionAliases(dataDir, "linked"), {});
+});
+
+// A password SFTP access whose password is in the vault, as relayHosts hands it on.
+const relayHostKey = publicLine();
+const relaySocket = "/tmp/apv-test/run/501-a.relay.sock";
+function relayAccess({ name = "Webspace", login, socket = relaySocket, ...fields } = {}) {
+  const row = access({
+    name,
+    type: "sftp",
+    auth: "password",
+    remoteRoot: null,
+    ...fields,
+  });
+  const revision = randomUUID();
+  const [host] = relayHosts([row], [row.id], {
+    logins: new Map([[row.id, login ?? `${row.id}.${revision}`]]),
+    relay: { socket, hostKey: relayHostKey },
+  });
+  return { row, revision, host, login: login ?? `${row.id}.${revision}` };
+}
+const sshOptionsFor = (home) => ({
+  env: { HOME: home, PATH: process.env.PATH },
+  stdio: "pipe",
+});
+
+test("ssh -G resolves a relay alias to the proxy command, the login and no password methods", () => {
+  const folder = tempFolder("relay");
+  const relay = relayAccess();
+  const hosts = [...hostsOf(access({ name: "Proxmox 2" })), relay.host];
+  const aliases = sessionAliases(hosts);
+  const { skipped } = writeSessionFiles(folder, {
+    hosts,
+    aliases,
+    socketPath: path.join(folder, "agent.sock"),
+    binaries: {},
+  });
+  assert.deepEqual(skipped, []);
+  const config = path.join(folder, "ssh_config");
+  const out = execFileSync(
+    "ssh",
+    ["-G", "-F", config, "webspace"],
+    sshOptionsFor(tempFolder("home")),
+  ).toString();
+  const proxy = /^proxycommand (.*)$/m.exec(out)?.[1] ?? "";
+  for (const part of [process.execPath, relayProxyScript, relaySocket])
+    assert.ok(proxy.includes(part), `${part} in ${proxy}`);
+  for (const line of [
+    `user ${relay.login}`,
+    "hostkeyalias webspace",
+    "preferredauthentications none",
+    "passwordauthentication no",
+    "kbdinteractiveauthentication no",
+    "batchmode yes",
+    "forwardagent no",
+    "identityagent none",
+    "identitiesonly yes",
+    "stricthostkeychecking true",
+    "globalknownhostsfile /dev/null",
+    "updatehostkeys false",
+    "controlmaster false",
+    "permitlocalcommand no",
+    "connecttimeout 10",
+  ])
+    assert.match(out, new RegExp(`^${line}$`, "m"));
+  assert.match(out, /^userknownhostsfile .*known_hosts$/m);
+  assert.doesNotMatch(out, /^proxyjump /m);
+  assert.doesNotMatch(out, /^identityfile .*keys\//m);
+  // The key alias beside it keeps its own block.
+  const key = execFileSync(
+    "ssh",
+    ["-G", "-F", config, "proxmox-2"],
+    sshOptionsFor(tempFolder("home")),
+  ).toString();
+  assert.match(key, /^identityagent .*agent\.sock$/m);
+  assert.doesNotMatch(key, /^proxycommand /m);
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(path.join(folder, "aliases.json"), "utf8")),
+    aliases,
+  );
+});
+
+test("the relay block silences the post-quantum warning in a way older ssh accepts", () => {
+  const folder = tempFolder("relay pq");
+  const relay = relayAccess({ name: "Files" });
+  const hosts = [relay.host, ...hostsOf(access({ name: "Proxmox 2" }))];
+  writeSessionFiles(folder, {
+    hosts,
+    aliases: sessionAliases(hosts),
+    socketPath: path.join(folder, "agent.sock"),
+    binaries: {},
+  });
+  const config = path.join(folder, "ssh_config");
+  const text = fs.readFileSync(config, "utf8");
+  // An option this ssh does not know fails the whole file, even inside another alias's
+  // block (IgnoreUnknown only counts where its block applies): WarnWeakCrypto (OpenSSH
+  // 10.1+) would break every alias on older ssh. LogLevel ERROR is known to every one.
+  assert.doesNotMatch(text, /WarnWeakCrypto|IgnoreUnknown/);
+  const block = text.split("\n\n").find((part) => part.startsWith("Host files\n"));
+  assert.match(block, /^ {2}LogLevel ERROR$/m);
+  const known89 = new Set(
+    "host user hostkeyalias proxycommand loglevel preferredauthentications pubkeyauthentication passwordauthentication kbdinteractiveauthentication identityagent identitiesonly batchmode stricthostkeychecking userknownhostsfile globalknownhostsfile updatehostkeys checkhostip verifyhostkeydns forwardagent forwardx11 controlmaster controlpath permitlocalcommand gatewayports exitonforwardfailure connecttimeout connectionattempts serveraliveinterval".split(
+      " ",
+    ),
+  );
+  for (const line of block.split("\n").filter(Boolean))
+    assert.ok(known89.has(line.trim().split(" ")[0].toLowerCase()), line);
+  const home = tempFolder("home");
+  const out = execFileSync("ssh", ["-G", "-F", config, "files"], sshOptionsFor(home));
+  assert.match(out.toString(), /^loglevel ERROR$/m);
+  const other = execFileSync(
+    "ssh",
+    ["-G", "-F", config, "proxmox-2"],
+    sshOptionsFor(home),
+  );
+  assert.match(other.toString(), /^loglevel INFO$/m);
+});
+
+test("known_hosts pins the relay host key for a relay alias", () => {
+  const relay = relayAccess({ name: "Webspace" });
+  const hosts = [...hostsOf(access({ name: "db" })), relay.host];
+  assert.equal(
+    renderKnownHosts({ hosts, aliases: sessionAliases(hosts) }),
+    `db ${hostKey}\nwebspace ${relayHostKey}\n`,
+  );
+  const folder = tempFolder("relay known");
+  writeSessionFiles(folder, {
+    hosts,
+    aliases: sessionAliases(hosts),
+    socketPath: path.join(folder, "agent.sock"),
+    binaries: {},
+  });
+  // A relay host has no key file: only the key host's public key is written.
+  assert.deepEqual(fs.readdirSync(path.join(folder, "keys")), [`${hosts[0].keyId}.pub`]);
+});
+
+test("relay paths with spaces, quotes and % are quoted for the shell and escaped for tokens", () => {
+  const socket = "/tmp/r 'x' %r.relay.sock";
+  const relay = relayAccess({ socket });
+  const hosts = [relay.host];
+  const proxy = { node: "/opt/n o'de %h/node", script: '/s "q"/p%d.js' };
+  const config = renderSshConfig({
+    hosts,
+    aliases: sessionAliases(hosts),
+    folder: "/data/a b",
+    socketPath: "/data/a b/agent.sock",
+    proxy,
+  });
+  assert.match(
+    config,
+    /^ {2}ProxyCommand '\/opt\/n o'\\''de %%h\/node' '\/s "q"\/p%%d\.js' '\/tmp\/r '\\''x'\\'' %%r\.relay\.sock'$/m,
+  );
+  const folder = tempFolder("relay quoted");
+  fs.writeFileSync(path.join(folder, "ssh_config"), config);
+  const out = execFileSync(
+    "ssh",
+    ["-G", "-F", path.join(folder, "ssh_config"), "webspace"],
+    sshOptionsFor(tempFolder("home")),
+  ).toString();
+  assert.match(out, /^proxycommand '\/opt\/n o'\\''de/m);
+  // A backslash would end a quote early for ssh's own line parser; control characters
+  // would end the line. Such a path leaves the relay hosts out, never the key hosts.
+  const key = hostsOf(access({ name: "db" }))[0];
+  for (const bad of [
+    { node: "/opt/n\\/node", script: relayProxyScript },
+    { node: process.execPath, script: "/s/p\n.js" },
+    { node: "node", script: relayProxyScript },
+  ]) {
+    const mixed = [key, relay.host];
+    const text = renderSshConfig({
+      hosts: mixed,
+      aliases: sessionAliases(mixed),
+      folder: "/d",
+      socketPath: "/d/agent.sock",
+      proxy: bad,
+    });
+    assert.deepEqual(
+      text.split("\n").filter((line) => line.startsWith("Host ")),
+      ["Host db"],
+      JSON.stringify(bad),
+    );
+  }
+});
+
+test("a relay host with a malformed login or socket is left out", () => {
+  const good = relayAccess({ name: "good" });
+  const bad = [
+    relayAccess({ name: "login", login: "root" }),
+    relayAccess({ name: "newline", login: `${randomUUID()}.${randomUUID()}\nHost *` }),
+    relayAccess({ name: "relative", socket: "run/501-a.relay.sock" }),
+    relayAccess({ name: "long", socket: `/tmp/${"x".repeat(100)}.relay.sock` }),
+    relayAccess({ name: "control", socket: "/tmp/a\n.relay.sock" }),
+    relayAccess({ name: "slash", socket: "/tmp/a\\b.relay.sock" }),
+  ];
+  const hosts = [good.host, ...bad.map((item) => item.host)];
+  const hostKeyless = { ...relayAccess({ name: "nokey" }).host };
+  hostKeyless.relay = { ...hostKeyless.relay, hostKey: "ssh-ed25519 !!" };
+  hosts.push(hostKeyless);
+  const aliases = sessionAliases(hosts);
+  const folder = tempFolder("relay bad");
+  const { skipped } = writeSessionFiles(folder, {
+    hosts,
+    aliases,
+    socketPath: path.join(folder, "agent.sock"),
+    binaries: {},
+  });
+  assert.deepEqual(
+    skipped.sort(),
+    hosts
+      .slice(1)
+      .map((host) => host.accessId)
+      .sort(),
+  );
+  const text = fs.readFileSync(path.join(folder, "ssh_config"), "utf8");
+  assert.deepEqual(
+    text.split("\n").filter((line) => line.startsWith("Host ")),
+    ["Host good"],
+  );
+  assert.equal(
+    fs.readFileSync(path.join(folder, "known_hosts"), "utf8"),
+    `good ${relayHostKey}\n`,
+  );
+  // relayHosts itself takes neither a folder-restricted nor a key access.
+  const rooted = access({ type: "sftp", auth: "password", remoteRoot: "/www" });
+  const keyed = access({ type: "sftp", auth: "key", remoteRoot: null });
+  const logins = new Map(
+    [rooted, keyed].map((row) => [row.id, `${row.id}.${randomUUID()}`]),
+  );
+  assert.deepEqual(
+    relayHosts([rooted, keyed], [rooted.id, keyed.id], {
+      logins,
+      relay: { socket: relaySocket, hostKey: relayHostKey },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    relayHosts([good.row], [good.row.id], {
+      logins: new Map([[good.row.id, good.login]]),
+      relay: null,
+    }),
+    [],
+  );
 });

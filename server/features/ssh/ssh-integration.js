@@ -11,6 +11,8 @@ import { prepareSshDiscovery } from "./ssh-discovery.js";
 import { SFTP_HINT_ENV, SSH_VAULT_HINT_ENV } from "./ssh-hook.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { enrollmentFile } from "./vault-enrollment.js";
+import { relayProxyScript } from "./ssh-session-config.js";
+import { relaySocketFor } from "./vault-relay-wire.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
 const main = fileURLToPath(new URL("./ssh-mcp.js", import.meta.url));
@@ -21,15 +23,24 @@ const supported = (session) =>
 // In vault mode the SFTP tools' key sign-in and the console helper run inside the
 // session and connect to the vault's socket; both first read the enrollment, which
 // also checks its folder. The session can then use, not read, every key of the
-// instance, for any host. File mode adds nothing (the store grant covers the files).
+// instance, for any host. Plain sftp and scp reach a password access in the vault
+// through the ProxyCommand helper, which connects to the vault's relay socket (node is
+// granted below). File mode adds nothing (the store grant covers the files).
 function vaultGrants(keyBackend) {
   if (keyBackend?.mode !== "vault") return [];
+  const relay = relaySocketFor(keyBackend.agentSocket);
   return [
     { access: "socket", path: keyBackend.agentSocket },
     {
       access: "read",
       path: path.dirname(keyBackend.enrollment?.file ?? enrollmentFile),
     },
+    ...(relay
+      ? [
+          { access: "socket", path: relay },
+          { access: "read", path: relayProxyScript },
+        ]
+      : []),
   ];
 }
 export class SshIntegration {
