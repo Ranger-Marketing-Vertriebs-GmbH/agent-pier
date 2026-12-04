@@ -10,17 +10,19 @@ import { vaultUnreachable } from "./ssh-errors.js";
 import { VaultClient } from "./vault-client.js";
 import { relaySocketFor } from "./vault-relay-wire.js";
 
+/** The options of a removal; asking for one revision and keeping one is refused. */
+export function removeOptions(options = {}) {
+  if (options.revision !== undefined && options.keepRevision !== undefined)
+    throw new TypeError("Remove one revision or keep one, not both");
+  return options;
+}
+
 /**
  * Removes the password files of one access: one revision, all but `keepRevision`, or
  * all of them. Asking for both is a programming error.
  */
-export function removePasswordFiles(
-  passwords,
-  accessId,
-  { revision, keepRevision } = {},
-) {
-  if (revision !== undefined && keepRevision !== undefined)
-    throw new TypeError("Remove one revision or keep one, not both");
+export function removePasswordFiles(passwords, accessId, options = {}) {
+  const { revision, keepRevision } = removeOptions(options);
   if (revision !== undefined)
     fs.rmSync(passwords.file(accessId, revision), { force: true });
   else if (keepRevision !== undefined) passwords.removeOthers(accessId, keepRevision);
@@ -84,14 +86,16 @@ export function createVaultPasswordBackend({
       await ask(() => client.putPassword(binding, password));
       return "vault";
     },
-    // Files always go; the vault's records too when it has a relay.
+    // The vault first, the files last: a vault that does not answer or refuses leaves
+    // every file in place, so a failed removal never loses a password still in use.
     async remove(accessId, options = {}) {
-      removePasswordFiles(passwords, accessId, options);
+      removeOptions(options);
       const { relay } = await probe();
       if (relay) await ask(() => client.removePasswords(accessId, options));
+      removePasswordFiles(passwords, accessId, options);
     },
-    async has(accessId, revision) {
-      if (hasPasswordFile(passwords, accessId, revision)) return true;
+    // Only asked when no file answers (see `has` below).
+    async hasInVault(accessId, revision) {
       const { relay } = await probe();
       if (!relay) return false;
       const records = await ask(() => client.listPasswords(accessId));
@@ -105,7 +109,8 @@ export function createVaultPasswordBackend({
       passwords.settle(accessId);
     },
   };
-  for (const name of ["probe", "put", "remove", "has"]) {
+  // Reachability is reported only by operations that asked the vault.
+  for (const name of ["probe", "put", "remove", "hasInVault"]) {
     const operation = backend[name];
     backend[name] = async (...args) => {
       try {
@@ -119,5 +124,10 @@ export function createVaultPasswordBackend({
       }
     };
   }
+  const { hasInVault } = backend;
+  delete backend.hasInVault;
+  // A file answers without the vault, so it reports no reachability.
+  backend.has = async (accessId, revision) =>
+    hasPasswordFile(passwords, accessId, revision) || hasInVault(accessId, revision);
   return backend;
 }

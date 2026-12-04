@@ -257,3 +257,71 @@ test("an unreachable vault fails put and remove with SSH_VAULT_UNREACHABLE and w
   assert.equal(fs.existsSync(path.join(dir, "ssh", "passwords", entry.accessId)), false);
   assert.deepEqual(seen, [false, false, false, false]);
 });
+
+test("an unreachable or refusing vault leaves existing password files in place", async () => {
+  const dir = dataDir();
+  const passwords = storeFor(dir);
+  const accessId = randomUUID();
+  const [oldRevision, newRevision] = [randomUUID(), randomUUID()];
+  passwords.write(accessId, oldRevision, "old in a file");
+  passwords.write(accessId, newRevision, "new in a file");
+  const files = () =>
+    [oldRevision, newRevision].map((revision) =>
+      fs.existsSync(passwords.file(accessId, revision)),
+    );
+  const down = createPasswordBackend({
+    dataDir: dir,
+    keyBackend: vaultKeyBackend(path.join(base, "gone.sock")),
+    passwords,
+  });
+  for (const options of [{ keepRevision: newRevision }, { revision: oldRevision }, {}])
+    await assert.rejects(down.remove(accessId, options), {
+      code: "SSH_VAULT_UNREACHABLE",
+    });
+  assert.deepEqual(files(), [true, true]);
+
+  let relaySocket;
+  const { socket } = await stubVault((frame) =>
+    isVersion(frame)
+      ? versionReply({ version: 2, relaySocket, relayHostKey: RELAY_KEY })
+      : failure(),
+  );
+  relaySocket = relaySocketFor(socket);
+  const refusing = createPasswordBackend({
+    dataDir: dir,
+    keyBackend: vaultKeyBackend(socket),
+    passwords,
+  });
+  await assert.rejects(refusing.remove(accessId, { keepRevision: newRevision }), {
+    code: "SSH_VAULT_REFUSED",
+  });
+  assert.deepEqual(files(), [true, true]);
+  // Asking for both is refused before the vault is asked.
+  const seen = [];
+  refusing.onReachability = (reachable) => seen.push(reachable);
+  await assert.rejects(
+    refusing.remove(accessId, { revision: oldRevision, keepRevision: newRevision }),
+    TypeError,
+  );
+  assert.deepEqual([files(), seen], [[true, true], []]);
+});
+
+test("has answered from a file reports no reachability", async () => {
+  const dir = dataDir();
+  const passwords = storeFor(dir);
+  const backend = createPasswordBackend({
+    dataDir: dir,
+    keyBackend: vaultKeyBackend(path.join(base, "gone.sock")),
+    passwords,
+  });
+  const seen = [];
+  backend.onReachability = (reachable) => seen.push(reachable);
+  const entry = binding();
+  passwords.write(entry.accessId, entry.revision, "in a file");
+  assert.equal(await backend.has(entry.accessId, entry.revision), true);
+  assert.deepEqual(seen, []);
+  await assert.rejects(backend.has(entry.accessId, randomUUID()), {
+    code: "SSH_VAULT_UNREACHABLE",
+  });
+  assert.deepEqual(seen, [false]);
+});
