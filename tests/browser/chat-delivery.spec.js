@@ -400,7 +400,7 @@ test("a queued paste of terminal output clears its handoff notice", async ({ pag
   await input(page).fill(lines.join("\n"));
   await send(page).click();
   await expect(page.locator(".chat-delivery-message")).toHaveCount(1);
-  const stored = lines.join("\n").replace("\t", "    ");
+  const stored = lines.join("\n").replaceAll("\t", "    ");
   state.messages = normalizeClaude([
     {
       type: "user",

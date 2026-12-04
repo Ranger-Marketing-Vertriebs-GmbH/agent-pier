@@ -140,7 +140,11 @@ test("a queued paste row does not clear a delivery with other content", () => {
   // Claude turns a tab into four spaces; other whitespace changes stay differences.
   assert.equal(deliveryContentMatches(item(tabs.sent), row(tabs.content), true), true);
   assert.equal(
-    deliveryContentMatches(item(tabs.sent.replace("\t", "  ")), row(tabs.content), true),
+    deliveryContentMatches(
+      item(tabs.sent.replaceAll("\t", "  ")),
+      row(tabs.content),
+      true,
+    ),
     false,
   );
 });
