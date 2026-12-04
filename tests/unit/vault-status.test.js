@@ -375,3 +375,20 @@ test("wireSshVault in vault mode: a failing operation flips the status and signa
   assert.equal((await wired.read()).reachable, true);
   await stop();
 });
+
+test("each status probe also lets the password backend look at the relay", async () => {
+  let relayProbes = 0;
+  const { value, advance } = status({
+    relayProbe: async () => {
+      relayProbes += 1;
+      if (relayProbes === 2) throw unreachable();
+    },
+  });
+  await value.read();
+  await value.read();
+  assert.equal(relayProbes, 1, "cached for 5 s like the key probe");
+  advance(5000);
+  // A failing relay probe never fails the status.
+  assert.equal((await value.read()).reachable, true);
+  assert.equal(relayProbes, 2);
+});

@@ -189,6 +189,8 @@ export function relayLogins(store) {
   for (const row of store.raw()) {
     const revision = row.credentialRevision;
     if (!isSftp(row) || row.auth !== "password" || row.remoteRoot || !revision) continue;
+    // Found neither as a file nor in the vault (vault-status.js): the tools say so.
+    if (store.missingPasswords?.get(row.id) === revision) continue;
     try {
       if (backend.location(row.id, revision) === "vault")
         logins.set(row.id, relayLogin(row.id, revision));
@@ -197,6 +199,29 @@ export function relayLogins(store) {
     }
   }
   return logins;
+}
+
+/**
+ * Runs `store.beforePasswordDrain` (session configs take the new relay login) before a
+ * drain removes old password records; a hook that throws, rejects or takes longer than
+ * `store.beforePasswordDrainMs` never keeps the removal from going ahead (one log line
+ * for the last).
+ */
+export async function beforeDrain(store) {
+  const late = Symbol("late");
+  let timer;
+  const bound = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(late), store.beforePasswordDrainMs);
+  });
+  const done = Promise.resolve()
+    .then(() => store.beforePasswordDrain?.())
+    .catch(() => {});
+  const outcome = await Promise.race([done, bound]);
+  clearTimeout(timer);
+  if (outcome === late)
+    store.log.warn(
+      "Session SSH configs were not refreshed in time; old SFTP passwords go anyway.",
+    );
 }
 
 /**

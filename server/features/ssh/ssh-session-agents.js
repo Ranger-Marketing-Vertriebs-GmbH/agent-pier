@@ -267,11 +267,14 @@ export class SessionSshAgents {
    * Host, key, project and password edits reach the sessions' files: after every
    * publish of `catalog`, and before a drain removes a password record an older relay
    * login names (SshAccessStore.beforePasswordDrain), so a running session never keeps
-   * a login the vault no longer has.
+   * a login the vault no longer has; and when a vault probe sees another relay.
    */
   follow(catalog) {
-    catalog.onPublished(() => this.refresh().catch(() => {}));
+    const refresh = () => this.refresh().catch(() => {});
+    catalog.onPublished(refresh);
     this.store.beforePasswordDrain = () => this.refresh();
+    // The vault came up later, was updated, or its relay host key changed.
+    if (this.store.passwordBackend) this.store.passwordBackend.onRelayChange = refresh;
   }
 
   /** Resolves "written" or "unchanged"; syncs run one at a time. */

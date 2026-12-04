@@ -38,6 +38,8 @@ export function hasPasswordFile(passwords, accessId, revision) {
   }
 }
 
+const sameRelay = (a, b) => a?.socket === b?.socket && a?.hostKey === b?.hostKey;
+
 // The relay the vault names, when it is the one this instance's agent socket implies.
 function relayOf(info, agentSocket) {
   if (!(info.version >= 2) || !info.relayHostKey || !info.relaySocket) return null;
@@ -48,7 +50,9 @@ function relayOf(info, agentSocket) {
 
 // `backend.onReachability(reachable)`, when set, hears every vault operation's outcome
 // as key-backend-vault.js reports it: false when the vault did not answer, true when it
-// did (also with a refusal).
+// did (also with a refusal). `backend.onRelayChange(relay)`, when set, hears a probe
+// that saw another relay than the last one (it appeared, went, or changed socket or
+// host key); a probe the vault did not answer changes nothing.
 export function createVaultPasswordBackend({
   socket,
   passwords,
@@ -68,13 +72,22 @@ export function createVaultPasswordBackend({
   // Asks the vault and keeps what it says about the relay.
   async function probe() {
     const info = await ask(() => client.versionInfo());
-    backend.relay = relayOf(info, socket);
+    const relay = relayOf(info, socket);
+    const changed = !sameRelay(relay, backend.relay);
+    backend.relay = relay;
+    if (changed)
+      try {
+        backend.onRelayChange?.(relay);
+      } catch {
+        // A listener never fails a probe.
+      }
     return { version: info.version, relay: backend.relay, passwords: info.passwords };
   }
   const backend = {
     mode: "vault",
     relay: null,
     onReachability,
+    onRelayChange: null,
     probe,
     // A vault with a relay stores the password; otherwise it becomes a file.
     async put(binding, password) {

@@ -83,6 +83,7 @@ export function createVaultStatus({
   enrollment = null,
   onChange = () => {},
   passwordsNeedingAttention = () => 0,
+  relayProbe = null,
   now = Date.now,
   setupOptions = {},
 }) {
@@ -127,6 +128,9 @@ export function createVaultStatus({
     try {
       const version = await keyBackend.probe();
       answer = { reachable: true, updateNeeded: Number(version) < VAULT_PROTOCOL };
+      await Promise.resolve()
+        .then(() => relayProbe?.())
+        .catch(() => {});
     } catch {
       answer = { reachable: false, updateNeeded: false };
     }
@@ -201,7 +205,8 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
   const vault = keyBackend.mode === "vault";
   if (!vault)
     readEnrollment({ dataDir: config.dataDir, notice: (message) => log.warn(message) });
-  const missing = new Map();
+  // Shared with the store: such a password gets no relay block (sftp-host-access.js).
+  const missing = store.missingPasswords ?? new Map();
   const status = createVaultStatus({
     dataDir: config.dataDir,
     keyBackend,
@@ -209,6 +214,8 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
     enrollment: vault ? keyBackend.enrollment : null,
     onChange: changed,
     passwordsNeedingAttention: () => passwordAttention(store, missing),
+    // Each status probe also lets the password backend see a relay that came or went.
+    relayProbe: vault ? () => store.passwordBackend?.probe?.() : null,
   });
   if (vault) keyBackend.onReachability = status.observe;
   await moveKeysToVault({ keyStore, backend: keyBackend, onChange: changed });
