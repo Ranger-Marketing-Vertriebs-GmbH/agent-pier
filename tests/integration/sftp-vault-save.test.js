@@ -15,6 +15,7 @@ import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
+import { createFilePasswordBackend } from "../../server/features/ssh/password-backend.js";
 import {
   drainPasswordRemovals,
   queuePasswordRemoval,
@@ -236,9 +237,7 @@ test("a removal the vault cannot confirm stays queued and the next drain finishe
     catalog.read().sftpHosts.some((row) => row.id === access.id),
     false,
   );
-  assert.deepEqual(catalog.read().passwordRemovals, [
-    { accessId: access.id, keepRevision: null },
-  ]);
+  assert.deepEqual(catalog.read().passwordRemovals, [{ accessId: access.id }]);
   await restart();
   assert.equal((await records(access.id)).length, 1);
   assert.deepEqual(
@@ -274,20 +273,133 @@ test("file mode saves, changes and deletes exactly as before", async (t) => {
   assert.deepEqual(catalog.read().passwordRemovals, []);
 });
 
-test("a newer removal for an access replaces the queued one; no relay keeps the entry", async (t) => {
+// Puts an access row into the catalog as a restore or an older release would.
+async function writeRow(catalog, row) {
+  await catalog.run(() =>
+    catalog.replacePart("sftpHosts", [
+      ...catalog.read().sftpHosts.filter((item) => item.id !== row.id),
+      row,
+    ]),
+  );
+}
+const queue = (catalog, accessId) =>
+  catalog.run(() => queuePasswordRemoval(catalog, accessId));
+const drain = (catalog, store) =>
+  drainPasswordRemovals({ catalog, backend: store.passwordBackend, log: quiet });
+const revisionsOf = async (records, id) =>
+  (await records(id)).map((record) => record.revision);
+
+test("the queue never holds an access twice", async (t) => {
   const dataDir = dataFolder(t);
   const catalog = new SshCatalog({ dataDir });
   catalog.migrate();
-  const [one, two, three] = [randomUUID(), randomUUID(), randomUUID()];
-  await catalog.run(() => {
-    queuePasswordRemoval(catalog, { accessId: one, keepRevision: two });
-    queuePasswordRemoval(catalog, { accessId: three, keepRevision: null });
-    queuePasswordRemoval(catalog, { accessId: one, keepRevision: three });
-  });
+  const [one, two] = [randomUUID(), randomUUID()];
+  await queue(catalog, one);
+  await queue(catalog, two);
+  await queue(catalog, one);
   assert.deepEqual(catalog.read().passwordRemovals, [
-    { accessId: three, keepRevision: null },
-    { accessId: one, keepRevision: three },
+    { accessId: one },
+    { accessId: two },
   ]);
+});
+
+test("a restored access keeps its current revision, as a file and in the vault", async (t) => {
+  const { catalog, store, stop, restart, records, row, dataDir } = await vaultFixture(t);
+  const access = await store.create(sftp());
+  const stored = row(access.id);
+  await stop();
+  await store.remove(access.id);
+  assert.deepEqual(catalog.read().passwordRemovals, [{ accessId: access.id }]);
+  await restart();
+  // A restore brings the access back with its id and a password file.
+  const restored = randomUUID();
+  await writeRow(catalog, { ...stored, credentialRevision: restored });
+  store.passwords.write(access.id, restored, "pw-restored");
+  assert.deepEqual(await drain(catalog, store), { done: 1, left: 0 });
+  assert.deepEqual(fs.readdirSync(passwordFolder(dataDir, access.id)), [restored]);
+  assert.deepEqual(await records(access.id), []);
+  // Moved into the vault, the restored revision survives the next drain too.
+  await store.passwordBackend.put(
+    { ...stored, accessId: access.id, revision: restored },
+    "pw-restored",
+  );
+  fs.rmSync(store.passwords.file(access.id, restored));
+  await queue(catalog, access.id);
+  assert.deepEqual(await drain(catalog, store), { done: 1, left: 0 });
+  assert.deepEqual(await revisionsOf(records, access.id), [restored]);
+});
+
+test("a drain keeps the revision the catalog names now, not the one at queueing", async (t) => {
+  const { catalog, store, records, row } = await vaultFixture(t);
+  const access = await store.create(sftp());
+  const first = row(access.id).credentialRevision;
+  await queue(catalog, access.id);
+  // An older release changes the password: a new file, the catalog names it.
+  const second = randomUUID();
+  store.passwords.write(access.id, second, "pw-older-release");
+  store.passwords.settle(access.id);
+  await writeRow(catalog, { ...row(access.id), credentialRevision: second });
+  assert.deepEqual(await drain(catalog, store), { done: 1, left: 0 });
+  assert.equal(store.passwords.read(access.id, second), "pw-older-release");
+  assert.deepEqual(await records(access.id), []);
+  assert.notEqual(first, second);
+});
+
+test("a rollback the vault cannot finish queues the access and a later drain removes the orphan", async (t) => {
+  const { catalog, store, stop, restart, records, row } = await vaultFixture(t);
+  const access = await store.create(sftp());
+  const old = row(access.id).credentialRevision;
+  await assert.rejects(
+    catalog.run(async () => {
+      catalog.beforeCommit(() => {
+        throw new Error("commit refused");
+      });
+      await store.update(access.id, { password: "pw-new" });
+      await stop();
+    }),
+    /commit refused/,
+  );
+  await catalog.run(() => {});
+  assert.deepEqual(catalog.read().passwordRemovals, [{ accessId: access.id }]);
+  await restart();
+  assert.equal((await records(access.id)).length, 2);
+  assert.deepEqual(await drain(catalog, store), { done: 1, left: 0 });
+  assert.deepEqual(await revisionsOf(records, access.id), [old]);
+  assert.equal(row(access.id).credentialRevision, old);
+});
+
+test("a rolled-back create with the vault down leaves no record after the drain", async (t) => {
+  const { dataDir, catalog, store, stop, restart, records } = await vaultFixture(t);
+  let created;
+  await assert.rejects(
+    catalog.run(async () => {
+      catalog.beforeCommit(() => {
+        throw new Error("commit refused");
+      });
+      created = await store.create(sftp());
+      await stop();
+    }),
+    /commit refused/,
+  );
+  await catalog.run(() => {});
+  assert.deepEqual(catalog.read().passwordRemovals, [{ accessId: created.id }]);
+  assert.equal(fs.existsSync(passwordFolder(dataDir, created.id)), false);
+  await restart();
+  assert.equal((await records(created.id)).length, 1);
+  assert.deepEqual(await drain(catalog, store), { done: 1, left: 0 });
+  assert.deepEqual(await records(created.id), []);
+});
+
+test("a vault without a relay keeps the entry and removes nothing the catalog keeps", async (t) => {
+  const dataDir = dataFolder(t);
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({ dataDir, catalog });
+  const access = await store.create(sftp());
+  const revision = catalog.read().sftpHosts[0].credentialRevision;
+  const gone = randomUUID();
+  await queue(catalog, access.id);
+  await queue(catalog, gone);
   const calls = [];
   const backend = {
     mode: "vault",
@@ -296,14 +408,13 @@ test("a newer removal for an access replaces the queued one; no relay keeps the 
       calls.push([accessId, options]);
     },
   };
-  // Without a relay only files went: the vault confirmed nothing.
   assert.deepEqual(await drainPasswordRemovals({ catalog, backend, log: quiet }), {
     done: 0,
     left: 2,
   });
   assert.deepEqual(calls, [
-    [three, {}],
-    [one, { keepRevision: three }],
+    [access.id, { keepRevision: revision }],
+    [gone, {}],
   ]);
   backend.relay = { socket: "relay", hostKey: "key" };
   assert.deepEqual(await drainPasswordRemovals({ catalog, backend, log: quiet }), {
@@ -315,6 +426,79 @@ test("a newer removal for an access replaces the queued one; no relay keeps the 
     done: 0,
     left: 0,
   });
+});
+
+test("switching to a key removes the records, queued while the vault is down, and back", async (t) => {
+  const { catalog, store, stop, restart, records, row } = await vaultFixture(t);
+  const key = await store.keyStore.create({ name: "Deploy key" });
+  const first = await store.create(sftp());
+  const second = await store.create(sftp({ name: "Second" }));
+  await store.update(first.id, { auth: "key", keyId: key.id });
+  assert.deepEqual(await records(first.id), []);
+  await stop();
+  await store.update(second.id, { auth: "key", keyId: key.id });
+  assert.deepEqual(catalog.read().passwordRemovals, [{ accessId: second.id }]);
+  await restart();
+  assert.deepEqual(await drain(catalog, store), { done: 1, left: 0 });
+  assert.deepEqual(await records(second.id), []);
+  await store.update(first.id, { auth: "password", password: "pw-back" });
+  assert.deepEqual(await revisionsOf(records, first.id), [
+    row(first.id).credentialRevision,
+  ]);
+});
+
+test("a rename keeps the binding whatever form the stored host key has", async (t) => {
+  const { catalog, store, records, row } = await vaultFixture(t);
+  const access = await store.create(sftp({ hostKey: `${hostKey} owner@laptop` }));
+  assert.equal(row(access.id).hostKey, hostKey);
+  const stored = await records(access.id);
+  await store.update(access.id, { name: "Renamed" });
+  // A row an older release kept with a comment and extra spaces.
+  await writeRow(catalog, {
+    ...row(access.id),
+    hostKey: `${hostKey.replace(" ", "  ")} c`,
+  });
+  await store.update(access.id, { name: "Renamed again" });
+  assert.equal(row(access.id).name, "Renamed again");
+  assert.deepEqual(await records(access.id), stored);
+});
+
+// A vault backend whose passwords are files: a vault without a relay.
+const relayless = (store, extra = {}) => ({
+  ...createFilePasswordBackend({ passwords: store.passwords }),
+  mode: "vault",
+  ...extra,
+});
+
+test("without a relay a binding change needs no password", async (t) => {
+  const dataDir = dataFolder(t);
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({ dataDir, catalog });
+  store.passwordBackend = relayless(store);
+  const access = await store.create(sftp());
+  const revision = catalog.read().sftpHosts[0].credentialRevision;
+  await store.update(access.id, { host: "other.example.test", hostKey: otherHostKey });
+  assert.equal(catalog.read().sftpHosts[0].credentialRevision, revision);
+  assert.equal(catalog.read().sftpHosts[0].host, "other.example.test");
+});
+
+test("a password the vault refuses is a failed save, not a rebind", async (t) => {
+  const dataDir = dataFolder(t);
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({ dataDir, catalog });
+  const access = await store.create(sftp());
+  const before = JSON.stringify(catalog.read());
+  store.passwordBackend = relayless(store, {
+    async put() {
+      throw Object.assign(new Error("refused"), { code: "SSH_VAULT_REFUSED" });
+    },
+  });
+  const failed = { status: 400, message: serverMessages.ssh.accessSaveFailed };
+  await assert.rejects(store.update(access.id, { password: "pw-new" }), failed);
+  await assert.rejects(store.create(sftp()), failed);
+  assert.equal(JSON.stringify(catalog.read()), before);
 });
 
 test("bindingChanged compares host, port, user name and host key only", () => {

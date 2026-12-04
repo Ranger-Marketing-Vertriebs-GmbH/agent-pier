@@ -269,10 +269,11 @@ export class SshAccessStore {
         const backend = this.passwordBackend;
         let location = null;
         // A new access: nothing of it is in use, so its files go even when the vault
-        // does not answer.
+        // does not answer; the vault's record is then queued for a later drain.
         this.catalog.afterRollback(async () => {
           try {
-            if (backend.mode === "vault" && location !== "file") await backend.remove(id);
+            if (backend.mode === "vault" && location !== "file")
+              await this.removeOrQueue(id, {});
           } finally {
             this.passwords.removeHost(id);
           }
@@ -389,22 +390,39 @@ export class SshAccessStore {
       if (type !== "sftp") return;
       if (this.passwordBackend.mode !== "vault")
         this.catalog.afterCommit(() => this.passwords.removeHost(id));
-      else this.removePasswordsAfterCommit({ accessId: id, keepRevision: null });
+      else this.removePasswordsAfterCommit(id);
     } else this.cleanupAccess(id);
   }
   /**
-   * Vault mode, inside a transaction: queues the removal of the access's password
-   * records in the catalog and drains the queue after the commit
+   * Vault mode, inside a transaction: queues the access for reconciling its password
+   * records with the catalog and drains the queue after the commit
    * (vault-password-removals.js).
    */
-  removePasswordsAfterCommit(removal) {
-    queuePasswordRemoval(this.catalog, removal);
+  removePasswordsAfterCommit(accessId) {
+    queuePasswordRemoval(this.catalog, accessId);
     this.catalog.afterCommit(() => {
       // Outside the transaction: the drain's own transaction waits for this one.
       this.passwordDrain = this.catalog.context.exit(() =>
         drainPasswordRemovals({ catalog: this.catalog, backend: this.passwordBackend }),
       );
     });
+  }
+  /**
+   * Vault mode, in a rollback: removes what the failed save put into the vault. When
+   * the vault does not confirm, the access is queued in a transaction of its own, which
+   * runs once the failed one has unwound (the next drain then removes the record).
+   */
+  async removeOrQueue(accessId, options) {
+    try {
+      await this.passwordBackend.remove(accessId, options);
+    } catch (error) {
+      this.catalog.context.exit(() =>
+        this.catalog
+          .run(() => queuePasswordRemoval(this.catalog, accessId))
+          .catch(() => {}),
+      );
+      throw error;
+    }
   }
   /**
    * `result`, once the drain the commit started has finished. Inside an outer

@@ -40,7 +40,7 @@ export const passwordBinding = (row, revision) => ({
 });
 
 // The vault keeps a password with its binding and never hands it back, so a binding
-// change needs the password again (a refused put means the same).
+// change needs the password again.
 const rebindRequired = () =>
   sshProblem(
     "SSH_PASSWORD_REBIND_REQUIRED",
@@ -127,13 +127,16 @@ export async function updateSftp(store, id, input, previous) {
         : stored.credentialRevision,
   };
   const backend = store.passwordBackend;
+  // A password in a file (no relay, or not moved yet) carries no binding. The stored
+  // host key is compared in the form it is saved in now.
   if (
     backend.mode === "vault" &&
     stored.auth === "password" &&
     auth === "password" &&
     stored.credentialRevision &&
     password === undefined &&
-    bindingChanged(stored, access)
+    bindingChanged({ ...stored, hostKey: publicKeyValue(stored.hostKey) }, access) &&
+    backend.location(id, stored.credentialRevision) === "vault"
   )
     throw rebindRequired();
   // A concurrent deletion must not resurrect a deleted access.
@@ -146,7 +149,7 @@ export async function updateSftp(store, id, input, previous) {
     store.catalog.afterRollback(async () => {
       try {
         if (backend.mode === "vault" && location !== "file")
-          await backend.remove(id, { revision });
+          await store.removeOrQueue(id, { revision });
         else fs.rmSync(store.passwords.file(id, revision), { force: true });
       } finally {
         store.passwords.settle(id);
@@ -155,17 +158,15 @@ export async function updateSftp(store, id, input, previous) {
     try {
       location = await backend.put(passwordBinding(access, revision), password);
     } catch (error) {
-      if (error?.code === "SSH_VAULT_REFUSED") throw rebindRequired();
+      // A fresh revision is never a rebind: the vault refused a limit or a value.
+      if (error?.code === "SSH_VAULT_REFUSED")
+        throw problem(serverMessages.ssh.accessSaveFailed);
       throw error;
     }
     store.catalog.afterCommit(() => backend.settle(id));
   }
   if (access.credentialRevision !== stored.credentialRevision) {
-    if (backend.mode === "vault")
-      store.removePasswordsAfterCommit({
-        accessId: id,
-        keepRevision: access.credentialRevision,
-      });
+    if (backend.mode === "vault") store.removePasswordsAfterCommit(id);
     else
       store.catalog.afterCommit(() =>
         store.passwords.removeOthers(id, access.credentialRevision),
