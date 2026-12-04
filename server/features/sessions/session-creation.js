@@ -14,6 +14,7 @@ import { isCodingCli } from "../clis/catalog.js";
 import { headCommit } from "../changes/git-read.js";
 import { folderIdentity } from "../memory/project-rebind.js";
 import { validTicketRef } from "../tickets/ticket.js";
+import { sessionToolList } from "../tools/session-tools.js";
 
 // Session creation runs inside the global serial barrier: a slow or hung git must not
 // hold it, so the start commit read gives up early (the first open records it then).
@@ -284,6 +285,9 @@ export async function buildSessionLaunch(manager, options) {
       enabled: options.nativeBinding.enabled === true,
       version: 1,
     };
+  // REA and Craft Anything granted to this session (session-tools.js).
+  const toolAccess = sessionToolList(options.toolAccess);
+  if (toolAccess?.length && eligible) session.toolAccess = toolAccess;
   if (options.nativeRequests?.enabled && eligible && !pipeline?.headless)
     session.nativeRequests = { enabled: true, version: 1 };
   const dir =

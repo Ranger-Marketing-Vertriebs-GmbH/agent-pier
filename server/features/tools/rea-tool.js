@@ -480,7 +480,6 @@ export class ReaTool {
           }),
         },
         {
-          clis: ["claude"],
           frozen: this.core,
           program,
           managed: { tool, lockedEnv: [...reaManagedKeys] },
@@ -542,7 +541,6 @@ export class ReaTool {
   skillContext(serverId) {
     return {
       serverId,
-      servers: this.servers,
       packageSkills: this.packages.skills,
       extensions: this.extensions,
     };

@@ -37,7 +37,7 @@ test("first install needs confirmInstall", async (t) => {
   assert.equal(craft.state().status, "idle");
 });
 
-test("first install places the binary and creates a managed row bound to Claude", async (t) => {
+test("first install places the binary and creates a managed row bound to no CLI", async (t) => {
   const f = await craftFixture(t);
   const craft = await f.tool();
   const started = await craft.apply({
@@ -60,7 +60,8 @@ test("first install places the binary and creates a managed row bound to Claude"
   fs.accessSync(server.command, fs.constants.X_OK);
   assert.equal(server.managed.tool, "craft-anything");
   assert.deepEqual(server.managed.lockedEnv, [...craftManagedKeys]);
-  assert.deepEqual(f.s.servers.targetsOf(server.id).clis, ["claude"]);
+  // Sessions are granted Craft Anything one by one (session-tools.js).
+  assert.deepEqual(f.s.servers.targetsOf(server.id).clis, []);
   assert.deepEqual(state.components.core, {
     installed: true,
     version: "0.5.0",

@@ -131,11 +131,12 @@ test("the wiring never counts a session's idle MCP server as in use", async (t) 
   assert.deepEqual(createManagedTools({ ...options, servers: null }), {
     rea: null,
     craft: null,
+    sessionTools: null,
   });
-  // A running Claude Code session bound to Craft Anything's row: idle, not in use.
+  // A running session granted Craft Anything's row: idle, not in use.
   f.s.servers.create(
     { name: "craft-anything", transport: "stdio", command: "/fake/craft", args: [] },
-    { managed: { tool: "craft-anything" }, bind: [["cli", "claude"]] },
+    { managed: { tool: "craft-anything" } },
   );
   assert.equal(await craft.inUse(), false);
   // Only a running rebuild (or a call of its Craft Anything) counts.

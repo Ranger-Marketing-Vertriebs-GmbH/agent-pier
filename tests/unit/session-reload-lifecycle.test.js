@@ -10,6 +10,8 @@ import { createReloadLifecycle } from "../../server/application/session-reload-l
 import { NonoSandbox } from "../../server/features/nono/nono-launch.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { codexSandboxArguments } from "../../server/lib/sandbox.js";
+import { McpServerStore } from "../../server/features/mcp-servers/mcp-server-store.js";
+import { SessionToolAccess } from "../../server/features/tools/session-tool-access.js";
 
 const reload = serverMessages.sessionReload;
 
@@ -482,4 +484,35 @@ test("a reload without an agent retires the previous listener", async () => {
     [["sshAgents discard", "session"]],
   );
   assert.equal(launch.sshAgent, undefined);
+});
+
+test("a reload attaches REA as granted at the restart and drops it when ungranted", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "reload-tools-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const servers = new McpServerStore({ dataDir });
+  t.after(() => servers.close());
+  servers.create(
+    { name: "rea", transport: "stdio", command: process.execPath, args: ["-e", ""] },
+    { managed: { tool: "rea" } },
+  );
+  const f = fixture();
+  f.services.sessionTools = new SessionToolAccess({ dataDir, servers, warn: () => {} });
+  let final;
+  f.services.nonoSandbox.prepare = async ({ launch }) => (final = launch);
+  // The grant saved under the lock wins over the record the reload was planned with:
+  // a switch changed while the reload was requested is not lost.
+  let stored = { ...f.session, toolAccess: ["rea"] };
+  f.services.sessions.replace = async (_id, prepare) => prepare(stored);
+  const plan = await f.prepareReload(f.session, "native-exact");
+  await f.restartReload(f.session, plan);
+  assert.deepEqual(final.toolAccess, ["rea"]);
+  const plugin = final.args[final.args.indexOf("--plugin-dir") + 1];
+  assert.ok(fs.existsSync(path.join(plugin, ".mcp.json")));
+  // Switched off before the next reload: nothing attached, the spec folder is gone.
+  stored = { ...f.session, toolAccess: undefined };
+  f.session.toolAccess = ["rea"];
+  await f.restartReload(f.session, await f.prepareReload(f.session, "native-exact"));
+  assert.equal(final.args.includes("--plugin-dir"), false);
+  assert.equal(final.toolAccess, undefined);
+  assert.equal(fs.existsSync(f.services.sessionTools.folder("session")), false);
 });

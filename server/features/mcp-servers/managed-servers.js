@@ -1,6 +1,7 @@
 import { problem } from "../../lib/storage.js";
 import { record } from "../extensions/mcp-config.js";
 import { invalid, messages } from "./mcp-server-fields.js";
+import { sessionOnlyTool } from "../tools/session-tools.js";
 
 const schema = `
 CREATE TABLE IF NOT EXISTS managed_servers(
@@ -89,4 +90,13 @@ export function requireOwnerPatch(servers, id, patch) {
 /** Refuses (409) to remove a managed row through anything but its tool. */
 export function requireUnmanaged(servers, id) {
   if (markerOf(servers, id)) throw problem(messages.managedRemoveThroughTool, 409);
+}
+
+/**
+ * Refuses (409) to bind a row of REA or Craft Anything to a coding CLI: sessions are
+ * granted those tools one by one (session-tools.js). An empty list unbinds and passes.
+ */
+export function requireUnboundTool(servers, id, clis) {
+  if (Array.isArray(clis) && clis.length && sessionOnlyTool(markerOf(servers, id)))
+    throw problem(messages.managedSessionOnly, 409);
 }

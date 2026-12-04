@@ -68,6 +68,8 @@ export const sessions = Object.freeze({
   invalidSubmitFlag: "Invalid submit flag",
   reloading: "Session is reloading",
   stopBeforeDelete: "Stop the running session before deleting it",
+  toolAccessIneligible:
+    "Reverse Engineer Anything and Craft Anything can only be granted to a coding session, not to a sign-in session, a terminal or a pipeline step.",
   toolsStandaloneOnly:
     "AgentPier tools are only available to standalone coding sessions.",
   nativeModelNativeOnly:

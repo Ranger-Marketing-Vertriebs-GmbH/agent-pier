@@ -1,12 +1,14 @@
 // ⌘K entries for a session's own actions (AGENTPIER-418): "<session> · Reload & resume",
-// "· Continue with another account", "· AgentPier tools", "· Stop session" or "· Remove
-// session" and "· Background tasks". Each opens the session and requests its page
+// "· Continue with another account", "· AgentPier tools", "· REA and Craft Anything"
+// (the reload dialog with their switches), "· Stop session" or "· Remove session" and
+// "· Background tasks". Each opens the session and requests its page
 // action `session-<action>:<id>` (useSessionActions.jsx, ChatView.jsx), so only that
 // session's view takes it; Stop and Remove still ask first.
 import { backgroundTasksCopy } from "../../lib/i18n/messages/chat.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { mcpCopy } from "../../lib/i18n/messages/mcp.js";
 import { sessionReloadCopy } from "../../lib/i18n/messages/sessions.js";
+import { sessionToolsCopy } from "../../lib/i18n/messages/tools.js";
 import { cliDefinition, isCodingCli } from "../../../server/features/clis/catalog.js";
 import { bilingual, join, same } from "../../app/search-labels.js";
 
@@ -33,6 +35,12 @@ const sessionActions = [
     () => mcpCopy.sessionTools,
     (session) => Boolean(session.agentpierTools),
     "shield",
+  ],
+  [
+    "tools",
+    () => sessionToolsCopy.searchLabel,
+    (session) => sessionReloadable(session) && isCodingCli(session.tool),
+    "refresh",
   ],
   [
     "stop",

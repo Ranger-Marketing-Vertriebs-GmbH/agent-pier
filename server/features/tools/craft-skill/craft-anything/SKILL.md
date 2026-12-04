@@ -23,8 +23,9 @@ instead; that is faster and more direct.
 - Trust the live tool list and its schemas over this file; the server may be newer or older.
 - Never use the `craft-anything-cli` commands `setup` or `doctor --fix`, and never edit MCP
   configuration files. AgentPier owns the server entry, its mode and its configuration; changes made
-  by hand are overwritten. If the tools are missing or failing to start, tell the user to check the
-  Craft Anything card in AgentPier.
+  by hand are overwritten. AgentPier gives the tools only to sessions the owner granted Craft
+  Anything (New session › Extensions, or later through Reload & resume): if they are missing, ask the
+  owner to grant them; if they fail to start, to check the Craft Anything card in AgentPier.
 - Only a small core toolset is listed at first. Call `list_toolsets` to see the others and
   `enable_toolset` to switch one on (native code, Android, Apple, web, runtime…).
 - AgentPier runs Craft Anything in restricted mode. A tool refused with `details.reason`

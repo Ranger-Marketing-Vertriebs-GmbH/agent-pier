@@ -370,7 +370,7 @@ export async function createServices(config) {
       extensions,
     });
   // REA and Craft Anything, managed MCP rows (craft-wiring.js); started in app.js.
-  const { rea, craft } = createManagedTools({
+  const { rea, craft, sessionTools } = createManagedTools({
     config,
     servers: mcpServers,
     changes: mcpServerChanges,
@@ -549,6 +549,7 @@ export async function createServices(config) {
     mcpPackages,
     rea,
     craft,
+    sessionTools,
     cliMcp,
     sharedProfiles,
     agency,

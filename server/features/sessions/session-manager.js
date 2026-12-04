@@ -274,6 +274,19 @@ export class SessionManager {
       return session;
     }, id);
   }
+  /**
+   * The managed tools (session-tools.js) session `id` is granted from its next launch
+   * on: a reload attaches them. An empty list removes the grant.
+   */
+  setToolAccess(id, tools) {
+    return this.serial(async () => {
+      const session = await this.metadata(id);
+      if (tools.length) session.toolAccess = [...tools];
+      else delete session.toolAccess;
+      await this.save(session);
+      return session;
+    }, id);
+  }
   /** Records a missing start commit (legacy sessions); never overwrites one. */
   setStartCommit(id, sha, source) {
     return this.serial(async () => {

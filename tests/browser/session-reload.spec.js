@@ -34,6 +34,7 @@ async function fixture(page, language = "en", configure = () => {}) {
     rejectPost: false,
     assignedIds: [],
     tools: { state: "reload-required" },
+    toolPuts: [],
   };
   configure(state);
   await page.addInitScript(
@@ -98,6 +99,18 @@ async function fixture(page, language = "en", configure = () => {}) {
         state.session.reload = { ...state.reload };
       } else state.gets++;
       return route.fulfill({ json: state.reload });
+    }
+    if (path.endsWith("/tool-access")) {
+      const tools = request.postDataJSON().tools;
+      state.toolPuts.push(tools);
+      if (state.holdTools) await state.holdTools;
+      if (state.refuseTools)
+        return route.fulfill({ status: 409, json: { error: "Grant refused" } });
+      state.reload = {
+        ...state.reload,
+        tools: { ...state.reload.tools, granted: tools },
+      };
+      return route.fulfill({ json: { tools } });
     }
     if (path.endsWith("/ssh-accesses")) {
       if (request.method() === "PUT")
@@ -556,4 +569,69 @@ test("a newer state pushed during the request is shown after its answer", async 
     .getByRole("button", { name: "Wait until idle", exact: true })
     .click();
   await expect(dialog(page)).toContainText("Conversation resumed", { timeout: 8000 });
+});
+
+test("REA and Craft Anything are switched per session and saved at once", async ({
+  page,
+}) => {
+  const state = await fixture(page, "en", (state) => {
+    state.reload.activity = { state: "idle" };
+    state.reload.tools = { available: ["rea", "craft-anything"], granted: [] };
+  });
+  await open(page);
+  const craft = dialog(page).getByRole("switch", { name: "Craft Anything", exact: true });
+  const rea = dialog(page).getByRole("switch", { name: "REA", exact: true });
+  await expect(craft).not.toBeChecked();
+  await expect(rea).not.toBeChecked();
+  await expect(craft).toHaveAccessibleDescription(/Saved at once/);
+  await craft.check();
+  await expect.poll(() => state.toolPuts).toEqual([["craft-anything"]]);
+  await expect(craft).toBeChecked();
+  await dialog(page).getByRole("button", { name: "Reload now", exact: true }).click();
+  await expect.poll(() => state.posts.length).toBe(1);
+});
+
+test("a refused grant change returns the switch and shows the error", async ({
+  page,
+}) => {
+  const state = await fixture(page, "en", (state) => {
+    state.reload.activity = { state: "idle" };
+    state.reload.tools = { available: ["rea"], granted: ["rea", "craft-anything"] };
+    state.refuseTools = true;
+  });
+  await open(page);
+  const rea = dialog(page).getByRole("switch", { name: "REA", exact: true });
+  // Granted but no longer installed: kept, with a note.
+  await expect(
+    dialog(page).getByText("Not installed: the grant applies once the tool is back."),
+  ).toBeVisible();
+  await rea.uncheck();
+  await expect(dialog(page).getByRole("alert")).toContainText("Grant refused");
+  await expect(rea).toBeChecked();
+  expect(state.toolPuts).toEqual([["craft-anything"]]);
+});
+
+test("reload waits until a switched grant is saved", async ({ page }) => {
+  let release;
+  const state = await fixture(page, "en", (state) => {
+    state.reload.activity = { state: "idle" };
+    state.reload.tools = { available: ["rea"], granted: [] };
+    state.holdTools = new Promise((resolve) => (release = resolve));
+  });
+  await open(page);
+  const now = dialog(page).getByRole("button", { name: "Reload now", exact: true });
+  const queue = dialog(page).getByRole("button", {
+    name: "Wait until idle",
+    exact: true,
+  });
+  await expect(now).toBeEnabled();
+  await dialog(page).getByRole("switch", { name: "REA", exact: true }).check();
+  await expect.poll(() => state.toolPuts).toEqual([["rea"]]);
+  // The reload would start with the grant saved before the switch.
+  await expect(now).toBeDisabled();
+  await expect(queue).toBeDisabled();
+  release();
+  await expect(now).toBeEnabled();
+  await now.click();
+  await expect.poll(() => state.posts.length).toBe(1);
 });

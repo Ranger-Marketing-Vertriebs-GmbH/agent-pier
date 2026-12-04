@@ -49,6 +49,7 @@ export const pipelineProfiles = Object.freeze({
   stillReferenced: "A pipeline still references this profile",
   accountCliChanged: "The profile account CLI changed",
   earlierVerdictsBoolean: "Profile earlierVerdicts must be a boolean",
+  invalidToolAccess: "Profile toolAccess must list rea or craft-anything",
   invalidRiskRules:
     "Risk rules need a list of at most 100 path patterns and whether new dependencies count",
   invalidRiskGlob: (glob) => `Invalid path pattern: ${glob}`,

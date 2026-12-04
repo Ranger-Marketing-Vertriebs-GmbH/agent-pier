@@ -1,4 +1,5 @@
 import { stageToolchainsInBackground } from "./features/mcp-packages/toolchain-provisioning.js";
+import { unbindSessionTools } from "./application/craft-wiring.js";
 import { assistantRoutes } from "./http/routes/assistants.js";
 import { pinboardPageRoutes } from "./http/routes/pinboard-pages.js";
 import { agentText } from "./lib/i18n/agent-text.js";
@@ -18,6 +19,7 @@ import { secretsRoutes } from "./http/routes/secrets.js";
 import { mailRoutes } from "./http/routes/mail.js";
 import { sshRoutes } from "./http/routes/ssh.js";
 import { sessionAgentAccessRoutes } from "./http/routes/session-agent-access.js";
+import { sessionToolsRoutes } from "./http/routes/session-tools.js";
 import { LoginStore } from "./features/login/login-store.js";
 import { SetupCode } from "./features/login/setup-code.js";
 import { UserStore } from "./features/users/user-store.js";
@@ -149,6 +151,8 @@ export async function createApplication(config) {
   const whenListening = [];
   server.once("listening", () => whenListening.forEach((start) => start()));
   const services = await createServices(config);
+  // Before any session starts or resumes: REA and Craft Anything leave the CLI configs.
+  await unbindSessionTools(services);
   // The server's own git runs a repository's filters in its session's sandbox.
   confineRepositoryPrograms(services.nonoSandbox, services.sessions.directory);
   // Managed Claude Code logins leave the keychain while no session of the account runs.
@@ -502,6 +506,7 @@ export async function createApplication(config) {
   mount(sessionChangesRoutes(services));
   mount(sshRoutes(services));
   mount(sessionAgentAccessRoutes(services));
+  mount(sessionToolsRoutes(services));
   mount(secretsRoutes(services));
   mount(mailRoutes(services));
   mount(repositoriesRoutes(services));

@@ -11,20 +11,19 @@ export const craftSkill = "craft-anything";
 export const craftSkillRegistry = "agentpier";
 const shipped = path.join(path.dirname(fileURLToPath(import.meta.url)), "craft-skill");
 // Raise with every change to the shipped SKILL.md: the owned copies follow it.
-const craftSkillRevision = 3;
+const craftSkillRevision = 4;
 /** The owner version of the shipped skill: the pinned Craft version and its revision. */
 export const craftSkillVersion = `${craftManifest.version}+skill.${craftSkillRevision}`;
 
 /**
  * Keeps Craft Anything's skill beside the tool, as syncReaSkills does for REA: one
- * AgentPier-owned copy in each skill profile of a CLI the managed row `serverId` is
- * bound to, none elsewhere (`serverId` null: all go). Another pinned version or skill
- * revision replaces an owned copy. A profile with the owner's own folder of that name keeps it; an owned
- * copy the owner changed is only forgotten (PackageSkills#settle). Never throws.
+ * AgentPier-owned copy in the skill profile of every coding CLI while row `serverId`
+ * exists (`serverId` null: all go). Another pinned version or skill revision replaces
+ * an owned copy. A profile with the owner's own folder of that name keeps it; an
+ * owned copy the owner changed is only forgotten (PackageSkills#settle). Never throws.
  */
 export async function syncCraftSkills({
   serverId,
-  servers,
   extensions,
   directory = shipped,
   version = craftSkillVersion,
@@ -39,18 +38,8 @@ export async function syncCraftSkills({
           (item) =>
             item.package?.registry === craftSkillRegistry && item.name === craftSkill,
         );
-  let targets = [];
-  if (serverId) {
-    try {
-      const { clis } = servers.targetsOf(serverId);
-      targets = extensions
-        .skillProfiles()
-        .filter((profile) => clis.includes(profile.tool));
-    } catch (error) {
-      logFailure("read the CLIs Craft Anything is bound to", error);
-      return;
-    }
-  }
+  // Every coding CLI can be granted Craft Anything per session (session-tools.js).
+  const targets = serverId ? extensions.skillProfiles() : [];
   let pack = null;
   const read = async () => {
     if (pack) return pack;

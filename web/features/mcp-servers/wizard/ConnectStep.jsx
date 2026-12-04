@@ -9,6 +9,8 @@ import { mcpWizardCopy as copy } from "../../../lib/i18n/messages/mcp-wizard.js"
 import { names } from "../../../lib/providers.js";
 import { shellLevel } from "../../assistants/shell-level.js";
 import { cliHomeConfig, cliSupport, cliTarget, clis as allClis } from "../cli-support.js";
+import { sessionOnlyTool } from "../../../../server/features/tools/session-tools.js";
+import { sessionToolsCopy } from "../../../lib/i18n/messages/tools.js";
 import ConsentCard from "./ConsentCard.jsx";
 import { connectApi } from "./connect-api.js";
 import {
@@ -72,6 +74,8 @@ export function ConnectForm({
   const locked = mode === "edit" && notReady;
   const diff = connectDiff({ server, clis, agents: chosen, assistants: agentsList });
   const target = cliTarget(server);
+  // REA and Craft Anything are granted per session, never bound to a CLI.
+  const sessionOnly = sessionOnlyTool(server.managed);
   const wait = (on) => {
     setWaitingHere(on);
     setWaiting(on);
@@ -133,29 +137,35 @@ export function ConnectForm({
       onSubmit={() => (installing ? wait(true) : blocked ? refuse() : run())}
     >
       <p className="mcp-hint">{copy.connect.intro}</p>
-      <p className="mcp-hint">{copy.connect.clisHomeNote}</p>
-      <ListCard label={copy.connect.clis}>
-        {allClis.map((cli) => {
-          const support = cliSupport(cli, target);
-          const bound = (server.clis || []).includes(cli);
-          return (
-            <ToggleRow
-              key={cli}
-              label={names[cli]}
-              sub={
-                support.supported
-                  ? locked && !bound
-                    ? mcpPackageCopy.bindingLocked
-                    : copy.connect.cliHint(cliHomeConfig(cli))
-                  : mcpCliCopy.unsupported[support.reason]
-              }
-              checked={support.supported && clis.includes(cli)}
-              disabled={frozen || !support.supported || (locked && !bound)}
-              onChange={(on) => setClis(toggle(clis, cli, on))}
-            />
-          );
-        })}
-      </ListCard>
+      {sessionOnly ? (
+        <p className="mcp-hint">{sessionToolsCopy.connectNote}</p>
+      ) : (
+        <p className="mcp-hint">{copy.connect.clisHomeNote}</p>
+      )}
+      {!sessionOnly && (
+        <ListCard label={copy.connect.clis}>
+          {allClis.map((cli) => {
+            const support = cliSupport(cli, target);
+            const bound = (server.clis || []).includes(cli);
+            return (
+              <ToggleRow
+                key={cli}
+                label={names[cli]}
+                sub={
+                  support.supported
+                    ? locked && !bound
+                      ? mcpPackageCopy.bindingLocked
+                      : copy.connect.cliHint(cliHomeConfig(cli))
+                    : mcpCliCopy.unsupported[support.reason]
+                }
+                checked={support.supported && clis.includes(cli)}
+                disabled={frozen || !support.supported || (locked && !bound)}
+                onChange={(on) => setClis(toggle(clis, cli, on))}
+              />
+            );
+          })}
+        </ListCard>
+      )}
       {agentsEnabled && (
         <ListCard label={copy.connect.agents}>
           {targets.assistants === null && (

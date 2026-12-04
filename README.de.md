@@ -88,7 +88,9 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   Klick samt Ghidra, JDK und Frida ([MCP](docs/mcp.md),
   [verwaltetes REA](docs/mcp.md#managed-rea)); Craft Anything, ein zweites
   Analysewerkzeug im eingeschränkten Modus, wird genauso installiert, siehe
-  [verwaltetes Craft Anything](docs/mcp.md#managed-craft-anything); die Seite
+  [verwaltetes Craft Anything](docs/mcp.md#managed-craft-anything); eine Session erhält
+  beide nur, wenn du sie unter **Neue Session › Erweiterungen** einschaltest
+  ([je Session gewährt](docs/mcp.md#rea-and-craft-anything-per-session)); die Seite
   **Craft Anything** lässt danach eine App oder Website, auch aus
   Screenshots, als neues Projekt nachbauen, mit Fragen in deinem Posteingang, auch
   von deinen Sessions und Agenten gestartet ([Craft Anything](docs/craft.md), auf

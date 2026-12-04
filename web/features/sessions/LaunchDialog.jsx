@@ -1,23 +1,12 @@
 import "./launch-dialog.css";
 import useResource from "../../lib/useResource.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
-import LaunchMcpChoices from "../mcp/LaunchMcpChoices.jsx";
-import LaunchSshChoices from "../ssh/LaunchSshChoices.jsx";
-import LaunchSecretChoices from "../secrets/LaunchSecretChoices.jsx";
-import LaunchAgentChoices from "../session-talk/LaunchAgentChoices.jsx";
-import { sessionTalkCopy } from "../../lib/i18n/messages/session-talk.js";
-import LaunchDeviceChoices from "../devices/LaunchDeviceChoices.jsx";
 import { useAssignableDevices } from "../devices/useSessionDevices.js";
-import LaunchBrowserChoices from "../browsers/LaunchBrowserChoices.jsx";
 import useBrowsers from "../browsers/useBrowsers.js";
-import { browsersCopy } from "../../lib/i18n/messages/browsers.js";
-import {
-  grantsAnything,
-  launchSummary,
-  noAccess,
-} from "../devices/session-device-access.js";
+import { installedSessionTools } from "../tools/SessionToolSwitches.jsx";
+import LaunchExtensions from "./LaunchExtensions.jsx";
+import { grantsAnything, noAccess } from "../devices/session-device-access.js";
 import useAssistantFeature from "../assistants/useAssistantFeature.js";
-import { secretsCopy } from "../../lib/i18n/messages/secrets.js";
 import useLaunchAccess from "./useLaunchAccess.js";
 import LaunchAccessFields from "./LaunchAccessFields.jsx";
 import CliVersionNotice from "../tools/CliVersionNotice.jsx";
@@ -146,6 +135,8 @@ export default function LaunchDialog({
     [deviceDraft, setDeviceDraft] = useState(noAccess),
     // Browsers the session may use besides its project's (coding CLIs only).
     [browserIds, setBrowserIds] = useState([]),
+    // REA and Craft Anything: off for every new session (no remembered choice).
+    [toolAccess, setToolAccess] = useState([]),
     [refused, setRefused] = useState(null),
     // The account's open sign-in session that refused the start (SESSION_LOGIN_OPEN).
     [signIn, setSignIn] = useState(null),
@@ -163,6 +154,8 @@ export default function LaunchDialog({
   const browserChoice = isCodingCli(selectedTool) && !profileId;
   const ownBrowsers = useBrowsers(browserChoice).view?.browsers ?? null;
   const chosenBrowsers = browserChoice && ownBrowsers ? browserIds : [];
+  const grantable = browserChoice ? installedSessionTools(state.utilities) : [];
+  const tools = toolAccess.filter((id) => grantable.includes(id));
   const modeDescription =
     launchMode === "profile"
       ? copy.profileModeDescription(
@@ -223,6 +216,7 @@ export default function LaunchDialog({
                   ? { browserAccess: { browserIds: chosenBrowsers } }
                   : {}),
                 agentpierTools: coding ? agentpierTools : false,
+                ...(tools.length ? { toolAccess: tools } : {}),
                 ...(access.nonoProfile ? { nonoProfile: access.nonoProfile } : {}),
               };
               if (ticket) {
@@ -506,86 +500,37 @@ export default function LaunchDialog({
                 )}
               </section>
             </div>
-            <details className="launch-extensions">
-              <summary>
-                <Icon name="chevron" />
-                <span>
-                  <strong>{copy.extensions}</strong>
-                  <small>
-                    {[
-                      ...(coding
-                        ? [
-                            busEnabled ? copy.busEnabled : copy.busDisabled,
-                            agentpierTools ? copy.toolsEnabled : copy.toolsDisabled,
-                          ]
-                        : []),
-                      copy.sshSummary(sshAccessIds.length),
-                      ...(!profileId && secretIds.length
-                        ? [secretsCopy.launchSummary(secretIds.length)]
-                        : []),
-                      ...(agentIds.length
-                        ? [sessionTalkCopy.launch.summary(agentIds.length)]
-                        : []),
-                      ...(deviceAccess ? [launchSummary(deviceAccess)] : []),
-                      ...(chosenBrowsers.length
-                        ? [browsersCopy.session.launchSummary(chosenBrowsers.length)]
-                        : []),
-                    ].join(" · ")}
-                  </small>
-                </span>
-              </summary>
-              <div className="launch-extension-content">
-                {coding && (
-                  <label className="agentbus-launch">
-                    <input
-                      type="checkbox"
-                      checked={busEnabled}
-                      onChange={(e) => setBusEnabled(e.target.checked)}
-                    />
-                    <span>
-                      <strong>{copy.agentbusLaunchLabel}</strong>
-                      <small>{copy.agentbusLaunchHint}</small>
-                    </span>
-                  </label>
-                )}
-                {coding && (
-                  <LaunchMcpChoices
-                    selection={agentpierTools}
-                    change={setAgentpierTools}
-                  />
-                )}
-                <LaunchSshChoices
-                  selected={sshAccessIds}
-                  change={setSshAccessIds}
-                  sftp={coding}
-                />
-                {!profileId && (
-                  <LaunchSecretChoices selected={secretIds} change={setSecretIds} />
-                )}
-                {agentChoice && (
-                  <LaunchAgentChoices
-                    selected={agentAccessIds}
-                    change={setAgentAccessIds}
-                  />
-                )}
-                {deviceChoice && (
-                  <LaunchDeviceChoices
-                    devices={assignable}
-                    draft={deviceDraft}
-                    change={setDeviceDraft}
-                    tools={agentpierTools}
-                  />
-                )}
-                {browserChoice && ownBrowsers && (
-                  <LaunchBrowserChoices
-                    browsers={ownBrowsers}
-                    selected={browserIds}
-                    change={setBrowserIds}
-                    tools={agentpierTools}
-                  />
-                )}
-              </div>
-            </details>
+            <LaunchExtensions
+              coding={coding}
+              profileId={profileId}
+              agentChoice={agentChoice}
+              agentIds={agentIds}
+              deviceChoice={deviceChoice}
+              assignable={assignable}
+              deviceAccess={deviceAccess}
+              browserChoice={browserChoice}
+              ownBrowsers={ownBrowsers}
+              chosenBrowsers={chosenBrowsers}
+              grantable={grantable}
+              tools={tools}
+              choices={{
+                busEnabled,
+                setBusEnabled,
+                agentpierTools,
+                setAgentpierTools,
+                sshAccessIds,
+                setSshAccessIds,
+                secretIds,
+                setSecretIds,
+                agentAccessIds,
+                setAgentAccessIds,
+                deviceDraft,
+                setDeviceDraft,
+                browserIds,
+                setBrowserIds,
+                setToolAccess,
+              }}
+            />
           </AsyncForm>
         )}
       </div>

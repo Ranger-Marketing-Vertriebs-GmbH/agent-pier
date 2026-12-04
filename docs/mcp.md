@@ -1075,16 +1075,49 @@ stays until a later look succeeds.
 `rea-agentpier-2` and so on) when that name is taken: by a server in the central list
 (for example one added from the directory, which stays as it is) or by an entry in
 Claude Code's own configuration, in the canonical profile or a managed account's, such
-as one another AgentPier instance wrote. That entry is left alone. On its first install it is bound to Claude Code; bind it to other CLIs and agents
-like any server. The MCP pages mark it as managed by AgentPier and link to **Manage
-REA** instead of offering **Remove**: its name, command, package and the environment
-keys AgentPier sets cannot be changed there, and those keys show **managed by
-AgentPier**. You can still add your own environment keys; they survive every
-component change. When the row does not reach a CLI it is bound to (its name is taken
-there, its entry was edited by hand, or the file cannot be written), the REA card under
-**CLIs and extensions › Installation** and its row on the start page show **CLI error**
-with the reason instead of **Ready**; resolve it under **Connections › MCP servers**.
-Craft Anything's card does the same.
+as one another AgentPier instance wrote. That entry is left alone. The row is bound to
+no coding CLI: a session gets REA only when it is granted (see
+[Granted per session](#rea-and-craft-anything-per-session)); bind it to agents like any
+server. Binding it to a CLI is refused (409). The MCP pages mark it as managed by
+AgentPier and link to **Manage REA** instead of offering **Remove**: its name, command,
+package and the environment keys AgentPier sets cannot be changed there, and those keys
+show **managed by AgentPier**. You can still add your own environment keys; they
+survive every component change. While a binding an earlier release set is still in
+place (until the next server start removes it), the REA card under **CLIs and
+extensions › Installation** and its row on the start page show **CLI error** with the
+reason when that binding does not reach its CLI. Craft Anything's card does the same.
+
+<a id="rea-and-craft-anything-per-session"></a>**Granted per session.** Earlier
+releases bound REA and Craft Anything to Claude Code, so every Claude Code session
+loaded their tool definitions whether it used them or not. Now each session is granted
+them on its own, for Claude Code, Codex and OpenCode alike:
+
+- **New session › Extensions › Reverse engineering** has a switch per installed tool,
+  off for every new session (the dialog does not remember the last choice). The
+  launch sends `toolAccess: ["rea", "craft-anything"]`.
+- A running or stopped session changes its grant in **Reload & resume** (also ⌘K
+  "<session> · REA and Craft Anything"): a switch saves the grant at once
+  (`PUT /api/sessions/:id/tool-access`), and the reload attaches it.
+- A task profile has the same choice under **Execution**, off by default; its
+  sessions and pipeline stages get the tools it names.
+
+![REA and Craft Anything switches under New session › Extensions](screenshots/launch-session-tools.png)
+
+A granted tool reaches the session as an MCP server of that session only (Claude Code:
+a `--plugin-dir` plugin; Codex: `-c mcp_servers.<name>`; OpenCode:
+`OPENCODE_CONFIG_CONTENT`), named like its row. The CLI starts
+`session-tool-main.js` with a private spec file in `<data dir>/session-tools/<session
+id>`, which holds the row's command, arguments and environment, so no value of the row
+appears on a command line. A sandboxed session is granted what the row runs. A grant
+of a tool that is not installed is kept and attaches nothing until the tool is back.
+Agents are not affected: they keep the rows they are bound to.
+
+**Upgrade.** At the first server start of this release, before any session starts or
+resumes, AgentPier removes the Claude Code binding of both rows and, with it,
+AgentPier's `rea` and `craft-anything` entries in `~/.claude.json`; a managed Claude
+Code account's copy follows at its next launch.
+A `claude` started in a terminal outside AgentPier no longer has REA or Craft
+Anything. Running sessions keep what they started with until they reload.
 
 AgentPier starts REA with a controlled environment, so REA never reads or writes your
 CLIs' own configuration: `HOME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
@@ -1100,11 +1133,15 @@ absolute path), **JEB MCP URL** (`REA_JEB_MCP_URL`, http or https without creden
 and **Analysis provider**, Ghidra or IDA (`REA_ANALYSIS_PROVIDER`; IDA needs the bridge
 configuration). These settings can change while REA is in use.
 
-**Skill copies.** AgentPier copies the skill `reverse-engineer-anything` into every
-skill profile of each CLI REA is bound to, with the ownership tracking of
-[bundled skills](#bundled-skills-of-a-package), and removes its copy when the binding
-or REA goes away; a copy you changed is kept. A skill folder of the same name that you
-created yourself is left alone.
+**Skill copies.** AgentPier copies the skill `reverse-engineer-anything` into the skill
+profile of every coding CLI, as any of them may be granted REA, with the ownership
+tracking of [bundled skills](#bundled-skills-of-a-package), and removes its copies when
+REA goes away; a copy you changed is kept. A skill folder of the same name that you
+created yourself is left alone. A session without the grant still lists the skill but
+has no REA tools; AgentPier therefore appends one line to each copy's `SKILL.md` (the
+package's own file stays as shipped) that tells the agent to ask the owner for the
+grant under Reload & resume. Copies made before that line existed get it at the next
+server start.
 
 **Removal.** **Uninstall REA** asks **Uninstall REA?** and then removes the MCP server
 row, its skill copies, Ghidra, the JDK, Frida and `<data dir>/rea`. Running sessions
@@ -1200,13 +1237,15 @@ macOS also Desktop and Downloads) for a Ghidra and hangs for minutes.
 
 **The MCP server row and the skill.** The row is named `craft-anything`, or
 `craft-anything-agentpier` when that name is taken (in the central list or in Claude
-Code's own configuration, as for [REA's row](#managed-rea)), and is bound to Claude Code on the
-first install; bind it to other CLIs and agents like any server. The MCP pages mark it
-as managed by AgentPier and link to **Manage** on the Craft Anything card instead of offering
-**Remove**. AgentPier copies the skill `craft-anything` into the skill profiles of every
-CLI the row is bound to, with the ownership tracking and the rules of
-[REA's skill copies](#managed-rea): a copy you changed, or a skill of that name you made
-yourself, is kept. An AgentPier release that ships a changed skill replaces the copies it
+Code's own configuration, as for [REA's row](#managed-rea)), and is bound to no coding CLI:
+sessions are [granted it](#rea-and-craft-anything-per-session) like REA; bind it to
+agents like any server. The MCP pages mark it as managed by AgentPier and link to
+**Manage** on the Craft Anything card instead of offering **Remove**. AgentPier copies
+the skill `craft-anything` into the skill profile of every coding CLI, with the
+ownership tracking and the rules of [REA's skill copies](#managed-rea): a copy you
+changed, or a skill of that name you made yourself, is kept. The skill tells agents
+that only sessions granted Craft Anything have its tools and to ask you for the grant
+when they are missing. An AgentPier release that ships a changed skill replaces the copies it
 owns at the next sync. The skill tells agents that in clean room the tools that look
 inside a target, such as `core_target_open`, are not listed, and to ask you for **Deep
 mode for sessions** when a question needs it.

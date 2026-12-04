@@ -152,6 +152,35 @@ test("a running coding session offers its agent access; others do not", () => {
   assert.ok(!off.some((item) => item.id.endsWith(":agent-access")));
 });
 
+test("a coding session offers REA and Craft Anything; terminals, sign-ins and steps do not", () => {
+  const sessions = [
+    ...sources.workspace.sessions,
+    { id: "s3", name: "Old work", tool: "claude", cwd: "/x", status: "stopped" },
+    { id: "s4", name: "Terminal", tool: "shell", cwd: "/x", status: "running" },
+    { id: "s5", name: "Sign in", tool: "claude", status: "running", purpose: "login" },
+  ];
+  const entries = workspaceEntries(
+    { ...sources, workspace: { ...sources.workspace, sessions } },
+    { agentsEnabled: false },
+  );
+  const tools = entries.filter((item) => item.id.endsWith(":tools"));
+  // A stopped session reloads too, and with it gets its grant.
+  assert.deepEqual(
+    tools.map((item) => item.id),
+    ["session:s1:tools", "session:s3:tools"],
+  );
+  assert.deepEqual(tools[0].target, { session: "s1", pending: "session-tools:s1" });
+  assert.equal(tools[0].label.en, "Refactor billing · REA and Craft Anything");
+  assert.ok(find("billing craft anything", entries).some((i) => i.id === tools[0].id));
+  assert.ok(find("billing REA", entries).some((i) => i.id === tools[0].id));
+  setLanguage("de");
+  try {
+    assert.equal(tools[0].label.de, "Refactor billing · REA und Craft Anything");
+  } finally {
+    setLanguage("en");
+  }
+});
+
 test("a running coding session offers its Android devices while the host has devices", () => {
   const sessions = [
     ...sources.workspace.sessions,

@@ -155,7 +155,7 @@ export function createReloadLifecycle(services) {
     try {
       return await sessions.replace(
         session.id,
-        async () => {
+        async (stored) => {
           const account = accounts.get(plan.account.id);
           if (account.tool !== session.tool)
             throw problem(serverMessages.common.profileChanged, 409);
@@ -223,6 +223,15 @@ export function createReloadLifecycle(services) {
                 session.agentpierTools?.enabled || session.agentpierTools?.regranted
                   ? session.agentpierTools.selection
                   : false,
+            });
+          // REA and Craft Anything as granted now, read under the manager lock: a
+          // change since the last launch (PUT /sessions/:id/tool-access), even one
+          // saved after the reload was requested, takes effect here.
+          if (services.sessionTools)
+            launch = services.sessionTools.prepare({
+              ...input(),
+              purpose: session.purpose,
+              tools: (stored ?? session).toolAccess ?? [],
             });
           launch = await bindings.prepare(input());
           launch = await requests.prepare(input());

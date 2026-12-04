@@ -101,6 +101,8 @@ export const mcpServers = Object.freeze({
   cliLoginFailed: "Codex could not start the login. Please try again.",
   managedLocked:
     "AgentPier manages this server for a tool. Change its name, command, arguments, working directory, package and managed environment variables on the tool's card under CLIs and extensions › Installation; your own environment variables, timeouts and assignments stay editable here.",
+  managedSessionOnly:
+    "Reverse Engineer Anything and Craft Anything are bound to no CLI: a session is granted them one by one under New session › Extensions, or later through Reload & resume.",
   managedRemoveThroughTool:
     "AgentPier manages this server for a tool. Remove it through the tool's card under CLIs and extensions › Installation.",
 });

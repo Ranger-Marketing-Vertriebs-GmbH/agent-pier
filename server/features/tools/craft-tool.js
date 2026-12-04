@@ -468,7 +468,6 @@ export class CraftTool {
       { name: this.rowName(), transport: "stdio", ...this.wantedRow(settings) },
       {
         confirmStdio: true,
-        clis: ["claude"],
         managed: { tool, lockedEnv: [...craftManagedKeys] },
       },
     );
@@ -530,12 +529,12 @@ export class CraftTool {
     });
   }
   /**
-   * The skill copies in the CLIs bound to row `serverId` (null: none, the copies go).
+   * The skill copies in every CLI's skill profile while row `serverId` exists (null:
+   * none, the copies go).
    */
   async syncSkills(serverId) {
     await syncCraftSkills({
       serverId,
-      servers: this.servers,
       extensions: this.extensions,
     });
   }

@@ -8,6 +8,8 @@ A session with [plain SSH](ssh-access.md#plain-ssh-from-coding-sessions) keeps i
 
 Resuming needs the CLI's transcript of that conversation. **System status › Storage › Free up space › Transcripts in CLI profiles** never deletes the transcript of a session AgentPier still lists, running or stopped; a session removed from the list loses the way back once its old transcript is deleted there ([system status](system-status.md#free-up-space)).
 
+The dialog also shows a switch for each installed managed tool, Reverse Engineer Anything (REA) and Craft Anything. A switch saves the session's grant at once (the reload buttons wait until it is saved), and this or the next reload attaches the granted tools; a new session starts without them ([granted per session](mcp.md#rea-and-craft-anything-per-session)). ⌘K "<session> · REA and Craft Anything" opens the dialog.
+
 A session started from a task profile keeps the permission settings it was launched with, such as Claude Code's `--permission-mode` or Codex's `approval_policy`. Reload and automatic resume reuse exactly these settings; editing the profile later affects only new sessions. Sessions started before AgentPier stored these settings fall back to their launch mode.
 
 The dialog follows the reload over the [live channel](architecture.md#live-channel): every change of the reload arrives at once, and the server checks the CLI's activity every 1.5 s while the dialog is visible. Without the live channel the dialog reads the reload every 1.5 s while visible.

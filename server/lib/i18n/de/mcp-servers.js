@@ -109,6 +109,8 @@ export const mcpServers = {
   cliLoginFailed: "Codex konnte die Anmeldung nicht starten. Bitte erneut versuchen.",
   managedLocked:
     "AgentPier verwaltet diesen Server für ein Tool. Name, Befehl, Argumente, Arbeitsverzeichnis, Paket und die verwalteten Umgebungsvariablen lassen sich nur auf dessen Karte unter CLIs & Erweiterungen › Installation ändern; eigene Umgebungsvariablen, Timeouts und Zuweisungen bleiben hier änderbar.",
+  managedSessionOnly:
+    "Reverse Engineer Anything und Craft Anything sind an keine CLI gebunden: Eine Session erhält sie einzeln unter Neue Session › Erweiterungen oder später über Neu laden & fortsetzen.",
   managedRemoveThroughTool:
     "AgentPier verwaltet diesen Server für ein Tool. Er lässt sich nur über dessen Karte unter CLIs & Erweiterungen › Installation entfernen.",
 };

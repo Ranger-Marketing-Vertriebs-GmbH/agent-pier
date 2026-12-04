@@ -80,6 +80,10 @@ export function requestAudit(req) {
       // The owner changed which browsers the session may use; never which ones.
       action = "updated";
       kind = "browser-grants";
+    } else if (operation === "tool-access") {
+      // The owner granted or withdrew REA or Craft Anything; never which ones.
+      action = "updated";
+      kind = "tool-grants";
     } else if (operation) return null;
     else if (!id) action = "started";
   } else if (area === "ssh-accesses") {

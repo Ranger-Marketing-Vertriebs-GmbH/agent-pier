@@ -180,6 +180,7 @@ export async function replaceSession(manager, id, prepare, beforeStop) {
       "sshTools",
       "secrets",
       "agentpierTools",
+      "toolAccess",
       "nativeModelId",
     ])
       if (launch[key] !== undefined) session[key] = launch[key];

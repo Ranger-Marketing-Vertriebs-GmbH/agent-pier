@@ -79,7 +79,9 @@ and agents that work as a team.
   the reverse-engineering server REA installs with one click, including Ghidra, a JDK
   and Frida ([MCP](docs/mcp.md), [managed REA](docs/mcp.md#managed-rea)); Craft Anything,
   a second analysis tool in restricted mode, installs the same way
-  ([managed Craft Anything](docs/mcp.md#managed-craft-anything)); the **Craft Anything** page
+  ([managed Craft Anything](docs/mcp.md#managed-craft-anything)); a session gets either
+  only when you switch it on under **New session › Extensions**
+  ([granted per session](docs/mcp.md#rea-and-craft-anything-per-session)); the **Craft Anything** page
   then lets it rebuild an app or website, also from screenshots, as a new
   project, with questions in your inbox, also started by your sessions and agents
   ([Craft Anything](docs/craft.md)).
