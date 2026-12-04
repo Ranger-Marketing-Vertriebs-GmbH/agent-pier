@@ -9,7 +9,10 @@ import {
   browserCandidates,
   detectBrowser,
 } from "../../server/features/assistants/browser-detection.js";
-import { BrowserLaunchCheck } from "../../server/features/assistants/browser-launch-check.js";
+import {
+  BrowserLaunchCheck,
+  probeLaunch,
+} from "../../server/features/assistants/browser-launch-check.js";
 
 // The first launch of a browser app on a runner is slow (the system checks the binary,
 // loads its libraries and writes a first profile): seen above the product's 5 s wait for
@@ -118,10 +121,19 @@ async function warmUp(executablePath) {
 export async function sessionTestBrowser(what) {
   const named = process.env.AGENTPIER_TEST_BROWSER_PATH;
   let browser;
+  // Each launch check probe: its app, outcome and duration, for the CI log.
+  const probes = [];
   if (named) {
     browser = { available: fs.existsSync(named), name: "Test", executablePath: named };
   } else {
-    const check = new BrowserLaunchCheck();
+    const check = new BrowserLaunchCheck({
+      probe: async (executablePath) => {
+        const started = Date.now();
+        const outcome = await probeLaunch(executablePath);
+        probes.push(`${executablePath} ${outcome} in ${Date.now() - started} ms`);
+        return outcome;
+      },
+    });
     await check.prepare(browserCandidates());
     const found = detectBrowser({ launch: (app) => check.result(app) });
     browser =
@@ -141,7 +153,7 @@ export async function sessionTestBrowser(what) {
         browser.launch
           ? `; passed over ${browser.launch.name}: ${browser.launch.problem}`
           : ""
-      }.`,
+      }${probes.length ? ` (launch check: ${probes.join(", ")})` : ""}.`,
     );
   if (browser.available && browser.executablePath) await warmUp(browser.executablePath);
   return {
