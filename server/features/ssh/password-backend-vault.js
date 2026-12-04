@@ -1,0 +1,123 @@
+// The vault password backend: SFTP passwords live in the vault daemon, which signs in to
+// the target itself through its SFTP relay (vault/relay.mjs). This side hands a password
+// to the vault once and never gets it back, so there is no `read`.
+//
+// Without a relay (a protocol-1 vault, no relay host key, or a relay socket other than
+// the one derived from the agent socket) new passwords are written as files, as in file
+// mode; a password already in the vault never falls back to a file.
+import fs from "node:fs";
+import { vaultUnreachable } from "./ssh-errors.js";
+import { VaultClient } from "./vault-client.js";
+import { relaySocketFor } from "./vault-relay-wire.js";
+
+/**
+ * Removes the password files of one access: one revision, all but `keepRevision`, or
+ * all of them. Asking for both is a programming error.
+ */
+export function removePasswordFiles(
+  passwords,
+  accessId,
+  { revision, keepRevision } = {},
+) {
+  if (revision !== undefined && keepRevision !== undefined)
+    throw new TypeError("Remove one revision or keep one, not both");
+  if (revision !== undefined)
+    fs.rmSync(passwords.file(accessId, revision), { force: true });
+  else if (keepRevision !== undefined) passwords.removeOthers(accessId, keepRevision);
+  else passwords.removeHost(accessId);
+}
+
+/** Whether the password file of an access revision exists; false for a bad id. */
+export function hasPasswordFile(passwords, accessId, revision) {
+  try {
+    return fs.existsSync(passwords.file(accessId, revision));
+  } catch {
+    return false;
+  }
+}
+
+// The relay the vault names, when it is the one this instance's agent socket implies.
+function relayOf(info, agentSocket) {
+  if (!(info.version >= 2) || !info.relayHostKey || !info.relaySocket) return null;
+  const expected = relaySocketFor(agentSocket);
+  if (!expected || info.relaySocket !== expected) return null;
+  return { socket: info.relaySocket, hostKey: info.relayHostKey };
+}
+
+// `backend.onReachability(reachable)`, when set, hears every vault operation's outcome
+// as key-backend-vault.js reports it: false when the vault did not answer, true when it
+// did (also with a refusal).
+export function createVaultPasswordBackend({
+  socket,
+  passwords,
+  timeoutMs,
+  onReachability = null,
+}) {
+  const client = new VaultClient({ socket, timeoutMs });
+  // One vault call; a vault that does not answer becomes the API problem (503).
+  async function ask(call) {
+    try {
+      return await call();
+    } catch (error) {
+      if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+      throw error;
+    }
+  }
+  // Asks the vault and keeps what it says about the relay.
+  async function probe() {
+    const info = await ask(() => client.versionInfo());
+    backend.relay = relayOf(info, socket);
+    return { version: info.version, relay: backend.relay, passwords: info.passwords };
+  }
+  const backend = {
+    mode: "vault",
+    relay: null,
+    onReachability,
+    probe,
+    // A vault with a relay stores the password; otherwise it becomes a file.
+    async put(binding, password) {
+      const { relay } = await probe();
+      if (!relay) {
+        passwords.write(binding.accessId, binding.revision, password);
+        return "file";
+      }
+      await ask(() => client.putPassword(binding, password));
+      return "vault";
+    },
+    // Files always go; the vault's records too when it has a relay.
+    async remove(accessId, options = {}) {
+      removePasswordFiles(passwords, accessId, options);
+      const { relay } = await probe();
+      if (relay) await ask(() => client.removePasswords(accessId, options));
+    },
+    async has(accessId, revision) {
+      if (hasPasswordFile(passwords, accessId, revision)) return true;
+      const { relay } = await probe();
+      if (!relay) return false;
+      const records = await ask(() => client.listPasswords(accessId));
+      return records.some((record) => record.revision === revision);
+    },
+    // A password whose file exists is a file (not moved yet); any other is in the vault.
+    location(accessId, revision) {
+      return hasPasswordFile(passwords, accessId, revision) ? "file" : "vault";
+    },
+    settle(accessId) {
+      passwords.settle(accessId);
+    },
+  };
+  for (const name of ["probe", "put", "remove", "has"]) {
+    const operation = backend[name];
+    backend[name] = async (...args) => {
+      try {
+        const result = await operation(...args);
+        backend.onReachability?.(true);
+        return result;
+      } catch (error) {
+        if (error?.code === "SSH_VAULT_UNREACHABLE") backend.onReachability?.(false);
+        else if (error?.code === "SSH_VAULT_REFUSED") backend.onReachability?.(true);
+        throw error;
+      }
+    };
+  }
+  return backend;
+}

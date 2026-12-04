@@ -108,6 +108,11 @@ test("an older vault protocol needs an update; an unreachable vault does not", a
   const down = fakeVault({ up: false });
   const second = await status({ keyBackend: down }).value.read();
   assert.deepEqual([second.reachable, second.updateNeeded], [false, false]);
+  // Protocol 2 brings the SFTP password relay: a protocol-1 vault needs an update.
+  const one = await status({ keyBackend: fakeVault({ version: 1 }) }).value.read();
+  assert.equal(one.updateNeeded, true);
+  const two = await status({ keyBackend: fakeVault({ version: 2 }) }).value.read();
+  assert.equal(two.updateNeeded, false);
 });
 
 test("observe signals only a change of reachability", () => {

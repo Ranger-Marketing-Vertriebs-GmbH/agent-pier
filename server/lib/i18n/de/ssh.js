@@ -64,6 +64,10 @@ export const ssh = Object.freeze({
   invalidPassword:
     "Das Passwort muss 1 bis 1024 Bytes lang sein und darf keine Zeilenumbrüche enthalten.",
   passwordUnavailable: "Das gespeicherte SFTP-Passwort ist nicht verfügbar.",
+  vaultPasswordMissing:
+    "Das SFTP-Passwort liegt nicht im Key-Vault. Gib das Passwort in den SSH-Einstellungen erneut ein.",
+  passwordRebindRequired:
+    "Das Passwort liegt im Key-Vault. Gib es erneut ein, um Host, Port, Benutzernamen oder Hostschlüssel zu ändern.",
   invalidRemoteRoot:
     "Der erlaubte Remote-Ordner muss ein absoluter Pfad ohne „..“ und ohne Steuerzeichen sein.",
   hostTypeFixed: "Der Typ eines Hosts kann nicht geändert werden.",
