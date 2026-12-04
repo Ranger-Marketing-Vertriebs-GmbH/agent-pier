@@ -84,7 +84,7 @@ export const connectionCopy = {
       toolSearch: (cli) => `Tool-Suche für ${cli}`,
       toolSearchHelp: {
         claude:
-          "Claude Code lädt MCP-Tool-Definitionen dann erst, wenn es sie braucht. Das schaltet für diese Verbindung alle Beta-Funktionen von Claude Code auf der Messages-API wieder ein. Nur einschalten, wenn dieser Endpunkt sie alle annimmt, wie Anthropics eigene API; sonst können seine Anfragen scheitern.",
+          "Claude Code lädt MCP-Tool-Definitionen dann erst, wenn es sie braucht. Das schaltet für diesen Zugang alle Beta-Funktionen von Claude Code auf der Messages-API wieder ein. Nur einschalten, wenn dieser Endpunkt sie alle annimmt, wie Anthropics eigene API; sonst können seine Anfragen scheitern.",
         codex:
           "Codex lädt MCP-Tool-Definitionen dann erst, wenn es sie braucht. Nur einschalten, wenn die Responses-API dieses Endpunkts Codex' Tool tool_search annimmt, wie OpenAIs eigene API; sonst können seine Anfragen scheitern.",
       },

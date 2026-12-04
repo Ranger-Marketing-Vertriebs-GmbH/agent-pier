@@ -2,6 +2,8 @@ import { CraftTool } from "../features/tools/craft-tool.js";
 import { craftJobChanged, reaJobChanged } from "../features/tools/live-topics.js";
 import { craftRebuildsChanged } from "../features/craft/live-topics.js";
 import { createReaTool } from "./rea-wiring.js";
+import { SessionToolAccess } from "../features/tools/session-tool-access.js";
+import { SESSION_TOOLS } from "../features/tools/session-tools.js";
 
 /**
  * The managed Craft Anything tool on the central MCP server store, or null without
@@ -87,7 +89,10 @@ export function joinManagedTools({ rea, craft, live }) {
   if (craft) craft.onChange = followJobs(craft, craftChanged, rea);
 }
 
-/** REA and Craft Anything, joined; both null without the MCP server store. */
+/**
+ * REA and Craft Anything, joined, and the per-session grant that attaches them
+ * (session-tool-access.js); all null without the MCP server store.
+ */
 export function createManagedTools(options) {
   const rea = createReaTool(options);
   const craft = createCraftTool(options);
@@ -95,7 +100,42 @@ export function createManagedTools(options) {
   // The card shows a CLI binding of the managed row that is not in effect.
   for (const one of [rea, craft])
     if (one) one.cliTrouble = (id) => options.services?.()?.cliMcp?.trouble(id) ?? null;
-  return { rea, craft };
+  const sessionTools = options.servers
+    ? new SessionToolAccess({
+        dataDir: options.config.dataDir,
+        servers: options.servers,
+        home: options.config.home,
+      })
+    : null;
+  return { rea, craft, sessionTools };
+}
+
+/**
+ * At server start, before any session starts or resumes: the managed rows lose any CLI
+ * binding an earlier version set (REA and Craft Anything are granted per session now),
+ * the CLIs' profiles lose AgentPier's entries for them, and the skill copies follow.
+ * Never throws.
+ */
+export async function unbindSessionTools(services) {
+  const { mcpServers: servers, cliMcp } = services;
+  if (!servers?.managed) return;
+  try {
+    let changed = false;
+    for (const tool of SESSION_TOOLS) {
+      const id = servers.managed.byTool(tool);
+      if (!id || !servers.targetsOf(id).clis.length) continue;
+      servers.setClis(id, []);
+      changed = true;
+    }
+    if (!changed) return;
+    await cliMcp?.reconcileAll();
+    // The skill copies follow the unbinding now, not only at the tools' own start.
+    await managedBindingsChanged(services);
+  } catch (error) {
+    console.error(
+      `AgentPier could not unbind REA or Craft Anything from the CLIs: ${error?.code || "unknown error"}`,
+    );
+  }
 }
 
 /** The managed rows' CLI bindings changed: each tool's skill copies follow, in turn. */

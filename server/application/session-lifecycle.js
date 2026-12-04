@@ -14,6 +14,7 @@ import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
 import { talkAgentIds } from "../features/session-talk/live-topics.js";
 import { createSshProjectBinding } from "../features/ssh/ssh-project-scope.js";
 import { refusal } from "../features/devices/device-registry.js";
+import { validToolAccess } from "../features/tools/session-tool-access.js";
 import {
   checkedDeviceAccess,
   grantsAnything,
@@ -160,6 +161,11 @@ export function createSessionLifecycle(services) {
       throw problem(serverMessages.sessions.sandboxNotForPipeline);
     if (body.agentpierTools && (login || trusted.pipeline))
       throw problem(serverMessages.sessions.toolsStandaloneOnly);
+    // REA and Craft Anything, only when granted (session-tool-access.js); a pipeline
+    // stage takes its task profile's grant.
+    const toolAccess = validToolAccess(body.toolAccess);
+    if (toolAccess.length && login)
+      throw problem(serverMessages.sessions.toolAccessIneligible, 409);
     if (trusted.startedBy && (login || trusted.pipeline))
       throw problem(serverMessages.sessions.invalidOptions);
     if (trusted.ticket && (login || trusted.pipeline))
@@ -180,6 +186,7 @@ export function createSessionLifecycle(services) {
           agentIds,
           deviceAccess,
           browserIds,
+          toolAccess,
         });
       } finally {
         unreserve();
@@ -194,7 +201,7 @@ export function createSessionLifecycle(services) {
     login,
     trusted,
     { account, selection },
-    { sshIds, secretIds, agentIds, deviceAccess, browserIds },
+    { sshIds, secretIds, agentIds, deviceAccess, browserIds, toolAccess },
   ) {
     const nativeModelId = nativeModelFor(body, account, { login });
     trusted.validateAccount?.(account);
@@ -204,6 +211,8 @@ export function createSessionLifecycle(services) {
       throw refusal("DEVICE_SESSION_INELIGIBLE");
     if (browserIds.length && !isCodingCli(account.tool))
       throw refusal("BROWSER_SESSION_INELIGIBLE");
+    if (toolAccess.length && !isCodingCli(account.tool))
+      throw problem(serverMessages.sessions.toolAccessIneligible, 409);
     const cwd = await directory(
       body.cwd || (login ? config.home : preferences.get().defaultCwd),
     );
@@ -337,11 +346,20 @@ export function createSessionLifecycle(services) {
             selection: body.agentpierTools,
           })
         : secretLaunch;
+      const toolLaunch = services.sessionTools
+        ? services.sessionTools.prepare({
+            id,
+            account,
+            launch: mcpLaunch,
+            purpose: login ? "login" : undefined,
+            tools: toolAccess,
+          })
+        : mcpLaunch;
       const prepared = await bindings.prepare({
         id,
         account,
         cwd,
-        launch: mcpLaunch,
+        launch: toolLaunch,
         purpose: login ? "login" : undefined,
       });
       const composed = trusted.transformLaunch
@@ -408,6 +426,7 @@ export function createSessionLifecycle(services) {
       await services.sessionSecrets?.sync(session).catch(() => {});
     } catch (error) {
       services.sessionMcp?.discard(id);
+      services.sessionTools?.discard(id);
       sshSessions?.discard(id);
       services.sessionAgentGrants?.discard(id);
       services.sessionDeviceGrants?.discard(id);

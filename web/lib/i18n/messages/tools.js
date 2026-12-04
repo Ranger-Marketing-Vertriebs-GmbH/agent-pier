@@ -9,3 +9,4 @@ export const useToolInstallationCopy = localizedCopy(
   de.useToolInstallationCopy,
   en.useToolInstallationCopy,
 );
+export const sessionToolsCopy = localizedCopy(de.sessionToolsCopy, en.sessionToolsCopy);

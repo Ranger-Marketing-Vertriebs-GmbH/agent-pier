@@ -6,6 +6,7 @@ import {
   validateProviderSelection,
 } from "../providers/provider-definitions.js";
 import { cliDefinition, codingCliIds, isCodingCli } from "../clis/catalog.js";
+import { sessionToolList } from "../tools/session-tools.js";
 
 export const PERMISSION_MODES = Object.freeze(
   Object.fromEntries(
@@ -167,6 +168,9 @@ export function validateProfile(body, accounts) {
       empty: !config.run.autonomous,
     },
   );
+  // REA and Craft Anything for the profile's sessions; none unless named.
+  const toolAccess = sessionToolList(config.toolAccess);
+  if (!toolAccess) throw problem(serverMessages.pipelineProfiles.invalidToolAccess);
   const rawParams = config.prompts?.params ?? [];
   if (!Array.isArray(rawParams) || rawParams.length > 30)
     throw problem(serverMessages.pipelineProfiles.parameterLimit);
@@ -210,6 +214,7 @@ export function validateProfile(body, accounts) {
         // Only a stage that decides on the whole run reads the earlier verdicts.
         ...(config.run.earlierVerdicts === true ? { earlierVerdicts: true } : {}),
       },
+      ...(toolAccess.length ? { toolAccess } : {}),
     },
   };
 }

@@ -42,7 +42,8 @@ test("REA takes rea-agentpier when Claude Code already has an entry named rea", 
   assert.equal(state.serverName, "rea-agentpier");
   const entries = f.s.entries("claude");
   assert.deepEqual(entries.rea, native("/fake/other/rea"));
-  assert.ok(entries["rea-agentpier"]);
+  // Bound to no CLI: sessions are granted it (session-tools.js).
+  assert.equal(entries["rea-agentpier"], undefined);
   assert.equal(state.binding, null);
   assert.equal(rea.utility().binding, null);
 });
@@ -68,11 +69,14 @@ test("Craft Anything takes craft-anything-agentpier next to a native entry", asy
   assert.equal(state.binding, null);
 });
 
-test("the REA card reports a Claude Code binding that is not in effect", async (t) => {
+test("the REA card reports an earlier version's binding that is not in effect", async (t) => {
   const f = await reaFixture(t);
   const rea = hook(await f.tool(), f.s);
   const state = await f.install(rea, { components: { ghidra: false, frida: false } });
   assert.equal(state.binding, null);
+  // A binding an earlier version set, until the start migration removes it.
+  f.s.servers.setClis(state.serverId, ["claude"]);
+  f.s.reconciler.reconcile("claude");
   // The owner edits AgentPier's entry by hand: it is no longer AgentPier's to write.
   const entries = f.s.entries("claude");
   f.s.write("claude", { ...entries, rea: { ...entries.rea, args: ["edited"] } });

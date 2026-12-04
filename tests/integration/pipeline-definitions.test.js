@@ -197,6 +197,24 @@ test("a profile opts in to earlier verdicts explicitly; anything but a boolean i
   );
 });
 
+test("a task profile grants REA or Craft Anything only when it names them", async (t) => {
+  const { store } = await fixture(t);
+  const base = profile();
+  assert.equal(store.saveProfile(base).config.toolAccess, undefined);
+  const granted = store.saveProfile({
+    ...base,
+    config: { ...base.config, toolAccess: ["craft-anything", "rea"] },
+  });
+  assert.deepEqual(granted.config.toolAccess, ["rea", "craft-anything"]);
+  const none = store.saveProfile({ ...base, config: { ...base.config, toolAccess: [] } });
+  assert.equal(none.config.toolAccess, undefined);
+  assert.throws(
+    () =>
+      store.saveProfile({ ...base, config: { ...base.config, toolAccess: ["github"] } }),
+    { status: 400, message: copy.invalidToolAccess },
+  );
+});
+
 test("a parallel group's member profiles are validated, frozen and kept referenced", async (t) => {
   const { store } = await fixture(t);
   const build = store.saveProfile(profile());

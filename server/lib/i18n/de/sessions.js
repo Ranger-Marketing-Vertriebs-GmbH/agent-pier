@@ -75,6 +75,8 @@ export const sessions = Object.freeze({
   invalidSubmitFlag: "Ungültige Angabe zum Absenden.",
   reloading: "Die Session wird neu geladen.",
   stopBeforeDelete: "Bitte die laufende Session vor dem Löschen beenden.",
+  toolAccessIneligible:
+    "Reverse Engineer Anything und Craft Anything lassen sich nur einer Coding-Session gewähren, keiner Anmelde-Session, keinem Terminal und keinem Pipeline-Schritt.",
   toolsStandaloneOnly:
     "AgentPier-Tools sind nur in eigenständigen Coding-Sessions verfügbar.",
   nativeModelNativeOnly:

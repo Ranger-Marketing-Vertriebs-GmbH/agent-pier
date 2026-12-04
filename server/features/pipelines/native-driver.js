@@ -48,6 +48,7 @@ export class NativePipelineDriver {
         ...profileAccess(profile),
         cwd,
         name: `${profile.name} · ${input.kind || "pipeline"}`.slice(0, 100),
+        ...(profile.config.toolAccess ? { toolAccess: profile.config.toolAccess } : {}),
       },
       false,
       {
@@ -220,6 +221,7 @@ export class NativePipelineDriver {
         agentbus,
         agentpierTools,
         sshAccessIds,
+        ...(profile.config.toolAccess ? { toolAccess: profile.config.toolAccess } : {}),
         ...(access?.nativeModelId !== undefined
           ? { nativeModelId: access.nativeModelId }
           : {}),

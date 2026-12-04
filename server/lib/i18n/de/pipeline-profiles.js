@@ -52,6 +52,7 @@ export const pipelineProfiles = Object.freeze({
   stillReferenced: "Eine Pipeline verweist noch auf dieses Profil",
   accountCliChanged: "Das CLI des Profil-Accounts wurde geändert",
   earlierVerdictsBoolean: "earlierVerdicts im Profil muss ein Boolean sein",
+  invalidToolAccess: "toolAccess im Profil darf nur rea oder craft-anything nennen",
   invalidRiskRules:
     "Risikoregeln brauchen eine Liste von höchstens 100 Pfadmustern und die Angabe, ob neue Abhängigkeiten zählen",
   invalidRiskGlob: (glob) => `Ungültiges Pfadmuster: ${glob}`,

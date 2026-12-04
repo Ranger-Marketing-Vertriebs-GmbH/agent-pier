@@ -7,8 +7,12 @@ import ProfileProviderFields from "./ProfileProviderFields.jsx";
 import ProviderModelDetails from "../providers/ProviderModelDetails.jsx";
 import ProviderCatalogStatus from "../providers/ProviderCatalogStatus.jsx";
 import Checkbox from "../../components/Checkbox.jsx";
+import { switchTool } from "../tools/SessionToolSwitches.jsx";
+import { sessionToolsCopy as toolsCopy } from "../../lib/i18n/messages/tools.js";
+import { SESSION_TOOLS } from "../../../server/features/tools/session-tools.js";
 
-// AUSFÜHRUNG: account, provider access, permissions, run mode and models.
+// AUSFÜHRUNG: account, provider access, permissions, run mode, models and the
+// managed tools (REA, Craft Anything) the profile's sessions are granted.
 export default function ProfileExecutionFields({
   draft,
   setDraft,
@@ -140,6 +144,19 @@ export default function ProfileExecutionFields({
         }
       />
       <p className="field-description">{copy.earlierVerdictsHint}</p>
+      {SESSION_TOOLS.map((id) => (
+        <Checkbox
+          key={id}
+          className="pipeline-check"
+          label={toolsCopy.names[id]}
+          checked={(config.toolAccess ?? []).includes(id)}
+          disabled={busy}
+          onChange={(on) =>
+            patchConfig({ toolAccess: switchTool(config.toolAccess ?? [], id, on) })
+          }
+        />
+      ))}
+      <p className="field-description">{toolsCopy.profileHint}</p>
     </fieldset>
   );
 }

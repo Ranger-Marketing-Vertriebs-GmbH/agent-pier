@@ -11,6 +11,7 @@ import { record } from "../../features/extensions/mcp-config.js";
 import { MCP_SERVER_WIZARD_ORIGINS } from "../../features/mcp-servers/server-origins.js";
 import {
   requireOwnerPatch,
+  requireUnboundTool,
   requireUnmanaged,
 } from "../../features/mcp-servers/managed-servers.js";
 import { mcpCliRoutes } from "./mcp-cli.js";
@@ -181,6 +182,7 @@ export function mcpServerRoutes(services) {
       if (record(body) && body.source !== undefined)
         return await changeSource(services, { changes, auditMcp }, req, res);
       const { confirmStdio, clis, ...rest } = record(body) ? body : {};
+      requireUnboundTool(services.mcpServers, req.params.id, clis);
       // A packaged server keeps its generated command; owner args follow the generated ones.
       const input =
         record(body) && services.mcpPackages

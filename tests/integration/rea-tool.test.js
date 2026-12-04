@@ -16,7 +16,7 @@ import {
 const refused = (message) => ({ status: 409, message });
 const linkOf = (s, id) => path.join(s.dataDir, "clis", id);
 
-test("first install with confirmInstall creates the managed row bound to Claude Code", async (t) => {
+test("first install with confirmInstall creates the managed row bound to no CLI", async (t) => {
   const f = await reaFixture(t);
   const rea = await f.tool();
   const started = await rea.apply({
@@ -31,7 +31,8 @@ test("first install with confirmInstall creates the managed row bound to Claude 
   const server = f.s.servers.get(state.serverId);
   assert.equal(server.name, "rea");
   assert.equal(state.serverName, "rea");
-  assert.deepEqual(f.s.servers.targetsOf(server.id).clis, ["claude"]);
+  // Sessions are granted REA one by one (session-tools.js).
+  assert.deepEqual(f.s.servers.targetsOf(server.id).clis, []);
   assert.equal(server.managed.tool, "rea");
   assert.deepEqual(server.managed.lockedEnv, [...reaManagedKeys]);
   for (const name of [
@@ -51,12 +52,15 @@ test("first install with confirmInstall creates the managed row bound to Claude 
   assert.equal(state.components.core.version, "6.8.0");
   assert.equal(state.components.frida.installed, true);
   assert.equal(fs.readFileSync(f.bindingOf(server.id), "utf8"), fakeBinding);
-  assert.equal(
-    fs.readFileSync(path.join(f.skillCopy(), "SKILL.md"), "utf8"),
-    reaSkillDocument,
-  );
-  // The CLI got the row as Claude Code's MCP server.
-  assert.ok(f.s.saved.at(-1).claude);
+  // Every coding CLI may be granted REA, so each one's profile has the skill.
+  for (const cli of ["claude", "codex"])
+    assert.equal(
+      fs.readFileSync(path.join(f.skillCopy(cli), "SKILL.md"), "utf8"),
+      reaSkillDocument,
+      cli,
+    );
+  // No CLI profile gets the row.
+  assert.equal(f.s.entries("claude")?.rea, undefined);
   assert.deepEqual(JSON.parse(fs.readFileSync(rea.file, "utf8")), {
     serverId: server.id,
     components: { ghidra: true, frida: true },

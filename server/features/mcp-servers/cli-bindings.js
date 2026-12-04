@@ -18,7 +18,7 @@ import { loginCommand } from "./cli-oauth-status.js";
 import { CliMcpReconciler } from "./cli-reconciler.js";
 import { adoptFailure, cliTrouble, reasonIdentity, statusView } from "./cli-status.js";
 import { resolveCommand } from "./command-resolution.js";
-import { requireOwnerPatch } from "./managed-servers.js";
+import { requireOwnerPatch, requireUnboundTool } from "./managed-servers.js";
 import { changesStdio, requireStdioConfirmation } from "./stdio-confirmation.js";
 
 const messages = serverMessages.mcpServers;
@@ -248,6 +248,7 @@ export class CliMcpBindings {
   /** Binds server `id` to exactly `wanted`; a CLI that cannot run it is refused. */
   async setClis(id, wanted, { confirmStdio = false } = {}) {
     const next = cliTargets(wanted);
+    requireUnboundTool(this.servers, id, next);
     const server = this.servers.get(id);
     const current = this.servers.targetsOf(id).clis;
     const added = next.filter((cli) => !current.includes(cli));

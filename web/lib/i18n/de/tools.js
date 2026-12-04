@@ -60,3 +60,24 @@ export const useToolInstallationCopy = {
   installationUnavailable: "Für dieses Tool ist keine Installation verfügbar.",
   cliNotDetected: "Die CLI wird noch nicht erkannt. Bitte den Status aktualisieren.",
 };
+
+export const sessionToolsCopy = {
+  title: "Reverse Engineering",
+  names: {
+    rea: "REA",
+    "craft-anything": "Craft Anything",
+  },
+  searchLabel: "REA und Craft Anything",
+  launchHint:
+    "Bei jeder neuen Session aus: Nur eine Session, für die du ein Tool einschaltest, erhält es samt seinen Tool-Definitionen. Eine laufende Session ändert das über „Neu laden & fortsetzen“.",
+  launchSummary: (count) =>
+    count === 1 ? "1 Reverse-Engineering-Tool" : `${count} Reverse-Engineering-Tools`,
+  reloadHint:
+    "Wird sofort gespeichert; die Session erhält die Änderung mit diesem oder dem nächsten „Neu laden & fortsetzen“.",
+  reloadUnavailable:
+    "Nicht installiert: Die Freigabe gilt, sobald das Tool wieder da ist.",
+  connectNote:
+    "AgentPier bindet dieses Tool an keine Coding-CLI: Gewähre es einer Session unter Neue Session › Erweiterungen oder einer laufenden über „Neu laden & fortsetzen“.",
+  profileHint:
+    "Standardmäßig aus. Sessions und Pipeline-Schritte dieses Profils erhalten nur die hier eingeschalteten Tools, solange sie installiert sind.",
+};

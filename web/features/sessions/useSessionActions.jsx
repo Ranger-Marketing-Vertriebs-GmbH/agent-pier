@@ -88,6 +88,12 @@ export default function useSessionActions({ session, action, reloadable, openTer
     !session.access?.providerConnectionId;
   const headless = Boolean(session.pipeline?.headless);
   usePageAction(`session-reload:${session.id}`, () => askReload(false), reloadable);
+  // REA and Craft Anything are granted in the reload dialog (SessionReloadDialog.jsx).
+  usePageAction(
+    `session-tools:${session.id}`,
+    () => askReload(false),
+    reloadable && isCodingCli(session.tool),
+  );
   usePageAction(
     `session-switch-account:${session.id}`,
     () => askReload(true),

@@ -20,6 +20,9 @@ export class PackageSkills {
   constructor(service, extensions) {
     this.service = service;
     this.extensions = extensions;
+    // `(serverId, pack) => pack`: AgentPier's own addition to a copy (rea-skills.js),
+    // applied at every copy and update, so the package's files stay as shipped.
+    this.amend = (_serverId, pack) => pack;
   }
   /** The ready install's skills (metadata only), or null while no install is usable. */
   async bundled(row) {
@@ -94,9 +97,12 @@ export class PackageSkills {
     const packs = [];
     for (const skill of pending)
       packs.push(
-        await skillPack(skill).catch(() => {
-          throw unreadable();
-        }),
+        this.amend(
+          serverId,
+          await skillPack(skill).catch(() => {
+            throw unreadable();
+          }),
+        ),
       );
     // Another install may have run while the files were read.
     this.service.requireIdle(serverId);
@@ -116,7 +122,7 @@ export class PackageSkills {
       const skill = skills.find((found) => found.name === item.name);
       let pack = null;
       try {
-        pack = skill ? await skillPack(skill) : null;
+        pack = skill ? this.amend(serverId, await skillPack(skill)) : null;
       } catch (error) {
         logFailure("read a skill of an MCP package", error);
         continue;

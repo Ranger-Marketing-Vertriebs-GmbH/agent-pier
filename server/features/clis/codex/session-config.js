@@ -4,11 +4,16 @@ import { codexHookCommand } from "../../../lib/codex-hook-command.js";
 import { tomlValue } from "../../../lib/launch-serialization.js";
 import { codexSandboxArguments } from "../../../lib/sandbox.js";
 
-export function addMcpServer(launch, { name, command, args, env, toolTimeoutSec }) {
+export function addMcpServer(
+  launch,
+  { name, command, args, env, startupTimeoutSec, toolTimeoutSec },
+) {
   const entry = {
     command,
     args,
     ...(env ? { env } : {}),
+    // Only Codex knows a start timeout; Claude Code and OpenCode ignore the field.
+    ...(startupTimeoutSec ? { startup_timeout_sec: startupTimeoutSec } : {}),
     ...(toolTimeoutSec ? { tool_timeout_sec: toolTimeoutSec } : {}),
   };
   launch.args.push("-c", `mcp_servers.${name}=${tomlValue(entry)}`);

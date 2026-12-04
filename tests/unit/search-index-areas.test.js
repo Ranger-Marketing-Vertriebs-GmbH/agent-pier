@@ -158,13 +158,17 @@ test("a session's own actions are found by session name and open that session", 
   assert.ok(ids("Billing reload").includes("session:s-run:reload"));
   assert.ok(ids("Billing Neu laden").includes("session:s-run:reload"));
   assert.ok(ids("Billing AgentPier tools").includes("session:s-run:mcp"));
+  assert.ok(ids("Billing Craft Anything").includes("session:s-run:tools"));
+  assert.ok(ids("Billing REA und Craft Anything").includes("session:s-run:tools"));
   assert.ok(ids("Billing stop").includes("session:s-run:stop"));
   assert.ok(ids("Old shop remove").includes("session:s-old:remove"));
   assert.ok(!ids("Billing remove").includes("session:s-run:remove"));
   assert.ok(!ids("Old shop stop").includes("session:s-old:stop"));
   // A shell has no reload, no account switch and no background tasks.
   assert.ok(
-    !index.some((item) => /^session:s-sh:(reload|switch-account|tasks)$/.test(item.id)),
+    !index.some((item) =>
+      /^session:s-sh:(reload|switch-account|tools|tasks)$/.test(item.id),
+    ),
   );
   const tasks = index.find((item) => item.id === "session:s-run:tasks");
   assert.deepEqual(tasks.target, {

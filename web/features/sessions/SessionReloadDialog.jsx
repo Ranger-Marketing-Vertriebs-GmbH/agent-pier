@@ -6,6 +6,10 @@ import LearnMore from "../../components/LearnMore.jsx";
 import { sessionReloadCopy as copy } from "../../lib/i18n/messages/sessions.js";
 import useSessionReload from "./useSessionReload.js";
 import { routeLabel } from "../provider-connections/route-label.js";
+import SessionToolSwitches from "../tools/SessionToolSwitches.jsx";
+import { sessionToolsCopy } from "../../lib/i18n/messages/tools.js";
+import { SESSION_TOOLS } from "../../../server/features/tools/session-tools.js";
+import api from "../../lib/api.js";
 import "./session-reload.css";
 
 // A reload normally verifies the resumed conversation within a few seconds. One that
@@ -33,7 +37,14 @@ export default function SessionReloadDialog({
   const reload = useSessionReload(session, pending);
   const [interrupt, setInterrupt] = useState(false);
   const [targetAccountId, setTargetAccountId] = useState("");
+  // REA and Craft Anything: a switch saves the grant at once, the reload attaches it.
+  const [grant, setGrant] = useState(null),
+    [saving, setSaving] = useState(false),
+    [grantError, setGrantError] = useState("");
   const { data, busy, error } = reload;
+  // A pushed grant replaces the one a switch requested.
+  const pushedGrant = JSON.stringify(data?.tools?.granted ?? []);
+  useEffect(() => setGrant(null), [pushedGrant]);
   // The callback changes with every render of the workspace; the timer must not restart.
   const openTerminalRef = useRef(openTerminal);
   useEffect(() => {
@@ -50,7 +61,27 @@ export default function SessionReloadDialog({
   const needsInterrupt =
     data && !["idle", "stopped"].includes(data.activity?.state ?? data.activity);
   const choosing = data?.eligible && !active && !reload.pending;
+  const granted = grant ?? data?.tools?.granted ?? [];
+  const grantable = SESSION_TOOLS.filter(
+    (id) => data?.tools?.available.includes(id) || granted.includes(id),
+  );
+  const changeGrant = async (next) => {
+    setGrant(next);
+    setSaving(true);
+    setGrantError("");
+    try {
+      const path = `/sessions/${encodeURIComponent(session.id)}/tool-access`;
+      await api(path, "PUT", { tools: next });
+    } catch (failure) {
+      setGrant(null);
+      setGrantError(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  };
   const target = switchAccount ? targetAccountId : undefined;
+  // A reload starts with the grant saved last: none while a switch is still saving.
+  const blocked = busy || saving;
   // An ended session without a verified conversation has no process to keep and
   // nothing to resume: say so and offer a new session in its folder or removal.
   const ended =
@@ -67,7 +98,7 @@ export default function SessionReloadDialog({
         <button
           key="retry-current"
           className="button secondary"
-          disabled={busy || (needsInterrupt && !interrupt)}
+          disabled={blocked || (needsInterrupt && !interrupt)}
           onClick={() => reload.submit("now", interrupt)}
         >
           {copy.retryCurrent}
@@ -77,7 +108,7 @@ export default function SessionReloadDialog({
       <button
         key="queue"
         className="button secondary"
-        disabled={busy || !validTarget}
+        disabled={blocked || !validTarget}
         onClick={() => reload.submit("when-idle", false, target)}
       >
         {copy.queue}
@@ -87,7 +118,7 @@ export default function SessionReloadDialog({
       <button
         key="now"
         className="button primary"
-        disabled={busy || !validTarget || (needsInterrupt && !interrupt)}
+        disabled={blocked || !validTarget || (needsInterrupt && !interrupt)}
         onClick={() => reload.submit("now", interrupt, target)}
       >
         {switchAccount ? copy.switchNow : copy.now}
@@ -107,7 +138,7 @@ export default function SessionReloadDialog({
       <button
         key="retry"
         className="button primary"
-        disabled={busy}
+        disabled={blocked}
         onClick={() => reload.submit()}
       >
         {copy.retry}
@@ -221,6 +252,25 @@ export default function SessionReloadDialog({
             disabled={busy}
           />
         </>
+      )}
+      {data?.eligible && !active && (
+        <SessionToolSwitches
+          tools={grantable}
+          selected={granted}
+          onChange={changeGrant}
+          disabled={saving}
+          hint={sessionToolsCopy.reloadHint}
+          notes={Object.fromEntries(
+            grantable
+              .filter((id) => !data.tools.available.includes(id))
+              .map((id) => [id, sessionToolsCopy.reloadUnavailable]),
+          )}
+        />
+      )}
+      {grantError && (
+        <p className="dialog-status dialog-status-error" role="alert">
+          {grantError}
+        </p>
       )}
       <button className="button secondary session-reload-terminal" onClick={openTerminal}>
         <Icon name="terminal" size={16} />

@@ -99,6 +99,14 @@ export class SessionReload {
         requestId: session.reload?.requestId || null,
         routeChange: routeChange(this.services, session),
         modelFallback: session.reload?.modelFallback || null,
+        // REA and Craft Anything (session-tools.js): the installed ones and this
+        // session's grant, which a reload attaches; the dialog changes the grant.
+        tools: {
+          available: supported
+            ? (this.services.sessionTools?.available() ?? []).map((tool) => tool.id)
+            : [],
+          granted: session.toolAccess ?? [],
+        },
       },
     };
   }

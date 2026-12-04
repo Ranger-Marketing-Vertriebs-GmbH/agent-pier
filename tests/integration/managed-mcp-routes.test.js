@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -6,6 +7,7 @@ import { registerResponses } from "../../server/http/responses.js";
 import { AuditStore } from "../../server/features/audit/audit-store.js";
 import { CliMcpBindings } from "../../server/features/mcp-servers/cli-bindings.js";
 import { packageService } from "../helpers/mcp-packages-service.js";
+import { unbindSessionTools } from "../../server/application/craft-wiring.js";
 
 const managed = { tool: "rea", lockedEnv: ["JAVA_HOME"] };
 
@@ -121,15 +123,74 @@ test("DELETE and package update/reinstall/program on a managed row answer 409", 
   assert.equal(s.servers.get(row.id).managed.tool, "rea");
 });
 
-test("binding a managed row to a CLI through PUT /mcp-servers/:id/clis works", async (t) => {
+test("binding REA's or Craft Anything's row to a CLI is refused; sessions are granted them", async (t) => {
   const { request, row, s } = await app(t);
-  const response = await request("PUT", `/api/mcp-servers/${row.id}/clis`, {
-    clis: ["claude"],
-    confirmStdio: true,
-  });
-  assert.equal(response.status, 200, JSON.stringify(response.body));
-  assert.deepEqual(s.servers.targetsOf(row.id).clis, ["claude"]);
+  refused(
+    await request("PUT", `/api/mcp-servers/${row.id}/clis`, {
+      clis: ["claude"],
+      confirmStdio: true,
+    }),
+    "managedSessionOnly",
+  );
+  refused(
+    await request("PUT", `/api/mcp-servers/${row.id}`, {
+      clis: ["codex"],
+      confirmStdio: true,
+    }),
+    "managedSessionOnly",
+  );
+  assert.deepEqual(s.servers.targetsOf(row.id).clis, []);
+  // Unbinding (an earlier version's binding) still works.
+  const cleared = await request("PUT", `/api/mcp-servers/${row.id}/clis`, { clis: [] });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
   assert.deepEqual(s.servers.get(row.id).managed, managed);
+});
+
+test("the start migration unbinds REA's row and removes its entry from the CLI profile", async (t) => {
+  const { row, s, cliMcp } = await app(t);
+  s.servers.setClis(row.id, ["claude"]);
+  cliMcp.reconcileAll();
+  assert.ok(s.entries("claude").rea);
+  // The owner's own entries stay.
+  s.write("claude", { ...s.entries("claude"), mine: { command: "/bin/true" } });
+  const synced = [];
+  const tools = {
+    rea: { bindingsChanged: async () => synced.push("rea") },
+    craft: { bindingsChanged: async () => synced.push("craft") },
+  };
+  await unbindSessionTools({ mcpServers: s.servers, cliMcp, ...tools });
+  assert.deepEqual(s.servers.targetsOf(row.id).clis, []);
+  assert.equal(s.entries("claude").rea, undefined);
+  assert.deepEqual(s.entries("claude").mine, { command: "/bin/true" });
+  // The skill copies follow the unbinding at once.
+  assert.deepEqual(synced, ["rea", "craft"]);
+  // Nothing left to do: a second start changes nothing.
+  await unbindSessionTools({ mcpServers: s.servers, cliMcp, ...tools });
+  assert.deepEqual(s.servers.targetsOf(row.id).clis, []);
+  assert.deepEqual(synced, ["rea", "craft"]);
+});
+
+test("the start migration leaves the owner's own entry of the same name alone", async (t) => {
+  const { row, s, cliMcp } = await app(t);
+  const own = { command: "/bin/echo", args: ["mine"] };
+  s.write("claude", { rea: own });
+  s.servers.setClis(row.id, ["claude"]);
+  cliMcp.reconcileAll();
+  // AgentPier never took over the owner's entry, so unbinding keeps it.
+  assert.deepEqual(s.entries("claude").rea, own);
+  await unbindSessionTools({ mcpServers: s.servers, cliMcp });
+  assert.deepEqual(s.servers.targetsOf(row.id).clis, []);
+  assert.deepEqual(s.entries("claude").rea, own);
+});
+
+test("a broken Claude Code config does not stop the start migration", async (t) => {
+  const { row, s, cliMcp } = await app(t);
+  s.servers.setClis(row.id, ["claude"]);
+  s.raw("claude", "{ not json");
+  await unbindSessionTools({ mcpServers: s.servers, cliMcp });
+  // The row is unbound; the unreadable file is left as it was.
+  assert.deepEqual(s.servers.targetsOf(row.id).clis, []);
+  assert.equal(fs.readFileSync(s.file("claude"), "utf8"), "{ not json");
 });
 
 test("adopting a CLI's edit of a managed row is refused; overwriting it works", async (t) => {

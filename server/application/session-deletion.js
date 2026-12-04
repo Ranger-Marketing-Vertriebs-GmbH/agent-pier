@@ -6,6 +6,7 @@ export async function deleteSession(services, session) {
   const directory = session.attachments?.directory;
   await services.sessions.remove(id);
   services.sessionMcp?.discard(id);
+  services.sessionTools?.discard(id);
   services.sshSessions?.discard(id);
   services.sessionAgentGrants?.discard(id);
   // Its device assignments go, and a device it created shows its creator as gone.
