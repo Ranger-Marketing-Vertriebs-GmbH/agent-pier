@@ -181,8 +181,9 @@ test("allow-once, allow-always, deny and the allowlist", options, async (t) => {
   assert.equal(fs.existsSync(at("p")), false);
 });
 
-// AgentPier's answer to a withheld allow-always (exec-decisions.js): allow-once,
-// then one program-path entry per program where runtimes/openclaw/exec-allowlist-policy.js allows.
+// AgentPier's answer to a withheld allow-always (exec-decisions.js): one program-path
+// entry per program where runtimes/openclaw/exec-allowlist-policy.js allows, written
+// before the allow-once answer.
 test(
   "AgentPier's program entries cover pipelines but never interpreters",
   options,
@@ -212,13 +213,14 @@ test(
         `${label} allowed=${request.allowedDecisions} analysis=${JSON.stringify(request.commandAnalysis)}`,
       );
       assert.deepEqual(request.allowedDecisions, ["allow-once", "deny"]);
-      await answerRequest(approver, id, "allow-once");
       const plan = allowAlwaysPlan({
         command: request.command,
         cwd: request.cwd,
         resolvedPath: request.resolvedPath,
         riskKinds: request.commandAnalysis?.riskKinds,
       });
+      // The entries first: an approvals write still in flight when the approved run
+      // reads its policy denies the run (exec-decisions.js).
       const written =
         plan.kind === "paths"
           ? await writeExecAllowlistEntry(
@@ -229,7 +231,9 @@ test(
               },
             )
           : null;
-      await gw.settle(run);
+      await answerRequest(approver, id, "allow-once");
+      const { result } = await gw.settle(run);
+      t.diagnostic(`${label} result=${result?.slice(0, 300)}`);
       return { request, plan, written };
     };
     const asks = async (label, command) =>

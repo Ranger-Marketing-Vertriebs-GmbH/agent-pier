@@ -123,9 +123,14 @@ autoAllowSkills: false }`.
   without asking.
 
 - **AgentPier's answer to a withheld allow-always** (`exec-decisions.js`,
-  `runtimes/openclaw/exec-allowlist-policy.js`). AgentPier resolves allow-once, then writes one
+  `runtimes/openclaw/exec-allowlist-policy.js`). AgentPier writes one
   `{ id, pattern: <real path> }` entry per program of the command, in a single
-  `exec.approvals.set`. Each entry allows its program with any arguments. The
+  `exec.approvals.set`, then resolves allow-once. Each entry allows its program
+  with any arguments. The write comes first: on 2026.11.13 a write still in flight
+  when the approved run reads its policy denies that run ("Exec approval policy is
+  unavailable or changing before execution"), which the order allow-once, then
+  write hit on loaded runners. Adding entries keeps the approval's policy snapshot
+  current. The
   contract "AgentPier's program entries cover pipelines but never interpreters"
   verifies the following:
   - After allow-always on `mark x | sink y`, two user-owned scripts, the same
@@ -428,7 +433,7 @@ pathPrepend: [<owner PATH>] }` at the start, and `exec` joins the global
     ask again.
   - A user-owned program on the owner `PATH`: the request offers allow-once and
     deny only; the action's plan is `{ kind: "paths", paths: [<program>],
-writable: [<program>] }`. Always allow resolves allow-once, writes the entry
+writable: [<program>] }`. Always allow writes the entry, resolves allow-once
     (`resolvedAs: "allow-once"`, `allowlist.written`, audited as `written`), and the
     program then runs with other arguments without asking. The allowlist shows one
     `agentpier` program entry without `argPattern`.
