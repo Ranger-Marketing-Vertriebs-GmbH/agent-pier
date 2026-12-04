@@ -117,3 +117,11 @@ test("a key deleted by an older release leaves the host list working", async (t)
     message: serverMessages.ssh.keyNotFound,
   });
 });
+
+test("an older release's write keeps passwordRemovals", async (t) => {
+  const { dataDir, catalog, ssh, password } = await fixture(t);
+  const removals = [{ accessId: password.id, keepRevision: null }];
+  await catalog.run(() => catalog.replacePart("passwordRemovals", removals));
+  new LegacySshAccessStore({ dataDir }).rename(ssh.id, "Renamed by an older release");
+  assert.deepEqual(catalog.read().passwordRemovals, removals);
+});
