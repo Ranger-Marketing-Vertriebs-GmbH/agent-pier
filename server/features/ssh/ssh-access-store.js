@@ -49,6 +49,7 @@ import {
   updateSftp,
   sftpConnection,
   relayLogins,
+  beforeDrain,
   testSftp,
 } from "./sftp-host-access.js";
 
@@ -60,7 +61,9 @@ export class SshAccessStore {
     runConsole = runInteractiveSsh,
     keyBackend = createKeyBackend({ dataDir }),
     passwordBackend,
+    log = console,
   }) {
+    this.log = log;
     this.catalog = catalog;
     // Where the managed private keys live (key-backend.js).
     this.keyBackend = keyBackend;
@@ -83,6 +86,9 @@ export class SshAccessStore {
     // runs first (session configs take the new relay login, ssh-session-agents.js).
     this.passwordDrain = Promise.resolve();
     this.beforePasswordDrain = null;
+    this.beforePasswordDrainMs = 10_000;
+    // Access id -> revision found neither as a file nor in the vault (vault-status.js).
+    this.missingPasswords = new Map();
     this.testResults = new SshTestResults({ root: this.root });
     this.keyStore = new SshKeyStore({
       root: this.root,
@@ -406,7 +412,7 @@ export class SshAccessStore {
     this.catalog.afterCommit(() => {
       // Outside the transaction: the drain's own transaction waits for this one.
       this.passwordDrain = this.catalog.context.exit(async () => {
-        await Promise.resolve(this.beforePasswordDrain?.()).catch(() => {});
+        await beforeDrain(this);
         return drainPasswordRemovals({
           catalog: this.catalog,
           backend: this.passwordBackend,

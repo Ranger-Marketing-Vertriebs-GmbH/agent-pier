@@ -582,3 +582,141 @@ test("a password change rewrites the relay login of a running session", async (t
   ]);
   assert.deepEqual([...passwordBackend.records.get(access.id)], [second]);
 });
+
+// A store with a fake vault backend whose answers each case switches.
+async function relayStore(t) {
+  const storeDir = fs.mkdtempSync(path.join(root, "logins-"));
+  const catalog = new SshCatalog({ dataDir: storeDir });
+  catalog.migrate();
+  const files = new Set();
+  const passwordBackend = {
+    mode: "vault",
+    relay: relayInfo,
+    onReachability: null,
+    async probe() {
+      return { version: 2, relay: this.relay, passwords: 0 };
+    },
+    async put() {
+      return "vault";
+    },
+    async has() {
+      return true;
+    },
+    async remove() {},
+    location: (accessId) => (files.has(accessId) ? "file" : "vault"),
+    settle() {},
+  };
+  const store = new SshAccessStore({
+    dataDir: storeDir,
+    catalog,
+    keyBackend: createKeyBackend({ dataDir: storeDir, enrollment: null }),
+    passwordBackend,
+  });
+  t.after(() => fs.rmSync(storeDir, { recursive: true, force: true }));
+  const create = (extra = {}) =>
+    store.create({
+      name: "Webspace",
+      host: "sftp.example.test",
+      port: 22,
+      username: "deploy",
+      hostKey: hostKey.publicLine,
+      type: "sftp",
+      auth: "password",
+      password: "pw",
+      ...extra,
+    });
+  const revision = (id) =>
+    catalog.read().sftpHosts.find((row) => row.id === id).credentialRevision;
+  return { store, catalog, passwordBackend, files, create, revision };
+}
+
+test("relayLogins names only passwords in the vault behind a relay", async (t) => {
+  const { store, catalog, passwordBackend, files, create, revision } =
+    await relayStore(t);
+  const access = await create();
+  const login = `${access.id}.${revision(access.id)}`;
+  assert.deepEqual([...store.relayLogins()], [[access.id, login]]);
+  const empty = (why) => assert.deepEqual([...store.relayLogins()], [], why);
+  // File mode.
+  passwordBackend.mode = "file";
+  empty("file mode");
+  passwordBackend.mode = "vault";
+  // No relay (protocol-1 vault, or a relay socket path that is too long).
+  passwordBackend.relay = null;
+  empty("no relay");
+  passwordBackend.relay = relayInfo;
+  // The password is still in a file.
+  files.add(access.id);
+  empty("password in a file");
+  files.delete(access.id);
+  // Found neither as a file nor in the vault.
+  store.missingPasswords.set(access.id, revision(access.id));
+  empty("password missing");
+  store.missingPasswords.delete(access.id);
+  // An allowed remote folder.
+  await store.update(access.id, { remoteRoot: "/www" });
+  empty("remote folder");
+  await store.update(access.id, { remoteRoot: null });
+  // No revision.
+  const current = revision(access.id);
+  const setRevision = (value) =>
+    catalog.run(() =>
+      catalog.replacePart(
+        "sftpHosts",
+        catalog
+          .read()
+          .sftpHosts.map((row) =>
+            row.id === access.id ? { ...row, credentialRevision: value } : row,
+          ),
+      ),
+    );
+  await setRevision(null);
+  empty("no revision");
+  await setRevision(current);
+  // Back to the qualifying row.
+  assert.deepEqual([...store.relayLogins()], [[access.id, login]]);
+});
+
+test("a relay the vault probe sees change refreshes the sessions", async (t) => {
+  const { store, catalog } = await relayStore(t);
+  const f = fixture(t, { store });
+  let refreshes = 0;
+  f.agents.refresh = async () => {
+    refreshes += 1;
+  };
+  f.agents.follow(catalog);
+  assert.equal(typeof store.passwordBackend.onRelayChange, "function");
+  store.passwordBackend.onRelayChange(relayInfo);
+  assert.equal(refreshes, 1);
+});
+
+test(
+  "a hook that throws, rejects or hangs never keeps old passwords from going",
+  { timeout: 10_000 },
+  async (t) => {
+    for (const [name, hook] of [
+      [
+        "throws",
+        () => {
+          throw new Error("sync");
+        },
+      ],
+      ["rejects", async () => Promise.reject(new Error("async"))],
+      ["hangs", () => new Promise(() => {})],
+    ]) {
+      const { store, create, revision } = await relayStore(t);
+      const logs = [];
+      store.log = { warn: (line) => logs.push(line) };
+      store.beforePasswordDrainMs = 50;
+      const removed = [];
+      store.passwordBackend.remove = async (accessId, options) =>
+        removed.push(options.keepRevision);
+      const access = await create();
+      store.beforePasswordDrain = hook;
+      await store.update(access.id, { password: "next" });
+      assert.deepEqual(removed, [revision(access.id)], name);
+      assert.equal(logs.length, name === "hangs" ? 1 : 0, name);
+      if (name === "hangs") assert.match(logs[0], /not refreshed in time/);
+    }
+  },
+);

@@ -115,3 +115,54 @@ test("reachability is reported to onReachability", async (t) => {
   });
   assert.deepEqual(seen, [true, true, false, false]);
 });
+
+test("a probe that sees another relay tells onRelayChange once", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  let d = start(l);
+  t.after(async () => {
+    if (d.child.exitCode === null) d.child.kill("SIGTERM");
+    await d.exited;
+  });
+  await d.ready;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-password-relay-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const backend = createPasswordBackend({
+    dataDir,
+    keyBackend: { mode: "vault", agentSocket: l.entries[0].socket },
+    passwords: new SshPasswordStore({ root: path.join(dataDir, "ssh") }),
+  });
+  const seen = [];
+  backend.onRelayChange = (relay) => seen.push(relay);
+  // The relay appears.
+  await backend.probe();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].socket, relaySocketFor(l.entries[0].socket));
+  const first = seen[0].hostKey;
+  // Unchanged: nothing.
+  await backend.probe();
+  assert.equal(seen.length, 1);
+  // A vault that does not answer changes nothing either.
+  d.child.kill("SIGTERM");
+  await d.exited;
+  await assert.rejects(backend.probe());
+  assert.equal(seen.length, 1);
+  // Back with the same relay: nothing; with a new relay host key: once.
+  d = start(l);
+  await d.ready;
+  await backend.probe();
+  assert.equal(seen.length, 1);
+  d.child.kill("SIGTERM");
+  await d.exited;
+  fs.rmSync(path.join(l.state, "501", "a", "relay", "host_ed25519"));
+  d = start(l);
+  await d.ready;
+  await backend.probe();
+  assert.equal(seen.length, 2);
+  assert.notEqual(seen[1].hostKey, first);
+  // A listener that throws never fails the probe.
+  backend.onRelayChange = () => {
+    throw new Error("listener");
+  };
+  backend.relay = null;
+  assert.ok((await backend.probe()).relay);
+});

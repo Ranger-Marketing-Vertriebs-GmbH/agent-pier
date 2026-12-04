@@ -8,6 +8,8 @@
 //                                    as the last probe saw it; always null for files
 // backend.onReachability             (reachable) => void | null; the vault backend
 //                                    reports each operation's outcome to it
+// backend.onRelayChange              (relay) => void | null; the vault backend calls it
+//                                    when a probe sees another relay than the last one
 // await backend.probe()              { version, relay, passwords }; the file backend
 //                                    answers { version: 0, relay: null, passwords: null }
 // await backend.put(binding, password)
@@ -40,6 +42,7 @@ export function createFilePasswordBackend({ passwords }) {
     mode: "file",
     relay: null,
     onReachability: null,
+    onRelayChange: null,
     async probe() {
       return { version: 0, relay: null, passwords: null };
     },
