@@ -724,14 +724,7 @@ test("target stderr the front does not read, then a channel close, leaves the re
   await sftpOf(again);
 });
 
-test("every emitter of a live connection has an error listener", async () => {
-  const sftpTarget = await target();
-  const vault = await startRelay();
-  const record = vault.store(sftpTarget);
-  const client = await front(vault.socket, record.login);
-  await sftpOf(client);
-  const connections = vault.relay.connections();
-  assert.equal(connections.length, 1);
+function emittersOf(connections) {
   const emitters = [];
   const channelsOf = (connection) => {
     emitters.push(connection, connection._sock);
@@ -745,16 +738,52 @@ test("every emitter of a live connection has an error listener", async () => {
   };
   for (const { front: frontConnection, back } of connections) {
     channelsOf(frontConnection);
-    channelsOf(back);
+    if (back) channelsOf(back);
   }
-  // Connection and socket of each leg, session, channel and stderr of the front, channel
-  // and stderr of the back.
-  assert.equal(emitters.length, 9);
+  return emitters;
+}
+
+function assertGuarded(emitters) {
   for (const emitter of emitters)
     assert.ok(
       emitter.listenerCount("error") > 0,
       `${emitter.constructor.name} has no error listener`,
     );
+}
+
+test("every emitter of a live connection has an error listener", async () => {
+  const sftpTarget = await target();
+  const vault = await startRelay();
+  const record = vault.store(sftpTarget);
+  const client = await front(vault.socket, record.login);
+  await sftpOf(client);
+  // Connection and socket of each leg, session, channel and stderr of the front, channel
+  // and stderr of the back.
+  const bridged = emittersOf(vault.relay.connections());
+  assert.equal(bridged.length, 9);
+  assertGuarded(bridged);
+  client.end();
+  await until(() => vault.relay.connections().length === 0, { message: "closed" });
+
+  // While the back connection is being made (it will fail).
+  const silent = net.createServer((socket) => socket.on("error", () => {}));
+  const held = new Set();
+  silent.on("connection", (socket) => held.add(socket));
+  await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => {
+    for (const socket of held) socket.destroy();
+    return new Promise((resolve) => silent.close(resolve));
+  });
+  const slow = vault.store(sftpTarget, { port: silent.address().port });
+  const waiting = await front(vault.socket, slow.login);
+  waiting.subsys("sftp", () => {});
+  await until(() => held.size > 0, { message: "back connection started" });
+  // Front connection, socket, session, channel, stderr; back connection and socket.
+  const connecting = emittersOf(vault.relay.connections());
+  assert.equal(connecting.length, 7);
+  assertGuarded(connecting);
+  // The exec path ends its channel within the same turn, so it has no live moment to
+  // inspect; its emitters are guarded where the handler obtains them.
 });
 
 test("a signed-in connection without a back outcome is audited", async () => {
@@ -798,19 +827,77 @@ test("a signed-in connection without a back outcome is audited", async () => {
   );
 });
 
-test("a second exec or subsystem request on a used session gets a failure reply", async () => {
+test("a second exec or subsystem request on a used session ends the connection", async () => {
   const sftpTarget = await target();
   const vault = await startRelay();
   const record = vault.store(sftpTarget);
+  for (const second of [
+    (p, id) => p.subsystem(id, "sftp", true),
+    (p, id) => p.exec(id, "true", true),
+    (p, id) => p.subsystem(id, "other", true),
+  ]) {
+    const client = await front(vault.socket, record.login);
+    const closed = new Promise((resolve) => client.once("close", resolve));
+    const session = await openSession(client);
+    assert.equal(await request(session, (p, id) => p.subsystem(id, "sftp", true)), false);
+    const started = Date.now();
+    second(client._protocol, session.outgoing.id);
+    await closed;
+    assert.ok(Date.now() - started < 2000, `closed after ${Date.now() - started} ms`);
+  }
+  // A non-sftp subsystem on a fresh session is refused and the connection stays.
   const client = await front(vault.socket, record.login);
   const session = await openSession(client);
-  assert.equal(await request(session, (p, id) => p.subsystem(id, "sftp", true)), false);
-  const answer = (send) =>
-    Promise.race([
-      request(session, send),
-      new Promise((resolve) => setTimeout(() => resolve("no reply"), 2000)),
-    ]);
-  assert.equal(await answer((p, id) => p.subsystem(id, "sftp", true)), true);
-  assert.equal(await answer((p, id) => p.exec(id, "true", true)), true);
-  assert.equal(await answer((p, id) => p.subsystem(id, "other", true)), true);
+  assert.equal(await request(session, (p, id) => p.subsystem(id, "other", true)), true);
+  await sftpOf(await front(vault.socket, record.login));
+});
+
+// A target whose sftp subsystem sends `data`, its exit status and EOF/close, then ends
+// the TCP connection at once.
+async function finalChunkTarget(data) {
+  const hostPair = sshKeyPair();
+  const server = new Server({ hostKeys: [hostPair.private] }, (client) => {
+    client.on("error", () => {});
+    client.on("authentication", (ctx) =>
+      ctx.method === "password" ? ctx.accept() : ctx.reject(["password"]),
+    );
+    client.on("session", (accept) => {
+      accept().on("subsystem", (acceptSubsystem) => {
+        const channel = acceptSubsystem();
+        channel.on("error", () => {});
+        channel.write(data, () => {
+          channel.exit(0);
+          channel.end();
+          client.end();
+        });
+      });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise((resolve) => server.close(() => resolve())));
+  return {
+    host: "127.0.0.1",
+    port: server.address().port,
+    hostKey: hostPair.public.split(/\s+/).slice(0, 2).join(" "),
+  };
+}
+
+test("a target that closes right after its last data still delivers every byte", async () => {
+  const data = randomBytes(6 * 1024 * 1024);
+  const sending = await finalChunkTarget(data);
+  const vault = await startRelay();
+  const record = vault.store(sending);
+  const client = await front(vault.socket, record.login);
+  const stream = await new Promise((resolve, reject) =>
+    client.subsys("sftp", (error, channel) => (error ? reject(error) : resolve(channel))),
+  );
+  // Not read until the target's connection is gone: MiBs wait inside the relay.
+  await until(() => vault.relay.open() === 0, { message: "target connection closed" });
+  const received = createHash("sha256");
+  let code;
+  stream.on("exit", (status) => (code = status));
+  stream.on("data", (chunk) => received.update(chunk));
+  await new Promise((resolve) => stream.on("close", resolve));
+  assert.equal(received.digest("hex"), createHash("sha256").update(data).digest("hex"));
+  assert.equal(code, 0);
 });
