@@ -55,6 +55,7 @@ function fields(reader, kinds) {
   return reader.done ? values : null;
 }
 
+const identifier = /^[0-9a-f-]{36}$/;
 const optional = (text) => (text === "" ? undefined : text);
 
 async function generate(keyFiles) {
@@ -107,6 +108,8 @@ export function serveVault({
     return agentReply.signature(signature);
   }
 
+  // Every refused put is audited, so repeated tries stay visible; a put that changes
+  // nothing ("same") is not. Ids are named only when they are ids.
   function putPassword(reader) {
     const values = fields(reader, [
       "text",
@@ -117,18 +120,28 @@ export function serveVault({
       "text",
       "text",
     ]);
-    if (!values) return agentReply.failure();
-    const [accessId, revision, host, port, username, hostKey, secret] = values;
-    const result = passwords.put({
-      accessId,
-      revision,
-      host,
-      port,
-      username,
-      hostKey,
-      password: secret,
-    });
-    if (result === "stored") auditPassword("password-put", { accessId, revision });
+    const [accessId, revision, host, port, username, hostKey, secret] = values ?? [];
+    const ids = {};
+    if (identifier.test(accessId ?? "")) ids.accessId = accessId;
+    if (identifier.test(revision ?? "")) ids.revision = revision;
+    let result;
+    try {
+      if (!values) throw new Error("malformed");
+      result = passwords.put({
+        accessId,
+        revision,
+        host,
+        port,
+        username,
+        hostKey,
+        password: secret,
+      });
+    } catch (error) {
+      auditPassword("password-put", { ...ids, outcome: "refused" });
+      if (!values) return agentReply.failure();
+      throw error;
+    }
+    if (result === "stored") auditPassword("password-put", { ...ids, outcome: "stored" });
     return agentReply.success();
   }
 
@@ -146,7 +159,7 @@ export function serveVault({
 
   function listPasswords(reader) {
     const values = fields(reader, ["text"]);
-    if (!values || !/^[0-9a-f-]{36}$/.test(values[0])) return agentReply.failure();
+    if (!values || !identifier.test(values[0])) return agentReply.failure();
     const entries = passwords.list(values[0]);
     return agentReply.extensionResponse(
       Buffer.concat([

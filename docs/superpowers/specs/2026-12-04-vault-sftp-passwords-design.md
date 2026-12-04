@@ -73,9 +73,13 @@ The owner chose approach 1 and limited it to SFTP.
   `hostKey` is the pinned public host key line of the access.
 - **New extensions on the existing agent socket:**
   - `password-put@agentpier.dev` (all seven fields): adds the record
-    (`accessId`, `revision`); an existing pair is never overwritten with different
-    content. Several revisions of one access can exist for a short time. There is no
-    message that changes the binding (host, port, username, host key) of a stored
+    (`accessId`, `revision`); an existing pair is never overwritten. For an existing
+    pair only the binding (host, port, username, host key) is compared: an equal
+    binding answers success without any change, whatever password the request carries,
+    and another binding is refused. The reply never depends on the stored password, so
+    a put cannot test guesses of it; every refused put appends an audit line
+    (`password-put`, `outcome: "refused"`). Several revisions of one access can exist
+    for a short time. There is no message that changes the binding of a stored
     password without supplying the password again.
   - `password-remove@agentpier.dev` (`accessId`, and either one `revision` or
     `keepRevision` = remove all others, or neither = remove all).

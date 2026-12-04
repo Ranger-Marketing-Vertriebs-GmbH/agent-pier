@@ -4,6 +4,7 @@
 // a code and never a field value.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import { isIP } from "node:net";
 import path from "node:path";
 import ssh2 from "ssh2";
 import { pinnedKey } from "../server/features/sftp/sftp-sign-in.js";
@@ -19,8 +20,9 @@ export const maxHostKeyBytes = 16384;
 const identifier = /^[0-9a-f-]{36}$/;
 const recordName = /^([0-9a-f-]{36})\.json$/;
 const username = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/;
-// Whitespace and control characters (C0, DEL, C1) never belong in a host name.
-const badHostCharacter = /[\s\p{Cc}]/u;
+// The server's endpoint rule (server/features/ssh/ssh-keys.js endpoint()): an IP
+// address, or DNS labels of letters, digits and inner hyphens.
+const hostName = /^(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$/;
 const hostKeyTypes = new Set([
   "ssh-ed25519",
   "ssh-rsa",
@@ -40,8 +42,14 @@ const limit = () =>
 const validId = (value) => typeof value === "string" && identifier.test(value);
 
 function validHost(value) {
-  if (typeof value !== "string" || !value || badHostCharacter.test(value)) return false;
-  return Buffer.byteLength(value) <= 253;
+  if (typeof value !== "string" || value.length > 253) return false;
+  if (isIP(value)) return true;
+  if (!hostName.test(value)) return false;
+  return value
+    .split(".")
+    .every(
+      (part) => part && part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"),
+    );
 }
 
 function validHostKey(value) {
@@ -112,11 +120,17 @@ export class PasswordFiles {
 
   #maxPasswords;
 
+  // Record files, counted once from the folders and then kept by put and remove.
+  #count;
+
   constructor({ root, maxPasswords: most = maxPasswords }) {
     this.#root = root;
     this.#maxPasswords = most;
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
     fs.chmodSync(root, 0o700);
+    this.#count = 0;
+    for (const accessId of readNames(root))
+      if (validId(accessId)) this.#count += this.#revisionNames(accessId).length;
   }
 
   get root() {
@@ -124,10 +138,12 @@ export class PasswordFiles {
   }
 
   /**
-   * Stores a record: "stored" when written, "same" when an identical one is there. A
-   * different record under the same revision is a conflict; a broken file is replaced.
-   * Synchronous from the room check to the write, so concurrent requests of one
-   * instance cannot both pass it.
+   * Stores a record: "stored" when written. For a pair (access, revision) that exists,
+   * only the binding is compared, so the answer never depends on the stored password:
+   * the same binding is "same" and changes nothing, whatever password the request
+   * carries; another binding is a conflict. A broken file is replaced. Synchronous from
+   * the room check to the write, so concurrent requests of one instance cannot both
+   * pass it.
    */
   put(record) {
     const stored = normalized(record);
@@ -135,18 +151,29 @@ export class PasswordFiles {
     const { accessId, revision } = stored;
     const folder = path.join(this.#root, accessId);
     const target = path.join(folder, `${revision}.json`);
-    const present = this.get(accessId, revision);
+    const present = this.#binding(accessId, revision);
     if (present) {
-      const same = Object.keys(stored).every((field) => present[field] === stored[field]);
-      if (!same) throw conflict();
+      if (bindingFields.some((field) => present[field] !== stored[field]))
+        throw conflict();
       return "same";
     }
-    if (!fs.existsSync(target)) {
-      if (this.count() + 1 > this.#maxPasswords) throw limit();
+    const replacing = fs.existsSync(target);
+    if (!replacing) {
+      if (this.#count + 1 > this.#maxPasswords) throw limit();
       if (this.#revisionNames(accessId).length + 1 > maxRevisions) throw limit();
     }
     this.#write(folder, target, JSON.stringify({ version: 1, ...stored }));
+    if (!replacing) this.#count += 1;
     return "stored";
+  }
+
+  // The binding of a usable record, without its password.
+  #binding(accessId, revision) {
+    const record = this.get(accessId, revision);
+    if (!record) return null;
+    const binding = {};
+    for (const field of bindingFields) binding[field] = record[field];
+    return binding;
   }
 
   /** The full record, password included, or null when absent or broken. */
@@ -172,11 +199,8 @@ export class PasswordFiles {
     if (!validId(accessId)) return [];
     const entries = [];
     for (const revision of this.#revisionNames(accessId).sort()) {
-      const record = this.get(accessId, revision);
-      if (!record) continue;
-      const entry = { revision };
-      for (const field of bindingFields) entry[field] = record[field];
-      entries.push(entry);
+      const binding = this.#binding(accessId, revision);
+      if (binding) entries.push({ revision, ...binding });
     }
     return entries;
   }
@@ -198,6 +222,7 @@ export class PasswordFiles {
       try {
         fs.unlinkSync(path.join(folder, `${name}.json`));
         removed += 1;
+        this.#count -= 1;
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
@@ -208,14 +233,11 @@ export class PasswordFiles {
   }
 
   /**
-   * How many record files the instance holds, counted by name: reading every record
-   * (up to 64 KiB each) on each put would cost far more than a broken file can skew.
+   * How many record files the instance holds, by name: a broken file counts until a put
+   * replaces it or a remove deletes it.
    */
   count() {
-    let total = 0;
-    for (const accessId of readNames(this.#root))
-      if (validId(accessId)) total += this.#revisionNames(accessId).length;
-    return total;
+    return this.#count;
   }
 
   #revisionNames(accessId) {
