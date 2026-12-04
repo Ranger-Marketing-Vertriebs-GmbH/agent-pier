@@ -40,18 +40,25 @@ const outcomes = {
   SFTP_FAILED: "failed",
 };
 
+// Whether a write to `stream` can still go out: ssh2 ends a channel's stderr when the
+// client closes the channel, even with a write pending.
+const writable = (stream) =>
+  Boolean(stream?.writable && !stream.writableEnded && !stream.destroyed);
+
 // Calls `done` once every write queued on the channel and its stderr went out, so an
 // exit status sent then follows the data. A channel the client closed never calls back.
 function afterWrites(channel, done) {
-  let pending = 2;
-  const next = () => --pending === 0 && done();
-  channel.write(Buffer.alloc(0), next);
-  channel.stderr.write(Buffer.alloc(0), next);
+  const streams = [channel, channel.stderr].filter(writable);
+  let pending = streams.length;
+  if (pending === 0) return done();
+  for (const stream of streams)
+    stream.write(Buffer.alloc(0), () => --pending === 0 && done());
 }
 
 /**
  * Serves the relay on `server` (a bound net.Server). `hostKey` is the relay's own
- * OpenSSH private key text. `open()` counts the live back connections.
+ * OpenSSH private key text. `open()` counts the live back connections; `connections()`
+ * lists the ssh2 objects of each signed-in connection, for tests.
  */
 export function serveRelay({
   server,
@@ -64,6 +71,7 @@ export function serveRelay({
   limits = relayLimits,
 }) {
   const backs = new Set();
+  const live = new Set();
   const handshakeTimers = new WeakMap();
 
   function audit(details) {
@@ -74,7 +82,14 @@ export function serveRelay({
     }
   }
 
-  const ssh = new Server({ hostKeys: [hostKey] }, serveConnection);
+  const ssh = new Server({ hostKeys: [hostKey] }, (front) => {
+    try {
+      serveConnection(front);
+    } catch {
+      log(`relay of instance ${instanceId}: cannot serve a connection`);
+      front._sock?.destroy();
+    }
+  });
   ssh.on("error", () => {});
 
   server.maxConnections = limits.maxConnections;
@@ -88,98 +103,177 @@ export function serveRelay({
   });
 
   function serveConnection(front) {
+    // ssh2 keeps the socket it serves as `_sock` (pinned by the relay's tests). Without
+    // it the connection cannot be timed out or torn down: refuse it. With no listener
+    // for "authentication" ssh2 refuses every sign-in; the handshake timer closes it.
+    const socket = front._sock;
+    front.on("error", () => {});
+    if (!socket) {
+      log(`relay of instance ${instanceId}: ssh2 gave no socket; connection refused`);
+      return;
+    }
+
     // The record named by the login, held from sign-in until the back sign-in.
     let record = null;
+    let ids = null;
+    let audited = false;
     let sessions = 0;
     let back = null;
     let idle = null;
     let closed = false;
+    // The back leg drops the connection only while the bridge runs: a failure reply and
+    // a finishing bridge end the front themselves once their last packets went out.
+    let bridged = false;
+    let finishing = false;
+    const entry = { front, back: null };
     const touch = () => idle?.refresh();
-    // ssh2 keeps the socket it serves as `_sock` (pinned by the relay's tests).
-    const socket = front._sock;
 
-    front.on("error", () => {});
-    front.on("authentication", (ctx) => {
-      // ssh2 never lists "none" (RFC 4252), so a refusal offers no method at all.
-      if (ctx.method !== "none") return ctx.reject(["none"]);
-      const ids = parseRelayLogin(ctx.username);
-      const found = ids ? passwords.get(ids.accessId, ids.revision) : null;
-      if (!found) {
-        audit({ ...ids, outcome: "refused" });
-        return ctx.reject(["none"]);
-      }
-      record = found;
-      ctx.accept();
-    });
-    front.on("ready", () => {
-      clearTimeout(handshakeTimers.get(socket));
-      idle = setTimeout(() => {
-        back?.destroy();
-        socket.destroy();
-      }, limits.idleMs);
-    });
-    front.on("close", () => {
+    function outcome(name) {
+      if (audited || !ids) return;
+      audited = true;
+      audit({ ...ids, outcome: name });
+    }
+
+    // The one way a connection ends on an error: both legs go.
+    function teardown() {
+      if (closed) return;
       closed = true;
       clearTimeout(idle);
       record = null;
       back?.destroy();
+      socket.destroy();
+    }
+
+    // Every emitter the relay obtains gets an error listener at once.
+    function guard(emitter) {
+      emitter?.on("error", teardown);
+      return emitter;
+    }
+
+    // ssh2 calls these: a throw would escape into its parser or a timer.
+    const safe =
+      (fn) =>
+      (...args) => {
+        try {
+          return fn(...args);
+        } catch {
+          log(`relay of instance ${instanceId}: connection failed`);
+          teardown();
+        }
+      };
+
+    // Refuses a session request with an explicit reply. ssh2's own reject() stays silent
+    // once the session runs a channel or is ending, so the reply is sent directly.
+    function refuseRequest(session, reject) {
+      if (!reject) return;
+      if (!session._channel && !session._ending) return reject();
+      const outgoing = session._chanInfo?.outgoing;
+      if (outgoing?.state === "open" || outgoing?.state === "eof")
+        front._protocol.channelFailure(outgoing.id);
+    }
+
+    guard(front);
+    front.on(
+      "authentication",
+      safe((ctx) => {
+        // ssh2 never lists "none" (RFC 4252), so a refusal offers no method at all.
+        if (ctx.method !== "none") return ctx.reject(["none"]);
+        const named = parseRelayLogin(ctx.username);
+        const found = named ? passwords.get(named.accessId, named.revision) : null;
+        if (!found) {
+          audit({ ...named, outcome: "refused" });
+          return ctx.reject(["none"]);
+        }
+        record = found;
+        ids = { accessId: found.accessId, revision: found.revision };
+        ctx.accept();
+      }),
+    );
+    front.on(
+      "ready",
+      safe(() => {
+        clearTimeout(handshakeTimers.get(socket));
+        live.add(entry);
+        idle = setTimeout(teardown, limits.idleMs);
+      }),
+    );
+    front.on("close", () => {
+      live.delete(entry);
+      outcome("aborted");
+      teardown();
     });
-    front.on("session", (accept, reject) => {
-      if (sessions++ > 0) return reject();
-      const session = accept();
-      session.on("exec", (acceptExec) => {
-        const channel = acceptExec();
-        if (!channel) return;
-        channel.stderr.write(relayExecRefusal, () => {
-          channel.exit(1);
-          channel.end();
-        });
-      });
-      session.on("subsystem", (acceptSubsystem, rejectSubsystem, info) => {
-        if (info.name !== "sftp") return rejectSubsystem?.();
-        // At once: when the client's EOF came in the same read, the session is ending
-        // by the time any later accept() runs, and it would return nothing.
-        const channel = acceptSubsystem();
-        if (!channel) return;
-        channel.pause();
-        relay(channel);
-      });
-    });
+    front.on(
+      "session",
+      safe((accept, reject) => {
+        if (sessions++ > 0) return reject();
+        const session = guard(accept());
+        if (!session) return;
+        session.on(
+          "exec",
+          safe((acceptExec, rejectExec) => {
+            const channel = acceptExec();
+            if (!channel) return refuseRequest(session, rejectExec);
+            guard(channel);
+            guard(channel.stderr);
+            outcome("exec-refused");
+            refuse(channel, relayExecRefusal, 1);
+          }),
+        );
+        session.on(
+          "subsystem",
+          safe((acceptSubsystem, rejectSubsystem, info) => {
+            if (info.name !== "sftp") return refuseRequest(session, rejectSubsystem);
+            // At once: when the client's EOF came in the same read, the session is
+            // ending by the time any later accept() runs, and it would return nothing.
+            const channel = acceptSubsystem();
+            if (!channel) return refuseRequest(session, rejectSubsystem);
+            guard(channel);
+            guard(channel.stderr);
+            channel.pause();
+            relay(channel);
+          }),
+        );
+      }),
+    );
 
     // Ends the connection once the channel's last packets went out.
     function endAfter(channel) {
-      if (channel.writableFinished) return front.end();
+      if (channel.writableFinished || !channel.writable) return front.end();
       channel.once("finish", () => front.end());
     }
 
-    function refuse(channel, code) {
-      channel.stderr.write(relayFailureLine(code), () => {
-        channel.exit(RELAY_EXIT[code]);
-        channel.end();
+    // Writes `line` to stderr, then the exit status, then EOF/close, then ends.
+    function refuse(channel, line, status) {
+      const finish = safe(() => {
+        channel.exit(status);
+        if (writable(channel)) channel.end();
         endAfter(channel);
       });
+      if (writable(channel.stderr)) channel.stderr.write(line, finish);
+      else finish();
     }
 
     function relay(channel) {
-      const { accessId, revision, host, port, username, hostKey: pinned } = record ?? {};
+      const { host, port, username, hostKey: pinned, password } = record ?? {};
       const pin = record ? pinnedKey(pinned) : null;
       let settled = false;
       let hostRejected = false;
-      const settle = (code, backChannel) => {
+      const settle = safe((code, backChannel) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         record = null;
         if (closed) return;
         if (code) {
-          audit({ accessId, revision, outcome: outcomes[code] });
+          outcome(outcomes[code]);
           log(`relay of instance ${instanceId}: ${code}`);
           back?.destroy();
-          return refuse(channel, code);
+          return refuse(channel, relayFailureLine(code), RELAY_EXIT[code]);
         }
-        audit({ accessId, revision, outcome: "ok" });
+        outcome("ok");
+        bridged = true;
         bridge(channel, backChannel);
-      };
+      });
       const timer = setTimeout(() => settle("SFTP_TIMEOUT"), limits.connectMs);
       channel.once("close", () => {
         settled = true;
@@ -189,16 +283,29 @@ export function serveRelay({
       if (!pin) return settle("SFTP_FAILED");
 
       back = new Client();
+      entry.back = back;
       const current = back;
+      // Its own error listener, at once: before the bridge an error is the failure reply.
+      current.on("error", (error) => {
+        if (!settled) settle(connectFailureCode(error, hostRejected));
+        else if (bridged && !finishing) teardown();
+      });
       backs.add(current);
       current.once("close", () => {
         backs.delete(current);
-        settle(hostRejected ? "SFTP_HOST_KEY_MISMATCH" : "SFTP_UNREACHABLE");
+        // After the bridge started, the front ends once its last packets went out.
+        if (bridged && !finishing) teardown();
+        else settle(hostRejected ? "SFTP_HOST_KEY_MISMATCH" : "SFTP_UNREACHABLE");
       });
-      current.on("error", (error) => settle(connectFailureCode(error, hostRejected)));
-      current.once("ready", () =>
-        current.subsys("sftp", (error, backChannel) =>
-          error ? settle("SFTP_FAILED") : settle(null, backChannel),
+      current.once(
+        "ready",
+        safe(() =>
+          current.subsys("sftp", (error, backChannel) => {
+            guard(backChannel);
+            guard(backChannel?.stderr);
+            if (error) settle("SFTP_FAILED");
+            else settle(null, backChannel);
+          }),
         ),
       );
       try {
@@ -214,7 +321,7 @@ export function serveRelay({
             hostRejected = !trusted;
             return trusted;
           },
-          authHandler: authHandler(passwordMethods(username, record.password)),
+          authHandler: authHandler(passwordMethods(username, password)),
         });
       } catch {
         settle("SFTP_FAILED");
@@ -223,34 +330,46 @@ export function serveRelay({
 
     // Pipes the front channel and the back subsystem both ways with backpressure. When
     // the back channel is done its exit status follows the last data, then EOF/close.
+    // A pipe write to a stream ssh2 already ended errors, and its error listener tears
+    // the connection down.
     function bridge(frontChannel, backChannel) {
       frontChannel.on("data", touch);
       backChannel.on("data", touch);
       frontChannel.pipe(backChannel, { end: false });
-      frontChannel.once("end", () => backChannel.eof());
+      frontChannel.once(
+        "end",
+        safe(() => backChannel.eof()),
+      );
       backChannel.pipe(frontChannel, { end: false });
       backChannel.stderr.pipe(frontChannel.stderr, { end: false });
       let exit = null;
       let waiting = 3;
       backChannel.on("exit", (...status) => (exit = status));
-      const finish = () => {
+      const finish = safe(() => {
         if (--waiting > 0) return;
+        finishing = true;
         back?.end();
-        afterWrites(frontChannel, () => {
-          const [code, signal, dumped, description] = exit ?? [];
-          if (typeof code === "number") frontChannel.exit(code);
-          else if (signal)
-            frontChannel.exit(signal.replace(/^SIG/, ""), !!dumped, description || "");
-          frontChannel.end();
-          endAfter(frontChannel);
-        });
-      };
+        afterWrites(
+          frontChannel,
+          safe(() => {
+            const [code, signal, dumped, description] = exit ?? [];
+            if (typeof code === "number") frontChannel.exit(code);
+            else if (signal)
+              frontChannel.exit(signal.replace(/^SIG/, ""), !!dumped, description || "");
+            if (writable(frontChannel)) frontChannel.end();
+            endAfter(frontChannel);
+          }),
+        );
+      });
       backChannel.once("end", finish);
       backChannel.stderr.once("end", finish);
       backChannel.once("close", finish);
-      frontChannel.once("close", () => backChannel.close());
+      frontChannel.once(
+        "close",
+        safe(() => backChannel.close()),
+      );
     }
   }
 
-  return { open: () => backs.size };
+  return { open: () => backs.size, connections: () => [...live] };
 }

@@ -449,36 +449,74 @@ test("a target that drops mid-transfer closes the front and leaves nothing open"
   await until(() => vault.relay.open() === 0, { message: "back connection closed" });
 });
 
+// SFTP packets for a raw front channel: uint32 length, byte type, uint32 request id, …
+function sftpPacket(type, ...fields) {
+  const parts = fields.map((field) => {
+    if (typeof field === "string") {
+      const text = Buffer.from(field);
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(text.length);
+      return Buffer.concat([length, text]);
+    }
+    if (Buffer.isBuffer(field)) return field;
+    const value = Buffer.alloc(typeof field === "bigint" ? 8 : 4);
+    if (typeof field === "bigint") value.writeBigUInt64BE(field);
+    else value.writeUInt32BE(field);
+    return value;
+  });
+  const body = Buffer.concat([Buffer.from([type]), ...parts]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(body.length);
+  return Buffer.concat([length, body]);
+}
+
+const handleField = (handle) => {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(handle.length);
+  return Buffer.concat([length, handle]);
+};
+
 test("a front client that stops reading pauses the back leg", async () => {
   const sftpTarget = await target();
-  const source = scratchFile(64 * 1024 * 1024);
-  fs.copyFileSync(source, path.join(sftpTarget.root, "huge.bin"));
+  const size = 64 * 1024 * 1024;
+  fs.copyFileSync(scratchFile(size), path.join(sftpTarget.root, "huge.bin"));
   const vault = await startRelay();
   const record = vault.store(sftpTarget);
   const client = await front(vault.socket, record.login);
-  const sftp = await sftpOf(client);
-  const chunk = 64 * 1024;
-  const stream = sftp.createReadStream("/huge.bin", { highWaterMark: chunk });
-  const hash = createHash("sha256");
-  const done = new Promise((resolve, reject) => {
-    stream.on("end", resolve);
-    stream.on("error", reject);
-  });
-  await new Promise((resolve) =>
-    stream.once("data", (data) => {
-      hash.update(data);
-      stream.pause();
-      resolve();
-    }),
+  const stream = await new Promise((resolve, reject) =>
+    client.subsys("sftp", (error, channel) => (error ? reject(error) : resolve(channel))),
   );
+  // INIT and OPEN, read up to the handle, then never read the channel again.
+  stream.write(sftpPacket(1, 3));
+  stream.write(sftpPacket(3, 1, "/huge.bin", 1, 0));
+  const handle = await new Promise((resolve) => {
+    let buffered = Buffer.alloc(0);
+    const onData = (chunk) => {
+      buffered = Buffer.concat([buffered, chunk]);
+      while (buffered.length >= 4 && buffered.length >= 4 + buffered.readUInt32BE(0)) {
+        const packet = buffered.subarray(4, 4 + buffered.readUInt32BE(0));
+        buffered = buffered.subarray(4 + packet.length);
+        if (packet[0] !== 102) continue;
+        stream.removeListener("data", onData);
+        stream.pause();
+        resolve(packet.subarray(9, 9 + packet.readUInt32BE(5)));
+      }
+    };
+    stream.on("data", onData);
+  });
+  // Every READ of the whole file in flight at once.
+  const chunk = 32 * 1024;
+  for (let offset = 0, id = 2; offset < size; offset += chunk, id += 1)
+    stream.write(sftpPacket(5, id, handleField(handle), BigInt(offset), chunk));
   await new Promise((resolve) => setTimeout(resolve, 2000));
-  // ssh2 never asks for more than `chunk` bytes in one READ.
-  const reads = sftpTarget.ops().filter((op) => op === "READ").length;
-  assert.ok(reads * chunk < 16 * 1024 * 1024, `${reads} reads while paused`);
-  stream.on("data", (data) => hash.update(data));
-  stream.resume();
-  await done;
-  assert.equal(hash.digest("hex"), sha256(source));
+  const [{ back }] = vault.relay.connections();
+  const received = back._sock.bytesRead;
+  // ssh2's windows and stream buffers (2 MiB each) hold at most a few MiB per leg.
+  assert.ok(
+    received < 16 * 1024 * 1024,
+    `the relay took ${received} bytes from the target`,
+  );
+  assert.ok(received > 1024 * 1024, `only ${received} bytes arrived`);
 });
 
 test("unusual passwords sign in over password and keyboard-interactive", async () => {
@@ -616,4 +654,163 @@ test("ssh2 keeps the behaviour the relay relies on", async () => {
     (failure) => failure,
   );
   assert.equal(error.code, 203);
+});
+
+// A target whose sftp subsystem never reads its input and writes stderr, 64 KiB every
+// 50 ms, until closed.
+async function stderrTarget() {
+  const hostPair = sshKeyPair();
+  const server = new Server({ hostKeys: [hostPair.private] }, (client) => {
+    client.on("error", () => {});
+    client.on("authentication", (ctx) =>
+      ctx.method === "password" ? ctx.accept() : ctx.reject(["password"]),
+    );
+    client.on("session", (accept) => {
+      const session = accept();
+      session.on("subsystem", (acceptSubsystem) => {
+        const channel = acceptSubsystem();
+        channel.on("error", () => {});
+        channel.stderr.on("error", () => {});
+        const timer = setInterval(() => {
+          if (channel.stderr.writable) channel.stderr.write(Buffer.alloc(64 * 1024, 101));
+        }, 50);
+        channel.on("close", () => clearInterval(timer));
+        client.on("close", () => clearInterval(timer));
+      });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise((resolve) => server.close(() => resolve())));
+  return {
+    host: "127.0.0.1",
+    port: server.address().port,
+    hostKey: hostPair.public.split(/\s+/).slice(0, 2).join(" "),
+  };
+}
+
+test("target stderr the front does not read, then a channel close, leaves the relay serving", async () => {
+  const noisy = await stderrTarget();
+  const vault = await startRelay();
+  const record = vault.store(noisy);
+  const client = await front(vault.socket, record.login);
+  const stream = await new Promise((resolve, reject) =>
+    client.subsys("sftp", (error, channel) => (error ? reject(error) : resolve(channel))),
+  );
+  // The target never reads, so the relay's front channel stays paused with input
+  // buffered: a close from the client then ends the channel's stderr at once but holds
+  // its "close" event back until that input is consumed.
+  stream.write(Buffer.alloc(8 * 1024 * 1024));
+  // Never read: once the front's stderr buffer is full it stops opening its window, so
+  // the relay's next stderr write to it stays pending.
+  let last = -1;
+  let still = 0;
+  await until(
+    () => {
+      const now = stream.stderr.readableLength;
+      still = now === last && now >= 2 * 1024 * 1024 ? still + 1 : 0;
+      last = now;
+      return still >= 4;
+    },
+    { timeout: 20000, message: "front window closed" },
+  );
+  // A few more chunks wait in the relay (well under its 2 MiB buffer), then the
+  // client closes the channel: ssh2 ends the relay's stderr with that write pending.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  stream.close();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const sftpTarget = await target();
+  const second = vault.store(sftpTarget);
+  const again = await front(vault.socket, second.login);
+  await sftpOf(again);
+});
+
+test("every emitter of a live connection has an error listener", async () => {
+  const sftpTarget = await target();
+  const vault = await startRelay();
+  const record = vault.store(sftpTarget);
+  const client = await front(vault.socket, record.login);
+  await sftpOf(client);
+  const connections = vault.relay.connections();
+  assert.equal(connections.length, 1);
+  const emitters = [];
+  const channelsOf = (connection) => {
+    emitters.push(connection, connection._sock);
+    for (const value of Object.values(connection._chanMgr._channels)) {
+      if (typeof value !== "object" || value === null) continue;
+      emitters.push(value);
+      const channel = value._channel ?? value;
+      if (channel !== value) emitters.push(channel);
+      if (channel.stderr) emitters.push(channel.stderr);
+    }
+  };
+  for (const { front: frontConnection, back } of connections) {
+    channelsOf(frontConnection);
+    channelsOf(back);
+  }
+  // Connection and socket of each leg, session, channel and stderr of the front, channel
+  // and stderr of the back.
+  assert.equal(emitters.length, 9);
+  for (const emitter of emitters)
+    assert.ok(
+      emitter.listenerCount("error") > 0,
+      `${emitter.constructor.name} has no error listener`,
+    );
+});
+
+test("a signed-in connection without a back outcome is audited", async () => {
+  const silent = net.createServer((socket) => socket.on("error", () => {}));
+  const held = new Set();
+  silent.on("connection", (socket) => held.add(socket));
+  await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => {
+    for (const socket of held) socket.destroy();
+    return new Promise((resolve) => silent.close(resolve));
+  });
+  const sftpTarget = await target();
+  const vault = await startRelay();
+  const record = vault.store(sftpTarget);
+  // exec answered with the refusal
+  const execClient = await front(vault.socket, record.login);
+  await new Promise((resolve) =>
+    execClient.exec("scp -t /x", (_error, stream) =>
+      stream.on("close", resolve).resume(),
+    ),
+  );
+  execClient.end();
+  // signed in, never asked for a subsystem
+  const idleClient = await front(vault.socket, record.login);
+  idleClient.end();
+  // left while the back connection was still being made
+  const slow = vault.store(sftpTarget, { port: silent.address().port });
+  const leaving = await front(vault.socket, slow.login);
+  leaving.subsys("sftp", () => {});
+  await until(() => held.size > 0, { message: "back connection started" });
+  leaving.end();
+  await until(() => vault.audit().length === 3, { message: "three audit lines" });
+  await until(() => vault.relay.open() === 0, { message: "back connection closed" });
+  assert.deepEqual(
+    vault.audit().map(({ accessId, outcome }) => ({ accessId, outcome })),
+    [
+      { accessId: record.accessId, outcome: "exec-refused" },
+      { accessId: record.accessId, outcome: "aborted" },
+      { accessId: slow.accessId, outcome: "aborted" },
+    ],
+  );
+});
+
+test("a second exec or subsystem request on a used session gets a failure reply", async () => {
+  const sftpTarget = await target();
+  const vault = await startRelay();
+  const record = vault.store(sftpTarget);
+  const client = await front(vault.socket, record.login);
+  const session = await openSession(client);
+  assert.equal(await request(session, (p, id) => p.subsystem(id, "sftp", true)), false);
+  const answer = (send) =>
+    Promise.race([
+      request(session, send),
+      new Promise((resolve) => setTimeout(() => resolve("no reply"), 2000)),
+    ]);
+  assert.equal(await answer((p, id) => p.subsystem(id, "sftp", true)), true);
+  assert.equal(await answer((p, id) => p.exec(id, "true", true)), true);
+  assert.equal(await answer((p, id) => p.subsystem(id, "other", true)), true);
 });
