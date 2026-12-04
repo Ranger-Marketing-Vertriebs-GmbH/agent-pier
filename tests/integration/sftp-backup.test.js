@@ -13,6 +13,7 @@ import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { wireSshVault } from "../../server/features/ssh/vault-status.js";
+import { queuePasswordRemoval } from "../../server/features/ssh/vault-password-removals.js";
 import {
   captureSftpHosts,
   mergeRestoredSftpHosts,
@@ -651,4 +652,31 @@ test("importing restored hosts keeps the queued reconciliations", async (t) => {
     mergeRestoredSftpHosts(file, current).passwordRemovals,
     current.passwordRemovals,
   );
+});
+
+test("vault mode still names a password file that cannot be read", async (t) => {
+  const { dataDir, sftp } = await setup(t);
+  const directory = path.join(dataDir, "ssh/passwords", sftp.id);
+  const [revision] = fs.readdirSync(directory).filter((name) => name !== ".pending");
+  // Not moved into the vault: the file exists, but the store refuses to read it.
+  fs.chmodSync(path.join(directory, revision), 0o644);
+  const captured = captureSftpHosts(dataDir, { vault: true });
+  assert.deepEqual(captured.hosts, []);
+  assert.deepEqual(captured.passwords, {});
+  assert.deepEqual(captured.omissions, [unreadableSftpHostOmission("Webspace")]);
+});
+
+test("a file-mode start without restored hosts leaves the catalog untouched", async (t) => {
+  const { dataDir, sftp } = await setup(t);
+  // A plain entry a folder kept from an earlier time in vault mode.
+  const { catalog } = open(dataDir);
+  await catalog.run(() => queuePasswordRemoval(catalog, sftp.id));
+  const before = {
+    content: fs.readFileSync(catalog.file),
+    mtime: fs.statSync(catalog.file).mtimeMs,
+  };
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await firstStart(dataDir);
+  assert.deepEqual(fs.readFileSync(catalog.file), before.content);
+  assert.equal(fs.statSync(catalog.file).mtimeMs, before.mtime);
 });

@@ -63,8 +63,9 @@ export const unreadableSftpHostOmission = (name) =>
 /**
  * The password SFTP hosts of the published catalog with their current passwords, and
  * the omissions of hosts whose password could not be read; null without any host. In
- * vault mode a host whose password is not a readable file is kept without a password
- * entry and without an omission.
+ * vault mode a host without a password file (its password is in the vault, or it has
+ * none) is kept without a password entry and without an omission; a password file that
+ * exists but cannot be read is an omission in both modes.
  */
 export function captureSftpHosts(
   dataDir,
@@ -80,6 +81,14 @@ export function captureSftpHosts(
       return null;
     }
   };
+  // A password file that exists but cannot be read was not moved into the vault.
+  const unreadableFile = (row) => {
+    try {
+      return fs.existsSync(store.file(row.id, row.credentialRevision));
+    } catch {
+      return false;
+    }
+  };
   const hosts = [];
   const passwords = Object.create(null);
   const omissions = [];
@@ -91,7 +100,7 @@ export function captureSftpHosts(
       if (!row) continue;
       password = read(row);
     }
-    if (password === null && !vault) {
+    if (password === null && (!vault || unreadableFile(row))) {
       omissions.push(unreadableSftpHostOmission(row.name));
       continue;
     }

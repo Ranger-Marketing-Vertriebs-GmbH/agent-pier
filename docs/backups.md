@@ -280,17 +280,26 @@ password are the exception, because their password cannot be recreated from a ke
   Only the host's name appears there, never the password.
 - With the [SSH key vault](ssh-access.md#ssh-key-vault), a password the vault holds
   cannot be read, so its host is kept in the capsule without its password (and without
-  an omission); a password still in a file travels as above. After a restore, the first
+  an omission); a password still in a file travels as above, and a password file that
+  exists but cannot be read is named as omitted as above. After a restore, the first
   start of the restored data directory asks its vault: when the vault still holds the
-  password revision the host names (a restore onto the same vault instance), the host
-  keeps working with it. When neither a file nor the vault holds it (another machine,
-  another vault instance, file mode, or a password changed after the backup), the host
-  is kept without a password: its form asks for the password, and **Test connection**
-  and the `sftp_*` tools answer "The saved SFTP password is unavailable." until it is
-  entered. A vault that does not answer at that start decides nothing; the next start
-  asks again. A credential backup taken before the move into the vault holds the
-  password itself; restored onto a moved instance, its start moves that password into
-  the vault under a fresh revision and removes the instance's older record.
+  password revision the host names, the host keeps working with it. That is a restore
+  onto the same vault instance, which the vault knows by the data directory's path: it
+  works only when the restored folder takes the enrolled folder's place before its first
+  start. Started anywhere else, the restored folder starts in file mode. When neither a
+  file nor the vault holds the revision (another machine, another vault instance, file
+  mode, or a password changed after the backup), the host is kept without a password:
+  its form asks for the password, and **Test connection** and the `sftp_*` tools answer
+  "The saved SFTP password is unavailable." until it is entered. A vault that does not
+  answer at that start decides nothing; the next start asks again. A credential backup
+  taken before the move into the vault holds the password itself; restored onto a moved
+  instance, its start moves that password into the vault under a fresh revision and
+  removes the instance's older record.
+- Known limits: after a restored host asked for its password again, an older vault
+  record of that host stays in the vault until a new password is saved. Vault records of
+  hosts that are not in the restored data stay in the vault until the vault's `export`
+  or `remove`. Switching back to the old data folder at the enrolled path after the
+  restored one has started is not supported.
 - A restore keeps the host ids, so agents' stored grants work again, and writes the
   passwords with owner-only permissions. The hosts join the SSH catalog at the first
   start of the restored data directory. A host whose address and user already exist
@@ -304,7 +313,11 @@ password are the exception, because their password cannot be recreated from a ke
   backup component."), because the capsule member is unknown to them, just as the
   browser profiles keep 2.0 to 2.2 from restoring a backup that holds them (see "Sealed
   history"). Ordinary backups, and credential backups without password SFTP hosts,
-  still restore on older releases.
+  still restore on older releases. A credential backup taken in vault mode that holds a
+  password SFTP host without its password (the vault kept it) can only be restored on
+  the release that introduced SFTP passwords in the vault, or newer: older releases,
+  2.6.0 included, refuse the whole restore with "Unexpected backup component.", because
+  they require a password for every password host.
 
 ## Secrets in backups
 

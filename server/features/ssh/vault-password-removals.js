@@ -49,8 +49,12 @@ export async function drainPasswordRemovals({
 }) {
   let pending = 0;
   try {
-    pending = catalog.read()[part].length;
+    const queued = catalog.read()[part];
+    pending = queued.length;
     if (!pending) return { done: 0, left: 0 };
+    // Nothing to decide: no transaction, so the catalog file stays untouched.
+    if (restoredOnly && !queued.some((entry) => entry.restoredRevision))
+      return { done: 0, left: pending };
     return await catalog.run(async () => {
       const current = catalog.read();
       const entries = current[part];
