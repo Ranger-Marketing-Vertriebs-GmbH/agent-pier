@@ -5,7 +5,11 @@
 // it runs, never from what was true at queueing, so an access a restore brought back or
 // a revision an older release wrote is kept.
 //
-// Entry: { accessId }; an access is queued at most once.
+// Entry: { accessId, restoredRevision? }; an access is queued at most once. A restore of
+// a vault-mode backup (sftp-backup.js) queues a host it brought back without a password
+// file with `restoredRevision`: when its row still names that revision and neither a
+// file nor the vault holds it, the drain leaves the row without a revision, so the
+// access asks for its password (`hasPassword` false) instead of needing attention.
 
 const part = "passwordRemovals";
 
@@ -32,13 +36,16 @@ function removalFor(current, accessId) {
  * confirmed it: without a relay the backend removes files only. A vault that does not
  * answer ends the round. A current revision that is neither a file nor in the vault
  * removes nothing: the entry stays, `onMissing(accessId, revision)` hears it and one
- * line is logged. Never rejects.
+ * line is logged, unless it is the `restoredRevision` and the answer is certain (files,
+ * or a vault with a relay). `restoredOnly` (file mode) drains only restored entries.
+ * Never rejects.
  */
 export async function drainPasswordRemovals({
   catalog,
   backend,
   log = console,
   onMissing,
+  restoredOnly = false,
 }) {
   let pending = 0;
   try {
@@ -50,8 +57,12 @@ export async function drainPasswordRemovals({
       const left = [];
       let failure = null;
       let missing = 0;
+      const forgotten = new Set();
       for (const entry of entries) {
-        if (failure?.code === "SSH_VAULT_UNREACHABLE") {
+        if (
+          failure?.code === "SSH_VAULT_UNREACHABLE" ||
+          (restoredOnly && !entry.restoredRevision)
+        ) {
           left.push(entry);
           continue;
         }
@@ -64,6 +75,14 @@ export async function drainPasswordRemovals({
             removal.keepRevision &&
             !(await backend.has(entry.accessId, removal.keepRevision))
           ) {
+            // has() probed the vault just now, so `relay` is current.
+            if (
+              entry.restoredRevision === removal.keepRevision &&
+              (backend.mode !== "vault" || backend.relay)
+            ) {
+              forgotten.add(entry.accessId);
+              continue;
+            }
             left.push(entry);
             missing += 1;
             try {
@@ -79,6 +98,15 @@ export async function drainPasswordRemovals({
           failure = error;
         }
       }
+      if (forgotten.size)
+        catalog.replacePart(
+          "sftpHosts",
+          catalog
+            .read()
+            .sftpHosts.map((row) =>
+              forgotten.has(row.id) ? { ...row, credentialRevision: null } : row,
+            ),
+        );
       if (left.length !== entries.length) catalog.replacePart(part, left);
       if (missing)
         log.warn(

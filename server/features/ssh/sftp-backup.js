@@ -6,11 +6,15 @@ import { publicKeyValue } from "./ssh-keys.js";
 import { hostTuple } from "./ssh-management-records.js";
 import { remoteRootValue } from "./sftp-host-fields.js";
 import { SshPasswordStore, passwordValue } from "./ssh-password-store.js";
+import { readEnrollment } from "./vault-enrollment.js";
 
 /**
  * SFTP hosts in backups (docs/backups.md): password hosts travel only in the
  * passphrase-sealed credentials capsule, with their passwords; ordinary backups leave
- * them out. Key hosts are left out like SSH hosts and keys.
+ * them out. Key hosts are left out like SSH hosts and keys. In vault mode a password the
+ * vault holds cannot be read: its host travels without it, still naming its revision,
+ * and the restored instance's start decides whether its vault still holds that revision
+ * (vault-password-removals.js) or the host asks for its password again.
  */
 export const sftpHostsMember = "ssh/sftp-hosts.json";
 export const sftpHostsOmission =
@@ -58,9 +62,14 @@ export const unreadableSftpHostOmission = (name) =>
 
 /**
  * The password SFTP hosts of the published catalog with their current passwords, and
- * the omissions of hosts whose password could not be read; null without any host.
+ * the omissions of hosts whose password could not be read; null without any host. In
+ * vault mode a host whose password is not a readable file is kept without a password
+ * entry and without an omission.
  */
-export function captureSftpHosts(dataDir) {
+export function captureSftpHosts(
+  dataDir,
+  { vault = readEnrollment({ dataDir }) !== null } = {},
+) {
   const rows = passwordHosts(dataDir);
   if (!rows.length) return null;
   const store = new SshPasswordStore({ root: path.join(dataDir, "ssh") });
@@ -82,18 +91,21 @@ export function captureSftpHosts(dataDir) {
       if (!row) continue;
       password = read(row);
     }
-    if (password === null) {
+    if (password === null && !vault) {
       omissions.push(unreadableSftpHostOmission(row.name));
       continue;
     }
-    passwords[row.id] = password;
+    if (password !== null) passwords[row.id] = password;
     hosts.push(row);
   }
   return { hosts, passwords: { ...passwords }, omissions };
 }
 
-// A row the server would refuse at its start fails the restore instead.
+// A row the server would refuse at its start fails the restore instead. A row without
+// a password (vault mode) may name a revision or none; one without a revision never
+// carries a password.
 function restoredRow(row, passwords) {
+  const password = Object.hasOwn(passwords, row?.id) ? passwords[row.id] : undefined;
   if (
     !row ||
     typeof row !== "object" ||
@@ -102,13 +114,14 @@ function restoredRow(row, passwords) {
     row.type !== "sftp" ||
     row.auth !== "password" ||
     (row.keyId !== null && row.keyId !== undefined) ||
-    typeof row.credentialRevision !== "string" ||
-    !identifier.test(row.credentialRevision) ||
-    (row.projectId !== null && typeof row.projectId !== "string") ||
-    !Object.hasOwn(passwords, row.id)
+    (row.credentialRevision === null
+      ? password !== undefined
+      : typeof row.credentialRevision !== "string" ||
+        !identifier.test(row.credentialRevision)) ||
+    (row.projectId !== null && typeof row.projectId !== "string")
   )
     throw new Error("invalid");
-  passwordValue(passwords[row.id]);
+  if (password !== undefined) passwordValue(password);
   nameValue(row.name);
   publicKeyValue(row.hostKey);
   remoteRootValue(row.remoteRoot);
@@ -122,7 +135,8 @@ function restoredRow(row, passwords) {
  * Prepares the sealed SFTP hosts of a restore `stage` for the first start: removes the
  * capsule member, maps each host's project through `projectMappings` (an unmapped
  * project leaves the host without one; those are counted as `withoutProject`), writes the
- * passwords to the stage's password store and the hosts to `ssh/sftp-restore.json`.
+ * passwords the backup holds to the stage's password store and the hosts to
+ * `ssh/sftp-restore.json`.
  * Returns null when the backup held no SFTP hosts.
  */
 export function restoreSftpHosts(stage, projectMappings = []) {
@@ -160,7 +174,8 @@ export function restoreSftpHosts(stage, projectMappings = []) {
   const store = new SshPasswordStore({ root });
   // Each password stays pending until the first start adds its host to the catalog.
   for (const row of mapped)
-    store.write(row.id, row.credentialRevision, passwords[row.id]);
+    if (Object.hasOwn(passwords, row.id))
+      store.write(row.id, row.credentialRevision, passwords[row.id]);
   writePrivate(path.join(root, sftpRestoreFile), { version: 1, hosts: mapped });
   return { restored: mapped.length, withoutProject };
 }
@@ -173,10 +188,21 @@ function tupleOf(row) {
   }
 }
 
+function hasPasswordFile(passwords, row) {
+  try {
+    return fs.existsSync(passwords.file(row.id, row.credentialRevision));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The catalog `current` with the hosts of a restore file added, or null when the file
  * holds none. Hosts whose id or address the catalog already has are left out, so an
- * interrupted import can run again.
+ * interrupted import can run again. A password host that names a revision without a
+ * password file came from a vault-mode backup: it is queued for the start's
+ * reconciliation with `restoredRevision`, which keeps the revision when the vault holds
+ * it and otherwise leaves the host without a password. Queued entries are kept.
  */
 export function mergeRestoredSftpHosts(file, current) {
   let value;
@@ -206,7 +232,24 @@ export function mergeRestoredSftpHosts(file, current) {
     tuples.add(tuple);
     added.push(row);
   }
-  return added.length
-    ? { ...current, sftpHosts: [...current.sftpHosts, ...added] }
-    : null;
+  if (!added.length) return null;
+  const passwords = new SshPasswordStore({ root: path.dirname(file) });
+  let removals = current.passwordRemovals ?? [];
+  for (const row of added) {
+    if (
+      row.auth !== "password" ||
+      !row.credentialRevision ||
+      hasPasswordFile(passwords, row)
+    )
+      continue;
+    const entry = { accessId: row.id, restoredRevision: row.credentialRevision };
+    removals = removals.some((item) => item.accessId === row.id)
+      ? removals.map((item) => (item.accessId === row.id ? { ...item, ...entry } : item))
+      : [...removals, entry];
+  }
+  return {
+    ...current,
+    sftpHosts: [...current.sftpHosts, ...added],
+    ...(removals.length ? { passwordRemovals: removals } : {}),
+  };
 }
