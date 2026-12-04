@@ -4,7 +4,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { sessionTestBrowser } from "../helpers/session-test-browser.js";
+import {
+  reportBrowserExits,
+  sessionTestBrowser,
+} from "../helpers/session-test-browser.js";
 import { areaOf } from "../../server/features/devices/host-area.js";
 import { BrowserActions } from "../../server/features/browsers/browser-actions.js";
 import { BrowserLease } from "../../server/features/browsers/browser-lease.js";
@@ -65,14 +68,17 @@ test("drives a real page by snapshot numbers", { skip, timeout: 120000 }, async 
     if (!processes.has(id))
       processes.set(
         id,
-        new BrowserProcess({
-          directory: store.folder(id),
-          settings: async () => ({
-            executablePath: browser.executablePath,
-            headless: true,
-            allowPrivateNetwork: store.get(id)?.allowPrivateNetwork === true,
+        reportBrowserExits(
+          new BrowserProcess({
+            directory: store.folder(id),
+            settings: async () => ({
+              executablePath: browser.executablePath,
+              headless: true,
+              allowPrivateNetwork: store.get(id)?.allowPrivateNetwork === true,
+            }),
           }),
-        }),
+          t.name,
+        ),
       );
     return processes.get(id);
   };

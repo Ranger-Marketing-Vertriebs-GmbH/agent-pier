@@ -4,7 +4,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { sessionTestBrowser } from "../helpers/session-test-browser.js";
+import {
+  reportBrowserExits,
+  sessionTestBrowser,
+} from "../helpers/session-test-browser.js";
 import { BrowserProcess } from "../../server/features/browsers/browser-process.js";
 
 const { browser, skip } = await sessionTestBrowser("the session browser test");
@@ -75,6 +78,7 @@ test(
         allowPrivateNetwork,
       }),
     });
+    reportBrowserExits(session, t.name);
     // One hook, in this order: node runs after hooks first to last and skips the rest
     // after one throws, and a profile removed under a running Chromium may not be
     // empty yet (ENOTEMPTY), which left the browser and the test process running.

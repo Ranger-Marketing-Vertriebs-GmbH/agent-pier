@@ -4,7 +4,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { sessionTestBrowser } from "../helpers/session-test-browser.js";
+import {
+  reportBrowserExits,
+  sessionTestBrowser,
+} from "../helpers/session-test-browser.js";
 import { areaOf } from "../../server/features/devices/host-area.js";
 import { BrowserActions } from "../../server/features/browsers/browser-actions.js";
 import { BrowserLease } from "../../server/features/browsers/browser-lease.js";
@@ -100,6 +103,7 @@ test(
         allowPrivateNetwork: true,
       }),
     });
+    reportBrowserExits(process, t.name);
     t.after(() => process.stop());
     const actions = new BrowserActions({
       store,

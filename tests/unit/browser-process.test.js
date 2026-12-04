@@ -43,7 +43,7 @@ test("start launches with the pipe and never a port", async (t) => {
   assert.ok(!args.some((arg) => arg.startsWith("--remote-debugging-port")));
   assert.ok(!args.some((arg) => arg.startsWith("--remote-debugging-address")));
   assert.ok(args.includes(`--user-data-dir=${path.join(directory, "user-data")}`));
-  assert.deepEqual(options.stdio, ["ignore", "ignore", "ignore", "pipe", "pipe"]);
+  assert.deepEqual(options.stdio, ["ignore", "ignore", "pipe", "pipe", "pipe"]);
   assert.equal(options.detached, true);
   const saved = JSON.parse(fs.readFileSync(path.join(directory, "pid.json"), "utf8"));
   assert.equal(saved.pid, fake.launches[0].child.pid);
@@ -160,6 +160,37 @@ test("child exit emits stopped('exit') and the next start relaunches", async (t)
   assert.notEqual(again, pipe);
   assert.equal(fake.launches.length, 2);
   assert.equal(fake.launches[1].args.join(" "), fake.launches[0].args.join(" "));
+});
+
+test("an exit reports its code or signal and the tail of its stderr", async (t) => {
+  const { browser, fake } = make(t);
+  const reports = [];
+  browser.on("exited", (report) => reports.push(report));
+  await browser.start();
+  const { child } = fake.launches[0];
+  child.stderr.write("x".repeat(5000));
+  child.stderr.write("\nFATAL: No usable sandbox!\n");
+  const reported = new Promise((resolve) => browser.once("exited", resolve));
+  child.exit("SIGTRAP");
+  const report = await reported;
+  assert.equal(report.code, null);
+  assert.equal(report.signal, "SIGTRAP");
+  assert.equal(report.requested, false);
+  // Bounded: only the last 4 KB are kept.
+  assert.equal(report.stderr.length, 4096);
+  assert.match(report.stderr, /FATAL: No usable sandbox!\n$/);
+  assert.equal(browser.lastExit, report);
+
+  await browser.start();
+  const stopped = new Promise((resolve) => browser.once("exited", resolve));
+  await browser.stop();
+  assert.deepEqual(await stopped, {
+    code: 0,
+    signal: null,
+    stderr: "",
+    requested: true,
+  });
+  assert.equal(reports.length, 2);
 });
 
 test("stop closes over CDP, emits stopped('owner') and waits for the exit", async (t) => {

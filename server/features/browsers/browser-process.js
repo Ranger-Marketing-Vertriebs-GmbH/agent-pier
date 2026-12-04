@@ -17,6 +17,37 @@ const startTimeoutMs = 30000;
 const problem = (code) => Object.assign(Error(code), { code });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.());
 const ended = (child) => child.exitCode !== null || (child.signalCode ?? null) !== null;
+// How much of the browser's stderr an exit report keeps: its last lines say why a
+// browser ended (a sandbox it may not use, a crash, a missing library).
+const stderrLimit = 4096;
+// An exit report waits this long at most for the rest of the stderr: a helper
+// process may hold the stream open after the browser itself is gone.
+const stderrSettleMs = 500;
+
+// The last `stderrLimit` characters `stream` wrote, read as it goes so the browser
+// never blocks on a full pipe.
+function outputTail(stream) {
+  let text = "";
+  let done = !stream;
+  const finished = new Promise((resolve) => {
+    if (done) return resolve();
+    stream.setEncoding?.("utf8");
+    stream.on("data", (chunk) => {
+      text = (text + chunk).slice(-stderrLimit);
+    });
+    stream.on("error", () => {});
+    stream.once("close", resolve);
+    stream.once("end", resolve);
+  }).then(() => {
+    done = true;
+  });
+  // Neither the stream nor a report waiting for it keeps AgentPier running.
+  stream?.unref?.();
+  return async () => {
+    if (!done) await Promise.race([finished, delay(stderrSettleMs)]);
+    return text;
+  };
+}
 
 // Whether `command` holds `argument` whole: after a space, before a space or the end
 // (a profile path may itself contain spaces; `<profile>-other` is another profile).
@@ -61,7 +92,11 @@ const processCommand = (pid) =>
  * ended before the next launch.
  *
  * It stops itself after `idleMs` without `touch()` while nothing `hold()`s it.
- * Events: "started", "stopped" (reason: "idle", "owner", "exit", "guard").
+ * Events: "started", "stopped" (reason: "idle", "owner", "exit", "guard"), and
+ * "exited" with `{ code, signal, stderr, requested }` once a launched browser process
+ * has ended: its exit code or signal, the last 4 KB of its stderr (kept in memory,
+ * never logged or answered) and whether a stop asked for it. `lastExit` holds the
+ * latest such report.
  *
  * `settings()`: `{ executablePath, headless, allowPrivateNetwork }` of the next launch
  * (or a promise of it), or null while AgentPier knows no browser app.
@@ -108,6 +143,8 @@ export class BrowserProcess extends EventEmitter {
     this.holds = new Set();
     this.lastUse = now();
     this.idleTimer = null;
+    this.lastExit = null;
+    this.requested = new WeakSet();
   }
   get userData() {
     return path.join(this.directory, "user-data");
@@ -146,7 +183,7 @@ export class BrowserProcess extends EventEmitter {
         chromiumPipeArgs({ userData: this.userData, headless, platform: this.platform }),
         {
           detached: true,
-          stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+          stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
           env: chromiumEnvironment({
             directory: this.directory,
             platform: this.platform,
@@ -158,6 +195,8 @@ export class BrowserProcess extends EventEmitter {
     }
     child.on?.("error", () => this.gone(child));
     child.once?.("exit", () => this.gone(child));
+    const stderr = outputTail(child.stderr);
+    child.once?.("exit", (code, signal) => this.exited(child, { code, signal }, stderr));
     child.unref?.();
     this.child = child;
     const [, , , input, output] = child.stdio || [];
@@ -237,6 +276,16 @@ export class BrowserProcess extends EventEmitter {
     if (this.now() - this.lastUse < this.idleMs) return this.arm();
     this.stop("idle").catch(() => {});
   }
+  async exited(child, { code, signal }, stderr) {
+    const report = {
+      code: code ?? null,
+      signal: signal ?? null,
+      stderr: await stderr(),
+      requested: this.requested.has(child),
+    };
+    this.lastExit = report;
+    this.emit("exited", report);
+  }
   // The browser exited or its pipe closed on its own (a crash, the owner closed it).
   gone(child) {
     if (this.child !== child) return;
@@ -270,6 +319,7 @@ export class BrowserProcess extends EventEmitter {
     this.stops += 1;
     const child = this.child;
     if (child) {
+      this.requested.add(child);
       const { started, cdp } = this.release();
       await this.ending(child, cdp);
       if (started) this.emit("stopped", reason);

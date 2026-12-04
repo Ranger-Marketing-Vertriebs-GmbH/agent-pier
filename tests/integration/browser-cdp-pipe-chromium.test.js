@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { coldStartMs, sessionTestBrowser } from "../helpers/session-test-browser.js";
-import { chromiumPipeArgs } from "../../server/features/assistants/chromium-launch.js";
+import {
+  coldStartMs,
+  sessionTestBrowser,
+  spawnPipeBrowser,
+  withExitReport,
+} from "../helpers/session-test-browser.js";
 import { CdpPipe } from "../../server/features/browsers/cdp-pipe.js";
 
 const { browser, skip } = await sessionTestBrowser("the CDP pipe test");
@@ -31,11 +35,7 @@ test(
   { skip, timeout: coldStartMs + 30000 },
   async () => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cdp-pipe-"));
-    const child = spawn(
-      browser.executablePath,
-      chromiumPipeArgs({ userData, headless: true }),
-      { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
-    );
+    const child = spawnPipeBrowser(browser.executablePath, userData);
     const pipe = new CdpPipe({
       input: child.stdio[3],
       output: child.stdio[4],
@@ -62,6 +62,8 @@ test(
       const closed = new Promise((resolve) => pipe.once("close", resolve));
       await pipe.send("Browser.close").catch(() => {});
       await closed;
+    } catch (error) {
+      throw await withExitReport(child, error);
     } finally {
       pipe.close();
       child.kill("SIGKILL");
@@ -87,11 +89,7 @@ test(
   { skip, timeout: coldStartMs + 30000 },
   async () => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cdp-signin-"));
-    const child = spawn(
-      browser.executablePath,
-      chromiumPipeArgs({ userData, headless: true }),
-      { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
-    );
+    const child = spawnPipeBrowser(browser.executablePath, userData);
     const pipe = new CdpPipe({
       input: child.stdio[3],
       output: child.stdio[4],
@@ -124,6 +122,8 @@ test(
       const closed = new Promise((resolve) => pipe.once("close", resolve));
       await pipe.send("Browser.close").catch(() => {});
       await closed;
+    } catch (error) {
+      throw await withExitReport(child, error);
     } finally {
       pipe.close();
       child.kill("SIGKILL");
