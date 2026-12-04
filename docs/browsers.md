@@ -229,12 +229,20 @@ navigation guard and the upload folder on every call.
   agent browsers passes over an app that cannot start with it (for example a Chromium
   without a setuid sandbox helper where AppArmor restricts unprivileged user
   namespaces, Ubuntu 23.10 and later) for the next app that starts; when none starts,
-  the Browsers page names the problem and the tools answer `BROWSER_NO_APP`.
+  the Browsers page names the problem and the tools answer `BROWSER_NO_APP`. The
+  browser's sandbox failure line decides the check at once: an aborted Chromium may
+  take longer than the check's 20 s to end on a loaded host, and a start without an
+  answer in that time counts as slow, not as failed.
+- When a browser ends, AgentPier keeps its exit code or signal and the last 4 KB of
+  its stderr in memory (`BrowserProcess` `lastExit` and its "exited" event); they are
+  never logged or shown.
 
 The real-Chromium tests (`tests/integration/browser-*-chromium.test.js` and
 `session-browser-contract.test.js`) choose their app the same way
 (`tests/helpers/session-test-browser.js`), unless `AGENTPIER_TEST_BROWSER_PATH` names
-one. They skip without a browser app that starts, and fail instead under `CI`.
+one. They skip without a browser app that starts, and fail instead under `CI`. Under
+`CI` they print the app they chose with each launch check probe's outcome and time,
+and the exit code, signal and stderr tail of a browser that ended on its own.
 
 ## Audit log
 

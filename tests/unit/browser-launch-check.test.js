@@ -16,8 +16,15 @@ const sandboxLine =
   "[1:1:ERROR:zygote_host_impl_linux.cc(130)] No usable sandbox! If you are running on Ubuntu 23.10+ ...";
 
 // A spawn that answers like a Chromium start: `stdout`, `stderr`, then close, or an
-// `error` as the spawn of a missing file, or nothing at all (a hung start).
-function fakeSpawn({ stdout = "", stderr = "", error = null, hang = false } = {}) {
+// `error` as the spawn of a missing file, or nothing at all (a hung start). With
+// `hangAfterStderr` it writes `stderr` and then never ends.
+function fakeSpawn({
+  stdout = "",
+  stderr = "",
+  error = null,
+  hang = false,
+  hangAfterStderr = false,
+} = {}) {
   const calls = [];
   const spawn = (file, args, options) => {
     const child = new EventEmitter();
@@ -31,6 +38,7 @@ function fakeSpawn({ stdout = "", stderr = "", error = null, hang = false } = {}
     setImmediate(() => {
       if (error) return child.emit("error", Object.assign(Error(error), { code: error }));
       if (hang) return;
+      if (hangAfterStderr) return child.stderr.write(stderr);
       child.stdout.end(stdout);
       child.stderr.end(stderr);
       setImmediate(() => child.emit("close", stdout ? 0 : 1));
@@ -101,6 +109,19 @@ test("the probe reports a blocked sandbox, a missing app and a slow one", async 
   );
   const hung = fakeSpawn({ hang: true });
   assert.equal(await probeLaunch("/c", { spawn: hung.spawn, timeoutMs: 20 }), "slow");
+  assert.equal(hung.calls[0].child.killed, true);
+});
+
+test("a sandbox failure decides at once, even when the browser then hangs", async () => {
+  // Seen on Ubuntu 26.04 runners: Chromium printed its sandbox failure and aborted,
+  // but did not end within the limit, and the probe answered "slow".
+  const hung = fakeSpawn({ stderr: sandboxLine, hangAfterStderr: true });
+  const started = Date.now();
+  assert.equal(
+    await probeLaunch("/c", { spawn: hung.spawn, timeoutMs: 5000 }),
+    "sandbox",
+  );
+  assert.ok(Date.now() - started < 5000);
   assert.equal(hung.calls[0].child.killed, true);
 });
 

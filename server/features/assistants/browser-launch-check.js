@@ -57,12 +57,15 @@ export async function probeLaunch(
         clearTimeout(timer);
         resolve(result);
       };
-      const timer = setTimeout(() => {
+      const end = () => {
         try {
           process.kill(-child.pid, "SIGKILL");
         } catch {
           child?.kill?.("SIGKILL");
         }
+      };
+      const timer = setTimeout(() => {
+        end();
         finish("slow");
       }, timeoutMs);
       try {
@@ -85,7 +88,16 @@ export async function probeLaunch(
         return;
       }
       child.stdout?.on("data", (chunk) => (page = append(page, chunk)));
-      child.stderr?.on("data", (chunk) => (output = append(output, chunk)));
+      // A browser that found no usable sandbox says so at once and aborts, but its
+      // end may then take long: on a loaded Ubuntu 26.04 runner the aborted Chromium
+      // stayed past the time limit and counted as "slow", which counts as starting,
+      // so it was chosen and every start of it failed. The line decides.
+      child.stderr?.on("data", (chunk) => {
+        output = append(output, chunk);
+        if (!sandboxOutput.test(output)) return;
+        end();
+        finish("sandbox");
+      });
       child.once("error", (error) => finish(launchProblem({ error })));
       child.once("close", () =>
         finish(/<html/i.test(page) ? "ok" : launchProblem({ output })),
