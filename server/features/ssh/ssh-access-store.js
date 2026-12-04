@@ -509,7 +509,10 @@ export class SshAccessStore {
     this.get(id);
     return connectionRevision(this.row(id));
   }
-  /** In-process SFTP credentials; never leaves the server process. */
+  /**
+   * SFTP credentials for the calling process (the server, or a session's SSH MCP
+   * child); a password in the vault comes as its relay login (sftp-host-access.js).
+   */
   sftpConnection(id) {
     return sftpConnection(this, id);
   }

@@ -9,6 +9,7 @@ import { isKeyBackendProblem, sshProblem } from "./ssh-errors.js";
 import { openSftp } from "../sftp/sftp-client.js";
 import { isSftpProblem } from "../sftp/sftp-errors.js";
 import { withTestOutcome } from "./ssh-test-results.js";
+import { relayLogin } from "./vault-relay-wire.js";
 
 // SFTP rules of SshAccessStore; each function takes the store it works on.
 // SSH rows keep their original digest; SFTP rows also pin auth, root and credential.
@@ -177,10 +178,14 @@ export async function updateSftp(store, id, input, previous) {
 }
 
 /**
- * In-process SFTP credentials; never leaves the server process. A key sign-in carries
- * the private key in file mode and `agent: { socket, publicKey, probe }` in vault mode
- * (sftp-key-agent.js signs through the vault with exactly that key; `probe` is the key
- * backend's reachability check).
+ * SFTP credentials for the process that calls it: the server, or for the session
+ * `sftp_*` tools the session's SSH MCP child. Never returned to a browser or an agent.
+ * A key sign-in carries the private key in file mode and `agent: { socket, publicKey,
+ * probe }` in vault mode (sftp-key-agent.js signs through the vault with exactly that
+ * key; `probe` is the key backend's reachability check). A password sign-in carries the
+ * password while it is in a file, and once it is in the vault `relay: { login, info }`
+ * instead: the vault's SFTP relay signs in for it (sftp-client.js), `info()` asks the
+ * vault for the relay's `{ socket, hostKey }` (null without a relay).
  */
 export function sftpConnection(store, id) {
   store.get(id);
@@ -196,9 +201,21 @@ export function sftpConnection(store, id) {
     hostKey: row.hostKey,
     remoteRoot: row.remoteRoot ?? null,
   };
-  if (row.auth === "password")
-    connection.password = store.passwords.read(id, row.credentialRevision);
-  else {
+  if (row.auth === "password") {
+    const backend = store.passwordBackend;
+    const revision = row.credentialRevision;
+    // No fallback to a file: a password in the vault is reached only through its relay.
+    if (
+      backend.mode === "vault" &&
+      revision &&
+      backend.location(id, revision) === "vault"
+    )
+      connection.relay = {
+        login: relayLogin(id, revision),
+        info: async () => (await backend.probe()).relay,
+      };
+    else connection.password = store.passwords.read(id, revision);
+  } else {
     if (store.project(row).keyMissing) throw problem(serverMessages.ssh.keyNotFound, 409);
     if (store.keyBackend.mode === "vault")
       connection.agent = {
