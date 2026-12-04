@@ -1,10 +1,18 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
+import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { sftpHostId } from "../helpers/agent-ssh-fixture.js";
 import { code, setup } from "../helpers/agent-sftp-fixture.js";
 import { partFiles, tree } from "../helpers/sftp-transfer-fixture.js";
+
+const vault = createVaultDaemonFixture();
+after(() => vault.cleanup());
 
 // The agent's workspace as the local side keeps away from what the native tool
 // guard protects there (team-plugin/tool-guard.js guardedWorkspaceEntry).
@@ -180,4 +188,69 @@ test("an attachments folder that appears after the local check is still left out
   });
   assert.equal(result.status, "completed");
   assert.deepEqual(tree(f.server.root), { "backup/site/index.html": "page" });
+});
+
+test("an agent's SFTP reaches a vault password host through the relay", async (t) => {
+  const f = await setup(t);
+  // A real access store enrolled with the vault daemon holds the host's password.
+  const layout = vault.layout([{ instanceId: "a" }]);
+  const daemon = vault.start(layout);
+  t.after(async () => {
+    if (daemon.child.exitCode === null) daemon.child.kill("SIGTERM");
+    await daemon.exited;
+  });
+  await daemon.ready;
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-asv-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, "data");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const socket = layout.entries[0].socket;
+  const keyBackend = createKeyBackend({
+    dataDir,
+    enrollment: { instanceId: "a", socket },
+  });
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({ dataDir, catalog, keyBackend });
+  const stored = await store.create({
+    name: "site",
+    host: f.server.host,
+    port: f.server.port,
+    username: "deploy",
+    hostKey: f.server.hostKey,
+    type: "sftp",
+    auth: "password",
+    password: "pw-secret",
+  });
+  // The agent's catalog hands out that store's credentials for its SFTP host.
+  const connections = [];
+  f.catalog.sftpConnection = (id) => {
+    const revision = f.catalog.revision(id);
+    const connection = { ...store.sftpConnection(stored.id), revision };
+    connections.push(connection);
+    return connection;
+  };
+  f.access([{ accessId: sftpHostId, mode: "trusted" }]);
+  f.file(f.server.root, "www/index.html", "page");
+  const listed = await f.sftpCall(f.ownTurn(), { action: "list", remotePath: "/www" });
+  assert.deepEqual(
+    listed.entries.map((entry) => entry.name),
+    ["index.html"],
+  );
+  const synced = await f.sftpCall(f.ownTurn(), {
+    action: "sync",
+    direction: "down",
+    remotePath: "/www",
+    localPath: "mirror",
+  });
+  assert.equal(synced.status, "completed");
+  assert.equal(
+    fs.readFileSync(path.join(f.workspace, "mirror/index.html"), "utf8"),
+    "page",
+  );
+  assert.ok(connections.length > 0);
+  for (const connection of connections) {
+    assert.equal(Object.hasOwn(connection, "password"), false);
+    assert.ok(connection.relay.login.startsWith(`${stored.id}.`));
+  }
 });

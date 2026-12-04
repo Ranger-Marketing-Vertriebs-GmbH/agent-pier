@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,18 +11,48 @@ import { SshSessions } from "../../server/features/ssh/ssh-sessions.js";
 import { SshTools } from "../../server/features/ssh/ssh-tools.js";
 import { sshManagementClient } from "../../server/features/ssh/ssh-management-client.js";
 import { SftpSessionTools } from "../../server/features/sftp/sftp-session-tools.js";
+import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { createPasswordBackend } from "../../server/features/ssh/password-backend.js";
+import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+
+const vault = createVaultDaemonFixture();
+after(() => vault.cleanup());
+
+// The real vault daemon (unprivileged) and a key backend enrolled with it for `dataDir`.
+async function enrolledKeyBackend(t, dataDir) {
+  const layout = vault.layout([{ instanceId: "a" }]);
+  const daemon = vault.start(layout);
+  t.after(async () => {
+    if (daemon.child.exitCode === null) daemon.child.kill("SIGTERM");
+    await daemon.exited;
+  });
+  await daemon.ready;
+  const socket = layout.entries[0].socket;
+  return createKeyBackend({ dataDir, enrollment: { instanceId: "a", socket } });
+}
 
 const PASSWORD = "pw-secret";
 
 // A coding session with an SFTP host granted, wired like the session MCP process: its
 // own store without the catalog writer, management calls over the socket.
-async function fixture(t, { remoteRoot, options = {} } = {}) {
+// With `vault`, the application and the session use an enrolled vault for passwords.
+async function fixture(t, { remoteRoot, options = {}, vault: inVault = false } = {}) {
   const server = await startSftpServer();
   t.after(() => server.close());
   const audit = [];
   const f = await sshManagementFixture(t, {
     audit: { append: (event) => audit.push(auditEvent(event)) },
   });
+  const keyBackend = inVault ? await enrolledKeyBackend(t, f.dataDir) : undefined;
+  if (keyBackend) {
+    const managed = f.management.store;
+    managed.keyBackend = keyBackend;
+    managed.passwordBackend = createPasswordBackend({
+      dataDir: f.dataDir,
+      keyBackend,
+      passwords: managed.passwords,
+    });
+  }
   const cli = await f.session("cli");
   const host = await f.management.ui("createHost", {
     name: "Site",
@@ -35,7 +65,7 @@ async function fixture(t, { remoteRoot, options = {} } = {}) {
     password: PASSWORD,
     ...(remoteRoot ? { remoteRoot } : {}),
   });
-  const store = new SshAccessStore({ dataDir: f.dataDir });
+  const store = new SshAccessStore({ dataDir: f.dataDir, keyBackend });
   const grants = new SshSessions({ dataDir: f.dataDir, store });
   await grants.set(cli.record, [host.id]);
   const tools = new SshTools({
@@ -161,6 +191,30 @@ test("an SSH host is refused by the sftp tools and the CLI cannot register SFTP 
   assert.deepEqual(
     session.commands.map((item) => item.id),
     [ssh.id],
+  );
+});
+
+test("sftp_list through the vault relay lists the allowed folder", async (t) => {
+  const fx = await fixture(t, { remoteRoot: "/www", vault: true });
+  fx.write(path.join(fx.server.root, "www", "index.html"), "hi");
+  fx.write(path.join(fx.server.root, "secret.txt"), "s");
+  // The password is in the vault: the session's process gets a relay login, no password.
+  const connection = fx.store.sftpConnection(fx.host.id);
+  assert.equal(Object.hasOwn(connection, "password"), false);
+  assert.ok(connection.relay.login.startsWith(`${fx.host.id}.`));
+  assert.equal(
+    fs.existsSync(path.join(fx.f.dataDir, "ssh", "passwords", fx.host.id)),
+    false,
+  );
+  const listed = await fx.tools.call("sftp_list", { accessId: fx.host.id });
+  assert.deepEqual(
+    listed.entries.map((entry) => entry.name),
+    ["index.html"],
+  );
+  // The allowed folder stays enforced by the tool.
+  await assert.rejects(
+    fx.tools.call("sftp_list", { accessId: fx.host.id, remotePath: "/" }),
+    { code: "SFTP_PATH_REFUSED" },
   );
 });
 

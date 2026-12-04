@@ -1,3 +1,4 @@
+import net from "node:net";
 import { PassThrough } from "node:stream";
 import ssh2 from "ssh2";
 import { isSftpProblem, sftpProblem } from "./sftp-errors.js";
@@ -9,10 +10,16 @@ import {
   passwordMethods,
   pinnedKey,
 } from "./sftp-sign-in.js";
-import { isKeyBackendProblem } from "../ssh/ssh-errors.js";
+import {
+  isKeyBackendProblem,
+  passwordNotInVault,
+  vaultUnreachable,
+} from "../ssh/ssh-errors.js";
+import { relayProblemCode } from "../ssh/vault-relay-wire.js";
 
 // Pure-JS SFTP client: credentials stay in this process (no argv, env or helper
-// process) and the server must present exactly the pinned host key.
+// process) and the server must present exactly the pinned host key. A password in the
+// vault never reaches it: the vault's relay signs in instead.
 const { Client } = ssh2;
 const { STATUS_CODE } = ssh2.utils.sftp;
 
@@ -271,21 +278,85 @@ class SftpSession {
 /**
  * Opens an SFTP session with `connection` (sftpConnection). A key the vault holds
  * (`connection.agent`) first checks that the vault answers, so a stopped vault fails
- * with its own translated problem instead of a refused sign-in.
+ * with its own translated problem instead of a refused sign-in. A password in the vault
+ * (`connection.relay`) is reached through the vault's SFTP relay (relayTarget).
  */
 export async function openSftp(connection, options = {}) {
+  if (connection?.relay) {
+    const target = await relayTarget(connection.relay, options.signal);
+    return connect(target, { connectMs: RELAY_CONNECT_MS, ...options });
+  }
   if (connection?.agent && !options.signal?.aborted)
     await assertAgentReachable(connection.agent);
-  return connect(connection, options);
+  return connect(
+    {
+      host: connection?.host,
+      port: connection?.port || 22,
+      username: connection?.username,
+      hostKey: connection?.hostKey,
+      methods: authMethods(connection ?? {}),
+    },
+    options,
+  );
 }
 
-function connect(connection, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
+// Longer than the relay's 10 s back timeout, so the client hears the relay's reason.
+const RELAY_CONNECT_MS = 15000;
+
+/**
+ * The relay as a connect target: its Unix socket, its own host key from the vault's
+ * version reply, pinned like any host key, and the login `<accessId>.<revision>` with
+ * authentication `none` only, so no password or key ever goes to the relay. A vault
+ * that does not answer fails with SSH_VAULT_UNREACHABLE, one without a relay with
+ * SSH_PASSWORD_NOT_IN_VAULT; neither falls back to a file.
+ */
+async function relayTarget(relay, signal) {
+  if (signal?.aborted) throw sftpProblem("SFTP_CANCELLED");
+  let info;
+  try {
+    info = await relay.info();
+  } catch {
+    throw vaultUnreachable();
+  }
+  if (!info) throw passwordNotInVault();
+  if (!pinnedKey(info.hostKey)) throw vaultUnreachable();
+  return {
+    relay: true,
+    socket: info.socket,
+    username: relay.login,
+    hostKey: info.hostKey,
+    methods: [{ type: "none", username: relay.login }],
+  };
+}
+
+// Over the relay the client only meets the vault: a refused login names a password the
+// vault does not hold; a relay that takes the connection and drops it before the
+// handshake is at its connection limit; any other failure before the handshake, or
+// another host key than the vault named, means the vault does not answer. A failed
+// back connection arrives later, as the exit status of the SFTP channel.
+function relayConnectProblem(error, { hostRejected, handshaken, dropped }) {
+  if (isSftpProblem(error) || isKeyBackendProblem(error)) return error;
+  if (error?.level === "client-authentication") return passwordNotInVault();
+  if (hostRejected) return vaultUnreachable();
+  if (!handshaken) return dropped() ? sftpProblem("SFTP_BUSY") : vaultUnreachable();
+  return sftpProblem(connectFailureCode(error, false));
+}
+
+function channelProblem(target, error) {
+  if (target.relay && Number.isInteger(error?.code))
+    return sftpProblem(relayProblemCode(error.code));
+  return sftpProblem("SFTP_FAILED");
+}
+
+function connect(target, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
   if (signal?.aborted) return Promise.reject(sftpProblem("SFTP_CANCELLED"));
-  const pin = pinnedKey(connection?.hostKey);
+  const pin = pinnedKey(target.hostKey);
   if (!pin) return Promise.reject(sftpProblem("SFTP_HOST_KEY_MISMATCH"));
   return new Promise((resolve, reject) => {
     const client = new Client();
+    const sock = target.relay ? net.connect(target.socket) : null;
     let hostRejected = false;
+    let handshaken = false;
     let settled = false;
     const finish = (error, session) => {
       if (settled) return;
@@ -293,30 +364,41 @@ function connect(connection, { signal, connectMs = 10000, idleMs = 60000 } = {})
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       if (error) {
+        // Also ends the relay's Unix socket, which holds one of its connection slots.
         client.destroy();
+        sock?.destroy();
         reject(error);
       } else resolve(session);
     };
+    let connected = false;
+    sock?.once("connect", () => (connected = true));
+    // Connected, then closed by the relay before it sent anything back.
+    const dropped = () => connected && !sock.bytesRead;
+    const problem = (error) =>
+      target.relay
+        ? relayConnectProblem(error, { hostRejected, handshaken, dropped })
+        : connectProblem(error, hostRejected);
     const onAbort = () => finish(sftpProblem("SFTP_CANCELLED"));
     const timer = setTimeout(() => finish(sftpProblem("SFTP_TIMEOUT")), connectMs);
     signal?.addEventListener("abort", onAbort, { once: true });
-    client.on("error", (error) => finish(connectProblem(error, hostRejected)));
-    client.on("close", () =>
-      finish(sftpProblem(hostRejected ? "SFTP_HOST_KEY_MISMATCH" : "SFTP_UNREACHABLE")),
-    );
+    client.on("handshake", () => (handshaken = true));
+    client.on("error", (error) => finish(problem(error)));
+    client.on("close", () => {
+      if (target.relay && (hostRejected || !handshaken))
+        finish(relayConnectProblem(null, { hostRejected, handshaken, dropped }));
+      finish(sftpProblem(hostRejected ? "SFTP_HOST_KEY_MISMATCH" : "SFTP_UNREACHABLE"));
+    });
     client.on("ready", () =>
       client.sftp((error, sftp) => {
-        if (error) return finish(sftpProblem("SFTP_FAILED"));
+        if (error) return finish(channelProblem(target, error));
         if (settled) return client.destroy();
         finish(null, new SftpSession(client, sftp, { signal, idleMs }));
       }),
     );
-    const methods = authMethods(connection);
     try {
       client.connect({
-        host: connection.host,
-        port: connection.port || 22,
-        username: connection.username,
+        ...(target.relay ? { sock } : { host: target.host, port: target.port }),
+        username: target.username,
         readyTimeout: connectMs,
         keepaliveInterval: 0,
         algorithms: { serverHostKey: hostKeyAlgorithms(pin.type) },
@@ -325,7 +407,7 @@ function connect(connection, { signal, connectMs = 10000, idleMs = 60000 } = {})
           hostRejected = !trusted;
           return trusted;
         },
-        authHandler: authHandler(methods),
+        authHandler: authHandler(target.methods),
       });
     } catch {
       finish(sftpProblem("SFTP_FAILED"));
