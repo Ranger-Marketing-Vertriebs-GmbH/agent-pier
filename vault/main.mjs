@@ -1,12 +1,14 @@
-// Entry point of the vault daemon: binds one socket per enrolled instance, drops root
-// privileges and only then serves. Imports of code that touches keys happen after the
-// safety check, so nothing loads from a path an unprivileged user can write.
-import { execFileSync } from "node:child_process";
+// Entry point of the vault daemon: binds the agent socket and the SFTP relay socket of
+// each enrolled instance, drops root privileges and only then serves. Imports of code
+// that touches keys happen after the safety check, so nothing loads from a path an
+// unprivileged user can write.
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 const here = fileURLToPath(import.meta.url);
 const codeRoot = path.resolve(path.dirname(here), "..");
@@ -74,7 +76,7 @@ function readEnrollment(file) {
   return data.instances;
 }
 
-function validInstances(entries, runDir) {
+function validInstances(entries, runDir, relaySocketFor) {
   const seen = new Set();
   const instances = [];
   entries.forEach((entry, index) => {
@@ -91,17 +93,64 @@ function validInstances(entries, runDir) {
             : seen.has(socket)
               ? "duplicate socket"
               : null;
-    if (problem) log(`skipping instance ${index}: invalid ${problem}`);
-    else {
-      seen.add(socket);
-      instances.push({ uid: entry.uid, instanceId: entry.instanceId, socket });
+    if (problem) {
+      log(`skipping instance ${index}: invalid ${problem}`);
+      return;
     }
+    seen.add(socket);
+    let relaySocket = relaySocketFor(socket);
+    if (!relaySocket)
+      log(`instance ${entry.instanceId}: no relay, the socket path is too long`);
+    else if (seen.has(relaySocket)) {
+      log(`instance ${entry.instanceId}: no relay, its socket path is taken`);
+      relaySocket = null;
+    } else seen.add(relaySocket);
+    instances.push({ uid: entry.uid, instanceId: entry.instanceId, socket, relaySocket });
   });
   return instances;
 }
 
-// Removes the socket files of the given servers. After the privilege drop the vault user
-// cannot unlink in the root-owned run directory; the next start removes stale sockets.
+// The relay's own SSH host key, made once by ssh-keygen in a 0700 folder and made again
+// when the file is missing or unparsable. The file never ends in ".key", so the key
+// folder's listing and the export never take it for a user key.
+export async function ensureRelayHostKey(folder) {
+  const { default: ssh2 } = await import("ssh2");
+  ensureRealDirectory(folder, 0o700);
+  fs.chmodSync(folder, 0o700);
+  const file = path.join(folder, "host_ed25519");
+  const parse = () => {
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+    const key = ssh2.utils.parseKey(text);
+    if (!key || key instanceof Error || Array.isArray(key) || !key.isPrivateKey())
+      return null;
+    const blob = key.getPublicSSH().toString("base64");
+    return { privateText: text, publicLine: `${key.type} ${blob}` };
+  };
+  const found = parse();
+  if (found) return found;
+  for (const name of [file, `${file}.pub`]) fs.rmSync(name, { force: true });
+  await promisify(execFile)("/usr/bin/ssh-keygen", [
+    "-q",
+    "-t",
+    "ed25519",
+    "-N",
+    "",
+    "-f",
+    file,
+  ]);
+  const made = parse();
+  if (!made) throw new Error("the relay host key is unusable");
+  return made;
+}
+
+// Removes the socket files of the given servers (agent and relay sockets alike). After
+// the privilege drop the vault user cannot unlink in the root-owned run directory; the
+// next start removes stale sockets.
 export function closeAndRemove(entries, remove = fs.unlinkSync) {
   for (const { server, socket } of entries) {
     try {
@@ -195,7 +244,7 @@ function refuseUntrustedCode() {
 }
 
 // Once bound, a server keeps an `error` listener for good: a failed accept must not end
-// the daemon. serveVault installs its own when serving starts.
+// the daemon. serveVault installs its own when serving starts; the relay keeps this one.
 function listen(server, socket) {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -212,6 +261,43 @@ function removeStaleSocket(socket) {
     if (fs.lstatSync(socket).isSocket()) fs.unlinkSync(socket);
   } catch {
     // Nothing to remove.
+  }
+}
+
+// Hands the connections that waited for the drop to the server's new listener.
+function release(server, waiting) {
+  for (const client of waiting.splice(0)) {
+    server.emit("connection", client);
+    client.resume();
+  }
+}
+
+// Serves the instance's relay with its host key and password records; returns the host
+// key, or null after closing the relay socket when the relay cannot be served.
+async function serveRelayOf(instance, passwords, auditFile, serveRelay) {
+  const { relay, instanceId, uid } = instance;
+  try {
+    if (!passwords) throw new Error("no password records");
+    const hostKey = await ensureRelayHostKey(path.join(instance.keyRoot, "relay"));
+    // The relay server keeps the permanent error listener bound in listen().
+    relay.server.off("connection", relay.hold);
+    serveRelay({
+      server: relay.server,
+      hostKey: hostKey.privateText,
+      passwords,
+      auditFile,
+      uid,
+      instanceId,
+      log,
+    });
+    release(relay.server, relay.waiting);
+    return hostKey;
+  } catch {
+    log(`cannot serve the relay of instance ${instanceId}`);
+    closeAndRemove([relay]);
+    for (const client of relay.waiting.splice(0)) client.destroy();
+    instance.relay = null;
+    return null;
   }
 }
 
@@ -248,7 +334,13 @@ async function main() {
           (process.platform === "darwin" ? "_agentpier-vault" : "agentpier-vault"),
       )
     : null;
-  const instances = validInstances(readEnrollment(options.enrollment), runDir);
+  // Loaded only after the code check, like everything else outside node's builtins.
+  const { relaySocketFor } = await import("../server/features/ssh/vault-relay-wire.js");
+  const instances = validInstances(
+    readEnrollment(options.enrollment),
+    runDir,
+    relaySocketFor,
+  );
 
   process.umask(0o077);
   fs.mkdirSync(runDir, { recursive: true, mode: 0o755 });
@@ -270,25 +362,39 @@ async function main() {
   }
 
   const bound = [];
-  const cleanup = () => closeAndRemove(bound);
-  for (const instance of instances) {
-    removeStaleSocket(instance.socket);
+  // Every bound socket of an instance: its agent socket and its relay socket, if any.
+  const socketsOf = (instance) => [instance, ...(instance.relay ? [instance.relay] : [])];
+  const cleanup = () => closeAndRemove(bound.flatMap(socketsOf));
+  // Binds `socket` for the instance's user, 0600. Connections that arrive before the
+  // drop wait untouched until serving starts. Null when it cannot be bound.
+  async function bind(socket, instance, what) {
+    removeStaleSocket(socket);
     const server = net.createServer();
     const waiting = [];
-    // Connections that arrive before the drop wait untouched until serving starts.
-    server.on("connection", (client) => {
+    const hold = (client) => {
       client.pause();
+      // A waiting connection must not take the daemon down with an unhandled error.
+      client.on("error", () => client.destroy());
       waiting.push(client);
-    });
+    };
+    server.on("connection", hold);
     try {
-      await listen(server, instance.socket);
+      await listen(server, socket);
     } catch (error) {
-      log(`cannot bind the socket of instance ${instance.instanceId}: ${error.code}`);
-      continue;
+      log(`cannot bind the ${what} of instance ${instance.instanceId}: ${error.code}`);
+      return null;
     }
-    bound.push({ ...instance, server, waiting });
-    fs.chmodSync(instance.socket, 0o600);
-    if (options.drop) fs.chownSync(instance.socket, instance.uid, -1);
+    fs.chmodSync(socket, 0o600);
+    if (options.drop) fs.chownSync(socket, instance.uid, -1);
+    return { server, socket, waiting, hold };
+  }
+  for (const instance of instances) {
+    const agent = await bind(instance.socket, instance, "socket");
+    if (!agent) continue;
+    const relay = instance.relaySocket
+      ? await bind(instance.relaySocket, instance, "relay socket")
+      : null;
+    bound.push({ ...instance, server: agent.server, waiting: agent.waiting, relay });
   }
 
   if (options.drop && !dropPrivileges(target)) {
@@ -307,6 +413,8 @@ async function main() {
   }
   const { serveVault } = await import("./agent-server.mjs");
   const { KeyFiles } = await import("./key-files.mjs");
+  const { PasswordFiles } = await import("./password-files.mjs");
+  const { serveRelay } = await import("./relay.mjs");
   for (const instance of [...bound]) {
     try {
       instance.keyRoot = path.join(state, String(instance.uid), instance.instanceId);
@@ -317,10 +425,21 @@ async function main() {
       }
     } catch {
       log(`cannot use the key folder of instance ${instance.instanceId}`);
-      closeAndRemove([instance]);
+      closeAndRemove(socketsOf(instance));
       bound.splice(bound.indexOf(instance), 1);
       continue;
     }
+    // Passwords and the relay are extras of an instance: when they cannot be set up, its
+    // keys are still served.
+    let passwords = null;
+    try {
+      passwords = new PasswordFiles({ root: path.join(instance.keyRoot, "passwords") });
+    } catch {
+      log(`cannot use the password folder of instance ${instance.instanceId}`);
+    }
+    const hostKey = instance.relay
+      ? await serveRelayOf(instance, passwords, auditFile, serveRelay)
+      : null;
     instance.server.removeAllListeners("connection");
     instance.server.removeAllListeners("error");
     serveVault({
@@ -330,11 +449,12 @@ async function main() {
       uid: instance.uid,
       instanceId: instance.instanceId,
       log,
+      passwords,
+      relay: instance.relay
+        ? { socket: instance.relay.socket, hostKey: hostKey.publicLine }
+        : null,
     });
-    for (const client of instance.waiting) {
-      instance.server.emit("connection", client);
-      client.resume();
-    }
+    release(instance.server, instance.waiting);
   }
 
   function stop() {

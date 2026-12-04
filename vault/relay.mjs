@@ -32,6 +32,11 @@ export const relayLimits = Object.freeze({
   idleMs: 900_000,
 });
 
+// After its channel is done, a connection waits this long for the client to leave
+// before the relay ends it. OpenSSH's ssh disconnects by itself once its last channel
+// closes; a DISCONNECT from the relay that arrives first makes it exit 255.
+export const closeGraceMs = 2_000;
+
 const outcomes = {
   SFTP_UNREACHABLE: "unreachable",
   SFTP_HOST_KEY_MISMATCH: "host-key",
@@ -231,10 +236,18 @@ export function serveRelay({
       }),
     );
 
-    // Ends the connection once the channel's last packets went out.
+    // Ends the connection once the channel's last packets went out and the client had
+    // closeGraceMs to leave by itself.
     function endAfter(channel) {
-      if (channel.writableFinished || !channel.writable) return front.end();
-      channel.once("finish", () => front.end());
+      const end = () => {
+        const timer = setTimeout(
+          safe(() => front.end()),
+          closeGraceMs,
+        );
+        front.once("close", () => clearTimeout(timer));
+      };
+      if (channel.writableFinished || !channel.writable) return end();
+      channel.once("finish", end);
     }
 
     // Writes `line` to stderr, then the exit status, then EOF/close, then ends.

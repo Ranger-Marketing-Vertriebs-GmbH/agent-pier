@@ -27,8 +27,15 @@ test("serves each instance from its own socket and key folder", async () => {
   assert.equal(frames[0][0], 29);
   assert.equal(await identities(a), 1);
   assert.equal(await identities(b), 0);
-  assert.equal(fs.readdirSync(path.join(l.state, "501", "a")).length, 1);
-  assert.equal(fs.readdirSync(path.join(l.state, "501", "b")).length, 0);
+  // Besides key files, each folder holds the "passwords" and "relay" folders.
+  const keys = (id) =>
+    fs.readdirSync(path.join(l.state, "501", id)).filter((name) => name.endsWith(".key"));
+  assert.equal(keys("a").length, 1);
+  assert.equal(keys("b").length, 0);
+  assert.deepEqual(fs.readdirSync(path.join(l.state, "501", "b")).sort(), [
+    "passwords",
+    "relay",
+  ]);
   assert.ok(fs.existsSync(path.join(l.state, "audit.log")));
   d.child.kill("SIGTERM");
   assert.equal(await d.exited, 0);
@@ -74,6 +81,26 @@ test("replaces a stale socket file of a previous run", async () => {
   assert.equal(await identities(l.entries[0].socket), 0);
   d.child.kill("SIGTERM");
   await d.exited;
+});
+
+test("replaces a stale relay socket of a previous run", async () => {
+  const l = layout([{ instanceId: "a" }]);
+  fs.mkdirSync(l.runDir, { recursive: true });
+  const relay = l.entries[0].socket.replace(/\.sock$/, ".relay.sock");
+  // Still bound, so the file stays (closing a server removes its socket file).
+  const stale = net.createServer();
+  await new Promise((resolve) => stale.listen(relay, resolve));
+  stale.unref();
+  const before = fs.statSync(relay).ino;
+  const d = start(l);
+  await d.ready;
+  assert.notEqual(fs.statSync(relay).ino, before);
+  assert.equal(fs.statSync(relay).mode & 0o777, 0o600);
+  assert.doesNotMatch(d.stderr(), /cannot bind the relay socket/);
+  d.child.kill("SIGTERM");
+  assert.equal(await d.exited, 0);
+  assert.equal(fs.existsSync(relay), false);
+  stale.close();
 });
 
 test("skips an instance whose socket lies outside the run directory or is malformed", async () => {

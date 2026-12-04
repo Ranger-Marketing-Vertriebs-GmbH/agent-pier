@@ -51,7 +51,9 @@ export function renderLaunchDaemon(options) {
 export function renderSystemdUnit(options) {
   // The ':' prefix disables $ expansion; unitQuote also doubles % for specifiers.
   // No User=, RuntimeDirectory= or capability limits: the daemon needs root to bind and
-  // chown its sockets and to call setuid/setgid.
+  // chown its sockets and to call setuid/setgid. No RestrictAddressFamilies=,
+  // IPAddressDeny= or PrivateNetwork= either: the SFTP relay opens outbound TCP
+  // connections to the SFTP servers itself.
   const command = argumentsOf(options).map(unitQuote).join(" ");
   return `[Unit]
 Description=AgentPier key vault

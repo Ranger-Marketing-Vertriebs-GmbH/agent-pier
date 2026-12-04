@@ -1,3 +1,4 @@
+import fsConstants from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -34,6 +35,27 @@ function fsStatus(error) {
   if (error?.code === "EACCES" || error?.code === "EPERM")
     return STATUS_CODE.PERMISSION_DENIED;
   return STATUS_CODE.FAILURE;
+}
+
+// ssh2's flagsToString knows only the combinations of fopen modes; scp in SFTP mode
+// opens with WRITE|CREAT and no TRUNC, which none of them is.
+function openFlags(flags) {
+  const named = flagsToString(flags);
+  if (named) return named;
+  const { OPEN_MODE } = utils.sftp;
+  const { constants } = fsConstants;
+  const access =
+    flags & OPEN_MODE.READ && flags & OPEN_MODE.WRITE
+      ? constants.O_RDWR
+      : flags & OPEN_MODE.WRITE
+        ? constants.O_WRONLY
+        : constants.O_RDONLY;
+  return [
+    [OPEN_MODE.APPEND, constants.O_APPEND],
+    [OPEN_MODE.CREAT, constants.O_CREAT],
+    [OPEN_MODE.TRUNC, constants.O_TRUNC],
+    [OPEN_MODE.EXCL, constants.O_EXCL],
+  ].reduce((mode, [bit, flag]) => (flags & bit ? mode | flag : mode), access);
 }
 
 function attrs(stat) {
@@ -209,7 +231,7 @@ export async function startSftpServer({
       sftp.status(reqid, STATUS_CODE.OK);
     });
     on("OPEN", async (reqid, remote, flags) => {
-      const file = await fs.open(local(remote), flagsToString(flags));
+      const file = await fs.open(local(remote), openFlags(flags));
       sftp.handle(reqid, handleId({ file, path: local(remote) }));
     });
     on("READ", async (reqid, id, offset, length) => {
@@ -311,6 +333,13 @@ export async function startSftpServer({
     client.on("session", (accept) => {
       accept().on("sftp", (acceptSftp) => {
         const sftp = acceptSftp();
+        // Like OpenSSH's sftp-server, which exits at the client's EOF: exit status 0,
+        // then close the channel (ssh2 has no exit() on an SFTP stream).
+        sftp.once("end", () => {
+          if (sftp.outgoing.state === "open")
+            client._protocol.exitStatus(sftp.outgoing.id, 0);
+          sftp.end();
+        });
         if (posixRename) advertisePosixRename(sftp);
         serve(client, sftp, username);
       });
