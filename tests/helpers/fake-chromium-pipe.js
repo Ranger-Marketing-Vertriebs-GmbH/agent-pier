@@ -30,19 +30,22 @@ export function fakeChromium({
     child.input.end();
     child.output.end();
     child.emit("exit", child.exitCode, child.signalCode);
+    child.stderr.end();
   }
 
   function spawn(command, args, options) {
     const child = new EventEmitter();
     const input = new PassThrough();
     const output = new PassThrough();
+    const stderr = new PassThrough();
     Object.assign(child, {
       pid: nextPid++,
       exitCode: null,
       signalCode: null,
       input,
       output,
-      stdio: [null, null, null, input, output],
+      stderr,
+      stdio: [null, null, stderr, input, output],
       unref() {},
       received: [],
       event(method, params, sessionId) {

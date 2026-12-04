@@ -18,12 +18,67 @@ import { BrowserLaunchCheck } from "../../server/features/assistants/browser-lau
 // and the tests' own launches then start warm.
 export const coldStartMs = contractTimeout(60000);
 
-async function warmUp(executablePath) {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-browser-warmup-"));
+const stderrLimit = 4096;
+
+/**
+ * Starts the test browser over the pipe, as the CDP pipe tests do, and keeps the last
+ * 4 KB of its stderr: `exitReport()` resolves once it ended with its exit code or
+ * signal and that tail, which says why a browser ended before its test was done.
+ */
+export function spawnPipeBrowser(executablePath, userData) {
   const child = spawn(executablePath, chromiumPipeArgs({ userData, headless: true }), {
-    stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+    stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
   });
   child.on("error", () => {});
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderr = (stderr + chunk).slice(-stderrLimit);
+  });
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  child.exitReport = async () => {
+    await closed;
+    return describeExit({ code: child.exitCode, signal: child.signalCode, stderr });
+  };
+  return child;
+}
+
+/**
+ * `error` of a test on a spawnPipeBrowser child, with the browser's exit report added
+ * when the browser closed under the test (waiting 5 s at most for it to end).
+ */
+export async function withExitReport(child, error) {
+  if (error?.code !== "BROWSER_CLOSED") return error;
+  const report = await Promise.race([
+    child.exitReport(),
+    new Promise((resolve) => setTimeout(resolve, 5000, "the browser did not end")),
+  ]);
+  error.message += ` (${report})`;
+  return error;
+}
+
+/** One line per fact of a browser's exit, for a test's failure output. */
+export function describeExit({ code, signal, stderr }) {
+  return `exit code ${code ?? "none"}, signal ${signal ?? "none"}; stderr tail:\n${
+    stderr.trim() || "(empty)"
+  }`;
+}
+
+/**
+ * Prints why a BrowserProcess's browser ended when no stop asked for it (its
+ * "exited" report): CI logs then show what the browser said before it went.
+ */
+export function reportBrowserExits(browserProcess, what) {
+  browserProcess.on("exited", (report) => {
+    if (!report.requested)
+      console.error(`The browser of ${what} ended on its own: ${describeExit(report)}`);
+  });
+  return browserProcess;
+}
+
+async function warmUp(executablePath) {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-browser-warmup-"));
+  const child = spawnPipeBrowser(executablePath, userData);
   const pipe = new CdpPipe({
     input: child.stdio[3],
     output: child.stdio[4],
@@ -34,8 +89,12 @@ async function warmUp(executablePath) {
     const closed = new Promise((resolve) => pipe.once("close", resolve));
     await pipe.send("Browser.close").catch(() => {});
     await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5000))]);
-  } catch {
+  } catch (error) {
     // A browser that does not start fails the tests that use it, with their own message.
+    child.kill("SIGKILL");
+    console.error(
+      `The warm-up start of ${executablePath} failed (${error.code || error.message}): ${await child.exitReport()}`,
+    );
   } finally {
     pipe.close();
     child.kill("SIGKILL");
@@ -75,6 +134,14 @@ export async function sessionTestBrowser(what) {
       `No Chromium-based browser that starts for ${what}${
         browser.problem ? ` (${browser.problem})` : ""
       }: install one or set AGENTPIER_TEST_BROWSER_PATH.`,
+    );
+  if (process.env.CI)
+    console.error(
+      `Session browser tests use ${browser.executablePath} (${browser.name})${
+        browser.launch
+          ? `; passed over ${browser.launch.name}: ${browser.launch.problem}`
+          : ""
+      }.`,
     );
   if (browser.available && browser.executablePath) await warmUp(browser.executablePath);
   return {
