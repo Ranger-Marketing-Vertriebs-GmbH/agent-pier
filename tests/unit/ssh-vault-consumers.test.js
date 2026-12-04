@@ -4,6 +4,7 @@ import { toolError } from "../../server/features/assistants/tool-errors.js";
 import {
   isKeyBackendProblem,
   keyNotInVault,
+  passwordNotInVault,
   vaultUnreachable,
 } from "../../server/features/ssh/ssh-errors.js";
 import {
@@ -76,4 +77,19 @@ test("vault problems carry stable codes, translations and an agent reason", () =
     missing.reason,
     "The key for this host is not in the key vault. Tell the owner; do not retry.",
   );
+});
+
+test("a password missing from the vault is a key backend problem with an agent reason", () => {
+  const missing = passwordNotInVault();
+  assert.equal(missing.status, 409);
+  assert.equal(missing.code, "SSH_PASSWORD_NOT_IN_VAULT");
+  assert.equal(missing.message, serverMessages.ssh.vaultPasswordMissing);
+  assert.equal(typeof serverCatalogs.en.ssh.vaultPasswordMissing, "string");
+  assert.equal(typeof serverCatalogs.en.ssh.passwordRebindRequired, "string");
+  assert.equal(typeof serverMessages.ssh.passwordRebindRequired, "string");
+  assert.equal(isKeyBackendProblem(missing), true);
+  const result = toolError(missing);
+  assert.equal(result.code, "SSH_PASSWORD_NOT_IN_VAULT");
+  assert.equal(result.status, 409);
+  assert.match(result.reason, /password/);
 });

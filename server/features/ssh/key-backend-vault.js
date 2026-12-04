@@ -5,8 +5,12 @@ import { WireReader } from "./ssh-agent-protocol.js";
 import { codedError } from "./ssh-agent-shared.js";
 import { VaultClient } from "./vault-client.js";
 
-/** The vault protocol version this server needs (`version@agentpier.dev`). */
-export const VAULT_PROTOCOL = 1;
+/**
+ * The vault protocol version this server needs (`version@agentpier.dev`). Protocol 2
+ * adds SFTP password records and the SFTP relay (password-backend-vault.js); an older
+ * vault keeps signing, but its status says an update is needed.
+ */
+export const VAULT_PROTOCOL = 2;
 
 const unsupported = () =>
   codedError("SSH_AGENT_KEY_UNSUPPORTED", "The SSH key cannot be used with the vault");
