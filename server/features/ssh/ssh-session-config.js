@@ -3,9 +3,11 @@
 // session agent serves, and `ssh`/`scp`/`sftp` wrappers that add `-F <config>` only
 // when the destination (or a `-J` jump host) is a session alias. The config holds
 // nothing but alias `Host` blocks, so it can also be included from a `Match exec`
-// block of the user's config.
+// block of the user's config. A password SFTP access whose password the vault holds
+// gets a block whose ProxyCommand joins ssh to the vault's relay (vault-relay-proxy.js).
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { shellQuote } from "../../lib/launch-serialization.js";
 import { privateFolder, writePrivateText } from "../../lib/storage.js";
 import {
@@ -22,6 +24,13 @@ import {
 } from "./ssh-agent-shared.js";
 import { legacyOptions } from "./ssh-legacy-algorithms.js";
 import { endpoint, publicKeyValue } from "./ssh-keys.js";
+import { MAX_SOCKET_PATH_BYTES, parseRelayLogin } from "./vault-relay-wire.js";
+
+/** The ProxyCommand helper of relay blocks, run with the server's own node. */
+export const relayProxyScript = fileURLToPath(
+  new URL("./vault-relay-proxy.js", import.meta.url),
+);
+const defaultProxy = { node: process.execPath, script: relayProxyScript };
 
 const binaryNames = ["ssh", "scp", "sftp"];
 const aliasLength = 40;
@@ -77,13 +86,42 @@ export function sessionAliases(hosts, previous = {}) {
   );
 }
 
+// One ProxyCommand word: single-quoted for the shell, `%` doubled against tokens. A
+// backslash (ends a quote early for ssh's line parser) or control character is refused.
+function proxyWord(value) {
+  if (
+    typeof value !== "string" ||
+    !path.isAbsolute(value) ||
+    /[\x00-\x1f\x7f\\]/.test(value)
+  )
+    throw new Error("Unsupported path for the relay ProxyCommand");
+  return shellQuote(value).replaceAll("%", "%%");
+}
+
+// A relay host (relayHosts) whose login, socket and host key fit into config lines.
+function renderableRelay(host, alias, proxy) {
+  const { login, socket, hostKey } = host.relay;
+  if (!parseRelayLogin(login) || Buffer.byteLength(socket) > MAX_SOCKET_PATH_BYTES)
+    return null;
+  const proxyCommand = [proxy.node, proxy.script, socket].map(proxyWord).join(" ");
+  return {
+    accessId: host.accessId,
+    alias,
+    login,
+    proxyCommand,
+    hostKey: publicKeyValue(hostKey),
+  };
+}
+
 // A host whose fields all fit into config lines, or null. Catalog rows are validated
 // on write already; this keeps a damaged row from ever adding a config line.
-function renderable(host, aliases) {
+function renderable(host, aliases, proxy = defaultProxy) {
   const alias = aliases?.[host?.accessId];
   if (!validAlias(alias)) return null;
-  if (typeof host.keyId !== "string" || !keyIdPattern.test(host.keyId)) return null;
+  if (!host.relay && (typeof host.keyId !== "string" || !keyIdPattern.test(host.keyId)))
+    return null;
   try {
+    if (host.relay) return renderableRelay(host, alias, proxy);
     const { host: hostName, port, username } = endpoint(host);
     if (!username) return null;
     return {
@@ -103,10 +141,10 @@ function renderable(host, aliases) {
 }
 
 // Hosts that can be rendered, each alias once (the first host keeps it).
-function renderableHosts(hosts, aliases) {
+function renderableHosts(hosts, aliases, proxy) {
   const seen = new Set();
   return (Array.isArray(hosts) ? hosts : [])
-    .map((host) => renderable(host, aliases))
+    .map((host) => renderable(host, aliases, proxy))
     .filter((host) => host && !seen.has(host.alias) && seen.add(host.alias));
 }
 
@@ -123,45 +161,78 @@ function configPath(value) {
   return `"${value.replace(/[\\"]/g, "\\$&").replaceAll("%", "%%")}"`;
 }
 
+// What every block shares: a pinned host key, no forwarding, no multiplexing.
+const pinned = (knownHosts) => [
+  "BatchMode yes",
+  "StrictHostKeyChecking yes",
+  `UserKnownHostsFile ${knownHosts}`,
+  "GlobalKnownHostsFile /dev/null",
+  "UpdateHostKeys no",
+  "CheckHostIP no",
+  "VerifyHostKeyDNS no",
+  "ForwardAgent no",
+  "ForwardX11 no",
+  "ControlMaster no",
+  "ControlPath none",
+];
+const limits = [
+  "GatewayPorts no",
+  "ExitOnForwardFailure yes",
+  "ConnectTimeout 10",
+  "ConnectionAttempts 1",
+  "ServerAliveInterval 30",
+];
+
+const keyBlock = (host, { agent, folder, knownHosts }) => [
+  `Host ${host.alias}`,
+  `HostName ${host.hostName.replaceAll("%", "%%")}`,
+  `Port ${host.port}`,
+  `User ${host.username}`,
+  `HostKeyAlias ${host.alias}`,
+  `IdentityAgent ${agent}`,
+  `IdentityFile ${configPath(path.join(folder, "keys", `${host.keyId}.pub`))}`,
+  "IdentitiesOnly yes",
+  ...pinned(knownHosts),
+  "ProxyCommand none",
+  "ProxyJump none",
+  "PermitLocalCommand no",
+  "PasswordAuthentication no",
+  "KbdInteractiveAuthentication no",
+  "PreferredAuthentications publickey",
+  ...limits,
+  ...(host.legacy ? legacyOptions.map((option) => option.replace("=", " ")) : []),
+];
+
+// A relay alias: ssh signs in with auth `none` as the relay login, the relay signs in to
+// the target with the password. LogLevel ERROR keeps OpenSSH 10.1+ from warning about
+// the relay's key exchange; WarnWeakCrypto would fail every alias on older ssh.
+const relayBlock = (host, { knownHosts }) => [
+  `Host ${host.alias}`,
+  `User ${host.login}`,
+  `HostKeyAlias ${host.alias}`,
+  `ProxyCommand ${host.proxyCommand}`,
+  "LogLevel ERROR",
+  "PreferredAuthentications none",
+  "PubkeyAuthentication no",
+  "PasswordAuthentication no",
+  "KbdInteractiveAuthentication no",
+  "IdentityAgent none",
+  "IdentitiesOnly yes",
+  ...pinned(knownHosts),
+  "PermitLocalCommand no",
+  ...limits,
+];
+
 /** The session ssh_config: one hardened block per alias, nothing else. */
-export function renderSshConfig({ hosts, aliases, folder, socketPath }) {
-  const agent = configPath(socketPath);
-  const knownHosts = configPath(path.join(folder, "known_hosts"));
-  return renderableHosts(hosts, aliases)
+export function renderSshConfig({ hosts, aliases, folder, socketPath, proxy }) {
+  const paths = {
+    agent: configPath(socketPath),
+    folder,
+    knownHosts: configPath(path.join(folder, "known_hosts")),
+  };
+  return renderableHosts(hosts, aliases, proxy)
     .map((host) =>
-      [
-        `Host ${host.alias}`,
-        `HostName ${host.hostName.replaceAll("%", "%%")}`,
-        `Port ${host.port}`,
-        `User ${host.username}`,
-        `HostKeyAlias ${host.alias}`,
-        `IdentityAgent ${agent}`,
-        `IdentityFile ${configPath(path.join(folder, "keys", `${host.keyId}.pub`))}`,
-        "IdentitiesOnly yes",
-        "BatchMode yes",
-        "StrictHostKeyChecking yes",
-        `UserKnownHostsFile ${knownHosts}`,
-        "GlobalKnownHostsFile /dev/null",
-        "UpdateHostKeys no",
-        "CheckHostIP no",
-        "VerifyHostKeyDNS no",
-        "ForwardAgent no",
-        "ForwardX11 no",
-        "ControlMaster no",
-        "ControlPath none",
-        "ProxyCommand none",
-        "ProxyJump none",
-        "PermitLocalCommand no",
-        "PasswordAuthentication no",
-        "KbdInteractiveAuthentication no",
-        "PreferredAuthentications publickey",
-        "GatewayPorts no",
-        "ExitOnForwardFailure yes",
-        "ConnectTimeout 10",
-        "ConnectionAttempts 1",
-        "ServerAliveInterval 30",
-        ...(host.legacy ? legacyOptions.map((option) => option.replace("=", " ")) : []),
-      ]
+      (host.login ? relayBlock : keyBlock)(host, paths)
         .map((line, index) => (index ? `  ${line}` : line))
         .join("\n"),
     )
@@ -169,9 +240,9 @@ export function renderSshConfig({ hosts, aliases, folder, socketPath }) {
     .join("\n");
 }
 
-/** The pinned known_hosts: `<alias> <host key>` per alias. */
-export function renderKnownHosts({ hosts, aliases }) {
-  return renderableHosts(hosts, aliases)
+/** The pinned known_hosts: `<alias> <host key>` per alias (a relay's for relay hosts). */
+export function renderKnownHosts({ hosts, aliases, proxy }) {
+  return renderableHosts(hosts, aliases, proxy)
     .map((host) => `${host.alias} ${host.hostKey}\n`)
     .join("");
 }
@@ -443,18 +514,18 @@ export function writeOwnerFile(root, folder, name, text) {
  * and re-checked before each write; every file goes through an exclusive temp name
  * and a rename; keys and wrappers no longer needed are unlinked. Returns the access
  * ids of hosts that could not be rendered (invalid fields, no alias or a duplicate
- * alias), which get no alias.
+ * alias), which get no alias. `proxy` names the node and helper of relay blocks.
  */
 export function writeOwnerFiles(
   root,
   folder,
-  { hosts, aliases, socketPath, binaries, shellEnv },
+  { hosts, aliases, socketPath, binaries, shellEnv, proxy = defaultProxy },
 ) {
   const chain = foldersBetween(root, folder, unsafeFolder);
   const list = Array.isArray(hosts) ? hosts : [];
-  const usable = renderableHosts(list, aliases);
+  const usable = renderableHosts(list, aliases, proxy);
   const config = path.join(folder, "ssh_config");
-  const configText = renderSshConfig({ hosts: list, aliases, folder, socketPath });
+  const configText = renderSshConfig({ hosts: list, aliases, folder, socketPath, proxy });
   const wrappers = binaryNames
     .filter((name) => typeof binaries?.[name] === "string")
     .filter((name) => path.isAbsolute(binaries[name]))
@@ -472,14 +543,14 @@ export function writeOwnerFiles(
   const keys = pinnedFolder(path.join(folder, "keys"), pinned);
   const bin = pinnedFolder(path.join(folder, "bin"), pinned);
   const keyFiles = new Set();
-  for (const host of usable) {
+  for (const host of usable.filter((item) => item.keyId)) {
     const name = `${host.keyId}.pub`;
     if (keyFiles.has(name)) continue;
     keyFiles.add(name);
     writeIn(keys, name, `${host.publicKey}\n`);
   }
   removeOthers(keys, keyFiles);
-  writeIn(owner, "known_hosts", renderKnownHosts({ hosts: list, aliases }));
+  writeIn(owner, "known_hosts", renderKnownHosts({ hosts: list, aliases, proxy }));
   writeIn(owner, "ssh_config", configText);
   for (const [name, script] of wrappers) writeIn(bin, name, script, 0o700);
   removeOthers(bin, new Set(wrappers.map(([name]) => name)));

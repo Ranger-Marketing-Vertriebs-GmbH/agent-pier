@@ -178,6 +178,28 @@ export async function updateSftp(store, id, input, previous) {
 }
 
 /**
+ * The relay login of every password SFTP access without an allowed remote folder whose
+ * current password is in the vault, while the vault has a relay (as the last probe saw
+ * it): plain sftp and scp in sessions reach those through it (ssh-session-config.js).
+ */
+export function relayLogins(store) {
+  const backend = store.passwordBackend;
+  const logins = new Map();
+  if (backend?.mode !== "vault" || !backend.relay) return logins;
+  for (const row of store.raw()) {
+    const revision = row.credentialRevision;
+    if (!isSftp(row) || row.auth !== "password" || row.remoteRoot || !revision) continue;
+    try {
+      if (backend.location(row.id, revision) === "vault")
+        logins.set(row.id, relayLogin(row.id, revision));
+    } catch {
+      // A malformed id or revision never gets a login.
+    }
+  }
+  return logins;
+}
+
+/**
  * SFTP credentials for the process that calls it: the server, or for the session
  * `sftp_*` tools the session's SSH MCP child. Never returned to a browser or an agent.
  * A key sign-in carries the private key in file mode and `agent: { socket, publicKey,

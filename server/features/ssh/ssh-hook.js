@@ -25,7 +25,7 @@ function sftpReminder(prefix) {
   ]
     .map((name) => `${prefix}sftp_${name}`)
     .join(", ");
-  return ` SFTP hosts whose "use" in ${prefix}ssh_list_hosts is "sftp_tools" (password sign-in or an allowed remote folder) take only ${tools} and ${prefix}sftp_job for long transfers; SFTP hosts with "use" "sftp" also work with plain sftp and scp <alias>. Local paths stay inside the session's launch folder; run sync with dryRun first, and delete only what the user asked for.`;
+  return ` SFTP hosts whose "use" in ${prefix}ssh_list_hosts is "sftp_tools" (an allowed remote folder, or a password sign-in plain sftp cannot use) take only ${tools} and ${prefix}sftp_job for long transfers; SFTP hosts with "use" "sftp" also work with plain sftp and scp <alias> (scp -s with OpenSSH before 9.0). Local paths stay inside the session's launch folder; run sync with dryRun first, and delete only what the user asked for.`;
 }
 
 function agentReminder(prefix) {

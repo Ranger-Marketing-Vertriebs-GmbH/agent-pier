@@ -210,3 +210,32 @@ test("ssh_list_hosts says that SSH hosts carry their alias", () => {
   const tool = sshTools.find(({ name }) => name === "ssh_list_hosts");
   assert.match(tool.description, /alias/);
 });
+
+test("ssh_list_hosts reports a relayed password host as sftp with its alias", async (t) => {
+  const { tools, grants, session, dataDir } = await fixture(t);
+  const sftp = { type: "sftp", host: "files.invalid", auth: "password" };
+  const hosts = [
+    { id: "relayed", name: "Webspace", ...sftp, remoteRoot: null },
+    { id: "rooted", name: "Rooted", ...sftp, remoteRoot: "/www" },
+    { id: "filed", name: "Filed", ...sftp, remoteRoot: null },
+  ];
+  tools.store.list = () => hosts;
+  await grants.set(session, ["relayed", "rooted", "filed"]);
+  const folder = sessionFolder(dataDir, session.id);
+  fs.mkdirSync(folder, { recursive: true });
+  // The session config renders only relayed passwords (in the vault, with a relay); a
+  // folder-restricted one never gets an alias, and one still in a file has none.
+  fs.writeFileSync(
+    path.join(folder, "aliases.json"),
+    JSON.stringify({ relayed: "webspace", rooted: "rooted" }),
+  );
+  const byId = Object.fromEntries(
+    (await tools.call("ssh_list_hosts", {})).hosts.map((host) => [host.accessId, host]),
+  );
+  assert.equal(byId.relayed.alias, "webspace");
+  assert.deepEqual(byId.relayed.use, { via: "sftp", command: "sftp webspace" });
+  assert.deepEqual(byId.rooted.use, { via: "sftp_tools" });
+  assert.equal(byId.rooted.alias, undefined);
+  assert.deepEqual(byId.filed.use, { via: "sftp_tools" });
+  assert.equal(byId.filed.alias, undefined);
+});

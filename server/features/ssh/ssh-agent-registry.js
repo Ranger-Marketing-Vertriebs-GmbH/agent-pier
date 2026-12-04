@@ -37,6 +37,10 @@ function fingerprint(entry, hosts, aliases, shellEnv) {
       host.publicKey,
       host.hostKey,
       host.legacy,
+      // A relay host: the login changes with every password or binding change.
+      host.relay?.login,
+      host.relay?.socket,
+      host.relay?.hostKey,
     ]),
     aliases,
     binaries: entry.binaries,

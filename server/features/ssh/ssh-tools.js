@@ -30,11 +30,17 @@ const unavailable = {
     "This session has no SSH agent alias for the host. Check the session's SSH accesses dialog; Reload & resume may help.",
 };
 
-/** How the session reaches one host: native with its alias, the helper or sftp_* tools. */
+/**
+ * How the session reaches one host: native with its alias, the helper or sftp_* tools.
+ * An SFTP host has an alias only as a native key host or a password host the vault's
+ * relay signs in for (ssh-session-agents.js); never with an allowed remote folder.
+ */
 function hostUse(row, alias, helper) {
   if (row.type === "sftp") {
-    if (!nativeSftpHost(row)) return { via: "sftp_tools" };
-    return alias ? { via: "sftp", command: `sftp ${alias}` } : { via: "sftp_tools" };
+    const native = nativeSftpHost(row) || (row.auth === "password" && !row.remoteRoot);
+    return alias && native
+      ? { via: "sftp", command: `sftp ${alias}` }
+      : { via: "sftp_tools" };
   }
   if (row.interactiveShell)
     return { via: "helper", command: `${helper(row.id)} -- <remote command>` };

@@ -222,8 +222,8 @@ export async function createServices(config) {
     sessions,
     registry: sshAgentRegistry,
   });
-  // Host, key and project edits reach the agents' alias files, coalesced.
-  sshManagement.catalog.onPublished(() => sshAgents.refresh().catch(() => {}));
+  // Host, key, project and password edits reach the agents' alias files, coalesced.
+  sshAgents.follow(sshManagement.catalog);
   // Agents' SSH sockets pick a token only once every session's is known (A2).
   let sessionsRestored;
   const sshAgentsRestored = new Promise((resolve) => (sessionsRestored = resolve));

@@ -5,6 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { readIdentityFile } from "../../server/features/ssh/key-backend-file.js";
+import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
+import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import { agentSocketLocation } from "../../server/features/ssh/ssh-agent-socket.js";
 import { SSH_AGENT_HINT_ENV } from "../../server/features/ssh/ssh-hook.js";
 import {
@@ -436,4 +439,146 @@ test("close stops listening and keeps the folders", async (t) => {
   assert.equal(fs.existsSync(socketPath), false);
   assert.equal(fs.existsSync(path.dirname(socketPath)), true);
   assert.equal(fs.existsSync(sessionFolder(f.dataDir, id)), true);
+});
+
+const relayInfo = {
+  socket: "/tmp/apv-fake/run/501-a.relay.sock",
+  hostKey: hostKey.publicLine,
+};
+
+test("coding sessions get relay hosts, shell sessions do not", async (t) => {
+  const f = fixture(t);
+  const sftp = { type: "sftp", interactiveShell: false, keyId: null, publicKey: null };
+  const webspace = host("0123abcd-0000-4000-8000-00000000aaaa", "Webspace", {
+    ...sftp,
+    auth: "password",
+    remoteRoot: null,
+  });
+  const rooted = host("0123abcd-0000-4000-8000-00000000bbbb", "Rooted", {
+    ...sftp,
+    auth: "password",
+    remoteRoot: "/www",
+  });
+  const filed = host("0123abcd-0000-4000-8000-00000000cccc", "Filed", {
+    ...sftp,
+    auth: "password",
+    remoteRoot: null,
+  });
+  f.accesses.push(webspace, rooted, filed);
+  const revision = randomUUID();
+  // relayLogins names only passwords in the vault; the rooted row is a defence check.
+  f.store.relayLogins = () =>
+    new Map([
+      [webspace.id, `${webspace.id}.${revision}`],
+      [rooted.id, `${rooted.id}.${revision}`],
+    ]);
+  f.store.passwordBackend = { mode: "vault", relay: relayInfo };
+  const { id, record } = await launch(f);
+  await f.grants.set(record, [hostA.id, webspace.id, rooted.id, filed.id]);
+  assert.equal(await f.agents.sync(record), "written");
+  assert.deepEqual(f.agents.status(record).aliases, {
+    [hostA.id]: "proxmox-2",
+    [webspace.id]: "webspace",
+  });
+  const configPath = f.agents.launchDetails(id).configPath;
+  const config = fs.readFileSync(configPath, "utf8");
+  assert.match(config, new RegExp(`^ {2}User ${webspace.id}\\.${revision}$`, "m"));
+  assert.match(config, /^ {2}ProxyCommand .*501-a\.relay\.sock'$/m);
+  assert.doesNotMatch(config, /rooted|filed/);
+  // The relay host never becomes a signing host.
+  const { hosts } = await f.agents.authorize(f.agents.agent(id));
+  assert.deepEqual(
+    hosts.map((item) => item.accessId),
+    [hostA.id],
+  );
+  // Without a relay (a protocol-1 vault, file mode) the block goes.
+  f.store.passwordBackend = { mode: "vault", relay: null };
+  assert.equal(await f.agents.sync(record), "written");
+  assert.deepEqual(Object.keys(f.agents.status(record).aliases), [hostA.id]);
+  f.store.passwordBackend = { mode: "vault", relay: relayInfo };
+  // A shell session neither lists nor inherits SFTP hosts.
+  const shell = await launch(f, { tool: "shell", sshTools: { enabled: false, project } });
+  await f.grants.set(shell.record, [webspace.id]);
+  await f.agents.sync(shell.record);
+  assert.deepEqual(f.agents.status(shell.record).aliases, {});
+});
+
+// A vault password backend in memory: records per access, and every removal with the
+// session config's User line at that moment.
+function memoryVault(configPath) {
+  const records = new Map();
+  const removals = [];
+  return {
+    removals,
+    records,
+    mode: "vault",
+    relay: relayInfo,
+    onReachability: null,
+    async probe() {
+      return { version: 2, relay: this.relay, passwords: 0 };
+    },
+    async put({ accessId, revision }) {
+      if (!records.has(accessId)) records.set(accessId, new Set());
+      records.get(accessId).add(revision);
+      return "vault";
+    },
+    async has(accessId, revision) {
+      return records.get(accessId)?.has(revision) ?? false;
+    },
+    async remove(accessId, { keepRevision } = {}) {
+      const text = fs.existsSync(configPath())
+        ? fs.readFileSync(configPath(), "utf8")
+        : "";
+      removals.push({ keepRevision, user: /^ {2}User (\S+)$/m.exec(text)?.[1] ?? null });
+      for (const revision of [...(records.get(accessId) ?? [])])
+        if (revision !== keepRevision) records.get(accessId).delete(revision);
+    },
+    location: () => "vault",
+    settle() {},
+  };
+}
+
+test("a password change rewrites the relay login of a running session", async (t) => {
+  const storeDir = fs.mkdtempSync(path.join(root, "store-"));
+  const catalog = new SshCatalog({ dataDir: storeDir });
+  catalog.migrate();
+  let configPath = () => "";
+  const passwordBackend = memoryVault(() => configPath());
+  const store = new SshAccessStore({
+    dataDir: storeDir,
+    catalog,
+    keyBackend: createKeyBackend({ dataDir: storeDir, enrollment: null }),
+    passwordBackend,
+  });
+  const f = fixture(t, { store });
+  // The service wiring (services.js): publishes and password drains refresh the sessions.
+  f.agents.follow(catalog);
+  const access = await store.create({
+    name: "Webspace",
+    host: "sftp.example.test",
+    port: 22,
+    username: "deploy",
+    hostKey: hostKey.publicLine,
+    type: "sftp",
+    auth: "password",
+    password: "first",
+  });
+  const first = catalog.read().sftpHosts[0].credentialRevision;
+  const { id, record } = await launch(f);
+  configPath = () => f.agents.launchDetails(id).configPath;
+  await f.grants.set(record, [access.id]);
+  await f.agents.sync(record);
+  const userLine = () =>
+    /^ {2}User (\S+)$/m.exec(fs.readFileSync(configPath(), "utf8"))?.[1];
+  assert.equal(userLine(), `${access.id}.${first}`);
+  await store.update(access.id, { password: "second" });
+  const second = catalog.read().sftpHosts[0].credentialRevision;
+  assert.notEqual(second, first);
+  await f.agents.syncs.idle();
+  assert.equal(userLine(), `${access.id}.${second}`);
+  // The old record went only after the session already named the new one.
+  assert.deepEqual(passwordBackend.removals, [
+    { keepRevision: second, user: `${access.id}.${second}` },
+  ]);
+  assert.deepEqual([...passwordBackend.records.get(access.id)], [second]);
 });
