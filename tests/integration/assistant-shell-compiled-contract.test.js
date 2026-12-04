@@ -376,16 +376,20 @@ test(
 
     // 3. The chat's reset stops it (openclaw#208578), and session_end clears the
     // record, which would otherwise hold a work goal's nudge until its timeout.
-    // OpenClaw refuses a reset it could not finish with UNAVAILABLE and "Reset did not
-    // complete because <the session changed before cleanup | some session processes
-    // could not be confirmed stopped | …>. … retry /reset." (session-reset-cleanup in
-    // 2026.11.13); seen twice on loaded Linux runners. The client keeps no message, so
-    // the socket's own frame names the refusal; only that refusal is retried.
+    // OpenClaw 2026.11.13 refuses a reset with UNAVAILABLE while another lifecycle
+    // mutation of the session runs ("Session <key> has another lifecycle mutation in
+    // progress; try again."), such as the commit of the turn's result that may still
+    // run after agent.wait answered (`background-result`, seen on Linux runners), and
+    // one it could not finish ("Reset did not complete because …. Retry /reset.").
+    // The client keeps no message, so the socket's own frame names the refusal; only
+    // these two are retried.
     const refusals = [];
     const seen = (bytes) => {
       const frame = JSON.parse(bytes);
       if (frame.type === "res" && frame.ok === false) refusals.push(frame.error?.message);
     };
+    const retryable =
+      /has another lifecycle mutation in progress; try again|^Reset did not complete\b/;
     const socket = h.runtime.client.ws;
     socket.on("message", seen);
     for (let n = 1; ; n++) {
@@ -397,12 +401,8 @@ test(
       if (!error) break;
       const said = String(refusals[before] ?? "");
       t.diagnostic(`reset ${n} refused: ${error.code} ${said.slice(0, 200)}`);
-      if (
-        n === 3 ||
-        error.code !== "UNAVAILABLE" ||
-        !/^Reset did not complete\b/.test(said)
-      )
-        throw error;
+      if (n === 5 || error.code !== "UNAVAILABLE" || !retryable.test(said)) throw error;
+      await new Promise((r) => setTimeout(r, 500));
     }
     socket.off("message", seen);
     assert.ok(

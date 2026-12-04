@@ -1386,11 +1386,12 @@ accept both forms).
 - `config.patch` of a plugin is answered while a turn runs (the dreaming contract
   accepts both answers).
 - A session reset stops the session's non-durable background commands
-  (openclaw#208578). A reset it cannot finish answers UNAVAILABLE with "Reset did
-  not complete because … retry /reset." (the session changed before cleanup, or a
-  process or subagent could not be confirmed stopped); seen on loaded Linux runners.
-  The compiled shell contract retries only that refusal, at most three times, and
-  logs its reason.
+  (openclaw#208578). It refuses a reset with UNAVAILABLE while another lifecycle
+  mutation of the session runs ("… has another lifecycle mutation in progress; try
+  again.", for example the commit of a turn's result just after `agent.wait`
+  answered; seen on Linux runners) and when it cannot finish one ("Reset did not
+  complete because … Retry /reset."). The compiled shell contract retries only these
+  refusals, at most five times, and logs their reason.
 - An approvals write still in flight when an approved run reads its policy denies
   the run ("Exec approval policy is unavailable or changing before execution").
   AgentPier therefore writes its program entries before it answers allow-once
