@@ -2,65 +2,29 @@ import { PassThrough } from "node:stream";
 import ssh2 from "ssh2";
 import { isSftpProblem, sftpProblem } from "./sftp-errors.js";
 import { assertAgentReachable, HostKeyAgent } from "./sftp-key-agent.js";
+import {
+  authHandler,
+  connectFailureCode,
+  hostKeyAlgorithms,
+  passwordMethods,
+  pinnedKey,
+} from "./sftp-sign-in.js";
 import { isKeyBackendProblem } from "../ssh/ssh-errors.js";
 
 // Pure-JS SFTP client: credentials stay in this process (no argv, env or helper
 // process) and the server must present exactly the pinned host key.
 const { Client } = ssh2;
 const { STATUS_CODE } = ssh2.utils.sftp;
-const HOST_KEY_ALGORITHMS = { "ssh-rsa": ["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"] };
-const UNREACHABLE = new Set([
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "EADDRNOTAVAIL",
-  "EPIPE",
-]);
-
-function pinnedKey(line) {
-  const [type = "", base64 = ""] = String(line || "")
-    .trim()
-    .split(/\s+/);
-  const blob = Buffer.from(base64, "base64");
-  const length = Buffer.byteLength(type);
-  if (!type || blob.length < 4 + length || blob.readUInt32BE(0) !== length) return null;
-  if (blob.subarray(4, 4 + length).toString("latin1") !== type) return null;
-  return { type, blob };
-}
 
 function connectProblem(error, hostRejected) {
   if (isSftpProblem(error) || isKeyBackendProblem(error)) return error;
-  if (hostRejected) return sftpProblem("SFTP_HOST_KEY_MISMATCH");
-  if (error?.level === "client-authentication") return sftpProblem("SFTP_AUTH_FAILED");
-  if (error?.level === "client-timeout" || error?.code === "ETIMEDOUT")
-    return sftpProblem("SFTP_TIMEOUT");
-  if (UNREACHABLE.has(error?.code)) return sftpProblem("SFTP_UNREACHABLE");
-  if (error?.level === "handshake" && /host key/i.test(String(error?.message)))
-    return sftpProblem("SFTP_HOST_KEY_MISMATCH");
-  return sftpProblem("SFTP_FAILED");
+  return sftpProblem(connectFailureCode(error, hostRejected));
 }
 
 function authMethods({ username, password, privateKey, agent }) {
   if (privateKey) return [{ type: "publickey", username, key: privateKey }];
   if (agent) return [{ type: "agent", username, agent: new HostKeyAgent(agent) }];
-  if (typeof password !== "string" || !password) return [];
-  let answered = false;
-  return [
-    { type: "password", username, password },
-    {
-      type: "keyboard-interactive",
-      username,
-      // Answer only a lone hidden prompt, and only once; anything else stays empty.
-      prompt(_name, _instructions, _language, prompts, finish) {
-        const single = prompts.length === 1 && !prompts[0].echo && !answered;
-        if (single) answered = true;
-        finish(prompts.map(() => (single ? password : "")));
-      },
-    },
-  ];
+  return passwordMethods(username, password);
 }
 
 function entryType(attrs) {
@@ -355,19 +319,13 @@ function connect(connection, { signal, connectMs = 10000, idleMs = 60000 } = {})
         username: connection.username,
         readyTimeout: connectMs,
         keepaliveInterval: 0,
-        algorithms: { serverHostKey: HOST_KEY_ALGORITHMS[pin.type] || [pin.type] },
+        algorithms: { serverHostKey: hostKeyAlgorithms(pin.type) },
         hostVerifier: (key) => {
           const trusted = Buffer.isBuffer(key) && key.equals(pin.blob);
           hostRejected = !trusted;
           return trusted;
         },
-        authHandler: (methodsLeft) => {
-          while (methods.length) {
-            const method = methods.shift();
-            if (!methodsLeft || methodsLeft.includes(method.type)) return method;
-          }
-          return false;
-        },
+        authHandler: authHandler(methods),
       });
     } catch {
       finish(sftpProblem("SFTP_FAILED"));

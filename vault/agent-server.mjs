@@ -1,5 +1,6 @@
 // SSH agent protocol server of one vault instance: lists, signs, removes, generates and
-// imports keys held by KeyFiles. No reply ever carries private-key material.
+// imports keys held by KeyFiles, and stores, lists and removes SFTP password records
+// held by PasswordFiles. No reply ever carries private-key material or a password.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -23,6 +24,9 @@ const maxMessage = 256 * 1024;
 // text is refused before any parsing, which also bounds the time one import can take.
 export const maxImportBytes = 32 * 1024;
 export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
+// version@agentpier.dev: u32 protocol, string relay socket, string relay host key,
+// u32 password records.
+const protocolVersion = 2;
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");
@@ -32,6 +36,26 @@ function fingerprintOf(blob) {
 function extensionText(text) {
   return agentReply.extensionResponse(wireString(text));
 }
+
+function u32(value) {
+  const buffer = Buffer.alloc(4);
+  buffer.writeUInt32BE(value);
+  return buffer;
+}
+
+// Reads the fields of one request in order: text fields (strict UTF-8, "" = absent where
+// optional) and u32 numbers. Null when a field is missing or bytes follow the last one.
+function fields(reader, kinds) {
+  const values = [];
+  for (const kind of kinds) {
+    const value = kind === "u32" ? reader.u32() : reader.text();
+    if (value === undefined) return null;
+    values.push(value);
+  }
+  return reader.done ? values : null;
+}
+
+const optional = (text) => (text === "" ? undefined : text);
 
 async function generate(keyFiles) {
   keyFiles.assertRoom();
@@ -54,9 +78,13 @@ export function serveVault({
   instanceId,
   log = () => {},
   limits = defaultLimits,
+  passwords = null,
+  relay = null,
 }) {
   const audit = (action, blob) =>
     appendAudit(auditFile, { action, uid, instanceId, fingerprint: fingerprintOf(blob) });
+  const auditPassword = (action, details) =>
+    appendAudit(auditFile, { action, uid, instanceId, ...details });
 
   function stored({ blob, publicKey }, action) {
     audit(action, blob);
@@ -79,13 +107,81 @@ export function serveVault({
     return agentReply.signature(signature);
   }
 
+  function putPassword(reader) {
+    const values = fields(reader, [
+      "text",
+      "text",
+      "text",
+      "u32",
+      "text",
+      "text",
+      "text",
+    ]);
+    if (!values) return agentReply.failure();
+    const [accessId, revision, host, port, username, hostKey, secret] = values;
+    const result = passwords.put({
+      accessId,
+      revision,
+      host,
+      port,
+      username,
+      hostKey,
+      password: secret,
+    });
+    if (result === "stored") auditPassword("password-put", { accessId, revision });
+    return agentReply.success();
+  }
+
+  function removePasswords(reader) {
+    const values = fields(reader, ["text", "text", "text"]);
+    if (!values) return agentReply.failure();
+    const [accessId, revision, keepRevision] = values;
+    const removed = passwords.remove(accessId, {
+      revision: optional(revision),
+      keepRevision: optional(keepRevision),
+    });
+    if (removed > 0) auditPassword("password-remove", { accessId, removed });
+    return agentReply.success();
+  }
+
+  function listPasswords(reader) {
+    const values = fields(reader, ["text"]);
+    if (!values || !/^[0-9a-f-]{36}$/.test(values[0])) return agentReply.failure();
+    const entries = passwords.list(values[0]);
+    return agentReply.extensionResponse(
+      Buffer.concat([
+        u32(entries.length),
+        ...entries.flatMap(({ revision, host, port, username, hostKey }) => [
+          wireString(revision),
+          wireString(host),
+          u32(port),
+          wireString(username),
+          wireString(hostKey),
+        ]),
+      ]),
+    );
+  }
+
+  function password(name, reader) {
+    if (!passwords) return agentReply.failure();
+    if (name === "password-put@agentpier.dev") return putPassword(reader);
+    if (name === "password-remove@agentpier.dev") return removePasswords(reader);
+    if (name === "password-list@agentpier.dev") return listPasswords(reader);
+    return agentReply.failure();
+  }
+
   async function extension(reader) {
     const name = reader.text();
-    if (name === "version@agentpier.dev") {
-      const version = Buffer.alloc(4);
-      version.writeUInt32BE(1);
-      return agentReply.extensionResponse(version);
-    }
+    if (name === "version@agentpier.dev")
+      return agentReply.extensionResponse(
+        Buffer.concat([
+          u32(protocolVersion),
+          wireString(relay?.socket ?? ""),
+          wireString(relay?.hostKey ?? ""),
+          u32(passwords?.count() ?? 0),
+        ]),
+      );
+    if (name?.startsWith("password-")) return password(name, reader);
     if (name === "generate@agentpier.dev")
       return stored(await generate(keyFiles), "generate");
     if (name === "import@agentpier.dev") {

@@ -113,7 +113,7 @@ test("import of an encrypted or garbage key is refused", async () => {
 test("version and an unknown key remove report through the client", async () => {
   const { d, socket } = await daemon();
   const client = new VaultClient({ socket });
-  assert.equal(await client.version(), 1);
+  assert.equal(await client.version(), 2);
   assert.deepEqual(await client.identities(), []);
   await assert.rejects(client.remove(Buffer.from("nothing")), {
     code: "SSH_VAULT_REFUSED",
@@ -187,7 +187,14 @@ test("the client destroys the socket after a reply the server never closes", asy
     connection.write(Buffer.from([0, 0, 0, 5, 29, 0, 0, 0, 1])),
   );
   assert.equal(await new VaultClient({ socket: fake.socket }).version(), 1);
-  await until(() => fake.closed.length === 1);
+  // A protocol-1 reply has no relay fields and no record count.
+  assert.deepEqual(await new VaultClient({ socket: fake.socket }).versionInfo(), {
+    version: 1,
+    relaySocket: null,
+    relayHostKey: null,
+    passwords: null,
+  });
+  await until(() => fake.closed.length === 2);
   fake.close();
 });
 
