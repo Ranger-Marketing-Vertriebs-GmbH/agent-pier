@@ -12,6 +12,7 @@ import { shellQuote } from "../../lib/launch-serialization.js";
 import { VAULT_PROTOCOL } from "./key-backend-vault.js";
 import { moveKeysToVault } from "./vault-move.js";
 import { movePasswordsToVault } from "./vault-password-move.js";
+import { drainPasswordRemovals } from "./vault-password-removals.js";
 import { readEnrollment } from "./vault-enrollment.js";
 import { vaultStatusChanged } from "./live-topics.js";
 
@@ -182,7 +183,8 @@ function passwordAttention(store, missing) {
  * backup snapshot interleaves. The live hub starts later: until then `hub()` reads a
  * binding that is not initialised yet (a ReferenceError) or answers undefined, and
  * nothing is signalled; any other error is not swallowed. Returns the status. In file
- * mode it notes once when the enrollment lists this user for another data directory.
+ * mode it notes once when the enrollment lists this user for another data directory,
+ * and leaves hosts a vault-mode backup restored without their password asking for it.
  */
 export async function wireSshVault(config, sshManagement, hub, { log = console } = {}) {
   const { store, barrier } = sshManagement;
@@ -220,6 +222,16 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
         onMissing: (accessId, revision) => missing.set(accessId, revision),
       });
     await (barrier ? barrier.run(move) : move());
+  } else if (store.catalog && store.passwordBackend?.mode === "file") {
+    // Hosts a vault-mode backup brought back without a password ask for it.
+    const settle = () =>
+      drainPasswordRemovals({
+        catalog: store.catalog,
+        backend: store.passwordBackend,
+        log,
+        restoredOnly: true,
+      });
+    await (barrier ? barrier.run(settle) : settle());
   }
   changed();
   return status;

@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,15 +10,25 @@ import { ProjectMemory } from "../../server/features/memory/project-memory.js";
 import { projectScope } from "../../server/features/memory/project-scope.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
+import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { VaultClient } from "../../server/features/ssh/vault-client.js";
+import { wireSshVault } from "../../server/features/ssh/vault-status.js";
 import {
+  captureSftpHosts,
+  mergeRestoredSftpHosts,
   restoreSftpHosts,
   sftpHostsMember,
   sftpHostsOmission,
+  sftpRestoreFile,
   unreadableSftpHostOmission,
 } from "../../server/features/ssh/sftp-backup.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { archiveText, loadArchive } from "../helpers/backup-archive.js";
 import { startSftpServer } from "../helpers/sftp-server.js";
+import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+
+const vault = createVaultDaemonFixture();
+after(() => vault.cleanup());
 
 const passphrase = "sftp backup passphrase";
 const secret = "pw-secret-7c41e";
@@ -317,4 +327,328 @@ test("restore does not duplicate an existing host", async (t) => {
   start(target);
   assert.equal(JSON.parse(fs.readFileSync(catalog.file, "utf8")).sftpHosts.length, 1);
   assert.equal(start(target).store.sftpConnection(sftp.id).password, secret);
+});
+
+// Vault mode: a password the vault holds cannot be read, so the host travels without it
+// and the restored instance decides at its start whether the vault still has it.
+
+function collector() {
+  const lines = [];
+  return { lines, warn: (line) => lines.push(String(line)), info: () => {} };
+}
+
+const assertNoSecret = (lines) => {
+  for (const line of lines)
+    assert.equal(line.includes(secret), false, "no password in a log");
+};
+
+/** The SSH catalog and store of a data folder; `enrollment` null opens it in file mode. */
+function open(dataDir, enrollment = null) {
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const keyBackend = createKeyBackend({ dataDir, enrollment });
+  const store = new SshAccessStore({ dataDir, catalog, keyBackend });
+  return {
+    catalog,
+    store,
+    row: (id) => catalog.read().sftpHosts.find((item) => item.id === id),
+  };
+}
+
+/** A server start: opens the folder and runs the start's vault wiring. */
+async function firstStart(dataDir, enrollment = null) {
+  const log = collector();
+  const opened = open(dataDir, enrollment);
+  await wireSshVault({ dataDir }, { store: opened.store }, () => ({ invalidate() {} }), {
+    log,
+  });
+  assertNoSecret(log.lines);
+  return opened;
+}
+
+async function daemon(t) {
+  const layout = vault.layout([{ instanceId: "a" }, { instanceId: "b" }]);
+  let running = vault.start(layout);
+  t.after(async () => {
+    if (running.child.exitCode === null) running.child.kill("SIGTERM");
+    await running.exited;
+  });
+  await running.ready;
+  const [a, b] = layout.entries.map(({ instanceId, socket }) => ({ instanceId, socket }));
+  return {
+    a,
+    b,
+    async stop() {
+      running.child.kill("SIGTERM");
+      await running.exited;
+    },
+    async restart() {
+      running = vault.start(layout);
+      await running.ready;
+    },
+    records: (id, instance = a) =>
+      new VaultClient({ socket: instance.socket }).listPasswords(id),
+  };
+}
+
+// Lists `dataDir` as instance `a` through the enrollment test hook, so the backup's
+// capture sees vault mode the way the server does.
+function enrollForBackup(t, root, dataDir, socket) {
+  const file = path.join(root, "enrolled.json");
+  const entry = { uid: process.getuid(), dataDir, instanceId: "a", socket };
+  fs.writeFileSync(file, JSON.stringify({ version: 1, instances: [entry] }));
+  const previous = process.env.AGENTPIER_VAULT_ENROLLMENT;
+  process.env.AGENTPIER_VAULT_ENROLLMENT = file;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AGENTPIER_VAULT_ENROLLMENT;
+    else process.env.AGENTPIER_VAULT_ENROLLMENT = previous;
+  });
+}
+
+async function vaultSetup(t, { fileMode = false } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-sbv-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const server = await startSftpServer({ users: { deploy: { password: secret } } });
+  t.after(() => server.close());
+  const vaultd = await daemon(t);
+  const dataDir = path.join(root, "live");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const live = open(dataDir, fileMode ? null : vaultd.a);
+  const access = await live.store.create({
+    name: "Webspace",
+    host: server.host,
+    port: server.port,
+    username: "deploy",
+    hostKey: server.hostKey,
+    type: "sftp",
+    auth: "password",
+    password: secret,
+  });
+  const revision = live.row(access.id).credentialRevision;
+  const file = path.join(dataDir, "ssh/passwords", access.id, revision);
+  assert.equal(fs.existsSync(file), fileMode, "where the password went");
+  return { root, server, vaultd, dataDir, live, access, revision };
+}
+
+const passwordFiles = (dataDir, id) => {
+  const folder = path.join(dataDir, "ssh/passwords", id);
+  return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+};
+
+test("vault mode keeps a password host in the capsule without its password", async (t) => {
+  const { dataDir, sftp } = await setup(t);
+  const directory = path.join(dataDir, "ssh/passwords", sftp.id);
+  const [revision] = fs.readdirSync(directory).filter((name) => name !== ".pending");
+  // A password file is read even in vault mode (it was not moved yet).
+  const filed = captureSftpHosts(dataDir, { vault: true });
+  assert.deepEqual(filed.passwords, { [sftp.id]: secret });
+  // Moved into the vault: no file is left to read.
+  fs.rmSync(path.join(directory, revision));
+  const captured = captureSftpHosts(dataDir, { vault: true });
+  assert.deepEqual(
+    captured.hosts.map((row) => [row.id, row.credentialRevision]),
+    [[sftp.id, revision]],
+  );
+  assert.equal(Object.hasOwn(captured.passwords, sftp.id), false);
+  assert.deepEqual(captured.omissions, []);
+  // File mode still omits it.
+  const plain = captureSftpHosts(dataDir, { vault: false });
+  assert.deepEqual(plain.hosts, []);
+  assert.deepEqual(plain.omissions, [unreadableSftpHostOmission("Webspace")]);
+});
+
+test("a restored row with a null revision and a password is refused", async (t) => {
+  const { dataDir, sftp } = await setup(t);
+  const catalog = JSON.parse(fs.readFileSync(path.join(dataDir, "ssh/catalog.json")));
+  const row = { ...catalog.sftpHosts.find((entry) => entry.id === sftp.id) };
+  row.credentialRevision = null;
+  const stage = (passwords) => {
+    const folder = fs.mkdtempSync(path.join(path.dirname(dataDir), "stage-"));
+    fs.mkdirSync(path.join(folder, "ssh"), { mode: 0o700 });
+    fs.writeFileSync(
+      path.join(folder, sftpHostsMember),
+      JSON.stringify({ version: 1, hosts: [row], passwords }),
+      { mode: 0o600 },
+    );
+    return folder;
+  };
+  assert.throws(
+    () => restoreSftpHosts(stage({ [sftp.id]: secret }), []),
+    (error) => error.message === serverMessages.backups.unexpectedComponent,
+  );
+  // Without a password it is a host whose password is missing.
+  const missing = stage({});
+  assert.deepEqual(restoreSftpHosts(missing, []), { restored: 1, withoutProject: 1 });
+  assert.equal(fs.existsSync(path.join(missing, "ssh/passwords")), false);
+  const restored = await firstStart(missing);
+  assert.equal(restored.store.get(sftp.id).hasPassword, false);
+});
+
+test("restore brings a vault-mode host back without a password", async (t) => {
+  const { root, dataDir, vaultd, access, revision } = await vaultSetup(t);
+  enrollForBackup(t, root, dataDir, vaultd.a.socket);
+  // A plain backup is unchanged: no SFTP host, the omission listed.
+  const plain = await new Backup({ dataDir }).create({ includeHistory: false });
+  assert.ok(plain.manifest.omissions.includes(sftpHostsOmission));
+  assert.equal(archiveText(plain.file).includes(access.id), false);
+  const made = await sealed(dataDir);
+  assert.equal(
+    made.manifest.omissions.includes(unreadableSftpHostOmission("Webspace")),
+    false,
+  );
+  const opened = await decryptCredentials(loadArchive(made.file).credentials, passphrase);
+  const member = opened.find((entry) => entry.path === sftpHostsMember);
+  const value = JSON.parse(Buffer.from(member.content, "base64").toString("utf8"));
+  assert.deepEqual(
+    value.hosts.map((row) => [row.id, row.credentialRevision]),
+    [[access.id, revision]],
+  );
+  assert.deepEqual(value.passwords, {});
+  // Another machine without a vault, and another vault instance: the host is back,
+  // asks for its password, and works once it is entered.
+  for (const [name, enrollment] of [
+    ["files", null],
+    ["fresh-vault", vaultd.b],
+  ]) {
+    const { target, report } = await restore(root, dataDir, made, { passphrase }, name);
+    assert.deepEqual(report.sftpHosts, { restored: 1, withoutProject: 0 });
+    assert.deepEqual(passwordFiles(target, access.id), []);
+    const { store, catalog } = await firstStart(target, enrollment);
+    assert.deepEqual(
+      store.list().map((row) => [row.id, row.hasPassword]),
+      [[access.id, false]],
+    );
+    assert.equal(catalog.read().sftpHosts[0].credentialRevision, null);
+    assert.deepEqual(catalog.read().passwordRemovals, []);
+    await assert.rejects(
+      store.test(access.id),
+      (error) => error.message === serverMessages.ssh.passwordUnavailable,
+    );
+    const saved = await store.update(access.id, { password: secret });
+    await store.passwordDrain;
+    assert.equal(saved.hasPassword, true);
+    assert.deepEqual(await store.test(access.id), { ok: true });
+    if (enrollment)
+      assert.deepEqual(
+        (await vaultd.records(access.id, enrollment)).map((record) => record.revision),
+        [catalog.read().sftpHosts[0].credentialRevision],
+      );
+  }
+});
+
+test("a vault-mode restore onto the same vault keeps the record it names", async (t) => {
+  const { root, dataDir, vaultd, live, access, revision } = await vaultSetup(t);
+  enrollForBackup(t, root, dataDir, vaultd.a.socket);
+  const made = await sealed(dataDir);
+  // Deleted while the vault was down: queued, and the vault still holds the record.
+  await vaultd.stop();
+  await live.store.remove(access.id);
+  await live.store.passwordDrain;
+  assert.deepEqual(live.catalog.read().passwordRemovals, [{ accessId: access.id }]);
+  await vaultd.restart();
+  const { target } = await restore(root, dataDir, made, { passphrase });
+  const { store, catalog, row } = await firstStart(target, vaultd.a);
+  assert.equal(row(access.id).credentialRevision, revision);
+  assert.equal(store.get(access.id).hasPassword, true);
+  assert.deepEqual(catalog.read().passwordRemovals, []);
+  assert.deepEqual(
+    (await vaultd.records(access.id)).map((record) => record.revision),
+    [revision],
+  );
+  assert.deepEqual(await store.test(access.id), { ok: true });
+});
+
+test("a vault-mode restore whose revision the vault lost asks for the password", async (t) => {
+  const { root, dataDir, vaultd, live, access, revision } = await vaultSetup(t);
+  enrollForBackup(t, root, dataDir, vaultd.a.socket);
+  const made = await sealed(dataDir);
+  await live.store.update(access.id, { password: "changed after the backup" });
+  await live.store.passwordDrain;
+  const newer = live.row(access.id).credentialRevision;
+  assert.deepEqual(
+    (await vaultd.records(access.id)).map((record) => record.revision),
+    [newer],
+  );
+  const { target } = await restore(root, dataDir, made, { passphrase });
+  // A vault that does not answer decides nothing: the next start asks again.
+  await vaultd.stop();
+  const down = await firstStart(target, vaultd.a);
+  assert.equal(down.row(access.id).credentialRevision, revision);
+  assert.deepEqual(down.catalog.read().passwordRemovals, [
+    { accessId: access.id, restoredRevision: revision },
+  ]);
+  await vaultd.restart();
+  const { store, catalog, row } = await firstStart(target, vaultd.a);
+  assert.equal(row(access.id).credentialRevision, null);
+  assert.equal(store.get(access.id).hasPassword, false);
+  assert.deepEqual(catalog.read().passwordRemovals, []);
+  await store.update(access.id, { password: secret });
+  await store.passwordDrain;
+  assert.deepEqual(await store.test(access.id), { ok: true });
+  // Entering it removed the newer record the restored catalog did not know.
+  assert.deepEqual(
+    (await vaultd.records(access.id)).map((record) => record.revision),
+    [row(access.id).credentialRevision],
+  );
+});
+
+test("a backup from before the move restored after it moves under a fresh revision", async (t) => {
+  const { root, dataDir, vaultd, access, revision } = await vaultSetup(t, {
+    fileMode: true,
+  });
+  const made = await sealed(dataDir);
+  // The live instance is enrolled later: its start moves the file to R'.
+  const moved = await firstStart(dataDir, vaultd.a);
+  const vaulted = moved.row(access.id).credentialRevision;
+  assert.notEqual(vaulted, revision);
+  assert.deepEqual(
+    (await vaultd.records(access.id)).map((record) => record.revision),
+    [vaulted],
+  );
+  const { target } = await restore(root, dataDir, made, { passphrase });
+  assert.deepEqual(
+    passwordFiles(target, access.id).sort(),
+    [".pending", revision].sort(),
+  );
+  const { store, catalog, row } = await firstStart(target, vaultd.a);
+  const fresh = row(access.id).credentialRevision;
+  assert.ok(![revision, vaulted].includes(fresh), "a fresh revision");
+  assert.deepEqual(
+    (await vaultd.records(access.id)).map((record) => record.revision),
+    [fresh],
+  );
+  assert.deepEqual(passwordFiles(target, access.id), []);
+  assert.deepEqual(catalog.read().passwordRemovals, []);
+  assert.deepEqual(await store.test(access.id), { ok: true });
+});
+
+test("importing restored hosts keeps the queued reconciliations", async (t) => {
+  const { dataDir, sftp } = await setup(t);
+  const catalog = JSON.parse(fs.readFileSync(path.join(dataDir, "ssh/catalog.json")));
+  const row = catalog.sftpHosts.find((entry) => entry.id === sftp.id);
+  const root = fs.mkdtempSync(path.join(path.dirname(dataDir), "import-"));
+  const file = path.join(root, sftpRestoreFile);
+  const other = "00000000-0000-4000-8000-000000000009";
+  const current = {
+    version: 1,
+    keys: [],
+    hosts: [],
+    sftpHosts: [],
+    receipts: [],
+    projects: [],
+    passwordRemovals: [{ accessId: other }, { accessId: row.id }],
+  };
+  fs.writeFileSync(file, JSON.stringify({ version: 1, hosts: [row] }));
+  // Without its password file: the start's reconciliation decides about it.
+  assert.deepEqual(mergeRestoredSftpHosts(file, current).passwordRemovals, [
+    { accessId: other },
+    { accessId: row.id, restoredRevision: row.credentialRevision },
+  ]);
+  // With its password file nothing is added.
+  fs.mkdirSync(path.join(root, "passwords", row.id), { recursive: true });
+  fs.writeFileSync(path.join(root, "passwords", row.id, row.credentialRevision), secret);
+  assert.deepEqual(
+    mergeRestoredSftpHosts(file, current).passwordRemovals,
+    current.passwordRemovals,
+  );
 });
