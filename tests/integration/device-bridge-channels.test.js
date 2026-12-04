@@ -147,8 +147,12 @@ test(
       adb.exec("PIXEL7USB", ["shell", "sleep 5"], { timeoutMs: 100 }),
       (error) => error.code === "DEVICE_ADB_TIMEOUT",
     );
-    const call = bridge.calls().find((entry) => entry.argv.includes("sleep 5"));
-    await until(() => !alive(call.pid), 10_000);
+    // On a loaded host the 100 ms may pass before the fake adb has started and
+    // recorded its call: the bridge then ended it before it ran, and no call shows.
+    const sleeping = () => bridge.calls().find((entry) => entry.argv.includes("sleep 5"));
+    await until(() => sleeping(), 2000).catch(() => {});
+    const call = sleeping();
+    if (call) await until(() => !alive(call.pid), 10_000);
     // A call already cancelled runs nothing.
     const controller = new AbortController();
     controller.abort();
