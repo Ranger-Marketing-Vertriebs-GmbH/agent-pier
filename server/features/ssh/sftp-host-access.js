@@ -26,6 +26,28 @@ export function connectionRevision(row) {
 }
 export const isSftp = (row) => row?.type === "sftp";
 
+const bindingFields = ["host", "port", "username", "hostKey"];
+
+/** Whether `next` signs in elsewhere than `stored`: the binding a vault record keeps. */
+export const bindingChanged = (stored, next) =>
+  bindingFields.some((field) => stored[field] !== next[field]);
+
+/** What the vault binds a password revision of `row` to (password-backend.js). */
+export const passwordBinding = (row, revision) => ({
+  accessId: row.id,
+  revision,
+  ...Object.fromEntries(bindingFields.map((field) => [field, row[field]])),
+});
+
+// The vault keeps a password with its binding and never hands it back, so a binding
+// change needs the password again (a refused put means the same).
+const rebindRequired = () =>
+  sshProblem(
+    "SSH_PASSWORD_REBIND_REQUIRED",
+    serverMessages.ssh.passwordRebindRequired,
+    409,
+  );
+
 /** Validated SFTP fields of a create request, or null for an SSH host. */
 export function sftpFields(store, input) {
   const type = input.type ?? "ssh";
@@ -104,23 +126,51 @@ export async function updateSftp(store, id, input, previous) {
         ? randomUUID()
         : stored.credentialRevision,
   };
+  const backend = store.passwordBackend;
+  if (
+    backend.mode === "vault" &&
+    stored.auth === "password" &&
+    auth === "password" &&
+    stored.credentialRevision &&
+    password === undefined &&
+    bindingChanged(stored, access)
+  )
+    throw rebindRequired();
   // A concurrent deletion must not resurrect a deleted access.
   store.get(id);
   if (keyId) store.keyStore.get(keyId);
   if (password !== undefined) {
     const revision = access.credentialRevision;
+    let location = null;
     // The host's stored password stays committed: drop the new revision and marker.
-    store.catalog.afterRollback(() => {
-      fs.rmSync(store.passwords.file(id, revision), { force: true });
-      store.passwords.settle(id);
+    store.catalog.afterRollback(async () => {
+      try {
+        if (backend.mode === "vault" && location !== "file")
+          await backend.remove(id, { revision });
+        else fs.rmSync(store.passwords.file(id, revision), { force: true });
+      } finally {
+        store.passwords.settle(id);
+      }
     });
-    store.passwords.write(id, revision, password);
-    store.catalog.afterCommit(() => store.passwords.settle(id));
+    try {
+      location = await backend.put(passwordBinding(access, revision), password);
+    } catch (error) {
+      if (error?.code === "SSH_VAULT_REFUSED") throw rebindRequired();
+      throw error;
+    }
+    store.catalog.afterCommit(() => backend.settle(id));
   }
-  if (access.credentialRevision !== stored.credentialRevision)
-    store.catalog.afterCommit(() =>
-      store.passwords.removeOthers(id, access.credentialRevision),
-    );
+  if (access.credentialRevision !== stored.credentialRevision) {
+    if (backend.mode === "vault")
+      store.removePasswordsAfterCommit({
+        accessId: id,
+        keepRevision: access.credentialRevision,
+      });
+    else
+      store.catalog.afterCommit(() =>
+        store.passwords.removeOthers(id, access.credentialRevision),
+      );
+  }
   store.save(store.raw().map((item) => (item.id === id ? access : item)));
   return store.project(access);
 }

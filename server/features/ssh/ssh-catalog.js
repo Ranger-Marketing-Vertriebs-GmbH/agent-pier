@@ -11,7 +11,8 @@ import { mergeRestoredSftpHosts, sftpRestoreFile } from "./sftp-backup.js";
 
 const parts = ["keys", "hosts", "receipts", "projects"];
 // Optional parts: releases without them validate only `parts` and keep the rest.
-const optionalParts = ["sftpHosts"];
+// `passwordRemovals` queues vault password removals (vault-password-removals.js).
+const optionalParts = ["sftpHosts", "passwordRemovals"];
 const hostParts = ["keys", "hosts", "sftpHosts"];
 export const SSH_CATALOG_LIMIT = 16 * 1024 * 1024;
 function deletionOnly(before, after) {

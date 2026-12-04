@@ -22,6 +22,11 @@ import { SshKeyStore } from "./ssh-key-store.js";
 import { SshPasswordStore } from "./ssh-password-store.js";
 import { sshProblem, vaultUnreachable } from "./ssh-errors.js";
 import { createKeyBackend } from "./key-backend.js";
+import { createPasswordBackend } from "./password-backend.js";
+import {
+  drainPasswordRemovals,
+  queuePasswordRemoval,
+} from "./vault-password-removals.js";
 import { identityAgentOption, identityFileArgs } from "./ssh-identity-args.js";
 import {
   legacyAlgorithmsValue,
@@ -39,6 +44,7 @@ import { SshTestResults } from "./ssh-test-results.js";
 import {
   connectionRevision,
   isSftp,
+  passwordBinding,
   sftpFields,
   updateSftp,
   sftpConnection,
@@ -52,6 +58,7 @@ export class SshAccessStore {
     run = runOpenSsh,
     runConsole = runInteractiveSsh,
     keyBackend = createKeyBackend({ dataDir }),
+    passwordBackend,
   }) {
     this.catalog = catalog;
     // Where the managed private keys live (key-backend.js).
@@ -67,6 +74,12 @@ export class SshAccessStore {
     this.runConsole = runConsole;
     this.updates = new Map();
     this.passwords = new SshPasswordStore({ root: this.root });
+    // Where SFTP passwords live (password-backend.js); vault mode follows the keys.
+    this.passwordBackend =
+      passwordBackend ??
+      createPasswordBackend({ dataDir, keyBackend, passwords: this.passwords });
+    // The drain of queued vault password removals the last commit started.
+    this.passwordDrain = Promise.resolve();
     this.testResults = new SshTestResults({ root: this.root });
     this.keyStore = new SshKeyStore({
       root: this.root,
@@ -253,9 +266,22 @@ export class SshAccessStore {
         ...(interactive && { interactiveShell: true }),
       };
       if (sftp?.password !== undefined) {
-        this.catalog.afterRollback(() => this.passwords.removeHost(id));
-        this.passwords.write(id, access.credentialRevision, sftp.password);
-        this.catalog.afterCommit(() => this.passwords.settle(id));
+        const backend = this.passwordBackend;
+        let location = null;
+        // A new access: nothing of it is in use, so its files go even when the vault
+        // does not answer.
+        this.catalog.afterRollback(async () => {
+          try {
+            if (backend.mode === "vault" && location !== "file") await backend.remove(id);
+          } finally {
+            this.passwords.removeHost(id);
+          }
+        });
+        location = await backend.put(
+          passwordBinding(access, access.credentialRevision),
+          sftp.password,
+        );
+        this.catalog.afterCommit(() => backend.settle(id));
       }
       if (!this.catalog) this.knownHosts(access);
       else
@@ -272,7 +298,10 @@ export class SshAccessStore {
   }
   update(id, input = {}) {
     this.keyStore.assertWriter();
-    if (this.catalog) return this.catalog.run(() => this.updateAccess(id, input));
+    if (this.catalog)
+      return this.catalog
+        .run(() => this.updateAccess(id, input))
+        .then((result) => this.drained(result));
     const previous = this.updates.get(id) || Promise.resolve();
     const operation = previous.catch(() => {}).then(() => this.updateAccess(id, input));
     this.updates.set(id, operation);
@@ -345,7 +374,10 @@ export class SshAccessStore {
   }
   remove(id) {
     this.keyStore.assertWriter();
-    if (this.catalog) return this.catalog.run(() => this.removeAccess(id));
+    if (this.catalog)
+      return this.catalog
+        .run(() => this.removeAccess(id))
+        .then((result) => this.drained(result));
     return this.removeAccess(id);
   }
   removeAccess(id) {
@@ -354,8 +386,33 @@ export class SshAccessStore {
     if (this.catalog) {
       this.catalog.tombstone(id);
       this.catalog.afterCommit(() => this.cleanupAccess(id));
-      if (type === "sftp") this.catalog.afterCommit(() => this.passwords.removeHost(id));
+      if (type !== "sftp") return;
+      if (this.passwordBackend.mode !== "vault")
+        this.catalog.afterCommit(() => this.passwords.removeHost(id));
+      else this.removePasswordsAfterCommit({ accessId: id, keepRevision: null });
     } else this.cleanupAccess(id);
+  }
+  /**
+   * Vault mode, inside a transaction: queues the removal of the access's password
+   * records in the catalog and drains the queue after the commit
+   * (vault-password-removals.js).
+   */
+  removePasswordsAfterCommit(removal) {
+    queuePasswordRemoval(this.catalog, removal);
+    this.catalog.afterCommit(() => {
+      // Outside the transaction: the drain's own transaction waits for this one.
+      this.passwordDrain = this.catalog.context.exit(() =>
+        drainPasswordRemovals({ catalog: this.catalog, backend: this.passwordBackend }),
+      );
+    });
+  }
+  /**
+   * `result`, once the drain the commit started has finished. Inside an outer
+   * transaction the drain waits for that one, so it is not awaited there.
+   */
+  async drained(result) {
+    if (!this.catalog.context.getStore()) await this.passwordDrain;
+    return result;
   }
   cleanupAccess(id) {
     this.testResults.forget(id);
