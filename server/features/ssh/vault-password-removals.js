@@ -30,9 +30,16 @@ function removalFor(current, accessId) {
  * catalog and the removal. Per access: keep the revision the catalog names now (password
  * auth), else remove all. An entry leaves the queue only once a vault with a relay
  * confirmed it: without a relay the backend removes files only. A vault that does not
- * answer ends the round. Never rejects.
+ * answer ends the round. A current revision that is neither a file nor in the vault
+ * removes nothing: the entry stays, `onMissing(accessId, revision)` hears it and one
+ * line is logged. Never rejects.
  */
-export async function drainPasswordRemovals({ catalog, backend, log = console }) {
+export async function drainPasswordRemovals({
+  catalog,
+  backend,
+  log = console,
+  onMissing,
+}) {
   let pending = 0;
   try {
     pending = catalog.read()[part].length;
@@ -42,6 +49,7 @@ export async function drainPasswordRemovals({ catalog, backend, log = console })
       const entries = current[part];
       const left = [];
       let failure = null;
+      let missing = 0;
       for (const entry of entries) {
         if (failure?.code === "SSH_VAULT_UNREACHABLE") {
           left.push(entry);
@@ -50,6 +58,19 @@ export async function drainPasswordRemovals({ catalog, backend, log = console })
         const removal = removalFor(current, entry.accessId);
         if (!removal) continue;
         try {
+          // Never remove the other revisions when the current one is lost: one of
+          // them may be the only copy of the password left.
+          if (
+            removal.keepRevision &&
+            !(await backend.has(entry.accessId, removal.keepRevision))
+          ) {
+            left.push(entry);
+            missing += 1;
+            try {
+              onMissing?.(entry.accessId, removal.keepRevision);
+            } catch {}
+            continue;
+          }
           await backend.remove(entry.accessId, removal);
           // remove() probed the vault just now, so `relay` is current.
           if (backend.mode === "vault" && !backend.relay) left.push(entry);
@@ -59,6 +80,10 @@ export async function drainPasswordRemovals({ catalog, backend, log = console })
         }
       }
       if (left.length !== entries.length) catalog.replacePart(part, left);
+      if (missing)
+        log.warn(
+          `SSH catalog kept ${missing} SFTP password removals: the current password is neither a file nor in the key vault.`,
+        );
       if (failure)
         log.warn(
           `SSH catalog kept ${left.length} SFTP password removals (${failure.code || "error"}).`,

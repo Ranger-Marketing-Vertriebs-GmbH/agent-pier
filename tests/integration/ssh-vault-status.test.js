@@ -28,6 +28,7 @@ test("the route answers the file-mode value for the owner only", async (t) => {
       setupCommand: "string",
       exportCommand: "string",
       keysNeedingAttention: 0,
+      passwordsNeedingAttention: 0,
     },
   );
 });
@@ -68,4 +69,56 @@ test("a restricted user does not reach the topic", async (t) => {
   assert.equal(liveGate({ role: "user" }, "ssh.vault"), false);
   assert.equal(liveGate({ role: "owner" }, "ssh.vault"), true);
   assert.equal(f.application.live.resolve({ role: "user" }, "ssh.vault"), null);
+});
+
+test("the topic is signalled after a password moved", async (t) => {
+  const { default: fs } = await import("node:fs");
+  const { default: os } = await import("node:os");
+  const { default: path } = await import("node:path");
+  const { createKeyBackend } = await import("../../server/features/ssh/key-backend.js");
+  const { SshAccessStore } =
+    await import("../../server/features/ssh/ssh-access-store.js");
+  const { SshCatalog } = await import("../../server/features/ssh/ssh-catalog.js");
+  const { wireSshVault } = await import("../../server/features/ssh/vault-status.js");
+  const { sshKeyPair } = await import("../helpers/sftp-server.js");
+  const { createVaultDaemonFixture } = await import("../helpers/vault-daemon-fixture.js");
+  const vault = createVaultDaemonFixture();
+  t.after(() => vault.cleanup());
+  const layout = vault.layout([{ instanceId: "a" }]);
+  await vault.start(layout).ready;
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-svt-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, "data");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const fileCatalog = new SshCatalog({ dataDir });
+  fileCatalog.migrate();
+  await new SshAccessStore({ dataDir, catalog: fileCatalog }).create({
+    name: "Site",
+    host: "sftp.example.test",
+    port: 22,
+    username: "deploy",
+    hostKey: sshKeyPair().public.split(/\s+/).slice(0, 2).join(" "),
+    type: "sftp",
+    auth: "password",
+    password: "pw-secret",
+  });
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const keyBackend = createKeyBackend({
+    dataDir,
+    enrollment: { instanceId: "a", socket: layout.entries[0].socket },
+  });
+  const store = new SshAccessStore({ dataDir, catalog, keyBackend });
+  const invalidated = [];
+  const status = await wireSshVault(
+    { dataDir },
+    { store },
+    () => ({ invalidate: (topic) => invalidated.push(topic) }),
+    { log: { warn() {} } },
+  );
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, "ssh", "passwords")), []);
+  assert.ok(invalidated.includes("ssh.vault"));
+  const value = await status.read();
+  assert.equal(value.mode, "vault");
+  assert.equal(value.passwordsNeedingAttention, 0);
 });

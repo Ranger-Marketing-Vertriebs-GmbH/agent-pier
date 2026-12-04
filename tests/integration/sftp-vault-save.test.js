@@ -404,6 +404,9 @@ test("a vault without a relay keeps the entry and removes nothing the catalog ke
   const backend = {
     mode: "vault",
     relay: null,
+    async has() {
+      return true;
+    },
     async remove(accessId, options) {
       calls.push([accessId, options]);
     },

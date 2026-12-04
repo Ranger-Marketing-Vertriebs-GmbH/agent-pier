@@ -72,6 +72,7 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       setupCommand: undefined,
       exportCommand: undefined,
       keysNeedingAttention: 1,
+      passwordsNeedingAttention: 0,
     },
   );
   assert.deepEqual(changes, []);
@@ -99,6 +100,20 @@ test("vault mode: reachable, current, with the enrollment's sudo and attention k
   assert.equal(read.keysNeedingAttention, 2);
   // Taking the keys back out is offered in vault mode too.
   assert.equal(read.exportCommand, vaultExportCommand({ dataDir: os.tmpdir() }));
+});
+
+test("passwordsNeedingAttention comes from the callback and is 0 in file mode", async () => {
+  let count = 3;
+  const { value } = status({ passwordsNeedingAttention: () => count });
+  assert.equal((await value.read()).passwordsNeedingAttention, 3);
+  count = 1;
+  assert.equal((await value.read()).passwordsNeedingAttention, 1);
+  assert.equal((await status().value.read()).passwordsNeedingAttention, 0);
+  const file = status({
+    keyBackend: createFileKeyBackend({ dataDir: os.tmpdir() }),
+    passwordsNeedingAttention: () => 5,
+  });
+  assert.equal((await file.value.read()).passwordsNeedingAttention, 0);
 });
 
 test("an older vault protocol needs an update; an unreachable vault does not", async () => {

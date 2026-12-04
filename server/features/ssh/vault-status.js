@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { shellQuote } from "../../lib/launch-serialization.js";
 import { VAULT_PROTOCOL } from "./key-backend-vault.js";
 import { moveKeysToVault } from "./vault-move.js";
+import { movePasswordsToVault } from "./vault-password-move.js";
 import { readEnrollment } from "./vault-enrollment.js";
 import { vaultStatusChanged } from "./live-topics.js";
 
@@ -68,9 +69,11 @@ export function vaultExportCommand({
 
 /**
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
- * exportCommand, keysNeedingAttention }`. In vault mode it probes the vault, at most once per 5 s
- * (concurrent readers share one probe). `enrollment` is this instance's entry
- * (vault-enrollment.js) or null.
+ * exportCommand, keysNeedingAttention, passwordsNeedingAttention }`. In vault mode it
+ * probes the vault, at most once per 5 s (concurrent readers share one probe).
+ * `enrollment` is this instance's entry (vault-enrollment.js) or null;
+ * `passwordsNeedingAttention()` counts the SFTP passwords that could not move into the
+ * vault (always 0 in file mode).
  */
 export function createVaultStatus({
   dataDir,
@@ -78,6 +81,7 @@ export function createVaultStatus({
   keyStore,
   enrollment = null,
   onChange = () => {},
+  passwordsNeedingAttention = () => 0,
   now = Date.now,
   setupOptions = {},
 }) {
@@ -146,22 +150,43 @@ export function createVaultStatus({
       exportCommand,
       keysNeedingAttention: keyStore.raw().filter((key) => key?.needsAttention === true)
         .length,
+      passwordsNeedingAttention: vault ? passwordsNeedingAttention() : 0,
     };
   }
 
   return { read, observe };
 }
 
+// The password accesses that need the owner while the vault serves a relay: those still
+// in a file (not moved: an unreadable file, a put the vault refused) and those whose
+// current password the start's reconciliation found nowhere (`missing`: id → revision).
+function passwordAttention(store, missing) {
+  const backend = store.passwordBackend;
+  if (backend?.mode !== "vault" || !backend.relay || !store.catalog) return 0;
+  return (store.catalog.read().sftpHosts || []).filter(
+    (row) =>
+      row?.type === "sftp" &&
+      row.auth === "password" &&
+      row.credentialRevision &&
+      (missing.get(row.id) === row.credentialRevision ||
+        backend.location(row.id, row.credentialRevision) === "file"),
+  ).length;
+}
+
 /**
- * Wires the vault status of a starting server: moves the key files into the vault (never
- * fails the start), makes the key backend report reachability, and signals the live topic
- * through `hub()`. The live hub starts later: until then `hub()` reads a binding that
- * is not initialised yet (a ReferenceError) or answers undefined, and nothing is
- * signalled; any other error is not swallowed. Returns the status. In file mode it
- * notes once when the enrollment lists this user for another data directory.
+ * Wires the vault status of a starting server: moves the key files and then the SFTP
+ * password files into the vault (never fails the start), makes the key backend report
+ * reachability, and signals the live topic through `hub()`. The password move, with the
+ * reconciliation of queued removals before and after it, holds a lease of the mutation
+ * barrier, and each of its writes is a catalog transaction: no API or MCP save and no
+ * backup snapshot interleaves. The live hub starts later: until then `hub()` reads a
+ * binding that is not initialised yet (a ReferenceError) or answers undefined, and
+ * nothing is signalled; any other error is not swallowed. Returns the status. In file
+ * mode it notes once when the enrollment lists this user for another data directory.
  */
 export async function wireSshVault(config, sshManagement, hub, { log = console } = {}) {
-  const { keyBackend, keyStore } = sshManagement.store;
+  const { store, barrier } = sshManagement;
+  const { keyBackend, keyStore } = store;
   const currentHub = () => {
     try {
       return hub();
@@ -174,15 +199,28 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
   const vault = keyBackend.mode === "vault";
   if (!vault)
     readEnrollment({ dataDir: config.dataDir, notice: (message) => log.warn(message) });
+  const missing = new Map();
   const status = createVaultStatus({
     dataDir: config.dataDir,
     keyBackend,
     keyStore,
     enrollment: vault ? keyBackend.enrollment : null,
     onChange: changed,
+    passwordsNeedingAttention: () => passwordAttention(store, missing),
   });
   if (vault) keyBackend.onReachability = status.observe;
   await moveKeysToVault({ keyStore, backend: keyBackend, onChange: changed });
+  if (vault && store.passwordBackend?.mode === "vault") {
+    const move = () =>
+      movePasswordsToVault({
+        store,
+        backend: store.passwordBackend,
+        log,
+        onChange: changed,
+        onMissing: (accessId, revision) => missing.set(accessId, revision),
+      });
+    await (barrier ? barrier.run(move) : move());
+  }
   changed();
   return status;
 }
