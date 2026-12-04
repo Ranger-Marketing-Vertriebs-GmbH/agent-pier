@@ -21,6 +21,8 @@
 // backend.location(accessId, revision)
 //                                    "file" when the password file exists, else "vault"
 //                                    (always "file" for the file backend)
+// await backend.list(accessId)      [{ revision, host, port, username, hostKey }]: the
+//                                    vault's records of the access; the vault only
 // backend.settle(accessId)           marks a committed write (SshPasswordStore.settle)
 // backend.read(accessId, revision)   the password; the file backend only
 //

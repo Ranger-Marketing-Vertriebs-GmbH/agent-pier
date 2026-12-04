@@ -94,6 +94,13 @@ export function createVaultPasswordBackend({
       if (relay) await ask(() => client.removePasswords(accessId, options));
       removePasswordFiles(passwords, accessId, options);
     },
+    // The revisions and bindings the vault holds for an access (never a password);
+    // none without a relay. The move proves a put with it (vault-password-move.js).
+    async list(accessId) {
+      const { relay } = await probe();
+      if (!relay) return [];
+      return ask(() => client.listPasswords(accessId));
+    },
     // Only asked when no file answers (see `has` below).
     async hasInVault(accessId, revision) {
       const { relay } = await probe();
@@ -110,7 +117,7 @@ export function createVaultPasswordBackend({
     },
   };
   // Reachability is reported only by operations that asked the vault.
-  for (const name of ["probe", "put", "remove", "hasInVault"]) {
+  for (const name of ["probe", "put", "remove", "list", "hasInVault"]) {
     const operation = backend[name];
     backend[name] = async (...args) => {
       try {
