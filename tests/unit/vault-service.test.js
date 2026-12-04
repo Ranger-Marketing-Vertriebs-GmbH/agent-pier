@@ -131,3 +131,10 @@ test("both renderers refuse a missing or odd service user", () => {
     assert.throws(() => renderSystemdUnit({ ...options("/node"), user }), /Ungültig/);
   }
 });
+
+test("the units leave outbound TCP to the vault", () => {
+  const opts = options("/usr/local/libexec/agentpier-vault/bin/node");
+  for (const text of [renderSystemdUnit(opts)])
+    for (const option of ["RestrictAddressFamilies", "IPAddressDeny", "PrivateNetwork"])
+      assert.ok(!text.includes(option));
+});

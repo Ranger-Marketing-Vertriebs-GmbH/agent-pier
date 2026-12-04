@@ -4,9 +4,13 @@
     "vault/audit.mjs",
     "vault/key-files.mjs",
     "vault/main.mjs",
+    "vault/password-files.mjs",
+    "vault/relay.mjs",
+    "server/features/sftp/sftp-sign-in.js",
     "server/features/ssh/ssh-agent-keys.js",
     "server/features/ssh/ssh-agent-protocol.js",
-    "server/features/ssh/ssh-agent-shared.js"
+    "server/features/ssh/ssh-agent-shared.js",
+    "server/features/ssh/vault-relay-wire.js"
   ],
   "modules": ["ssh2", "asn1", "bcrypt-pbkdf", "safer-buffer", "tweetnacl"]
 }
