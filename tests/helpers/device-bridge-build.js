@@ -11,6 +11,11 @@ let built = null;
  * Builds the device bridge client once per test process into a temp folder
  * (`vite build -c vite.bridge.config.js --outDir <dir>`) and resolves that folder,
  * which holds the bundle, the launcher and the install script template.
+ *
+ * Test files build in parallel, each into its own folder. Since Vite 8.4 a build
+ * refuses to start while another one of the same config runs ("Found another Vite
+ * build process for this project"); `--bypass-lock` turns that check off, as
+ * the builds share no output.
  */
 export function buildDeviceBridge() {
   built ??= (async () => {
@@ -25,6 +30,7 @@ export function buildDeviceBridge() {
         "vite.bridge.config.js",
         "--outDir",
         outDir,
+        "--bypass-lock",
       ],
       { cwd: root, timeout: 120_000 },
     );
