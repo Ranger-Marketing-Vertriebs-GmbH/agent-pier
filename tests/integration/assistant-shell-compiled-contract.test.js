@@ -105,7 +105,8 @@ test(
       writable: [mark],
     });
     await h.decide(fallback, "allow-always");
-    await h.settle(owned);
+    const ownedTurn = await h.settle(owned);
+    t.diagnostic(`owned result=${ownedTurn.result?.slice(0, 300)}`);
     assert.equal(await appears(at("m1")), true);
     const written = state(fallback).result;
     assert.equal(written.decision, "allow-always");
@@ -375,7 +376,35 @@ test(
 
     // 3. The chat's reset stops it (openclaw#208578), and session_end clears the
     // record, which would otherwise hold a work goal's nudge until its timeout.
-    await h.runtime.client.call("sessions.reset", { key });
+    // OpenClaw refuses a reset it could not finish with UNAVAILABLE and "Reset did not
+    // complete because <the session changed before cleanup | some session processes
+    // could not be confirmed stopped | …>. … retry /reset." (session-reset-cleanup in
+    // 2026.11.13); seen twice on loaded Linux runners. The client keeps no message, so
+    // the socket's own frame names the refusal; only that refusal is retried.
+    const refusals = [];
+    const seen = (bytes) => {
+      const frame = JSON.parse(bytes);
+      if (frame.type === "res" && frame.ok === false) refusals.push(frame.error?.message);
+    };
+    const socket = h.runtime.client.ws;
+    socket.on("message", seen);
+    for (let n = 1; ; n++) {
+      const before = refusals.length;
+      const error = await h.runtime.client.call("sessions.reset", { key }).then(
+        () => null,
+        (e) => e,
+      );
+      if (!error) break;
+      const said = String(refusals[before] ?? "");
+      t.diagnostic(`reset ${n} refused: ${error.code} ${said.slice(0, 200)}`);
+      if (
+        n === 3 ||
+        error.code !== "UNAVAILABLE" ||
+        !/^Reset did not complete\b/.test(said)
+      )
+        throw error;
+    }
+    socket.off("message", seen);
     assert.ok(
       await eventually(() => !alive(pid), { tries: 50, ms: 100 }),
       "the reset ends the command",

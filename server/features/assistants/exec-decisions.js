@@ -131,6 +131,26 @@ export async function decideExec(
   // to this path, so the result recorded is the owner's decision.
   w.exec.deciding.add(approvalId);
   try {
+    // AgentPier's own entries are written before the answer: OpenClaw 2026.11.13
+    // refuses an approved run whose policy read meets an approvals write still in
+    // flight ("Exec approval policy is unavailable or changing before execution"),
+    // which a write right after the answer did under load. The approval's policy
+    // snapshot stays current, since entries are only added. Should the answer then
+    // fail, the entry the owner chose stays; deciding again reuses it.
+    const plan = fallback && execPlan(action.payload);
+    let allowlist;
+    if (plan?.kind === "paths") {
+      allowlist = await writeExecAllowlistEntry(approvals, {
+        agentId: action.payload.agentId,
+        paths: plan.paths,
+      });
+      if (allowlist.written) allowlist.writable = plan.writable || [];
+      // The run proceeds either way; the owner sees the failure on the action.
+      if (!allowlist.written)
+        log(
+          `Assistant exec approval ${approvalId}: allowlist entry not written (${allowlist.code}).`,
+        );
+    }
     try {
       await approvals.resolve({ id: approvalId, decision: sent });
     } catch (error) {
@@ -145,33 +165,18 @@ export async function decideExec(
       uncertain = true;
       throw assistantProblem("conflict", 409);
     }
-    let allowlist;
-    if (fallback) {
-      const plan = execPlan(action.payload);
-      if (plan.kind === "paths") {
-        allowlist = await writeExecAllowlistEntry(approvals, {
-          agentId: action.payload.agentId,
-          paths: plan.paths,
-        });
-        if (allowlist.written) allowlist.writable = plan.writable || [];
-        // The run proceeds either way; the owner sees the failure on the action.
-        if (!allowlist.written)
-          log(
-            `Assistant exec approval ${approvalId}: allowlist entry not written (${allowlist.code}).`,
-          );
-      } else
-        allowlist = {
-          written: false,
-          skipped: plan.reason,
-          ...(plan.program ? { program: plan.program.slice(0, 300) } : {}),
-          // The exact command, never its program (AGENTPIER-276).
-          remembered: rememberedCommands(w.store.db).remember(action.assistantId, {
-            hash: action.payload.commandHash,
-            command: action.payload.command,
-            cwd: action.payload.cwd,
-          }),
-        };
-    }
+    if (plan && !allowlist)
+      allowlist = {
+        written: false,
+        skipped: plan.reason,
+        ...(plan.program ? { program: plan.program.slice(0, 300) } : {}),
+        // The exact command, never its program (AGENTPIER-276).
+        remembered: rememberedCommands(w.store.db).remember(action.assistantId, {
+          hash: action.payload.commandHash,
+          command: action.payload.command,
+          cwd: action.payload.cwd,
+        }),
+      };
     if (decision === "allow-chat") w.exec.chatGrants?.add(chatKey(action));
     const next = w.store.patch(action.id, {
       state: decision === "deny" ? "declined" : "completed",

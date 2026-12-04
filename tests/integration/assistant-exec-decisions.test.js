@@ -184,6 +184,16 @@ test("withheld allow-always resolves allow-once and AgentPier writes the entry",
     { kind: "owner" },
   );
   assert.deepEqual(f.resolves(), [{ id: "brew", decision: "allow-once" }]);
+  // The entry is written before the answer: OpenClaw denies an approved run whose
+  // policy read meets an approvals write still in flight.
+  const order = f.gateway.calls
+    .map((c) => c.method)
+    .filter((m) => m === "exec.approvals.set" || m === "exec.approval.resolve");
+  assert.deepEqual(order, [
+    "exec.approvals.set",
+    "exec.approvals.set",
+    "exec.approval.resolve",
+  ]);
   assert.equal(decided.state, "completed");
   const entry = file.agents[runtimeId].allowlist[0];
   assert.deepEqual(Object.keys(entry).sort(), ["id", "pattern"]);

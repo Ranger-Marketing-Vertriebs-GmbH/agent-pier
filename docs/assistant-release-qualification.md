@@ -1386,7 +1386,15 @@ accept both forms).
 - `config.patch` of a plugin is answered while a turn runs (the dreaming contract
   accepts both answers).
 - A session reset stops the session's non-durable background commands
-  (openclaw#208578).
+  (openclaw#208578). A reset it cannot finish answers UNAVAILABLE with "Reset did
+  not complete because … retry /reset." (the session changed before cleanup, or a
+  process or subagent could not be confirmed stopped); seen on loaded Linux runners.
+  The compiled shell contract retries only that refusal, at most three times, and
+  logs its reason.
+- An approvals write still in flight when an approved run reads its policy denies
+  the run ("Exec approval policy is unavailable or changing before execution").
+  AgentPier therefore writes its program entries before it answers allow-once
+  (`exec-decisions.js`).
 - MCP: an orphaned OAuth login is dropped instead of kept, and a server without a
   usable login may still list its tools from its known catalog, whose calls then fail
   (see [MCP OAuth qualification](mcp-oauth-qualification.md#openclaw-20261113)). A new
