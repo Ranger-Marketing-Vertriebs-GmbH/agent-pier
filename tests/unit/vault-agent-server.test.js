@@ -670,10 +670,10 @@ test("a conflicting or invalid put and a remove naming both revision forms fail"
   const record = passwordRecord();
   await client.putPassword(bindingOf(record), record.password);
   const refused = { code: "SSH_VAULT_REFUSED" };
-  await assert.rejects(
-    client.putPassword(bindingOf(record), "another password"),
-    refused,
-  );
+  // The reply never depends on the stored password: the same binding with another
+  // password succeeds and changes nothing.
+  await client.putPassword(bindingOf(record), "another password");
+  assert.deepEqual(v.passwords.get(accessId, record.revision), record);
   await assert.rejects(
     client.putPassword({ ...bindingOf(record), host: "other.test" }, record.password),
     refused,
@@ -757,11 +757,20 @@ test("password-put and password-remove each write one audit line without host or
   const client = new VaultClient({ socket: v.socket });
   const record = passwordRecord();
   await client.putPassword(bindingOf(record), record.password);
-  // A refused put writes nothing.
-  await assert.rejects(client.putPassword(bindingOf(record), "changed"), {
+  // A put of the same binding changes nothing and writes no line, whatever password
+  // it carries; a refused put writes one line, so repeated tries stay visible.
+  await client.putPassword(bindingOf(record), "a guess");
+  await assert.rejects(
+    client.putPassword({ ...bindingOf(record), host: "other.test" }, "changed"),
+    { code: "SSH_VAULT_REFUSED" },
+  );
+  await assert.rejects(client.putPassword({ ...bindingOf(record), port: 0 }, "x"), {
     code: "SSH_VAULT_REFUSED",
   });
+  // A malformed request is audited without the ids it could not name.
+  await exchange(v.socket, [extension("password-put@agentpier.dev", "not-an-id")]);
   await client.removePasswords(accessId, { revision: record.revision });
+  const common = { action: "password-put", uid: 501, instanceId: "inst" };
   const lines = auditLines(v.auditFile);
   assert.deepEqual(
     lines.map(({ time, ...rest }) => {
@@ -769,13 +778,10 @@ test("password-put and password-remove each write one audit line without host or
       return rest;
     }),
     [
-      {
-        action: "password-put",
-        uid: 501,
-        instanceId: "inst",
-        accessId,
-        revision: record.revision,
-      },
+      { ...common, accessId, revision: record.revision, outcome: "stored" },
+      { ...common, accessId, revision: record.revision, outcome: "refused" },
+      { ...common, accessId, revision: record.revision, outcome: "refused" },
+      { ...common, outcome: "refused" },
       {
         action: "password-remove",
         uid: 501,
@@ -785,6 +791,7 @@ test("password-put and password-remove each write one audit line without host or
       },
     ],
   );
+  assert.ok(!fs.readFileSync(v.auditFile, "utf8").includes("other.test"));
   const text = fs.readFileSync(v.auditFile, "utf8");
   assert.ok(!text.includes(record.host));
   assert.ok(!text.includes("vault-marker"));

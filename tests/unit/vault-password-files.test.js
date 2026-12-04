@@ -68,16 +68,31 @@ test("put stores a 0600 record in a 0700 folder and get returns it", () => {
   );
 });
 
-test("an identical put is 'same', a different one is a conflict and leaves the record", () => {
-  const { files } = fresh();
+test("an existing pair answers by its binding only: same binding is 'same', another is a conflict", () => {
+  const { root, files } = fresh();
   const record = recordOf();
   files.put(record);
+  const file = path.join(root, id, `${record.revision}.json`);
+  const before = fs.statSync(file);
   assert.equal(files.put({ ...record }), "same");
+  // The reply never depends on the stored password: another password with the same
+  // binding is "same" too, and the record keeps the original password.
+  assert.equal(files.put({ ...record, password: "a guess" }), "same");
+  assert.equal(files.put({ ...record, password: Buffer.from("another guess") }), "same");
+  assert.deepEqual(files.get(id, record.revision), record);
+  const after = fs.statSync(file);
+  assert.equal(after.ino, before.ino);
+  assert.equal(after.mtimeMs, before.mtimeMs);
   for (const change of [
     { host: "other.test" },
     { port: 2222 },
     { username: "other" },
-    { password: "different" },
+    {
+      hostKey: `ssh-ed25519 ${ssh2.utils
+        .parseKey(ed25519KeyText())
+        .getPublicSSH()
+        .toString("base64")}`,
+    },
   ])
     assert.throws(
       () => files.put({ ...record, ...change }),
@@ -89,6 +104,36 @@ test("an identical put is 'same', a different one is a conflict and leaves the r
       },
     );
   assert.deepEqual(files.get(id, record.revision), record);
+  assert.equal(fs.statSync(file).ino, before.ino);
+});
+
+test("count stays right across put, remove and a restart on the same root", () => {
+  const { root, files } = fresh();
+  const [a, b, c] = [recordOf(), recordOf(), recordOf({ accessId: randomUUID() })];
+  for (const record of [a, b, c]) files.put(record);
+  files.put(a);
+  assert.equal(files.count(), 3);
+  // A broken file replaced by a put is still one record.
+  fs.writeFileSync(path.join(root, id, `${a.revision}.json`), "{");
+  files.put(a);
+  assert.equal(files.count(), 3);
+  assert.throws(() => files.put({ ...b, host: "other.test" }), {
+    code: "VAULT_PASSWORD_CONFLICT",
+  });
+  assert.equal(files.count(), 3);
+  assert.equal(new PasswordFiles({ root }).count(), 3);
+  files.remove(id, { revision: a.revision });
+  assert.equal(files.count(), 2);
+  files.remove(id, { revision: a.revision });
+  assert.equal(files.count(), 2);
+  files.remove(id);
+  assert.equal(files.count(), 1);
+  const again = new PasswordFiles({ root });
+  assert.equal(again.count(), 1);
+  again.put(recordOf());
+  assert.equal(again.count(), 2);
+  again.remove(c.accessId);
+  assert.equal(again.count(), 1);
 });
 
 test("list names revisions and bindings, never the password", () => {
@@ -202,6 +247,13 @@ test("invalid fields are refused before anything is written", () => {
     { host: "a host" },
     { host: "host\nname" },
     { host: "h".repeat(254) },
+    { host: "a/b" },
+    { host: "-oX" },
+    { host: "user@h" },
+    { host: "a..b" },
+    { host: "a-.b" },
+    { host: "_h" },
+    { host: `${"a".repeat(64)}.test` },
     { username: "-x" },
     { username: "" },
     { username: "a b" },
@@ -242,4 +294,10 @@ test("a broken record file is not listed and a put replaces it", () => {
   assert.equal(files.get(id, record.revision), null);
   assert.equal(files.put(record), "stored");
   assert.equal(mode(file), 0o600);
+});
+
+test("hosts follow the server's endpoint rule: names and IP addresses", () => {
+  const { files } = fresh();
+  for (const host of ["192.0.2.10", "::1", "2001:db8::1", "a", "files-1.example.test"])
+    assert.equal(files.put(recordOf({ host })), "stored");
 });
