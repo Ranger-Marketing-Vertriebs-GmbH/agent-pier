@@ -121,10 +121,8 @@ export function serveRelay({
     let back = null;
     let idle = null;
     let closed = false;
-    // The back leg drops the connection only while the bridge runs: a failure reply and
-    // a finishing bridge end the front themselves once their last packets went out.
+    // Whether the bridge runs: a back error then tears the connection down at once.
     let bridged = false;
-    let finishing = false;
     const entry = { front, back: null };
     const touch = () => idle?.refresh();
 
@@ -162,16 +160,6 @@ export function serveRelay({
         }
       };
 
-    // Refuses a session request with an explicit reply. ssh2's own reject() stays silent
-    // once the session runs a channel or is ending, so the reply is sent directly.
-    function refuseRequest(session, reject) {
-      if (!reject) return;
-      if (!session._channel && !session._ending) return reject();
-      const outgoing = session._chanInfo?.outgoing;
-      if (outgoing?.state === "open" || outgoing?.state === "eof")
-        front._protocol.channelFailure(outgoing.id);
-    }
-
     guard(front);
     front.on(
       "authentication",
@@ -208,11 +196,16 @@ export function serveRelay({
         if (sessions++ > 0) return reject();
         const session = guard(accept());
         if (!session) return;
+        // Stock sftp and scp send one exec or subsystem request per session; a second
+        // one (which ssh2 would leave unanswered) ends the connection.
+        let used = false;
         session.on(
           "exec",
-          safe((acceptExec, rejectExec) => {
+          safe((acceptExec) => {
+            if (used) return teardown();
+            used = true;
             const channel = acceptExec();
-            if (!channel) return refuseRequest(session, rejectExec);
+            if (!channel) return teardown();
             guard(channel);
             guard(channel.stderr);
             outcome("exec-refused");
@@ -222,11 +215,13 @@ export function serveRelay({
         session.on(
           "subsystem",
           safe((acceptSubsystem, rejectSubsystem, info) => {
-            if (info.name !== "sftp") return refuseRequest(session, rejectSubsystem);
+            if (used) return teardown();
+            if (info.name !== "sftp") return rejectSubsystem?.();
+            used = true;
             // At once: when the client's EOF came in the same read, the session is
             // ending by the time any later accept() runs, and it would return nothing.
             const channel = acceptSubsystem();
-            if (!channel) return refuseRequest(session, rejectSubsystem);
+            if (!channel) return teardown();
             guard(channel);
             guard(channel.stderr);
             channel.pause();
@@ -285,17 +280,18 @@ export function serveRelay({
       back = new Client();
       entry.back = back;
       const current = back;
-      // Its own error listener, at once: before the bridge an error is the failure reply.
+      // Its own error listener, at once: before the bridge an error is the failure
+      // reply, while it runs both legs go.
       current.on("error", (error) => {
         if (!settled) settle(connectFailureCode(error, hostRejected));
-        else if (bridged && !finishing) teardown();
+        else if (bridged) teardown();
       });
       backs.add(current);
       current.once("close", () => {
         backs.delete(current);
-        // After the bridge started, the front ends once its last packets went out.
-        if (bridged && !finishing) teardown();
-        else settle(hostRejected ? "SFTP_HOST_KEY_MISMATCH" : "SFTP_UNREACHABLE");
+        // An orderly close while the bridge runs drains: the data already received, then
+        // the exit status, reach the front before it ends (bounded by the idle timer).
+        settle(hostRejected ? "SFTP_HOST_KEY_MISMATCH" : "SFTP_UNREACHABLE");
       });
       current.once(
         "ready",
@@ -347,7 +343,6 @@ export function serveRelay({
       backChannel.on("exit", (...status) => (exit = status));
       const finish = safe(() => {
         if (--waiting > 0) return;
-        finishing = true;
         back?.end();
         afterWrites(
           frontChannel,
