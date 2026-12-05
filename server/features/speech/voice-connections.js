@@ -1,4 +1,7 @@
 import { assistantProblem } from "../assistants/assistant-validation.js";
+import { createFileTokenBackend } from "../ssh/token-backend.js";
+import { validRef } from "../ssh/vault-token-wire.js";
+import { speechEndpoints } from "./speech-output.js";
 
 // The voices OpenAI's gpt-4o-mini-tts speaks (https://platform.openai.com/docs/guides/text-to-speech).
 export const openaiVoices = Object.freeze([
@@ -36,25 +39,68 @@ const validKey = (value) =>
   value.length > 0 &&
   value.length <= 1024 &&
   !/[^\x21-\x7e]/.test(value);
+// Where the vault puts each provider's key (header names lowercase).
+const placements = Object.freeze({
+  openai: Object.freeze({ in: "header", name: "authorization", prefix: "Bearer " }),
+  elevenlabs: Object.freeze({ in: "header", name: "xi-api-key", prefix: "" }),
+});
 
 /**
  * The voice that reads agent replies aloud (speech-output.js): the provider, its voice
  * and one API key per provider. Kept in the speech connection's private database
  * (speech-connections.js) beside the Deepgram key; a key is written and used here but
  * never returned: `get()` only says whether one is stored.
+ *
+ * A provider's key is a row of `voice_credentials` (the plaintext, two columns as in
+ * older builds) or, when it lives in the vault (`tokens`, server/features/ssh/
+ * token-backend.js), a row of `voice_vault_refs` naming the vault record; never both.
+ * Readings then go through the vault's forwarder, which inserts `Authorization: Bearer
+ * <key>` (OpenAI) or `xi-api-key: <key>` (ElevenLabs). An older build sees no key for a
+ * provider in the vault.
  */
 export class VoiceConnections {
-  constructor(db) {
+  constructor(
+    db,
+    { tokens = createFileTokenBackend(), endpoints = speechEndpoints } = {},
+  ) {
     this.db = db;
+    this.tokens = tokens;
+    this.endpoints = endpoints;
     this.db.exec(
       `CREATE TABLE IF NOT EXISTS voice_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, provider TEXT NOT NULL, openai_voice TEXT NOT NULL, elevenlabs_voice TEXT NOT NULL);
        INSERT OR IGNORE INTO voice_settings VALUES (1,0,'${voiceDefaults.provider}','${voiceDefaults.openaiVoice}','${voiceDefaults.elevenlabsVoice}');
-       CREATE TABLE IF NOT EXISTS voice_credentials(provider TEXT PRIMARY KEY, api_key TEXT NOT NULL);`,
+       CREATE TABLE IF NOT EXISTS voice_credentials(provider TEXT PRIMARY KEY, api_key TEXT NOT NULL);
+       CREATE TABLE IF NOT EXISTS voice_vault_refs(provider TEXT PRIMARY KEY, ref TEXT NOT NULL);`,
     );
   }
+  /** Where the vault puts `provider`'s key: its header at the endpoint's origin. */
+  speechBinding(provider) {
+    return {
+      kind: "speech",
+      origin: new URL(this.endpoints[provider]).origin,
+      placement: { ...placements[provider] },
+    };
+  }
+  // `provider`'s key or ref, plaintext first; a marker counts while the vault may hold
+  // its ref: a vault that has not answered yet keeps it, one that lists no such ref does not.
+  credential(provider) {
+    const row = this.db
+      .prepare("SELECT api_key FROM voice_credentials WHERE provider=?")
+      .get(provider);
+    if (row?.api_key) return { apiKey: row.api_key };
+    const ref = this.marker(provider);
+    if (ref && this.tokens.holds(ref) !== false) return { ref };
+    return null;
+  }
   keys() {
-    const rows = this.db.prepare("SELECT provider FROM voice_credentials").all();
-    return new Set(rows.map((row) => row.provider));
+    return new Set(voiceProviders.filter((provider) => this.credential(provider)));
+  }
+  /** The vault ref `provider`'s marker row names, or null. */
+  marker(provider) {
+    const row = this.db
+      .prepare("SELECT ref FROM voice_vault_refs WHERE provider=?")
+      .get(provider);
+    return validRef(row?.ref) ? row.ref : null;
   }
   get() {
     const row = this.db.prepare("SELECT * FROM voice_settings WHERE id=1").get();
@@ -77,7 +123,12 @@ export class VoiceConnections {
       ? { available: true, provider: settings.provider }
       : { available: false, provider: settings.provider, reason: "voiceMissing" };
   }
-  save(input) {
+  /**
+   * Validates a save of `input` against the stored settings and throws what `save`
+   * throws (the revision conflict included): `{ next, writes }`, `writes` as
+   * `[provider, key, remove]`.
+   */
+  check(input) {
     const current = this.get();
     if (
       !input ||
@@ -108,17 +159,21 @@ export class VoiceConnections {
       )
     )
       throw assistantProblem("invalid");
+    return { next, writes };
+  }
+  /** `vaultRefs[provider]`: the new key is in the vault under this ref; the row keeps it. */
+  save(input, { vaultRefs = {} } = {}) {
+    const { next, writes } = this.check(input);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       for (const [provider, key, remove] of writes) {
-        if (key)
+        if (key || remove) this.forget(provider);
+        if (key && validRef(vaultRefs[provider]))
           this.db
-            .prepare(
-              "INSERT INTO voice_credentials VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET api_key=excluded.api_key",
-            )
-            .run(provider, key);
-        if (remove)
-          this.db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(provider);
+            .prepare("INSERT INTO voice_vault_refs VALUES(?,?)")
+            .run(provider, vaultRefs[provider]);
+        else if (key)
+          this.db.prepare("INSERT INTO voice_credentials VALUES(?,?)").run(provider, key);
       }
       const changed = this.db
         .prepare(
@@ -133,18 +188,138 @@ export class VoiceConnections {
     }
     return this.get();
   }
-  /** The chosen provider with its voice and key, for one synthesis; null without key. */
+  // Both rows of `provider`: the plaintext and the marker.
+  forget(provider) {
+    this.db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(provider);
+    this.db.prepare("DELETE FROM voice_vault_refs WHERE provider=?").run(provider);
+  }
+  /**
+   * `save` with the token backend: each new key goes to the backend first, the row then
+   * keeps its ref (or the key, when the backend leaves it with the store). Records a
+   * failed save leaves unnamed are removed again, and so are those of replaced or
+   * removed keys (best effort: a record left behind goes with the reconciliation).
+   */
+  async saveKeys(input) {
+    const { writes } = this.check(input);
+    const vaultRefs = {};
+    let old, saved;
+    try {
+      for (const [provider, key] of writes)
+        if (key) {
+          const ref = await this.tokens.put(this.speechBinding(provider), key);
+          if (ref) vaultRefs[provider] = ref;
+        }
+      old = voiceProviders.map((provider) => [provider, this.marker(provider)]);
+      saved = this.save(input, { vaultRefs });
+    } catch (error) {
+      for (const ref of Object.values(vaultRefs)) await this.dropToken(ref);
+      throw error;
+    }
+    for (const [provider, ref] of old)
+      if (ref && this.marker(provider) !== ref) await this.dropToken(ref);
+    return saved;
+  }
+  async dropToken(ref) {
+    await this.tokens.remove(ref).catch(() => {});
+  }
+  /**
+   * The chosen provider with its voice and key (`apiKey`), or with `access` to the
+   * vault's forwarder for a key in the vault, for one synthesis; null without key, and
+   * for a key in a vault that cannot be used through a forwarder.
+   */
   acquire() {
     const settings = this.get();
-    const row = this.db
-      .prepare("SELECT api_key FROM voice_credentials WHERE provider=?")
-      .get(settings.provider);
-    if (!row) return null;
+    const credential = this.credential(settings.provider);
+    if (!credential) return null;
+    let secret = { apiKey: credential.apiKey };
+    if (credential.ref)
+      try {
+        secret = { access: this.tokens.access(credential.ref) };
+      } catch {
+        return null;
+      }
     return {
       provider: settings.provider,
       voice:
         settings.provider === "openai" ? settings.openaiVoice : settings.elevenlabsVoice,
-      apiKey: row.api_key,
+      ...secret,
+    };
+  }
+  /** The adapter of the move to the vault and the reconciliation (token-backend.js). */
+  tokenStore() {
+    const voice = this;
+    const db = this.db;
+    const transaction = (write) => {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = write();
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    };
+    return {
+      kind: "speech",
+      markers() {
+        return db
+          .prepare("SELECT ref FROM voice_vault_refs")
+          .all()
+          .map((row) => row.ref)
+          .filter(validRef);
+      },
+      plaintext() {
+        return db
+          .prepare("SELECT provider, api_key FROM voice_credentials WHERE api_key<>''")
+          .all()
+          .filter((row) => voiceProviders.includes(row.provider))
+          .map((row) => {
+            const { origin, placement } = voice.speechBinding(row.provider);
+            return { id: row.provider, origin, placement, secret: row.api_key };
+          });
+      },
+      // With secure_delete, so the page keeps no copy of the removed key.
+      commit(id, ref, secret) {
+        if (!validRef(ref) || typeof secret !== "string" || !secret) return false;
+        const previous = db.prepare("PRAGMA secure_delete").get().secure_delete;
+        db.exec("PRAGMA secure_delete=ON");
+        try {
+          return transaction(() => {
+            const deleted = db
+              .prepare("DELETE FROM voice_credentials WHERE provider=? AND api_key=?")
+              .run(id, secret).changes;
+            if (deleted !== 1) return false;
+            db.prepare("DELETE FROM voice_vault_refs WHERE provider=?").run(id);
+            db.prepare("INSERT INTO voice_vault_refs VALUES(?,?)").run(id, ref);
+            return true;
+          });
+        } finally {
+          db.exec(`PRAGMA secure_delete=${previous ? "ON" : "OFF"}`);
+        }
+      },
+      // The WAL and free pages may still hold what the commits removed.
+      settle() {
+        db.exec(
+          "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
+        );
+      },
+      takeIn(ref, secret) {
+        if (!validRef(ref)) return false;
+        return transaction(() => {
+          const row = db
+            .prepare("SELECT provider FROM voice_vault_refs WHERE ref=?")
+            .get(ref);
+          if (!row) return false;
+          db.prepare("DELETE FROM voice_vault_refs WHERE provider=?").run(row.provider);
+          db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(row.provider);
+          db.prepare("INSERT INTO voice_credentials VALUES(?,?)").run(
+            row.provider,
+            secret,
+          );
+          return true;
+        });
+      },
     };
   }
 }

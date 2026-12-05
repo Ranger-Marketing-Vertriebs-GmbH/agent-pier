@@ -47,8 +47,8 @@ export function assistantTalkRoutes({
   router.get("/assistant-speech/voice", (_req, res) =>
     res.json(assistantSpeech.voice.get()),
   );
-  router.put("/assistant-speech/voice", (req, res) =>
-    res.json(assistantSpeech.voice.save(req.body)),
+  router.put("/assistant-speech/voice", async (req, res) =>
+    res.json(await assistantSpeech.voice.saveKeys(req.body)),
   );
   // Whether the Talk button works, and why not: speech recognition first, then voice.
   router.get("/assistant-talk", (req, res) => {
