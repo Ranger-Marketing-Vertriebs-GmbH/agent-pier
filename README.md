@@ -188,7 +188,7 @@ login service; on Linux a systemd user service that starts at boot without a log
 brew install ranger-marketing-vertriebs-gmbh/tap/agentpier-installer && agentpier-install
 ```
 
-Both open AgentPier at **http://127.0.0.1:4380**. Options:
+Both open AgentPier at **http://127.0.0.1:4380**; if that port is taken, the installer asks for a free one or takes `--port`. Options:
 [installation guide](docs/installation.md#one-command-installation-on-macos), for
 Linux [one-command installation on Linux](docs/installation.md#one-command-installation-on-linux).
 Other Linux distributions install a release package with

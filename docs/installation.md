@@ -35,6 +35,14 @@ there. Remote access is configured separately.
 
 Run `agentpier-install --help` for options. Use `--no-service` to install only the
 application; `--install-root` and `--data-dir` override the default paths.
+`--port PORT` sets the web port (default 4380); the installer keeps it in the data
+directory's `config.json`, and later runs use it without the option.
+When the port is taken, for example by another user's AgentPier on the same computer,
+the installer never picks a different port on its own. In a terminal it names the
+holder (another user's AgentPier, or another process), offers the next free ports and
+asks which one to use; Enter takes the first, and a typed port must be free. Without a
+terminal it stops with a message that names the conflict and a free port to pass, for
+example `--port 4381`.
 The corresponding `AGENTPIER_INSTALL_ROOT` and `AGENTPIER_DATA_DIR` environment
 variables are also supported. Use absolute, normalized paths without `..`;
 the data directory must be outside the application directory.
@@ -140,8 +148,10 @@ derivatives) on x64 (`x86_64`) and arm64 (`aarch64`), on servers, VMs and deskto
 The command needs `curl` (`sudo apt-get install curl` on a minimal system). The OpenSSH
 client must be 8.9 or newer, so Ubuntu 22.04 and Debian 12 or later are needed. Run it
 as your normal user, without `sudo` and not as root; the installer refuses both before
-it downloads anything. Run it in a login of that user (a terminal on the desktop or an
-SSH session), not in an `su` or `sudo -u` shell, which has no systemd user manager.
+it downloads anything. An `su` or `sudo -u` shell of that user works when lingering can
+be enabled (see below): lingering starts the user's systemd user manager, which such a
+shell lacks. Only a user without sudo rights, whose lingering stays off, has to run it
+in a direct login of that user (SSH or the console).
 
 As on macOS, the script downloads the versioned installer bundle and verifies its
 SHA-256 checksum. It then installs missing packages, the release for your architecture
@@ -171,8 +181,12 @@ administrator: `sudo loginctl enable-linger <user>`. A user without sudo rights 
 `tmux` and `git` installed already (a fresh Debian lacks both); otherwise the installer
 stops and names them.
 
+The installer checks the dependencies and the web port before it touches lingering, so
+a missing package or a taken port fails without a `sudo` prompt for lingering and
+leaves lingering as it was.
+
 The JSON result stays on stdout; the closing notes go to stderr. They name
-`http://127.0.0.1:4380` and whether AgentPier starts at boot. Without a graphical session
+`http://127.0.0.1:4380` (or the chosen `--port`) and whether AgentPier starts at boot. Without a graphical session
 (a headless server) they also explain how to reach it from another device: an SSH
 tunnel (`ssh -L 4380:127.0.0.1:4380 <user>@<server>`), or [remote access](remote-access.md)
 through Tailscale or network mode, where creating the owner account asks for the
