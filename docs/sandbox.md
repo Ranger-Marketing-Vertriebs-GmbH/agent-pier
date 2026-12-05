@@ -768,18 +768,26 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    peer check on the agent socket.
 
    With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, the grant on
-   `<dataDir>/ssh` stays as it is, but the private keys are no longer below it: the
-   store then holds public keys and catalog data, and still the SFTP passwords, which
-   the vault does not cover. Signatures come from the vault through its socket
-   `/var/run/agentpier-vault/<uid>-<instanceId>.sock`. A sandboxed session with the
-   SSH tools is granted that socket and read access to the enrollment folder
-   (`/etc/agentpier-vault`), because the SFTP tools with key sign-in and the console
-   helper connect to the vault from inside the session. Such a session can therefore
-   use, not read, every vault key of the instance, for any host; in file mode it can
-   read every key file through the store grant. A sandboxed session without the SSH
-   tools gets no vault grant, but on a macOS profile with network access it can still
-   connect to the socket for the reason above and get signatures for every key of the
-   instance, though never a key itself.
+   `<dataDir>/ssh` stays as it is, but neither the private keys nor, once AgentPier has
+   moved them at start, the SFTP passwords are below it: the store then holds public
+   keys and catalog data. A password that could not be moved, or every password while
+   the vault serves no SFTP relay (a vault older than protocol version 2, or a relay
+   socket path over 103 bytes), is still a file there and readable through the grant.
+   Signatures come from the vault through its socket
+   `/var/run/agentpier-vault/<uid>-<instanceId>.sock`, SFTP with a password through
+   its relay socket `/var/run/agentpier-vault/<uid>-<instanceId>.relay.sock`. A
+   sandboxed session with the SSH tools is granted both sockets, read access to the
+   enrollment folder (`/etc/agentpier-vault`) and read access to the relay helper
+   `server/features/ssh/vault-relay-proxy.js` of the installation, because the SFTP
+   tools, the console helper and plain `sftp`/`scp` to a password host connect to the
+   vault from inside the session. Such a session can therefore use, not read, every
+   vault key of the instance, for any host, and every SFTP password in the vault, past
+   its assignments and past a host's allowed remote folder; in file mode it can read
+   every key and password file through the store grant. A sandboxed session without
+   the SSH tools gets no vault grant, but on a macOS profile with network access it can
+   still connect to both sockets for the reason above and get signatures for every key
+   and SFTP connections for every password of the instance, though never a key or a
+   password itself.
 
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads

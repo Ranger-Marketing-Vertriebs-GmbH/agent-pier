@@ -170,6 +170,7 @@ management tools stay. There is no fallback path:
 - SFTP hosts that sign in with a key and have no allowed remote folder get an alias in
   coding sessions, so native `sftp` and `scp` work. Password hosts and folder-restricted
   hosts keep only the `sftp_*` tools, which enforce the folder and keep the password in
-  AgentPier.
+  AgentPier. (Later, [ADR 0010](0010-sftp-passwords-in-the-vault.md) gives password
+  hosts without a folder an alias in vault mode, through the key vault's SFTP relay.)
 - Agents keep `agentpier_ssh` with its approval cards; their own SSH agents are
   unchanged and still serve no SFTP host.

@@ -82,6 +82,7 @@ _(German)_ are not translated yet.
 | [ADR 0007](adr/0007-runtime-descriptor.md)                  | Runtime descriptor: traits and runtime-owned UI         |
 | [ADR 0008](adr/0008-session-browser-pipe-cdp.md)            | Session browsers speak CDP over a pipe only             |
 | [ADR 0009](adr/0009-ssh-key-vault.md)                       | SSH private keys in a sign-only vault                   |
+| [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md)         | SFTP passwords in the vault, used through a relay       |
 | [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI           |
 | [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol |
 | [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads           |

@@ -296,6 +296,9 @@ password are the exception, because their password cannot be recreated from a ke
   taken before the move into the vault holds the password itself; restored onto a moved
   instance, its start moves that password into the vault under a fresh revision and
   removes the instance's older record.
+  To take vault passwords along to another folder or computer, export them back to
+  files first ([backups and moving an installation](ssh-access.md#backups-and-moving-an-installation));
+  a credential backup taken after that holds them.
 - Known limits: after a restored host asked for its password again, an older vault
   record of that host stays in the vault until a new password is saved. Vault records of
   hosts that are not in the restored data stay in the vault until the vault's `export`

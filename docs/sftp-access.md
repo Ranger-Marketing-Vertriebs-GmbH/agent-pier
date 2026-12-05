@@ -14,7 +14,10 @@ type cannot be changed once the host is saved.
 1. Enter a name, the hostname or IP address, the port (22 by default) and the user.
 2. Choose **Sign-in**: **Password** or **Key**. A password is stored on this computer
    and never shown again; to replace it, edit the host and enter a new one (the form
-   says "Saved. Enter a new password to replace it."). **Key** uses a managed or imported
+   says "Saved. Enter a new password to replace it."). With the
+   [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault) the vault keeps the
+   password; changing the address, port, user or host key then needs the password
+   again. Passwords are 1 to 1024 bytes without line breaks. **Key** uses a managed or imported
    SSH key; install its public key on the server as for SSH.
 3. Optionally set **Allowed remote folder**, an absolute path such as `/srv/files`. Every
    remote path is then confined to it: `..` cannot leave it, and a link is resolved on
@@ -54,8 +57,8 @@ Sharing follows the SSH rules.
   the lead's **Team members may use shell and SSH** is on.
 - **Coding CLIs:** a host granted to the project or session is available to Codex,
   Claude Code and OpenCode through `sftp_*` tools of the `agentpier_ssh` MCP server,
-  and a key-only host without a folder also through plain `sftp <alias>`
-  ([below](#coding-cli-tools)). No
+  and a key-only host without a folder (with the key vault, also a password host
+  without a folder) through plain `sftp <alias>` ([below](#coding-cli-tools)). No
   AgentPier approval card appears; the CLI's own permission prompt applies. Shell
   sessions cannot use SFTP hosts: they are neither offered in the launch picker nor
   accepted as a grant.
@@ -202,8 +205,16 @@ names the `sftp_*` tools. Which way a host takes depends on how it signs in:
   [plain SSH](ssh-access.md#plain-ssh-from-coding-sessions), so `sftp <alias>` and
   `scp` work through the session's SSH agent (the **SSH accesses** dialog shows
   `sftp <alias>`). The `sftp_*` tools keep working for it.
-- **Password sign-in or an allowed remote folder:** no alias. Use the `sftp_*` tools;
-  only they enforce the folder, and the password never leaves AgentPier.
+- **Password sign-in and no allowed remote folder, with the
+  [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault):** once the password is in
+  the vault, the host gets an alias as well; the vault's SFTP relay signs in with the
+  password, which the session never sees. `scp` needs the SFTP protocol: its default
+  from OpenSSH 9.0, `scp -s` before it. Legacy `scp -O`, `rsync` and `ssh` to the alias
+  are refused.
+- **Password sign-in without the key vault, or an allowed remote folder:** no alias.
+  Use the `sftp_*` tools; only they enforce the folder. Without the vault the tools
+  read the password file inside the session's SSH MCP server; with it they connect
+  through the vault's relay and never see the password.
 
 `ssh_list_hosts` reports this per host in `use.via`: `sftp` with the alias, or
 `sftp_tools`. Shell sessions get no SFTP aliases.
@@ -273,16 +284,25 @@ the session reported.
 
 ## Storage and backups
 
-- Passwords live in owner-only files (0600) in `AGENTPIER_DATA_DIR/ssh/passwords/<host>/`
-  inside 0700 folders. Like generated SSH keys they are unencrypted at rest and rely on
-  local account and filesystem protection. They never reach an agent, a CLI, a log, a
-  browser response, a Telegram message or an audit record, and no password is passed in
-  command lines or environment variables.
+- Without the key vault, passwords live in owner-only files (0600) in
+  `AGENTPIER_DATA_DIR/ssh/passwords/<host>/` inside 0700 folders. Like generated SSH
+  keys they are unencrypted at rest and rely on local account and filesystem
+  protection; every process of your user can read them, a session's SSH MCP server
+  included. They never reach an agent, a CLI, a log, a browser response, a Telegram
+  message or an audit record, and no password is passed in command lines or
+  environment variables.
+- With the [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault), AgentPier moves
+  the password files into the vault at start; the vault signs in to the SFTP server
+  itself, and no process of your user can read a password any more. Any process of
+  your user can still use every stored password through the vault's relay, past
+  assignments and allowed folders; each connection is in the vault's audit log. See
+  [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md) for all limits.
 - Ordinary backups omit SFTP hosts and passwords. A backup with a passphrase and
   **Include encrypted credentials** seals hosts that sign in with a password, together
   with their passwords, in the credentials capsule, and a restore brings them back with
   the same ids, so agent grants work again. Key-based SFTP hosts, SSH hosts and keys
-  stay omitted. Details and the restore limit for older releases:
+  stay omitted. In vault mode a backup keeps a password host without the password the
+  vault holds. Details and the restore limits:
   [backups](backups.md#sftp-hosts-in-backups).
 - Deleting a host also deletes its password and revokes it from every agent.
 

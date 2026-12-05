@@ -69,26 +69,31 @@ its MCP proxy follows a redirect of such a server, AgentPier
 connects only to the server's own origin and to addresses no more internal than that
 server; the server's access token is sent to its own origin only ([details](docs/mcp.md#oauth-logins-held-by-agentpier)). See [login](docs/login.md) and [remote access](docs/remote-access.md).
 
-Managed SSH private keys are files in the data directory by default, readable by
-every process of the AgentPier user, including sessions and agents. The optional
-[SSH key vault](docs/ssh-access.md#ssh-key-vault) narrows exactly one thing: a process
-of that user can no longer read a managed SSH private key; a service under its own
-system user holds the keys and only signs with them. It changes nothing else. A
-process of the AgentPier user can still ask the vault to sign with any of its
-instance's keys, bypassing AgentPier's host policy, and can add or delete vault keys;
-the vault's audit log records every signature and every key generated, imported or
-removed (time, action, the socket's user id, instance, key fingerprint). Root, and an
-agent whose user can run `sudo` without a password, can read the vault; keys that
-existed before the vault may persist in backups and snapshots; a hostile process of
-that user could alter AgentPier and intercept a key while it is imported. The
-administrator command and the vault service it installs come from the AgentPier
-installation, which belongs to that user: a process that changes those files
-beforehand runs as root the next time an administrator runs `install`, `export` or
-`remove`, and can then read every vault key, generated ones included. Set the vault
-up on a fresh installation before agents run on the machine, and run the command only
-from a release you trust. A sandboxed session with the SSH tools is granted the vault
-socket and can use, not read, every vault key of its instance. SFTP passwords,
-tokens, the secrets store and CLI logins are not covered by the vault and stay as
-described above. See
-[ADR 0009](docs/adr/0009-ssh-key-vault.md) for the trust boundary and the full list of
-limits.
+Managed SSH private keys and SFTP passwords are files in the data directory by
+default, readable by every process of the AgentPier user, including sessions and
+agents. The optional [SSH key vault](docs/ssh-access.md#ssh-key-vault) narrows exactly
+one thing: a process of that user can no longer read a managed SSH private key or an
+SFTP password; a service under its own system user holds them, only signs with the
+keys, and signs in to SFTP servers itself through a local SFTP-only relay. It changes
+nothing else. A process of the AgentPier user can still ask the vault to sign with any
+of its instance's keys, bypassing AgentPier's host policy, can add or delete vault
+keys, and can use every SFTP password in the vault through the relay, past session
+assignments and allowed remote folders; the relay sees the transferred data in
+plaintext. The vault's audit log records every signature, every key generated,
+imported or removed (time, action, the socket's user id, instance, key fingerprint),
+every password stored, refused or removed and every relay connection (with the access
+id, never the server or the password). Root, and an agent whose user can run `sudo`
+without a password, can read the vault; keys and passwords that existed before the
+vault may persist in backups and snapshots; a hostile process of that user could alter
+AgentPier and intercept a key while it is imported or a password while it is saved. The administrator command and the
+vault service it installs come from the AgentPier installation, which belongs to that
+user: a process that changes those files beforehand runs as root the next time an
+administrator runs `install`, `export` or `remove`, and can then read every vault key,
+generated ones included, and every password. Set the vault up on a fresh installation
+before agents run on the machine, and run the command only from a release you trust. A
+sandboxed session with the SSH tools is granted the vault socket and the relay socket
+and can use, not read, every vault key and SFTP password of its instance. Mail
+passwords, tokens, the secrets store and CLI logins are not covered by the vault and
+stay as described above. See [ADR 0009](docs/adr/0009-ssh-key-vault.md) and
+[ADR 0010](docs/adr/0010-sftp-passwords-in-the-vault.md) for the trust boundary and
+the full list of limits.
