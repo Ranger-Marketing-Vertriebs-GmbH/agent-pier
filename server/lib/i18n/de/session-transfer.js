@@ -9,7 +9,6 @@ export const sessionTransfer = Object.freeze({
   notTransferable: "Der native Unterhaltungsverlauf kann nicht übertragen werden.",
   changedDuringPreparation:
     "Der Unterhaltungsverlauf hat sich während der Vorbereitung der Übertragung geändert.",
-  targetDiffers: "Der Ziel-Account enthält einen abweichenden Unterhaltungsverlauf.",
   incomplete:
     "Der Unterhaltungsverlauf ist unvollständig. Bitte erneut versuchen, wenn das CLI im Leerlauf ist.",
   identityMismatch: "Der Unterhaltungsverlauf gehört nicht zu dieser Session.",

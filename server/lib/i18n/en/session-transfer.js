@@ -8,7 +8,6 @@ export const sessionTransfer = Object.freeze({
   sharedStorage: "The accounts share the same CLI storage.",
   notTransferable: "Native conversation history cannot be transferred.",
   changedDuringPreparation: "Conversation history changed during transfer preparation.",
-  targetDiffers: "The target account contains different conversation history.",
   incomplete: "Conversation history is incomplete. Try again when the CLI is idle.",
   identityMismatch: "Conversation history identity does not match this session.",
   notPortable: "Conversation history format is incomplete or not portable.",

@@ -134,13 +134,8 @@ export async function prepareAccountTransfer(
       const previous = await optionalFingerprint(output);
       const validator =
         entry === relative ? historyValidator(session, id, historyMode) : null;
-      const data = await fingerprint(input, {
-        prefixSize: previous?.size,
-        onRecord: validator?.record,
-      });
+      const data = await fingerprint(input, { onRecord: validator?.record });
       validator?.finish();
-      if (previous && (previous.size > data.size || previous.hash !== data.prefix))
-        throw fail(serverMessages.sessionTransfer.targetDiffers);
       entries.push({ input, entry: destination(entry), data, previous });
     }
     return entries;
