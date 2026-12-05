@@ -105,6 +105,26 @@ test("validSecret follows the placement", () => {
     assert.equal(validSecret(path, bad), false);
 });
 
+test("a path token never becomes a dot segment", () => {
+  const record = (prefix, secret) => ({
+    ref: "0f8fad5b-d9cb-469f-a165-70867728950e",
+    kind: "telegram-channel",
+    origin: "https://api.telegram.org",
+    placement: { in: "path", prefix },
+    secret,
+  });
+  for (const [prefix, secret] of [
+    ["", "."],
+    ["", ".."],
+    [".", "."],
+  ]) {
+    assert.equal(validSecret({ in: "path", prefix }, secret), false);
+    assert.equal(tokenRecord(record(prefix, secret)), null);
+  }
+  assert.equal(validSecret({ in: "path", prefix: "bot" }, ".."), true);
+  assert.notEqual(tokenRecord(record("bot", "..")), null);
+});
+
 test("validRef and validKind", () => {
   assert.equal(validRef("0f8fad5b-d9cb-469f-a165-70867728950e"), true);
   assert.equal(validRef("0F8FAD5B-D9CB-469F-A165-70867728950E"), false);
