@@ -136,7 +136,7 @@ test("an unreachable user manager fails with the log-in-and-rerun hint", async (
       sleep: async (ms) => sleeps.push(ms),
       attempts: 3,
     }),
-    /Log in directly or via SSH as u \(not with su or sudo -u\) and rerun the installer\./,
+    /Allow lingering \(sudo loginctl enable-linger u\) and rerun the installer, or log in directly as u \(SSH or console\)/,
   );
   assert.equal(sleeps.length, 2);
 });
@@ -174,4 +174,10 @@ test("closing notes explain remote access only without a graphical session", () 
   assert.match(headless[2], /docs\/login\.md/);
   assert.equal(linuxClosingNotes(done("enabled"), { DISPLAY: ":1" }).length, 2);
   assert.deepEqual(linuxClosingNotes({ serviceInstalled: false }, {}), []);
+});
+
+test("closing notes use the chosen port in the URL and the tunnel", () => {
+  const [url, , tunnel] = linuxClosingNotes({ ...done("enabled"), port: 4381 }, {});
+  assert.equal(url, "AgentPier is running at http://127.0.0.1:4381.");
+  assert.match(tunnel, /\(ssh -L 4381:127\.0\.0\.1:4381 u@<this server>\)/);
 });

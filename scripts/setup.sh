@@ -14,6 +14,7 @@ Usage: agentpier-install [options]
   --no-service          Install without the login service
   --install-root PATH   Application installation directory
   --data-dir PATH       Private application data directory
+  --port PORT           Web port (default 4380, or the one chosen before)
   --skip-dependencies   Check but do not install Git and tmux
   --dependencies-only   Install missing Git and tmux only
   --with-assistants     Enable assistants and pre-install their runtime
