@@ -936,3 +936,35 @@ for (const where of ["passwords", "orphans"])
     assert.deepEqual(recordFiles().sort(), recordsBefore);
     assert.ok(fs.existsSync(keyFolder));
   });
+
+test("records of a password access without a current revision are kept as orphans", async (t) => {
+  // As the server's drain leaves a restored row whose password was found nowhere.
+  const { f, catalog, rows } = await enrolledWithPasswords(t);
+  await catalog.run(async () => {
+    catalog.replacePart(
+      "sftpHosts",
+      catalog
+        .read()
+        .sftpHosts.map((row) =>
+          row.id === rows[1].id ? { ...row, credentialRevision: null } : row,
+        ),
+    );
+  });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.readFileSync(passwordFile(f, rows[0]), "utf8"), PASSWORDS[0]);
+  const file = path.join(
+    orphanPasswords(f),
+    `${rows[1].id}.${rows[1].credentialRevision}.json`,
+  );
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).password, PASSWORDS[1]);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(
+    fs.existsSync(path.join(f.dataDir, "ssh", "passwords", rows[1].id)),
+    false,
+  );
+  assert.match(f.output(), new RegExp(`password missing: access ${rows[1].id}`));
+  assert.match(f.output(), /1 older record\(s\) of this access were kept/);
+  assert.doesNotMatch(f.output(), /AgentPier no longer uses/);
+  assert.equal(f.output().includes(PASSWORDS[1]), false);
+});
