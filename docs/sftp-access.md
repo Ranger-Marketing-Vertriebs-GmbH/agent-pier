@@ -17,7 +17,9 @@ type cannot be changed once the host is saved.
    says "Saved. Enter a new password to replace it."). With the
    [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault) the vault keeps the
    password; changing the address, port, user or host key then needs the password
-   again. Passwords are 1 to 1024 bytes without line breaks. **Key** uses a managed or imported
+   again. For an access marked **Needs attention** (its password should be in the
+   vault and is not) the form says "This password is not in the key vault. Enter it
+   again to put it there." instead. Passwords are 1 to 1024 bytes without line breaks. **Key** uses a managed or imported
    SSH key; install its public key on the server as for SSH.
 3. Optionally set **Allowed remote folder**, an absolute path such as `/srv/files`. Every
    remote path is then confined to it: `..` cannot leave it, and a link is resolved on
@@ -294,8 +296,9 @@ the session reported.
 - With the [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault), AgentPier moves
   the password files into the vault at start; the vault signs in to the SFTP server
   itself, and no process of your user can read a moved password any more (a password
-  that could not be moved, or every password while the vault serves no relay, stays a
-  file). Any process of your user can still use every stored password through the
+  that could not be moved, and a password not yet moved or saved while the vault
+  serves no relay, stays a file; one already in the vault then fails until the relay
+  is back). Any process of your user can still use every stored password through the
   vault's relay, past assignments and allowed folders; each sign-in to the relay is in
   the vault's audit log. See
   [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md) for all limits.
