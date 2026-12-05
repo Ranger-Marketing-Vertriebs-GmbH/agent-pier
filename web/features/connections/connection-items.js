@@ -1,5 +1,6 @@
 import { cliSupport, cliTarget } from "../mcp-servers/cli-support.js";
 import { problemRowIds } from "./connection-categories.js";
+import { passwordMark } from "../ssh/password-mark.js";
 
 // Long-list items (long-list.js) for SSH/SFTP accesses and MCP servers, built from the
 // lists, GET /connections/usage, GET /accounts/usage and GET /connections/problems.
@@ -49,7 +50,11 @@ export function sshItems({ accesses, usage, ownerName, problems }) {
       kind: access.type === "sftp" ? "sftp" : "ssh",
       group: { key: access.projectId || globalProject, label: ownerName(access) },
       status,
-      problem: marked(flagged, access.id, status === "failed" || status === "hostKey"),
+      problem: marked(
+        flagged,
+        access.id,
+        status === "failed" || status === "hostKey" || Boolean(passwordMark(access)),
+      ),
       usage: entry,
       used: entry
         ? usedState([count(entry.agents), count(entry.hooks), entry.sessions])

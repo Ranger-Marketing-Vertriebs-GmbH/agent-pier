@@ -73,6 +73,7 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       exportCommand: undefined,
       keysNeedingAttention: 1,
       passwordsNeedingAttention: 0,
+      passwordsInVault: false,
     },
   );
   assert.deepEqual(changes, []);
@@ -391,4 +392,43 @@ test("each status probe also lets the password backend look at the relay", async
   // A failing relay probe never fails the status.
   assert.equal((await value.read()).reachable, true);
   assert.equal(relayProbes, 2);
+});
+
+test("passwordsInVault says whether the vault serves a relay; false in file mode", async () => {
+  let relay = false;
+  const { value } = status({ passwordRelay: () => relay });
+  assert.equal((await value.read()).passwordsInVault, false);
+  relay = true;
+  assert.equal((await value.read()).passwordsInVault, true);
+  assert.equal((await status().value.read()).passwordsInVault, false);
+  const file = status({
+    keyBackend: createFileKeyBackend({ dataDir: os.tmpdir() }),
+    passwordRelay: () => true,
+  });
+  assert.equal((await file.value.read()).passwordsInVault, false);
+});
+
+test("wireSshVault reports the password relay and signals when it changes", async () => {
+  const backend = Object.assign(fakeVault(), { enrollment: { socket: "/x.sock" } });
+  const heard = [];
+  const passwordBackend = {
+    mode: "vault",
+    relay: null,
+    onRelayChange: (relay) => heard.push(relay),
+    async probe() {},
+  };
+  const invalidated = [];
+  const wired = await wireSshVault(
+    { dataDir: os.tmpdir() },
+    { store: { keyBackend: backend, keyStore: keys(), passwordBackend } },
+    () => ({ invalidate: (topic) => invalidated.push(topic) }),
+  );
+  assert.equal((await wired.read()).passwordsInVault, false);
+  invalidated.length = 0;
+  passwordBackend.relay = { socket: "/x.relay.sock" };
+  passwordBackend.onRelayChange(passwordBackend.relay);
+  // The session listener set before keeps hearing it.
+  assert.deepEqual(heard, [passwordBackend.relay]);
+  assert.deepEqual(invalidated, ["ssh.vault"]);
+  assert.equal((await wired.read()).passwordsInVault, true);
 });

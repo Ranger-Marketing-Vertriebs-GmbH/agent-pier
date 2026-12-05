@@ -217,3 +217,28 @@ test("an own endpoint without a usable protocol is a problem", async () => {
     ["nourl", ["noProtocol"]],
   ]);
 });
+
+test("an SFTP password that is missing or not in the vault is a problem", async () => {
+  const sftp = (id, extra) => ({
+    id,
+    type: "sftp",
+    auth: "password",
+    hasPassword: true,
+    lastTest: { ok: true },
+    ...extra,
+  });
+  const hosts = [
+    sftp("fine"),
+    sftp("restored", { hasPassword: false, lastTest: null }),
+    sftp("file", { passwordNeedsAttention: true }),
+    sftp("both", { passwordNeedsAttention: true, lastTest: failedTest(false) }),
+  ];
+  const result = await connectionProblems(
+    services({ sshAccesses: { list: () => hosts, withLastTests: (list) => list } }),
+  );
+  assert.deepEqual(ids(result.ssh.problems), [
+    ["restored", ["passwordMissing"]],
+    ["file", ["passwordNotInVault"]],
+    ["both", ["testFailed", "passwordNotInVault"]],
+  ]);
+});

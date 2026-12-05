@@ -79,3 +79,15 @@ export function createPasswordBackend({
     return createVaultPasswordBackend({ socket: keyBackend.agentSocket, passwords });
   return createFilePasswordBackend({ passwords });
 }
+
+/** Adds `listener` to the password backend's relay-change hook, keeping the one set. */
+export function chainRelayChange(backend, listener) {
+  const previous = backend.onRelayChange;
+  backend.onRelayChange = (relay) => {
+    try {
+      previous?.(relay);
+    } finally {
+      listener(relay);
+    }
+  };
+}

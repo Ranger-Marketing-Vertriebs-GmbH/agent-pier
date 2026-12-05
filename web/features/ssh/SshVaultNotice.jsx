@@ -74,7 +74,8 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
     vault.keysNeedingAttention > 0 && (
       <p key="attention">{copy.keysNeedingAttention(vault.keysNeedingAttention)}</p>
     ),
-    vault.passwordsNeedingAttention > 0 && (
+    // Entering a password again needs the vault: the unreachable line speaks instead.
+    vault.reachable !== false && vault.passwordsNeedingAttention > 0 && (
       <p key="passwords">
         {copy.passwordsNeedingAttention(vault.passwordsNeedingAttention)}
       </p>
@@ -82,8 +83,8 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
   ].filter(Boolean);
   return (
     <section className="ssh-vault-notice is-vault" aria-label={copy.title}>
-      {/* An older vault has no relay: the passwords stay files until the update. */}
-      <p>{vault.updateNeeded ? copy.activeKeysOnly : copy.active}</p>
+      {/* Passwords are in the vault only while it serves their relay. */}
+      <p>{vault.passwordsInVault === true ? copy.active : copy.activeKeysOnly}</p>
       {ownAgent && <p>{copy.ownAgentAdvice}</p>}
       {/* Present while empty, so a warning a push brings is announced. */}
       <div className="ssh-vault-warnings" role="status">

@@ -205,6 +205,7 @@ test("the full view marks a password that needs the owner and asks again on rebi
         passwordlessSudo: false,
         keysNeedingAttention: 0,
         passwordsNeedingAttention: 1,
+        passwordsInVault: true,
       },
     }),
   );
