@@ -1,0 +1,400 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { VAULT_TOKEN_HEADER } from "../../server/features/ssh/vault-token-wire.js";
+import { forwarderLimits } from "../../vault/forwarder.mjs";
+import {
+  forwarderRequest,
+  startDestination,
+  startForwarder,
+} from "../helpers/vault-forwarder-fixture.js";
+
+const SECRET = `tok-${randomUUID()}`;
+const bearer = { in: "header", name: "authorization", prefix: "Bearer " };
+
+function put(f, record) {
+  const ref = randomUUID();
+  f.tokens.put({ ref, kind: "plane", secret: SECRET, ...record });
+  return ref;
+}
+
+const vaultError = (res) => res.headers["agentpier-vault-error"];
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const limited = (t, limits) =>
+  startForwarder(t, { limits: { ...forwarderLimits, ...limits } });
+
+async function until(check, message, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${message}`);
+    await delay(10);
+  }
+}
+
+// A TCP server that accepts and never answers; `closed` counts the sockets that went.
+async function silentServer(t) {
+  const sockets = new Set();
+  const state = { accepted: 0, closed: 0 };
+  const server = net.createServer((socket) => {
+    state.accepted += 1;
+    sockets.add(socket);
+    // Reading, so that the client closing is seen.
+    socket.resume();
+    socket.on("error", () => {});
+    socket.once("close", () => (state.closed += 1));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  return { port: server.address().port, state };
+}
+
+// A request whose body the test writes itself; resolves with the answer or rejects.
+function openRequest(socket, { method = "POST", path: target = "/x", headers }) {
+  const req = http.request({
+    socketPath: socket,
+    method,
+    path: target,
+    headers,
+    agent: false,
+  });
+  const answer = new Promise((resolve, reject) => {
+    req.on("response", (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("error", reject);
+      res.on("end", () =>
+        resolve({
+          status: res.statusCode,
+          headers: res.headers,
+          body: Buffer.concat(chunks),
+        }),
+      );
+    });
+    req.on("error", reject);
+  });
+  return { req, answer };
+}
+
+let tlsFolder;
+let tlsKey;
+let tlsCert;
+
+test.before(() => {
+  tlsFolder = fs.mkdtempSync(path.join(os.tmpdir(), "apv-tls-"));
+  const result = spawnSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-keyout",
+      "key.pem",
+      "-out",
+      "cert.pem",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=127.0.0.1",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+    ],
+    { cwd: tlsFolder, encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  tlsKey = fs.readFileSync(path.join(tlsFolder, "key.pem"));
+  tlsCert = fs.readFileSync(path.join(tlsFolder, "cert.pem"));
+});
+
+test.after(() => fs.rmSync(tlsFolder, { recursive: true, force: true }));
+
+test("an unreachable destination answers unreachable", async (t) => {
+  const f = await startForwarder(t);
+  const probe = net.createServer();
+  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  const ref = put(f, { origin: `http://127.0.0.1:${port}`, placement: bearer });
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 502);
+  assert.equal(vaultError(res), "unreachable");
+  assert.equal(res.body.length, 0);
+});
+
+test("an untrusted certificate answers tls", async (t) => {
+  const f = await startForwarder(t);
+  let reached = 0;
+  const server = https.createServer({ key: tlsKey, cert: tlsCert }, (_req, res) => {
+    reached += 1;
+    res.end("ok");
+  });
+  server.on("tlsClientError", () => {});
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const ref = put(f, {
+    origin: `https://127.0.0.1:${server.address().port}`,
+    placement: bearer,
+  });
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 502);
+  assert.equal(vaultError(res), "tls");
+  assert.equal(reached, 0);
+});
+
+test("a destination that accepts and never answers TLS times out after connectMs", async (t) => {
+  const f = await limited(t, { connectMs: 200 });
+  const silent = await silentServer(t);
+  const ref = put(f, { origin: `https://127.0.0.1:${silent.port}`, placement: bearer });
+  const started = Date.now();
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 504);
+  assert.equal(vaultError(res), "timeout");
+  assert.ok(Date.now() - started < 2000);
+  await until(() => silent.state.closed === 1, "the upstream connection to close");
+});
+
+test("a client that goes away during the TLS handshake ends the upstream connection", async (t) => {
+  const f = await startForwarder(t);
+  const silent = await silentServer(t);
+  const ref = put(f, { origin: `https://127.0.0.1:${silent.port}`, placement: bearer });
+  const { req, answer } = openRequest(f.socket, {
+    method: "GET",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  answer.catch(() => {});
+  req.end();
+  await until(() => silent.state.accepted === 1, "the upstream connection");
+  req.destroy();
+  await until(() => silent.state.closed === 1, "the upstream connection to close", 1000);
+});
+
+test("no response head within headersMs answers timeout", async (t) => {
+  const f = await limited(t, { headersMs: 200 });
+  const d = await startDestination(t, () => {});
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 504);
+  assert.equal(vaultError(res), "timeout");
+  assert.equal(d.requests.length, 1);
+});
+
+test("a response body that stalls for idleMs is cut", async (t) => {
+  const f = await limited(t, { idleMs: 200 });
+  let upstreamClosed = false;
+  const d = await startDestination(t, (req, res) => {
+    req.socket.once("close", () => (upstreamClosed = true));
+    res.writeHead(200, { "content-length": "10" });
+    res.write("a");
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  await assert.rejects(
+    forwarderRequest(f.socket, { path: "/x", headers: { [VAULT_TOKEN_HEADER]: ref } }),
+  );
+  await until(() => upstreamClosed, "the upstream connection to close");
+});
+
+test("a request body that stalls for idleMs answers timeout", async (t) => {
+  const f = await limited(t, { idleMs: 200 });
+  const d = await startDestination(t);
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const { req, answer } = openRequest(f.socket, {
+    headers: { [VAULT_TOKEN_HEADER]: ref, "content-length": "100" },
+  });
+  req.write("x".repeat(10));
+  const res = await answer;
+  req.destroy();
+  assert.equal(res.status, 504);
+  assert.equal(vaultError(res), "timeout");
+});
+
+test("a request ends after requestMs", async (t) => {
+  const f = await limited(t, { requestMs: 300 });
+  const d = await startDestination(t, (_req, res) => {
+    res.writeHead(200);
+    const timer = setInterval(() => res.write("."), 30);
+    res.once("close", () => clearInterval(timer));
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const started = Date.now();
+  await assert.rejects(
+    forwarderRequest(f.socket, { path: "/x", headers: { [VAULT_TOKEN_HEADER]: ref } }),
+  );
+  const took = Date.now() - started;
+  assert.ok(took >= 250 && took < 2000, `took ${took} ms`);
+});
+
+test("a declared request body over the limit answers too-large before connecting", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t);
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const res = await forwarderRequest(f.socket, {
+    method: "POST",
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref, "content-length": "1025" },
+    body: Buffer.alloc(1025, 1),
+  });
+  assert.equal(res.status, 413);
+  assert.equal(vaultError(res), "too-large");
+  assert.equal(d.requests.length, 0);
+});
+
+test("a body of exactly the limit passes in both directions", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t, (_req, res) => res.end(Buffer.alloc(1024, 3)));
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const res = await forwarderRequest(f.socket, {
+    method: "POST",
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+    body: Buffer.alloc(1024, 1),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.length, 1024);
+  assert.equal(d.requests[0].body.length, 1024);
+});
+
+test("a chunked request body that grows past the limit answers too-large", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t);
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const { req, answer } = openRequest(f.socket, {
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  req.write(Buffer.alloc(1000, 1));
+  req.end(Buffer.alloc(1000, 2));
+  const res = await answer;
+  assert.equal(res.status, 413);
+  assert.equal(vaultError(res), "too-large");
+  assert.ok(d.requests.every((r) => r.body === null));
+});
+
+test("a declared response body over the limit answers too-large", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t, (_req, res) => res.end(Buffer.alloc(1025, 1)));
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 413);
+  assert.equal(vaultError(res), "too-large");
+  assert.equal(res.body.length, 0);
+});
+
+test("a response body that grows past the limit is cut", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t, (_req, res) => {
+    res.writeHead(200);
+    res.write(Buffer.alloc(1000, 1));
+    setTimeout(() => res.end(Buffer.alloc(1000, 2)), 20);
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  await assert.rejects(
+    forwarderRequest(f.socket, { path: "/x", headers: { [VAULT_TOKEN_HEADER]: ref } }),
+  );
+});
+
+test("the 33rd request at once answers busy and management still answers", async (t) => {
+  const f = await limited(t, { maxRequests: 2 });
+  const held = [];
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/hold") held.push(res);
+    else res.end("ok");
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const send = (target) =>
+    forwarderRequest(f.socket, { path: target, headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const first = send("/hold");
+  const second = send("/hold");
+  await until(() => held.length === 2, "two held requests");
+  const third = await send("/x");
+  assert.equal(third.status, 503);
+  assert.equal(vaultError(third), "busy");
+  const listed = await forwarderRequest(f.socket, { path: "/.vault/tokens" });
+  assert.equal(listed.status, 200);
+  for (const res of held) res.end("done");
+  assert.equal((await first).status, 200);
+  assert.equal((await second).status, 200);
+  const after = await send("/x");
+  assert.equal(after.status, 200);
+  assert.equal(after.body.toString(), "ok");
+});
+
+test("a client that goes away ends the upstream request at once", async (t) => {
+  const f = await startForwarder(t);
+  let upstreamClosed;
+  const closed = new Promise((resolve) => (upstreamClosed = resolve));
+  const d = await startDestination(t, (req) => req.socket.once("close", upstreamClosed));
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const { req, answer } = openRequest(f.socket, {
+    method: "GET",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  answer.catch(() => {});
+  req.end();
+  await until(() => d.requests.length === 1, "the upstream request");
+  req.destroy();
+  await Promise.race([
+    closed,
+    delay(1000).then(() => assert.fail("the upstream request is still open")),
+  ]);
+});
+
+test("a long poll stays open beside other requests", async (t) => {
+  const f = await startForwarder(t);
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/poll") setTimeout(() => res.end("polled"), 1500);
+    else res.end("ok");
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const send = (target) =>
+    forwarderRequest(f.socket, { path: target, headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const poll = send("/poll");
+  let pollDone = false;
+  poll.then(() => (pollDone = true));
+  for (let i = 0; i < 5; i += 1) assert.equal((await send(`/n${i}`)).status, 200);
+  assert.equal(pollDone, false);
+  const res = await poll;
+  assert.equal(res.status, 200);
+  assert.equal(res.body.toString(), "polled");
+});
+
+test("a 50 MB upload arrives byte for byte", { timeout: 60_000 }, async (t) => {
+  const f = await startForwarder(t);
+  const d = await startDestination(t, (_req, res, entry) =>
+    res.end(createHash("sha256").update(entry.body).digest("hex")),
+  );
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const body = Buffer.alloc(50 * 1024 * 1024, 7);
+  const res = await forwarderRequest(f.socket, {
+    method: "POST",
+    path: "/upload",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+    body,
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.toString(), createHash("sha256").update(body).digest("hex"));
+});
