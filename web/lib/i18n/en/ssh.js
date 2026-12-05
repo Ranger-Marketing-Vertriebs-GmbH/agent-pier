@@ -31,7 +31,7 @@ export const sshCopy = {
   passwordMissingHint:
     "The saved password is not available, for example after restoring a backup on another computer. Enter it again.",
   passwordNotInVaultHint:
-    "This password is not in the key vault. Restart AgentPier to move it there, or enter it again.",
+    "This password is not in the key vault. If it is still a file, restarting AgentPier moves it there; otherwise enter it again.",
   remoteRoot: "Allowed remote folder",
   remoteRootHint:
     "Optional absolute path, for example /srv/files. Agents cannot leave this folder.",

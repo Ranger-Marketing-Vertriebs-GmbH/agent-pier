@@ -323,8 +323,10 @@ async function serveRelayOf(instance, passwords, auditFile, serveRelay) {
     });
     release(relay.server, relay.waiting);
     return hostKey;
-  } catch {
-    log(`cannot serve the relay of instance ${instanceId}`);
+  } catch (error) {
+    // The code only (EACCES, ETIMEDOUT, a signal, …): a message could carry a path.
+    const cause = error?.code ?? error?.signal ?? "unknown";
+    log(`cannot serve the relay of instance ${instanceId}: ${cause}`);
     closeAndRemove([relay]);
     for (const client of relay.waiting.splice(0)) client.destroy();
     instance.relay = null;

@@ -76,9 +76,9 @@ one thing: a process of that user can no longer read a managed SSH private key o
 SFTP password the vault holds; a service under its own system user holds them, only
 signs with the keys, and signs in to SFTP servers itself through a local SFTP-only
 relay. SFTP passwords move into the vault only once the vault serves that relay
-(protocol 2, after `install` was run again and AgentPier restarted); until then, and for
-a password that could not be moved, they stay readable files, and the SSH settings say
-so. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
+(protocol 2; an older installed vault needs `install` run again and AgentPier restarted);
+until then, and for a password that could not be moved, they stay readable files, and
+the SSH settings say so. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
 of its instance's keys, bypassing AgentPier's host policy, can add or delete vault
 keys, and can use every SFTP password in the vault through the relay, past session
 assignments and allowed remote folders; the relay sees the transferred data in
