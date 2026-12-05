@@ -452,7 +452,8 @@ test("sftp_job reports progress and cancels", async (t) => {
       localPath: "big.bin",
       remotePath: "/big.bin",
     }),
-    { code: "SFTP_BUSY" },
+    // Also the answer of a full key vault relay, which no job of the session explains.
+    { code: "SFTP_BUSY", message: /the key vault's SFTP relay is busy/ },
   );
   const cancelled = await fx.sftp.call("sftp_job", {
     jobId: started.jobId,

@@ -379,7 +379,14 @@ function connect(target, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
         ? relayConnectProblem(error, { hostRejected, handshaken, dropped })
         : connectProblem(error, hostRejected);
     const onAbort = () => finish(sftpProblem("SFTP_CANCELLED"));
-    const timer = setTimeout(() => finish(sftpProblem("SFTP_TIMEOUT")), connectMs);
+    // A relay that takes the connection and stays silent is a vault that does not answer.
+    const timer = setTimeout(
+      () =>
+        finish(
+          target.relay && !handshaken ? vaultUnreachable() : sftpProblem("SFTP_TIMEOUT"),
+        ),
+      connectMs,
+    );
     signal?.addEventListener("abort", onAbort, { once: true });
     client.on("handshake", () => (handshaken = true));
     client.on("error", (error) => finish(problem(error)));

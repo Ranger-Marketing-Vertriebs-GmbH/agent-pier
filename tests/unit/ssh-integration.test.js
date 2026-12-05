@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { pidStart } from "../../vendor/agentbus/core/proc.js";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
-import { SFTP_HINT_ENV, sshReminder } from "../../server/features/ssh/ssh-hook.js";
+import {
+  SFTP_HINT_ENV,
+  SFTP_RELAY_HINT_ENV,
+  sshReminder,
+} from "../../server/features/ssh/ssh-hook.js";
 import {
   authorizeSsh,
   capabilityFile,
@@ -291,6 +295,31 @@ test("the discovery hint names the sftp tools only when an SFTP host is reachabl
   );
   assert.match(sshReminder("", { sftp: true }), /sftp_job/);
   assert.doesNotMatch(sshReminder("", { sftp: false }), /sftp_/);
+});
+
+test("the scp -s hint goes only to sessions that reach an SFTP host through the relay", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-scp-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const hosts = [
+    { id: "keyed", type: "sftp", projectId: null },
+    { id: "vaulted", type: "sftp", projectId: null },
+  ];
+  const integration = new SshIntegration({
+    dataDir,
+    accesses: { list: () => hosts, relayLogins: () => new Map([["vaulted", "x.y"]]) },
+  });
+  const prepare = (id, sshAccessIds) =>
+    integration.prepare({
+      id,
+      account: { id: "account", tool: "codex" },
+      cwd: dataDir,
+      launch: { command: "codex", args: [], env: { [SFTP_RELAY_HINT_ENV]: "1" } },
+      sshAccessIds,
+    });
+  assert.equal((await prepare("relay", ["vaulted"])).env[SFTP_RELAY_HINT_ENV], "1");
+  assert.equal((await prepare("file", ["keyed"])).env[SFTP_RELAY_HINT_ENV], undefined);
+  assert.match(sshReminder("", { sftp: true, relay: true }), /scp -s/);
+  assert.doesNotMatch(sshReminder("", { sftp: true, relay: false }), /scp -s/);
 });
 
 test("vault mode grants the relay socket and the proxy helper", async (t) => {

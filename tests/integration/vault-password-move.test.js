@@ -353,6 +353,78 @@ test("a vault that stops during the move keeps every password readable somewhere
   assertNoPassword(log.lines);
 });
 
+// The access still signs in with the file of `revision`, the only password it has.
+async function assertKeptAsFile(vaulted, installed, id, revision) {
+  assert.equal(vaulted.row(id).credentialRevision, revision);
+  assert.deepEqual(fs.readdirSync(path.join(installed.passwords, id)), [revision]);
+  assert.deepEqual(await vaulted.records(id), []);
+  assert.deepEqual(vaulted.catalog.read().passwordRemovals, []);
+  assert.deepEqual(await vaulted.store.test(id), { ok: true });
+}
+
+test("a relay gone during the move ends the run and keeps the file", async (t) => {
+  const server = await target(t);
+  const { layout } = await daemon(t);
+  const installed = await installation(t, server, 3);
+  const [first, second, third] = installed.ids;
+  const vaulted = installed.enroll(layout.entries[0].socket);
+  const revisions = new Map(installed.ids.map((id) => [id, vaulted.row(id)]));
+  const backend = vaulted.store.passwordBackend;
+  // The second put finds no relay: like a vault without one, it writes a file.
+  const put = backend.put;
+  let puts = 0;
+  backend.put = async (binding, password) => {
+    puts += 1;
+    if (puts !== 2) return put(binding, password);
+    vaulted.store.passwords.write(binding.accessId, binding.revision, password);
+    return "file";
+  };
+  const log = collector();
+  const result = await vaulted.move(log);
+  assert.deepEqual(result, { moved: [first], kept: [], skipped: false });
+  assert.equal(puts, 2, "the run ended at the relay that went");
+  assert.ok(log.lines.some((line) => line.includes("(SSH_VAULT_NO_RELAY)")));
+  await assertMoved(vaulted, installed, first, revisions.get(first).credentialRevision);
+  for (const id of [second, third])
+    await assertKeptAsFile(vaulted, installed, id, revisions.get(id).credentialRevision);
+  assertNoPassword(log.lines);
+});
+
+test("a put the vault refuses or does not prove keeps the file", async (t) => {
+  const server = await target(t);
+  const { layout } = await daemon(t);
+  const installed = await installation(t, server, 3);
+  const [refused, unproven, good] = installed.ids;
+  const vaulted = installed.enroll(layout.entries[0].socket);
+  const revisions = new Map(installed.ids.map((id) => [id, vaulted.row(id)]));
+  const backend = vaulted.store.passwordBackend;
+  const { put, list } = backend;
+  backend.put = async (binding, password) => {
+    if (binding.accessId === refused)
+      throw Object.assign(new Error("refused"), { code: "SSH_VAULT_REFUSED" });
+    return put(binding, password);
+  };
+  // The vault stored the unproven access's record but lists another binding for it.
+  backend.list = async (accessId) => {
+    const records = await list(accessId);
+    return accessId === unproven
+      ? records.map((record) => ({ ...record, port: record.port + 1 }))
+      : records;
+  };
+  const log = collector();
+  const result = await vaulted.move(log);
+  assert.deepEqual(result, { moved: [good], kept: [refused, unproven], skipped: false });
+  backend.list = list;
+  // The record of the unproven revision is gone again; the file is what signs in.
+  for (const id of [refused, unproven])
+    await assertKeptAsFile(vaulted, installed, id, revisions.get(id).credentialRevision);
+  await assertMoved(vaulted, installed, good, revisions.get(good).credentialRevision);
+  assert.ok(
+    log.lines.some((line) => line.includes("2 SFTP password files could not be moved")),
+  );
+  assertNoPassword(log.lines);
+});
+
 // A vault of protocol 1: it answers key listings (none) and the version (1).
 async function protocolOneVault(t) {
   const dir = fs.mkdtempSync("/tmp/apvm-");

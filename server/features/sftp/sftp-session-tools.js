@@ -47,7 +47,7 @@ const messages = {
   SFTP_PLAN_CHANGED: "The files changed while the operation ran; run it again.",
   SFTP_JOB_NOT_FOUND: "No such SFTP job in this session.",
   SFTP_BUSY:
-    "Another SFTP write runs on this folder, or too many SFTP jobs run; retry later.",
+    "Another SFTP write runs on this folder, too many SFTP jobs run, or the key vault's SFTP relay is busy; retry later.",
   SFTP_CANCELLED: "The SFTP operation was cancelled.",
   SFTP_FAILED: "The SFTP operation failed.",
 };

@@ -117,6 +117,23 @@ test("passwordsNeedingAttention comes from the callback and is 0 in file mode", 
   assert.equal((await file.value.read()).passwordsNeedingAttention, 0);
 });
 
+test("an unreadable catalog leaves the attention counts at 0 and the rest answers", async () => {
+  const unavailable = () => {
+    throw Object.assign(new Error("catalog unavailable"), { status: 503 });
+  };
+  const { value } = status({
+    keyStore: { raw: unavailable },
+    passwordsNeedingAttention: unavailable,
+    passwordRelay: () => true,
+  });
+  const read = await value.read();
+  assert.equal(read.mode, "vault");
+  assert.equal(read.reachable, true);
+  assert.equal(read.passwordsInVault, true);
+  assert.equal(read.keysNeedingAttention, 0);
+  assert.equal(read.passwordsNeedingAttention, 0);
+});
+
 test("an older vault protocol needs an update; an unreachable vault does not", async () => {
   const old = fakeVault({ version: VAULT_PROTOCOL - 1 });
   const first = await status({ keyBackend: old }).value.read();
@@ -429,6 +446,6 @@ test("wireSshVault reports the password relay and signals when it changes", asyn
   passwordBackend.onRelayChange(passwordBackend.relay);
   // The session listener set before keeps hearing it.
   assert.deepEqual(heard, [passwordBackend.relay]);
-  assert.deepEqual(invalidated, ["ssh.vault"]);
+  assert.deepEqual(invalidated, ["ssh.vault", "connections.problems"]);
   assert.equal((await wired.read()).passwordsInVault, true);
 });

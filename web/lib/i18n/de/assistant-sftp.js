@@ -80,7 +80,7 @@ export const assistantSftpCopy = {
       "Die Dateien haben sich seit dem Plan geändert. Es wurde nichts geschrieben.",
     SFTP_JOB_NOT_FOUND: "Der Auftrag ist nicht mehr bekannt.",
     SFTP_BUSY:
-      "Es laufen zu viele Übertragungen, oder eine andere schreibt gerade in diesen Ordner.",
+      "Es laufen zu viele Übertragungen, eine andere schreibt gerade in diesen Ordner, oder das SFTP-Relay des Key-Vaults ist ausgelastet.",
     SFTP_CANCELLED: "Der Auftrag wurde abgebrochen.",
     SFTP_FAILED: "Die Übertragung ist fehlgeschlagen.",
     SFTP_WORKSPACE_REFUSED:

@@ -119,7 +119,59 @@ test("the topic is signalled after a password moved", async (t) => {
   );
   assert.deepEqual(fs.readdirSync(path.join(dataDir, "ssh", "passwords")), []);
   assert.ok(invalidated.includes("ssh.vault"));
+  // The move changes the marks of the access list's problems as well.
+  assert.ok(invalidated.includes("connections.problems"));
   const value = await status.read();
   assert.equal(value.mode, "vault");
   assert.equal(value.passwordsNeedingAttention, 0);
+});
+
+test("a password operation against a stopped vault flips the status and signals the topic", async (t) => {
+  const { default: fs } = await import("node:fs");
+  const { default: os } = await import("node:os");
+  const { default: path } = await import("node:path");
+  const { createKeyBackend } = await import("../../server/features/ssh/key-backend.js");
+  const { SshAccessStore } =
+    await import("../../server/features/ssh/ssh-access-store.js");
+  const { SshCatalog } = await import("../../server/features/ssh/ssh-catalog.js");
+  const { wireSshVault } = await import("../../server/features/ssh/vault-status.js");
+  const { createVaultDaemonFixture } = await import("../helpers/vault-daemon-fixture.js");
+  const vault = createVaultDaemonFixture();
+  t.after(() => vault.cleanup());
+  const layout = vault.layout([{ instanceId: "a" }]);
+  const daemon = vault.start(layout);
+  t.after(async () => {
+    if (daemon.child.exitCode === null) daemon.child.kill("SIGTERM");
+    await daemon.exited;
+  });
+  await daemon.ready;
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-svt-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, "data");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const keyBackend = createKeyBackend({
+    dataDir,
+    enrollment: { instanceId: "a", socket: layout.entries[0].socket },
+  });
+  const store = new SshAccessStore({ dataDir, catalog, keyBackend });
+  const invalidated = [];
+  const status = await wireSshVault(
+    { dataDir },
+    { store },
+    () => ({ invalidate: (topic) => invalidated.push(topic) }),
+    { log: { warn() {}, info() {} } },
+  );
+  assert.equal((await status.read()).reachable, true);
+  invalidated.length = 0;
+  daemon.child.kill("SIGTERM");
+  await daemon.exited;
+  // Only the password backend asks the vault; no key operation and no status read.
+  await assert.rejects(store.passwordBackend.probe(), { code: "SSH_VAULT_UNREACHABLE" });
+  assert.deepEqual(invalidated, ["ssh.vault"]);
+  // A relay that went changes where passwords are, and so the access list's marks.
+  invalidated.length = 0;
+  store.passwordBackend.onRelayChange(null);
+  assert.deepEqual(invalidated.toSorted(), ["connections.problems", "ssh.vault"]);
 });
