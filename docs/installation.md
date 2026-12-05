@@ -167,7 +167,9 @@ In a terminal `sudo` may ask for your password; without a terminal it runs as
 `sudo -n` and never waits. If lingering cannot be enabled (no sudo rights, a refused
 password), the installation still completes. The closing notes then say that
 AgentPier runs only while you are logged in and print the exact command for an
-administrator: `sudo loginctl enable-linger <user>`.
+administrator: `sudo loginctl enable-linger <user>`. A user without sudo rights needs
+`tmux` and `git` installed already (a fresh Debian lacks both); otherwise the installer
+stops and names them.
 
 The JSON result stays on stdout; the closing notes go to stderr. They name
 `http://127.0.0.1:4380` and whether AgentPier starts at boot. Without a graphical session
@@ -178,8 +180,9 @@ through Tailscale or network mode, where creating the owner account asks for the
 `journalctl --user -u dev.agentpier.server` shows.
 
 Without `apt-get` (Fedora, Arch, Alpine and others) the installer stops and names the
-packages to install yourself: install `tmux`, `git` and `openssh-client` (OpenSSH 8.9
-or newer) with your package manager, then rerun with `--skip-dependencies`. Without
+packages to install yourself: install tmux, Git and the OpenSSH client (8.9 or newer,
+`openssh-clients` on Fedora) with your package manager, ideally also the optional
+`libgomp` and `libatomic` libraries, then rerun with `--skip-dependencies`. Without
 systemd the installer stops as well; `--no-service` installs without the service, and
 you start AgentPier yourself (see [Linux](linux.md)).
 

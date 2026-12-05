@@ -105,7 +105,8 @@ check_linux_setup() {
   done
   if [ "$LINUX_SKIP_DEPENDENCIES" = 0 ] && ! command -v apt-get >/dev/null 2>&1; then
     echo 'AgentPier installs its Linux packages with apt-get, which this system does not have.' >&2
-    echo 'Install tmux, git and openssh-client yourself, then rerun with --skip-dependencies.' >&2
+    echo 'Install tmux, Git and the OpenSSH client (8.9 or newer) with your package manager,' >&2
+    echo 'ideally also libgomp and libatomic, then rerun with --skip-dependencies.' >&2
     return 1
   fi
   if [ "$LINUX_NO_SERVICE" = 0 ] && [ "$LINUX_DEPENDENCIES_ONLY" = 0 ] &&
