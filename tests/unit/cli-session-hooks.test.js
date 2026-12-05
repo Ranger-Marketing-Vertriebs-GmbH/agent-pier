@@ -292,7 +292,7 @@ test("the native binding adds each CLI's hooks, plugins and TUI configuration", 
       },
     ],
     "claude-unknown": ["claude", {}],
-    "claude-stream": ["claude", { cliVersion: "2.1.335", args: ["--resume", "x"] }],
+    "claude-stream": ["claude", { cliVersion: "2.1.337", args: ["--resume", "x"] }],
     opencode: ["opencode", {}],
   };
   for (const [name, [tool, launch]] of Object.entries(cases))
