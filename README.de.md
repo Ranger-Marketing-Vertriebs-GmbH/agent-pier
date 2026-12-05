@@ -223,7 +223,9 @@ Linux [Installation mit einem Befehl unter Linux](docs/installation.md#one-comma
 Andere Linux-Distributionen installieren ein Release-Paket aus einem Checkout mit
 `sh scripts/install.sh --archive <Paket> --service`. Siehe die
 [Linux-Anleitung](docs/linux.md) und die
-[genauen Befehle](docs/operations.md#installer-and-exact-commands).
+[genauen Befehle](docs/operations.md#installer-and-exact-commands). Danach
+listet `agentpier --help` die Befehle für den Server, etwa `agentpier tailscale`
+([Befehle](docs/installation.md#commands-of-a-one-command-installation)).
 
 **Aus dem Quellcode (macOS oder Linux):**
 
@@ -240,8 +242,8 @@ npm start
 1. Öffne **http://127.0.0.1:4380** und lege den Benutzer des Arbeitsbereichs an.
    Spätere Besuche brauchen die [Anmeldung](docs/login.md). Erledige das, bevor du
    den Zugriff freigibst. Schaltest du vorher den Netzwerkmodus ein, fragt das Formular
-   zusätzlich nach einem einmaligen Einrichtungscode: `npm run setup-code` zeigt ihn auf
-   dem AgentPier-Rechner ([Anmeldung](docs/login.md#einrichtungscode-im-netzwerkmodus)).
+   zusätzlich nach einem einmaligen Einrichtungscode: `agentpier setup-code` (im
+   Source-Checkout `npm run setup-code`) zeigt ihn auf dem AgentPier-Rechner ([Anmeldung](docs/login.md#einrichtungscode-im-netzwerkmodus)).
 2. Öffne das **Menü** der Seitenleiste (Gruppe **Einrichten**): Melde dich unter
    **CLIs & Erweiterungen › Accounts** bei einer Coding-CLI an oder lege unter
    **Zugänge › Modell-Zugänge** einen Provider-Zugang an. Fehlende CLIs lassen sich in

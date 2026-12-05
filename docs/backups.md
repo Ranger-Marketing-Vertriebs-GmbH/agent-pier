@@ -624,7 +624,8 @@ restore takes, in this order:
    that names neither never counts as the same.
 3. Otherwise nothing: the report lists the key under **Set again in the restored
    instance**, with a link to **Settings › Remote access**. For Tailscale, run
-   `npm run tailscale` on the new machine (see [remote access](remote-access.md)).
+   `npm run tailscale` (`agentpier tailscale` in a one-command installation) on the
+   new machine (see [remote access](remote-access.md)).
 
 The port never comes from the backup: it is the address itself. A value that
 AgentPier would refuse at start (an invalid `files.limits` or `network` block, a

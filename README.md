@@ -194,7 +194,9 @@ Linux [one-command installation on Linux](docs/installation.md#one-command-insta
 Other Linux distributions install a release package with
 `sh scripts/install.sh --archive <package> --service` from a checkout; see the
 [Linux guide](docs/linux.md) and the
-[exact commands](docs/operations.md#installer-and-exact-commands).
+[exact commands](docs/operations.md#installer-and-exact-commands). Afterwards
+`agentpier --help` lists the server commands, such as `agentpier tailscale`
+([commands](docs/installation.md#commands-of-a-one-command-installation)).
 
 **From source (macOS or Linux):**
 
@@ -210,8 +212,8 @@ npm start
 
 1. Open **http://127.0.0.1:4380** and create the workspace user. Later visits need the
    [login](docs/login.md). Finish this before you share access. If you turn on network
-   mode first, the form also asks for a one-time setup code: `npm run setup-code` prints
-   it on the AgentPier computer ([installation](docs/installation.md#first-setup-in-network-mode-the-setup-code)).
+   mode first, the form also asks for a one-time setup code: `agentpier setup-code`
+   (`npm run setup-code` in a source checkout) prints it on the AgentPier computer ([installation](docs/installation.md#first-setup-in-network-mode-the-setup-code)).
 2. Open the sidebar **Menu** (group **Set up**): sign in to a coding CLI under
    **CLIs and extensions › Accounts**, or add a provider connection under
    **Connections › Model access**. Missing CLIs can be installed from the overview or

@@ -118,7 +118,7 @@ application, its service and private data remain separate. To stop the service o
 an installation using the default path:
 
 ```sh
-"$HOME/.local/share/agentpier-app/current/bin/node" "$HOME/.local/share/agentpier-app/current/scripts/service.mjs" stop
+agentpier service stop
 ```
 
 To remove automatic startup, then delete
@@ -128,10 +128,13 @@ block (`# BEGIN AgentPier <id>` … `# END AgentPier <id>`, see
 with the installation's data folder:
 
 ```sh
-AGENTPIER_DATA_DIR="$HOME/Library/Application Support/AgentPier" "$HOME/.local/share/agentpier-app/current/bin/node" "$HOME/.local/share/agentpier-app/current/scripts/ssh-config.mjs" remove
+agentpier ssh-config remove
 ```
 
-For custom paths, adjust the application path in the commands accordingly. Application releases and private data
+Where `agentpier` is not a command (see
+[Commands of a one-command installation](#commands-of-a-one-command-installation)), call
+the launcher by its path, for example `"$HOME/.local/share/agentpier-app/bin/agentpier"
+service stop`; for custom paths, adjust the application path accordingly. Application releases and private data
 are retained; remove data only when explicitly intended.
 The Homebrew formula version identifies the installer, not necessarily the
 AgentPier version currently running.
@@ -215,6 +218,45 @@ you enabled it only for AgentPier:
 loginctl disable-linger "$USER"
 ```
 
+## Commands of a one-command installation
+
+A one-command installation (macOS or Linux) brings its own Node and has no `npm`:
+the operator commands that a source checkout runs as `npm run …` are subcommands of
+the launcher `bin/agentpier` in the application folder. The installer links it as
+`~/.local/bin/agentpier` (a file of your own there stays untouched) and its closing
+notes say how to call it. Most login shells put `~/.local/bin` on `PATH` when it
+exists, so open a new login shell after the first installation; otherwise call
+`~/.local/bin/agentpier` or `~/.local/share/agentpier-app/bin/agentpier` directly.
+
+| Release installation              | Source checkout                  | Purpose                                                                           |
+| --------------------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
+| `agentpier tailscale`             | `npm run tailscale`              | [Tailscale Serve](remote-access.md)                                               |
+| `agentpier service install`       | `npm run service:install`        | install or reload the login service                                               |
+| `agentpier service status`/`stop` | `npm run service:status`/`:stop` | service state, stop the web service                                               |
+| `agentpier remote …`              | `npm run remote -- …`            | network mode without Tailscale                                                    |
+| `agentpier setup-code`            | `npm run setup-code`             | the owner's one-time setup code                                                   |
+| `agentpier vault …`               | `npm run vault -- …`             | the [SSH key vault](#optional-ssh-key-vault) (prints the `sudo` command it needs) |
+| `agentpier ssh-config remove`     | `npm run ssh-config:remove`      | remove the block from `~/.ssh/config`                                             |
+| `agentpier` or `agentpier start`  | `npm start`                      | start the server in the foreground                                                |
+
+`agentpier --help` lists the commands and `agentpier --version` prints the installed
+version; neither starts a server, and an unknown command fails with exit status 2.
+AgentPier's pages name the command that fits the installation, for example
+**Settings › Remote access** while Tailscale is not set up.
+
+Operator commands print English, or German when the locale (`LC_ALL`, `LC_MESSAGES`,
+`LANG`) is German; `AGENTPIER_SCRIPT_LANGUAGE=de` or `en` chooses explicitly.
+
+The service gets a `PATH` of lasting directories only: your shell's directories
+except temporary ones (such as the installer's own temporary folder), the bundled Node,
+`~/.local/bin`, Homebrew on macOS and the system directories. Every server start of a
+release installation also brings the launcher, its link and the service definition up
+to that release, so an update repairs an installation made by an older version (a
+service `PATH` with the installer's deleted temporary folder, for example); the
+service uses the new definition from its next restart. The installation result's
+`installedDependencies` lists the packages the installer installed, optional
+libraries included.
+
 ## Install a versioned release
 
 Coding CLIs can be updated independently of AgentPier releases under **Your tools → Update CLI**. See [CLI updates](cli-updates.md) for details and manual commands.
@@ -235,7 +277,7 @@ It likewise adds the atomics runtime (`libatomic1`) when it is missing, as on a 
 
 The installer also checks `ssh -V` and refuses to continue when the OpenSSH client is older than 8.9 or `ssh` is not OpenSSH: coding sessions reach SSH hosts only through their own SSH agent, which needs OpenSSH 8.9 ([SSH accesses](ssh-access.md#plain-ssh-from-coding-sessions)). An old client is never replaced automatically; update it (for example Ubuntu 22.04 or Debian 12 and newer ship 8.9 or later), then rerun the installer. Activating a newer release under **Settings → Operations → Updates** refuses the same way; a rollback does not.
 
-`--skip-dependencies` checks prerequisites without installing host packages. `--install-dependencies` remains available for compatibility. `--service` configures the user web service and waits for its version health check; it also saves the usual Homebrew and system paths. The data directory must not be inside a release directory.
+`--skip-dependencies` checks prerequisites without installing host packages. `--install-dependencies` remains available for compatibility. `--service` configures the user web service and waits for its version health check; it also saves a `PATH` of lasting directories (see [Commands of a one-command installation](#commands-of-a-one-command-installation)). The data directory must not be inside a release directory.
 
 To install missing prerequisites for an existing installation from the current checkout without changing releases or session data:
 
@@ -317,7 +359,7 @@ The plist saves the Node path, project and data directories, and PATH at install
 
 ## 5. Optional: private remote access
 
-There are two supported ways to access AgentPier from another device: [Tailscale Serve](remote-access.md#weg-a-tailscale-serve) with HTTPS in your own tailnet, or [network mode without Tailscale](remote-access.md#weg-b-netzwerkmodus-ohne-tailscale), which can also be enabled headlessly with `npm run remote` and is protected only by login. Over Tailscale, every member of your tailnet reaches the sign-in page, and the AgentPier login (the owner or a [user](login.md#benutzer) the owner created) decides who they are. Over Tailscale Serve, AgentPier's pages and its previews answer only devices signed in to your tailnet as a user: tagged devices and Tailscale Funnel get `403`. The machine paths, the [MCP endpoint](mcp.md#prepare-the-connection) and [agent hooks](assistant-workflows.md#agent-hooks), also serve tagged devices, such as a build or monitoring server, because they carry their own credentials (an MCP grant, a hook secret); Funnel stays refused there too. The [remote access guide](remote-access.md) provides exact commands for both. To disable your Tailscale exposure when removing the service, use `tailscale serve --https=8443 off` as described below.
+There are two supported ways to access AgentPier from another device: [Tailscale Serve](remote-access.md#weg-a-tailscale-serve) with HTTPS in your own tailnet, or [network mode without Tailscale](remote-access.md#weg-b-netzwerkmodus-ohne-tailscale), which can also be enabled headlessly with `npm run remote` (`agentpier remote` in a [one-command installation](#commands-of-a-one-command-installation)) and is protected only by login. Over Tailscale, every member of your tailnet reaches the sign-in page, and the AgentPier login (the owner or a [user](login.md#benutzer) the owner created) decides who they are. Over Tailscale Serve, AgentPier's pages and its previews answer only devices signed in to your tailnet as a user: tagged devices and Tailscale Funnel get `403`. The machine paths, the [MCP endpoint](mcp.md#prepare-the-connection) and [agent hooks](assistant-workflows.md#agent-hooks), also serve tagged devices, such as a build or monitoring server, because they carry their own credentials (an MCP grant, a hook secret); Funnel stays refused there too. The [remote access guide](remote-access.md) provides exact commands for both. To disable your Tailscale exposure when removing the service, use `tailscale serve --https=8443 off` as described below.
 
 ### First setup in network mode: the setup code
 
@@ -328,11 +370,14 @@ the AgentPier computer; every device on the network reaches the form. The code a
 on that computer:
 
 - `npm run remote -- enable --accept-plain-http` and `npm run service:install` print it
+  (`agentpier remote enable --accept-plain-http` and `agentpier service install` in a
+  [one-command installation](#commands-of-a-one-command-installation))
   while no owner exists and network mode is on;
 - the service prints it at every start in that state: in the terminal with `npm start`,
   in `server.log` in the data directory for the macOS service, and in
   `journalctl --user -u dev.agentpier.server` for the Linux service;
-- `npm run setup-code` prints it again at any time (run it in the AgentPier folder as
+- `npm run setup-code` (`agentpier setup-code` in a one-command installation) prints it
+  again at any time (run it in the AgentPier folder as
   the user the service runs as, with the same `AGENTPIER_DATA_DIR` if you set one). It
   needs no restart;
 - the file `login/setup-code` in the data directory holds it, readable only by that user.
