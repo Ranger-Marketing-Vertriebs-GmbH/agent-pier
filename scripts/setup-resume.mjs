@@ -16,6 +16,7 @@ import {
 import { checkHealth } from "../server/features/operations/release-service.js";
 import { ensureDependencies } from "./install-dependencies.mjs";
 import { runService } from "./service.mjs";
+import { prepareLinuxService } from "./linux-linger.mjs";
 import {
   inspectSetup,
   acquireSetupLock,
@@ -88,6 +89,7 @@ export async function resumeSetup(
   {
     run,
     serviceRunner = runService,
+    linger = prepareLinuxService,
     health = checkHealth,
     inspectService = inspectSetupService,
     releaseOptions = {},
@@ -112,6 +114,9 @@ export async function resumeSetup(
     );
   const { installRoot, dataDir } = inspected;
   const serviceInput = { installRoot, dataDir, platform, home, env };
+  // Lingering starts the user manager that the service inspection and unit need.
+  const lingerResult =
+    options.service && platform === "linux" ? await linger({ run, env }) : null;
   if (options.service) {
     const before = await inspectService(serviceInput);
     if (
@@ -300,6 +305,7 @@ export async function resumeSetup(
       installedDependencies: dependencies.installed,
       serviceInstalled: Boolean(options.service),
       ...(options.service ? { url: "http://127.0.0.1:4380" } : {}),
+      ...(lingerResult ? { linger: lingerResult } : {}),
       ...(assistants ? { assistantRuntime: assistants } : {}),
       toolchains: toolchainResult,
       ...(browserResult ? { agentBrowser: browserResult } : {}),
