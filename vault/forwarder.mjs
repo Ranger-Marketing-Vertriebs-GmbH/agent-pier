@@ -46,14 +46,23 @@ const hopByHop = [
   "transfer-encoding",
   "upgrade",
 ];
+// The body's framing is never taken from the raw headers (a Connection header may name
+// content-length): it is set again from what the parser saw.
 const droppedRequest = new Set([
   ...hopByHop,
   "host",
   "expect",
+  "content-length",
   controlHeader,
   "accept-encoding",
 ]);
-const droppedResponse = new Set([...hopByHop, "host", "expect", errorHeader]);
+const droppedResponse = new Set([
+  ...hopByHop,
+  "host",
+  "expect",
+  "content-length",
+  errorHeader,
+]);
 const managedPrefix = `${VAULT_TOKEN_PATH}/`;
 const rawBadRequest =
   `HTTP/1.1 400 Bad Request\r\n${VAULT_ERROR_HEADER}: bad-request\r\n` +
@@ -96,10 +105,12 @@ function reflects(rawHeaders, secret) {
 /**
  * The path sent upstream, or null when the request target is refused: it must be in
  * origin form; for a path placement exactly one segment before the query must be
- * `prefix + placeholder`, and the placeholder must not appear anywhere else.
+ * `prefix + placeholder`, and the placeholder must not appear anywhere else. A target with
+ * a fragment is refused.
  */
 function upstreamPath(target, { placement, secret }) {
-  if (typeof target !== "string" || !target.startsWith("/")) return null;
+  if (typeof target !== "string" || !target.startsWith("/") || target.includes("#"))
+    return null;
   if (placement.in !== "path") return target;
   if (target.split(VAULT_TOKEN_PLACEHOLDER).length !== 2) return null;
   const query = target.indexOf("?");
@@ -270,6 +281,10 @@ export function serveForwarder({
       auditPut(ref, undefined, "refused");
       return answer(req, res, 413, { error: "invalid" });
     }
+    // The whole body is bounded like the request head.
+    const timer = setTimeout(() => req.socket.destroy(), limits.clientHeadersMs);
+    req.once("end", () => clearTimeout(timer));
+    req.socket.once("close", () => clearTimeout(timer));
     const chunks = [];
     let size = 0;
     let over = false;
@@ -340,9 +355,10 @@ export function serveForwarder({
       headers.push(placement.name, placement.prefix + record.secret);
     }
     headers.push("Accept-Encoding", "identity");
-    if (req.headers["content-length"] === undefined && req.headers["transfer-encoding"]) {
+    const length = req.headers["content-length"];
+    if (length !== undefined) headers.push("Content-Length", length);
+    else if (req.headers["transfer-encoding"])
       headers.push("Transfer-Encoding", "chunked");
-    }
     return {
       secure,
       options: {
@@ -456,6 +472,11 @@ export function serveForwarder({
       headersTimer = setTimeout(() => fail("timeout"), limits.headersMs);
     });
     upstream.on("response", (response) => respond(response));
+    // A 101 is no response the forwarder passes on.
+    upstream.on("upgrade", (_response, socket) => {
+      socket.destroy();
+      fail("unreachable");
+    });
 
     // The request body, counted; the upstream request buffers until it is connected.
     let sent = 0;
@@ -489,6 +510,7 @@ export function serveForwarder({
       try {
         res.writeHead(status, [
           ...keptHeaders(response.rawHeaders, droppedResponse),
+          ...(length === undefined ? [] : ["Content-Length", length]),
           "Connection",
           "close",
         ]);

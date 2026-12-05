@@ -658,3 +658,62 @@ test("no log line carries the secret or the request path", async (t) => {
   assert.ok(!text.includes(SECRET));
   assert.ok(!text.includes("getMe"));
 });
+
+test("the body's framing comes from the parsed request, never from Connection", async (t) => {
+  const f = await startForwarder(t);
+  const d = await startDestination(t, (_req, res) => {
+    res.writeHead(200, ["Connection", "content-length", "Content-Length", "5"]);
+    res.end("hello");
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const smuggled = "GET /smuggled HTTP/1.1\r\nHost: x\r\n\r\n";
+  for (const method of ["GET", "DELETE", "POST"]) {
+    const answer = await rawRequest(
+      f.socket,
+      `${method} /x HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n` +
+        `Connection: content-length\r\nContent-Length: ${smuggled.length}\r\n\r\n${smuggled}`,
+    );
+    assert.match(answer, /^HTTP\/1\.1 200 /);
+    assert.match(answer, /\r\ncontent-length: 5\r\n/i);
+    assert.ok(answer.endsWith("\r\n\r\nhello"));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(
+    d.requests.map((r) => [
+      r.method,
+      r.url,
+      r.headers["content-length"],
+      r.body.toString(),
+    ]),
+    ["GET", "DELETE", "POST"].map((method) => [
+      method,
+      "/x",
+      String(smuggled.length),
+      smuggled,
+    ]),
+  );
+});
+
+test("a request target with a fragment answers bad-request", async (t) => {
+  const f = await startForwarder(t);
+  const d = await startDestination(t);
+  const header = put(f, { origin: d.origin, placement: bearer });
+  const path = put(f, {
+    kind: "telegram-channel",
+    origin: d.origin,
+    placement: telegram,
+  });
+  for (const [ref, target] of [
+    [header, "/x#frag"],
+    [path, `/bot${P}/getMe#${P}`],
+    [path, `/getMe#/bot${P}`],
+  ]) {
+    const answer = await rawRequest(
+      f.socket,
+      `GET ${target} HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`,
+    );
+    assert.match(answer, /^HTTP\/1\.1 400 /, target);
+    assert.match(answer, /agentpier-vault-error: bad-request/i, target);
+  }
+  assert.equal(d.requests.length, 0);
+});
