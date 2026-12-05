@@ -2,13 +2,17 @@
 // injected command runner and temporary system paths. The service "restart" starts the
 // real daemon unprivileged, so install waits for a real `version` answer.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
+import { VaultClient } from "../../server/features/ssh/vault-client.js";
+import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
 import { shellQuote, vaultPaths } from "../../scripts/vault-setup.mjs";
+import { sshKeyPair } from "../helpers/sftp-server.js";
 import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 
 const install = (f, dataDir = f.dataDir) =>
@@ -371,6 +375,8 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
         checked: true,
         reachable: true,
         protocolVersion: 2,
+        relaySocket: relaySocketFor(entry.socket),
+        passwords: 0,
       },
     ],
   });
@@ -378,6 +384,51 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
   assert.equal(await runVaultCommand(["status"], f.options), 0);
   assert.match(f.output(), /answers, protocol version 2/);
   assert.equal(await runVaultCommand(["status", "--bogus"], f.options), 2);
+});
+
+test("status shows the relay socket and the number of stored passwords", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await install(f), 0);
+  const [entry] = f.readEnrollment().instances;
+  const hostKey = sshKeyPair().public.split(/\s+/).slice(0, 2).join(" ");
+  const client = new VaultClient({ socket: entry.socket });
+  const accessId = randomUUID();
+  for (const port of [22, 2222])
+    await client.putPassword(
+      {
+        accessId: port === 22 ? accessId : randomUUID(),
+        revision: randomUUID(),
+        host: "secret-host.example",
+        port,
+        username: "deploy",
+        hostKey,
+      },
+      "status-secret-pw",
+    );
+  // Unprivileged: the user's own instance is asked.
+  f.options.getuid = () => f.uid;
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status", "--json"], f.options), 0);
+  const status = JSON.parse(f.output());
+  assert.equal(status.instances[0].relaySocket, relaySocketFor(entry.socket));
+  assert.equal(status.instances[0].passwords, 2);
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status"], f.options), 0);
+  assert.match(f.output(), /relay .*\(2 stored passwords\)/);
+  assert.ok(f.output().includes(relaySocketFor(entry.socket)));
+  for (const flag of [[], ["--json"]]) {
+    f.lines.length = 0;
+    await runVaultCommand(["status", ...flag], f.options);
+    for (const leak of ["secret-host.example", "status-secret-pw", accessId, "deploy"])
+      assert.equal(f.output().includes(leak), false, `${leak} is not shown`);
+  }
+  // Another user's instance is not asked: no relay, no count.
+  f.options.getuid = () => f.uid + 1;
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status", "--json"], f.options), 0);
+  const other = JSON.parse(f.output()).instances[0];
+  assert.equal(other.relaySocket, null);
+  assert.equal(other.passwords, null);
 });
 
 test("status of a machine without the vault", async (t) => {
@@ -426,12 +477,38 @@ test("remove refuses while the state directory still holds a key file", async (t
   assert.ok(fs.existsSync(f.paths.enrollmentFile));
 });
 
+test("remove refuses while the state directory still holds a password record", async (t) => {
+  const f = vaultCommandFixture(t);
+  fs.mkdirSync(f.paths.enrollmentDir, { recursive: true });
+  fs.writeFileSync(f.paths.enrollmentFile, JSON.stringify({ version: 1, instances: [] }));
+  const accessId = randomUUID();
+  const folder = path.join(f.paths.stateDir, "501", "gone", "passwords", accessId);
+  fs.mkdirSync(folder, { recursive: true });
+  const record = path.join(folder, `${randomUUID()}.json`);
+  fs.writeFileSync(record, JSON.stringify({ version: 1, password: "remove-secret-pw" }));
+  // The relay host key is no key file and no record.
+  const relay = path.join(f.paths.stateDir, "501", "gone", "relay");
+  fs.mkdirSync(relay);
+  fs.writeFileSync(path.join(relay, "host_ed25519"), "relay key");
+  assert.equal(await runVaultCommand(["remove"], f.options), 1);
+  assert.ok(f.output().includes(record));
+  assert.equal(f.output().includes(path.join(relay, "host_ed25519")), false);
+  assert.equal(f.output().includes("remove-secret-pw"), false);
+  assert.match(f.output(), /Run export again for the data directory/);
+  assert.equal(f.calls.length, 0);
+  assert.ok(fs.existsSync(record));
+  fs.rmSync(record);
+  assert.equal(await runVaultCommand(["remove"], f.options), 0);
+  assert.equal(fs.existsSync(f.paths.stateDir), false);
+});
+
 for (const platform of ["linux", "darwin"])
   test(`remove unloads the service and deletes everything it installed (${platform})`, async (t) => {
     const f = vaultCommandFixture(t, { platform, existing: { user: true, group: true } });
     assert.equal(await install(f), 0);
     const [entry] = f.readEnrollment().instances;
-    await f.stopDaemon();
+    // Killed, as a vault that dropped its privileges stops: its sockets stay behind.
+    f.options.run("systemctl", ["stop", "dev.agentpier.vault.service"]);
     // As after `export`: no instance left, an empty key folder and the audit log.
     fs.writeFileSync(
       f.paths.enrollmentFile,
@@ -441,6 +518,11 @@ for (const platform of ["linux", "darwin"])
       fs.existsSync(path.join(f.paths.stateDir, String(f.uid), entry.instanceId)),
     );
     fs.writeFileSync(f.paths.logFile, "log");
+    // The relay's host key and the sockets of the instance that is no longer enrolled
+    // are left by the daemon; remove takes them with the state and run folders.
+    const keyFolder = path.join(f.paths.stateDir, String(f.uid), entry.instanceId);
+    assert.ok(fs.existsSync(path.join(keyFolder, "relay", "host_ed25519")));
+    assert.ok(fs.lstatSync(relaySocketFor(entry.socket)).isSocket());
     f.calls.length = 0;
     assert.equal(await runVaultCommand(["remove"], f.options), 0);
     for (const gone of [

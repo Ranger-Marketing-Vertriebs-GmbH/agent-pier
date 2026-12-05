@@ -95,6 +95,25 @@ function normalized(record) {
   return { accessId, revision, host, port, username: user, hostKey, password };
 }
 
+/**
+ * The record a file's text holds when it is the usable record of (accessId, revision),
+ * else null. Also read by the export (scripts/vault-export-passwords.mjs).
+ */
+export function parseRecord(text, accessId, revision) {
+  if (!validId(accessId) || !validId(revision)) return null;
+  let content;
+  try {
+    content = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (content?.version !== 1 || typeof content.password !== "string") return null;
+  const record = normalized(content);
+  if (!record || record.accessId !== accessId || record.revision !== revision)
+    return null;
+  return record;
+}
+
 function fsyncFolder(folder) {
   const directory = fs.openSync(folder, "r");
   try {
@@ -179,19 +198,13 @@ export class PasswordFiles {
   /** The full record, password included, or null when absent or broken. */
   get(accessId, revision) {
     if (!validId(accessId) || !validId(revision)) return null;
-    let content;
+    let text;
     try {
-      content = JSON.parse(
-        fs.readFileSync(path.join(this.#root, accessId, `${revision}.json`), "utf8"),
-      );
+      text = fs.readFileSync(path.join(this.#root, accessId, `${revision}.json`), "utf8");
     } catch {
       return null;
     }
-    if (content?.version !== 1 || typeof content.password !== "string") return null;
-    const record = normalized(content);
-    if (!record || record.accessId !== accessId || record.revision !== revision)
-      return null;
-    return record;
+    return parseRecord(text, accessId, revision);
   }
 
   /** The revisions and bindings of an access, sorted by revision; never a password. */

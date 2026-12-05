@@ -156,6 +156,17 @@ export function syncDirectory(fsImpl, directory) {
   }
 }
 
+// Folders made on the way (identities/<id>, vault-export-orphans) become durable before
+// the vault copy is deleted: each new folder's entry in its parent is synced as well.
+export function makeDirectory(fsImpl, directory) {
+  const first = fsImpl.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (!first) return;
+  for (let made = directory; ; made = path.dirname(made)) {
+    syncDirectory(fsImpl, path.dirname(made));
+    if (made === first) break;
+  }
+}
+
 /** Replaces `file` atomically with a root-owned file: temp file, fsync, rename. */
 export function writeRootFile({ fs: fsImpl }, file, text, mode) {
   const temporary = path.join(
@@ -335,9 +346,11 @@ function hasPasswordlessSudo(run, user) {
   }
 }
 
+// { version, relaySocket, relayHostKey, passwords } (VaultClient.versionInfo), or null
+// when the vault does not answer.
 async function vaultVersion(socket, timeoutMs) {
   try {
-    return await new VaultClient({ socket, timeoutMs }).version();
+    return await new VaultClient({ socket, timeoutMs }).versionInfo();
   } catch {
     return null;
   }
@@ -346,7 +359,7 @@ async function vaultVersion(socket, timeoutMs) {
 async function waitForVault({ waitMs, sleep }, socket) {
   const deadline = Date.now() + waitMs;
   for (;;) {
-    const version = await vaultVersion(socket, 1000);
+    const version = (await vaultVersion(socket, 1000))?.version ?? null;
     if (version !== null || Date.now() >= deadline) return version;
     await sleep(250);
   }
@@ -439,7 +452,10 @@ export async function installVault(options, { user, dataDir }) {
  *   enrollmentTrusted (root-owned, not writable by others, as the server requires),
  *   enrollmentValid, instances: [{ uid, dataDir, instanceId, socket, socketPresent,
  *   passwordlessSudo, checked (asked the vault: own instances, all as root),
- *   reachable (null when not checked), protocolVersion (null unless reachable) }] }
+ *   reachable (null when not checked), protocolVersion (null unless reachable),
+ *   relaySocket (the SFTP relay the vault serves, null without one or unless
+ *   reachable), passwords (how many password records it holds, null likewise) }] }
+ * Counts only: nothing of a record (host, user, access id) is shown.
  */
 export async function vaultStatus(options) {
   const { platform, fs: fsImpl, paths, getuid } = options;
@@ -481,7 +497,7 @@ export async function vaultStatus(options) {
     if (!entry || typeof entry !== "object") continue;
     const socket = typeof entry.socket === "string" ? entry.socket : null;
     const checked = Boolean(socket) && (uid === 0 || entry.uid === uid);
-    const version = checked ? await vaultVersion(socket, 2000) : null;
+    const info = checked ? await vaultVersion(socket, 2000) : null;
     status.instances.push({
       uid: entry.uid,
       dataDir: entry.dataDir,
@@ -490,8 +506,10 @@ export async function vaultStatus(options) {
       socketPresent: Boolean(socket) && exists(socket),
       passwordlessSudo: entry.passwordlessSudo === true,
       checked,
-      reachable: checked ? version !== null : null,
-      protocolVersion: version,
+      reachable: checked ? info !== null : null,
+      protocolVersion: info?.version ?? null,
+      relaySocket: info?.relaySocket ?? null,
+      passwords: info?.passwords ?? null,
     });
   }
   return status;
@@ -523,6 +541,13 @@ export function formatStatus(status) {
       `    socket ${instance.socket} (${instance.socketPresent ? "present" : "missing"})`,
       `    vault: ${vault}`,
     );
+    if (instance.relaySocket) {
+      const count = instance.passwords;
+      lines.push(
+        `    relay ${instance.relaySocket} (${count} stored password${count === 1 ? "" : "s"})`,
+      );
+    } else if (instance.reachable)
+      lines.push("    relay: none (SFTP passwords stay in files)");
     if (instance.passwordlessSudo)
       lines.push("    warning: this user can run sudo without a password");
   }
