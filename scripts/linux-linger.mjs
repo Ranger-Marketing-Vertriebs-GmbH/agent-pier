@@ -132,7 +132,7 @@ export function linuxClosingNotes(result, env = process.env) {
     );
   if (!env.DISPLAY && !env.WAYLAND_DISPLAY)
     lines.push(
-      `No graphical session found. Open ${url} through an SSH tunnel (ssh -L ${port}:127.0.0.1:${port} ${user}@<this server>), or set up remote access: Tailscale, or network mode, where creating the owner account asks for the setup code that journalctl --user -u dev.agentpier.server shows. See docs/remote-access.md and docs/login.md.`,
+      `No graphical session found. Open ${url} through an SSH tunnel (ssh -L ${port}:127.0.0.1:${port} ${user}@<this server>), or set up remote access: Tailscale, or network mode, where creating the owner account asks for the setup code that agentpier setup-code shows. See docs/remote-access.md and docs/login.md.`,
     );
   return lines;
 }

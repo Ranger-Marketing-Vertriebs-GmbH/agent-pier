@@ -197,7 +197,7 @@ export async function ensureDependencies({
     missing.map((tool) => platformPackages?.[tool] ?? tool);
   if (!install)
     throw Error(
-      `Missing ${missing.join(", ")}. Install them, or rerun the installer without --skip-dependencies so that it installs them.`,
+      `Missing ${missing.join(", ")}. Install them with your package manager and run the installer again; on macOS or with apt-get the installer can install them itself when run without --skip-dependencies.`,
     );
   const options = { env: runtimeEnv, timeout: 600000 };
   if (platform === "darwin") {
