@@ -6,7 +6,7 @@ const tool = (overrides = {}) => ({
   id: "claude",
   installed: true,
   version: "2.1.300",
-  minimumVersion: "2.1.335",
+  minimumVersion: "2.1.337",
   versionStatus: "update-required",
   managedInstall: false,
   installMethod: "homebrew",
@@ -25,7 +25,7 @@ test("a running session below its CLI's minimum gets the notice with the way out
   assert.deepEqual(outdatedCli(session(), tool()), {
     tool: "claude",
     found: "2.1.300",
-    required: "2.1.335",
+    required: "2.1.337",
     method: "homebrew",
     command: "brew upgrade --cask claude-code",
   });
@@ -37,7 +37,7 @@ test("a running session below its CLI's minimum gets the notice with the way out
     {
       tool: "claude",
       found: "2.1.300",
-      required: "2.1.335",
+      required: "2.1.337",
       method: "npm",
       command: "npm install -g x@latest",
     },
@@ -51,10 +51,10 @@ test("a running session below its CLI's minimum gets the notice with the way out
 });
 
 test("no notice for an unknown, current or already updated version", () => {
-  for (const cliVersion of [undefined, null, "", "unknown", "2.1.335", "2.1.400"])
+  for (const cliVersion of [undefined, null, "", "unknown", "2.1.337", "2.1.400"])
     assert.equal(outdatedCli(session({ cliVersion }), tool()), null, String(cliVersion));
   // The installed CLI is current again: the notice goes, the reload picks it up.
-  assert.equal(outdatedCli(session(), tool({ version: "2.1.335" })), null);
+  assert.equal(outdatedCli(session(), tool({ version: "2.1.337" })), null);
   // A version still being read keeps the notice.
   assert.ok(outdatedCli(session(), tool({ version: null, versionStatus: "checking" })));
 });

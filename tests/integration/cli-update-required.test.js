@@ -81,7 +81,7 @@ test("a Claude custom-model launch retries an unreadable version once with a lon
     versions: {
       read: async (_command, options = {}) => {
         calls.push(options);
-        return options.refresh ? "2.1.335" : null;
+        return options.refresh ? "2.1.337" : null;
       },
     },
   });
@@ -92,7 +92,7 @@ test("a Claude custom-model launch retries an unreadable version once with a lon
     provider: { id: "zai", modelId: "glm-5.3" },
   });
   const launch = await store.command(account.id, { claude: "/opt/claude" });
-  assert.equal(launch.cliVersion, "2.1.335");
+  assert.equal(launch.cliVersion, "2.1.337");
   assert.equal(calls.length, 2);
   assert.equal(calls[1].refresh, true);
   assert.ok(calls[1].timeout >= 10_000);
@@ -113,9 +113,9 @@ test("an unreadable version starts the session, a current one is recorded on the
   const unknown = await store.command("local-codex", { codex: silent });
   assert.equal(unknown.command, silent);
   assert.equal(unknown.cliVersion, undefined);
-  const current = cli(root, "claude", 'echo "2.1.335 (Claude Code)"');
+  const current = cli(root, "claude", 'echo "2.1.337 (Claude Code)"');
   const launch = await store.command("local-claude", { claude: current });
-  assert.equal(launch.cliVersion, "2.1.335");
+  assert.equal(launch.cliVersion, "2.1.337");
   // The shell has no minimum and is never probed.
   const shell = await store.command("local-shell", { shell: "/bin/sh" });
   assert.equal(shell.cliVersion, undefined);
