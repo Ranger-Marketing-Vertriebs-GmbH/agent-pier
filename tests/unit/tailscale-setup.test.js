@@ -203,6 +203,15 @@ test("a Tailscale that needs a login names the login link", () =>
     );
   }));
 
+test("a Tailscale without login and link says how to sign in", () =>
+  withDataDir(async (dataDir) => {
+    const run = () => JSON.stringify({ BackendState: "NeedsLogin", AuthURL: "" });
+    await assert.rejects(
+      configureTailscale({ config: { dataDir, port: 4380 }, run, log: () => {} }),
+      /not connected\. Sign in with sudo tailscale up/,
+    );
+  }));
+
 test("a successful setup exits with status 0", async () => {
   const { tailscaleMain } = await import("../../scripts/tailscale.mjs");
   assert.equal(await tailscaleMain({ configure: async () => "https://x" }), 0);
