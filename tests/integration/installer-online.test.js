@@ -234,3 +234,98 @@ test("online installer ends with status 130 when Ctrl+C ends the setup", async (
     `ended with ${JSON.stringify(result)}`,
   );
 });
+
+// Linux: a fake uname/id, an optional fake apt-get, and a systemd marker directory. The
+// PATH holds only the fixture tools and links to the base tools, so that a real apt-get
+// of the test machine can never be found.
+async function linux(
+  t,
+  { machine = "x86_64", uid = "1000", apt = true, systemd = true } = {},
+) {
+  const ctx = await script(t, [setup]);
+  const bin = path.join(ctx.root, "bin");
+  const base = path.join(ctx.root, "base");
+  await fs.mkdir(base);
+  for (const name of [
+    "mktemp",
+    "rm",
+    "wc",
+    "shasum",
+    "sha256sum",
+    "awk",
+    "gzip",
+    "head",
+    "od",
+    "tar",
+    "mkdir",
+    "cp",
+    "cat",
+    "dirname",
+  ]) {
+    const found = await exec("/bin/sh", ["-c", `command -v ${name} || true`]);
+    const target = found.stdout.trim();
+    if (target.startsWith("/")) await fs.symlink(target, path.join(base, name));
+  }
+  const tool = (name, body) =>
+    fs.writeFile(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  await tool("uname", `case "$1" in -s) echo Linux;; -m) echo ${machine};; esac`);
+  await tool("id", `echo ${uid}`);
+  if (apt) await tool("apt-get", "exit 0");
+  const marker = path.join(ctx.root, systemd ? "systemd" : "missing");
+  if (systemd) await fs.mkdir(marker);
+  ctx.env.PATH = `${bin}:${base}`;
+  ctx.env.AGENTPIER_TEST_SYSTEMD_DIR = marker;
+  return ctx;
+}
+
+for (const machine of ["x86_64", "aarch64"])
+  test(`online installer accepts Linux ${machine} and runs setup`, async (t) => {
+    const ctx = await linux(t, { machine });
+    await assert.rejects(ctx.run(["--no-service"]), { code: 7 });
+    assert.equal(await fs.readFile(ctx.env.SETUP_LOG, "utf8"), "--no-service\n");
+  });
+
+test("online installer refuses root on Linux before downloading", async (t) => {
+  const ctx = await linux(t, { uid: "0" });
+  await assert.rejects(ctx.run(), /Run setup as your normal user, without sudo\./);
+  await assert.rejects(fs.access(ctx.env.CALLS));
+});
+
+test("online installer refuses an unsupported Linux architecture", async (t) => {
+  const ctx = await linux(t, { machine: "armv7l" });
+  await assert.rejects(ctx.run(), /Unsupported Linux architecture\./);
+  await assert.rejects(fs.access(ctx.env.CALLS));
+});
+
+test("online installer refuses Linux without apt-get unless --skip-dependencies", async (t) => {
+  const ctx = await linux(t, { apt: false });
+  await assert.rejects(ctx.run(), (error) => {
+    assert.match(error.stderr, /tmux, git and openssh-client/);
+    assert.match(error.stderr, /--skip-dependencies/);
+    return true;
+  });
+  await assert.rejects(fs.access(ctx.env.CALLS));
+  await assert.rejects(ctx.run(["--skip-dependencies"]), { code: 7 });
+  assert.equal(await fs.readFile(ctx.env.SETUP_LOG, "utf8"), "--skip-dependencies\n");
+});
+
+test("online installer refuses Linux without systemd unless --no-service", async (t) => {
+  const ctx = await linux(t, { systemd: false });
+  await assert.rejects(ctx.run(), (error) => {
+    assert.match(error.stderr, /systemd/);
+    assert.match(error.stderr, /--no-service/);
+    return true;
+  });
+  await assert.rejects(fs.access(ctx.env.CALLS));
+  await assert.rejects(ctx.run(["--no-service"]), { code: 7 });
+});
+
+test("online installer still refuses other systems", async (t) => {
+  const ctx = await script(t, [setup]);
+  await fs.writeFile(
+    path.join(ctx.root, "bin/uname"),
+    '#!/bin/sh\ncase "$1" in -s) echo FreeBSD;; -m) echo amd64;; esac\n',
+  );
+  await assert.rejects(ctx.run(), /Unsupported operating system\./);
+  await assert.rejects(fs.access(ctx.env.CALLS));
+});

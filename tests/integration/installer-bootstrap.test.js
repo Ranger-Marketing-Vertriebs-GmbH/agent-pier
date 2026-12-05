@@ -148,3 +148,33 @@ test("the shell repair entrypoint runs from a checkout without node_modules", as
     "server",
   ]);
 });
+
+test("setup validation defaults the Linux data dir to XDG_DATA_HOME/agentpier", async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-bootstrap-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const read = async (system, env) => {
+    await fs.writeFile(path.join(directory, "uname"), `#!/bin/sh\necho ${system}\n`, {
+      mode: 0o755,
+    });
+    const result = await execute(
+      "/bin/sh",
+      ["-c", '. "$BOOTSTRAP_SCRIPT"; validate_setup_options && printf %s "$SETUP_DATA"'],
+      { env: { PATH: directory, HOME: "/home/u", BOOTSTRAP_SCRIPT: bootstrap, ...env } },
+    );
+    return result.stdout;
+  };
+  assert.equal(await read("Linux", {}), "/home/u/.local/share/agentpier");
+  assert.equal(await read("Linux", { XDG_DATA_HOME: "/x/data/" }), "/x/data/agentpier");
+  assert.equal(
+    await read("Linux", { XDG_DATA_HOME: "data" }),
+    "/home/u/.local/share/agentpier",
+  );
+  assert.equal(
+    await read("Darwin", { XDG_DATA_HOME: "/x/data" }),
+    "/home/u/Library/Application Support/AgentPier",
+  );
+  await assert.rejects(
+    read("Linux", { XDG_DATA_HOME: "/home/u/.local/share/agentpier-app/d" }),
+    /outside the install root/,
+  );
+});

@@ -34,7 +34,15 @@ validate_installer_options() {
 validate_setup_options() {
   SETUP_ONLY=0 SETUP_OTHER=0
   SETUP_ROOT=${AGENTPIER_INSTALL_ROOT:-"${HOME:-}/.local/share/agentpier-app"}
-  SETUP_DATA=${AGENTPIER_DATA_DIR:-"${HOME:-}/Library/Application Support/AgentPier"}
+  if [ "$(uname -s 2>/dev/null || true)" = Linux ]; then
+    case "${XDG_DATA_HOME:-}" in
+      /*) SETUP_DATA_BASE=${XDG_DATA_HOME%/};;
+      *) SETUP_DATA_BASE="${HOME:-}/.local/share";;
+    esac
+    SETUP_DATA=${AGENTPIER_DATA_DIR:-"$SETUP_DATA_BASE/agentpier"}
+  else
+    SETUP_DATA=${AGENTPIER_DATA_DIR:-"${HOME:-}/Library/Application Support/AgentPier"}
+  fi
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --no-service|--skip-dependencies|--with-assistants|--with-agent-browser|--with-rea|--with-craft-anything|--with-hermes|--with-android-devices)
@@ -77,6 +85,35 @@ validate_setup_options() {
   case "$SETUP_DATA/" in
     "$SETUP_ROOT/"*) echo 'The data directory must be outside the install root.' >&2; return 1;;
   esac
+}
+
+# Linux preflight of the online installer and setup.sh, after validate_setup_options.
+# AGENTPIER_TEST_SYSTEMD_DIR exists only for tests; unset, the real systemd marker counts.
+check_linux_setup() {
+  case "$(uname -m)" in
+    x86_64|aarch64) ;;
+    *) echo 'Unsupported Linux architecture.' >&2; return 1;;
+  esac
+  [ "$(id -u)" != 0 ] || { echo 'Run setup as your normal user, without sudo.' >&2; return 1; }
+  LINUX_SKIP_DEPENDENCIES=0 LINUX_NO_SERVICE=0 LINUX_DEPENDENCIES_ONLY=0
+  for LINUX_OPTION in "$@"; do
+    case "$LINUX_OPTION" in
+      --skip-dependencies) LINUX_SKIP_DEPENDENCIES=1;;
+      --no-service) LINUX_NO_SERVICE=1;;
+      --dependencies-only) LINUX_DEPENDENCIES_ONLY=1;;
+    esac
+  done
+  if [ "$LINUX_SKIP_DEPENDENCIES" = 0 ] && ! command -v apt-get >/dev/null 2>&1; then
+    echo 'AgentPier installs its Linux packages with apt-get, which this system does not have.' >&2
+    echo 'Install tmux, git and openssh-client yourself, then rerun with --skip-dependencies.' >&2
+    return 1
+  fi
+  if [ "$LINUX_NO_SERVICE" = 0 ] && [ "$LINUX_DEPENDENCIES_ONLY" = 0 ] &&
+    [ ! -d "${AGENTPIER_TEST_SYSTEMD_DIR:-/run/systemd/system}" ]; then
+    echo 'The AgentPier service needs systemd, which is not running on this system.' >&2
+    echo 'Rerun with --no-service to install without the service.' >&2
+    return 1
+  fi
 }
 
 # Used only when the installer must download its temporary Node runtime.

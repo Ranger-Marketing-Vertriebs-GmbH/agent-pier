@@ -46,28 +46,33 @@ case "$AGENTPIER_SETUP_VERSION" in
   ''|*[!0-9A-Za-z.-]*) echo 'Installer version metadata is invalid.' >&2; exit 1;;
 esac
 
-[ "$(uname -s)" = Darwin ] || { echo 'AgentPier setup currently supports macOS only.' >&2; exit 1; }
-SETUP_MACOS_VERSION=$(sw_vers -productVersion)
-SETUP_MACOS_MAJOR=${SETUP_MACOS_VERSION%%.*}
-case "$SETUP_MACOS_MAJOR" in ''|*[!0-9]*) SETUP_MACOS_MAJOR=0;; esac
-[ "$SETUP_MACOS_MAJOR" -ge 14 ] || { echo 'AgentPier setup requires macOS 14 or newer.' >&2; exit 1; }
-[ "$(id -u)" != 0 ] || { echo 'Run AgentPier setup as a non-root user.' >&2; exit 1; }
-case $(uname -m) in
-  arm64) ;;
-  x86_64)
-    if [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || printf 0)" = 1 ]; then
-      echo 'Rosetta shells are unsupported. Run setup from a native terminal.' >&2
-      exit 1
+case "$(uname -s)" in
+  Darwin)
+    SETUP_MACOS_VERSION=$(sw_vers -productVersion)
+    SETUP_MACOS_MAJOR=${SETUP_MACOS_VERSION%%.*}
+    case "$SETUP_MACOS_MAJOR" in ''|*[!0-9]*) SETUP_MACOS_MAJOR=0;; esac
+    [ "$SETUP_MACOS_MAJOR" -ge 14 ] || { echo 'AgentPier setup requires macOS 14 or newer.' >&2; exit 1; }
+    [ "$(id -u)" != 0 ] || { echo 'Run AgentPier setup as a non-root user.' >&2; exit 1; }
+    case $(uname -m) in
+      arm64) ;;
+      x86_64)
+        if [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || printf 0)" = 1 ]; then
+          echo 'Rosetta shells are unsupported. Run setup from a native terminal.' >&2
+          exit 1
+        fi
+        ;;
+      *) echo 'Unsupported macOS architecture.' >&2; exit 1;;
+    esac
+
+    if command -v brew >/dev/null 2>&1; then
+      SETUP_BREW_PREFIX=$(brew --prefix 2>/dev/null || true)
+      if [ -n "$SETUP_BREW_PREFIX" ]; then
+        PATH="$SETUP_BREW_PREFIX/bin:$SETUP_BREW_PREFIX/sbin:$PATH"
+      fi
     fi
     ;;
-  *) echo 'Unsupported macOS architecture.' >&2; exit 1;;
+  Linux) check_linux_setup "$@" || exit 1;;
+  *) echo 'Unsupported operating system.' >&2; exit 1;;
 esac
-
-if command -v brew >/dev/null 2>&1; then
-  SETUP_BREW_PREFIX=$(brew --prefix 2>/dev/null || true)
-  if [ -n "$SETUP_BREW_PREFIX" ]; then
-    PATH="$SETUP_BREW_PREFIX/bin:$SETUP_BREW_PREFIX/sbin:$PATH"
-  fi
-fi
 export PATH AGENTPIER_SETUP_VERSION
 exec /bin/sh "$SCRIPT_DIR/install.sh" --setup "$@"
