@@ -25,6 +25,7 @@ import {
 import { provisionInstallerHermes } from "../server/features/assistants/runtimes/hermes/hermes-provisioning.js";
 import { provisionGithubMcp } from "../server/features/tools/github-mcp-installer.js";
 import { firstInstallation, offerVaultSetup } from "./vault-offer.mjs";
+import { linuxClosingNotes, prepareLinuxService } from "./linux-linger.mjs";
 export async function installRelease(options, dependencies = {}) {
   if (options.resume) return resumeSetup(options, dependencies);
   return installInitialRelease(options, dependencies);
@@ -48,6 +49,7 @@ async function installInitialRelease(
   {
     run,
     serviceRunner = runService,
+    linger = prepareLinuxService,
     health = checkHealth,
     releaseOptions = {},
     env = process.env,
@@ -120,6 +122,9 @@ async function installInitialRelease(
     AGENTPIER_DATA_DIR: dataDir,
     ...(channel ? { AGENTPIER_RELEASE_CHANNEL: channel } : {}),
   };
+  // Lingering starts the user manager that the service unit needs.
+  const lingerResult =
+    service && platform === "linux" ? await linger({ run, env }) : null;
   if (service) {
     await serviceRunner({
       action: "install",
@@ -140,6 +145,7 @@ async function installInitialRelease(
     launcher,
     installedDependencies: dependencies.installed,
     serviceInstalled: service,
+    ...(lingerResult ? { linger: lingerResult } : {}),
     ...(assistants ? { assistantRuntime: assistants } : {}),
     toolchains: toolchainResult,
     ...(browserResult ? { agentBrowser: browserResult } : {}),
@@ -232,7 +238,8 @@ export async function runInstaller(args, dependencies = {}) {
 /**
  * The installer's command line: prints the result as JSON on stdout and resolves with
  * the exit status. After a first installation it offers the key vault setup on the
- * terminal; the offer changes neither the output nor the status.
+ * terminal; the offer changes neither the output nor the status. A Linux installation
+ * with service ends with human closing notes on stderr.
  */
 export async function installerMain(
   args,
@@ -241,6 +248,8 @@ export async function installerMain(
     offer = offerVaultSetup,
     print = (text) => console.log(text),
     printError = (text) => console.error(text),
+    platform = process.platform,
+    env = process.env,
   } = {},
 ) {
   let result;
@@ -265,6 +274,8 @@ export async function installerMain(
     } catch {
       // The installation is complete; the vault can be set up later.
     }
+  if (platform === "linux")
+    for (const line of linuxClosingNotes(result, env)) printError(line);
   return 0;
 }
 if (isMainModule(import.meta.url))
