@@ -2,10 +2,13 @@
 // from the vault's state folder as root (no link followed) and written back as the
 // instance user, each to the file the server's file backend reads
 // (<data>/ssh/passwords/<accessId>/<revision>, as SshPasswordStore keeps it). Only the
-// catalog's current revision of an access is written there; older revisions of a known
-// access are dropped with the vault's state; records of accesses the catalog does not
-// know (or that no longer name a password) go to vault-export-orphans/passwords as JSON,
-// where nothing reads them. No password reaches the output, an error or a log.
+// catalog's current revision of an access is written there. Records of an access the
+// catalog knows are otherwise dropped with the vault's state (older revisions, or an
+// access that no longer signs in with a password), except that older revisions of an
+// access whose current password is lost are kept: one may be its only copy left. Kept
+// records and those of accesses the catalog does not know go to
+// vault-export-orphans/passwords as JSON, where nothing reads them. No password reaches
+// the output, an error or a log.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -96,12 +99,14 @@ const stamp = () => new Date().toISOString().replace(/[-:.]/g, "");
 
 /**
  * Writes `bytes` to `file` (0600, the owner's) through a temp file in its folder that is
- * renamed into place. An identical file is left (answers "kept"); a different one is
- * first renamed to `aside()` and its path returned; a link is refused.
+ * renamed into place. An identical file the server would read (SshPasswordStore.read:
+ * the owner's, one link, no group or other bits) is left (answers "kept"); an identical
+ * one it would refuse is replaced; a different one is first renamed to `aside()` and its
+ * path returned; a link is refused.
  */
 function writeSecret(fsImpl, file, bytes, owner, aside) {
   const directory = path.dirname(file);
-  const existing = lstatOrNull(fsImpl, file);
+  let existing = lstatOrNull(fsImpl, file);
   if (existing?.isSymbolicLink()) throw new Error(`${file} is a symlink`);
   if (existing && !existing.isFile()) throw new Error(`${file} is not a regular file`);
   if (existing) {
@@ -111,7 +116,11 @@ function writeSecret(fsImpl, file, bytes, owner, aside) {
     } catch {
       // A file that cannot be read is set aside as well.
     }
-    if (same) return "kept";
+    const readable =
+      existing.uid === owner.uid && existing.nlink === 1 && !(existing.mode & 0o077);
+    if (same && readable) return "kept";
+    // The same bytes need no copy aside: the file is only replaced.
+    if (same) existing = null;
   }
   const temporary = path.join(
     directory,
@@ -173,36 +182,25 @@ const usableAsFile = (password) => {
 
 /**
  * Runs inside `asUser`. `rows` are the catalog's sftpHosts. Answers
- * { written: [{ accessId, revision, file, aside }], orphans: [file], stale: number,
- *   missing: [{ accessId, revision }], unusable: [file] } — `aside` is null, "kept"
- * for an identical file, or the path the different file was moved to; `unusable` are
- * orphans of current revisions the file backend cannot read (over 1024 bytes, or a
- * line break or NUL).
+ * { written: [{ accessId, revision, file, aside }], orphans: [file], dropped: number,
+ *   missing: [{ accessId, revision, kept }], unusable: [file] }: `aside` is null,
+ * "kept" for an identical file, or the path the different file was moved to; `dropped`
+ * counts records of known accesses that are not written anywhere; `kept` counts the
+ * older revisions of a missing password written to the orphans; `unusable` are orphans
+ * of current revisions the file backend cannot read (over 1024 bytes, or a line break
+ * or NUL).
  */
 export function writeVaultPasswords(options, { real, owner, records, rows }) {
   const { fs: fsImpl } = options;
   const current = currentRevisions(rows);
+  const known = new Set(
+    rows.map((row) => row?.id).filter((id) => identifier.test(id ?? "")),
+  );
   const orphanFolder = ["ssh", "vault-export-orphans", "passwords"];
   const orphanFile = (name) =>
     path.join(ownFolder(fsImpl, real, orphanFolder, owner), name);
-  const result = { written: [], orphans: [], stale: 0, missing: [], unusable: [] };
-  for (const record of records) {
-    const { accessId, revision, password } = record;
-    const revisionNow = current.get(accessId);
-    if (revisionNow && revisionNow !== revision) {
-      result.stale += 1;
-      continue;
-    }
-    if (revisionNow && usableAsFile(password)) {
-      const folder = ownFolder(fsImpl, real, ["ssh", "passwords", accessId], owner);
-      const file = path.join(folder, revision);
-      const aside = writeSecret(fsImpl, file, Buffer.from(password), owner, () =>
-        orphanFile(`${accessId}.${revision}.before-export-${stamp()}`),
-      );
-      result.written.push({ accessId, revision, file, aside });
-      continue;
-    }
-    const { host, port, username, hostKey } = record;
+  const writeOrphan = (record) => {
+    const { accessId, revision, host, port, username, hostKey, password } = record;
     const text = JSON.stringify(
       { accessId, revision, host, port, username, hostKey, password },
       null,
@@ -212,18 +210,55 @@ export function writeVaultPasswords(options, { real, owner, records, rows }) {
     writeSecret(fsImpl, file, Buffer.from(`${text}\n`), owner, () =>
       orphanFile(`${accessId}.${revision}.json.before-export-${stamp()}`),
     );
-    (revisionNow ? result.unusable : result.orphans).push(file);
+    return file;
+  };
+  const result = { written: [], orphans: [], dropped: 0, missing: [], unusable: [] };
+  // Older revisions per access, decided once it is known whether the current one is.
+  const older = new Map();
+  for (const record of records) {
+    const { accessId, revision, password } = record;
+    const revisionNow = current.get(accessId);
+    if (!known.has(accessId)) {
+      result.orphans.push(writeOrphan(record));
+      continue;
+    }
+    // The owner removed this access's password: the server would remove it as well.
+    if (!revisionNow) {
+      result.dropped += 1;
+      continue;
+    }
+    if (revisionNow !== revision) {
+      older.set(accessId, [...(older.get(accessId) ?? []), record]);
+      continue;
+    }
+    if (!usableAsFile(password)) {
+      result.unusable.push(writeOrphan(record));
+      continue;
+    }
+    const folder = ownFolder(fsImpl, real, ["ssh", "passwords", accessId], owner);
+    const file = path.join(folder, revision);
+    const aside = writeSecret(fsImpl, file, Buffer.from(password), owner, () =>
+      orphanFile(`${accessId}.${revision}.before-export-${stamp()}`),
+    );
+    result.written.push({ accessId, revision, file, aside });
   }
   for (const [accessId, revision] of current) {
-    if (result.written.some((entry) => entry.accessId === accessId)) continue;
-    const file = path.join(real, "ssh", "passwords", accessId, revision);
-    if (!lstatOrNull(fsImpl, file)) result.missing.push({ accessId, revision });
+    const kept = older.get(accessId) ?? [];
+    const present =
+      result.written.some((entry) => entry.accessId === accessId) ||
+      lstatOrNull(fsImpl, path.join(real, "ssh", "passwords", accessId, revision));
+    if (present) {
+      result.dropped += kept.length;
+      continue;
+    }
+    for (const record of kept) result.orphans.push(writeOrphan(record));
+    result.missing.push({ accessId, revision, kept: kept.length });
   }
   return result;
 }
 
 /** The export's lines about passwords: counts, access ids and paths, never a value. */
-export function passwordLines({ written, orphans, stale, missing, unusable }) {
+export function passwordLines({ written, orphans, dropped, missing, unusable }) {
   const lines = [`Exported ${written.length} password(s).`];
   for (const { accessId, file, aside } of written) {
     lines.push(`  password of access ${accessId}: ${file}`);
@@ -232,7 +267,7 @@ export function passwordLines({ written, orphans, stale, missing, unusable }) {
   }
   if (orphans.length) {
     lines.push(
-      "Passwords of accesses the catalog does not know were written to (they hold the password in plain text; delete them once they are not needed):",
+      "Password records AgentPier does not use (accesses the catalog does not know, or older revisions of a missing password) were written to (they hold the password in plain text; delete them once they are not needed):",
       ...orphans.map((file) => `  ${file}`),
     );
   }
@@ -242,13 +277,18 @@ export function passwordLines({ written, orphans, stale, missing, unusable }) {
       ...unusable.map((file) => `  ${file}`),
     );
   }
-  if (stale)
+  if (dropped)
     lines.push(
-      `${stale} older password revision(s) of known accesses were dropped; the current ones are exported.`,
+      `${dropped} password record(s) AgentPier no longer uses (older revisions, or accesses that no longer sign in with a password) were dropped.`,
     );
-  for (const { accessId, revision } of missing)
+  for (const { accessId, revision, kept } of missing) {
     lines.push(
       `password missing: access ${accessId} (revision ${revision}) is neither in the vault nor a file; enter its password again in AgentPier.`,
     );
+    if (kept)
+      lines.push(
+        `    ${kept} older record(s) of this access were kept in vault-export-orphans/passwords.`,
+      );
+  }
   return lines;
 }

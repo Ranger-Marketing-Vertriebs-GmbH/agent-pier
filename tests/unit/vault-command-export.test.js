@@ -660,7 +660,7 @@ test("a record without a current catalog row goes to vault-export-orphans/passwo
     "the stale revision is dropped",
   );
   assert.ok(f.output().includes(file));
-  assert.match(f.output(), /1 older password revision\(s\)/);
+  assert.match(f.output(), /1 password record\(s\) AgentPier no longer uses/);
 });
 
 test("a current revision held nowhere is reported as password missing", async (t) => {
@@ -798,3 +798,141 @@ test("the export output names counts and paths, never a password", async (t) => 
   assert.match(f.output(), /vault-export-orphans\/passwords\//);
   assert.match(f.output(), /password missing/);
 });
+
+const orphanPasswords = (f) =>
+  path.join(f.dataDir, "ssh", "vault-export-orphans", "passwords");
+
+test("older records of a missing current password are kept as orphans", async (t) => {
+  const older = randomUUID();
+  const { f, rows, keyFolder } = await enrolledWithPasswords(t, {
+    extra: [
+      ({ binding, rows: [, row] }) => ({
+        record: binding(row, older),
+        password: "the only copy left",
+      }),
+    ],
+  });
+  fs.rmSync(
+    path.join(keyFolder, "passwords", rows[1].id, `${rows[1].credentialRevision}.json`),
+  );
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  const file = path.join(orphanPasswords(f), `${rows[1].id}.${older}.json`);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).password, "the only copy left");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.existsSync(passwordFile(f, rows[1])), false);
+  assert.match(f.output(), new RegExp(`password missing: access ${rows[1].id}`));
+  assert.match(f.output(), /1 older record\(s\) of this access were kept/);
+  assert.ok(f.output().includes(file));
+  assert.equal(f.output().includes("the only copy left"), false);
+});
+
+test("records of an access that no longer signs in with a password are dropped", async (t) => {
+  const { f, catalog, rows } = await enrolledWithPasswords(t);
+  await catalog.run(async () => {
+    catalog.replacePart(
+      "sftpHosts",
+      catalog
+        .read()
+        .sftpHosts.map((row) =>
+          row.id === rows[1].id ? { ...row, auth: "key", credentialRevision: null } : row,
+        ),
+    );
+  });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.readFileSync(passwordFile(f, rows[0]), "utf8"), PASSWORDS[0]);
+  assert.equal(
+    fs.existsSync(path.join(f.dataDir, "ssh", "passwords", rows[1].id)),
+    false,
+  );
+  assert.equal(fs.existsSync(orphanPasswords(f)), false);
+  assert.match(f.output(), /1 password record\(s\) AgentPier no longer uses/);
+  assert.doesNotMatch(f.output(), /password missing/);
+});
+
+test("an identical password file the server would refuse is replaced", async (t) => {
+  const { f, rows } = await enrolledWithPasswords(t);
+  const file = passwordFile(f, rows[0]);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, PASSWORDS[0]);
+  fs.chmodSync(file, 0o644);
+  // A second link to it, as the server refuses (nlink 2).
+  const link = path.join(f.root, "second-link");
+  fs.linkSync(file, link);
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  const stat = fs.lstatSync(file);
+  assert.equal(stat.mode & 0o777, 0o600);
+  assert.equal(stat.nlink, 1);
+  assert.equal(fs.statSync(link).mode & 0o777, 0o644, "the other link is not written");
+  assert.equal(
+    new SshPasswordStore({ root: path.join(f.dataDir, "ssh") }).read(
+      rows[0].id,
+      rows[0].credentialRevision,
+    ),
+    PASSWORDS[0],
+  );
+  assert.equal(fs.existsSync(orphanPasswords(f)), false, "nothing set aside");
+});
+
+test("without a catalog file every record goes to the orphans", async (t) => {
+  const { f, rows } = await enrolledWithPasswords(t);
+  fs.rmSync(path.join(f.dataDir, "ssh", "catalog.json"));
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  for (const [index, row] of rows.entries()) {
+    const file = path.join(
+      orphanPasswords(f),
+      `${row.id}.${row.credentialRevision}.json`,
+    );
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).password, PASSWORDS[index]);
+    assert.equal(fs.existsSync(passwordFile(f, row)), false);
+  }
+  assert.deepEqual(f.readEnrollment().instances, []);
+});
+
+test("a malformed catalog stops the export before anything is removed", async (t) => {
+  const { f, keyFolder, recordFiles } = await enrolledWithPasswords(t);
+  fs.writeFileSync(path.join(f.dataDir, "ssh", "catalog.json"), "{ not json");
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  const recordsBefore = recordFiles().sort();
+  f.calls.length = 0;
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), /Export stopped/);
+  assert.deepEqual(serviceCalls(f), stopThenStart, "the vault is started again");
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.deepEqual(recordFiles().sort(), recordsBefore);
+  assert.ok(fs.existsSync(keyFolder));
+  assert.equal(fs.existsSync(path.join(f.dataDir, "ssh", "passwords")), false);
+});
+
+for (const where of ["passwords", "orphans"])
+  test(`a symlink at the ${where} folder stops the export and nothing is written through it`, async (t) => {
+    const { f, keyFolder, recordFiles } = await enrolledWithPasswords(t, {
+      extra:
+        where === "orphans"
+          ? [
+              ({ binding, rows: [row] }) => ({
+                record: { ...binding(row), accessId: randomUUID() },
+                password: "unknown access pw",
+              }),
+            ]
+          : [],
+    });
+    const elsewhere = path.join(f.root, "elsewhere");
+    fs.mkdirSync(elsewhere);
+    const linked =
+      where === "passwords"
+        ? path.join(f.dataDir, "ssh", "passwords")
+        : orphanPasswords(f);
+    fs.rmSync(linked, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(linked), { recursive: true });
+    fs.symlinkSync(elsewhere, linked);
+    const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+    const recordsBefore = recordFiles().sort();
+    await assert.rejects(runVaultCommand(exportArgs(f), f.options), /symlink/);
+    assert.deepEqual(fs.readdirSync(elsewhere), []);
+    assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+    assert.deepEqual(recordFiles().sort(), recordsBefore);
+    assert.ok(fs.existsSync(keyFolder));
+  });
