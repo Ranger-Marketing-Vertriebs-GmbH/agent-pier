@@ -169,6 +169,25 @@ test("a failed tailscale call shows its output and login link and fails the comm
   assert.doesNotMatch(errors[0], /^Command failed/);
 });
 
+test("a missing Tailscale CLI says it is not installed and fails the command", async () => {
+  const { tailscaleMain } = await import("../../scripts/tailscale.mjs");
+  const missing = Object.assign(new Error("spawn tailscale ENOENT"), {
+    code: "ENOENT",
+    stdout: "",
+    stderr: "",
+  });
+  const errors = [];
+  const status = await tailscaleMain({
+    configure: async () => {
+      throw missing;
+    },
+    error: (text) => errors.push(text),
+  });
+  assert.equal(status, 1);
+  assert.match(errors[0], /Tailscale is not installed/);
+  assert.doesNotMatch(errors[0], /ENOENT/);
+});
+
 test("a Tailscale that needs a login names the login link", () =>
   withDataDir(async (dataDir) => {
     const run = (args) =>

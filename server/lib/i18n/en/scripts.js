@@ -73,6 +73,8 @@ export const scripts = Object.freeze({
   remoteHostNotListed: (host) => `${host} is not in the host list.`,
   remoteAuditFailed: "The audit entry could not be written.",
   tailscaleCommandFailed: (command, output) => `tailscale ${command} failed:\n${output}`,
+  tailscaleNotInstalled:
+    "Tailscale is not installed on this computer. Install it (https://tailscale.com/download), sign in with tailscale up, then run the command again.",
   tailscaleLoginRequired: (url) =>
     `Tailscale needs you to sign in. Open this link, then run the command again:\n${url}`,
 });

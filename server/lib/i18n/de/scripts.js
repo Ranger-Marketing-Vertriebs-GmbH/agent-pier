@@ -75,6 +75,8 @@ export const scripts = Object.freeze({
   remoteAuditFailed: "Der Audit-Eintrag konnte nicht geschrieben werden.",
   tailscaleCommandFailed: (command, output) =>
     `tailscale ${command} ist fehlgeschlagen:\n${output}`,
+  tailscaleNotInstalled:
+    "Tailscale ist auf diesem Computer nicht installiert. Tailscale installieren (https://tailscale.com/download), mit tailscale up anmelden und den Befehl danach erneut ausführen.",
   tailscaleLoginRequired: (url) =>
     `Tailscale verlangt eine Anmeldung. Diesen Link öffnen und den Befehl danach erneut ausführen:\n${url}`,
 });
