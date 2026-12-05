@@ -192,7 +192,7 @@ export async function ensureDependencies({
     missing.map((tool) => platformPackages?.[tool] ?? tool);
   if (!install)
     throw Error(
-      `Missing ${missing.join(", ")}. Re-run with --install-dependencies or --dependencies-only to install host prerequisites.`,
+      `Missing ${missing.join(", ")}. Install them, or rerun the installer without --skip-dependencies so that it installs them.`,
     );
   const options = { env: runtimeEnv, timeout: 600000 };
   if (platform === "darwin") {
