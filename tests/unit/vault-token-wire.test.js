@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  forwarderSocketFor,
+  sameBinding,
+  tokenOrigin,
+  tokenPlacement,
+  tokenRecord,
+  validKind,
+  validRef,
+  validSecret,
+} from "../../server/features/ssh/vault-token-wire.js";
+
+test("forwarderSocketFor derives the socket beside the agent socket", () => {
+  assert.equal(forwarderSocketFor("/run/v/501-a.sock"), "/run/v/501-a.http.sock");
+  assert.equal(forwarderSocketFor("run/501-a.sock"), null);
+  assert.equal(forwarderSocketFor("/run/v/501-a.socket"), null);
+  assert.equal(forwarderSocketFor(`/${"x".repeat(96)}.sock`), null); // 107 bytes with .http.sock
+});
+
+test("tokenOrigin accepts https and loopback http origins only", () => {
+  for (const ok of [
+    "https://api.telegram.org",
+    "https://plane.example.com:8443",
+    "http://127.0.0.1:8080",
+    "http://localhost:3000",
+    "http://[::1]:9",
+  ])
+    assert.equal(tokenOrigin(ok), ok);
+  for (const bad of [
+    "https://api.telegram.org/",
+    "https://user@example.com",
+    "https://EXAMPLE.com",
+    "https://example.com:443",
+    "http://example.com",
+    "http://127.0.0.2",
+    "ftp://example.com",
+    "https://example.com/x",
+    "",
+    null,
+    `https://${"a".repeat(300)}.com`,
+  ])
+    assert.equal(tokenOrigin(bad), null);
+});
+
+test("tokenPlacement: header names and prefixes", () => {
+  assert.deepEqual(
+    tokenPlacement({ in: "header", name: "authorization", prefix: "Bearer ", extra: 1 }),
+    { in: "header", name: "authorization", prefix: "Bearer " },
+  );
+  assert.deepEqual(tokenPlacement({ in: "header", name: "x-api-key", prefix: "" }), {
+    in: "header",
+    name: "x-api-key",
+    prefix: "",
+  });
+  for (const name of [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "upgrade",
+    "te",
+    "trailer",
+    "expect",
+    "proxy-authorization",
+    "agentpier-vault-token",
+    "agentpier-vault-error",
+    "X-API-Key",
+    "bad name",
+    "",
+    "a".repeat(65),
+  ])
+    assert.equal(tokenPlacement({ in: "header", name, prefix: "" }), null);
+  assert.equal(
+    tokenPlacement({ in: "header", name: "x-a", prefix: "p".repeat(33) }),
+    null,
+  );
+  assert.equal(tokenPlacement({ in: "header", name: "x-a", prefix: "a\tb" }), null);
+});
+
+test("tokenPlacement: path prefixes", () => {
+  assert.deepEqual(tokenPlacement({ in: "path", prefix: "bot" }), {
+    in: "path",
+    prefix: "bot",
+  });
+  assert.deepEqual(tokenPlacement({ in: "path", prefix: "" }), {
+    in: "path",
+    prefix: "",
+  });
+  for (const prefix of ["a/b", "a b", "~", "p".repeat(33), 5])
+    assert.equal(tokenPlacement({ in: "path", prefix }), null);
+  assert.equal(tokenPlacement({ in: "query", prefix: "" }), null);
+});
+
+test("validSecret follows the placement", () => {
+  const header = { in: "header", name: "x-a", prefix: "" };
+  const path = { in: "path", prefix: "bot" };
+  assert.equal(validSecret(header, "a b"), true);
+  assert.equal(validSecret(header, "x".repeat(16384)), true);
+  for (const bad of ["", " a", "a ", "ä", "a\nb", "x".repeat(16385), 5])
+    assert.equal(validSecret(header, bad), false);
+  assert.equal(validSecret(path, "123:AA_b-c.d~e"), true);
+  assert.equal(validSecret(path, "x".repeat(4096)), true);
+  for (const bad of ["", "a/b", "a b", "a?b", "a%2F", "x".repeat(4097)])
+    assert.equal(validSecret(path, bad), false);
+});
+
+test("validRef and validKind", () => {
+  assert.equal(validRef("0f8fad5b-d9cb-469f-a165-70867728950e"), true);
+  assert.equal(validRef("0F8FAD5B-D9CB-469F-A165-70867728950E"), false);
+  assert.equal(validKind("telegram-channel"), true);
+  for (const bad of ["Plane", "a_b", "", "k".repeat(33)])
+    assert.equal(validKind(bad), false);
+});
+
+test("sameBinding compares origin and placement, not kind or secret", () => {
+  const base = {
+    ref: "0f8fad5b-d9cb-469f-a165-70867728950e",
+    kind: "plane",
+    origin: "https://a.example",
+    placement: { in: "header", name: "x-api-key", prefix: "" },
+    secret: "one",
+  };
+  assert.equal(
+    sameBinding(base, { ...base, kind: "speech", secret: "two", ref: "other" }),
+    true,
+  );
+  assert.equal(sameBinding(base, { ...base, origin: "https://b.example" }), false);
+  assert.equal(sameBinding(base, { ...base, origin: "https://a.example:8443" }), false);
+  assert.equal(
+    sameBinding(base, { ...base, placement: { ...base.placement, name: "x-other" } }),
+    false,
+  );
+  assert.equal(
+    sameBinding(base, { ...base, placement: { in: "path", prefix: "" } }),
+    false,
+  );
+  assert.equal(sameBinding(base, { ...base, origin: "nope" }), false);
+  assert.equal(tokenRecord({ ...base, extra: 1 }).extra, undefined);
+});
