@@ -73,9 +73,10 @@ await (
 assert.equal((await fingerprint(source)).hash, (await fingerprint(target)).hash);
 await fs.appendFile(source, record("event_msg", { text: "Divergent local history" }));
 await fs.appendFile(target, record("event_msg", { text: "Divergent target history" }));
-await assert.rejects(
-  prepareAccountTransfer({ accounts, history }, session, { id: "target" }, id),
-  /different|abweichend|anderen/,
-);
+// Switching takes the current conversation over; the diverged target copy is replaced.
+await (
+  await prepareAccountTransfer({ accounts, history }, session, { id: "target" }, id)
+).commit();
+assert.equal((await fingerprint(source)).hash, (await fingerprint(target)).hash);
 await history.close();
 console.log("large transfer verified");

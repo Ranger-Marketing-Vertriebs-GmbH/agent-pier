@@ -63,10 +63,9 @@ function recordReader(onRecord) {
   };
 }
 
-export async function fingerprint(file, { prefixSize = 0, onRecord } = {}) {
+export async function fingerprint(file, { onRecord } = {}) {
   const { handle, stat } = await open(file);
-  const hash = createHash("sha256"),
-    prefix = createHash("sha256");
+  const hash = createHash("sha256");
   const records = onRecord && recordReader(onRecord);
   let position = 0;
   try {
@@ -74,8 +73,6 @@ export async function fingerprint(file, { prefixSize = 0, onRecord } = {}) {
       const stream = handle.createReadStream({ end: stat.size - 1, autoClose: false });
       for await (const chunk of stream) {
         hash.update(chunk);
-        if (position < prefixSize)
-          prefix.update(chunk.subarray(0, prefixSize - position));
         position += chunk.length;
         records?.write(chunk);
       }
@@ -87,7 +84,7 @@ export async function fingerprint(file, { prefixSize = 0, onRecord } = {}) {
       !unchanged(stat, await fs.lstat(file))
     )
       throw fail("changedDuringPreparation");
-    return { size: position, hash: hash.digest("hex"), prefix: prefix.digest("hex") };
+    return { size: position, hash: hash.digest("hex") };
   } finally {
     await handle.close();
   }

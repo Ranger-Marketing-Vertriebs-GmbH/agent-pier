@@ -1853,7 +1853,6 @@
   "sessionTransfer.notTransferable": "de:bf6b0ce9694d en:4fd885638809",
   "sessionTransfer.sharedStorage": "de:73516f89e8c3 en:194db4603258",
   "sessionTransfer.targetChanged": "de:bdc682529d15 en:dd50b59cfcef",
-  "sessionTransfer.targetDiffers": "de:6a9f41f13dd7 en:351082d2eb7d",
   "sessionTransfer.tooLarge": "de:395289745108 en:08ef0c8de522",
   "sessionTransfer.unsafeDirectory": "de:3821b4ff5130 en:1887463ca1f2",
   "sessionTransfer.unsafeFile": "de:65a49117c33e en:4fced2174276",

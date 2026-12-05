@@ -93,12 +93,16 @@ for (const tool of ["codex", "claude"]) {
       f.text + tail + tail,
     );
   });
-  test(`${tool}: divergent target history and symlinked destination cannot be overwritten`, async (t) => {
+  test(`${tool}: divergent target history is replaced, a symlinked destination is not`, async (t) => {
     const f = await fixture(t, tool);
     const dest = path.join(f.target, f.relative);
     await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.writeFile(dest, "other conversation\n");
-    await assert.rejects(f.prepare(), transferError("targetDiffers"));
+    await fs.writeFile(
+      dest,
+      "other conversation that is longer than the source\n".repeat(9),
+    );
+    await (await f.prepare()).commit();
+    assert.equal(await fs.readFile(dest, "utf8"), f.text);
     await fs.rm(dest);
     await fs.symlink(f.file, dest);
     await assert.rejects(
