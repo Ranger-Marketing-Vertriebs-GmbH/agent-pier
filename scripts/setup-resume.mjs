@@ -16,7 +16,8 @@ import {
 import { checkHealth } from "../server/features/operations/release-service.js";
 import { ensureDependencies } from "./install-dependencies.mjs";
 import { runService } from "./service.mjs";
-import { prepareLinuxService } from "./linux-linger.mjs";
+import { prepareLinuxService, userManagerReachable } from "./linux-linger.mjs";
+import { savePort, savedPort, settlePort } from "./setup-port.mjs";
 import {
   inspectSetup,
   acquireSetupLock,
@@ -90,6 +91,8 @@ export async function resumeSetup(
     run,
     serviceRunner = runService,
     linger = prepareLinuxService,
+    userManager = userManagerReachable,
+    ports = {},
     health = checkHealth,
     inspectService = inspectSetupService,
     releaseOptions = {},
@@ -113,10 +116,37 @@ export async function resumeSetup(
       `Setup conflict: ${inspected.reason} Inspect --install-root and --data-dir.`,
     );
   const { installRoot, dataDir } = inspected;
-  const serviceInput = { installRoot, dataDir, platform, home, env };
-  // Lingering starts the user manager that the service inspection and unit need.
-  const lingerResult =
-    options.service && platform === "linux" ? await linger({ run, env }) : null;
+  // Checks that need neither sudo nor the user manager come first: a missing
+  // dependency or a taken port fails before lingering is touched.
+  const dependencies = await ensureDependencies({
+    install: options.installDependencies !== false,
+    platform,
+    run,
+    env,
+    // The emulator's system libraries, only where Android devices are wanted.
+    optional: {
+      androidDevices:
+        options.withAndroidDevices === true ||
+        androidDevicesWanted({ dataDir, platform }),
+    },
+  });
+  // A rerun finds its own running AgentPier on the port; the service inspection
+  // below decides whether it is this installation's.
+  const port = options.service
+    ? await settlePort({
+        requested: options.port,
+        dataDir,
+        ownAgentPier: "keep",
+        ...ports,
+      })
+    : (options.port ?? savedPort(dataDir));
+  const serviceInput = { installRoot, dataDir, platform, home, env, port };
+  // Lingering starts the user manager the service inspection and unit need. When the
+  // manager runs already, the inspection comes first, so a conflict leaves lingering
+  // as it was.
+  const linux = options.service && platform === "linux";
+  const managerRunning = linux && (await userManager({ env }));
+  let lingerResult = linux && !managerRunning ? await linger({ run, env }) : null;
   if (options.service) {
     const before = await inspectService(serviceInput);
     if (
@@ -125,9 +155,10 @@ export async function resumeSetup(
       (inspected.state === "fresh" && before.state !== "missing")
     )
       throw Error(
-        "Setup conflict: inspect the configured service paths and listener on port 4380.",
+        `Setup conflict: inspect the configured service paths and listener on port ${port}.`,
       );
   }
+  if (managerRunning) lingerResult = await linger({ run, env });
   // Recheck after asynchronous inspection, before claiming the installation.
   inspected = inspectSetup({ installRoot, dataDir });
   if (inspected.state === "conflict") throw Error(`Setup conflict: ${inspected.reason}`);
@@ -181,19 +212,8 @@ export async function resumeSetup(
         atomic(cachedArchive, target.bytes);
       await afterPhase("prepared");
     }
-    const dependencies = await ensureDependencies({
-      install: options.installDependencies !== false,
-      platform,
-      run,
-      env,
-      // The emulator's system libraries, only where Android devices are wanted.
-      optional: {
-        androidDevices:
-          options.withAndroidDevices === true ||
-          androidDevicesWanted({ dataDir, platform }),
-      },
-    });
     folder(dataDir);
+    savePort(dataDir, port);
     const advance = async (phase) => {
       receipt = { ...receipt, phase };
       writeReceipt(installRoot, receipt);
@@ -262,7 +282,9 @@ export async function resumeSetup(
         serviceState.state === "conflict" ||
         (serviceState.listener && serviceState.state !== "matching")
       )
-        throw Error("Setup conflict: service or port 4380 changed during installation.");
+        throw Error(
+          `Setup conflict: service or port ${port} changed during installation.`,
+        );
       // A rerun with proxy settings updates the service; a rerun without any keeps
       // the ones the service already has.
       const wanted = proxyEnvironment(dependencies.env || env);
@@ -272,7 +294,7 @@ export async function resumeSetup(
         serviceState.state === "matching" &&
         serviceState.listener &&
         proxyCurrent &&
-        (await health({ port: 4380, version }));
+        (await health({ port, version }));
       if (!alreadyHealthy) {
         await serviceRunner({
           action: "install",
@@ -285,10 +307,10 @@ export async function resumeSetup(
             AGENTPIER_DATA_DIR: dataDir,
             AGENTPIER_RELEASE_CHANNEL: serviceState.channel || channel,
           },
-          config: { dataDir, port: 4380 },
+          config: { dataDir, port },
         });
         await advance("service");
-        const healthy = await health({ port: 4380, version });
+        const healthy = await health({ port, version });
         serviceState = await inspectService(serviceInput);
         if (serviceState.state !== "matching" || !serviceState.listener || !healthy)
           throw Error(
@@ -304,7 +326,8 @@ export async function resumeSetup(
       launcher,
       installedDependencies: dependencies.installed,
       serviceInstalled: Boolean(options.service),
-      ...(options.service ? { url: "http://127.0.0.1:4380" } : {}),
+      port,
+      ...(options.service ? { url: `http://127.0.0.1:${port}` } : {}),
       ...(lingerResult ? { linger: lingerResult } : {}),
       ...(assistants ? { assistantRuntime: assistants } : {}),
       toolchains: toolchainResult,

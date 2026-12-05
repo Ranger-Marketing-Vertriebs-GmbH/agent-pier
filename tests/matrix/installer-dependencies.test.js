@@ -262,6 +262,7 @@ test("invalid and conflicting CLI options fail before any host changes", async (
     ["--dependencies-only", "--skip-dependencies"],
     ["--dependencies-only", "--service"],
     ["--dependencies-only", "--data-dir", "/data"],
+    ["--install-root", "/app", "--data-dir", "/data", "--port", "80"],
   ]) {
     const ctx = fixture();
     await assert.rejects(runInstaller(args, { run: ctx.run }));

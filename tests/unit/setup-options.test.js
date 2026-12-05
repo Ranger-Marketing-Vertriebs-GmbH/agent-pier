@@ -255,3 +255,26 @@ test("XDG_DATA_HOME inside the install root is refused", () => {
     /The data directory must be outside the install root\./,
   );
 });
+
+test("--port is validated and handed to the installer", () => {
+  const options = resolveSetupOptions(["--port", "4381"], context());
+  assert.equal(options.port, 4381);
+  const args = installerArguments(options, "1.17.0");
+  assert.deepEqual(args.slice(args.indexOf("--port"), args.indexOf("--port") + 2), [
+    "--port",
+    "4381",
+  ]);
+  assert.equal(
+    installerArguments(resolveSetupOptions([], context()), "1.17.0").includes("--port"),
+    false,
+  );
+  for (const value of [undefined, "80", "65536", "43x", "--no-service"])
+    assert.throws(
+      () =>
+        resolveSetupOptions(
+          value === undefined ? ["--port"] : ["--port", value],
+          context(),
+        ),
+      /--port requires a port number from 1024 to 65535\./,
+    );
+});

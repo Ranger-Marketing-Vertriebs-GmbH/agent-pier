@@ -23,6 +23,7 @@ export async function inspectSetupService({
   uid = process.getuid?.(),
   run = execute,
   procRoot = "/proc",
+  port = 4380,
 }) {
   if (!["darwin", "linux"].includes(platform))
     return { state: "conflict", listener: false };
@@ -153,8 +154,8 @@ export async function inspectSetupService({
   try {
     listeners =
       platform === "linux"
-        ? linuxListeners(procRoot, pid)
-        : (await command("lsof", ["-nP", "-t", "-iTCP:4380", "-sTCP:LISTEN"]))
+        ? linuxListeners(procRoot, pid, port)
+        : (await command("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]))
             .trim()
             .split(/\s+/)
             .filter(Boolean)
@@ -174,7 +175,8 @@ export async function inspectSetupService({
   };
 }
 
-function linuxListeners(procRoot, pid) {
+function linuxListeners(procRoot, pid, port) {
+  const hex = `:${port.toString(16).toUpperCase().padStart(4, "0")}`;
   const sockets = [];
   for (const family of ["tcp", "tcp6"]) {
     let table;
@@ -186,7 +188,7 @@ function linuxListeners(procRoot, pid) {
     }
     for (const row of table.trim().split("\n").slice(1)) {
       const fields = row.trim().split(/\s+/);
-      if (fields[1]?.endsWith(":111C") && fields[3] === "0A") sockets.push(fields[9]);
+      if (fields[1]?.endsWith(hex) && fields[3] === "0A") sockets.push(fields[9]);
     }
   }
   if (!sockets.length) return [];
