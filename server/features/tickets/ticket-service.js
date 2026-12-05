@@ -481,7 +481,7 @@ export class TicketService {
     const old = checked.secret ? this.store.marker(id) : null;
     const connection = checked.secret
       ? await this.withToken(checked, id, (vaultRef) =>
-          this.store.updateConnection(id, input, { vaultRef }),
+          this.store.updateConnection(id, input, { vaultRef, keyFor: checked.baseUrl }),
         )
       : this.store.updateConnection(id, input);
     if (old && this.store.marker(id) !== old) await this.dropToken(old);
@@ -503,7 +503,7 @@ export class TicketService {
   async withToken({ baseUrl, secret }, id, write) {
     const ref = await this.store.tokens.put(this.store.planeBinding(baseUrl), secret);
     try {
-      return write(ref);
+      return await write(ref);
     } catch (error) {
       if (ref && (id === null || this.store.marker(id) !== ref))
         await this.dropToken(ref);
