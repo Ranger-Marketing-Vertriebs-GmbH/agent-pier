@@ -786,8 +786,9 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    every key and password file through the store grant. A sandboxed session without
    the SSH tools gets no vault grant, but on a macOS profile with network access it can
    still connect to both sockets for the reason above and get signatures for every key
-   and SFTP connections for every password of the instance, though never a key or a
-   password itself.
+   and, given a host's id and password revision (which it has no grant to read), SFTP
+   connections for every password of the instance, though never a key or a password
+   itself.
 
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads

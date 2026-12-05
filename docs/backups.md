@@ -301,8 +301,9 @@ password are the exception, because their password cannot be recreated from a ke
   a credential backup taken after that holds them.
 - Known limits: after a restored host asked for its password again, an older vault
   record of that host stays in the vault until a new password is saved. Vault records of
-  hosts that are not in the restored data stay in the vault until the vault's `export`
-  or `remove`. Switching back to the old data folder at the enrolled path after the
+  hosts that are not in the restored data stay in the vault until the vault's `export`,
+  which writes them to `ssh/vault-export-orphans/passwords/`; `remove` refuses while
+  they remain. Switching back to the old data folder at the enrolled path after the
   restored one has started is not supported.
 - A restore keeps the host ids, so agents' stored grants work again, and writes the
   passwords with owner-only permissions. The hosts join the SSH catalog at the first

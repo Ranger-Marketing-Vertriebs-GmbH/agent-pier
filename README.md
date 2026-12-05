@@ -294,8 +294,9 @@ agent's questions and tasks run on its members without approval. See
 can read, unless you set up the optional
 [SSH key vault](docs/ssh-access.md#ssh-key-vault): a service under its own system user
 that holds them, only signs with the keys and signs in to SFTP servers itself, so
-sessions and agents can use a granted key or SFTP host but not read the key or
-password.
+sessions and agents cannot read a key or password the vault holds. Any process of your
+user can still use every key and stored SFTP password through the vault, whatever was
+granted to it.
 
 ## Development
 

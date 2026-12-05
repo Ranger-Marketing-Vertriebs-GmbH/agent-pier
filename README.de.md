@@ -338,9 +338,10 @@ Verwaltete private SSH-Schlüssel und SFTP-Passwörter sind Dateien, die sie les
 können, außer du richtest den optionalen
 [SSH-Key-Vault](docs/ssh-access.md#ssh-key-vault) ein (auf Englisch): einen Dienst
 unter einem eigenen Systembenutzer, der sie verwahrt, mit den Schlüsseln nur signiert
-und sich selbst bei SFTP-Servern anmeldet, sodass Sessions und Agenten einen
-freigegebenen Schlüssel oder SFTP-Host nutzen, aber Schlüssel und Passwort nicht lesen
-können.
+und sich selbst bei SFTP-Servern anmeldet, sodass Sessions und Agenten Schlüssel und
+Passwörter im Vault nicht lesen können. Jeder Prozess deines Benutzers kann aber
+weiterhin jeden Schlüssel und jedes gespeicherte SFTP-Passwort über den Vault nutzen,
+unabhängig davon, was ihm freigegeben ist.
 
 ## Entwicklung
 

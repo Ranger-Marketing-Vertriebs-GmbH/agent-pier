@@ -47,8 +47,8 @@ The owner limited the decision to SFTP: passwords exist for SFTP accesses only.
 
 1. **Same mode, same enrollment.** Vault mode of ADR 0009 now covers SFTP passwords as
    well. One enrollment chooses the key backend and the password backend
-   (`server/features/ssh/password-backend.js`: put, remove, has, probe, list; the file
-   backend also has `read`, the vault backend has none). An enrolled instance never
+   (`server/features/ssh/password-backend.js`: put, remove, has, probe; the vault
+   backend also has `list`, the file backend `read`). An enrolled instance never
    falls back to a password file once its password is in the vault. File mode is
    unchanged.
 2. **Password records.** The vault keeps one record per access revision,
@@ -106,10 +106,12 @@ The owner limited the decision to SFTP: passwords exist for SFTP accesses only.
    passwords of 1 to 1024 bytes without line breaks.
 6. **Audit.** The vault's audit log (ADR 0009) gains `password-put` (access id,
    revision, `outcome` `stored` or `refused`; a put that changed nothing is not
-   logged), `password-remove` (access id and the number of records removed) and `relay`
-   (access id, revision and one `outcome`: `ok`, `refused`, `unreachable`, `host-key`,
-   `auth`, `timeout`, `failed`, `aborted` or `exec-refused`). No line names a host or
-   holds a password.
+   logged), `password-remove` (access id and the number of records removed) and `relay`,
+   one line per sign-in with `none`: `refused` for a login that names no record (with
+   the ids only when the login has their form), otherwise one line per connection with
+   access id, revision and `outcome` `ok`, `unreachable`, `host-key`, `auth`, `timeout`,
+   `failed`, `aborted` or `exec-refused`. Other sign-in methods and connections that
+   never sign in are not logged. No line names a host or holds a password.
 7. **The server.** `sftpConnection` returns, for a password in the vault, the relay
    login instead of the password; `sftp-client.js` then connects over the relay socket,
    pins the relay's host key from the version reply and signs in with `none`. The
@@ -176,9 +178,11 @@ Root, and anyone who can become root without a password, are on the vault's side
 
 ## Consequences
 
-- In vault mode, once the move has run, no process of the AgentPier user can read an
-  SFTP password from files or obtain it from the vault, and a sandboxed session finds no
-  password file under `<data>/ssh`.
+- In vault mode, every password the move took is neither a file nor readable from the
+  vault for any process of the AgentPier user, and a sandboxed session finds no file of
+  it under `<data>/ssh`. A password the move could not take, every password while the
+  vault serves no relay, and a password saved while it serves none stay readable
+  files.
 - The `sftp_*` tools, agents' SFTP and **Test connection** work as before. New: password
   accesses without an allowed folder work with stock `sftp <alias>` and `scp` from
   coding sessions, as key accesses already did.
@@ -191,9 +195,10 @@ Root, and anyone who can become root without a password, are on the vault's side
 - **Use is not protected.** Any process of the AgentPier user can connect to its
   instance's relay socket and use any stored password access with SFTP, past the
   session assignment and past the allowed remote folder (the login is two ids from the
-  catalog). It cannot read the password, and each connection is in the audit log. The
-  same access lets it add or remove records through the agent socket; every addition,
-  removal and refused put is in the audit log too.
+  catalog). It cannot read the password; each sign-in with `none` is in the audit log
+  with its outcome (a connection that never signs in, or tries another method, is not).
+  The same access lets it add or remove records through the agent socket; every
+  addition, removal and refused put is in the audit log too.
 - Passwords that existed before the move were readable and may persist in backups,
   snapshots or Time Machine. The vault cannot undo that; change them on the server.
 - The relay terminates SSH on both legs, so it sees all transferred data in plaintext.
@@ -215,10 +220,14 @@ Root, and anyone who can become root without a password, are on the vault's side
   and the sandbox grant on `<data>/ssh` exposes every password.
 - Passwords exist for SFTP accesses only. `ssh` with a password, shell, commands,
   tunnels, `rsync` and legacy `scp -O` are refused by the relay. `scp` must use the SFTP
-  protocol: the default from OpenSSH 9.0, `scp -s` before it.
-- A relay socket path over 103 bytes leaves the instance without a relay, and its
-  passwords silently stay files; only the vault's log and `status` show it. The same
-  holds when the vault names another relay socket than the one beside the agent socket.
+  protocol: the default from OpenSSH 9.0, `scp -s` with 8.7 to 8.9; an older `scp`
+  cannot reach a relay alias (use `sftp`).
+- An instance without a relay keeps its passwords as files, silently: the relay is
+  missing when its socket path is over 103 bytes, when that path is taken, or when the
+  relay cannot be served (its host key or the password folder fails). Only the vault's
+  log names the cause; `status` shows `relay: none`. The same holds when the vault names
+  another relay socket than the one beside the agent socket, except that `status` then
+  shows that socket.
 - Moving a password gives it a fresh revision once: the access's last test result shows
   as untested, and an SFTP job of a session that survived the restart is refused once,
   as for a changed access.
@@ -228,14 +237,21 @@ Root, and anyone who can become root without a password, are on the vault's side
   restored folder takes the enrolled folder's place before its first start. After a
   restore, an older record of an access that asked for its password again stays in the
   vault until a new password is saved, and records of accesses missing from the
-  restored data stay until `export` or `remove`. Switching back to the old folder after
+  restored data stay until the vault's `export`, which writes them to
+  `ssh/vault-export-orphans/passwords/` (`remove` refuses while they remain). Switching
+  back to the old folder after
   the restored one has started is not supported.
 - `export` writes only the current revision of each access as a file. Records of
   accesses the catalog does not know, older revisions of an access whose current
   password is lost, and current passwords the file backend cannot read (over 1024 bytes
   or with a line break) go to `ssh/vault-export-orphans/passwords/` as plaintext JSON.
-  Older revisions of an access whose current password was exported, and records of
-  accesses that no longer sign in with a password, are dropped.
+  Older revisions of an access whose current password was exported or is already a
+  file, and records of accesses that no longer sign in with a password, are dropped.
+- A release before this decision reads SFTP passwords only from files. Downgrading
+  after the move leaves every password access the vault holds without a usable password
+  ("The saved SFTP password is unavailable.") until the vault is exported first
+  (`export` writes them back as files) or the passwords are entered again; keys keep
+  working, because such a release accepts the protocol-2 vault.
 - On macOS a nono-sandboxed session on a profile with network access can connect to the
   relay socket without a grant, because macOS does not check Unix-socket connections
   there ([sandbox limitation 7](../sandbox.md#known-limitations)).
