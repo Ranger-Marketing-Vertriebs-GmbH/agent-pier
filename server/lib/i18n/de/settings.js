@@ -9,7 +9,7 @@ export const settings = Object.freeze({
   networkLocked:
     "Über den Netzwerkzugriff kann der Netzwerkmodus nur ausgeschaltet werden. Bind-Adresse und Hostliste lokal oder über Tailscale ändern.",
   restartFailed:
-    "Der Dienst konnte nicht neu gestartet werden. Bitte manuell neu starten: npm run service:install oder npm start.",
+    "Der Dienst konnte nicht neu gestartet werden. Bitte manuell neu starten: agentpier service install (im Quellcode-Checkout npm run service:install oder npm start).",
   invalidDefaultAccounts: "Ungültige Auswahl der Standard-Accounts.",
   defaultAccountRequiresCodingCli: "Standard-Accounts erfordern ein Coding-CLI.",
   nativeDefaultAccountRequired:

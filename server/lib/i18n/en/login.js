@@ -10,5 +10,5 @@ export const loginMessages = Object.freeze({
   setupLocalOnly:
     "The owner is set up on the AgentPier computer itself or through their own Tailscale account.",
   setupCodeInvalid:
-    "The setup code is not correct. You find it on the AgentPier computer: in the start log or with npm run setup-code.",
+    "The setup code is not correct. You find it on the AgentPier computer: in the start log or with agentpier setup-code (in a source checkout npm run setup-code).",
 });

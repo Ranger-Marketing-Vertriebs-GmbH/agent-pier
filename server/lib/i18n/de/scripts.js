@@ -1,16 +1,16 @@
-/** Existing German product copy, addressed through English semantic keys. */
+/** German operator script output (LANG/LC_ALL de_*), keyed like en/scripts.js. */
 export const scripts = Object.freeze({
   invalidSystemdValue: "Ungültiger Wert für die systemd-Konfiguration.",
   invalidServicePath: "Ungültiger absoluter Dienstpfad.",
   serviceNameConflict:
     "Der Dienstname wird von einer anderen Installation verwendet. Bestehende Datei bleibt unverändert.",
-  unsupportedServicePlatform:
-    "Die Dienstinstallation unterstützt macOS und Linux mit systemd. Alternativ npm start ausführen.",
+  unsupportedServicePlatform: (start) =>
+    `Die Dienstinstallation unterstützt macOS und Linux mit systemd. Alternativ ${start} ausführen.`,
   userServiceUnavailable:
     "AgentPier-Dienst ist nicht geladen oder der systemd-Benutzerdienst ist nicht erreichbar.",
   buildRequired: "Bitte zuerst npm run build ausführen.",
-  systemctlUnavailable:
-    "systemctl --user ist nicht erreichbar. Linux mit systemd und eine aktive Benutzer-Session sind erforderlich; alternativ npm start verwenden.",
+  systemctlUnavailable: (start) =>
+    `systemctl --user ist nicht erreichbar. Linux mit systemd und eine aktive Benutzer-Session sind erforderlich; alternativ ${start} verwenden.`,
   serviceNotLoaded: "AgentPier-Dienst ist nicht geladen.",
   deploymentHeading: "Dein Terminal. Überall.",
   browserCheckName: (toolName) => `Browserprüfung ${toolName}`,
@@ -21,13 +21,13 @@ export const scripts = Object.freeze({
     `Vorschau-Port ${port} ist nicht über Tailscale freigegeben (${reason === "occupied" ? "von einer anderen Freigabe belegt" : reason}).`,
   previewServeCommands: "Freigabe von Hand einrichten:",
   tailscaleIdentityUnavailable: "Tailscale-Identität konnte nicht ermittelt werden.",
-  remoteAccessConfigured: (remoteUrl) =>
-    `Fernzugriff eingerichtet: ${remoteUrl}\nJedes Mitglied des eigenen Tailnets erreicht die Anmeldeseite; wer AgentPier nutzt, entscheidet die AgentPier-Anmeldung. Dienst mit npm run service:install neu laden.`,
+  remoteAccessConfigured: (remoteUrl, service) =>
+    `Fernzugriff eingerichtet: ${remoteUrl}\nJedes Mitglied des eigenen Tailnets erreicht die Anmeldeseite; wer AgentPier nutzt, entscheidet die AgentPier-Anmeldung. Dienst mit ${service} neu laden.`,
   serverListening: (port) => `AgentPier läuft auf http://127.0.0.1:${port}`,
   serverListeningNetwork: (urls) =>
     `Netzwerkzugriff aktiv ohne TLS. Erreichbar unter:\n${urls.map((url) => `  ${url}`).join("\n")}`,
-  setupCodeStart: (code) =>
-    `Noch kein Besitzerkonto angelegt. Wer es über das Netzwerk anlegt, braucht den Einrichtungscode ${code} (npm run setup-code zeigt ihn erneut). Direkt auf diesem Rechner ist keiner nötig.`,
+  setupCodeStart: (code, command) =>
+    `Noch kein Besitzerkonto angelegt. Wer es über das Netzwerk anlegt, braucht den Einrichtungscode ${code} (${command} zeigt ihn erneut). Direkt auf diesem Rechner ist keiner nötig.`,
   setupCodeShown: (code) =>
     `Einrichtungscode: ${code}\nGib ihn ein, wenn du das Besitzerkonto über das Netzwerk anlegst. Direkt auf dem AgentPier-Rechner und über das eigene Tailscale-Konto ist keiner nötig.`,
   setupCodeUsersExist:
@@ -45,9 +45,9 @@ export const scripts = Object.freeze({
     `npm run dev braucht zwei Ports aus dem Block, er hat nur ${count} (AGENTPIER_PORT_COUNT=${count}). Stattdessen npm run build && npm start verwenden.`,
   devPortOutOfRange: (port) =>
     `Der Vite-Port ${port} liegt über 65535; AGENTPIER_PORT muss kleiner sein.`,
-  serviceUsage: "Verwendung: service.mjs install|status|stop",
+  serviceUsage: (service) => `Verwendung: ${service} install|status|stop`,
   webServiceStopped: "Webdienst gestoppt. Terminal-Sessions laufen in tmux weiter.",
-  sshConfigUsage: "Verwendung: ssh-config.mjs remove",
+  sshConfigUsage: (command) => `Verwendung: ${command} remove`,
   sshConfigRemoved: "AgentPier-Block aus ~/.ssh/config entfernt.",
   sshConfigAbsent: "~/.ssh/config enthält keinen AgentPier-Block.",
   sshConfigRefused: (code) =>
@@ -56,8 +56,8 @@ export const scripts = Object.freeze({
   userServiceConfigured: (port) =>
     `AgentPier-Benutzerdienst eingerichtet: http://127.0.0.1:${port}`,
   serviceConfigured: (port) => `AgentPier-Dienst eingerichtet: http://127.0.0.1:${port}`,
-  remoteUsage: (commands) =>
-    `Verwendung: npm run remote -- <${commands}> [--bind 0.0.0.0|::] [--host <Name>]... [--add <Name>] [--remove <Name>] [--accept-plain-http] [--no-restart]`,
+  remoteUsage: (commands, remote) =>
+    `Verwendung: ${remote} <${commands}> [--bind 0.0.0.0|::] [--host <Name>]... [--add <Name>] [--remove <Name>] [--accept-plain-http] [--no-restart]`,
   remoteFlagValueRequired: (flag) => `${flag} benötigt einen Wert.`,
   remoteStatus: (enabled, bind, dataDir) =>
     `Netzwerkzugriff: ${enabled ? `aktiv auf ${bind}` : "aus"} · Datenverzeichnis ${dataDir}\nErreichbare Adressen bei aktivem Modus:`,
@@ -66,11 +66,15 @@ export const scripts = Object.freeze({
   remoteAcceptRequired: "Zum Einschalten --accept-plain-http angeben.",
   remoteRestartSkipped:
     "Neustart übersprungen. Änderungen gelten nach dem nächsten Dienststart.",
-  remoteServiceMissing:
-    "Kein installierter Dienst gefunden. Neustart manuell mit npm run service:install oder npm start.",
+  remoteServiceMissing: (service, start) =>
+    `Kein installierter Dienst gefunden. Neustart manuell mit ${service} oder ${start}.`,
   remoteRestarted: "Dienst neu gestartet und erreichbar.",
   remoteUnhealthy: (port) =>
     `Dienst antwortet nach dem Neustart nicht auf http://127.0.0.1:${port}/api/health. Bitte Dienststatus prüfen.`,
   remoteHostNotListed: (host) => `${host} steht nicht in der Hostliste.`,
   remoteAuditFailed: "Der Audit-Eintrag konnte nicht geschrieben werden.",
+  tailscaleCommandFailed: (command, output) =>
+    `tailscale ${command} ist fehlgeschlagen:\n${output}`,
+  tailscaleLoginRequired: (url) =>
+    `Tailscale verlangt eine Anmeldung. Diesen Link öffnen und den Befehl danach erneut ausführen:\n${url}`,
 });

@@ -2,7 +2,7 @@
 // and a systemd unit on Linux. The daemon starts as root, binds its sockets and drops
 // privileges itself, so neither definition names a user.
 import path from "node:path";
-import { serverMessages } from "../server/lib/i18n/de.js";
+import { scriptMessages } from "../server/lib/i18n/scripts.js";
 import { unitQuote, xml } from "./service.mjs";
 
 export const vaultLabel = "dev.agentpier.vault";
@@ -13,9 +13,9 @@ const servicePath = "/usr/bin:/bin:/usr/sbin:/sbin";
 function argumentsOf({ node, main, enrollment, state, runDir, user }) {
   for (const value of [node, main, enrollment, state, runDir])
     if (typeof value !== "string" || !path.isAbsolute(value))
-      throw new Error(serverMessages.scripts.invalidServicePath);
+      throw new Error(scriptMessages.invalidServicePath);
   if (typeof user !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(user))
-    throw new Error(serverMessages.scripts.invalidServicePath);
+    throw new Error(scriptMessages.invalidServicePath);
   return [
     node,
     main,

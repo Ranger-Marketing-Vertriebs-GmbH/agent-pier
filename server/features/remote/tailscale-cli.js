@@ -12,7 +12,10 @@ export function tailscaleArgs(args, env = process.env) {
   return [...(socket ? [`--socket=${socket}`] : []), ...args];
 }
 
-/** Runs the Tailscale CLI; resolves its stdout, rejects with `stderr` on the error. */
+/**
+ * Runs the Tailscale CLI; resolves its stdout, rejects with `stdout` and `stderr` on
+ * the error (Tailscale prints login and consent links to either).
+ */
 export async function runTailscale(
   args,
   { env = process.env, execFile = nodeExecFile, timeout = 30000 } = {},
@@ -24,7 +27,24 @@ export async function runTailscale(
       argv,
       { encoding: "utf8", timeout, env },
       (error, stdout, stderr) =>
-        error ? reject(Object.assign(error, { stderr })) : resolve(stdout),
+        error ? reject(Object.assign(error, { stdout, stderr })) : resolve(stdout),
     ),
   );
+}
+
+const authLink = /https:\/\/login\.tailscale\.com\/\S+/;
+
+/** The Tailscale login or consent link in a failed call's output, if any. */
+export function tailscaleAuthUrl(error) {
+  const text = `${error?.stdout ?? ""}\n${error?.stderr ?? ""}\n${error?.message ?? ""}`;
+  return text.match(authLink)?.[0] ?? null;
+}
+
+/** What a failed Tailscale call printed: stderr and stdout, else the error message. */
+export function tailscaleOutput(error) {
+  const output = [error?.stderr, error?.stdout]
+    .map((value) => String(value ?? "").trim())
+    .filter(Boolean)
+    .join("\n");
+  return output || String(error?.message || error).trim();
 }

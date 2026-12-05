@@ -1,17 +1,19 @@
 // First: a fetch to a peer that resets the connection must not end the process.
 import "./lib/socket-type-of-service.js";
-import { serverMessages } from "./lib/i18n/de.js";
+import { scriptMessages } from "./lib/i18n/scripts.js";
+import { operatorCommand } from "./lib/operator-commands.js";
 import { loadConfig } from "./lib/config.js";
 import { createApplication } from "./app.js";
 import { startupSetupCode } from "./features/login/setup-code.js";
+import { refreshInstallation } from "./features/operations/installation-refresh.js";
 process.umask(0o077);
 const config = loadConfig();
 if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535)
-  throw new Error(serverMessages.scripts.invalidServerPort);
+  throw new Error(scriptMessages.invalidServerPort);
 const application = await createApplication(config);
 application.server.on("error", (error) => {
   console.error(
-    serverMessages.scripts.serverListenFailed(
+    scriptMessages.serverListenFailed(
       application.networkState.bind,
       config.port,
       error.code,
@@ -20,18 +22,20 @@ application.server.on("error", (error) => {
   process.exit(1);
 });
 application.server.listen(config.port, application.networkState.bind, () => {
-  console.log(serverMessages.scripts.serverListening(config.port));
+  console.log(scriptMessages.serverListening(config.port));
   if (config.network.enabled)
-    console.log(
-      serverMessages.scripts.serverListeningNetwork(application.networkState.urls),
-    );
+    console.log(scriptMessages.serverListeningNetwork(application.networkState.urls));
   const setupCode = startupSetupCode({
     setupCode: application.setupCode,
     configured: application.login.configured,
     hasUsers: application.identity.hasUsers,
     networkEnabled: config.network.enabled,
   });
-  if (setupCode) console.log(serverMessages.scripts.setupCodeStart(setupCode));
+  // A release installation: launcher, service definition and link follow this
+  // release, so an update fixes what older releases wrote.
+  refreshInstallation();
+  if (setupCode)
+    console.log(scriptMessages.setupCodeStart(setupCode, operatorCommand("setupCode")));
 });
 let stopping = false;
 async function stop() {

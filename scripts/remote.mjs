@@ -1,5 +1,6 @@
 import { isMainModule } from "../server/lib/is-main-module.js";
-import { serverMessages } from "../server/lib/i18n/de.js";
+import { scriptMessages } from "../server/lib/i18n/scripts.js";
+import { operatorCommand } from "../server/lib/operator-commands.js";
 import { loadConfig } from "../server/lib/config.js";
 import {
   detectNetworkAddresses,
@@ -19,7 +20,9 @@ const COMMANDS = ["status", "enable", "disable", "hosts"];
 export function parseRemoteArguments(argv) {
   const [command = "status", ...rest] = argv;
   if (!COMMANDS.includes(command))
-    throw new Error(serverMessages.scripts.remoteUsage(COMMANDS.join("|")));
+    throw new Error(
+      scriptMessages.remoteUsage(COMMANDS.join("|"), operatorCommand("remote")),
+    );
   const result = {
     command,
     // Left undefined so `enable` keeps whatever bind is already configured.
@@ -35,7 +38,7 @@ export function parseRemoteArguments(argv) {
     const value = () => {
       const next = rest[index + 1];
       if (next === undefined || next.startsWith("--"))
-        throw new Error(serverMessages.scripts.remoteFlagValueRequired(flag));
+        throw new Error(scriptMessages.remoteFlagValueRequired(flag));
       index++;
       return next;
     };
@@ -45,7 +48,10 @@ export function parseRemoteArguments(argv) {
     else if (flag === "--remove") result.remove.push(value());
     else if (flag === "--accept-plain-http") result.accept = true;
     else if (flag === "--no-restart") result.restart = false;
-    else throw new Error(serverMessages.scripts.remoteUsage(COMMANDS.join("|")));
+    else
+      throw new Error(
+        scriptMessages.remoteUsage(COMMANDS.join("|"), operatorCommand("remote")),
+      );
   }
   return result;
 }
@@ -67,7 +73,7 @@ function recordAudit(dataDir, outcome, network) {
       },
     });
   } catch {
-    console.error(serverMessages.scripts.remoteAuditFailed);
+    console.error(scriptMessages.remoteAuditFailed);
   } finally {
     audit?.close();
   }
@@ -99,10 +105,10 @@ export async function runRemote({
   const config = readNetworkConfig(dataDir);
   const detected = detect();
   const print = (network) => {
-    log(serverMessages.scripts.remoteStatus(network.enabled, network.bind, dataDir));
+    log(scriptMessages.remoteStatus(network.enabled, network.bind, dataDir));
     for (const url of networkUrls({ ...network, enabled: true }, port, detected))
       log(`  ${url}`);
-    if (network.enabled) log(serverMessages.scripts.remotePlainHttpWarning);
+    if (network.enabled) log(scriptMessages.remotePlainHttpWarning);
     // A fresh install: the owner created over this network needs the setup code.
     const notice = setupCodeNotice({ dataDir, networkEnabled: network.enabled });
     if (notice) log(notice);
@@ -114,8 +120,8 @@ export async function runRemote({
   let network = config.network;
   if (options.command === "enable") {
     if (!options.accept) {
-      log(serverMessages.scripts.remotePlainHttpWarning);
-      log(serverMessages.scripts.remoteAcceptRequired);
+      log(scriptMessages.remotePlainHttpWarning);
+      log(scriptMessages.remoteAcceptRequired);
       return 2;
     }
     network = {
@@ -127,8 +133,7 @@ export async function runRemote({
   else {
     const remove = options.remove.map((host) => host.toLowerCase());
     for (const host of remove)
-      if (!network.hosts.includes(host))
-        log(serverMessages.scripts.remoteHostNotListed(host));
+      if (!network.hosts.includes(host)) log(scriptMessages.remoteHostNotListed(host));
     network = {
       ...network,
       hosts: [...network.hosts.filter((host) => !remove.includes(host)), ...options.add],
@@ -143,7 +148,7 @@ export async function runRemote({
   recordAudit(dataDir, "success", network);
   print(readNetworkConfig(dataDir).network);
   if (!options.restart) {
-    log(serverMessages.scripts.remoteRestartSkipped);
+    log(scriptMessages.remoteRestartSkipped);
     return 0;
   }
   // Read before the restart so an unchanged instance id proves the service never came back.
@@ -151,7 +156,12 @@ export async function runRemote({
   try {
     await restart();
   } catch {
-    log(serverMessages.scripts.remoteServiceMissing);
+    log(
+      scriptMessages.remoteServiceMissing(
+        operatorCommand("serviceInstall"),
+        operatorCommand("start"),
+      ),
+    );
     return 1;
   }
   const healthy = await health({
@@ -159,11 +169,7 @@ export async function runRemote({
     version: applicationVersion(),
     previousInstanceId,
   });
-  log(
-    healthy
-      ? serverMessages.scripts.remoteRestarted
-      : serverMessages.scripts.remoteUnhealthy(port),
-  );
+  log(healthy ? scriptMessages.remoteRestarted : scriptMessages.remoteUnhealthy(port));
   return healthy ? 0 : 1;
 }
 if (isMainModule(import.meta.url)) {

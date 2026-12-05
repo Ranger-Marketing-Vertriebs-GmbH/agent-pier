@@ -147,3 +147,44 @@ test("Tailscale setup prints the commands of slots it could not register", () =>
     assert.match(text, /tailscale serve --bg --https=41101 http:\/\/127\.0\.0\.1:42101/);
     assert.doesNotMatch(text, /--https=41100 /);
   }));
+
+test("a failed tailscale call shows its output and login link and fails the command", async () => {
+  const { tailscaleMain } = await import("../../scripts/tailscale.mjs");
+  const failure = Object.assign(new Error("Command failed: tailscale serve --bg"), {
+    cmd: "tailscale serve --bg --https=8443 http://127.0.0.1:4380",
+    stdout:
+      "Serve is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/serve?node=abc\n",
+    stderr: "",
+  });
+  const errors = [];
+  const status = await tailscaleMain({
+    configure: async () => {
+      throw failure;
+    },
+    error: (text) => errors.push(text),
+  });
+  assert.equal(status, 1);
+  assert.match(errors[0], /https:\/\/login\.tailscale\.com\/f\/serve\?node=abc/);
+  assert.match(errors[0], /Serve is not enabled on your tailnet/);
+  assert.doesNotMatch(errors[0], /^Command failed/);
+});
+
+test("a Tailscale that needs a login names the login link", () =>
+  withDataDir(async (dataDir) => {
+    const run = (args) =>
+      args.join(" ") === "status --json"
+        ? JSON.stringify({
+            BackendState: "NeedsLogin",
+            AuthURL: "https://login.tailscale.com/a/xyz",
+          })
+        : "{}";
+    await assert.rejects(
+      configureTailscale({ config: { dataDir, port: 4380 }, run, log: () => {} }),
+      /https:\/\/login\.tailscale\.com\/a\/xyz/,
+    );
+  }));
+
+test("a successful setup exits with status 0", async () => {
+  const { tailscaleMain } = await import("../../scripts/tailscale.mjs");
+  assert.equal(await tailscaleMain({ configure: async () => "https://x" }), 0);
+});

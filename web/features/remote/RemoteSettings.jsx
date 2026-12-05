@@ -15,6 +15,13 @@ import { formatMessageTime } from "../../lib/i18n/index.js";
 import "./remote.css";
 
 const RESTART_TIMEOUT = 25000;
+// A server that does not name its commands is a source checkout.
+const checkoutCommands = {
+  tailscale: "npm run tailscale",
+  serviceInstall: "npm run service:install",
+  start: "npm start",
+  remoteEnable: "npm run remote -- enable --accept-plain-http",
+};
 export default function RemoteSettings() {
   const resource = useResource("/remote");
   const action = useAsyncAction();
@@ -28,6 +35,8 @@ export default function RemoteSettings() {
   if (!resource.data || !draft)
     return <p role="status">{resource.error || copy.loading}</p>;
   const { local, tailscale, network } = resource.data;
+  // The server's commands as this installation names them (release or checkout).
+  const commands = { ...checkoutCommands, ...resource.data.commands };
   // Hosts that agent hook requests named but AgentPier does not accept (after a move).
   const refusedHosts = resource.data.hooks?.refusedHosts || [];
   const locked = network.locked;
@@ -76,12 +85,16 @@ export default function RemoteSettings() {
       <article className="settings-card">
         <h2>{copy.tailscale}</h2>
         <p>{copy.tailscaleDescription}</p>
-        {tailscale.url ? <code>{tailscale.url}</code> : <p>{copy.tailscaleOff}</p>}
+        {tailscale.url ? (
+          <code>{tailscale.url}</code>
+        ) : (
+          <p>{copy.tailscaleOff(commands.tailscale)}</p>
+        )}
       </article>
       {refusedHosts.length > 0 && (
         <article className="settings-card" data-hook-refused-hosts>
           <h2>{copy.hookHosts}</h2>
-          <p role="status">{copy.hookHostsDescription}</p>
+          <p role="status">{copy.hookHostsDescription(commands.tailscale)}</p>
           <ul>
             {refusedHosts.map((entry) => (
               <li key={entry.host}>
@@ -167,9 +180,13 @@ export default function RemoteSettings() {
         </div>
         {restart === "running" && <p role="status">{copy.restarting}</p>}
         {restart === "done" && <p role="status">{copy.restarted}</p>}
-        {restart === "failed" && <p role="alert">{copy.restartFailed}</p>}
+        {restart === "failed" && (
+          <p role="alert">
+            {copy.restartFailed(commands.serviceInstall, commands.start)}
+          </p>
+        )}
         {restart === "disconnected" && <p role="status">{copy.disconnected}</p>}
-        <small>{copy.scriptHint}</small>
+        <small>{copy.scriptHint(commands.remoteEnable)}</small>
       </article>
       <PreviewSettingsCard locked={locked} />
       {confirm && (

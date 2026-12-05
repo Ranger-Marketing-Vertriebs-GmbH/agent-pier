@@ -6,7 +6,7 @@ export const remoteCopy = {
   tailscale: "Tailscale",
   tailscaleDescription:
     "Privates HTTPS im eigenen Tailnet. Jedes Tailnet-Mitglied erreicht die Anmeldeseite; die AgentPier-Anmeldung entscheidet über den Zugang.",
-  tailscaleOff: "Nicht eingerichtet. Auf dem Server: npm run tailscale",
+  tailscaleOff: (command) => `Nicht eingerichtet. Auf dem Server: ${command}`,
   network: "Netzwerk",
   networkSwitch: "Netzwerkzugriff",
   networkDescription:
@@ -36,15 +36,15 @@ export const remoteCopy = {
   restart: "Dienst neu starten",
   restarting: "Dienst startet neu …",
   restarted: "Dienst neu gestartet.",
-  restartFailed:
-    "Der Dienst hat sich nicht neu gemeldet. Manuell neu starten: npm run service:install oder npm start.",
+  restartFailed: (service, start) =>
+    `Der Dienst hat sich nicht neu gemeldet. Manuell neu starten: ${service} oder ${start}.`,
   disconnected:
     "Diese Verbindung endet mit dem Neustart. Danach lokal oder über Tailscale weiterarbeiten.",
-  scriptHint: "Headless: npm run remote -- enable --accept-plain-http",
+  scriptHint: (command) => `Headless: ${command}`,
   loading: "Fernzugriff wird geladen …",
   hookHosts: "Abgewiesene Hook-Anfragen",
-  hookHostsDescription:
-    "Agent-Hooks wurden über diese Hosts aufgerufen, die AgentPier nicht akzeptiert. Nach einem Umzug auf einen anderen Computer dort npm run tailscale ausführen (oder ihm den alten Tailscale-Namen geben) oder beim Sender eine Adresse von der Seite des Hooks eintragen.",
+  hookHostsDescription: (command) =>
+    `Agent-Hooks wurden über diese Hosts aufgerufen, die AgentPier nicht akzeptiert. Nach einem Umzug auf einen anderen Computer dort ${command} ausführen (oder ihm den alten Tailscale-Namen geben) oder beim Sender eine Adresse von der Seite des Hooks eintragen.`,
   hookHostSeen: (count, time) =>
     count === 1 ? `einmal (${time})` : `${count}-mal, zuletzt ${time}`,
 };

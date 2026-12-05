@@ -243,8 +243,8 @@ test("the removal script takes out this data folder's block only", async (t) => 
   assert.equal(runSshConfig({ action: "remove", home, dataDir, log }), 0);
   assert.equal(fs.readFileSync(config, "utf8"), other + "Host mine\n");
   assert.equal(runSshConfig({ action: "remove", home, dataDir, log }), 0);
-  assert.match(lines[0], /entfernt/);
-  assert.match(lines[1], /keinen AgentPier-Block/);
+  assert.match(lines[0], /Removed/);
+  assert.match(lines[1], /no AgentPier block/);
   fs.rmSync(config);
   fs.symlinkSync("/dev/null", config);
   assert.equal(runSshConfig({ action: "remove", home, dataDir, log }), 1);

@@ -1,4 +1,4 @@
-import { serverMessages } from "../server/lib/i18n/de.js";
+import { scriptMessages } from "../server/lib/i18n/scripts.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,7 +8,7 @@ import { loadConfig } from "../server/lib/config.js";
 const config = loadConfig();
 const local = `http://127.0.0.1:${config.port}`;
 const remote = config.remoteUrl;
-if (!remote) throw Error(serverMessages.scripts.tailscaleUrlMissing);
+if (!remote) throw Error(scriptMessages.tailscaleUrlMissing);
 const artifacts = path.resolve(".superpowers/sdd/2026-09-06-deployment/screenshots");
 fs.mkdirSync(artifacts, { recursive: true });
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-deployment-"));
@@ -42,9 +42,7 @@ try {
   );
   const response = await page.goto(remote);
   assert.equal(response.status(), 200);
-  await page
-    .getByRole("heading", { name: serverMessages.scripts.deploymentHeading })
-    .waitFor();
+  await page.getByRole("heading", { name: scriptMessages.deploymentHeading }).waitFor();
   await page.screenshot({
     path: path.join(artifacts, "deployed-desktop.png"),
     fullPage: true,
@@ -54,7 +52,7 @@ try {
   const checks = [];
   for (const tool of state.tools.filter((t) => t.installed)) {
     const session = await api("/sessions", "POST", {
-      name: serverMessages.scripts.browserCheckName(tool.name),
+      name: scriptMessages.browserCheckName(tool.name),
       accountId: `local-${tool.id}`,
       cwd: temp,
     });

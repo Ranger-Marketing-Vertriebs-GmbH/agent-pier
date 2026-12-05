@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isMainModule } from "../server/lib/is-main-module.js";
-import { serverMessages } from "../server/lib/i18n/de.js";
+import { scriptMessages } from "../server/lib/i18n/scripts.js";
+import { operatorCommand } from "../server/lib/operator-commands.js";
 import { loadConfig } from "../server/lib/config.js";
 import { readJSON } from "../server/lib/storage.js";
 import { SetupCode } from "../server/features/login/setup-code.js";
@@ -22,7 +23,10 @@ function accounts(dataDir) {
 export function setupCodeNotice({ dataDir, networkEnabled }) {
   const { owner, users } = accounts(dataDir);
   if (!networkEnabled || owner || users) return null;
-  return serverMessages.scripts.setupCodeStart(new SetupCode({ dataDir }).current());
+  return scriptMessages.setupCodeStart(
+    new SetupCode({ dataDir }).current(),
+    operatorCommand("setupCode"),
+  );
 }
 
 /**
@@ -35,9 +39,9 @@ export function runSetupCode({ dataDir, log = console.log }) {
   const { owner, users } = accounts(dataDir);
   if (owner) {
     setupCode.clear();
-    log(serverMessages.scripts.setupCodeOwnerExists);
-  } else if (users) log(serverMessages.scripts.setupCodeUsersExist);
-  else log(serverMessages.scripts.setupCodeShown(setupCode.current()));
+    log(scriptMessages.setupCodeOwnerExists);
+  } else if (users) log(scriptMessages.setupCodeUsersExist);
+  else log(scriptMessages.setupCodeShown(setupCode.current()));
   return 0;
 }
 if (isMainModule(import.meta.url))

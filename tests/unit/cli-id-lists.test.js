@@ -137,6 +137,12 @@ const ROOT_ALLOWED = {
   "server/features/tools/native-installer.js": "nono install dir, not a coding CLI",
   "server/features/assistants/assistant-provider-endpoint.js": ".local host suffix",
   "server/lib/i18n/de/scripts.js": "message text",
+  "server/lib/i18n/en/scripts.js": "message text",
+  "server/features/operations/release-activation.js":
+    "~/.local/bin link of the AgentPier launcher, not a coding CLI",
+  "server/features/operations/service-unit.js":
+    "the AgentPier service's own unit folder and PATH, not a coding CLI",
+  "server/lib/operator-commands.js": "~/.local/bin link of the AgentPier launcher",
   "server/features/device-bridges/client/bridge-home.js":
     "the device bridge client's own folders on the bridge computer, not a coding CLI",
   "server/features/device-bridges/client/local-network.js": ".local host suffix",

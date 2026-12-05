@@ -117,6 +117,8 @@ export function runTestFiles({
             AGENTPIER_GIT_DISCOVERY_TIMEOUT_MS:
               process.env.AGENTPIER_GIT_DISCOVERY_TIMEOUT_MS || "20000",
             TMPDIR: temporary,
+            // Operator script output in English, whatever the developer's locale.
+            AGENTPIER_SCRIPT_LANGUAGE: "en",
             AGENTPIER_TEST_SHARED_TMPDIR:
               process.env.AGENTPIER_TEST_SHARED_TMPDIR || os.tmpdir(),
           },

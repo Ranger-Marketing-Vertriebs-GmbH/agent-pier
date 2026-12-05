@@ -8,7 +8,7 @@ export const previews = {
   PREVIEW_DISABLED:
     "Previews are turned off. Turn them on under Settings › Remote access › Previews.",
   PREVIEW_UNAVAILABLE:
-    "Previews are not reachable through Tailscale. Turn Settings › Remote access › Previews on again or run `npm run tailscale`.",
+    "Previews are not reachable through Tailscale. Turn Settings › Remote access › Previews on again or run `agentpier tailscale` (in a source checkout `npm run tailscale`).",
   PREVIEW_INVALID_INPUT: "Check the preview arguments.",
   PREVIEW_NOT_FOUND: "This preview no longer exists.",
   accessRevoked: "AgentPier access revoked or session unavailable.",

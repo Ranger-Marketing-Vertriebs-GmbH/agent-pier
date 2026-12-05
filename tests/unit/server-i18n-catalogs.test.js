@@ -50,7 +50,12 @@ test("server messages have matching German and English catalogs", async () => {
   const files = (await readdir(new URL("de/", base)))
     .filter((name) => name.endsWith(".js") && !terminalOnly.has(name))
     .sort();
-  assert.deepEqual((await readdir(new URL("en/", base))).sort(), files);
+  assert.deepEqual(
+    (await readdir(new URL("en/", base)))
+      .filter((name) => !terminalOnly.has(name))
+      .sort(),
+    files,
+  );
   const published = new Set(Object.values(serverCatalogs.de));
   for (const file of files) {
     const de = await import(new URL(`de/${file}`, base));
@@ -61,6 +66,43 @@ test("server messages have matching German and English catalogs", async () => {
   }
   compare(serverCatalogs.de, serverCatalogs.en, "serverCatalogs");
   assert.equal(Object.hasOwn(serverCatalogs.de, "scripts"), false);
+});
+
+test("operator script output has matching German and English catalogs", async () => {
+  const de = await import(new URL("de/scripts.js", base));
+  const en = await import(new URL("en/scripts.js", base));
+  // serverListeningNetwork takes a URL list; every other argument is text.
+  const { serverListeningNetwork: deList, ...deRest } = de.scripts;
+  const { serverListeningNetwork: enList, ...enRest } = en.scripts;
+  compare(deRest, enRest, "scripts.js");
+  assert.match(enList(["http://a:1", "http://b:2"]), /http:\/\/a:1\n {2}http:\/\/b:2/);
+  assert.match(deList(["http://a:1"]), /http:\/\/a:1/);
+});
+
+test("operator scripts speak English unless the locale is German", async () => {
+  const { scriptLanguage, scriptMessagesFor } = await import(new URL("scripts.js", base));
+  const { scripts: english } = await import(new URL("en/scripts.js", base));
+  const { scripts: german } = await import(new URL("de/scripts.js", base));
+  assert.equal(scriptLanguage({}), "en");
+  assert.equal(scriptLanguage({ LANG: "C.UTF-8" }), "en");
+  assert.equal(scriptLanguage({ LANG: "en_US.UTF-8" }), "en");
+  assert.equal(scriptLanguage({ LANG: "de_DE.UTF-8" }), "de");
+  assert.equal(scriptLanguage({ LANG: "de_DE.UTF-8", LC_ALL: "C" }), "en");
+  assert.equal(scriptLanguage({ LANG: "en_US.UTF-8", LC_MESSAGES: "de_AT" }), "de");
+  assert.equal(
+    scriptLanguage({ LANG: "en_US.UTF-8", AGENTPIER_SCRIPT_LANGUAGE: "de" }),
+    "de",
+  );
+  assert.equal(
+    scriptLanguage({ LANG: "de_DE.UTF-8", AGENTPIER_SCRIPT_LANGUAGE: "en" }),
+    "en",
+  );
+  assert.equal(scriptMessagesFor({}), english);
+  assert.equal(scriptMessagesFor({ LANG: "de_DE.UTF-8" }), german);
+  assert.match(
+    english.remoteAccessConfigured("https://h", "agentpier service install"),
+    /^Remote access configured: https:\/\/h/,
+  );
 });
 
 test("identical German messages keep identical English translations", () => {

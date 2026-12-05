@@ -109,7 +109,7 @@ test("the systemd unit keeps awkward paths literal", () => {
   for (const key of ["node", "main", "enrollment", "state", "runDir", "user"])
     assert.throws(
       () => renderSystemdUnit({ ...options("/node"), [key]: "/bad\nExecStart=/evil" }),
-      /Ungültig/,
+      /Invalid/,
     );
   assert.throws(() => renderSystemdUnit({ ...options("/node"), node: "relative/node" }));
 });
@@ -127,8 +127,8 @@ test("the unit passes systemd-analyze verify when it is available", (t) => {
 
 test("both renderers refuse a missing or odd service user", () => {
   for (const user of [undefined, "", "a b", "-x", "a\nb", 5, 'a"b']) {
-    assert.throws(() => renderLaunchDaemon({ ...options("/node"), user }), /Ungültig/);
-    assert.throws(() => renderSystemdUnit({ ...options("/node"), user }), /Ungültig/);
+    assert.throws(() => renderLaunchDaemon({ ...options("/node"), user }), /Invalid/);
+    assert.throws(() => renderSystemdUnit({ ...options("/node"), user }), /Invalid/);
   }
 });
 

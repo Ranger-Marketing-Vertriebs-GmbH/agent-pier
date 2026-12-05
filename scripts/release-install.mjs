@@ -6,6 +6,7 @@ import { Releases } from "../server/features/operations/releases.js";
 import { folder } from "../server/features/operations/files.js";
 import {
   installLauncher,
+  linkLauncher,
   switchRelease,
 } from "../server/features/operations/release-activation.js";
 import { checkHealth } from "../server/features/operations/release-service.js";
@@ -103,6 +104,7 @@ async function installInitialRelease(
     ? await releases.stage({ archive })
     : await releases.stage({ version: (await releases.check()).version });
   const launcher = installLauncher({ installRoot, dataDir });
+  const command = { launcher, ...linkLauncher({ launcher, home, env }) };
   switchRelease(installRoot, staged.version);
   const assistants = await provisionInstallerRuntime(
     { dataDir, enable: withAssistants },
@@ -151,6 +153,7 @@ async function installInitialRelease(
     installRoot,
     dataDir,
     launcher,
+    command,
     installedDependencies: dependencies.installed,
     serviceInstalled: service,
     port,
@@ -302,7 +305,20 @@ export async function installerMain(
     }
   if (platform === "linux")
     for (const line of linuxClosingNotes(result, env)) printError(line);
+  for (const line of commandNotes(result)) printError(line);
   return 0;
+}
+/** How to reach the `agentpier` commands after an installation, for stderr. */
+export function commandNotes(result) {
+  const command = result?.command;
+  if (!command?.launcher) return [];
+  if (command.linked && command.onPath)
+    return ["AgentPier commands such as agentpier tailscale: run agentpier --help."];
+  if (command.linked)
+    return [
+      `AgentPier commands such as agentpier tailscale: run ${command.link} --help. ${path.dirname(command.link)} is not on your PATH yet; open a new login shell (or add it to PATH) to type just agentpier.`,
+    ];
+  return [`AgentPier commands such as tailscale: run ${command.launcher} --help.`];
 }
 if (isMainModule(import.meta.url))
   process.exitCode = await installerMain(process.argv.slice(2));

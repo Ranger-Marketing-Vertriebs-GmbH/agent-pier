@@ -12,8 +12,8 @@ export const loginCopy = Object.freeze({
   repeat: "Repeat password",
   passwordHint: "At least 12 characters",
   setupCode: "Setup code",
-  setupCodeHint:
-    "Shown in the start log on the AgentPier computer; npm run setup-code prints it there too.",
+  setupCodeHint: (command) =>
+    `Shown in the start log on the AgentPier computer; ${command} prints it there too.`,
   mismatch: "Passwords do not match.",
   loading: "Checking sign-in …",
   pending: "Please wait …",
@@ -31,7 +31,7 @@ export const loginCopy = Object.freeze({
     LOGIN_SETUP_LOCAL_ONLY:
       "The owner is set up on the AgentPier computer itself or through their own Tailscale account.",
     LOGIN_SETUP_CODE_INVALID:
-      "The setup code is not correct. You find it on the AgentPier computer: in the start log or with npm run setup-code.",
+      "The setup code is not correct. You find it on the AgentPier computer: in the start log or with the command below the field.",
   },
   logout: "Sign out",
 });

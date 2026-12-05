@@ -6,7 +6,7 @@ export const remoteCopy = {
   tailscale: "Tailscale",
   tailscaleDescription:
     "Private HTTPS inside your tailnet. Every tailnet member reaches the sign-in page; the AgentPier login decides who gets in.",
-  tailscaleOff: "Not configured. On the server: npm run tailscale",
+  tailscaleOff: (command) => `Not configured. On the server: ${command}`,
   network: "Network",
   networkSwitch: "Network access",
   networkDescription:
@@ -36,15 +36,15 @@ export const remoteCopy = {
   restart: "Restart service",
   restarting: "Service is restarting …",
   restarted: "Service restarted.",
-  restartFailed:
-    "The service did not come back. Restart manually: npm run service:install or npm start.",
+  restartFailed: (service, start) =>
+    `The service did not come back. Restart manually: ${service} or ${start}.`,
   disconnected:
     "This connection ends with the restart. Continue locally or through Tailscale afterwards.",
-  scriptHint: "Headless: npm run remote -- enable --accept-plain-http",
+  scriptHint: (command) => `Headless: ${command}`,
   loading: "Loading remote access …",
   hookHosts: "Refused hook requests",
-  hookHostsDescription:
-    "Agent hooks were called on these hosts, which AgentPier does not accept. After a move to another computer, run npm run tailscale there (or give it the old Tailscale name), or give the sender an address from the hook's page.",
+  hookHostsDescription: (command) =>
+    `Agent hooks were called on these hosts, which AgentPier does not accept. After a move to another computer, run ${command} there (or give it the old Tailscale name), or give the sender an address from the hook's page.`,
   hookHostSeen: (count, time) =>
     count === 1 ? `once (${time})` : `${count} times, last ${time}`,
 };

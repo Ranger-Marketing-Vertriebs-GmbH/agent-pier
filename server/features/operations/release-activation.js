@@ -9,6 +9,7 @@ import { problem } from "../../lib/storage.js";
 import { requireDataCompatibility, requireTmuxNames } from "./release-schema.js";
 import { compareReleaseVersions } from "./version.js";
 import { detectOpenSsh, supportsSessionBind } from "../ssh/ssh-openssh-version.js";
+import { temporaryPath } from "./service-unit.js";
 
 export function switchRelease(root, version) {
   releaseVersion(version);
@@ -23,6 +24,33 @@ export function switchRelease(root, version) {
     fs.rmSync(temporary, { force: true });
   }
 }
+/**
+ * The `bin/agentpier` launcher: without arguments (or with `start` alone) it starts
+ * the current release's server; every other argument list goes to the release's
+ * command line (scripts/agentpier-cli.mjs), so `--help` never starts a server.
+ */
+export function launcherScript(dataDir) {
+  const quotedData = `'${dataDir.replaceAll("'", "'\\''")}'`;
+  return `#!/bin/sh
+set -eu
+SELF=$0
+# ~/.local/bin/agentpier is an absolute link to this launcher.
+if [ -L "$SELF" ]; then SELF=$(readlink -- "$SELF"); fi
+ROOT=$(CDPATH= cd -- "$(dirname -- "$SELF")/.." && pwd)
+export AGENTPIER_INSTALL_ROOT="$ROOT"
+if [ -z "\${AGENTPIER_DATA_DIR:-}" ]; then AGENTPIER_DATA_DIR=${quotedData}; fi
+export AGENTPIER_DATA_DIR
+if [ "$#" = 0 ] || { [ "$#" = 1 ] && [ "$1" = start ]; }; then
+  exec "$ROOT/current/bin/node" "$ROOT/current/server/index.js"
+fi
+CLI="$ROOT/current/scripts/agentpier-cli.mjs"
+if [ ! -f "$CLI" ]; then
+  echo 'This AgentPier release has no commands. Run agentpier without arguments to start it, or update AgentPier.' >&2
+  exit 2
+fi
+exec "$ROOT/current/bin/node" "$CLI" "$@"
+`;
+}
 export function installLauncher({ installRoot, dataDir }) {
   const root = folder(installRoot),
     bin = folder(path.join(root, "bin"));
@@ -31,14 +59,64 @@ export function installLauncher({ installRoot, dataDir }) {
     fs.realpathSync(dataDir).startsWith(`${fs.realpathSync(root)}/releases/`)
   )
     throw problem(serverMessages.releases.stableDataRequired);
-  const quotedData = `'${dataDir.replaceAll("'", "'\\''")}'`;
-  const launcher = `#!/bin/sh\nset -eu\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexport AGENTPIER_INSTALL_ROOT="$ROOT"\nif [ -z "\${AGENTPIER_DATA_DIR:-}" ]; then AGENTPIER_DATA_DIR=${quotedData}; fi\nexport AGENTPIER_DATA_DIR\nexec "$ROOT/current/bin/node" "$ROOT/current/server/index.js" "$@"\n`;
+  const launcher = launcherScript(dataDir);
   const file = path.join(bin, "agentpier");
   if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink())
     throw problem(serverMessages.releases.launcherLinked);
-  fs.writeFileSync(file, launcher, { mode: 0o755 });
+  if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== launcher) {
+    const temporary = `${file}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temporary, launcher, { mode: 0o755, flag: "wx" });
+      fs.renameSync(temporary, file);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+  }
   fs.chmodSync(file, 0o755);
   return file;
+}
+/**
+ * Links ~/.local/bin/agentpier to `launcher` so that `agentpier` is a command. A
+ * file there that is not a link to an AgentPier launcher stays untouched, and so does
+ * a real home for a launcher in a temporary directory. Resolves
+ * `{ link, linked, onPath }`; `onPath` says whether `env.PATH` has ~/.local/bin.
+ */
+export function linkLauncher({ launcher, home, env = process.env }) {
+  const directory = path.join(home, ".local", "bin"),
+    link = path.join(directory, "agentpier");
+  const onPath = (env.PATH || "")
+    .split(path.delimiter)
+    .some((entry) => entry && path.resolve(entry) === directory);
+  let linked = false;
+  // A launcher in a temporary directory would leave a dangling link in a real home.
+  if (temporaryPath(launcher, env) && !temporaryPath(home, env))
+    return { link, linked, onPath };
+  try {
+    let existing = null;
+    try {
+      existing = fs.lstatSync(link);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    if (existing && !existing.isSymbolicLink()) return { link, linked, onPath };
+    const target = existing ? fs.readlinkSync(link) : null;
+    if (target === launcher) linked = true;
+    // Only a link to another AgentPier launcher (bin/agentpier) is replaced.
+    else if (target === null || /\/bin\/agentpier$/.test(target)) {
+      fs.mkdirSync(directory, { recursive: true, mode: 0o755 });
+      const temporary = path.join(directory, `.agentpier-${randomUUID()}`);
+      fs.symlinkSync(launcher, temporary);
+      try {
+        fs.renameSync(temporary, link);
+      } finally {
+        fs.rmSync(temporary, { force: true });
+      }
+      linked = true;
+    }
+  } catch {
+    // Without the link the launcher's absolute path still works.
+  }
+  return { link, linked, onPath };
 }
 /** Whether the release in `target` may become current: its data schema and tmux names. */
 function requireTarget(target, dataDir) {

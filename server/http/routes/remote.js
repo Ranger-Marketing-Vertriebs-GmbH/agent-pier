@@ -9,6 +9,7 @@ import {
   networkUrls,
 } from "../../features/remote/network-access.js";
 import { restartService } from "../../features/operations/release-service.js";
+import { operatorCommands } from "../../lib/operator-commands.js";
 
 /** True when the request itself arrived through the plain network branch. */
 export function remoteLocked(req) {
@@ -37,6 +38,8 @@ export function remoteRoutes(services) {
       hooks: {
         refusedHosts: services.assistantRoutines?.hooks?.hostRefusals.recent() || [],
       },
+      // The commands this installation offers on the server (release or checkout).
+      commands: operatorCommands(),
     };
   };
   router.get("/remote", (req, res) => res.json(view(req, effective())));
