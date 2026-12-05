@@ -189,8 +189,15 @@ export class VoiceConnections {
     return this.get();
   }
   // Both rows of `provider`: the plaintext and the marker.
+  // The plaintext goes with secure_delete, so its page keeps no copy of the key.
   forget(provider) {
-    this.db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(provider);
+    const previous = this.db.prepare("PRAGMA secure_delete").get().secure_delete;
+    this.db.exec("PRAGMA secure_delete=ON");
+    try {
+      this.db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(provider);
+    } finally {
+      this.db.exec(`PRAGMA secure_delete=${previous ? "ON" : "OFF"}`);
+    }
     this.db.prepare("DELETE FROM voice_vault_refs WHERE provider=?").run(provider);
   }
   /**
@@ -207,7 +214,9 @@ export class VoiceConnections {
       for (const [provider, key] of writes)
         if (key) {
           const ref = await this.tokens.put(this.speechBinding(provider), key);
-          if (ref) vaultRefs[provider] = ref;
+          // Anything but a valid ref leaves the key with the store.
+          if (validRef(ref)) vaultRefs[provider] = ref;
+          else if (ref) await this.dropToken(ref);
         }
       old = voiceProviders.map((provider) => [provider, this.marker(provider)]);
       saved = this.save(input, { vaultRefs });
@@ -220,7 +229,11 @@ export class VoiceConnections {
     return saved;
   }
   async dropToken(ref) {
-    await this.tokens.remove(ref).catch(() => {});
+    try {
+      await this.tokens.remove(ref);
+    } catch {
+      // Best effort.
+    }
   }
   /**
    * The chosen provider with its voice and key (`apiKey`), or with `access` to the
@@ -312,8 +325,9 @@ export class VoiceConnections {
             .get(ref);
           if (!row) return false;
           db.prepare("DELETE FROM voice_vault_refs WHERE provider=?").run(row.provider);
-          db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(row.provider);
-          db.prepare("INSERT INTO voice_credentials VALUES(?,?)").run(
+          // A plaintext key beside the marker was written later (by an older build):
+          // it stays, and the exported key is done with.
+          db.prepare("INSERT OR IGNORE INTO voice_credentials VALUES(?,?)").run(
             row.provider,
             secret,
           );
