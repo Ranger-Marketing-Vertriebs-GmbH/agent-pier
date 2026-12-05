@@ -13,6 +13,7 @@ import SshAccessForm from "../ssh/SshAccessForm.jsx";
 import SshCopy from "../ssh/SshCopy.jsx";
 import SshProjectReassign from "../ssh/SshProjectReassign.jsx";
 import useSshVault from "../ssh/useSshVault.js";
+import { passwordMark } from "../ssh/password-mark.js";
 import ConnectionUsedBy from "./ConnectionUsedBy.jsx";
 import SshHostKeyChanged from "./SshHostKeyChanged.jsx";
 import SshTestBox, { statusTone, testLine } from "./SshTestBox.jsx";
@@ -42,6 +43,8 @@ export default function SshFullView({
   const [reassigning, setReassigning] = useState(false);
   const { vaultMode } = useSshVault();
   const status = sshStatus(access);
+  // A password that needs the owner outranks the last test, as in the list.
+  const mark = passwordMark(access);
   const agents = usage?.agents ?? null;
   const hooks = usage?.hooks ?? null;
   const reload = () => {
@@ -60,8 +63,8 @@ export default function SshFullView({
     <div className="connections-full">
       <div className="connections-full-main">
         <p className="connections-full-status">
-          <StatusDot tone={statusTone[status]} />
-          <span>{testLine(access)}</span>
+          <StatusDot tone={mark ? "warning" : statusTone[status]} />
+          <span>{mark || testLine(access)}</span>
         </p>
         {status === "hostKey" && (
           <SshHostKeyChanged

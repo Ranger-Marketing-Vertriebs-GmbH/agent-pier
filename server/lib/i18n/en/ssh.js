@@ -9,7 +9,7 @@ export const ssh = Object.freeze({
   downloadRateLimited: "Too many private key downloads. Try again in a minute.",
   downloadFailed: "SSH key download failed.",
   keyInVault:
-    "This key is kept in the key vault and cannot be downloaded. To turn all keys back into files, an administrator runs the command under “Export keys back to files” in the SSH settings.",
+    "This key is kept in the key vault and cannot be downloaded. To turn all keys and passwords back into files, an administrator runs the command under “Export keys and passwords back to files” in the SSH settings.",
   managementRequired: "SSH catalog requires its management service.",
   keyNotFound: "SSH key not found.",
   vaultUnreachable:

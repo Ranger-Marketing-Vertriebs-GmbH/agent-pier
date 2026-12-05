@@ -178,7 +178,7 @@ export class SshAccessStore {
       type: sftp ? "sftp" : "ssh",
       auth: sftp ? auth : "key",
       remoteRoot: sftp ? remoteRoot : null,
-      ...passwordState(this.passwordBackend, { id, type, auth, credentialRevision }),
+      ...passwordState(this, { id, type, auth, credentialRevision }),
       legacyAlgorithms: usesLegacyAlgorithms({ type, legacyAlgorithms }),
       interactiveShell: usesInteractiveShell({ type, interactiveShell }),
       ...(key?.missing ? { keyMissing: true } : {}),

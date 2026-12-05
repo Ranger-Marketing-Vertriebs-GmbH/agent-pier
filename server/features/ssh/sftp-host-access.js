@@ -50,10 +50,27 @@ export const passwordInVault = (backend, row) =>
   backend?.mode === "vault" &&
   backend.location(row.id, row.credentialRevision) === "vault";
 
-/** The projection's read-only password fields of an access row. */
-export const passwordState = (backend, row) => ({
+/**
+ * Whether the current password of `row` should be in the vault and is not: still a
+ * file after the move, or found nowhere (`missing`: access id -> revision, from the
+ * drain). Counted by the vault status and marked on the access, by this one rule.
+ */
+export const passwordNeedsAttention = (backend, missing, row) =>
+  isSftp(row) &&
+  row.auth === "password" &&
+  Boolean(row.credentialRevision) &&
+  backend?.mode === "vault" &&
+  Boolean(backend.relay) &&
+  (missing?.get(row.id) === row.credentialRevision ||
+    backend.location(row.id, row.credentialRevision) === "file");
+
+/** The projection's read-only password fields of an access row of `store`. */
+export const passwordState = ({ passwordBackend: backend, missingPasswords }, row) => ({
   hasPassword: isSftp(row) && row.auth === "password" && Boolean(row.credentialRevision),
   ...(isSftp(row) && passwordInVault(backend, row) && { passwordInVault: true }),
+  ...(passwordNeedsAttention(backend, missingPasswords, row) && {
+    passwordNeedsAttention: true,
+  }),
 });
 
 // The vault keeps a password with its binding and never hands it back, so a binding

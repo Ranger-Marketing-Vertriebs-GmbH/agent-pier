@@ -25,9 +25,9 @@ export const sshCopy = {
   password: "Passwort",
   passwordSaved: "Gespeichert. Gib ein neues Passwort ein, um es zu ersetzen.",
   passwordHint:
-    "Das Passwort wird nur lokal gespeichert, die Datei ist nur für den Besitzer lesbar, und es wird nie wieder angezeigt.",
+    "Das Passwort wird nur auf diesem Rechner gespeichert und nie wieder angezeigt.",
   passwordRebindHint:
-    "Der Vault bindet das Passwort an diesen Server. Gib es erneut ein, wenn du Adresse, Port, Benutzer oder Hostschlüssel änderst.",
+    "Der Key-Vault bindet das Passwort an diesen Server. Gib es erneut ein, wenn du Host, Port, Benutzername oder Hostschlüssel änderst.",
   passwordMissing: "Passwort fehlt",
   passwordMissingHint:
     "Das gespeicherte Passwort ist nicht verfügbar, etwa nach dem Wiederherstellen eines Backups auf einem anderen Rechner. Gib es erneut ein.",
@@ -167,42 +167,44 @@ export const sshCopy = {
   vault: {
     title: "SSH-Key-Vault",
     fileNotice:
-      "Sessions und Agenten laufen unter deinem Benutzer und können diese Schlüsseldateien lesen. Der Key-Vault verwahrt die Schlüssel bei einem eigenen Systembenutzer: Sie lassen sich nutzen, aber nicht lesen.",
+      "Sessions und Agenten laufen unter deinem Benutzer und können diese Schlüsseldateien und gespeicherte SFTP-Passwörter lesen. Der Key-Vault verwahrt Schlüssel und SFTP-Passwörter bei einem eigenen Systembenutzer: Sie lassen sich nutzen, aber nicht lesen.",
     setUp: "Vault einrichten",
     setupTitle: "SSH-Key-Vault einrichten",
     setupIntro:
       "Führe diesen Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft. Er braucht Administratorrechte (sudo).",
     setupCommand: "Einrichtungsbefehl",
     setupRestart:
-      "Starte AgentPier danach neu. AgentPier verschiebt die Schlüssel dann in den Vault.",
+      "Starte AgentPier danach neu. AgentPier verschiebt die Schlüssel und SFTP-Passwörter dann in den Vault.",
     setupPreVault:
       "Schlüssel, die es vorher schon gab, bleiben markiert, weil sie bis dahin lesbar waren.",
     active:
-      "Deine SSH-Schlüssel und SFTP-Passwörter liegen im Key-Vault. Sessions können freigegebene Zugänge nutzen, aber nicht lesen.",
+      "Deine SSH-Schlüssel und SFTP-Passwörter liegen im Key-Vault. Sessions und Agenten können sie nutzen, aber nicht lesen.",
+    activeKeysOnly:
+      "Deine SSH-Schlüssel liegen im Key-Vault. Sessions und Agenten können sie nutzen, aber nicht lesen.",
     ownAgentAdvice:
       "Sessions dürfen noch deinen eigenen SSH-Agent mit allen seinen Schlüsseln nutzen. Damit sie nur die Schlüssel im Vault nutzen, schalte das unten aus.",
     unreachable:
-      "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln schlägt fehl, bis er wieder läuft; AgentPier weicht nicht auf Schlüsseldateien aus.",
+      "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln und SFTP mit Passwörtern aus dem Vault schlagen fehl, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
     updateNeeded:
-      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht.",
+      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, bleiben SFTP-Passwörter Dateien, die Sessions und Agenten lesen können.",
     updateAgain: "Führe den Einrichtungsbefehl erneut aus:",
     passwordlessSudo:
-      "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel nicht wie vorgesehen.",
+      "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel und Passwörter nicht wie vorgesehen.",
     keysNeedingAttention: (count) =>
       count === 1
         ? "1 Schlüssel konnte nicht in den Vault verschoben werden und liegt noch als Datei vor. Er ist mit „Bitte prüfen“ markiert."
         : `${count} Schlüssel konnten nicht in den Vault verschoben werden und liegen noch als Dateien vor. Sie sind mit „Bitte prüfen“ markiert.`,
     passwordsNeedingAttention: (count) =>
       count === 1
-        ? "1 SFTP-Passwort konnte nicht in den Vault verschoben werden und liegt noch als Datei vor."
-        : `${count} SFTP-Passwörter konnten nicht in den Vault verschoben werden und liegen noch als Dateien vor.`,
+        ? "1 SFTP-Passwort liegt nicht im Key-Vault. Gib es im SFTP-Zugang erneut ein, um es dort abzulegen. Es ist mit „Bitte prüfen“ markiert."
+        : `${count} SFTP-Passwörter liegen nicht im Key-Vault. Gib sie in ihren SFTP-Zugängen erneut ein, um sie dort abzulegen. Sie sind mit „Bitte prüfen“ markiert.`,
     noDownload:
-      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel zurück in Dateien exportieren“ über der Schlüsselliste aus.",
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel und Passwörter zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel und Passwörter zurück in Dateien exportieren“ über der Schlüsselliste aus.",
     noDownloadNoCommand:
       "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel zurück in Dateien exportieren.",
-    exportTitle: "Schlüssel zurück in Dateien exportieren",
+    exportTitle: "Schlüssel und Passwörter zurück in Dateien exportieren",
     exportIntro:
-      "Holt alle Schlüssel dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Damit endet der Schutz durch den Vault: Danach sind die Schlüssel wieder lesbare Dateien, Sessions und Agenten können sie lesen, und dieses AgentPier nutzt den Vault nicht mehr. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",
+      "Holt alle Schlüssel und SFTP-Passwörter dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Damit endet der Schutz durch den Vault: Danach sind sie wieder lesbare Dateien, Sessions und Agenten können sie lesen, und dieses AgentPier nutzt den Vault nicht mehr. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",
     exportCommand: "Exportbefehl",
     preVault: "Vor dem Vault erstellt",
     preVaultHint:

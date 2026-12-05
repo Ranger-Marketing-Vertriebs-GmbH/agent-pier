@@ -24,10 +24,9 @@ export const sshCopy = {
   signInKey: "Key",
   password: "Password",
   passwordSaved: "Saved. Enter a new password to replace it.",
-  passwordHint:
-    "The password is stored locally with owner-only file permissions and never shown again.",
+  passwordHint: "The password is stored on this computer only and is never shown again.",
   passwordRebindHint:
-    "The vault binds the password to this server. Enter it again when you change the address, port, user or host key.",
+    "The key vault binds the password to this server. Enter it again when you change the host, port, username or host key.",
   passwordMissing: "Password missing",
   passwordMissingHint:
     "The saved password is not available, for example after restoring a backup on another computer. Enter it again.",
@@ -165,40 +164,44 @@ export const sshCopy = {
   vault: {
     title: "SSH key vault",
     fileNotice:
-      "Sessions and agents run as your user and can read these key files. The key vault keeps the keys with a separate system user, so they can be used but not read.",
+      "Sessions and agents run as your user and can read these key files and saved SFTP passwords. The key vault keeps keys and SFTP passwords with a separate system user, so they can be used but not read.",
     setUp: "Set up vault",
     setupTitle: "Set up the SSH key vault",
     setupIntro:
       "Run this command in a terminal on the computer AgentPier runs on. It needs administrator rights (sudo).",
     setupCommand: "Setup command",
-    setupRestart: "Afterwards, restart AgentPier. It then moves the keys into the vault.",
+    setupRestart:
+      "Afterwards, restart AgentPier. It then moves the keys and SFTP passwords into the vault.",
     setupPreVault:
       "Keys that exist before then stay marked, because they were readable until then.",
     active:
-      "Your SSH keys and SFTP passwords are in the key vault. Sessions can use granted accesses but cannot read them.",
+      "Your SSH keys and SFTP passwords are in the key vault. Sessions and agents can use them but cannot read them.",
+    activeKeysOnly:
+      "Your SSH keys are in the key vault. Sessions and agents can use them but cannot read them.",
     ownAgentAdvice:
       "Sessions may still use your own SSH agent and every key it holds. To limit them to the keys in the vault, switch it off below.",
     unreachable:
-      "The key vault service dev.agentpier.vault does not answer. SSH with keys fails until it runs again; AgentPier does not fall back to key files.",
-    updateNeeded: "The installed key vault is older than this AgentPier version needs.",
+      "The key vault service dev.agentpier.vault does not answer. SSH with keys and SFTP with passwords from the vault fail until it runs again; AgentPier does not fall back to files.",
+    updateNeeded:
+      "The installed key vault is older than this AgentPier version needs. Until it is updated, SFTP passwords stay in files that sessions and agents can read.",
     updateAgain: "Run the setup command again:",
     passwordlessSudo:
-      "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys as intended.",
+      "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys and passwords as intended.",
     keysNeedingAttention: (count) =>
       count === 1
         ? "1 key could not be moved into the vault and is still a file. It is marked “Needs attention”."
         : `${count} keys could not be moved into the vault and are still files. They are marked “Needs attention”.`,
     passwordsNeedingAttention: (count) =>
       count === 1
-        ? "1 SFTP password could not be moved into the vault and is still a file."
-        : `${count} SFTP passwords could not be moved into the vault and are still files.`,
+        ? "1 SFTP password is not in the key vault. Enter it again in its SFTP access to put it there. It is marked “Needs attention”."
+        : `${count} SFTP passwords are not in the key vault. Enter them again in their SFTP accesses to put them there. They are marked “Needs attention”.`,
     noDownload:
-      "The private key cannot be downloaded from the vault. To export all keys back to files, an administrator runs the command under “Export keys back to files” above the key list.",
+      "The private key cannot be downloaded from the vault. To export all keys and passwords back to files, an administrator runs the command under “Export keys and passwords back to files” above the key list.",
     noDownloadNoCommand:
       "The private key cannot be downloaded from the vault. An administrator can export all keys back to files.",
-    exportTitle: "Export keys back to files",
+    exportTitle: "Export keys and passwords back to files",
     exportIntro:
-      "Moves every key of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards the keys are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
+      "Moves every key and SFTP password of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards they are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
     exportCommand: "Export command",
     preVault: "Created before the vault",
     preVaultHint:

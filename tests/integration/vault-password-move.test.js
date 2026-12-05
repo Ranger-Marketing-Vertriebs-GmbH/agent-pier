@@ -262,11 +262,23 @@ test("an unreadable password file stays and counts as needing attention", async 
   assert.deepEqual(vaulted.catalog.read().passwordRemovals, []);
   assert.equal(fs.existsSync(path.join(installed.passwords, good)), false);
   assert.equal((await status.read()).passwordsNeedingAttention, 1);
+  // The same rule marks the access: the marks add up to the count.
+  const marked = () =>
+    vaulted.store
+      .list()
+      .filter((access) => access.passwordNeedsAttention === true)
+      .map((access) => access.id);
+  assert.deepEqual(marked(), [bad]);
   // Fixed by the owner: the next start moves it and the count drops.
   fs.chmodSync(file, 0o600);
   const result = await vaulted.move(log);
   assert.deepEqual(result, { moved: [bad], kept: [], skipped: false });
   assert.equal((await status.read()).passwordsNeedingAttention, 0);
+  assert.deepEqual(marked(), []);
+  // A current revision found nowhere counts and is marked the same way.
+  vaulted.store.missingPasswords.set(good, vaulted.row(good).credentialRevision);
+  assert.equal((await status.read()).passwordsNeedingAttention, 1);
+  assert.deepEqual(marked(), [good]);
   assertNoPassword(log.lines);
 });
 
