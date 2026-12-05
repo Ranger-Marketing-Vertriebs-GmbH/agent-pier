@@ -380,31 +380,41 @@ test(
     // mutation of the session runs ("Session <key> has another lifecycle mutation in
     // progress; try again."), such as the commit of the turn's result that may still
     // run after agent.wait answered (`background-result`, seen on Linux runners), and
-    // one it could not finish ("Reset did not complete because …. Retry /reset.").
-    // The client keeps no message, so the socket's own frame names the refusal; only
-    // these two are retried.
+    // when the session changed before its cleanup ("Reset did not complete because
+    // the session changed before cleanup. Retry /reset."). Only these two are
+    // retried: a reset that could not stop the session's processes or subagents is
+    // the regression this test exists for. The client keeps no message, so the
+    // socket's own frame names the refusal.
     const refusals = [];
     const seen = (bytes) => {
-      const frame = JSON.parse(bytes);
-      if (frame.type === "res" && frame.ok === false) refusals.push(frame.error?.message);
+      try {
+        const frame = JSON.parse(bytes);
+        if (frame?.type === "res" && frame.ok === false)
+          refusals.push(frame.error?.message);
+      } catch {
+        // Not a frame this test reads.
+      }
     };
     const retryable =
-      /has another lifecycle mutation in progress; try again|^Reset did not complete\b/;
+      /has another lifecycle mutation in progress; try again|^Reset did not complete because the session changed before cleanup\b/;
     const socket = h.runtime.client.ws;
     socket.on("message", seen);
-    for (let n = 1; ; n++) {
-      const before = refusals.length;
-      const error = await h.runtime.client.call("sessions.reset", { key }).then(
-        () => null,
-        (e) => e,
-      );
-      if (!error) break;
-      const said = String(refusals[before] ?? "");
-      t.diagnostic(`reset ${n} refused: ${error.code} ${said.slice(0, 200)}`);
-      if (n === 5 || error.code !== "UNAVAILABLE" || !retryable.test(said)) throw error;
-      await new Promise((r) => setTimeout(r, 500));
+    try {
+      for (let n = 1; ; n++) {
+        const before = refusals.length;
+        const error = await h.runtime.client.call("sessions.reset", { key }).then(
+          () => null,
+          (e) => e,
+        );
+        if (!error) break;
+        const said = String(refusals[before] ?? "");
+        t.diagnostic(`reset ${n} refused: ${error.code} ${said.slice(0, 200)}`);
+        if (n === 5 || error.code !== "UNAVAILABLE" || !retryable.test(said)) throw error;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    } finally {
+      socket.off("message", seen);
     }
-    socket.off("message", seen);
     assert.ok(
       await eventually(() => !alive(pid), { tries: 50, ms: 100 }),
       "the reset ends the command",

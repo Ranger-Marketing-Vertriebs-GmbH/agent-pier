@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   allowAlwaysByAgentPier,
+  removeExecAllowlistEntries,
   writeExecAllowlistEntry,
 } from "../../server/features/assistants/exec-decisions.js";
 import { notifyAction } from "../../server/features/assistants/assistant-action-notifications.js";
@@ -128,6 +129,43 @@ test("the allowlist write retries a stale hash a bounded number of times", async
     code: "NO_RESOLVED_PATH",
   });
   assert.deepEqual(none.calls, []);
+});
+
+test("taking entries back removes exactly those and retries a stale hash", async () => {
+  const file = {
+    version: 1,
+    agents: {
+      home: {
+        allowlist: [
+          { id: "keep", pattern: "/bin/ls" },
+          { id: "mine", pattern: "/x" },
+        ],
+      },
+    },
+  };
+  let conflicts = 1;
+  const client = approvals({
+    file,
+    set: (params) => {
+      if (conflicts-- > 0) throw stale();
+      return params;
+    },
+  });
+  assert.equal(
+    await removeExecAllowlistEntries(client, { agentId: "home", ids: ["mine"] }),
+    true,
+  );
+  const sets = client.calls.filter((c) => c.method === "exec.approvals.set");
+  assert.equal(sets.length, 2);
+  assert.deepEqual(sets[1].params.file.agents.home.allowlist, [
+    { id: "keep", pattern: "/bin/ls" },
+  ]);
+  // Nothing of its own left: no write at all.
+  const none = approvals({ file, set: () => assert.fail("no write") });
+  assert.equal(
+    await removeExecAllowlistEntries(none, { agentId: "home", ids: ["gone"] }),
+    true,
+  );
 });
 
 function notify(language, payload, extra = {}) {

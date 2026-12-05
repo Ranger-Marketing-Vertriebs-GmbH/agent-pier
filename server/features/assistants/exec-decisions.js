@@ -9,9 +9,10 @@ import { hostConnection, hostReady, runtimeFor } from "./runtimes/runtime-for.js
 // The owner's decision on an exec approval goes to the Gateway exactly once, for
 // the approval id the action was created from. OpenClaw withholds allow-always for
 // executables in folders the owner can write to (and for interpreters and inline
-// evaluation). AgentPier still offers it: it resolves allow-once and, where the
-// plan stored with the request allows, writes program-path entries itself; for any
-// other command it remembers exactly that command (exec-remembered.js). OpenClaw
+// evaluation). AgentPier still offers it: where the plan stored with the request
+// allows, it writes program-path entries itself and then resolves allow-once; for
+// any other command it resolves allow-once and remembers exactly that command
+// (exec-remembered.js). OpenClaw
 // refuses its own exact-command entry for such executables (docs/assistant-shell-
 // qualification.md (a)).
 const allowlistAttempts = 3;
@@ -28,7 +29,8 @@ const code = (error) => error?.code || error?.status || "ERROR";
  * the approvals sub-port `approvals` (readAllowlist, writeAllowlist), in one write;
  * each entry allows its program with any arguments. Every allowlisted run changes
  * the base hash, so a stale hash is retried a few times, never more. OpenClaw keeps
- * no command text on entries; the action does.
+ * no command text on entries; the action does. `added` names the entries this call
+ * wrote (not part of the recorded result), so a refused answer can take them back.
  */
 export async function writeExecAllowlistEntry(approvals, { agentId, paths }) {
   if (typeof agentId !== "string" || !agentId)
@@ -64,13 +66,49 @@ export async function writeExecAllowlistEntry(approvals, { agentId, paths }) {
           file: { version: 1, ...file, agents },
         });
       }
-      return { written: true, entries };
+      return {
+        written: true,
+        entries,
+        ...(added.length ? { added: added.map((e) => e.id) } : {}),
+      };
     } catch (error) {
       last = error;
       if (!approvals.staleAllowlist(error)) break;
     }
   }
   return { written: false, code: String(code(last)).slice(0, 60) };
+}
+
+/**
+ * Removes exactly the entries `ids` of the agent's allowlist, retrying a stale hash
+ * like the write. Returns whether none of them is left.
+ */
+export async function removeExecAllowlistEntries(approvals, { agentId, ids }) {
+  const gone = new Set(ids);
+  for (let attempt = 0; attempt < allowlistAttempts; attempt++) {
+    try {
+      const current = await approvals.readAllowlist();
+      const file = current?.file && typeof current.file === "object" ? current.file : {};
+      const agent = file.agents?.[agentId];
+      const list = Array.isArray(agent?.allowlist) ? agent.allowlist : [];
+      if (!list.some((e) => gone.has(e?.id))) return true;
+      await approvals.writeAllowlist({
+        baseHash: current?.hash,
+        file: {
+          version: 1,
+          ...file,
+          agents: {
+            ...file.agents,
+            [agentId]: { ...agent, allowlist: list.filter((e) => !gone.has(e?.id)) },
+          },
+        },
+      });
+      return true;
+    } catch (error) {
+      if (!approvals.staleAllowlist(error)) return false;
+    }
+  }
+  return false;
 }
 
 /**
@@ -135,15 +173,15 @@ export async function decideExec(
     // refuses an approved run whose policy read meets an approvals write still in
     // flight ("Exec approval policy is unavailable or changing before execution"),
     // which a write right after the answer did under load. The approval's policy
-    // snapshot stays current, since entries are only added. Should the answer then
-    // fail, the entry the owner chose stays; deciding again reuses it.
+    // snapshot stays current, since entries are only added. An answer that does not
+    // end allowed takes back the entries this call added (`added`).
     const plan = fallback && execPlan(action.payload);
-    let allowlist;
+    let allowlist, added;
     if (plan?.kind === "paths") {
-      allowlist = await writeExecAllowlistEntry(approvals, {
+      ({ added, ...allowlist } = await writeExecAllowlistEntry(approvals, {
         agentId: action.payload.agentId,
         paths: plan.paths,
-      });
+      }));
       if (allowlist.written) allowlist.writable = plan.writable || [];
       // The run proceeds either way; the owner sees the failure on the action.
       if (!allowlist.written)
@@ -154,16 +192,39 @@ export async function decideExec(
     try {
       await approvals.resolve({ id: approvalId, decision: sent });
     } catch (error) {
-      if (!error?.answered) {
-        // The Gateway may have resolved it anyway (for example a timed-out reply);
-        // reconciling takes the outcome from its list and history.
-        uncertain = true;
-        throw assistantProblem("unavailable", 503);
-      }
-      // The Gateway no longer has the request: decided elsewhere, expired or
-      // cancelled. Reconciling finishes the action from the Gateway's history.
       uncertain = true;
-      throw assistantProblem("conflict", 409);
+      const problem = error?.answered
+        ? // The Gateway no longer has the request: decided elsewhere, expired or
+          // cancelled. Reconciling finishes the action from the Gateway's history.
+          assistantProblem("conflict", 409)
+        : // The Gateway may have resolved it anyway (for example a timed-out reply);
+          // reconciling takes the outcome from its list and history.
+          assistantProblem("unavailable", 503);
+      if (!added) throw problem;
+      // With entries of its own at stake, the outcome is reconciled here: they stay
+      // (and are recorded) only when the action ended allowed.
+      uncertain = false;
+      w.exec.deciding.delete(approvalId);
+      await w.exec.resync().catch(() => {});
+      const ended = w.store.get(action.id);
+      if (
+        !error?.answered &&
+        ended.state === "completed" &&
+        ended.result?.decision &&
+        ended.result.decision !== "deny"
+      ) {
+        const next = w.store.patch(action.id, {
+          result: { decision, resolvedAs: sent, allowlist },
+        });
+        w.a.changed?.({ feeds: false });
+        return next;
+      }
+      const agentId = action.payload.agentId;
+      if (!(await removeExecAllowlistEntries(approvals, { agentId, ids: added })))
+        log(
+          `Assistant exec approval ${approvalId}: allowlist entry of a refused answer not removed.`,
+        );
+      throw problem;
     }
     if (plan && !allowlist)
       allowlist = {

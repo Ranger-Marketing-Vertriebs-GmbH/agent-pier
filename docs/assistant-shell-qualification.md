@@ -130,7 +130,8 @@ autoAllowSkills: false }`.
   when the approved run reads its policy denies that run ("Exec approval policy is
   unavailable or changing before execution"), which the order allow-once, then
   write hit on loaded runners. Adding entries keeps the approval's policy snapshot
-  current. The
+  current; an answer that does not end allowed removes the entries this decision
+  added. The
   contract "AgentPier's program entries cover pipelines but never interpreters"
   verifies the following:
   - After allow-always on `mark x | sink y`, two user-owned scripts, the same
