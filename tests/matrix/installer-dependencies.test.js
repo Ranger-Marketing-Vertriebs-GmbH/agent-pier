@@ -192,7 +192,14 @@ test("check-only does not bootstrap Homebrew", async () => {
   const ctx = fixture({ noManager: true });
   await assert.rejects(
     ensureDependencies({ platform: "darwin", run: ctx.run, install: false }),
-    /Missing tmux/,
+    (error) => {
+      assert.match(error.message, /Missing tmux/);
+      // install-agentpier.sh rejects --install-dependencies; both entry points install
+      // prerequisites by default, so the advice is to drop --skip-dependencies.
+      assert.doesNotMatch(error.message, /--install-dependencies/);
+      assert.match(error.message, /without --skip-dependencies/);
+      return true;
+    },
   );
   assert.ok(ctx.calls.every((c) => ["tmux", "git", "ssh"].includes(c.command)));
 });
@@ -262,6 +269,7 @@ test("invalid and conflicting CLI options fail before any host changes", async (
     ["--dependencies-only", "--skip-dependencies"],
     ["--dependencies-only", "--service"],
     ["--dependencies-only", "--data-dir", "/data"],
+    ["--install-root", "/app", "--data-dir", "/data", "--port", "80"],
   ]) {
     const ctx = fixture();
     await assert.rejects(runInstaller(args, { run: ctx.run }));

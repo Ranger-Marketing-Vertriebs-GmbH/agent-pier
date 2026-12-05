@@ -178,3 +178,24 @@ test("setup validation defaults the Linux data dir to XDG_DATA_HOME/agentpier", 
     /outside the install root/,
   );
 });
+
+test("setup and installer validation accept --port with a valid number only", async () => {
+  const check = (fn, args) =>
+    execute("/bin/sh", ["-c", `. "$BOOTSTRAP_SCRIPT"; ${fn} "$@"`, "sh", ...args], {
+      env: { PATH: process.env.PATH, HOME: "/home/u", BOOTSTRAP_SCRIPT: bootstrap },
+    });
+  await check("validate_setup_options", ["--port", "4381"]);
+  await check("validate_installer_options", [
+    "--install-root",
+    "/a",
+    "--data-dir",
+    "/b",
+    "--port",
+    "4381",
+  ]);
+  for (const bad of [[], ["80"], ["65536"], ["43x"], ["--no-service"]])
+    await assert.rejects(
+      check("validate_setup_options", ["--port", ...bad]),
+      /--port requires a port number from 1024 to 65535\./,
+    );
+});

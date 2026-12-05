@@ -9,7 +9,7 @@ import {
   switchRelease,
 } from "../server/features/operations/release-activation.js";
 import { checkHealth } from "../server/features/operations/release-service.js";
-import { runService } from "./service.mjs";
+import { restartInstalledService, runService } from "./service.mjs";
 import { resumeSetup } from "./setup-resume.mjs";
 export { ensureDependencies } from "./install-dependencies.mjs";
 import { ensureDependencies } from "./install-dependencies.mjs";
@@ -26,6 +26,7 @@ import { provisionInstallerHermes } from "../server/features/assistants/runtimes
 import { provisionGithubMcp } from "../server/features/tools/github-mcp-installer.js";
 import { firstInstallation, offerVaultSetup } from "./vault-offer.mjs";
 import { linuxClosingNotes, prepareLinuxService } from "./linux-linger.mjs";
+import { savePort, savedPort, settlePort, validPort } from "./setup-port.mjs";
 export async function installRelease(options, dependencies = {}) {
   if (options.resume) return resumeSetup(options, dependencies);
   return installInitialRelease(options, dependencies);
@@ -45,11 +46,13 @@ async function installInitialRelease(
     withCraftAnything = false,
     withHermes = false,
     withAndroidDevices = false,
+    port: requestedPort,
   },
   {
     run,
     serviceRunner = runService,
     linger = prepareLinuxService,
+    ports = {},
     health = checkHealth,
     releaseOptions = {},
     env = process.env,
@@ -84,7 +87,12 @@ async function installInitialRelease(
       androidDevices: withAndroidDevices || androidDevicesWanted({ dataDir, platform }),
     },
   });
+  // The port is settled before anything is staged; lingering waits until the service.
+  const port = service
+    ? await settlePort({ requested: requestedPort, dataDir, ...ports })
+    : (requestedPort ?? savedPort(dataDir));
   dataDir = folder(dataDir);
+  savePort(dataDir, port);
   const releases = new Releases({
     dataDir,
     installRoot,
@@ -131,9 +139,9 @@ async function installInitialRelease(
       platform,
       home,
       env: configuredEnv,
-      config: { dataDir, port: 4380 },
+      config: { dataDir, port },
     });
-    if (!(await health({ port: 4380, version: staged.version })))
+    if (!(await health({ port, version: staged.version })))
       throw Error(
         "Initial service health check failed. Inspect the service logs and listener configuration; installed release and data were preserved.",
       );
@@ -145,6 +153,7 @@ async function installInitialRelease(
     launcher,
     installedDependencies: dependencies.installed,
     serviceInstalled: service,
+    port,
     ...(lingerResult ? { linger: lingerResult } : {}),
     ...(assistants ? { assistantRuntime: assistants } : {}),
     toolchains: toolchainResult,
@@ -185,6 +194,7 @@ function installerOptions(args) {
         "--data-dir",
         "--channel",
         "--initial-channel",
+        "--port",
       ].includes(key) &&
       args[i + 1] &&
       !args[i + 1].startsWith("--")
@@ -196,6 +206,8 @@ function installerOptions(args) {
 }
 export async function runInstaller(args, dependencies = {}) {
   const options = installerOptions(args);
+  if (options["--port"] !== undefined && !validPort(options["--port"]))
+    throw Error("--port requires a port number from 1024 to 65535.");
   if (
     options["--skip-dependencies"] &&
     (options["--install-dependencies"] || options["--dependencies-only"])
@@ -231,6 +243,7 @@ export async function runInstaller(args, dependencies = {}) {
       withCraftAnything: options["--with-craft-anything"] === true,
       withHermes: options["--with-hermes"] === true,
       withAndroidDevices: options["--with-android-devices"] === true,
+      ...(options["--port"] ? { port: validPort(options["--port"]) } : {}),
     },
     dependencies,
   );
@@ -246,6 +259,7 @@ export async function installerMain(
   {
     install = runInstaller,
     offer = offerVaultSetup,
+    restartService = restartInstalledService,
     print = (text) => console.log(text),
     printError = (text) => console.error(text),
     platform = process.platform,
@@ -270,7 +284,19 @@ export async function installerMain(
   print(JSON.stringify(result, null, 2));
   if (fresh)
     try {
-      await offer({ installRoot: result.installRoot, dataDir: result.dataDir, fresh });
+      const vault = await offer({
+        installRoot: result.installRoot,
+        dataDir: result.dataDir,
+        fresh,
+      });
+      // The running service only picks up a newly enrolled vault after a restart.
+      if (vault === "installed" && result.serviceInstalled)
+        try {
+          await restartService({ platform });
+          printError("AgentPier was restarted and now uses the key vault.");
+        } catch {
+          printError("Restart AgentPier so it uses the key vault.");
+        }
     } catch {
       // The installation is complete; the vault can be set up later.
     }

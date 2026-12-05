@@ -36,6 +36,14 @@ export function resolveSetupOptions(args, { home, env, platform, arch }) {
       present.add(option);
       continue;
     }
+    if (option === "--port") {
+      const port = Number(args[++index]);
+      if (!/^\d{1,5}$/.test(args[index] || "") || port < 1024 || port > 65535)
+        throw Error("--port requires a port number from 1024 to 65535.");
+      values[option] = port;
+      present.add(option);
+      continue;
+    }
     if (["--install-root", "--data-dir"].includes(option)) {
       const value = args[++index];
       if (!value || value.startsWith("--")) throw Error(`${option} requires a value.`);
@@ -96,6 +104,7 @@ export function resolveSetupOptions(args, { home, env, platform, arch }) {
     service: !present.has("--no-service"),
     installDependencies: !present.has("--skip-dependencies"),
     dependenciesOnly: present.has("--dependencies-only"),
+    ...(present.has("--port") ? { port: values["--port"] } : {}),
     ...(present.has("--with-assistants") ? { withAssistants: true } : {}),
     ...(present.has("--with-agent-browser") ? { withAgentBrowser: true } : {}),
     ...(present.has("--with-rea") ? { withRea: true } : {}),
@@ -123,6 +132,7 @@ export function installerArguments(options, version) {
     "--initial-channel",
     `https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/download/v${releaseVersion}/`,
   ];
+  if (options.port) args.push("--port", String(options.port));
   if (options.service) args.push("--service");
   if (!options.installDependencies) args.push("--skip-dependencies");
   if (options.withAssistants) args.push("--with-assistants");

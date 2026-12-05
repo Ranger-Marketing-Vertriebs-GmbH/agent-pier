@@ -60,6 +60,9 @@ export async function setupFixture(t) {
       status: "already",
       command: "sudo loginctl enable-linger fixture",
     }),
+    // Never ask the host's systemd or probe its real ports.
+    userManager: async () => true,
+    ports: { inUse: async () => false },
     home: temporary,
   };
   const options = {

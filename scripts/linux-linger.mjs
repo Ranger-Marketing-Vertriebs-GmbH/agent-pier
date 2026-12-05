@@ -8,7 +8,6 @@ import { promisify } from "node:util";
 // the three sudo uses of the installer (with apt packages and the opt-in key vault).
 
 const execute = promisify(execFile);
-const URL = "http://127.0.0.1:4380";
 
 // sudo may ask for a password on the terminal; its own output goes to stderr, because
 // the installer's stdout carries only the JSON result.
@@ -26,6 +25,10 @@ function runCommand(command, args) {
 const validUser = (user) =>
   typeof user === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.@-]*\$?$/.test(user);
 
+// sudo asks on the terminal itself, so a terminal on stderr is enough: piped into sh
+// (curl … | sh) stdin is the download, while the person still sits at the terminal.
+const terminalAttached = () => Boolean(process.stdin.isTTY || process.stderr.isTTY);
+
 export const lingerCommand = (user) => `sudo loginctl enable-linger ${user}`;
 
 /**
@@ -34,7 +37,7 @@ export const lingerCommand = (user) => `sudo loginctl enable-linger ${user}`;
  */
 export async function ensureLinger({
   user,
-  interactive = Boolean(process.stdin.isTTY),
+  interactive = terminalAttached(),
   run = runCommand,
   notify = (text) => console.error(text),
 }) {
@@ -68,14 +71,34 @@ export async function ensureLinger({
 }
 
 /**
- * Prepares the Linux user service: lingering first (it starts the user manager), then
- * makes sure `systemctl --user` reaches that manager. An su or sudo -u shell has no
- * XDG_RUNTIME_DIR; the manager's runtime directory is used when it exists.
+ * Whether `systemctl --user` reaches the user's systemd manager now. An su or sudo -u
+ * shell has no XDG_RUNTIME_DIR; the manager's runtime directory is used when it exists.
+ */
+export async function userManagerReachable({
+  uid = process.getuid?.(),
+  run = runCommand,
+  env = process.env,
+  exists = fs.existsSync,
+} = {}) {
+  const runtime = `/run/user/${uid}`;
+  if (!env.XDG_RUNTIME_DIR && Number.isInteger(uid) && exists(runtime))
+    env.XDG_RUNTIME_DIR = runtime;
+  try {
+    await run("systemctl", ["--user", "show", "--property=Version", "--value"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Prepares the Linux user service: lingering (it starts the user manager when none
+ * runs yet), then waits until `systemctl --user` reaches that manager.
  */
 export async function prepareLinuxService({
   user = os.userInfo().username,
   uid = process.getuid?.(),
-  interactive = Boolean(process.stdin.isTTY),
+  interactive = terminalAttached(),
   run = runCommand,
   env = process.env,
   exists = fs.existsSync,
@@ -84,20 +107,13 @@ export async function prepareLinuxService({
   notify = (text) => console.error(text),
 } = {}) {
   const linger = await ensureLinger({ user, interactive, run, notify });
-  const runtime = `/run/user/${uid}`;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (!env.XDG_RUNTIME_DIR && Number.isInteger(uid) && exists(runtime))
-      env.XDG_RUNTIME_DIR = runtime;
-    try {
-      await run("systemctl", ["--user", "show", "--property=Version", "--value"]);
-      return linger;
-    } catch {
-      // The user manager may still be starting right after lingering was enabled.
-    }
+    if (await userManagerReachable({ uid, run, env, exists })) return linger;
+    // The user manager may still be starting right after lingering was enabled.
     if (attempt + 1 < attempts) await sleep(500);
   }
   throw Error(
-    `The systemd user manager of ${user} is not reachable, so the AgentPier service cannot be installed. Log in directly or via SSH as ${user} (not with su or sudo -u) and rerun the installer.`,
+    `The systemd user manager of ${user} is not reachable, so the AgentPier service cannot be installed. Allow lingering (${linger.command}) and rerun the installer, or log in directly as ${user} (SSH or console) and rerun it there.`,
   );
 }
 
@@ -105,7 +121,9 @@ export async function prepareLinuxService({
 export function linuxClosingNotes(result, env = process.env) {
   if (!result?.serviceInstalled || !result.linger) return [];
   const user = result.linger.command.split(" ").at(-1);
-  const lines = [`AgentPier is running at ${URL}.`];
+  const port = result.port ?? 4380;
+  const url = `http://127.0.0.1:${port}`;
+  const lines = [`AgentPier is running at ${url}.`];
   if (["already", "enabled"].includes(result.linger.status))
     lines.push("AgentPier starts at boot without a login.");
   else
@@ -114,7 +132,7 @@ export function linuxClosingNotes(result, env = process.env) {
     );
   if (!env.DISPLAY && !env.WAYLAND_DISPLAY)
     lines.push(
-      `No graphical session found. Open ${URL} through an SSH tunnel (ssh -L 4380:127.0.0.1:4380 ${user}@<this server>), or set up remote access: Tailscale, or network mode, where creating the owner account asks for the setup code that journalctl --user -u dev.agentpier.server shows. See docs/remote-access.md and docs/login.md.`,
+      `No graphical session found. Open ${url} through an SSH tunnel (ssh -L ${port}:127.0.0.1:${port} ${user}@<this server>), or set up remote access: Tailscale, or network mode, where creating the owner account asks for the setup code that journalctl --user -u dev.agentpier.server shows. See docs/remote-access.md and docs/login.md.`,
     );
   return lines;
 }

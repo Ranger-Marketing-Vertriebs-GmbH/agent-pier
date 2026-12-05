@@ -19,7 +19,7 @@ for (const platform of ["darwin", "linux"])
     };
     await assert.rejects(
       ensureDependencies({ platform, run, install: false }),
-      /--install-dependencies/,
+      /without --skip-dependencies/,
     );
     assert.equal(
       calls.some(([cmd]) => ["brew", "sudo"].includes(cmd)),
@@ -100,6 +100,12 @@ for (const healthy of [false, true])
         run: async () => ({ stdout: "fixture", stderr: "OpenSSH_9.6p1" }),
         toolchains: async () => ({}),
         releaseOptions: { smoke: async () => {} },
+        // Never the host's lingering or its real port 4380.
+        linger: async () => ({
+          status: "already",
+          command: "sudo loginctl enable-linger u",
+        }),
+        ports: { inUse: async () => false },
         serviceRunner: async () => {
           serviceCalls++;
         },

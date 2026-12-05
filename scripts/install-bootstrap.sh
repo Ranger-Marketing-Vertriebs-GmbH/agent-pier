@@ -8,7 +8,7 @@ validate_installer_options() {
       --install-dependencies) INSTALLER_EXPLICIT=1;;
       --dependencies-only) INSTALLER_ONLY=1;;
       --service|--resume|--with-assistants|--with-agent-browser|--with-rea|--with-craft-anything|--with-hermes|--with-android-devices) INSTALLER_RELEASE=1;;
-      --archive|--install-root|--data-dir|--channel|--initial-channel)
+      --archive|--install-root|--data-dir|--channel|--initial-channel|--port)
         [ "$#" -gt 1 ] && [ -n "$2" ] || { echo 'Missing installer option value.' >&2; return 1; }
         case "$2" in --*) echo 'Missing installer option value.' >&2; return 1;; esac
         case "$1" in --install-root) INSTALLER_ROOT=$2;; --data-dir) INSTALLER_DATA=$2;; esac
@@ -50,6 +50,17 @@ validate_setup_options() {
         ;;
       --dependencies-only)
         SETUP_ONLY=1
+        ;;
+      --port)
+        case "${2:-}" in
+          ''|*[!0-9]*) echo '--port requires a port number from 1024 to 65535.' >&2; return 1;;
+        esac
+        [ "${#2}" -le 5 ] && [ "$2" -ge 1024 ] && [ "$2" -le 65535 ] || {
+          echo '--port requires a port number from 1024 to 65535.' >&2
+          return 1
+        }
+        SETUP_OTHER=1
+        shift
         ;;
       --install-root|--data-dir)
         [ "$#" -gt 1 ] && [ -n "$2" ] || {
