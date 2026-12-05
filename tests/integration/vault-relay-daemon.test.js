@@ -215,7 +215,7 @@ test(
     });
     await blocked.ready;
     const socket = l.entries[0].socket;
-    assert.match(blocked.stderr(), /cannot serve the relay of instance a/);
+    assert.match(blocked.stderr(), /cannot serve the relay of instance a: EACCES\n/);
     assert.equal(await identities(socket), 0, "the keys are still served");
     const without = await new VaultClient({ socket }).versionInfo();
     assert.equal(without.relaySocket, null);

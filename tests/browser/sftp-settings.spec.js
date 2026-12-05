@@ -418,7 +418,7 @@ test("a password not in the vault is marked Needs attention", async ({ page }) =
   const dialog = page.getByRole("dialog");
   await expect(
     dialog.getByText(
-      "This password is not in the key vault. Restart AgentPier to move it there, or enter it again.",
+      "This password is not in the key vault. If it is still a file, restarting AgentPier moves it there; otherwise enter it again.",
     ),
   ).toBeVisible();
   await expect(dialog.getByText("Saved. Enter a new password")).toHaveCount(0);
@@ -581,5 +581,12 @@ for (const english of [true, false])
       english ? {} : { edit: "Bearbeiten", fetch: "Hostschlüssel abrufen" },
     );
     await expect(dialog.locator("input[type=password]")).toHaveAttribute("required", "");
+    // A tall viewport and the form scrolled to its top: the whole form, rebind line included.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: size.width, height: 1400 });
+    await dialog.evaluate((root) => {
+      for (const node of [root, ...root.querySelectorAll("*")]) node.scrollTop = 0;
+    });
     await dialog.screenshot({ path: `${folder}/sftp-form-rebind-${lang}.png` });
+    await page.setViewportSize(size);
   });
