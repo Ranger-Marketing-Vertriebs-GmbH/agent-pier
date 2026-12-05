@@ -60,6 +60,8 @@ const attemptRecord = (r) =>
     state: r.state,
     createdAt: r.created_at,
     ...(unconfirmedSend(r) ? { unconfirmed: true } : {}),
+    // Runs OpenClaw's resume of the turn after a restart (adopt, resume-adoption.js).
+    ...(resumedFrom(r).length ? { resumed: true } : {}),
     // Why a failed turn ended, when AgentPier knows (run-reconciler.js,
     // run-stall-guard.js, conversation-turns.js): one of `failures`.
     ...(r.state === "failed" && failures.has(evidenceOf(r).failure)

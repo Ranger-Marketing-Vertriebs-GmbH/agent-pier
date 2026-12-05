@@ -1439,6 +1439,16 @@ accept both forms).
   `assistant-restart-waiters-contract.test.js`; `assistant-restart-background-contract`
   and the runtime contract's crash step now pin the resume (see
   [Gateway](assistant-gateway.md) "Interrupted turns after a restart").
+  Follow-up (2026-12-05): the waiters contract failed now and then on loaded CI
+  runners with `RUN_FAILED`. The adopted resumed run had ended in OpenClaw with
+  "Session target preparation outlived its attempt | … | Session event configuration
+  changed … | SESSION_WORK_START_CHANGED": OpenClaw admits a resume with the agent's
+  configuration as it is, and the write guard re-apply after the start (an
+  `agents.update` plus a `config.patch` of that agent's entry) landed while the slow
+  resume still prepared. Reproduced locally with the contract under CPU load (2 of 7
+  runs, once in the member task, once in the lead request). The re-apply now leaves an
+  agent out while one of its turns awaits or runs its resume and applies it at the
+  guard's next report.
 
 **Expected at the next bump.** OpenClaw's deprecation list demotes `api.pluginConfig`
 (review date 2026-12-01, `plugin-sdk-plugin-config-runtime-public-demotion`, see

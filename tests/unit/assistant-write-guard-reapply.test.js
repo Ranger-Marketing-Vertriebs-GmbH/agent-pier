@@ -4,7 +4,12 @@ import { WriteGuardReapply } from "../../server/features/assistants/write-guard-
 import { TeamBridge } from "../../server/features/assistants/team-bridge.js";
 
 const memory = { memory: true };
-function fixture({ profiles, fail = new Set(), blocked = new Set() } = {}) {
+function fixture({
+  profiles,
+  fail = new Set(),
+  blocked = new Set(),
+  resuming = new Set(),
+} = {}) {
   const applied = [],
     warnings = [],
     infos = [],
@@ -44,6 +49,7 @@ function fixture({ profiles, fail = new Set(), blocked = new Set() } = {}) {
     live: () => state.live,
     generation: () => state.generation,
     blocked: (id) => blocked.has(id),
+    resuming: (id) => resuming.has(id),
     warn: (...args) => warnings.push(args.join(" ")),
     info: (...args) => infos.push(args.join(" ")),
   });
@@ -71,6 +77,23 @@ test("agents whose model connection is blocked are skipped", async () => {
   assert.deepEqual(f.applied, ["a", "c"]);
   await f.reapply.request();
   assert.deepEqual(f.applied, ["a", "c"], "a blocked agent keeps no pass open");
+});
+
+test("an agent whose turn OpenClaw resumes after the restart is applied once it ended", async () => {
+  // OpenClaw fails a resumed run whose agent entry changes while it prepares
+  // (SESSION_WORK_START_CHANGED); this apply changes it, so the agent waits.
+  const resuming = new Set(["b"]);
+  const f = fixture({ profiles: three, resuming });
+  await f.reapply.request();
+  assert.deepEqual(f.applied, ["a", "c"]);
+  await f.reapply.request();
+  assert.deepEqual(f.applied, ["a", "c"], "still resuming at the next report");
+  // The resumed turn ended: the plugin's next report applies the agent.
+  resuming.delete("b");
+  await f.reapply.request();
+  assert.deepEqual(f.applied, ["a", "c", "b"]);
+  await f.reapply.request();
+  assert.deepEqual(f.applied, ["a", "c", "b"]);
 });
 
 test("concurrent reports of one generation share a single pass", async () => {

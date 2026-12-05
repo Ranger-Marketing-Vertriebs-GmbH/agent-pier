@@ -239,6 +239,32 @@ export function resumeOverdue(service, attempt, sessionKey) {
   return since !== undefined && now - since >= resumeWindowMs;
 }
 
+/**
+ * Whether a turn of agent `assistantId` is in OpenClaw's restart resume: it awaits its
+ * resume (adoptable, within `resumeWindowMs` of the first pass that found it so) or
+ * runs the resumed run AgentPier adopted. OpenClaw admits a resume with the agent's
+ * configuration as it is then and fails the run ("Session event configuration
+ * changed", SESSION_WORK_START_CHANGED) when the agent's own entry changes while it
+ * prepares, so the write guard re-apply leaves such an agent alone meanwhile
+ * (write-guard-reapply.js). Never throws.
+ */
+export function resumePending(service, assistantId) {
+  try {
+    const now = service.now?.() ?? Date.now();
+    return service.ledger.unresolved().some((attempt) => {
+      const { conversationId } = service.ledger.getRequest(attempt.requestId);
+      const conversation = service.store.getConversation(conversationId);
+      if (conversation.assistantId !== assistantId) return false;
+      if (attempt.resumed && ["accepted", "running"].includes(attempt.state)) return true;
+      if (!adoptable(service, attempt, conversation.runtimeSessionKey)) return false;
+      const since = service.resumeWaits?.get(attempt.id);
+      return since === undefined || now - since < resumeWindowMs;
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Forgets what this module kept of attempts that are no longer open (`open`: ids). */
 export function forgetResumes(service, open) {
   for (const map of [service.resumeWaits, service.launches])
