@@ -193,6 +193,9 @@ test("hub tabs and Runtime groups open their place", async ({ page }) => {
     await expect(
       page.getByRole("heading", { name: heading, exact: true }),
     ).toBeInViewport();
+    // The reader scrolls back up: the next link within the tab must land again.
+    await page.mouse.move(640, 300);
+    await page.mouse.wheel(0, -10000);
   } // Speicher opens its clean-up list at once.
   await expect(
     page.getByRole("button", { name: /^Installierte Abhängigkeiten der Agenten:/ }),

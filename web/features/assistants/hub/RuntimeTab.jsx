@@ -153,20 +153,21 @@ export function RuntimeOn({ frame, feature, section }) {
   // groups above it (the update status, teams, dreaming) still arrive (landOn).
   // `section=runtimes` lands on the runtimes' own groups once their slot read the
   // runtime list, which is what puts them on screen.
-  const scrolled = useRef(false);
+  // The section the page last landed on: a link to another group lands again.
+  const landed = useRef(null);
   const advancedSettled = Boolean(advanced.data || advanced.error);
   const [slotSettled, setSlotSettled] = useState(false);
   const onSlotSettled = useCallback(() => setSlotSettled(true), []);
   const settled = section === "runtimes" ? slotSettled : advancedSettled;
   useEffect(() => {
     if (!sectionIds[section]) {
-      scrolled.current = false;
+      landed.current = null;
       return;
     }
-    if (scrolled.current || !settled) return;
+    if (landed.current === section || !settled) return;
     const target = document.getElementById(sectionIds[section]);
     if (!target) return;
-    scrolled.current = true;
+    landed.current = section;
     return landOn(target);
   }, [section, settled]);
   const slotContext = useMemo(() => ({ navigate: frame.navigate }), [frame.navigate]);
