@@ -232,10 +232,16 @@ test("a vault without a token folder reports no-forwarder", async (t) => {
   fs.writeFileSync(folder, "not a folder");
   await v.restart();
   const { backend } = v;
+  const observed = [];
+  backend.onReachability = (reachable) => observed.push(reachable);
   assert.deepEqual(await backend.probe(), { version: 3, forwarder: null, tokens: 0 });
   assert.equal(backend.fileReason, "no-forwarder");
   assert.equal(await backend.put(bindingFor("https://plane.example"), SECRET), null);
+  // The vault answers: list and remove have nothing to do, and it counts as reachable.
+  assert.deepEqual(await backend.list(), []);
+  assert.equal(await backend.remove(randomUUID()), undefined);
   assert.equal(backend.holds(randomUUID()), null);
+  assert.deepEqual(observed, [true, true, true, true]);
   assert.ok(fs.statSync(folder).isFile());
 });
 

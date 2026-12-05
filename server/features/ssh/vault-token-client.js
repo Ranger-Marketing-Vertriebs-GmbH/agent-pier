@@ -115,6 +115,8 @@ export class VaultTokenClient {
       throw refused("unexpected");
     const entries = tokens.map(listedEntry);
     if (entries.includes(null)) throw refused("unexpected");
+    if (new Set(entries.map((entry) => entry.ref)).size !== entries.length)
+      throw refused("unexpected");
     return entries;
   }
 }
