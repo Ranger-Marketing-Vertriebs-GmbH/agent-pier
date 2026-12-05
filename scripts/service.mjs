@@ -134,6 +134,16 @@ function firstRunNotice(config, log) {
   });
   if (notice) log(notice);
 }
+/** Restarts the installed AgentPier service, e.g. so it picks up a new key vault. */
+export function restartInstalledService({
+  platform = process.platform,
+  uid = process.getuid?.(),
+  run = execFileSync,
+} = {}) {
+  const options = { stdio: ["ignore", "ignore", "pipe"] };
+  if (platform === "linux") run("systemctl", ["--user", "restart", unitName], options);
+  else run("launchctl", ["kickstart", "-k", `gui/${uid}/${label}`], options);
+}
 export async function runService({
   action = "status",
   platform = process.platform,

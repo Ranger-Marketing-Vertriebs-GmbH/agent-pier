@@ -316,3 +316,41 @@ test("an answer clears the timeout so it never holds the process", async (t) => 
   t.mock.restoreAll();
   assert.equal(cleared.length, 1);
 });
+
+test("a vault set up during the installation restarts the installed service once", async (t) => {
+  const f = installation(t);
+  const fresh = path.join(f.root, "fresh-app");
+  const args = ["--install-root", fresh, "--data-dir", path.join(f.root, "fresh-data")];
+  const base = { version: "9.9.9", installRoot: fresh, dataDir: "/data" };
+  for (const [outcome, serviceInstalled, expected] of [
+    ["installed", true, 1],
+    ["installed", false, 0],
+    ["declined", true, 0],
+    ["failed", true, 0],
+  ]) {
+    const restarts = [];
+    const printed = [];
+    const code = await installerMain(args, {
+      install: async () => ({ ...base, serviceInstalled }),
+      offer: async () => outcome,
+      restartService: async (input) => restarts.push(input),
+      print: (text) => printed.push(text),
+      printError: () => {},
+      platform: "darwin",
+    });
+    assert.equal(code, 0);
+    assert.equal(restarts.length, expected, `${outcome} ${serviceInstalled}`);
+  }
+  // A restart that fails leaves the installation successful.
+  const code = await installerMain(args, {
+    install: async () => ({ ...base, serviceInstalled: true }),
+    offer: async () => "installed",
+    restartService: async () => {
+      throw new Error("no manager");
+    },
+    print: () => {},
+    printError: () => {},
+    platform: "darwin",
+  });
+  assert.equal(code, 0);
+});

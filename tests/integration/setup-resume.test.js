@@ -204,7 +204,7 @@ test("existing installation still checks and repairs missing dependencies", asyn
   };
   await assert.rejects(
     f.install({ installDependencies: false }, { run }),
-    /--install-dependencies/,
+    /without --skip-dependencies/,
   );
   assert.equal(available, false);
   const result = await f.install({}, { run });
