@@ -63,6 +63,8 @@ test("tokenPlacement: header names and prefixes", () => {
     "trailer",
     "expect",
     "proxy-authorization",
+    "accept-encoding",
+    "keep-alive",
     "agentpier-vault-token",
     "agentpier-vault-error",
     "X-API-Key",

@@ -54,6 +54,9 @@ const refusedHeaders = new Set([
   "trailer",
   "expect",
   "proxy-authorization",
+  // Set or dropped by the forwarder itself.
+  "accept-encoding",
+  "keep-alive",
   VAULT_TOKEN_HEADER.toLowerCase(),
   VAULT_ERROR_HEADER.toLowerCase(),
 ]);

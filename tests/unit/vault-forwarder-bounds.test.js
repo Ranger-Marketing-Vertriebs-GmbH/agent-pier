@@ -343,6 +343,60 @@ test("the 33rd request at once answers busy and management still answers", async
   assert.equal(after.body.toString(), "ok");
 });
 
+test("a request that ends early frees its place exactly once", async (t) => {
+  const f = await limited(t, { maxRequests: 2 });
+  const held = [];
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/hold") {
+      held.push(res);
+      req.socket.once("close", () => (res.gone = true));
+    } else if (req.url === "/fail") req.socket.destroy();
+    else res.end("ok");
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const send = (target) =>
+    forwarderRequest(f.socket, { path: target, headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const busy = async () => {
+    const res = await send("/x");
+    assert.equal(res.status, 503);
+    assert.equal(vaultError(res), "busy");
+  };
+
+  // A client that goes away while another request is held.
+  const kept = send("/hold");
+  const { req, answer } = openRequest(f.socket, {
+    method: "GET",
+    path: "/hold",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  answer.catch(() => {});
+  req.end();
+  await until(() => held.length === 2, "two held requests");
+  const aborted = held[1];
+  req.destroy();
+  await until(() => aborted.gone, "the aborted upstream");
+  await delay(50);
+  const replacement = send("/hold");
+  await until(() => held.length === 3, "the replacement request");
+  await busy();
+
+  // A request that fails while another is held.
+  held[0].end("done");
+  assert.equal((await kept).status, 200);
+  const failed = await send("/fail");
+  assert.equal(failed.status, 502);
+  assert.equal(vaultError(failed), "unreachable");
+  await delay(50);
+  const another = send("/hold");
+  await until(() => held.length === 4, "another held request");
+  await busy();
+
+  held[2].end("done");
+  held[3].end("done");
+  assert.equal((await replacement).status, 200);
+  assert.equal((await another).status, 200);
+});
+
 test("a client that goes away ends the upstream request at once", async (t) => {
   const f = await startForwarder(t);
   let upstreamClosed;
@@ -357,10 +411,18 @@ test("a client that goes away ends the upstream request at once", async (t) => {
   req.end();
   await until(() => d.requests.length === 1, "the upstream request");
   req.destroy();
-  await Promise.race([
-    closed,
-    delay(1000).then(() => assert.fail("the upstream request is still open")),
-  ]);
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("the upstream request is still open")),
+      1000,
+    );
+  });
+  try {
+    await Promise.race([closed, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 test("a long poll stays open beside other requests", async (t) => {
@@ -397,4 +459,52 @@ test("a 50 MB upload arrives byte for byte", { timeout: 60_000 }, async (t) => {
   });
   assert.equal(res.status, 200);
   assert.equal(res.body.toString(), createHash("sha256").update(body).digest("hex"));
+});
+
+test("a body without a time bound is cut on a management request", async (t) => {
+  const f = await limited(t, { clientHeadersMs: 300 });
+  const started = Date.now();
+  const closed = await new Promise((resolve) => {
+    const client = net.connect(f.socket);
+    let answer = "";
+    client.on("data", (chunk) => (answer += chunk));
+    client.on("error", () => {});
+    client.on("close", () => resolve(answer));
+    client.write(
+      `PUT /.vault/tokens/${randomUUID()} HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{`,
+    );
+  });
+  const took = Date.now() - started;
+  assert.ok(took >= 250 && took < 2000, `took ${took} ms`);
+  assert.equal(closed, "");
+  assert.deepEqual(f.tokens.list(), []);
+});
+
+test("a destination that switches protocols answers unreachable", async (t) => {
+  const f = await startForwarder(t);
+  const sockets = new Set();
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.once("data", () =>
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n",
+      ),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const ref = put(f, {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    placement: bearer,
+  });
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 502);
+  assert.equal(vaultError(res), "unreachable");
 });
