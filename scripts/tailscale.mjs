@@ -98,6 +98,8 @@ export async function configureTailscale({
  * then everything the failed `tailscale` call printed.
  */
 export function tailscaleFailure(error) {
+  // execFile reports a missing tailscale binary as ENOENT on the spawn.
+  if (error?.code === "ENOENT") return scriptMessages.tailscaleNotInstalled;
   if (!error || !("stdout" in error || "stderr" in error)) return String(error?.message);
   const url = tailscaleAuthUrl(error);
   const command = error.cmd ? String(error.cmd).replace(/^tailscale\s+/, "") : "";
