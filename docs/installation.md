@@ -154,8 +154,9 @@ the macOS section work the same.
 
 The installer uses `sudo` for exactly three things, and for nothing else:
 
-- missing apt packages (`tmux`, `git`, `openssh-client`, the optional `libgomp1`, and
-  `curl`, `tar` or `coreutils` when its temporary Node download needs them);
+- missing apt packages (`tmux`, `git`, `openssh-client`, the optional `libgomp1` and
+  `libatomic1`, and `curl`, `tar` or `coreutils` when its temporary Node download
+  needs them);
 - `loginctl enable-linger <user>`, which starts your systemd user manager at boot, so
   that AgentPier runs after a reboot without anyone logging in. When lingering is
   already on, nothing is asked;
@@ -212,6 +213,8 @@ run only when the native check confirms that the specific destination uses APFS.
 `sh scripts/install.sh` does not require `npm ci` in a clean checkout. Missing tmux, Git and OpenSSH client packages are installed by default; Node is downloaded temporarily if needed and is included in the release. Missing download tools (`curl`, `tar`, SHA-256 verification) are also installed when needed. On macOS, Homebrew is used and set up through the [official installer](https://brew.sh) if necessary; Linux uses apt. Prompts and an administrator password can be entered in the terminal. Without a terminal, the Homebrew installer runs non-interactively and requires suitable administrator privileges. On other Linux distributions, install missing packages with the distribution's package manager.
 
 On Linux the installer also adds the OpenMP runtime (`libgomp1`) when the system lacks it. It is optional and never fails an installation: only the agents' [semantic memory search](agents.md#semantic-memory-search) needs it, for the llama.cpp server that embeds notes locally (the pinned build also needs glibc 2.34, or 2.38 on arm64, and OpenSSL 3). Where it could not be installed (no apt, no sudo), the setting says so when it is switched on; install the package and switch it on again.
+
+It likewise adds the atomics runtime (`libatomic1`) when it is missing, as on a fresh Ubuntu 24.04 server: the pinned Node.js toolchain that MCP packages and the OpenClaw assistant runtime use does not start without it. It is optional in the same way; where it could not be installed, install the package yourself.
 
 The installer also checks `ssh -V` and refuses to continue when the OpenSSH client is older than 8.9 or `ssh` is not OpenSSH: coding sessions reach SSH hosts only through their own SSH agent, which needs OpenSSH 8.9 ([SSH accesses](ssh-access.md#plain-ssh-from-coding-sessions)). An old client is never replaced automatically; update it (for example Ubuntu 22.04 or Debian 12 and newer ship 8.9 or later), then rerun the installer. Activating a newer release under **Settings → Operations → Updates** refuses the same way; a rollback does not.
 

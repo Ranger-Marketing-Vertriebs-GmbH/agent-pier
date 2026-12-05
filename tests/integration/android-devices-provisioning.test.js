@@ -26,7 +26,10 @@ function linuxHost() {
     platform: "linux",
     run: async (command, args) => {
       if (command === "ldconfig")
-        return { stdout: "\tlibc.so.6 => /lib/libc.so.6\n\tlibgomp.so.1 => /lib/x\n" };
+        return {
+          stdout:
+            "\tlibc.so.6 => /lib/libc.so.6\n\tlibgomp.so.1 => /lib/x\n\tlibatomic.so.1 => /lib/y\n",
+        };
       if (args.includes("install"))
         installs.push(args.slice(args.indexOf("install") + 2));
       return { stdout: "fixture", stderr: "OpenSSH_9.6p1" };

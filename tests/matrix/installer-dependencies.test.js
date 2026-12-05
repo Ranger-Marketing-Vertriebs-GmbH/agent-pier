@@ -11,9 +11,13 @@ function fixture({ unavailable = ["tmux"], noManager = false, broken = false } =
     calls,
     run: async (command, args, options) => {
       calls.push({ command, args, options });
-      // The dynamic linker's cache on Linux: the optional OpenMP runtime is there.
+      // The dynamic linker's cache on Linux: the optional libraries are there.
       if (command === "ldconfig")
-        return { stdout: "\tlibgomp.so.1 (libc6) => /lib/libgomp.so.1\n" };
+        return {
+          stdout:
+            "\tlibgomp.so.1 (libc6) => /lib/libgomp.so.1\n" +
+            "\tlibatomic.so.1 (libc6) => /lib/libatomic.so.1\n",
+        };
       if (missing.has(command) || (noManager && ["brew", "apt-get"].includes(command)))
         throw Object.assign(Error("missing"), { code: "ENOENT" });
       if (args.includes("install") && !broken) missing.clear();
@@ -53,8 +57,11 @@ test("available prerequisites require no package manager and do not leak environ
 });
 
 test("Linux installs the optional OpenMP runtime where it is missing, and never fails for it", async () => {
+  // The atomics runtime is present: these tests are about the other libraries.
   const listing = (libraries) =>
-    libraries.map((name) => `\t${name} (libc6) => /lib/${name}\n`).join("");
+    [...libraries, "libatomic.so.1"]
+      .map((name) => `\t${name} (libc6) => /lib/${name}\n`)
+      .join("");
   const host = ({ cache, unavailable = [], refuse = false }) => {
     const calls = [];
     return {
@@ -263,8 +270,11 @@ test("invalid and conflicting CLI options fail before any host changes", async (
 });
 
 test("Linux x64 gets the Android emulator's libraries only when Android devices are wanted", async (t) => {
+  // The atomics runtime is present: these tests are about the other libraries.
   const listing = (libraries) =>
-    libraries.map((name) => `\t${name} (libc6) => /lib/${name}\n`).join("");
+    [...libraries, "libatomic.so.1"]
+      .map((name) => `\t${name} (libc6) => /lib/${name}\n`)
+      .join("");
   const host = ({ cache, unavailable = [], refuse = false }) => {
     const calls = [];
     return {
@@ -357,4 +367,31 @@ test("Linux x64 gets the Android emulator's libraries only when Android devices 
   const checked = host({ cache: bare });
   await ensureDependencies({ run: checked.run, ...linux, install: false, ...android });
   assert.deepEqual(installs(checked), []);
+});
+
+test("Linux installs the atomics runtime the pinned Node.js toolchain needs", async () => {
+  // The toolchain behind MCP packages and the OpenClaw runtime is an official Node.js
+  // 26 build, which loads libatomic.so.1; a fresh Ubuntu 24.04 server lacks it, and
+  // that Node then does not start.
+  const listing = (libraries) =>
+    libraries.map((name) => `\t${name} (libc6) => /lib/${name}\n`).join("");
+  const host = (cache) => {
+    const calls = [];
+    return {
+      calls,
+      run: async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "ldconfig") return { stdout: cache };
+        return { stdout: "", stderr: "OpenSSH_9.6p1" };
+      },
+    };
+  };
+  const installs = (ctx) => ctx.calls.filter((call) => call.includes("install"));
+  const missing = host(listing(["libc.so.6", "libgomp.so.1"]));
+  await ensureDependencies({ run: missing.run, platform: "linux", uid: 0 });
+  assert.deepEqual(installs(missing), [["apt-get", "install", "-y", "libatomic1"]]);
+  const present = host(listing(["libc.so.6", "libgomp.so.1", "libatomic.so.1"]));
+  await ensureDependencies({ run: present.run, platform: "linux", uid: 0 });
+  assert.deepEqual(installs(present), []);
+  assert.deepEqual(await missingLibraryPackages("linux", missing.run), ["libatomic1"]);
 });
