@@ -92,8 +92,9 @@ The owner decided three limits of scope, which are decisions, not gaps to close 
      `shell`, `pty-req`, forwarding, `direct-tcpip` and other subsystems are refused. A
      second `session` channel is refused; a second `exec` or subsystem request on the
      session ends the connection instead of getting a failure reply. An
-     `exec` request (legacy `scp`) gets one stderr line naming `scp -s` and exit status
-     1, without a connection to the SFTP server.
+     `exec` request (legacy `scp`, `ssh <alias> <command>`, `rsync`) gets one stderr
+     line saying the access carries SFTP only (use `sftp`, or `scp -s` before OpenSSH
+     9.0) and exit status 1, without a connection to the SFTP server.
    - On the `sftp` request the relay connects to the record's host and port, accepts
      exactly the pinned host key, signs in with `password` and then one
      `keyboard-interactive` round that answers a single hidden prompt (as the server's
@@ -231,6 +232,9 @@ Root, and anyone who can become root without a password, are on the vault's side
   signing for the other enrolled instances.
 - The idle timeout counts traffic, not use: a client that keeps transferring holds one
   of the 16 relay connections for as long as it does.
+- A full relay closes further connections before the key exchange: a stock `sftp` or
+  `scp` sees only `kex_exchange_identification: Connection closed by remote host`,
+  while AgentPier's own tools report `SFTP_BUSY`.
 - File mode is unchanged: there the session's SSH MCP server reads the password file
   and the sandbox grant on `<data>/ssh` exposes every password.
 - Passwords exist for SFTP accesses only. `ssh` with a password, shell, commands,
@@ -242,7 +246,9 @@ Root, and anyone who can become root without a password, are on the vault's side
   relay cannot be served (its host key or the password folder fails). Only the vault's
   log names the cause; `status` shows `relay: none`. The same holds when the vault names
   another relay socket than the one beside the agent socket, except that `status` then
-  shows that socket.
+  shows that socket. When the relay cannot be served, its socket file may stay in the
+  run folder (the daemon has already dropped root and cannot remove it) and refuses
+  connections until the next start binds it again.
 - Moving a password gives it a fresh revision once: the access's last test result shows
   as untested, and an SFTP job of a session that survived the restart is refused once,
   as for a changed access.

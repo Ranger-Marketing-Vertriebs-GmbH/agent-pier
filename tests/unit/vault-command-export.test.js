@@ -96,7 +96,10 @@ test("export restores key files with the catalog's key ids and unenrolls", async
   assert.equal(fs.existsSync(keyFolder), false);
   assert.equal(fs.existsSync(path.join(f.dataDir, "ssh", "vault-export-orphans")), false);
   assert.deepEqual(serviceCalls(f), stopThenStart);
-  assert.match(f.output(), /other enrolled AgentPier instances cannot use their keys/);
+  assert.match(
+    f.output(),
+    /other enrolled AgentPier instances cannot use their keys and SFTP passwords/,
+  );
   assert.match(f.output(), /Restart AgentPier\./);
   // The server now reads no enrollment and uses its files again.
   assert.equal(
@@ -748,7 +751,12 @@ test("a malformed record stops the export before anything is deleted", async (t)
   f.calls.length = 0;
   await assert.rejects(runVaultCommand(exportArgs(f), f.options), (error) => {
     assert.ok(error.message.includes(record));
-    assert.match(error.message, /not a vault password record/);
+    assert.match(error.message, /^Export stopped: .* is not a vault password record\./);
+    assert.match(
+      error.message,
+      /Nothing was written; the vault and its enrollment are unchanged\.$/,
+    );
+    assert.doesNotMatch(error.message, /not json/, "no record content");
     return true;
   });
   assert.deepEqual(serviceCalls(f), stopThenStart, "the vault is started again");

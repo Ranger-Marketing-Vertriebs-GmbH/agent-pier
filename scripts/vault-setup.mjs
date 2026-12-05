@@ -408,7 +408,7 @@ export async function installVault(options, { user, dataDir }) {
   writeEnrollment(options, data);
   if (passwordlessSudo)
     log(
-      `Warning: ${user} can run sudo without a password. An agent running as ${user} could become root and read the vault, so on this machine the vault does not protect the keys as intended. The install continues.`,
+      `Warning: ${user} can run sudo without a password. An agent running as ${user} could become root and read the vault, so on this machine the vault does not protect the keys and SFTP passwords as intended. The install continues.`,
     );
 
   const render = platform === "darwin" ? renderLaunchDaemon : renderSystemdUnit;
@@ -440,7 +440,7 @@ export async function installVault(options, { user, dataDir }) {
       `  runtime         ${paths.codeDir}`,
       `  service         ${paths.serviceFile}`,
       `The vault answers with protocol version ${version}.`,
-      "Restart AgentPier to move the keys into the vault.",
+      "Restart AgentPier to move the keys and SFTP passwords into the vault.",
     ].join("\n"),
   );
   return 0;
