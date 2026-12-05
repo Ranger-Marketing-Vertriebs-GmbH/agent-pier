@@ -124,8 +124,13 @@ export function validSecret(placement, secret) {
     );
   }
   if (placement.in === "path") {
+    // prefix + secret becomes one path segment: "." and ".." would be dot segments.
+    const segment = `${placement.prefix}${secret}`;
     return (
-      secret.length <= tokenLimits.maxPathSecretLength && pathSecretPattern.test(secret)
+      segment !== "." &&
+      segment !== ".." &&
+      secret.length <= tokenLimits.maxPathSecretLength &&
+      pathSecretPattern.test(secret)
     );
   }
   return false;
@@ -153,14 +158,9 @@ export function sameBinding(a, b) {
 /** The record as stored (fresh object, known members only), or null. */
 export function tokenRecord(value) {
   if (!value || typeof value !== "object") return null;
-  const binding = tokenBinding(value);
-  if (!binding || !validRef(value.ref) || !validKind(value.kind)) return null;
-  if (!validSecret(binding.placement, value.secret)) return null;
-  return {
-    ref: value.ref,
-    kind: value.kind,
-    origin: binding.origin,
-    placement: binding.placement,
-    secret: value.secret,
-  };
+  const { ref, kind, origin, placement, secret } = value;
+  const binding = tokenBinding({ origin, placement });
+  if (!binding || !validRef(ref) || !validKind(kind)) return null;
+  if (!validSecret(binding.placement, secret)) return null;
+  return { ref, kind, origin: binding.origin, placement: binding.placement, secret };
 }

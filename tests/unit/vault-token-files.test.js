@@ -57,17 +57,19 @@ test("a put with another origin or placement is a conflict", () => {
 test("records outside the limits are invalid and name no value", () => {
   const files = new TokenFiles({ root: makeRoot() });
   const r = record();
-  for (const bad of [
-    { ...r, secret: "ä" },
-    { ...r, origin: "https://plane.example/path" },
-    { ...r, kind: "X" },
-    { ...r, ref: "nope" },
-    { ...r, placement: null },
+  for (const [bad, value] of [
+    [{ ...r, secret: "ä" }, "ä"],
+    [{ ...r, origin: "https://plane.example/path" }, "https://plane.example/path"],
+    [{ ...r, kind: "X" }, "X"],
+    [{ ...r, ref: "nope" }, "nope"],
+    [{ ...r, placement: null }, "null"],
+    [{ ...r, placement: { in: "path", prefix: "" }, secret: ".." }, ".."],
   ])
     assert.throws(
       () => files.put(bad),
       (e) =>
         e.code === "VAULT_TOKEN_INVALID" &&
+        !e.message.includes(value) &&
         !e.message.includes(r.secret) &&
         !e.message.includes("plane.example"),
     );
