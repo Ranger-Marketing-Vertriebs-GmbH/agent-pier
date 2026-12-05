@@ -1,12 +1,13 @@
 import path from "node:path";
 
-export function hostEnvironment(env = process.env) {
+/** `env` with the usual tool directories appended to PATH; Homebrew only on macOS. */
+export function hostEnvironment(env = process.env, platform = process.platform) {
   return {
     ...env,
     PATH: [
       ...new Set([
         ...(env.PATH || "").split(path.delimiter).filter(Boolean),
-        "/opt/homebrew/bin",
+        ...(platform === "darwin" ? ["/opt/homebrew/bin"] : []),
         "/usr/local/bin",
         "/usr/bin",
         "/bin",

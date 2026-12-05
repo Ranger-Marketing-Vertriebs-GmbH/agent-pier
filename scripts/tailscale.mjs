@@ -1,5 +1,6 @@
 import { isMainModule } from "../server/lib/is-main-module.js";
-import { serverMessages } from "../server/lib/i18n/de.js";
+import { scriptMessages } from "../server/lib/i18n/scripts.js";
+import { operatorCommand } from "../server/lib/operator-commands.js";
 import { loadConfig, updateStoredConfig } from "../server/lib/config.js";
 import {
   readPreviewConfig,
@@ -9,7 +10,11 @@ import {
   applyPreviewServe,
   previewServeOwned,
 } from "../server/features/previews/preview-serve.js";
-import { runTailscale } from "../server/features/remote/tailscale-cli.js";
+import {
+  runTailscale,
+  tailscaleAuthUrl,
+  tailscaleOutput,
+} from "../server/features/remote/tailscale-cli.js";
 export function selectServePort(status, localPort, { httpsPort } = {}) {
   if (
     httpsPort !== undefined &&
@@ -24,7 +29,7 @@ export function selectServePort(status, localPort, { httpsPort } = {}) {
     )
       return port;
   }
-  throw new Error(serverMessages.scripts.httpsPortsOccupied);
+  throw new Error(scriptMessages.httpsPortsOccupied);
 }
 /**
  * Registers the preview range with Tailscale Serve when previews are on and network mode
@@ -43,9 +48,9 @@ export async function applyPreviews({ config, stored, remoteUrl, run, log }) {
     range: { start: previews.portRangeStart, end: previews.portRangeEnd },
   });
   for (const { port, reason } of result.failed)
-    log(serverMessages.scripts.previewServeFailed(port, reason));
+    log(scriptMessages.previewServeFailed(port, reason));
   if (result.commands.length)
-    log([serverMessages.scripts.previewServeCommands, ...result.commands].join("\n"));
+    log([scriptMessages.previewServeCommands, ...result.commands].join("\n"));
   return result;
 }
 /** Serves AgentPier over Tailscale and records the URL; `run` is injectable for tests. */
@@ -56,11 +61,14 @@ export async function configureTailscale({
 } = {}) {
   const status = JSON.parse(await run(["status", "--json"]));
   if (status.BackendState !== "Running")
-    throw new Error(serverMessages.scripts.tailscaleDisconnected);
+    throw new Error(
+      status.AuthURL
+        ? scriptMessages.tailscaleLoginRequired(status.AuthURL)
+        : scriptMessages.tailscaleDisconnected,
+    );
   const login = status.User?.[String(status.Self?.UserID)]?.LoginName;
   const host = status.Self?.DNSName?.replace(/\.$/, "");
-  if (!login || !host)
-    throw new Error(serverMessages.scripts.tailscaleIdentityUnavailable);
+  if (!login || !host) throw new Error(scriptMessages.tailscaleIdentityUnavailable);
   const serve = JSON.parse(await run(["serve", "status", "--json"]));
   const selectedPort = process.env.AGENTPIER_TAILSCALE_HTTPS_PORT;
   const port = selectServePort(serve, config.port, {
@@ -80,15 +88,33 @@ export async function configureTailscale({
     ownerLogin: login,
   });
   await applyPreviews({ config, stored, remoteUrl, run, log });
-  log(serverMessages.scripts.remoteAccessConfigured(remoteUrl));
+  log(
+    scriptMessages.remoteAccessConfigured(remoteUrl, operatorCommand("serviceInstall")),
+  );
   return remoteUrl;
 }
-async function main() {
+/**
+ * The operator's explanation of a failure: a Tailscale login or consent link first,
+ * then everything the failed `tailscale` call printed.
+ */
+export function tailscaleFailure(error) {
+  if (!error || !("stdout" in error || "stderr" in error)) return String(error?.message);
+  const url = tailscaleAuthUrl(error);
+  const command = error.cmd ? String(error.cmd).replace(/^tailscale\s+/, "") : "";
+  const output = scriptMessages.tailscaleCommandFailed(command, tailscaleOutput(error));
+  return url ? `${scriptMessages.tailscaleLoginRequired(url)}\n\n${output}` : output;
+}
+/** The command line: exit status 1 on every failure, with Tailscale's own output. */
+export async function tailscaleMain({
+  configure = configureTailscale,
+  error = console.error,
+} = {}) {
   try {
-    await configureTailscale();
-  } catch (e) {
-    console.error(e.stderr?.toString().trim() || e.message);
-    process.exitCode = 1;
+    await configure();
+    return 0;
+  } catch (failure) {
+    error(tailscaleFailure(failure));
+    return 1;
   }
 }
-if (isMainModule(import.meta.url)) await main();
+if (isMainModule(import.meta.url)) process.exitCode = await tailscaleMain();

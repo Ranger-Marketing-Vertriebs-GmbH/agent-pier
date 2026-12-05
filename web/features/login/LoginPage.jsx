@@ -128,7 +128,9 @@ export default function LoginPage({ status, onLogin, refresh }) {
                 onChange={(event) => setSetupCode(event.target.value)}
               />
             </label>
-            <small>{copy.setupCodeHint}</small>
+            <small>
+              {copy.setupCodeHint(status.setupCodeCommand || "npm run setup-code")}
+            </small>
           </>
         )}
         {error && (

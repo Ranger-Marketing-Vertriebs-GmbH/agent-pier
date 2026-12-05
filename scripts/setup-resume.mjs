@@ -11,6 +11,7 @@ import {
 import { digest, folder, readFile, atomic } from "../server/features/operations/files.js";
 import {
   installLauncher,
+  linkLauncher,
   switchRelease,
 } from "../server/features/operations/release-activation.js";
 import { checkHealth } from "../server/features/operations/release-service.js";
@@ -248,6 +249,10 @@ export async function resumeSetup(
       switchRelease(installRoot, version);
       await advance("selected");
     }
+    // A rerun brings the launcher of an existing installation up to this release.
+    if (fs.existsSync(launcher)) launcher = installLauncher({ installRoot, dataDir });
+    // `agentpier` as a command: ~/.local/bin is on PATH in most login shells.
+    const command = { launcher, ...linkLauncher({ launcher, home, env }) };
     // Before the service starts, so its first start finds the runtime in place.
     const assistants = await provisionInstallerRuntime(
       { dataDir, enable: options.withAssistants === true },
@@ -324,6 +329,7 @@ export async function resumeSetup(
       installRoot,
       dataDir,
       launcher,
+      command,
       installedDependencies: dependencies.installed,
       serviceInstalled: Boolean(options.service),
       port,

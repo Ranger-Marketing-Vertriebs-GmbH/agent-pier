@@ -68,7 +68,7 @@ test("systemd renderer keeps literal paths and environment values and stops only
           envPath: "/bin",
           [key]: "/bad\nExecStart=/evil",
         }),
-      /Ungültig/,
+      /Invalid value/,
     );
 });
 test("Linux installation writes private unit and reloads, enables and restarts only the user service", async (t) => {
@@ -132,14 +132,14 @@ test("missing build, unavailable user manager and conflicting or symlinked units
   fs.writeFileSync(ctx.file, "Unrelated service");
   await assert.rejects(
     runService({ ...ctx.options, action: "install" }),
-    /anderen Installation/,
+    /another installation/,
   );
   assert.equal(fs.readFileSync(ctx.file, "utf8"), "Unrelated service");
   fs.rmSync(ctx.file);
   const outside = path.join(ctx.root, "outside");
   fs.writeFileSync(outside, "untouched");
   fs.symlinkSync(outside, ctx.file);
-  await assert.rejects(runService({ ...ctx.options, action: "install" }), /Symlink/);
+  await assert.rejects(runService({ ...ctx.options, action: "install" }), /symlink/);
   assert.equal(fs.readFileSync(outside, "utf8"), "untouched");
 });
 test("Linux honors absolute XDG_CONFIG_HOME and rejects invalid actions before commands", async (t) => {
@@ -156,7 +156,7 @@ test("Linux honors absolute XDG_CONFIG_HOME and rejects invalid actions before c
   ctx.calls.length = 0;
   await assert.rejects(
     runService({ ...ctx.options, action: "delete-everything" }),
-    /Verwendung/,
+    /Usage/,
   );
   await assert.rejects(
     runService({

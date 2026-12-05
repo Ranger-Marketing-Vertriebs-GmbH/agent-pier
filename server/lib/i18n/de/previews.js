@@ -8,7 +8,7 @@ export const previews = {
   PREVIEW_DISABLED:
     "Vorschauen sind ausgeschaltet. Schalte sie unter Einstellungen › Fernzugriff › Vorschauen ein.",
   PREVIEW_UNAVAILABLE:
-    "Vorschauen sind über Tailscale nicht erreichbar. Schalte Einstellungen › Fernzugriff › Vorschauen erneut ein oder führe `npm run tailscale` aus.",
+    "Vorschauen sind über Tailscale nicht erreichbar. Schalte Einstellungen › Fernzugriff › Vorschauen erneut ein oder führe `agentpier tailscale` aus (im Quellcode-Checkout `npm run tailscale`).",
   PREVIEW_INVALID_INPUT: "Prüfe die Vorschau-Angaben.",
   PREVIEW_NOT_FOUND: "Diese Vorschau existiert nicht mehr.",
   accessRevoked: "AgentPier-Zugriff widerrufen oder Session nicht verfügbar.",

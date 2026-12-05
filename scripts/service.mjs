@@ -1,131 +1,29 @@
 import { isMainModule } from "../server/lib/is-main-module.js";
-import { serverMessages } from "../server/lib/i18n/de.js";
+import { scriptMessages } from "../server/lib/i18n/scripts.js";
+import { operatorCommand } from "../server/lib/operator-commands.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
 import { projectDir, loadConfig } from "../server/lib/config.js";
 import { privateDirectory } from "../server/lib/storage.js";
-import { hostEnvironment } from "../server/lib/host-environment.js";
-import { proxyEnvironment } from "../server/lib/proxy-environment.js";
 import { setupCodeNotice } from "./setup-code.mjs";
-const label = "dev.agentpier.server";
-export const xml = (v) =>
-  String(v).replace(
-    /[<>&"']/g,
-    (c) =>
-      ({
-        "<": "&lt;",
-        ">": "&gt;",
-        "&": "&amp;",
-        '"': "&quot;",
-        "'": "&apos;",
-      })[c],
-  );
-export function renderLaunchAgent({
-  projectDir,
-  node,
-  dataDir,
-  envPath,
-  launcher,
-  installRoot,
-  channel,
-  proxy = {},
-}) {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>Label</key><string>${label}</string>
-<key>ProgramArguments</key><array>${launcher ? `<string>${xml(launcher)}</string>` : `<string>${xml(node)}</string><string>${xml(path.join(projectDir, "server/index.js"))}</string>`}</array>
-<key>WorkingDirectory</key><string>${xml(projectDir)}</string>
-<key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(envPath)}</string><key>AGENTPIER_DATA_DIR</key><string>${xml(dataDir)}</string>${installRoot ? `<key>AGENTPIER_INSTALL_ROOT</key><string>${xml(installRoot)}</string>` : ""}${channel ? `<key>AGENTPIER_RELEASE_CHANNEL</key><string>${xml(channel)}</string>` : ""}${Object.entries(
-    proxy,
-  )
-    .map(([key, value]) => `<key>${xml(key)}</key><string>${xml(value)}</string>`)
-    .join("")}</dict>
-<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>5</integer>
-<key>StandardOutPath</key><string>${xml(path.join(dataDir, "server.log"))}</string>
-<key>StandardErrorPath</key><string>${xml(path.join(dataDir, "server-error.log"))}</string>
-<key>Umask</key><integer>63</integer>
-</dict></plist>\n`;
-}
-const unitName = `${label}.service`;
-const marker = (project) =>
-  `# AgentPier project ${createHash("sha256").update(path.resolve(project)).digest("hex")}`;
-export function unitValue(value) {
-  if (typeof value !== "string" || !value || /[\x00-\x1f\x7f]/.test(value))
-    throw new Error(serverMessages.scripts.invalidSystemdValue);
-  return value.replaceAll("%", "%%");
-}
-export const unitQuote = (value) =>
-  `"${unitValue(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-export function renderSystemdUnit({
-  projectDir,
-  node,
-  dataDir,
-  envPath,
-  launcher,
-  installRoot,
-  channel,
-  proxy = {},
-}) {
-  for (const value of [projectDir, node, dataDir])
-    if (typeof value !== "string" || !path.isAbsolute(value))
-      throw new Error(serverMessages.scripts.invalidServicePath);
-  // WorkingDirectory takes a raw path, not a quoted argument. Appending /. protects
-  // a trailing space or backslash from the unit file's whitespace/continuation syntax.
-  // ExecStart's ':' prefix disables $ expansion; %% escapes specifiers in every field.
-  return `${marker(projectDir)}
-[Unit]
-Description=AgentPier web service
-
-[Service]
-Type=exec
-WorkingDirectory=${unitValue(projectDir)}/.
-ExecStart=:${launcher ? unitQuote(launcher) : `${unitQuote(node)} ${unitQuote(path.join(projectDir, "server/index.js"))}`}
-Environment=${unitQuote(`PATH=${envPath}`)}
-Environment=${unitQuote(`AGENTPIER_DATA_DIR=${dataDir}`)}
-${installRoot ? `Environment=${unitQuote(`AGENTPIER_INSTALL_ROOT=${installRoot}`)}\n` : ""}${channel ? `Environment=${unitQuote(`AGENTPIER_RELEASE_CHANNEL=${channel}`)}\n` : ""}${Object.entries(
-    proxy,
-  )
-    .map(([key, value]) => `Environment=${unitQuote(`${key}=${value}`)}\n`)
-    .join("")}\
-Restart=always
-RestartSec=5
-TimeoutStopSec=10
-# tmux sessions intentionally outlive the web process.
-KillMode=process
-UMask=0077
-StandardOutput=journal
-StandardError=journal
-
-[Install]
-WantedBy=default.target
-`;
-}
-function checkFile(file, expected) {
-  let info;
-  try {
-    info = fs.lstatSync(file);
-  } catch (error) {
-    if (error.code === "ENOENT") return;
-    throw error;
-  }
-  if (info.isSymbolicLink() || !info.isFile())
-    throw new Error(serverMessages.scripts.serviceFileMustBeRegular);
-  if (info.size > 1024 * 1024 || !fs.readFileSync(file, "utf8").includes(expected))
-    throw new Error(serverMessages.scripts.serviceNameConflict);
-}
-function writeUnit(file, text) {
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
-    fs.renameSync(temporary, file);
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
-}
+import {
+  checkFile,
+  label,
+  refreshServiceDefinition,
+  serviceDefinition,
+  unitName,
+  writeUnit,
+} from "../server/features/operations/service-unit.js";
+export {
+  renderLaunchAgent,
+  renderSystemdUnit,
+  servicePath,
+  unitQuote,
+  unitValue,
+  xml,
+} from "../server/features/operations/service-unit.js";
 // A fresh install in network mode: where the owner's one-time setup code is.
 function firstRunNotice(config, log) {
   const notice = setupCodeNotice({
@@ -157,31 +55,27 @@ export async function runService({
   uid = process.getuid?.(),
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
-  if (!["install", "status", "stop"].includes(action))
-    throw new Error(serverMessages.scripts.serviceUsage);
+  if (!["install", "refresh", "status", "stop"].includes(action))
+    throw new Error(scriptMessages.serviceUsage(operatorCommand("service")));
   if (!["darwin", "linux"].includes(platform))
-    throw new Error(serverMessages.scripts.unsupportedServicePlatform);
-  const installRoot = env.AGENTPIER_INSTALL_ROOT;
-  const launcher = installRoot
-    ? path.join(path.resolve(installRoot), "bin/agentpier")
-    : undefined;
-  const channel = env.AGENTPIER_RELEASE_CHANNEL;
-  // Proxy settings present at install time are the only other variables persisted.
-  const proxy = proxyEnvironment(env);
-  if (installRoot) {
-    if (!path.isAbsolute(installRoot) || !env.AGENTPIER_DATA_DIR)
-      throw new Error(
-        "Versioned services require absolute install and data directory configuration.",
-      );
-    project = path.join(installRoot, "current");
-    node = path.join(project, "bin/node");
+    throw new Error(scriptMessages.unsupportedServicePlatform(operatorCommand("start")));
+  const service = serviceDefinition({
+    platform,
+    home,
+    env,
+    projectDir: project,
+    node,
+    dataDir: () => (config ??= loadConfig()).dataDir,
+  });
+  const { file, owner } = service;
+  project = service.projectDir;
+  const definition = () => service.text();
+  if (action === "refresh") {
+    refreshServiceDefinition(service, { platform, run });
+    return 0;
   }
   if (platform === "linux") {
-    const configHome = env.XDG_CONFIG_HOME || path.join(home, ".config");
-    if (!path.isAbsolute(configHome))
-      throw new Error(serverMessages.scripts.absoluteXdgConfigRequired);
-    const dir = path.join(configHome, "systemd/user"),
-      file = path.join(dir, unitName);
+    const dir = path.dirname(file);
     const systemctl = (args) =>
       run("systemctl", ["--user", ...args], {
         encoding: "utf8",
@@ -192,33 +86,23 @@ export async function runService({
         log(systemctl(["status", "--no-pager", unitName]));
         return 0;
       } catch (error) {
-        log(error.stdout?.toString() || serverMessages.scripts.userServiceUnavailable);
+        log(error.stdout?.toString() || scriptMessages.userServiceUnavailable);
         return 1;
       }
     }
     if (action === "stop") {
       systemctl(["stop", unitName]);
-      log(serverMessages.scripts.webServiceStopped);
+      log(scriptMessages.webServiceStopped);
       return 0;
     }
     if (!fs.existsSync(path.join(project, "dist/index.html")))
-      throw new Error(serverMessages.scripts.buildRequired);
-    checkFile(file, marker(project));
-    config ??= loadConfig();
-    const text = renderSystemdUnit({
-      projectDir: project,
-      node,
-      dataDir: config.dataDir,
-      envPath: hostEnvironment(env).PATH,
-      launcher,
-      installRoot,
-      channel,
-      proxy,
-    });
+      throw new Error(scriptMessages.buildRequired);
+    checkFile(file, owner);
+    const text = definition();
     try {
       systemctl(["show", "--property=Version", "--value"]);
     } catch {
-      throw new Error(serverMessages.scripts.systemctlUnavailable);
+      throw new Error(scriptMessages.systemctlUnavailable(operatorCommand("start")));
     }
     privateDirectory(config.dataDir);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -226,13 +110,12 @@ export async function runService({
     systemctl(["daemon-reload"]);
     systemctl(["enable", unitName]);
     systemctl(["restart", unitName]);
-    log(serverMessages.scripts.userServiceConfigured(config.port));
+    log(scriptMessages.userServiceConfigured(config.port));
     firstRunNotice(config, log);
     return 0;
   }
   const target = `gui/${uid}/${label}`;
-  const dir = path.join(home, "Library/LaunchAgents");
-  const file = path.join(dir, `${label}.plist`);
+  const dir = path.dirname(file);
   if (action === "status") {
     try {
       const output = run("launchctl", ["print", target], {
@@ -247,34 +130,22 @@ export async function runService({
       );
       return 0;
     } catch {
-      log(serverMessages.scripts.serviceNotLoaded);
+      log(scriptMessages.serviceNotLoaded);
       return 1;
     }
   }
   if (action === "stop") {
     run("launchctl", ["bootout", target], { stdio: "inherit" });
-    log(serverMessages.scripts.webServiceStopped);
+    log(scriptMessages.webServiceStopped);
     return 0;
   }
   config ??= loadConfig();
   privateDirectory(config.dataDir);
   fs.mkdirSync(dir, { recursive: true });
-  checkFile(file, xml(launcher || path.join(project, "server/index.js")));
+  checkFile(file, owner);
   if (!fs.existsSync(path.join(project, "dist/index.html")))
-    throw new Error(serverMessages.scripts.buildRequired);
-  writeUnit(
-    file,
-    renderLaunchAgent({
-      projectDir: project,
-      node,
-      dataDir: config.dataDir,
-      envPath: hostEnvironment(env).PATH,
-      launcher,
-      installRoot,
-      channel,
-      proxy,
-    }),
-  );
+    throw new Error(scriptMessages.buildRequired);
+  writeUnit(file, definition());
   run("plutil", ["-lint", file], { stdio: "inherit" });
   try {
     run("launchctl", ["bootout", target], { stdio: "ignore" });
@@ -291,7 +162,7 @@ export async function runService({
       await sleep(250);
     }
   }
-  log(serverMessages.scripts.serviceConfigured(config.port));
+  log(scriptMessages.serviceConfigured(config.port));
   firstRunNotice(config, log);
   return 0;
 }

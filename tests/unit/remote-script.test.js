@@ -136,7 +136,7 @@ test("hosts --remove reports names that are not in the list and leaves it unchan
   assert.equal(code, 0);
   assert.deepEqual(f.saved().network.hosts, ["a.example"]);
   assert.equal(
-    f.lines.some((line) => line.includes("missing.example steht nicht in der Hostliste")),
+    f.lines.some((line) => line.includes("missing.example is not in the host list")),
     true,
   );
 });

@@ -7,6 +7,7 @@ import {
   tailnetAttempts,
 } from "../features/login/login-store.js";
 import { loginErrors, loginProblem } from "../features/login/login-errors.js";
+import { operatorCommand } from "../lib/operator-commands.js";
 import { loginMessages as copy } from "../lib/i18n/de/login.js";
 import { principalOf } from "../features/users/identity.js";
 import { loginAudit } from "./login-audit.js";
@@ -179,13 +180,19 @@ export function loginRoutes(
     const signedIn = login.describe(settledToken(req, res, login, effective()));
     const canSetup = !login.configured && setupAllowed(req, effective(), login.hasUsers);
     const needsCode = canSetup && setupNeedsCode(req, effective());
-    // The code exists from the first visit on, for `npm run setup-code` to print.
+    // The code exists from the first visit on, for the setup-code command to print.
     if (needsCode) setupCode?.current();
     return {
       configured: login.configured,
       authenticated: Boolean(signedIn.role),
       canSetup,
-      ...(needsCode ? { needsSetupCode: true } : {}),
+      // The command that prints it on the server, without the installation's paths.
+      ...(needsCode
+        ? {
+            needsSetupCode: true,
+            setupCodeCommand: operatorCommand("setupCode", "", { bare: true }),
+          }
+        : {}),
       ...signedIn,
     };
   };
