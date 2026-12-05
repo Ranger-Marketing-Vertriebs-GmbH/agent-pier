@@ -87,6 +87,10 @@ import uuid
 _DIR = os.path.dirname(os.path.abspath(__file__))
 _UNAVAILABLE = "AgentPier operation unavailable; inspect its state before retrying."
 _GUARD_UNAVAILABLE = "AgentPier is not reachable right now; try again shortly."
+# A browser call waits while AgentPier launches the agent's Chromium (up to 25 s,
+# hermes-browser.js startTimeoutMs), inside Hermes's 30-second hook timeout.
+_GUARD_TIMEOUT = 10
+_BROWSER_GUARD_TIMEOUT = 28
 # Loopback only: the host's proxy settings never apply to the bridge.
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 # Invisible subagents (delegate_task): child session id -> parent session id.
@@ -313,7 +317,7 @@ def _ask(tool_name, args, session_id, task_id, member_write=False):
                 "args": args,
                 **({"memberWrite": True} if member_write else {}),
             },
-            10,
+            _BROWSER_GUARD_TIMEOUT if tool_name.startswith("browser_") else _GUARD_TIMEOUT,
         )
     except Exception:
         return None

@@ -14,7 +14,9 @@ import { chromiumArgs, chromiumEnvironment } from "../../chromium-launch.js";
 
 export { chromiumArgs, chromiumEnvironment };
 
-const startTimeoutMs = 30000;
+// Below the team plugin's browser guard timeout (team-plugin.js
+// _BROWSER_GUARD_TIMEOUT): a slow launch ends with AgentPier's own answer.
+const startTimeoutMs = 25000;
 const stopGraceMs = 5000;
 const ticketMs = 30000;
 const commandTimeoutMs = 5000;
