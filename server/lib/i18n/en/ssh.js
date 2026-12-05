@@ -58,7 +58,8 @@ export const ssh = Object.freeze({
   passwordRequired: "Password sign-in requires a password.",
   passwordNotAllowed: "This access does not use a password.",
   invalidPassword: "The password must be 1 to 1024 bytes long without line breaks.",
-  passwordUnavailable: "The saved SFTP password is unavailable.",
+  passwordUnavailable:
+    "The saved SFTP password is unavailable. Enter the password again in the SSH settings.",
   vaultPasswordMissing:
     "The SFTP password is not in the key vault. Enter the password again in the SSH settings.",
   passwordRebindRequired:

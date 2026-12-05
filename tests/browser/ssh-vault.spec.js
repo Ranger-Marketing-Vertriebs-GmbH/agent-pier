@@ -19,11 +19,12 @@ const fileMode = {
   setupCommand,
   exportCommand,
   keysNeedingAttention: 0,
+  passwordsNeedingAttention: 0,
 };
 const vaultMode = { ...fileMode, mode: "vault" };
 
 const fileNotice = "Sessions and agents run as your user and can read these key files.";
-const vaultLine = "Your keys are in the key vault.";
+const vaultLine = "Your SSH keys and SFTP passwords are in the key vault.";
 const switchLabel = "Sessions may use my own SSH agent";
 
 /** The SSH fixture plus GET /api/ssh-vault answering `state.vault` (null: no answer). */
@@ -198,6 +199,31 @@ test("vault warnings: update, passwordless sudo and keys needing attention", asy
   ).toBeVisible();
 });
 
+test("vault mode says keys and passwords are in the vault and counts passwords needing attention", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await vaultFixture(page, { ...vaultMode, passwordsNeedingAttention: 2 });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(
+    "Your SSH keys and SFTP passwords are in the key vault. Sessions can use granted accesses but cannot read them.",
+  );
+  const warnings = notice(page).getByRole("status");
+  await expect(warnings).toContainText(
+    "2 SFTP passwords could not be moved into the vault and are still files.",
+  );
+  await expect(warnings).not.toContainText("keys could not be moved");
+  state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
+  await liveStub.pushRest("ssh.vault");
+  await expect(warnings).toContainText(
+    "1 SFTP password could not be moved into the vault and is still a file.",
+  );
+  state.vault = vaultMode;
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).not.toContainText("could not be moved");
+});
+
 for (const [name, vault] of [
   ["while it loads", null],
   ["after a failed read", "error"],
@@ -281,7 +307,9 @@ test("the page reads correctly in German", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
-  await expect(region).toContainText("Deine Schlüssel liegen im Key-Vault.");
+  await expect(region).toContainText(
+    "Deine SSH-Schlüssel und SFTP-Passwörter liegen im Key-Vault.",
+  );
   await expect(
     page.getByRole("switch", { name: "Sessions dürfen meinen eigenen SSH-Agent nutzen" }),
   ).toBeChecked();
@@ -311,4 +339,26 @@ test("screenshots for the pull request", async ({ page }) => {
   await expect(notice(page)).toContainText(vaultLine);
   await notice(page).getByText("Export keys back to files", { exact: true }).click();
   await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png`, fullPage: true });
+  state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
+  await page.reload();
+  await showKeys(page);
+  await expect(notice(page).getByRole("status")).toContainText("SFTP password");
+  await notice(page).screenshot({ path: `${folder}/ssh-vault-passwords-notice-en.png` });
+});
+
+test("German screenshot of the password warning for the pull request", async ({
+  page,
+}) => {
+  const folder = process.env.SSH_VAULT_SCREENSHOTS;
+  test.skip(!folder, "only with SSH_VAULT_SCREENSHOTS");
+  await vaultFixture(
+    page,
+    { ...vaultMode, passwordsNeedingAttention: 1 },
+    { english: false },
+  );
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  const region = page.getByRole("region", { name: "SSH-Key-Vault" });
+  await expect(region.getByRole("status")).toContainText("SFTP-Passwort");
+  await region.screenshot({ path: `${folder}/ssh-vault-passwords-notice-de.png` });
 });

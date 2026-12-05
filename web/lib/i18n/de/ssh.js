@@ -26,6 +26,11 @@ export const sshCopy = {
   passwordSaved: "Gespeichert. Gib ein neues Passwort ein, um es zu ersetzen.",
   passwordHint:
     "Das Passwort wird nur lokal gespeichert, die Datei ist nur für den Besitzer lesbar, und es wird nie wieder angezeigt.",
+  passwordRebindHint:
+    "Der Vault bindet das Passwort an diesen Server. Gib es erneut ein, wenn du Adresse, Port, Benutzer oder Hostschlüssel änderst.",
+  passwordMissing: "Passwort fehlt",
+  passwordMissingHint:
+    "Das gespeicherte Passwort ist nicht verfügbar, etwa nach dem Wiederherstellen eines Backups auf einem anderen Rechner. Gib es erneut ein.",
   remoteRoot: "Erlaubter Remote-Ordner",
   remoteRootHint:
     "Optionaler absoluter Pfad, zum Beispiel /srv/files. Agenten können diesen Ordner nicht verlassen.",
@@ -173,7 +178,7 @@ export const sshCopy = {
     setupPreVault:
       "Schlüssel, die es vorher schon gab, bleiben markiert, weil sie bis dahin lesbar waren.",
     active:
-      "Deine Schlüssel liegen im Key-Vault. Sessions können freigegebene Schlüssel nutzen, aber nicht lesen.",
+      "Deine SSH-Schlüssel und SFTP-Passwörter liegen im Key-Vault. Sessions können freigegebene Zugänge nutzen, aber nicht lesen.",
     ownAgentAdvice:
       "Sessions dürfen noch deinen eigenen SSH-Agent mit allen seinen Schlüsseln nutzen. Damit sie nur die Schlüssel im Vault nutzen, schalte das unten aus.",
     unreachable:
@@ -187,6 +192,10 @@ export const sshCopy = {
       count === 1
         ? "1 Schlüssel konnte nicht in den Vault verschoben werden und liegt noch als Datei vor. Er ist mit „Bitte prüfen“ markiert."
         : `${count} Schlüssel konnten nicht in den Vault verschoben werden und liegen noch als Dateien vor. Sie sind mit „Bitte prüfen“ markiert.`,
+    passwordsNeedingAttention: (count) =>
+      count === 1
+        ? "1 SFTP-Passwort konnte nicht in den Vault verschoben werden und liegt noch als Datei vor."
+        : `${count} SFTP-Passwörter konnten nicht in den Vault verschoben werden und liegen noch als Dateien vor.`,
     noDownload:
       "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel zurück in Dateien exportieren“ über der Schlüsselliste aus.",
     noDownloadNoCommand:

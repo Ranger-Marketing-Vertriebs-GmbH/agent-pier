@@ -26,6 +26,10 @@ import "../ssh/ssh-settings.css";
 
 const statuses = ["failed", "hostKey", "untested", "ok"];
 
+/** A password SFTP access without its password (e.g. restored from a backup). */
+const passwordMissing = (access) =>
+  access.type === "sftp" && access.auth === "password" && !access.hasPassword;
+
 /** "Ops-Wache, Rechercheur · 1 Hook · 2 Sessions", "nicht benutzt" or "—". */
 export function usedSummary(item) {
   if (!item.usage) return copy.unknownUsage;
@@ -276,7 +280,10 @@ export default function SshCategory({
             ]
               .filter(Boolean)
               .join(", "),
-            status: { tone: statusTone[item.status], text: copy.sshStatus[item.status] },
+            // A password restored without its value outranks the last test.
+            status: passwordMissing(item.record)
+              ? { tone: "warning", text: sshCopy.passwordMissing }
+              : { tone: statusTone[item.status], text: copy.sshStatus[item.status] },
             last: !covers
               ? copy.unknownUsage
               : item.lastUsedAt
@@ -428,6 +435,7 @@ export default function SshCategory({
           keys={catalog.keys}
           projects={catalog.projects}
           projectId={projectFilter ? owner || null : null}
+          vaultMode={vault.vaultMode}
           close={() => setEditing(null)}
           saved={(result) => {
             catalog.setAccesses((current) => ({

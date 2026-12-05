@@ -16,7 +16,8 @@ import { commonCopy } from "../../lib/i18n/messages/common.js";
  * `inline` in an access's full view, where it keeps a draft with the save bar and asks
  * before a navigation leaves unsaved changes (`saveNote` names who they affect).
  * `bare` renders the form alone (in a side panel whose footer cancels), e.g. from
- * the new agent wizard.
+ * the new agent wizard. `vaultMode` (from a loaded ssh.vault value): a host, port, user
+ * or host key change of an access whose password is in the vault asks for it again.
  */
 export default function SshAccessForm({
   access,
@@ -28,6 +29,7 @@ export default function SshAccessForm({
   inline = false,
   bare = false,
   saveNote,
+  vaultMode = false,
 }) {
   const [owner, setOwner] = useState(access?.projectId || projectId || "");
   const ownedKeys = keys.filter((key) => (key.projectId || "") === owner);
@@ -52,11 +54,34 @@ export default function SshAccessForm({
   const sftp = draft.type === "sftp",
     usesKey = !sftp || draft.auth === "key",
     hasPassword = Boolean(access?.hasPassword) && draft.auth === "password";
-  // A password is needed on a new host and when switching a key host to a password.
-  const passwordRequired = sftp && draft.auth === "password" && !hasPassword;
   const [hostKey, setHostKey] = useState(access?.hostKey || ""),
     [fingerprint, setFingerprint] = useState(access?.hostFingerprint || ""),
     [confirmed, setConfirmed] = useState(Boolean(access));
+  // The server's SSH_PASSWORD_REBIND_REQUIRED when the browser's knowledge was stale.
+  const [rebindError, setRebindError] = useState("");
+  // The vault binds a password to host, port, user and host key (the server's rule).
+  const bindingChanged =
+    Boolean(access) &&
+    (draft.host !== access.host ||
+      Number(draft.port) !== Number(access.port) ||
+      draft.username !== access.username ||
+      Boolean(hostKey && hostKey !== access.hostKey));
+  const rebind =
+    hasPassword &&
+    (Boolean(rebindError) || (vaultMode && access.passwordInVault && bindingChanged));
+  // A restored host whose password exists nowhere asks for it (hasPassword false).
+  const missing =
+    sftp && draft.auth === "password" && access?.auth === "password" && !hasPassword;
+  // A password is needed on a new host, when switching a key host to a password, when
+  // the saved one is missing, and when the vault must bind it to a changed server.
+  const passwordRequired = sftp && draft.auth === "password" && (!hasPassword || rebind);
+  const passwordNote = rebind
+    ? copy.passwordRebindHint
+    : missing
+      ? copy.passwordMissingHint
+      : hasPassword
+        ? copy.passwordSaved
+        : copy.passwordHint;
   const ready =
     hostKey &&
     confirmed &&
@@ -78,6 +103,7 @@ export default function SshAccessForm({
     setFingerprint(access?.hostFingerprint || "");
     setConfirmed(Boolean(access));
     setError("");
+    setRebindError("");
   };
   const change = (field, value) => {
     setDraft((current) => ({
@@ -98,7 +124,8 @@ export default function SshAccessForm({
       await fn();
       return { status: "saved" };
     } catch (err) {
-      setError(err.message);
+      if (err.code === "SSH_PASSWORD_REBIND_REQUIRED") setRebindError(err.message);
+      else setError(err.message);
       return { status: "failed" };
     } finally {
       setBusy(false);
@@ -228,7 +255,8 @@ export default function SshAccessForm({
           <SftpCredentialFields
             draft={draft}
             change={change}
-            hasPassword={hasPassword}
+            passwordNote={passwordNote}
+            passwordError={rebindError && !draft.password ? rebindError : ""}
             passwordRequired={passwordRequired}
             keySelect={keySelect}
           />
