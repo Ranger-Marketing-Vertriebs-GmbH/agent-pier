@@ -1,4 +1,5 @@
 import { isMainModule } from "../server/lib/is-main-module.js";
+import { scriptText } from "../server/lib/i18n/scripts.js";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -281,7 +282,7 @@ export async function installerMain(
       });
     result = await install(args);
   } catch (error) {
-    printError(error.message);
+    printError(scriptText(error.message, env));
     return 1;
   }
   print(JSON.stringify(result, null, 2));

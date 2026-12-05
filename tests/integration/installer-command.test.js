@@ -35,6 +35,29 @@ test("setup records the packages the dependency step installed", async (t) => {
   assert.deepEqual(result.installedDependencies, ["libgomp1", "libatomic1"]);
 });
 
+test("the installer prints a server failure in the operator's language", async () => {
+  const { serverMessages } = await import("../../server/lib/i18n/de.js");
+  const { problem } = await import("../../server/lib/storage.js");
+  const failed = async (env) => {
+    const lines = [];
+    const status = await installerMain(["--install-root", "/i", "--data-dir", "/d"], {
+      install: async () => {
+        throw problem(serverMessages.releases.downloadFailed);
+      },
+      print: () => {},
+      printError: (line) => lines.push(line),
+      env,
+    });
+    assert.equal(status, 1);
+    return lines[0];
+  };
+  assert.equal(await failed({ LANG: "C.UTF-8" }), "Release download failed.");
+  assert.equal(
+    await failed({ LANG: "de_DE.UTF-8" }),
+    serverMessages.releases.downloadFailed,
+  );
+});
+
 test("the installer names the command to use afterwards", async () => {
   const lines = [];
   const status = await installerMain(["--install-root", "/i", "--data-dir", "/d"], {
