@@ -28,6 +28,8 @@ npm run tailscale
 npm run service:install
 ```
 
+Nach der Installation mit einem Befehl gibt es kein `npm`; dort heißen die Befehle `agentpier tailscale` und `agentpier service install` ([Befehle einer Ein-Befehl-Installation](installation.md#commands-of-a-one-command-installation)). Ist Tailscale noch nicht angemeldet oder Serve im Tailnet noch nicht freigeschaltet, gibt der Befehl die Ausgabe von Tailscale samt Anmelde- oder Freigabe-Link aus und endet mit Exit-Code 1; nach dem Öffnen des Links den Befehl erneut ausführen.
+
 Der zweite Befehl lädt die neu gespeicherte Remote-Konfiguration. Das Skript bewahrt vorhandene Serve-Freigaben und wählt einen freien Port aus 8443, 10000 oder 9443; es kann eine exakt passende bestehende AgentPier-Freigabe wiederverwenden. Es gibt eine private HTTPS-URL aus, die auch in AgentPier erscheint.
 
 Öffne diese URL auf einem mit demselben Tailnet verbundenen Gerät. Der Rechner muss dafür eingeschaltet, wach und mit Tailscale verbunden bleiben; passende Energieeinstellungen richtet AgentPier nicht automatisch ein. Nach einem Neustart des Rechners sind alte CLI-Prozesse beendet und müssen bewusst neu gestartet werden.
@@ -97,6 +99,8 @@ Dieser Warntext erscheint sowohl in der Bestätigung auf der Einstellungsseite a
 Ist der Netzwerkmodus bereits aktiv, lässt er sich über diesen Zugang nur wieder ausschalten; Bind-Adresse und Hostliste bleiben dann schreibgeschützt, damit ein Tippfehler den Zugang nicht versehentlich sperrt. Bind-Adresse und Hostliste lassen sich in diesem Fall lokal oder über Tailscale ändern.
 
 ### Einschalten per Skript (headless)
+
+In einer Ein-Befehl-Installation `agentpier remote …` statt `npm run remote -- …` verwenden.
 
 ```sh
 npm run remote -- enable --accept-plain-http

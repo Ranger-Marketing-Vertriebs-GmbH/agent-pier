@@ -771,7 +771,8 @@ was refused and when, and **Settings › Remote access** lists the refused hosts
 **Refused hook requests** (both kept in memory for a day, at most three hosts per hook,
 and only for hooks that exist). The audit log records the refusal once an hour per
 hook and host as outcome `wrong-host` with the received host. To fix it, run
-`npm run tailscale` and `npm run service:install` on the new computer and give the
+`npm run tailscale` and `npm run service:install` (`agentpier tailscale` and
+`agentpier service install` in a one-command installation) on the new computer and give the
 sender the address the hook's page shows now, or give the new machine the old
 Tailscale name so the stored address stays valid.
 

@@ -100,7 +100,8 @@ configured network hosts.
 When previews are on and Tailscale remote access is configured, AgentPier registers the
 whole range once with `tailscale serve --bg --https=<slot> http://127.0.0.1:<slot+1000>`.
 It re-applies the registration at every service start, after a range change and in
-`npm run tailscale`. Switching previews off or
+`npm run tailscale` (`agentpier tailscale` in a
+[one-command installation](installation.md#commands-of-a-one-command-installation)). Switching previews off or
 changing the range removes the old entries. Only entries whose target is one of
 AgentPier's own preview listeners are ever removed; other Serve entries stay. If another
 Serve entry already uses a port of the range, the card says so and asks for another range.
