@@ -180,9 +180,9 @@ Root, and anyone who can become root without a password, are on the vault's side
 
 - In vault mode, every password the move took is neither a file nor readable from the
   vault for any process of the AgentPier user, and a sandboxed session finds no file of
-  it under `<data>/ssh`. A password the move could not take, every password while the
-  vault serves no relay, and a password saved while it serves none stay readable
-  files.
+  it under `<data>/ssh`. A password the move could not take, and a password not yet moved
+  or saved while the vault serves no relay, stay readable files; a password already in
+  the vault then fails until the relay is back.
 - The `sftp_*` tools, agents' SFTP and **Test connection** work as before. New: password
   accesses without an allowed folder work with stock `sftp <alias>` and `scp` from
   coding sessions, as key accesses already did.

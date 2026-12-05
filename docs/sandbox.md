@@ -770,9 +770,10 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, the grant on
    `<dataDir>/ssh` stays as it is, but neither the private keys nor, once AgentPier has
    moved them at start, the SFTP passwords are below it: the store then holds public
-   keys and catalog data. A password that could not be moved, or every password while
-   the vault serves no SFTP relay (a vault older than protocol version 2, or a relay
-   socket path over 103 bytes), is still a file there and readable through the grant.
+   keys and catalog data. A password that could not be moved, and a password not yet
+   moved or saved while the vault serves no SFTP relay (a vault older than protocol
+   version 2, or an instance without a usable relay), is still a file there and readable
+   through the grant.
    Signatures come from the vault through its socket
    `/var/run/agentpier-vault/<uid>-<instanceId>.sock`, SFTP with a password through
    its relay socket `/var/run/agentpier-vault/<uid>-<instanceId>.relay.sock`. A
