@@ -228,6 +228,40 @@ test("vault mode: a replaced key the store did not take is removed again", async
   assert.equal(f.store.connection(second.id).hasSecret, true);
 });
 
+test("a key put for an origin the connection left meanwhile is refused", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const plane = await startPlane(t);
+  const moved = await startPlane(t);
+  const f = setup(t, v.backend);
+  const { id } = await f.service.createConnection(input(plane.origin));
+  // The first put waits until the second update has finished.
+  const put = v.backend.put;
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  let calls = 0;
+  v.backend.put = async (...args) => {
+    calls += 1;
+    if (calls === 1) await gate;
+    return put(...args);
+  };
+  const KEY3 = `plane_api_${randomUUID()}`;
+  const first = f.service.updateConnection(id, { token: KEY3 });
+  await f.service.updateConnection(id, { baseUrl: moved.origin, token: KEY2 });
+  const ref = f.store.marker(id);
+  release();
+  await assert.rejects(first, { status: 409 });
+  assert.equal(f.store.connection(id).baseUrl, moved.origin);
+  assert.equal(f.store.marker(id), ref);
+  assert.deepEqual(
+    (await v.backend.list()).map((entry) => entry.ref),
+    [ref],
+  );
+  assert.equal(readRecord(v, ref).origin, moved.origin);
+  await f.service.planeProjects(id);
+  assert.equal(moved.requests.at(-1).headers["x-api-key"], KEY2);
+  assert.equal(plane.requests.length, 0);
+});
+
 test("a marker whose ref the vault lacks reads as no key", async (t) => {
   const v = await startTokenVault(t, vault);
   const plane = await startPlane(t);

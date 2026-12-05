@@ -227,9 +227,15 @@ export class TicketStore {
     }
     return this.publicConnection(item);
   }
-  updateConnection(id, input, { vaultRef = null } = {}) {
+  /**
+   * `keyFor`: the base URL the new key was put into the vault for. When another update
+   * moved the connection to another origin meanwhile, the key is refused (409).
+   */
+  updateConnection(id, input, { vaultRef = null, keyFor = null } = {}) {
     const item = this.find(id);
     const { secret, ...next } = this.checkConnection(input, item);
+    if (secret && keyFor && new URL(next.baseUrl).origin !== new URL(keyFor).origin)
+      throw problem(serverMessages.tickets.tokenRequiredForAddress, 409);
     if (secret)
       writePrivate(this.secretFile(id), vaultRef ? { vaultRef } : { token: secret });
     Object.assign(item, next);

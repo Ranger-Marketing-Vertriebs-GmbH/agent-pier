@@ -359,21 +359,29 @@ test("the token store adapter follows the contract", async (t) => {
   });
 });
 
-test("markers() throws when a secret file cannot be read", (t) => {
+test(
+  "markers() throws when a secret file cannot be read",
+  { skip: process.getuid?.() === 0 && "root reads any file" },
+  (t) => {
+    const { dataDir, store } = fixture(t);
+    const { id } = store.createConnection(valid);
+    const adapter = store.tokenStore();
+    const ref = randomUUID();
+    assert.equal(adapter.commit(id, ref, "plane-secret"), true);
+    assert.deepEqual(adapter.markers(), [ref]);
+    const secret = path.join(dataDir, "ticket-source-secrets", `${id}.json`);
+    fs.chmodSync(secret, 0o000);
+    try {
+      assert.throws(() => adapter.markers(), { code: "EACCES" });
+    } finally {
+      fs.chmodSync(secret, 0o600);
+    }
+  },
+);
+
+test("markers() throws when ticket-sources.json is damaged", (t) => {
   const { dataDir, store } = fixture(t);
-  const { id } = store.createConnection(valid);
-  const adapter = store.tokenStore();
-  const ref = randomUUID();
-  assert.equal(adapter.commit(id, ref, "plane-secret"), true);
-  assert.deepEqual(adapter.markers(), [ref]);
-  const secret = path.join(dataDir, "ticket-source-secrets", `${id}.json`);
-  fs.chmodSync(secret, 0o000);
-  try {
-    assert.throws(() => adapter.markers(), { code: "EACCES" });
-  } finally {
-    fs.chmodSync(secret, 0o600);
-  }
-  // A damaged ticket-sources.json is no empty list either.
+  store.createConnection(valid);
   fs.writeFileSync(path.join(dataDir, "ticket-sources.json"), "{ not json");
-  assert.throws(() => adapter.markers(), SyntaxError);
+  assert.throws(() => store.tokenStore().markers(), SyntaxError);
 });
