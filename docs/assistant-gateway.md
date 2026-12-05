@@ -217,7 +217,11 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
   after that input names it; before the run wrote anything, the first run of that
   session no attempt knows, heard of on the current Gateway connection by a run event
   or a tool call, while nothing follows the resume input. Another input between the
-  resume input and the run's first record proves nothing. OpenClaw admits the resume
+  resume input and the run's first record proves nothing. Such a first run that has
+  already ended is not the resume's: after a crash OpenClaw's first admission of a
+  resume may fail before any reply (`SESSION_WORK_START_CHANGED`, a
+  `run-failed-before-reply` notice before the resume input) and is admitted again
+  under a new run, which takes its place. OpenClaw admits the resume
   during its start, before the messages queued behind it.
 - **Which turns.** Only a turn whose run a restart may have ended: one AgentPier sent to
   an earlier Gateway start of the same AgentPier process (a graceful restart leaves it

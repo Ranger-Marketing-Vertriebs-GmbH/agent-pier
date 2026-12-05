@@ -194,12 +194,18 @@ export async function adoptResumed(service, attempt, conversation, sessions) {
   const page = await Promise.resolve()
     .then(() => sessions.get({ key, limit: completionTranscriptLimit, timeoutMs: 5000 }))
     .catch(() => null);
-  const runId = resumedRun(
-    page?.messages,
-    attempt,
-    candidate,
-    (id) => !!service.ledger.attemptForRun(id),
-  );
+  const known = (id) => !!service.ledger.attemptForRun(id);
+  const recorded = resumedRun(page?.messages, attempt, null, known);
+  let runId = recorded ?? resumedRun(page?.messages, attempt, candidate, known);
+  // Without a record of its own after the resume input, the candidate is only the
+  // first unknown run heard of. One that has already ended is not the resume's run:
+  // OpenClaw's first admission of a resume after a crash may fail before any reply
+  // (SESSION_WORK_START_CHANGED, a `run-failed-before-reply` notice before the resume
+  // input) and is admitted again under a new run. The next unknown run takes its place.
+  if (runId && !recorded && (await runEnded(sessions, runId))) {
+    if (service.resumeRuns?.get(key) === runId) service.resumeRuns.delete(key);
+    runId = null;
+  }
   const ended = runId ? null : endedRun(page?.messages, attempt);
   if (ended) {
     const done = service.ledger.transition(
@@ -221,6 +227,16 @@ export async function adoptResumed(service, attempt, conversation, sessions) {
   service.resumeRuns?.delete(key);
   service.changed?.({ conversationId: conversation.id });
   return adopted;
+}
+
+// Whether the Gateway reports `runId` as ended; an unanswered query proves nothing.
+async function runEnded(sessions, runId) {
+  try {
+    const result = await sessions.wait({ runId, waitMs: 1, timeoutMs: 3000 });
+    return ["ok", "error", "aborted"].includes(result?.status);
+  } catch {
+    return false;
+  }
 }
 
 /**

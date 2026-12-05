@@ -144,6 +144,46 @@ test("the run OpenClaw takes a turn up again with after a restart is adopted", a
   assert.equal(service.ledger.getAttempt(next.id).state, "accepted");
 });
 
+test("a resume admission that failed before any reply is never adopted", async (t) => {
+  const { service, gateway, runtime, send, event } = setup(t);
+  // A crash: OpenClaw's first admission of the resume fails before any reply
+  // (SESSION_WORK_START_CHANGED), then it admits the resume again under a new run.
+  const attempt = await send("Which IP is free?");
+  service.ledger.transition(attempt.id, "uncertain");
+  runtime.generationId = "launch-2";
+  event("admission-1");
+  gateway.runs["admission-1"] = {
+    runId: "admission-1",
+    status: "error",
+    error: "Session event configuration changed | SESSION_WORK_START_CHANGED",
+  };
+  gateway.transcript.push(
+    {
+      role: "custom",
+      customType: "run-failed-before-reply",
+      content: "Your request couldn't be completed.",
+    },
+    resumeInput,
+  );
+  // Read between the resume input and the resumed run's first record.
+  await service.reconcile();
+  let current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([current.state, current.runtimeRunId], ["uncertain", attempt.id]);
+  event("resume-2");
+  await service.reconcile();
+  current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([current.state, current.runtimeRunId], ["running", "resume-2"]);
+  gateway.transcript.push({
+    role: "assistant",
+    content: "10.0.0.9",
+    __openclaw: { id: "a1", runId: "resume-2" },
+  });
+  gateway.runs["resume-2"] = { runId: "resume-2", status: "ok" };
+  await service.reconcile();
+  current = service.ledger.getAttempt(attempt.id);
+  assert.deepEqual([current.state, current.runtimeRunId], ["completed", "resume-2"]);
+});
+
 test("a resumed run that already wrote its reply is adopted from the transcript", async (t) => {
   const { service, gateway, runtime, send } = setup(t);
   // A crash: the turn's outcome became unknown, then OpenClaw resumed it.
