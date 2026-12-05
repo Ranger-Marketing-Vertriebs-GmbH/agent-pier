@@ -7,14 +7,16 @@ export function ticketRoutes(services) {
   const { tickets, ticketSequences, ticketRules } = services;
   const router = Router();
   router.get("/ticket-connections", (req, res) => res.json(tickets.connectionsView()));
-  router.post("/ticket-connections", (req, res) =>
-    res.status(201).json({ connection: tickets.createConnection(req.body ?? {}) }),
+  router.post("/ticket-connections", async (req, res) =>
+    res.status(201).json({ connection: await tickets.createConnection(req.body ?? {}) }),
   );
-  router.put("/ticket-connections/:id", (req, res) =>
-    res.json({ connection: tickets.updateConnection(req.params.id, req.body ?? {}) }),
+  router.put("/ticket-connections/:id", async (req, res) =>
+    res.json({
+      connection: await tickets.updateConnection(req.params.id, req.body ?? {}),
+    }),
   );
-  router.delete("/ticket-connections/:id", (req, res) => {
-    tickets.removeConnection(req.params.id);
+  router.delete("/ticket-connections/:id", async (req, res) => {
+    await tickets.removeConnection(req.params.id);
     res.status(204).end();
   });
   router.get("/ticket-connections/:id/projects", async (req, res) =>

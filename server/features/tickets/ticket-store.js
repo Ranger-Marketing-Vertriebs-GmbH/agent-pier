@@ -9,12 +9,15 @@ import {
   problem,
   nameValue,
 } from "../../lib/storage.js";
+import { createFileTokenBackend } from "../ssh/token-backend.js";
+import { validRef } from "../ssh/vault-token-wire.js";
 
 const MAX_STARTS = 500;
 const DEFAULT_LABEL = "in progress";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const connectionId = /^[A-Za-z0-9_-]+$/;
 const loopback = new Set(["127.0.0.1", "[::1]", "::1", "localhost"]);
+const PLACEMENT = Object.freeze({ in: "header", name: "x-api-key", prefix: "" });
 
 function baseUrlValue(value) {
   const invalid = () => problem(serverMessages.tickets.invalidBaseUrl);
@@ -107,11 +110,16 @@ function startRecord(value, now = Date.now) {
 /**
  * Plane connections (host-scoped tokens in private files), per-project ticket
  * links and the records of started tickets. Tokens never enter the JSON file.
+ *
+ * A connection's secret file holds its API key as `{ token }`, or `{ vaultRef }` when
+ * the key lives in the vault (`tokens`, server/features/ssh/token-backend.js) and Plane
+ * requests go through the vault's forwarder, which inserts the `X-API-Key` header.
  */
 export class TicketStore {
-  constructor({ dataDir, now = Date.now }) {
+  constructor({ dataDir, now = Date.now, tokens = createFileTokenBackend() }) {
     this.dataDir = dataDir;
     this.now = now;
+    this.tokens = tokens;
     this.file = path.join(dataDir, "ticket-sources.json");
     this.secretDir = privateDirectory(path.join(dataDir, "ticket-source-secrets"));
     let saved;
@@ -152,7 +160,7 @@ export class TicketStore {
       name: item.name,
       baseUrl: item.baseUrl,
       workspaceSlug: item.workspaceSlug,
-      hasSecret: this.token(item.id) !== null,
+      hasSecret: this.credential(item.id) !== null,
       createdAt: item.createdAt,
     };
   }
@@ -167,16 +175,48 @@ export class TicketStore {
   connection(id) {
     return this.publicConnection(this.find(id));
   }
-  createConnection({ name, baseUrl, workspaceSlug, token } = {}) {
-    const checked = {
-      name: nameValue(name),
-      baseUrl: baseUrlValue(baseUrl),
-      workspaceSlug: slugValue(workspaceSlug),
+  /**
+   * The checked fields of a new connection (`current` null: the key is required) or of
+   * an update of `current` (missing fields keep their value; `secret` is "" when no key
+   * was sent, and a new origin needs the key again).
+   */
+  checkConnection({ name, baseUrl, workspaceSlug, token } = {}, current = null) {
+    if (!current) {
+      const checked = {
+        name: nameValue(name),
+        baseUrl: baseUrlValue(baseUrl),
+        workspaceSlug: slugValue(workspaceSlug),
+      };
+      const secret = tokenValue(token);
+      if (!secret) throw problem(serverMessages.tickets.tokenRequired);
+      return { ...checked, secret };
+    }
+    const next = {
+      name: name === undefined ? current.name : nameValue(name),
+      baseUrl: baseUrl === undefined ? current.baseUrl : baseUrlValue(baseUrl),
+      workspaceSlug:
+        workspaceSlug === undefined ? current.workspaceSlug : slugValue(workspaceSlug),
     };
-    const secret = tokenValue(token);
-    if (!secret) throw problem(serverMessages.tickets.tokenRequired);
+    const secret = token === undefined || token === null ? "" : tokenValue(token);
+    // The saved key belongs to its host: a new origin needs the key again, so the old
+    // one never goes to an address it was not entered for.
+    if (!secret && new URL(next.baseUrl).origin !== new URL(current.baseUrl).origin)
+      throw problem(serverMessages.tickets.tokenRequiredForAddress);
+    return { ...next, secret };
+  }
+  /** Where the vault puts a connection's key: `X-API-Key` for the base URL's origin. */
+  planeBinding(baseUrl) {
+    return {
+      kind: "plane",
+      origin: new URL(baseUrl).origin,
+      placement: { ...PLACEMENT },
+    };
+  }
+  /** `vaultRef`: the key is in the vault under this ref; the file keeps only the ref. */
+  createConnection(input, { vaultRef = null } = {}) {
+    const { secret, ...checked } = this.checkConnection(input);
     const item = { id: randomUUID(), ...checked, createdAt: this.now() };
-    writePrivate(this.secretFile(item.id), { token: secret });
+    writePrivate(this.secretFile(item.id), vaultRef ? { vaultRef } : { token: secret });
     this.connections.push(item);
     try {
       this.save();
@@ -187,20 +227,11 @@ export class TicketStore {
     }
     return this.publicConnection(item);
   }
-  updateConnection(id, { name, baseUrl, workspaceSlug, token } = {}) {
+  updateConnection(id, input, { vaultRef = null } = {}) {
     const item = this.find(id);
-    const next = {
-      name: name === undefined ? item.name : nameValue(name),
-      baseUrl: baseUrl === undefined ? item.baseUrl : baseUrlValue(baseUrl),
-      workspaceSlug:
-        workspaceSlug === undefined ? item.workspaceSlug : slugValue(workspaceSlug),
-    };
-    const secret = token === undefined || token === null ? "" : tokenValue(token);
-    // The saved key belongs to its host: a new origin needs the key again, so the old
-    // one never goes to an address it was not entered for.
-    if (!secret && new URL(next.baseUrl).origin !== new URL(item.baseUrl).origin)
-      throw problem(serverMessages.tickets.tokenRequiredForAddress);
-    if (secret) writePrivate(this.secretFile(id), { token: secret });
+    const { secret, ...next } = this.checkConnection(input, item);
+    if (secret)
+      writePrivate(this.secretFile(id), vaultRef ? { vaultRef } : { token: secret });
     Object.assign(item, next);
     this.save();
     return this.publicConnection(item);
@@ -221,11 +252,79 @@ export class TicketStore {
     this.save();
     fs.rmSync(this.secretFile(id), { force: true });
   }
+  // The secret file of one connection, or null for a malformed id or a missing file.
+  savedSecret(id) {
+    if (typeof id !== "string" || !connectionId.test(id)) return null;
+    return readJSON(this.secretFile(id), null);
+  }
   /** Server-internal: the saved token of one connection, never routed. */
   token(id) {
-    if (typeof id !== "string" || !connectionId.test(id)) return null;
-    const saved = readJSON(this.secretFile(id), null);
+    const saved = this.savedSecret(id);
     return typeof saved?.token === "string" && saved.token ? saved.token : null;
+  }
+  /**
+   * The vault ref the connection's secret file names, or null; also null when the file
+   * cannot be read (the adapter's markers() is the strict reading).
+   */
+  marker(id) {
+    let ref;
+    try {
+      ref = this.savedSecret(id)?.vaultRef;
+    } catch {
+      return null;
+    }
+    return validRef(ref) ? ref : null;
+  }
+  /**
+   * `{ token }`, `{ ref }` or null. A marker counts while the vault may hold its ref:
+   * a vault that has not answered yet keeps it, one that lists no such ref does not.
+   */
+  credential(id) {
+    const saved = this.savedSecret(id);
+    if (typeof saved?.token === "string" && saved.token) return { token: saved.token };
+    const ref = saved?.vaultRef;
+    if (validRef(ref) && this.tokens.holds(ref) !== false) return { ref };
+    return null;
+  }
+  /** The adapter of the move to the vault and the reconciliation (token-backend.js). */
+  tokenStore() {
+    const store = this;
+    const find = (id) => store.connections.find((item) => item.id === id);
+    return {
+      kind: "plane",
+      // Every ref a secret file names, also of files no connection lists; a store that
+      // cannot be read throws, so no record is taken for unused.
+      markers() {
+        readJSON(store.file, {}); // throws when ticket-sources.json cannot be read
+        const refs = new Set();
+        for (const name of fs.readdirSync(store.secretDir)) {
+          if (!name.endsWith(".json")) continue;
+          const ref = readJSON(path.join(store.secretDir, name), null)?.vaultRef;
+          if (validRef(ref)) refs.add(ref);
+        }
+        return [...refs];
+      },
+      plaintext() {
+        return store.connections.flatMap((item) => {
+          const secret = store.token(item.id);
+          if (!secret) return [];
+          const { origin, placement } = store.planeBinding(item.baseUrl);
+          return [{ id: item.id, origin, placement, secret }];
+        });
+      },
+      commit(id, ref, secret) {
+        if (!validRef(ref) || !find(id) || store.token(id) !== secret) return false;
+        writePrivate(store.secretFile(id), { vaultRef: ref });
+        return true;
+      },
+      settle() {},
+      takeIn(ref, secret) {
+        const item = store.connections.find((entry) => store.marker(entry.id) === ref);
+        if (!item) return false;
+        writePrivate(store.secretFile(item.id), { token: secret });
+        return true;
+      },
+    };
   }
   projectLink(projectId) {
     const link = this.projects.find((entry) => entry.projectId === projectId);

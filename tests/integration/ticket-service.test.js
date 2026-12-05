@@ -299,7 +299,7 @@ test("Plane projects and states are read with the saved token", async (t) => {
     { id: "s-done", name: "Done", group: "completed" },
   ]);
   assert.ok(plane.calls.every((c) => c.apiKey === "plane-token"));
-  service.updateConnection(connection.id, { name: "Renamed" });
+  await service.updateConnection(connection.id, { name: "Renamed" });
   assert.ok(hubSignals.includes("tickets.connections"));
   assert.ok(hubSignals.includes("tickets.project"));
 });

@@ -150,14 +150,16 @@ export class TicketService {
 
   connectionAccess(connectionId) {
     const connection = this.store.find(connectionId);
-    const token = this.store.token(connection.id);
-    if (!token) throw new TicketSourceError("notConnected");
+    const credential = this.store.credential(connection.id);
+    if (!credential) throw new TicketSourceError("notConnected");
     return {
       connection,
       baseUrl: connection.baseUrl,
       workspaceSlug: connection.workspaceSlug,
-      token,
-      fetchImpl: this.fetchImpl,
+      token: credential.token ?? null,
+      fetchImpl: credential.ref
+        ? this.store.tokens.access(credential.ref).fetchImpl
+        : this.fetchImpl,
     };
   }
 
@@ -464,22 +466,54 @@ export class TicketService {
     return { connections: this.store.listConnections() };
   }
 
-  createConnection(input) {
-    const connection = this.store.createConnection(input);
+  async createConnection(input) {
+    const checked = this.store.checkConnection(input);
+    const connection = await this.withToken(checked, null, (vaultRef) =>
+      this.store.createConnection(input, { vaultRef }),
+    );
     ticketConnectionsChanged(this.live());
     return connection;
   }
 
-  updateConnection(id, input) {
-    const connection = this.store.updateConnection(id, input);
+  /** Without a new key the vault is not asked; a replaced key's record goes. */
+  async updateConnection(id, input) {
+    const checked = this.store.checkConnection(input, this.store.find(id));
+    const old = checked.secret ? this.store.marker(id) : null;
+    const connection = checked.secret
+      ? await this.withToken(checked, id, (vaultRef) =>
+          this.store.updateConnection(id, input, { vaultRef }),
+        )
+      : this.store.updateConnection(id, input);
+    if (old && this.store.marker(id) !== old) await this.dropToken(old);
     ticketConnectionsChanged(this.live());
     return connection;
   }
 
   /** Links of project ids that are not known now never keep a connection in use. */
-  removeConnection(id) {
+  async removeConnection(id) {
+    const old = this.store.marker(id);
     this.store.removeConnection(id, { known: (projectId) => !this.isGone(projectId) });
+    if (old) await this.dropToken(old);
     ticketConnectionsChanged(this.live());
+  }
+
+  // The key goes to the token backend before the store's write, which then keeps its
+  // ref (or the key, when the backend leaves it with the store). A record no secret
+  // file names after a failed write is removed again.
+  async withToken({ baseUrl, secret }, id, write) {
+    const ref = await this.store.tokens.put(this.store.planeBinding(baseUrl), secret);
+    try {
+      return write(ref);
+    } catch (error) {
+      if (ref && (id === null || this.store.marker(id) !== ref))
+        await this.dropToken(ref);
+      throw error;
+    }
+  }
+
+  // Best effort: a record left behind goes with the reconciliation.
+  async dropToken(ref) {
+    await this.store.tokens.remove(ref).catch(() => {});
   }
 
   /** True only when the project is known to be gone: any other failure keeps it. */

@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { TicketStore } from "../../server/features/tickets/ticket-store.js";
+import { checkTokenStoreAdapter } from "../helpers/token-store-contract.js";
 
 const valid = {
   name: "Plane",
@@ -334,4 +336,44 @@ test("a project move merges the source links field by field", (t) => {
   store.moveProject("old", "new");
   assert.equal(store.projectLink("new").plane, null);
   assert.equal(store.projectLink("new").github.inProgressLabel, "busy");
+});
+
+test("the token store adapter follows the contract", async (t) => {
+  const { store } = fixture(t);
+  const connection = store.createConnection({
+    ...valid,
+    baseUrl: "https://plane.example.com/plane",
+    token: "key-1",
+  });
+  await checkTokenStoreAdapter(store.tokenStore(), {
+    kind: "plane",
+    id: connection.id,
+    origin: "https://plane.example.com",
+    placement: { in: "header", name: "x-api-key", prefix: "" },
+    secret: "key-1",
+  });
+  assert.deepEqual(store.planeBinding("https://plane.example.com/plane"), {
+    kind: "plane",
+    origin: "https://plane.example.com",
+    placement: { in: "header", name: "x-api-key", prefix: "" },
+  });
+});
+
+test("markers() throws when a secret file cannot be read", (t) => {
+  const { dataDir, store } = fixture(t);
+  const { id } = store.createConnection(valid);
+  const adapter = store.tokenStore();
+  const ref = randomUUID();
+  assert.equal(adapter.commit(id, ref, "plane-secret"), true);
+  assert.deepEqual(adapter.markers(), [ref]);
+  const secret = path.join(dataDir, "ticket-source-secrets", `${id}.json`);
+  fs.chmodSync(secret, 0o000);
+  try {
+    assert.throws(() => adapter.markers(), { code: "EACCES" });
+  } finally {
+    fs.chmodSync(secret, 0o600);
+  }
+  // A damaged ticket-sources.json is no empty list either.
+  fs.writeFileSync(path.join(dataDir, "ticket-sources.json"), "{ not json");
+  assert.throws(() => adapter.markers(), SyntaxError);
 });

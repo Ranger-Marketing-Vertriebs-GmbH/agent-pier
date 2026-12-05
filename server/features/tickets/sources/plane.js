@@ -11,11 +11,14 @@ export function planeWebUrl(baseUrl) {
   return base === "https://api.plane.so" ? "https://app.plane.so" : base;
 }
 
+// A key in the vault has no token here: the vault's forwarder inserts the header.
 function call(access, path, options = {}) {
+  const headers = { Accept: "application/json" };
+  if (typeof access.token === "string") headers["X-API-Key"] = access.token;
   return requestJson({
     fetchImpl: access.fetchImpl,
     url: `${String(access.baseUrl).replace(/\/+$/, "")}/api/v1/workspaces/${path}`,
-    headers: { "X-API-Key": access.token, Accept: "application/json" },
+    headers,
     ...options,
   });
 }

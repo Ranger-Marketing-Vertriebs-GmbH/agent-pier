@@ -74,7 +74,7 @@ test("start-up and rule passes keep the data of an unknown project", async (t) =
 
 test("an unknown project's link does not keep a Plane connection in use", async (t) => {
   const { f, connection } = await unknownProjectFixture(t);
-  f.tickets.removeConnection(connection.id);
+  await f.tickets.removeConnection(connection.id);
   assert.deepEqual(f.ticketStore.listConnections(), []);
   // The link stays as it is; nothing is deleted.
   assertKept(f, connection.id);
@@ -83,7 +83,7 @@ test("an unknown project's link does not keep a Plane connection in use", async 
 test("a known project's link still keeps the connection in use", async (t) => {
   const { f, connection } = await unknownProjectFixture(t);
   await f.linkPlane();
-  assert.throws(() => f.tickets.removeConnection(connection.id), { status: 409 });
+  await assert.rejects(f.tickets.removeConnection(connection.id), { status: 409 });
   // A registry that cannot be read keeps every link in use.
   const g = await unknownProjectFixture(t);
   g.f.tickets.memory = {
@@ -91,7 +91,7 @@ test("a known project's link still keeps the connection in use", async (t) => {
       throw Object.assign(new Error("database busy"), { status: 503 });
     },
   };
-  assert.throws(() => g.f.tickets.removeConnection(g.connection.id), { status: 409 });
+  await assert.rejects(g.f.tickets.removeConnection(g.connection.id), { status: 409 });
   assert.equal(g.f.ticketStore.listConnections().length, 1);
 });
 
