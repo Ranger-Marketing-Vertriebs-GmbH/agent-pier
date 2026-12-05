@@ -334,11 +334,13 @@ mit Shell-Zugriff arbeitet mit deinen Anmeldungen, Dateien und Schlüsseln; loka
 MCP-Server führen Befehle auf dem Host aus; der eigene Telegram-Bot eines Agenten
 antwortet den Personen, die du zulässt; und Fragen und Aufgaben eines Lead-Agenten
 laufen ohne Freigabe bei seinen Mitgliedern. Siehe [SECURITY.md](SECURITY.md).
-Verwaltete private SSH-Schlüssel sind Dateien, die sie lesen können, außer du richtest
-den optionalen [SSH-Key-Vault](docs/ssh-access.md#ssh-key-vault) ein (auf Englisch):
-einen Dienst unter einem eigenen Systembenutzer, der die Schlüssel verwahrt und nur
-mit ihnen signiert, sodass Sessions und Agenten einen freigegebenen Schlüssel nutzen,
-aber nicht lesen können.
+Verwaltete private SSH-Schlüssel und SFTP-Passwörter sind Dateien, die sie lesen
+können, außer du richtest den optionalen
+[SSH-Key-Vault](docs/ssh-access.md#ssh-key-vault) ein (auf Englisch): einen Dienst
+unter einem eigenen Systembenutzer, der sie verwahrt, mit den Schlüsseln nur signiert
+und sich selbst bei SFTP-Servern anmeldet, sodass Sessions und Agenten einen
+freigegebenen Schlüssel oder SFTP-Host nutzen, aber Schlüssel und Passwort nicht lesen
+können.
 
 ## Entwicklung
 

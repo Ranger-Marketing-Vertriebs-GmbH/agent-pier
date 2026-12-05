@@ -69,8 +69,10 @@ passwordlessSudo, enrolledAt }] }`); nothing in the user-writable data directory
    folder only that system user can read.
 4. **Protocol.** The socket speaks the SSH agent protocol (list, sign, remove) plus
    the extensions `generate@agentpier.dev`, `import@agentpier.dev` and
-   `version@agentpier.dev` (protocol version 1). There is no export message. Because
-   it is a standard agent, `ssh` and the `ssh2` library use it directly.
+   `version@agentpier.dev` (protocol version 1; version 2 adds the SFTP password
+   extensions of [ADR 0010](0010-sftp-passwords-in-the-vault.md)). There is no export
+   message. Because it is a standard agent, `ssh` and the `ssh2` library use it
+   directly.
 5. **Policy stays in AgentPier.** The vault is a plain signer that knows no hosts,
    sessions or grants. The session and agent SSH agents, **Test connection**, agents'
    SSH tool, the manual helper and SFTP key sign-in sign through it.
@@ -157,7 +159,9 @@ building.
   use, not read, every vault key of the instance, for any host (in file mode it can
   read every key file through the store grant).
 - The sandbox grant on `<data>/ssh` stays, because the SSH MCP server needs the folder
-  at start. In vault mode it exposes public keys and still the SFTP passwords.
+  at start. In vault mode it exposes public keys, and SFTP passwords only while they
+  are still files ([ADR 0010](0010-sftp-passwords-in-the-vault.md) moves them into the
+  vault).
 - A vault key without a catalog row (for example after a crash during an import) is
   not swept automatically: a damaged or empty catalog would otherwise delete every
   key. `export` writes such keys to `ssh/vault-export-orphans/`.
@@ -171,7 +175,8 @@ building.
   instance at most 1000 keys and a key listing of at most 200 KiB), but a process of
   one enrolled user can still keep it busy for the others.
 
-Out of scope of this decision: SFTP passwords, HTTP tokens (MCP headers, provider
+Out of scope of this decision: SFTP passwords (decided in
+[ADR 0010](0010-sftp-passwords-in-the-vault.md)), HTTP tokens (MCP headers, provider
 keys, GitHub, ticket sources), the secrets store, CLI logins, session capability
 tokens, hardware-bound keys, per-use confirmation by the owner, and tooling that
 rotates keys on remote hosts.

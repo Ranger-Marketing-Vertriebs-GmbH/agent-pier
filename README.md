@@ -290,10 +290,12 @@ Coding CLIs and agents run as your operating-system user. The optional
 shell access works with your logins, files and keys; local MCP servers run commands
 on the host; an agent's own Telegram bot answers the people you allow; and a lead
 agent's questions and tasks run on its members without approval. See
-[SECURITY.md](SECURITY.md). Managed SSH private keys are files they can read, unless
-you set up the optional [SSH key vault](docs/ssh-access.md#ssh-key-vault): a service
-under its own system user that holds the keys and only signs with them, so sessions
-and agents can use a granted key but not read it.
+[SECURITY.md](SECURITY.md). Managed SSH private keys and SFTP passwords are files they
+can read, unless you set up the optional
+[SSH key vault](docs/ssh-access.md#ssh-key-vault): a service under its own system user
+that holds them, only signs with the keys and signs in to SFTP servers itself, so
+sessions and agents can use a granted key or SFTP host but not read the key or
+password.
 
 ## Development
 
