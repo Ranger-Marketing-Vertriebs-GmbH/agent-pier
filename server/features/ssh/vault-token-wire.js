@@ -1,0 +1,166 @@
+// What the vault's HTTP forwarder and the server agree on: the names of the control
+// and failure headers, the token record and how it is validated, and where the
+// forwarder socket of an instance lives. Shared by the daemon (which enforces the
+// rules) and the server (which decides "outside the vault's limits" with them), so it
+// imports node builtins only.
+import path from "node:path";
+
+export const VAULT_TOKEN_PLACEHOLDER = "AGENTPIER_VAULT_TOKEN";
+export const VAULT_TOKEN_HEADER = "AgentPier-Vault-Token";
+export const VAULT_ERROR_HEADER = "AgentPier-Vault-Error";
+export const VAULT_TOKEN_PATH = "/.vault/tokens";
+
+/** The failure codes of the vault's own errors and their status codes. */
+export const VAULT_ERRORS = Object.freeze({
+  "unknown-token": 404,
+  "bad-request": 400,
+  unreachable: 502,
+  tls: 502,
+  timeout: 504,
+  "too-large": 413,
+  busy: 503,
+  reflected: 502,
+});
+
+export const tokenLimits = Object.freeze({
+  maxTokens: 500,
+  maxKindLength: 32,
+  maxPrefixLength: 32,
+  maxHeaderSecretBytes: 16384,
+  maxPathSecretLength: 4096,
+  maxHeaderNameLength: 64,
+  maxOriginLength: 300,
+});
+
+// The same limit as vault-relay-wire.js (macOS 104 bytes with NUL, Linux 108).
+const MAX_SOCKET_PATH_BYTES = 103;
+const agentSuffix = ".sock";
+const forwarderSuffix = ".http.sock";
+
+const refPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const kindPattern = /^[a-z0-9-]{1,32}$/;
+const headerNamePattern = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
+const printable = /^[\x20-\x7e]*$/;
+const pathPrefixPattern = /^[A-Za-z0-9._-]*$/;
+const pathSecretPattern = /^[A-Za-z0-9._~:-]+$/;
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const refusedHeaders = new Set([
+  "host",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "upgrade",
+  "te",
+  "trailer",
+  "expect",
+  "proxy-authorization",
+  VAULT_TOKEN_HEADER.toLowerCase(),
+  VAULT_ERROR_HEADER.toLowerCase(),
+]);
+
+/** The forwarder socket beside an instance's agent socket, or null when it cannot be one. */
+export function forwarderSocketFor(agentSocket) {
+  if (typeof agentSocket !== "string" || !path.isAbsolute(agentSocket)) return null;
+  if (!agentSocket.endsWith(agentSuffix)) return null;
+  const socket = `${agentSocket.slice(0, -agentSuffix.length)}${forwarderSuffix}`;
+  return Buffer.byteLength(socket) > MAX_SOCKET_PATH_BYTES ? null : socket;
+}
+
+export const validRef = (value) => typeof value === "string" && refPattern.test(value);
+
+export const validKind = (value) => typeof value === "string" && kindPattern.test(value);
+
+/** The origin when it is an https origin or a loopback http origin in canonical form. */
+export function tokenOrigin(value) {
+  if (typeof value !== "string" || value.length > tokenLimits.maxOriginLength)
+    return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.origin !== value) return null;
+  if (url.protocol === "https:") return value;
+  if (url.protocol === "http:" && loopbackHosts.has(url.hostname)) return value;
+  return null;
+}
+
+/** A fresh placement object with exactly its members, or null. */
+export function tokenPlacement(value) {
+  if (!value || typeof value !== "object") return null;
+  const { prefix } = value;
+  if (typeof prefix !== "string" || prefix.length > tokenLimits.maxPrefixLength)
+    return null;
+  if (value.in === "header") {
+    const { name } = value;
+    if (
+      typeof name !== "string" ||
+      name.length === 0 ||
+      name.length > tokenLimits.maxHeaderNameLength ||
+      !headerNamePattern.test(name) ||
+      refusedHeaders.has(name) ||
+      !printable.test(prefix)
+    )
+      return null;
+    return { in: "header", name, prefix };
+  }
+  if (value.in === "path") {
+    if (!pathPrefixPattern.test(prefix)) return null;
+    return { in: "path", prefix };
+  }
+  return null;
+}
+
+/** Whether the secret fits the placement. */
+export function validSecret(placement, secret) {
+  if (typeof secret !== "string" || !placement) return false;
+  if (placement.in === "header") {
+    return (
+      secret.length >= 1 &&
+      secret.length <= tokenLimits.maxHeaderSecretBytes &&
+      printable.test(secret) &&
+      secret === secret.trim()
+    );
+  }
+  if (placement.in === "path") {
+    return (
+      secret.length <= tokenLimits.maxPathSecretLength && pathSecretPattern.test(secret)
+    );
+  }
+  return false;
+}
+
+/** The binding (origin and placement) of a record or binding, or null. */
+export function tokenBinding(value) {
+  if (!value || typeof value !== "object") return null;
+  const origin = tokenOrigin(value.origin);
+  const placement = tokenPlacement(value.placement);
+  return origin && placement ? { origin, placement } : null;
+}
+
+/** Whether two records or bindings share origin and placement. */
+export function sameBinding(a, b) {
+  const left = tokenBinding(a);
+  const right = tokenBinding(b);
+  if (!left || !right) return false;
+  return (
+    left.origin === right.origin &&
+    JSON.stringify(left.placement) === JSON.stringify(right.placement)
+  );
+}
+
+/** The record as stored (fresh object, known members only), or null. */
+export function tokenRecord(value) {
+  if (!value || typeof value !== "object") return null;
+  const binding = tokenBinding(value);
+  if (!binding || !validRef(value.ref) || !validKind(value.kind)) return null;
+  if (!validSecret(binding.placement, value.secret)) return null;
+  return {
+    ref: value.ref,
+    kind: value.kind,
+    origin: binding.origin,
+    placement: binding.placement,
+    secret: value.secret,
+  };
+}
