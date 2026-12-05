@@ -217,7 +217,7 @@ beim Booten ohne Anmeldung startet:
 brew install ranger-marketing-vertriebs-gmbh/tap/agentpier-installer && agentpier-install
 ```
 
-Beide öffnen AgentPier unter **http://127.0.0.1:4380**. Optionen:
+Beide öffnen AgentPier unter **http://127.0.0.1:4380**; ist der Port belegt, fragt der Installer nach einem freien oder nimmt `--port`. Optionen:
 [Installationsanleitung](docs/installation.md#one-command-installation-on-macos), für
 Linux [Installation mit einem Befehl unter Linux](docs/installation.md#one-command-installation-on-linux).
 Andere Linux-Distributionen installieren ein Release-Paket aus einem Checkout mit
