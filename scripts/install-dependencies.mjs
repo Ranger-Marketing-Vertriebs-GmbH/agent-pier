@@ -45,6 +45,14 @@ const optionalLibraries = {
       purpose: "the agents' semantic memory search",
       when: "always",
     },
+    // The pinned Node.js 26 toolchain (MCP packages, the OpenClaw runtime) loads
+    // libatomic.so.1, which a fresh Ubuntu 24.04 server lacks.
+    {
+      file: "libatomic.so.1",
+      package: "libatomic1",
+      purpose: "the Node.js toolchain of MCP packages and assistants",
+      when: "always",
+    },
     {
       file: "libX11.so.6",
       package: "libx11-6",
