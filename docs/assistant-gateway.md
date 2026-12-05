@@ -5389,7 +5389,9 @@ allow** and **Deny**.
   entries go first because OpenClaw 2026.11.13 denies an approved run whose policy
   read meets an approvals write still in flight ("Exec approval policy is
   unavailable or changing before execution"); added entries keep the approval's
-  policy snapshot current. The plan
+  policy snapshot current. When the answer does not end allowed (the request
+  expired or was cancelled meanwhile, or an unclear reply turns out not to have
+  allowed it), AgentPier removes the entries it added. The plan
   is computed when the request arrives, shown on the card before the owner
   confirms, and written unchanged. The card warns that programs whose arguments can
   run other commands (git hooks, aliases) are covered too, and names the

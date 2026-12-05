@@ -220,6 +220,115 @@ test("withheld allow-always resolves allow-once and AgentPier writes the entry",
   assert.doesNotMatch(JSON.stringify(f.audit), /--version/);
 });
 
+// A Gateway holding one agent's allowlist, for the entries AgentPier writes itself.
+function allowlistGateway(f) {
+  const state = { file: { version: 1, agents: {} }, hash: "h1" };
+  f.gateway.answers["exec.approvals.get"] = () => ({
+    file: state.file,
+    hash: state.hash,
+  });
+  f.gateway.answers["exec.approvals.set"] = (params) => {
+    assert.equal(params.baseHash, state.hash);
+    state.file = params.file;
+    state.hash = `h${Number(state.hash.slice(1)) + 1}`;
+    return { file: state.file, hash: state.hash };
+  };
+  state.patterns = () =>
+    (state.file.agents[f.agent.runtimeAgentId]?.allowlist || []).map((e) => e.pattern);
+  return state;
+}
+
+test("an answer the Gateway refuses after the entry was written takes it back", async (t) => {
+  const f = await execFixture(t);
+  const gateway = allowlistGateway(f);
+  const tool = f.program("tool");
+  const action = await f.request("late", {
+    command: `${tool} x`,
+    resolvedPath: tool,
+    allowedDecisions: ["allow-once", "deny"],
+  });
+  // The request expired before the answer arrived.
+  f.gateway.answers["exec.approval.resolve"] = () => {
+    assert.deepEqual(gateway.patterns(), [tool], "written before the answer");
+    throw gatewayError("INVALID_REQUEST");
+  };
+  f.gateway.answers["exec.approval.list"] = [];
+  f.gateway.answers["approval.history"] = {
+    items: [{ id: "late", status: "expired" }],
+  };
+  await assert.rejects(
+    f.workflows.decide(
+      action.id,
+      { revision: action.revision, decision: "allow-always" },
+      { kind: "owner" },
+    ),
+    { status: 409 },
+  );
+  assert.deepEqual(gateway.patterns(), [], "no entry outlives a refused answer");
+  assert.equal(f.workflows.get(action.id).state, "expired");
+  // An answer that never reached the Gateway, whose request it still lists: the same.
+  const open = await f.request("open", {
+    command: `${tool} y`,
+    resolvedPath: tool,
+    allowedDecisions: ["allow-once", "deny"],
+  });
+  f.gateway.answers["exec.approval.resolve"] = Object.assign(Error("closed"), {
+    code: "CLOSED",
+  });
+  f.gateway.answers["exec.approval.list"] = [
+    { id: "open", approvalKind: "exec", request: {} },
+  ];
+  await assert.rejects(
+    f.workflows.decide(
+      open.id,
+      { revision: open.revision, decision: "allow-always" },
+      { kind: "owner" },
+    ),
+    { status: 503 },
+  );
+  assert.deepEqual(gateway.patterns(), []);
+  assert.equal(f.workflows.get(open.id).state, "awaiting_approval");
+});
+
+test("an unclear answer the Gateway took keeps and records its entry", async (t) => {
+  const f = await execFixture(t);
+  const gateway = allowlistGateway(f);
+  const tool = f.program("tool");
+  const action = await f.request("slow", {
+    command: `${tool} x`,
+    resolvedPath: tool,
+    allowedDecisions: ["allow-once", "deny"],
+  });
+  // The reply timed out, but the Gateway allowed the request.
+  f.gateway.answers["exec.approval.resolve"] = Object.assign(Error("timeout"), {
+    code: "TIMEOUT",
+  });
+  f.gateway.answers["exec.approval.list"] = [];
+  f.gateway.answers["approval.history"] = {
+    items: [{ id: "slow", status: "allowed", decision: "allow-once" }],
+  };
+  const decided = await f.workflows.decide(
+    action.id,
+    { revision: action.revision, decision: "allow-always" },
+    { kind: "owner" },
+  );
+  assert.deepEqual(gateway.patterns(), [tool]);
+  const entry = gateway.file.agents[f.agent.runtimeAgentId].allowlist[0];
+  assert.equal(decided.state, "completed");
+  assert.deepEqual(decided.result, {
+    decision: "allow-always",
+    resolvedAs: "allow-once",
+    allowlist: {
+      written: true,
+      entries: [{ entryId: entry.id, pattern: tool }],
+      writable: [tool],
+    },
+  });
+  const [record] = f.decisions();
+  assert.equal(record.allowlist, "written");
+  assert.deepEqual(record.allowlistEntryIds, [entry.id]);
+});
+
 test("a failed allowlist write still lets the run proceed and is reported", async (t) => {
   const f = await execFixture(t);
   let sets = 0;

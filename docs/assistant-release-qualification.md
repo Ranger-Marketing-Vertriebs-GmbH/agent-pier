@@ -1389,13 +1389,16 @@ accept both forms).
   (openclaw#208578). It refuses a reset with UNAVAILABLE while another lifecycle
   mutation of the session runs ("… has another lifecycle mutation in progress; try
   again.", for example the commit of a turn's result just after `agent.wait`
-  answered; seen on Linux runners) and when it cannot finish one ("Reset did not
-  complete because … Retry /reset."). The compiled shell contract retries only these
-  refusals, at most five times, and logs their reason.
+  answered; seen on Linux runners) and when the session changed before its cleanup
+  ("Reset did not complete because the session changed before cleanup. Retry
+  /reset."). The compiled shell contract retries only these two refusals, at most
+  five times, and logs their reason; a reset that could not stop the session's
+  processes or subagents still fails it.
 - An approvals write still in flight when an approved run reads its policy denies
   the run ("Exec approval policy is unavailable or changing before execution").
   AgentPier therefore writes its program entries before it answers allow-once
-  (`exec-decisions.js`).
+  (`exec-decisions.js`), and takes back the entries it added when the answer does
+  not end allowed.
 - MCP: an orphaned OAuth login is dropped instead of kept, and a server without a
   usable login may still list its tools from its known catalog, whose calls then fail
   (see [MCP OAuth qualification](mcp-oauth-qualification.md#openclaw-20261113)). A new
