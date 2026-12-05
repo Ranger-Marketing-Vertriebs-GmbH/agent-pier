@@ -485,7 +485,7 @@ passwords. Then restart AgentPier, so that it moves SFTP password files that a v
 older than that could not take. Before moving the data directory to another folder or
 Mac, or before removing AgentPier, export the keys and passwords back to files with the
 command the SSH settings show under
-**Export keys back to files**
+**Export keys and passwords back to files**
 (`sudo <node> <install>/scripts/vault.mjs export --data-dir <data directory>`); `remove`
 then takes the vault off the Mac. See
 [status, update, export and removal](ssh-access.md#status-update-export-and-removal).
