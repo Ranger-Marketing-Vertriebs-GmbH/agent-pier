@@ -482,7 +482,8 @@ in `/var/db/agentpier-vault/`, and its log is `/var/log/dev.agentpier.vault.log`
 AgentPier updates leave the vault alone. When the SSH settings say that the vault is
 older than AgentPier needs, run the install command again; it keeps the keys and
 passwords. Then restart AgentPier, so that it moves SFTP password files that a vault
-older than that could not take. Before moving the data directory to another folder or
+older than that could not take; until the restart, the SSH settings count those files as
+not in the key vault and mark their hosts **Needs attention**. Before moving the data directory to another folder or
 Mac, or before removing AgentPier, export the keys and passwords back to files with the
 command the SSH settings show under
 **Export keys and passwords back to files**

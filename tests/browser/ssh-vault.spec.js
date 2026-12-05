@@ -143,7 +143,7 @@ test("without an export command the card says so without naming one", async ({
   await openKey(page, "Deployment key");
   const keyCard = card(page, "Deployment key");
   await expect(keyCard).toContainText(
-    "An administrator can export all keys back to files.",
+    "An administrator can export all keys and passwords back to files.",
   );
   await expect(keyCard).not.toContainText("Export keys and passwords back to files");
   // The fingerprint is the card's only code.
@@ -165,6 +165,7 @@ test("without a setup command there is no dead button and no empty field", async
   await expect(notice(page)).toContainText("older than this AgentPier version needs");
   await expect(notice(page).getByLabel("Setup command")).toHaveCount(0);
   await expect(notice(page)).not.toContainText("Run the setup command again");
+  await expect(notice(page)).not.toContainText("then restart AgentPier");
 });
 
 test("an unreachable vault shows the warning", async ({ page, liveStub }) => {
@@ -216,13 +217,13 @@ test("vault mode says keys and passwords are in the vault and counts passwords n
   );
   const warnings = notice(page).getByRole("status");
   await expect(warnings).toContainText(
-    "2 SFTP passwords are not in the key vault. Enter them again in their SFTP accesses to put them there. They are marked “Needs attention”.",
+    "2 SFTP passwords are not in the key vault. Restart AgentPier to move them there; if they stay marked “Needs attention”, enter them again in their SFTP accesses.",
   );
   await expect(warnings).not.toContainText("keys could not be moved");
   state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
   await liveStub.pushRest("ssh.vault");
   await expect(warnings).toContainText(
-    "1 SFTP password is not in the key vault. Enter it again in its SFTP access to put it there. It is marked “Needs attention”.",
+    "1 SFTP password is not in the key vault. Restart AgentPier to move it there; if it stays marked “Needs attention”, enter it again in its SFTP access.",
   );
   state.vault = vaultMode;
   await liveStub.pushRest("ssh.vault");
@@ -260,6 +261,9 @@ test("an older vault keeps the passwords in files and says so", async ({ page })
   await expect(notice(page)).not.toContainText("SFTP passwords are in the key vault");
   await expect(notice(page)).toContainText(
     "Until it is updated, SFTP passwords stay in files that sessions and agents can read.",
+  );
+  await expect(notice(page)).toContainText(
+    "Run the setup command again, then restart AgentPier:",
   );
 });
 
@@ -354,7 +358,7 @@ test("the page reads correctly in German", async ({ page }) => {
     "Deine SSH-Schlüssel und SFTP-Passwörter liegen im Key-Vault.",
   );
   await expect(region.getByRole("status")).toContainText(
-    "1 SFTP-Passwort liegt nicht im Key-Vault. Gib es im SFTP-Zugang erneut ein, um es dort abzulegen. Es ist mit „Bitte prüfen“ markiert.",
+    "1 SFTP-Passwort liegt nicht im Key-Vault. Starte AgentPier neu, um es dorthin zu verschieben; bleibt es mit „Bitte prüfen“ markiert, gib es im SFTP-Zugang erneut ein.",
   );
   await expect(
     page.getByRole("switch", { name: "Sessions dürfen meinen eigenen SSH-Agent nutzen" }),
@@ -435,5 +439,8 @@ test("an older vault reads correctly in German", async ({ page }) => {
   );
   await expect(region).toContainText(
     "Bis er aktualisiert ist, liegen SFTP-Passwörter weiter in Dateien, die Sessions und Agenten lesen können.",
+  );
+  await expect(region).toContainText(
+    "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
   );
 });

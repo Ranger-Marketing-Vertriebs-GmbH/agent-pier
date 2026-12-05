@@ -28,6 +28,13 @@ export const passwordNotInVault = () =>
   sshProblem("SSH_PASSWORD_NOT_IN_VAULT", serverMessages.ssh.vaultPasswordMissing, 409);
 
 /**
+ * The vault holds the access's password but serves no SFTP relay to sign in with it
+ * (protocol 1, or a relay it could not set up; its log names the cause).
+ */
+export const vaultNoRelay = () =>
+  sshProblem("SSH_VAULT_NO_RELAY", serverMessages.ssh.vaultNoRelay, 503);
+
+/**
  * Whether `error` is a key backend problem that a connection test or SFTP failure
  * mapping passes on unchanged: it names the vault, not the host.
  */
@@ -35,4 +42,5 @@ export const isKeyBackendProblem = (error) =>
   Number.isInteger(error?.status) &&
   (error.code === "SSH_VAULT_UNREACHABLE" ||
     error.code === "SSH_KEY_NOT_FOUND" ||
-    error.code === "SSH_PASSWORD_NOT_IN_VAULT");
+    error.code === "SSH_PASSWORD_NOT_IN_VAULT" ||
+    error.code === "SSH_VAULT_NO_RELAY");

@@ -31,7 +31,7 @@ export const sshCopy = {
   passwordMissingHint:
     "The saved password is not available, for example after restoring a backup on another computer. Enter it again.",
   passwordNotInVaultHint:
-    "This password is not in the key vault. Enter it again to put it there.",
+    "This password is not in the key vault. Restart AgentPier to move it there, or enter it again.",
   remoteRoot: "Allowed remote folder",
   remoteRootHint:
     "Optional absolute path, for example /srv/files. Agents cannot leave this folder.",
@@ -186,7 +186,7 @@ export const sshCopy = {
       "The key vault service dev.agentpier.vault does not answer. SSH with keys and SFTP with passwords from the vault fail until it runs again; AgentPier does not fall back to files.",
     updateNeeded:
       "The installed key vault is older than this AgentPier version needs. Until it is updated, SFTP passwords stay in files that sessions and agents can read.",
-    updateAgain: "Run the setup command again:",
+    updateAgain: "Run the setup command again, then restart AgentPier:",
     passwordlessSudo:
       "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys and passwords as intended.",
     keysNeedingAttention: (count) =>
@@ -195,12 +195,12 @@ export const sshCopy = {
         : `${count} keys could not be moved into the vault and are still files. They are marked “Needs attention”.`,
     passwordsNeedingAttention: (count) =>
       count === 1
-        ? "1 SFTP password is not in the key vault. Enter it again in its SFTP access to put it there. It is marked “Needs attention”."
-        : `${count} SFTP passwords are not in the key vault. Enter them again in their SFTP accesses to put them there. They are marked “Needs attention”.`,
+        ? "1 SFTP password is not in the key vault. Restart AgentPier to move it there; if it stays marked “Needs attention”, enter it again in its SFTP access."
+        : `${count} SFTP passwords are not in the key vault. Restart AgentPier to move them there; if they stay marked “Needs attention”, enter them again in their SFTP accesses.`,
     noDownload:
       "The private key cannot be downloaded from the vault. To export all keys and passwords back to files, an administrator runs the command under “Export keys and passwords back to files” above the key list.",
     noDownloadNoCommand:
-      "The private key cannot be downloaded from the vault. An administrator can export all keys back to files.",
+      "The private key cannot be downloaded from the vault. An administrator can export all keys and passwords back to files.",
     exportTitle: "Export keys and passwords back to files",
     exportIntro:
       "Moves every key and SFTP password of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards they are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",

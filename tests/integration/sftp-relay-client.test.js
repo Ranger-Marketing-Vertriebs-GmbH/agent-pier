@@ -284,7 +284,10 @@ test("a relay presenting another host key than the vault named is refused", asyn
 
 test("a vault without a relay or with a broken reply fails before connecting", async () => {
   const refused = (info) => rejection(openSftp({ relay: { login, info } }));
-  assert.equal((await refused(async () => null)).code, "SSH_PASSWORD_NOT_IN_VAULT");
+  // The password is in the vault, but the vault serves no relay to use it.
+  const relayless = await refused(async () => null);
+  assert.equal(relayless.code, "SSH_VAULT_NO_RELAY");
+  assert.equal(relayless.status, 503);
   const down = Object.assign(new Error("down"), { code: "ECONNREFUSED" });
   assert.equal(
     (await refused(async () => Promise.reject(down))).code,

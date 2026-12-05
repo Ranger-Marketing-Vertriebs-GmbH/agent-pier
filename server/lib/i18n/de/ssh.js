@@ -69,6 +69,8 @@ export const ssh = Object.freeze({
     "Das SFTP-Passwort liegt nicht im Key-Vault. Gib das Passwort in den SSH-Einstellungen erneut ein.",
   passwordRebindRequired:
     "Das Passwort liegt im Key-Vault. Gib es erneut ein, um Host, Port, Benutzernamen oder Hostschlüssel zu ändern.",
+  vaultNoRelay:
+    "Der Key-Vault stellt kein SFTP-Relay bereit und kann sich deshalb nicht mit diesem Passwort anmelden. Die Ursache steht im Protokoll des Key-Vaults.",
   invalidRemoteRoot:
     "Der erlaubte Remote-Ordner muss ein absoluter Pfad ohne „..“ und ohne Steuerzeichen sein.",
   hostTypeFixed: "Der Typ eines Hosts kann nicht geändert werden.",

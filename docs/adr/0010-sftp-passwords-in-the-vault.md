@@ -41,7 +41,12 @@ connection to the SFTP server.
    sandbox part (no password files left under `<data>/ssh`) is a result of the chosen
    design.
 
-The owner limited the decision to SFTP: passwords exist for SFTP accesses only.
+The owner decided three limits of scope, which are decisions, not gaps to close later:
+
+- Passwords go into the vault for SFTP accesses only (passwords exist only there).
+- File mode is unchanged.
+- The allowed remote folder of an access stays enforced only by the `sftp_*` tools; the
+  relay does not know it.
 
 ## Decision
 
@@ -74,12 +79,19 @@ The owner limited the decision to SFTP: passwords exist for SFTP accesses only.
    enrolled instance beside the agent socket, `<uid>-<instanceId>.relay.sock`, bound as
    root before the privilege drop, owned by the instance's user, mode 0600. It speaks
    the SSH server protocol with its own Ed25519 host key, made once with
-   `/usr/bin/ssh-keygen` and kept in `<state>/<uid>/<instanceId>/relay/host_ed25519`.
+   `/usr/bin/ssh-keygen` (bounded at 10 seconds, written beside its final name and
+   renamed) and kept in `<state>/<uid>/<instanceId>/relay/host_ed25519` across restarts.
+   It is made again only when the file is missing, and replaced (with a log line) only
+   when it cannot be parsed; any other read error leaves the file alone and serves the
+   instance without a relay, so a passing fault never changes the key sessions pinned.
    - Sign-in is authentication `none` only, with the login `<accessId>.<revision>`
      (both 36-character ids); a login that names no record is refused, so a stale
-     revision never connects.
+     revision never connects. The record is read again on the `sftp` request, so one
+     removed after the sign-in does not connect either.
    - Per connection one `session` channel and on it one `sftp` subsystem request.
-     `shell`, `pty-req`, forwarding, `direct-tcpip` and other subsystems are refused. An
+     `shell`, `pty-req`, forwarding, `direct-tcpip` and other subsystems are refused. A
+     second `session` channel is refused; a second `exec` or subsystem request on the
+     session ends the connection instead of getting a failure reply. An
      `exec` request (legacy `scp`) gets one stderr line naming `scp -s` and exit status
      1, without a connection to the SFTP server.
    - On the `sftp` request the relay connects to the record's host and port, accepts
@@ -116,10 +128,12 @@ The owner limited the decision to SFTP: passwords exist for SFTP accesses only.
    login instead of the password; `sftp-client.js` then connects over the relay socket,
    pins the relay's host key from the version reply and signs in with `none`. The
    `sftp_*` tools of sessions, agents' SFTP and **Test connection** follow without their
-   own cases; the allowed remote folder stays enforced by the tools. A refused login,
-   or a vault that answers without a relay, fails with `SSH_PASSWORD_NOT_IN_VAULT`; a
-   vault or relay that does not answer (or a relay that presents another host key than
-   the vault named) with `SSH_VAULT_UNREACHABLE`; a full relay with `SFTP_BUSY`.
+   own cases; the allowed remote folder stays enforced by the tools. A refused login
+   fails with `SSH_PASSWORD_NOT_IN_VAULT`; a vault that answers without a relay, for a
+   password it holds, with `SSH_VAULT_NO_RELAY` (503); a vault or relay that does not
+   answer (also a relay that takes the connection and stays silent, or presents another
+   host key than the vault named) with `SSH_VAULT_UNREACHABLE`; a full relay with
+   `SFTP_BUSY`.
 8. **Move at start.** At every start in vault mode, once the vault answers with a relay,
    the server moves each password file: it reads the file, puts the password under a
    **fresh revision** with the access's current binding, proves the record through
@@ -127,8 +141,9 @@ The owner limited the decision to SFTP: passwords exist for SFTP accesses only.
    reconciliation delete the file and every other revision. A crash at any point leaves
    the password in the file or record the catalog names; the next start finishes. A
    password that cannot be moved stays a file and counts as needing attention in the
-   vault status. The move runs under the SSH mutation barrier, so no save or backup
-   snapshot interleaves.
+   vault status. The move holds a lease of the SSH mutation barrier, so no backup
+   snapshot interleaves; it runs before the HTTP server listens, and each step re-reads
+   the catalog in a transaction of its own.
 9. **Save, delete and reconciliation.** A save with a new password puts the new
    revision before the catalog commit and removes it again on rollback. Changing host,
    port, user name or host key of an access whose password is in the vault requires the
@@ -252,6 +267,10 @@ Root, and anyone who can become root without a password, are on the vault's side
   ("The saved SFTP password is unavailable.") until the vault is exported first
   (`export` writes them back as files) or the passwords are entered again; keys keep
   working, because such a release accepts the protocol-2 vault.
+- The vault is an outbound SSH path. A sandboxed session that is granted the vault's
+  agent and relay sockets (every sandboxed session with the SSH tools in vault mode) can
+  store a record for any host and port and have the vault connect there, even on a
+  profile without network access.
 - On macOS a nono-sandboxed session on a profile with network access can connect to the
   relay socket without a grant, because macOS does not check Unix-socket connections
   there ([sandbox limitation 7](../sandbox.md#known-limitations)).
