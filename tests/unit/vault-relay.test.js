@@ -242,6 +242,85 @@ test("a stale revision never connects", async () => {
   assert.equal(sftpTarget.authAttempts(), 1);
 });
 
+test("a record removed between sign-in and the sftp request never connects", async () => {
+  const sftpTarget = await target();
+  const vault = await startRelay();
+  const record = vault.store(sftpTarget);
+  const client = await front(vault.socket, record.login);
+  vault.passwords.remove(record.accessId, { revision: record.revision });
+  const raw = await rawSubsystem(client);
+  assert.equal(raw.code, RELAY_EXIT.SFTP_FAILED);
+  assert.match(raw.stderr, /SFTP_FAILED/);
+  assert.equal(sftpTarget.authAttempts(), 0);
+  assert.deepEqual(
+    vault.audit().map((line) => line.outcome),
+    ["refused"],
+  );
+});
+
+// An ssh2 target that only offers keyboard-interactive and asks the given rounds of
+// prompts in order, recording every answer; it never lets the client in.
+async function promptingTarget(rounds, { hostKey = sshKeyPair() } = {}) {
+  const answers = [];
+  const server = new Server({ hostKeys: [hostKey.private] }, (client) => {
+    client.on("error", () => {});
+    client.on("authentication", (ctx) => {
+      if (ctx.method !== "keyboard-interactive")
+        return ctx.reject(["keyboard-interactive"]);
+      const ask = (index) => {
+        if (index >= rounds.length) return ctx.reject(["keyboard-interactive"]);
+        ctx.prompt(rounds[index], (given) => {
+          answers.push(given);
+          ask(index + 1);
+        });
+      };
+      ask(0);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise((resolve) => server.close(() => resolve())));
+  return {
+    host: "127.0.0.1",
+    port: server.address().port,
+    hostKey: hostKey.public.split(/\s+/).slice(0, 2).join(" "),
+    answers,
+  };
+}
+
+test("keyboard-interactive answers only one lone hidden prompt with the password", async () => {
+  const prompting = await promptingTarget([
+    [{ prompt: "Login: ", echo: true }],
+    [
+      { prompt: "Password: ", echo: false },
+      { prompt: "Code: ", echo: false },
+    ],
+    [{ prompt: "Password: ", echo: false }],
+    [{ prompt: "Password again: ", echo: false }],
+  ]);
+  const vault = await startRelay();
+  const record = vault.store(prompting, { password: "kbd-secret" });
+  const client = await front(vault.socket, record.login);
+  const raw = await rawSubsystem(client);
+  assert.equal(raw.code, RELAY_EXIT.SFTP_AUTH_FAILED);
+  assert.deepEqual(prompting.answers, [[""], ["", ""], ["kbd-secret"], [""]]);
+});
+
+test("a target with a host key of another type than the pinned one never signs in", async () => {
+  const prompting = await promptingTarget([[{ prompt: "Password: ", echo: false }]], {
+    hostKey: ssh2.utils.generateKeyPairSync("ecdsa", { bits: 256 }),
+  });
+  const vault = await startRelay();
+  // The record pins an ed25519 key; the target only has an ECDSA one.
+  const record = vault.store(prompting, { hostKey: sshKeyPair().public });
+  const client = await front(vault.socket, record.login);
+  const raw = await rawSubsystem(client);
+  assert.ok(
+    [RELAY_EXIT.SFTP_HOST_KEY_MISMATCH, RELAY_EXIT.SFTP_FAILED].includes(raw.code),
+    `exit status ${raw.code}`,
+  );
+  assert.deepEqual(prompting.answers, []);
+});
+
 test("only auth none is offered", async () => {
   const sftpTarget = await target();
   const vault = await startRelay();

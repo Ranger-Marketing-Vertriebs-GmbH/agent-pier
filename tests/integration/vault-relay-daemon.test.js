@@ -194,7 +194,46 @@ test("an unparsable relay host key is replaced", async (t) => {
   const info = await new VaultClient({ socket: l.entries[0].socket }).versionInfo();
   assert.ok(info.relayHostKey.startsWith("ssh-ed25519 "));
   assert.notEqual(info.relayHostKey, infos[0].relayHostKey);
+  assert.match(again.stderr(), /instance a: the relay host key was unparsable; replaced/);
 });
+
+test(
+  "a relay host key that cannot be read is never replaced",
+  { skip: process.getuid() === 0 ? "root reads a 0000 file" : false },
+  async (t) => {
+    const { l, d, infos } = await setUp(t);
+    d.child.kill("SIGTERM");
+    assert.equal(await d.exited, 0);
+    const file = path.join(l.state, "501", "a", "relay", "host_ed25519");
+    const before = fs.readFileSync(file, "utf8");
+    // A read error other than a missing file (here EACCES; EIO or EMFILE alike).
+    fs.chmodSync(file, 0o000);
+    const blocked = start(l);
+    t.after(async () => {
+      if (blocked.child.exitCode === null) blocked.child.kill("SIGTERM");
+      await blocked.exited;
+    });
+    await blocked.ready;
+    const socket = l.entries[0].socket;
+    assert.match(blocked.stderr(), /cannot serve the relay of instance a/);
+    assert.equal(await identities(socket), 0, "the keys are still served");
+    const without = await new VaultClient({ socket }).versionInfo();
+    assert.equal(without.relaySocket, null);
+    blocked.child.kill("SIGTERM");
+    assert.equal(await blocked.exited, 0);
+
+    fs.chmodSync(file, 0o600);
+    assert.equal(fs.readFileSync(file, "utf8"), before, "nothing was replaced");
+    const again = start(l);
+    t.after(async () => {
+      if (again.child.exitCode === null) again.child.kill("SIGTERM");
+      await again.exited;
+    });
+    await again.ready;
+    const info = await new VaultClient({ socket }).versionInfo();
+    assert.equal(info.relayHostKey, infos[0].relayHostKey);
+  },
+);
 
 test(
   "stock sftp and scp transfer through the relay",
