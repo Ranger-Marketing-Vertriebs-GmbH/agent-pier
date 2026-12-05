@@ -16,7 +16,8 @@ export const scripts = Object.freeze({
   browserCheckName: (toolName) => `Browser check ${toolName}`,
   httpsPortsOccupied:
     "All intended HTTPS ports are in use. Existing shares stay unchanged.",
-  tailscaleDisconnected: "Tailscale is not connected.",
+  tailscaleDisconnected:
+    "Tailscale is not connected. Sign in with sudo tailscale up, then run the command again.",
   previewServeFailed: (port, reason) =>
     `Preview port ${port} is not shared through Tailscale (${reason === "occupied" ? "used by another share" : reason}).`,
   previewServeCommands: "Set up the share by hand:",

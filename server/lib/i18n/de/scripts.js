@@ -16,7 +16,8 @@ export const scripts = Object.freeze({
   browserCheckName: (toolName) => `Browserprüfung ${toolName}`,
   httpsPortsOccupied:
     "Alle vorgesehenen HTTPS-Ports sind belegt. Vorhandene Freigaben bleiben unverändert.",
-  tailscaleDisconnected: "Tailscale ist nicht verbunden.",
+  tailscaleDisconnected:
+    "Tailscale ist nicht verbunden. Mit sudo tailscale up anmelden und den Befehl danach erneut ausführen.",
   previewServeFailed: (port, reason) =>
     `Vorschau-Port ${port} ist nicht über Tailscale freigegeben (${reason === "occupied" ? "von einer anderen Freigabe belegt" : reason}).`,
   previewServeCommands: "Freigabe von Hand einrichten:",
