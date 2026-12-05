@@ -104,7 +104,14 @@ for (const [name, args, message] of [
   });
 
 test("setup rejects unsupported runtime platforms and architectures", () => {
-  assert.throws(() => resolveSetupOptions([], context({ platform: "linux" })), /macOS/);
+  assert.throws(
+    () => resolveSetupOptions([], context({ platform: "win32" })),
+    /^Error: Unsupported operating system\.$/,
+  );
+  assert.throws(
+    () => resolveSetupOptions([], context({ platform: "linux", arch: "ia32" })),
+    /^Error: Unsupported Linux architecture\.$/,
+  );
   assert.throws(() => resolveSetupOptions([], context({ arch: "mips" })), /architecture/);
 });
 
@@ -210,3 +217,41 @@ for (const version of [
     );
   });
 }
+
+const linux = (env = {}, arch = "x64") =>
+  context({ home: "/home/u", env, platform: "linux", arch });
+
+test("setup options use Linux user defaults on x64 and arm64", () => {
+  for (const arch of ["x64", "arm64"]) {
+    const options = resolveSetupOptions([], linux({}, arch));
+    assert.equal(options.installRoot, "/home/u/.local/share/agentpier-app");
+    assert.equal(options.dataDir, "/home/u/.local/share/agentpier");
+  }
+});
+
+test("Linux data dir honours only an absolute XDG_DATA_HOME", () => {
+  assert.equal(
+    resolveSetupOptions([], linux({ XDG_DATA_HOME: "/x/data" })).dataDir,
+    "/x/data/agentpier",
+  );
+  assert.equal(
+    resolveSetupOptions([], linux({ XDG_DATA_HOME: "data" })).dataDir,
+    "/home/u/.local/share/agentpier",
+  );
+  assert.equal(
+    resolveSetupOptions([], linux({ XDG_DATA_HOME: "/x/data", AGENTPIER_DATA_DIR: "/d" }))
+      .dataDir,
+    "/d",
+  );
+});
+
+test("XDG_DATA_HOME inside the install root is refused", () => {
+  assert.throws(
+    () =>
+      resolveSetupOptions(
+        [],
+        linux({ XDG_DATA_HOME: "/home/u/.local/share/agentpier-app/d" }),
+      ),
+    /The data directory must be outside the install root\./,
+  );
+});

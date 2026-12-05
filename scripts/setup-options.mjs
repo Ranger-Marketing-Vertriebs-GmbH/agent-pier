@@ -7,9 +7,14 @@ import { isMainModule } from "../server/lib/is-main-module.js";
 import { installerVersion } from "./installer-package.mjs";
 
 export function resolveSetupOptions(args, { home, env, platform, arch }) {
-  if (platform !== "darwin")
-    throw Error("AgentPier setup currently supports macOS only.");
-  if (!["arm64", "x64"].includes(arch)) throw Error("Unsupported macOS architecture.");
+  if (platform !== "darwin" && platform !== "linux")
+    throw Error("Unsupported operating system.");
+  if (!["arm64", "x64"].includes(arch))
+    throw Error(
+      platform === "linux"
+        ? "Unsupported Linux architecture."
+        : "Unsupported macOS architecture.",
+    );
 
   const values = {};
   const present = new Set();
@@ -48,7 +53,15 @@ export function resolveSetupOptions(args, { home, env, platform, arch }) {
     throw Error("--dependencies-only cannot be combined with other setup options.");
 
   const defaultInstallRoot = path.join(home, ".local/share/agentpier-app");
-  const defaultDataDir = path.join(home, "Library/Application Support/AgentPier");
+  const defaultDataDir =
+    platform === "linux"
+      ? path.join(
+          path.isAbsolute(env.XDG_DATA_HOME || "")
+            ? env.XDG_DATA_HOME
+            : path.join(home, ".local/share"),
+          "agentpier",
+        )
+      : path.join(home, "Library/Application Support/AgentPier");
   if (present.has("--dependencies-only"))
     return {
       installRoot: defaultInstallRoot,
