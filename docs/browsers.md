@@ -240,9 +240,11 @@ navigation guard and the upload folder on every call.
 The real-Chromium tests (`tests/integration/browser-*-chromium.test.js` and
 `session-browser-contract.test.js`) choose their app the same way
 (`tests/helpers/session-test-browser.js`), unless `AGENTPIER_TEST_BROWSER_PATH` names
-one. They skip without a browser app that starts, and fail instead under `CI`. Under
-`CI` they print the app they chose with each launch check probe's outcome and time,
-and the exit code, signal and stderr tail of a browser that ended on its own.
+one. They skip without a browser app that starts, and fail instead under `CI`. Only
+under `CI` they print the app they chose with each launch check probe's outcome and
+time, and the exit code, signal and stderr tail of a browser that ended on its own or
+failed its warm-up start. A `Browser closed` failure of the CDP pipe tests carries
+that exit report everywhere.
 
 ## Audit log
 

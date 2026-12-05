@@ -23,24 +23,45 @@ export const coldStartMs = contractTimeout(60000);
 
 const stderrLimit = 4096;
 
+const reportWaitMs = 5000;
+
 /**
- * Starts the test browser over the pipe, as the CDP pipe tests do, and keeps the last
- * 4 KB of its stderr: `exitReport()` resolves once it ended with its exit code or
- * signal and that tail, which says why a browser ended before its test was done.
+ * Starts the test browser over the pipe, as the CDP pipe tests do, in a process group
+ * of its own, and keeps the last 4 KB of its stderr. `exitReport()` resolves once it
+ * ended (5 s at most) with its exit code or signal and that tail, which says why a
+ * browser ended before its test was done; `end()` kills the browser and its helpers.
  */
 export function spawnPipeBrowser(executablePath, userData) {
   const child = spawn(executablePath, chromiumPipeArgs({ userData, headless: true }), {
+    detached: true,
     stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
   });
   child.on("error", () => {});
+  child.end = () => {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      child.kill("SIGKILL");
+    }
+  };
   let stderr = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk) => {
     stderr = (stderr + chunk).slice(-stderrLimit);
   });
-  const closed = new Promise((resolve) => child.once("close", resolve));
+  // "exit", not "close": a helper of an aborted browser may keep stderr open.
+  const exited = new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
+    child.once("exit", resolve);
+  });
   child.exitReport = async () => {
-    await closed;
+    const ended = await Promise.race([
+      exited.then(() => true),
+      new Promise((resolve) => setTimeout(resolve, reportWaitMs, false)),
+    ]);
+    if (!ended) return "the browser did not end within 5 s";
+    // The last lines it wrote before the end may still be on their way.
+    await new Promise((resolve) => setTimeout(resolve, 200));
     return describeExit({ code: child.exitCode, signal: child.signalCode, stderr });
   };
   return child;
@@ -48,15 +69,11 @@ export function spawnPipeBrowser(executablePath, userData) {
 
 /**
  * `error` of a test on a spawnPipeBrowser child, with the browser's exit report added
- * when the browser closed under the test (waiting 5 s at most for it to end).
+ * when the browser closed under the test.
  */
 export async function withExitReport(child, error) {
   if (error?.code !== "BROWSER_CLOSED") return error;
-  const report = await Promise.race([
-    child.exitReport(),
-    new Promise((resolve) => setTimeout(resolve, 5000, "the browser did not end")),
-  ]);
-  error.message += ` (${report})`;
+  error.message += ` (${await child.exitReport()})`;
   return error;
 }
 
@@ -68,12 +85,12 @@ export function describeExit({ code, signal, stderr }) {
 }
 
 /**
- * Prints why a BrowserProcess's browser ended when no stop asked for it (its
- * "exited" report): CI logs then show what the browser said before it went.
+ * Prints, under CI, why a BrowserProcess's browser ended when no stop asked for it
+ * (its "exited" report): CI logs then show what the browser said before it went.
  */
 export function reportBrowserExits(browserProcess, what) {
   browserProcess.on("exited", (report) => {
-    if (!report.requested)
+    if (process.env.CI && !report.requested)
       console.error(`The browser of ${what} ended on its own: ${describeExit(report)}`);
   });
   return browserProcess;
@@ -94,13 +111,14 @@ async function warmUp(executablePath) {
     await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5000))]);
   } catch (error) {
     // A browser that does not start fails the tests that use it, with their own message.
-    child.kill("SIGKILL");
-    console.error(
-      `The warm-up start of ${executablePath} failed (${error.code || error.message}): ${await child.exitReport()}`,
-    );
+    const report = await child.exitReport();
+    if (process.env.CI)
+      console.error(
+        `The warm-up start of ${executablePath} failed (${error.code || error.message}): ${report}`,
+      );
   } finally {
     pipe.close();
-    child.kill("SIGKILL");
+    child.end();
     fs.rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }

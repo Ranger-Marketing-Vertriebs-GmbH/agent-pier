@@ -125,6 +125,15 @@ test("a sandbox failure decides at once, even when the browser then hangs", asyn
   assert.equal(hung.calls[0].child.killed, true);
 });
 
+test("a sandbox warning before a page does not decide the check", async () => {
+  const { spawn } = fakeSpawn({
+    stderr:
+      "[1:1:WARNING:sandbox_linux.cc(400)] InitializeSandbox() called with multiple threads in process gpu-process; user namespace sandbox in use\n",
+    stdout: "<html><head></head><body></body></html>",
+  });
+  assert.equal(await probeLaunch("/c", { spawn, timeoutMs: 5000 }), "ok");
+});
+
 // A launch check over fake executables whose versions the test sets.
 function checker(outcomes, { enabled = true } = {}) {
   const versions = new Map(Object.keys(outcomes).map((p) => [p, 1]));
