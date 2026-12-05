@@ -968,3 +968,47 @@ test("records of a password access without a current revision are kept as orphan
   assert.doesNotMatch(f.output(), /AgentPier no longer uses/);
   assert.equal(f.output().includes(PASSWORDS[1]), false);
 });
+
+for (const [name, change] of [
+  // A row of unknown shape might be a password access. (With a valid revision its
+  // current record would be written as the password file.)
+  [
+    "without type, auth and revision",
+    (row) => {
+      const copy = { ...row };
+      for (const field of ["type", "auth", "credentialRevision"]) delete copy[field];
+      return copy;
+    },
+  ],
+  [
+    "with a revision that is not a string",
+    (row) => ({
+      ...row,
+      credentialRevision: [row.credentialRevision],
+    }),
+  ],
+])
+  test(`records of a row ${name} are kept as orphans`, async (t) => {
+    const { f, catalog, rows } = await enrolledWithPasswords(t);
+    // Written as the file, past the store's own validation.
+    const snapshot = JSON.parse(fs.readFileSync(catalog.file, "utf8"));
+    snapshot.sftpHosts = snapshot.sftpHosts.map((row) =>
+      row.id === rows[1].id ? change(row) : row,
+    );
+    fs.writeFileSync(catalog.file, JSON.stringify(snapshot));
+    assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+    await f.stopDaemon();
+    assert.equal(fs.readFileSync(passwordFile(f, rows[0]), "utf8"), PASSWORDS[0]);
+    const file = path.join(
+      orphanPasswords(f),
+      `${rows[1].id}.${rows[1].credentialRevision}.json`,
+    );
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).password, PASSWORDS[1]);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.equal(
+      fs.existsSync(path.join(f.dataDir, "ssh", "passwords", rows[1].id)),
+      false,
+    );
+    assert.match(f.output(), new RegExp(`password missing: access ${rows[1].id}`));
+    assert.doesNotMatch(f.output(), /AgentPier no longer uses/);
+  });
