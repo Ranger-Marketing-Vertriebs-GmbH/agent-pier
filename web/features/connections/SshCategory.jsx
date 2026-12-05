@@ -10,6 +10,7 @@ import SshOwnAgentSetting from "../ssh/SshOwnAgentSetting.jsx";
 import SshProjectReassign from "../ssh/SshProjectReassign.jsx";
 import SshVaultNotice, { SshVaultSetupDialog } from "../ssh/SshVaultNotice.jsx";
 import useSshVault from "../ssh/useSshVault.js";
+import { passwordMark } from "../ssh/password-mark.js";
 import UnderlineTabs from "../../components/UnderlineTabs.jsx";
 import CategorySection from "./CategorySection.jsx";
 import EmptyCategory from "./EmptyCategory.jsx";
@@ -25,10 +26,6 @@ import "../ssh/ssh.css";
 import "../ssh/ssh-settings.css";
 
 const statuses = ["failed", "hostKey", "untested", "ok"];
-
-/** A password SFTP access without its password (e.g. restored from a backup). */
-const passwordMissing = (access) =>
-  access.type === "sftp" && access.auth === "password" && !access.hasPassword;
 
 /** "Ops-Wache, Rechercheur · 1 Hook · 2 Sessions", "nicht benutzt" or "—". */
 export function usedSummary(item) {
@@ -280,9 +277,9 @@ export default function SshCategory({
             ]
               .filter(Boolean)
               .join(", "),
-            // A password restored without its value outranks the last test.
-            status: passwordMissing(item.record)
-              ? { tone: "warning", text: sshCopy.passwordMissing }
+            // A password that needs the owner outranks the last test.
+            status: passwordMark(item.record)
+              ? { tone: "warning", text: passwordMark(item.record) }
               : { tone: statusTone[item.status], text: copy.sshStatus[item.status] },
             last: !covers
               ? copy.unknownUsage

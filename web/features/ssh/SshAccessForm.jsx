@@ -66,9 +66,11 @@ export default function SshAccessForm({
       Number(draft.port) !== Number(access.port) ||
       draft.username !== access.username ||
       Boolean(hostKey && hostKey !== access.hostKey));
+  // The browser's comparison is looser than the server's: it never hides a needed one.
   const rebind =
     hasPassword &&
-    (Boolean(rebindError) || (vaultMode && access.passwordInVault && bindingChanged));
+    bindingChanged &&
+    (Boolean(rebindError) || (vaultMode && access.passwordInVault));
   // A restored host whose password exists nowhere asks for it (hasPassword false).
   const missing =
     sftp && draft.auth === "password" && access?.auth === "password" && !hasPassword;
@@ -256,7 +258,7 @@ export default function SshAccessForm({
             draft={draft}
             change={change}
             passwordNote={passwordNote}
-            passwordError={rebindError && !draft.password ? rebindError : ""}
+            passwordError={rebind && rebindError && !draft.password ? rebindError : ""}
             passwordRequired={passwordRequired}
             keySelect={keySelect}
           />

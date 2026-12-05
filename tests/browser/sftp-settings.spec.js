@@ -41,7 +41,7 @@ async function vaultState(page, vault = vaultMode) {
 }
 
 const rebindHint =
-  "The vault binds the password to this server. Enter it again when you change the address, port, user or host key.";
+  "The key vault binds the password to this server. Enter it again when you change the host, port, username or host key.";
 const missingHint =
   "The saved password is not available, for example after restoring a backup on another computer. Enter it again.";
 
@@ -272,6 +272,15 @@ test("in vault mode a changed host asks for the password again", async ({ page }
   const save = dialog.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeDisabled();
   await page.screenshot({ path: ".cache/sftp-settings-rebind-en.png" });
+  // Back to the saved host and its key: nothing to bind again.
+  await dialog.getByLabel("Host", { exact: true }).fill("files.example.test");
+  await dialog.getByRole("button", { name: "Fetch host key" }).click();
+  await expect(dialog.getByText(rebindHint)).toHaveCount(0);
+  await expect(password).not.toHaveAttribute("required", "");
+  await dialog.getByLabel("Host", { exact: true }).fill("files2.example.test");
+  await dialog.getByRole("button", { name: "Fetch host key" }).click();
+  await dialog.getByRole("checkbox").check();
+  await expect(save).toBeDisabled();
   await password.fill("fixture-secret");
   await expect(save).toBeEnabled();
   await save.click();
@@ -356,8 +365,54 @@ test("a rebind the server still requires is shown at the password", async ({ pag
   await expect(field.getByRole("alert")).toHaveText(message);
   await expect(dialog.locator("input[type=password]")).toHaveAttribute("required", "");
   await expect(save).toBeDisabled();
+  // Reverting the change ends the requirement; changing again brings it back.
+  await dialog.getByLabel("Host", { exact: true }).fill("files.example.test");
+  await dialog.getByRole("button", { name: "Fetch host key" }).click();
+  await expect(field.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.locator("input[type=password]")).not.toHaveAttribute(
+    "required",
+    "",
+  );
+  await dialog.getByLabel("Host", { exact: true }).fill("files2.example.test");
+  await dialog.getByRole("button", { name: "Fetch host key" }).click();
+  await dialog.getByRole("checkbox").check();
+  await expect(field.getByRole("alert")).toHaveText(message);
+  await expect(save).toBeDisabled();
   await dialog.locator("input[type=password]").fill("fixture-secret");
   await expect(save).toBeEnabled();
+});
+
+test("outside vault mode a changed host keeps the saved password", async ({ page }) => {
+  const state = await fixture(page);
+  // The projection's mark alone does not ask: the vault value says file mode.
+  state.accesses = [sftpHost(state, { passwordInVault: true })];
+  await vaultState(page, { ...vaultMode, mode: "file" });
+  await english(page);
+  await page.goto(baseURL + "/settings/ssh");
+  const dialog = await changeHost(page, "files2.example.test");
+  await expect(dialog.getByText(rebindHint)).toHaveCount(0);
+  await expect(dialog.locator("input[type=password]")).not.toHaveAttribute(
+    "required",
+    "",
+  );
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
+test("a password not in the vault is marked Needs attention", async ({ page }) => {
+  const state = await fixture(page);
+  state.accesses = [sftpHost(state, { passwordNeedsAttention: true })];
+  await vaultState(page, { ...vaultMode, passwordsNeedingAttention: 1 });
+  await english(page);
+  await page.goto(baseURL + "/settings/ssh");
+  await showAccesses(page);
+  const button = page.getByRole("button", { name: "Files box", exact: true });
+  const row = page.locator(".long-list-row").filter({ has: button });
+  await expect(row).toContainText("Needs attention");
+  await button.click();
+  await expect(
+    page.getByRole("article").getByText("Needs attention", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: ".cache/sftp-settings-needs-attention-en.png" });
 });
 
 test("a restored host without a password shows Password missing", async ({ page }) => {
@@ -392,16 +447,43 @@ test("a restored host without a password shows Password missing", async ({ page 
 
 test("the SFTP form reads correctly in English and German", async ({ page }) => {
   const state = await fixture(page);
-  state.accesses = [sftpHost(state, { passwordInVault: true })];
+  state.accesses = [
+    sftpHost(state, { passwordInVault: true }),
+    sftpHost(state, { id: "sftp-two", name: "Restored box", hasPassword: false }),
+    sftpHost(state, {
+      id: "sftp-three",
+      name: "Moved box",
+      passwordNeedsAttention: true,
+    }),
+  ];
   await vaultState(page);
   await page.goto(baseURL + "/settings/ssh");
+  await showAccesses(page);
+  const rowOf = (name) =>
+    page
+      .locator(".long-list-row")
+      .filter({ has: page.getByRole("button", { name, exact: true }) });
+  await expect(rowOf("Restored box")).toContainText("Passwort fehlt");
+  await expect(rowOf("Moved box")).toContainText("Bitte prüfen");
+  await page.screenshot({ path: ".cache/sftp-settings-marks-de.png" });
+  await openAccess(page, "Restored box");
+  await page.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText(
+        "Das gespeicherte Passwort ist nicht verfügbar, etwa nach dem Wiederherstellen eines Backups auf einem anderen Rechner. Gib es erneut ein.",
+      ),
+  ).toBeVisible();
+  await page.screenshot({ path: ".cache/sftp-settings-missing-de.png" });
+  await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
   const german = await changeHost(page, "files2.example.test", {
     edit: "Bearbeiten",
     fetch: "Hostschlüssel abrufen",
   });
   await expect(
     german.getByText(
-      "Der Vault bindet das Passwort an diesen Server. Gib es erneut ein, wenn du Adresse, Port, Benutzer oder Hostschlüssel änderst.",
+      "Der Key-Vault bindet das Passwort an diesen Server. Gib es erneut ein, wenn du Host, Port, Benutzername oder Hostschlüssel änderst.",
     ),
   ).toBeVisible();
   await page.screenshot({ path: ".cache/sftp-settings-rebind-de.png" });

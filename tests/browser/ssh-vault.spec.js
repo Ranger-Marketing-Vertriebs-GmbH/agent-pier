@@ -23,7 +23,8 @@ const fileMode = {
 };
 const vaultMode = { ...fileMode, mode: "vault" };
 
-const fileNotice = "Sessions and agents run as your user and can read these key files.";
+const fileNotice =
+  "Sessions and agents run as your user and can read these key files and saved SFTP passwords.";
 const vaultLine = "Your SSH keys and SFTP passwords are in the key vault.";
 const switchLabel = "Sessions may use my own SSH agent";
 
@@ -71,7 +72,7 @@ test("file mode shows the notice and the setup command", async ({ page }) => {
   expect(await page.evaluate(() => window.copiedText)).toBe(setupCommand);
   await expect(dialog).toContainText("administrator rights (sudo)");
   await expect(dialog).toContainText("restart AgentPier");
-  await expect(dialog).toContainText("moves the keys into the vault");
+  await expect(dialog).toContainText("moves the keys and SFTP passwords into the vault");
   await expect(dialog).toContainText("stay marked");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -94,7 +95,7 @@ test("vault mode hides the key download and shows the pre-vault badge", async ({
     keyCard.getByRole("button", { name: "Download private key", exact: true }),
   ).toHaveCount(0);
   await expect(keyCard).toContainText("cannot be downloaded from the vault");
-  await expect(keyCard).toContainText("Export keys back to files");
+  await expect(keyCard).toContainText("Export keys and passwords back to files");
   await expect(keyCard).not.toContainText("npm run vault");
   await expect(
     keyCard.getByText("Created before the vault", { exact: true }),
@@ -114,7 +115,9 @@ test("vault mode offers the server's export command once, above the key list", a
   await vaultFixture(page, vaultMode);
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
-  await notice(page).getByText("Export keys back to files", { exact: true }).click();
+  await notice(page)
+    .getByText("Export keys and passwords back to files", { exact: true })
+    .click();
   // Read-only, exactly the value's command, with a copy action.
   await expect(notice(page).getByLabel("Export command", { exact: true })).toHaveText(
     exportCommand,
@@ -134,13 +137,15 @@ test("without an export command the card says so without naming one", async ({
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page)).toContainText(vaultLine);
-  await expect(notice(page).getByText("Export keys back to files")).toHaveCount(0);
+  await expect(
+    notice(page).getByText("Export keys and passwords back to files"),
+  ).toHaveCount(0);
   await openKey(page, "Deployment key");
   const keyCard = card(page, "Deployment key");
   await expect(keyCard).toContainText(
     "An administrator can export all keys back to files.",
   );
-  await expect(keyCard).not.toContainText("Export keys back to files");
+  await expect(keyCard).not.toContainText("Export keys and passwords back to files");
   // The fingerprint is the card's only code.
   await expect(keyCard.locator("code")).toHaveText(["SHA256:public"]);
   await expect(keyCard).not.toContainText(/vault\.mjs|npm run vault/);
@@ -172,7 +177,7 @@ test("an unreachable vault shows the warning", async ({ page, liveStub }) => {
   state.vault = { ...vaultMode, reachable: false };
   await liveStub.pushRest("ssh.vault");
   await expect(notice(page)).toContainText("dev.agentpier.vault");
-  await expect(notice(page)).toContainText("does not fall back to key files");
+  await expect(notice(page)).toContainText("does not fall back to files");
 });
 
 test("vault warnings: update, passwordless sudo and keys needing attention", async ({
@@ -207,21 +212,34 @@ test("vault mode says keys and passwords are in the vault and counts passwords n
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page)).toContainText(
-    "Your SSH keys and SFTP passwords are in the key vault. Sessions can use granted accesses but cannot read them.",
+    "Your SSH keys and SFTP passwords are in the key vault. Sessions and agents can use them but cannot read them.",
   );
   const warnings = notice(page).getByRole("status");
   await expect(warnings).toContainText(
-    "2 SFTP passwords could not be moved into the vault and are still files.",
+    "2 SFTP passwords are not in the key vault. Enter them again in their SFTP accesses to put them there. They are marked “Needs attention”.",
   );
   await expect(warnings).not.toContainText("keys could not be moved");
   state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
   await liveStub.pushRest("ssh.vault");
   await expect(warnings).toContainText(
-    "1 SFTP password could not be moved into the vault and is still a file.",
+    "1 SFTP password is not in the key vault. Enter it again in its SFTP access to put it there. It is marked “Needs attention”.",
   );
   state.vault = vaultMode;
   await liveStub.pushRest("ssh.vault");
-  await expect(notice(page)).not.toContainText("could not be moved");
+  await expect(notice(page)).not.toContainText("not in the key vault");
+});
+
+test("an older vault keeps the passwords in files and says so", async ({ page }) => {
+  await vaultFixture(page, { ...vaultMode, updateNeeded: true });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(
+    "Your SSH keys are in the key vault. Sessions and agents can use them but cannot read them.",
+  );
+  await expect(notice(page)).not.toContainText("SFTP passwords are in the key vault");
+  await expect(notice(page)).toContainText(
+    "Until it is updated, SFTP passwords stay in files that sessions and agents can read.",
+  );
 });
 
 for (const [name, vault] of [
@@ -303,12 +321,19 @@ test("the page reads correctly in English", async ({ page }) => {
 });
 
 test("the page reads correctly in German", async ({ page }) => {
-  await vaultFixture(page, vaultMode, { english: false });
+  await vaultFixture(
+    page,
+    { ...vaultMode, passwordsNeedingAttention: 1 },
+    { english: false },
+  );
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
   await expect(region).toContainText(
     "Deine SSH-Schlüssel und SFTP-Passwörter liegen im Key-Vault.",
+  );
+  await expect(region.getByRole("status")).toContainText(
+    "1 SFTP-Passwort liegt nicht im Key-Vault. Gib es im SFTP-Zugang erneut ein, um es dort abzulegen. Es ist mit „Bitte prüfen“ markiert.",
   );
   await expect(
     page.getByRole("switch", { name: "Sessions dürfen meinen eigenen SSH-Agent nutzen" }),
@@ -337,13 +362,20 @@ test("screenshots for the pull request", async ({ page }) => {
   await showKeys(page);
   await openKey(page, "Deployment key");
   await expect(notice(page)).toContainText(vaultLine);
-  await notice(page).getByText("Export keys back to files", { exact: true }).click();
+  await notice(page)
+    .getByText("Export keys and passwords back to files", { exact: true })
+    .click();
   await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png`, fullPage: true });
   state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
   await page.reload();
   await showKeys(page);
   await expect(notice(page).getByRole("status")).toContainText("SFTP password");
   await notice(page).screenshot({ path: `${folder}/ssh-vault-passwords-notice-en.png` });
+  state.vault = { ...vaultMode, updateNeeded: true };
+  await page.reload();
+  await showKeys(page);
+  await expect(notice(page)).toContainText("SFTP passwords stay in files");
+  await notice(page).screenshot({ path: `${folder}/ssh-vault-update-needed-en.png` });
 });
 
 test("German screenshot of the password warning for the pull request", async ({
@@ -351,7 +383,7 @@ test("German screenshot of the password warning for the pull request", async ({
 }) => {
   const folder = process.env.SSH_VAULT_SCREENSHOTS;
   test.skip(!folder, "only with SSH_VAULT_SCREENSHOTS");
-  await vaultFixture(
+  const state = await vaultFixture(
     page,
     { ...vaultMode, passwordsNeedingAttention: 1 },
     { english: false },
@@ -361,4 +393,9 @@ test("German screenshot of the password warning for the pull request", async ({
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
   await expect(region.getByRole("status")).toContainText("SFTP-Passwort");
   await region.screenshot({ path: `${folder}/ssh-vault-passwords-notice-de.png` });
+  state.vault = { ...vaultMode, updateNeeded: true };
+  await page.reload();
+  await showKeys(page);
+  await expect(region).toContainText("SFTP-Passwörter Dateien");
+  await region.screenshot({ path: `${folder}/ssh-vault-update-needed-de.png` });
 });

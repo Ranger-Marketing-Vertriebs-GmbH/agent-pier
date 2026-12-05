@@ -1,6 +1,6 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
-import { connectionsFixture, hostId } from "./connections-fixture.js";
+import { connectionsFixture, hostId, syntheticHosts } from "./connections-fixture.js";
 
 // Zugänge entries (handoff 5.6, 5.10): the SSH full view with its form, "Benutzt von",
 // last test, host key changed state and Verwalten; empty categories; phones.
@@ -176,4 +176,52 @@ test("category counts show a dash while unknown and a real zero as zero", async 
   await expect(nav.getByRole("link", { name: /^Services for agents/ })).toContainText(
     "3",
   );
+});
+
+test("the full view marks a password that needs the owner and asks again on rebinding", async ({
+  page,
+}) => {
+  const password = (host, extra) => ({
+    ...host,
+    type: "sftp",
+    auth: "password",
+    keyId: null,
+    keyName: null,
+    publicKey: null,
+    hasPassword: true,
+    ...extra,
+  });
+  const hosts = syntheticHosts(3);
+  hosts[0] = password(hosts[0], { passwordInVault: true });
+  hosts[1] = password(hosts[1], { hasPassword: false });
+  hosts[2] = password(hosts[2], { passwordNeedsAttention: true });
+  await connectionsFixture(page, { hosts });
+  await page.route("**/api/ssh-vault", (route) =>
+    route.fulfill({
+      json: {
+        mode: "vault",
+        reachable: true,
+        updateNeeded: false,
+        passwordlessSudo: false,
+        keysNeedingAttention: 0,
+        passwordsNeedingAttention: 1,
+      },
+    }),
+  );
+  await page.goto(baseURL + `/connections?section=ssh&item=${hostId(1)}`);
+  await expect(page.locator(".connections-full-status")).toHaveText("Password missing");
+  await page.goto(baseURL + `/connections?section=ssh&item=${hostId(2)}`);
+  await expect(page.locator(".connections-full-status")).toHaveText("Needs attention");
+  // The inline form takes vault mode from the ssh.vault value.
+  await page.goto(baseURL + `/connections?section=ssh&item=${hostId(0)}`);
+  await expect(page.locator(".connections-full-status")).not.toHaveText(
+    "Needs attention",
+  );
+  await page.getByLabel("Host", { exact: true }).fill("10.9.9.9");
+  await expect(
+    page.getByText(
+      "The key vault binds the password to this server. Enter it again when you change the host, port, username or host key.",
+    ),
+  ).toBeVisible();
+  await expect(page.locator("input[type=password]")).toHaveAttribute("required", "");
 });

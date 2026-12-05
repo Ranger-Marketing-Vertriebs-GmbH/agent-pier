@@ -11,7 +11,7 @@ export const ssh = Object.freeze({
     "Zu viele Downloads privater Schlüssel. Bitte in einer Minute erneut versuchen.",
   downloadFailed: "Der Download des SSH-Schlüssels ist fehlgeschlagen.",
   keyInVault:
-    "Dieser Schlüssel liegt im Key-Vault und kann nicht heruntergeladen werden. Um alle Schlüssel zurück in Dateien zu holen, führt ein Administrator den Befehl unter „Schlüssel zurück in Dateien exportieren“ in den SSH-Einstellungen aus.",
+    "Dieser Schlüssel liegt im Key-Vault und kann nicht heruntergeladen werden. Um alle Schlüssel und Passwörter zurück in Dateien zu holen, führt ein Administrator den Befehl unter „Schlüssel und Passwörter zurück in Dateien exportieren“ in den SSH-Einstellungen aus.",
   managementRequired: "Der SSH-Katalog benötigt seinen Verwaltungsdienst.",
   keyNotFound: "SSH-Schlüssel nicht gefunden.",
   vaultUnreachable: "Der Key-Vault läuft nicht. Starte den Dienst dev.agentpier.vault.",

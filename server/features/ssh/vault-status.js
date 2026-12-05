@@ -14,6 +14,7 @@ import { moveKeysToVault } from "./vault-move.js";
 import { movePasswordsToVault } from "./vault-password-move.js";
 import { drainPasswordRemovals } from "./vault-password-removals.js";
 import { readEnrollment } from "./vault-enrollment.js";
+import { passwordNeedsAttention } from "./sftp-host-access.js";
 import { vaultStatusChanged } from "./live-topics.js";
 
 const PROBE_CACHE_MS = 5000;
@@ -166,15 +167,9 @@ export function createVaultStatus({
 // in a file (not moved: an unreadable file, a put the vault refused) and those whose
 // current password the start's reconciliation found nowhere (`missing`: id → revision).
 function passwordAttention(store, missing) {
-  const backend = store.passwordBackend;
-  if (backend?.mode !== "vault" || !backend.relay || !store.catalog) return 0;
+  if (!store.catalog) return 0;
   return (store.catalog.read().sftpHosts || []).filter(
-    (row) =>
-      row?.type === "sftp" &&
-      row.auth === "password" &&
-      row.credentialRevision &&
-      (missing.get(row.id) === row.credentialRevision ||
-        backend.location(row.id, row.credentialRevision) === "file"),
+    (row) => row && passwordNeedsAttention(store.passwordBackend, missing, row),
   ).length;
 }
 

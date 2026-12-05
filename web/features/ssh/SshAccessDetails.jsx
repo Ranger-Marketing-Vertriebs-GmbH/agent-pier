@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import api from "../../lib/api.js";
 import SshCopy from "./SshCopy.jsx";
+import { passwordMark } from "./password-mark.js";
 import { sshCopy as copy } from "../../lib/i18n/messages/ssh.js";
 import { sshProjectCopy as projectCopy } from "../../lib/i18n/messages/ssh-projects.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
@@ -36,9 +37,9 @@ export default function SshAccessDetails({
       <h2>
         {access.name}
         {sftp && <span className="badge ssh-type-badge">{copy.sftpBadge}</span>}
-        {sftp && access.auth === "password" && !access.hasPassword && (
+        {passwordMark(access) && (
           <span className="badge ssh-type-badge ssh-badge-warning">
-            {copy.passwordMissing}
+            {passwordMark(access)}
           </span>
         )}
       </h2>
