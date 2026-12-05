@@ -300,7 +300,10 @@ test("online installer refuses an unsupported Linux architecture", async (t) => 
 test("online installer refuses Linux without apt-get unless --skip-dependencies", async (t) => {
   const ctx = await linux(t, { apt: false });
   await assert.rejects(ctx.run(), (error) => {
-    assert.match(error.stderr, /tmux, git and openssh-client/);
+    // Package names differ between distributions (Fedora: openssh-clients), so the
+    // message names the programs, plus the optional libraries the toolchains load.
+    assert.match(error.stderr, /tmux, Git and the OpenSSH client \(8\.9 or newer\)/);
+    assert.match(error.stderr, /libgomp and libatomic/);
     assert.match(error.stderr, /--skip-dependencies/);
     return true;
   });
