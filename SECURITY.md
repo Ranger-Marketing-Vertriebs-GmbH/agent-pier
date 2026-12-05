@@ -81,8 +81,8 @@ keys, and can use every SFTP password in the vault through the relay, past sessi
 assignments and allowed remote folders; the relay sees the transferred data in
 plaintext. The vault's audit log records every signature, every key generated,
 imported or removed (time, action, the socket's user id, instance, key fingerprint),
-every password stored, refused or removed and every relay connection (with the access
-id, never the server or the password). Root, and an agent whose user can run `sudo`
+every password stored, refused or removed and every sign-in to the relay (with the
+access id, never the server or the password). Root, and an agent whose user can run `sudo`
 without a password, can read the vault; keys and passwords that existed before the
 vault may persist in backups and snapshots; a hostile process of that user could alter
 AgentPier and intercept a key while it is imported or a password while it is saved. The administrator command and the

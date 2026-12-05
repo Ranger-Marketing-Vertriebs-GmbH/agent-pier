@@ -209,7 +209,7 @@ names the `sftp_*` tools. Which way a host takes depends on how it signs in:
   [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault):** once the password is in
   the vault, the host gets an alias as well; the vault's SFTP relay signs in with the
   password, which the session never sees. `scp` needs the SFTP protocol: its default
-  from OpenSSH 9.0, `scp -s` before it. Legacy `scp -O`, `rsync` and `ssh` to the alias
+  from OpenSSH 9.0, `scp -s` with 8.7 to 8.9; an older `scp` cannot reach the alias. Legacy `scp -O`, `rsync` and `ssh` to the alias
   are refused.
 - **Password sign-in without the key vault, or an allowed remote folder:** no alias.
   Use the `sftp_*` tools; only they enforce the folder. Without the vault the tools
@@ -293,9 +293,11 @@ the session reported.
   environment variables.
 - With the [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault), AgentPier moves
   the password files into the vault at start; the vault signs in to the SFTP server
-  itself, and no process of your user can read a password any more. Any process of
-  your user can still use every stored password through the vault's relay, past
-  assignments and allowed folders; each connection is in the vault's audit log. See
+  itself, and no process of your user can read a moved password any more (a password
+  that could not be moved, or every password while the vault serves no relay, stays a
+  file). Any process of your user can still use every stored password through the
+  vault's relay, past assignments and allowed folders; each sign-in to the relay is in
+  the vault's audit log. See
   [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md) for all limits.
 - Ordinary backups omit SFTP hosts and passwords. A backup with a passphrase and
   **Include encrypted credentials** seals hosts that sign in with a password, together
@@ -307,6 +309,10 @@ the session reported.
 - Deleting a host also deletes its password and revokes it from every agent.
 
 ## Downgrading
+
+A release before SFTP passwords moved into the [key vault](ssh-access.md#sftp-passwords-in-the-vault)
+reads passwords only from files: after the move, export the vault first or enter the
+passwords again there.
 
 A release without SFTP keeps working with the SSH host list, but:
 
