@@ -67,7 +67,7 @@ test("the daemon imports nothing from server/ or web/ outside the manifest", () 
     if (!file.startsWith("vault/"))
       assert.match(
         file,
-        /^server\/features\/(ssh\/(ssh-agent-|vault-relay-wire\.js$)|sftp\/sftp-sign-in\.js$)/,
+        /^server\/features\/(ssh\/(ssh-agent-|vault-(relay|token)-wire\.js$)|sftp\/sftp-sign-in\.js$)/,
       );
   }
 });

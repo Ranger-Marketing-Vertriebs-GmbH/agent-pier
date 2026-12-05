@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import test, { after } from "node:test";
+import {
+  agentMessage,
+  WireReader,
+} from "../../server/features/ssh/ssh-agent-protocol.js";
+import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
+import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
+import { exchange, extension } from "../helpers/vault-agent-client.js";
+import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+import {
+  forwarderRequest,
+  startDestination,
+} from "../helpers/vault-forwarder-fixture.js";
+
+const { layout, start, cleanup } = createVaultDaemonFixture();
+after(cleanup);
+
+const secret = `made-up-token-${randomUUID()}`;
+
+async function running(t, l) {
+  const d = start(l);
+  t.after(async () => {
+    if (d.child.exitCode === null) d.child.kill("SIGTERM");
+    await d.exited;
+  });
+  await d.ready;
+  return d;
+}
+
+async function stop(d) {
+  d.child.kill("SIGTERM");
+  assert.equal(await d.exited, 0);
+}
+
+// The version reply's fields in order, read from the raw frame.
+async function versionFields(socket) {
+  const { frames } = await exchange(socket, [extension("version@agentpier.dev")]);
+  assert.equal(frames[0][0], agentMessage.EXTENSION_RESPONSE);
+  const reader = new WireReader(frames[0], 1);
+  const values = [
+    reader.u32(),
+    reader.text(),
+    reader.text(),
+    reader.u32(),
+    reader.text(),
+    reader.u32(),
+  ];
+  assert.ok(reader.done, "nothing follows the token count");
+  return values;
+}
+
+const identities = async (socket) => {
+  const { frames } = await exchange(socket, [
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+  ]);
+  return frames[0].readUInt32BE(1);
+};
+
+function putToken(http, ref, origin) {
+  return forwarderRequest(http, {
+    method: "PUT",
+    path: `/.vault/tokens/${ref}`,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      kind: "plane",
+      origin,
+      placement: { in: "header", name: "x-api-key", prefix: "" },
+      secret,
+    }),
+  });
+}
+
+const forward = (http, ref) =>
+  forwarderRequest(http, {
+    path: "/api/v1/me",
+    headers: { "AgentPier-Vault-Token": ref },
+  });
+
+test("the daemon serves the forwarder socket beside the agent socket, mode 0600", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  const d = await running(t, l);
+  const http = forwarderSocketFor(l.entries[0].socket);
+  assert.equal(path.dirname(http), l.runDir);
+  assert.ok(fs.statSync(http).isSocket());
+  assert.equal(fs.statSync(http).mode & 0o777, 0o600);
+  const listed = await forwarderRequest(http, { path: "/.vault/tokens" });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(JSON.parse(listed.body), { tokens: [] });
+  await stop(d);
+  assert.equal(fs.existsSync(http), false);
+});
+
+test("version reports protocol 3, the forwarder socket and the token count", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  await running(t, l);
+  const { socket } = l.entries[0];
+  const http = forwarderSocketFor(socket);
+  const before = await versionFields(socket);
+  assert.equal(before[0], 3);
+  assert.equal(before[1], relaySocketFor(socket));
+  assert.match(before[2], /^ssh-ed25519 /);
+  assert.deepEqual(before.slice(3), [0, http, 0]);
+  const destination = await startDestination(t);
+  assert.equal((await putToken(http, randomUUID(), destination.origin)).status, 201);
+  const afterPut = await versionFields(socket);
+  assert.deepEqual(afterPut.slice(0, 5), before.slice(0, 5));
+  assert.equal(afterPut[5], 1);
+});
+
+test("a token put over the socket is used for a forwarded request and survives a restart", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  const d = await running(t, l);
+  const http = forwarderSocketFor(l.entries[0].socket);
+  const destination = await startDestination(t);
+  const ref = randomUUID();
+  assert.equal((await putToken(http, ref, destination.origin)).status, 201);
+  const first = await forward(http, ref);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.toString(), "ok");
+  assert.equal(destination.requests[0].headers["x-api-key"], secret);
+  await stop(d);
+  const again = await running(t, l);
+  const second = await forward(http, ref);
+  assert.equal(second.status, 200);
+  assert.equal(destination.requests[1].headers["x-api-key"], secret);
+  assert.ok(!again.stderr().includes(secret));
+  assert.ok(!d.stderr().includes(secret));
+});
+
+test("records are files 0600 below <state>/<uid>/<instanceId>/tokens", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  await running(t, l);
+  const http = forwarderSocketFor(l.entries[0].socket);
+  const destination = await startDestination(t);
+  const ref = randomUUID();
+  assert.equal((await putToken(http, ref, destination.origin)).status, 201);
+  const folder = path.join(l.state, "501", "a", "tokens");
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+  assert.deepEqual(fs.readdirSync(folder), [`${ref}.json`]);
+  const file = path.join(folder, `${ref}.json`);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).secret, secret);
+  // The audit line names the ref, never the secret.
+  const audit = fs.readFileSync(path.join(l.state, "audit.log"), "utf8");
+  assert.ok(audit.includes(ref));
+  assert.ok(!audit.includes(secret));
+});
+
+test("the agent socket knows no token extension", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  await running(t, l);
+  const ref = randomUUID();
+  for (const name of [
+    "token-put@agentpier.dev",
+    "token-list@agentpier.dev",
+    "token-remove@agentpier.dev",
+  ]) {
+    const { frames } = await exchange(l.entries[0].socket, [extension(name, ref)]);
+    assert.deepEqual([...frames[0]], [agentMessage.FAILURE], name);
+  }
+});
+
+test("instances cannot use each other's tokens", async (t) => {
+  const l = layout([{ instanceId: "a" }, { instanceId: "b" }]);
+  await running(t, l);
+  const [a, b] = l.entries.map((entry) => forwarderSocketFor(entry.socket));
+  const destination = await startDestination(t);
+  const ref = randomUUID();
+  assert.equal((await putToken(a, ref, destination.origin)).status, 201);
+  const refused = await forward(b, ref);
+  assert.equal(refused.status, 404);
+  assert.equal(refused.headers["agentpier-vault-error"], "unknown-token");
+  assert.equal(destination.requests.length, 0);
+  assert.deepEqual(
+    JSON.parse((await forwarderRequest(b, { path: "/.vault/tokens" })).body),
+    { tokens: [] },
+  );
+});
+
+test("without a usable token folder the instance serves keys and no forwarder", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  fs.mkdirSync(path.join(l.state, "501", "a"), { recursive: true });
+  fs.writeFileSync(path.join(l.state, "501", "a", "tokens"), "not a folder");
+  const d = await running(t, l);
+  const { socket } = l.entries[0];
+  const fields = await versionFields(socket);
+  assert.equal(fields[0], 3);
+  assert.equal(fields[1], relaySocketFor(socket), "the relay is still served");
+  assert.deepEqual(fields.slice(4), ["", 0]);
+  assert.equal(await identities(socket), 0);
+  assert.match(d.stderr(), /instance a: no forwarder, /);
+  assert.equal(d.stderr().match(/no forwarder/g).length, 1);
+  assert.equal(fs.existsSync(forwarderSocketFor(socket)), false);
+});
+
+test("a forwarder socket path that is too long is not served", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  const prefix = `${l.runDir}/501-`;
+  const socket = `${prefix}${"a".repeat(103 - prefix.length - ".sock".length)}.sock`;
+  assert.equal(Buffer.byteLength(socket), 103);
+  const entry = { ...l.entries[0], socket };
+  fs.writeFileSync(l.enrollment, JSON.stringify({ version: 1, instances: [entry] }));
+  const d = await running(t, l);
+  assert.equal(forwarderSocketFor(socket), null);
+  const http = `${socket.slice(0, -".sock".length)}.http.sock`;
+  assert.equal(fs.existsSync(http), false);
+  const fields = await versionFields(socket);
+  assert.equal(fields[0], 3);
+  assert.deepEqual(fields.slice(4), ["", 0]);
+  assert.equal(await identities(socket), 0);
+  assert.match(d.stderr(), /instance a: no forwarder, the socket path is too long/);
+});

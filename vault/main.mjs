@@ -1,7 +1,7 @@
-// Entry point of the vault daemon: binds the agent socket and the SFTP relay socket of
-// each enrolled instance, drops root privileges and only then serves. Imports of code
-// that touches keys happen after the safety check, so nothing loads from a path an
-// unprivileged user can write.
+// Entry point of the vault daemon: binds the agent socket, the SFTP relay socket and the
+// HTTP forwarder socket of each enrolled instance, drops root privileges and only then
+// serves. Imports of code that touches keys happen after the safety check, so nothing
+// loads from a path an unprivileged user can write.
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -76,7 +76,22 @@ function readEnrollment(file) {
   return data.instances;
 }
 
-function validInstances(entries, runDir, relaySocketFor) {
+// An extra socket of the instance (relay, forwarder): null with one log line when its
+// path is too long or already taken.
+function extraSocket(socket, seen, instanceId, what) {
+  if (!socket) {
+    log(`instance ${instanceId}: no ${what}, the socket path is too long`);
+    return null;
+  }
+  if (seen.has(socket)) {
+    log(`instance ${instanceId}: no ${what}, its socket path is taken`);
+    return null;
+  }
+  seen.add(socket);
+  return socket;
+}
+
+function validInstances(entries, runDir, relaySocketFor, forwarderSocketFor) {
   const seen = new Set();
   const instances = [];
   entries.forEach((entry, index) => {
@@ -98,14 +113,15 @@ function validInstances(entries, runDir, relaySocketFor) {
       return;
     }
     seen.add(socket);
-    let relaySocket = relaySocketFor(socket);
-    if (!relaySocket)
-      log(`instance ${entry.instanceId}: no relay, the socket path is too long`);
-    else if (seen.has(relaySocket)) {
-      log(`instance ${entry.instanceId}: no relay, its socket path is taken`);
-      relaySocket = null;
-    } else seen.add(relaySocket);
-    instances.push({ uid: entry.uid, instanceId: entry.instanceId, socket, relaySocket });
+    const { uid, instanceId } = entry;
+    const relaySocket = extraSocket(relaySocketFor(socket), seen, instanceId, "relay");
+    const httpSocket = extraSocket(
+      forwarderSocketFor(socket),
+      seen,
+      instanceId,
+      "forwarder",
+    );
+    instances.push({ uid, instanceId, socket, relaySocket, httpSocket });
   });
   return instances;
 }
@@ -173,9 +189,9 @@ export async function ensureRelayHostKey(
   }
 }
 
-// Removes the socket files of the given servers (agent and relay sockets alike). After
-// the privilege drop the vault user cannot unlink in the root-owned run directory; the
-// next start removes stale sockets.
+// Removes the socket files of the given servers (agent, relay and forwarder sockets).
+// After the privilege drop the vault user cannot unlink in the root-owned run directory;
+// the next start removes stale sockets.
 export function closeAndRemove(entries, remove = fs.unlinkSync) {
   for (const { server, socket } of entries) {
     try {
@@ -334,6 +350,27 @@ async function serveRelayOf(instance, passwords, auditFile, serveRelay) {
   }
 }
 
+// Serves the instance's forwarder with its token records; returns them, or null after
+// closing the forwarder socket when the token folder cannot be used.
+function serveForwarderOf(instance, auditFile, { TokenFiles, serveForwarder }) {
+  const { forwarder, instanceId, uid } = instance;
+  try {
+    const tokens = new TokenFiles({ root: path.join(instance.keyRoot, "tokens") });
+    // serveForwarder installs its own permanent error listener.
+    forwarder.server.removeAllListeners("error");
+    forwarder.server.off("connection", forwarder.hold);
+    serveForwarder({ server: forwarder.server, tokens, auditFile, uid, instanceId, log });
+    release(forwarder.server, forwarder.waiting);
+    return tokens;
+  } catch {
+    log(`instance ${instanceId}: no forwarder, the token folder cannot be used`);
+    closeAndRemove([forwarder]);
+    for (const client of forwarder.waiting.splice(0)) client.destroy();
+    instance.forwarder = null;
+    return null;
+  }
+}
+
 function dropPrivileges({ uid, gid }) {
   try {
     process.setgroups([]);
@@ -369,10 +406,13 @@ async function main() {
     : null;
   // Loaded only after the code check, like everything else outside node's builtins.
   const { relaySocketFor } = await import("../server/features/ssh/vault-relay-wire.js");
+  const { forwarderSocketFor } =
+    await import("../server/features/ssh/vault-token-wire.js");
   const instances = validInstances(
     readEnrollment(options.enrollment),
     runDir,
     relaySocketFor,
+    forwarderSocketFor,
   );
 
   process.umask(0o077);
@@ -395,12 +435,17 @@ async function main() {
   }
 
   const bound = [];
-  // Every bound socket of an instance: its agent socket and its relay socket, if any.
-  const socketsOf = (instance) => [instance, ...(instance.relay ? [instance.relay] : [])];
+  // Every bound socket of an instance: its agent socket and its relay and forwarder
+  // sockets, if any.
+  const socketsOf = (instance) => [
+    instance,
+    ...[instance.relay, instance.forwarder].filter(Boolean),
+  ];
   const cleanup = () => closeAndRemove(bound.flatMap(socketsOf));
   // Binds `socket` for the instance's user, 0600. Connections that arrive before the
-  // drop wait untouched until serving starts. Null when it cannot be bound.
-  async function bind(socket, instance, what) {
+  // drop wait untouched until serving starts. Null, after logging `<failure>: <code>`,
+  // when it cannot be bound.
+  async function bind(socket, instance, failure) {
     removeStaleSocket(socket);
     const server = net.createServer();
     const waiting = [];
@@ -414,7 +459,7 @@ async function main() {
     try {
       await listen(server, socket);
     } catch (error) {
-      log(`cannot bind the ${what} of instance ${instance.instanceId}: ${error.code}`);
+      log(`${failure}: ${error.code}`);
       return null;
     }
     fs.chmodSync(socket, 0o600);
@@ -422,12 +467,34 @@ async function main() {
     return { server, socket, waiting, hold };
   }
   for (const instance of instances) {
-    const agent = await bind(instance.socket, instance, "socket");
+    const id = `instance ${instance.instanceId}`;
+    const agent = await bind(
+      instance.socket,
+      instance,
+      `cannot bind the socket of ${id}`,
+    );
     if (!agent) continue;
     const relay = instance.relaySocket
-      ? await bind(instance.relaySocket, instance, "relay socket")
+      ? await bind(
+          instance.relaySocket,
+          instance,
+          `cannot bind the relay socket of ${id}`,
+        )
       : null;
-    bound.push({ ...instance, server: agent.server, waiting: agent.waiting, relay });
+    const forwarder = instance.httpSocket
+      ? await bind(
+          instance.httpSocket,
+          instance,
+          `${id}: no forwarder, cannot bind its socket`,
+        )
+      : null;
+    bound.push({
+      ...instance,
+      server: agent.server,
+      waiting: agent.waiting,
+      relay,
+      forwarder,
+    });
   }
 
   if (options.drop && !dropPrivileges(target)) {
@@ -448,6 +515,8 @@ async function main() {
   const { KeyFiles } = await import("./key-files.mjs");
   const { PasswordFiles } = await import("./password-files.mjs");
   const { serveRelay } = await import("./relay.mjs");
+  const { TokenFiles } = await import("./token-files.mjs");
+  const { serveForwarder } = await import("./forwarder.mjs");
   for (const instance of [...bound]) {
     try {
       instance.keyRoot = path.join(state, String(instance.uid), instance.instanceId);
@@ -462,8 +531,8 @@ async function main() {
       bound.splice(bound.indexOf(instance), 1);
       continue;
     }
-    // Passwords and the relay are extras of an instance: when they cannot be set up, its
-    // keys are still served.
+    // Passwords, the relay and the forwarder are extras of an instance: when they cannot
+    // be set up, its keys are still served.
     let passwords = null;
     try {
       passwords = new PasswordFiles({ root: path.join(instance.keyRoot, "passwords") });
@@ -472,6 +541,9 @@ async function main() {
     }
     const hostKey = instance.relay
       ? await serveRelayOf(instance, passwords, auditFile, serveRelay)
+      : null;
+    const tokens = instance.forwarder
+      ? serveForwarderOf(instance, auditFile, { TokenFiles, serveForwarder })
       : null;
     instance.server.removeAllListeners("connection");
     instance.server.removeAllListeners("error");
@@ -486,6 +558,8 @@ async function main() {
       relay: instance.relay
         ? { socket: instance.relay.socket, hostKey: hostKey.publicLine }
         : null,
+      tokens,
+      forwarder: instance.forwarder ? { socket: instance.forwarder.socket } : null,
     });
     release(instance.server, instance.waiting);
   }

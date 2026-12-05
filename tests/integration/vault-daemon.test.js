@@ -27,7 +27,7 @@ test("serves each instance from its own socket and key folder", async () => {
   assert.equal(frames[0][0], 29);
   assert.equal(await identities(a), 1);
   assert.equal(await identities(b), 0);
-  // Besides key files, each folder holds the "passwords" and "relay" folders.
+  // Besides key files, each folder holds the "passwords", "relay" and "tokens" folders.
   const keys = (id) =>
     fs.readdirSync(path.join(l.state, "501", id)).filter((name) => name.endsWith(".key"));
   assert.equal(keys("a").length, 1);
@@ -35,6 +35,7 @@ test("serves each instance from its own socket and key folder", async () => {
   assert.deepEqual(fs.readdirSync(path.join(l.state, "501", "b")).sort(), [
     "passwords",
     "relay",
+    "tokens",
   ]);
   assert.ok(fs.existsSync(path.join(l.state, "audit.log")));
   d.child.kill("SIGTERM");

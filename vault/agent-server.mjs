@@ -25,8 +25,9 @@ const maxMessage = 256 * 1024;
 export const maxImportBytes = 32 * 1024;
 export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 // version@agentpier.dev: u32 protocol, string relay socket, string relay host key,
-// u32 password records.
-const protocolVersion = 2;
+// u32 password records, string forwarder socket, u32 token records. Tokens are managed
+// on the forwarder socket only; the agent socket names it and counts them.
+const protocolVersion = 3;
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");
@@ -81,6 +82,8 @@ export function serveVault({
   limits = defaultLimits,
   passwords = null,
   relay = null,
+  tokens = null,
+  forwarder = null,
 }) {
   const audit = (action, blob) =>
     appendAudit(auditFile, { action, uid, instanceId, fingerprint: fingerprintOf(blob) });
@@ -192,6 +195,8 @@ export function serveVault({
           wireString(relay?.socket ?? ""),
           wireString(relay?.hostKey ?? ""),
           u32(passwords?.count() ?? 0),
+          wireString(forwarder?.socket ?? ""),
+          u32(tokens?.count() ?? 0),
         ]),
       );
     if (name?.startsWith("password-")) return password(name, reader);
