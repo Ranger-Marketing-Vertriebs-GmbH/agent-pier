@@ -1,6 +1,8 @@
 # AgentPier unter Linux
 
-AgentPier läuft als normaler Benutzer mit Node.js, tmux und Git. Für den Webdienst ist kein Desktop erforderlich. Ein systemd-Benutzerdienst ist optional; auf Systemen ohne systemd funktioniert der manuelle Start mit `npm start`.
+AgentPier läuft als normaler Benutzer mit Node.js, tmux und Git. Für den Webdienst ist kein Desktop erforderlich.
+
+**Schnellster Weg:** Auf Debian, Ubuntu und davon abgeleiteten Systemen (x64 und arm64, Ubuntu 22.04 und Debian 12 oder neuer) installiert derselbe Befehl wie unter macOS AgentPier mit einem systemd-Benutzerdienst, der beim Booten ohne Anmeldung startet: [Installation mit einem Befehl unter Linux](installation.md#one-command-installation-on-linux). Die Anwendung liegt dann unter `~/.local/share/agentpier-app`, die privaten Daten unter `${XDG_DATA_HOME:-~/.local/share}/agentpier`. Die folgenden Abschnitte beschreiben den Start aus einem Source-Checkout und die Handgriffe für andere Distributionen. Ein systemd-Benutzerdienst ist optional; auf Systemen ohne systemd funktioniert der manuelle Start mit `npm start`.
 
 Beim ersten Öffnen das Besitzerkonto anlegen (**Besitzerkonto anlegen**); anschließend mit Benutzername und Passwort anmelden. Das funktioniert auch über den freigegebenen Fernzugriff: über Tailscale mit dem eigenen Tailscale-Konto, im Netzwerkmodus, solange noch keine Benutzer angelegt sind, mit dem Einrichtungscode, den der Dienst beim Start ausgibt und `npm run setup-code` auf dem AgentPier-Rechner zeigt ([Anmeldung](login.md#einrichtungscode-im-netzwerkmodus)). Details zu Sessions und Wiederherstellung stehen unter [Anmeldung](login.md). Familienmitglieder erreichen dieselbe Anmeldung als [Benutzer](users.md) über das Tailnet (mit jedem Tailscale-Konto darin) oder im Netzwerkmodus aus dem Heimnetz.
 
@@ -93,11 +95,12 @@ journalctl --user -u dev.agentpier.server.service -f
 
 `KillMode=process` beendet beim Stoppen oder Neustarten der Unit nur den Webprozess. Das ist hier bewusst gewählt, damit der private tmux-Server und laufende Terminals weiterleben und wieder verbunden werden können. Die systemd-Dokumentation weist darauf hin, dass verbleibende Prozesse damit außerhalb des normalen Dienstlebenszyklus laufen. Sessions deshalb gezielt in AgentPier stoppen, wenn sie ebenfalls beendet werden sollen. Ein Rechnerneustart beendet weiterhin alle CLI-Prozesse. Nach dem nächsten Start setzt AgentPier unterbrochene Sessions (tmux-Server durch Neustart oder Absturz verloren) automatisch mit ihrer eigenen Unterhaltung fort, sofern „Unterbrochene Sessions automatisch fortsetzen“ in den Einstellungen aktiv ist (Standard: an). Laufende Antworten und Prozesse zum Zeitpunkt der Unterbrechung gehen verloren; vom Nutzer gestoppte Sessions bleiben gestoppt. [systemd.kill](https://github.com/systemd/systemd/blob/main/man/systemd.kill.xml)
 
-Auf einem Server ohne dauerhafte Anmeldung kann _Lingering_ erforderlich sein: Es hält den User-Manager nach dem Abmelden am Leben und startet ihn beim Booten. Ob das erlaubt ist, hängt von der Systemrichtlinie ab. AgentPier schaltet es nicht automatisch ein. Bei Bedarf bewusst für das eigene Benutzerkonto einrichten und prüfen:
+Damit der Dienst nach einem Neustart ohne Anmeldung startet, braucht es _Lingering_: Es hält den User-Manager nach dem Abmelden am Leben und startet ihn beim Booten. Die [Installation mit einem Befehl](installation.md#one-command-installation-on-linux) schaltet es ein (`sudo loginctl enable-linger <benutzer>`), sofern es noch aus ist. Mit `sudo` führt der Installer genau drei Dinge aus: fehlende apt-Pakete installieren, Lingering einschalten und, nur auf Nachfrage nach einer Erstinstallation (Standard: nein), den [SSH-Key-Vault](#optional-ssh-key-vault) einrichten. Ohne sudo-Rechte oder bei abgelehntem Passwort schließt die Installation trotzdem ab und nennt den genauen Befehl für einen Administrator; bis dahin läuft AgentPier nur, solange der Benutzer angemeldet ist. Ob Lingering erlaubt ist, hängt von der Systemrichtlinie ab. Bei einem Source-Checkout mit `npm run service:install` schaltet AgentPier es nicht ein; dann bei Bedarf bewusst für das eigene Benutzerkonto einrichten. Prüfen und wieder abschalten:
 
 ```sh
 loginctl enable-linger "$USER"
 loginctl show-user "$USER" -p Linger
+loginctl disable-linger "$USER"
 ```
 
 Das ersetzt keine funktionierende systemd-Benutzerumgebung beim Installieren; bei einer fehlenden Verbindung zum User-Manager in einer regulären SSH-/Benutzer-Session arbeiten. [loginctl](https://www.freedesktop.org/software/systemd/man/252/loginctl.html)

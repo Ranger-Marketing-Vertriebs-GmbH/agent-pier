@@ -175,7 +175,8 @@ and agents that work as a team.
 
 ## Install
 
-**macOS, install script.** Installs prerequisites and the login service:
+**macOS or Linux (Debian, Ubuntu), install script.** Installs prerequisites and the
+login service; on Linux a systemd user service that starts at boot without a login:
 
 ```sh
 (agentpier_tmp=$(mktemp -d) && trap 'rm -rf "$agentpier_tmp"' EXIT && curl --fail --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh -o "$agentpier_tmp/install.sh" && /bin/sh "$agentpier_tmp/install.sh")
@@ -188,12 +189,11 @@ brew install ranger-marketing-vertriebs-gmbh/tap/agentpier-installer && agentpie
 ```
 
 Both open AgentPier at **http://127.0.0.1:4380**. Options:
-[installation guide](docs/installation.md#one-command-installation-on-macos).
-
-**Linux.** Download the `.aprelease` package for your architecture from the
-[releases](https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases)
-and install it with `sh scripts/install.sh --archive <package> --service` from a
-checkout. See the [Linux guide](docs/linux.md) and the
+[installation guide](docs/installation.md#one-command-installation-on-macos), for
+Linux [one-command installation on Linux](docs/installation.md#one-command-installation-on-linux).
+Other Linux distributions install a release package with
+`sh scripts/install.sh --archive <package> --service` from a checkout; see the
+[Linux guide](docs/linux.md) and the
 [exact commands](docs/operations.md#installer-and-exact-commands).
 
 **From source (macOS or Linux):**
@@ -272,7 +272,8 @@ The [docs index](docs/README.md) lists every guide.
 
 AgentPier is a trusted personal workspace, not an isolation boundary between users.
 Its data lives in `.data/` for a source checkout and in
-`~/Library/Application Support/AgentPier` for a macOS installation. The data holds
+`~/Library/Application Support/AgentPier` for a macOS installation
+(`~/.local/share/agentpier` on Linux). The data holds
 credentials, profiles, session metadata and conversations with private file
 permissions, but is not encrypted at rest. On macOS that includes the login of a
 Claude Code account with a separate profile: it is a file in the account folder, not a
