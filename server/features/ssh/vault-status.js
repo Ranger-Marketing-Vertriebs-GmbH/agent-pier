@@ -157,14 +157,25 @@ export function createVaultStatus({
       passwordlessSudo: vault && enrollment?.passwordlessSudo === true,
       setupCommand,
       exportCommand,
-      keysNeedingAttention: keyStore.raw().filter((key) => key?.needsAttention === true)
-        .length,
-      passwordsNeedingAttention: vault ? passwordsNeedingAttention() : 0,
+      keysNeedingAttention: count(
+        () => keyStore.raw().filter((key) => key?.needsAttention === true).length,
+      ),
+      passwordsNeedingAttention: vault ? count(passwordsNeedingAttention) : 0,
       passwordsInVault: vault && passwordRelay() === true,
     };
   }
 
   return { read, observe };
+}
+
+// An attention count, 0 while the catalog cannot be read (its own 503 names that): the
+// rest of the status still answers.
+function count(read) {
+  try {
+    return read();
+  } catch {
+    return 0;
+  }
 }
 
 // The password accesses that need the owner while the vault serves a relay: those still
@@ -179,11 +190,12 @@ function passwordAttention(store, missing) {
 
 /**
  * Wires the vault status of a starting server: moves the key files and then the SFTP
- * password files into the vault (never fails the start), makes the key backend report
- * reachability, and signals the live topic through `hub()`. The password move, with the
- * reconciliation of queued removals before and after it, holds a lease of the mutation
- * barrier, and each of its writes is a catalog transaction: no API or MCP save and no
- * backup snapshot interleaves. The live hub starts later: until then `hub()` reads a
+ * password files into the vault (never fails the start), makes the key and password
+ * backends report reachability, and signals the live topic through `hub()`. The password
+ * move, with the reconciliation of queued removals before and after it, holds a lease of
+ * the mutation barrier, so no backup snapshot interleaves; saves are not excluded by it,
+ * but the move runs before the HTTP server listens and each of its steps re-reads the
+ * catalog in a transaction of its own. The live hub starts later: until then `hub()` reads a
  * binding that is not initialised yet (a ReferenceError) or answers undefined, and
  * nothing is signalled; any other error is not swallowed. Returns the status. In file
  * mode it notes once when the enrollment lists this user for another data directory,
@@ -201,6 +213,11 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
     }
   };
   const changed = () => vaultStatusChanged(currentHub());
+  // Where passwords are also decides the access list's problem marks.
+  const marksChanged = () => {
+    changed();
+    currentHub()?.invalidate("connections.problems");
+  };
   const vault = keyBackend.mode === "vault";
   if (!vault)
     readEnrollment({ dataDir: config.dataDir, notice: (message) => log.warn(message) });
@@ -218,8 +235,12 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
     relayProbe: vault ? () => store.passwordBackend?.probe?.() : null,
   });
   if (vault) keyBackend.onReachability = status.observe;
+  // A password operation tells as much about the vault as a key operation.
+  if (vault && store.passwordBackend)
+    store.passwordBackend.onReachability = status.observe;
   // A relay that came or went changes where passwords are: the topic hears it.
-  if (vault && store.passwordBackend) chainRelayChange(store.passwordBackend, changed);
+  if (vault && store.passwordBackend)
+    chainRelayChange(store.passwordBackend, marksChanged);
   await moveKeysToVault({ keyStore, backend: keyBackend, onChange: changed });
   if (vault && store.passwordBackend?.mode === "vault") {
     const move = () =>
@@ -227,7 +248,7 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
         store,
         backend: store.passwordBackend,
         log,
-        onChange: changed,
+        onChange: marksChanged,
         onMissing: (accessId, revision) => missing.set(accessId, revision),
       });
     await (barrier ? barrier.run(move) : move());

@@ -37,7 +37,8 @@ function removalFor(current, accessId) {
  * answer ends the round. A current revision that is neither a file nor in the vault
  * removes nothing: the entry stays, `onMissing(accessId, revision)` hears it and one
  * line is logged, unless it is the `restoredRevision` and the answer is certain (files,
- * or a vault with a relay). `restoredOnly` (file mode) drains only restored entries.
+ * or a vault with a relay); a vault without a relay cannot show its records, so such an
+ * entry just stays. `restoredOnly` (file mode) drains only restored entries.
  * Never rejects.
  */
 export async function drainPasswordRemovals({
@@ -88,6 +89,9 @@ export async function drainPasswordRemovals({
               continue;
             }
             left.push(entry);
+            // Without a relay the vault's records cannot be seen: the password may
+            // well be there, so nothing is reported.
+            if (backend.mode === "vault" && !backend.relay) continue;
             missing += 1;
             try {
               onMissing?.(entry.accessId, removal.keepRevision);

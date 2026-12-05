@@ -8,7 +8,7 @@ import { capabilityFile, authorizeSsh, revokeSsh } from "./ssh-capability.js";
 import { sshManagementSocket } from "./ssh-management-client.js";
 import { createSshProjectBinding } from "./ssh-project-scope.js";
 import { prepareSshDiscovery } from "./ssh-discovery.js";
-import { SFTP_HINT_ENV, SSH_VAULT_HINT_ENV } from "./ssh-hook.js";
+import { SFTP_HINT_ENV, SFTP_RELAY_HINT_ENV, SSH_VAULT_HINT_ENV } from "./ssh-hook.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { enrollmentFile } from "./vault-enrollment.js";
 import { relayProxyScript } from "./ssh-session-config.js";
@@ -109,6 +109,11 @@ export class SshIntegration {
     )
       env[SFTP_HINT_ENV] = "1";
     else delete env[SFTP_HINT_ENV];
+    // Only an SFTP host behind the vault's relay needs scp -s with older OpenSSH.
+    const logins = this.accesses?.relayLogins?.() ?? new Map();
+    if ([...logins.keys()].some((accessId) => reachable.has(accessId)))
+      env[SFTP_RELAY_HINT_ENV] = "1";
+    else delete env[SFTP_RELAY_HINT_ENV];
     // A vault key cannot be downloaded, so the hint does not offer it.
     if (this.accesses?.keyBackend?.mode === "vault") env[SSH_VAULT_HINT_ENV] = "1";
     else delete env[SSH_VAULT_HINT_ENV];

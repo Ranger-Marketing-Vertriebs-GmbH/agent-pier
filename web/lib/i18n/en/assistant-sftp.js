@@ -78,7 +78,8 @@ export const assistantSftpCopy = {
       "A file stands where a folder is expected, or the other way round.",
     SFTP_PLAN_CHANGED: "The files changed since the plan was made. Nothing was written.",
     SFTP_JOB_NOT_FOUND: "The job is no longer known.",
-    SFTP_BUSY: "Too many transfers are running, or another one writes to this folder.",
+    SFTP_BUSY:
+      "Too many transfers are running, another one writes to this folder, or the key vault's SFTP relay is busy.",
     SFTP_CANCELLED: "The job was cancelled.",
     SFTP_FAILED: "The transfer failed.",
     SFTP_WORKSPACE_REFUSED: "The local folder may not be used for this transfer.",

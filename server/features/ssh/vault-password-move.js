@@ -96,7 +96,8 @@ async function moveOne(store, backend, row, queued) {
 }
 
 // Removes the password folders of the catalog's accesses that the reconciliation left
-// empty (this run's or a crashed earlier run's); nothing writes while the move runs.
+// empty (this run's or a crashed earlier run's); it runs at start, before the server
+// listens, so no save writes a password file meanwhile.
 function removeEmptyFolders(store) {
   for (const row of store.catalog.read().sftpHosts || []) {
     try {

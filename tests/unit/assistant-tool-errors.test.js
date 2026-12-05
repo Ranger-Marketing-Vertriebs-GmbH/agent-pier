@@ -141,3 +141,9 @@ test("project tool problems carry their stable codes and English reasons", () =>
       assert.equal(typeof serverCatalogs[lang].agentProjects[key], "string", key);
   }
 });
+
+test("SFTP_BUSY also names a busy key vault relay, not only the agent's own jobs", () => {
+  const reason = toolReason("SFTP_BUSY");
+  assert.match(reason, /the key vault's SFTP relay is busy/);
+  assert.match(reason, /retry later/i);
+});

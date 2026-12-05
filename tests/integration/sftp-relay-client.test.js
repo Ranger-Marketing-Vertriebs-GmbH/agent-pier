@@ -298,3 +298,28 @@ test("a vault without a relay or with a broken reply fails before connecting", a
   });
   assert.equal((await refused(gone)).code, "SSH_VAULT_UNREACHABLE");
 });
+
+test("a relay that accepts and never answers fails as SSH_VAULT_UNREACHABLE", async (t) => {
+  const folder = fs.mkdtempSync("/tmp/apv-silent-");
+  const socket = path.join(folder, "relay.sock");
+  const held = new Set();
+  const silent = net.createServer((client) => {
+    client.on("error", () => {});
+    held.add(client);
+  });
+  await new Promise((resolve) => silent.listen(socket, resolve));
+  t.after(() => {
+    for (const client of held) client.destroy();
+    silent.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const hostKey = sshKeyPair().public.split(/\s+/).slice(0, 2).join(" ");
+  const error = await rejection(
+    openSftp(
+      { relay: { login, info: async () => ({ socket, hostKey }) } },
+      { connectMs: 300 },
+    ),
+  );
+  assert.equal(error.code, "SSH_VAULT_UNREACHABLE");
+  assert.equal(held.size, 1);
+});

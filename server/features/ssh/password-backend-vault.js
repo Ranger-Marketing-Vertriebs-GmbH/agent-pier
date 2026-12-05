@@ -11,7 +11,7 @@ import { VaultClient } from "./vault-client.js";
 import { relaySocketFor } from "./vault-relay-wire.js";
 
 /** The options of a removal; asking for one revision and keeping one is refused. */
-export function removeOptions(options = {}) {
+function removeOptions(options = {}) {
   if (options.revision !== undefined && options.keepRevision !== undefined)
     throw new TypeError("Remove one revision or keep one, not both");
   return options;
@@ -53,13 +53,8 @@ function relayOf(info, agentSocket) {
 // did (also with a refusal). `backend.onRelayChange(relay)`, when set, hears a probe
 // that saw another relay than the last one (it appeared, went, or changed socket or
 // host key); a probe the vault did not answer changes nothing.
-export function createVaultPasswordBackend({
-  socket,
-  passwords,
-  timeoutMs,
-  onReachability = null,
-}) {
-  const client = new VaultClient({ socket, timeoutMs });
+export function createVaultPasswordBackend({ socket, passwords }) {
+  const client = new VaultClient({ socket });
   // One vault call; a vault that does not answer becomes the API problem (503).
   async function ask(call) {
     try {
@@ -86,7 +81,7 @@ export function createVaultPasswordBackend({
   const backend = {
     mode: "vault",
     relay: null,
-    onReachability,
+    onReachability: null,
     onRelayChange: null,
     probe,
     // A vault with a relay stores the password; otherwise it becomes a file.

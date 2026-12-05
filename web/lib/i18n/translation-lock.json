@@ -1870,7 +1870,7 @@
   "assistant-sftp:assistantSftpCopy.codes.PROJECT_WRITE_UNAVAILABLE": "de:282231f6171a en:4415d97e23a8",
   "assistant-sftp:assistantSftpCopy.codes.SFTP_APPROVAL_LIMIT": "de:5c65736dd52e en:01c62ba06a43",
   "assistant-sftp:assistantSftpCopy.codes.SFTP_AUTH_FAILED": "de:6b877fe6a459 en:74b15d2cacaa",
-  "assistant-sftp:assistantSftpCopy.codes.SFTP_BUSY": "de:9c9eff961c03 en:3e634087607e",
+  "assistant-sftp:assistantSftpCopy.codes.SFTP_BUSY": "de:fd0baebf7922 en:c0f163f83f21",
   "assistant-sftp:assistantSftpCopy.codes.SFTP_CANCELLED": "de:6e01e389eb8d en:425db6b995c2",
   "assistant-sftp:assistantSftpCopy.codes.SFTP_FAILED": "de:c23a590254ad en:4e9f1493f373",
   "assistant-sftp:assistantSftpCopy.codes.SFTP_HOST_KEY_MISMATCH": "de:66a5900670ac en:5750bd00d740",

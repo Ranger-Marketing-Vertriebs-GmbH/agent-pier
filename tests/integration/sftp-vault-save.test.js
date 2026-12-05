@@ -20,7 +20,6 @@ import {
   drainPasswordRemovals,
   queuePasswordRemoval,
 } from "../../server/features/ssh/vault-password-removals.js";
-import { bindingChanged } from "../../server/features/ssh/sftp-host-access.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { sshKeyPair } from "../helpers/sftp-server.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
@@ -431,6 +430,40 @@ test("a vault without a relay keeps the entry and removes nothing the catalog ke
   });
 });
 
+test("without a relay a password in the vault is kept queued, not reported missing", async (t) => {
+  const dataDir = dataFolder(t);
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({ dataDir, catalog });
+  const access = await store.create(sftp());
+  await queue(catalog, access.id);
+  const calls = [];
+  // A vault serving no relay: has() cannot see its records and answers false.
+  const backend = {
+    mode: "vault",
+    relay: null,
+    async has() {
+      return false;
+    },
+    async remove(accessId, options) {
+      calls.push([accessId, options]);
+    },
+  };
+  const lines = [];
+  const missing = [];
+  const result = await drainPasswordRemovals({
+    catalog,
+    backend,
+    log: { warn: (line) => lines.push(line), info() {} },
+    onMissing: (accessId) => missing.push(accessId),
+  });
+  assert.deepEqual(result, { done: 0, left: 1 });
+  assert.deepEqual(catalog.read().passwordRemovals, [{ accessId: access.id }]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(missing, []);
+  assert.deepEqual(lines, []);
+});
+
 test("switching to a key removes the records, queued while the vault is down, and back", async (t) => {
   const { catalog, store, stop, restart, records, row } = await vaultFixture(t);
   const key = await store.keyStore.create({ name: "Deploy key" });
@@ -504,13 +537,6 @@ test("a password the vault refuses is a failed save, not a rebind", async (t) =>
   assert.equal(JSON.stringify(catalog.read()), before);
 });
 
-test("bindingChanged compares host, port, user name and host key only", () => {
-  const stored = { host: "a", port: 22, username: "u", hostKey: "k", name: "n" };
-  assert.equal(bindingChanged(stored, { ...stored, name: "other" }), false);
-  for (const field of ["host", "port", "username", "hostKey"])
-    assert.equal(bindingChanged(stored, { ...stored, [field]: "x" }), true);
-});
-
 test("the projection marks a password in the vault, never one in a file", async (t) => {
   const { store } = await vaultFixture(t);
   const access = await store.create(sftp());
@@ -533,3 +559,47 @@ test("the projection marks a password in the vault, never one in a file", async 
   files.passwordBackend = relayless(files);
   assert.equal("passwordInVault" in files.get(file.id), false);
 });
+
+test("the UI path changes and deletes a vault password inside its outer mutation", async (t) => {
+  const { SshManagement } = await import("../../server/features/ssh/ssh-management.js");
+  const { dataDir, catalog, store, records, row } = await vaultFixture(t);
+  const management = new SshManagement({ dataDir });
+  t.after(() => management.close());
+  await management.ready;
+  // The production store of a vault-mode instance, on the catalog its mutations use.
+  management.catalog = catalog;
+  management.store = store;
+  const access = await management.performUi("createHost", { ...sftp(), projectId: null });
+  const first = row(access.id).credentialRevision;
+  // Session configs take the new login before the old record goes.
+  const seen = [];
+  store.beforePasswordDrain = async () =>
+    seen.push((await records(access.id)).map((record) => record.revision));
+  await management.performUi("updateHost", {
+    id: access.id,
+    body: { password: "pw-changed" },
+  });
+  const second = row(access.id).credentialRevision;
+  assert.notEqual(second, first);
+  await until(async () => (await records(access.id)).length === 1);
+  assert.deepEqual(
+    (await records(access.id)).map((record) => record.revision),
+    [second],
+  );
+  assert.deepEqual(seen, [[first, second].sort()]);
+  assert.deepEqual(catalog.read().passwordRemovals, []);
+
+  await management.performUi("removeHost", { id: access.id });
+  assert.equal(row(access.id), undefined);
+  await until(async () => (await records(access.id)).length === 0);
+  assert.deepEqual(catalog.read().passwordRemovals, []);
+  assert.equal(fs.existsSync(passwordFolder(dataDir, access.id)), false);
+});
+
+async function until(check, { timeout = 5000 } = {}) {
+  const deadline = Date.now() + timeout;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error("Timed out");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}

@@ -30,7 +30,7 @@ export const isSftp = (row) => row?.type === "sftp";
 const bindingFields = ["host", "port", "username", "hostKey"];
 
 /** Whether `next` signs in elsewhere than `stored`: the binding a vault record keeps. */
-export const bindingChanged = (stored, next) =>
+const bindingChanged = (stored, next) =>
   bindingFields.some((field) => stored[field] !== next[field]);
 
 /** What the vault binds a password revision of `row` to (password-backend.js). */

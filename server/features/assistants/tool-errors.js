@@ -127,7 +127,7 @@ const reasons = {
   SFTP_JOB_NOT_FOUND:
     "No SFTP job of yours has this jobId. Use the jobId an earlier SFTP call returned.",
   SFTP_BUSY:
-    "Another SFTP write of yours runs on this remote folder, or two of your SFTP jobs already run. Check them with action job and retry after they end.",
+    "Another SFTP write of yours runs on this remote folder or two of your SFTP jobs already run (check them with action job), or the key vault's SFTP relay is busy. Retry later.",
   SFTP_CANCELLED: "The SFTP job was cancelled. Do not retry unless the owner asks.",
   SFTP_FAILED:
     "The SFTP operation failed. Check the remote state with list or stat before you retry once; tell the owner if it fails again.",
