@@ -167,6 +167,8 @@ test("closing notes give the exact lingering command when it is off", () => {
 test("closing notes explain remote access only without a graphical session", () => {
   const headless = linuxClosingNotes(done("enabled"), {});
   assert.equal(headless.length, 3);
+  // The tunnel is a command to copy on the other device: it names the user to log in as.
+  assert.match(headless[2], /\(ssh -L 4380:127\.0\.0\.1:4380 u@<this server>\)/);
   assert.match(headless[2], /Tailscale/);
   assert.match(headless[2], /setup code/);
   assert.match(headless[2], /docs\/login\.md/);

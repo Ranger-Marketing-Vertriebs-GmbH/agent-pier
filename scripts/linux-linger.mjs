@@ -114,7 +114,7 @@ export function linuxClosingNotes(result, env = process.env) {
     );
   if (!env.DISPLAY && !env.WAYLAND_DISPLAY)
     lines.push(
-      `No graphical session found. Open ${URL} through an SSH tunnel (ssh -L 4380:127.0.0.1:4380), or set up remote access: Tailscale, or network mode, where creating the owner account asks for the setup code that journalctl --user -u dev.agentpier.server shows. See docs/remote-access.md and docs/login.md.`,
+      `No graphical session found. Open ${URL} through an SSH tunnel (ssh -L 4380:127.0.0.1:4380 ${user}@<this server>), or set up remote access: Tailscale, or network mode, where creating the owner account asks for the setup code that journalctl --user -u dev.agentpier.server shows. See docs/remote-access.md and docs/login.md.`,
     );
   return lines;
 }
