@@ -226,3 +226,46 @@ test("the full view marks a password that needs the owner and asks again on rebi
   ).toBeVisible();
   await expect(page.locator("input[type=password]")).toHaveAttribute("required", "");
 });
+
+for (const english of [true, false])
+  test(`screenshot of the full view of a marked SFTP access in ${english ? "English" : "German"}`, async ({
+    page,
+  }) => {
+    const folder = process.env.SSH_VAULT_SCREENSHOTS;
+    test.skip(!folder, "only with SSH_VAULT_SCREENSHOTS");
+    const hosts = syntheticHosts(3).map((host, index) => ({
+      ...host,
+      ...(index === 2 && {
+        type: "sftp",
+        auth: "password",
+        keyId: null,
+        keyName: null,
+        publicKey: null,
+        hasPassword: true,
+        passwordNeedsAttention: true,
+      }),
+    }));
+    await connectionsFixture(page, { hosts });
+    if (!english)
+      await page.addInitScript(() => localStorage.setItem("agentpier-language", "de"));
+    await page.route("**/api/ssh-vault", (route) =>
+      route.fulfill({
+        json: {
+          mode: "vault",
+          reachable: true,
+          updateNeeded: false,
+          passwordlessSudo: false,
+          keysNeedingAttention: 0,
+          passwordsNeedingAttention: 1,
+          passwordsInVault: true,
+        },
+      }),
+    );
+    await page.goto(baseURL + `/connections?section=ssh&item=${hostId(2)}`);
+    await expect(page.locator(".connections-full-status")).toHaveText(
+      english ? "Needs attention" : "Bitte prüfen",
+    );
+    await page.screenshot({
+      path: `${folder}/full-view-needs-attention-${english ? "en" : "de"}.png`,
+    });
+  });

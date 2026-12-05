@@ -534,3 +534,52 @@ test("the SFTP form reads correctly in English and German", async ({ page }) => 
   await expect(dialog.getByText(rebindHint)).toBeVisible();
   await expect(dialog).not.toContainText(/Passwort|Gib |Hostschlüssel|Benutzer/);
 });
+
+for (const english of [true, false])
+  test(`screenshots of the SFTP marks and form lines in ${english ? "English" : "German"}`, async ({
+    page,
+  }) => {
+    const folder = process.env.SSH_VAULT_SCREENSHOTS;
+    test.skip(!folder, "only with SSH_VAULT_SCREENSHOTS");
+    const lang = english ? "en" : "de";
+    const label = english
+      ? { problems: "With problems · 2", edit: "Edit", cancel: "Cancel" }
+      : { problems: "Mit Problemen · 2", edit: "Bearbeiten", cancel: "Abbrechen" };
+    const state = await fixture(page);
+    state.accesses = [
+      sftpHost(state, { passwordInVault: true }),
+      sftpHost(state, { id: "sftp-two", name: "Restored box", hasPassword: false }),
+      sftpHost(state, {
+        id: "sftp-three",
+        name: "Moved box",
+        passwordNeedsAttention: true,
+      }),
+    ];
+    await vaultState(page, { ...vaultMode, passwordsNeedingAttention: 1 });
+    if (english)
+      await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
+    await page.goto(baseURL + "/settings/ssh");
+    await showAccesses(page);
+    // The count comes from GET /connections/problems and matches the marked rows.
+    await expect(
+      page.getByRole("radio", { name: label.problems, exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: `${folder}/sftp-list-marks-${lang}.png` });
+    const form = async (name, file) => {
+      await openAccess(page, name);
+      await page.getByRole("button", { name: label.edit, exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await dialog.screenshot({ path: `${folder}/${file}-${lang}.png` });
+      await dialog.getByRole("button", { name: label.cancel, exact: true }).click();
+    };
+    await form("Moved box", "sftp-form-needs-attention");
+    await form("Restored box", "sftp-form-password-missing");
+    const dialog = await changeHost(
+      page,
+      "files2.example.test",
+      english ? {} : { edit: "Bearbeiten", fetch: "Hostschlüssel abrufen" },
+    );
+    await expect(dialog.locator("input[type=password]")).toHaveAttribute("required", "");
+    await dialog.screenshot({ path: `${folder}/sftp-form-rebind-${lang}.png` });
+  });

@@ -1,4 +1,17 @@
-import { operationsFixture } from "./operations-fixture.js";
+import { connectionProblems, operationsFixture } from "./operations-fixture.js";
+
+// The reasons GET /connections/problems gives an SSH host, as the server derives them
+// (server/features/accounts/connection-problems.js) from the host's stored state.
+function sshReasons(host) {
+  const reasons = [];
+  if (host.lastTest?.ok === false)
+    reasons.push(host.lastTest.hostKeyMismatch ? "hostKeyMismatch" : "testFailed");
+  if (host.type === "sftp" && host.auth === "password" && host.hasPassword === false)
+    reasons.push("passwordMissing");
+  else if (host.passwordNeedsAttention) reasons.push("passwordNotInVault");
+  return reasons;
+}
+
 export async function fixture(page) {
   const base = await operationsFixture(page);
   const access = {
@@ -187,6 +200,18 @@ export async function fixture(page) {
       }
       return send.call(this, data);
     };
+  });
+  // The SSH category of the problems lists the fixture's own hosts, so "With problems"
+  // counts what the rows show; a spec's own route or `base.connectionProblems` wins.
+  await page.route("**/api/connections/problems", (route) => {
+    if (base.connectionProblems != null)
+      return route.fulfill({ json: base.connectionProblems });
+    const problems = connectionProblems(base.summary);
+    if (problems.ssh)
+      problems.ssh.problems = state.accesses
+        .map((host) => ({ id: host.id, reasons: sshReasons(host) }))
+        .filter((item) => item.reasons.length);
+    return route.fulfill({ json: problems });
   });
   state.access = access;
   return state;
