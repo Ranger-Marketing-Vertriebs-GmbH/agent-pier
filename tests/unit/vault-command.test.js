@@ -73,7 +73,7 @@ test("install writes the enrollment, the service file and the runtime", async (t
     "systemctl enable dev.agentpier.vault.service",
     "systemctl restart dev.agentpier.vault.service",
   ]);
-  assert.match(f.output(), /protocol version 2/);
+  assert.match(f.output(), /protocol version 3/);
   assert.match(
     f.output(),
     /Restart AgentPier to move the keys and SFTP passwords into the vault\./,
@@ -377,7 +377,7 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
         passwordlessSudo: false,
         checked: true,
         reachable: true,
-        protocolVersion: 2,
+        protocolVersion: 3,
         relaySocket: relaySocketFor(entry.socket),
         passwords: 0,
       },
@@ -385,7 +385,7 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
   });
   f.lines.length = 0;
   assert.equal(await runVaultCommand(["status"], f.options), 0);
-  assert.match(f.output(), /answers, protocol version 2/);
+  assert.match(f.output(), /answers, protocol version 3/);
   assert.equal(await runVaultCommand(["status", "--bogus"], f.options), 2);
 });
 

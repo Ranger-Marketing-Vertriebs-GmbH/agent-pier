@@ -11,6 +11,7 @@ import ssh2 from "ssh2";
 import { serveVault } from "../../vault/agent-server.mjs";
 import { KeyFiles, maxListingBytes, nameOf } from "../../vault/key-files.mjs";
 import { PasswordFiles } from "../../vault/password-files.mjs";
+import { TokenFiles } from "../../vault/token-files.mjs";
 import {
   agentMessage,
   encodeFrame,
@@ -35,7 +36,14 @@ function keyPair(name, args) {
 const rsa = keyPair("rsa", ["rsa", "-b", "2048", "-N", ""]);
 const ed = keyPair("ed", ["ed25519", "-N", ""]);
 
-async function vault({ limits, maxKeys, relay = null, withPasswords = true } = {}) {
+async function vault({
+  limits,
+  maxKeys,
+  relay = null,
+  withPasswords = true,
+  tokens = null,
+  forwarder = null,
+} = {}) {
   const dir = fs.mkdtempSync(path.join(base, "v-"));
   const keyFiles = new KeyFiles({ root: path.join(dir, "keys"), maxKeys });
   const passwords = withPasswords
@@ -57,6 +65,8 @@ async function vault({ limits, maxKeys, relay = null, withPasswords = true } = {
     ...(limits ? { limits } : {}),
     passwords,
     relay,
+    tokens,
+    forwarder,
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   return {
@@ -118,23 +128,52 @@ function publicLine(frame) {
 }
 
 const relayHostKey = `ssh-ed25519 ${blobOf(ed25519KeyText()).toString("base64")}`;
-// The version reply without a relay and without records: u32 2, two empty strings and
-// u32 0.
-const plainVersion = [29, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+// The version reply without a relay, a forwarder or records: u32 3, two empty strings,
+// u32 0, an empty string and u32 0.
+const plainVersion = [29, 0, 0, 0, 3, ...Array(20).fill(0)];
 
-test("version extension answers 2, the relay socket, its host key and the record count", async () => {
+test("version extension answers 3, the relay socket, its host key and the record count", async () => {
   const v = await vault({ relay: { socket: "/tmp/r.sock", hostKey: relayHostKey } });
   assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 2,
+    version: 3,
     relaySocket: "/tmp/r.sock",
     relayHostKey,
     passwords: 0,
   });
-  assert.equal(await new VaultClient({ socket: v.socket }).version(), 2);
+  assert.equal(await new VaultClient({ socket: v.socket }).version(), 3);
   v.passwords.put(passwordRecord());
   v.passwords.put(passwordRecord({ accessId: randomUUID() }));
   assert.equal((await new VaultClient({ socket: v.socket }).versionInfo()).passwords, 2);
   await v.close();
+});
+
+test("the version reply ends with the forwarder socket and the token count", async (t) => {
+  const tokens = new TokenFiles({ root: path.join(base, `tokens-${counter}`) });
+  const v = await vault({ tokens, forwarder: { socket: "/tmp/f.http.sock" } });
+  t.after(() => v.close());
+  const fieldsOf = async () => {
+    const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
+    const reader = new WireReader(frames[0], 1);
+    const values = [
+      reader.u32(),
+      reader.text(),
+      reader.text(),
+      reader.u32(),
+      reader.text(),
+      reader.u32(),
+    ];
+    assert.ok(reader.done);
+    return values;
+  };
+  assert.deepEqual(await fieldsOf(), [3, "", "", 0, "/tmp/f.http.sock", 0]);
+  tokens.put({
+    ref: randomUUID(),
+    kind: "plane",
+    origin: "https://plane.example.test",
+    placement: { in: "header", name: "x-api-key", prefix: "" },
+    secret: "made-up",
+  });
+  assert.deepEqual(await fieldsOf(), [3, "", "", 0, "/tmp/f.http.sock", 1]);
 });
 
 test("without a relay the version reply carries empty relay fields", async () => {
@@ -142,7 +181,7 @@ test("without a relay the version reply carries empty relay fields", async () =>
   const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
   assert.deepEqual([...frames[0]], plainVersion);
   assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 2,
+    version: 3,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
@@ -152,7 +191,7 @@ test("without a relay the version reply carries empty relay fields", async () =>
   const bare = await vault({ withPasswords: false });
   const client = new VaultClient({ socket: bare.socket });
   assert.deepEqual(await client.versionInfo(), {
-    version: 2,
+    version: 3,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,

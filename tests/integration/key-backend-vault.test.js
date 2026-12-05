@@ -113,7 +113,7 @@ test("import of an encrypted or garbage key is refused", async () => {
 test("version and an unknown key remove report through the client", async () => {
   const { d, socket } = await daemon();
   const client = new VaultClient({ socket });
-  assert.equal(await client.version(), 2);
+  assert.equal(await client.version(), 3);
   assert.deepEqual(await client.identities(), []);
   await assert.rejects(client.remove(Buffer.from("nothing")), {
     code: "SSH_VAULT_REFUSED",
