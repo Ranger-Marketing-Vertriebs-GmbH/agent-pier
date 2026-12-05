@@ -57,7 +57,10 @@ test("the service PATH holds stable directories only, Homebrew only on macOS", (
   }).split(":");
   assert.ok(!linux.includes(installerTemp));
   assert.ok(!linux.some((entry) => entry.startsWith("/opt/homebrew")));
-  assert.ok(!linux.some((entry) => entry.startsWith("/tmp")));
+  // The fixture home lives under the OS temp dir on Linux runners; only foreign
+  // temp directories must not reach the unit.
+  const own = (entry) => entry.startsWith(home) || entry.startsWith(installRoot);
+  assert.ok(!linux.some((entry) => entry.startsWith("/tmp") && !own(entry)));
   for (const entry of [
     nodeDirectory,
     path.join(home, ".local/bin"),
