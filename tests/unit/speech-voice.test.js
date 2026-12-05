@@ -1,14 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { SpeechConnections } from "../../server/features/speech/speech-connections.js";
 import {
   SpeechOutput,
   SpeechOutputError,
   speechFailure,
 } from "../../server/features/speech/speech-output.js";
+import { checkTokenStoreAdapter } from "../helpers/token-store-contract.js";
 
 // Synthetic, assembled at runtime: no key-shaped literal in the source.
 const openaiKey = ["sk", "openai", "fixture", "x".repeat(16)].join("-");
@@ -17,6 +21,7 @@ const elevenKey = ["el", "fixture", "x".repeat(16)].join("-");
 async function connections(t) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-voice-"));
   const speech = new SpeechConnections({ dataDir });
+  speech.dataDir = dataDir;
   t.after(async () => {
     speech.close();
     await fs.rm(dataDir, { recursive: true, force: true });
@@ -195,4 +200,255 @@ test("a reading longer than the byte cap ends", async () => {
   });
   const spoken = await output.synthesize({ holder: "a", text: "x" });
   await assert.rejects(read(spoken.stream), { code: "tooLong" });
+});
+
+// The token backend seam (server/features/ssh/token-backend.js) in the voice store.
+const OPENAI_BINDING = {
+  origin: "https://api.openai.com",
+  placement: { in: "header", name: "authorization", prefix: "Bearer " },
+};
+const ELEVEN_BINDING = {
+  origin: "https://api.elevenlabs.io",
+  placement: { in: "header", name: "xi-api-key", prefix: "" },
+};
+
+// A vault backend stand-in: `held` decides holds(); every put and remove is recorded.
+function fakeTokens({ held = new Set(), answered = true } = {}) {
+  const puts = [];
+  const removed = [];
+  return {
+    mode: "vault",
+    puts,
+    removed,
+    held,
+    async put(binding, secret) {
+      const ref = randomUUID();
+      puts.push({ binding, secret, ref });
+      held.add(ref);
+      return ref;
+    },
+    async remove(ref) {
+      removed.push(ref);
+      held.delete(ref);
+    },
+    holds: (ref) => (answered ? held.has(ref) : null),
+    access: (ref) => ({ ref, fetchImpl: async () => audio() }),
+  };
+}
+
+function databaseBytes(speech) {
+  const file = path.join(speech.dataDir, "speech", "connections.sqlite");
+  return Buffer.concat(
+    ["", "-wal"].map((suffix) => {
+      try {
+        return readFileSync(file + suffix);
+      } catch {
+        return Buffer.alloc(0);
+      }
+    }),
+  );
+}
+
+test("the token store adapter follows the contract for each provider", async (t) => {
+  for (const [provider, binding, input] of [
+    ["openai", OPENAI_BINDING, { openaiApiKey: openaiKey }],
+    ["elevenlabs", ELEVEN_BINDING, { elevenlabsApiKey: elevenKey }],
+  ]) {
+    const { voice } = await connections(t);
+    assert.deepEqual(voice.speechBinding(provider), { kind: "speech", ...binding });
+    voice.save({ revision: 0, ...input });
+    await checkTokenStoreAdapter(voice.tokenStore(), {
+      kind: "speech",
+      id: provider,
+      ...binding,
+      secret: Object.values(input)[0],
+    });
+  }
+});
+
+test("after commit and settle the key is in neither the database file nor its WAL", async (t) => {
+  const speech = await connections(t);
+  const { voice } = speech;
+  voice.save({ revision: 0, openaiApiKey: openaiKey, elevenlabsApiKey: elevenKey });
+  assert.ok(databaseBytes(speech).includes(openaiKey));
+  const adapter = voice.tokenStore();
+  assert.equal(adapter.commit("openai", randomUUID(), openaiKey), true);
+  assert.equal(adapter.commit("elevenlabs", randomUUID(), elevenKey), true);
+  adapter.settle();
+  const bytes = databaseBytes(speech);
+  assert.ok(bytes.length > 0);
+  assert.equal(bytes.includes(openaiKey), false);
+  assert.equal(bytes.includes(elevenKey), false);
+  assert.equal(adapter.markers().length, 2);
+});
+
+const tableRows = (speech, table) =>
+  speech.db
+    .prepare(`SELECT * FROM ${table} ORDER BY provider`)
+    .all()
+    .map((row) => ({ ...row }));
+const columnsOf = (speech, table) =>
+  speech.db
+    .prepare(`PRAGMA table_info(${table})`)
+    .all()
+    .map((column) => column.name);
+
+test("an existing database gains the marker table and its rows are unchanged", async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-voice-"));
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
+  const file = path.join(dataDir, "speech", "connections.sqlite");
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const old = new DatabaseSync(file);
+  old.exec(
+    "CREATE TABLE voice_credentials(provider TEXT PRIMARY KEY, api_key TEXT NOT NULL); INSERT INTO voice_credentials VALUES('openai','old-key');",
+  );
+  old.close();
+  await fs.chmod(file, 0o600);
+  for (let round = 0; round < 2; round++) {
+    const speech = new SpeechConnections({ dataDir });
+    assert.deepEqual(columnsOf(speech, "voice_vault_refs"), ["provider", "ref"]);
+    assert.deepEqual(tableRows(speech, "voice_credentials"), [
+      { provider: "openai", api_key: "old-key" },
+    ]);
+    assert.deepEqual(tableRows(speech, "voice_vault_refs"), []);
+    assert.equal(speech.voice.get().hasOpenaiKey, true);
+    assert.equal(speech.voice.acquire().apiKey, "old-key");
+    assert.equal(speech.voice.marker("openai"), null);
+    speech.close();
+  }
+});
+
+test("voice_credentials keeps exactly two columns, so older builds can still write it", async (t) => {
+  const speech = await connections(t);
+  assert.deepEqual(columnsOf(speech, "voice_credentials"), ["provider", "api_key"]);
+  speech.voice.tokens = fakeTokens();
+  await speech.voice.saveKeys({ revision: 0, openaiApiKey: openaiKey });
+  assert.deepEqual(columnsOf(speech, "voice_credentials"), ["provider", "api_key"]);
+  // An older build's own write and read: a provider in the vault reads as no key there.
+  speech.db.prepare("INSERT INTO voice_credentials VALUES(?,?)").run("elevenlabs", "k");
+  assert.deepEqual(tableRows(speech, "voice_credentials"), [
+    { provider: "elevenlabs", api_key: "k" },
+  ]);
+});
+
+test("saveKeys in file mode equals save", async (t) => {
+  const a = await connections(t);
+  const b = await connections(t);
+  const input = { revision: 0, openaiApiKey: openaiKey, openaiVoice: "nova" };
+  const saved = await a.voice.saveKeys(input);
+  assert.deepEqual(saved, b.voice.save(input));
+  assert.deepEqual(tableRows(a, "voice_credentials"), [
+    { provider: "openai", api_key: openaiKey },
+  ]);
+  assert.deepEqual(tableRows(a, "voice_vault_refs"), []);
+  assert.equal(a.voice.marker("openai"), null);
+  assert.deepEqual(a.voice.acquire(), b.voice.acquire());
+  const removed = await a.voice.saveKeys({ revision: 1, removeOpenaiApiKey: true });
+  assert.equal(removed.hasOpenaiKey, false);
+  assert.equal(a.db.prepare("SELECT count(*) AS n FROM voice_credentials").get().n, 0);
+});
+
+test("saveKeys refuses what save refuses before any put", async (t) => {
+  const { voice } = await connections(t);
+  const tokens = fakeTokens();
+  voice.tokens = tokens;
+  await assert.rejects(voice.saveKeys({ revision: 5, openaiApiKey: openaiKey }), {
+    status: 409,
+  });
+  for (const input of [
+    { revision: 0, apiKey: "x" },
+    { revision: 0, openaiApiKey: "with space" },
+    { revision: 0, openaiApiKey: "k", removeOpenaiApiKey: true },
+    { revision: 0, elevenlabsApiKey: elevenKey, provider: "chatgpt" },
+    null,
+  ])
+    await assert.rejects(voice.saveKeys(input), { status: 400 });
+  assert.deepEqual(tokens.puts, []);
+  assert.deepEqual(voice.get().revision, 0);
+  // check() throws exactly what save throws.
+  assert.throws(() => voice.check({ revision: 5 }), { status: 409 });
+  assert.throws(() => voice.check({ revision: 0, provider: "x" }), { status: 400 });
+});
+
+test("keys() and acquire() treat a marker the vault lacks as no key", async (t) => {
+  const speech = await connections(t);
+  const { voice } = speech;
+  const tokens = fakeTokens();
+  voice.tokens = tokens;
+  const saved = await voice.saveKeys({ revision: 0, openaiApiKey: openaiKey });
+  assert.equal(saved.hasOpenaiKey, true);
+  const ref = voice.marker("openai");
+  assert.equal(tokens.puts[0].ref, ref);
+  assert.deepEqual(tokens.puts[0].binding, { kind: "speech", ...OPENAI_BINDING });
+  const lease = voice.acquire();
+  assert.equal(lease.provider, "openai");
+  assert.equal(lease.apiKey, undefined);
+  assert.equal(lease.access.ref, ref);
+  assert.deepEqual(tableRows(speech, "voice_credentials"), []);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), [{ provider: "openai", ref }]);
+  // A vault that has not answered yet keeps the key.
+  voice.tokens = fakeTokens({ held: new Set(), answered: false });
+  assert.ok(voice.keys().has("openai"));
+  assert.equal(voice.acquire().access.ref, ref);
+  // One that lists no such ref does not.
+  voice.tokens = fakeTokens({ held: new Set() });
+  assert.equal(voice.keys().has("openai"), false);
+  assert.equal(voice.get().hasOpenaiKey, false);
+  assert.equal(voice.acquire(), null);
+  assert.equal(voice.status().reason, "voiceMissing");
+  // The marker stays: the reconciliation decides about it.
+  assert.equal(voice.marker("openai"), ref);
+});
+
+test("a marker the backend cannot use through a forwarder makes acquire answer null", async (t) => {
+  const { voice } = await connections(t);
+  const tokens = fakeTokens();
+  voice.tokens = tokens;
+  await voice.saveKeys({ revision: 0, openaiApiKey: openaiKey });
+  tokens.access = () => {
+    throw new TypeError("The vault serves no forwarder");
+  };
+  assert.equal(voice.acquire(), null);
+  const output = new SpeechOutput({
+    voices: () => voice,
+    fetchImpl: async () => assert.fail("no request without a usable key"),
+  });
+  await assert.rejects(output.synthesize({ holder: "a", text: "x" }), {
+    code: "voiceMissing",
+  });
+});
+
+test("a key is a plaintext row or a marker row, never both", async (t) => {
+  const speech = await connections(t);
+  const { voice } = speech;
+  voice.save({ revision: 0, openaiApiKey: openaiKey });
+  const tokens = fakeTokens();
+  voice.tokens = tokens;
+  await voice.saveKeys({ revision: 1, openaiApiKey: openaiKey });
+  const ref = voice.marker("openai");
+  assert.deepEqual(tableRows(speech, "voice_credentials"), []);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), [{ provider: "openai", ref }]);
+  // A plaintext key (the backend leaves it with the store) replaces the marker.
+  tokens.put = async () => null;
+  await voice.saveKeys({ revision: 2, openaiApiKey: openaiKey });
+  assert.deepEqual(tableRows(speech, "voice_credentials"), [
+    { provider: "openai", api_key: openaiKey },
+  ]);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), []);
+  assert.deepEqual(tokens.removed, [ref]);
+  // commit and takeIn swap the rows; removing a key clears both.
+  const adapter = voice.tokenStore();
+  const moved = randomUUID();
+  assert.equal(adapter.commit("openai", moved, openaiKey), true);
+  assert.deepEqual(tableRows(speech, "voice_credentials"), []);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), [
+    { provider: "openai", ref: moved },
+  ]);
+  assert.equal(adapter.takeIn(moved, openaiKey), true);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), []);
+  assert.equal(adapter.commit("openai", moved, openaiKey), true);
+  await voice.saveKeys({ revision: 3, removeOpenaiApiKey: true });
+  assert.deepEqual(tableRows(speech, "voice_credentials"), []);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), []);
+  assert.deepEqual(tokens.removed, [ref, moved]);
 });

@@ -38,13 +38,14 @@ export class SpeechOutputError extends Error {
   }
 }
 
-function request({ provider, voice, apiKey }, text, endpoints) {
+// With `access` the vault's forwarder inserts the key: no key header is built here.
+function request({ provider, voice, apiKey, access }, text, endpoints) {
   if (provider === "openai")
     return {
       url: endpoints.openai,
       init: {
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          ...(access ? {} : { Authorization: `Bearer ${apiKey}` }),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -60,7 +61,10 @@ function request({ provider, voice, apiKey }, text, endpoints) {
   return {
     url,
     init: {
-      headers: { "xi-api-key": apiKey, "Content-Type": "application/json" },
+      headers: {
+        ...(access ? {} : { "xi-api-key": apiKey }),
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ text, model_id: speechModels.elevenlabs }),
     },
   };
@@ -152,7 +156,8 @@ export class SpeechOutput {
     const timer = setTimeout(() => answer.abort(), this.limits.timeoutMs);
     let response;
     try {
-      response = await this.fetchImpl(url, {
+      const fetchImpl = lease.access?.fetchImpl ?? this.fetchImpl;
+      response = await fetchImpl(url, {
         ...init,
         method: "POST",
         redirect: "error",
