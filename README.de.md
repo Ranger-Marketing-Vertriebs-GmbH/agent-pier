@@ -203,8 +203,9 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
 
 ## Installation
 
-**macOS, Installationsskript.** Installiert die Voraussetzungen und den
-Anmeldedienst:
+**macOS oder Linux (Debian, Ubuntu), Installationsskript.** Installiert die
+Voraussetzungen und den Anmeldedienst; unter Linux einen systemd-Benutzerdienst, der
+beim Booten ohne Anmeldung startet:
 
 ```sh
 (agentpier_tmp=$(mktemp -d) && trap 'rm -rf "$agentpier_tmp"' EXIT && curl --fail --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh -o "$agentpier_tmp/install.sh" && /bin/sh "$agentpier_tmp/install.sh")
@@ -217,11 +218,9 @@ brew install ranger-marketing-vertriebs-gmbh/tap/agentpier-installer && agentpie
 ```
 
 Beide öffnen AgentPier unter **http://127.0.0.1:4380**. Optionen:
-[Installationsanleitung](docs/installation.md#one-command-installation-on-macos).
-
-**Linux.** Lade das `.aprelease`-Paket für deine Architektur aus den
-[Releases](https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases)
-herunter und installiere es aus einem Checkout mit
+[Installationsanleitung](docs/installation.md#one-command-installation-on-macos), für
+Linux [Installation mit einem Befehl unter Linux](docs/installation.md#one-command-installation-on-linux).
+Andere Linux-Distributionen installieren ein Release-Paket aus einem Checkout mit
 `sh scripts/install.sh --archive <Paket> --service`. Siehe die
 [Linux-Anleitung](docs/linux.md) und die
 [genauen Befehle](docs/operations.md#installer-and-exact-commands).
@@ -314,7 +313,8 @@ Die [Dokumentationsübersicht](docs/README.md) listet alle Anleitungen.
 AgentPier ist ein vertrauenswürdiger persönlicher Arbeitsbereich, keine
 Isolationsgrenze zwischen Benutzern. Die Daten liegen bei einem Quellcode-Checkout
 in `.data/` und bei einer macOS-Installation in
-`~/Library/Application Support/AgentPier`. Sie enthalten Zugangsdaten, Profile,
+`~/Library/Application Support/AgentPier` (unter Linux `~/.local/share/agentpier`).
+Sie enthalten Zugangsdaten, Profile,
 Session-Metadaten und Unterhaltungen mit privaten Dateirechten, sind aber nicht
 verschlüsselt gespeichert. Unter macOS gehört dazu auch die Anmeldung eines
 Claude-Code-Accounts mit eigenem Profil: Sie liegt als Datei im Ordner des Accounts,

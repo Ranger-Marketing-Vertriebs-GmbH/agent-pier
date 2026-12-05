@@ -1,6 +1,6 @@
 # Set up AgentPier on a Mac mini
 
-For Linux, see [Linux installation](linux.md). This guide covers installation on the target machine. Running `npm start` for local testing does not configure automatic startup.
+For Linux, see [One-command installation on Linux](#one-command-installation-on-linux) and [Linux installation](linux.md). This guide covers installation on the target machine. Running `npm start` for local testing does not configure automatic startup.
 
 Create the owner account (**Create owner account**) when you first open AgentPier, then sign in with a username and password. Over remote access, only your own Tailscale account can create it, and network mode allows it only while no users exist yet and asks for a one-time setup code that the service prints at start and `npm run setup-code` shows on the AgentPier computer ([Login](login.md#einrichtungscode-im-netzwerkmodus)). See [Login](login.md) for session and recovery details. Family members reach the same sign-in as [users](users.md) through your tailnet (any Tailscale account in it) or, in network mode, from your home network; no Tailscale account is bound to the owner beyond creating the owner account.
 
@@ -127,6 +127,75 @@ For custom paths, adjust the application path in the commands accordingly. Appli
 are retained; remove data only when explicitly intended.
 The Homebrew formula version identifies the installer, not necessarily the
 AgentPier version currently running.
+
+## One-command installation on Linux
+
+The same command installs AgentPier on apt-based Linux (Debian, Ubuntu and their
+derivatives) on x64 (`x86_64`) and arm64 (`aarch64`), on servers, VMs and desktops alike:
+
+```sh
+(agentpier_tmp=$(mktemp -d) && trap 'rm -rf "$agentpier_tmp"' EXIT && curl --fail --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh -o "$agentpier_tmp/install.sh" && /bin/sh "$agentpier_tmp/install.sh")
+```
+
+The command needs `curl` (`sudo apt-get install curl` on a minimal system). The OpenSSH
+client must be 8.9 or newer, so Ubuntu 22.04 and Debian 12 or later are needed. Run it
+as your normal user, without `sudo` and not as root; the installer refuses both before
+it downloads anything. Run it in a login of that user (a terminal on the desktop or an
+SSH session), not in an `su` or `sudo -u` shell, which has no systemd user manager.
+
+As on macOS, the script downloads the versioned installer bundle and verifies its
+SHA-256 checksum. It then installs missing packages, the release for your architecture
+(`agentpier-linux-x64.aprelease` or `agentpier-linux-arm64.aprelease`) and the systemd
+user service `dev.agentpier.server.service`, and reports success only after the
+version health check passes. The application goes to `~/.local/share/agentpier-app`,
+private data to `${XDG_DATA_HOME:-~/.local/share}/agentpier`. `--install-root`,
+`--data-dir`, `AGENTPIER_INSTALL_ROOT`, `AGENTPIER_DATA_DIR` and the other options of
+the macOS section work the same.
+
+The installer uses `sudo` for exactly three things, and for nothing else:
+
+- missing apt packages (`tmux`, `git`, `openssh-client`, the optional `libgomp1`, and
+  `curl`, `tar` or `coreutils` when its temporary Node download needs them);
+- `loginctl enable-linger <user>`, which starts your systemd user manager at boot, so
+  that AgentPier runs after a reboot without anyone logging in. When lingering is
+  already on, nothing is asked;
+- the opt-in [SSH key vault](#optional-ssh-key-vault) offer after a first installation
+  (default no).
+
+In a terminal `sudo` may ask for your password; without a terminal it runs as
+`sudo -n` and never waits. If lingering cannot be enabled (no sudo rights, a refused
+password), the installation still completes. The closing notes then say that
+AgentPier runs only while you are logged in and print the exact command for an
+administrator: `sudo loginctl enable-linger <user>`.
+
+The JSON result stays on stdout; the closing notes go to stderr. They name
+`http://127.0.0.1:4380` and whether AgentPier starts at boot. Without a graphical session
+(a headless server) they also explain how to reach it from another device: an SSH
+tunnel (`ssh -L 4380:127.0.0.1:4380 <user>@<server>`), or [remote access](remote-access.md)
+through Tailscale or network mode, where creating the owner account asks for the
+[setup code](#first-setup-in-network-mode-the-setup-code) that
+`journalctl --user -u dev.agentpier.server` shows.
+
+Without `apt-get` (Fedora, Arch, Alpine and others) the installer stops and names the
+packages to install yourself: install `tmux`, `git` and `openssh-client` (OpenSSH 8.9
+or newer) with your package manager, then rerun with `--skip-dependencies`. Without
+systemd the installer stops as well; `--no-service` installs without the service, and
+you start AgentPier yourself (see [Linux](linux.md)).
+
+Check the result:
+
+```sh
+loginctl show-user "$USER" -p Linger
+systemctl --user status --no-pager dev.agentpier.server.service
+```
+
+To undo the installation, stop and remove the service as described in
+[Linux](linux.md#aktualisieren-stoppen-und-entfernen), and turn lingering off again if
+you enabled it only for AgentPier:
+
+```sh
+loginctl disable-linger "$USER"
+```
 
 ## Install a versioned release
 
