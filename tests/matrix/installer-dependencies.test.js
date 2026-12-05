@@ -192,7 +192,14 @@ test("check-only does not bootstrap Homebrew", async () => {
   const ctx = fixture({ noManager: true });
   await assert.rejects(
     ensureDependencies({ platform: "darwin", run: ctx.run, install: false }),
-    /Missing tmux/,
+    (error) => {
+      assert.match(error.message, /Missing tmux/);
+      // install-agentpier.sh rejects --install-dependencies; both entry points install
+      // prerequisites by default, so the advice is to drop --skip-dependencies.
+      assert.doesNotMatch(error.message, /--install-dependencies/);
+      assert.match(error.message, /without --skip-dependencies/);
+      return true;
+    },
   );
   assert.ok(ctx.calls.every((c) => ["tmux", "git", "ssh"].includes(c.command)));
 });
