@@ -55,6 +55,11 @@ export async function setupFixture(t) {
     },
     health: async () => state.healthy,
     toolchains: async () => ({}),
+    // On a Linux runner the service path enables lingering; never touch the host.
+    linger: async () => ({
+      status: "already",
+      command: "sudo loginctl enable-linger fixture",
+    }),
     home: temporary,
   };
   const options = {
