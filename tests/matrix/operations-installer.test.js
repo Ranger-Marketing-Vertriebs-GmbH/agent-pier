@@ -19,7 +19,7 @@ for (const platform of ["darwin", "linux"])
     };
     await assert.rejects(
       ensureDependencies({ platform, run, install: false }),
-      /--install-dependencies/,
+      /without --skip-dependencies/,
     );
     assert.equal(
       calls.some(([cmd]) => ["brew", "sudo"].includes(cmd)),
