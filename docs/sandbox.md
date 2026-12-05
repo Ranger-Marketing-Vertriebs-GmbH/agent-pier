@@ -784,7 +784,10 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    vault from inside the session. Such a session can therefore use, not read, every
    vault key of the instance, for any host, and every SFTP password in the vault, past
    its assignments and past a host's allowed remote folder; in file mode it can read
-   every key and password file through the store grant. A sandboxed session without
+   every key and password file through the store grant. The vault is also an outbound
+   SSH path: through the two sockets such a session can store a password record for any
+   host and port and have the vault connect there, even on a profile without network
+   access. A sandboxed session without
    the SSH tools gets no vault grant, but on a macOS profile with network access it can
    still connect to both sockets for the reason above and get signatures for every key
    and, given a host's id and password revision (which it has no grant to read), SFTP

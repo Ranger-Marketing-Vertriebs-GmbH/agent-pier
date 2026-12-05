@@ -84,6 +84,8 @@ const reasons = {
     "The key for this host is not in the key vault. Tell the owner; do not retry.",
   SSH_PASSWORD_NOT_IN_VAULT:
     "The password for this host is not in the key vault. Tell the owner to enter it again in the SSH settings; do not retry.",
+  SSH_VAULT_NO_RELAY:
+    "The password for this host is in the key vault, but the vault serves no SFTP relay to use it. Tell the owner; do not retry.",
   SSH_ROUTINE_NOT_TRUSTED:
     "In routines only hosts the owner marked 'Trusted' run commands. Do not retry; say in the routine's result that SSH was refused for this host.",
   SSH_ORIGIN_REFUSED:
@@ -456,7 +458,7 @@ export const toolReason = (code) => reasons[code] ?? reasons.UNAVAILABLE;
 // stable code instead of a message key.
 const sftpCode = (error) =>
   !error?.key &&
-  /^(SFTP_[A-Z_]+|SSH_VAULT_UNREACHABLE|SSH_KEY_NOT_FOUND|SSH_PASSWORD_NOT_IN_VAULT)$/.test(
+  /^(SFTP_[A-Z_]+|SSH_VAULT_UNREACHABLE|SSH_KEY_NOT_FOUND|SSH_PASSWORD_NOT_IN_VAULT|SSH_VAULT_NO_RELAY)$/.test(
     error?.code ?? "",
   ) &&
   reasons[error.code]

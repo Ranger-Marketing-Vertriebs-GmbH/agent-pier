@@ -32,7 +32,7 @@ export const sshCopy = {
   passwordMissingHint:
     "Das gespeicherte Passwort ist nicht verfügbar, etwa nach dem Wiederherstellen eines Backups auf einem anderen Rechner. Gib es erneut ein.",
   passwordNotInVaultHint:
-    "Dieses Passwort liegt nicht im Key-Vault. Gib es erneut ein, um es dort abzulegen.",
+    "Dieses Passwort liegt nicht im Key-Vault. Starte AgentPier neu, um es dorthin zu verschieben, oder gib es erneut ein.",
   remoteRoot: "Erlaubter Remote-Ordner",
   remoteRootHint:
     "Optionaler absoluter Pfad, zum Beispiel /srv/files. Agenten können diesen Ordner nicht verlassen.",
@@ -189,7 +189,8 @@ export const sshCopy = {
       "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln und SFTP mit Passwörtern aus dem Vault schlagen fehl, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
     updateNeeded:
       "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen SFTP-Passwörter weiter in Dateien, die Sessions und Agenten lesen können.",
-    updateAgain: "Führe den Einrichtungsbefehl erneut aus:",
+    updateAgain:
+      "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
     passwordlessSudo:
       "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel und Passwörter nicht wie vorgesehen.",
     keysNeedingAttention: (count) =>
@@ -198,12 +199,12 @@ export const sshCopy = {
         : `${count} Schlüssel konnten nicht in den Vault verschoben werden und liegen noch als Dateien vor. Sie sind mit „Bitte prüfen“ markiert.`,
     passwordsNeedingAttention: (count) =>
       count === 1
-        ? "1 SFTP-Passwort liegt nicht im Key-Vault. Gib es im SFTP-Zugang erneut ein, um es dort abzulegen. Es ist mit „Bitte prüfen“ markiert."
-        : `${count} SFTP-Passwörter liegen nicht im Key-Vault. Gib sie in ihren SFTP-Zugängen erneut ein, um sie dort abzulegen. Sie sind mit „Bitte prüfen“ markiert.`,
+        ? "1 SFTP-Passwort liegt nicht im Key-Vault. Starte AgentPier neu, um es dorthin zu verschieben; bleibt es mit „Bitte prüfen“ markiert, gib es im SFTP-Zugang erneut ein."
+        : `${count} SFTP-Passwörter liegen nicht im Key-Vault. Starte AgentPier neu, um sie dorthin zu verschieben; bleiben sie mit „Bitte prüfen“ markiert, gib sie in ihren SFTP-Zugängen erneut ein.`,
     noDownload:
       "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel und Passwörter zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel und Passwörter zurück in Dateien exportieren“ über der Schlüsselliste aus.",
     noDownloadNoCommand:
-      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel zurück in Dateien exportieren.",
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel und Passwörter zurück in Dateien exportieren.",
     exportTitle: "Schlüssel und Passwörter zurück in Dateien exportieren",
     exportIntro:
       "Holt alle Schlüssel und SFTP-Passwörter dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Damit endet der Schutz durch den Vault: Danach sind sie wieder lesbare Dateien, Sessions und Agenten können sie lesen, und dieses AgentPier nutzt den Vault nicht mehr. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",

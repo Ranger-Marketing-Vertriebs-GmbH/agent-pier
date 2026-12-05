@@ -5,6 +5,7 @@ import {
   isKeyBackendProblem,
   keyNotInVault,
   passwordNotInVault,
+  vaultNoRelay,
   vaultUnreachable,
 } from "../../server/features/ssh/ssh-errors.js";
 import {
@@ -92,4 +93,17 @@ test("a password missing from the vault is a key backend problem with an agent r
   assert.equal(result.code, "SSH_PASSWORD_NOT_IN_VAULT");
   assert.equal(result.status, 409);
   assert.match(result.reason, /password/);
+});
+
+test("a vault without a relay is a key backend problem that names the vault", () => {
+  const problem = vaultNoRelay();
+  assert.equal(problem.status, 503);
+  assert.equal(problem.code, "SSH_VAULT_NO_RELAY");
+  assert.equal(problem.message, serverMessages.ssh.vaultNoRelay);
+  assert.equal(typeof serverCatalogs.en.ssh.vaultNoRelay, "string");
+  assert.doesNotMatch(serverCatalogs.en.ssh.vaultNoRelay, /enter/i);
+  assert.equal(isKeyBackendProblem(problem), true);
+  const result = toolError(problem);
+  assert.equal(result.code, "SSH_VAULT_NO_RELAY");
+  assert.match(result.reason, /relay/);
 });

@@ -13,6 +13,7 @@ import {
 import {
   isKeyBackendProblem,
   passwordNotInVault,
+  vaultNoRelay,
   vaultUnreachable,
 } from "../ssh/ssh-errors.js";
 import { relayProblemCode } from "../ssh/vault-relay-wire.js";
@@ -308,7 +309,8 @@ const RELAY_CONNECT_MS = 15000;
  * version reply, pinned like any host key, and the login `<accessId>.<revision>` with
  * authentication `none` only, so no password or key ever goes to the relay. A vault
  * that does not answer fails with SSH_VAULT_UNREACHABLE, one without a relay with
- * SSH_PASSWORD_NOT_IN_VAULT; neither falls back to a file.
+ * SSH_VAULT_NO_RELAY (the password is in the vault, which cannot use it now); neither
+ * falls back to a file.
  */
 async function relayTarget(relay, signal) {
   if (signal?.aborted) throw sftpProblem("SFTP_CANCELLED");
@@ -318,7 +320,7 @@ async function relayTarget(relay, signal) {
   } catch {
     throw vaultUnreachable();
   }
-  if (!info) throw passwordNotInVault();
+  if (!info) throw vaultNoRelay();
   if (!pinnedKey(info.hostKey)) throw vaultUnreachable();
   return {
     relay: true,

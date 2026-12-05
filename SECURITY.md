@@ -73,16 +73,20 @@ Managed SSH private keys and SFTP passwords are files in the data directory by
 default, readable by every process of the AgentPier user, including sessions and
 agents. The optional [SSH key vault](docs/ssh-access.md#ssh-key-vault) narrows exactly
 one thing: a process of that user can no longer read a managed SSH private key or an
-SFTP password; a service under its own system user holds them, only signs with the
-keys, and signs in to SFTP servers itself through a local SFTP-only relay. It changes
-nothing else. A process of the AgentPier user can still ask the vault to sign with any
+SFTP password the vault holds; a service under its own system user holds them, only
+signs with the keys, and signs in to SFTP servers itself through a local SFTP-only
+relay. SFTP passwords move into the vault only once the vault serves that relay
+(protocol 2, after `install` was run again and AgentPier restarted); until then, and for
+a password that could not be moved, they stay readable files, and the SSH settings say
+so. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
 of its instance's keys, bypassing AgentPier's host policy, can add or delete vault
 keys, and can use every SFTP password in the vault through the relay, past session
 assignments and allowed remote folders; the relay sees the transferred data in
 plaintext. The vault's audit log records every signature, every key generated,
 imported or removed (time, action, the socket's user id, instance, key fingerprint),
-every password stored, refused or removed and every sign-in to the relay (with the
-access id, never the server or the password). Root, and an agent whose user can run `sudo`
+every password stored, refused or removed and every sign-in to the relay with `none`
+(with the access id, never the server or the password; attempts with other methods are
+not logged). Root, and an agent whose user can run `sudo`
 without a password, can read the vault; keys and passwords that existed before the
 vault may persist in backups and snapshots; a hostile process of that user could alter
 AgentPier and intercept a key while it is imported or a password while it is saved. The administrator command and the

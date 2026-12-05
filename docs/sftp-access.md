@@ -121,7 +121,9 @@ trusted. Deletes always ask, in every mode.
 
 Size and file count are checked on a pre-scan before any approval card, so an agent can
 never ask you to approve more than the caps. Two jobs that write to overlapping remote
-folders on one host do not run together (`SFTP_BUSY`).
+folders on one host do not run together (`SFTP_BUSY`). The same code answers when the
+key vault's SFTP relay already serves its 16 connections; the message names that case
+too.
 
 Known limit: the job and folder limits apply per process. The AgentPier server runs the
 agents' jobs, and every coding session runs its own. Writing jobs from two coding
@@ -201,7 +203,8 @@ server's home folder).
 fit the MCP response; what is cut is counted in `more*` fields.
 
 When a coding session starts and a reachable SFTP host exists, the discovery hint
-names the `sftp_*` tools. Which way a host takes depends on how it signs in:
+names the `sftp_*` tools; it mentions `scp -s` only when one of those hosts goes through
+the vault's relay. Which way a host takes depends on how it signs in:
 
 - **Key sign-in and no allowed remote folder:** the host gets an alias for
   [plain SSH](ssh-access.md#plain-ssh-from-coding-sessions), so `sftp <alias>` and
@@ -216,7 +219,7 @@ names the `sftp_*` tools. Which way a host takes depends on how it signs in:
 - **Password sign-in without the key vault, or an allowed remote folder:** no alias.
   Use the `sftp_*` tools; only they enforce the folder. Without the vault the tools
   read the password file inside the session's SSH MCP server; with it they connect
-  through the vault's relay and never see the password.
+  through the vault's relay once the password is in the vault, and never see it.
 
 `ssh_list_hosts` reports this per host in `use.via`: `sftp` with the alias, or
 `sftp_tools`. Shell sessions get no SFTP aliases.

@@ -313,8 +313,11 @@ prefills it from another agent by the copy rules in `wizard-draft.js`.
 - `GET /api/connections/problems` — per Zugänge category `{ total, problems,
 warnings, unknown }` from stored state only; a category that cannot be read is null.
   Email accounts (`mail`) report a failed last test as `testFailed` and an
-  unencrypted server as the warning `plaintext`. The live topic `connections.problems`
-  pushes the same value.
+  unencrypted server as the warning `plaintext`. SSH hosts (`ssh`) report a failed
+  last test as `testFailed` or, for a changed host key, `hostKeyMismatch`; a password
+  SFTP host without its password as `passwordMissing`, and one whose password is not in
+  the key vault although it should be as `passwordNotInVault`. The live topic
+  `connections.problems` pushes the same value.
 - `GET|POST /api/mail/accounts`, `PATCH|DELETE /api/mail/accounts/:id`,
   `POST /api/mail/accounts/:id/test`, `POST /api/mail/test` — the owner's email
   accounts for agents (owner-only, `no-store`); views carry `hasPassword`, never the

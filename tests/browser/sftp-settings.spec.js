@@ -347,7 +347,7 @@ test("a rebind the server still requires is shown at the password", async ({ pag
   await vaultState(page);
   await english(page);
   const message =
-    "The password is kept in the key vault. Enter it again to change the host, port, user name or host key.";
+    "The password is kept in the key vault. Enter it again to change the host, port, username or host key.";
   await page.route("**/api/ssh-accesses/sftp-one", (route) =>
     route.request().method() === "PATCH"
       ? route.fulfill({
@@ -418,7 +418,7 @@ test("a password not in the vault is marked Needs attention", async ({ page }) =
   const dialog = page.getByRole("dialog");
   await expect(
     dialog.getByText(
-      "This password is not in the key vault. Enter it again to put it there.",
+      "This password is not in the key vault. Restart AgentPier to move it there, or enter it again.",
     ),
   ).toBeVisible();
   await expect(dialog.getByText("Saved. Enter a new password")).toHaveCount(0);
