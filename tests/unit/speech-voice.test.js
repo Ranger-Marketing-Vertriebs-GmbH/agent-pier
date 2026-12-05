@@ -452,3 +452,64 @@ test("a key is a plaintext row or a marker row, never both", async (t) => {
   assert.deepEqual(tableRows(speech, "voice_vault_refs"), []);
   assert.deepEqual(tokens.removed, [ref, moved]);
 });
+
+test("takeIn keeps a newer plaintext key an older build wrote beside the marker", async (t) => {
+  const speech = await connections(t);
+  const { voice } = speech;
+  voice.tokens = fakeTokens();
+  await voice.saveKeys({ revision: 0, openaiApiKey: openaiKey });
+  const ref = voice.marker("openai");
+  // An older build after a downgrade: it sees no key and writes a new one.
+  const newer = ["sk", "newer", "fixture", "y".repeat(16)].join("-");
+  speech.db.prepare("INSERT INTO voice_credentials VALUES(?,?)").run("openai", newer);
+  assert.equal(voice.tokenStore().takeIn(ref, openaiKey), true);
+  assert.deepEqual(tableRows(speech, "voice_credentials"), [
+    { provider: "openai", api_key: newer },
+  ]);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), []);
+  assert.equal(voice.acquire().apiKey, newer);
+  // Without a newer key the exported one comes back.
+  await voice.saveKeys({ revision: 1, openaiApiKey: openaiKey });
+  assert.equal(voice.tokenStore().takeIn(voice.marker("openai"), openaiKey), true);
+  assert.equal(voice.acquire().apiKey, openaiKey);
+});
+
+test("a replaced or removed plaintext key leaves no copy in the database", async (t) => {
+  const speech = await connections(t);
+  const { voice } = speech;
+  const checkpoint = () => speech.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  voice.save({ revision: 0, openaiApiKey: openaiKey, elevenlabsApiKey: elevenKey });
+  checkpoint();
+  assert.ok(databaseBytes(speech).includes(openaiKey));
+  const replacement = ["sk", "openai", "fixture", "z".repeat(16)].join("-");
+  voice.save({ revision: 1, openaiApiKey: replacement });
+  voice.save({ revision: 2, removeElevenlabsApiKey: true });
+  checkpoint();
+  const bytes = databaseBytes(speech);
+  assert.equal(bytes.includes(openaiKey), false);
+  assert.equal(bytes.includes(elevenKey), false);
+  assert.ok(bytes.includes(replacement));
+  assert.equal(speech.db.prepare("PRAGMA secure_delete").get().secure_delete, 0);
+});
+
+test("saveKeys keeps a key as plaintext when the backend answers no valid ref", async (t) => {
+  const speech = await connections(t);
+  const { voice } = speech;
+  const tokens = fakeTokens();
+  tokens.put = async () => "not-a-ref";
+  voice.tokens = tokens;
+  const saved = await voice.saveKeys({ revision: 0, openaiApiKey: openaiKey });
+  assert.equal(saved.hasOpenaiKey, true);
+  assert.deepEqual(tableRows(speech, "voice_credentials"), [
+    { provider: "openai", api_key: openaiKey },
+  ]);
+  assert.deepEqual(tableRows(speech, "voice_vault_refs"), []);
+  assert.deepEqual(tokens.removed, ["not-a-ref"]);
+  // A remove that throws is best effort as well.
+  tokens.put = async () => 42;
+  tokens.remove = () => {
+    throw new TypeError("Invalid token ref");
+  };
+  await voice.saveKeys({ revision: 1, openaiApiKey: openaiKey });
+  assert.equal(voice.acquire().apiKey, openaiKey);
+});
