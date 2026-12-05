@@ -189,11 +189,13 @@ export async function ensureRelayHostKey(
   }
 }
 
-// Removes the socket files of the given servers (agent, relay and forwarder sockets).
-// After the privilege drop the vault user cannot unlink in the root-owned run directory;
-// the next start removes stale sockets.
+// Closes the given servers (agent, relay and forwarder sockets), destroys the
+// connections they still hold and removes their socket files. After the privilege drop
+// the vault user cannot unlink in the root-owned run directory; the next start removes
+// stale sockets.
 export function closeAndRemove(entries, remove = fs.unlinkSync) {
-  for (const { server, socket } of entries) {
+  for (const { server, socket, waiting } of entries) {
+    for (const client of waiting?.splice(0) ?? []) client.destroy();
     try {
       server.close();
     } catch {
@@ -344,7 +346,6 @@ async function serveRelayOf(instance, passwords, auditFile, serveRelay) {
     const cause = error?.code ?? error?.signal ?? "unknown";
     log(`cannot serve the relay of instance ${instanceId}: ${cause}`);
     closeAndRemove([relay]);
-    for (const client of relay.waiting.splice(0)) client.destroy();
     instance.relay = null;
     return null;
   }
@@ -365,7 +366,6 @@ function serveForwarderOf(instance, auditFile, { TokenFiles, serveForwarder }) {
   } catch {
     log(`instance ${instanceId}: no forwarder, the token folder cannot be used`);
     closeAndRemove([forwarder]);
-    for (const client of forwarder.waiting.splice(0)) client.destroy();
     instance.forwarder = null;
     return null;
   }
@@ -444,8 +444,9 @@ async function main() {
   const cleanup = () => closeAndRemove(bound.flatMap(socketsOf));
   // Binds `socket` for the instance's user, 0600. Connections that arrive before the
   // drop wait untouched until serving starts. Null, after logging `<failure>: <code>`,
-  // when it cannot be bound.
-  async function bind(socket, instance, failure) {
+  // when it cannot be bound or given to the user; only a socket bound here is removed.
+  async function bind(socket, uid, failure) {
+    if (!socket) return null;
     removeStaleSocket(socket);
     const server = net.createServer();
     const waiting = [];
@@ -456,45 +457,35 @@ async function main() {
       waiting.push(client);
     };
     server.on("connection", hold);
+    let listening = false;
     try {
       await listen(server, socket);
+      listening = true;
+      fs.chmodSync(socket, 0o600);
+      if (options.drop) fs.chownSync(socket, uid, -1);
+      return { server, socket, waiting, hold };
     } catch (error) {
-      log(`${failure}: ${error.code}`);
+      log(`${failure}: ${error.code ?? "unknown"}`);
+      if (listening) closeAndRemove([{ server, socket, waiting }]);
       return null;
     }
-    fs.chmodSync(socket, 0o600);
-    if (options.drop) fs.chownSync(socket, instance.uid, -1);
-    return { server, socket, waiting, hold };
   }
   for (const instance of instances) {
-    const id = `instance ${instance.instanceId}`;
-    const agent = await bind(
-      instance.socket,
-      instance,
-      `cannot bind the socket of ${id}`,
-    );
+    const { uid, instanceId } = instance;
+    const id = `instance ${instanceId}`;
+    const agent = await bind(instance.socket, uid, `cannot bind the socket of ${id}`);
     if (!agent) continue;
-    const relay = instance.relaySocket
-      ? await bind(
-          instance.relaySocket,
-          instance,
-          `cannot bind the relay socket of ${id}`,
-        )
-      : null;
-    const forwarder = instance.httpSocket
-      ? await bind(
-          instance.httpSocket,
-          instance,
-          `${id}: no forwarder, cannot bind its socket`,
-        )
-      : null;
-    bound.push({
-      ...instance,
-      server: agent.server,
-      waiting: agent.waiting,
-      relay,
-      forwarder,
-    });
+    const relay = await bind(
+      instance.relaySocket,
+      uid,
+      `cannot bind the relay socket of ${id}`,
+    );
+    const forwarder = await bind(
+      instance.httpSocket,
+      uid,
+      `${id}: no forwarder, cannot bind its socket`,
+    );
+    bound.push({ ...instance, ...agent, relay, forwarder });
   }
 
   if (options.drop && !dropPrivileges(target)) {

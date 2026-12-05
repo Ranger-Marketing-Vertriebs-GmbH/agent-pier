@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import test, { after } from "node:test";
 import {
@@ -214,3 +215,113 @@ test("a forwarder socket path that is too long is not served", async (t) => {
   assert.equal(await identities(socket), 0);
   assert.match(d.stderr(), /instance a: no forwarder, the socket path is too long/);
 });
+
+test("an instance id whose agent socket is another instance's forwarder socket", async (t) => {
+  // "a.http" first: its agent socket takes the path, so "a" serves no forwarder.
+  const first = layout([{ instanceId: "a.http" }, { instanceId: "a" }]);
+  const d1 = await running(t, first);
+  const [dotted, plain] = first.entries.map((entry) => entry.socket);
+  assert.equal(forwarderSocketFor(plain), dotted);
+  assert.match(d1.stderr(), /instance a: no forwarder, its socket path is taken\n/);
+  assert.doesNotMatch(d1.stderr(), /cannot bind/);
+  assert.equal(await identities(dotted), 0, "the path is the agent socket of a.http");
+  assert.deepEqual((await versionFields(plain)).slice(4), ["", 0]);
+  assert.deepEqual((await versionFields(dotted)).slice(4), [
+    forwarderSocketFor(dotted),
+    0,
+  ]);
+  assert.match(d1.stderr(), /serving 2 instance\(s\)/);
+  await stop(d1);
+
+  // "a" first: its forwarder takes the path, so "a.http" is skipped.
+  const second = layout([{ instanceId: "a" }, { instanceId: "a.http" }]);
+  const d2 = await running(t, second);
+  const [a, taken] = second.entries.map((entry) => entry.socket);
+  assert.equal(forwarderSocketFor(a), taken);
+  assert.match(d2.stderr(), /skipping instance 1: invalid duplicate socket/);
+  assert.doesNotMatch(d2.stderr(), /cannot bind/);
+  assert.deepEqual((await versionFields(a)).slice(4), [taken, 0]);
+  const listed = await forwarderRequest(taken, { path: "/.vault/tokens" });
+  assert.equal(listed.status, 200, "the path is the forwarder of a");
+  assert.match(d2.stderr(), /serving 1 instance\(s\)/);
+});
+
+// Connects to the forwarder socket as soon as it exists, before the daemon serves it if
+// the race allows (the relay's host key is made in between), and sends one request.
+async function earlyRequest(d, socket) {
+  while (!fs.existsSync(socket)) {
+    if (d.child.exitCode !== null) throw new Error("the daemon exited");
+    await new Promise(setImmediate);
+  }
+  return new Promise((resolve) => {
+    const client = net.connect(socket);
+    const result = { held: false, data: "" };
+    client.on("connect", () => {
+      result.held = !/serving/.test(d.stderr());
+      client.write("GET /.vault/tokens HTTP/1.1\r\nHost: v\r\n\r\n");
+    });
+    client.on("data", (chunk) => (result.data += chunk));
+    client.on("error", (error) => resolve({ ...result, error: error.code }));
+    client.on("close", () => resolve(result));
+  });
+}
+
+test("a forwarder connection made before serving is answered once it is served", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  const d = start(l);
+  t.after(async () => {
+    if (d.child.exitCode === null) d.child.kill("SIGTERM");
+    await d.exited;
+  });
+  const result = await earlyRequest(d, forwarderSocketFor(l.entries[0].socket));
+  t.diagnostic(`connected before serving: ${result.held}`);
+  assert.equal(result.error, undefined);
+  assert.match(result.data, /^HTTP\/1\.1 200 /);
+});
+
+test("a forwarder connection held for a forwarder that fails is closed, not left open", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  fs.mkdirSync(path.join(l.state, "501", "a"), { recursive: true });
+  fs.writeFileSync(path.join(l.state, "501", "a", "tokens"), "not a folder");
+  const d = start(l);
+  t.after(async () => {
+    if (d.child.exitCode === null) d.child.kill("SIGTERM");
+    await d.exited;
+  });
+  const result = await earlyRequest(d, forwarderSocketFor(l.entries[0].socket));
+  t.diagnostic(`connected before serving: ${result.held}`);
+  // Destroyed while held, or (lost race) the socket was already gone.
+  assert.equal(result.data, "");
+  if (result.error) assert.match(result.error, /^(ENOENT|ECONNREFUSED|ECONNRESET)$/);
+  await d.ready;
+  assert.match(d.stderr(), /instance a: no forwarder, the token folder cannot be used/);
+  assert.equal(await identities(l.entries[0].socket), 0);
+});
+
+test(
+  "connections held for an instance whose key folder fails are closed",
+  {
+    timeout: 20_000,
+  },
+  async (t) => {
+    // "b" comes first: while its relay host key is made, the connection to "a" is
+    // accepted and held; then a's key folder (a file here) cannot be used.
+    const l = layout([{ instanceId: "b" }, { instanceId: "a" }]);
+    fs.mkdirSync(path.join(l.state, "501"), { recursive: true });
+    fs.writeFileSync(path.join(l.state, "501", "a"), "not a folder");
+    const d = start(l);
+    t.after(async () => {
+      if (d.child.exitCode === null) d.child.kill("SIGTERM");
+      await d.exited;
+    });
+    const http = forwarderSocketFor(l.entries[1].socket);
+    const result = await earlyRequest(d, http);
+    t.diagnostic(`connected before serving: ${result.held}`);
+    assert.equal(result.data, "");
+    if (result.error) assert.match(result.error, /^(ENOENT|ECONNREFUSED|ECONNRESET)$/);
+    await d.ready;
+    assert.match(d.stderr(), /cannot use the key folder of instance a/);
+    assert.match(d.stderr(), /serving 1 instance\(s\)/);
+    assert.equal(fs.existsSync(http), false);
+  },
+);
