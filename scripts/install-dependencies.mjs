@@ -125,6 +125,7 @@ export async function checkOpenSsh(probe) {
   return version;
 }
 
+/** Installs optional library packages; resolves the packages it installed. */
 async function installOptional(libraries, { probe, installRun, uid, interactive, env }) {
   const command = uid === 0 ? "apt-get" : "sudo";
   const prefix = uid === 0 ? [] : [...(interactive ? [] : ["-n"]), "apt-get"];
@@ -135,6 +136,7 @@ async function installOptional(libraries, { probe, installRun, uid, interactive,
       [...prefix, "install", "-y", ...libraries.map((library) => library.package)],
       { env, timeout: 600000 },
     );
+    return libraries.map((library) => library.package);
   } catch {
     // One line per purpose, so the owner sees what each package is for.
     for (const purpose of new Set(libraries.map((library) => library.purpose)))
@@ -144,6 +146,7 @@ async function installOptional(libraries, { probe, installRun, uid, interactive,
           .map((library) => library.package)
           .join(", ")} for ${purpose}.`,
       );
+    return [];
   }
 }
 
@@ -159,7 +162,7 @@ export async function ensureDependencies({
   // `androidDevices`: also the libraries of the Android emulator.
   optional = {},
 } = {}) {
-  const runtimeEnv = hostEnvironment(env);
+  const runtimeEnv = hostEnvironment(env, platform);
   const probe = (command, args) => run(command, args, { env: runtimeEnv, timeout: 3000 });
   const missing = [];
   for (const tool of ["tmux", "git"]) {
@@ -178,15 +181,17 @@ export async function ensureDependencies({
   if (!missing.length) {
     // Only an optional library is missing: installed when packages may be installed
     // and apt-get is there; a refusal (no sudo) is no error.
-    if (install && libraries.length)
-      await installOptional(libraries, {
-        probe,
-        installRun,
-        uid,
-        interactive,
-        env: runtimeEnv,
-      });
-    return { installed: [], env: runtimeEnv };
+    const installed =
+      install && libraries.length
+        ? await installOptional(libraries, {
+            probe,
+            installRun,
+            uid,
+            interactive,
+            env: runtimeEnv,
+          })
+        : [];
+    return { installed, env: runtimeEnv };
   }
   const names = (platformPackages) =>
     missing.map((tool) => platformPackages?.[tool] ?? tool);
@@ -266,5 +271,12 @@ export async function ensureDependencies({
       );
     }
   }
-  return { installed: missing, env: runtimeEnv };
+  // The packages the package manager installed, as it names them.
+  return {
+    installed: [
+      ...names(platform === "darwin" ? packages.darwin : packages.linux),
+      ...(platform === "linux" ? libraries.map((library) => library.package) : []),
+    ],
+    env: runtimeEnv,
+  };
 }

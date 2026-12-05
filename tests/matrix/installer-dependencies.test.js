@@ -88,11 +88,15 @@ test("Linux installs the optional OpenMP runtime where it is missing, and never 
     platform: "linux",
     uid: 0,
   });
-  assert.deepEqual(result.installed, []);
+  // The installation records what apt-get installed (installedDependencies).
+  assert.deepEqual(result.installed, ["libgomp1"]);
   assert.deepEqual(installs(minimal), [["apt-get", "install", "-y", "libgomp1"]]);
   // Together with a missing tool it joins that installation.
   const both = host({ cache: listing(["libc.so.6"]), unavailable: ["tmux"] });
-  await ensureDependencies({ run: both.run, platform: "linux", uid: 0 });
+  assert.deepEqual(
+    (await ensureDependencies({ run: both.run, platform: "linux", uid: 0 })).installed,
+    ["tmux", "libgomp1"],
+  );
   assert.deepEqual(installs(both), [["apt-get", "install", "-y", "tmux", "libgomp1"]]);
   // Present, unreadable or unknown: nothing is installed.
   for (const cache of [listing(["libc.so.6", "libgomp.so.1"]), null, "", "fixture"]) {
@@ -122,6 +126,13 @@ test("Linux installs the optional OpenMP runtime where it is missing, and never 
   assert.deepEqual(installs(refused), [
     ["sudo", "-n", "apt-get", "install", "-y", "libgomp1"],
   ]);
+  // What apt-get installed is recorded (installedDependencies), also when only
+  // optional libraries were missing.
+  const granted = host({ cache: listing(["libc.so.6"]) });
+  assert.deepEqual(
+    (await ensureDependencies({ run: granted.run, platform: "linux", uid: 0 })).installed,
+    ["libgomp1"],
+  );
   // macOS has no such library to look for.
   const mac = host({ cache: null });
   await ensureDependencies({ run: mac.run, platform: "darwin" });
@@ -238,7 +249,7 @@ test("OpenSSH 8.9 and newer pass; a missing ssh is installed as the OpenSSH clie
   ]) {
     const ctx = fixture({ unavailable: ["ssh"] });
     const result = await ensureDependencies({ run: ctx.run, platform, uid: 0 });
-    assert.deepEqual(result.installed, ["ssh"]);
+    assert.deepEqual(result.installed, [name]);
     const install = ctx.calls.find((c) => c.args.includes("install"));
     assert.equal(install.args.at(-1), name);
   }
