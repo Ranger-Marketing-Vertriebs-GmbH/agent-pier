@@ -203,12 +203,12 @@ test(
 );
 
 test(
-  "a shell over the relay alias is refused with the scp -s line",
+  "a shell over the relay alias is refused with the SFTP-only line",
   { skip: missing("ssh") },
   async (t) => {
     const { config } = await setUp(t);
     const result = await run(bin("ssh"), ["-F", config, "webspace", "true"]);
     assert.notEqual(result.code, 0);
-    assert.match(result.stderr, /serves SFTP only/);
+    assert.match(result.stderr, /carries SFTP only: use sftp, or scp -s/);
   },
 );

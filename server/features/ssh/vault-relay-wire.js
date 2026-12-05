@@ -68,6 +68,9 @@ export function relayFailureLine(code) {
   return `agentpier-vault: ${known}: ${sentences[known]}\r\n`;
 }
 
-/** The stderr line answering an `exec` request (legacy scp), which the relay refuses. */
+/**
+ * The stderr line answering an `exec` request (legacy scp, `ssh <alias> <command>`,
+ * rsync), which the relay refuses.
+ */
 export const relayExecRefusal =
-  "agentpier-vault: This connection serves SFTP only. With OpenSSH older than 9.0, use scp -s.\r\n";
+  "agentpier-vault: This access carries SFTP only: use sftp, or scp -s with OpenSSH before 9.0. Remote commands, shells and rsync are not available.\r\n";

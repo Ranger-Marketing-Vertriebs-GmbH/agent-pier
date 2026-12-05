@@ -74,7 +74,10 @@ test("install writes the enrollment, the service file and the runtime", async (t
     "systemctl restart dev.agentpier.vault.service",
   ]);
   assert.match(f.output(), /protocol version 2/);
-  assert.match(f.output(), /Restart AgentPier to move the keys into the vault\./);
+  assert.match(
+    f.output(),
+    /Restart AgentPier to move the keys and SFTP passwords into the vault\./,
+  );
 });
 
 test("install skips creating a system user and group that exist (linux)", async (t) => {

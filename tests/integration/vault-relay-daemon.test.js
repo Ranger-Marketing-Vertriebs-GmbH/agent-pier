@@ -294,7 +294,7 @@ test(
     assert.equal(result.stdout, "");
     assert.match(
       result.stderr,
-      /serves SFTP only\. With OpenSSH older than 9\.0, use scp -s/,
+      /carries SFTP only: use sftp, or scp -s with OpenSSH before 9\.0\. Remote commands, shells and rsync are not available\./,
     );
     assert.equal(target.authAttempts(), 0);
   },

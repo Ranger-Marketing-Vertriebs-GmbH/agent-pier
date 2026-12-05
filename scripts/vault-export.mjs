@@ -230,7 +230,7 @@ export async function exportVault(options, { dataDir }) {
   // Stopped, the daemon cannot store a key in the folder between reading and deleting
   // it. It starts again however the export ends.
   log(
-    "Stopping the key vault: other enrolled AgentPier instances cannot use their keys until it is back in a few seconds.",
+    "Stopping the key vault: other enrolled AgentPier instances cannot use their keys and SFTP passwords until it is back in a few seconds.",
   );
   stopService(options);
   let lines;
@@ -271,9 +271,17 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
     new Error(
       `Export stopped: ${reason}. Keys and passwords may already be written to ${path.join(real, "ssh")}; the vault and its enrollment are unchanged.`,
     );
-  const vaultKeys = readVaultKeys(fsImpl, paths.stateDir, keyFolder);
-  // Read with the keys: a record that is not usable stops the export before any write.
-  const records = readVaultPasswords(fsImpl, keyFolder);
+  // Read before any write: a key or record that is not usable stops the export here.
+  let vaultKeys;
+  let records;
+  try {
+    vaultKeys = readVaultKeys(fsImpl, paths.stateDir, keyFolder);
+    records = readVaultPasswords(fsImpl, keyFolder);
+  } catch (error) {
+    throw new Error(
+      `Export stopped: ${error.message.replace(/\.$/, "")}. Nothing was written; the vault and its enrollment are unchanged.`,
+    );
+  }
   const written = [];
   const orphans = [];
   let passwords;

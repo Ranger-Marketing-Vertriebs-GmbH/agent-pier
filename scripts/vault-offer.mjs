@@ -12,7 +12,7 @@ import { readEnrollment } from "../server/features/ssh/vault-enrollment.js";
 export const vaultOfferOptOut = "AGENTPIER_NO_VAULT_PROMPT";
 
 const question =
-  "Set up the SSH key vault now? It keeps SSH private keys with a separate system user, so sessions and agents can use them but not read them.\n" +
+  "Set up the SSH key vault now? It keeps SSH private keys and SFTP passwords with a separate system user, so sessions and agents can use them but not read them.\n" +
   "It needs administrator rights (sudo) once; you can also do it later in the SSH settings (Set up vault). [y/N] ";
 const later =
   "The SSH key vault can be set up later in the SSH settings (Set up vault).\n";
