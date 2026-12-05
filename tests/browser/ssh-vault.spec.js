@@ -379,7 +379,7 @@ test("screenshots for the pull request", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page)).toContainText(fileNotice);
-  await page.screenshot({ path: `${folder}/ssh-vault-file-mode.png`, fullPage: true });
+  await page.screenshot({ path: `${folder}/ssh-vault-file-mode.png` });
   state.vault = { ...vaultMode, passwordlessSudo: true, keysNeedingAttention: 1 };
   state.keys[0] = { ...state.keys[0], preVault: true, needsAttention: true };
   state.keys[1] = { ...state.keys[1], preVault: true };
@@ -390,7 +390,7 @@ test("screenshots for the pull request", async ({ page }) => {
   await notice(page)
     .getByText("Export keys and passwords back to files", { exact: true })
     .click();
-  await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png`, fullPage: true });
+  await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png` });
   state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
   await page.reload();
   await showKeys(page);
@@ -444,3 +444,55 @@ test("an older vault reads correctly in German", async ({ page }) => {
     "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
   );
 });
+
+for (const english of [true, false])
+  test(`screenshots of the vault notice and setup dialog in ${english ? "English" : "German"}`, async ({
+    page,
+  }) => {
+    const folder = process.env.SSH_VAULT_SCREENSHOTS;
+    test.skip(!folder, "only with SSH_VAULT_SCREENSHOTS");
+    const lang = english ? "en" : "de";
+    const state = await vaultFixture(
+      page,
+      { ...vaultMode, passwordsNeedingAttention: 2 },
+      { english },
+    );
+    const region = page.getByRole("region", {
+      name: english ? "SSH key vault" : "SSH-Key-Vault",
+    });
+    const shoot = async (name) =>
+      region.screenshot({ path: `${folder}/vault-notice-${name}-${lang}.png` });
+    await page.goto(baseURL + "/settings/ssh");
+    await showKeys(page);
+    await expect(region.getByRole("status")).toContainText(
+      english ? "Restart AgentPier" : "Starte AgentPier neu",
+    );
+    await shoot("passwords");
+    state.vault = { ...vaultMode, updateNeeded: true, passwordsInVault: false };
+    await page.reload();
+    await showKeys(page);
+    await expect(region).toContainText(
+      english
+        ? "Run the setup command again, then restart AgentPier:"
+        : "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
+    );
+    await shoot("update-needed");
+    state.vault = { ...vaultMode, reachable: false, passwordsNeedingAttention: 2 };
+    await page.reload();
+    await showKeys(page);
+    await expect(region.getByRole("status")).toContainText(
+      english ? "does not answer" : "antwortet nicht",
+    );
+    await shoot("unreachable");
+    state.vault = fileMode;
+    await page.reload();
+    await showKeys(page);
+    await region
+      .getByRole("button", { name: english ? "Set up vault" : "Vault einrichten" })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(
+      english ? "restart AgentPier" : "Starte AgentPier",
+    );
+    await dialog.screenshot({ path: `${folder}/vault-setup-dialog-${lang}.png` });
+  });

@@ -7,7 +7,7 @@ import { isChangesRead, noChanges } from "../helpers/session-changes-fixture.js"
 const category = (total) => ({ total, problems: [], warnings: [], unknown: [] });
 // GET /connections/problems from the Settings summary's counts; an unknown count is
 // a category that could not be read (null).
-const connectionProblems = (summary) => ({
+export const connectionProblems = (summary) => ({
   agentsEnabled: false,
   models: category(0),
   services: null,
