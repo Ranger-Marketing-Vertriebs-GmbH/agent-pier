@@ -3,7 +3,7 @@
 First validated on 2026-09-13 with Claude Code 2.1.270 and tmux 3.7c on macOS ARM64;
 the picker layout of that release is no longer supported (see
 [minimum CLI versions](cli-updates.md#minimum-cli-versions)), and the fixtures now use
-the Claude Code 2.1.329 captures described below.
+the Claude Code 2.1.337 captures described below.
 
 A disposable application and private tmux server reproduced two failures:
 
@@ -30,38 +30,37 @@ the chat observer and verifies that visible terminals retain their dimensions an
 reattachment resumes automatic sizing. Mobile browser coverage runs the real model
 parser and controller with a controlled CLI boundary in German and English.
 
-## Claude Code 2.1.329
+## Claude Code 2.1.337
 
-Claude Code 2.1.329 redrew `/model`. A subtitle ("Your pick is the default for new
-sessions …") follows the title, an effort row (`◐ Medium effort (default) ←/→ to
-adjust`) and a `/fast` hint sit below the options, and the footer starts with the
-session-only key: `s to use this session only · Enter to save · Esc to cancel`.
-AgentPier did not recognise that footer, so the chat showed "the CLI is waiting for
-another selection" without models. A footer without the session-only key would save
-the default and stays undriven. The older footer (`Enter to set as default · s to use
-this session only · Esc to cancel`) of releases below the minimum is no longer read.
+Claude Code 2.1.329 redrew `/model`: a subtitle ("Your pick is the default for new
+sessions …") follows the title, an effort row and a `/fast` hint sit below the
+options, and the footer offers the session-only key `s`. A footer without it would
+save the default and stays undriven.
 
-Subscription accounts also see an unnumbered `▸ More models` row after the first
-models. Enter on it toggles the list (`▾ More models`); the hidden models follow it,
+Claude Code 2.1.337, the minimum AgentPier supports, changed the picker again. Each
+row now names the full model (`2.  Opus 5.5 ✔             For complex work …`) with a
+description column; the first row reads `Default (recommended)  Opus 5.5 · Best for …`;
+the effort row reads `○ Low effort ←/→ to adjust`; and the footer starts with a
+navigation hint: `↑/↓ to navigate · s to use this session only · Enter to save · Esc
+to cancel`. AgentPier only accepted a footer that started with the session-only key,
+so it did not recognise the picker and the chat's model menu showed no models, only
+**Continue in terminal**. The footer may now start with `↑/↓ to navigate · `; at 50
+columns Claude drops that hint and wraps the rest. At 50 columns the header also puts
+the plan on its own row (`Opus 5.5 with low effort` above `Claude Ultra`), which the
+current-model reading now accepts.
+
+Subscription accounts see an unnumbered `▸   More models` row after the first
+models. Enter on it toggles the list (`▾   More models`); the hidden models follow it,
 numbered on. While the row has the focus, the effort row disappears and the footer
-reads `Enter to expand · Esc to cancel`. When the chat opens the picker, AgentPier
-arrows to that row, presses Enter only once the screen shows the row focused, and
-arrows back to the model that was selected, so the chat lists every model. Selection
-counts the row as one arrow-key step. The effort row is not a model and stays in the
-terminal.
+reads `↑/↓ to navigate · Enter to expand · Esc to cancel` (`Enter to collapse` once
+open). When the chat opens the picker, AgentPier arrows to that row, presses Enter only
+once the screen shows the row focused, and arrows back to the model that was selected,
+so the chat lists every model. Selection counts the row as one arrow-key step. The
+effort row is not a model and stays in the terminal.
 
-The API-key layout (no expander) was captured from the installed 2.1.329 in a
-disposable HOME, a private tmux socket and the mock Anthropic API, and the controller
-opened the picker and switched to Sonnet for the session there. The expander screens
-are reconstructed from an owner screenshot and Claude Code's renderer, because the
-expander only appears with a subscription's model catalog; see
+All 2.1.337 fixtures were captured from the real CLI with a subscription in a private
+tmux server, leaving the picker with Esc each time; see
 `tests/fixtures/models/README.md`.
-
-Claude Code 2.1.335, the minimum AgentPier supports, draws the same picker: a capture at
-120 and 50 columns in a disposable HOME reads the same options, current model and
-session-only key. The rule above the picker is now `▔`, and at 50 columns the first
-label is clipped (`Default (recommende…`), which the chat shows as it is
-(`claude-2.1.335-model-50.ansi`).
 
 ## Codex 0.169.1
 
@@ -89,6 +88,6 @@ was disabled while the picker was open, so the drop was swallowed without a mess
 
 ## Tests
 
-Run `node --test tests/unit/claude-model-picker-2-1-329.test.js tests/unit/models.test.js tests/integration/model-viewport.test.js`
+Run `node --test tests/unit/claude-model-picker-2-1-337.test.js tests/unit/models.test.js tests/integration/model-viewport.test.js`
 and `npx playwright test tests/browser/claude-model-control.spec.js tests/browser/model-control.spec.js tests/browser/chat-drop-model-picker.spec.js`.
 Set `AGENTPIER_TEST_BROWSER=webkit` for the WebKit browser run.

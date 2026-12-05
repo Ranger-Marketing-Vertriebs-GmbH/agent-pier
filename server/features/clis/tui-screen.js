@@ -61,7 +61,7 @@ export function pickerFooter(lines, start = -1) {
   const index = lines.findLastIndex(
     (line, position) =>
       position > start &&
-      /^\s*(?:(?:press )?enter to (?:confirm|save|expand|collapse)|enter (?:select|confirm|default|apply) · |s to use this session only · )/i.test(
+      /^\s*(?:↑\/↓ to navigate · |(?:press )?enter to (?:confirm|save|expand|collapse)|enter (?:select|confirm|default|apply) · |s to use this session only · )/i.test(
         line.text,
       ),
   );
@@ -77,13 +77,14 @@ export function pickerFooter(lines, start = -1) {
   // "enter apply · s session · esc back" on a level it applies to this
   // conversation only (Ultra, Codex 0.173).
   // Claude Code puts the session-only key first ("s to use this session only ·
-  // Enter to save · Esc to cancel") and names its expander's action. A generic
+  // Enter to save · Esc to cancel") and names its expander's action; 2.1.337
+  // leads with "↑/↓ to navigate · " where the width allows. A generic
   // confirmation reads "Press enter to confirm or esc to cancel".
   return /^(?:press )?enter to confirm or esc to cancel$/i.test(footer) ||
     /^enter (?:select|confirm|default|apply) · (?:s session · )?esc back$/i.test(
       footer,
     ) ||
-    /^(?:s to use this session only · )?enter to (?:save|confirm|expand|collapse) · esc to cancel$/i.test(
+    /^(?:↑\/↓ to navigate · )?(?:s to use this session only · )?enter to (?:save|confirm|expand|collapse) · esc to cancel$/i.test(
       footer,
     )
     ? footer

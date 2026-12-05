@@ -23,7 +23,7 @@ async function fixture(page, language) {
     attachments: { directory },
   };
   const menu = await fs.readFile(
-    new URL("../fixtures/models/claude-2.1.329-model.ansi", import.meta.url),
+    new URL("../fixtures/models/claude-2.1.337-model.ansi", import.meta.url),
     "utf8",
   );
   const idle =
@@ -40,6 +40,9 @@ async function fixture(page, language) {
           keys: async (input) => {
             keys.push(input);
             if (input.join() === "M-p") screen = menu;
+            // Claude Code 2.1.337 lists "More models" below the current model: opening
+            // arrows to it to expand it, and this doubled terminal ignores that.
+            else if (input.join() === "Down,Down,Down,Down") return;
             else if (input.join() === "Escape") screen = idle;
             else throw new Error("Unexpected native control input");
           },
@@ -106,7 +109,7 @@ for (const language of ["en", "de"]) {
       exact: true,
     });
     await expect(
-      dialog.getByRole("button", { name: "Haiku", exact: true }),
+      dialog.getByRole("button", { name: "Haiku 5.5", exact: true }),
     ).toBeVisible();
     const transfer = await page.evaluateHandle(() => {
       const carrier = new DataTransfer();
@@ -135,6 +138,6 @@ for (const language of ["en", "de"]) {
         exact: true,
       }),
     ).toBeDisabled();
-    expect(state.keys).toEqual([["M-p"]]);
+    expect(state.keys).toEqual([["M-p"], ["Down", "Down", "Down", "Down"]]);
   });
 }

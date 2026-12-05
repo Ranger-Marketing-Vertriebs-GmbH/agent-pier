@@ -21,10 +21,12 @@ for (const language of ["de", "en"]) {
       cwd: "/fixture/project",
       status: "running",
     };
-    const menu = await fs.readFile(
-      new URL("../fixtures/models/claude-2.1.329-model-50.txt", import.meta.url),
-      "utf8",
-    );
+    const menu = (
+      await fs.readFile(
+        new URL("../fixtures/models/claude-2.1.337-model-50.ansi", import.meta.url),
+        "utf8",
+      )
+    ).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
     let current = "Opus 5.5";
     const idle = () =>
       `Claude Code\n${current} · API Usage Billing\n❯ native draft\n? for shortcuts`;
@@ -40,10 +42,13 @@ for (const language of ["de", "en"]) {
             keys: async (input) => {
               keys.push(input);
               if (input.join() === "M-p") screen = menu;
-              else if (input.join() === "Down,Down,Down,Down")
+              // Claude Code 2.1.337 lists "More models" below the current model: opening
+              // arrows to it to expand it, and this doubled terminal ignores that.
+              else if (input.join() === "Down,Down,Down,Down") return;
+              else if (input.join() === "Down,Down,Down")
                 screen = menu
-                  .replace("    5. Haiku", "  ❯ 5. Haiku")
-                  .replace("  ❯ 1.", "    1.");
+                  .replace("    5.  Haiku", "  ❯ 5.  Haiku")
+                  .replace("  ❯ 2.", "    2.");
               else if (input.join() === "s") {
                 current = "Haiku 5.5";
                 screen = idle();
@@ -106,10 +111,10 @@ for (const language of ["de", "en"]) {
       exact: true,
     });
     await expect(
-      dialog.getByRole("button", { name: "Haiku", exact: true }),
+      dialog.getByRole("button", { name: "Haiku 5.5", exact: true }),
     ).toBeVisible();
     await expect(
-      dialog.getByText("Use the default model (currently Opus 5.5)", {
+      dialog.getByText("Fastest for quick answers", {
         exact: true,
       }),
     ).toBeVisible();
@@ -123,12 +128,17 @@ for (const language of ["de", "en"]) {
       path: `test-results/claude-model-mobile-${language}.png`,
       animations: "disabled",
     });
-    await dialog.getByRole("button", { name: "Haiku", exact: true }).click();
+    await dialog.getByRole("button", { name: "Haiku 5.5", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(trigger).toContainText("Haiku 5.5");
     await expect(draft).toHaveValue("Keep my draft");
     await expect(page).toHaveURL(/\/chat$/);
-    expect(keys).toEqual([["M-p"], ["Down", "Down", "Down", "Down"], ["s"]]);
+    expect(keys).toEqual([
+      ["M-p"],
+      ["Down", "Down", "Down", "Down"],
+      ["Down", "Down", "Down"],
+      ["s"],
+    ]);
     await trigger.click();
     await dialog
       .getByRole("button", {

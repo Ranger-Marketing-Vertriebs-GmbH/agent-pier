@@ -13,10 +13,11 @@ const before = "(?:^|[^A-Za-z0-9])";
  * puts in brackets behind it ("(1M context)"), in front of the plan
  * ("· Claude Max", "· API Usage Billing"). The row holds nothing but glyphs before
  * the label, which keeps running text ("see Chapter 3 · Claude …") from reading as
- * a model. An effort the row may name is not part of the label.
+ * a model. An effort the row may name is not part of the label. Narrow panes
+ * (Claude Code 2.1.337) put the plan on the next logo row.
  */
 export const headerLabel = new RegExp(
-  String.raw`(?:^|\n)[^A-Za-z0-9\n]*(${MODEL_NAME}(?: \([^()·\n]*\))*)(?: with [a-z]+ effort)?\s*·\s*(?:Claude|API)`,
+  String.raw`(?:^|\n)[^A-Za-z0-9\n]*(${MODEL_NAME}(?: \([^()·\n]*\))*)(?: with [a-z]+ effort)?(?:\s*·\s*|[ \t]*\n[^A-Za-z0-9\n]*[▐▛█▜▝▀▘][^A-Za-z0-9\n]*)(?:Claude|API)`,
 );
 
 /** A displayed label in full: family, major, minor, "(1M context)", "(default)". */
