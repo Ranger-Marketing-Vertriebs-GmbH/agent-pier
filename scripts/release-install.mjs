@@ -9,7 +9,7 @@ import {
   switchRelease,
 } from "../server/features/operations/release-activation.js";
 import { checkHealth } from "../server/features/operations/release-service.js";
-import { runService } from "./service.mjs";
+import { restartInstalledService, runService } from "./service.mjs";
 import { resumeSetup } from "./setup-resume.mjs";
 export { ensureDependencies } from "./install-dependencies.mjs";
 import { ensureDependencies } from "./install-dependencies.mjs";
@@ -259,6 +259,7 @@ export async function installerMain(
   {
     install = runInstaller,
     offer = offerVaultSetup,
+    restartService = restartInstalledService,
     print = (text) => console.log(text),
     printError = (text) => console.error(text),
     platform = process.platform,
@@ -283,7 +284,19 @@ export async function installerMain(
   print(JSON.stringify(result, null, 2));
   if (fresh)
     try {
-      await offer({ installRoot: result.installRoot, dataDir: result.dataDir, fresh });
+      const vault = await offer({
+        installRoot: result.installRoot,
+        dataDir: result.dataDir,
+        fresh,
+      });
+      // The running service only picks up a newly enrolled vault after a restart.
+      if (vault === "installed" && result.serviceInstalled)
+        try {
+          await restartService({ platform });
+          printError("AgentPier was restarted and now uses the key vault.");
+        } catch {
+          printError("Restart AgentPier so it uses the key vault.");
+        }
     } catch {
       // The installation is complete; the vault can be set up later.
     }

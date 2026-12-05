@@ -551,7 +551,8 @@ keys and SFTP passwords. The optional [SSH key vault](ssh-access.md#ssh-key-vaul
 moves them to a LaunchDaemon under its own system user (`_agentpier-vault`) that only
 signs with the keys and signs in to SFTP servers itself. It needs administrator rights once. A first installation run in a terminal asks
 at its end whether to set it up now (default no) and runs the command below on yes;
-sudo asks for your password there. A no, a cancelled sudo or a failed vault setup
+sudo asks for your password there. After a successful setup the installer restarts
+AgentPier so it uses the vault right away. A no, a cancelled sudo or a failed vault setup
 leaves AgentPier installed. Updates and runs without a terminal never ask, and
 `AGENTPIER_NO_VAULT_PROMPT=1` turns the question off. Later, copy the command from
 **Connections › SSH/SFTP accesses › Keys › Set up vault**; for an installation with
