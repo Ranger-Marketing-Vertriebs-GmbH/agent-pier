@@ -247,6 +247,16 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
   writes bind only after the adoption. A run of the owner's chat without any open turn (a command's completion run,
   a check-in) keeps its owner-run grants (`owner-runs.js`), as do routine and hook
   runs in their own sessions.
+- **Configuration held.** OpenClaw admits a resume with the agent's configuration as
+  it is then, and fails the resumed run ("Session event configuration changed",
+  `SESSION_WORK_START_CHANGED`) when the agent's own entry changes while the run
+  prepares. The write guard re-apply after a start changes exactly that entry
+  (`write` and `edit` come back), so it leaves an agent out while one of its turns
+  awaits its resume (within the timeout below) or runs the adopted run, and applies it
+  at the guard's next report once that ended (`resumePending`). On a busy host the
+  re-apply otherwise landed inside a slow resume's preparation and the turn failed
+  instead of resuming. The resumed run itself has neither tool either way: it runs
+  with the configuration it was admitted with.
 - **Ended just before.** A turn whose run wrote its final reply (`stopReason: "stop"`,
   the port entry's `ended`) right before the restart, with no resume input after it,
   is completed from the transcript: its end event and `agent.wait`'s answer went with
@@ -422,7 +432,9 @@ for the implementation and remaining native platform/version qualification.
   (whichever comes last), AgentPier re-applies every active agent with memory access
   (`WriteGuardReapply`): a hot `config.patch` per agent, each admitted on its own so
   chat turns interleave, with no restart and no interrupted turn. Agents whose model
-  connection is blocked are skipped. Scheduled routines fire inside the Gateway
+  connection is blocked are skipped, and so is an agent whose turn OpenClaw takes up
+  after the restart until that resume ended ("Interrupted turns after a restart").
+  Scheduled routines fire inside the Gateway
   without an apply of their own, so without this pass only agents that had a chat
   turn, a settings save or a **Run once** since the start could write. The pass keeps
   its generation open until every agent applied: a reconnect that drops the guard, a

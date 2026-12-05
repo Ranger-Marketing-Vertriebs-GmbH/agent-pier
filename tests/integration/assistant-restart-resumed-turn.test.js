@@ -9,6 +9,7 @@ import { AssistantService } from "../../server/features/assistants/assistant-ser
 import {
   endedRun,
   resumedRun,
+  resumePending,
   resumeWindowMs,
 } from "../../server/features/assistants/resume-adoption.js";
 import { withOpenClawEntries } from "../../server/features/assistants/runtimes/openclaw/openclaw-sessions.js";
@@ -179,6 +180,50 @@ test("without a resume a turn the restart ended is interrupted after the window"
   const reads = gateway.calls.filter((m) => m === "sessions.get").length;
   await service.reconcile();
   assert.equal(gateway.calls.filter((m) => m === "sessions.get").length, reads);
+});
+
+// The write guard re-apply leaves an agent alone while OpenClaw resumes its turn: a
+// change of its entry while the resumed run prepares fails that run
+// (SESSION_WORK_START_CHANGED, write-guard-reapply.js).
+test("an agent counts as resuming from the restart until its resumed run ends", async (t) => {
+  const { service, gateway, conversation, runtime, send, event } = setup(t);
+  const agent = conversation.assistantId;
+  const attempt = await send("Sort the photos");
+  // Its own run on the Gateway it was sent to: nothing to resume.
+  assert.equal(resumePending(service, agent), false);
+  runtime.generationId = "launch-2";
+  // Before any pass found it and while it awaits OpenClaw's resume.
+  assert.equal(resumePending(service, agent), true);
+  await service.reconcile();
+  assert.equal(resumePending(service, agent), true);
+  assert.equal(resumePending(service, "another-agent"), false);
+  // Adopted: its resumed run still prepares or works.
+  gateway.transcript.push(resumeInput);
+  event("resume-1");
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(attempt.id).runtimeRunId, "resume-1");
+  assert.equal(service.ledger.getAttempt(attempt.id).resumed, true);
+  assert.equal(resumePending(service, agent), true);
+  gateway.runs["resume-1"] = { runId: "resume-1", status: "ok" };
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(attempt.id).state, "completed");
+  assert.equal(resumePending(service, agent), false);
+});
+
+test("an agent whose turn got no resume within the window no longer counts as resuming", async (t) => {
+  const { service, conversation, runtime, send, later } = setup(t);
+  const agent = conversation.assistantId;
+  const attempt = await send("Sort the photos");
+  runtime.generationId = "launch-2";
+  await service.reconcile();
+  later(resumeWindowMs - 1000);
+  assert.equal(resumePending(service, agent), true);
+  later(2000);
+  assert.equal(resumePending(service, agent), false);
+  await service.reconcile();
+  assert.equal(service.ledger.getAttempt(attempt.id).state, "interrupted");
+  // An interrupted turn stays adoptable for a late resume, but holds nothing back.
+  assert.equal(resumePending(service, agent), false);
 });
 
 test("a turn whose run ended just before the restart completes from its transcript", async (t) => {

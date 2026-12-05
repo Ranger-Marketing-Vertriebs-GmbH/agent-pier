@@ -1,4 +1,5 @@
 import { guardNeeded } from "./write-guard-wait.js";
+import { resumePending } from "./resume-adoption.js";
 
 /**
  * Every Gateway start compiles its agents without write and edit (runtime-config.js)
@@ -11,6 +12,12 @@ import { guardNeeded } from "./write-guard-wait.js";
  * short (guard lost on reconnect, failed apply, refused admission) resumes with the
  * remaining agents on the next guard report or readiness, at most once per agent
  * per request. A finished generation ignores the plugin's periodic reports.
+ *
+ * An agent whose turn OpenClaw takes up after the restart (resume-adoption.js) is
+ * left out until that resume ended: OpenClaw fails a resumed run whose agent entry
+ * changes while it prepares (SESSION_WORK_START_CHANGED), and this apply changes it
+ * (write and edit come back). The resumed run has neither anyway, as it runs with the
+ * configuration it was admitted with; the plugin's next report applies the agent.
  */
 export class WriteGuardReapply {
   constructor({
@@ -18,10 +25,11 @@ export class WriteGuardReapply {
     live,
     generation,
     blocked = () => false,
+    resuming = (id) => resumePending(assistants, id),
     warn = console.warn,
     info = console.info,
   }) {
-    Object.assign(this, { assistants, live, generation, blocked, warn, info });
+    Object.assign(this, { assistants, live, generation, blocked, resuming, warn, info });
     this.current = null;
     this.applied = new Set();
     this.warned = new Set();
@@ -45,7 +53,8 @@ export class WriteGuardReapply {
           !a.archivedAt &&
           guardNeeded(a) &&
           !this.blocked(a.id) &&
-          !this.applied.has(a.id),
+          !this.applied.has(a.id) &&
+          !this.resuming(a.id),
       )
       .map((a) => a.id);
   }
