@@ -2,7 +2,7 @@
 // store in vault mode while the real daemon runs (unprivileged), the daemon stops, and
 // export writes them back as identity files that sign in file mode.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,9 +13,13 @@ import { createFileKeyBackend } from "../../server/features/ssh/key-backend-file
 import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { SshPasswordStore } from "../../server/features/ssh/ssh-password-store.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
+import { drainPasswordRemovals } from "../../server/features/ssh/vault-password-removals.js";
+import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
+import { sshKeyPair } from "../helpers/sftp-server.js";
 import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 
 const exportArgs = (f) => ["export", "--data-dir", f.dataDir];
@@ -443,4 +447,354 @@ test("export refuses a data directory reached through another user's link", asyn
     new RegExp(`${link} is a link owned by uid ${f.uid + 1}`),
   );
   assertUnchanged(f, enrolled, before);
+});
+
+// SFTP passwords: unusual characters, so the files must hold the bytes exactly.
+const PASSWORDS = ["pw 'one' %s \\ äö 🔑", 'pw "two" $HOME ✓'];
+
+/**
+ * Installs and saves two SFTP password accesses in vault mode (their records live in the
+ * vault), puts `extra` records straight into the vault, and stops it.
+ */
+async function enrolledWithPasswords(t, { extra = [] } = {}) {
+  const f = vaultCommandFixture(t);
+  assert.equal(
+    await runVaultCommand(
+      ["install", "--user", "alice", "--data-dir", f.dataDir],
+      f.options,
+    ),
+    0,
+  );
+  const enrollment = readEnrollment({ dataDir: f.dataDir, file: f.paths.enrollmentFile });
+  const keyBackend = createKeyBackend({ dataDir: f.dataDir, enrollment });
+  const catalog = new SshCatalog({ dataDir: f.dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({ dataDir: f.dataDir, catalog, keyBackend });
+  const hostKey = sshKeyPair().public.split(/\s+/).slice(0, 2).join(" ");
+  const accesses = [];
+  for (const [index, password] of PASSWORDS.entries())
+    accesses.push(
+      await store.create({
+        name: `Site ${index}`,
+        host: "127.0.0.1",
+        port: 2200 + index,
+        username: "deploy",
+        hostKey,
+        type: "sftp",
+        auth: "password",
+        password,
+      }),
+    );
+  const client = new VaultClient({ socket: enrollment.socket });
+  const rows = catalog.read().sftpHosts;
+  const binding = (row, revision = row.credentialRevision) => ({
+    accessId: row.id,
+    revision,
+    host: row.host,
+    port: row.port,
+    username: row.username,
+    hostKey: row.hostKey,
+  });
+  for (const make of extra) {
+    const { record, password } = make({ rows, binding, hostKey });
+    await client.putPassword(record, password);
+  }
+  const keyFolder = path.join(f.paths.stateDir, String(f.uid), enrollment.instanceId);
+  const recordFiles = () =>
+    fs.existsSync(path.join(keyFolder, "passwords"))
+      ? fs
+          .readdirSync(path.join(keyFolder, "passwords"), { recursive: true })
+          .map(String)
+          .filter((name) => name.endsWith(".json"))
+      : [];
+  assert.equal(recordFiles().length, PASSWORDS.length + extra.length);
+  assert.equal(
+    fs.existsSync(path.join(f.dataDir, "ssh", "passwords", rows[0].id)),
+    false,
+    "the passwords live in the vault before the export",
+  );
+  await f.stopDaemon();
+  return { f, catalog, rows, keyFolder, recordFiles, enrollment };
+}
+
+const passwordFile = (f, row) =>
+  path.join(f.dataDir, "ssh", "passwords", row.id, row.credentialRevision);
+
+test("export writes each vault password back as the instance user's 0600 file", async (t) => {
+  const { f, rows, keyFolder } = await enrolledWithPasswords(t);
+  const owners = [];
+  const chowned = [];
+  let asOwner = false;
+  f.options.asUser = (owner, action) => {
+    owners.push(owner);
+    asOwner = true;
+    try {
+      return action();
+    } finally {
+      asOwner = false;
+    }
+  };
+  // Every file written as the instance user is given to it.
+  f.options.fs = {
+    ...f.options.fs,
+    fchownSync: (descriptor, uid, gid) => asOwner && chowned.push([uid, gid]),
+  };
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.deepEqual(owners, [{ uid: f.uid, gid: f.gid }], "one asUser call for both");
+  for (const [index, row] of rows.entries()) {
+    const file = passwordFile(f, row);
+    const stat = fs.lstatSync(file);
+    assert.ok(stat.isFile());
+    assert.equal(stat.mode & 0o777, 0o600);
+    assert.equal(stat.uid, f.uid);
+    assert.equal(fs.readFileSync(file, "utf8"), PASSWORDS[index]);
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+    assert.deepEqual(
+      fs.readdirSync(path.dirname(file)),
+      [row.credentialRevision],
+      "no temp file or marker is left",
+    );
+  }
+  assert.equal(fs.statSync(path.join(f.dataDir, "ssh", "passwords")).mode & 0o777, 0o700);
+  assert.ok(chowned.length >= rows.length);
+  assert.ok(chowned.every(([uid, gid]) => uid === f.uid && gid === f.gid));
+  assert.equal(fs.existsSync(keyFolder), false, "the records go with the state");
+  assert.deepEqual(f.readEnrollment().instances, []);
+  assert.match(f.output(), /Exported 2 password\(s\)/);
+});
+
+test("the exported passwords are read by the file backend", async (t) => {
+  const { f, catalog, rows } = await enrolledWithPasswords(t);
+  // Queued reconciliations are left in the catalog: one plain, one of a restore.
+  await catalog.run(async () => {
+    catalog.replacePart("passwordRemovals", [
+      { accessId: rows[0].id },
+      { accessId: rows[1].id, restoredRevision: rows[1].credentialRevision },
+    ]);
+  });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  for (const [index, row] of rows.entries())
+    assert.equal(
+      new SshPasswordStore({ root: path.join(f.dataDir, "ssh") }).read(
+        row.id,
+        row.credentialRevision,
+      ),
+      PASSWORDS[index],
+    );
+  // The next server start in file mode: no enrollment, the restored-only drain runs
+  // and a full drain as well; neither removes an exported password.
+  assert.equal(
+    readEnrollment({ dataDir: f.dataDir, file: f.paths.enrollmentFile }),
+    null,
+  );
+  const started = new SshCatalog({ dataDir: f.dataDir });
+  started.migrate();
+  const store = new SshAccessStore({
+    dataDir: f.dataDir,
+    catalog: started,
+    keyBackend: createKeyBackend({ dataDir: f.dataDir, enrollment: null }),
+  });
+  assert.equal(store.passwordBackend.mode, "file");
+  const log = { warn: (line) => assert.fail(line), info() {} };
+  for (const restoredOnly of [true, false])
+    await drainPasswordRemovals({
+      catalog: started,
+      backend: store.passwordBackend,
+      log,
+      restoredOnly,
+    });
+  for (const [index, row] of rows.entries()) {
+    assert.equal(
+      store.passwordBackend.read(row.id, row.credentialRevision),
+      PASSWORDS[index],
+    );
+    const current = started.read().sftpHosts.find((item) => item.id === row.id);
+    assert.equal(current.credentialRevision, row.credentialRevision);
+  }
+});
+
+test("a record without a current catalog row goes to vault-export-orphans/passwords", async (t) => {
+  const unknown = randomUUID();
+  const unknownRevision = randomUUID();
+  const staleRevision = randomUUID();
+  const { f, rows } = await enrolledWithPasswords(t, {
+    extra: [
+      ({ binding, rows: [row] }) => ({
+        record: { ...binding(row), accessId: unknown, revision: unknownRevision },
+        password: "orphaned pw ✓",
+      }),
+      // An older revision of a known access: dropped, the current one is exported.
+      ({ binding, rows: [row] }) => ({
+        record: binding(row, staleRevision),
+        password: "stale pw",
+      }),
+    ],
+  });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  const folder = path.join(f.dataDir, "ssh", "vault-export-orphans", "passwords");
+  const file = path.join(folder, `${unknown}.${unknownRevision}.json`);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(saved, {
+    accessId: unknown,
+    revision: unknownRevision,
+    host: rows[0].host,
+    port: rows[0].port,
+    username: rows[0].username,
+    hostKey: rows[0].hostKey,
+    password: "orphaned pw ✓",
+  });
+  assert.deepEqual(fs.readdirSync(folder), [path.basename(file)]);
+  assert.equal(
+    fs.existsSync(path.join(f.dataDir, "ssh", "passwords", unknown)),
+    false,
+    "an orphan never lands where the server reads passwords",
+  );
+  assert.deepEqual(
+    fs.readdirSync(path.join(f.dataDir, "ssh", "passwords", rows[0].id)),
+    [rows[0].credentialRevision],
+    "the stale revision is dropped",
+  );
+  assert.ok(f.output().includes(file));
+  assert.match(f.output(), /1 older password revision\(s\)/);
+});
+
+test("a current revision held nowhere is reported as password missing", async (t) => {
+  const { f, rows, keyFolder } = await enrolledWithPasswords(t);
+  fs.rmSync(path.join(keyFolder, "passwords", rows[1].id), { recursive: true });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.readFileSync(passwordFile(f, rows[0]), "utf8"), PASSWORDS[0]);
+  assert.equal(fs.existsSync(passwordFile(f, rows[1])), false);
+  assert.match(f.output(), new RegExp(`password missing: access ${rows[1].id}`));
+  assert.deepEqual(f.readEnrollment().instances, []);
+});
+
+test("a password file the server still holds is kept, a different one set aside", async (t) => {
+  const { f, rows } = await enrolledWithPasswords(t);
+  // rows[0]: the same password as a file (a move that did not finish); rows[1]: another.
+  for (const [row, text] of [
+    [rows[0], PASSWORDS[0]],
+    [rows[1], "something else"],
+  ]) {
+    fs.mkdirSync(path.dirname(passwordFile(f, row)), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(passwordFile(f, row), text);
+    fs.chmodSync(passwordFile(f, row), row === rows[0] ? 0o600 : 0o644);
+  }
+  const identical = fs.statSync(passwordFile(f, rows[0])).ino;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.statSync(passwordFile(f, rows[0])).ino, identical);
+  assert.equal(fs.readFileSync(passwordFile(f, rows[1]), "utf8"), PASSWORDS[1]);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(passwordFile(f, rows[1]))),
+    [rows[1].credentialRevision],
+    "nothing beside the password the server would remove later",
+  );
+  const folder = path.join(f.dataDir, "ssh", "vault-export-orphans", "passwords");
+  const [aside] = fs.readdirSync(folder);
+  assert.match(
+    aside,
+    new RegExp(`^${rows[1].id}\\.${rows[1].credentialRevision}\\.before-export-`),
+  );
+  assert.equal(fs.readFileSync(path.join(folder, aside), "utf8"), "something else");
+  assert.equal(fs.statSync(path.join(folder, aside)).mode & 0o777, 0o600);
+  assert.ok(f.output().includes(path.join(folder, aside)));
+});
+
+test("a malformed record stops the export before anything is deleted", async (t) => {
+  const { f, rows, keyFolder, recordFiles } = await enrolledWithPasswords(t);
+  const record = path.join(
+    keyFolder,
+    "passwords",
+    rows[1].id,
+    `${rows[1].credentialRevision}.json`,
+  );
+  fs.writeFileSync(record, "{ not json");
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  const recordsBefore = recordFiles().sort();
+  f.calls.length = 0;
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), (error) => {
+    assert.ok(error.message.includes(record));
+    assert.match(error.message, /not a vault password record/);
+    return true;
+  });
+  assert.deepEqual(serviceCalls(f), stopThenStart, "the vault is started again");
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.deepEqual(recordFiles().sort(), recordsBefore);
+  assert.equal(fs.existsSync(passwordFile(f, rows[0])), false, "nothing was written");
+});
+
+test("a linked password folder stops the export and nothing is written through it", async (t) => {
+  const { f, rows, keyFolder } = await enrolledWithPasswords(t);
+  const elsewhere = path.join(f.root, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.mkdirSync(path.join(f.dataDir, "ssh", "passwords"), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(f.dataDir, "ssh", "passwords", rows[0].id));
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), /symlink/);
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.ok(fs.existsSync(path.join(keyFolder, "passwords", rows[0].id)));
+});
+
+test("export removes the instance's agent and relay sockets", async (t) => {
+  const { f, enrollment } = await enrolledWithPasswords(t);
+  const relay = relaySocketFor(enrollment.socket);
+  // Running again; the export's stop kills it as a real stop does after the privilege
+  // drop, so its socket files stay behind for the export to remove.
+  f.options.run("systemctl", ["start", "dev.agentpier.vault.service"]);
+  for (let tries = 0; ; tries += 1) {
+    try {
+      if (
+        (await new VaultClient({ socket: enrollment.socket }).versionInfo()).relaySocket
+      )
+        break;
+    } catch (error) {
+      if (tries > 100) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(fs.lstatSync(enrollment.socket).isSocket());
+  assert.ok(fs.lstatSync(relay).isSocket());
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.existsSync(enrollment.socket), false);
+  assert.equal(fs.existsSync(relay), false);
+});
+
+test("the export output names counts and paths, never a password", async (t) => {
+  const { f, rows, keyFolder } = await enrolledWithPasswords(t, {
+    extra: [
+      ({ binding, rows: [row] }) => ({
+        record: { ...binding(row), accessId: randomUUID(), host: "orphan.example" },
+        password: "orphan-secret-pw",
+      }),
+    ],
+  });
+  fs.rmSync(path.join(keyFolder, "passwords", rows[1].id), { recursive: true });
+  const logged = [];
+  const { log } = console;
+  const { warn } = console;
+  console.log = (...args) => logged.push(args.join(" "));
+  console.warn = (...args) => logged.push(args.join(" "));
+  try {
+    assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  } finally {
+    console.log = log;
+    console.warn = warn;
+  }
+  await f.stopDaemon();
+  const output = [f.output(), ...logged].join("\n");
+  for (const secret of [...PASSWORDS, "orphan-secret-pw"])
+    assert.equal(output.includes(secret), false, "no password in the output");
+  assert.equal(output.includes("orphan.example"), false, "no host name");
+  assert.match(f.output(), /Exported 1 password\(s\)/);
+  assert.ok(f.output().includes(passwordFile(f, rows[0])));
+  assert.match(f.output(), /vault-export-orphans\/passwords\//);
+  assert.match(f.output(), /password missing/);
 });

@@ -7,8 +7,15 @@ import { readJSON } from "../server/lib/storage.js";
 import { keyIdPattern } from "../server/features/ssh/ssh-agent-shared.js";
 import { SshCatalog } from "../server/features/ssh/ssh-catalog.js";
 import { nameOf, parsePrivate } from "../vault/key-files.mjs";
+import { relaySocketFor } from "../server/features/ssh/vault-relay-wire.js";
+import {
+  passwordLines,
+  readVaultPasswords,
+  writeVaultPasswords,
+} from "./vault-export-passwords.mjs";
 import {
   loadEnrollment,
+  makeDirectory,
   realOrLiteral,
   shellCommand,
   syncDirectory,
@@ -71,22 +78,15 @@ function readVaultKeys(fsImpl, stateDir, keyFolder) {
   return keys;
 }
 
-// The catalog's key rows, read as the server reads them (no write, no migration).
-function catalogKeys(dataDir) {
+// The catalog, read as the server reads it (no write, no migration): its key rows and
+// its SFTP access rows (whose current password revisions the export writes).
+function catalogRows(dataDir) {
   const catalog = new SshCatalog({ dataDir });
-  if (fs.existsSync(catalog.file)) return catalog.read().keys;
-  return readJSON(path.join(catalog.root, "keys.json"), []);
-}
-
-// Folders made on the way (identities/<id>, vault-export-orphans) become durable before
-// the vault copy is deleted: each new folder's entry in its parent is synced as well.
-function makeDirectory(fsImpl, directory) {
-  const first = fsImpl.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  if (!first) return;
-  for (let made = directory; ; made = path.dirname(made)) {
-    syncDirectory(fsImpl, path.dirname(made));
-    if (made === first) break;
+  if (fs.existsSync(catalog.file)) {
+    const { keys, sftpHosts } = catalog.read();
+    return { keys, sftpHosts };
   }
+  return { keys: readJSON(path.join(catalog.root, "keys.json"), []), sftpHosts: [] };
 }
 
 function sameText(fsImpl, file, text) {
@@ -262,22 +262,26 @@ const startHint = ({ platform, paths }) =>
     ? shellCommand(["sudo", "launchctl", "bootstrap", "system", paths.serviceFile])
     : `sudo systemctl start ${serviceUnit}`;
 
-// Runs with the vault stopped: reads the key folder as root, writes the keys as the
-// instance user, then unenrolls the instance and deletes its key folder.
+// Runs with the vault stopped: reads the key folder (keys and password records) as root,
+// writes both as the instance user in one asUser call, then unenrolls the instance and
+// deletes its key folder (records, relay host key and all) and its socket files.
 function moveKeys(options, { real, entry, owner, keyFolder, data }) {
   const { fs: fsImpl, paths, asUser } = options;
   const stopped = (reason) =>
     new Error(
-      `Export stopped: ${reason}. Keys may already be written to ${path.join(real, "ssh")}; the vault and its enrollment are unchanged.`,
+      `Export stopped: ${reason}. Keys and passwords may already be written to ${path.join(real, "ssh")}; the vault and its enrollment are unchanged.`,
     );
   const vaultKeys = readVaultKeys(fsImpl, paths.stateDir, keyFolder);
+  // Read with the keys: a record that is not usable stops the export before any write.
+  const records = readVaultPasswords(fsImpl, keyFolder);
   const written = [];
   const orphans = [];
+  let passwords;
   try {
     asUser(owner, () => {
-      const rows = catalogKeys(real);
+      const rows = catalogRows(real);
       for (const key of vaultKeys) {
-        const matches = rows.filter(
+        const matches = rows.keys.filter(
           (row) =>
             keyIdPattern.test(row?.id ?? "") &&
             publicPart(row.publicKey) === key.publicKey,
@@ -293,6 +297,12 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
           orphans.push(file);
         }
       }
+      passwords = writeVaultPasswords(options, {
+        real,
+        owner,
+        records,
+        rows: rows.sftpHosts,
+      });
     });
   } catch (error) {
     throw stopped(error.message);
@@ -305,6 +315,7 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
   } catch {
     // Another instance of the same user still has keys there.
   }
+  removeSockets(options, entry);
   const lines = [`Exported ${vaultKeys.length} key(s) of ${real} from the key vault.`];
   for (const { id, file, aside } of written) {
     lines.push(`  key ${id}: ${file}`);
@@ -314,10 +325,28 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
     lines.push("Keys without a catalog entry were written to:");
     for (const file of orphans) lines.push(`  ${file}`);
   }
+  lines.push(...passwordLines(passwords));
   return lines;
 }
 
-function keyFilesBelow(fsImpl, directory) {
+// The vault cannot unlink its sockets after dropping privileges, and an unenrolled
+// instance's are never bound again: its agent and relay socket files go here (root's run
+// folder; only sockets, only directly in it).
+function removeSockets({ fs: fsImpl, paths }, entry) {
+  for (const socket of [entry.socket, relaySocketFor(entry.socket)]) {
+    if (typeof socket !== "string" || path.dirname(socket) !== paths.runDir) continue;
+    try {
+      if (fsImpl.lstatSync(socket).isSocket()) fsImpl.unlinkSync(socket);
+    } catch {
+      // Gone already.
+    }
+  }
+}
+
+// Key files and password records (passwords/<accessId>/<revision>.json): both are lost
+// when the state directory is deleted, so remove lists them and refuses.
+const recordFile = /^[0-9a-f-]{36}\.json$/;
+function secretFilesBelow(fsImpl, directory) {
   let entries;
   try {
     entries = fsImpl.readdirSync(directory, { withFileTypes: true });
@@ -327,8 +356,12 @@ function keyFilesBelow(fsImpl, directory) {
   }
   return entries.flatMap((entry) => {
     const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) return keyFilesBelow(fsImpl, file);
-    return entry.name.endsWith(".key") ? [file] : [];
+    if (entry.isDirectory()) return secretFilesBelow(fsImpl, file);
+    if (entry.name.endsWith(".key")) return [file];
+    const record =
+      recordFile.test(entry.name) &&
+      path.basename(path.dirname(directory)) === "passwords";
+    return record ? [file] : [];
   });
 }
 
@@ -347,13 +380,13 @@ export async function removeVault(options) {
     log(lines.join("\n"));
     return 1;
   }
-  const keys = keyFilesBelow(fsImpl, paths.stateDir);
+  const keys = secretFilesBelow(fsImpl, paths.stateDir);
   if (keys.length) {
     log(
       [
-        "The vault's state directory still holds keys; nothing was removed:",
+        "The vault's state directory still holds keys or SFTP passwords; nothing was removed:",
         ...keys.map((file) => `  ${file}`),
-        "Run export again for the data directory these keys belong to, or delete the folder knowingly (its keys are then lost).",
+        "Run export again for the data directory these belong to, or delete the folder knowingly (its keys and passwords are then lost).",
       ].join("\n"),
     );
     return 1;
