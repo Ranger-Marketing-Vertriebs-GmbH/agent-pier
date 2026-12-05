@@ -20,6 +20,8 @@ const outputLimit = 64 * 1024;
 // misconfigured SUID helper, a namespace it may not create).
 const sandboxOutput =
   /no usable sandbox|suid sandbox|setuid sandbox|failed to move to new namespace|user namespace/i;
+// The fatal line alone: the others may also be warnings of a browser that starts.
+const fatalSandboxOutput = /no usable sandbox/i;
 
 /**
  * The problem of one start that did not end in a page: `error` the spawn error,
@@ -53,7 +55,9 @@ export async function probeLaunch(
       let child;
       const append = (text, chunk) =>
         text.length < outputLimit ? text + String(chunk) : text;
+      let settled = false;
       const finish = (result) => {
+        settled = true;
         clearTimeout(timer);
         resolve(result);
       };
@@ -91,10 +95,11 @@ export async function probeLaunch(
       // A browser that found no usable sandbox says so at once and aborts, but its
       // end may then take long: on a loaded Ubuntu 26.04 runner the aborted Chromium
       // stayed past the time limit and counted as "slow", which counts as starting,
-      // so it was chosen and every start of it failed. The line decides.
+      // so it was chosen and every start of it failed. That fatal line decides, as
+      // long as no page has come.
       child.stderr?.on("data", (chunk) => {
         output = append(output, chunk);
-        if (!sandboxOutput.test(output)) return;
+        if (settled || /<html/i.test(page) || !fatalSandboxOutput.test(output)) return;
         end();
         finish("sandbox");
       });

@@ -66,7 +66,7 @@ test(
       throw await withExitReport(child, error);
     } finally {
       pipe.close();
-      child.kill("SIGKILL");
+      child.end();
       // Chromium's helpers may still write into the profile for a moment.
       fs.rmSync(userData, {
         recursive: true,
@@ -126,7 +126,7 @@ test(
       throw await withExitReport(child, error);
     } finally {
       pipe.close();
-      child.kill("SIGKILL");
+      child.end();
       fs.rmSync(userData, {
         recursive: true,
         force: true,
