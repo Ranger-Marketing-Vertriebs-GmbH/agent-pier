@@ -21,6 +21,7 @@ import {
   storedToken,
 } from "./ssh-session-agent-files.js";
 import { readSessionAliases, sessionFolder } from "./ssh-session-config.js";
+import { chainRelayChange } from "./password-backend.js";
 import { codingCliIds } from "../clis/catalog.js";
 
 // The session's generated ssh_config and its agent socket, for hints and fallbacks.
@@ -274,7 +275,7 @@ export class SessionSshAgents {
     catalog.onPublished(refresh);
     this.store.beforePasswordDrain = () => this.refresh();
     // The vault came up later, was updated, or its relay host key changed.
-    if (this.store.passwordBackend) this.store.passwordBackend.onRelayChange = refresh;
+    if (this.store.passwordBackend) chainRelayChange(this.store.passwordBackend, refresh);
   }
 
   /** Resolves "written" or "unchanged"; syncs run one at a time. */

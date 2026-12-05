@@ -30,6 +30,8 @@ export const sshCopy = {
   passwordMissing: "Password missing",
   passwordMissingHint:
     "The saved password is not available, for example after restoring a backup on another computer. Enter it again.",
+  passwordNotInVaultHint:
+    "This password is not in the key vault. Enter it again to put it there.",
   remoteRoot: "Allowed remote folder",
   remoteRootHint:
     "Optional absolute path, for example /srv/files. Agents cannot leave this folder.",

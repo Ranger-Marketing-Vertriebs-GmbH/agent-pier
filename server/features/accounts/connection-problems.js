@@ -40,10 +40,17 @@ function sshProblems(services) {
     hosts.length,
     hosts.map((host) => ({
       id: host.id,
-      problem:
-        host.lastTest?.ok === false
+      problem: [
+        ...(host.lastTest?.ok === false
           ? [host.lastTest.hostKeyMismatch ? "hostKeyMismatch" : "testFailed"]
-          : [],
+          : []),
+        // A password SFTP access without its password, or one not in the vault.
+        ...(host.type === "sftp" && host.auth === "password" && !host.hasPassword
+          ? ["passwordMissing"]
+          : host.passwordNeedsAttention
+            ? ["passwordNotInVault"]
+            : []),
+      ],
       warning: [],
     })),
   );

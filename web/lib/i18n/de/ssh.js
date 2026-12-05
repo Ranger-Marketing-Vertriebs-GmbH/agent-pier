@@ -31,6 +31,8 @@ export const sshCopy = {
   passwordMissing: "Passwort fehlt",
   passwordMissingHint:
     "Das gespeicherte Passwort ist nicht verfügbar, etwa nach dem Wiederherstellen eines Backups auf einem anderen Rechner. Gib es erneut ein.",
+  passwordNotInVaultHint:
+    "Dieses Passwort liegt nicht im Key-Vault. Gib es erneut ein, um es dort abzulegen.",
   remoteRoot: "Erlaubter Remote-Ordner",
   remoteRootHint:
     "Optionaler absoluter Pfad, zum Beispiel /srv/files. Agenten können diesen Ordner nicht verlassen.",
@@ -186,7 +188,7 @@ export const sshCopy = {
     unreachable:
       "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln und SFTP mit Passwörtern aus dem Vault schlagen fehl, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
     updateNeeded:
-      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, bleiben SFTP-Passwörter Dateien, die Sessions und Agenten lesen können.",
+      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen SFTP-Passwörter weiter in Dateien, die Sessions und Agenten lesen können.",
     updateAgain: "Führe den Einrichtungsbefehl erneut aus:",
     passwordlessSudo:
       "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel und Passwörter nicht wie vorgesehen.",

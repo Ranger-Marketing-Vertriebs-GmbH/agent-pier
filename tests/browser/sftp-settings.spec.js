@@ -33,6 +33,7 @@ const vaultMode = {
   passwordlessSudo: false,
   keysNeedingAttention: 0,
   passwordsNeedingAttention: 0,
+  passwordsInVault: true,
 };
 
 /** GET /api/ssh-vault (the ssh.vault topic's read) answering `vault`. */
@@ -409,10 +410,50 @@ test("a password not in the vault is marked Needs attention", async ({ page }) =
   const row = page.locator(".long-list-row").filter({ has: button });
   await expect(row).toContainText("Needs attention");
   await button.click();
-  await expect(
-    page.getByRole("article").getByText("Needs attention", { exact: true }),
-  ).toBeVisible();
+  const card = page.getByRole("article");
+  await expect(card.getByText("Needs attention", { exact: true })).toBeVisible();
   await page.screenshot({ path: ".cache/sftp-settings-needs-attention-en.png" });
+  // Its form says why and what to do, never "Saved".
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByText(
+      "This password is not in the key vault. Enter it again to put it there.",
+    ),
+  ).toBeVisible();
+  await expect(dialog.getByText("Saved. Enter a new password")).toHaveCount(0);
+});
+
+test("With problems counts passwords that are missing or not in the vault", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  state.accesses = [
+    sftpHost(state),
+    sftpHost(state, { id: "sftp-two", name: "Restored box", hasPassword: false }),
+    sftpHost(state, {
+      id: "sftp-three",
+      name: "Moved box",
+      passwordNeedsAttention: true,
+    }),
+  ];
+  // While the problems are unknown, each row's own state decides.
+  await page.route("**/api/connections/problems", (route) =>
+    route.fulfill({ status: 500, json: { error: "Fixture outage" } }),
+  );
+  await english(page);
+  await page.goto(baseURL + "/settings/ssh");
+  await showAccesses(page);
+  await page.getByRole("radio", { name: "With problems · 2", exact: true }).check();
+  await expect(
+    page.getByRole("button", { name: "Restored box", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Moved box", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Files box", exact: true })).toHaveCount(
+    0,
+  );
 });
 
 test("a restored host without a password shows Password missing", async ({ page }) => {

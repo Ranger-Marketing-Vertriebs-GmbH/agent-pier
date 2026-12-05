@@ -82,7 +82,9 @@ export default function SshAccessForm({
     : missing
       ? copy.passwordMissingHint
       : hasPassword
-        ? copy.passwordSaved
+        ? access.passwordNeedsAttention
+          ? copy.passwordNotInVaultHint
+          : copy.passwordSaved
         : copy.passwordHint;
   const ready =
     hostKey &&

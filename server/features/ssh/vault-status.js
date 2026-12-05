@@ -15,6 +15,7 @@ import { movePasswordsToVault } from "./vault-password-move.js";
 import { drainPasswordRemovals } from "./vault-password-removals.js";
 import { readEnrollment } from "./vault-enrollment.js";
 import { passwordNeedsAttention } from "./sftp-host-access.js";
+import { chainRelayChange } from "./password-backend.js";
 import { vaultStatusChanged } from "./live-topics.js";
 
 const PROBE_CACHE_MS = 5000;
@@ -71,11 +72,12 @@ export function vaultExportCommand({
 
 /**
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
- * exportCommand, keysNeedingAttention, passwordsNeedingAttention }`. In vault mode it
+ * exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault }`. In vault mode it
  * probes the vault, at most once per 5 s (concurrent readers share one probe).
  * `enrollment` is this instance's entry (vault-enrollment.js) or null;
  * `passwordsNeedingAttention()` counts the SFTP passwords that could not move into the
- * vault (always 0 in file mode).
+ * vault (always 0 in file mode); `passwordRelay()` whether the vault serves the relay
+ * that holds SFTP passwords (`passwordsInVault`, last known while it does not answer).
  */
 export function createVaultStatus({
   dataDir,
@@ -84,6 +86,7 @@ export function createVaultStatus({
   enrollment = null,
   onChange = () => {},
   passwordsNeedingAttention = () => 0,
+  passwordRelay = () => false,
   relayProbe = null,
   now = Date.now,
   setupOptions = {},
@@ -157,6 +160,7 @@ export function createVaultStatus({
       keysNeedingAttention: keyStore.raw().filter((key) => key?.needsAttention === true)
         .length,
       passwordsNeedingAttention: vault ? passwordsNeedingAttention() : 0,
+      passwordsInVault: vault && passwordRelay() === true,
     };
   }
 
@@ -209,10 +213,13 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
     enrollment: vault ? keyBackend.enrollment : null,
     onChange: changed,
     passwordsNeedingAttention: () => passwordAttention(store, missing),
+    passwordRelay: () => Boolean(store.passwordBackend?.relay),
     // Each status probe also lets the password backend see a relay that came or went.
     relayProbe: vault ? () => store.passwordBackend?.probe?.() : null,
   });
   if (vault) keyBackend.onReachability = status.observe;
+  // A relay that came or went changes where passwords are: the topic hears it.
+  if (vault && store.passwordBackend) chainRelayChange(store.passwordBackend, changed);
   await moveKeysToVault({ keyStore, backend: keyBackend, onChange: changed });
   if (vault && store.passwordBackend?.mode === "vault") {
     const move = () =>
