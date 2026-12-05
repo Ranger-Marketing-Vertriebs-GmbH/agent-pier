@@ -156,8 +156,8 @@ export function composer({ raw, lines, row, line, plain: text, pane }) {
   return unknownComposer();
 }
 
-// Claude Code 2.1.329 folds older models under an unnumbered expander row,
-// "▸ More models" ("▾" once open), whose models follow it numbered on.
+// Claude Code folds older models under an unnumbered expander row,
+// "▸   More models" ("▾" once open), whose models follow it numbered on.
 const expanderRow = /^\s*(❯)?\s*([▸▾])\s+More models\s*$/;
 const numberedRow = /^\s*[❯›>]?\s*\d+\.\s+\S/;
 
@@ -214,8 +214,8 @@ function parsePicker(raw) {
   if (more)
     for (const [index, option] of options.entries())
       option.position = index < more.position ? index : index + 1;
-  // Claude Code names the current row by its family alone ("Sonnet ✔") and starts
-  // the row's description with the model ("Sonnet 5.5 · Efficient …").
+  // The "Default (recommended)" row starts its description with the model it
+  // stands for ("Opus 5.5 · Best for …").
   const described = options
     .find((option) => option.current)
     ?.description.match(leadingLabel)?.[1];

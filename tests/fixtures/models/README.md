@@ -3,30 +3,19 @@
 Only layouts of the supported CLI releases are kept (from each CLI's `minVersion`,
 see `docs/cli-updates.md`); captures of older layouts are removed with their parsing.
 
-`claude-2.1.329-model.ansi` (120 × 50) and `claude-2.1.329-model-50.txt` (50 × 40)
-were captured from Claude Code 2.1.329 on macOS with private tmux sessions, a
-disposable home, a synthetic API key and a loopback API address, which shows no
-"More models" row. Opening, selecting and cancelling the picker required no model
-requests. The captures retain native line wrapping. The workspace path in the header was replaced with `/fixture`.
-
-`claude-2.1.329-more-collapsed.txt`, `-more-focused.txt` and `-more-expanded.txt` are
-reconstructed, not captured: the expander only appears with a subscription's model
-catalog. The collapsed screen follows an owner screenshot of 2.1.329; the focused and
-expanded screens follow Claude Code's renderer (the row's `▸`/`▾` marker in place of a
-number, models below it numbered on, the effort row hidden and an "Enter to expand"
-or "Enter to collapse" footer while the row has the focus). The older models listed
-under the row are placeholders.
+`claude-2.1.337-model.ansi` (120 × 50) and `claude-2.1.337-model-50.ansi` (50 × 40) are
+the `/model` screen of Claude Code 2.1.337 on macOS with a subscription, captured from a
+private tmux server; the picker was opened with Alt+P and left with Esc. With the
+expander: `-more-focused.ansi` (the collapsed `▸ More models` row focused),
+`-more-expanded.ansi` (Enter opened it, the row still focused) and `-more-model.ansi`
+(two rows down, `7. Haiku 4.5` focused), all 120 × 50. The workspace path in the
+header was replaced with `/fixture`.
 
 `codex-0169-composer.ansi` (120 × 40) and `codex-0169-composer-wrapped.ansi` (80 × 40,
 a deep working directory) are idle Codex 0.169.1 screens from a disposable
 `CODEX_HOME` with a synthetic API key and an unreachable API address. Temporary path
 segments were replaced with placeholders of the same length, so the footer wraps as
 captured.
-
-`claude-2.1.335-model-50.ansi` (50 × 40) was captured from Claude Code 2.1.335 in the
-same way (disposable home, synthetic API key, unreachable API address, private tmux
-socket); the header shows `~/project`. At 120 columns 2.1.335 draws the same screen as
-`claude-2.1.329-model.ansi` apart from the `▔` rule above the picker.
 
 `codex-0160-*.ansi` and `codex-0169-*.ansi` still match Codex 0.173.0: its composer,
 `/model` and effort screens captured on 2026-12-03 from a disposable `CODEX_HOME` with

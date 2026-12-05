@@ -9,9 +9,13 @@ import {
 } from "../../server/features/models/model-controller.js";
 const fixture = async (name) =>
   fs.readFile(new URL(`../fixtures/models/${name}`, import.meta.url), "utf8");
-const CLAUDE_MENU = "claude-2.1.329-model.ansi";
+const CLAUDE_MENU = "claude-2.1.337-model.ansi";
 const menuFixture = (tool) =>
   fixture(tool === "claude" ? CLAUDE_MENU : `${tool}-model.ansi`);
+// Claude Code 2.1.337 lists "More models" below the current model: opening moves
+// to it to expand it, and the doubled terminal ignores those arrows.
+const moreModelsProbe = (tool) =>
+  tool === "claude" ? [["Down", "Down", "Down", "Down"]] : [];
 test("Codex 0.160 pickers with short key-hint footers are recognized", async () => {
   const select = parseModelPicker("codex", await fixture("codex-0160-model-select.ansi"));
   assert.equal(select?.kind, "model");
@@ -246,15 +250,18 @@ function fakeManager(tool, screen) {
   return { sessions, state, calls };
 }
 test("a narrow Claude picker opens, switches and cancels through chat without changing the default", async () => {
-  const menu = await fixture("claude-2.1.329-model-50.txt");
+  const menu = (await fixture("claude-2.1.337-model-50.ansi")).replace(
+    /\x1b\[[0-9;?]*[A-Za-z]/g,
+    "",
+  );
   const idle = "Claude Code\nOpus 5.5 · API Usage Billing\n❯ draft\n? for shortcuts";
   const { sessions, state, calls } = fakeManager("claude", idle);
   state.onKeys = (keys) => {
     if (keys.join() === "M-p") state.screen = menu;
-    if (keys.join() === "Down,Down,Down,Down")
+    if (keys.join() === "Down,Down,Down")
       state.screen = menu
-        .replace("    5. Haiku", "  ❯ 5. Haiku")
-        .replace("  ❯ 1.", "    1.");
+        .replace("    5.  Haiku", "  ❯ 5.  Haiku")
+        .replace("  ❯ 2.", "    2.");
     if (keys.join() === "s") state.screen = idle.replace("Opus 5.5", "Haiku 5.5");
     if (keys.join() === "Escape") state.screen = idle;
   };
@@ -277,9 +284,11 @@ test("a narrow Claude picker opens, switches and cancels through chat without ch
   assert.equal(cancelled.pending, false);
   assert.deepEqual(calls, [
     ["M-p"],
-    ["Down", "Down", "Down", "Down"],
+    ...moreModelsProbe("claude"),
+    ["Down", "Down", "Down"],
     ["s"],
     ["M-p"],
+    ...moreModelsProbe("claude"),
     ["Escape"],
   ]);
 });
@@ -310,7 +319,7 @@ test("Claude confirmation follows the current footer and rejects tokens from ano
   const current = await models.read("one");
   assert.equal(parseModelPicker("claude", state.screen).selectKey, "Enter");
   await assert.rejects(
-    models.select("one", { token: opened.picker.token, optionId: "0" }),
+    models.select("one", { token: opened.picker.token, optionId: "1" }),
     { status: 409 },
   );
   assert.deepEqual(calls, []);
@@ -319,7 +328,7 @@ test("Claude confirmation follows the current footer and rejects tokens from ano
   };
   const selected = await models.select("one", {
     token: current.picker.token,
-    optionId: "0",
+    optionId: "1",
   });
   assert.equal(selected.pending, false);
   assert.deepEqual(calls, [["Enter"]]);
@@ -344,7 +353,7 @@ test("selection is acknowledged by native state and never confirms an unexpected
   };
   const result = await models.select("one", {
     token: initial.picker.token,
-    optionId: "0",
+    optionId: "1",
   });
   assert.deepEqual(calls, [["s"]]);
   assert.equal(result.pending, true);
@@ -369,7 +378,7 @@ test("opening uses draft-preserving native shortcuts, and never sends unknown in
     const models = new ModelController({ sessions, timeout: 100 });
     const result = await models.open("one");
     assert.ok(result.picker);
-    assert.deepEqual(calls, [expected]);
+    assert.deepEqual(calls, [expected, ...moreModelsProbe(tool)]);
   }
   const { sessions, calls } = fakeManager(
     "codex",
@@ -530,7 +539,7 @@ for (const [tool, busy, shortcut, confirmation] of [
     const models = new ModelController({ sessions, timeout: 100 });
     const opened = await models.open("one");
     assert.ok(opened.picker);
-    assert.deepEqual(calls, [shortcut]);
+    assert.deepEqual(calls, [shortcut, ...moreModelsProbe(tool)]);
     state.onKeys = () => {
       state.screen = busy;
     };
@@ -539,7 +548,7 @@ for (const [tool, busy, shortcut, confirmation] of [
       optionId: opened.picker.selected,
     });
     assert.equal(selected.pending, false);
-    assert.deepEqual(calls, [shortcut, [confirmation]]);
+    assert.deepEqual(calls, [shortcut, ...moreModelsProbe(tool), [confirmation]]);
   });
 
 test("Claude skip-permissions footer alone still marks the composer ready for /model", () => {
