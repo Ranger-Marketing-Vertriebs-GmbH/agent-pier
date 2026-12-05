@@ -1,0 +1,157 @@
+// The vault token backend: HTTP tokens live in the vault daemon, which holds each as a
+// record bound to an origin and a placement and inserts it into requests sent through
+// its forwarder socket (vault/forwarder.mjs). This side hands a token to the vault once
+// and never gets it back; it uses one through `access(ref).fetchImpl`.
+//
+// New tokens stay with their stores as plaintext while the vault cannot take them (an
+// older protocol, no forwarder) or while this server has its own network settings
+// (a proxy or its own CA, which the vault would not use); a token already in the vault
+// never falls back to a file, and is used through the vault in every case.
+import { randomUUID } from "node:crypto";
+import { proxyRouted } from "../../lib/proxy-environment.js";
+import { vaultUnreachable } from "./ssh-errors.js";
+import { VaultClient } from "./vault-client.js";
+import { createVaultFetch } from "./vault-fetch.js";
+import { VaultTokenClient } from "./vault-token-client.js";
+import {
+  forwarderSocketFor,
+  tokenBinding,
+  validRef,
+  validSecret,
+} from "./vault-token-wire.js";
+
+/** The vault protocol that brings the forwarder and token records. */
+const TOKEN_PROTOCOL = 3;
+const caVariables = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
+
+/** Whether this server routes through a proxy or trusts its own CA. */
+export function ownNetworkSettings(env = process.env) {
+  return (
+    proxyRouted(env) ||
+    caVariables.some((name) => typeof env?.[name] === "string" && env[name] !== "")
+  );
+}
+
+function checkedRef(ref) {
+  if (!validRef(ref)) throw new TypeError("Invalid token ref");
+  return ref;
+}
+
+// Why new tokens stay files, as one version reply says; null when the vault takes them.
+function fileReasonOf(info, forwarder, env) {
+  if (!(info.version >= TOKEN_PROTOCOL)) return "update-needed";
+  if (!forwarder || info.forwarderSocket !== forwarder) return "no-forwarder";
+  if (ownNetworkSettings(env)) return "proxy-or-ca";
+  return null;
+}
+
+// `backend.onReachability(reachable)` hears every vault operation's outcome as
+// password-backend-vault.js reports it, and every vaultFetch's. `backend.onChange()`
+// hears an operation after which the held refs or the file reason differ.
+export function createVaultTokenBackend({ socket, env = process.env }) {
+  const forwarder = forwarderSocketFor(socket);
+  const vault = new VaultClient({ socket });
+  const tokens = forwarder ? new VaultTokenClient({ socket: forwarder }) : null;
+  // ref → { ref, kind, origin, placement }; null until the vault listed them.
+  let held = null;
+
+  // One vault call; a vault that does not answer becomes the API problem (503).
+  async function ask(call) {
+    try {
+      return await call();
+    } catch (error) {
+      if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+      throw error;
+    }
+  }
+  async function list() {
+    if (!tokens) throw vaultUnreachable();
+    const entries = await ask(() => tokens.list());
+    held = new Map(entries.map((entry) => [entry.ref, entry]));
+    return entries;
+  }
+  async function probe() {
+    const info = await ask(() => vault.versionInfo());
+    const served =
+      info.version >= TOKEN_PROTOCOL &&
+      Boolean(forwarder) &&
+      info.forwarderSocket === forwarder;
+    if (served) await list();
+    backend.fileReason = fileReasonOf(info, forwarder, env);
+    return {
+      version: info.version,
+      forwarder: served ? forwarder : null,
+      tokens: info.tokens,
+    };
+  }
+
+  const backend = {
+    mode: "vault",
+    fileReason: null,
+    onReachability: null,
+    onChange: null,
+    probe,
+    // The new ref, or null when the token stays with its store as plaintext.
+    async put({ kind, origin, placement }, secret) {
+      await probe();
+      if (backend.fileReason) return null;
+      const binding = tokenBinding({ origin, placement });
+      if (!binding || !validSecret(binding.placement, secret)) return null;
+      const ref = randomUUID();
+      await ask(() => tokens.put({ ref, kind, ...binding, secret }));
+      held.set(ref, { ref, kind, ...binding });
+      return ref;
+    },
+    async remove(ref) {
+      checkedRef(ref);
+      if (!tokens) throw vaultUnreachable();
+      await ask(() => tokens.remove(ref));
+      held?.delete(ref);
+    },
+    list,
+    holds(ref) {
+      return held === null ? null : held.has(ref);
+    },
+    access(ref) {
+      checkedRef(ref);
+      if (!forwarder) throw new TypeError("The vault serves no forwarder");
+      return {
+        ref,
+        fetchImpl: createVaultFetch({
+          socket: forwarder,
+          ref,
+          origin: () => held?.get(ref)?.origin ?? null,
+          onReachability: (reachable) => backend.onReachability?.(reachable),
+        }),
+      };
+    },
+  };
+
+  const state = () =>
+    `${backend.fileReason}|${held === null ? "-" : [...held.keys()].sort().join(",")}`;
+  // Reachability is reported only by operations that asked the vault; a change of the
+  // held refs or the file reason is announced once the operation has ended.
+  for (const name of ["probe", "put", "remove", "list"]) {
+    const operation = backend[name];
+    backend[name] = async (...args) => {
+      const before = state();
+      try {
+        const result = await operation(...args);
+        backend.onReachability?.(true);
+        return result;
+      } catch (error) {
+        if (error?.code === "SSH_VAULT_UNREACHABLE") backend.onReachability?.(false);
+        else if (error?.code === "SSH_VAULT_REFUSED") backend.onReachability?.(true);
+        throw error;
+      } finally {
+        if (state() !== before)
+          try {
+            backend.onChange?.();
+          } catch {
+            // A listener never fails an operation.
+          }
+      }
+    };
+  }
+  return backend;
+}

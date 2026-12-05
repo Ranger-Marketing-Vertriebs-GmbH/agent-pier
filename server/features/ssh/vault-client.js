@@ -157,7 +157,9 @@ export class VaultClient {
 
   /**
    * The protocol version, the relay socket and its host key line (null without a
-   * relay) and the number of password records (null from a protocol-1 vault).
+   * relay), the number of password records (null from a protocol-1 vault), the
+   * forwarder socket (null when not served) and the number of token records (both null
+   * from a vault of protocol 2 or older).
    */
   async versionInfo() {
     const reader = await this.#expect(
@@ -166,8 +168,15 @@ export class VaultClient {
     );
     const version = reader.u32();
     if (version === undefined) throw refused();
-    if (reader.done)
-      return { version, relaySocket: null, relayHostKey: null, passwords: null };
+    const info = {
+      version,
+      relaySocket: null,
+      relayHostKey: null,
+      passwords: null,
+      forwarderSocket: null,
+      tokens: null,
+    };
+    if (reader.done) return info;
     const relaySocket = reader.text();
     const relayHostKey = reader.text();
     const passwords = reader.u32();
@@ -177,12 +186,16 @@ export class VaultClient {
       passwords === undefined
     )
       throw refused();
-    return {
-      version,
+    Object.assign(info, {
       relaySocket: relaySocket || null,
       relayHostKey: relayHostKey || null,
       passwords,
-    };
+    });
+    if (reader.done) return info;
+    const forwarderSocket = reader.text();
+    const tokens = reader.u32();
+    if (forwarderSocket === undefined || tokens === undefined) throw refused();
+    return { ...info, forwarderSocket: forwarderSocket || null, tokens };
   }
 
   /** Stores a password bound to an access revision's host, port, user and host key. */

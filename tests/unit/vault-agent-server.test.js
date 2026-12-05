@@ -139,6 +139,8 @@ test("version extension answers 3, the relay socket, its host key and the record
     relaySocket: "/tmp/r.sock",
     relayHostKey,
     passwords: 0,
+    forwarderSocket: null,
+    tokens: 0,
   });
   assert.equal(await new VaultClient({ socket: v.socket }).version(), 3);
   v.passwords.put(passwordRecord());
@@ -185,6 +187,8 @@ test("without a relay the version reply carries empty relay fields", async () =>
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
+    forwarderSocket: null,
+    tokens: 0,
   });
   await v.close();
   // A daemon without password storage answers the same and refuses password requests.
@@ -195,6 +199,8 @@ test("without a relay the version reply carries empty relay fields", async () =>
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
+    forwarderSocket: null,
+    tokens: 0,
   });
   await assert.rejects(client.listPasswords(accessId), { code: "SSH_VAULT_REFUSED" });
   await bare.close();
