@@ -541,12 +541,11 @@ export function formatStatus(status) {
       `    socket ${instance.socket} (${instance.socketPresent ? "present" : "missing"})`,
       `    vault: ${vault}`,
     );
-    if (instance.relaySocket) {
-      const count = instance.passwords;
-      lines.push(
-        `    relay ${instance.relaySocket} (${count} stored password${count === 1 ? "" : "s"})`,
-      );
-    } else if (instance.reachable)
+    const count = instance.passwords;
+    const stored = `${count} stored password${count === 1 ? "" : "s"}`;
+    if (instance.relaySocket) lines.push(`    relay ${instance.relaySocket} (${stored})`);
+    else if (Number.isInteger(count)) lines.push(`    relay: none (${stored})`);
+    else if (instance.reachable)
       lines.push("    relay: none (SFTP passwords stay in files)");
     if (instance.passwordlessSudo)
       lines.push("    warning: this user can run sudo without a password");

@@ -11,7 +11,7 @@ import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
-import { shellQuote, vaultPaths } from "../../scripts/vault-setup.mjs";
+import { formatStatus, shellQuote, vaultPaths } from "../../scripts/vault-setup.mjs";
 import { sshKeyPair } from "../helpers/sftp-server.js";
 import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 
@@ -429,6 +429,43 @@ test("status shows the relay socket and the number of stored passwords", async (
   const other = JSON.parse(f.output()).instances[0];
   assert.equal(other.relaySocket, null);
   assert.equal(other.passwords, null);
+});
+
+test("status shows the password count of a vault without a relay", () => {
+  const instance = {
+    uid: 501,
+    dataDir: "/data",
+    instanceId: "a",
+    socket: "/run/501-a.sock",
+    socketPresent: true,
+    passwordlessSudo: false,
+    checked: true,
+    reachable: true,
+    protocolVersion: 2,
+    relaySocket: null,
+    passwords: 3,
+  };
+  const text = (fields) =>
+    formatStatus({
+      platform: "linux",
+      serviceFile: "/s",
+      serviceInstalled: true,
+      enrollmentFile: "/e",
+      enrollmentPresent: true,
+      enrollmentValid: true,
+      enrollmentTrusted: true,
+      instances: [{ ...instance, ...fields }],
+    });
+  assert.match(text({}), /relay: none \(3 stored passwords\)/);
+  assert.match(text({ passwords: 1 }), /relay: none \(1 stored password\)/);
+  assert.match(
+    text({ protocolVersion: 1, passwords: null }),
+    /relay: none \(SFTP passwords stay in files\)/,
+  );
+  assert.doesNotMatch(
+    text({ checked: false, reachable: null, protocolVersion: null, passwords: null }),
+    /relay/,
+  );
 });
 
 test("status of a machine without the vault", async (t) => {
