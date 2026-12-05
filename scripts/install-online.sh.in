@@ -10,12 +10,17 @@ case "${1:-}" in
   --version) [ "$#" = 1 ] || fail 'Version cannot be combined with setup options.'; echo "$INSTALLER_VERSION"; exit 0;;
 esac
 validate_setup_options "$@"
-[ "$(uname -s)" = Darwin ] || fail 'Online setup currently supports macOS only.'
-case "$(uname -m)" in arm64|x86_64) ;; *) fail 'Unsupported macOS architecture.';; esac
-[ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" != 1 ] || fail 'Open a native terminal instead of Rosetta and retry.'
-macos_version=$(sw_vers -productVersion)
-[ "${macos_version%%.*}" -ge 14 ] || fail 'macOS 14 or newer is required.'
-[ "$(id -u)" != 0 ] || fail 'Run setup as your normal user, without sudo.'
+case "$(uname -s)" in
+  Darwin)
+    case "$(uname -m)" in arm64|x86_64) ;; *) fail 'Unsupported macOS architecture.';; esac
+    [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" != 1 ] || fail 'Open a native terminal instead of Rosetta and retry.'
+    macos_version=$(sw_vers -productVersion)
+    [ "${macos_version%%.*}" -ge 14 ] || fail 'macOS 14 or newer is required.'
+    [ "$(id -u)" != 0 ] || fail 'Run setup as your normal user, without sudo.'
+    ;;
+  Linux) check_linux_setup "$@" || exit 1;;
+  *) fail 'Unsupported operating system.';;
+esac
 TEMP_ROOT=$(mktemp -d)
 trap 'rm -rf "$TEMP_ROOT"' EXIT
 trap 'exit 130' INT

@@ -36,7 +36,7 @@ async function fixture(t, overrides = {}) {
   const platformFixture = path.join(root, "platform.cjs");
   await fs.writeFile(
     platformFixture,
-    'Object.defineProperty(process, "platform", { value: "darwin" });\nObject.defineProperty(process, "arch", { value: "arm64" });\n',
+    `Object.defineProperty(process, "platform", { value: "${overrides.platform || "darwin"}" });\nObject.defineProperty(process, "arch", { value: "arm64" });\n`,
   );
   const calls = path.join(root, "calls");
   const tool = async (name, body) => {
@@ -49,7 +49,7 @@ async function fixture(t, overrides = {}) {
   };
   await tool(
     "uname",
-    `case "$1" in -s) echo Darwin;; -m) echo ${overrides.machine || "arm64"};; esac`,
+    `case "$1" in -s) echo ${overrides.system || "Darwin"};; -m) echo ${overrides.machine || "arm64"};; esac`,
   );
   await tool("sw_vers", `echo ${overrides.osVersion || "14.0"}`);
   await tool("id", `echo ${overrides.uid || "501"}`);
@@ -61,7 +61,10 @@ ${overrides.installer ? `if [ "$(basename "$1")" = release-install.mjs ]; then $
 printf 'node-argc=%s\n' "$#" >> "$FIXTURE_CALLS"
 for argument in "$@"; do printf 'node-arg=%s\n' "$argument" >> "$FIXTURE_CALLS"; done`,
   );
-  for (const name of ["curl", "brew", "sudo", "launchctl"]) await tool(name, "exit 0");
+  for (const name of ["curl", "brew", "sudo", "launchctl", "apt-get"])
+    await tool(name, "exit 0");
+  const systemd = path.join(root, "systemd");
+  await fs.mkdir(systemd);
   return {
     root,
     calls,
@@ -72,10 +75,17 @@ for argument in "$@"; do printf 'node-arg=%s\n' "$argument" >> "$FIXTURE_CALLS";
           PATH: `${bin}:/usr/bin:/bin`,
           FIXTURE_CALLS: calls,
           FIXTURE_PLATFORM: platformFixture,
+          AGENTPIER_TEST_SYSTEMD_DIR: systemd,
           ...env,
         },
       }),
     readCalls: () => fs.readFile(calls, "utf8").catch(() => ""),
+    // The read-only platform probe (uname) is not a side effect.
+    readEffects: async () =>
+      (await fs.readFile(calls, "utf8").catch(() => ""))
+        .split("\n")
+        .filter((line) => line && !line.startsWith("uname "))
+        .join("\n"),
   };
 }
 
@@ -105,7 +115,7 @@ for (const args of [
       ctx.run(args),
       /option|value|absolute|combined|outside|normalized/i,
     );
-    assert.equal(await ctx.readCalls(), "");
+    assert.equal(await ctx.readEffects(), "");
   });
 
 test("filesystem root is rejected as an install root before side effects", async (t) => {
@@ -114,7 +124,7 @@ test("filesystem root is rejected as an install root before side effects", async
     ctx.run(["--install-root", "/", "--data-dir", "/tmp/data"]),
     /filesystem root/,
   );
-  assert.equal(await ctx.readCalls(), "");
+  assert.equal(await ctx.readEffects(), "");
 });
 
 for (const [name, overrides, message] of [
@@ -321,4 +331,34 @@ test("Ctrl+C that ends the installer still ends the setup", async (t) => {
     result.code === 130 || result.signal === "SIGINT",
     `ended with ${JSON.stringify(result)}`,
   );
+});
+
+const linuxSetup = { system: "Linux", platform: "linux", machine: "x86_64", uid: "1000" };
+
+test("setup entrypoint on Linux defaults the data dir to XDG_DATA_HOME/agentpier", async (t) => {
+  const home = (ctx) => path.join(ctx.root, "home");
+  for (const [env, expected] of [
+    [{ XDG_DATA_HOME: "/x/data" }, () => "/x/data/agentpier"],
+    [{}, (ctx) => `${home(ctx)}/.local/share/agentpier`],
+    [{ XDG_DATA_HOME: "data" }, (ctx) => `${home(ctx)}/.local/share/agentpier`],
+  ]) {
+    const ctx = await fixture(t, linuxSetup);
+    await ctx.run(["--no-service"], env);
+    const calls = await ctx.readCalls();
+    assert.match(calls, /release-install\.mjs/);
+    assert.ok(calls.includes(`node-arg=--data-dir\nnode-arg=${expected(ctx)}\n`), calls);
+    assert.doesNotMatch(calls, /^brew /m);
+  }
+});
+
+test("setup entrypoint on Linux refuses root before invoking Node", async (t) => {
+  const ctx = await fixture(t, { ...linuxSetup, uid: "0" });
+  await assert.rejects(ctx.run(), /Run setup as your normal user, without sudo\./);
+  assert.doesNotMatch(await ctx.readCalls(), /node|curl|sudo/);
+});
+
+test("setup entrypoint refuses unsupported operating systems", async (t) => {
+  const ctx = await fixture(t, { system: "FreeBSD" });
+  await assert.rejects(ctx.run(), /Unsupported operating system\./);
+  assert.doesNotMatch(await ctx.readCalls(), /node|curl|sudo/);
 });
