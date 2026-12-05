@@ -118,8 +118,8 @@ export function serveRelay({
       return;
     }
 
-    // The record named by the login, held from sign-in until the back sign-in.
-    let record = null;
+    // The record the login named at sign-in; the password is read again only when the
+    // sftp request comes, so a record removed in between is refused.
     let ids = null;
     let audited = false;
     let sessions = 0;
@@ -142,7 +142,6 @@ export function serveRelay({
       if (closed) return;
       closed = true;
       clearTimeout(idle);
-      record = null;
       back?.destroy();
       socket.destroy();
     }
@@ -177,7 +176,6 @@ export function serveRelay({
           audit({ ...named, outcome: "refused" });
           return ctx.reject(["none"]);
         }
-        record = found;
         ids = { accessId: found.accessId, revision: found.revision };
         ctx.accept();
       }),
@@ -262,15 +260,19 @@ export function serveRelay({
     }
 
     function relay(channel) {
-      const { host, port, username, hostKey: pinned, password } = record ?? {};
-      const pin = record ? pinnedKey(pinned) : null;
+      const record = ids ? passwords.get(ids.accessId, ids.revision) : null;
+      if (!record) {
+        outcome("refused");
+        return refuse(channel, relayFailureLine("SFTP_FAILED"), RELAY_EXIT.SFTP_FAILED);
+      }
+      const { host, port, username, hostKey: pinned, password } = record;
+      const pin = pinnedKey(pinned);
       let settled = false;
       let hostRejected = false;
       const settle = safe((code, backChannel) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        record = null;
         if (closed) return;
         if (code) {
           outcome(outcomes[code]);

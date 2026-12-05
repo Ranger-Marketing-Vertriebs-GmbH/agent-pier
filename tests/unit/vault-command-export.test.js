@@ -674,6 +674,34 @@ test("a current revision held nowhere is reported as password missing", async (t
   assert.deepEqual(f.readEnrollment().instances, []);
 });
 
+test("a current password AgentPier cannot read from a file goes to the orphans, not reported missing", async (t) => {
+  const { f, rows, keyFolder } = await enrolledWithPasswords(t);
+  const recordFile = path.join(
+    keyFolder,
+    "passwords",
+    rows[1].id,
+    `${rows[1].credentialRevision}.json`,
+  );
+  const record = JSON.parse(fs.readFileSync(recordFile, "utf8"));
+  record.password = "first line\nsecond line";
+  fs.writeFileSync(recordFile, JSON.stringify(record));
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.existsSync(passwordFile(f, rows[1])), false);
+  const orphan = path.join(
+    f.dataDir,
+    "ssh",
+    "vault-export-orphans",
+    "passwords",
+    `${rows[1].id}.${rows[1].credentialRevision}.json`,
+  );
+  assert.equal(JSON.parse(fs.readFileSync(orphan, "utf8")).password, record.password);
+  assert.match(f.output(), /Passwords AgentPier cannot read from a file/);
+  assert.ok(f.output().includes(orphan));
+  assert.doesNotMatch(f.output(), /password missing/);
+  assert.ok(!f.output().includes("second line"));
+});
+
 test("a password file the server still holds is kept, a different one set aside", async (t) => {
   const { f, rows } = await enrolledWithPasswords(t);
   // rows[0]: the same password as a file (a move that did not finish); rows[1]: another.

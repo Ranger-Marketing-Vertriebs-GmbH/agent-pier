@@ -110,42 +110,67 @@ function validInstances(entries, runDir, relaySocketFor) {
   return instances;
 }
 
-// The relay's own SSH host key, made once by ssh-keygen in a 0700 folder and made again
-// when the file is missing or unparsable. The file never ends in ".key", so the key
-// folder's listing and the export never take it for a user key.
-export async function ensureRelayHostKey(folder) {
+// The relay's own SSH host key, made once by ssh-keygen in a 0700 folder and kept across
+// restarts. A missing file is made; a readable but unparsable one is replaced (logged);
+// any other read error throws and deletes nothing, so a transient failure never changes
+// the identity the sessions pinned. A new key is written beside the final name and
+// renamed, so a crash never leaves a partial key there. The file never ends in ".key",
+// so the key folder's listing and the export never take it for a user key. `keygen`,
+// `timeoutMs` and `onGenerate` are for tests.
+export async function ensureRelayHostKey(
+  folder,
+  {
+    label = folder,
+    keygen = "/usr/bin/ssh-keygen",
+    timeoutMs = 10_000,
+    onGenerate = () => {},
+  } = {},
+) {
   const { default: ssh2 } = await import("ssh2");
   ensureRealDirectory(folder, 0o700);
   fs.chmodSync(folder, 0o700);
   const file = path.join(folder, "host_ed25519");
-  const parse = () => {
-    let text;
+  const fresh = `${file}.new`;
+  const parse = (text) => {
     try {
-      text = fs.readFileSync(file, "utf8");
+      const key = ssh2.utils.parseKey(text);
+      if (!key || key instanceof Error || Array.isArray(key) || !key.isPrivateKey())
+        return null;
+      const blob = key.getPublicSSH().toString("base64");
+      return { privateText: text, publicLine: `${key.type} ${blob}` };
     } catch {
       return null;
     }
-    const key = ssh2.utils.parseKey(text);
-    if (!key || key instanceof Error || Array.isArray(key) || !key.isPrivateKey())
-      return null;
-    const blob = key.getPublicSSH().toString("base64");
-    return { privateText: text, publicLine: `${key.type} ${blob}` };
   };
-  const found = parse();
-  if (found) return found;
-  for (const name of [file, `${file}.pub`]) fs.rmSync(name, { force: true });
-  await promisify(execFile)("/usr/bin/ssh-keygen", [
-    "-q",
-    "-t",
-    "ed25519",
-    "-N",
-    "",
-    "-f",
-    file,
-  ]);
-  const made = parse();
-  if (!made) throw new Error("the relay host key is unusable");
-  return made;
+  let text = null;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (text !== null) {
+    const found = parse(text);
+    if (found) return found;
+    log(`${label}: the relay host key was unparsable; replaced`);
+  }
+  const clear = () => {
+    for (const name of [fresh, `${fresh}.pub`]) fs.rmSync(name, { force: true });
+  };
+  clear();
+  try {
+    onGenerate(fresh);
+    await promisify(execFile)(keygen, ["-q", "-t", "ed25519", "-N", "", "-f", fresh], {
+      timeout: timeoutMs,
+    });
+    const made = parse(fs.readFileSync(fresh, "utf8"));
+    if (!made) throw new Error("the relay host key is unusable");
+    fs.renameSync(fresh, file);
+    fs.rmSync(`${file}.pub`, { force: true });
+    if (fs.existsSync(`${fresh}.pub`)) fs.renameSync(`${fresh}.pub`, `${file}.pub`);
+    return made;
+  } finally {
+    clear();
+  }
 }
 
 // Removes the socket files of the given servers (agent and relay sockets alike). After
@@ -264,8 +289,12 @@ function removeStaleSocket(socket) {
   }
 }
 
-// Hands the connections that waited for the drop to the server's new listener.
-function release(server, waiting) {
+// Hands the connections that waited for the drop to the server's new listener, up to
+// the limit serving set; those beyond it are closed, as the limit would have refused
+// them had it been set when they arrived.
+export function release(server, waiting) {
+  const limit = server.maxConnections ?? waiting.length;
+  for (const client of waiting.splice(limit)) client.destroy();
   for (const client of waiting.splice(0)) {
     server.emit("connection", client);
     client.resume();
@@ -278,7 +307,9 @@ async function serveRelayOf(instance, passwords, auditFile, serveRelay) {
   const { relay, instanceId, uid } = instance;
   try {
     if (!passwords) throw new Error("no password records");
-    const hostKey = await ensureRelayHostKey(path.join(instance.keyRoot, "relay"));
+    const hostKey = await ensureRelayHostKey(path.join(instance.keyRoot, "relay"), {
+      label: `instance ${instanceId}`,
+    });
     // The relay server keeps the permanent error listener bound in listen().
     relay.server.off("connection", relay.hold);
     serveRelay({

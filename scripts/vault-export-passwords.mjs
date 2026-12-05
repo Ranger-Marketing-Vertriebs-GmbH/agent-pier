@@ -220,6 +220,8 @@ export function writeVaultPasswords(options, { real, owner, records, rows }) {
   const result = { written: [], orphans: [], dropped: 0, missing: [], unusable: [] };
   // Older revisions per access, decided once it is known whether the current one is.
   const older = new Map();
+  // Accesses whose current password went to the orphans as unusable: not missing.
+  const unusableAccesses = new Set();
   for (const record of records) {
     const { accessId, revision, password } = record;
     const revisionNow = current.get(accessId);
@@ -239,6 +241,7 @@ export function writeVaultPasswords(options, { real, owner, records, rows }) {
     }
     if (!usableAsFile(password)) {
       result.unusable.push(writeOrphan(record));
+      unusableAccesses.add(accessId);
       continue;
     }
     const folder = ownFolder(fsImpl, real, ["ssh", "passwords", accessId], owner);
@@ -251,9 +254,10 @@ export function writeVaultPasswords(options, { real, owner, records, rows }) {
   for (const [accessId, revision] of current) {
     const kept = older.get(accessId) ?? [];
     const present =
-      revision !== null &&
-      (result.written.some((entry) => entry.accessId === accessId) ||
-        lstatOrNull(fsImpl, path.join(real, "ssh", "passwords", accessId, revision)));
+      unusableAccesses.has(accessId) ||
+      (revision !== null &&
+        (result.written.some((entry) => entry.accessId === accessId) ||
+          lstatOrNull(fsImpl, path.join(real, "ssh", "passwords", accessId, revision))));
     if (present) {
       result.dropped += kept.length;
       continue;
@@ -280,7 +284,7 @@ export function passwordLines({ written, orphans, dropped, missing, unusable }) 
   }
   if (unusable.length) {
     lines.push(
-      "Passwords AgentPier cannot read from a file (over 1024 bytes, or a line break) were written to:",
+      "Passwords AgentPier cannot read from a file (over 1024 bytes, or a line break) were written to (enter a password AgentPier can use for these accesses):",
       ...unusable.map((file) => `  ${file}`),
     );
   }
