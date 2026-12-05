@@ -7,10 +7,12 @@ import { VaultClient } from "./vault-client.js";
 
 /**
  * The vault protocol version this server needs (`version@agentpier.dev`). Protocol 2
- * adds SFTP password records and the SFTP relay (password-backend-vault.js); an older
- * vault keeps signing, but its status says an update is needed.
+ * adds SFTP password records and the SFTP relay (password-backend-vault.js); protocol 3
+ * adds the HTTP forwarder and token records (token-backend-vault.js). An older vault
+ * keeps signing (and, from protocol 2, keeps the SFTP passwords), but its status says
+ * an update is needed.
  */
-export const VAULT_PROTOCOL = 2;
+export const VAULT_PROTOCOL = 3;
 
 const unsupported = () =>
   codedError("SSH_AGENT_KEY_UNSUPPORTED", "The SSH key cannot be used with the vault");

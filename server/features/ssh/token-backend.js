@@ -1,0 +1,75 @@
+// The seam between AgentPier's HTTP tokens (Plane connections, Telegram channels,
+// speech providers) and where they live, beside the key and password backends. The
+// file backend leaves every token with its store as today; the vault backend
+// (token-backend-vault.js) hands new tokens to the vault daemon, which inserts them
+// into requests sent through its forwarder socket and never returns one.
+//
+// backend.mode              "file" | "vault"
+// backend.fileReason        null | "update-needed" | "no-forwarder" | "proxy-or-ca": why new
+//                           tokens stay files, as the last probe saw it (always null for files)
+// backend.onReachability    (reachable) => void | null
+// backend.onChange          () => void | null; held refs or fileReason changed
+// await backend.probe()     { version, forwarder, tokens }; renews the held refs when the vault
+//                           serves the forwarder; the file backend answers
+//                           { version: 0, forwarder: null, tokens: null }
+// await backend.put({ kind, origin, placement }, secret)
+//                           the new ref, or null when the token is to stay with the store as
+//                           plaintext (file mode, a fileReason, or outside the vault's limits)
+// await backend.remove(ref) void; an unknown ref is fine
+// await backend.list()      [{ ref, kind, origin, placement }]; renews the held refs
+// backend.holds(ref)        true | false | null (null: the vault has not answered yet)
+// backend.access(ref)       { ref, fetchImpl }: fetchImpl is vaultFetch(ref)
+//
+// A vault that does not answer rejects with SSH_VAULT_UNREACHABLE (503) and changes
+// nothing: no token becomes a file, and the held refs stay as the vault last listed
+// them. No error or log carries a token.
+//
+// Each token store offers an adapter to the move and the reconciliation:
+//
+// adapter.kind                     "plane" | "telegram-channel" | "speech"
+// adapter.markers()                string[]: every ref the store names; throws when the store
+//                                  cannot be read
+// adapter.plaintext()              [{ id, origin, placement, secret }]: tokens the store still
+//                                  holds as plaintext
+// adapter.commit(id, ref, secret)  boolean: replaces the plaintext of `id` with the marker `ref`,
+//                                  only while the store still holds exactly `secret` for `id`
+// adapter.settle()                 void: after a run's commits, removes what a database keeps of
+//                                  the plaintext (no-op for files)
+// adapter.takeIn(ref, secret)      boolean: file mode; when an entry names `ref`, writes `secret`
+//                                  back as its plaintext and drops the marker
+import { createVaultTokenBackend, ownNetworkSettings } from "./token-backend-vault.js";
+
+export { createVaultTokenBackend, ownNetworkSettings };
+
+export function createFileTokenBackend() {
+  return {
+    mode: "file",
+    fileReason: null,
+    onReachability: null,
+    onChange: null,
+    async probe() {
+      return { version: 0, forwarder: null, tokens: null };
+    },
+    async put() {
+      return null;
+    },
+    async remove() {},
+    async list() {
+      return [];
+    },
+    holds() {
+      return false;
+    },
+    access() {
+      throw new TypeError("Tokens in file mode are not used through the vault");
+    },
+  };
+}
+
+// The vault backend exactly when the key backend is the vault's: one enrollment decides
+// keys, passwords and tokens.
+export function createTokenBackend({ keyBackend, env = process.env }) {
+  if (keyBackend?.mode === "vault")
+    return createVaultTokenBackend({ socket: keyBackend.agentSocket, env });
+  return createFileTokenBackend();
+}

@@ -187,12 +187,14 @@ test("the client destroys the socket after a reply the server never closes", asy
     connection.write(Buffer.from([0, 0, 0, 5, 29, 0, 0, 0, 1])),
   );
   assert.equal(await new VaultClient({ socket: fake.socket }).version(), 1);
-  // A protocol-1 reply has no relay fields and no record count.
+  // A protocol-1 reply has no relay fields, no forwarder and no record counts.
   assert.deepEqual(await new VaultClient({ socket: fake.socket }).versionInfo(), {
     version: 1,
     relaySocket: null,
     relayHostKey: null,
     passwords: null,
+    forwarderSocket: null,
+    tokens: null,
   });
   await until(() => fake.closed.length === 2);
   fake.close();
