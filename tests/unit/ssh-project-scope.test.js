@@ -8,6 +8,7 @@ import {
   createSshProjectBinding,
   validateSshProjectBinding,
 } from "../../server/features/ssh/ssh-project-scope.js";
+import { useProjectRegistry } from "../../server/features/memory/project-scope.js";
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-scope-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -117,4 +118,33 @@ test("only a folder that became the root of its own repository keeps its binding
   execFileSync("git", ["init", "-q", elsewhere]);
   fs.symlinkSync(path.join(elsewhere, ".git"), path.join(linked, ".git"));
   await assert.rejects(validateSshProjectBinding(unlinked), changed);
+});
+test("a binding to a registered project stays valid where no project registry is open", async (t) => {
+  // The server binds the session to the registered project of its folder (an older
+  // row from before a device number change); the per-session SSH MCP process has
+  // no ProjectMemory open, so its own discovery yields the plain identity hash.
+  const root = fixture(t),
+    repo = path.join(root, "repo");
+  execFileSync("git", ["init", "-q", repo]);
+  const leave = useProjectRegistry(() => "registered-before-reboot");
+  let binding;
+  try {
+    binding = await createSshProjectBinding(repo);
+  } finally {
+    leave();
+  }
+  assert.equal(binding.projectId, "registered-before-reboot");
+  const validated = await validateSshProjectBinding(binding);
+  assert.equal(validated.projectId, "registered-before-reboot", "No access is added");
+  assert.equal(validated.identity, binding.identity);
+  assert.equal(validated.rebind, undefined);
+  const other = path.join(root, "other");
+  execFileSync("git", ["init", "-q", other]);
+  await assert.rejects(
+    validateSshProjectBinding({
+      ...binding,
+      identity: (await createSshProjectBinding(other)).identity,
+    }),
+    { code: "SSH_PROJECT_CHANGED" },
+  );
 });

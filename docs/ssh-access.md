@@ -39,6 +39,8 @@ After the move, the project follows Git project rules: its hosts, keys and memor
 
 Every other change is rejected as before: a replaced folder, Git to plain directory, a different root or another common directory. Artifact tools answer "The project of this session changed. Reload the session to continue." (`ARTIFACT_PROJECT_CHANGED`), SSH answers `SSH_PROJECT_CHANGED` with "The project of this session changed. Reload the session to keep using SSH.", and server-side denials are audited as `artifact.denied` and `ssh.denied`. Removing `.git` stays strict, because a Git identity can be shared by linked worktrees and clones of the same common directory, so splitting it into a directory project is not equally safe.
 
+The check compares the launch folder and the project identity (common directory, device and inode), not the project ID alone. A project registered before a device number change keeps its older ID on the server, while the session's SSH tool process, which opens no project memory, derives the plain hash of the same identity; an unchanged identity keeps the session's bound ID. Adding or removing linked worktrees and moving the agent's working directory into them change neither, so SSH keeps working.
+
 Owner-only project reassignment moves the project's resources together. Colliding key identities or host endpoint/user combinations reject the whole move. The source project's sessions lose inherited access and the target project's sessions gain it; explicit assignments remain separate. Reload affected sessions to bind them to a changed launch project.
 
 ## Manage named keys

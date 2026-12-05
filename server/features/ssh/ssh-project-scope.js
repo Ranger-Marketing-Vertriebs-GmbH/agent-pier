@@ -47,8 +47,13 @@ export async function validateSshProjectBinding(binding) {
   if (!binding?.launch?.path || !binding.projectId) throw unavailable();
   const current = await createSshProjectBinding(binding.launch.path);
   if (!sameFolder(binding.launch, current.launch)) throw changed();
-  if (current.projectId === binding.projectId && current.identity === binding.identity)
-    return current;
+  // The identity (common directory, device, inode) names the project; the ID may
+  // differ for the same identity. The server maps a folder to its registered
+  // project row (useProjectRegistry, e.g. a row kept across a device number change),
+  // while the per-session SSH MCP process has no registry and gets the plain hash.
+  // The same identity keeps the bound ID, so no access is added.
+  if (current.identity === binding.identity)
+    return { ...current, projectId: binding.projectId };
   if (!initialized(binding, current)) throw changed();
   const { projectId, name, cwd, kind, identity } = binding;
   return {
