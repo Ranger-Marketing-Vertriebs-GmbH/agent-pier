@@ -74,8 +74,12 @@ for (const scenario of [
         f.install(
           {},
           {
-            run: async () =>
-              assert.fail("Dependencies must not mutate after a service conflict"),
+            // Tools are present (dependencies are checked first); nothing may install.
+            run: async (command, args = []) => {
+              if (command === "sudo" || args.includes("install"))
+                assert.fail("Dependencies must not mutate after a service conflict");
+              return { stdout: "fixture", stderr: "OpenSSH_9.6p1" };
+            },
             inspectService: (input) =>
               inspectSetupService({
                 ...input,
