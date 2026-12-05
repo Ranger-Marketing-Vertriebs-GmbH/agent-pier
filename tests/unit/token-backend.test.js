@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -17,6 +18,7 @@ import {
 } from "../../server/features/ssh/token-backend.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { VaultTokenClient } from "../../server/features/ssh/vault-token-client.js";
+import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
 import { checkTokenStoreAdapter } from "../helpers/token-store-contract.js";
 import { startForwarder } from "../helpers/vault-forwarder-fixture.js";
 
@@ -35,10 +37,11 @@ const u32 = (value) => {
   return buffer;
 };
 
-// A stub agent socket answering every request with `reply`.
-async function stubVault(reply) {
+// A stub agent socket answering every request with `reply` (or `reply(socket)`).
+async function stubVault(reply, { name = "501-a.sock" } = {}) {
   const dir = fs.mkdtempSync(path.join(base, "s-"));
-  const socket = path.join(dir, "501-a.sock");
+  const socket = path.join(dir, name);
+  if (typeof reply === "function") reply = reply(socket);
   const server = net.createServer((connection) => {
     const reader = new AgentFrameReader({ maxMessage: 1 << 20 });
     connection.on("error", () => {});
@@ -140,7 +143,93 @@ test("a protocol 2 vault keeps new tokens with their stores and says why", async
   assert.equal(backend.fileReason, "update-needed");
   assert.equal(await backend.put(binding, "made-up"), null);
   assert.equal(backend.holds(randomUUID()), null);
-  assert.deepEqual(observed, [true, true]);
+  // The vault answers: list and remove have nothing to do and report it reachable.
+  assert.deepEqual(await backend.list(), []);
+  assert.equal(await backend.remove(randomUUID()), undefined);
+  assert.equal(backend.holds(randomUUID()), null);
+  assert.deepEqual(observed, [true, true, true, true]);
+});
+
+test("an agent socket without a forwarder path is a set-up problem, not an outage", async () => {
+  // forwarderSocketFor answers null for a socket that does not end in .sock.
+  const socket = await stubVault(versionReply(3, "", "", 0, "", 0), { name: "agent" });
+  assert.equal(forwarderSocketFor(socket), null);
+  const backend = createTokenBackend({
+    keyBackend: { mode: "vault", agentSocket: socket },
+    env: {},
+  });
+  const observed = [];
+  backend.onReachability = (reachable) => observed.push(reachable);
+  assert.deepEqual(await backend.probe(), { version: 3, forwarder: null, tokens: 0 });
+  assert.equal(backend.fileReason, "no-forwarder");
+  assert.deepEqual(await backend.list(), []);
+  assert.equal(await backend.remove(randomUUID()), undefined);
+  assert.equal(await backend.put(binding, "made-up"), null);
+  assert.deepEqual(observed, [true, true, true, true]);
+});
+
+// A vault of protocol 3 whose forwarder answers the first list only after `delayMs`,
+// with the records as they were when that list arrived.
+async function slowListVault(t, delayMs) {
+  const agentSocket = await stubVault((socket) =>
+    versionReply(3, "", "", 0, forwarderSocketFor(socket), 0),
+  );
+  const records = new Map();
+  let delayed = false;
+  const server = http.createServer((req, res) => {
+    const reply = (status, value) => {
+      res.writeHead(status, { "Content-Type": "application/json", Connection: "close" });
+      res.end(value === undefined ? undefined : JSON.stringify(value));
+    };
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      const ref = req.url.slice("/.vault/tokens/".length);
+      if (req.method === "GET") {
+        const snapshot = { tokens: [...records.values()] };
+        const wait = delayed ? 0 : delayMs;
+        delayed = true;
+        return setTimeout(() => reply(200, snapshot), wait);
+      }
+      if (req.method === "PUT") {
+        const { kind, origin, placement } = JSON.parse(Buffer.concat(chunks));
+        records.set(ref, { ref, kind, origin, placement });
+        return reply(201, { result: "stored" });
+      }
+      records.delete(ref);
+      reply(204);
+    });
+  });
+  await new Promise((resolve) => server.listen(forwarderSocketFor(agentSocket), resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { agentSocket, records };
+}
+
+test("a list answered late never undoes a later put", async (t) => {
+  const { agentSocket } = await slowListVault(t, 150);
+  const backend = createTokenBackend({
+    keyBackend: { mode: "vault", agentSocket },
+    env: {},
+  });
+  const listed = backend.list();
+  const ref = await backend.put(binding, "made-up");
+  await listed;
+  assert.equal(backend.holds(ref), true);
+});
+
+test("a list answered late never brings back a removed ref", async (t) => {
+  const { agentSocket, records } = await slowListVault(t, 150);
+  const ref = randomUUID();
+  records.set(ref, { ref, ...binding });
+  const backend = createTokenBackend({
+    keyBackend: { mode: "vault", agentSocket },
+    env: {},
+  });
+  const listed = backend.list();
+  await backend.remove(ref);
+  await listed;
+  assert.equal(records.has(ref), false);
+  assert.equal(backend.holds(ref), false);
 });
 
 test("the token client maps the forwarder's answers", async (t) => {
@@ -193,6 +282,7 @@ test("the token client refuses a list reply it cannot trust", async (t) => {
     JSON.stringify({ tokens: [{ ...entry, kind: "Bad" }] }),
     JSON.stringify({ tokens: [{ ...entry, origin: "ftp://x" }] }),
     JSON.stringify({ tokens: Array.from({ length: 501 }, () => entry) }),
+    JSON.stringify({ tokens: [entry, entry] }),
   ]) {
     body = reply;
     await assert.rejects(client.list(), {

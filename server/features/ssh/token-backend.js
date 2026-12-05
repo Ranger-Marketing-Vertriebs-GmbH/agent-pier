@@ -15,14 +15,18 @@
 // await backend.put({ kind, origin, placement }, secret)
 //                           the new ref, or null when the token is to stay with the store as
 //                           plaintext (file mode, a fileReason, or outside the vault's limits)
-// await backend.remove(ref) void; an unknown ref is fine
-// await backend.list()      [{ ref, kind, origin, placement }]; renews the held refs
+// await backend.remove(ref) void; an unknown ref is fine; does nothing while no forwarder
+//                           is served
+// await backend.list()      [{ ref, kind, origin, placement }]; renews the held refs; the
+//                           vault only; [] while no forwarder is served (held refs unchanged)
 // backend.holds(ref)        true | false | null (null: the vault has not answered yet)
 // backend.access(ref)       { ref, fetchImpl }: fetchImpl is vaultFetch(ref)
 //
-// A vault that does not answer rejects with SSH_VAULT_UNREACHABLE (503) and changes
-// nothing: no token becomes a file, and the held refs stay as the vault last listed
-// them. No error or log carries a token.
+// The vault backend runs probe, put, remove and list one at a time, each asking for the
+// version first. A vault that does not answer rejects with SSH_VAULT_UNREACHABLE (503)
+// and changes nothing: no token becomes a file, and the held refs stay as the vault last
+// listed them. A vault that answers without serving a forwarder is reachable. No error
+// or log carries a token.
 //
 // Each token store offers an adapter to the move and the reconciliation:
 //

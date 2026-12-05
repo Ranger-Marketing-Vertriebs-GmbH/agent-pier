@@ -3,6 +3,8 @@
 // sends it on to the record's origin with the token in place. The request body is
 // buffered (the stores that use it hold their bodies in memory already); the response
 // streams. No rejection carries the URL: a path placement's path names the token.
+// Unlike fetch, it sets no Accept-Encoding and decompresses nothing: the vault asks the
+// destination for identity, so the body arrives as the destination sent it.
 import http from "node:http";
 import { Readable } from "node:stream";
 import { codedError } from "./ssh-agent-shared.js";
@@ -67,7 +69,13 @@ export function createVaultFetch({
   };
 
   return async function vaultFetch(input, init) {
-    const request = new Request(input, init);
+    let request;
+    try {
+      request = new Request(input, init);
+    } catch {
+      // Its own message would quote the URL.
+      throw new TypeError("Invalid request");
+    }
     const url = new URL(request.url);
     const expected = origin();
     if (typeof expected === "string" && url.origin !== expected)
@@ -126,10 +134,11 @@ export function createVaultFetch({
                 : new TypeError("fetch failed"),
             );
           }
+          const empty = nullBody.has(status) || request.method === "HEAD";
           let answer;
           try {
             // Throws for a status the Fetch API does not know (outside 200 to 599).
-            answer = new Response(nullBody.has(status) ? null : Readable.toWeb(res), {
+            answer = new Response(empty ? null : Readable.toWeb(res), {
               status,
               statusText: res.statusMessage,
               headers: responseHeaders(res.rawHeaders),
@@ -142,7 +151,7 @@ export function createVaultFetch({
           res.once("close", done);
           settled = true;
           resolve(answer);
-          if (nullBody.has(status)) res.resume();
+          if (empty) res.resume();
         },
       );
       req.on("error", () => {

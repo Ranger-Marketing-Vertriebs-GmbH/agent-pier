@@ -64,20 +64,24 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
       throw error;
     }
   }
-  async function list() {
-    if (!tokens) throw vaultUnreachable();
-    const entries = await ask(() => tokens.list());
-    held = new Map(entries.map((entry) => [entry.ref, entry]));
-    return entries;
-  }
-  async function probe() {
+  // Asks for the version; when the vault serves the derived forwarder, renews the held
+  // refs from its list. The file reason follows the reply.
+  async function refresh() {
     const info = await ask(() => vault.versionInfo());
     const served =
       info.version >= TOKEN_PROTOCOL &&
       Boolean(forwarder) &&
       info.forwarderSocket === forwarder;
-    if (served) await list();
+    let entries = [];
+    if (served) {
+      entries = await ask(() => tokens.list());
+      held = new Map(entries.map((entry) => [entry.ref, entry]));
+    }
     backend.fileReason = fileReasonOf(info, forwarder, env);
+    return { info, served, entries };
+  }
+  async function probe() {
+    const { info, served } = await refresh();
     return {
       version: info.version,
       forwarder: served ? forwarder : null,
@@ -93,7 +97,7 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
     probe,
     // The new ref, or null when the token stays with its store as plaintext.
     async put({ kind, origin, placement }, secret) {
-      await probe();
+      await refresh();
       if (backend.fileReason) return null;
       const binding = tokenBinding({ origin, placement });
       if (!binding || !validSecret(binding.placement, secret)) return null;
@@ -102,13 +106,19 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
       held.set(ref, { ref, kind, ...binding });
       return ref;
     },
+    // Nothing to remove while no forwarder is served: the vault holds no usable record.
     async remove(ref) {
       checkedRef(ref);
-      if (!tokens) throw vaultUnreachable();
+      const { served } = await refresh();
+      if (!served) return;
       await ask(() => tokens.remove(ref));
       held?.delete(ref);
     },
-    list,
+    // The vault's records; [] while no forwarder is served, the held refs left as they were.
+    async list() {
+      const { entries } = await refresh();
+      return entries;
+    },
     holds(ref) {
       return held === null ? null : held.has(ref);
     },
@@ -129,11 +139,14 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
 
   const state = () =>
     `${backend.fileReason}|${held === null ? "-" : [...held.keys()].sort().join(",")}`;
-  // Reachability is reported only by operations that asked the vault; a change of the
-  // held refs or the file reason is announced once the operation has ended.
+  // The operations run one at a time: a list answered after a later put or remove would
+  // otherwise overwrite what that put or remove did to the held refs. Reachability is
+  // reported only by operations that asked the vault; a change of the held refs or the
+  // file reason is announced once the operation has ended.
+  let queue = Promise.resolve();
   for (const name of ["probe", "put", "remove", "list"]) {
     const operation = backend[name];
-    backend[name] = async (...args) => {
+    const run = async (args) => {
       const before = state();
       try {
         const result = await operation(...args);
@@ -151,6 +164,11 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
             // A listener never fails an operation.
           }
       }
+    };
+    backend[name] = (...args) => {
+      const result = queue.then(() => run(args));
+      queue = result.catch(() => {});
+      return result;
     };
   }
   return backend;

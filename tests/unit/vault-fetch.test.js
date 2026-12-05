@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import test from "node:test";
 import { createVaultFetch } from "../../server/features/ssh/vault-fetch.js";
@@ -116,6 +117,83 @@ test("the response body streams", async (t) => {
     rest += Buffer.from(value).toString();
   }
   assert.equal(rest, "last");
+});
+
+test("a body cancelled mid-stream closes the connection", async (t) => {
+  let closed;
+  const upstreamClosed = new Promise((resolve) => {
+    closed = resolve;
+  });
+  const { d, fetchImpl } = await setUp(t, (req, res) => {
+    req.socket.once("close", closed);
+    res.writeHead(200);
+    res.write("first");
+  });
+  const response = await fetchImpl(`${d.origin}/stream`);
+  const reader = response.body.getReader();
+  assert.equal(Buffer.from((await reader.read()).value).toString(), "first");
+  await reader.cancel();
+  // The forwarder ends the upstream request once its client has gone.
+  await upstreamClosed;
+});
+
+test("an abort after the answer errors the streaming body", async (t) => {
+  const { d, fetchImpl } = await setUp(t, (_req, res) => {
+    res.writeHead(200);
+    res.write("first");
+  });
+  const controller = new AbortController();
+  const reason = new Error("stop now");
+  const response = await fetchImpl(`${d.origin}/stream`, { signal: controller.signal });
+  const reader = response.body.getReader();
+  await reader.read();
+  controller.abort(reason);
+  await assert.rejects(reader.read(), (error) => error === reason);
+});
+
+test("a HEAD answer has no body", async (t) => {
+  const { d, fetchImpl } = await setUp(t);
+  const response = await fetchImpl(`${d.origin}/x`, { method: "HEAD" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body, null);
+  assert.equal(d.requests[0].method, "HEAD");
+});
+
+test("an invalid request is refused without its URL", async () => {
+  const fetchImpl = createVaultFetch({ socket: "/tmp/apv-none.sock", ref: randomUUID() });
+  for (const input of [
+    "https://u:made-up-pass@api.example/x",
+    "not a url made-up-path",
+  ]) {
+    const error = await rejection(fetchImpl(input));
+    assert.ok(error instanceof TypeError);
+    assert.equal(error.message, "Invalid request");
+    assert.ok(!errorText(error).includes("made-up"));
+  }
+});
+
+test("a socket that answers no HTTP rejects as unreachable", async (t) => {
+  const folder = fs.mkdtempSync("/tmp/apv-");
+  const socket = path.join(folder, "junk.sock");
+  const server = net.createServer((connection) => {
+    connection.on("error", () => {});
+    connection.end("not http at all\r\n\r\n");
+  });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  t.after(() => {
+    server.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const observed = [];
+  const fetchImpl = createVaultFetch({
+    socket,
+    ref: randomUUID(),
+    onReachability: (reachable) => observed.push(reachable),
+  });
+  await assert.rejects(fetchImpl("http://127.0.0.1:9/x"), {
+    code: "SSH_VAULT_UNREACHABLE",
+  });
+  assert.deepEqual(observed, [false]);
 });
 
 test("a URL of another origin is rejected before anything is sent", async (t) => {
