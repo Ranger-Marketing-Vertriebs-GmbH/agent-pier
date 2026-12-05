@@ -26,6 +26,36 @@ async function english(page) {
   await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
 }
 
+const vaultMode = {
+  mode: "vault",
+  reachable: true,
+  updateNeeded: false,
+  passwordlessSudo: false,
+  keysNeedingAttention: 0,
+  passwordsNeedingAttention: 0,
+};
+
+/** GET /api/ssh-vault (the ssh.vault topic's read) answering `vault`. */
+async function vaultState(page, vault = vaultMode) {
+  await page.route("**/api/ssh-vault", (route) => route.fulfill({ json: vault }));
+}
+
+const rebindHint =
+  "The vault binds the password to this server. Enter it again when you change the address, port, user or host key.";
+const missingHint =
+  "The saved password is not available, for example after restoring a backup on another computer. Enter it again.";
+
+/** Opens Edit of "Files box" and changes its host to `host`, with the new host key. */
+async function changeHost(page, host, { edit = "Edit", fetch = "Fetch host key" } = {}) {
+  await openAccess(page, "Files box");
+  await page.getByRole("button", { name: edit, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Host", { exact: true }).fill(host);
+  await dialog.getByRole("button", { name: fetch }).click();
+  await dialog.getByRole("checkbox").check();
+  return dialog;
+}
+
 async function fillHost(page) {
   await page.getByLabel("Name", { exact: true }).fill("Files box");
   await page.getByLabel("Host", { exact: true }).fill("files.example.test");
@@ -219,4 +249,165 @@ test("Work tab shows SFTP mode texts", async ({ page }) => {
   await expect(modes.getByText("You confirm every command.")).toHaveCount(0);
   await page.getByLabel("opnsense", { exact: true }).check();
   await expect(page.getByText("You confirm every command.")).toBeVisible();
+});
+
+test("in vault mode a changed host asks for the password again", async ({ page }) => {
+  const state = await fixture(page);
+  state.accesses = [sftpHost(state, { passwordInVault: true })];
+  await vaultState(page);
+  await english(page);
+  await page.goto(baseURL + "/settings/ssh");
+  await openAccess(page, "Files box");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  let dialog = page.getByRole("dialog");
+  const password = dialog.locator("input[type=password]");
+  // A rename keeps the binding: no password, no hint.
+  await expect(password).not.toHaveAttribute("required", "");
+  await expect(dialog.getByText(rebindHint)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  dialog = await changeHost(page, "files2.example.test");
+  await expect(dialog.getByText(rebindHint)).toBeVisible();
+  await expect(dialog.getByText("Saved. Enter a new password")).toHaveCount(0);
+  await expect(password).toHaveAttribute("required", "");
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+  await page.screenshot({ path: ".cache/sftp-settings-rebind-en.png" });
+  await password.fill("fixture-secret");
+  await expect(save).toBeEnabled();
+  await save.click();
+  const patch = state.calls.find((call) => call.method === "PATCH");
+  expect(patch.body).toMatchObject({
+    host: "files2.example.test",
+    password: "fixture-secret",
+  });
+});
+
+test("a changed port, user or host key also asks; a password in a file does not", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  state.accesses = [sftpHost(state, { passwordInVault: true })];
+  await vaultState(page);
+  await english(page);
+  await page.goto(baseURL + "/settings/ssh");
+  await openAccess(page, "Files box");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const password = dialog.locator("input[type=password]");
+  for (const [field, value] of [
+    ["Port", "2222"],
+    ["Username", "other"],
+  ]) {
+    const input = dialog.getByLabel(field, { exact: true });
+    const before = await input.inputValue();
+    await input.fill(value);
+    await expect(dialog.getByText(rebindHint)).toBeVisible();
+    await expect(password).toHaveAttribute("required", "");
+    await input.fill(before);
+    await dialog.getByRole("button", { name: "Fetch host key" }).click();
+    await expect(dialog.getByText(rebindHint)).toHaveCount(0);
+  }
+  // A rotated host key: the scan returns another key.
+  await page.route("**/api/ssh-accesses/scan", (route) =>
+    route.fulfill({
+      json: { hostKey: "ssh-ed25519 rotated", hostFingerprint: "SHA256:rotated" },
+    }),
+  );
+  await dialog.getByRole("button", { name: "Fetch host key" }).click();
+  await expect(dialog.getByText(rebindHint)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  // The same access with its password still a file keeps it on a host change.
+  state.accesses = [sftpHost(state)];
+  await page.reload();
+  const fileDialog = await changeHost(page, "files2.example.test");
+  await expect(fileDialog.getByText(rebindHint)).toHaveCount(0);
+  await expect(fileDialog.locator("input[type=password]")).not.toHaveAttribute(
+    "required",
+    "",
+  );
+  await expect(
+    fileDialog.getByRole("button", { name: "Save", exact: true }),
+  ).toBeEnabled();
+});
+
+test("a rebind the server still requires is shown at the password", async ({ page }) => {
+  const state = await fixture(page);
+  // The browser's knowledge is stale: no mark, yet the server asks.
+  state.accesses = [sftpHost(state)];
+  await vaultState(page);
+  await english(page);
+  const message =
+    "The password is kept in the key vault. Enter it again to change the host, port, user name or host key.";
+  await page.route("**/api/ssh-accesses/sftp-one", (route) =>
+    route.request().method() === "PATCH"
+      ? route.fulfill({
+          status: 409,
+          json: { code: "SSH_PASSWORD_REBIND_REQUIRED", error: message },
+        })
+      : route.fallback(),
+  );
+  await page.goto(baseURL + "/settings/ssh");
+  const dialog = await changeHost(page, "files2.example.test");
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  const field = dialog
+    .locator("label")
+    .filter({ has: page.locator("input[type=password]") });
+  await expect(field.getByRole("alert")).toHaveText(message);
+  await expect(dialog.locator("input[type=password]")).toHaveAttribute("required", "");
+  await expect(save).toBeDisabled();
+  await dialog.locator("input[type=password]").fill("fixture-secret");
+  await expect(save).toBeEnabled();
+});
+
+test("a restored host without a password shows Password missing", async ({ page }) => {
+  const state = await fixture(page);
+  state.accesses = [sftpHost(state, { hasPassword: false })];
+  await english(page);
+  await page.goto(baseURL + "/settings/ssh");
+  await showAccesses(page);
+  const button = page.getByRole("button", { name: "Files box", exact: true });
+  const row = page.locator(".long-list-row").filter({ has: button });
+  await expect(row).toContainText("Password missing");
+  await button.click();
+  const card = page.getByRole("article");
+  await expect(card.getByText("Password missing", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(missingHint)).toBeVisible();
+  await page.screenshot({ path: ".cache/sftp-settings-missing-en.png" });
+  const password = dialog.locator("input[type=password]");
+  await expect(password).toHaveAttribute("required", "");
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+  await password.fill("fixture-secret");
+  await expect(save).toBeEnabled();
+  // A password access that has its password and a key access carry no mark.
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  state.accesses = [sftpHost(state)];
+  await page.reload();
+  await showAccesses(page);
+  await expect(page.getByText("Password missing")).toHaveCount(0);
+});
+
+test("the SFTP form reads correctly in English and German", async ({ page }) => {
+  const state = await fixture(page);
+  state.accesses = [sftpHost(state, { passwordInVault: true })];
+  await vaultState(page);
+  await page.goto(baseURL + "/settings/ssh");
+  const german = await changeHost(page, "files2.example.test", {
+    edit: "Bearbeiten",
+    fetch: "Hostschlüssel abrufen",
+  });
+  await expect(
+    german.getByText(
+      "Der Vault bindet das Passwort an diesen Server. Gib es erneut ein, wenn du Adresse, Port, Benutzer oder Hostschlüssel änderst.",
+    ),
+  ).toBeVisible();
+  await page.screenshot({ path: ".cache/sftp-settings-rebind-de.png" });
+  await page.evaluate(() => localStorage.setItem("agentpier-language", "en"));
+  await page.reload();
+  const dialog = await changeHost(page, "files2.example.test");
+  await expect(dialog.getByText(rebindHint)).toBeVisible();
+  await expect(dialog).not.toContainText(/Passwort|Gib |Hostschlüssel|Benutzer/);
 });

@@ -44,6 +44,7 @@ import { SshTestResults } from "./ssh-test-results.js";
 import {
   connectionRevision,
   isSftp,
+  passwordState,
   passwordBinding,
   sftpFields,
   updateSftp,
@@ -177,7 +178,7 @@ export class SshAccessStore {
       type: sftp ? "sftp" : "ssh",
       auth: sftp ? auth : "key",
       remoteRoot: sftp ? remoteRoot : null,
-      hasPassword: sftp && auth === "password" && Boolean(credentialRevision),
+      ...passwordState(this.passwordBackend, { id, type, auth, credentialRevision }),
       legacyAlgorithms: usesLegacyAlgorithms({ type, legacyAlgorithms }),
       interactiveShell: usesInteractiveShell({ type, interactiveShell }),
       ...(key?.missing ? { keyMissing: true } : {}),

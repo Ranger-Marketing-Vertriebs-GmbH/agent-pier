@@ -74,6 +74,11 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
     vault.keysNeedingAttention > 0 && (
       <p key="attention">{copy.keysNeedingAttention(vault.keysNeedingAttention)}</p>
     ),
+    vault.passwordsNeedingAttention > 0 && (
+      <p key="passwords">
+        {copy.passwordsNeedingAttention(vault.passwordsNeedingAttention)}
+      </p>
+    ),
   ].filter(Boolean);
   return (
     <section className="ssh-vault-notice is-vault" aria-label={copy.title}>

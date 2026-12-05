@@ -12,6 +12,7 @@ import { sshCopy } from "../../lib/i18n/messages/ssh.js";
 import SshAccessForm from "../ssh/SshAccessForm.jsx";
 import SshCopy from "../ssh/SshCopy.jsx";
 import SshProjectReassign from "../ssh/SshProjectReassign.jsx";
+import useSshVault from "../ssh/useSshVault.js";
 import ConnectionUsedBy from "./ConnectionUsedBy.jsx";
 import SshHostKeyChanged from "./SshHostKeyChanged.jsx";
 import SshTestBox, { statusTone, testLine } from "./SshTestBox.jsx";
@@ -39,6 +40,7 @@ export default function SshFullView({
   const id = useId();
   const [deleting, setDeleting] = useState(false);
   const [reassigning, setReassigning] = useState(false);
+  const { vaultMode } = useSshVault();
   const status = sshStatus(access);
   const agents = usage?.agents ?? null;
   const hooks = usage?.hooks ?? null;
@@ -77,6 +79,7 @@ export default function SshFullView({
               keys={catalog.keys}
               projects={catalog.projects}
               saveNote={copy.sshForm.unsaved}
+              vaultMode={vaultMode}
               saved={(result) => {
                 catalog.setAccesses((current) => ({
                   accesses: (current?.accesses || []).map((item) =>

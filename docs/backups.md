@@ -289,8 +289,9 @@ password are the exception, because their password cannot be recreated from a ke
   start. Started anywhere else, the restored folder starts in file mode. When neither a
   file nor the vault holds the revision (another machine, another vault instance, file
   mode, or a password changed after the backup), the host is kept without a password:
-  its form asks for the password, and **Test connection** and the `sftp_*` tools answer
-  "The saved SFTP password is unavailable." until it is entered. A vault that does not
+  the access list marks it "Password missing", its form asks for the password, and
+  **Test connection** and the `sftp_*` tools answer "The saved SFTP password is
+  unavailable. Enter the password again in the SSH settings." until it is entered. A vault that does not
   answer at that start decides nothing; the next start asks again. A credential backup
   taken before the move into the vault holds the password itself; restored onto a moved
   instance, its start moves that password into the vault under a fresh revision and

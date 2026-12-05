@@ -1,15 +1,22 @@
-import React from "react";
+import React, { useId } from "react";
+import ErrorMessage from "../../components/ErrorMessage.jsx";
 import Segmented from "../../components/Segmented.jsx";
 import { sshCopy as copy } from "../../lib/i18n/messages/ssh.js";
 
-/** Sign-in choice, password and allowed folder of an SFTP host. */
+/**
+ * Sign-in choice, password and allowed folder of an SFTP host. `passwordNote` is the
+ * one line under the password (saved, new, missing, or why the vault needs it again);
+ * `passwordError` a refusal of the server that names the password, shown in its place.
+ */
 export default function SftpCredentialFields({
   draft,
   change,
-  hasPassword,
+  passwordNote,
+  passwordError,
   passwordRequired,
   keySelect,
 }) {
+  const errorId = useId();
   return (
     <>
       <div className="ssh-field">
@@ -33,11 +40,14 @@ export default function SftpCredentialFields({
             required={passwordRequired}
             maxLength={1024}
             value={draft.password}
+            aria-describedby={passwordError ? errorId : undefined}
             onChange={(event) => change("password", event.target.value)}
           />
-          <small className="ssh-action-hint">
-            {hasPassword ? copy.passwordSaved : copy.passwordHint}
-          </small>
+          {passwordError ? (
+            <ErrorMessage as="small" id={errorId} error={passwordError} />
+          ) : (
+            <small className="ssh-action-hint">{passwordNote}</small>
+          )}
         </label>
       ) : (
         keySelect

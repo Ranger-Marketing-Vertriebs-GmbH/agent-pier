@@ -26,6 +26,11 @@ export const sshCopy = {
   passwordSaved: "Saved. Enter a new password to replace it.",
   passwordHint:
     "The password is stored locally with owner-only file permissions and never shown again.",
+  passwordRebindHint:
+    "The vault binds the password to this server. Enter it again when you change the address, port, user or host key.",
+  passwordMissing: "Password missing",
+  passwordMissingHint:
+    "The saved password is not available, for example after restoring a backup on another computer. Enter it again.",
   remoteRoot: "Allowed remote folder",
   remoteRootHint:
     "Optional absolute path, for example /srv/files. Agents cannot leave this folder.",
@@ -170,7 +175,7 @@ export const sshCopy = {
     setupPreVault:
       "Keys that exist before then stay marked, because they were readable until then.",
     active:
-      "Your keys are in the key vault. Sessions can use granted keys but cannot read them.",
+      "Your SSH keys and SFTP passwords are in the key vault. Sessions can use granted accesses but cannot read them.",
     ownAgentAdvice:
       "Sessions may still use your own SSH agent and every key it holds. To limit them to the keys in the vault, switch it off below.",
     unreachable:
@@ -183,6 +188,10 @@ export const sshCopy = {
       count === 1
         ? "1 key could not be moved into the vault and is still a file. It is marked “Needs attention”."
         : `${count} keys could not be moved into the vault and are still files. They are marked “Needs attention”.`,
+    passwordsNeedingAttention: (count) =>
+      count === 1
+        ? "1 SFTP password could not be moved into the vault and is still a file."
+        : `${count} SFTP passwords could not be moved into the vault and are still files.`,
     noDownload:
       "The private key cannot be downloaded from the vault. To export all keys back to files, an administrator runs the command under “Export keys back to files” above the key list.",
     noDownloadNoCommand:

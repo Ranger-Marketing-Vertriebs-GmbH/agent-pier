@@ -40,6 +40,22 @@ export const passwordBinding = (row, revision) => ({
   ...Object.fromEntries(bindingFields.map((field) => [field, row[field]])),
 });
 
+/**
+ * Whether the password of SFTP `row` is in the vault (not a file): then a binding
+ * change needs it again. Projected read-only as `passwordInVault` for the form.
+ */
+export const passwordInVault = (backend, row) =>
+  row.auth === "password" &&
+  Boolean(row.credentialRevision) &&
+  backend?.mode === "vault" &&
+  backend.location(row.id, row.credentialRevision) === "vault";
+
+/** The projection's read-only password fields of an access row. */
+export const passwordState = (backend, row) => ({
+  hasPassword: isSftp(row) && row.auth === "password" && Boolean(row.credentialRevision),
+  ...(isSftp(row) && passwordInVault(backend, row) && { passwordInVault: true }),
+});
+
 // The vault keeps a password with its binding and never hands it back, so a binding
 // change needs the password again.
 const rebindRequired = () =>
@@ -131,13 +147,10 @@ export async function updateSftp(store, id, input, previous) {
   // A password in a file (no relay, or not moved yet) carries no binding. The stored
   // host key is compared in the form it is saved in now.
   if (
-    backend.mode === "vault" &&
-    stored.auth === "password" &&
     auth === "password" &&
-    stored.credentialRevision &&
     password === undefined &&
     bindingChanged({ ...stored, hostKey: publicKeyValue(stored.hostKey) }, access) &&
-    backend.location(id, stored.credentialRevision) === "vault"
+    passwordInVault(backend, stored)
   )
     throw rebindRequired();
   // A concurrent deletion must not resurrect a deleted access.

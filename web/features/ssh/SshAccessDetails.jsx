@@ -36,6 +36,11 @@ export default function SshAccessDetails({
       <h2>
         {access.name}
         {sftp && <span className="badge ssh-type-badge">{copy.sftpBadge}</span>}
+        {sftp && access.auth === "password" && !access.hasPassword && (
+          <span className="badge ssh-type-badge ssh-badge-warning">
+            {copy.passwordMissing}
+          </span>
+        )}
       </h2>
       <p className="ssh-owner-badge">
         {projectCopy.owner}: {project?.name || projectCopy.global}

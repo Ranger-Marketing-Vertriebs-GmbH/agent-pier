@@ -510,3 +510,26 @@ test("bindingChanged compares host, port, user name and host key only", () => {
   for (const field of ["host", "port", "username", "hostKey"])
     assert.equal(bindingChanged(stored, { ...stored, [field]: "x" }), true);
 });
+
+test("the projection marks a password in the vault, never one in a file", async (t) => {
+  const { store } = await vaultFixture(t);
+  const access = await store.create(sftp());
+  assert.equal(access.passwordInVault, true);
+  assert.equal(store.get(access.id).passwordInVault, true);
+  // The mark is read-only: a save never stores it in the catalog row.
+  await store.update(access.id, { name: "Renamed" });
+  assert.equal(
+    store.raw().some((row) => "passwordInVault" in row),
+    false,
+  );
+  // A password in a file (file mode, or vault mode without a relay) has no mark.
+  const dataDir = dataFolder(t);
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const files = new SshAccessStore({ dataDir, catalog });
+  const file = await files.create(sftp());
+  assert.equal(file.hasPassword, true);
+  assert.equal("passwordInVault" in file, false);
+  files.passwordBackend = relayless(files);
+  assert.equal("passwordInVault" in files.get(file.id), false);
+});
