@@ -25,6 +25,10 @@ function runCommand(command, args) {
 const validUser = (user) =>
   typeof user === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.@-]*\$?$/.test(user);
 
+// sudo asks on the terminal itself, so a terminal on stderr is enough: piped into sh
+// (curl … | sh) stdin is the download, while the person still sits at the terminal.
+const terminalAttached = () => Boolean(process.stdin.isTTY || process.stderr.isTTY);
+
 export const lingerCommand = (user) => `sudo loginctl enable-linger ${user}`;
 
 /**
@@ -33,7 +37,7 @@ export const lingerCommand = (user) => `sudo loginctl enable-linger ${user}`;
  */
 export async function ensureLinger({
   user,
-  interactive = Boolean(process.stdin.isTTY),
+  interactive = terminalAttached(),
   run = runCommand,
   notify = (text) => console.error(text),
 }) {
@@ -94,7 +98,7 @@ export async function userManagerReachable({
 export async function prepareLinuxService({
   user = os.userInfo().username,
   uid = process.getuid?.(),
-  interactive = Boolean(process.stdin.isTTY),
+  interactive = terminalAttached(),
   run = runCommand,
   env = process.env,
   exists = fs.existsSync,

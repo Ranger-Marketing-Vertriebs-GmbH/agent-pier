@@ -181,3 +181,20 @@ test("closing notes use the chosen port in the URL and the tunnel", () => {
   assert.equal(url, "AgentPier is running at http://127.0.0.1:4381.");
   assert.match(tunnel, /\(ssh -L 4381:127\.0\.0\.1:4381 u@<this server>\)/);
 });
+
+test("a terminal on stderr lets sudo ask, as in curl … | sh", async (t) => {
+  // Piped into sh, stdin is the download, but sudo reads the password from the
+  // terminal; the port question already asks there, so lingering must not use sudo -n.
+  const saved = [process.stdin.isTTY, process.stderr.isTTY];
+  process.stdin.isTTY = false;
+  process.stderr.isTTY = true;
+  t.after(() => {
+    [process.stdin.isTTY, process.stderr.isTTY] = saved;
+  });
+  const fake = runner({
+    "loginctl show-user": () => "Linger=no\n",
+    "sudo loginctl": () => "",
+  });
+  await ensureLinger({ user: "u", run: fake.run, notify: silent });
+  assert.equal(fake.calls[1], "sudo loginctl enable-linger u");
+});
