@@ -157,16 +157,23 @@ function writeSecret(fsImpl, file, bytes, owner, aside) {
   }
 }
 
-// The current password revision of each access that signs in with a password; null for
-// such an access without a valid one (as the drain leaves a restored row whose password
-// was found nowhere): its password is missing, not removed.
+const validId = (value) => typeof value === "string" && identifier.test(value);
+
+// Rows the server's validation (sftp-host-access.js) shapes without a password: an SSH
+// access, or an SFTP access that signs in with a key. Their records are dropped.
+const withoutPassword = (row) =>
+  row.type === "ssh" || (row.type === "sftp" && row.auth === "key");
+
+// The current password revision of every other row (password accesses and rows of an
+// unknown shape, which might be one); null without a valid one (as the drain leaves a
+// restored row whose password was found nowhere): its password is missing, not removed.
 function currentRevisions(rows) {
   const current = new Map();
   for (const row of rows)
-    if (row?.type === "sftp" && row.auth === "password" && identifier.test(row.id ?? ""))
+    if (row && validId(row.id) && !withoutPassword(row))
       current.set(
         row.id,
-        identifier.test(row.credentialRevision ?? "") ? row.credentialRevision : null,
+        validId(row.credentialRevision) ? row.credentialRevision : null,
       );
   return current;
 }
@@ -193,9 +200,7 @@ const usableAsFile = (password) => {
 export function writeVaultPasswords(options, { real, owner, records, rows }) {
   const { fs: fsImpl } = options;
   const current = currentRevisions(rows);
-  const known = new Set(
-    rows.map((row) => row?.id).filter((id) => identifier.test(id ?? "")),
-  );
+  const known = new Set(rows.map((row) => row?.id).filter(validId));
   const orphanFolder = ["ssh", "vault-export-orphans", "passwords"];
   const orphanFile = (name) =>
     path.join(ownFolder(fsImpl, real, orphanFolder, owner), name);
@@ -222,7 +227,8 @@ export function writeVaultPasswords(options, { real, owner, records, rows }) {
       result.orphans.push(writeOrphan(record));
       continue;
     }
-    // The access no longer signs in with a password: the server would remove it too.
+    // A known access that positively signs in without a password: the server would
+    // remove its records too.
     if (!current.has(accessId)) {
       result.dropped += 1;
       continue;
