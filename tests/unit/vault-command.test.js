@@ -10,9 +10,11 @@ import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
+import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
 import { formatStatus, shellQuote, vaultPaths } from "../../scripts/vault-setup.mjs";
 import { sshKeyPair } from "../helpers/sftp-server.js";
+import { forwarderRequest } from "../helpers/vault-forwarder-fixture.js";
 import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 
 const install = (f, dataDir = f.dataDir) =>
@@ -380,6 +382,8 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
         protocolVersion: 3,
         relaySocket: relaySocketFor(entry.socket),
         passwords: 0,
+        forwarderSocket: forwarderSocketFor(entry.socket),
+        tokens: 0,
       },
     ],
   });
@@ -471,6 +475,98 @@ test("status shows the password count of a vault without a relay", () => {
   );
 });
 
+test("status shows the forwarder socket and the number of token records", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(await install(f), 0);
+  const [entry] = f.readEnrollment().instances;
+  const forwarder = forwarderSocketFor(entry.socket);
+  const secret = "made-up-status-token-5d1e";
+  const refs = [randomUUID(), randomUUID()];
+  for (const ref of refs) {
+    const answer = await forwarderRequest(forwarder, {
+      method: "PUT",
+      path: `/.vault/tokens/${ref}`,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "plane",
+        origin: "https://plane.example",
+        placement: { in: "header", name: "x-api-key", prefix: "" },
+        secret,
+      }),
+    });
+    assert.equal(answer.status, 201);
+  }
+  f.options.getuid = () => f.uid;
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status", "--json"], f.options), 0);
+  const [instance] = JSON.parse(f.output()).instances;
+  assert.equal(instance.forwarderSocket, forwarder);
+  assert.ok(instance.forwarderSocket.endsWith(".http.sock"));
+  assert.equal(instance.tokens, 2);
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status"], f.options), 0);
+  assert.ok(f.output().includes(`    forwarder ${forwarder} (2 stored tokens)`));
+  for (const flag of [[], ["--json"]]) {
+    f.lines.length = 0;
+    await runVaultCommand(["status", ...flag], f.options);
+    for (const leak of [secret, ...refs, "plane.example"])
+      assert.equal(f.output().includes(leak), false, `${leak} is not shown`);
+  }
+  // Another user's instance is not asked.
+  f.options.getuid = () => f.uid + 1;
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(["status", "--json"], f.options), 0);
+  const other = JSON.parse(f.output()).instances[0];
+  assert.equal(other.forwarderSocket, null);
+  assert.equal(other.tokens, null);
+});
+
+test("status names a missing forwarder and an older vault's tokens", () => {
+  const text = (fields) =>
+    formatStatus({
+      platform: "linux",
+      serviceFile: "/s",
+      serviceInstalled: true,
+      enrollmentFile: "/e",
+      enrollmentPresent: true,
+      enrollmentValid: true,
+      enrollmentTrusted: true,
+      instances: [
+        {
+          uid: 501,
+          dataDir: "/data",
+          instanceId: "a",
+          socket: "/run/501-a.sock",
+          socketPresent: true,
+          passwordlessSudo: false,
+          checked: true,
+          reachable: true,
+          protocolVersion: 3,
+          relaySocket: "/run/501-a.relay.sock",
+          passwords: 0,
+          forwarderSocket: null,
+          tokens: null,
+          ...fields,
+        },
+      ],
+    });
+  assert.ok(
+    text({ forwarderSocket: "/run/501-a.http.sock", tokens: 1 }).includes(
+      "    forwarder /run/501-a.http.sock (1 stored token)",
+    ),
+  );
+  assert.ok(text({ tokens: 3 }).includes("    forwarder: none (3 stored tokens)"));
+  assert.ok(
+    text({ protocolVersion: 2 }).includes(
+      "    forwarder: none (HTTP tokens stay in files)",
+    ),
+  );
+  assert.doesNotMatch(
+    text({ checked: false, reachable: null, protocolVersion: null, passwords: null }),
+    /forwarder/,
+  );
+});
+
 test("status of a machine without the vault", async (t) => {
   const f = vaultCommandFixture(t);
   f.options.getuid = () => f.uid;
@@ -537,6 +633,25 @@ test("remove refuses while the state directory still holds a password record", a
   assert.match(f.output(), /Run export again for the data directory/);
   assert.equal(f.calls.length, 0);
   assert.ok(fs.existsSync(record));
+  fs.rmSync(record);
+  assert.equal(await runVaultCommand(["remove"], f.options), 0);
+  assert.equal(fs.existsSync(f.paths.stateDir), false);
+});
+
+test("remove refuses while token records remain", async (t) => {
+  const f = vaultCommandFixture(t);
+  fs.mkdirSync(f.paths.enrollmentDir, { recursive: true });
+  fs.writeFileSync(f.paths.enrollmentFile, JSON.stringify({ version: 1, instances: [] }));
+  const folder = path.join(f.paths.stateDir, "501", "gone", "tokens");
+  fs.mkdirSync(folder, { recursive: true });
+  const record = path.join(folder, `${randomUUID()}.json`);
+  fs.writeFileSync(record, JSON.stringify({ version: 1, secret: "remove-secret-token" }));
+  assert.equal(await runVaultCommand(["remove"], f.options), 1);
+  assert.ok(f.output().includes(record));
+  assert.match(f.output(), /still holds keys, SFTP passwords or HTTP tokens/);
+  assert.equal(f.output().includes("remove-secret-token"), false);
+  assert.equal(f.calls.length, 0);
+  assert.ok(fs.existsSync(f.paths.stateDir));
   fs.rmSync(record);
   assert.equal(await runVaultCommand(["remove"], f.options), 0);
   assert.equal(fs.existsSync(f.paths.stateDir), false);
