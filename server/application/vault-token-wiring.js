@@ -131,8 +131,14 @@ async function tokenCounts(backend, adapters) {
  * read (which would open a switched-off feature's databases); such a change then
  * signals the vault status, the ticket connections and the channels (`services.live`
  * read per call). Never throws; the counts and signals are wired also when the step
- * failed.
+ * failed. While an agent update needs recovery, Telegram bot tokens do not move.
  */
+// An agent runtime update whose recovery failed (runtime-updates.js): its rollback
+// checks channels.sqlite at its boundary, and its snapshot's sealed credentials need the
+// update backup keys a Telegram move destroys.
+const updateNeedsRecovery = (services) =>
+  services.assistantUpdates?.status?.().recoveryRequired === true;
+
 export async function wireVaultTokens(services, { log = console } = {}) {
   const backend = services?.sshVault?.tokenBackend;
   if (!backend) return;
@@ -141,7 +147,15 @@ export async function wireVaultTokens(services, { log = console } = {}) {
     adapters = tokenAdapters(services);
     const run = async () => {
       if (backend.mode === "vault") {
-        await moveTokensToVault({ backend, adapters, log });
+        // Telegram bot tokens stay plaintext until the update is recovered.
+        let moving = adapters;
+        if (updateNeedsRecovery(services)) {
+          moving = adapters.filter((adapter) => adapter.kind !== "telegram-channel");
+          log.warn(
+            "Telegram bot tokens stay with their channels until the next start: an agent update needs recovery.",
+          );
+        }
+        await moveTokensToVault({ backend, adapters: moving, log });
         await reconcileTokens({ backend, adapters, log });
       } else {
         await takeInExportedTokens({ dataDir: services.config.dataDir, adapters, log });

@@ -13,6 +13,7 @@ import {
   tokenAdapters,
   wireVaultTokens,
 } from "../../server/application/vault-token-wiring.js";
+import { createBackupKey } from "../../server/features/assistants/backup-credentials.js";
 import { ChannelStore } from "../../server/features/assistant-channels/channel-store.js";
 import { SpeechConnections } from "../../server/features/speech/speech-connections.js";
 import { createFileKeyBackend } from "../../server/features/ssh/key-backend-file.js";
@@ -414,4 +415,43 @@ test("a barrier that rejects still leaves the counts and the signals wired", asy
   s.invalidated.length = 0;
   await s.tokens.onChange();
   assert.ok(s.invalidated.includes("ssh.vault"));
+});
+
+test("while an agent update needs recovery the Telegram tokens stay where they are", async (t) => {
+  const s = await start(t);
+  let recoveryRequired = true;
+  s.services.assistantUpdates = { status: () => ({ recoveryRequired }) };
+  const root = path.join(s.dataDir, "assistants");
+  await createBackupKey(root, randomUUID());
+  const keys = () =>
+    fs
+      .readdirSync(path.join(root, "backup-keys"))
+      .filter((name) => name.endsWith(".key"));
+  assert.equal(keys().length, 1);
+  await wireVaultTokens(s.services, { log: s.log });
+  const [plane, channels, speech] = tokenAdapters(s.services);
+  assert.equal((await channels.plaintext()).length, 1);
+  assert.deepEqual(await plane.plaintext(), []);
+  assert.deepEqual(await speech.plaintext(), []);
+  assert.equal(keys().length, 1, "the pending snapshot's key is kept");
+  assert.deepEqual((await s.v.backend.list()).map((record) => record.kind).sort(), [
+    "plane",
+    "speech",
+    "speech",
+  ]);
+  assert.equal(s.log.lines.length, 1);
+  assert.match(s.log.lines[0], /recovery/);
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 3,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 1,
+    tokensFileReason: null,
+  });
+  for (const secret of SECRETS) assert.ok(!s.log.lines[0].includes(secret));
+  // Once the recovery is done, the next start moves them.
+  recoveryRequired = false;
+  await wireVaultTokens(s.services, { log: s.log });
+  assert.deepEqual(await channels.plaintext(), []);
+  assert.equal(keys().length, 0);
+  assert.equal((await s.v.backend.list()).length, 4);
 });
