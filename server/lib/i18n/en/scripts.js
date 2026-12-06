@@ -16,6 +16,13 @@ export const scripts = Object.freeze({
   browserCheckName: (toolName) => `Browser check ${toolName}`,
   httpsPortsOccupied:
     "All intended HTTPS ports are in use. Existing shares stay unchanged.",
+  tailscalePortChoice: (host) =>
+    `HTTPS port for AgentPier in your tailnet: 443 gives https://${host} (no port in the address), 8443 gives https://${host}:8443.`,
+  tailscalePortQuestion: (port) => `Port (443, 8443 or another one) [${port}]: `,
+  tailscalePortInvalid: "Enter 443, 8443 or another port from 1 to 65535.",
+  tailscalePortTaken: (port) => `Port ${port} is used by another Tailscale share.`,
+  tailscaleEarlierShare: (port) =>
+    `The earlier AgentPier share on port ${port} stays. Remove it with: tailscale serve --https=${port} off`,
   tailscaleDisconnected:
     "Tailscale is not connected. Sign in with sudo tailscale up, then run the command again.",
   previewServeFailed: (port, reason) =>
