@@ -146,8 +146,9 @@ request that changes semantic memory search (its files, the runtime manifest or
 lock, the shard list, this workflow), or whose changes cannot be read, fails; every
 other run gets a warning annotation "Semantic memory contract not run" and runs its
 other contracts, so an outage of either host blocks no unrelated pull request and
-no release. The shard list budgets 240 s for the file. Measured with the assets
-present: 104 s on Linux arm64 and 121 s on Apple silicon. Only the shard that holds
+no release. The shard list budgets 343 s for the file, its time on
+a slow Linux arm64 runner on 2026-12-06. Measured earlier with the assets present:
+104 s on Linux arm64 and 121 s on Apple silicon. Only the shard that holds
 it pays that time; the balancer evens the budgets out, so each of the six shards'
 budget grows by about one minute. A cold cache adds the one download of about
 342 MB to that shard.
