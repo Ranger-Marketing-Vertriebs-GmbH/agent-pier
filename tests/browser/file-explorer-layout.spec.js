@@ -185,7 +185,13 @@ for (const language of ["de", "en"])
     });
     if (language === "en") await selectEnglish(page);
     const issues = [];
-    page.on("pageerror", (error) => issues.push(error.message));
+    // The test navigates four times. WebKit logs a request the navigation cut short as
+    // a JavaScript error ("Fetch API cannot load … due to access control checks."),
+    // which Playwright reports as a page error; that is no error of the page.
+    page.on("pageerror", (error) => {
+      if (!/due to access control checks\.$/.test(error.message))
+        issues.push(error.message);
+    });
     for (const session of [false, true]) {
       for (const mobile of [false, true]) {
         await page.setViewportSize(
