@@ -157,7 +157,8 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
      header `x-api-key` without prefix, the origin of the connection's API URL.
    - Telegram: a row of `channel_vault_refs(id, ref)`; the token goes into the path
      after `bot` at `https://api.telegram.org`. The table has no foreign key, so an
-     older release can still delete a channel.
+     older release can still delete a channel; the marker rows such a release leaves
+     behind are dropped when the store opens and never count as markers.
    - Speech: a row of `voice_vault_refs(provider, ref)`; `authorization` with
      `Bearer ` for OpenAI, `xi-api-key` for ElevenLabs.
    - **"Has a token"** stays the one thing the UI knows: a marker counts while the
@@ -167,6 +168,11 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
      which keeps the marker, and removes the old ref afterwards; a failed write removes
      the new ref again. A crash in between leaves a record no marker names.
    - **Unreachable vault:** requests fail; nothing falls back to a file.
+   - **Plaintext removed at runtime.** A plaintext token that a rotation, a disconnect,
+     a removal or a new voice key replaces is deleted with `secure_delete`, and the
+     database is then settled like after the move (TRUNCATE checkpoint, `VACUUM`,
+     checkpoint), so no copy stays in the file or its WAL. Changes that remove no
+     plaintext token skip the settle.
 8. **New tokens stay plaintext** while the vault cannot take them, and the status
    names why (`tokensFileReason`): `update-needed` (a vault older than protocol 3),
    `no-forwarder` (the vault serves no forwarder, or another one than the socket beside

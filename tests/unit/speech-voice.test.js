@@ -513,3 +513,33 @@ test("saveKeys keeps a key as plaintext when the backend answers no valid ref", 
   await voice.saveKeys({ revision: 1, openaiApiKey: openaiKey });
   assert.equal(voice.acquire().apiKey, openaiKey);
 });
+
+test("a key moved to a marker or removed leaves no byte in the open database", async (t) => {
+  const speech = await connections(t);
+  const { voice } = speech;
+  const bytes = () =>
+    Buffer.concat([
+      databaseBytes(speech),
+      (() => {
+        try {
+          return readFileSync(
+            path.join(speech.dataDir, "speech", "connections.sqlite-shm"),
+          );
+        } catch {
+          return Buffer.alloc(0);
+        }
+      })(),
+    ]);
+  voice.save({ revision: 0, openaiApiKey: openaiKey, elevenlabsApiKey: elevenKey });
+  speech.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  assert.ok(bytes().includes(openaiKey));
+  voice.tokens = fakeTokens();
+  const replacement = ["sk", "openai", "fixture", "w".repeat(16)].join("-");
+  await voice.saveKeys({ revision: 1, openaiApiKey: replacement });
+  assert.ok(voice.marker("openai"));
+  assert.equal(bytes().includes(openaiKey), false);
+  assert.equal(bytes().includes(replacement), false);
+  await voice.saveKeys({ revision: 2, removeElevenlabsApiKey: true });
+  assert.equal(bytes().includes(elevenKey), false);
+  assert.equal(speech.db.prepare("PRAGMA secure_delete").get().secure_delete, 0);
+});

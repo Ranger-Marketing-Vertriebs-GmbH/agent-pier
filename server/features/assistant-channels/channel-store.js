@@ -1,6 +1,11 @@
 import path from "node:path";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { privateDatabase } from "../../lib/private-database.js";
+import {
+  erasePlaintext,
+  settleDatabase,
+  withSecureDelete,
+} from "../../lib/plaintext-erasure.js";
 import { fencedDatabase } from "../assistants/ledger-fence.js";
 import { destroyBackupKeys } from "../assistants/backup-credentials.js";
 import { assistantProblem, textValue } from "../assistants/assistant-validation.js";
@@ -44,7 +49,9 @@ export function channelLanguage(value) {
 // marker has its own table, so an older AgentPier, which writes two-column credential
 // rows, keeps working with this database and reads a vault channel as one without token.
 // The marker table has no foreign key: an older AgentPier deletes a channel without
-// knowing it, which a reference to `channels` would refuse.
+// knowing it, which a reference to `channels` would refuse; the marker rows it leaves
+// are dropped when the store opens. A plaintext token that a change removes goes with
+// secure_delete and a settle of the database (plaintext-erasure.js).
 export class ChannelStore {
   constructor({ dataDir, tokens = createFileTokenBackend(), apiRoot = telegramApiRoot }) {
     this.tokens = tokens;
@@ -64,7 +71,8 @@ export class ChannelStore {
       CREATE TABLE IF NOT EXISTS channel_pairing(id TEXT PRIMARY KEY REFERENCES channels(id), digest TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS channel_offsets(id TEXT PRIMARY KEY REFERENCES channels(id), offset INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS channel_strangers(id TEXT NOT NULL REFERENCES channels(id), chat TEXT NOT NULL, notified INTEGER NOT NULL, PRIMARY KEY(id, chat));
-      CREATE TABLE IF NOT EXISTS channel_vault_refs(id TEXT PRIMARY KEY, ref TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS channel_vault_refs(id TEXT PRIMARY KEY, ref TEXT NOT NULL);
+      DELETE FROM channel_vault_refs WHERE id NOT IN (SELECT id FROM channels);`);
   }
   /** Where the vault may send a bot token: the Bot API, the token after `bot`. */
   telegramBinding() {
@@ -126,10 +134,19 @@ export class ChannelStore {
       null
     );
   }
-  // Sets the channel's token or, with `vaultRef`, its marker, and drops the other.
-  setCredential(id, token, vaultRef) {
+  // Deletes the channel's plaintext token and marker; true when a token was deleted.
+  dropCredential(id) {
+    const had = !!this.db
+      .prepare("SELECT 1 FROM channel_credentials WHERE id=? AND token<>''")
+      .get(id);
     for (const table of ["channel_credentials", "channel_vault_refs"])
       this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+    return had;
+  }
+  // Sets the channel's token or, with `vaultRef`, its marker, and drops the other;
+  // `erased` hears that a plaintext token was deleted.
+  setCredential(id, token, vaultRef, erased = () => {}) {
+    if (this.dropCredential(id)) erased();
     if (vaultRef)
       this.db.prepare("INSERT INTO channel_vault_refs VALUES (?,?)").run(id, vaultRef);
     else this.db.prepare("INSERT INTO channel_credentials VALUES (?,?)").run(id, token);
@@ -250,24 +267,24 @@ export class ChannelStore {
     checkedRef(vaultRef);
     // Update backups must not keep a replaced bot token readable.
     destroyBackupKeys(this.root);
-    return this.transaction(() => {
-      this.setCredential(id, token, vaultRef);
-      this.db.prepare("DELETE FROM channel_pairing WHERE id=?").run(id);
-      return this.write({ ...current, diagnostic: null }, revision);
-    });
+    return erasePlaintext(this.db, (erased) =>
+      this.transaction(() => {
+        this.setCredential(id, token, vaultRef, erased);
+        this.db.prepare("DELETE FROM channel_pairing WHERE id=?").run(id);
+        return this.write({ ...current, diagnostic: null }, revision);
+      }),
+    );
   }
   disconnect(id, revision) {
     const current = this.requireRevision(id, revision);
     destroyBackupKeys(this.root);
-    return this.transaction(() => {
-      for (const table of [
-        "channel_credentials",
-        "channel_vault_refs",
-        "channel_pairing",
-      ])
-        this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
-      return this.write({ ...current, enabled: false, diagnostic: null }, revision);
-    });
+    return erasePlaintext(this.db, (erased) =>
+      this.transaction(() => {
+        if (this.dropCredential(id)) erased();
+        this.db.prepare("DELETE FROM channel_pairing WHERE id=?").run(id);
+        return this.write({ ...current, enabled: false, diagnostic: null }, revision);
+      }),
+    );
   }
   /**
    * Removes a channel with its token, pairing, inbox and outbox: a deleted user's
@@ -276,19 +293,20 @@ export class ChannelStore {
   remove(id) {
     this.record(id);
     destroyBackupKeys(this.root);
-    this.transaction(() => {
-      for (const table of ["channel_inbox", "channel_outbox"])
-        this.db.prepare(`DELETE FROM ${table} WHERE channel_id=?`).run(id);
-      for (const table of [
-        "channel_credentials",
-        "channel_vault_refs",
-        "channel_pairing",
-        "channel_offsets",
-        "channel_strangers",
-        "channels",
-      ])
-        this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
-    });
+    erasePlaintext(this.db, (erased) =>
+      this.transaction(() => {
+        for (const table of ["channel_inbox", "channel_outbox"])
+          this.db.prepare(`DELETE FROM ${table} WHERE channel_id=?`).run(id);
+        if (this.dropCredential(id)) erased();
+        for (const table of [
+          "channel_pairing",
+          "channel_offsets",
+          "channel_strangers",
+          "channels",
+        ])
+          this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+      }),
+    );
     this.onWrite?.(id);
   }
   pairing(id, revision, appUrl, language) {
@@ -432,9 +450,12 @@ export class ChannelStore {
     const { origin, placement } = this.telegramBinding();
     return {
       kind: "telegram-channel",
+      // Only markers of existing channels: an older build may have deleted the channel.
       markers: () =>
         this.db
-          .prepare("SELECT ref FROM channel_vault_refs ORDER BY rowid")
+          .prepare(
+            "SELECT ref FROM channel_vault_refs WHERE id IN (SELECT id FROM channels) ORDER BY rowid",
+          )
           .all()
           .map((row) => row.ref),
       plaintext: () =>
@@ -448,11 +469,10 @@ export class ChannelStore {
         checkedRef(ref);
         // Update backups must not keep the moved bot token readable (as rotate).
         destroyBackupKeys(this.root);
-        // The deleted row's bytes are overwritten, not left in a free page.
-        const previous = this.db.prepare("PRAGMA secure_delete").get().secure_delete;
-        this.db.exec("PRAGMA secure_delete=ON");
-        try {
-          return this.transaction(() => {
+        // The deleted row's bytes are overwritten, not left in a free page; the move
+        // settles the database once after its commits.
+        return withSecureDelete(this.db, () =>
+          this.transaction(() => {
             if (
               !this.db
                 .prepare("DELETE FROM channel_credentials WHERE id=? AND token=?")
@@ -463,15 +483,10 @@ export class ChannelStore {
             this.db.prepare("DELETE FROM channel_vault_refs WHERE id=?").run(id);
             this.db.prepare("INSERT INTO channel_vault_refs VALUES (?,?)").run(id, ref);
             return true;
-          });
-        } finally {
-          this.db.exec(`PRAGMA secure_delete=${previous ? "ON" : "OFF"}`);
-        }
+          }),
+        );
       },
-      settle: () =>
-        this.db.exec(
-          "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
-        ),
+      settle: () => settleDatabase(this.db),
       takeIn: (ref, secret) =>
         this.transaction(() => {
           const rows = this.db
