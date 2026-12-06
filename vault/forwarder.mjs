@@ -56,13 +56,10 @@ const droppedRequest = new Set([
   controlHeader,
   "accept-encoding",
 ]);
-const droppedResponse = new Set([
-  ...hopByHop,
-  "host",
-  "expect",
-  "content-length",
-  errorHeader,
-]);
+const droppedResponse = new Set([...hopByHop, "content-length", errorHeader]);
+// The methods a forwarded request may use. TRACE would make a destination echo the
+// request head, the placed secret included; CONNECT and OPTIONS have no use here.
+const forwardedMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const managedPrefix = `${VAULT_TOKEN_PATH}/`;
 const rawBadRequest =
   `HTTP/1.1 400 Bad Request\r\n${VAULT_ERROR_HEADER}: bad-request\r\n` +
@@ -195,10 +192,9 @@ export function serveForwarder({
     else socket.destroy();
   }
 
+  // Node enforces no head or request timeout for a server that never listens; the
+  // connection timer below bounds the request head.
   const httpServer = http.createServer({ requestTimeout: 0 });
-  httpServer.requestTimeout = 0;
-  // Not enforced by Node for a server that never listens; the connection timer below is.
-  httpServer.headersTimeout = limits.clientHeadersMs;
   httpServer.maxRequestsPerSocket = 1;
   httpServer.on("error", (error) =>
     log(`forwarder of instance ${instanceId}: ${error?.code ?? "error"}`),
@@ -254,7 +250,12 @@ export function serveForwarder({
 
   function remove(req, res, ref) {
     if (!validRef(ref)) return answer(req, res, 400, { error: "invalid" });
-    const record = tokens.get(ref);
+    let record = null;
+    try {
+      record = tokens.get(ref);
+    } catch {
+      // Removed all the same; the audit line names no host.
+    }
     if (tokens.remove(ref)) {
       audit({
         action: "token-remove",
@@ -381,6 +382,7 @@ export function serveForwarder({
   }
 
   function forward(req, res, ref) {
+    if (!forwardedMethods.has(req.method)) return refuse(req, res, "bad-request", ref);
     const record = tokens.get(ref);
     if (!record) return refuse(req, res, "unknown-token", ref);
     const target = upstreamPath(req.url, record);

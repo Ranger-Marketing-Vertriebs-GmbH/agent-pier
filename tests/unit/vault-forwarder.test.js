@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import net from "node:net";
 import http from "node:http";
+import path from "node:path";
 import test from "node:test";
 import {
   VAULT_TOKEN_HEADER,
@@ -716,4 +718,75 @@ test("a request target with a fragment answers bad-request", async (t) => {
     assert.match(answer, /agentpier-vault-error: bad-request/i, target);
   }
   assert.equal(d.requests.length, 0);
+});
+
+test("TRACE, CONNECT, OPTIONS and other methods are refused and reach no destination", async (t) => {
+  const f = await startForwarder(t, { limits: { ...forwarderLimits, maxRequests: 1 } });
+  const held = [];
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/hold") held.push(res);
+    else res.end("ok");
+  });
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  // One request holds the only place: a refused method must not need one.
+  const kept = forwarderRequest(f.socket, {
+    path: "/hold",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  while (held.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (const method of ["TRACE", "OPTIONS", "PROPFIND", "PURGE"]) {
+    const res = await forwarderRequest(f.socket, {
+      method,
+      path: "/x",
+      headers: { [VAULT_TOKEN_HEADER]: ref },
+    });
+    assert.equal(res.status, 400, method);
+    assert.equal(vaultError(res), "bad-request", method);
+    assert.equal(res.body.length, 0, method);
+  }
+  for (const method of ["CONNECT", "FROBNICATE"]) {
+    const answer = await rawRequest(
+      f.socket,
+      `${method} /x HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`,
+    );
+    assert.match(answer, /^HTTP\/1\.1 400 /, method);
+    assert.match(answer, /agentpier-vault-error: bad-request/i, method);
+  }
+  assert.deepEqual(
+    d.requests.map((r) => r.method),
+    ["GET"],
+  );
+  held[0].end("done");
+  assert.equal((await kept).status, 200);
+  for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]) {
+    const res = await forwarderRequest(f.socket, {
+      method,
+      path: "/x",
+      headers: { [VAULT_TOKEN_HEADER]: ref },
+    });
+    assert.equal(res.status, 200, method);
+  }
+});
+
+test("a record that cannot be read is no unknown token and the forwarder stays up", async (t) => {
+  const f = await startForwarder(t);
+  const d = await startDestination(t);
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  const broken = randomUUID();
+  fs.mkdirSync(path.join(f.tokens.root, `${broken}.json`));
+  await assert.rejects(
+    forwarderRequest(f.socket, { path: "/x", headers: { [VAULT_TOKEN_HEADER]: broken } }),
+  );
+  const listed = await management(f, "GET");
+  assert.equal(listed.status, 200);
+  assert.deepEqual(
+    json(listed).tokens.map((entry) => entry.ref),
+    [ref],
+  );
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(d.requests.length, 1);
 });

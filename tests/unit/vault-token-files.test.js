@@ -145,3 +145,51 @@ test("parseTokenRecord refuses another ref, another version and bad JSON", () =>
   assert.equal(parseTokenRecord("{nope", r.ref), null);
   assert.equal(parseTokenRecord(text, "nope"), null);
 });
+
+test("a record that cannot be read throws, is not overwritten, and list skips it", () => {
+  const root = makeRoot();
+  const files = new TokenFiles({ root });
+  const kept = record();
+  files.put(kept);
+  const r = record();
+  files.put(r);
+  const file = path.join(root, `${r.ref}.json`);
+  const before = fs.readFileSync(file, "utf8");
+  const original = fs.readFileSync;
+  fs.readFileSync = (target, ...rest) => {
+    if (target === file) throw Object.assign(new Error("I/O error"), { code: "EIO" });
+    return original(target, ...rest);
+  };
+  try {
+    assert.throws(() => files.get(r.ref), { code: "EIO" });
+    assert.throws(() => files.put({ ...r, secret: "replacement" }), { code: "EIO" });
+    assert.deepEqual(
+      files.list().map((entry) => entry.ref),
+      [kept.ref],
+    );
+  } finally {
+    fs.readFileSync = original;
+  }
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.equal(files.get(randomUUID()), null);
+});
+
+test("leftover temp files are removed when the store opens, links are not followed", () => {
+  const root = makeRoot();
+  const files = new TokenFiles({ root });
+  const r = record();
+  files.put(r);
+  const outside = path.join(path.dirname(root), "outside");
+  fs.writeFileSync(outside, "keep");
+  fs.writeFileSync(path.join(root, ".tmp-0123456789abcdef"), '{"secret":"x"}');
+  fs.symlinkSync(outside, path.join(root, ".tmp-link"));
+  fs.mkdirSync(path.join(root, ".tmp-folder"));
+  const reopened = new TokenFiles({ root });
+  assert.deepEqual(
+    fs.readdirSync(root).sort(),
+    [".tmp-folder", ".tmp-link", `${r.ref}.json`].sort(),
+  );
+  assert.equal(fs.readFileSync(outside, "utf8"), "keep");
+  assert.deepEqual(reopened.get(r.ref), r);
+  assert.equal(reopened.count(), 1);
+});

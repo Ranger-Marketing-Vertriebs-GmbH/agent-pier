@@ -100,17 +100,20 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
    when the token folder cannot be used; keys and passwords are served anyway. It speaks
    HTTP/1.1, one request per connection. A request that names a record in the header
    `AgentPier-Vault-Token: <ref>` is forwarded:
-   1. an unknown ref is refused;
-   2. the destination is the record's origin plus the request's path and query, never
+   1. a method other than GET, HEAD, POST, PUT, PATCH and DELETE is refused with
+      `bad-request` before anything else (TRACE would make a destination echo the
+      request head with the token), and does not take one of the 32 places;
+   2. an unknown ref is refused;
+   3. the destination is the record's origin plus the request's path and query, never
       a request header; the target must be in origin form, without a fragment, and in
       path placement carry the placeholder exactly once, as the segment above;
-   3. hop-by-hop headers, headers a `Connection` header names, `Host`, `Expect`, the
+   4. hop-by-hop headers, headers a `Connection` header names, `Host`, `Expect`, the
       control header and any header of the placement's name are dropped;
       `Accept-Encoding: identity` is set; the placement is applied;
-   4. the vault connects itself (TLS 1.2 or newer with the default trust of its own
+   5. the vault connects itself (TLS 1.2 or newer with the default trust of its own
       Node, certificate checked against the record's host) and streams the request
       body up and the answer back;
-   5. a redirect is never followed: a 3xx goes back as it is.
+   6. a redirect is never followed: a 3xx goes back as it is.
 
    Answers of the destination pass with status, headers (hop-by-hop removed) and body.
    The vault's own failures answer an empty body with the header
@@ -262,7 +265,7 @@ Root, and anyone who can become root without a password, are on the vault's side
 
 - **Use is not protected.** Every unsandboxed process of the AgentPier user can use any
   token through the forwarder while the vault runs, towards the token's origin, with
-  any method and path; the refs are in the data directory. For an API token that is
+  any of the six forwarded methods and any path; the refs are in the data directory. For an API token that is
   close to full power over the service; only taking the token away is prevented. The
   same process can list, add and remove records on the forwarder socket; additions,
   removals and refused puts are in the audit log.
