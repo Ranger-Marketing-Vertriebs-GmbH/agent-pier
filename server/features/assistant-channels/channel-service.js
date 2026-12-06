@@ -8,7 +8,7 @@ import { SpeechService } from "../speech/speech-service.js";
 import { ChannelLedger, reviewStates } from "./channel-ledger.js";
 import { TelegramIngress } from "./telegram-ingress.js";
 import { ChannelStore, channelLanguage } from "./channel-store.js";
-import { TelegramClient } from "./telegram-client.js";
+import { TelegramClient, telegramApiRoot } from "./telegram-client.js";
 import { assistantProblem } from "../assistants/assistant-validation.js";
 import { telegramMessages } from "./telegram-messages.js";
 import { NativeTelegramStore } from "./native-telegram-store.js";
@@ -18,12 +18,21 @@ export class ChannelService {
     dataDir,
     assistants,
     speech,
-    clientFactory = (token) => new TelegramClient({ token }),
+    // Where bot tokens live (token-backend.js); the store's file backend by default.
+    tokens,
+    apiRoot = telegramApiRoot,
+    // A bot token, or `{ ref }` for one in the vault (ChannelStore#secret).
+    clientFactory = (credential) =>
+      new TelegramClient(
+        typeof credential === "string"
+          ? { token: credential, apiRoot }
+          : { access: this.store.tokens.access(credential.ref), apiRoot },
+      ),
     now = Date.now,
     maxVoiceSeconds = 600,
   }) {
     Object.assign(this, { assistants, speech, clientFactory, now });
-    this.store = new ChannelStore({ dataDir });
+    this.store = new ChannelStore({ dataDir, tokens, apiRoot });
     // The agents' own bots for other people (telegram-senders.js) share this database,
     // so a bot id serves either the owner's AgentPier bot or one agent, never both.
     this.nativeBots = new NativeTelegramStore({
@@ -161,6 +170,19 @@ export class ChannelService {
       })),
     };
   }
+  /** Hands an entered bot token to the token backend: its ref, or null to keep it. */
+  putToken(token) {
+    return this.store.tokens.put(this.store.telegramBinding(), token);
+  }
+  /** Removes a token from the vault, best effort: a leftover record is harmless. */
+  async dropToken(ref) {
+    if (!ref) return;
+    try {
+      await this.store.tokens.remove(ref);
+    } catch {
+      // The reconciliation removes records no channel names.
+    }
+  }
   /** The bot a token belongs to, as Telegram names it. */
   identify(token) {
     return this.clientFactory(token).identity();
@@ -192,15 +214,23 @@ export class ChannelService {
       const conversation = await this.assistants.openConversation(input.assistantId, {
         userId,
       });
-      const channel = this.store.create({
-        assistantId: input.assistantId,
-        conversationId: conversation.id,
-        botId: identity.id,
-        username: identity.username,
-        token: input.token,
-        appUrl: input.appUrl ?? null,
-        language: input.language,
-      });
+      const vaultRef = await this.putToken(input.token);
+      let channel;
+      try {
+        channel = this.store.create({
+          assistantId: input.assistantId,
+          conversationId: conversation.id,
+          botId: identity.id,
+          username: identity.username,
+          token: input.token,
+          vaultRef,
+          appUrl: input.appUrl ?? null,
+          language: input.language,
+        });
+      } catch (error) {
+        await this.dropToken(vaultRef);
+        throw error;
+      }
       this.assistants.changed();
       this.channelChanged(channel.id);
       return channel;
@@ -220,7 +250,15 @@ export class ChannelService {
         const identity = await this.clientFactory(patch.token).identity();
         if (String(identity.id) !== current.botId)
           throw assistantProblem("conflict", 409);
-        result = this.store.rotate(id, patch.token, revision);
+        const old = this.store.marker(id);
+        const vaultRef = await this.putToken(patch.token);
+        try {
+          result = this.store.rotate(id, patch.token, revision, { vaultRef });
+        } catch (error) {
+          await this.dropToken(vaultRef);
+          throw error;
+        }
+        await this.dropToken(old);
       } else result = this.store.update(id, patch, revision);
       this.assistants.changed();
       this.channelChanged(id);
@@ -247,7 +285,9 @@ export class ChannelService {
       await this.stopChannel(id);
       if (this.outbox.pending(id).length || this.hasTeamWork(id))
         throw assistantProblem("active", 409);
+      const old = this.store.marker(id);
       const result = this.store.disconnect(id, revision);
+      await this.dropToken(old);
       this.assistants.changed();
       this.channelChanged(id);
       return result;
@@ -261,7 +301,9 @@ export class ChannelService {
     return this.serialize(async () => {
       const { assistantId } = this.store.get(id);
       await this.stopChannel(id);
+      const old = this.store.marker(id);
       this.store.remove(id);
+      await this.dropToken(old);
       this.assistants.changed();
       const { heartbeats, routines } = this.assistants.reminders || {};
       this.heartbeatSync = Promise.resolve()
@@ -432,6 +474,8 @@ export class ChannelService {
       const token = this.store.secret(channel.id);
       if (!token || (!channel.enabled && !(channel.pairingExpiresAt > Date.now())))
         continue;
+      // What the validation remembers: the token, or the ref of one in the vault.
+      const validates = typeof token === "string" ? token : token.ref;
       if (
         !this.pollers.has(channel.id) &&
         this.pollers.size < 8 &&
@@ -439,7 +483,7 @@ export class ChannelService {
       ) {
         const controller = new AbortController();
         const task = (async () => {
-          if (this.validated.get(channel.id) !== token) {
+          if (this.validated.get(channel.id) !== validates) {
             try {
               await this.clientFactory(token).identity(controller.signal);
             } catch (error) {
@@ -448,7 +492,7 @@ export class ChannelService {
               return;
             }
             if (controller.signal.aborted || this.closed) return;
-            this.validated.set(channel.id, token);
+            this.validated.set(channel.id, validates);
           }
           await this.ingress.poll(channel.id, controller.signal);
         })()

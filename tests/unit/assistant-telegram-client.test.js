@@ -70,3 +70,55 @@ test("receipt and typing methods use the bounded Telegram transport", async () =
     true,
   );
 });
+test("a vault access sends the placeholder in place of the token", async () => {
+  const urls = [];
+  const access = {
+    ref: "r",
+    fetchImpl: async (url) => (
+      urls.push(String(url)),
+      Response.json({ ok: true, result: {} })
+    ),
+  };
+  await new TelegramClient({ access }).call("getMe");
+  assert.deepEqual(urls, ["https://api.telegram.org/botAGENTPIER_VAULT_TOKEN/getMe"]);
+});
+test("a download with a vault access names the placeholder once", async () => {
+  const urls = [];
+  const access = {
+    ref: "r",
+    fetchImpl: async (url) => {
+      urls.push(String(url));
+      return urls.length === 1
+        ? Response.json({
+            ok: true,
+            result: { file_id: "f", file_size: 3, file_path: "photos/a.jpg" },
+          })
+        : new Response(Buffer.from("abc"));
+    },
+  };
+  const body = await new TelegramClient({ access }).download("f", undefined, 100);
+  assert.equal(body.toString(), "abc");
+  assert.equal(urls.length, 2);
+  assert.equal(urls[0], "https://api.telegram.org/botAGENTPIER_VAULT_TOKEN/getFile");
+  assert.equal(
+    urls[1],
+    "https://api.telegram.org/file/botAGENTPIER_VAULT_TOKEN/photos/a.jpg",
+  );
+  assert.equal(urls[1].split("AGENTPIER_VAULT_TOKEN").length, 2);
+});
+test("neither or both of token and access is refused", () => {
+  const access = { ref: "r", fetchImpl: async () => Response.json({ ok: true }) };
+  assert.throws(() => new TelegramClient({}), { code: "TELEGRAM_TOKEN", status: 400 });
+  assert.throws(() => new TelegramClient({ token, access }), {
+    code: "TELEGRAM_TOKEN",
+    status: 400,
+  });
+  assert.throws(() => new TelegramClient({ access: { ref: "r" } }), {
+    code: "TELEGRAM_TOKEN",
+  });
+  assert.throws(() => new TelegramClient({ token: "no-token" }), {
+    code: "TELEGRAM_TOKEN",
+  });
+  assert.equal(new TelegramClient({ access }).token, "AGENTPIER_VAULT_TOKEN");
+  assert.equal(new TelegramClient({ access }).fetchImpl, access.fetchImpl);
+});
