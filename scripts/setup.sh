@@ -22,6 +22,7 @@ Usage: agentpier-install [options]
   --with-rea            Install REA with Ghidra and the JDK (Core follows at server start)
   --with-craft-anything Install Craft Anything (installed at server start, with Ghidra)
   --with-hermes         Enable Hermes Agent and pre-install its pinned runtime
+  --no-path-change      Do not add ~/.local/bin to PATH in your shell profile
   --with-android-devices Request Android devices (2.3 GB download at server start; accepts Google's terms)
   --help                Show this help
   --version             Show the installer version

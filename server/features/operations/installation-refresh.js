@@ -4,6 +4,15 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { installLauncher, linkLauncher } from "./release-activation.js";
 import { refreshServiceDefinition, serviceDefinition } from "./service-unit.js";
+import { ensureLoginPath, loginPathNotes } from "./login-path.js";
+
+function userShell() {
+  try {
+    return os.userInfo().shell || null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Brings what a release installation keeps outside its versioned releases up to the
@@ -11,8 +20,9 @@ import { refreshServiceDefinition, serviceDefinition } from "./service-unit.js";
  * login service runs this installation, its definition (a stale PATH such as the
  * installer's temporary directory) and the `agentpier` link in ~/.local/bin. An update
  * thereby fixes installations made by older releases; the service uses its new
- * definition from its next start. A source checkout keeps everything as it is.
- * Resolves what changed; never throws.
+ * definition from its next start. When the login shell's PATH lacks ~/.local/bin it
+ * logs the line to add; the service never edits a shell profile. A source checkout
+ * keeps everything as it is. Resolves what changed; never throws.
  */
 export function refreshInstallation({
   env = process.env,
@@ -20,6 +30,8 @@ export function refreshInstallation({
   platform = process.platform,
   run = execFileSync,
   log = console.error,
+  loginPath = ensureLoginPath,
+  shell = env.SHELL || userShell(),
 } = {}) {
   const installRoot = env.AGENTPIER_INSTALL_ROOT,
     dataDir = env.AGENTPIER_DATA_DIR;
@@ -42,5 +54,13 @@ export function refreshInstallation({
   } catch (error) {
     log(`AgentPier service definition not refreshed: ${error.message}`);
   }
+  if (result.link?.linked)
+    try {
+      const login = loginPath({ home, env, shell, change: false });
+      if (login.state === "advise")
+        for (const line of loginPathNotes(login, result.link.link)) log(line);
+    } catch {
+      // Advice only; the launcher's absolute path always works.
+    }
   return result;
 }

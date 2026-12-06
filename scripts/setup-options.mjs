@@ -31,6 +31,7 @@ export function resolveSetupOptions(args, { home, env, platform, arch }) {
         "--with-craft-anything",
         "--with-hermes",
         "--with-android-devices",
+        "--no-path-change",
       ].includes(option)
     ) {
       present.add(option);
@@ -111,6 +112,7 @@ export function resolveSetupOptions(args, { home, env, platform, arch }) {
     ...(present.has("--with-craft-anything") ? { withCraftAnything: true } : {}),
     ...(present.has("--with-hermes") ? { withHermes: true } : {}),
     ...(present.has("--with-android-devices") ? { withAndroidDevices: true } : {}),
+    ...(present.has("--no-path-change") ? { noPathChange: true } : {}),
     resume: true,
   };
 }
@@ -141,6 +143,7 @@ export function installerArguments(options, version) {
   if (options.withCraftAnything) args.push("--with-craft-anything");
   if (options.withHermes) args.push("--with-hermes");
   if (options.withAndroidDevices) args.push("--with-android-devices");
+  if (options.noPathChange) args.push("--no-path-change");
   return args;
 }
 

@@ -13,7 +13,7 @@ test("setup links bin/agentpier into ~/.local/bin and reports it", async (t) => 
   assert.deepEqual(result.command, { launcher, link, linked: true, onPath: false });
   assert.equal(fs.readlinkSync(link), launcher);
   assert.match(fs.readFileSync(launcher, "utf8"), /agentpier-cli\.mjs/);
-  assert.match(commandNotes(result)[0], /not on your PATH yet/);
+  assert.match(commandNotes(result)[0], /Add .*\.local\/bin to PATH/);
 });
 
 test("setup records the packages the dependency step installed", async (t) => {
