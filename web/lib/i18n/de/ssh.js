@@ -169,14 +169,14 @@ export const sshCopy = {
   vault: {
     title: "SSH-Key-Vault",
     fileNotice:
-      "Sessions und Agenten laufen unter deinem Benutzer und können diese Schlüsseldateien und gespeicherte SFTP-Passwörter lesen. Der Key-Vault verwahrt Schlüssel und SFTP-Passwörter bei einem eigenen Systembenutzer: Sie lassen sich nutzen, aber nicht lesen.",
+      "Sessions und Agenten laufen unter deinem Benutzer und können diese Schlüsseldateien, gespeicherte SFTP-Passwörter und API-Tokens lesen. Der Key-Vault verwahrt Schlüssel, SFTP-Passwörter und API-Tokens bei einem eigenen Systembenutzer: Sie lassen sich nutzen, aber nicht lesen.",
     setUp: "Vault einrichten",
     setupTitle: "SSH-Key-Vault einrichten",
     setupIntro:
       "Führe diesen Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft. Er braucht Administratorrechte (sudo).",
     setupCommand: "Einrichtungsbefehl",
     setupRestart:
-      "Starte AgentPier danach neu. AgentPier verschiebt die Schlüssel und SFTP-Passwörter dann in den Vault.",
+      "Starte AgentPier danach neu. AgentPier verschiebt die Schlüssel, SFTP-Passwörter und API-Tokens dann in den Vault.",
     setupPreVault:
       "Schlüssel, die es vorher schon gab, bleiben markiert, weil sie bis dahin lesbar waren.",
     active:
@@ -186,9 +186,9 @@ export const sshCopy = {
     ownAgentAdvice:
       "Sessions dürfen noch deinen eigenen SSH-Agent mit allen seinen Schlüsseln nutzen. Damit sie nur die Schlüssel im Vault nutzen, schalte das unten aus.",
     unreachable:
-      "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln und SFTP mit Passwörtern aus dem Vault schlagen fehl, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
+      "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln, SFTP mit Passwörtern und API-Tokens aus dem Vault schlagen fehl, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
     updateNeeded:
-      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen SFTP-Passwörter weiter in Dateien, die Sessions und Agenten lesen können.",
+      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen manche SFTP-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
     updateAgain:
       "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
     passwordlessSudo:
@@ -201,13 +201,36 @@ export const sshCopy = {
       count === 1
         ? "1 SFTP-Passwort liegt nicht im Key-Vault. Starte AgentPier neu, um es dorthin zu verschieben; bleibt es mit „Bitte prüfen“ markiert, gib es im SFTP-Zugang erneut ein."
         : `${count} SFTP-Passwörter liegen nicht im Key-Vault. Starte AgentPier neu, um sie dorthin zu verschieben; bleiben sie mit „Bitte prüfen“ markiert, gib sie in ihren SFTP-Zugängen erneut ein.`,
+    tokensActive: (count) =>
+      count === 1
+        ? "1 API-Token (Plane, Telegram-Bot oder Sprachausgabe) liegt im Key-Vault. AgentPier kann es verwenden, aber nicht lesen."
+        : `${count} API-Tokens (Plane, Telegram-Bots, Sprachausgabe) liegen im Key-Vault. AgentPier kann sie verwenden, aber nicht lesen.`,
+    tokensNeedingAttention: (count) =>
+      count === 1
+        ? "1 API-Token ist nicht mehr im Key-Vault. Gib es dort neu ein, wo es verwendet wird (Ticket-Verbindung, Telegram-Kanal oder Spracheinstellungen)."
+        : `${count} API-Tokens sind nicht mehr im Key-Vault. Gib sie dort neu ein, wo sie verwendet werden (Ticket-Verbindung, Telegram-Kanal oder Spracheinstellungen).`,
+    tokensLeftAsFiles: (count) =>
+      count === 1
+        ? "1 API-Token ist noch eine lesbare Datei."
+        : `${count} API-Tokens sind noch lesbare Dateien.`,
+    tokensReason: {
+      updateNeeded:
+        "Der installierte Key-Vault ist für API-Tokens zu alt. Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu.",
+      noForwarder:
+        "Der Key-Vault stellt seine Verbindung für API-Tokens nicht bereit (siehe sein Protokoll). Starte AgentPier neu, sobald das behoben ist.",
+      proxyOrCa:
+        "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle; beides unterstützt der Key-Vault noch nicht. API-Tokens bleiben Dateien; Tokens, die schon im Vault liegen, können fehlschlagen, bis die Einstellung entfernt oder der Vault exportiert ist.",
+      outsideLimits:
+        "Ein Token ist länger, als der Key-Vault annimmt, oder enthält Zeichen, die er nicht nimmt; es bleibt eine Datei.",
+      retry: "Starte AgentPier neu, um sie in den Key-Vault zu verschieben.",
+    },
     noDownload:
-      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel und Passwörter zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel und Passwörter zurück in Dateien exportieren“ über der Schlüsselliste aus.",
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel, Passwörter und API-Tokens zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren“ über der Schlüsselliste aus.",
     noDownloadNoCommand:
-      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel und Passwörter zurück in Dateien exportieren.",
-    exportTitle: "Schlüssel und Passwörter zurück in Dateien exportieren",
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren.",
+    exportTitle: "Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren",
     exportIntro:
-      "Holt alle Schlüssel und SFTP-Passwörter dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Damit endet der Schutz durch den Vault: Danach sind sie wieder lesbare Dateien, Sessions und Agenten können sie lesen, und dieses AgentPier nutzt den Vault nicht mehr. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",
+      "Holt alle Schlüssel, SFTP-Passwörter und API-Tokens dieses AgentPier aus dem Vault zurück in Dateien, die dein Benutzer lesen kann. Damit endet der Schutz durch den Vault: Danach sind sie wieder lesbare Dateien, Sessions und Agenten können sie lesen, und dieses AgentPier nutzt den Vault nicht mehr. Führe den Befehl in einem Terminal auf dem Rechner aus, auf dem AgentPier läuft; er braucht Administratorrechte (sudo).",
     exportCommand: "Exportbefehl",
     preVault: "Vor dem Vault erstellt",
     preVaultHint:

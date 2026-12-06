@@ -5,6 +5,14 @@ import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { sshCopy } from "../../lib/i18n/messages/ssh.js";
 import SshCopy from "./SshCopy.jsx";
 
+// The server's reason a token stays a file, as the key of `sshCopy.vault.tokensReason`.
+const TOKEN_REASONS = {
+  "update-needed": "updateNeeded",
+  "no-forwarder": "noForwarder",
+  "proxy-or-ca": "proxyOrCa",
+  "outside-limits": "outsideLimits",
+};
+
 /** A command of the value, read-only, with its copy action. */
 function SetupCommand({ command, label = sshCopy.vault.setupCommand }) {
   return <SshCopy label={label} text={command} button={sshCopy.copyCommand} />;
@@ -80,11 +88,24 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
         {copy.passwordsNeedingAttention(vault.passwordsNeedingAttention)}
       </p>
     ),
+    // The vault must answer for a token to be entered again, as for a password.
+    vault.reachable !== false && vault.tokensNeedingAttention > 0 && (
+      <p key="tokens">{copy.tokensNeedingAttention(vault.tokensNeedingAttention)}</p>
+    ),
+    vault.tokensLeftAsFiles > 0 && (
+      <div key="token-files">
+        <p>{copy.tokensLeftAsFiles(vault.tokensLeftAsFiles)}</p>
+        <p>{copy.tokensReason[TOKEN_REASONS[vault.tokensFileReason] ?? "retry"]}</p>
+      </div>
+    ),
   ].filter(Boolean);
   return (
     <section className="ssh-vault-notice is-vault" aria-label={copy.title}>
       {/* Passwords are in the vault only while it serves their relay. */}
       <p>{vault.passwordsInVault === true ? copy.active : copy.activeKeysOnly}</p>
+      {vault.tokensInVault > 0 && (
+        <p className="field-description">{copy.tokensActive(vault.tokensInVault)}</p>
+      )}
       {ownAgent && <p>{copy.ownAgentAdvice}</p>}
       {/* Present while empty, so a warning a push brings is announced. */}
       <div className="ssh-vault-warnings" role="status">

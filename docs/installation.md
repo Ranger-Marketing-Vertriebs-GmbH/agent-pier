@@ -627,7 +627,7 @@ older than that could not take; until the restart, the SSH settings count those 
 not in the key vault and mark their hosts **Needs attention**. Before moving the data directory to another folder or
 Mac, or before removing AgentPier, export the keys and passwords back to files with the
 command the SSH settings show under
-**Export keys and passwords back to files**
+**Export keys, passwords and API tokens back to files**
 (`sudo <node> <install>/scripts/vault.mjs export --data-dir <data directory>`); `remove`
 then takes the vault off the Mac. See
 [status, update, export and removal](ssh-access.md#status-update-export-and-removal).
