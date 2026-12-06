@@ -386,9 +386,21 @@ test("a piped online installer that stopped halfway executes nothing", async (t)
   const ctx = await script(t, [terminalProbe]);
   const content = await fs.readFile(ctx.script, "utf8");
   const lines = content.trimEnd().split("\n");
-  for (const keep of [lines.length - 1, lines.length - 2, Math.floor(lines.length / 2)]) {
-    const cut = path.join(ctx.root, `cut-${keep}.sh`);
-    await fs.writeFile(cut, `${lines.slice(0, keep).join("\n")}\n`);
+  const last = lines.at(-1);
+  const head = `${lines.slice(0, -1).join("\n")}\n`;
+  const cuts = [
+    head,
+    `${lines.slice(0, -2).join("\n")}\n`,
+    `${lines.slice(0, Math.floor(lines.length / 2)).join("\n")}\n`,
+    // Every cut inside the last line, the call of the installer.
+    ...Array.from(
+      { length: last.length - 1 },
+      (_, index) => `${head}${last.slice(0, index + 1)}`,
+    ),
+  ];
+  for (const [index, text] of cuts.entries()) {
+    const cut = path.join(ctx.root, `cut-${index}.sh`);
+    await fs.writeFile(cut, text);
     await exec("/bin/sh", ["-c", `cat ${quote(cut)} | /bin/sh; true`], {
       env: ctx.env,
     }).catch(() => {});
