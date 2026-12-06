@@ -166,14 +166,14 @@ export const sshCopy = {
   vault: {
     title: "SSH key vault",
     fileNotice:
-      "Sessions and agents run as your user and can read these key files and saved SFTP passwords. The key vault keeps keys and SFTP passwords with a separate system user, so they can be used but not read.",
+      "Sessions and agents run as your user and can read these key files, saved SFTP passwords and API tokens. The key vault keeps keys, SFTP passwords and API tokens with a separate system user, so they can be used but not read.",
     setUp: "Set up vault",
     setupTitle: "Set up the SSH key vault",
     setupIntro:
       "Run this command in a terminal on the computer AgentPier runs on. It needs administrator rights (sudo).",
     setupCommand: "Setup command",
     setupRestart:
-      "Afterwards, restart AgentPier. It then moves the keys and SFTP passwords into the vault.",
+      "Afterwards, restart AgentPier. It then moves the keys, SFTP passwords and API tokens into the vault.",
     setupPreVault:
       "Keys that exist before then stay marked, because they were readable until then.",
     active:
@@ -183,9 +183,9 @@ export const sshCopy = {
     ownAgentAdvice:
       "Sessions may still use your own SSH agent and every key it holds. To limit them to the keys in the vault, switch it off below.",
     unreachable:
-      "The key vault service dev.agentpier.vault does not answer. SSH with keys and SFTP with passwords from the vault fail until it runs again; AgentPier does not fall back to files.",
+      "The key vault service dev.agentpier.vault does not answer. SSH with keys, SFTP with passwords and API tokens from the vault fail until it runs again; AgentPier does not fall back to files.",
     updateNeeded:
-      "The installed key vault is older than this AgentPier version needs. Until it is updated, SFTP passwords stay in files that sessions and agents can read.",
+      "The installed key vault is older than this AgentPier version needs. Until it is updated, some SFTP passwords and API tokens stay in files that sessions and agents can read.",
     updateAgain: "Run the setup command again, then restart AgentPier:",
     passwordlessSudo:
       "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys and passwords as intended.",
@@ -197,13 +197,36 @@ export const sshCopy = {
       count === 1
         ? "1 SFTP password is not in the key vault. Restart AgentPier to move it there; if it stays marked “Needs attention”, enter it again in its SFTP access."
         : `${count} SFTP passwords are not in the key vault. Restart AgentPier to move them there; if they stay marked “Needs attention”, enter them again in their SFTP accesses.`,
+    tokensActive: (count) =>
+      count === 1
+        ? "1 API token (Plane, Telegram bot or speech) is in the key vault. AgentPier can use it but cannot read it."
+        : `${count} API tokens (Plane, Telegram bots, speech) are in the key vault. AgentPier can use them but cannot read them.`,
+    tokensNeedingAttention: (count) =>
+      count === 1
+        ? "1 API token is no longer in the key vault. Enter it again where it is used (ticket connection, Telegram channel or speech settings)."
+        : `${count} API tokens are no longer in the key vault. Enter them again where they are used (ticket connection, Telegram channel or speech settings).`,
+    tokensLeftAsFiles: (count) =>
+      count === 1
+        ? "1 API token is still a readable file."
+        : `${count} API tokens are still readable files.`,
+    tokensReason: {
+      updateNeeded:
+        "The installed key vault is too old for API tokens. Run the setup command again, then restart AgentPier.",
+      noForwarder:
+        "The key vault does not serve its connection for API tokens (see its log). After fixing that, restart AgentPier.",
+      proxyOrCa:
+        "AgentPier runs with a proxy or its own certificate authority, which the key vault does not support yet. API tokens stay files; tokens already in the vault may fail until the setting is removed or the vault is exported.",
+      outsideLimits:
+        "A token is longer than the key vault accepts or contains characters it does not take, so it stays a file.",
+      retry: "Restart AgentPier to move them into the key vault.",
+    },
     noDownload:
-      "The private key cannot be downloaded from the vault. To export all keys and passwords back to files, an administrator runs the command under “Export keys and passwords back to files” above the key list.",
+      "The private key cannot be downloaded from the vault. To export all keys, passwords and API tokens back to files, an administrator runs the command under “Export keys, passwords and API tokens back to files” above the key list.",
     noDownloadNoCommand:
-      "The private key cannot be downloaded from the vault. An administrator can export all keys and passwords back to files.",
-    exportTitle: "Export keys and passwords back to files",
+      "The private key cannot be downloaded from the vault. An administrator can export all keys, passwords and API tokens back to files.",
+    exportTitle: "Export keys, passwords and API tokens back to files",
     exportIntro:
-      "Moves every key and SFTP password of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards they are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
+      "Moves every key, SFTP password and API token of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards they are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
     exportCommand: "Export command",
     preVault: "Created before the vault",
     preVaultHint:

@@ -24,7 +24,7 @@ const fileMode = {
 const vaultMode = { ...fileMode, mode: "vault", passwordsInVault: true };
 
 const fileNotice =
-  "Sessions and agents run as your user and can read these key files and saved SFTP passwords.";
+  "Sessions and agents run as your user and can read these key files, saved SFTP passwords and API tokens.";
 const vaultLine = "Your SSH keys and SFTP passwords are in the key vault.";
 const switchLabel = "Sessions may use my own SSH agent";
 
@@ -72,7 +72,9 @@ test("file mode shows the notice and the setup command", async ({ page }) => {
   expect(await page.evaluate(() => window.copiedText)).toBe(setupCommand);
   await expect(dialog).toContainText("administrator rights (sudo)");
   await expect(dialog).toContainText("restart AgentPier");
-  await expect(dialog).toContainText("moves the keys and SFTP passwords into the vault");
+  await expect(dialog).toContainText(
+    "moves the keys, SFTP passwords and API tokens into the vault",
+  );
   await expect(dialog).toContainText("stay marked");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -95,7 +97,9 @@ test("vault mode hides the key download and shows the pre-vault badge", async ({
     keyCard.getByRole("button", { name: "Download private key", exact: true }),
   ).toHaveCount(0);
   await expect(keyCard).toContainText("cannot be downloaded from the vault");
-  await expect(keyCard).toContainText("Export keys and passwords back to files");
+  await expect(keyCard).toContainText(
+    "Export keys, passwords and API tokens back to files",
+  );
   await expect(keyCard).not.toContainText("npm run vault");
   await expect(
     keyCard.getByText("Created before the vault", { exact: true }),
@@ -116,7 +120,7 @@ test("vault mode offers the server's export command once, above the key list", a
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await notice(page)
-    .getByText("Export keys and passwords back to files", { exact: true })
+    .getByText("Export keys, passwords and API tokens back to files", { exact: true })
     .click();
   // Read-only, exactly the value's command, with a copy action.
   await expect(notice(page).getByLabel("Export command", { exact: true })).toHaveText(
@@ -138,14 +142,16 @@ test("without an export command the card says so without naming one", async ({
   await showKeys(page);
   await expect(notice(page)).toContainText(vaultLine);
   await expect(
-    notice(page).getByText("Export keys and passwords back to files"),
+    notice(page).getByText("Export keys, passwords and API tokens back to files"),
   ).toHaveCount(0);
   await openKey(page, "Deployment key");
   const keyCard = card(page, "Deployment key");
   await expect(keyCard).toContainText(
-    "An administrator can export all keys and passwords back to files.",
+    "An administrator can export all keys, passwords and API tokens back to files.",
   );
-  await expect(keyCard).not.toContainText("Export keys and passwords back to files");
+  await expect(keyCard).not.toContainText(
+    "Export keys, passwords and API tokens back to files",
+  );
   // The fingerprint is the card's only code.
   await expect(keyCard.locator("code")).toHaveText(["SHA256:public"]);
   await expect(keyCard).not.toContainText(/vault\.mjs|npm run vault/);
@@ -260,10 +266,97 @@ test("an older vault keeps the passwords in files and says so", async ({ page })
   );
   await expect(notice(page)).not.toContainText("SFTP passwords are in the key vault");
   await expect(notice(page)).toContainText(
-    "Until it is updated, SFTP passwords stay in files that sessions and agents can read.",
+    "Until it is updated, some SFTP passwords and API tokens stay in files that sessions and agents can read.",
   );
   await expect(notice(page)).toContainText(
     "Run the setup command again, then restart AgentPier:",
+  );
+});
+
+const tokenFields = {
+  tokensInVault: 0,
+  tokensNeedingAttention: 0,
+  tokensLeftAsFiles: 0,
+  tokensFileReason: null,
+};
+
+test("vault mode names the tokens in the vault", async ({ page }) => {
+  await vaultFixture(page, { ...vaultMode, ...tokenFields, tokensInVault: 3 });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(
+    "3 API tokens (Plane, Telegram bots, speech) are in the key vault. AgentPier can use them but cannot read them.",
+  );
+});
+
+test("a token the vault lacks is a warning, but not while the vault is unreachable", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await vaultFixture(page, {
+    ...vaultMode,
+    ...tokenFields,
+    tokensNeedingAttention: 1,
+  });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page).getByRole("status")).toContainText(
+    "1 API token is no longer in the key vault. Enter it again where it is used (ticket connection, Telegram channel or speech settings).",
+  );
+  state.vault = { ...state.vault, reachable: false };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("dev.agentpier.vault");
+  await expect(notice(page)).not.toContainText("API token is no longer");
+});
+
+for (const [reason, text] of [
+  ["update-needed", "The installed key vault is too old for API tokens."],
+  ["no-forwarder", "The key vault does not serve its connection for API tokens"],
+  ["proxy-or-ca", "AgentPier runs with a proxy or its own certificate authority"],
+  ["outside-limits", "A token is longer than the key vault accepts"],
+  [null, "Restart AgentPier to move them into the key vault."],
+])
+  test(`tokens left as files show their count and the reason ${reason}`, async ({
+    page,
+  }) => {
+    await vaultFixture(page, {
+      ...vaultMode,
+      ...tokenFields,
+      tokensLeftAsFiles: 2,
+      tokensFileReason: reason,
+    });
+    await page.goto(baseURL + "/settings/ssh");
+    await showKeys(page);
+    const warnings = notice(page).getByRole("status");
+    await expect(warnings).toContainText("2 API tokens are still readable files.");
+    await expect(warnings).toContainText(text);
+  });
+
+test("without tokens the notice has no token text", async ({ page }) => {
+  await vaultFixture(page, { ...vaultMode, ...tokenFields });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(vaultLine);
+  await expect(notice(page)).not.toContainText("API tokens (Plane");
+  await expect(notice(page)).not.toContainText("API token is");
+  await expect(notice(page)).not.toContainText("still readable file");
+});
+
+test("the token texts read correctly in German", async ({ page }) => {
+  await vaultFixture(
+    page,
+    { ...vaultMode, ...tokenFields, tokensInVault: 1, tokensLeftAsFiles: 2 },
+    { english: false },
+  );
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  const region = page.getByRole("region", { name: "SSH-Key-Vault" });
+  await expect(region).toContainText(
+    "1 API-Token (Plane, Telegram-Bot oder Sprachausgabe) liegt im Key-Vault.",
+  );
+  await expect(region).toContainText("2 API-Tokens sind noch lesbare Dateien.");
+  await expect(region).toContainText(
+    "Starte AgentPier neu, um sie in den Key-Vault zu verschieben.",
   );
 });
 
@@ -388,7 +481,7 @@ test("screenshots for the pull request", async ({ page }) => {
   await openKey(page, "Deployment key");
   await expect(notice(page)).toContainText(vaultLine);
   await notice(page)
-    .getByText("Export keys and passwords back to files", { exact: true })
+    .getByText("Export keys, passwords and API tokens back to files", { exact: true })
     .click();
   await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png` });
   state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
@@ -399,7 +492,7 @@ test("screenshots for the pull request", async ({ page }) => {
   state.vault = { ...vaultMode, updateNeeded: true, passwordsInVault: false };
   await page.reload();
   await showKeys(page);
-  await expect(notice(page)).toContainText("SFTP passwords stay in files");
+  await expect(notice(page)).toContainText("API tokens stay in files");
   await notice(page).screenshot({ path: `${folder}/ssh-vault-update-needed-en.png` });
 });
 
@@ -421,7 +514,7 @@ test("German screenshot of the password warning for the pull request", async ({
   state.vault = { ...vaultMode, updateNeeded: true, passwordsInVault: false };
   await page.reload();
   await showKeys(page);
-  await expect(region).toContainText("SFTP-Passwörter weiter in Dateien");
+  await expect(region).toContainText("API-Tokens weiter in Dateien");
   await region.screenshot({ path: `${folder}/ssh-vault-update-needed-de.png` });
 });
 
@@ -438,7 +531,7 @@ test("an older vault reads correctly in German", async ({ page }) => {
     "Deine SSH-Schlüssel liegen im Key-Vault. Sessions und Agenten können sie nutzen, aber nicht lesen.",
   );
   await expect(region).toContainText(
-    "Bis er aktualisiert ist, liegen SFTP-Passwörter weiter in Dateien, die Sessions und Agenten lesen können.",
+    "Bis er aktualisiert ist, liegen manche SFTP-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
   );
   await expect(region).toContainText(
     "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
