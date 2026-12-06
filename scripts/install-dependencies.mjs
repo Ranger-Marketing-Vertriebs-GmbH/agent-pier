@@ -42,6 +42,7 @@ const optionalLibraries = {
     {
       file: "libgomp.so.1",
       package: "libgomp1",
+      dnf: "libgomp",
       purpose: "the agents' semantic memory search",
       when: "always",
     },
@@ -50,12 +51,14 @@ const optionalLibraries = {
     {
       file: "libatomic.so.1",
       package: "libatomic1",
+      dnf: "libatomic",
       purpose: "the Node.js toolchain of MCP packages and assistants",
       when: "always",
     },
     {
       file: "libX11.so.6",
       package: "libx11-6",
+      dnf: "libX11",
       purpose: "Android devices",
       when: "androidDevices",
       arch: "x64",
@@ -63,6 +66,7 @@ const optionalLibraries = {
     {
       file: "libX11-xcb.so.1",
       package: "libx11-xcb1",
+      dnf: "libX11-xcb",
       purpose: "Android devices",
       when: "androidDevices",
       arch: "x64",
@@ -125,6 +129,32 @@ export async function checkOpenSsh(probe) {
   return version;
 }
 
+/**
+ * Names the optional libraries the owner should install: one line per purpose, with
+ * the dnf package names where dnf is the package manager (Fedora, RHEL).
+ */
+async function adviseOptional(libraries, probe) {
+  let dnf = false;
+  try {
+    await probe("apt-get", ["--version"]);
+  } catch {
+    try {
+      await probe("dnf", ["--version"]);
+      dnf = true;
+    } catch {
+      /* Another package manager: the Debian names still identify the libraries. */
+    }
+  }
+  for (const purpose of new Set(libraries.map((library) => library.purpose))) {
+    const wanted = libraries.filter((library) => library.purpose === purpose);
+    console.error(
+      dnf
+        ? `Optional: sudo dnf install ${wanted.map((l) => l.dnf).join(" ")} for ${purpose}.`
+        : `Optional: install ${wanted.map((l) => l.package).join(", ")} for ${purpose}.`,
+    );
+  }
+}
+
 /** Installs optional library packages; resolves the packages it installed. */
 async function installOptional(libraries, { probe, installRun, uid, interactive, env }) {
   const command = uid === 0 ? "apt-get" : "sudo";
@@ -139,13 +169,7 @@ async function installOptional(libraries, { probe, installRun, uid, interactive,
     return libraries.map((library) => library.package);
   } catch {
     // One line per purpose, so the owner sees what each package is for.
-    for (const purpose of new Set(libraries.map((library) => library.purpose)))
-      console.error(
-        `Optional: install ${libraries
-          .filter((library) => library.purpose === purpose)
-          .map((library) => library.package)
-          .join(", ")} for ${purpose}.`,
-      );
+    await adviseOptional(libraries, probe);
     return [];
   }
 }
@@ -181,6 +205,8 @@ export async function ensureDependencies({
   if (!missing.length) {
     // Only an optional library is missing: installed when packages may be installed
     // and apt-get is there; a refusal (no sudo) is no error.
+    // With --skip-dependencies they are named, not installed.
+    if (!install && libraries.length) await adviseOptional(libraries, probe);
     const installed =
       install && libraries.length
         ? await installOptional(libraries, {

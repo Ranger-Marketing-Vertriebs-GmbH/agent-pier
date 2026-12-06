@@ -101,3 +101,24 @@ test("background staging never rejects and logs only a code", async (t) => {
   assert.match(logged.join("\n"), /MCP_PACKAGE_TOOLCHAIN_UNAVAILABLE/);
   assert.doesNotMatch(logged.join("\n"), /secret/);
 });
+
+test("installer provisioning reports the system library a toolchain lacks", async (t) => {
+  const result = await provisionInstallerToolchains(
+    { dataDir: dataDir(t), ...mac },
+    {
+      ensure: async (kind) => {
+        if (kind === "node")
+          throw Object.assign(Error("x"), {
+            code: "MCP_PACKAGE_INSTALL_FAILED",
+            missingLibrary: "libatomic.so.1",
+          });
+        return { kind, pythonVersion: "3.14.7" };
+      },
+    },
+  );
+  assert.deepEqual(result.node, {
+    status: "failed",
+    code: "MCP_PACKAGE_INSTALL_FAILED",
+    missingLibrary: "libatomic.so.1",
+  });
+});

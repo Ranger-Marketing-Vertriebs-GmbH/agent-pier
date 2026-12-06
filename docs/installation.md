@@ -199,7 +199,13 @@ through Tailscale or network mode, where creating the owner account asks for the
 Without `apt-get` (Fedora, Arch, Alpine and others) the installer stops and names the
 packages to install yourself: install tmux, Git and the OpenSSH client (8.9 or newer,
 `openssh-clients` on Fedora) with your package manager, ideally also the optional
-`libgomp` and `libatomic` libraries, then rerun with `--skip-dependencies`. Without
+`libgomp` and `libatomic` libraries, then rerun with `--skip-dependencies`. On Fedora:
+`sudo dnf install tmux git openssh-clients libatomic libgomp`. A fresh Fedora lacks
+`libatomic`; without it the pinned Node.js toolchain of MCP packages does not start, and
+the installer result shows `"missingLibrary": "libatomic.so.1"` next to
+`MCP_PACKAGE_INSTALL_FAILED`. `--skip-dependencies` names missing optional libraries
+(with `dnf install` names where dnf is the package manager); install them and rerun the
+installer. Without
 systemd the installer stops as well; `--no-service` installs without the service, and
 you start AgentPier yourself (see [Linux](linux.md)).
 

@@ -82,6 +82,29 @@ function isolated(stage, environment) {
   };
 }
 
+/**
+ * The shared library the dynamic linker could not load, from a failed program's
+ * stderr, e.g. `libatomic.so.1`: a file name, never a path.
+ */
+export function missingSharedLibrary(stderr) {
+  const match = /error while loading shared libraries: ([\w.+-]+\.so[\w.]*)/.exec(
+    String(stderr ?? ""),
+  );
+  return match?.[1] ?? null;
+}
+/** Runs a freshly unpacked program; a missing system library becomes a coded problem. */
+async function runChecked(execute, program, args, env) {
+  try {
+    return await execute(program, args, { env, timeout: 30000 });
+  } catch (error) {
+    const library = missingSharedLibrary(error?.stderr);
+    if (!library) throw error;
+    throw Object.assign(packageProblem("MCP_PACKAGE_INSTALL_FAILED", 502), {
+      missingLibrary: library,
+    });
+  }
+}
+
 async function installNode({ stage, target, m, download, execute, env }) {
   const checksum = m.node.checksums[target];
   const bytes = await fetchVerified(m.node.url(target), checksum, download);
@@ -93,7 +116,7 @@ async function installNode({ stage, target, m, download, execute, env }) {
     fs.readFileSync(path.join(content, "lib/node_modules/npm/package.json"), "utf8"),
   );
   if (npm.version !== m.node.npmVersion) throw unavailable();
-  const { stdout } = await execute(node, ["--version"], { env, timeout: 30000 });
+  const { stdout } = await runChecked(execute, node, ["--version"], env);
   if (stdout.trim() !== `v${m.node.version}`) throw unavailable();
   return { content, receipt: { version: m.node.version, checksum } };
 }
@@ -103,7 +126,7 @@ async function installPython({ stage, final, target, m, download, execute, env }
   const content = privateFolder(path.join(stage, "python"));
   await extract(uvBytes, path.join(content, "uv"), execute, env);
   const uv = regularFile(path.join(content, "uv", "uv"));
-  const version = await execute(uv, ["--version"], { env, timeout: 30000 });
+  const version = await runChecked(execute, uv, ["--version"], env);
   if (!version.stdout.startsWith(`uv ${m.uv.version}`)) throw unavailable();
   const archive = await fetchVerified(
     m.python.url(target),
@@ -119,7 +142,7 @@ async function installPython({ stage, final, target, m, download, execute, env }
     m.python.version,
   );
   const python = containedPython(content, fs.realpathSync(content), pythonPath, m);
-  const reported = await execute(python, ["--version"], { env, timeout: 30000 });
+  const reported = await runChecked(execute, python, ["--version"], env);
   if (reported.stdout.trim() !== `Python ${m.python.version}`) throw unavailable();
   // A rewrite CPython cannot import would break every later build. -B: -I ignores
   // PYTHONDONTWRITEBYTECODE, and bytecode written here would record the stage path.

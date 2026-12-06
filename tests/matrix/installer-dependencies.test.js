@@ -414,3 +414,40 @@ test("Linux installs the atomics runtime the pinned Node.js toolchain needs", as
   assert.deepEqual(installs(present), []);
   assert.deepEqual(await missingLibraryPackages("linux", missing.run), ["libatomic1"]);
 });
+
+test("checking only names the missing libraries, with dnf names on Fedora", async (t) => {
+  // Fedora 43 Cloud lacks libatomic.so.1; with --skip-dependencies the installer used
+  // to say nothing, and the Node.js toolchain then failed without a cause.
+  const cache = "\tlibc.so.6 (libc6) => /lib/libc.so.6\n\tlibgomp.so.1 (x) => /lib/x\n";
+  const host = (managers) => {
+    const calls = [];
+    return {
+      calls,
+      run: async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "ldconfig") return { stdout: cache };
+        if (["apt-get", "dnf"].includes(command) && !managers.includes(command))
+          throw Error("missing");
+        return { stdout: "", stderr: "OpenSSH_9.6p1" };
+      },
+    };
+  };
+  const errors = t.mock.method(console, "error", () => {});
+  const fedora = host(["dnf"]);
+  const result = await ensureDependencies({
+    run: fedora.run,
+    platform: "linux",
+    install: false,
+  });
+  assert.deepEqual(result.installed, []);
+  assert.equal(fedora.calls.filter((call) => call.includes("install")).length, 0);
+  const debian = host(["apt-get"]);
+  await ensureDependencies({ run: debian.run, platform: "linux", install: false });
+  assert.deepEqual(
+    errors.mock.calls.map((call) => call.arguments[0]),
+    [
+      "Optional: sudo dnf install libatomic for the Node.js toolchain of MCP packages and assistants.",
+      "Optional: install libatomic1 for the Node.js toolchain of MCP packages and assistants.",
+    ],
+  );
+});

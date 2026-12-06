@@ -8,6 +8,7 @@ import { toolchainFixture } from "../helpers/toolchain-fixture.js";
 import { acquireInstallLock } from "../../server/features/assistants/runtime-install-lock.js";
 import {
   ensureToolchain,
+  missingSharedLibrary,
   nodeDirectory,
   pruneToolchains,
   pythonDirectory,
@@ -370,4 +371,34 @@ test("the glibc option is what pruning uses on Linux", async (t) => {
     }),
     [],
   );
+});
+
+test("a Node.js that cannot load a system library names it, never a path", async (t) => {
+  // Fedora 43 Cloud lacks libatomic.so.1, which the official Node.js 26 build loads.
+  const f = toolchainFixture(t);
+  const run = promisify(execFile);
+  const execute = (file, args, opts) =>
+    args[0] === "--version" && file.endsWith(path.join("bin", "node"))
+      ? Promise.reject(
+          Object.assign(Error("Command failed"), {
+            stderr: `${file}: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory\n`,
+          }),
+        )
+      : run(file, args, opts);
+  const error = await ensureToolchain("node", options(f, { execute })).catch((e) => e);
+  assert.equal(error.code, "MCP_PACKAGE_INSTALL_FAILED");
+  assert.equal(error.missingLibrary, "libatomic.so.1");
+  assert.doesNotMatch(error.message, /\//);
+  assert.equal(readToolchain("node", options(f)), null);
+});
+
+test("missingSharedLibrary reads only the dynamic linker's file name", () => {
+  assert.equal(
+    missingSharedLibrary(
+      "/x/node: error while loading shared libraries: libatomic.so.1: cannot open",
+    ),
+    "libatomic.so.1",
+  );
+  assert.equal(missingSharedLibrary("Segmentation fault"), null);
+  assert.equal(missingSharedLibrary(undefined), null);
 });
