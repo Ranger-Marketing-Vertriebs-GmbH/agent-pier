@@ -30,6 +30,10 @@ test("the route answers the file-mode value for the owner only", async (t) => {
       keysNeedingAttention: 0,
       passwordsNeedingAttention: 0,
       passwordsInVault: false,
+      tokensInVault: 0,
+      tokensNeedingAttention: 0,
+      tokensLeftAsFiles: 0,
+      tokensFileReason: null,
     },
   );
 });

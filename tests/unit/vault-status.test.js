@@ -74,6 +74,10 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       keysNeedingAttention: 1,
       passwordsNeedingAttention: 0,
       passwordsInVault: false,
+      tokensInVault: 0,
+      tokensNeedingAttention: 0,
+      tokensLeftAsFiles: 0,
+      tokensFileReason: null,
     },
   );
   assert.deepEqual(changes, []);
@@ -451,4 +455,73 @@ test("wireSshVault reports the password relay and signals when it changes", asyn
   assert.deepEqual(heard, [passwordBackend.relay]);
   assert.deepEqual(invalidated, ["ssh.vault", "connections.problems"]);
   assert.equal((await wired.read()).passwordsInVault, true);
+});
+
+test("the token counts are 0 and null until set, pass through, and a failing count answers the defaults", async () => {
+  const { value, advance } = status();
+  const fields = (read) => ({
+    tokensInVault: read.tokensInVault,
+    tokensNeedingAttention: read.tokensNeedingAttention,
+    tokensLeftAsFiles: read.tokensLeftAsFiles,
+    tokensFileReason: read.tokensFileReason,
+  });
+  const defaults = {
+    tokensInVault: 0,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 0,
+    tokensFileReason: null,
+  };
+  assert.deepEqual(fields(await value.read()), defaults);
+  value.setTokenCounts(async () => ({
+    inVault: 3,
+    needingAttention: 1,
+    leftAsFiles: 2,
+    fileReason: "proxy-or-ca",
+  }));
+  assert.deepEqual(fields(await value.read()), {
+    tokensInVault: 3,
+    tokensNeedingAttention: 1,
+    tokensLeftAsFiles: 2,
+    tokensFileReason: "proxy-or-ca",
+  });
+  advance(5000);
+  value.setTokenCounts(() => {
+    throw new Error("store unreadable");
+  });
+  assert.deepEqual(fields(await value.read()), defaults);
+  value.setTokenCounts(async () => {
+    throw new Error("store unreadable");
+  });
+  assert.deepEqual(fields(await value.read()), defaults);
+  // Values of another shape are not passed on.
+  value.setTokenCounts(() => ({ inVault: "3", fileReason: "elsewhere" }));
+  assert.deepEqual(fields(await value.read()), defaults);
+});
+
+test("wireSshVault gives the status a token backend of the key backend's mode", async () => {
+  const file = await wireSshVault(
+    { dataDir: os.tmpdir() },
+    {
+      store: {
+        keyBackend: createFileKeyBackend({ dataDir: os.tmpdir() }),
+        keyStore: keys(),
+      },
+    },
+    () => undefined,
+    { log: { warn() {} } },
+  );
+  assert.equal(file.tokenBackend.mode, "file");
+  assert.equal(typeof file.setTokenCounts, "function");
+  const vault = await wireSshVault(
+    { dataDir: os.tmpdir() },
+    {
+      store: {
+        keyBackend: Object.assign(fakeVault(), { agentSocket: "/x/501-a.sock" }),
+        keyStore: keys(),
+      },
+    },
+    () => undefined,
+  );
+  assert.equal(vault.tokenBackend.mode, "vault");
+  assert.equal(vault.tokenBackend.onReachability, vault.observe);
 });

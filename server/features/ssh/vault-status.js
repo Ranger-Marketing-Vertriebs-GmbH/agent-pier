@@ -17,6 +17,7 @@ import { readEnrollment } from "./vault-enrollment.js";
 import { passwordNeedsAttention } from "./sftp-host-access.js";
 import { chainRelayChange } from "./password-backend.js";
 import { vaultStatusChanged } from "./live-topics.js";
+import { createTokenBackend } from "./token-backend.js";
 
 const PROBE_CACHE_MS = 5000;
 const vaultScript = fileURLToPath(new URL("../../../scripts/vault.mjs", import.meta.url));
@@ -72,12 +73,15 @@ export function vaultExportCommand({
 
 /**
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
- * exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault }`. In vault mode it
+ * exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault,
+ * tokensInVault, tokensNeedingAttention, tokensLeftAsFiles, tokensFileReason }`. In vault mode it
  * probes the vault, at most once per 5 s (concurrent readers share one probe).
  * `enrollment` is this instance's entry (vault-enrollment.js) or null;
  * `passwordsNeedingAttention()` counts the SFTP passwords that could not move into the
  * vault (always 0 in file mode); `passwordRelay()` whether the vault serves the relay
  * that holds SFTP passwords (`passwordsInVault`, last known while it does not answer).
+ * `setTokenCounts(counts)` names the function the token fields come from
+ * (vault-token-wiring.js); until then, and while it fails, they are 0 and null.
  */
 export function createVaultStatus({
   dataDir,
@@ -104,6 +108,7 @@ export function createVaultStatus({
   // Counts observations: a probe answers only if none arrived while it ran, so an
   // older answer never overwrites newer news.
   let generation = 0;
+  let tokenCounts = null;
 
   // Remembers what was seen; true when that differs from before.
   function record(next) {
@@ -162,10 +167,36 @@ export function createVaultStatus({
       ),
       passwordsNeedingAttention: vault ? count(passwordsNeedingAttention) : 0,
       passwordsInVault: vault && passwordRelay() === true,
+      ...(await tokenFields(tokenCounts)),
     };
   }
 
-  return { read, observe };
+  const setTokenCounts = (counts) => {
+    tokenCounts = typeof counts === "function" ? counts : null;
+  };
+  return { read, observe, setTokenCounts };
+}
+
+const tokenReasons = new Set([
+  "update-needed",
+  "no-forwarder",
+  "proxy-or-ca",
+  "outside-limits",
+]);
+const countOf = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
+
+// The token fields of the status; the defaults while no count is set or it fails.
+async function tokenFields(counts) {
+  let value = null;
+  try {
+    value = counts ? await counts() : null;
+  } catch {}
+  return {
+    tokensInVault: countOf(value?.inVault),
+    tokensNeedingAttention: countOf(value?.needingAttention),
+    tokensLeftAsFiles: countOf(value?.leftAsFiles),
+    tokensFileReason: tokenReasons.has(value?.fileReason) ? value.fileReason : null,
+  };
 }
 
 // An attention count, 0 while the catalog cannot be read (its own 503 names that): the
@@ -197,11 +228,18 @@ function passwordAttention(store, missing) {
  * but the move runs before the HTTP server listens and each of its steps re-reads the
  * catalog in a transaction of its own. The live hub starts later: until then `hub()` reads a
  * binding that is not initialised yet (a ReferenceError) or answers undefined, and
- * nothing is signalled; any other error is not swallowed. Returns the status. In file
+ * nothing is signalled; any other error is not swallowed. Returns the status, with the
+ * token backend of HTTP tokens as `status.tokenBackend` (its reachability observed in
+ * vault mode, probed with each status probe). In file
  * mode it notes once when the enrollment lists this user for another data directory,
  * and leaves hosts a vault-mode backup restored without their password asking for it.
  */
-export async function wireSshVault(config, sshManagement, hub, { log = console } = {}) {
+export async function wireSshVault(
+  config,
+  sshManagement,
+  hub,
+  { log = console, env = process.env } = {},
+) {
   const { store, barrier } = sshManagement;
   const { keyBackend, keyStore } = store;
   const currentHub = () => {
@@ -231,10 +269,22 @@ export async function wireSshVault(config, sshManagement, hub, { log = console }
     onChange: changed,
     passwordsNeedingAttention: () => passwordAttention(store, missing),
     passwordRelay: () => Boolean(store.passwordBackend?.relay),
-    // Each status probe also lets the password backend see a relay that came or went.
-    relayProbe: vault ? () => store.passwordBackend?.probe?.() : null,
+    // Each status probe also lets the password backend see a relay that came or went,
+    // and then the token backend renew the refs the vault holds.
+    relayProbe: vault
+      ? () =>
+          Promise.resolve()
+            .then(() => store.passwordBackend?.probe?.())
+            .catch(() => {})
+            .then(() => tokenBackend.probe())
+      : null,
   });
+  // HTTP tokens follow the same enrollment (token-backend.js); the start's move and
+  // reconciliation run later, once every token store is open (vault-token-wiring.js).
+  const tokenBackend = createTokenBackend({ keyBackend, env });
+  status.tokenBackend = tokenBackend;
   if (vault) keyBackend.onReachability = status.observe;
+  if (vault) tokenBackend.onReachability = status.observe;
   // A password operation tells as much about the vault as a key operation.
   if (vault && store.passwordBackend)
     store.passwordBackend.onReachability = status.observe;

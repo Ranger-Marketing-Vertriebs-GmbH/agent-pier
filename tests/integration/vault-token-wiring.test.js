@@ -1,0 +1,323 @@
+// The server start's token wiring (server/application/vault-token-wiring.js): the
+// stores' adapters also with the agent feature switched off, the move and the
+// reconciliation in vault mode, the take-in in file mode, the vault status's token
+// counts and the live topics a change of the held refs signals. Against the real vault
+// daemon (unprivileged, temporary folders) and the real stores.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import test, { after } from "node:test";
+import { MutationBarrier } from "../../server/application/mutation-barrier.js";
+import {
+  tokenAdapters,
+  wireVaultTokens,
+} from "../../server/application/vault-token-wiring.js";
+import { ChannelStore } from "../../server/features/assistant-channels/channel-store.js";
+import { SpeechConnections } from "../../server/features/speech/speech-connections.js";
+import { createFileKeyBackend } from "../../server/features/ssh/key-backend-file.js";
+import { createVaultBackend } from "../../server/features/ssh/key-backend-vault.js";
+import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
+import { createVaultTokenBackend } from "../../server/features/ssh/token-backend.js";
+import { wireSshVault } from "../../server/features/ssh/vault-status.js";
+import { TicketStore } from "../../server/features/tickets/ticket-store.js";
+import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  SECRETS,
+  collector,
+  dataFolder,
+  filesBelow,
+  seedFileMode,
+} from "../helpers/token-store-seed.js";
+
+const vault = createVaultDaemonFixture();
+after(vault.cleanup);
+
+const keys = () => ({ raw: () => [] });
+
+/**
+ * The services a start has when wireVaultTokens runs: the ssh vault status (wired as
+ * the server does), the ticket store with its token backend, the barrier and a live
+ * hub that records what it is told. `feature: true` opens the channel and speech
+ * stores as the switched-on agent feature does.
+ */
+async function start(t, { mode = "vault", env = {}, seed = true, feature = false } = {}) {
+  const dataDir = dataFolder(t, "ap-vtw-");
+  const seeded = seed ? seedFileMode(dataDir) : {};
+  const v = mode === "vault" ? await startTokenVault(t, vault, { env }) : null;
+  const keyBackend = v
+    ? Object.assign(createVaultBackend({ socket: v.agentSocket }), {
+        enrollment: { socket: v.agentSocket, passwordlessSudo: false },
+      })
+    : createFileKeyBackend({ dataDir });
+  const invalidated = [];
+  const log = collector();
+  const services = {
+    config: { dataDir },
+    mutationBarrier: new MutationBarrier(),
+    live: { invalidate: (name) => invalidated.push(name) },
+  };
+  services.sshVault = await wireSshVault(
+    { dataDir },
+    { store: { keyBackend, keyStore: keys() } },
+    () => services.live,
+    { log, env },
+  );
+  const tokens = services.sshVault.tokenBackend;
+  services.ticketStore = new TicketStore({ dataDir, tokens });
+  if (feature) {
+    const channels = new ChannelStore({ dataDir, tokens });
+    const speech = new SpeechConnections({ dataDir, tokens });
+    t.after(() => {
+      channels.close();
+      speech.close();
+    });
+    services.assistantChannels = { store: channels };
+    services.assistantSpeech = speech;
+  }
+  return { dataDir, v, services, invalidated, log, tokens, ...seeded };
+}
+
+const tokenFields = (read) => ({
+  tokensInVault: read.tokensInVault,
+  tokensNeedingAttention: read.tokensNeedingAttention,
+  tokensLeftAsFiles: read.tokensLeftAsFiles,
+  tokensFileReason: read.tokensFileReason,
+});
+
+test("tokenAdapters reads the channel and speech databases of a switched-off agent feature", async (t) => {
+  const s = await start(t, { mode: "file" });
+  const adapters = tokenAdapters(s.services);
+  assert.deepEqual(
+    adapters.map((adapter) => adapter.kind),
+    ["plane", "telegram-channel", "speech"],
+  );
+  assert.equal((await adapters[0].plaintext()).length, 1);
+  assert.equal((await adapters[1].plaintext()).length, 1);
+  assert.equal((await adapters[2].plaintext()).length, 2);
+  assert.deepEqual(await adapters[1].markers(), []);
+  // Every call opened and closed its database: nothing holds the files.
+  for (const file of [
+    path.join(s.dataDir, "assistants", "channels.sqlite"),
+    path.join(s.dataDir, "speech", "connections.sqlite"),
+  ]) {
+    assert.equal(fs.existsSync(`${file}-wal`), false, `${file} has no open WAL`);
+    fs.renameSync(file, `${file}.moved`);
+    fs.renameSync(`${file}.moved`, file);
+  }
+  // A commit through such an adapter writes the database on disk.
+  const [channel] = await adapters[1].plaintext();
+  const ref = randomUUID();
+  assert.equal(await adapters[1].commit(channel.id, ref, channel.secret), true);
+  assert.deepEqual(await adapters[1].markers(), [ref]);
+  assert.equal(await adapters[1].takeIn(ref, channel.secret), true);
+  assert.equal((await adapters[1].plaintext()).length, 1);
+});
+
+test("tokenAdapters answers empty for databases that do not exist", async (t) => {
+  const s = await start(t, { mode: "file", seed: false });
+  const [, channels, speech] = tokenAdapters(s.services);
+  for (const adapter of [channels, speech]) {
+    assert.deepEqual(await adapter.markers(), []);
+    assert.deepEqual(await adapter.plaintext(), []);
+    assert.equal(await adapter.commit("x", randomUUID(), "secret"), false);
+    assert.equal(await adapter.takeIn(randomUUID(), "secret"), false);
+    await adapter.settle();
+  }
+  assert.equal(
+    fs.existsSync(path.join(s.dataDir, "assistants", "channels.sqlite")),
+    false,
+  );
+  assert.equal(
+    fs.existsSync(path.join(s.dataDir, "speech", "connections.sqlite")),
+    false,
+  );
+});
+
+test("an adapter whose database cannot be opened throws from markers", async (t) => {
+  const s = await start(t, { mode: "file" });
+  const file = path.join(s.dataDir, "assistants", "channels.sqlite");
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  const [, channels] = tokenAdapters(s.services);
+  await assert.rejects(channels.markers());
+});
+
+test("wireVaultTokens moves at start and the status counts follow", async (t) => {
+  for (const feature of [false, true]) {
+    const s = await start(t, { feature });
+    await wireVaultTokens(s.services, { log: s.log });
+    assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+      tokensInVault: 4,
+      tokensNeedingAttention: 0,
+      tokensLeftAsFiles: 0,
+      tokensFileReason: null,
+    });
+    assert.equal((await s.v.backend.list()).length, 4);
+    for (const { bytes } of filesBelow(s.dataDir))
+      for (const secret of SECRETS) assert.ok(!bytes.includes(secret));
+    for (const line of s.log.lines)
+      for (const secret of SECRETS) assert.ok(!line.includes(secret));
+  }
+});
+
+test("a marker whose record is gone counts as needing attention", async (t) => {
+  const s = await start(t);
+  await wireVaultTokens(s.services, { log: s.log });
+  const [plane] = await tokenAdapters(s.services)[0].markers();
+  // The record goes behind the server's back (another client of the same vault).
+  const other = createVaultTokenBackend({ socket: s.v.agentSocket, env: {} });
+  await other.remove(plane);
+  await s.tokens.list();
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 3,
+    tokensNeedingAttention: 1,
+    tokensLeftAsFiles: 0,
+    tokensFileReason: null,
+  });
+});
+
+test("the status names why tokens stay files", async (t) => {
+  const proxied = await start(t, { env: { HTTPS_PROXY: "http://127.0.0.1:9" } });
+  await wireVaultTokens(proxied.services, { log: proxied.log });
+  assert.deepEqual(tokenFields(await proxied.services.sshVault.read()), {
+    tokensInVault: 0,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 4,
+    tokensFileReason: "proxy-or-ca",
+  });
+
+  const s = await start(t);
+  // A Plane key the vault cannot hold (not printable ASCII), written after the seed.
+  fs.writeFileSync(
+    path.join(s.dataDir, "ticket-source-secrets", `${s.planeId}.json`),
+    JSON.stringify({ token: "schlüssel" }),
+    { mode: 0o600 },
+  );
+  await wireVaultTokens(s.services, { log: s.log });
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 3,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 1,
+    tokensFileReason: "outside-limits",
+  });
+});
+
+test("file mode: counts are zero and exported tokens are taken in", async (t) => {
+  const s = await start(t, { mode: "file" });
+  const adapters = tokenAdapters(s.services);
+  const folder = path.join(s.dataDir, "vault-export", "http-tokens");
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  for (const adapter of adapters)
+    for (const entry of await adapter.plaintext()) {
+      const ref = randomUUID();
+      assert.equal(await adapter.commit(entry.id, ref, entry.secret), true);
+      const { id: _id, ...binding } = entry;
+      fs.writeFileSync(
+        path.join(folder, `${ref}.json`),
+        JSON.stringify({ ref, kind: adapter.kind, ...binding }),
+        { mode: 0o600 },
+      );
+    }
+  await wireVaultTokens(s.services, { log: s.log });
+  assert.equal(fs.existsSync(path.join(s.dataDir, "vault-export")), false);
+  for (const [index, count] of [1, 1, 2].entries())
+    assert.equal((await adapters[index].plaintext()).length, count);
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 0,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 0,
+    tokensFileReason: null,
+  });
+});
+
+test("a change of the held refs invalidates ssh.vault, the ticket connections and the channels", async (t) => {
+  const s = await start(t);
+  await wireVaultTokens(s.services, { log: s.log });
+  s.invalidated.length = 0;
+  s.tokens.onChange();
+  for (const name of ["ssh.vault", "tickets.connections", "agent.channels"])
+    assert.ok(s.invalidated.includes(name), name);
+  // The hub is read per call: one that comes later is the one told.
+  const later = [];
+  s.services.live = { invalidate: (name) => later.push(name) };
+  await s.tokens.put(
+    {
+      kind: "plane",
+      origin: "https://plane.example.test",
+      placement: { in: "header", name: "x-api-key", prefix: "" },
+    },
+    "made-up-key",
+  );
+  assert.ok(later.includes("ssh.vault"));
+});
+
+test("the forwarder socket is in no session's sandbox grants", async (t) => {
+  const dataDir = dataFolder(t, "ap-vtw-grants-");
+  const socket = "/var/run/agentpier-vault/501-abc.sock";
+  const integration = new SshIntegration({
+    dataDir,
+    accesses: {
+      list: () => [],
+      keyBackend: {
+        mode: "vault",
+        agentSocket: socket,
+        enrollment: { socket, file: path.join(dataDir, "etc", "enrolled.json") },
+      },
+    },
+  });
+  const prepared = await integration.prepare({
+    id: "sandboxed-vault",
+    account: { id: "account", tool: "codex" },
+    cwd: dataDir,
+    launch: { command: "codex", args: [], env: {} },
+    sandboxProfile: "codex-default",
+    sshAccessIds: ["access-one"],
+  });
+  assert.ok(prepared.sandboxGrants.some((grant) => grant.path === socket));
+  assert.deepEqual(
+    prepared.sandboxGrants.filter((grant) => grant.path.endsWith(".http.sock")),
+    [],
+  );
+});
+
+test("the token backend reports reachability to the vault status", async (t) => {
+  const s = await start(t);
+  assert.equal((await s.services.sshVault.read()).reachable, true);
+  await s.v.stop();
+  s.invalidated.length = 0;
+  await assert.rejects(s.tokens.list(), { code: "SSH_VAULT_UNREACHABLE" });
+  assert.ok(s.invalidated.includes("ssh.vault"));
+  assert.equal((await s.services.sshVault.read()).reachable, false);
+  await s.v.restart();
+  await s.tokens.list();
+  assert.equal((await s.services.sshVault.read()).reachable, true);
+});
+
+test("wireVaultTokens never throws", async (t) => {
+  const s = await start(t);
+  const broken = () => {
+    throw new Error("broken store");
+  };
+  s.services.ticketStore = { tokenStore: broken };
+  s.services.assistantChannels = {
+    store: {
+      tokenStore: () => ({
+        kind: "telegram-channel",
+        markers: broken,
+        plaintext: broken,
+        commit: broken,
+        settle: broken,
+        takeIn: broken,
+      }),
+    },
+  };
+  await wireVaultTokens(s.services, { log: s.log });
+  const read = await s.services.sshVault.read();
+  assert.equal(typeof read.tokensInVault, "number");
+  await wireVaultTokens({}, { log: s.log });
+  await wireVaultTokens({ sshVault: {} }, { log: s.log });
+  for (const line of s.log.lines)
+    for (const secret of SECRETS) assert.ok(!line.includes(secret));
+});
