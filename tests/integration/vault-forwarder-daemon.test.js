@@ -248,22 +248,29 @@ test("an instance id whose agent socket is another instance's forwarder socket",
 
 // Connects to the forwarder socket as soon as it exists, before the daemon serves it if
 // the race allows (the relay's host key is made in between), and sends one request.
-async function earlyRequest(d, socket) {
+// The socket file appears a moment before the daemon listens on it: with `retry` a
+// connection refused in that gap is tried again.
+async function earlyRequest(d, socket, { retry = false } = {}) {
   while (!fs.existsSync(socket)) {
     if (d.child.exitCode !== null) throw new Error("the daemon exited");
     await new Promise(setImmediate);
   }
-  return new Promise((resolve) => {
-    const client = net.connect(socket);
-    const result = { held: false, data: "" };
-    client.on("connect", () => {
-      result.held = !/serving/.test(d.stderr());
-      client.write("GET /.vault/tokens HTTP/1.1\r\nHost: v\r\n\r\n");
+  for (;;) {
+    const result = await new Promise((resolve) => {
+      const client = net.connect(socket);
+      const answer = { held: false, data: "" };
+      client.on("connect", () => {
+        answer.held = !/serving/.test(d.stderr());
+        client.write("GET /.vault/tokens HTTP/1.1\r\nHost: v\r\n\r\n");
+      });
+      client.on("data", (chunk) => (answer.data += chunk));
+      client.on("error", (error) => resolve({ ...answer, error: error.code }));
+      client.on("close", () => resolve(answer));
     });
-    client.on("data", (chunk) => (result.data += chunk));
-    client.on("error", (error) => resolve({ ...result, error: error.code }));
-    client.on("close", () => resolve(result));
-  });
+    const refused = result.error === "ECONNREFUSED" && result.data === "";
+    if (!retry || !refused || d.child.exitCode !== null) return result;
+    await new Promise(setImmediate);
+  }
 }
 
 test("a forwarder connection made before serving is answered once it is served", async (t) => {
@@ -273,7 +280,9 @@ test("a forwarder connection made before serving is answered once it is served",
     if (d.child.exitCode === null) d.child.kill("SIGTERM");
     await d.exited;
   });
-  const result = await earlyRequest(d, forwarderSocketFor(l.entries[0].socket));
+  const result = await earlyRequest(d, forwarderSocketFor(l.entries[0].socket), {
+    retry: true,
+  });
   t.diagnostic(`connected before serving: ${result.held}`);
   assert.equal(result.error, undefined);
   assert.match(result.data, /^HTTP\/1\.1 200 /);
