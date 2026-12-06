@@ -8,11 +8,20 @@ import { SpeechService } from "../speech/speech-service.js";
 import { ChannelLedger, reviewStates } from "./channel-ledger.js";
 import { TelegramIngress } from "./telegram-ingress.js";
 import { ChannelStore, channelLanguage } from "./channel-store.js";
-import { TelegramClient, telegramApiRoot } from "./telegram-client.js";
+import { TelegramClient, channelError, telegramApiRoot } from "./telegram-client.js";
 import { assistantProblem } from "../assistants/assistant-validation.js";
 import { telegramMessages } from "./telegram-messages.js";
 import { NativeTelegramStore } from "./native-telegram-store.js";
 import { leadRequestWork } from "./telegram-lead-requests.js";
+// The vault access for a bot token's ref; a vault that cannot serve it (no forwarder)
+// is an unavailable Telegram, without the cause's socket path.
+function vaultAccess(tokens, ref) {
+  try {
+    return tokens.access(ref);
+  } catch {
+    throw channelError("TELEGRAM_UNAVAILABLE");
+  }
+}
 export class ChannelService {
   constructor({
     dataDir,
@@ -26,7 +35,7 @@ export class ChannelService {
       new TelegramClient(
         typeof credential === "string"
           ? { token: credential, apiRoot }
-          : { access: this.store.tokens.access(credential.ref), apiRoot },
+          : { access: vaultAccess(this.store.tokens, credential.ref), apiRoot },
       ),
     now = Date.now,
     maxVoiceSeconds = 600,

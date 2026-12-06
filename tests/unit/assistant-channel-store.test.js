@@ -307,3 +307,39 @@ test("a channel holds a token or a marker, never both, and loses either with it"
   store.db.prepare("INSERT INTO channel_credentials VALUES (?,?)").run(old.id, TOKEN);
   assert.equal(store.secret(old.id), TOKEN);
 });
+// An older build rotated a vault channel's token: its plaintext row sits beside the
+// stale marker.
+function downgradedRotation(store) {
+  const stale = randomUUID();
+  const c = telegramChannel(store, { vaultRef: stale });
+  const NEWER = "123456:" + "N".repeat(35);
+  store.db.prepare("INSERT INTO channel_credentials VALUES (?,?)").run(c.id, NEWER);
+  return { id: c.id, stale, NEWER };
+}
+test("take-in keeps a plaintext token written beside the marker", (t) => {
+  const { store } = fixture(t);
+  const { id, stale, NEWER } = downgradedRotation(store);
+  const adapter = store.tokenStore();
+  assert.equal(adapter.takeIn(randomUUID(), TOKEN), false);
+  assert.equal(adapter.takeIn(stale, TOKEN), true);
+  assert.equal(store.secret(id), NEWER);
+  assert.equal(store.marker(id), null);
+  assert.deepEqual(adapter.markers(), []);
+  assert.equal(adapter.takeIn(stale, TOKEN), false);
+});
+test("the move replaces a stale marker and restores secure_delete", (t) => {
+  const { store } = fixture(t);
+  const { id, NEWER } = downgradedRotation(store);
+  const adapter = store.tokenStore();
+  const setting = () => store.db.prepare("PRAGMA secure_delete").get().secure_delete;
+  const before = setting();
+  const ref = randomUUID();
+  assert.equal(adapter.commit(id, ref, NEWER), true);
+  assert.equal(store.marker(id), ref);
+  assert.deepEqual(adapter.plaintext(), []);
+  assert.deepEqual(adapter.markers(), [ref]);
+  assert.equal(setting(), before);
+  // A refused commit restores it as well.
+  assert.equal(adapter.commit(id, randomUUID(), NEWER), false);
+  assert.equal(setting(), before);
+});
