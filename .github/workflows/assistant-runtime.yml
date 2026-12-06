@@ -94,13 +94,15 @@ jobs:
   native-contracts:
     # The contracts run in parallel shards that scripts/assistant-contract-shards.mjs
     # balances by the measured seconds in scripts/assistant-contract-shards.json:
-    # four per runner. Each shard is its own runner with its own runtime
+    # six per runner. Each shard is its own runner with its own runtime
     # installation, data directories and ports. Intel macOS (darwin-x64) is not
     # qualified here: its hosted runners are too slow and flaky for these timings.
-    # The recorded seconds balance the shards on Linux (16-22 min each). The same
-    # shard on macos-latest took 14 to 28 min of test time on 2026-11-03, so its
-    # shards get 45 minutes: a slow macOS runner, not a hung test, hit the 30.
-    name: Native contracts (${{ matrix.runner }}) shard ${{ matrix.shard }}/4
+    # The recorded seconds are about 18 min of tests a shard. With four shards they
+    # were 27 min, and on 2026-12-06 a shard on ubuntu-24.04-arm took 27.5 to 29 min
+    # of test time without a hung test and hit the 30 twice; macos-latest took up to
+    # 39 min of its 45. A shard that comes close to its limit again gets the
+    # contracts split further (the matrix and both --total below), not more minutes.
+    name: Native contracts (${{ matrix.runner }}) shard ${{ matrix.shard }}/6
     needs: plan
     if: needs.plan.outputs.relevant == 'true'
     timeout-minutes: ${{ startsWith(matrix.runner, 'macos') && 45 || 30 }}
@@ -115,7 +117,7 @@ jobs:
           || startsWith(github.ref, 'refs/tags/'))
           && '["ubuntu-latest","macos-latest","ubuntu-24.04-arm"]'
           || '["ubuntu-latest","macos-latest"]') }}
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,7 +155,7 @@ jobs:
         id: semantic
         if: runner.os == 'Linux'
         run: |
-          if node scripts/assistant-contract-shards.mjs --shard "${{ matrix.shard }}" --total 4 | grep -q semantic-memory; then
+          if node scripts/assistant-contract-shards.mjs --shard "${{ matrix.shard }}" --total 6 | grep -q semantic-memory; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -229,7 +231,7 @@ jobs:
         # macOS has bash 3.2 without mapfile; the contract paths contain no spaces.
         run: |
           files=$(node scripts/assistant-contract-shards.mjs \
-            --shard "${{ matrix.shard }}" --total 4)
+            --shard "${{ matrix.shard }}" --total 6)
           # The semantic memory contract: on Linux only, and only with the pinned
           # server and model in place (see the cache and fetch steps above). Only
           # the shard that lists it is affected; the filter matches nothing else.

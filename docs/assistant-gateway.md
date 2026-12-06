@@ -7261,7 +7261,7 @@ hands it to `AgentCards` (`agent-cards.js`).
 The `Assistant runtime` workflow runs the opt-in native contracts in a
 `native-contracts` job (Ubuntu x64 on pull requests touching assistants; nightly,
 on demand and before a release also macOS arm64 and Ubuntu arm64). Each runner
-splits the contracts into four balanced shards with
+splits the contracts into six balanced shards with
 `scripts/assistant-contract-shards.mjs`, whose JSON file lists every contract and
 its recorded duration; a shard may take 30 minutes on Linux and 45 on macOS. Each shard provisions the pinned runtime with
 `scripts/provision-assistant-contracts.mjs`, uses simulated model endpoints, accounts

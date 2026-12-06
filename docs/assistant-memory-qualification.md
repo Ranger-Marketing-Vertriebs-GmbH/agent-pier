@@ -128,7 +128,7 @@ through the installer's step; the measurements are in the
 Where CI runs it:
 
 - **Pull requests that touch the assistant runtime** (`assistant-runtime.yml`,
-  `native-contracts`, Linux x64): yes, in the one shard of four that
+  `native-contracts`, Linux x64): yes, in the one shard of six that
   `scripts/assistant-contract-shards.json` assigns it to.
 - **Nightly, on demand and before a release** (the same workflow through
   `full.yml`): yes, on Linux x64 and Linux arm64.
@@ -148,7 +148,7 @@ other run gets a warning annotation "Semantic memory contract not run" and runs 
 other contracts, so an outage of either host blocks no unrelated pull request and
 no release. The shard list budgets 240 s for the file. Measured with the assets
 present: 104 s on Linux arm64 and 121 s on Apple silicon. Only the shard that holds
-it pays that time; the balancer evens the budgets out, so each of the four shards'
+it pays that time; the balancer evens the budgets out, so each of the six shards'
 budget grows by about one minute. A cold cache adds the one download of about
 342 MB to that shard.
 
