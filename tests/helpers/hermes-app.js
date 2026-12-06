@@ -3,6 +3,7 @@ import { startFakeModel } from "./hermes-fake-model.js";
 import { applicationFixture, enabledAssistants } from "./application.js";
 import { eventually } from "./hermes-fake-runtime.js";
 import { contractRecord } from "./hermes-native.js";
+import { contractTimeout } from "./contract-timeout.js";
 import { guardProcess } from "./process-guard.js";
 import { hermesFleetOf } from "../../server/features/assistants/runtimes/hermes/hermes-hosts.js";
 
@@ -39,9 +40,30 @@ export async function json(response, status = 200) {
   return text ? JSON.parse(text) : null;
 }
 
+// A request that confirms a restart (`confirmRestart`) answers only after the agent's
+// process set stopped and started again (hermes-runtime.js awaits the supervisor's
+// restart), about 6 s on a hosted arm64 runner. The fixture gives a request 10 s,
+// and the image contract once ended there with that bare TimeoutError, in a job no
+// slower than others (2026-12-06). Such a request gets the time a set may take to
+// stop and get ready; a set that does not get ready answers with its own error.
+const restartMs = 240000;
+function patientWithRestarts(f) {
+  const { request } = f;
+  f.request = (endpoint, options = {}) =>
+    request(
+      endpoint,
+      options.body?.confirmRestart === true
+        ? { signal: AbortSignal.timeout(contractTimeout(restartMs)), ...options }
+        : options,
+    );
+  return f;
+}
+
 /** The app with its Hermes fleet on the contract installation; `model`: startFakeModel's. */
 export async function hermesFleetApp(t, model, overrides = {}) {
-  const f = await applicationFixture(t, { ...enabledAssistants, ...overrides });
+  const f = patientWithRestarts(
+    await applicationFixture(t, { ...enabledAssistants, ...overrides }),
+  );
   await eventually(() => !!f.application.assistants, 30000, "the agent services");
   const assistants = f.application.assistants;
   const fleet = hermesFleetOf(assistants.runtime);
