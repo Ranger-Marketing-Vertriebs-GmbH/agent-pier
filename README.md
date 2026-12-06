@@ -179,7 +179,7 @@ and agents that work as a team.
 login service; on Linux a systemd user service that starts at boot without a login:
 
 ```sh
-curl -fsSL --proto '=https' --tlsv1.2 https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh | sh
+curl -fsSL https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh | sh
 ```
 
 **macOS, Homebrew:**

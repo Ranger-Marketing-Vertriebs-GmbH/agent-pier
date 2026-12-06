@@ -11,14 +11,14 @@ Create the owner account (**Create owner account**) when you first open AgentPie
 On a native Apple Silicon or Intel Mac running macOS 14 or later:
 
 ```sh
-curl -fsSL --proto '=https' --tlsv1.2 https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh | sh
+curl -fsSL https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh | sh
 ```
 
 The script runs nothing until it has arrived completely, and its questions (Homebrew,
 the administrator password, a taken port, the key vault) use your terminal although the
 script itself comes through the pipe. Options go after `sh -s --`, for example
 `… | sh -s -- --no-service`. To read the script before running it, download it with
-`curl -fsSLO --proto '=https' --tlsv1.2 <same address>` and run
+`curl -fsSLO <same address>` and run
 `sh install-agentpier.sh`. Releases up to 2.23.0 need that second form for the questions:
 piped, their installer sets up Homebrew without asking and skips the key vault question.
 
@@ -153,7 +153,7 @@ The same command installs AgentPier on apt-based Linux (Debian, Ubuntu and their
 derivatives) on x64 (`x86_64`) and arm64 (`aarch64`), on servers, VMs and desktops alike:
 
 ```sh
-curl -fsSL --proto '=https' --tlsv1.2 https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh | sh
+curl -fsSL https://github.com/Ranger-Marketing-Vertriebs-GmbH/agent-pier/releases/latest/download/install-agentpier.sh | sh
 ```
 
 The command needs `curl` (`sudo apt-get install curl` on a minimal system). The OpenSSH
