@@ -184,7 +184,11 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
       destroys every backup key of the agent runtime first, as a token rotation does.
       All rows of `channel_credentials` move. A token that cannot move stays where it
       is and is tried again at the next start; a vault that does not answer ends the
-      run. While an agent runtime update needs recovery, Telegram tokens do not move.
+      run. While an agent runtime update still needs recovery, Telegram channel tokens
+      do not move, so the backup keys its snapshot needs stay intact; with the agent
+      feature switched off the server reads the update state from disk
+      (`runtime-update-pending.js`), and a state file that exists but cannot be read
+      counts as pending.
       The stores of a switched-off agent feature are opened for the step, so their
       tokens move as well.
     - **Reconciliation.** For each kind this release knows, the records whose ref its
@@ -200,8 +204,9 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
       name. Empty export folders are removed.
 
     The status counts (`tokensInVault`, `tokensNeedingAttention`, `tokensLeftAsFiles`
-    and `tokensFileReason` in the `ssh.vault` topic) are taken after this step and again
-    when the refs the vault holds change.
+    and `tokensFileReason` in the `ssh.vault` topic) are taken after this step, at once
+    when the refs the vault holds change, and otherwise at most every 15 seconds on a
+    status read.
 
 11. **Audit.** The vault's audit log gains `token-put` (ref and the origin's host when
     valid, `outcome` `stored` or `refused`; a put that changed nothing is not logged)
@@ -266,7 +271,8 @@ Root, and anyone who can become root without a password, are on the vault's side
 - The server sees all request and response content.
 - No proxy and no private CA in the vault: installations whose server needs either
   keep these tokens as files, and tokens already in the vault may fail there.
-- On Linux a sandboxed session cannot reach the forwarder. On macOS a nono-sandboxed
+- The forwarder socket is in no sandbox grant; sessions are handed the agent socket
+  only. On macOS a nono-sandboxed
   session on a profile with network access can connect to it without a grant, because
   macOS does not check Unix-socket connections there
   ([sandbox limitation 7](../sandbox.md#known-limitations)).
