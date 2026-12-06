@@ -1,14 +1,14 @@
 // The HTTP tokens of an installation and the vault at every server start
-// (vault-token-wiring.js): in vault mode the records no token store names are removed
-// (reconcileTokens) and every token a store still holds as plaintext moves into the
-// vault (moveTokensToVault); in file mode the tokens an administrator exported from the
+// (vault-token-wiring.js): in vault mode every token a store still holds as plaintext
+// moves into the vault (moveTokensToVault) and then the records no token store names
+// are removed (reconcileTokens); in file mode the tokens an administrator exported from the
 // vault are written back to their stores (takeInExportedTokens).
 //
 // The move puts each token under a fresh ref, proves through the vault's list that it
 // holds that ref with the token's binding and kind, and only then lets the store
 // replace its plaintext with the marker. A crash after the put leaves a record no store
-// names, which the next start's reconciliation removes before it moves the token again;
-// a crash after the commit leaves nothing to do. The plaintext is never dropped before
+// names: the next start moves the token again under a fresh ref and its reconciliation
+// then removes the stray record; a crash after the commit leaves nothing to do. The plaintext is never dropped before
 // the vault confirmed the record.
 //
 // None of the three ever throws, and no log line carries a token. The adapters are the

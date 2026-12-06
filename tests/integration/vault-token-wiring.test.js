@@ -455,3 +455,69 @@ test("while an agent update needs recovery the Telegram tokens stay where they a
   assert.equal(keys().length, 0);
   assert.equal((await s.v.backend.list()).length, 4);
 });
+
+// Agents switched off: the update journal on disk decides (runtime-update-pending.js).
+async function offWithJournal(t, journal) {
+  const s = await start(t);
+  const root = path.join(s.dataDir, "assistants");
+  if (journal !== undefined) fs.writeFileSync(path.join(root, "update.json"), journal);
+  await createBackupKey(root, randomUUID());
+  const keys = () =>
+    fs
+      .readdirSync(path.join(root, "backup-keys"))
+      .filter((name) => name.endsWith(".key"));
+  await wireVaultTokens(s.services, { log: s.log });
+  const channels = tokenAdapters(s.services)[1];
+  return { s, keys, channels };
+}
+
+test("agents off and an update journal that needs recovery: Telegram tokens stay", async (t) => {
+  const { s, keys, channels } = await offWithJournal(
+    t,
+    JSON.stringify({
+      phase: "recovery_required",
+      diagnostic: "UPDATE_RECOVERY_REQUIRED",
+    }),
+  );
+  assert.equal((await channels.plaintext()).length, 1);
+  assert.equal(keys().length, 1);
+  assert.equal((await s.v.backend.list()).length, 3);
+});
+
+test("agents off and an unreadable update journal: Telegram tokens stay", async (t) => {
+  const { keys, channels } = await offWithJournal(t, "{ not json");
+  assert.equal((await channels.plaintext()).length, 1);
+  assert.equal(keys().length, 1);
+});
+
+test("agents off and no update or a finished one: Telegram tokens move", async (t) => {
+  for (const journal of [undefined, JSON.stringify({ phase: "complete" })]) {
+    const { s, keys, channels } = await offWithJournal(t, journal);
+    assert.deepEqual(await channels.plaintext(), []);
+    assert.equal(keys().length, 0);
+    assert.equal((await s.v.backend.list()).length, 4);
+  }
+});
+
+test("the counts are taken again once they are 15 s old, and not before", async (t) => {
+  const s = await start(t, { env: { HTTPS_PROXY: "http://127.0.0.1:9" } });
+  let clock = 1_000_000;
+  await wireVaultTokens(s.services, { log: s.log, now: () => clock });
+  assert.equal((await s.services.sshVault.read()).tokensLeftAsFiles, 4);
+  // A key saved after the start: under a file reason no change of the held refs follows.
+  await s.services.ticketStore.createConnection({
+    name: "Second",
+    baseUrl: "https://plane2.example.test",
+    workspaceSlug: "acme",
+    token: "plane_api_second",
+  });
+  const moved = (name) => [path.join(s.dataDir, name), path.join(s.dataDir, `${name}.x`)];
+  for (const name of ["assistants", "speech"]) fs.renameSync(...moved(name));
+  clock += 14_999;
+  // Within the interval: the cached counts, no database opened.
+  assert.equal((await s.services.sshVault.read()).tokensLeftAsFiles, 4);
+  for (const name of ["assistants", "speech"]) fs.renameSync(...moved(name).reverse());
+  clock += 1;
+  assert.equal((await s.services.sshVault.read()).tokensLeftAsFiles, 5);
+  assert.equal((await s.services.sshVault.read()).tokensFileReason, "proxy-or-ca");
+});
