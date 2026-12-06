@@ -133,6 +133,18 @@ function noSecretIn(bytes, secrets, where) {
     assert.equal(bytes.includes(Buffer.from(secret)), false, `${where} keeps a token`);
 }
 
+/**
+ * The archive's public members, decompressed, hold no token; returns them. The
+ * credential capsule is encrypted: its members are checked once restored.
+ */
+function membersWithoutSecrets(file) {
+  const members = loadArchive(file).files;
+  assert.ok(members.length > 0);
+  for (const member of members)
+    noSecretIn(Buffer.from(member.content, "base64"), SECRETS, member.path);
+  return members;
+}
+
 /** A credentialed host backup of `dataDir`, restored into a new folder beside it. */
 async function backupAndRestore(t, dataDir, { withCredentials = true, before } = {}) {
   const home = path.dirname(dataDir);
@@ -178,7 +190,7 @@ test("a credential backup taken in vault mode carries the Plane marker, not the 
   const ref = stores.tickets.marker(planeId);
   assert.ok(validRef(ref));
   const { backup, target, report } = await backupAndRestore(t, dataDir);
-  noSecretIn(fs.readFileSync(backup.file), SECRETS, "the archive");
+  membersWithoutSecrets(backup.file);
   // The capsule member comes back as it was archived: the marker only.
   assert.deepEqual(readJson(secretFile(target, planeId)), { vaultRef: ref });
   // A restored marker counts as a restored secret file: the restore asks for nothing.
@@ -287,7 +299,9 @@ test("a rollback to a snapshot from before the move leaves the channel without a
   assert.equal(readBackupKey(paths.root, SNAPSHOT_ID), null);
   // An update rollback never writes AgentPier's ledgers back; one that changed since
   // the snapshot (the move did) refuses the rollback, and the live marker stays.
-  await assert.rejects(restoreUpdateSnapshot(paths, backup), /restore boundary/);
+  await assert.rejects(restoreUpdateSnapshot(paths, backup), {
+    message: "Update restore boundary no longer matches.",
+  });
   assert.equal(stores.channels.marker(channelId), ref);
   await v.backend.list();
   assert.equal(stores.channels.get(channelId).hasSecret, true);
@@ -318,10 +332,7 @@ test("a host backup with agent data taken in vault mode holds no bot token", asy
   const { dataDir, stores, channelId } = await installation(t, { v });
   const ref = stores.channels.marker(channelId);
   const { backup, target, report } = await backupAndRestore(t, dataDir);
-  noSecretIn(fs.readFileSync(backup.file), SECRETS, "the archive");
-  const members = loadArchive(backup.file).files;
-  for (const member of members)
-    noSecretIn(Buffer.from(member.content, "base64"), SECRETS, member.path);
+  const members = membersWithoutSecrets(backup.file);
   // The public configuration copy of channels.sqlite carries the marker.
   const copy = path.join(path.dirname(dataDir), "channels-copy.sqlite");
   t.after(() => fs.rmSync(copy, { force: true }));
