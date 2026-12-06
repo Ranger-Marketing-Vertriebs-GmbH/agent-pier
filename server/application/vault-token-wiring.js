@@ -21,6 +21,7 @@ import {
 } from "../features/ssh/vault-token-move.js";
 import { validSecret } from "../features/ssh/vault-token-wire.js";
 import { ticketConnectionsChanged } from "../features/tickets/live-topics.js";
+import { updateRecoveryPending } from "../features/assistants/runtime-update-pending.js";
 
 // What an adapter answers while its database does not exist. Its markers are unknown,
 // not none: the reconciliation keeps the records of its kind (a partial restore may
@@ -123,23 +124,36 @@ async function tokenCounts(backend, adapters) {
   return { inVault, needingAttention, leftAsFiles, fileReason };
 }
 
+// An agent runtime update whose recovery failed (runtime-updates.js): its rollback
+// checks channels.sqlite at its boundary, and its snapshot's sealed credentials need the
+// update backup keys a Telegram move destroys.
+// With the agent feature switched off there is no RuntimeUpdates: the files on disk say
+// it. A status that cannot be read counts as needing recovery.
+function updateNeedsRecovery(services) {
+  try {
+    const updates = services.assistantUpdates;
+    if (updates) return updates.status().recoveryRequired === true;
+    return updateRecoveryPending(services.config.dataDir);
+  } catch {
+    return true;
+  }
+}
+
+/** How old the token counts may be before a status read takes them again. */
+const COUNTS_MAX_AGE_MS = 15_000;
+
 /**
  * The start's token step: vault mode moves and then reconciles (so a record a stale
  * marker named before the move replaced it goes at the same start), file mode takes
  * exported tokens in, both under a lease of the mutation barrier. The token counts are
- * taken once afterwards and again at each change of the held refs, never per status
- * read (which would open a switched-off feature's databases); such a change then
+ * taken once afterwards, again at each change of the held refs and on a status read
+ * once they are 15 s old (`now`), not on every read (which would open a switched-off
+ * feature's databases each time); a change of the held refs then
  * signals the vault status, the ticket connections and the channels (`services.live`
  * read per call). Never throws; the counts and signals are wired also when the step
  * failed. While an agent update needs recovery, Telegram bot tokens do not move.
  */
-// An agent runtime update whose recovery failed (runtime-updates.js): its rollback
-// checks channels.sqlite at its boundary, and its snapshot's sealed credentials need the
-// update backup keys a Telegram move destroys.
-const updateNeedsRecovery = (services) =>
-  services.assistantUpdates?.status?.().recoveryRequired === true;
-
-export async function wireVaultTokens(services, { log = console } = {}) {
+export async function wireVaultTokens(services, { log = console, now = Date.now } = {}) {
   const backend = services?.sshVault?.tokenBackend;
   if (!backend) return;
   let adapters = [];
@@ -166,10 +180,12 @@ export async function wireVaultTokens(services, { log = console } = {}) {
     log.warn(`HTTP tokens could not be checked at start (${error?.code || "error"}).`);
   }
   let counts = null;
+  let countedAt = -Infinity;
   let generation = 0;
   // The newest count wins; one that fails keeps the last.
   const recount = async () => {
     const started = ++generation;
+    countedAt = now();
     try {
       const next = await tokenCounts(backend, adapters);
       if (started === generation) counts = next;
@@ -177,7 +193,11 @@ export async function wireVaultTokens(services, { log = console } = {}) {
   };
   await recount();
   try {
-    services.sshVault.setTokenCounts?.(() => counts);
+    // A token saved or removed while a file reason holds changes no held ref.
+    services.sshVault.setTokenCounts?.(async () => {
+      if (now() - countedAt >= COUNTS_MAX_AGE_MS) await recount();
+      return counts;
+    });
   } catch {}
   backend.onChange = async () => {
     await recount();

@@ -13,6 +13,7 @@ import {
   verifyUpdateSnapshot,
 } from "./runtime-update-snapshot.js";
 import { ledgerFence } from "./ledger-fence.js";
+import { UPDATE_JOURNAL, journalNeedsRecovery } from "./runtime-update-pending.js";
 import { blockerCodes, publicItem } from "./runtime-update-blockers.js";
 import {
   applyRetention,
@@ -81,7 +82,7 @@ export class RuntimeUpdates {
     };
     this.paths = paths || runtimePaths(dataDir);
     this.fence = ledgerFence(this.paths.root);
-    this.file = path.join(this.paths.root, "update.json");
+    this.file = path.join(this.paths.root, UPDATE_JOURNAL);
     this.selection = path.join(this.paths.root, "runtime.json");
     this.candidateFile = path.join(this.paths.root, "candidate.json");
     try {
@@ -151,8 +152,7 @@ export class RuntimeUpdates {
             }
           : null,
       recoveryRequired:
-        (!terminal.has(this.journal.phase) && this.journal.phase !== "staging") ||
-        !!this.maintenance.recoveryState?.(),
+        journalNeedsRecovery(this.journal) || !!this.maintenance.recoveryState?.(),
       busy: this.busy,
     };
   }
