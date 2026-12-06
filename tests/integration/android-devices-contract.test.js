@@ -152,6 +152,16 @@ test(
     const seen = new Set();
     t.after(async () => {
       await source.close({ graceMs: 5000 });
+      // The emulator's last output outlives the device: CI uploads the logs folder
+      // of a failed run, and remove() deletes the device's own log.
+      try {
+        fs.copyFileSync(
+          path.join(paths.logs, `${record.id}.log`),
+          path.join(paths.logs, "contract-lifecycle.log"),
+        );
+      } catch {
+        // No start, no log.
+      }
       await source.remove(record).catch(() => {});
       for (const pid of seen)
         if (alive(pid))
@@ -231,9 +241,48 @@ test(
       }
 
     await shell("touch", "/data/local/tmp/contract-saved");
-    const emulatorPid = source.processes.get(record.id).pid;
+    const emulator = source.processes.get(record.id);
+    const emulatorPid = emulator.pid;
+    // What a stop that goes wrong leaves to read (one did on 2026-12-06: 34 s, the
+    // grace and four more, and the device unclean): what `emu kill` answered, how
+    // the process ended, and when it wrote its snapshot.
+    const stopFrom = Date.now();
+    const since = (ms) => `${((ms - stopFrom) / 1000).toFixed(1)} s`;
+    const adbExec = source.adb.exec;
+    source.adb.exec = async (serial, args, options) => {
+      let outcome;
+      try {
+        const answer = await adbExec.call(source.adb, serial, args, options);
+        outcome = { code: answer.code, stdout: answer.stdout, stderr: answer.stderr };
+        return answer;
+      } catch (error) {
+        outcome = { error: error.code || error.message };
+        throw error;
+      } finally {
+        if (args[0] === "emu")
+          t.diagnostic(`emu kill, ${since(Date.now())}: ${JSON.stringify(outcome)}`);
+      }
+    };
     const [, stopSeconds] = await timed(() => source.stop(record));
+    delete source.adb.exec;
     t.diagnostic(`stop: ${stopSeconds.toFixed(1)} s`);
+    const snapshotFolder = path.join(
+      paths.avd,
+      `${record.id}.avd`,
+      "snapshots",
+      "default_boot",
+    );
+    const snapshotTimes = fs.existsSync(snapshotFolder)
+      ? fs.readdirSync(snapshotFolder).map((name) => {
+          const stat = fs.statSync(path.join(snapshotFolder, name));
+          return `${name} created ${since(stat.birthtimeMs)}, written ${since(stat.mtimeMs)}`;
+        })
+      : [];
+    t.diagnostic(
+      `stop: the emulator ended with ${JSON.stringify(emulator.result)}, ` +
+        `${emulator.signalled ? "after" : "without"} a signal of the source; ` +
+        `snapshot files, from the stop's begin: ${snapshotTimes.join("; ") || "none"}`,
+    );
     assert.equal(alive(emulatorPid), false);
     assert.equal(hasSnapshot(paths, record.id), true);
     assert.deepEqual(source.state(record), { state: "stopped", serial: null });

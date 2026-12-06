@@ -6,9 +6,10 @@ import { pathToFileURL } from "node:url";
 // balanced shards:
 //   node scripts/assistant-contract-shards.mjs --shard N --total T
 // prints the files of shard N (1-based) of T, one per line. The file list and the
-// measured seconds per file (on the slowest of ubuntu-latest, ubuntu-24.04-arm and
-// macos-latest) live in assistant-contract-shards.json; a listed file without a
-// measurement weighs the median. The split is greedy longest-first, ties broken by
+// measured seconds per file live in assistant-contract-shards.json: the test time
+// of each file on ubuntu-24.04-arm in the release run of 2026-12-06, on the slower
+// of the two kinds of machine that runner is (the faster one halves every time). A
+// listed file without a measurement weighs the median. The split is greedy longest-first, ties broken by
 // path, so every shard of every runner sees the same deterministic assignment.
 export const contractShards = JSON.parse(
   fs.readFileSync(new URL("./assistant-contract-shards.json", import.meta.url), "utf8"),

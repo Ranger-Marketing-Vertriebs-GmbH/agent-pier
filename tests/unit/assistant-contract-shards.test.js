@@ -69,11 +69,32 @@ test("shards partition the contracts deterministically for every total", () => {
   }
 });
 
-test("the CI shard counts stay balanced by the recorded weights", () => {
-  for (const total of [4, 6]) {
-    const seconds = splitShards(total).map((shard) => shard.seconds);
-    assert.ok(Math.max(...seconds) - Math.min(...seconds) < 60, `${total}: ${seconds}`);
-  }
+// The job's shard count, read from its matrix; both calls of the script use it.
+function ciShardCount() {
+  const workflow = fs.readFileSync(
+    new URL(".github/workflows/assistant-runtime.yml", root),
+    "utf8",
+  );
+  const [, list] = /\n {8}shard: \[([\d, ]+)\]\n/.exec(workflow) || [];
+  const total = list ? list.split(",").length : 0;
+  const calls = [...workflow.matchAll(/--total (\d+)/g)].map((match) => Number(match[1]));
+  assert.deepEqual(calls, [total, total]);
+  assert.ok(workflow.includes(`shard \${{ matrix.shard }}/${total}\n`));
+  return total;
+}
+
+test("the CI shard count stays balanced by the recorded weights", () => {
+  const total = ciShardCount();
+  const seconds = splitShards(total).map((shard) => shard.seconds);
+  assert.ok(Math.max(...seconds) - Math.min(...seconds) < 60, `${total}: ${seconds}`);
+});
+
+// The job is cancelled at 30 minutes on Linux. On 2026-12-06 four shards took up to
+// 1,736 s of test time on ubuntu-24.04-arm, where the weights are measured, and
+// hit that limit twice. With more contracts, raise the shard count.
+test("a CI shard's recorded weight leaves room below the job's time limit", () => {
+  for (const { seconds } of splitShards(ciShardCount()))
+    assert.ok(seconds <= 1200, `a shard of ${seconds} s: add a shard`);
 });
 
 test("a contract without a measurement weighs the median", () => {
