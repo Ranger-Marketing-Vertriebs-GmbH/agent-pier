@@ -84,7 +84,8 @@ ElevenLabs voice keys, and sends the requests that need them itself through a lo
 HTTP forwarder socket that no session is granted; such a token is no longer readable
 by a process of the AgentPier user. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate
-authority, which the vault does not use. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
+authority, which the vault does not use, and when a token is outside the vault's
+limits. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
 of its instance's keys, bypassing AgentPier's host policy, can add or delete vault
 keys, can use every SFTP password in the vault through the relay, past session
 assignments and allowed remote folders, and can use, add and remove every token in the
