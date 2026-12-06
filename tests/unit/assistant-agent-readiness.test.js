@@ -100,10 +100,10 @@ test("a new agent that the Gateway lists only after 8 s is still applied", async
   });
   await config.apply(a.id);
   assert.equal(store.getAssistant(a.id).effectiveRevision, 1);
-  // agents.create gets its own budget: 2026.10.7 needed more than the default 10 s
-  // for a fresh install's first agent on a slow Intel Mac.
+  // agents.create gets its own budget: a fresh install's first agent needed more
+  // than 30 s on a slow Intel Mac (2026.11.13).
   assert.deepEqual(creates, [agentCreateTimeoutMs]);
-  assert.equal(agentCreateTimeoutMs, 30000);
+  assert.equal(agentCreateTimeoutMs, 60000);
   // Listed after the reload, not earlier: the old 50 x 100 ms budget ended at 5 s.
   assert.ok(c.at >= 8000 && c.at < 9000, String(c.at));
   // The pause grows to one second, so a long reload costs few roster reads.

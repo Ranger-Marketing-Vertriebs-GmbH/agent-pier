@@ -723,7 +723,7 @@ timed out and was converged later; 2026.11.13 answers it while the turn runs. Th
 dreaming contract (`assistant-dreaming-contract.test.js`) accepts both and checks that
 the change applies without interrupting the turn. `agents.delete` gets 30 s
 (`agentDeleteTimeoutMs` in `runtimes/openclaw/gateway-client.js`; `agents.create` has
-its own 30 s): only an archived agent is deleted, so no turn of it holds the answer,
+its own 60 s): only an archived agent is deleted, so no turn of it holds the answer,
 and on 2026.11.3 the journaled delete took more than 10 s on slow macOS runners. A
 delete that timed out stayed pending with `TIMEOUT` although the Gateway went on to
 finish it. A `TIMEOUT` error carries the unanswered call's `method` and `timeoutMs`.

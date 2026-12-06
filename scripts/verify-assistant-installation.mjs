@@ -83,6 +83,11 @@ function consoleSummary(runtime) {
       ["module-missing", /ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND/],
       ["out-of-memory", /heap out of memory|allocation failed/i],
       ["fatal-error", /FATAL ERROR|uncaught exception/i],
+      // What tells a wedged configuration reload from a slow host when a write
+      // timed out (live-patch.js).
+      ["database-locked", /database is locked/i],
+      ["config-reload-failed", /config reload failed/i],
+      ["config-reload-superseded", /config reload superseded/i],
     ]
       .filter(([, pattern]) => pattern.test(output))
       .map(([category]) => category);
