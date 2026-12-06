@@ -359,8 +359,10 @@ backup keys: a rollback or restore from before the
 move leaves those credentials absent, and the restore report lists the agents as
 needing their login. To take tokens along to another folder or computer, export the
 vault first and start AgentPier once, so that it takes the tokens back into their
-stores ([status, update, export and removal](ssh-access.md#status-update-export-and-removal));
-a credential backup taken after that holds them.
+stores ([status, update, export and removal](ssh-access.md#status-update-export-and-removal)).
+A backup with **Include encrypted credentials** taken after that holds the Plane keys,
+and the Telegram channel tokens while the agent feature is on (agent credentials are
+sealed only then); voice keys are in no backup and must be entered again.
 
 ## Secrets in backups
 

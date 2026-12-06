@@ -127,7 +127,8 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
 5. **Token management on the forwarder socket only.** Requests without the control
    header are served under `/.vault/tokens` only: `PUT /.vault/tokens/<ref>` with
    `{ kind, origin, placement, secret }` (201 stored, 200 same, 400 invalid, 409
-   conflict, 507 limit, 413 for a body over 64 KiB), `DELETE /.vault/tokens/<ref>` (204,
+   conflict, 507 limit, 413 for a body over 64 KiB, 500 `failed` for a put that fails
+   for another reason), `DELETE /.vault/tokens/<ref>` (204,
    also for an unknown ref) and `GET /.vault/tokens` (every record with ref, kind and
    binding, never a secret). Sessions are never granted the forwarder socket.
 6. **Bounds.** Per instance 32 forwarded requests at once and 64 connections; 10 s for
@@ -142,11 +143,12 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
    any case), buffers the
    request body, sends it over the forwarder socket with the control header, honours
    `signal`, returns a `Response` with a streaming body (not decompressed), and rejects
-   on a 3xx (as `redirect: "error"` does), on `AgentPier-Vault-Error`
+   on a 3xx other than 304 (as `redirect: "error"` does), on `AgentPier-Vault-Error`
    (`VAULT_FORWARD_FAILED` with the code as `reason`) and on a socket that does not
    answer (`SSH_VAULT_UNREACHABLE`). The vault token backend keeps the set of refs the
-   vault holds, renewed at start, after each put and remove, and with each status
-   probe. The three stores keep a **marker** instead of the token: either the plaintext
+   vault holds: each operation (probe, put, remove, list; one at a time) first renews
+   it from the vault's list, then a put adds its new ref and a remove drops its ref.
+   The start and every status probe run such an operation. The three stores keep a **marker** instead of the token: either the plaintext
    or the marker, never both.
    - Plane: the secret file holds `{ "vaultRef": "<ref>" }` instead of `{ "token": … }`;
      header `x-api-key` without prefix, the origin of the connection's API URL.
@@ -182,7 +184,7 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
       `secure_delete`, and a run that committed ends with a TRUNCATE checkpoint and
       `VACUUM`, so no copy stays in the database file or its WAL. A Telegram commit
       destroys every backup key of the agent runtime first, as a token rotation does.
-      All rows of `channel_credentials` move. A token that cannot move stays where it
+      Every non-empty token row of `channel_credentials` moves. A token that cannot move stays where it
       is and is tried again at the next start; a vault that does not answer ends the
       run. While an agent runtime update still needs recovery, Telegram channel tokens
       do not move, so the backup keys its snapshot needs stay intact; with the agent
@@ -277,7 +279,8 @@ Root, and anyone who can become root without a password, are on the vault's side
   macOS does not check Unix-socket connections there
   ([sandbox limitation 7](../sandbox.md#known-limitations)).
 - The vault is an outbound HTTPS path: a process that can reach the forwarder can store
-  a record for any `https:` origin and have the vault connect there.
+  a record for any `https:` origin or loopback `http:` origin and have the vault
+  connect there.
 - The Telegram move voids the credential rollback of earlier runtime-update snapshots
   and the sealed agent credentials in earlier host backups: both use the agent
   runtime's backup keys, which the move destroys, exactly as a token rotation does. A
@@ -287,8 +290,8 @@ Root, and anyone who can become root without a password, are on the vault's side
 - A backup restored onto a vault that lacks the refs (another machine, another vault
   instance, file mode) leaves those Plane connections, channels and voice keys without
   a token until they are entered again. The restore report does not list such a Plane
-  connection or channel: the restore cannot ask the vault. After the first start the
-  vault notice counts them as tokens no longer in the vault.
+  connection or channel: the restore cannot ask the vault. After the first start in
+  vault mode the vault notice counts them as tokens no longer in the vault.
 - Tokens that existed before the move were readable and may persist in older backups,
   snapshots, shell history or the destination's own settings. The vault cannot undo
   that; renew a token if that matters.
