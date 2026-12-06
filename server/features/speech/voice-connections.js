@@ -1,4 +1,9 @@
 import { assistantProblem } from "../assistants/assistant-validation.js";
+import {
+  erasePlaintext,
+  settleDatabase,
+  withSecureDelete,
+} from "../../lib/plaintext-erasure.js";
 import { createFileTokenBackend } from "../ssh/token-backend.js";
 import { validRef } from "../ssh/vault-token-wire.js";
 import { speechEndpoints } from "./speech-output.js";
@@ -164,41 +169,45 @@ export class VoiceConnections {
   /** `vaultRefs[provider]`: the new key is in the vault under this ref; the row keeps it. */
   save(input, { vaultRefs = {} } = {}) {
     const { next, writes } = this.check(input);
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      for (const [provider, key, remove] of writes) {
-        if (key || remove) this.forget(provider);
-        if (key && validRef(vaultRefs[provider]))
-          this.db
-            .prepare("INSERT INTO voice_vault_refs VALUES(?,?)")
-            .run(provider, vaultRefs[provider]);
-        else if (key)
-          this.db.prepare("INSERT INTO voice_credentials VALUES(?,?)").run(provider, key);
+    // A replaced or removed plaintext key goes with secure_delete and a settle of the
+    // database, so neither its pages nor its WAL keep a copy (plaintext-erasure.js).
+    erasePlaintext(this.db, (erased) => {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const [provider, key, remove] of writes) {
+          if ((key || remove) && this.forget(provider)) erased();
+          if (key && validRef(vaultRefs[provider]))
+            this.db
+              .prepare("INSERT INTO voice_vault_refs VALUES(?,?)")
+              .run(provider, vaultRefs[provider]);
+          else if (key)
+            this.db
+              .prepare("INSERT INTO voice_credentials VALUES(?,?)")
+              .run(provider, key);
+        }
+        const changed = this.db
+          .prepare(
+            "UPDATE voice_settings SET revision=revision+1,provider=?,openai_voice=?,elevenlabs_voice=? WHERE id=1 AND revision=?",
+          )
+          .run(next.provider, next.openaiVoice, next.elevenlabsVoice, input.revision);
+        if (!changed.changes) throw assistantProblem("conflict", 409);
+        this.db.exec("COMMIT");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
       }
-      const changed = this.db
-        .prepare(
-          "UPDATE voice_settings SET revision=revision+1,provider=?,openai_voice=?,elevenlabs_voice=? WHERE id=1 AND revision=?",
-        )
-        .run(next.provider, next.openaiVoice, next.elevenlabsVoice, input.revision);
-      if (!changed.changes) throw assistantProblem("conflict", 409);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    });
     return this.get();
   }
-  // Both rows of `provider`: the plaintext and the marker.
-  // The plaintext goes with secure_delete, so its page keeps no copy of the key.
+  // Both rows of `provider`: the plaintext and the marker; true when a key was deleted.
+  // Called inside save's erasePlaintext, so the plaintext goes with secure_delete.
   forget(provider) {
-    const previous = this.db.prepare("PRAGMA secure_delete").get().secure_delete;
-    this.db.exec("PRAGMA secure_delete=ON");
-    try {
-      this.db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(provider);
-    } finally {
-      this.db.exec(`PRAGMA secure_delete=${previous ? "ON" : "OFF"}`);
-    }
+    const deleted = this.db
+      .prepare("DELETE FROM voice_credentials WHERE provider=? AND api_key<>''")
+      .run(provider).changes;
+    this.db.prepare("DELETE FROM voice_credentials WHERE provider=?").run(provider);
     this.db.prepare("DELETE FROM voice_vault_refs WHERE provider=?").run(provider);
+    return deleted > 0;
   }
   /**
    * `save` with the token backend: each new key goes to the backend first, the row then
@@ -295,10 +304,8 @@ export class VoiceConnections {
       // With secure_delete, so the page keeps no copy of the removed key.
       commit(id, ref, secret) {
         if (!validRef(ref) || typeof secret !== "string" || !secret) return false;
-        const previous = db.prepare("PRAGMA secure_delete").get().secure_delete;
-        db.exec("PRAGMA secure_delete=ON");
-        try {
-          return transaction(() => {
+        return withSecureDelete(db, () =>
+          transaction(() => {
             const deleted = db
               .prepare("DELETE FROM voice_credentials WHERE provider=? AND api_key=?")
               .run(id, secret).changes;
@@ -306,16 +313,12 @@ export class VoiceConnections {
             db.prepare("DELETE FROM voice_vault_refs WHERE provider=?").run(id);
             db.prepare("INSERT INTO voice_vault_refs VALUES(?,?)").run(id, ref);
             return true;
-          });
-        } finally {
-          db.exec(`PRAGMA secure_delete=${previous ? "ON" : "OFF"}`);
-        }
+          }),
+        );
       },
       // The WAL and free pages may still hold what the commits removed.
       settle() {
-        db.exec(
-          "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
-        );
+        settleDatabase(db);
       },
       takeIn(ref, secret) {
         if (!validRef(ref)) return false;

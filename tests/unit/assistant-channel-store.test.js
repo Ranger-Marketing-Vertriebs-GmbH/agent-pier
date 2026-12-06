@@ -343,3 +343,60 @@ test("the move replaces a stale marker and restores secure_delete", (t) => {
   assert.equal(adapter.commit(id, randomUUID(), NEWER), false);
   assert.equal(setting(), before);
 });
+// Every byte of the channel database while the store keeps it open.
+const channelBytes = (dataDir) =>
+  Buffer.concat(
+    ["", "-wal", "-shm"].map((suffix) => {
+      const file = path.join(dataDir, "assistants", `channels.sqlite${suffix}`);
+      return fs.existsSync(file) ? fs.readFileSync(file) : Buffer.alloc(0);
+    }),
+  );
+test("rotating to a marker, disconnecting or removing leaves no byte of the token", (t) => {
+  for (const change of [
+    (store, c) => store.rotate(c.id, TOKEN, c.revision, { vaultRef: randomUUID() }),
+    (store, c) => store.disconnect(c.id, c.revision),
+    (store, c) => store.remove(c.id),
+  ]) {
+    const { store, dataDir } = fixture(t);
+    // The tables the service's ledgers create, which remove() clears.
+    store.db.exec("CREATE TABLE channel_inbox(channel_id TEXT);");
+    store.db.exec("CREATE TABLE channel_outbox(channel_id TEXT);");
+    const c = telegramChannel(store);
+    store.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    assert.ok(channelBytes(dataDir).includes(TOKEN));
+    const setting = store.db.prepare("PRAGMA secure_delete").get().secure_delete;
+    change(store, c);
+    assert.equal(channelBytes(dataDir).includes(TOKEN), false, String(change));
+    assert.equal(store.db.prepare("PRAGMA secure_delete").get().secure_delete, setting);
+  }
+});
+test("marker rows of channels an older build deleted are dropped and not listed", (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-channels-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const store = new ChannelStore({ dataDir });
+  const kept = randomUUID();
+  const orphan = randomUUID();
+  telegramChannel(store, { vaultRef: kept });
+  const gone = store.create({
+    assistantId: "other",
+    conversationId: "c2",
+    botId: 654321,
+    username: "gone_bot",
+    token: TOKEN,
+    vaultRef: orphan,
+  });
+  // An older build removes a channel without knowing the marker table.
+  for (const table of ["channel_offsets", "channels"])
+    store.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(gone.id);
+  assert.deepEqual(store.tokenStore().markers(), [kept]);
+  store.close();
+  const reopened = new ChannelStore({ dataDir });
+  t.after(() => reopened.close());
+  assert.deepEqual(
+    reopened.db
+      .prepare("SELECT ref FROM channel_vault_refs")
+      .all()
+      .map((row) => row.ref),
+    [kept],
+  );
+});
