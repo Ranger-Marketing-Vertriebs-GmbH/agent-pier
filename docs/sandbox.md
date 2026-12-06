@@ -794,6 +794,14 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    connections for every password of the instance, though never a key or a password
    itself.
 
+   The vault's third socket, the HTTP forwarder
+   `/var/run/agentpier-vault/<uid>-<instanceId>.http.sock` that uses Plane API keys,
+   Telegram channel bot tokens and voice keys
+   ([HTTP tokens in the vault](ssh-access.md#http-tokens-in-the-vault)), is granted to
+   no session, with or without the SSH tools. On a macOS profile with network access a
+   sandboxed session can still connect to it for the reason above and use those
+   tokens, or add and remove token records, though never read a token.
+
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads
    more files while it runs (for example `npx` with its package cache) needs the

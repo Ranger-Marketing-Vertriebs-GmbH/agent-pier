@@ -40,7 +40,11 @@ Add a Plane connection under **Connections › Ticket sources › Add Plane conn
   comments (`projects.work_items:write`).
 
 The API key is stored on this computer in `ticket-source-secrets/<id>.json` (file
-`0600`, folder `0700`). It never reaches the browser, logs, error messages, ticket
+`0600`, folder `0700`). With the [SSH key vault](ssh-access.md#http-tokens-in-the-vault)
+the vault holds the key instead and sends every Plane request itself, so no process of
+your user can read it; the file then holds only the vault's reference. A key whose
+record the vault does not hold (for example after a restore onto another computer)
+reads as missing, and the edit dialog asks for it. The key never reaches the browser, logs, error messages, ticket
 comments or the audit log; the edit dialog keeps it when the field is left blank, unless
 the **API URL** moves to another host: then the key has to be entered again, so the saved
 one never goes to the new address. Saving checks the connection at once by listing its
@@ -161,7 +165,10 @@ tickets they picked up live in `ticket-rules.json`, which backups carry as a pub
 member (see [Label rules](#label-rules)). Backups carry
 `ticket-sources.json` as a public member and the API keys only sealed with **Include encrypted
 credentials**; a restore without them lists each Plane connection by name as needing
-its key again. See [Backups](backups.md).
+its key again. With the key vault the capsule holds only the vault's reference, and a
+restore onto another vault leaves the connection without its key, without listing it
+([tokens in the key vault](backups.md#tokens-in-the-key-vault)). See
+[Backups](backups.md).
 
 ## Projects that move or disappear
 
