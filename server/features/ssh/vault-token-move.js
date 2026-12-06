@@ -42,11 +42,14 @@ export async function reconcileTokens({ backend, adapters, log = console }) {
       let named;
       try {
         named = new Set(await adapter.markers());
-      } catch {
+      } catch (error) {
         result.skipped.push(adapter.kind);
-        log.warn(
-          `HTTP token records of kind ${adapter.kind} are kept: their store could not be read.`,
-        );
+        // A store whose database does not exist (a fresh install, a partial restore)
+        // keeps its records without a line at every start.
+        if (error?.code !== "TOKEN_STORE_ABSENT")
+          log.warn(
+            `HTTP token records of kind ${adapter.kind} are kept: their store could not be read.`,
+          );
         continue;
       }
       for (const record of records) {
@@ -231,11 +234,15 @@ export async function takeInExportedTokens({ dataDir, adapters, log = console })
         taken = (await adapter.takeIn(record.ref, record.secret)) === true;
       } catch {}
     if (taken) {
+      result.taken += 1;
       try {
         fs.rmSync(path.join(folder, name), { force: true });
-        result.taken += 1;
-        continue;
-      } catch {}
+      } catch {
+        log.warn(
+          `The exported HTTP token file ${JSON.stringify(name)} was taken in but could not be deleted; delete it by hand from ${folder}.`,
+        );
+      }
+      continue;
     }
     result.left.push(name);
     log.warn(

@@ -115,11 +115,11 @@ test("tokenAdapters reads the channel and speech databases of a switched-off age
   assert.equal((await adapters[1].plaintext()).length, 1);
 });
 
-test("tokenAdapters answers empty for databases that do not exist", async (t) => {
+test("tokenAdapters: a database that does not exist names no plaintext and cannot be asked for markers", async (t) => {
   const s = await start(t, { mode: "file", seed: false });
   const [, channels, speech] = tokenAdapters(s.services);
   for (const adapter of [channels, speech]) {
-    assert.deepEqual(await adapter.markers(), []);
+    await assert.rejects(adapter.markers(), { code: "TOKEN_STORE_ABSENT" });
     assert.deepEqual(await adapter.plaintext(), []);
     assert.equal(await adapter.commit("x", randomUUID(), "secret"), false);
     assert.equal(await adapter.takeIn(randomUUID(), "secret"), false);
@@ -236,7 +236,7 @@ test("a change of the held refs invalidates ssh.vault, the ticket connections an
   const s = await start(t);
   await wireVaultTokens(s.services, { log: s.log });
   s.invalidated.length = 0;
-  s.tokens.onChange();
+  await s.tokens.onChange();
   for (const name of ["ssh.vault", "tickets.connections", "agent.channels"])
     assert.ok(s.invalidated.includes(name), name);
   // The hub is read per call: one that comes later is the one told.
@@ -250,6 +250,9 @@ test("a change of the held refs invalidates ssh.vault, the ticket connections an
     },
     "made-up-key",
   );
+  // The change is counted first, then signalled.
+  for (let i = 0; i < 200 && !later.includes("ssh.vault"); i += 1)
+    await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(later.includes("ssh.vault"));
 });
 
@@ -320,4 +323,95 @@ test("wireVaultTokens never throws", async (t) => {
   await wireVaultTokens({ sshVault: {} }, { log: s.log });
   for (const line of s.log.lines)
     for (const secret of SECRETS) assert.ok(!line.includes(secret));
+});
+
+test("records of a switched-off store whose database is missing survive, and no line is logged", async (t) => {
+  const s = await start(t);
+  await wireVaultTokens(s.services, { log: s.log });
+  assert.equal((await s.v.backend.list()).length, 4);
+  // A partial restore: the data folder came back without the agent databases.
+  fs.rmSync(path.join(s.dataDir, "assistants"), { recursive: true, force: true });
+  fs.rmSync(path.join(s.dataDir, "speech"), { recursive: true, force: true });
+  const log = collector();
+  await wireVaultTokens(s.services, { log });
+  assert.deepEqual((await s.v.backend.list()).map((record) => record.kind).sort(), [
+    "plane",
+    "speech",
+    "speech",
+    "telegram-channel",
+  ]);
+  assert.deepEqual(log.lines, []);
+  assert.equal((await s.services.sshVault.read()).tokensInVault, 1);
+});
+
+test("a record a stale marker named goes at the same start that replaced the marker", async (t) => {
+  const s = await start(t, { feature: true });
+  await wireVaultTokens(s.services, { log: s.log });
+  const store = s.services.assistantChannels.store;
+  const [old] = store.tokenStore().markers();
+  // An older build rotated the token beside the marker.
+  store.db
+    .prepare("INSERT INTO channel_credentials VALUES (?,?)")
+    .run(s.channelId, `123456:${"R".repeat(35)}`);
+  await wireVaultTokens(s.services, { log: s.log });
+  const refs = (await s.v.backend.list())
+    .filter((record) => record.kind === "telegram-channel")
+    .map((record) => record.ref);
+  assert.equal(refs.length, 1);
+  assert.notEqual(refs[0], old);
+  assert.deepEqual(store.tokenStore().markers(), refs);
+});
+
+test("a stray record of an interrupted move goes and the token moves once", async (t) => {
+  const s = await start(t);
+  await s.tokens.put(
+    {
+      kind: "plane",
+      origin: "https://plane.example.test",
+      placement: { in: "header", name: "x-api-key", prefix: "" },
+    },
+    "made-up-stray",
+  );
+  await wireVaultTokens(s.services, { log: s.log });
+  const records = await s.v.backend.list();
+  assert.equal(records.length, 4);
+  assert.equal(records.filter((record) => record.kind === "plane").length, 1);
+});
+
+test("a status read with the agent feature off opens no database", async (t) => {
+  const s = await start(t);
+  await wireVaultTokens(s.services, { log: s.log });
+  const first = await s.services.sshVault.read();
+  assert.equal(first.tokensInVault, 4);
+  // Moved away between reads: a count that opened the files would change.
+  fs.renameSync(path.join(s.dataDir, "assistants"), path.join(s.dataDir, "assistants.x"));
+  fs.renameSync(path.join(s.dataDir, "speech"), path.join(s.dataDir, "speech.x"));
+  const second = await s.services.sshVault.read();
+  assert.equal(second.tokensInVault, 4);
+  assert.equal(fs.existsSync(path.join(s.dataDir, "assistants")), false);
+  fs.renameSync(path.join(s.dataDir, "assistants.x"), path.join(s.dataDir, "assistants"));
+  fs.renameSync(path.join(s.dataDir, "speech.x"), path.join(s.dataDir, "speech"));
+  // A change of the held refs counts again.
+  const [plane] = await tokenAdapters(s.services)[0].markers();
+  await s.tokens.remove(plane);
+  await s.tokens.onChange();
+  const third = await s.services.sshVault.read();
+  assert.equal(third.tokensInVault, 3);
+  assert.equal(third.tokensNeedingAttention, 1);
+});
+
+test("a barrier that rejects still leaves the counts and the signals wired", async (t) => {
+  const s = await start(t);
+  s.services.mutationBarrier = {
+    run: async () => {
+      throw new Error("barrier closed");
+    },
+  };
+  await wireVaultTokens(s.services, { log: s.log });
+  const read = await s.services.sshVault.read();
+  assert.equal(read.tokensLeftAsFiles, 4);
+  assert.equal(typeof s.tokens.onChange, "function");
+  s.invalidated.length = 0;
+  await s.tokens.onChange();
+  assert.ok(s.invalidated.includes("ssh.vault"));
 });

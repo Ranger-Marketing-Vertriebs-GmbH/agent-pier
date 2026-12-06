@@ -22,9 +22,17 @@ import {
 import { validSecret } from "../features/ssh/vault-token-wire.js";
 import { ticketConnectionsChanged } from "../features/tickets/live-topics.js";
 
-// What an adapter answers while its database does not exist.
+// What an adapter answers while its database does not exist. Its markers are unknown,
+// not none: the reconciliation keeps the records of its kind (a partial restore may
+// bring the database back), and says nothing about it.
+const absent = () =>
+  Object.assign(new Error("The token store's database does not exist"), {
+    code: "TOKEN_STORE_ABSENT",
+  });
 const empty = {
-  markers: () => [],
+  markers: () => {
+    throw absent();
+  },
   plaintext: () => [],
   commit: () => false,
   settle: () => {},
@@ -34,7 +42,7 @@ const empty = {
 /**
  * An adapter of `kind` whose every method asks the store `live()` names, else the one
  * `open()` gives for that call (closed after it) while `file` exists, else answers
- * empty. A database that cannot be opened throws.
+ * `empty`. A database that cannot be opened throws.
  */
 function storeAdapter(kind, { live, file, open }) {
   const call = async (name, args) => {
@@ -116,33 +124,54 @@ async function tokenCounts(backend, adapters) {
 }
 
 /**
- * The start's token step: vault mode reconciles and then moves, file mode takes
- * exported tokens in, both under a lease of the mutation barrier. Gives the vault status
- * its token counts and makes a change of the held refs signal the vault status, the
- * ticket connections and the channels (`services.live` read per call). Never throws.
+ * The start's token step: vault mode moves and then reconciles (so a record a stale
+ * marker named before the move replaced it goes at the same start), file mode takes
+ * exported tokens in, both under a lease of the mutation barrier. The token counts are
+ * taken once afterwards and again at each change of the held refs, never per status
+ * read (which would open a switched-off feature's databases); such a change then
+ * signals the vault status, the ticket connections and the channels (`services.live`
+ * read per call). Never throws; the counts and signals are wired also when the step
+ * failed.
  */
 export async function wireVaultTokens(services, { log = console } = {}) {
+  const backend = services?.sshVault?.tokenBackend;
+  if (!backend) return;
+  let adapters = [];
   try {
-    const backend = services.sshVault?.tokenBackend;
-    if (!backend) return;
-    backend.onChange = () => {
-      const live = services.live;
-      vaultStatusChanged(live);
-      ticketConnectionsChanged(live);
-      agentChannelsChanged(live);
-    };
-    const adapters = tokenAdapters(services);
+    adapters = tokenAdapters(services);
     const run = async () => {
       if (backend.mode === "vault") {
-        await reconcileTokens({ backend, adapters, log });
         await moveTokensToVault({ backend, adapters, log });
+        await reconcileTokens({ backend, adapters, log });
       } else {
         await takeInExportedTokens({ dataDir: services.config.dataDir, adapters, log });
       }
     };
     await (services.mutationBarrier ? services.mutationBarrier.run(run) : run());
-    services.sshVault.setTokenCounts?.(() => tokenCounts(backend, adapters));
   } catch (error) {
     log.warn(`HTTP tokens could not be checked at start (${error?.code || "error"}).`);
   }
+  let counts = null;
+  let generation = 0;
+  // The newest count wins; one that fails keeps the last.
+  const recount = async () => {
+    const started = ++generation;
+    try {
+      const next = await tokenCounts(backend, adapters);
+      if (started === generation) counts = next;
+    } catch {}
+  };
+  await recount();
+  try {
+    services.sshVault.setTokenCounts?.(() => counts);
+  } catch {}
+  backend.onChange = async () => {
+    await recount();
+    const live = services.live;
+    try {
+      vaultStatusChanged(live);
+      ticketConnectionsChanged(live);
+      agentChannelsChanged(live);
+    } catch {}
+  };
 }
