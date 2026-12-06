@@ -133,7 +133,8 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
    conflict, 507 limit, 413 for a body over 64 KiB, 500 `failed` for a put that fails
    for another reason), `DELETE /.vault/tokens/<ref>` (204,
    also for an unknown ref) and `GET /.vault/tokens` (every record with ref, kind and
-   binding, never a secret). Sessions are never granted the forwarder socket.
+   binding, never a secret). Sessions are never granted the forwarder socket, which
+   keeps no sandboxed session from it (see 15).
 6. **Bounds.** Per instance 32 forwarded requests at once and 64 connections; 10 s for
    a client's request head (and a management body); 10 s to connect and finish TLS;
    120 s from the end of the request body to the destination's response head; 60 s
@@ -253,7 +254,9 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
     records.
 14. **Network.** The daemon opens outbound HTTPS connections, only to the origin of a
     stored record. The systemd unit and the LaunchDaemon do not restrict the network.
-15. **Sandbox.** The forwarder socket is in no sandbox grant.
+15. **Sandbox.** The forwarder socket is in no sandbox grant. That is defence in depth,
+    not a boundary: the sandbox does not keep a session from connecting to it (see
+    Limits).
 
 ## Trust boundary
 
@@ -275,12 +278,18 @@ Root, and anyone who can become root without a password, are on the vault's side
 
 ## Limits
 
-- **Use is not protected.** Every unsandboxed process of the AgentPier user can use any
-  token through the forwarder while the vault runs, towards the token's origin, with
-  any of the six forwarded methods and any path; the refs are in the data directory. For an API token that is
-  close to full power over the service; only taking the token away is prevented. The
-  same process can list, add and remove records on the forwarder socket; additions,
-  removals and refused puts are in the audit log.
+- **Use is not protected.** No process of the AgentPier user can read a token from the
+  vault, but any process of that user that can reach the forwarder socket can make
+  requests with a stored token to that token's origin: on Linux this includes sandboxed
+  sessions, because the Linux sandbox restricts file access by path but not connecting
+  to a Unix socket the user may open; on macOS, sandboxed sessions on a profile with
+  network access. That no session is granted the socket is defence in depth, not a
+  boundary. Such a process can use any token through the forwarder while the vault runs,
+  towards the token's origin, with any of the six forwarded methods and any path; the
+  refs are in the data directory. For an API token that is close to full power over the
+  service; only taking the token away is prevented. The same process can list, add and
+  remove records on the forwarder socket; additions, removals and refused puts are in
+  the audit log.
 - Single forwarded requests are not audited: a Telegram long poll alone would add
   thousands of lines a day to a log that has no bound yet.
 - A destination that echoes the request in its response body reveals the token to
@@ -288,11 +297,14 @@ Root, and anyone who can become root without a password, are on the vault's side
 - The server sees all request and response content.
 - No proxy and no private CA in the vault: installations whose server needs either
   keep these tokens as files, and tokens already in the vault may fail there.
-- The forwarder socket is in no sandbox grant; sessions are handed the agent socket
-  only. On macOS a nono-sandboxed
-  session on a profile with network access can connect to it without a grant, because
-  macOS does not check Unix-socket connections there
-  ([sandbox limitation 7](../sandbox.md#known-limitations)).
+- The forwarder socket is in no sandbox grant; sessions with the SSH tools are handed
+  the agent socket only. A sandboxed session can connect to the forwarder anyway: on
+  Linux on every profile, because the sandbox (Landlock) restricts file access by path
+  but not connecting to a Unix socket the user may open (seen on Ubuntu 24.04, kernel
+  6.8, nono 0.83.0, also with `--block-net`: the session listed the records and sent
+  requests with a stored token, while reading files outside its grants was denied); on
+  macOS on a profile with network access, because macOS does not check Unix-socket
+  connections there ([sandbox limitation 7](../sandbox.md#known-limitations)).
 - The vault is an outbound HTTPS path: a process that can reach the forwarder can store
   a record for any `https:` origin or loopback `http:` origin and have the vault
   connect there.

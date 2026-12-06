@@ -764,7 +764,11 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    which has no grant on the store, does gain signatures for other sessions' and agents'
    hosts through the first. On a profile that blocks the network (`network.block`,
    `--block-net`), nono allows only the granted socket and the isolation between
-   sessions holds (verified on macOS; Linux is unverified). Closing this gap needs the store brokered outside the sandbox and a
+   sessions holds on macOS (verified there). On Linux the sandbox restricts file access
+   by path but not connecting to a Unix socket the user may open: on Ubuntu 24.04
+   (kernel 6.8, Landlock V4) with nono 0.83.0 a session sandboxed with `--block-net`
+   connected to the vault's forwarder socket without a grant (below); other sessions'
+   agent sockets were not tested there. Closing this gap needs the store brokered outside the sandbox and a
    peer check on the agent socket.
 
    With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, the grant on
@@ -798,9 +802,13 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    `/var/run/agentpier-vault/<uid>-<instanceId>.http.sock` that uses Plane API keys,
    Telegram channel bot tokens and voice keys
    ([HTTP tokens in the vault](ssh-access.md#http-tokens-in-the-vault)), is granted to
-   no session, with or without the SSH tools. On a macOS profile with network access a
-   sandboxed session can still connect to it for the reason above and use those
-   tokens, or add and remove token records, though never read a token.
+   no session, with or without the SSH tools. Not granting it is defence in depth, not a
+   boundary: a sandboxed session can still connect to it, on Linux on every profile
+   (verified on Ubuntu 24.04, kernel 6.8, nono 0.83.0, also with `--block-net`: the
+   session listed the token records and sent requests with a stored token, while
+   reading files outside its grants was denied) and on macOS on a profile with network
+   access, for the reasons above. It can then use those tokens towards their origins,
+   and add and remove token records, though never read a token.
 
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads
