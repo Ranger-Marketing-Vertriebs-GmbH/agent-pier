@@ -82,7 +82,12 @@ the SSH settings say so. From protocol 3 the vault also holds the API keys of Pl
 ticket connections, the bot tokens of AgentPier's Telegram channels and the OpenAI and
 ElevenLabs voice keys, and sends the requests that need them itself through a local
 HTTP forwarder socket that no session is granted; such a token is no longer readable
-by a process of the AgentPier user. Tokens stay readable files while the vault is
+by a process of the AgentPier user. Any process of that user that can reach the
+forwarder socket can still make requests with a stored token to that token's origin:
+on Linux this includes sandboxed sessions, because the Linux sandbox restricts file
+access by path but not connecting to a Unix socket the user may open; on macOS,
+sandboxed sessions on a profile with network access. Not granting the socket is
+defence in depth, not a boundary. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate
 authority, which the vault does not use, and when a token is outside the vault's
 limits. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
@@ -107,8 +112,9 @@ administrator runs `install`, `export` or `remove`, and can then read every vaul
 generated ones included, and every password. Set the vault up on a fresh installation
 before agents run on the machine, and run the command only from a release you trust. A
 sandboxed session with the SSH tools is granted the vault socket and the relay socket
-and can use, not read, every vault key and SFTP password of its instance; on macOS a
-sandboxed session with network access can also reach the forwarder socket. Mail
+and can use, not read, every vault key and SFTP password of its instance; a sandboxed
+session on Linux, and on macOS one with network access, can also reach the forwarder
+socket and use, not read, every token in the vault. Mail
 passwords, other tokens (provider and account keys, GitHub, MCP headers, OAuth
 logins), the secrets store and CLI logins are not covered by the vault and stay as
 described above. See [ADR 0009](docs/adr/0009-ssh-key-vault.md),
