@@ -3,7 +3,9 @@
 // reply. Errors name what failed and carry neither the request nor the secret.
 import http from "node:http";
 import { codedError } from "./ssh-agent-shared.js";
+import { unreachable } from "./vault-client.js";
 import {
+  checkedRef,
   tokenBinding,
   tokenLimits,
   validKind,
@@ -14,19 +16,12 @@ import {
 // 500 records of at most a few hundred bytes each.
 const maxReply = 1024 * 1024;
 
-const unreachable = () =>
-  codedError("SSH_VAULT_UNREACHABLE", "The SSH key vault is not reachable");
 const refused = (reason) =>
   Object.assign(codedError("SSH_VAULT_REFUSED", "The SSH key vault refused"), {
     reason,
   });
 const refusals = { 400: "invalid", 409: "conflict", 507: "limit" };
 const refusalOf = (status) => refused(refusals[status] ?? "unexpected");
-
-function checkedRef(ref) {
-  if (!validRef(ref)) throw new TypeError("Invalid token ref");
-  return ref;
-}
 
 // The listed entry without anything else the reply carries, or null.
 function listedEntry(value) {

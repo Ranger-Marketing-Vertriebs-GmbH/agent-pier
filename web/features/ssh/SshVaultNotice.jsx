@@ -11,6 +11,7 @@ const TOKEN_REASONS = {
   "no-forwarder": "noForwarder",
   "proxy-or-ca": "proxyOrCa",
   "outside-limits": "outsideLimits",
+  "update-recovery": "updateRecovery",
 };
 
 /** A command of the value, read-only, with its copy action. */
@@ -101,6 +102,12 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
         )}
       </div>
     ),
+    // No token left as a file, but those in the vault may fail under a proxy or own CA.
+    !(vault.tokensLeftAsFiles > 0) &&
+      vault.tokensInVault > 0 &&
+      vault.tokensFileReason === "proxy-or-ca" && (
+        <p key="token-proxy">{copy.tokensReason.proxyOrCa}</p>
+      ),
   ].filter(Boolean);
   return (
     <section className="ssh-vault-notice is-vault" aria-label={copy.title}>

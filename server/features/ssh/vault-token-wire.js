@@ -70,6 +70,11 @@ export function forwarderSocketFor(agentSocket) {
 }
 
 export const validRef = (value) => typeof value === "string" && refPattern.test(value);
+/** `ref` when valid; else a TypeError that names no value. */
+export function checkedRef(ref) {
+  if (!validRef(ref)) throw new TypeError("Invalid token ref");
+  return ref;
+}
 
 export const validKind = (value) => typeof value === "string" && kindPattern.test(value);
 

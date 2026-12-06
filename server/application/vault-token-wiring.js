@@ -97,13 +97,19 @@ async function attempt(read, fallback) {
   }
 }
 
-// The vault status's token counts (vault-status.js setTokenCounts).
-async function tokenCounts(backend, adapters) {
+// The vault status's token counts (vault-status.js setTokenCounts). The file reason:
+// the backend's, whenever tokens are in the vault or left as files (under a proxy or
+// own CA the tokens in the vault may fail as well); else, for tokens left as files,
+// "outside-limits" when one is outside the vault's limits, else "update-recovery" when
+// Telegram bot tokens are left while an agent update needs recovery (the start's guard
+// held them; a restart alone does not move them); else none (a restart moves them).
+async function tokenCounts(backend, adapters, recoveryPending) {
   const vault = backend.mode === "vault";
   let inVault = 0;
   let needingAttention = 0;
   let leftAsFiles = 0;
   let outsideLimits = false;
+  let telegramLeft = false;
   for (const adapter of adapters) {
     for (const ref of await attempt(() => adapter.markers(), [])) {
       const held = backend.holds(ref);
@@ -113,14 +119,17 @@ async function tokenCounts(backend, adapters) {
     if (!vault) continue;
     const entries = await attempt(() => adapter.plaintext(), []);
     leftAsFiles += entries.length;
+    telegramLeft ||= adapter.kind === "telegram-channel" && entries.length > 0;
     outsideLimits ||= entries.some(
       (entry) => !validSecret(entry.placement, entry.secret),
     );
   }
-  const fileReason =
-    leftAsFiles === 0
-      ? null
-      : (backend.fileReason ?? (outsideLimits ? "outside-limits" : null));
+  let fileReason = null;
+  if (inVault > 0 || leftAsFiles > 0) fileReason = backend.fileReason ?? null;
+  if (!fileReason && leftAsFiles > 0) {
+    if (outsideLimits) fileReason = "outside-limits";
+    else if (telegramLeft && recoveryPending()) fileReason = "update-recovery";
+  }
   return { inVault, needingAttention, leftAsFiles, fileReason };
 }
 
@@ -187,7 +196,9 @@ export async function wireVaultTokens(services, { log = console, now = Date.now 
     const started = ++generation;
     countedAt = now();
     try {
-      const next = await tokenCounts(backend, adapters);
+      const next = await tokenCounts(backend, adapters, () =>
+        updateNeedsRecovery(services),
+      );
       if (started === generation) counts = next;
     } catch {}
   };

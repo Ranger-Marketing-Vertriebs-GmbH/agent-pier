@@ -182,6 +182,7 @@ const tokenReasons = new Set([
   "no-forwarder",
   "proxy-or-ca",
   "outside-limits",
+  "update-recovery",
 ]);
 const countOf = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 

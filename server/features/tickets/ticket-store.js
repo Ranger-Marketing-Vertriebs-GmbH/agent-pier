@@ -11,6 +11,7 @@ import {
 } from "../../lib/storage.js";
 import { createFileTokenBackend } from "../ssh/token-backend.js";
 import { validRef } from "../ssh/vault-token-wire.js";
+import { TicketSourceError } from "./http-json.js";
 
 const MAX_STARTS = 500;
 const DEFAULT_LABEL = "in progress";
@@ -291,6 +292,14 @@ export class TicketStore {
     const ref = saved?.vaultRef;
     if (validRef(ref) && this.tokens.holds(ref) !== false) return { ref };
     return null;
+  }
+  /** The fetch through the vault's forwarder for `ref`; unreachable without one. */
+  vaultFetch(ref) {
+    try {
+      return this.tokens.access(ref).fetchImpl;
+    } catch {
+      throw new TicketSourceError("unreachable");
+    }
   }
   /** The adapter of the move to the vault and the reconciliation (token-backend.js). */
   tokenStore() {

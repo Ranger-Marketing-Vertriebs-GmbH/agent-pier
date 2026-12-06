@@ -157,9 +157,7 @@ export class TicketService {
       baseUrl: connection.baseUrl,
       workspaceSlug: connection.workspaceSlug,
       token: credential.token ?? null,
-      fetchImpl: credential.ref
-        ? this.store.tokens.access(credential.ref).fetchImpl
-        : this.fetchImpl,
+      fetchImpl: credential.ref ? this.store.vaultFetch(credential.ref) : this.fetchImpl,
     };
   }
 

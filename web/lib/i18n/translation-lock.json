@@ -9198,6 +9198,7 @@
   "ssh:sshCopy.vault.tokensReason.proxyOrCa": "de:a433f9c5d4e9 en:f66a7a01101d",
   "ssh:sshCopy.vault.tokensReason.retry": "de:d3b789f610f0 en:9965224d651c",
   "ssh:sshCopy.vault.tokensReason.updateNeeded": "de:61a5d3c5700a en:73a6b10f0505",
+  "ssh:sshCopy.vault.tokensReason.updateRecovery": "de:1083e4a8b501 en:863c28a437d7",
   "ssh:sshCopy.vault.unreachable": "de:400298af348a en:c0bd45a93fca",
   "ssh:sshCopy.vault.updateAgain": "de:d5a8c0115a07 en:587a97c8655a",
   "ssh:sshCopy.vault.updateNeeded": "de:66dd83884736 en:5402b1fa0c33",

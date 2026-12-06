@@ -314,6 +314,10 @@ for (const [reason, text] of [
   ["no-forwarder", "The key vault does not serve its connection for API tokens"],
   ["proxy-or-ca", "AgentPier runs with a proxy or its own certificate authority"],
   ["outside-limits", "Some API tokens are too long or contain characters"],
+  [
+    "update-recovery",
+    "Telegram bot tokens stay files until the pending agent update is recovered.",
+  ],
   [null, "Restart AgentPier to move API tokens into the key vault."],
 ])
   test(`tokens left as files show their count and the reason ${reason}`, async ({
@@ -331,6 +335,30 @@ for (const [reason, text] of [
     await expect(warnings).toContainText("2 API tokens are still readable files.");
     await expect(warnings).toContainText(text);
   });
+
+test("a proxy is named when every token is in the vault, other reasons are not", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await vaultFixture(page, {
+    ...vaultMode,
+    ...tokenFields,
+    tokensInVault: 3,
+    tokensFileReason: "proxy-or-ca",
+  });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  const warnings = notice(page).getByRole("status");
+  await expect(warnings).toContainText(
+    "AgentPier runs with a proxy or its own certificate authority",
+  );
+  await expect(warnings).not.toContainText("still readable file");
+  state.vault = { ...state.vault, tokensFileReason: "no-forwarder" };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).not.toContainText("proxy");
+  await expect(notice(page)).not.toContainText("does not serve its connection");
+  await expect(notice(page)).toContainText("3 API tokens (Plane, Telegram bots, speech)");
+});
 
 test("the update advice is not repeated for tokens", async ({ page }) => {
   await vaultFixture(page, {

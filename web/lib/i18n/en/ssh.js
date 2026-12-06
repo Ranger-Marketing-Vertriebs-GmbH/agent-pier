@@ -218,6 +218,8 @@ export const sshCopy = {
         "AgentPier runs with a proxy or its own certificate authority, which the key vault does not support yet. API tokens stay files; tokens already in the vault may fail until the setting is removed or the vault is exported.",
       outsideLimits:
         "Some API tokens are too long or contain characters the key vault does not accept, so they stay files.",
+      updateRecovery:
+        "Telegram bot tokens stay files until the pending agent update is recovered.",
       retry: "Restart AgentPier to move API tokens into the key vault.",
     },
     noDownload:

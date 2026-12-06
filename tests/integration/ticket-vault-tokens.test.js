@@ -300,6 +300,25 @@ test("an unreachable vault keeps hasSecret and fails as unreachable", async (t) 
   assert.equal(f.store.listConnections().length, 1);
 });
 
+test("a marker the backend cannot reach through a forwarder fails as unreachable", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const plane = await startPlane(t);
+  const f = setup(t, v.backend);
+  const { id } = await f.service.createConnection(input(plane.origin));
+  const requests = plane.requests.length;
+  f.store.tokens = Object.assign(Object.create(v.backend), {
+    holds: () => true,
+    access() {
+      throw new TypeError("The vault serves no forwarder");
+    },
+  });
+  await assert.rejects(f.service.planeProjects(id), {
+    name: "TicketSourceError",
+    code: "unreachable",
+  });
+  assert.equal(plane.requests.length, requests);
+});
+
 test("a key outside the vault's limits stays a file in vault mode", async (t) => {
   const v = await startTokenVault(t, vault);
   const plane = await startPlane(t);

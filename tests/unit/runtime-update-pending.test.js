@@ -42,10 +42,17 @@ test("the state on disk: missing is none, unreadable or unfinished needs recover
   assert.equal(updateRecoveryPending(dataDir), true);
   fs.writeFileSync(journal, JSON.stringify({ phase: 3 }));
   assert.equal(updateRecoveryPending(dataDir), true);
+  // Only a missing file means no update: a journal of null or no object needs one.
+  for (const text of ["null", "0", '"idle"']) {
+    fs.writeFileSync(journal, text);
+    assert.equal(updateRecoveryPending(dataDir), true, text);
+  }
   fs.writeFileSync(journal, JSON.stringify({ phase: "idle" }));
   // A maintenance intent left behind is a recovery as well (assistant-maintenance.js).
   fs.writeFileSync(path.join(root, "runtime-maintenance.json"), JSON.stringify({ x: 1 }));
   assert.equal(updateRecoveryPending(dataDir), true);
   fs.writeFileSync(path.join(root, "runtime-maintenance.json"), "{ broken");
+  assert.equal(updateRecoveryPending(dataDir), true);
+  fs.writeFileSync(path.join(root, "runtime-maintenance.json"), "null");
   assert.equal(updateRecoveryPending(dataDir), true);
 });

@@ -205,6 +205,25 @@ test("the status names why tokens stay files", async (t) => {
   });
 });
 
+test("a proxy that came after the move is named while every token is in the vault", async (t) => {
+  const env = {};
+  const s = await start(t, { env });
+  await wireVaultTokens(s.services, { log: s.log });
+  env.HTTPS_PROXY = "http://127.0.0.1:9";
+  // The next operation sees the setting; the change of the file reason recounts.
+  await s.tokens.list();
+  for (let i = 0; i < 200; i += 1) {
+    if ((await s.services.sshVault.read()).tokensFileReason) break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 4,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 0,
+    tokensFileReason: "proxy-or-ca",
+  });
+});
+
 test("file mode: counts are zero and exported tokens are taken in", async (t) => {
   const s = await start(t, { mode: "file" });
   const adapters = tokenAdapters(s.services);
@@ -445,7 +464,7 @@ test("while an agent update needs recovery the Telegram tokens stay where they a
     tokensInVault: 3,
     tokensNeedingAttention: 0,
     tokensLeftAsFiles: 1,
-    tokensFileReason: null,
+    tokensFileReason: "update-recovery",
   });
   for (const secret of SECRETS) assert.ok(!s.log.lines[0].includes(secret));
   // Once the recovery is done, the next start moves them.
