@@ -362,3 +362,22 @@ test("no diagnostic, error or log line carries the token", async (t) => {
   ].join("\n");
   for (const secret of [TOKEN, NEXT, `bot${TOKEN}`]) assert.ok(!text.includes(secret));
 });
+
+test("a vault access that cannot be built fails as TELEGRAM_UNAVAILABLE without its path", async (t) => {
+  const path = "/tmp/apv-secret-path/501-a.sock";
+  const tokens = {
+    holds: () => true,
+    access() {
+      throw new TypeError(`The vault serves no forwarder at ${path}`);
+    },
+  };
+  const f = channelFixture(t, { clientFactory: undefined, tokens });
+  let error;
+  try {
+    f.service.clientFactory({ ref: "6f1c2f7e-1b8a-4a57-9d38-8f1e0a7d2c11" });
+  } catch (caught) {
+    error = caught;
+  }
+  assert.equal(error?.code, "TELEGRAM_UNAVAILABLE");
+  assert.ok(!`${error.message}\n${error.stack}`.includes(path));
+});

@@ -449,17 +449,24 @@ export class ChannelStore {
         // Update backups must not keep the moved bot token readable (as rotate).
         destroyBackupKeys(this.root);
         // The deleted row's bytes are overwritten, not left in a free page.
+        const previous = this.db.prepare("PRAGMA secure_delete").get().secure_delete;
         this.db.exec("PRAGMA secure_delete=ON");
-        return this.transaction(() => {
-          if (
-            !this.db
-              .prepare("DELETE FROM channel_credentials WHERE id=? AND token=?")
-              .run(id, secret).changes
-          )
-            return false;
-          this.db.prepare("INSERT INTO channel_vault_refs VALUES (?,?)").run(id, ref);
-          return true;
-        });
+        try {
+          return this.transaction(() => {
+            if (
+              !this.db
+                .prepare("DELETE FROM channel_credentials WHERE id=? AND token=?")
+                .run(id, secret).changes
+            )
+              return false;
+            // A stale marker (an older build rotated the token beside it) gives way.
+            this.db.prepare("DELETE FROM channel_vault_refs WHERE id=?").run(id);
+            this.db.prepare("INSERT INTO channel_vault_refs VALUES (?,?)").run(id, ref);
+            return true;
+          });
+        } finally {
+          this.db.exec(`PRAGMA secure_delete=${previous ? "ON" : "OFF"}`);
+        }
       },
       settle: () =>
         this.db.exec(
@@ -470,7 +477,14 @@ export class ChannelStore {
           const rows = this.db
             .prepare("SELECT id FROM channel_vault_refs WHERE ref=?")
             .all(ref);
-          for (const { id } of rows) this.setCredential(id, secret, null);
+          for (const { id } of rows) {
+            this.db.prepare("DELETE FROM channel_vault_refs WHERE id=?").run(id);
+            // A plaintext token beside the marker was written later (by an older
+            // build): it stays, and the vault's copy is done with.
+            this.db
+              .prepare("INSERT OR IGNORE INTO channel_credentials VALUES (?,?)")
+              .run(id, secret);
+          }
           return rows.length > 0;
         }),
     };
