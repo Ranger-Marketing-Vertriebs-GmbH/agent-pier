@@ -124,9 +124,15 @@ export async function moveTokensToVault({ backend, adapters, log = console }) {
   const result = { moved: 0, left: 0 };
   if (backend?.mode !== "vault") return result;
   let reason = null;
+  // Under a file reason nothing is tried, and a restart alone does not change that.
+  let fileReason = null;
   try {
-    await backend.probe();
-    if (backend.fileReason) reason = `the key vault keeps none (${backend.fileReason})`;
+    const { tokens: held } = await backend.probe();
+    if (backend.fileReason) {
+      fileReason = backend.fileReason;
+      reason = `the key vault takes no new tokens (${fileReason})`;
+      if (Number.isSafeInteger(held)) reason += `; it holds ${tokenCount(held)}`;
+    }
   } catch (error) {
     reason = unreachable(error)
       ? "the key vault is not reachable"
@@ -159,12 +165,17 @@ export async function moveTokensToVault({ backend, adapters, log = console }) {
         await adapter.settle();
       } catch {}
   }
-  if (result.left)
-    log.warn(
-      `${result.left} HTTP tokens stay with their stores until the next start${reason ? `: ${reason}` : " (outside the key vault's limits or refused by it)"}.`,
-    );
+  if (result.left) {
+    const left = `${result.left} HTTP ${result.left === 1 ? "token stays" : "tokens stay"} plaintext`;
+    const why = reason
+      ? `: ${reason}`
+      : " (outside the key vault's limits or refused by it)";
+    log.warn(`${left}${fileReason ? "" : " until the next start"}${why}.`);
+  }
   return result;
 }
+
+const tokenCount = (count) => `${count} ${count === 1 ? "token" : "tokens"}`;
 
 // The text of a regular file of this user, without group or other bits, at most
 // 64 KiB; null for anything else. The file is opened without following a link.

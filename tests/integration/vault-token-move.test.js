@@ -292,6 +292,37 @@ test("with a fileReason nothing is tried", async (t) => {
   assert.deepEqual(await v.backend.list(), []);
   assert.deepEqual(await plaintextCounts(adapters), [1, 1, 2]);
   assert.equal(log.lines.length, 1);
+  assert.equal(
+    log.lines[0],
+    "4 HTTP tokens stay plaintext: the key vault takes no new tokens (proxy-or-ca); it holds 0 tokens.",
+  );
+});
+
+test("the log line under a file reason counts the tokens left and those the vault holds", async (t) => {
+  const v = await startTokenVault(t, vault, {
+    env: { HTTPS_PROXY: "http://127.0.0.1:9" },
+  });
+  // A record stored before the proxy setting came.
+  const before = createTokenBackend({
+    keyBackend: { mode: "vault", agentSocket: v.agentSocket },
+    env: {},
+  });
+  const binding = {
+    kind: "plane",
+    origin: "https://plane.example.test",
+    placement: { in: "header", name: "x-api-key", prefix: "" },
+  };
+  assert.ok(await before.put(binding, "made-up-one"));
+  const { stores } = installation(t, v.backend);
+  const log = collector();
+  const [plane] = stores.adapters();
+  assert.deepEqual(
+    await moveTokensToVault({ backend: v.backend, adapters: [plane], log }),
+    { moved: 0, left: 1 },
+  );
+  assert.deepEqual(log.lines, [
+    "1 HTTP token stays plaintext: the key vault takes no new tokens (proxy-or-ca); it holds 1 token.",
+  ]);
 });
 
 test("a protocol 2 vault and a vault without forwarder leave every token where it is", async (t) => {
