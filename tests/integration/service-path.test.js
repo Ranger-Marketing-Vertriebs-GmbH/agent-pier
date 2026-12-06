@@ -135,6 +135,7 @@ test("a server start rewrites a stale unit of its own installation and links the
     platform: "linux",
     run: (command, args) => calls.push([command, ...args]),
     log: (line) => assert.fail(line),
+    loginPath: () => ({ state: "onPath" }),
   });
   assert.equal(result.service, true);
   assert.deepEqual(calls, [["systemctl", "--user", "daemon-reload"]]);
@@ -150,8 +151,13 @@ test("a server start rewrites a stale unit of its own installation and links the
   // Unchanged afterwards: no further reload.
   calls.length = 0;
   assert.equal(
-    refreshInstallation({ env, home, platform: "linux", run: () => calls.push(1) })
-      .service,
+    refreshInstallation({
+      env,
+      home,
+      platform: "linux",
+      run: () => calls.push(1),
+      loginPath: () => ({ state: "onPath" }),
+    }).service,
     false,
   );
   assert.deepEqual(calls, []);

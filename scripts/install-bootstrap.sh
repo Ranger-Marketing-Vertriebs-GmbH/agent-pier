@@ -7,6 +7,7 @@ validate_installer_options() {
       --skip-dependencies) INSTALLER_SKIP=1;;
       --install-dependencies) INSTALLER_EXPLICIT=1;;
       --dependencies-only) INSTALLER_ONLY=1;;
+      --no-path-change) ;;
       --service|--resume|--with-assistants|--with-agent-browser|--with-rea|--with-craft-anything|--with-hermes|--with-android-devices) INSTALLER_RELEASE=1;;
       --archive|--install-root|--data-dir|--channel|--initial-channel|--port)
         [ "$#" -gt 1 ] && [ -n "$2" ] || { echo 'Missing installer option value.' >&2; return 1; }
@@ -45,7 +46,7 @@ validate_setup_options() {
   fi
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --no-service|--skip-dependencies|--with-assistants|--with-agent-browser|--with-rea|--with-craft-anything|--with-hermes|--with-android-devices)
+      --no-service|--skip-dependencies|--with-assistants|--with-agent-browser|--with-rea|--with-craft-anything|--with-hermes|--with-android-devices|--no-path-change)
         SETUP_OTHER=1
         ;;
       --dependencies-only)

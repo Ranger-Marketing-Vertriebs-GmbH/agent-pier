@@ -224,7 +224,9 @@ Andere Linux-Distributionen installieren ein Release-Paket aus einem Checkout mi
 `sh scripts/install.sh --archive <Paket> --service`. Siehe die
 [Linux-Anleitung](docs/linux.md) und die
 [genauen Befehle](docs/operations.md#installer-and-exact-commands). Danach
-listet `agentpier --help` die Befehle für den Server, etwa `agentpier tailscale`
+listet `agentpier --help` die Befehle für den Server, etwa `agentpier tailscale`;
+fehlt `~/.local/bin` im `PATH` der Login-Shell (zsh auf macOS), trägt der Installer
+es in dein Shell-Profil ein, außer mit `--no-path-change`
 ([Befehle](docs/installation.md#commands-of-a-one-command-installation)).
 
 **Aus dem Quellcode (macOS oder Linux):**

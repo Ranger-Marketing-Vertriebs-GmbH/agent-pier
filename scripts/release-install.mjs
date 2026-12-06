@@ -28,6 +28,10 @@ import { provisionInstallerHermes } from "../server/features/assistants/runtimes
 import { provisionGithubMcp } from "../server/features/tools/github-mcp-installer.js";
 import { firstInstallation, offerVaultSetup } from "./vault-offer.mjs";
 import { linuxClosingNotes, prepareLinuxService } from "./linux-linger.mjs";
+import {
+  ensureLoginPath,
+  loginPathNotes,
+} from "../server/features/operations/login-path.js";
 import { savePort, savedPort, settlePort, validPort } from "./setup-port.mjs";
 export async function installRelease(options, dependencies = {}) {
   if (options.resume) return resumeSetup(options, dependencies);
@@ -188,6 +192,7 @@ function installerOptions(args) {
         "--with-craft-anything",
         "--with-hermes",
         "--with-android-devices",
+        "--no-path-change",
       ].includes(key)
     )
       options[key] = true;
@@ -222,7 +227,10 @@ export async function runInstaller(args, dependencies = {}) {
   if (options["--dependencies-only"]) {
     if (
       Object.keys(options).some(
-        (key) => !["--dependencies-only", "--install-dependencies"].includes(key),
+        (key) =>
+          !["--dependencies-only", "--install-dependencies", "--no-path-change"].includes(
+            key,
+          ),
       )
     )
       throw Error(
@@ -268,12 +276,16 @@ export async function installerMain(
     printError = (text) => console.error(text),
     platform = process.platform,
     env = process.env,
+    home = os.homedir(),
+    loginPath = ensureLoginPath,
   } = {},
 ) {
   let result;
   let fresh = false;
+  let pathChange = true;
   try {
     const options = installerOptions(args);
+    pathChange = options["--no-path-change"] !== true;
     fresh =
       !options["--dependencies-only"] &&
       firstInstallation({
@@ -306,19 +318,28 @@ export async function installerMain(
     }
   if (platform === "linux")
     for (const line of linuxClosingNotes(result, env)) printError(line);
-  for (const line of commandNotes(result)) printError(line);
+  let login = null;
+  // A link this shell cannot reach yet: put ~/.local/bin on the login shell's PATH
+  // (unless --no-path-change), or say exactly how to.
+  if (result?.command?.linked && !result.command.onPath)
+    try {
+      login = loginPath({ home, env, change: pathChange });
+    } catch {
+      login = { state: "unknown" };
+    }
+  for (const line of commandNotes(result, login)) printError(line);
   return 0;
 }
-/** How to reach the `agentpier` commands after an installation, for stderr. */
-export function commandNotes(result) {
+/**
+ * How to reach the `agentpier` commands after an installation, for stderr. `login`
+ * is the `ensureLoginPath` result for a link that is not on this shell's PATH.
+ */
+export function commandNotes(result, login = null) {
   const command = result?.command;
   if (!command?.launcher) return [];
   if (command.linked && command.onPath)
     return ["AgentPier commands such as agentpier tailscale: run agentpier --help."];
-  if (command.linked)
-    return [
-      `AgentPier commands such as agentpier tailscale: run ${command.link} --help. ${path.dirname(command.link)} is not on your PATH yet; open a new login shell (or add it to PATH) to type just agentpier.`,
-    ];
+  if (command.linked) return loginPathNotes(login, command.link);
   return [`AgentPier commands such as tailscale: run ${command.launcher} --help.`];
 }
 if (isMainModule(import.meta.url))

@@ -230,9 +230,21 @@ A one-command installation (macOS or Linux) brings its own Node and has no `npm`
 the operator commands that a source checkout runs as `npm run …` are subcommands of
 the launcher `bin/agentpier` in the application folder. The installer links it as
 `~/.local/bin/agentpier` (a file of your own there stays untouched) and its closing
-notes say how to call it. Most login shells put `~/.local/bin` on `PATH` when it
-exists, so open a new login shell after the first installation; otherwise call
-`~/.local/bin/agentpier` or `~/.local/share/agentpier-app/bin/agentpier` directly.
+notes say how to call it. The installer asks your login shell (`$SHELL`) for its
+`PATH`: Ubuntu's `~/.profile` adds `~/.local/bin` already, so a new login shell
+finds `agentpier`. Where it is missing, as with zsh on macOS, the installer appends
+a block marked `AgentPier` to the profile of your login shell (`~/.zprofile` for
+zsh; for bash the first existing `~/.bash_profile`, `~/.bash_login` or
+`~/.profile`, otherwise a new `~/.bash_profile`; `~/.profile` for sh). The block
+adds `$HOME/.local/bin` to `PATH` only when it is not there yet; a rerun adds it
+no second time and leaves the rest of the file unchanged. Run `exec $SHELL -l` to
+use `agentpier` in the same terminal right away. `--no-path-change` (for
+`agentpier-install`, `setup.sh` and `scripts/install.sh`) leaves your profiles
+alone; the installer then prints the line to add, as it does for fish
+(`fish_add_path ~/.local/bin`) or when it cannot write the file. A server start of an
+update renews the link but never edits a profile; it only logs that line. You can
+always call `~/.local/bin/agentpier` or
+`~/.local/share/agentpier-app/bin/agentpier` directly.
 
 | Release installation              | Source checkout                  | Purpose                                                                           |
 | --------------------------------- | -------------------------------- | --------------------------------------------------------------------------------- |

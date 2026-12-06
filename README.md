@@ -195,7 +195,9 @@ Other Linux distributions install a release package with
 `sh scripts/install.sh --archive <package> --service` from a checkout; see the
 [Linux guide](docs/linux.md) and the
 [exact commands](docs/operations.md#installer-and-exact-commands). Afterwards
-`agentpier --help` lists the server commands, such as `agentpier tailscale`
+`agentpier --help` lists the server commands, such as `agentpier tailscale`; where
+your login shell lacks `~/.local/bin` (zsh on macOS), the installer adds it to
+your shell profile unless you pass `--no-path-change`
 ([commands](docs/installation.md#commands-of-a-one-command-installation)).
 
 **From source (macOS or Linux):**
