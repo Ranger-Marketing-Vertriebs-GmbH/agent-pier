@@ -34,6 +34,8 @@ export async function provisionInstallerToolchains(
       };
     } catch (error) {
       result[kind] = { status: "failed", code: packageCode(error, fallback) };
+      // The real cause the owner can fix, e.g. libatomic.so.1 on a fresh Fedora.
+      if (error?.missingLibrary) result[kind].missingLibrary = error.missingLibrary;
     }
   }
   return result;
@@ -79,7 +81,7 @@ export function stageToolchainsInBackground(
         await ensure(kind, { dataDir, platform, arch, glibc });
       } catch (error) {
         console.error(
-          `AgentPier could not prepare the ${kind} toolchain: ${packageCode(error, fallback)}`,
+          `AgentPier could not prepare the ${kind} toolchain: ${packageCode(error, fallback)}${error?.missingLibrary ? ` (missing ${error.missingLibrary})` : ""}`,
         );
       }
     return { staged: wanted };
