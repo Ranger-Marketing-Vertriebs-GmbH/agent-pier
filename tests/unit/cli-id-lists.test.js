@@ -143,6 +143,8 @@ const ROOT_ALLOWED = {
   "server/features/operations/service-unit.js":
     "the AgentPier service's own unit folder and PATH, not a coding CLI",
   "server/lib/operator-commands.js": "~/.local/bin link of the AgentPier launcher",
+  "server/features/operations/login-path.js":
+    "~/.local/bin on the login shell's PATH for the AgentPier launcher, not a coding CLI",
   "server/features/device-bridges/client/bridge-home.js":
     "the device bridge client's own folders on the bridge computer, not a coding CLI",
   "server/features/device-bridges/client/local-network.js": ".local host suffix",
