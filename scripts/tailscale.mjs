@@ -15,21 +15,55 @@ import {
   tailscaleAuthUrl,
   tailscaleOutput,
 } from "../server/features/remote/tailscale-cli.js";
+import { askOnTerminal } from "./setup-port.mjs";
+
+// The ports the question offers: 443 gives an address without a port, 8443 is what
+// AgentPier takes when nobody is asked.
+const OFFERED_PORTS = [443, 8443];
+const AUTOMATIC_PORTS = [8443, 10000, 9443];
+const ATTEMPTS = 5;
+const validPort = (port) => Number.isSafeInteger(port) && port >= 1 && port <= 65535;
+const portFree = (status, port, localPort) =>
+  previewServeOwned(status, port, localPort) ||
+  (!status.TCP?.[port] &&
+    !Object.keys(status.Web || {}).some((host) => host.endsWith(`:${port}`)));
 export function selectServePort(status, localPort, { httpsPort } = {}) {
-  if (
-    httpsPort !== undefined &&
-    (!Number.isSafeInteger(httpsPort) || httpsPort < 1 || httpsPort > 65535)
-  )
+  if (httpsPort !== undefined && !validPort(httpsPort))
     throw Error("Invalid Tailscale HTTPS port.");
-  for (const port of httpsPort === undefined ? [8443, 10000, 9443] : [httpsPort]) {
-    const web = Object.keys(status.Web || {}).filter((host) => host.endsWith(`:${port}`));
-    if (
-      previewServeOwned(status, port, localPort) ||
-      (!status.TCP?.[port] && !web.length)
-    )
-      return port;
-  }
+  for (const port of httpsPort === undefined ? AUTOMATIC_PORTS : [httpsPort])
+    if (portFree(status, port, localPort)) return port;
   throw new Error(scriptMessages.httpsPortsOccupied);
+}
+/** The port AgentPier's own share already uses, among the ports it knows. */
+const sharedPort = (status, localPort) =>
+  [...OFFERED_PORTS, ...AUTOMATIC_PORTS].find((port) =>
+    previewServeOwned(status, port, localPort),
+  );
+/**
+ * Asks on the terminal which HTTPS port to share AgentPier on: 443, 8443 or another
+ * one. Resolves with the port, or with undefined when nobody can be asked (no
+ * terminal, end of input) or neither offered port is free; the caller then chooses
+ * as before. Enter keeps the port AgentPier already shares on, else 8443.
+ */
+export async function askServePort(status, localPort, { host, ask, notify }) {
+  const free = OFFERED_PORTS.filter((port) => portFree(status, port, localPort));
+  if (!free.length) return undefined;
+  const fallback =
+    sharedPort(status, localPort) ?? (free.includes(8443) ? 8443 : free[0]);
+  notify(scriptMessages.tailscalePortChoice(host));
+  for (const port of OFFERED_PORTS)
+    if (!free.includes(port)) notify(scriptMessages.tailscalePortTaken(port));
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const answer = await ask(scriptMessages.tailscalePortQuestion(fallback));
+    if (answer === null) return undefined;
+    if (!answer.trim()) return fallback;
+    const port = /^\d+$/.test(answer.trim()) ? Number(answer.trim()) : NaN;
+    if (!validPort(port)) notify(scriptMessages.tailscalePortInvalid);
+    else if (!portFree(status, port, localPort))
+      notify(scriptMessages.tailscalePortTaken(port));
+    else return port;
+  }
+  throw new Error(scriptMessages.tailscalePortInvalid);
 }
 /**
  * Registers the preview range with Tailscale Serve when previews are on and network mode
@@ -53,11 +87,17 @@ export async function applyPreviews({ config, stored, remoteUrl, run, log }) {
     log([scriptMessages.previewServeCommands, ...result.commands].join("\n"));
   return result;
 }
-/** Serves AgentPier over Tailscale and records the URL; `run` is injectable for tests. */
+/**
+ * Serves AgentPier over Tailscale and records the URL; `run` is injectable for tests.
+ * With `ask` (the command line passes the terminal) and no AGENTPIER_TAILSCALE_HTTPS_PORT
+ * the person chooses the HTTPS port.
+ */
 export async function configureTailscale({
   config = loadConfig(),
   run = runTailscale,
   log = console.log,
+  ask,
+  env = process.env,
 } = {}) {
   const status = JSON.parse(await run(["status", "--json"]));
   if (status.BackendState !== "Running")
@@ -70,10 +110,13 @@ export async function configureTailscale({
   const host = status.Self?.DNSName?.replace(/\.$/, "");
   if (!login || !host) throw new Error(scriptMessages.tailscaleIdentityUnavailable);
   const serve = JSON.parse(await run(["serve", "status", "--json"]));
-  const selectedPort = process.env.AGENTPIER_TAILSCALE_HTTPS_PORT;
-  const port = selectServePort(serve, config.port, {
-    httpsPort: selectedPort === undefined ? undefined : Number(selectedPort),
-  });
+  const selectedPort = env.AGENTPIER_TAILSCALE_HTTPS_PORT;
+  let httpsPort;
+  if (selectedPort !== undefined) httpsPort = Number(selectedPort);
+  else if (ask)
+    httpsPort = await askServePort(serve, config.port, { host, ask, notify: log });
+  const port = selectServePort(serve, config.port, { httpsPort });
+  const earlier = sharedPort(serve, config.port);
   const remoteUrl = `https://${host}${port === 443 ? "" : `:${port}`}`;
   log(
     String(
@@ -88,6 +131,8 @@ export async function configureTailscale({
     ownerLogin: login,
   });
   await applyPreviews({ config, stored, remoteUrl, run, log });
+  if (earlier !== undefined && earlier !== port)
+    log(scriptMessages.tailscaleEarlierShare(earlier));
   log(
     scriptMessages.remoteAccessConfigured(remoteUrl, operatorCommand("serviceInstall")),
   );
@@ -112,7 +157,8 @@ export async function tailscaleMain({
   error = console.error,
 } = {}) {
   try {
-    await configure();
+    // Asked only where a person sits at the terminal; a piped run chooses as before.
+    await configure(process.stdin.isTTY ? { ask: askOnTerminal } : {});
     return 0;
   } catch (failure) {
     error(tailscaleFailure(failure));

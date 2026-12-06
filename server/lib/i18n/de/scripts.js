@@ -16,6 +16,14 @@ export const scripts = Object.freeze({
   browserCheckName: (toolName) => `Browserprüfung ${toolName}`,
   httpsPortsOccupied:
     "Alle vorgesehenen HTTPS-Ports sind belegt. Vorhandene Freigaben bleiben unverändert.",
+  tailscalePortChoice: (host) =>
+    `HTTPS-Port für AgentPier im eigenen Tailnet: 443 ergibt https://${host} (Adresse ohne Port), 8443 ergibt https://${host}:8443.`,
+  tailscalePortQuestion: (port) => `Port (443, 8443 oder ein anderer) [${port}]: `,
+  tailscalePortInvalid: "443, 8443 oder einen anderen Port von 1 bis 65535 eingeben.",
+  tailscalePortTaken: (port) =>
+    `Port ${port} ist von einer anderen Tailscale-Freigabe belegt.`,
+  tailscaleEarlierShare: (port) =>
+    `Die frühere AgentPier-Freigabe auf Port ${port} bleibt bestehen. Entfernen mit: tailscale serve --https=${port} off`,
   tailscaleDisconnected:
     "Tailscale ist nicht verbunden. Mit sudo tailscale up anmelden und den Befehl danach erneut ausführen.",
   previewServeFailed: (port, reason) =>

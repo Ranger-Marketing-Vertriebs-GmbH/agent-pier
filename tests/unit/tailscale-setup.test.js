@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { configureTailscale } from "../../scripts/tailscale.mjs";
+import { configureTailscale, tailscaleMain } from "../../scripts/tailscale.mjs";
+import { scriptMessages } from "../../server/lib/i18n/scripts.js";
 import { updateStoredConfig } from "../../server/lib/config.js";
 
 const status = {
@@ -215,4 +216,141 @@ test("a Tailscale without login and link says how to sign in", () =>
 test("a successful setup exits with status 0", async () => {
   const { tailscaleMain } = await import("../../scripts/tailscale.mjs");
   assert.equal(await tailscaleMain({ configure: async () => "https://x" }), 0);
+});
+
+// The question for the HTTPS port: asked only when the command line passes a terminal.
+const ownShare = (port, localPort = 4380) => ({
+  Web: {
+    [`box.tail.ts.net:${port}`]: {
+      Handlers: { "/": { Proxy: `http://127.0.0.1:${localPort}` } },
+    },
+  },
+});
+
+async function setupWithAnswers(answers, { serve = {}, env = {} } = {}) {
+  return withDataDir(async (dataDir) => {
+    const calls = [];
+    const lines = [];
+    const questions = [];
+    const run = (args) => {
+      calls.push(args);
+      if (args.join(" ") === "status --json") return JSON.stringify(status);
+      if (args.join(" ") === "serve status --json") return JSON.stringify(serve);
+      return "Available within your tailnet";
+    };
+    const result = { calls, lines, questions };
+    try {
+      result.url = await configureTailscale({
+        config: { dataDir, port: 4380 },
+        run,
+        log: (line) => lines.push(line),
+        env,
+        ask: async (question) => {
+          questions.push(question);
+          return answers.length ? answers.shift() : null;
+        },
+      });
+    } catch (error) {
+      result.error = error;
+    }
+    result.shared = calls
+      .filter((args) => args[0] === "serve" && args[1] === "--bg")
+      .map((args) => args[2]);
+    return result;
+  });
+}
+
+test("the port question takes 443 and gives an address without a port", async () => {
+  const result = await setupWithAnswers(["443"]);
+  assert.equal(result.url, "https://box.tail.ts.net");
+  assert.deepEqual(result.shared, ["--https=443"]);
+  assert.equal(result.questions.length, 1);
+  assert.match(result.questions[0], /\[8443\]/);
+  assert.match(result.lines[0], /https:\/\/box\.tail\.ts\.net:8443/);
+});
+
+test("Enter at the port question keeps 8443", async () => {
+  const result = await setupWithAnswers([""]);
+  assert.equal(result.url, "https://box.tail.ts.net:8443");
+  assert.deepEqual(result.shared, ["--https=8443"]);
+});
+
+test("Enter keeps the port AgentPier already shares on", async () => {
+  const result = await setupWithAnswers(["  "], { serve: ownShare(443) });
+  assert.match(result.questions[0], /\[443\]/);
+  assert.equal(result.url, "https://box.tail.ts.net");
+  assert.ok(!result.lines.some((line) => /serve --https=\d+ off/.test(line)));
+});
+
+test("a change of port names the earlier share and how to remove it", async () => {
+  const result = await setupWithAnswers(["443"], { serve: ownShare(8443) });
+  assert.equal(result.url, "https://box.tail.ts.net");
+  assert.ok(
+    result.lines.some((line) => line.includes("tailscale serve --https=8443 off")),
+  );
+  assert.ok(!result.calls.some((args) => args.includes("off")));
+});
+
+test("the port question refuses a taken port and nonsense, then takes another port", async () => {
+  const result = await setupWithAnswers(["443", "abc", "0", "70000", "4443"], {
+    serve: { TCP: { 443: { HTTPS: true } } },
+  });
+  assert.equal(result.url, "https://box.tail.ts.net:4443");
+  assert.equal(result.questions.length, 5);
+  assert.equal(result.lines[0], scriptMessages.tailscalePortChoice("box.tail.ts.net"));
+  assert.equal(
+    result.lines.filter((line) => line === scriptMessages.tailscalePortTaken(443)).length,
+    2,
+  );
+  assert.equal(
+    result.lines.filter((line) => line === scriptMessages.tailscalePortInvalid).length,
+    3,
+  );
+});
+
+test("five useless answers end the setup without sharing anything", async () => {
+  const result = await setupWithAnswers(["x", "x", "x", "x", "x"]);
+  assert.equal(result.error.message, scriptMessages.tailscalePortInvalid);
+  assert.deepEqual(result.shared, []);
+});
+
+test("no answer (no terminal, end of input) chooses the port as before", async () => {
+  const result = await setupWithAnswers([]);
+  assert.equal(result.url, "https://box.tail.ts.net:8443");
+});
+
+test("with both offered ports taken nobody is asked", async () => {
+  const result = await setupWithAnswers(["443"], {
+    serve: { TCP: { 443: {}, 8443: {} } },
+  });
+  assert.equal(result.questions.length, 0);
+  assert.equal(result.url, "https://box.tail.ts.net:10000");
+});
+
+test("AGENTPIER_TAILSCALE_HTTPS_PORT answers the question in advance", async () => {
+  const result = await setupWithAnswers(["8443"], {
+    env: { AGENTPIER_TAILSCALE_HTTPS_PORT: "443" },
+  });
+  assert.equal(result.questions.length, 0);
+  assert.equal(result.url, "https://box.tail.ts.net");
+  const invalid = await setupWithAnswers([], {
+    env: { AGENTPIER_TAILSCALE_HTTPS_PORT: "0" },
+  });
+  assert.match(invalid.error.message, /Invalid Tailscale HTTPS port/);
+});
+
+test("the command line asks only with a terminal on standard input", async () => {
+  const seen = [];
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  try {
+    for (const value of [true, false]) {
+      Object.defineProperty(process.stdin, "isTTY", { value, configurable: true });
+      await tailscaleMain({ configure: async (options) => seen.push(options) });
+    }
+  } finally {
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+    else delete process.stdin.isTTY;
+  }
+  assert.equal(typeof seen[0].ask, "function");
+  assert.deepEqual(seen[1], {});
 });

@@ -140,7 +140,7 @@ export async function freePorts(port, { inUse = portInUse, count = 3 } = {}) {
 }
 
 // Asks on the terminal (stderr side), never on stdout, which carries the JSON result.
-async function askOnTerminal(question) {
+export async function askOnTerminal(question) {
   const terminal = openTerminal();
   if (!terminal) return null;
   try {
