@@ -303,7 +303,14 @@ logins are the exception: a logout keeps the keys, because host backups never ho
 them. AgentPier remembers each cleared MCP login (name, URL, time; at most 500), and a
 rollback queues every one cleared since the snapshot as a deferred logout before the
 Gateway starts again, so a server with that name and URL stays uncompiled until the
-logout went through. Deepgram
+logout went through. With the
+[SSH key vault](ssh-access.md#http-tokens-in-the-vault), moving a Telegram channel's bot
+token into the vault destroys every backup key as well, the same effect as a token
+rotation. The move therefore waits while an update still needs recovery: Telegram
+channel tokens stay plaintext, and the backup keys intact, until the recovery is done.
+With agents switched off, AgentPier reads the update state from disk for this
+(`update.json` and `runtime-maintenance.json`); a state file that exists but cannot be
+read counts as pending. Deepgram
 keys live outside the restore boundary. The per-start Gateway TLS key is not part of
 any snapshot; it is generated again on each start. Central accounts and coding
 sessions are outside this restore boundary. Backups must not be attached to
