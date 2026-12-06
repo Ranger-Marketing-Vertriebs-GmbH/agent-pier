@@ -97,11 +97,13 @@ jobs:
     # six per runner. Each shard is its own runner with its own runtime
     # installation, data directories and ports. Intel macOS (darwin-x64) is not
     # qualified here: its hosted runners are too slow and flaky for these timings.
-    # The recorded seconds are about 18 min of tests a shard. With four shards they
-    # were 27 min, and on 2026-12-06 a shard on ubuntu-24.04-arm took 27.5 to 29 min
-    # of test time without a hung test and hit the 30 twice; macos-latest took up to
-    # 39 min of its 45. A shard that comes close to its limit again gets the
-    # contracts split further (the matrix and both --total below), not more minutes.
+    # The recorded seconds are about 17.5 min of tests a shard, measured on the slow
+    # kind of ubuntu-24.04-arm machine (a job there gets one of two kinds; the other
+    # runs every test in half the time). With four shards a slow one took 27.5 to 29
+    # min of test time on 2026-12-06 without a hung test and hit the 30 twice;
+    # macos-latest took up to 39 min of its 45. A shard that comes close to its
+    # limit again gets the contracts split further (the matrix and both --total
+    # below), not more minutes.
     name: Native contracts (${{ matrix.runner }}) shard ${{ matrix.shard }}/6
     needs: plan
     if: needs.plan.outputs.relevant == 'true'

@@ -89,9 +89,9 @@ test("the CI shard count stays balanced by the recorded weights", () => {
   assert.ok(Math.max(...seconds) - Math.min(...seconds) < 60, `${total}: ${seconds}`);
 });
 
-// The job is cancelled at 30 minutes on Linux. On 2026-12-06 four shards of about
-// 1,600 recorded seconds each took up to 1,736 s of test time on ubuntu-24.04-arm
-// and hit that limit twice. With more contracts, raise the shard count.
+// The job is cancelled at 30 minutes on Linux. On 2026-12-06 four shards took up to
+// 1,736 s of test time on ubuntu-24.04-arm, where the weights are measured, and
+// hit that limit twice. With more contracts, raise the shard count.
 test("a CI shard's recorded weight leaves room below the job's time limit", () => {
   for (const { seconds } of splitShards(ciShardCount()))
     assert.ok(seconds <= 1200, `a shard of ${seconds} s: add a shard`);
