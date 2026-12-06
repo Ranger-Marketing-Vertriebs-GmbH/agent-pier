@@ -55,6 +55,20 @@ function readNames(folder) {
   }
 }
 
+// Temp files a write left behind when the process ended between open and rename: each
+// may hold a secret. Regular files only, never through a link; errors are ignored.
+function removeLeftovers(folder) {
+  for (const name of readNames(folder)) {
+    if (!name.startsWith(".tmp-")) continue;
+    const file = path.join(folder, name);
+    try {
+      if (fs.lstatSync(file).isFile()) fs.unlinkSync(file);
+    } catch {
+      // Tried again at the next open.
+    }
+  }
+}
+
 export class TokenFiles {
   #root;
 
@@ -68,6 +82,7 @@ export class TokenFiles {
     this.#maxTokens = maxTokens;
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
     fs.chmodSync(root, 0o700);
+    removeLeftovers(root);
     this.#count = this.#names().length;
   }
 
@@ -97,23 +112,33 @@ export class TokenFiles {
     return "stored";
   }
 
-  /** The full record, secret included, or null when absent or broken. */
+  /**
+   * The full record, secret included, or null when absent or broken. Any read error
+   * other than a missing file throws: a record that cannot be read now is not absent,
+   * and a put must not replace it.
+   */
   get(ref) {
     if (!validRef(ref)) return null;
     let text;
     try {
       text = fs.readFileSync(this.#file(ref), "utf8");
-    } catch {
-      return null;
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
     }
     return parseTokenRecord(text, ref);
   }
 
-  /** The usable records without secrets, sorted by ref. */
+  /** The usable records without secrets, sorted by ref; one that cannot be read is left out. */
   list() {
     const entries = [];
     for (const ref of this.#names().sort()) {
-      const record = this.get(ref);
+      let record = null;
+      try {
+        record = this.get(ref);
+      } catch {
+        // Left out of this list only.
+      }
       if (record) {
         const { secret: _secret, ...rest } = record;
         entries.push(rest);
