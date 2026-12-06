@@ -332,3 +332,67 @@ test("online installer still refuses other systems", async (t) => {
   await assert.rejects(ctx.run(), /Unsupported operating system\./);
   await assert.rejects(fs.access(ctx.env.CALLS));
 });
+
+// `curl … | sh`: the script arrives on standard input.
+const terminalProbe = {
+  name: "scripts/setup.sh",
+  content: Buffer.from(
+    '{ [ -t 0 ] && echo terminal || echo no-terminal; printf "%s\\n" "$@"; } > "$SETUP_LOG"\n',
+  ),
+  mode: 0o755,
+};
+const quote = (text) => `'${String(text).replaceAll("'", `'\\''`)}'`;
+// Runs a shell command line with a pseudo-terminal as its terminal (util-linux and BSD
+// `script` take the command differently; BSD `script` refuses a pipe as its own input).
+const inTerminal = (command, env) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(
+      "script",
+      process.platform === "darwin"
+        ? ["-q", "/dev/null", "/bin/sh", "-c", command]
+        : ["-qec", command, "/dev/null"],
+      { env, stdio: "ignore" },
+    );
+    child.once("error", reject);
+    child.once("close", (code) =>
+      code === 0 ? resolve() : reject(Error(`script exited with ${code}`)),
+    );
+  });
+
+test("a piped online installer runs the setup with its arguments", async (t) => {
+  const ctx = await script(t, [terminalProbe]);
+  await exec("/bin/sh", ["-c", `cat ${quote(ctx.script)} | /bin/sh -s -- --no-service`], {
+    env: ctx.env,
+  });
+  assert.equal(
+    await fs.readFile(ctx.env.SETUP_LOG, "utf8"),
+    "no-terminal\n--no-service\n",
+  );
+});
+
+test("a piped online installer gives the setup the terminal for its questions", async (t) => {
+  const ctx = await script(t, [terminalProbe]);
+  await inTerminal(`cat ${quote(ctx.script)} | /bin/sh -s -- --no-service`, ctx.env);
+  assert.equal(await fs.readFile(ctx.env.SETUP_LOG, "utf8"), "terminal\n--no-service\n");
+});
+
+test("an online installer run from a file keeps the standard input it was given", async (t) => {
+  const ctx = await script(t, [terminalProbe]);
+  await inTerminal(`echo answer | /bin/sh ${quote(ctx.script)}`, ctx.env);
+  assert.equal(await fs.readFile(ctx.env.SETUP_LOG, "utf8"), "no-terminal\n\n");
+});
+
+test("a piped online installer that stopped halfway executes nothing", async (t) => {
+  const ctx = await script(t, [terminalProbe]);
+  const content = await fs.readFile(ctx.script, "utf8");
+  const lines = content.trimEnd().split("\n");
+  for (const keep of [lines.length - 1, lines.length - 2, Math.floor(lines.length / 2)]) {
+    const cut = path.join(ctx.root, `cut-${keep}.sh`);
+    await fs.writeFile(cut, `${lines.slice(0, keep).join("\n")}\n`);
+    await exec("/bin/sh", ["-c", `cat ${quote(cut)} | /bin/sh; true`], {
+      env: ctx.env,
+    }).catch(() => {});
+    await assert.rejects(fs.access(ctx.env.CALLS));
+    await assert.rejects(fs.access(ctx.env.SETUP_LOG));
+  }
+});
