@@ -25,6 +25,8 @@ const dropped = new Set([
   "transfer-encoding",
 ]);
 const nullBody = new Set([204, 205, 304]);
+// What global fetch reports for a request that failed on the way.
+const fetchFailed = () => new TypeError("fetch failed");
 
 const unreachable = () =>
   codedError("SSH_VAULT_UNREACHABLE", "The SSH key vault is not reachable");
@@ -128,11 +130,7 @@ export function createVaultFetch({
             (status >= 300 && status < 400 && status !== 304)
           ) {
             res.destroy();
-            return fail(
-              failure !== undefined
-                ? forwardFailed(failure)
-                : new TypeError("fetch failed"),
-            );
+            return fail(failure !== undefined ? forwardFailed(failure) : fetchFailed());
           }
           const empty = nullBody.has(status) || request.method === "HEAD";
           let answer;
@@ -145,7 +143,7 @@ export function createVaultFetch({
             });
           } catch {
             res.destroy();
-            return fail(new TypeError("fetch failed"));
+            return fail(fetchFailed());
           }
           response = res;
           res.once("close", done);

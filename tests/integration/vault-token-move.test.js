@@ -565,3 +565,53 @@ test("the Telegram move destroys the update backup keys", async (t) => {
     [],
   );
 });
+
+test("reconciliation keeps the records of an absent store without a log line", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const { stores } = installation(t, v.backend);
+  const adapters = stores.adapters();
+  await moveTokensToVault({ backend: v.backend, adapters, log: collector() });
+  const absent = {
+    kind: "speech",
+    markers() {
+      throw Object.assign(new Error("absent"), { code: "TOKEN_STORE_ABSENT" });
+    },
+  };
+  const log = collector();
+  assert.deepEqual(
+    await reconcileTokens({
+      backend: v.backend,
+      adapters: [adapters[0], adapters[1], absent],
+      log,
+    }),
+    { removed: 0, skipped: ["speech"] },
+  );
+  assert.equal((await v.backend.list()).length, 4);
+  assert.deepEqual(log.lines, []);
+});
+
+test("a token taken in whose file cannot be deleted counts as taken and names the file", async (t) => {
+  const e = exported(t);
+  const [plane] = await markAll([e.adapters[0]]);
+  e.write(plane);
+  // A folder without write permission: the file cannot be unlinked.
+  fs.chmodSync(e.folder, 0o500);
+  const log = collector();
+  let answer;
+  try {
+    answer = await takeInExportedTokens({
+      dataDir: e.dataDir,
+      adapters: e.adapters,
+      log,
+    });
+  } finally {
+    fs.chmodSync(e.folder, 0o700);
+  }
+  assert.deepEqual(answer, { taken: 1, left: [] });
+  assert.ok(fs.existsSync(path.join(e.folder, `${plane.ref}.json`)));
+  assert.equal((await e.adapters[0].plaintext())[0].secret, PLANE_KEY);
+  assert.equal(log.lines.length, 1);
+  assert.ok(log.lines[0].includes(`${plane.ref}.json`));
+  assert.match(log.lines[0], /delete/i);
+  assert.ok(!log.lines[0].includes(PLANE_KEY));
+});
