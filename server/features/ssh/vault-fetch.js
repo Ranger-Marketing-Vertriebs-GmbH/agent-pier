@@ -8,6 +8,7 @@
 import http from "node:http";
 import { Readable } from "node:stream";
 import { codedError } from "./ssh-agent-shared.js";
+import { unreachable } from "./vault-client.js";
 import {
   VAULT_ERROR_HEADER,
   VAULT_ERRORS,
@@ -27,9 +28,6 @@ const dropped = new Set([
 const nullBody = new Set([204, 205, 304]);
 // What global fetch reports for a request that failed on the way.
 const fetchFailed = () => new TypeError("fetch failed");
-
-const unreachable = () =>
-  codedError("SSH_VAULT_UNREACHABLE", "The SSH key vault is not reachable");
 
 function forwardFailed(value) {
   const reason = Object.hasOwn(VAULT_ERRORS, value) ? value : "unknown";

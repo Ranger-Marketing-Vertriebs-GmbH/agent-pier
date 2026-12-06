@@ -177,7 +177,13 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
    names why (`tokensFileReason`): `update-needed` (a vault older than protocol 3),
    `no-forwarder` (the vault serves no forwarder, or another one than the socket beside
    the agent socket), `proxy-or-ca` (see 9), `outside-limits` (a stored token outside
-   the secret limits above). A token already in the vault never falls back to a file.
+   the secret limits above), `update-recovery` (only Telegram bot tokens the start held
+   back for a pending agent update recovery, see 10, and no other reason). The first
+   three are the backend's and are reported whenever tokens are in the vault or left as
+   files, since `proxy-or-ca` also concerns the tokens in the vault; the other two only
+   for tokens left as files. While the reason is `update-needed` or `no-forwarder`, a
+   failed forwarded request does not mark the vault unreachable: the reason names that
+   problem. A token already in the vault never falls back to a file.
 9. **Proxy and own CA.** The vault's service environment is `PATH` only: it uses no
    proxy and no private CA. When the server routes through a proxy (`proxyRouted`) or
    sets `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` or `SSL_CERT_DIR`, tokens that are files
@@ -199,7 +205,7 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
       do not move, so the backup keys its snapshot needs stay intact; with the agent
       feature switched off the server reads the update state from disk
       (`runtime-update-pending.js`), and a state file that exists but cannot be read
-      counts as pending.
+      or holds no object counts as pending.
       The stores of a switched-off agent feature are opened for the step, so their
       tokens move as well.
     - **Reconciliation.** For each kind this release knows, the records whose ref its

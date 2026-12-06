@@ -14,9 +14,9 @@ import { VaultClient } from "./vault-client.js";
 import { createVaultFetch } from "./vault-fetch.js";
 import { VaultTokenClient } from "./vault-token-client.js";
 import {
+  checkedRef,
   forwarderSocketFor,
   tokenBinding,
-  validRef,
   validSecret,
 } from "./vault-token-wire.js";
 
@@ -32,10 +32,8 @@ export function ownNetworkSettings(env = process.env) {
   );
 }
 
-function checkedRef(ref) {
-  if (!validRef(ref)) throw new TypeError("Invalid token ref");
-  return ref;
-}
+// The file reasons under which the vault serves this instance no forwarder.
+const unservedReasons = new Set(["update-needed", "no-forwarder"]);
 
 // Why new tokens stay files, as one version reply says; null when the vault takes them.
 function fileReasonOf(info, forwarder, env) {
@@ -131,7 +129,12 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
           socket: forwarder,
           ref,
           origin: () => held?.get(ref)?.origin ?? null,
-          onReachability: (reachable) => backend.onReachability?.(reachable),
+          // While the vault is too old or serves no forwarder, a failed request is
+          // that set-up problem, which the status names, not an outage.
+          onReachability: (reachable) => {
+            if (!reachable && unservedReasons.has(backend.fileReason)) return;
+            backend.onReachability?.(reachable);
+          },
         }),
       };
     },

@@ -12,7 +12,8 @@ import { codedError } from "./ssh-agent-shared.js";
 
 const maxReply = 256 * 1024;
 
-const unreachable = () =>
+/** A vault socket that does not answer (also vault-token-client.js, vault-fetch.js). */
+export const unreachable = () =>
   codedError("SSH_VAULT_UNREACHABLE", "The SSH key vault is not reachable");
 const refused = () => codedError("SSH_VAULT_REFUSED", "The SSH key vault refused");
 

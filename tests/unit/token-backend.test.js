@@ -148,6 +148,12 @@ test("a protocol 2 vault keeps new tokens with their stores and says why", async
   assert.equal(await backend.remove(randomUUID()), undefined);
   assert.equal(backend.holds(randomUUID()), null);
   assert.deepEqual(observed, [true, true, true, true]);
+  // A marker's request finds no forwarder: that is the update, not an outage.
+  await assert.rejects(
+    backend.access(randomUUID()).fetchImpl("https://plane.example/x"),
+    { code: "SSH_VAULT_UNREACHABLE" },
+  );
+  assert.deepEqual(observed, [true, true, true, true]);
 });
 
 test("an agent socket without a forwarder path is a set-up problem, not an outage", async () => {
