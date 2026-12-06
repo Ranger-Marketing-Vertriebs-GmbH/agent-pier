@@ -562,7 +562,8 @@ installation, and an older AgentPier's team plugin refuses 2026.10.7.
   default 10 s call timeout on a slow Intel macOS runner (`TIMEOUT` in the first
   agent's creation). AgentPier and `scripts/verify-assistant-installation.mjs` now
   give `agents.create` its own 30 s budget (`agentCreateTimeoutMs` in
-  `runtimes/openclaw/gateway-client.js`); every other call keeps the default. The owner's create
+  `runtimes/openclaw/gateway-client.js`; 60 s since 2026.11.13, see there); every
+  other call keeps the default. The owner's create
   request does not wait for it: the agent reaches the Gateway in its first apply.
 - **Contract helpers.** The multi-chat contract finds the session maintenance
   functions by their export clause (2026.10.7 moved them to another chunk); the
@@ -1404,7 +1405,31 @@ accept both forms).
   (see [MCP OAuth qualification](mcp-oauth-qualification.md#openclaw-20261113)). A new
   session of an unbound agent may start a stdio server more than once.
 - `agent.wait` answers `pending` for a turn queued behind another more often; the
-  write guard and SSH contracts wait with `tests/helpers/assistant-run-wait.js`.
+  write guard and SSH contracts wait with `tests/helpers/assistant-run-wait.js`. So
+  does the heartbeat contract since the v2.23.1 release run (Linux x64): the owner's
+  reply right after a check-in committed into the chat was queued, and the contract
+  took `pending` for the turn's end.
+- **Agent creation budget.** `agents.create` is answered once the Gateway applied
+  the new entry. In the `fresh-install` job the first one, right after the start,
+  takes about 0.6 times as long as that start on every platform: about 4 s on Linux
+  x64, 6 to 7 s on Linux arm64 and macOS arm64 and 13 to 22 s on Intel macOS runners
+  (start: 20 to 35 s). Three release runs (v2.22.0-rc.1, v2.22.0-rc.2, v2.23.1) failed
+  there with `TIMEOUT` at 30 s, each on a runner whose start took 39 to 50 s.
+  `agentCreateTimeoutMs` is now 60 s, a session's budget. The job's `phase-failed`
+  record also names a wedged configuration reload from the Gateway's console
+  (`database-locked`, `config-reload-failed`, `config-reload-superseded`), which the
+  failed runs could not tell from a slow host; a wedge would still fail after 60 s.
+- **Shell fixture writes.** In the v2.23.1 release run two contracts on macos-latest
+  failed with `TIMEOUT` at the default 10 s in the shell fixture's setup
+  (`tests/helpers/assistant-shell-gateway.js`): an `agents.create`, which the fixture
+  sent on the bare client without the create's budget and without waiting for the
+  earlier write to be applied, and a `config.patch`. The fixture now creates agents
+  through the agents port (`openclaw-agents.js`), as the app does, and converges a
+  timed-out `config.patch` like `tests/helpers/converging-apply.js`, at most three
+  times. The job log kept no Gateway output, so whether a slow first write or a
+  wedged reload was behind them is open: a timed-out write now logs when it happened
+  after the Gateway's start, and the teardown prints the Gateway's lock and reload
+  failure lines (`SHELL_GATEWAY_EVIDENCE`) when there are any.
 - The reported context of the last model call includes its completion
   (`deriveSessionTotalTokens`); older prompt-only sizes read as unknown until a
   chat's next turn.

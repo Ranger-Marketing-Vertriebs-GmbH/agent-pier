@@ -21,6 +21,7 @@ import {
 import { resetRotated } from "../../server/features/assistants/run-reconciler.js";
 import { cronJobs } from "../helpers/native-cron-jobs.js";
 import { grantedToolNames } from "../helpers/assistant-model-server.js";
+import { waitForRun } from "../helpers/assistant-run-wait.js";
 
 const installed = process.env.AGENTPIER_PROACTIVITY_CONTRACT_RUNTIME;
 // The installed OpenClaw: the pin, or its rollback target 2026.11.3, which the same
@@ -162,12 +163,10 @@ test(
         { key: session.key, message, idempotencyKey: randomUUID() },
         long,
       );
-    const wait = async (sent) =>
-      runtime.client.call(
-        "agent.wait",
-        { runId: sent.runId, timeoutMs: 60000 },
-        { timeoutMs: 65000 },
-      );
+    // A turn sent while the chat still has work, a check-in's commit just ending for
+    // example, is queued, and `agent.wait` answers `pending` at once: asked again
+    // until the run has ended (assistant-run-wait.js).
+    const wait = async (sent) => waitForRun(runtime.client, sent.runId);
     const history = async () =>
       (await runtime.client.call("chat.history", { sessionKey: session.key }, long))
         .messages;

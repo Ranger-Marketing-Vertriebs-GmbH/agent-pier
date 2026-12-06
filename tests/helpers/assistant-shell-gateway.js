@@ -8,10 +8,15 @@ import { GuardedRuntimeSupervisor as RuntimeSupervisor } from "./process-guard.j
 import { GatewayClient } from "../../server/features/assistants/runtimes/openclaw/gateway-client.js";
 import { runtimeManifest } from "../../server/features/assistants/runtimes/openclaw/runtime-manifest.js";
 import { patchConfig } from "../../server/features/assistants/runtimes/openclaw/live-patch.js";
+import { openClawAgents } from "../../server/features/assistants/runtimes/openclaw/openclaw-agents.js";
 import { assistantModelServer, grantedToolNames } from "./assistant-model-server.js";
 import { createGatewaySession } from "../../server/features/assistants/runtimes/openclaw/session-create.js";
 import { openClawApprovals } from "../../server/features/assistants/runtimes/openclaw/openclaw-approvals.js";
 import { waitForRun } from "./assistant-run-wait.js";
+
+// What the Gateway's console says of a configuration reload that wedged (live-patch.js):
+// it tells a write that timed out behind one from a write on a slow runner.
+const wedgeLines = /database is locked|config reload (failed|superseded)|lease .*failed/i;
 
 // Shared fixture for the shell contract: an isolated Gateway on the deterministic
 // model, whose exec calls are set per turn through `gateway.tool`. `environment`
@@ -46,6 +51,16 @@ export async function shellGateway(
   const approvers = [];
   t.after(async () => {
     try {
+      const wedge = fs
+        .readFileSync(path.join(runtime.paths.logs, "gateway-console.log"), "utf8")
+        .split("\n")
+        .filter((line) => wedgeLines.test(line));
+      if (wedge.length)
+        console.log(`SHELL_GATEWAY_EVIDENCE ${JSON.stringify(wedge.slice(-20))}`);
+    } catch {
+      /* No Gateway log. */
+    }
+    try {
       for (const approver of approvers) approver.close();
       await runtime.close();
       await model.close();
@@ -54,6 +69,31 @@ export async function shellGateway(
     }
   });
   await runtime.start();
+  const started = Date.now();
+  // CI keeps only the failing call: when a write timed out, and which try it was.
+  const timedOut = (error, n = 1) => {
+    if (error?.code === "TIMEOUT")
+      t.diagnostic(
+        `${error.method} unanswered for ${error.timeoutMs} ms (try ${n}), ` +
+          `${Date.now() - started} ms after the Gateway's start`,
+      );
+    return error?.code === "TIMEOUT";
+  };
+  // The first config.patch of a fresh Gateway is answered only once OpenClaw applied
+  // it, while it still loads its handlers: more than its 10 s on a slow runner. The
+  // app converges a timed-out configuration write with its next apply, and so does
+  // this, at most three times (converging-apply.js); the next write waits for the
+  // timed-out one's late answer (live-patch.js configWrite).
+  const converging = async (write, tries = 3) => {
+    for (let n = 1; ; n++)
+      try {
+        return await write();
+      } catch (error) {
+        if (!timedOut(error, n) || error.method !== "config.patch" || n >= tries)
+          throw error;
+      }
+  };
+  const agents = openClawAgents(runtime);
   const gateway = {
     runtime,
     dataDir,
@@ -65,43 +105,52 @@ export async function shellGateway(
     },
     // Test-only: the fixture model plus `patch`; bypasses prepareRuntimeConfig.
     configure: (patch, replacePaths) =>
-      patchConfig(runtime.client, () => ({
-        patch: {
-          models: {
-            providers: {
-              fixture: {
-                baseUrl: model.url,
-                api: "openai-completions",
-                apiKey: "fixture-key",
-                models: [
-                  {
-                    id: "fixture-model",
-                    name: "Fixture",
-                    contextWindow: 32768,
-                    maxTokens: 4096,
-                  },
-                ],
+      converging(() =>
+        patchConfig(runtime.client, () => ({
+          patch: {
+            models: {
+              providers: {
+                fixture: {
+                  baseUrl: model.url,
+                  api: "openai-completions",
+                  apiKey: "fixture-key",
+                  models: [
+                    {
+                      id: "fixture-model",
+                      name: "Fixture",
+                      contextWindow: 32768,
+                      maxTokens: 4096,
+                    },
+                  ],
+                },
+              },
+            },
+            ...patch,
+            agents: {
+              ...patch.agents,
+              defaults: {
+                ...patch.agents?.defaults,
+                model: { primary: "fixture/fixture-model" },
               },
             },
           },
-          ...patch,
-          agents: {
-            ...patch.agents,
-            defaults: {
-              ...patch.agents?.defaults,
-              model: { primary: "fixture/fixture-model" },
-            },
-          },
-        },
-        ...(replacePaths && { replacePaths }),
-      })),
-    // Creates a Gateway agent on the fixture model, as AssistantConfig does.
+          ...(replacePaths && { replacePaths }),
+        })),
+      ),
+    // Creates a Gateway agent on the fixture model, as AssistantConfig does: through
+    // the agents port, so with a create's own budget and after every earlier
+    // configuration write was applied (openclaw-agents.js).
     async agent(name) {
-      const created = await runtime.client.call("agents.create", {
-        name,
-        workspace: path.join(runtime.paths.workspaces, name),
-        model: "fixture/fixture-model",
-      });
+      const created = await agents
+        .create({
+          name,
+          workspace: path.join(runtime.paths.workspaces, name),
+          model: "fixture/fixture-model",
+        })
+        .catch((error) => {
+          timedOut(error);
+          throw error;
+        });
       for (let n = 0; n < 50; n++) {
         const roster = await runtime.client.call("agents.list", {}).catch(() => ({}));
         if (roster.agents?.some((a) => a.id === created.agentId)) return created.agentId;

@@ -53,11 +53,13 @@ function pinnedSocket(url, certPath, handshake) {
 // on Intel macOS runners); later calls take milliseconds. Waiting is the only safe
 // option: a timed-out create leaves it unknown whether the session exists.
 export const sessionCreateTimeoutMs = 60000;
-// agents.create on 2026.10.7 takes 1.5 to 2 times as long as on 2026.10.3 on every
-// platform (about 2 s on fast hosts, 5.6 s on an Intel macOS runner); a fresh install's
-// first agent on a slow Intel Mac took more than the default 10 s. Like a session, a
-// timed-out create leaves it unknown whether the agent exists.
-export const agentCreateTimeoutMs = 30000;
+// agents.create is answered once the Gateway applied the new entry. A fresh
+// install's first one, right after the start, takes about 0.6 times as long as that
+// start took on every platform (2026.11.13: 4 s on Linux x64, 7 s on macOS arm64
+// runners, 13 to 22 s on Intel macOS runners), and more than 30 s on an Intel runner
+// whose start took 39 s or more instead of 20 to 35 s. Like a session, a timed-out
+// create leaves it unknown whether the agent exists, so it gets a session's budget.
+export const agentCreateTimeoutMs = 60000;
 // agents.delete on 2026.11.3 is answered once the active Gateway applied it, after it
 // drained the agent's work and databases and removed its cron jobs: about 0.7 s on a
 // fast host (0.3 s on 2026.10.9), 5 s throttled to efficiency cores, more than the

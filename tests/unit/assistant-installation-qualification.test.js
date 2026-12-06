@@ -57,6 +57,43 @@ test("qualification diagnostics locate startup failure without exposing runtime 
   assert.equal(JSON.stringify(records).includes(directory), false);
 });
 
+test("qualification diagnostics name a wedged configuration reload behind a timed-out write", async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "qualification-diagnostics-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(directory, "gateway-console.log"),
+    "[gateway] config reload failed: private-path database is locked\n",
+  );
+  const runtime = Object.assign(new EventEmitter(), {
+    paths: { logs: directory },
+    spawn,
+    status: () => ({ availability: "ready", diagnostic: null }),
+  });
+  const records = [];
+  const diagnostics = createQualificationDiagnostics(runtime, {
+    report: (record) => records.push(record),
+  });
+  const failure = Object.assign(Error("timed out"), { code: "TIMEOUT" });
+  try {
+    await assert.rejects(
+      diagnostics.phase("create-agent", async () => {
+        throw failure;
+      }),
+      (error) => error === failure,
+    );
+  } finally {
+    diagnostics.close();
+  }
+  const failed = records.find((record) => record.event === "phase-failed");
+  assert.equal(failed.errorCode, "TIMEOUT");
+  assert.deepEqual(failed.console.categories, [
+    "gateway",
+    "database-locked",
+    "config-reload-failed",
+  ]);
+  assert.equal(JSON.stringify(records).includes("private"), false);
+});
+
 test("qualification diagnostics bound log reads and redact unknown status and codes", async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "qualification-diagnostics-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
