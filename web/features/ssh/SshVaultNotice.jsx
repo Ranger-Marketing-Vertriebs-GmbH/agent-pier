@@ -95,7 +95,10 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
     vault.tokensLeftAsFiles > 0 && (
       <div key="token-files">
         <p>{copy.tokensLeftAsFiles(vault.tokensLeftAsFiles)}</p>
-        <p>{copy.tokensReason[TOKEN_REASONS[vault.tokensFileReason] ?? "retry"]}</p>
+        {/* The update block above already gives this advice and the command. */}
+        {!(vault.updateNeeded && vault.tokensFileReason === "update-needed") && (
+          <p>{copy.tokensReason[TOKEN_REASONS[vault.tokensFileReason] ?? "retry"]}</p>
+        )}
       </div>
     ),
   ].filter(Boolean);

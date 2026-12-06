@@ -221,8 +221,8 @@ export const sshCopy = {
       proxyOrCa:
         "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle; beides unterstützt der Key-Vault noch nicht. API-Tokens bleiben Dateien; Tokens, die schon im Vault liegen, können fehlschlagen, bis die Einstellung entfernt oder der Vault exportiert ist.",
       outsideLimits:
-        "Ein Token ist länger, als der Key-Vault annimmt, oder enthält Zeichen, die er nicht nimmt; es bleibt eine Datei.",
-      retry: "Starte AgentPier neu, um sie in den Key-Vault zu verschieben.",
+        "Manche API-Tokens sind zu lang oder enthalten Zeichen, die der Key-Vault nicht annimmt; sie bleiben Dateien.",
+      retry: "Starte AgentPier neu, um API-Tokens in den Key-Vault zu verschieben.",
     },
     noDownload:
       "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel, Passwörter und API-Tokens zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren“ über der Schlüsselliste aus.",
