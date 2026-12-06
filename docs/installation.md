@@ -598,9 +598,11 @@ backup taken with 1.x before the update.
 ## Optional: SSH key vault
 
 Sessions and agents run as your user and can read AgentPier's managed SSH private
-keys and SFTP passwords. The optional [SSH key vault](ssh-access.md#ssh-key-vault)
+keys, SFTP passwords and the API tokens of Plane connections, Telegram channels and
+talk mode's voice. The optional [SSH key vault](ssh-access.md#ssh-key-vault)
 moves them to a LaunchDaemon under its own system user (`_agentpier-vault`) that only
-signs with the keys and signs in to SFTP servers itself. It needs administrator rights once. A first installation run in a terminal asks
+signs with the keys, signs in to SFTP servers itself and sends the requests that need
+a token itself. It needs administrator rights once. A first installation run in a terminal asks
 at its end whether to set it up now (default no) and runs the command below on yes;
 sudo asks for your password there. After a successful setup the installer restarts
 AgentPier so it uses the vault right away. A no, a cancelled sudo or a failed vault setup
@@ -614,18 +616,22 @@ sudo "$HOME/.local/share/agentpier-app/current/bin/node" "$HOME/.local/share/age
 ```
 
 In a source checkout, `npm run vault -- install --user "$USER" --data-dir <data directory>`
-prints the same command with full paths. Then restart AgentPier, which moves the keys
-and SFTP passwords into the vault. The service is
+prints the same command with full paths. Then restart AgentPier, which moves the keys,
+SFTP passwords and API tokens into the vault. The service is
 `/Library/LaunchDaemons/dev.agentpier.vault.plist`, its code and Node are in
-`/Library/PrivilegedHelperTools/dev.agentpier.vault/`, keys, passwords and the audit log
-in `/var/db/agentpier-vault/`, and its log is `/var/log/dev.agentpier.vault.log`.
+`/Library/PrivilegedHelperTools/dev.agentpier.vault/`, keys, passwords, tokens and the
+audit log in `/var/db/agentpier-vault/`, and its log is `/var/log/dev.agentpier.vault.log`.
 
 AgentPier updates leave the vault alone. When the SSH settings say that the vault is
-older than AgentPier needs, run the install command again; it keeps the keys and
-passwords. Then restart AgentPier, so that it moves SFTP password files that a vault
-older than that could not take; until the restart, the SSH settings count those files as
-not in the key vault and mark their hosts **Needs attention**. Before moving the data directory to another folder or
-Mac, or before removing AgentPier, export the keys and passwords back to files with the
+older than AgentPier needs, run the install command again; it keeps the keys,
+passwords and tokens. Then restart AgentPier, so that it moves the SFTP password files
+and API tokens that a vault older than that could not take; until the restart, the SSH
+settings count those files as not in the key vault, mark their hosts **Needs
+attention** and count the tokens as readable files. To go back to an older AgentPier
+release, export the vault first and start the current release once, so that it writes
+the tokens back to their stores; an older release cannot read tokens from the vault
+([HTTP tokens in the vault](ssh-access.md#http-tokens-in-the-vault)). Before moving the data directory to another folder or
+Mac, or before removing AgentPier, export the keys, passwords and tokens back to files with the
 command the SSH settings show under
 **Export keys, passwords and API tokens back to files**
 (`sudo <node> <install>/scripts/vault.mjs export --data-dir <data directory>`); `remove`
@@ -671,8 +677,8 @@ tailscale serve --https=8443 off
 
 Do not use `tailscale serve reset` if other exposures exist. Remove the project directory and profile data only if they are no longer needed.
 
-With the [SSH key vault](#optional-ssh-key-vault) set up, the keys and SFTP passwords
-are not in the data directory: export them first if you still need them, then remove
+With the [SSH key vault](#optional-ssh-key-vault) set up, the keys, SFTP passwords and
+API tokens are not in the data directory: export them first if you still need them, then remove
 the vault (`sudo <node> <install>/scripts/vault.mjs remove`, which refuses while an
 instance is enrolled).
 

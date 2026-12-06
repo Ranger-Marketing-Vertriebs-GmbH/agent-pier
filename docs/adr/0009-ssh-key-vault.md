@@ -70,7 +70,8 @@ passwordlessSudo, enrolledAt }] }`); nothing in the user-writable data directory
 4. **Protocol.** The socket speaks the SSH agent protocol (list, sign, remove) plus
    the extensions `generate@agentpier.dev`, `import@agentpier.dev` and
    `version@agentpier.dev` (protocol version 1; version 2 adds the SFTP password
-   extensions of [ADR 0010](0010-sftp-passwords-in-the-vault.md)). There is no export
+   extensions of [ADR 0010](0010-sftp-passwords-in-the-vault.md), version 3 the HTTP
+   forwarder of [ADR 0011](0011-http-tokens-in-the-vault.md)). There is no export
    message. Because it is a standard agent, `ssh` and the `ssh2` library use it
    directly.
 5. **Policy stays in AgentPier.** The vault is a plain signer that knows no hosts,
@@ -176,7 +177,9 @@ building.
   one enrolled user can still keep it busy for the others.
 
 Out of scope of this decision: SFTP passwords (decided in
-[ADR 0010](0010-sftp-passwords-in-the-vault.md)), HTTP tokens (MCP headers, provider
-keys, GitHub, ticket sources), the secrets store, CLI logins, session capability
+[ADR 0010](0010-sftp-passwords-in-the-vault.md)), HTTP tokens (Plane API keys,
+Telegram channel bot tokens and text-to-speech keys are decided in
+[ADR 0011](0011-http-tokens-in-the-vault.md); MCP headers, provider keys and GitHub
+tokens are not covered), the secrets store, CLI logins, session capability
 tokens, hardware-bound keys, per-use confirmation by the owner, and tooling that
 rotates keys on remote hosts.

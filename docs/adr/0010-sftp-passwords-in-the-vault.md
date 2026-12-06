@@ -281,6 +281,6 @@ Root, and anyone who can become root without a password, are on the vault's side
   relay socket without a grant, because macOS does not check Unix-socket connections
   there ([sandbox limitation 7](../sandbox.md#known-limitations)).
 
-Out of scope: passwords for SSH accesses, mail passwords, HTTP tokens, the secrets
-store, CLI logins, replacing a password by a vault key on the host, and any change to
+Out of scope: passwords for SSH accesses, mail passwords, HTTP tokens (the server-only
+ones are decided in [ADR 0011](0011-http-tokens-in-the-vault.md)), the secrets store, CLI logins, replacing a password by a vault key on the host, and any change to
 file mode.

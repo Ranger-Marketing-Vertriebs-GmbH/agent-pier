@@ -213,8 +213,9 @@ scrypt-derived key):
   configuration files of its CLI (table below).
 - Provider connection keys, repository credentials, the API keys of Plane connections
   (`ticket-source-secrets/`; a restore without them lists each Plane connection by
-  name as needing its key again, "Plane connection <name> (enter the API key again)")
-  and MCP server values.
+  name as needing its key again, "Plane connection <name> (enter the API key again)";
+  with the [key vault](#tokens-in-the-key-vault) a file holds only the vault's
+  reference) and MCP server values.
 - The restricted users' password salts and hashes (`users/credentials.json`).
 - SFTP hosts that sign in with a password, together with their passwords (see "SFTP
   hosts in backups").
@@ -323,6 +324,43 @@ password are the exception, because their password cannot be recreated from a ke
   the release that introduced SFTP passwords in the vault, or newer: older releases,
   2.6.0 included, refuse the whole restore with "Unexpected backup component.", because
   they require a password for every password host.
+
+## Tokens in the key vault
+
+With the [SSH key vault](ssh-access.md#http-tokens-in-the-vault), the API keys of Plane
+connections, the bot tokens of AgentPier's Telegram channels and the voice keys of
+talk mode live in the vault, and their stores keep only a reference to the vault's
+record. Backups follow each store's existing rules and carry the references, never a
+token the vault holds:
+
+- **Plane:** a backup with **Include encrypted credentials** carries the connection's
+  secret file in the capsule, which then holds the reference. The restore report does
+  not list such a connection as needing its key.
+- **Telegram channels:** the credential tables of `channels.sqlite` travel only sealed,
+  as before; the reference table is no secret and stays in the public configuration
+  copy.
+- **Speech:** the speech database (`speech/`, with the Deepgram and voice keys) is in
+  no backup, in either mode.
+
+Restored onto the same vault instance (the restored folder takes the enrolled folder's
+place before its first start), a reference whose record the vault still holds keeps
+working. Anywhere else (another computer, another vault instance, file mode) the
+connection or channel is without a token: its form asks for it, and once the restored
+instance has started in vault mode, the vault notice counts it as no longer in the key
+vault. The restore report does not list such a Plane connection or channel, because
+the restore cannot ask the vault. A backup taken in file mode brings plaintext tokens;
+restored into a vault-mode instance, they move into the vault at its next start.
+
+Moving a Telegram bot token into the vault destroys the agent runtime's backup keys,
+as rotating the token does. Earlier
+[runtime-update snapshots](assistant-runtime-updates.md) lose their credential rollback,
+and earlier host backups their sealed agent credentials, because both use the same
+backup keys: a rollback or restore from before the
+move leaves those credentials absent, and the restore report lists the agents as
+needing their login. To take tokens along to another folder or computer, export the
+vault first and start AgentPier once, so that it takes the tokens back into their
+stores ([status, update, export and removal](ssh-access.md#status-update-export-and-removal));
+a credential backup taken after that holds them.
 
 ## Secrets in backups
 
@@ -693,8 +731,9 @@ paths: one built in another folder is installed again on the next start of a Her
 agent, as after a restore. Not followed: skills AgentPier installed into its
 own CLI profiles keep the old folder in their record, so after a move they show as
 read-only in **Extensions**, without their origin, and cannot be updated or removed
-there; the shared settings of managed CLI profiles are imported once more. SSH keys in the
+there; the shared settings of managed CLI profiles are imported once more. SSH keys, SFTP passwords and HTTP tokens in the
 [SSH key vault](ssh-access.md#backups-and-moving-an-installation) do not follow either:
 the vault knows an instance by the path of its data directory, so a moved or copied
-directory starts without usable keys. Export the keys before moving and set up the
+directory starts without usable keys, SFTP passwords and HTTP tokens. Export them
+before moving, start AgentPier once so that it takes the tokens back in, and set up the
 vault again for the new folder.

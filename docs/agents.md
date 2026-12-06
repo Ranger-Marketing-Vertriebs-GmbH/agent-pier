@@ -1473,7 +1473,10 @@ The Team tab is hidden for team members and agents of users.
 - **Connection:** create a dedicated bot with BotFather, paste its token under
   **Telegram bot token**, choose **Connect Telegram**, then **Pair my private chat**.
   Once the bot accepts the pairing code it confirms in that chat that it is connected
-  and names the agent; a wrong or expired code gets no answer.
+  and names the agent; a wrong or expired code gets no answer. With the
+  [SSH key vault](ssh-access.md#http-tokens-in-the-vault) the vault keeps the bot token
+  and sends the bot's requests to Telegram itself, so sessions and agents cannot read
+  it.
   Messages from that chat reach the agent's conversation and are marked "via
   Telegram"; replies go back to Telegram, a long one in full as several messages
   split between paragraphs or lines (beyond about 64,000 characters or 40 messages
@@ -2203,7 +2206,9 @@ speaking over the reply.
 
 Talk mode needs the Deepgram key for listening and a voice for speaking: an OpenAI or
 ElevenLabs API key under **Connections › Services for agents › Speech recognition ›
-Voice for talk mode**. Without either, the button explains what is missing. It is for
+Voice for talk mode**; with the [SSH key vault](ssh-access.md#http-tokens-in-the-vault)
+the vault keeps the OpenAI or ElevenLabs key and sends the readings itself. Without
+either, the button explains what is missing. It is for
 the owner's own chats (not users' chats, not a task member's chat), ends when the page
 is hidden, and after 30 minutes. Details and limits:
 [talk mode](assistant-gateway.md#talk-mode).

@@ -948,7 +948,13 @@ limit (`TELEGRAM_RATE_LIMIT`, retried after Telegram's waiting time) keeps the b
 and only delays the check. Re-pairing is blocked until pending work has
 been resolved, both when issuing and redeeming the link. Resuming or changing
 credentials invalidates outstanding links. Pause preserves queued work; disconnect
-removes the local bot token. Each input retains its source chat/user; delivery
+removes the local bot token. With the
+[SSH key vault](ssh-access.md#http-tokens-in-the-vault) the token lives in the vault
+([ADR 0011](adr/0011-http-tokens-in-the-vault.md)): `channels.sqlite` keeps only the
+vault's reference (table `channel_vault_refs`), and every Bot API call and file
+download goes through the vault's forwarder, which puts the token into the path after
+`bot`. The check of a newly entered token (`getMe`) still runs in the server before
+the token is handed to the vault. Each input retains its source chat/user; delivery
 refuses a changed destination. Message deduplication includes the source chat because
 Telegram message IDs are chat-local. Older records without source evidence remain
 reviewable but cannot be sent by guessing a destination.
@@ -1105,7 +1111,11 @@ behind it.
   ElevenLabs (`eleven_multilingual_v2`, a voice ID) and stores one API key per
   provider beside the Deepgram key in the speech connection's private database
   (`voice-connections.js`, `GET`/`PUT /api/assistant-speech/voice`). Keys are written,
-  never returned: the settings only say whether one is stored. A ChatGPT sign-in
+  never returned: the settings only say whether one is stored. With the
+  [SSH key vault](ssh-access.md#http-tokens-in-the-vault) the vault holds the OpenAI
+  and ElevenLabs keys (the database keeps its reference in `voice_vault_refs`) and
+  sends each reading itself; the Deepgram key stays in the database. The speech
+  database is in no backup. A ChatGPT sign-in
   cannot read text aloud: image generation uses it through OpenClaw's Codex
   Responses route, but OpenClaw 2026.11.2's OpenAI speech provider needs an API key,
   and the subscription only offers realtime voice calls (phase 2, AGENTPIER-293).
