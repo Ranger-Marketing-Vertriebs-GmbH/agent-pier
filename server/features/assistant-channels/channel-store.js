@@ -4,6 +4,9 @@ import { privateDatabase } from "../../lib/private-database.js";
 import { fencedDatabase } from "../assistants/ledger-fence.js";
 import { destroyBackupKeys } from "../assistants/backup-credentials.js";
 import { assistantProblem, textValue } from "../assistants/assistant-validation.js";
+import { createFileTokenBackend } from "../ssh/token-backend.js";
+import { validRef } from "../ssh/vault-token-wire.js";
+import { telegramApiRoot } from "./telegram-client.js";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const strangerQuietMs = 86400000;
 /**
@@ -36,8 +39,16 @@ export function channelLanguage(value) {
   if (value !== "de" && value !== "en") throw assistantProblem("invalid");
   return value;
 }
+// A channel's bot token is a row of `channel_credentials` (plaintext), or, held by the
+// vault (token-backend.js), a row of `channel_vault_refs` (its marker): never both. The
+// marker has its own table, so an older AgentPier, which writes two-column credential
+// rows, keeps working with this database and reads a vault channel as one without token.
+// The marker table has no foreign key: an older AgentPier deletes a channel without
+// knowing it, which a reference to `channels` would refuse.
 export class ChannelStore {
-  constructor({ dataDir }) {
+  constructor({ dataDir, tokens = createFileTokenBackend(), apiRoot = telegramApiRoot }) {
+    this.tokens = tokens;
+    this.apiRoot = apiRoot;
     // Hears every write the channel list shows (ChannelService#written); not the
     // poll offset or the stranger notices, which it does not show.
     this.onWrite = null;
@@ -52,7 +63,16 @@ export class ChannelStore {
       CREATE TABLE IF NOT EXISTS channel_credentials(id TEXT PRIMARY KEY REFERENCES channels(id), token TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS channel_pairing(id TEXT PRIMARY KEY REFERENCES channels(id), digest TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS channel_offsets(id TEXT PRIMARY KEY REFERENCES channels(id), offset INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS channel_strangers(id TEXT NOT NULL REFERENCES channels(id), chat TEXT NOT NULL, notified INTEGER NOT NULL, PRIMARY KEY(id, chat));`);
+      CREATE TABLE IF NOT EXISTS channel_strangers(id TEXT NOT NULL REFERENCES channels(id), chat TEXT NOT NULL, notified INTEGER NOT NULL, PRIMARY KEY(id, chat));
+      CREATE TABLE IF NOT EXISTS channel_vault_refs(id TEXT PRIMARY KEY, ref TEXT NOT NULL);`);
+  }
+  /** Where the vault may send a bot token: the Bot API, the token after `bot`. */
+  telegramBinding() {
+    return {
+      kind: "telegram-channel",
+      origin: new URL(this.apiRoot).origin,
+      placement: { in: "path", prefix: "bot" },
+    };
   }
   transaction(operation) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -87,11 +107,32 @@ export class ChannelStore {
       .all()
       .map((row) => this.get(row.id));
   }
+  /**
+   * The bot token; `{ ref }` for a token in the vault, unless the vault answered that it
+   * lacks it; null without a token.
+   */
   secret(id) {
+    const token = this.db
+      .prepare("SELECT token FROM channel_credentials WHERE id=?")
+      .get(id)?.token;
+    if (token) return token;
+    const ref = this.marker(id);
+    return ref && this.tokens.holds(ref) !== false ? { ref } : null;
+  }
+  /** The vault ref the channel's token is held under, or null. */
+  marker(id) {
     return (
-      this.db.prepare("SELECT token FROM channel_credentials WHERE id=?").get(id)
-        ?.token || null
+      this.db.prepare("SELECT ref FROM channel_vault_refs WHERE id=?").get(id)?.ref ??
+      null
     );
+  }
+  // Sets the channel's token or, with `vaultRef`, its marker, and drops the other.
+  setCredential(id, token, vaultRef) {
+    for (const table of ["channel_credentials", "channel_vault_refs"])
+      this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+    if (vaultRef)
+      this.db.prepare("INSERT INTO channel_vault_refs VALUES (?,?)").run(id, vaultRef);
+    else this.db.prepare("INSERT INTO channel_credentials VALUES (?,?)").run(id, token);
   }
   create({
     assistantId,
@@ -99,12 +140,14 @@ export class ChannelStore {
     botId,
     username,
     token,
+    vaultRef = null,
     appUrl = null,
     language,
   }) {
     textValue(assistantId, 100);
     textValue(conversationId, 100);
     textValue(token, 256);
+    checkedRef(vaultRef);
     if (
       !Number.isSafeInteger(botId) ||
       botId <= 0 ||
@@ -146,9 +189,7 @@ export class ChannelStore {
       this.db
         .prepare("INSERT INTO channels VALUES (?,?,?,?,?)")
         .run(record.id, record.botId, assistantId, 1, JSON.stringify(record));
-      this.db
-        .prepare("INSERT INTO channel_credentials VALUES (?,?)")
-        .run(record.id, token);
+      this.setCredential(record.id, token, vaultRef);
       this.db.prepare("INSERT INTO channel_offsets VALUES (?,0)").run(record.id);
     });
     this.onWrite?.(record.id);
@@ -203,17 +244,14 @@ export class ChannelStore {
       return this.write({ ...next, diagnostic: null }, revision);
     });
   }
-  rotate(id, token, revision) {
+  rotate(id, token, revision, { vaultRef = null } = {}) {
     const current = this.requireRevision(id, revision);
     textValue(token, 256);
+    checkedRef(vaultRef);
     // Update backups must not keep a replaced bot token readable.
     destroyBackupKeys(this.root);
     return this.transaction(() => {
-      this.db
-        .prepare(
-          "INSERT INTO channel_credentials VALUES (?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token",
-        )
-        .run(id, token);
+      this.setCredential(id, token, vaultRef);
       this.db.prepare("DELETE FROM channel_pairing WHERE id=?").run(id);
       return this.write({ ...current, diagnostic: null }, revision);
     });
@@ -222,8 +260,12 @@ export class ChannelStore {
     const current = this.requireRevision(id, revision);
     destroyBackupKeys(this.root);
     return this.transaction(() => {
-      this.db.prepare("DELETE FROM channel_credentials WHERE id=?").run(id);
-      this.db.prepare("DELETE FROM channel_pairing WHERE id=?").run(id);
+      for (const table of [
+        "channel_credentials",
+        "channel_vault_refs",
+        "channel_pairing",
+      ])
+        this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
       return this.write({ ...current, enabled: false, diagnostic: null }, revision);
     });
   }
@@ -239,6 +281,7 @@ export class ChannelStore {
         this.db.prepare(`DELETE FROM ${table} WHERE channel_id=?`).run(id);
       for (const table of [
         "channel_credentials",
+        "channel_vault_refs",
         "channel_pairing",
         "channel_offsets",
         "channel_strangers",
@@ -384,7 +427,58 @@ export class ChannelStore {
       this.write({ ...current, enabled: false, diagnostic }, current.revision);
     });
   }
+  /** The adapter of the token backend's move and reconciliation (token-backend.js). */
+  tokenStore() {
+    const { origin, placement } = this.telegramBinding();
+    return {
+      kind: "telegram-channel",
+      markers: () =>
+        this.db
+          .prepare("SELECT ref FROM channel_vault_refs ORDER BY rowid")
+          .all()
+          .map((row) => row.ref),
+      plaintext: () =>
+        this.db
+          .prepare(
+            "SELECT id, token FROM channel_credentials WHERE token<>'' ORDER BY rowid",
+          )
+          .all()
+          .map((row) => ({ id: row.id, origin, placement, secret: row.token })),
+      commit: (id, ref, secret) => {
+        checkedRef(ref);
+        // Update backups must not keep the moved bot token readable (as rotate).
+        destroyBackupKeys(this.root);
+        // The deleted row's bytes are overwritten, not left in a free page.
+        this.db.exec("PRAGMA secure_delete=ON");
+        return this.transaction(() => {
+          if (
+            !this.db
+              .prepare("DELETE FROM channel_credentials WHERE id=? AND token=?")
+              .run(id, secret).changes
+          )
+            return false;
+          this.db.prepare("INSERT INTO channel_vault_refs VALUES (?,?)").run(id, ref);
+          return true;
+        });
+      },
+      settle: () =>
+        this.db.exec(
+          "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
+        ),
+      takeIn: (ref, secret) =>
+        this.transaction(() => {
+          const rows = this.db
+            .prepare("SELECT id FROM channel_vault_refs WHERE ref=?")
+            .all(ref);
+          for (const { id } of rows) this.setCredential(id, secret, null);
+          return rows.length > 0;
+        }),
+    };
+  }
   close() {
     this.db.close();
   }
+}
+function checkedRef(ref) {
+  if (ref !== null && !validRef(ref)) throw assistantProblem("invalid");
 }

@@ -3,8 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { ChannelStore } from "../../server/features/assistant-channels/channel-store.js";
 import { SpeechConnections } from "../../server/features/speech/speech-connections.js";
+import { privateDatabase } from "../../server/lib/private-database.js";
+import {
+  createBackupKey,
+  readBackupKey,
+} from "../../server/features/assistants/backup-credentials.js";
+import { checkTokenStoreAdapter } from "../helpers/token-store-contract.js";
 function fixture(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-channels-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
@@ -117,4 +124,186 @@ test("rotating or disconnecting a bot token destroys update backup keys first", 
   seed();
   store.disconnect(c.id, rotated.revision);
   assert.equal(fs.existsSync(key), false);
+});
+
+const TOKEN = "123456:" + "A".repeat(35);
+const telegramChannel = (store, extra = {}) =>
+  store.create({
+    assistantId: "assistant",
+    conversationId: "conversation",
+    botId: 123456,
+    username: "vault_bot",
+    token: TOKEN,
+    ...extra,
+  });
+test("an existing database gains the marker table and its rows are unchanged", (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-channels-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const old = privateDatabase(path.join(dataDir, "assistants"), "channels.sqlite");
+  old.exec(`CREATE TABLE channels(id TEXT PRIMARY KEY, bot_id TEXT UNIQUE NOT NULL, assistant_id TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE TABLE channel_credentials(id TEXT PRIMARY KEY REFERENCES channels(id), token TEXT NOT NULL);`);
+  const record = {
+    id: "c1",
+    provider: "telegram",
+    assistantId: "a",
+    botId: "1",
+    revision: 1,
+  };
+  old
+    .prepare("INSERT INTO channels VALUES (?,?,?,?,?)")
+    .run("c1", "1", "a", 1, JSON.stringify(record));
+  old.prepare("INSERT INTO channel_credentials VALUES (?,?)").run("c1", TOKEN);
+  old.close();
+  for (let round = 0; round < 2; round++) {
+    const store = new ChannelStore({ dataDir });
+    try {
+      const columns = (table) =>
+        store.db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .map((c) => c.name);
+      assert.deepEqual(columns("channel_credentials"), ["id", "token"]);
+      assert.deepEqual(columns("channel_vault_refs"), ["id", "ref"]);
+      assert.deepEqual(
+        store.db
+          .prepare("SELECT * FROM channel_credentials")
+          .all()
+          .map((r) => ({ ...r })),
+        [{ id: "c1", token: TOKEN }],
+      );
+      assert.deepEqual(store.db.prepare("SELECT * FROM channel_vault_refs").all(), []);
+      assert.equal(store.secret("c1"), TOKEN);
+      assert.equal(store.marker("c1"), null);
+    } finally {
+      store.close();
+    }
+  }
+});
+test("the token store adapter follows the contract", async (t) => {
+  const { store } = fixture(t);
+  const { id } = telegramChannel(store);
+  assert.deepEqual(store.telegramBinding(), {
+    kind: "telegram-channel",
+    origin: "https://api.telegram.org",
+    placement: { in: "path", prefix: "bot" },
+  });
+  await checkTokenStoreAdapter(store.tokenStore(), {
+    kind: "telegram-channel",
+    id,
+    origin: "https://api.telegram.org",
+    placement: { in: "path", prefix: "bot" },
+    secret: TOKEN,
+  });
+});
+test("after commit and settle the token is in neither the database file nor its WAL", async (t) => {
+  const { store, dataDir } = fixture(t);
+  const { id } = telegramChannel(store);
+  const adapter = store.tokenStore();
+  assert.equal(adapter.commit(id, randomUUID(), TOKEN), true);
+  adapter.settle();
+  for (const name of ["channels.sqlite", "channels.sqlite-wal"]) {
+    const file = path.join(dataDir, "assistants", name);
+    assert.ok(!fs.existsSync(file) || !fs.readFileSync(file).includes(TOKEN), name);
+  }
+});
+test("commit destroys the update backup keys", async (t) => {
+  const { store } = fixture(t);
+  const { id } = telegramChannel(store);
+  const backup = randomUUID();
+  await createBackupKey(store.root, backup);
+  assert.ok(readBackupKey(store.root, backup));
+  assert.equal(store.tokenStore().commit(id, randomUUID(), TOKEN), true);
+  assert.equal(readBackupKey(store.root, backup), null);
+});
+test("secret() answers a ref for a marker, and null once the vault lacks it", (t) => {
+  const { store } = fixture(t);
+  const ref = randomUUID();
+  const { id } = telegramChannel(store, { vaultRef: ref });
+  assert.deepEqual(store.db.prepare("SELECT * FROM channel_credentials").all(), []);
+  assert.deepEqual(
+    store.db
+      .prepare("SELECT * FROM channel_vault_refs")
+      .all()
+      .map((r) => ({ ...r })),
+    [{ id, ref }],
+  );
+  assert.equal(store.marker(id), ref);
+  let holds = true;
+  store.tokens = { holds: (asked) => (assert.equal(asked, ref), holds) };
+  assert.deepEqual(store.secret(id), { ref });
+  assert.equal(store.get(id).hasSecret, true);
+  holds = null;
+  assert.deepEqual(store.secret(id), { ref });
+  assert.equal(store.get(id).hasSecret, true);
+  holds = false;
+  assert.equal(store.secret(id), null);
+  assert.equal(store.get(id).hasSecret, false);
+});
+test("rotate keeps either the token or a marker", (t) => {
+  const { store } = fixture(t);
+  const ref = randomUUID();
+  const c = telegramChannel(store);
+  const rotated = store.rotate(c.id, TOKEN, c.revision, { vaultRef: ref });
+  assert.equal(store.marker(c.id), ref);
+  store.rotate(c.id, TOKEN, rotated.revision);
+  assert.equal(store.marker(c.id), null);
+  assert.equal(store.secret(c.id), TOKEN);
+});
+test("markers() throws on a closed database", (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-channels-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const store = new ChannelStore({ dataDir });
+  const adapter = store.tokenStore();
+  store.close();
+  assert.throws(() => adapter.markers());
+  assert.throws(() => adapter.plaintext());
+});
+test("a channel holds a token or a marker, never both, and loses either with it", (t) => {
+  const { store } = fixture(t);
+  const count = (table, id) =>
+    store.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE id=?`).get(id).n;
+  const rows = (id) => [
+    count("channel_credentials", id),
+    count("channel_vault_refs", id),
+  ];
+  const c = telegramChannel(store, { vaultRef: randomUUID() });
+  assert.deepEqual(rows(c.id), [0, 1]);
+  const plain = store.rotate(c.id, TOKEN, c.revision);
+  assert.deepEqual(rows(c.id), [1, 0]);
+  const marked = store.rotate(c.id, TOKEN, plain.revision, { vaultRef: randomUUID() });
+  assert.deepEqual(rows(c.id), [0, 1]);
+  store.disconnect(c.id, marked.revision);
+  assert.deepEqual(rows(c.id), [0, 0]);
+  const other = store.create({
+    assistantId: "other",
+    conversationId: "c2",
+    botId: 99,
+    username: "other_bot",
+    token: TOKEN,
+    vaultRef: randomUUID(),
+  });
+  // remove() also clears the inbox and outbox the service's ledgers create.
+  store.db.exec("CREATE TABLE channel_inbox(channel_id TEXT);");
+  store.db.exec("CREATE TABLE channel_outbox(channel_id TEXT);");
+  store.remove(other.id);
+  assert.deepEqual(rows(other.id), [0, 0]);
+  // An older AgentPier, which knows no marker table, removes a vault channel.
+  const vaulted = telegramChannel(store, {
+    assistantId: "vaulted",
+    botId: 8,
+    vaultRef: randomUUID(),
+  });
+  for (const table of [
+    "channel_credentials",
+    "channel_pairing",
+    "channel_offsets",
+    "channel_strangers",
+    "channels",
+  ])
+    store.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(vaulted.id);
+  // An older AgentPier writes two-column credential rows into the same database.
+  const old = telegramChannel(store, { assistantId: "older", botId: 7 });
+  store.db.prepare("DELETE FROM channel_credentials WHERE id=?").run(old.id);
+  store.db.prepare("INSERT INTO channel_credentials VALUES (?,?)").run(old.id, TOKEN);
+  assert.equal(store.secret(old.id), TOKEN);
 });

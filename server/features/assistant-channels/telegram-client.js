@@ -1,3 +1,4 @@
+import { VAULT_TOKEN_PLACEHOLDER } from "../ssh/vault-token-wire.js";
 export const channelError = (code, status = 503, extra = {}) =>
   Object.assign(new Error(code), { code, status, ...extra });
 export async function boundedBytes(response, limit) {
@@ -39,7 +40,21 @@ const mediaFolders = ["photos", "documents", "videos", "animations", "video_note
 const delivering = new Set(["sendMessage", ...Object.keys(telegramUploads)]);
 export class TelegramClient {
   // `apiRoot` is a test seam for a local fake Bot API; production uses Telegram's.
-  constructor({ token, fetchImpl = fetch, apiRoot = telegramApiRoot }) {
+  // Exactly one of `token` and `access`: a token in the vault (token-backend.js) is used
+  // through its access, whose fetch puts the token in place of the placeholder.
+  constructor({ token, access, fetchImpl = fetch, apiRoot = telegramApiRoot }) {
+    if ((token === undefined) === (access === undefined))
+      throw channelError("TELEGRAM_TOKEN", 400);
+    if (access !== undefined) {
+      if (typeof access?.fetchImpl !== "function")
+        throw channelError("TELEGRAM_TOKEN", 400);
+      Object.assign(this, {
+        token: VAULT_TOKEN_PLACEHOLDER,
+        fetchImpl: access.fetchImpl,
+        apiRoot,
+      });
+      return;
+    }
     if (typeof token !== "string" || !/^\d+:[a-zA-Z0-9_-]{20,200}$/.test(token))
       throw channelError("TELEGRAM_TOKEN", 400);
     Object.assign(this, { token, fetchImpl, apiRoot });
