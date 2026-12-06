@@ -19,8 +19,9 @@ the administrator password, a taken port, the key vault) use your terminal altho
 script itself comes through the pipe. Options go after `sh -s --`, for example
 `… | sh -s -- --no-service`. To read the script before running it, download it with
 `curl -fsSLO <same address>` and run
-`sh install-agentpier.sh`. Releases up to 2.23.0 need that second form for the questions:
-piped, their installer sets up Homebrew without asking and skips the key vault question.
+`sh install-agentpier.sh`. Releases up to 2.23.0 need that second form where an
+administrator password is asked for: piped, their installer cannot ask for the `sudo`
+password and skips those packages, and on macOS it sets up Homebrew without asking.
 
 The script first downloads the versioned installer bundle and verifies its SHA-256
 checksum. It installs missing prerequisites, including Homebrew through its official

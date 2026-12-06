@@ -108,4 +108,5 @@ tar -xf "$TEMP_ROOT/bundle.tar" -C "$TEMP_ROOT/source" --no-same-owner
 trap : INT
 /bin/sh "$TEMP_ROOT/source/scripts/setup.sh" "$@"
 }
-agentpier_install "$@"; exit
+# One compound command: cut anywhere, the last line is a syntax error, not a call.
+{ agentpier_install "$@"; exit; }
