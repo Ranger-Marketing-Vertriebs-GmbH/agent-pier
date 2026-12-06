@@ -346,7 +346,8 @@ function hasPasswordlessSudo(run, user) {
   }
 }
 
-// { version, relaySocket, relayHostKey, passwords } (VaultClient.versionInfo), or null
+// { version, relaySocket, relayHostKey, passwords, forwarderSocket, tokens }
+// (VaultClient.versionInfo), or null
 // when the vault does not answer.
 async function vaultVersion(socket, timeoutMs) {
   try {
@@ -454,8 +455,10 @@ export async function installVault(options, { user, dataDir }) {
  *   passwordlessSudo, checked (asked the vault: own instances, all as root),
  *   reachable (null when not checked), protocolVersion (null unless reachable),
  *   relaySocket (the SFTP relay the vault serves, null without one or unless
- *   reachable), passwords (how many password records it holds, null likewise) }] }
- * Counts only: nothing of a record (host, user, access id) is shown.
+ *   reachable), passwords (how many password records it holds, null likewise),
+ *   forwarderSocket (the HTTP forwarder it serves, null likewise), tokens (how many
+ *   token records it holds, null likewise) }] }
+ * Counts only: nothing of a record (host, user, access id, ref, origin) is shown.
  */
 export async function vaultStatus(options) {
   const { platform, fs: fsImpl, paths, getuid } = options;
@@ -510,6 +513,8 @@ export async function vaultStatus(options) {
       protocolVersion: info?.version ?? null,
       relaySocket: info?.relaySocket ?? null,
       passwords: info?.passwords ?? null,
+      forwarderSocket: info?.forwarderSocket ?? null,
+      tokens: info?.tokens ?? null,
     });
   }
   return status;
@@ -547,6 +552,13 @@ export function formatStatus(status) {
     else if (Number.isInteger(count)) lines.push(`    relay: none (${stored})`);
     else if (instance.reachable)
       lines.push("    relay: none (SFTP passwords stay in files)");
+    const tokens = `${instance.tokens} stored token${instance.tokens === 1 ? "" : "s"}`;
+    if (instance.forwarderSocket)
+      lines.push(`    forwarder ${instance.forwarderSocket} (${tokens})`);
+    else if (Number.isInteger(instance.tokens))
+      lines.push(`    forwarder: none (${tokens})`);
+    else if (instance.reachable)
+      lines.push("    forwarder: none (HTTP tokens stay in files)");
     if (instance.passwordlessSudo)
       lines.push("    warning: this user can run sudo without a password");
   }

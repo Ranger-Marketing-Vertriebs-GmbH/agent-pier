@@ -8,11 +8,13 @@ import { keyIdPattern } from "../server/features/ssh/ssh-agent-shared.js";
 import { SshCatalog } from "../server/features/ssh/ssh-catalog.js";
 import { nameOf, parsePrivate } from "../vault/key-files.mjs";
 import { relaySocketFor } from "../server/features/ssh/vault-relay-wire.js";
+import { forwarderSocketFor } from "../server/features/ssh/vault-token-wire.js";
 import {
   passwordLines,
   readVaultPasswords,
   writeVaultPasswords,
 } from "./vault-export-passwords.mjs";
+import { readVaultTokens, tokenLines, writeVaultTokens } from "./vault-export-tokens.mjs";
 import {
   loadEnrollment,
   makeDirectory,
@@ -262,21 +264,24 @@ const startHint = ({ platform, paths }) =>
     ? shellCommand(["sudo", "launchctl", "bootstrap", "system", paths.serviceFile])
     : `sudo systemctl start ${serviceUnit}`;
 
-// Runs with the vault stopped: reads the key folder (keys and password records) as root,
-// writes both as the instance user in one asUser call, then unenrolls the instance and
-// deletes its key folder (records, relay host key and all) and its socket files.
+// Runs with the vault stopped: reads the key folder (keys, password and token records)
+// as root, writes them as the instance user in one asUser call, then unenrolls the
+// instance and deletes its key folder (records, relay host key and all) and its socket
+// files.
 function moveKeys(options, { real, entry, owner, keyFolder, data }) {
   const { fs: fsImpl, paths, asUser } = options;
   const stopped = (reason) =>
     new Error(
-      `Export stopped: ${reason}. Keys and passwords may already be written to ${path.join(real, "ssh")}; the vault and its enrollment are unchanged.`,
+      `Export stopped: ${reason}. Keys, passwords and HTTP tokens may already be written to ${path.join(real, "ssh")} and ${path.join(real, "vault-export")}; the vault and its enrollment are unchanged.`,
     );
   // Read before any write: a key or record that is not usable stops the export here.
   let vaultKeys;
   let records;
+  let tokenRecords;
   try {
     vaultKeys = readVaultKeys(fsImpl, paths.stateDir, keyFolder);
     records = readVaultPasswords(fsImpl, keyFolder);
+    tokenRecords = readVaultTokens(fsImpl, keyFolder);
   } catch (error) {
     throw new Error(
       `Export stopped: ${error.message.replace(/\.$/, "")}. Nothing was written; the vault and its enrollment are unchanged.`,
@@ -285,6 +290,7 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
   const written = [];
   const orphans = [];
   let passwords;
+  let tokens;
   try {
     asUser(owner, () => {
       const rows = catalogRows(real);
@@ -311,6 +317,7 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
         records,
         rows: rows.sftpHosts,
       });
+      tokens = writeVaultTokens(options, { real, owner, records: tokenRecords });
     });
   } catch (error) {
     throw stopped(error.message);
@@ -333,15 +340,20 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
     lines.push("Keys without a catalog entry were written to:");
     for (const file of orphans) lines.push(`  ${file}`);
   }
-  lines.push(...passwordLines(passwords));
+  lines.push(...passwordLines(passwords), ...tokenLines(tokens));
   return lines;
 }
 
 // The vault cannot unlink its sockets after dropping privileges, and an unenrolled
-// instance's are never bound again: its agent and relay socket files go here (root's run
-// folder; only sockets, only directly in it).
+// instance's are never bound again: its agent, relay and forwarder socket files go here
+// (root's run folder; only sockets, only directly in it).
 function removeSockets({ fs: fsImpl, paths }, entry) {
-  for (const socket of [entry.socket, relaySocketFor(entry.socket)]) {
+  const sockets = [
+    entry.socket,
+    relaySocketFor(entry.socket),
+    forwarderSocketFor(entry.socket),
+  ];
+  for (const socket of sockets) {
     if (typeof socket !== "string" || path.dirname(socket) !== paths.runDir) continue;
     try {
       if (fsImpl.lstatSync(socket).isSocket()) fsImpl.unlinkSync(socket);
@@ -351,8 +363,9 @@ function removeSockets({ fs: fsImpl, paths }, entry) {
   }
 }
 
-// Key files and password records (passwords/<accessId>/<revision>.json): both are lost
-// when the state directory is deleted, so remove lists them and refuses.
+// Key files, password records (passwords/<accessId>/<revision>.json) and token records
+// (tokens/<ref>.json): all are lost when the state directory is deleted, so remove lists
+// them and refuses.
 const recordFile = /^[0-9a-f-]{36}\.json$/;
 function secretFilesBelow(fsImpl, directory) {
   let entries;
@@ -368,7 +381,8 @@ function secretFilesBelow(fsImpl, directory) {
     if (entry.name.endsWith(".key")) return [file];
     const record =
       recordFile.test(entry.name) &&
-      path.basename(path.dirname(directory)) === "passwords";
+      (path.basename(path.dirname(directory)) === "passwords" ||
+        path.basename(directory) === "tokens");
     return record ? [file] : [];
   });
 }
@@ -392,9 +406,9 @@ export async function removeVault(options) {
   if (keys.length) {
     log(
       [
-        "The vault's state directory still holds keys or SFTP passwords; nothing was removed:",
+        "The vault's state directory still holds keys, SFTP passwords or HTTP tokens; nothing was removed:",
         ...keys.map((file) => `  ${file}`),
-        "Run export again for the data directory these belong to, or delete the folder knowingly (its keys and passwords are then lost).",
+        "Run export again for the data directory these belong to, or delete the folder knowingly (its keys, passwords and tokens are then lost).",
       ].join("\n"),
     );
     return 1;

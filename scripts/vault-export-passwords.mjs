@@ -22,7 +22,8 @@ const identifier = /^[0-9a-f-]{36}$/;
 const recordName = /^([0-9a-f-]{36})\.json$/;
 const { O_CREAT, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = fs.constants;
 
-function readPlain(fsImpl, file, encoding) {
+/** A regular file's content, opened without following a link, at most 1 MiB. */
+export function readPlain(fsImpl, file, encoding) {
   const descriptor = fsImpl.openSync(file, O_RDONLY | O_NOFOLLOW);
   try {
     const stat = fsImpl.fstatSync(descriptor);
@@ -33,7 +34,7 @@ function readPlain(fsImpl, file, encoding) {
   }
 }
 
-function lstatOrNull(fsImpl, file) {
+export function lstatOrNull(fsImpl, file) {
   try {
     return fsImpl.lstatSync(file);
   } catch (error) {
@@ -78,24 +79,27 @@ export function readVaultPasswords(fsImpl, keyFolder) {
   return records;
 }
 
-// Creates or checks each folder below `base` (already checked to be the user's) one
-// level at a time, so no folder is made through a link; new ones are 0700 and durable.
-function ownFolder(fsImpl, base, parts, owner) {
+/**
+ * Creates or checks each folder below `base` (already checked to be the user's) one
+ * level at a time, so no folder is made through a link; new ones are 0700 and durable.
+ * The folders from `parts[privateFrom]` on become the owner's and 0700; the ones before
+ * keep their own mode (as `ssh` does).
+ */
+export function ownFolder(fsImpl, base, parts, owner, privateFrom = 1) {
   let current = base;
   for (const [index, part] of parts.entries()) {
     current = path.join(current, part);
     if (!lstatOrNull(fsImpl, current)) makeDirectory(fsImpl, current);
     if (!fsImpl.lstatSync(current).isDirectory())
       throw new Error(`${current} is a symlink or not a directory`);
-    // `ssh` keeps its own mode; the password and orphan folders are private.
-    if (index === 0) continue;
+    if (index < privateFrom) continue;
     fsImpl.lchownSync(current, owner.uid, owner.gid);
     fsImpl.chmodSync(current, 0o700);
   }
   return current;
 }
 
-const stamp = () => new Date().toISOString().replace(/[-:.]/g, "");
+export const stamp = () => new Date().toISOString().replace(/[-:.]/g, "");
 
 /**
  * Writes `bytes` to `file` (0600, the owner's) through a temp file in its folder that is
@@ -104,7 +108,7 @@ const stamp = () => new Date().toISOString().replace(/[-:.]/g, "");
  * one it would refuse is replaced; a different one is first renamed to `aside()` and its
  * path returned; a link is refused.
  */
-function writeSecret(fsImpl, file, bytes, owner, aside) {
+export function writeSecret(fsImpl, file, bytes, owner, aside) {
   const directory = path.dirname(file);
   let existing = lstatOrNull(fsImpl, file);
   if (existing?.isSymbolicLink()) throw new Error(`${file} is a symlink`);

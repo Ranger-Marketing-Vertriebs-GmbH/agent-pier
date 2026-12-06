@@ -18,8 +18,10 @@ import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
 import { drainPasswordRemovals } from "../../server/features/ssh/vault-password-removals.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
+import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
 import { sshKeyPair } from "../helpers/sftp-server.js";
+import { forwarderRequest } from "../helpers/vault-forwarder-fixture.js";
 import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 
 const exportArgs = (f) => ["export", "--data-dir", f.dataDir];
@@ -1048,3 +1050,88 @@ for (const [name, change] of [
     assert.match(f.output(), new RegExp(`password missing: access ${rows[1].id}`));
     assert.doesNotMatch(f.output(), /AgentPier no longer uses/);
   });
+
+// HTTP tokens: records put over the instance's forwarder socket while the vault runs.
+const TOKEN_SECRETS = ["made-up-plane-token-41c9", "made-up-speech-token-8be2"];
+
+async function enrolledWithTokens(t) {
+  const f = vaultCommandFixture(t);
+  assert.equal(
+    await runVaultCommand(
+      ["install", "--user", "alice", "--data-dir", f.dataDir],
+      f.options,
+    ),
+    0,
+  );
+  const enrollment = readEnrollment({ dataDir: f.dataDir, file: f.paths.enrollmentFile });
+  const forwarder = forwarderSocketFor(enrollment.socket);
+  const records = TOKEN_SECRETS.map((secret, index) => ({
+    ref: randomUUID(),
+    kind: index === 0 ? "plane" : "speech",
+    origin: index === 0 ? "https://plane.example" : "https://speech.example",
+    placement: { in: "header", name: "x-api-key", prefix: "" },
+    secret,
+  }));
+  for (const { ref, ...body } of records) {
+    const answer = await forwarderRequest(forwarder, {
+      method: "PUT",
+      path: `/.vault/tokens/${ref}`,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(answer.status, 201);
+  }
+  const keyFolder = path.join(f.paths.stateDir, String(f.uid), enrollment.instanceId);
+  assert.equal(fs.readdirSync(path.join(keyFolder, "tokens")).length, records.length);
+  return { f, enrollment, forwarder, records, keyFolder };
+}
+
+const exportedToken = (f, ref) =>
+  path.join(f.dataDir, "vault-export", "http-tokens", `${ref}.json`);
+
+test("export writes the instance's tokens and removes them from the vault", async (t) => {
+  const { f, forwarder, records, keyFolder } = await enrolledWithTokens(t);
+  assert.ok(fs.lstatSync(forwarder).isSocket());
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  for (const record of records) {
+    const file = exportedToken(f, record.ref);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+      version: 1,
+      ...record,
+    });
+    assert.ok(f.output().includes(`${record.kind} token ${record.ref}: ${file}`));
+  }
+  assert.equal(fs.existsSync(path.join(keyFolder, "tokens")), false);
+  assert.equal(fs.existsSync(forwarder), false);
+  assert.match(f.output(), /Exported 2 HTTP token\(s\)\./);
+  assert.match(f.output(), /Start AgentPier once: it takes these files in/);
+  for (const secret of TOKEN_SECRETS)
+    assert.equal(f.output().includes(secret), false, "no token in the output");
+});
+
+test("export stops before writing anything when a token record is unusable", async (t) => {
+  const { f, records, keyFolder } = await enrolledWithTokens(t);
+  await f.stopDaemon();
+  const record = path.join(keyFolder, "tokens", `${records[1].ref}.json`);
+  fs.writeFileSync(
+    record,
+    JSON.stringify({ version: 1, ...records[1], ref: records[0].ref }),
+  );
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  f.calls.length = 0;
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), (error) => {
+    assert.ok(error.message.includes(record));
+    assert.match(error.message, /^Export stopped: .* is not a vault token record\./);
+    assert.match(error.message, /Nothing was written/);
+    for (const secret of TOKEN_SECRETS)
+      assert.equal(error.message.includes(secret), false);
+    return true;
+  });
+  assert.deepEqual(serviceCalls(f), stopThenStart, "the vault is started again");
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.equal(fs.readdirSync(path.join(keyFolder, "tokens")).length, 2);
+  assert.equal(fs.existsSync(path.join(f.dataDir, "vault-export")), false);
+});
