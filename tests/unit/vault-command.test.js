@@ -78,7 +78,7 @@ test("install writes the enrollment, the service file and the runtime", async (t
   assert.match(f.output(), /protocol version 3/);
   assert.match(
     f.output(),
-    /Restart AgentPier to move the keys and SFTP passwords into the vault\./,
+    /Restart AgentPier to move the keys, SFTP passwords and API tokens into the vault\./,
   );
 });
 

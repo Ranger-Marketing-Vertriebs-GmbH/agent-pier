@@ -441,7 +441,7 @@ export async function installVault(options, { user, dataDir }) {
       `  runtime         ${paths.codeDir}`,
       `  service         ${paths.serviceFile}`,
       `The vault answers with protocol version ${version}.`,
-      "Restart AgentPier to move the keys and SFTP passwords into the vault.",
+      "Restart AgentPier to move the keys, SFTP passwords and API tokens into the vault.",
     ].join("\n"),
   );
   return 0;
