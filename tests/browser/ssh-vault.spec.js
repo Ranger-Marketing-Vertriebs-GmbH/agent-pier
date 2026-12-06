@@ -313,8 +313,8 @@ for (const [reason, text] of [
   ["update-needed", "The installed key vault is too old for API tokens."],
   ["no-forwarder", "The key vault does not serve its connection for API tokens"],
   ["proxy-or-ca", "AgentPier runs with a proxy or its own certificate authority"],
-  ["outside-limits", "A token is longer than the key vault accepts"],
-  [null, "Restart AgentPier to move them into the key vault."],
+  ["outside-limits", "Some API tokens are too long or contain characters"],
+  [null, "Restart AgentPier to move API tokens into the key vault."],
 ])
   test(`tokens left as files show their count and the reason ${reason}`, async ({
     page,
@@ -331,6 +331,22 @@ for (const [reason, text] of [
     await expect(warnings).toContainText("2 API tokens are still readable files.");
     await expect(warnings).toContainText(text);
   });
+
+test("the update advice is not repeated for tokens", async ({ page }) => {
+  await vaultFixture(page, {
+    ...vaultMode,
+    ...tokenFields,
+    updateNeeded: true,
+    tokensLeftAsFiles: 1,
+    tokensFileReason: "update-needed",
+  });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  const warnings = notice(page).getByRole("status");
+  await expect(warnings).toContainText("1 API token is still a readable file.");
+  await expect(warnings).toContainText("Run the setup command again");
+  await expect(warnings).not.toContainText("too old for API tokens");
+});
 
 test("without tokens the notice has no token text", async ({ page }) => {
   await vaultFixture(page, { ...vaultMode, ...tokenFields });
@@ -356,7 +372,7 @@ test("the token texts read correctly in German", async ({ page }) => {
   );
   await expect(region).toContainText("2 API-Tokens sind noch lesbare Dateien.");
   await expect(region).toContainText(
-    "Starte AgentPier neu, um sie in den Key-Vault zu verschieben.",
+    "Starte AgentPier neu, um API-Tokens in den Key-Vault zu verschieben.",
   );
 });
 
