@@ -533,7 +533,8 @@ export class TicketService {
  */
 export function createTicketServices(services) {
   const { config } = services;
-  const ticketStore = new TicketStore({ dataDir: config.dataDir });
+  const tokens = services.sshVault?.tokenBackend;
+  const ticketStore = new TicketStore({ dataDir: config.dataDir, tokens });
   const tickets = new TicketService({
     store: ticketStore,
     memory: services.memory,

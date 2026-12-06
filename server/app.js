@@ -137,6 +137,7 @@ import { reaRoutes } from "./http/routes/rea.js";
 import { craftRoutes } from "./http/routes/craft-anything.js";
 import { craftRebuildsRoutes } from "./http/routes/craft-rebuilds.js";
 import { agentbusRoutes } from "./http/routes/agentbus.js";
+import { wireVaultTokens } from "./application/vault-token-wiring.js";
 import {
   detectNetworkAddresses,
   allowedNetworkHosts,
@@ -283,6 +284,8 @@ export async function createApplication(config) {
   services.pipelineQueue.changed();
   // Runs after SessionMcp so assistant recovery can never delay it; failures stay isolated.
   await services.assistantFeature.connect();
+  // HTTP tokens: reconciled and moved into the vault, or taken back in, before listening.
+  await wireVaultTokens(services);
   services.releaseMigration = new ReleaseSessionMigration({
     services,
     operations: services.operations,
