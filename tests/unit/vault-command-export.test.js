@@ -100,7 +100,7 @@ test("export restores key files with the catalog's key ids and unenrolls", async
   assert.deepEqual(serviceCalls(f), stopThenStart);
   assert.match(
     f.output(),
-    /other enrolled AgentPier instances cannot use their keys and SFTP passwords/,
+    /other enrolled AgentPier instances cannot use their keys, SFTP passwords and API tokens until it is back/,
   );
   assert.match(f.output(), /Restart AgentPier\./);
   // The server now reads no enrollment and uses its files again.
