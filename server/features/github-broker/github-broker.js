@@ -6,7 +6,8 @@
 // (broker-ca.js). A saved port that cannot be had means a new one and one warning.
 // `limits` are the git door's (gitDoorLimits). Sessions and agents also get a gh door:
 // one Unix socket each (ghSocketLocation), opened by issue, closed by revoke and retain,
-// and opened again by start for every holder access.json keeps.
+// and opened again by start for every holder access.json keeps; `ghLimits` bound each
+// (ghDoorLimits).
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -16,7 +17,7 @@ import { clearStaleSocket } from "../../lib/stale-socket.js";
 import { privateFolder } from "../../lib/storage.js";
 import { ghSocketLocation } from "../repositories/github-vault-launch.js";
 import { loadBrokerCa } from "./broker-ca.js";
-import { createGhDoor } from "./gh-door.js";
+import { createGhDoor, ghDoorLimits } from "./gh-door.js";
 import { createGitDoor } from "./git-door.js";
 
 /** The broker's state folder in a data directory. */
@@ -41,6 +42,7 @@ export class GithubBroker {
   #routes;
   #forwarderSocket;
   #directRequest;
+  #ghLimits;
   #accessTokens;
   #log;
   #ca;
@@ -62,8 +64,10 @@ export class GithubBroker {
     directRequest = https.request,
     log = console,
     limits,
+    ghLimits,
     home = os.homedir(),
   }) {
+    this.#ghLimits = { ...ghDoorLimits, ...ghLimits };
     this.#dataDir = dataDir;
     this.#home = home;
     this.#routes = routes;
@@ -225,7 +229,13 @@ export class GithubBroker {
     for (const folder of ghSocketFolders(socketPath)) privateFolder(folder);
     // A socket file nobody listens on (a crash) is replaced; a live one is refused.
     await clearStaleSocket(socketPath);
+    const { maxConnections, headMs, idleMs, direct } = this.#ghLimits;
     const server = http.createServer(
+      {
+        headersTimeout: headMs,
+        requestTimeout: 0,
+        connectionsCheckingInterval: Math.min(1000, headMs),
+      },
       createGhDoor({
         holder,
         accessToken: () => this.#accessTokens.token(holder),
@@ -233,9 +243,11 @@ export class GithubBroker {
         forwarderSocket: this.#forwarderSocket,
         directRequest: this.#directRequest,
         log: this.#log,
+        limits: direct,
       }),
     );
-    server.headersTimeout = 30_000;
+    server.maxConnections = maxConnections;
+    server.timeout = idleMs;
     const connections = new Set();
     server.on("connection", (socket) => {
       connections.add(socket);
