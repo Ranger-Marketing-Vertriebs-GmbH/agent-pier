@@ -93,7 +93,10 @@ clone of a large repository short.
    the old host's origins. A token the check finds invalid is still stored in the
    vault, with its check result. A host the broker does not serve (decision 2) is saved
    as a file with `host-unsupported`, before any record is put. A token the vault
-   refuses for its limits is saved as a file with `outside-limits`; while the vault
+   refuses for its limits, a token shorter than 4 characters among them (the
+   reflected-secret check of 5 looks for it in every answer header), is saved as a file
+   with `outside-limits`; a token whose records the vault's list does not prove (a
+   record missing or bound otherwise) stays a file without a reason; while the vault
    takes no GitHub tokens at all, the token is saved as a file and the connection shows
    the vault's reason (`update-needed`, `no-forwarder`, `proxy-or-ca`). A vault that does
    not answer fails the save. The connection list shows where each token is kept:
@@ -256,7 +259,10 @@ clone of a large repository short.
     holder; git does not retry a refused `CONNECT`, so `git fetch --jobs` or
     `submodule.fetchJobs` above about 16 can hit it. Each gh socket and each MCP holder
     take at most 32 connections. A TLS handshake and a request head must complete
-    within 10 seconds, and 300 seconds without traffic close a connection. A kept-alive
+    within 10 seconds; in a git tunnel the handshake and the first request head
+    together within 10 seconds of the `200`, and a later head within 10 seconds of its
+    first byte, else the door answers 408 and closes the tunnel. 300 seconds without
+    traffic close a connection. A kept-alive
     connection on a gh socket, in a git tunnel or on the listener (the MCP door) waits
     120 seconds for its next request. A request the server sends to
     GitHub itself (the anonymous git path, the gh door's direct path) waits at most 30
@@ -266,11 +272,18 @@ clone of a large repository short.
     vault is not reachable."; nothing falls back to a file. The vault's failure codes
     reach the tools as short plain-text answers: `busy` 503, `unknown-token` 401, `timeout` 504, `too-large` 413,
     `bad-request` 400, `unreachable`, `tls` and `reflected` 502. Log lines name the
-    holder kind, the host and the code, never a token or an access token.
+    holder kind, the host and the code, never a token or an access token. A broker
+    that cannot start at the server's start is tried again after 5 seconds, 30 seconds,
+    2 minutes and 10 minutes, then not before the next start; once it listens, the
+    GitHub folders are written again and the agents' GitHub access is compiled again.
+    While it does not run, the server's clone of a connection in the vault fails with
+    503 "The key vault's GitHub access is not available right now. Please try again
+    later."
 20. **Existing copies.** At every start in vault mode, once the broker listens and the
     move has run, AgentPier writes every session's and agent's GitHub folder again,
     removes what an interrupted write or clone of file mode may have left (temporary
-    secret files, temporary files in the GitHub folders, `.clone-*` scratch folders)
+    secret files, temporary files in the GitHub folders, `.clone-*` scratch folders, a
+    broker CA's `.broker-ca-*` staging folder)
     and compiles the agents' GitHub access again, so the compiled MCP configuration
     names the broker; while the agent feature is switched off or its runtime is not
     available, that happens at its next start.
@@ -326,6 +339,9 @@ anyone who can become root without a password, are on the vault's side.
   taken by then, the broker gets a new one and logs that running sessions need a
   reload. Sessions started before
   their connection moved into the vault have no GitHub access until they are reloaded.
+- A session started while the broker was not running has no access to the connections
+  in the vault until it is reloaded, also after a later start attempt succeeds; agents
+  get theirs with that start.
 - A vault older than protocol 4 keeps its keys, SFTP passwords and other tokens; the
   SSH settings say an update is needed, and GitHub tokens stay files until the
   administrator runs `install` again and AgentPier restarts.
