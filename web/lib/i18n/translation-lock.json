@@ -8432,6 +8432,7 @@
   "repositories:credentialListCopy.repositoryEmpty": "de:a2271566b534 en:b285c38b88f9",
   "repositories:credentialListCopy.tokenMissing": "de:61eb0e2bf25d en:1a2d72a9ac47",
   "repositories:credentialListCopy.tokenSaved": "de:55f1ff0517f0 en:1f44229becee",
+  "repositories:credentialListCopy.tokenStorage.file": "de:a85ac877ba19 en:4c6b458b40b0",
   "repositories:credentialListCopy.tokenStorage.inVault": "de:689fce880108 en:23c8894c756c",
   "repositories:githubAccessPageCopy.loading": "de:bb4f167716f3 en:4aa937d10045",
   "repositories:githubAccessPageCopy.pageHeadingTitle": "de:17c752cd3717 en:e95944e1c3c8",

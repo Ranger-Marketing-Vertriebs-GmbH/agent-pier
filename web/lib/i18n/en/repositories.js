@@ -46,7 +46,7 @@ export const credentialListCopy = {
   commitIdentityUnset: "Not set · git keeps its own identity",
   tokenStorage: {
     inVault: "Token in the key vault",
-    // A reason code the web app does not know says nothing.
+    // A reason code this web app does not know still says the token is a file.
     file: (reason) => {
       const text = {
         "update-needed": "the installed key vault is too old and must be set up again",
@@ -56,7 +56,7 @@ export const credentialListCopy = {
         "host-tls": "the key vault cannot verify this host's certificate",
         "host-unreachable": "the key vault cannot reach this host",
       }[reason];
-      return text ? `Token is a readable file: ${text}.` : null;
+      return text ? `Token is a readable file: ${text}.` : "Token is a readable file.";
     },
   },
 };
