@@ -428,6 +428,29 @@ test("take-in writes { token } back from any of a connection's exported records 
   assert.deepEqual(await adapter.markers(), []);
 });
 
+test("a take-in interrupted after the first file takes the connection's other files in at the next start", async (t) => {
+  // The last file carries another token: it stays.
+  const s = await exported(t, (index) =>
+    basicSecret(index === 3 ? "ghp_other" : "ghp_abc"),
+  );
+  // As a crash after the first file was written back and deleted.
+  const first = { adapter: s.wireGithub().adapter, ref: s.refs[0] };
+  assert.equal(await first.adapter.takeIn(first.ref, basicSecret("ghp_abc")), true);
+  fs.rmSync(path.join(s.folder, `${first.ref}.json`));
+  assert.deepEqual(s.readSecret(s.id), { token: "ghp_abc" });
+  // The next start's adapter knows nothing of it.
+  const { adapter } = s.wireGithub();
+  const result = await takeInExportedTokens({
+    dataDir: s.dataDir,
+    adapters: [adapter],
+    log: s.log,
+  });
+  assert.equal(result.taken, 2);
+  assert.deepEqual(result.left, [`${s.refs[3]}.json`]);
+  assert.deepEqual(fs.readdirSync(s.folder), [`${s.refs[3]}.json`]);
+  assert.deepEqual(s.readSecret(s.id), { token: "ghp_abc" });
+});
+
 test("take-in refuses a record whose decoded token differs from the one already taken in", async (t) => {
   // The last file read carries another token.
   const s = await exported(t, (index) =>

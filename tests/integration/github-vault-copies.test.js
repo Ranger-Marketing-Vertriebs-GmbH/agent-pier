@@ -189,6 +189,13 @@ async function seed(t, { leftovers = true } = {}) {
       path.join(scratch, "credential.json"),
       JSON.stringify({ host: HOST, token: TOKEN }),
     );
+    // The staging folder of a broker CA written when the process stopped, and a
+    // folder of the owner's whose name is close to it.
+    s.caStaging = path.join(dataDir, ".broker-ca-Q7wZ1p");
+    fs.mkdirSync(s.caStaging, { mode: 0o700 });
+    fs.writeFileSync(path.join(s.caStaging, "ca-key.pem"), "key\n", { mode: 0o600 });
+    s.ownFolder = path.join(dataDir, ".broker-ca-kept-folder");
+    fs.mkdirSync(s.ownFolder);
   }
   return s;
 }
@@ -285,6 +292,8 @@ test("after the move no file under the data directory holds the token or its Bas
   await startInVaultMode(t, s);
   assert.deepEqual(s.result, { moved: 1, left: 0 });
   assert.deepEqual(grepTree(s.dataDir, SECRETS), []);
+  assert.equal(fs.existsSync(s.caStaging), false);
+  assert.equal(fs.existsSync(s.ownFolder), true);
   // The copies now use the broker: the agent's gh folder and shell, its MCP server.
   const agentHolder = "agent:a1";
   const agentToken = s.broker.token(agentHolder);

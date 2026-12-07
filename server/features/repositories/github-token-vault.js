@@ -247,7 +247,9 @@ export class GithubTokenVault {
    * (token-backend.js), with the refs grouped per connection. `commit` is never used:
    * the move is `moveAll`. `takeIn` writes the token of a marker's record back as
    * `{ token }` and then answers true for every other ref of that marker carrying the
-   * same token, for the rest of this adapter's life.
+   * same token, for the rest of this adapter's life. A record no marker names whose
+   * token a connection to its origin holds as plaintext already (a take-in that ended
+   * midway) is taken in as well, so its export file goes.
    */
   tokenStore() {
     const store = this.repositories;
@@ -285,10 +287,20 @@ export class GithubTokenVault {
         }),
       commit: () => false,
       settle: () => {},
-      takeIn: (ref, secret) => {
+      takeIn: (ref, secret, record) => {
         const token = exportedToken(secret);
         if (!token) return false;
         if (taken.has(ref)) return taken.get(ref) === token;
+        const holdsAlready = (entry) => {
+          try {
+            return (
+              store.token(entry.id) === token &&
+              githubOrigins(entry.host).some((o) => this.originFor(o) === record?.origin)
+            );
+          } catch {
+            return false;
+          }
+        };
         // A secret file that cannot be read names no ref here.
         const refsOf = (id) => {
           try {
@@ -298,7 +310,7 @@ export class GithubTokenVault {
           }
         };
         const item = store.credentials.find((entry) => refsOf(entry.id).includes(ref));
-        if (!item) return false;
+        if (!item) return store.credentials.some(holdsAlready);
         const refs = refsOf(item.id);
         store.writeSecret(item, token);
         store.save();

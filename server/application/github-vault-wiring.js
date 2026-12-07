@@ -48,11 +48,12 @@ function createBroker(services, vault, log, seams) {
 // What a crash leaves of a write or clone that may hold a file-mode token: a secret
 // file's temporary (storage.js writePrivateText), a gh folder's (writeJsonAtomic, and
 // github-credentials.js writeAtomic for shell-env.sh and the push helper) and a clone's
-// scratch folder with its credential.json (repository-store.js clone).
+// scratch folder with its credential.json (repository-store.js clone); and the staging
+// folder of a broker CA being written (broker-ca.js replacePair).
 const leftovers = [
   ["secrets", /^[^/]+\.json\.[0-9a-f-]{36}\.tmp$/],
   ["folder", /^\.tmp-\d+-[0-9a-f]+$|^[^/]+\.\d+\.tmp$/],
-  ["data", /^\.clone-[A-Za-z0-9]{6}$/],
+  ["data", /^\.clone-[A-Za-z0-9]{6}$|^\.broker-ca-[A-Za-z0-9]{6}$/],
 ];
 
 const entries = (dir) => {
