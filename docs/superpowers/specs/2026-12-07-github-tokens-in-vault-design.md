@@ -30,7 +30,7 @@ forwarder (ADR 0011) adds the token to the request.
 - CLI subscription logins (Claude, Codex accounts) (owner: left out).
 - A session-wide `HTTPS_PROXY` for arbitrary tools; provider API keys, MCP headers, the
   secrets store.
-- Keeping processes of the AgentPier user from *using* a token through the forwarder
+- Keeping processes of the AgentPier user from _using_ a token through the forwarder
   socket (AGENTPIER-531). This change makes the token unreadable, not unusable.
 - Proxy or private CA inside the vault (AGENTPIER-530). Installations where ADR 0011
   keeps tokens as files (`proxy-or-ca`) keep GitHub tokens as files too.
@@ -103,7 +103,13 @@ forwarder (ADR 0011) adds the token to the request.
   - github.com: `https://github.com`, `https://api.github.com`, `https://gist.github.com`,
     `https://uploads.github.com`;
   - `<tenant>.ghe.com`: the tenant host, `api.<tenant>.ghe.com`, `uploads.<tenant>.ghe.com`;
-  - GitHub Enterprise Server: the host alone.
+  - GitHub Enterprise Server: the host and `gist.<host>` (today's helper serves both).
+- Before a connection's move is committed, the server runs the token check through the
+  new records. If the vault cannot reach the host (`tls`, `unreachable`: a certificate or
+  proxy only the server or git knows), the records are removed and this connection's token
+  stays a file, shown with that reason. The same check runs when a token is saved.
+- The token backend holds one ref per id today (`token-backend.js`); GitHub needs a set
+  of refs per connection, and export decodes the `Basic` value back to `{ token }`.
 - `repository-secrets/<id>.json` then holds no token but the refs (marker), written so
   that an older release sees "no token" rather than a wrong one.
 - Token type (classic, fine-grained, …) and the scopes of the last check are stored with
@@ -118,13 +124,19 @@ forwarder (ADR 0011) adds the token to the request.
   30 min; the 60 s idle limit stays. All other kinds keep today's bounds.
 - The reflected-secret check also looks for the raw token when the record's secret is a
   `Basic` value (decode, take the part after the first colon).
+- Forwards of kind `github` count against their own limit of 64 at once, so long git
+  transfers and the other tokens (Telegram long polls) do not starve each other; the
+  other kinds keep 32.
 - Nothing else changes; token use is still on the forwarder socket only.
 
 ### 3. The broker (in the AgentPier server)
 
 One module that knows, per **access token**, which GitHub connections its holder may use.
-An access token is random, made per session or agent at launch, valid while that session
-or agent exists, and is not a GitHub secret. Three doors, one rule: a request for a host
+An access token is random, made per session at launch (for agents: per agent for the
+shell, per profile and access level for the MCP server, which agents on the same pair
+already share), valid while its holder exists, and is not a GitHub secret. The listener
+keeps its port across server restarts where it can (as `runtime-proxy.js` does), and
+access tokens survive a restart. Three doors, one rule: a request for a host
 of a granted connection is sent through the vault forwarder with that connection's record
 for the request's origin, with any `Authorization` of the client dropped.
 
@@ -132,7 +144,10 @@ for the request's origin, with any `Authorization` of the client dropped.
   `Proxy-Authorization: Basic` with the access token. For a granted host it ends TLS with
   a leaf certificate from the instance's broker CA (HTTP/1.1 only) and forwards each
   request. `CONNECT` to any other host is refused (403); the scoped git config never asks
-  for one.
+  for one. The token is always added: git no longer tries without it first, so with a
+  revoked or expired token even public repositories on that host fail until the
+  connection is fixed (today they still work anonymously). Accepted; the connection
+  already shows a failed token check.
 - **gh door:** one Unix socket per session or agent. `gh` sends
   `Authorization: token <access token>` (the placeholder in `hosts.yml`). Granted hosts go
   through the forwarder. Other hosts (signed download URLs such as
@@ -154,7 +169,8 @@ for the request's origin, with any `Authorization` of the client dropped.
 
 - Coding sessions: `hosts.yml` with the access token as `oauth_token`, `config.yml` with
   `http_unix_socket`; git config through the environment as above, per granted host, no
-  credential helper; `GIT_SSL_CAINFO` is not passed on. Sandbox grants: read on the CA
+  credential helper. An inherited `GIT_SSL_CAINFO` would override the scoped CA: the
+  session then gets a bundle file of that variable's certificates plus the broker CA. Sandbox grants: read on the CA
   file and the gh config folder, `socket` on the gh socket, `--open-port` for the proxy
   port on profiles with blocked network (as the adapter does).
 - Shell sessions: the git part only, as today.
@@ -195,4 +211,7 @@ note as ADR 0011).
   (no test instance at hand).
 - Whether the server can tell that a session's nono profile blocks the network; if not,
   the gh door passes only granted hosts and known GitHub download hosts for sandboxed
-  sessions.
+  sessions. Answer from the code: it cannot (`nono-launch.js:184`), so that rule applies
+  and every sandboxed launch gets `--open-port` for the proxy port.
+- Git LFS: fetch from a public github.com repository worked through the chain; LFS push
+  and LFS on GHES (its own `Authorization` on object transfers) are not verified.
