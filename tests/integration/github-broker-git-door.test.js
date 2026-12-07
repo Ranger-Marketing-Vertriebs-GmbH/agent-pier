@@ -19,6 +19,7 @@ import { wireGithubVault } from "../../server/application/github-vault-wiring.js
 import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
 import { BrokerRoutes } from "../../server/features/github-broker/broker-routes.js";
 import { GithubBroker } from "../../server/features/github-broker/github-broker.js";
+import { gitDoorLimits } from "../../server/features/github-broker/git-door.js";
 import { vaultAnswer } from "../../server/features/github-broker/vault-exchange.js";
 import {
   GITHUB_KIND,
@@ -428,6 +429,15 @@ async function tunnel(t, s, { servername = HOST, ALPNProtocols = ["http/1.1"] } 
   return secure;
 }
 
+// Everything a TLS socket sends back after `text` until it closes.
+function rawUntilClose(secure, text) {
+  const chunks = [];
+  secure.on("data", (chunk) => chunks.push(chunk));
+  const closed = once(secure, "close").then(() => Buffer.concat(chunks).toString());
+  secure.write(text);
+  return closed;
+}
+
 // One request on a TLS socket: status, headers and body, or `complete: false` when the
 // connection ended before the body did.
 function send(secure, { method = "GET", path: target, headers = {}, body } = {}) {
@@ -711,11 +721,40 @@ test("a tunnel without a TLS handshake or without a request head in time is clos
   assert.equal(silent.status, 200);
   t.after(() => silent.socket.destroy());
   await once(silent.socket, "close");
-  // Part of a head, then nothing.
+  // Part of a head, then nothing: a 408, then the end.
   const secure = await tunnel(t, s);
-  const closed = once(secure, "close");
-  secure.write(`GET /echo HTTP/1.1\r\nHost: ${HOST}\r\nX-Slow: `);
-  await closed;
+  const answer = await rawUntilClose(
+    secure,
+    `GET /echo HTTP/1.1\r\nHost: ${HOST}\r\nX-Slow: `,
+  );
+  assert.match(answer, /^(HTTP\/1\.1 408 |$)/);
+  // A tunnel that never sends a head is closed as well.
+  const silentTls = await tunnel(t, s);
+  assert.match(await rawUntilClose(silentTls, ""), /^(HTTP\/1\.1 408 |$)/);
+});
+
+test("a kept-alive tunnel waits keepAliveMs for its next request, a slow head headMs", async (t) => {
+  assert.equal(gitDoorLimits.keepAliveMs, 120_000);
+  const s = await setup(t, { doorLimits: { headMs: 400, keepAliveMs: 2500 } });
+  const secure = await tunnel(t, s);
+  const keep = { connection: "keep-alive" };
+  assert.equal((await send(secure, { path: "/echo", headers: keep })).status, 200);
+  // Longer than the head deadline (and its check interval) before the next request.
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.equal(secure.destroyed, false);
+  const second = await send(secure, { path: "/echo", headers: keep });
+  assert.equal(second.status, 200);
+  assert.equal(second.body, "echo\n");
+  // A next head that starts and never ends is closed long before keepAliveMs.
+  const started = Date.now();
+  await rawUntilClose(secure, `GET /echo HTTP/1.1\r\nHost: ${HOST}\r\nX-Slow: `);
+  assert.ok(Date.now() - started < 2000, `closed after ${Date.now() - started} ms`);
+  // A kept-alive tunnel nobody uses closes after keepAliveMs.
+  const idle = await tunnel(t, s);
+  assert.equal((await send(idle, { path: "/echo", headers: keep })).status, 200);
+  const idleSince = Date.now();
+  await once(idle, "close");
+  assert.ok(Date.now() - idleSince >= 2000, `closed after ${Date.now() - idleSince} ms`);
 });
 
 test("a holder has at most maxTunnels tunnels open; a further CONNECT answers 503", async (t) => {

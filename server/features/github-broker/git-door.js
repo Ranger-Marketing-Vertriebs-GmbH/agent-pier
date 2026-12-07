@@ -28,12 +28,15 @@ const REALM = 'Basic realm="AgentPier GitHub broker"';
 // A tunnel with no traffic for this long is closed (the vault bounds a waiting answer
 // to 120 s).
 const IDLE_MS = 300_000;
-// From the 200 to the TLS handshake done; from a tunnel ready for a request (handshake
-// done, or the previous answer ended) to that request's head complete; open tunnels per
-// holder. No bound on a body or an answer: packs take long, and the vault bounds them.
+// From the 200 to the TLS handshake done; from the 200, or from the first byte of a
+// later request, to that request's head complete; how long a kept-alive
+// tunnel waits for its next request (as the gh and MCP doors: longer than the 90 s Go
+// and curl keep an idle connection for reuse); open tunnels per holder. No bound on a
+// body or an answer: packs take long, and the vault bounds them.
 export const gitDoorLimits = Object.freeze({
   handshakeMs: 10_000,
   headMs: 10_000,
+  keepAliveMs: 120_000,
   maxTunnels: 32,
 });
 const reasons = {
@@ -83,8 +86,11 @@ export function createGitDoor({
   log,
   limits = gitDoorLimits,
 }) {
-  const { handshakeMs, headMs, maxTunnels } = { ...gitDoorLimits, ...limits };
-  // The TLS socket of each tunnel → { token, host, timer }.
+  const { handshakeMs, headMs, keepAliveMs, maxTunnels } = {
+    ...gitDoorLimits,
+    ...limits,
+  };
+  // The TLS socket of each tunnel → { token, host }.
   const tunnels = new WeakMap();
   // Open tunnels per holder.
   const open = new Map();
@@ -96,19 +102,29 @@ export function createGitDoor({
     }
   };
 
-  const server = http.createServer((req, res) => {
-    handle(req, res).catch(() => plainAnswer(res, 502, "The GitHub broker failed."));
-  });
+  // Node bounds each head (headMs from the tunnel's start or a later request's first
+  // byte) and the wait for a kept-alive tunnel's next request; never a whole request.
+  const server = http.createServer(
+    {
+      headersTimeout: headMs,
+      requestTimeout: 0,
+      keepAliveTimeout: keepAliveMs,
+      connectionsCheckingInterval: Math.min(1000, headMs),
+    },
+    (req, res) => {
+      handle(req, res).catch(() => plainAnswer(res, 502, "The GitHub broker failed."));
+    },
+  );
   server.timeout = IDLE_MS;
+  // The tunnels reach this server without a listen; Node checks the head deadline of
+  // its connections only once it is "listening".
+  server.emit("listening");
 
   async function handle(req, res) {
     req.on("error", () => {});
     res.on("error", () => {});
     const tunnel = tunnels.get(req.socket);
     if (!tunnel) return plainAnswer(res, 421, "Misdirected request.", { close: true });
-    // The head is in; the next request's deadline starts when this answer ended.
-    clearTimeout(tunnel.timer);
-    res.once("close", () => awaitHead(req.socket, tunnel));
     const { token, host } = tunnel;
     // A body the answer leaves unread must not hold up the tunnel.
     const close = hasBody(req);
@@ -196,22 +212,20 @@ export function createGitDoor({
       ALPNProtocols: ["http/1.1"],
     });
     secure.on("error", () => secure.destroy());
-    const tunnel = { token, host, timer: null };
-    tunnels.set(secure, tunnel);
-    tunnel.timer = setTimeout(() => socket.destroy(), handshakeMs);
-    secure.once("secure", () => awaitHead(secure, tunnel));
+    tunnels.set(secure, { token, host });
+    const handshake = setTimeout(() => socket.destroy(), handshakeMs);
+    secure.once("secure", () => clearTimeout(handshake));
     secure.once("close", () => {
-      clearTimeout(tunnel.timer);
+      clearTimeout(handshake);
       socket.destroy();
     });
     server.emit("connection", secure);
   }
 
-  // A tunnel ready for a request: its head must be complete within headMs.
-  function awaitHead(secure, tunnel) {
-    clearTimeout(tunnel.timer);
-    if (!secure.destroyed) tunnel.timer = setTimeout(() => secure.destroy(), headMs);
+  // Stops the head checks of the tunnels' server; the broker's close ends the tunnels.
+  function close() {
+    server.close(() => {});
   }
 
-  return { connect };
+  return { connect, close };
 }
