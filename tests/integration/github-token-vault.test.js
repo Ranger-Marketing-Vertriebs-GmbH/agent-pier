@@ -437,6 +437,7 @@ for (const [label, host] of [
     assert.equal(put.mock.callCount(), 0);
     assert.deepEqual(fake.authorizations, []);
     assert.equal(saved.tokenFileReason, "host-unsupported");
+    assert.equal(store.credential(saved.id).tokenFileReason, "host-unsupported");
     assert.deepEqual(
       [v.view(saved).tokenStorage, v.view(saved).tokenFileReason],
       ["file", "host-unsupported"],
