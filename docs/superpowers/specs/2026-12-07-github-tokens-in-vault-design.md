@@ -144,10 +144,16 @@ for the request's origin, with any `Authorization` of the client dropped.
   `Proxy-Authorization: Basic` with the access token. For a granted host it ends TLS with
   a leaf certificate from the instance's broker CA (HTTP/1.1 only) and forwards each
   request. `CONNECT` to any other host is refused (403); the scoped git config never asks
-  for one. The token is always added: git no longer tries without it first, so with a
-  revoked or expired token even public repositories on that host fail until the
-  connection is fixed (today they still work anonymously). Accepted; the connection
-  already shows a failed token check.
+  for one. A rejected token must not
+  break what works without one (owner, 2026-12-07): when GitHub answers 401 to a request
+  that carried the token, the door marks that connection's token as rejected, repeats a
+  request without a body (git's first `info/refs`) without the token, and sends every
+  further git request of that connection without it while the mark stands. Public
+  repositories keep working as they do today; private ones answer as GitHub answers
+  anonymous requests. The mark is cleared by the next successful token check or a new
+  token. Requests without the token do not go through the vault (the forwarder
+  always adds it); the server sends them to GitHub itself. The gh and MCP doors pass
+  GitHub's 401 on, as today.
 - **gh door:** one Unix socket per session or agent. `gh` sends
   `Authorization: token <access token>` (the placeholder in `hosts.yml`). Granted hosts go
   through the forwarder. Other hosts (signed download URLs such as
