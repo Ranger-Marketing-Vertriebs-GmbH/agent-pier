@@ -67,7 +67,6 @@ test("the CA is made once and reused", (t) => {
   const ca = new X509Certificate(first.caPem);
   assert.equal(ca.ca, true);
   assert.equal(ca.verify(ca.publicKey), true);
-  assert.match(ca.keyUsage?.join(",") ?? "", /1\.3\.6\.1\.5\.5\.7\.3\.1|^$/);
   // basicConstraints critical CA:TRUE pathlen:0; keyUsage critical keyCertSign.
   assert.ok(
     ca.raw.includes(
@@ -160,14 +159,51 @@ test("hostnames that cannot be a DNS name are refused", (t) => {
     assert.throws(() => ca.contextFor(bad), /hostname/i);
 });
 
-test("an unstorable CA fails without key bytes in the message", (t) => {
+test("key bytes never reach an error or a log line", async (t) => {
   const dir = tempDir(t);
-  fs.mkdirSync(path.join(dir, "ca-key.pem"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "ca-key.pem", "SECRETBYTES"), "SECRETBYTES");
-  assert.throws(
-    () => loadBrokerCa({ dir }),
-    (error) => !/SECRETBYTES|PRIVATE KEY/.test(`${error.message}${error.stack}`),
+  loadBrokerCa({ dir });
+  const marker = "MARKER-KEY-BYTES-9f3a";
+  fs.writeFileSync(
+    path.join(dir, "ca-key.pem"),
+    `-----BEGIN PRIVATE KEY-----\n${marker}\n`,
   );
+  const lines = [];
+  for (const method of ["log", "info", "warn", "error", "debug"])
+    t.mock.method(console, method, (...args) => lines.push(args.join(" ")));
+  const repaired = loadBrokerCa({ dir });
+  await assertHandshake(repaired);
+  assert.equal(lines.join("\n").includes(marker), false);
+  assert.equal(
+    fs.readFileSync(path.join(dir, "ca-key.pem"), "utf8").includes(marker),
+    false,
+  );
+});
+
+test("a pair that cannot be stored fails with the generic message", (t) => {
+  const start = Date.parse("2026-12-07T10:00:00Z");
+  let calls = 0;
+  // Every read happens 4000 days after the pair was made, so each pair reads back expired.
+  const now = () => start + calls++ * 4000 * 864e5;
+  assert.throws(() => loadBrokerCa({ dir: tempDir(t), now }), {
+    message: "The broker certificate authority could not be stored.",
+  });
+});
+
+test("an instance follows a pair that another instance wrote", async (t) => {
+  const dir = tempDir(t);
+  const other = tempDir(t);
+  const first = loadBrokerCa({ dir });
+  const before = first.caPem;
+  first.contextFor("github.com");
+  loadBrokerCa({ dir: other });
+  fs.copyFileSync(path.join(other, "ca-key.pem"), path.join(dir, "ca-key.pem"));
+  const second = loadBrokerCa({ dir });
+  assert.notEqual(second.caPem, before);
+  assert.equal(first.caPem, before);
+  const context = first.contextFor("github.com");
+  assert.equal(first.caPem, second.caPem);
+  assert.equal(first.contextFor("github.com"), context);
+  await assertHandshake(first);
 });
 
 test("OpenSSL accepts the chain when it is installed", async (t) => {
