@@ -67,7 +67,7 @@ test("the calls that convert files ask where the repository's filters run", asyn
     "server/features/pipelines/workspace-git.js",
     "server/features/projects/project-folder.js",
     "server/features/repositories/git-remote.js",
-    "server/features/repositories/repository-store.js",
+    "server/features/repositories/repository-clone.js",
     "server/lib/git-command.js",
     "server/lib/git-repository-programs.js",
   ]);

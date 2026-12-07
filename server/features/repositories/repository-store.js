@@ -1,19 +1,23 @@
 import { commitIdentity as identityValue } from "./commit-identity.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { shellQuote } from "../../lib/launch-serialization.js";
-import { gitMessageEnvironment } from "../../lib/git-locale.js";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
-import { safeGitArgs } from "../../lib/git-command.js";
 import { fileURLToPath } from "node:url";
 import {
   discoverAccessibleRepositories,
   validRepositoryComponent,
 } from "./repository-discovery.js";
-import { checkGithubToken, remoteRepositories } from "./github-token-check.js";
+import { cloneEnvironment, runClone } from "./repository-clone.js";
+import {
+  checkGithubToken,
+  githubApiBase,
+  remoteRepositories,
+  tokenType,
+} from "./github-token-check.js";
+import { validRef } from "../ssh/vault-token-wire.js";
 import { inside } from "../projects/deletion-paths.js";
 import {
   privateDirectory,
@@ -23,7 +27,7 @@ import {
   nameValue,
 } from "../../lib/storage.js";
 
-function httpsOrigin(value) {
+export function httpsOrigin(value) {
   if (
     typeof value !== "string" ||
     !value ||
@@ -44,7 +48,7 @@ function httpsOrigin(value) {
     throw problem(serverMessages.repositories.invalidHttpsHost);
   return url.origin;
 }
-function tokenValue(value, optional = false) {
+export function tokenValue(value, optional = false) {
   if (value === undefined && optional) return null;
   if (typeof value !== "string" || value.length > 16384 || /[\x00-\x1f\x7f]/.test(value))
     throw problem(serverMessages.repositories.invalidAccessToken);
@@ -86,89 +90,6 @@ function repositoryURL(value, origin) {
   return url.href;
 }
 
-function cloneEnvironment(scratch) {
-  const env = { ...process.env };
-  // Preserve proxy and custom certificate support, but discard every inherited
-  // Git override (config injection, helpers, tracing, executable paths, etc.).
-  for (const key of Object.keys(env))
-    if (key.startsWith("GIT_") && !["GIT_SSL_CAINFO", "GIT_SSL_CAPATH"].includes(key))
-      delete env[key];
-  delete env.NODE_OPTIONS;
-  delete env.NODE_PATH;
-  // runClone classifies failures by their English text.
-  return gitMessageEnvironment({
-    ...env,
-    HOME: scratch,
-    XDG_CONFIG_HOME: scratch,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_SYSTEM: "/dev/null",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_ASKPASS: "/usr/bin/false",
-    SSH_ASKPASS: "/usr/bin/false",
-    GCM_INTERACTIVE: "Never",
-    AGENTPIER_GIT_CREDENTIAL_FILE: path.join(scratch, "credential.json"),
-  });
-}
-function runClone(args, options, timeoutMs, signal) {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted)
-      return reject(problem(serverMessages.repositories.cloneShutdown, 503));
-    let stderr = "";
-    let timedOut = false;
-    const child = spawn("git", safeGitArgs(args), {
-      ...options,
-      stdio: ["ignore", "ignore", "pipe"],
-      detached: process.platform !== "win32",
-    });
-    const stop = () => {
-      try {
-        if (process.platform !== "win32") process.kill(-child.pid, "SIGKILL");
-        else child.kill("SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
-    };
-    signal.addEventListener("abort", stop, { once: true });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, timeoutMs);
-    const release = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
-    };
-    child.stderr.on("data", (chunk) => {
-      if (stderr.length < 32768)
-        stderr += chunk.toString().slice(0, 32768 - stderr.length);
-    });
-    child.once("error", () => {
-      release();
-      reject(problem(serverMessages.repositories.gitUnavailable));
-    });
-    child.once("close", (code) => {
-      release();
-      if (signal.aborted)
-        return reject(problem(serverMessages.repositories.cloneShutdown, 503));
-      if (timedOut) return reject(problem(serverMessages.repositories.cloneTimeout, 504));
-      if (code === 0) return resolve();
-      // Never surface raw Git output: servers can echo credentials in any error.
-      let message = serverMessages.repositories.cloneFailed;
-      if (
-        /authentication failed|could not read Username|access denied|403|401/i.test(
-          stderr,
-        )
-      )
-        message = serverMessages.repositories.cloneAuthenticationFailed;
-      else if (/certificate|SSL peer|SSL connect/i.test(stderr))
-        message = serverMessages.repositories.cloneCertificateFailed;
-      else if (/redirect/i.test(stderr))
-        message = serverMessages.repositories.cloneRedirectUnsupported;
-      reject(problem(message));
-    });
-  });
-}
-
 export class RepositoryStore {
   constructor({
     dataDir,
@@ -191,6 +112,10 @@ export class RepositoryStore {
     // Called after a credential, its host default or a cloned project's selection
     // changes (the Tickets tab's GitHub source reads them; createTicketServices).
     this.onChange = null;
+    // The GitHubTokenVault of vault mode (github-token-vault.js), else null.
+    this.vault = null;
+    // (id, result) => void after a check's result was kept.
+    this.onChecked = null;
     this.file = path.join(this.dataDir, "repositories.json");
     this.secretDir = privateDirectory(path.join(this.dataDir, "repository-secrets"));
     const saved = readJSON(this.file, { credentials: [], projects: [] });
@@ -272,7 +197,52 @@ export class RepositoryStore {
     const token = readJSON(this.secretFile(String(id)), null)?.token;
     return typeof token === "string" && token ? token : null;
   }
-  createCredential({ name, host, token, agentDefault, commitIdentity } = {}) {
+  /**
+   * Server-internal: `{ token }`, or `{ vaultRefs }` (origin → vault ref) when the token
+   * lives in the vault; null when the credential has neither.
+   */
+  secret(id) {
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(String(id))) return null;
+    const saved = readJSON(this.secretFile(String(id)), null);
+    if (typeof saved?.token === "string" && saved.token) return { token: saved.token };
+    const refs = saved?.vaultRefs;
+    if (!refs || typeof refs !== "object" || Array.isArray(refs)) return null;
+    const entries = Object.entries(refs);
+    if (!entries.length || !entries.every(([, ref]) => validRef(ref))) return null;
+    return { vaultRefs: Object.fromEntries(entries) };
+  }
+  /**
+   * How a server call to `origin` uses the credential's token: `{ token, fetchImpl }`
+   * with the plaintext token, `{ token: null, fetchImpl }` when fetchImpl is the vault's
+   * and adds it on the way, null when there is none for `origin`.
+   */
+  credentialAccess(id, origin) {
+    const secret = this.secret(id);
+    if (secret?.token) return { token: secret.token, fetchImpl: this.fetchImpl };
+    const access = secret?.vaultRefs ? this.vault?.access(id, origin) : null;
+    return access ? { token: null, fetchImpl: access.fetchImpl } : null;
+  }
+  // The secret file as written, to tell whether it changed; null when absent.
+  secretText(id) {
+    try {
+      return fs.readFileSync(this.secretFile(id), "utf8");
+    } catch {
+      return null;
+    }
+  }
+  // Writes the token, or the marker naming its vault records and the token type, which
+  // can no longer be read off a token in the vault.
+  writeSecret(item, token, { vaultRefs = null, fileReason = null } = {}) {
+    writePrivate(this.secretFile(item.id), vaultRefs ? { vaultRefs } : { token });
+    if (vaultRefs) item.tokenType = tokenType(token);
+    else delete item.tokenType;
+    if (fileReason) item.tokenFileReason = fileReason;
+    else delete item.tokenFileReason;
+  }
+  createCredential(
+    { name, host, token, agentDefault, commitIdentity } = {},
+    { vaultRefs = null, fileReason = null } = {},
+  ) {
     const identity = identityValue(commitIdentity);
     name = nameValue(name);
     host = httpsOrigin(host);
@@ -289,14 +259,18 @@ export class RepositoryStore {
       createdAt: new Date().toISOString(),
       ...(identity ? { commitIdentity: identity } : {}),
     };
-    writePrivate(this.secretFile(item.id), { token });
+    this.writeSecret(item, token, { vaultRefs, fileReason });
     this.credentials.push(item);
     this.setAgentDefault(item, selected);
     this.save();
     this.onChange?.();
     return { ...item };
   }
-  updateCredential(id, { name, host, token, agentDefault, commitIdentity } = {}) {
+  updateCredential(
+    id,
+    { name, host, token, agentDefault, commitIdentity } = {},
+    { vaultRefs = null, fileReason = null } = {},
+  ) {
     const identity =
       commitIdentity === undefined ? undefined : identityValue(commitIdentity);
     const item = this.credential(id);
@@ -312,7 +286,7 @@ export class RepositoryStore {
       (host === item.host
         ? item.agentDefault
         : !this.credentials.some((entry) => entry.id !== id && entry.host === host));
-    if (token) writePrivate(this.secretFile(item.id), { token });
+    if (token) this.writeSecret(item, token, { vaultRefs, fileReason });
     // A check describes one token on one host; a new token or host needs a new one.
     if (token || host !== item.host) delete item.tokenCheck;
     Object.assign(item, { name, host });
@@ -336,40 +310,41 @@ export class RepositoryStore {
   async checkCredential(id, { signal } = {}) {
     if (this.closed) throw problem(serverMessages.common.serverStopping, 503);
     const credential = this.credential(id);
-    const secret = readJSON(this.secretFile(credential.id), null);
-    const result =
-      typeof secret?.token === "string" && secret.token
-        ? await checkGithubToken({
-            host: credential.host,
-            token: secret.token,
-            fetchImpl: this.fetchImpl,
-            signal: signal
-              ? AbortSignal.any([this.checks.signal, signal])
-              : this.checks.signal,
-            repositories: remoteRepositories(
-              credential.host,
-              this.projects
-                .filter((project) => project.credentialId === credential.id)
-                .map((project) => project.url),
-            ),
-          })
-        : {
-            state: "invalid",
-            error: "tokenMissing",
-            checkedAt: new Date().toISOString(),
-          };
+    const before = this.secretText(credential.id);
+    const access = this.credentialAccess(
+      credential.id,
+      new URL(githubApiBase(credential.host)).origin,
+    );
+    const result = access
+      ? await checkGithubToken({
+          host: credential.host,
+          token: access.token,
+          knownType: credential.tokenType ?? null,
+          fetchImpl: access.fetchImpl,
+          signal: signal
+            ? AbortSignal.any([this.checks.signal, signal])
+            : this.checks.signal,
+          repositories: remoteRepositories(
+            credential.host,
+            this.projects
+              .filter((project) => project.credentialId === credential.id)
+              .map((project) => project.url),
+          ),
+        })
+      : {
+          state: "invalid",
+          error: "tokenMissing",
+          checkedAt: new Date().toISOString(),
+        };
     // A stopping server or monitor keeps the previous result.
     if (this.closed || signal?.aborted) return null;
     // The profile or its token may have changed while GitHub answered.
     const current = this.credentials.find((item) => item.id === id);
-    if (
-      !current ||
-      current.host !== credential.host ||
-      readJSON(this.secretFile(id), null)?.token !== secret?.token
-    )
+    if (!current || current.host !== credential.host || this.secretText(id) !== before)
       return null;
     current.tokenCheck = result;
     this.save();
+    this.onChecked?.(id, result);
     return this.listCredentials().find((item) => item.id === id);
   }
   async discover({ credentialId, query = "", organization = "", page = "1" } = {}) {

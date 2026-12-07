@@ -68,9 +68,12 @@ function ssoChallenge(header, host) {
   return { url };
 }
 
+// Without `token` the request carries no Authorization (the vault adds it on the way)
+// and the type is `knownType`, the one saved from the token's prefix.
 export async function checkGithubToken({
   host,
-  token,
+  token = null,
+  knownType = null,
   repositories = [],
   fetchImpl = globalThis.fetch,
   now = Date.now,
@@ -83,7 +86,7 @@ export async function checkGithubToken({
     fetchImpl(`${base}${pathname}`, {
       headers: {
         Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         "User-Agent": "AgentPier",
         "X-GitHub-Api-Version": "2022-11-28",
       },
@@ -100,7 +103,10 @@ export async function checkGithubToken({
   }
   const headers = response.headers;
   const expiresAt = tokenExpiry(headers.get("github-authentication-token-expiration"));
-  const type = tokenType(token, headers);
+  const type =
+    token || !knownType || knownType === "unknown"
+      ? tokenType(token ?? "", headers)
+      : knownType;
   const scopesHeader = headers.get("x-oauth-scopes");
   const scopes =
     scopesHeader === null

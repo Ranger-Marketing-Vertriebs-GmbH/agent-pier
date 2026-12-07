@@ -3,10 +3,16 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { annotateFolders } from "../../application/project-folder-annotations.js";
 import { remoteTransport, wantsRemotes } from "../../features/repositories/git-remote.js";
+import { GithubTokenVault } from "../../features/repositories/github-token-vault.js";
 
 export function repositoriesRoutes(services) {
   const { repositories, github, gitRemotes, sessions } = services;
   const router = Router();
+  // Where tokens are saved: the application's GithubTokenVault, read per request; the
+  // store's own file behaviour until one is set.
+  let files = null;
+  const tokens = () =>
+    services.githubTokens ?? (files ??= new GithubTokenVault({ repositories }));
   // A created, rotated or deleted profile reaches the agents using it (agent-github.js);
   // their shell folders were already updated by github.sync().
   // Not awaited: the Gateway converges in the background, under admission.
@@ -22,7 +28,7 @@ export function repositoriesRoutes(services) {
         ? await gitRemotes.annotate(projects, "path")
         : projects;
     res.json({
-      credentials: repositories.listCredentials(),
+      credentials: repositories.listCredentials().map((item) => tokens().view(item)),
       projects: await annotateFolders(
         services.memory,
         annotated,
@@ -31,22 +37,22 @@ export function repositoriesRoutes(services) {
     });
   });
   router.post("/git-credentials", async (req, res) => {
-    const credential = repositories.createCredential(req.body);
+    const credential = await tokens().create(req.body);
     await github.sync();
     agents();
-    res.status(201).json(credential);
+    res.status(201).json(tokens().view(credential));
   });
   router.patch("/git-credentials/:id", async (req, res) => {
-    const credential = repositories.updateCredential(req.params.id, req.body);
+    const credential = await tokens().update(req.params.id, req.body);
     await github.sync();
     agents();
-    res.json(credential);
+    res.json(tokens().view(credential));
   });
   // Calls the host's API with the saved token; the response carries only the result.
   router.post("/git-credentials/:id/check", async (req, res) => {
     const credential = await repositories.checkCredential(req.params.id);
     if (!credential) throw problem(serverMessages.repositories.profileChanged, 409);
-    res.json(credential);
+    res.json(tokens().view(credential));
   });
   router.get("/sessions/:id/github", async (req, res) => {
     const session = await sessions.get(req.params.id);
@@ -56,7 +62,7 @@ export function repositoriesRoutes(services) {
     res.json({ ...github.status(session.id), remote });
   });
   router.delete("/git-credentials/:id", async (req, res) => {
-    repositories.removeCredential(req.params.id);
+    await tokens().remove(req.params.id);
     await github.sync();
     agents();
     res.status(204).end();
