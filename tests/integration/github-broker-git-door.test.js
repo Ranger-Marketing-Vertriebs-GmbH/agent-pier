@@ -988,6 +988,96 @@ test("the wiring builds and starts the broker in vault mode only, before the mov
   assert.ok(fs.existsSync(path.join(dir, "github-broker", "ca.pem")));
 });
 
+test("a broker that could not start is tried again a bounded number of times", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ap-gretry-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repositories = new RepositoryStore({ dataDir: dir, home: dir });
+  t.after(() => repositories.close());
+  const home = fs.mkdtempSync("/tmp/apgh-");
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const wire = (startRetryMs, github) => {
+    const services = {
+      config: { dataDir: dir },
+      repositories,
+      github,
+      sshVault: {
+        tokenBackend: {
+          mode: "vault",
+          fileReasonFor: () => null,
+          probe: async () => ({}),
+        },
+      },
+      sshManagement: { store: { keyBackend: { agentSocket: "/tmp/apv-x/a.sock" } } },
+    };
+    const log = collector();
+    const { move } = wireGithubVault(services, {
+      log,
+      startRetryMs,
+      brokerSeams: {
+        home,
+        directRequest: () => {
+          throw new Error("the GitHub broker sends no request in this test");
+        },
+      },
+    });
+    const broker = services.githubBroker;
+    t.after(() => broker.close());
+    return { move, broker, log };
+  };
+  const failing = (broker, times) => {
+    const start = broker.start.bind(broker);
+    let calls = 0;
+    broker.start = () => {
+      calls += 1;
+      if (calls <= times)
+        return Promise.reject(Object.assign(new Error("no"), { code: "EMFILE" }));
+      return start();
+    };
+    return () => calls;
+  };
+  // Fails at the server's start and at the first retry, listens at the second; the
+  // folders are then written again to name it.
+  const github = { directory: path.join(dir, "github-sessions") };
+  const synced = new Promise((resolve) => {
+    let count = 0;
+    github.sync = async () => {
+      count += 1;
+      if (count === 2) resolve();
+    };
+  });
+  const late = wire([5, 5, 5], github);
+  const calls = failing(late.broker, 2);
+  await late.move();
+  assert.equal(late.broker.port, null);
+  await synced;
+  assert.equal(calls(), 3);
+  assert.ok(late.broker.port > 0);
+  assert.equal(late.log.lines.filter((line) => /could not start/.test(line)).length, 2);
+  // A broker that never starts is tried as often as there are delays, then no more.
+  const never = wire([5, 5], {
+    directory: path.join(dir, "github-sessions"),
+    sync: async () => {},
+  });
+  const tries = failing(never.broker, Infinity);
+  const third = new Promise((resolve) => {
+    const start = never.broker.start;
+    never.broker.start = () => {
+      const answer = start();
+      if (tries() === 3) setTimeout(resolve, 50);
+      return answer;
+    };
+  });
+  await never.move();
+  await third;
+  assert.equal(tries(), 3);
+  assert.equal(never.broker.port, null);
+  // A closed broker is not started again.
+  await never.broker.close();
+  await assert.rejects(GithubBroker.prototype.start.call(never.broker), {
+    code: "GITHUB_BROKER_CLOSED",
+  });
+});
+
 // git as a session runs it: the configuration vaultGitConfig builds for the session, a
 // global configuration (a temporary file, never the user's) whose credential helper logs
 // every call, and a GIT_ASKPASS that records being asked. No terminal-prompt switch: a

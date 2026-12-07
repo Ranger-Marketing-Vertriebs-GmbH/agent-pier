@@ -89,6 +89,9 @@ function removeLeftovers(services, log) {
 
 // A check that GitHub took the token clears the connection's rejected mark.
 const ACCEPTED = new Set(["valid", "expiring"]);
+// A broker that could not start at the server's start is tried again after each of
+// these delays (ms), then not before the next server start.
+const START_RETRY_MS = [5_000, 30_000, 120_000, 600_000];
 
 /**
  * Sets `services.githubTokens` and `services.repositories.vault` (and in vault mode
@@ -98,11 +101,17 @@ const ACCEPTED = new Set(["valid", "expiring"]);
  * `{ adapter, move, routes }` (`routes` null without a broker), or null without a
  * repository store or token backend. `originFor` and `moveTimeoutMs` are test seams of
  * GithubTokenVault (identity and 3 s in production), `brokerSeams` the broker's
- * (`home`, `directRequest`).
+ * (`home`, `directRequest`), `startRetryMs` the delays of START_RETRY_MS.
  */
 export function wireGithubVault(
   services,
-  { log = console, originFor, moveTimeoutMs, brokerSeams = {} } = {},
+  {
+    log = console,
+    originFor,
+    moveTimeoutMs,
+    brokerSeams = {},
+    startRetryMs = START_RETRY_MS,
+  } = {},
 ) {
   const repositories = services?.repositories;
   const tokens = services?.sshVault?.tokenBackend;
@@ -145,6 +154,33 @@ export function wireGithubVault(
     assistants.admit(() => agentGithub.refresh()).catch(() => {});
     return true;
   };
+  const syncFolders = async () => {
+    try {
+      await services.github?.sync();
+    } catch (error) {
+      log.warn(
+        `GitHub session folders could not be written (${error?.code || "error"}).`,
+      );
+    }
+  };
+  // A broker that could not start is tried again after each delay; once it listens,
+  // the gh folders and the agents' configuration name it. A closed broker ends it.
+  const retryStart = (attempt = 0) => {
+    const delay = startRetryMs[attempt];
+    if (delay === undefined) return;
+    setTimeout(async () => {
+      try {
+        await broker.start();
+      } catch (error) {
+        if (error?.code === "GITHUB_BROKER_CLOSED") return;
+        log.warn(`GitHub broker could not start (${error?.code || "error"}).`);
+        return retryStart(attempt + 1);
+      }
+      log.info("GitHub broker started on a later try.");
+      await syncFolders();
+      refreshAgents();
+    }, delay).unref();
+  };
   const move = async () => {
     try {
       // Only sessions and agents that still have a github-sessions folder keep their
@@ -154,6 +190,7 @@ export function wireGithubVault(
       await broker?.start();
     } catch (error) {
       log.warn(`GitHub broker could not start (${error?.code || "error"}).`);
+      retryStart();
     }
     const result = await vault.moveAll();
     if (!vault.vaultMode) return result;
@@ -161,13 +198,7 @@ export function wireGithubVault(
     // go, and the gh folders and the agents' configuration name the broker (the start's
     // own sync ran before it existed).
     removeLeftovers(services, log);
-    try {
-      await services.github?.sync();
-    } catch (error) {
-      log.warn(
-        `GitHub session folders could not be written (${error?.code || "error"}).`,
-      );
-    }
+    await syncFolders();
     if (!refreshAgents()) {
       services.assistantFeature?.events?.once("started", refreshAgents);
       if (result.moved)

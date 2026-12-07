@@ -54,6 +54,7 @@ export class GithubBroker {
   #server = null;
   #sockets = new Set();
   #starting = null;
+  #closed = false;
   // holder -> Promise<{ server, socketPath, connections }> of its gh socket.
   #ghSockets = new Map();
   // holder -> Promise of its gh socket closing; a new socket waits for it.
@@ -128,8 +129,17 @@ export class GithubBroker {
     }
   }
 
-  /** Listens on 127.0.0.1 and on the gh sockets of kept holders (once); `{ port }`. */
+  /**
+   * Listens on 127.0.0.1 and on the gh sockets of kept holders (once; again after a
+   * failure); `{ port }`. A closed broker does not start again.
+   */
   start() {
+    if (this.#closed)
+      return Promise.reject(
+        Object.assign(new Error("The GitHub broker is closed."), {
+          code: "GITHUB_BROKER_CLOSED",
+        }),
+      );
     this.#starting ??= this.#listen()
       .then(async (started) => {
         await this.#openKeptGhSockets();
@@ -338,6 +348,7 @@ export class GithubBroker {
   }
 
   async close() {
+    this.#closed = true;
     const starting = this.#starting;
     this.#starting = null;
     await starting?.catch(() => {});
