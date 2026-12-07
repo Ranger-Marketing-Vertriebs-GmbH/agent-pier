@@ -242,3 +242,31 @@ test("a rejected mark is per connection and ends with clearRejected", () => {
   routes.clearRejected("c1");
   assert.equal(routes.route(token, "github.com").mode, "vault");
 });
+
+test("AccessTokens.token answers a holder's token, null for an unknown holder", () => {
+  const token = tokens.issue("session:s1", grants);
+  assert.equal(tokens.token("session:s1"), token);
+  assert.equal(tokens.token("session:none"), null);
+  tokens.revoke("session:s1");
+  assert.equal(tokens.token("session:s1"), null);
+});
+
+test("with mark: false a marked connection still routes through the vault", () => {
+  const token = tokens.issue("session:s1", grants);
+  routes.markRejected("c1");
+  assert.equal(routes.route(token, "api.github.com").mode, "anonymous");
+  assert.deepEqual(
+    { ...routes.route(token, "api.github.com", { mark: false }) },
+    {
+      holder: "session:s1",
+      credentialId: "c1",
+      origin: "https://api.github.com",
+      mode: "vault",
+      ref: refs["https://api.github.com"],
+    },
+  );
+  assert.equal(routes.rejected("c1"), true);
+  assert.equal(routes.route(token, "example.com", { mark: false }), null);
+  secrets.c1 = { token: "ghp_file" };
+  assert.equal(routes.route(token, "github.com", { mark: false }).mode, "own");
+});

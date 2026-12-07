@@ -4,19 +4,43 @@
 // <dataDir>/github-broker/: state.json (the port, kept across restarts so running
 // sessions' git configuration stays valid), access.json (AccessTokens) and the CA
 // (broker-ca.js). A saved port that cannot be had means a new one and one warning.
-// `limits` are the git door's (gitDoorLimits).
+// `limits` are the git door's (gitDoorLimits). Sessions and agents also get a gh door:
+// one Unix socket each (ghSocketLocation), opened by issue, closed by revoke and retain,
+// and opened again by start for every holder access.json keeps.
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import os from "node:os";
 import path from "node:path";
+import { clearStaleSocket } from "../../lib/stale-socket.js";
+import { privateFolder } from "../../lib/storage.js";
+import { ghSocketLocation } from "../repositories/github-vault-launch.js";
 import { loadBrokerCa } from "./broker-ca.js";
+import { createGhDoor } from "./gh-door.js";
 import { createGitDoor } from "./git-door.js";
 
 /** The broker's state folder in a data directory. */
 export const brokerDir = (dataDir) => path.join(dataDir, "github-broker");
 
+// The holders that run gh: sessions and agents.
+const ghHolder = (holder) => /^(session|agent):./.test(holder);
+const holderKind = (holder) => String(holder).split(":")[0];
+
+// The private folders of a gh socket: ~/.agentpier-gh and the data dir's folder below
+// it, or the one /tmp folder.
+function ghSocketFolders(socketPath) {
+  const folder = path.dirname(socketPath);
+  const parent = path.dirname(folder);
+  return path.basename(parent) === ".agentpier-gh" ? [parent, folder] : [folder];
+}
+
 export class GithubBroker {
+  #dataDir;
+  #home;
   #dir;
+  #routes;
+  #forwarderSocket;
+  #directRequest;
   #accessTokens;
   #log;
   #ca;
@@ -24,6 +48,10 @@ export class GithubBroker {
   #server = null;
   #sockets = new Set();
   #starting = null;
+  // holder -> Promise<{ server, socketPath, connections }> of its gh socket.
+  #ghSockets = new Map();
+  // holder -> Promise of its gh socket closing; a new socket waits for it.
+  #ghClosing = new Map();
   port = null;
 
   constructor({
@@ -34,7 +62,13 @@ export class GithubBroker {
     directRequest = https.request,
     log = console,
     limits,
+    home = os.homedir(),
   }) {
+    this.#dataDir = dataDir;
+    this.#home = home;
+    this.#routes = routes;
+    this.#forwarderSocket = forwarderSocket;
+    this.#directRequest = directRequest;
     this.#dir = brokerDir(dataDir);
     this.#accessTokens = accessTokens;
     this.#log = log;
@@ -78,13 +112,32 @@ export class GithubBroker {
     }
   }
 
-  /** Listens on 127.0.0.1 (once); answers `{ port }`. */
+  /** Listens on 127.0.0.1 and on the gh sockets of kept holders (once); `{ port }`. */
   start() {
-    this.#starting ??= this.#listen().catch((error) => {
-      this.#starting = null;
-      throw error;
-    });
+    this.#starting ??= this.#listen()
+      .then(async (started) => {
+        await this.#openKeptGhSockets();
+        return started;
+      })
+      .catch((error) => {
+        this.#starting = null;
+        throw error;
+      });
     return this.#starting;
+  }
+
+  // A holder whose socket cannot be had keeps its token; its gh fails until a reissue.
+  async #openKeptGhSockets() {
+    const holders = this.#accessTokens.holders().filter(ghHolder);
+    await Promise.all(
+      holders.map((holder) =>
+        this.#ghSocket(holder).catch((error) =>
+          this.#log?.warn?.(
+            `GitHub broker: the gh socket of a ${holderKind(holder)} could not be opened (${error?.code || "error"}).`,
+          ),
+        ),
+      ),
+    );
   }
 
   async #listen() {
@@ -125,23 +178,116 @@ export class GithubBroker {
     return { port: this.port };
   }
 
-  /** The holder's access token with `grants` (`socket`: the gh door, later). */
-  issue(holder, grants) {
-    return { token: this.#accessTokens.issue(holder, grants), socket: null };
+  /**
+   * The holder's access token with `grants`, and for a session or an agent the path of
+   * its gh socket, listening once this resolves (`socket` null for other holders).
+   */
+  async issue(holder, grants) {
+    const token = this.#accessTokens.issue(holder, grants);
+    if (!ghHolder(holder)) return { token, socket: null };
+    const { socketPath } = await this.#ghSocket(holder);
+    return { token, socket: socketPath };
   }
 
-  revoke(holder) {
-    return this.#accessTokens.revoke(holder);
+  /** Drops the holder's access token and closes its gh socket. */
+  async revoke(holder) {
+    const gone = this.#accessTokens.revoke(holder);
+    await this.#closeGh(holder);
+    return gone;
   }
 
-  retain(keep) {
-    return this.#accessTokens.retain(keep);
+  /** Drops every holder `keep` rejects and closes their gh sockets; how many went. */
+  async retain(keep) {
+    const dropped = this.#accessTokens.retain(keep);
+    const left = new Set(this.#accessTokens.holders());
+    await Promise.all(
+      [...this.#ghSockets.keys()]
+        .filter((holder) => !left.has(holder))
+        .map((holder) => this.#closeGh(holder)),
+    );
+    return dropped;
+  }
+
+  #ghSocket(holder) {
+    let open = this.#ghSockets.get(holder);
+    if (open) return open;
+    open = this.#listenGh(holder);
+    this.#ghSockets.set(holder, open);
+    open.catch(() => {
+      if (this.#ghSockets.get(holder) === open) this.#ghSockets.delete(holder);
+    });
+    return open;
+  }
+
+  async #listenGh(holder) {
+    await this.#ghClosing.get(holder);
+    const socketPath = ghSocketLocation(this.#dataDir, holder, { home: this.#home });
+    for (const folder of ghSocketFolders(socketPath)) privateFolder(folder);
+    // A socket file nobody listens on (a crash) is replaced; a live one is refused.
+    await clearStaleSocket(socketPath);
+    const server = http.createServer(
+      createGhDoor({
+        holder,
+        accessToken: () => this.#accessTokens.token(holder),
+        routes: this.#routes,
+        forwarderSocket: this.#forwarderSocket,
+        directRequest: this.#directRequest,
+        log: this.#log,
+      }),
+    );
+    server.headersTimeout = 30_000;
+    const connections = new Set();
+    server.on("connection", (socket) => {
+      connections.add(socket);
+      socket.once("close", () => connections.delete(socket));
+    });
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(socketPath, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    server.on("error", () => {});
+    server.unref();
+    const open = { server, socketPath, connections };
+    try {
+      fs.chmodSync(socketPath, 0o600);
+    } catch (error) {
+      await this.#stopGh(open);
+      throw error;
+    }
+    return open;
+  }
+
+  async #stopGh({ server, connections }) {
+    const closed = new Promise((resolve) => server.close(() => resolve()));
+    for (const socket of connections) socket.destroy();
+    // Node removes the socket file when the server closes.
+    await closed;
+  }
+
+  #closeGh(holder) {
+    const open = this.#ghSockets.get(holder);
+    if (!open) return this.#ghClosing.get(holder);
+    this.#ghSockets.delete(holder);
+    const closing = open
+      .then(
+        (entry) => this.#stopGh(entry),
+        () => {},
+      )
+      .finally(() => {
+        if (this.#ghClosing.get(holder) === closing) this.#ghClosing.delete(holder);
+      });
+    this.#ghClosing.set(holder, closing);
+    return closing;
   }
 
   async close() {
     const starting = this.#starting;
     this.#starting = null;
     await starting?.catch(() => {});
+    await Promise.all([...this.#ghSockets.keys()].map((holder) => this.#closeGh(holder)));
     const server = this.#server;
     this.#server = null;
     this.port = null;

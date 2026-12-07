@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 // Resolve existing ancestors too, so clients agree before first-time initialization.
-function physicalPath(directory) {
+export function physicalPath(directory) {
   try {
     return fs.realpathSync(directory);
   } catch (error) {
