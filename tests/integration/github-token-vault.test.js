@@ -372,3 +372,51 @@ test("a check answered while the token was rotated is dropped", async (t) => {
   assert.equal(fresh.tokenCheck.tokenType, "classic");
   assert.deepEqual(checked, [[saved.id, "valid"]]);
 });
+
+test("in file mode an update answers the store's first error, as before", async (t) => {
+  const { store, vault: v } = await setup(t, { tokens: createFileTokenBackend() });
+  const saved = await v.create(input);
+  // An invalid name and an invalid token: the store names the name first.
+  const bad = { name: "", token: 5 };
+  let expected;
+  try {
+    store.updateCredential(saved.id, bad);
+  } catch (error) {
+    expected = error;
+  }
+  assert.ok(expected);
+  await assert.rejects(v.update(saved.id, bad), { message: expected.message });
+});
+
+test("an input the store refuses costs no vault put and no request to GitHub", async (t) => {
+  const { store, backend, vault: v, fake } = await setup(t);
+  const saved = await v.create(input);
+  const requests = fake.authorizations.length;
+  const put = t.mock.method(backend, "put");
+  for (const call of [
+    () => v.create({ ...input, agentDefault: "yes" }),
+    () => v.create({ ...input, name: "" }),
+    () => v.create({ ...input, commitIdentity: "nobody" }),
+    () => v.update(saved.id, { name: "Corp", token: "ghp_new", agentDefault: "yes" }),
+    () => v.update(saved.id, { name: "", token: "ghp_new" }),
+    () => v.update(saved.id, { name: "Corp", token: "ghp_new", commitIdentity: "x" }),
+  ])
+    await assert.rejects(call(), { status: 400 });
+  assert.equal(put.mock.callCount(), 0);
+  assert.equal(fake.authorizations.length, requests);
+  assert.equal(store.listCredentials().length, 1);
+});
+
+test("a host change without a new token drops the stored file reason", async (t) => {
+  const target = await closedOrigin();
+  const { store, vault: v } = await setup(t, { target });
+  const saved = await v.create(input);
+  assert.equal(store.credential(saved.id).tokenFileReason, "host-unreachable");
+  // The same host keeps it.
+  await v.update(saved.id, { name: "Renamed" });
+  assert.equal(store.credential(saved.id).tokenFileReason, "host-unreachable");
+  const moved = await v.update(saved.id, { name: "Corp", host: "https://other.example" });
+  assert.equal(store.credential(saved.id).tokenFileReason, undefined);
+  assert.equal(v.view(moved).tokenFileReason, null);
+  assert.equal(store.token(saved.id), "ghp_abc");
+});

@@ -10,11 +10,13 @@
 // with that reason. Rotation writes the new records, switches the marker, then removes
 // the old records. In file mode, or while new GitHub tokens stay files
 // (`fileReasonFor("github")`), every call is the store's as before.
+import fs from "node:fs";
+import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
-import { problem } from "../../lib/storage.js";
-import { basicToken, sameBinding } from "../ssh/vault-token-wire.js";
+import { problem, readJSON } from "../../lib/storage.js";
+import { basicToken, sameBinding, validRef } from "../ssh/vault-token-wire.js";
 import { checkGithubToken, githubApiBase, tokenType } from "./github-token-check.js";
-import { httpsOrigin, tokenValue } from "./repository-store.js";
+import { tokenValue } from "./repository-store.js";
 
 export const GITHUB_KIND = "github";
 export const GITHUB_PLACEMENT = Object.freeze({
@@ -52,6 +54,28 @@ export function tokenOfBasic(secret) {
   return basicToken(secret);
 }
 
+const vaultFailure = (error) =>
+  error?.code === "SSH_VAULT_UNREACHABLE"
+    ? "the key vault is not reachable"
+    : `the key vault could not be asked (${error?.code || "error"})`;
+
+// The valid refs a secret file's marker names.
+function markerRefs(saved) {
+  const refs = saved?.vaultRefs;
+  if (!refs || typeof refs !== "object" || Array.isArray(refs)) return [];
+  return Object.values(refs).filter(validRef);
+}
+
+// The token of an exported record's secret, when it is one the store would save.
+function exportedToken(secret) {
+  const token = tokenOfBasic(secret);
+  try {
+    return token && tokenValue(token) === token ? token : null;
+  } catch {
+    return null;
+  }
+}
+
 export class GithubTokenVault {
   constructor({
     repositories,
@@ -71,21 +95,31 @@ export class GithubTokenVault {
     return this.tokens?.mode === "vault";
   }
 
+  // New GitHub tokens go into the vault: vault mode, and the vault takes the kind.
+  get takesTokens() {
+    return this.vaultMode && !this.tokens.fileReasonFor(GITHUB_KIND);
+  }
+
   async create(input = {}) {
-    if (!this.vaultMode || this.tokens.fileReasonFor(GITHUB_KIND))
-      return this.saved(this.repositories.createCredential(input));
-    const host = httpsOrigin(input?.host);
-    const token = tokenValue(input?.token);
-    return this.withRecords(host, token, null, (options) =>
-      this.repositories.createCredential(input, options),
+    const store = this.repositories;
+    if (!this.vaultMode) return this.saved(store.createCredential(input));
+    // Refused input costs no record and no request to GitHub.
+    const { host, token } = store.credentialInput(input);
+    if (!this.takesTokens) return this.saved(store.createCredential(input));
+    return this.saved(
+      await this.withRecords(host, token, null, (options) =>
+        store.createCredential(input, options),
+      ),
     );
   }
 
   async update(id, input = {}) {
     const store = this.repositories;
-    const item = store.credential(id);
-    const token = tokenValue(input?.token, true);
-    const host = input?.host === undefined ? item.host : httpsOrigin(input.host);
+    if (!this.vaultMode) {
+      const saved = store.updateCredential(id, input);
+      return tokenValue(input?.token, true) ? this.saved(saved) : saved;
+    }
+    const { item, host, token } = store.credentialInput(input, id);
     const old = this.refs(id);
     if (!token) {
       // The records are bound to the old host's origins and the vault never returns
@@ -94,20 +128,143 @@ export class GithubTokenVault {
         throw problem(serverMessages.repositories.accessTokenRequired);
       return store.updateCredential(id, input);
     }
-    if (!this.vaultMode || this.tokens.fileReasonFor(GITHUB_KIND)) {
+    if (!this.takesTokens) {
       const saved = this.saved(store.updateCredential(id, input));
       await this.dropUnnamed(id, old);
       return saved;
     }
     return this.withRecords(host, token, id, (options) =>
       store.updateCredential(id, input, options),
-    ).finally(() => this.dropUnnamed(id, old));
+    )
+      .then((saved) => this.saved(saved))
+      .finally(() => this.dropUnnamed(id, old));
   }
 
   async remove(id) {
     const old = this.refs(id);
     this.repositories.removeCredential(id);
     if (old) await this.drop(Object.values(old));
+  }
+
+  /**
+   * Moves every token the store still holds as plaintext into the vault, one connection
+   * after the other as a save does (records, proof, check, marker); a host the vault
+   * cannot reach keeps its token a file with that reason. Nothing is tried while new
+   * GitHub tokens stay files, and nothing more once the vault does not answer. A crash
+   * before a marker leaves records no marker names (the reconciliation removes them).
+   * Vault mode only; never throws. Resolves with `{ moved, left }`; one log line, without
+   * a token, names the tokens left.
+   */
+  async moveAll() {
+    const result = { moved: 0, left: 0 };
+    if (!this.vaultMode) return result;
+    const store = this.repositories;
+    const entries = store.credentials.flatMap((item) => {
+      const token = store.token(item.id);
+      return token ? [{ id: item.id, host: item.host, token }] : [];
+    });
+    if (!entries.length) return result;
+    let reason = null;
+    try {
+      await this.tokens.probe();
+      const kindReason = this.tokens.fileReasonFor(GITHUB_KIND);
+      if (kindReason) reason = `the key vault takes no new GitHub tokens (${kindReason})`;
+    } catch (error) {
+      reason = vaultFailure(error);
+    }
+    for (const [index, entry] of entries.entries()) {
+      if (reason) {
+        result.left += entries.length - index;
+        break;
+      }
+      try {
+        await this.withRecords(entry.host, entry.token, entry.id, (options) =>
+          this.commitMove(entry, options),
+        );
+        if (this.refs(entry.id)) result.moved += 1;
+        else result.left += 1;
+      } catch (error) {
+        result.left += 1;
+        if (error?.code === "SSH_VAULT_UNREACHABLE") reason = vaultFailure(error);
+      }
+    }
+    if (result.left) {
+      const left = `${result.left} GitHub ${result.left === 1 ? "token stays" : "tokens stay"} plaintext`;
+      this.log.warn(
+        reason
+          ? `${left}: ${reason}.`
+          : `${left} (refused by the key vault or its host not reachable through it).`,
+      );
+    }
+    return result;
+  }
+
+  // The move's write: the marker, or the token again with the reason it stays a file;
+  // only while the store still holds exactly the token the records carry.
+  commitMove({ id, token }, { vaultRefs, fileReason }) {
+    const store = this.repositories;
+    const item = store.credentials.find((entry) => entry.id === id);
+    if (!item || store.token(id) !== token)
+      throw Object.assign(new Error("The GitHub token changed during the move"), {
+        code: "GITHUB_TOKEN_CHANGED",
+      });
+    store.writeSecret(item, token, { vaultRefs, fileReason });
+    store.save();
+    return { ...item };
+  }
+
+  /**
+   * The adapter of the start's reconciliation, status counts and take-in
+   * (token-backend.js), with the refs grouped per connection. `commit` is never used:
+   * the move is `moveAll`. `takeIn` writes the token of a marker's record back as
+   * `{ token }` and then answers true for every other ref of that marker carrying the
+   * same token, for the rest of this adapter's life.
+   */
+  tokenStore() {
+    const store = this.repositories;
+    const taken = new Map();
+    // A store that cannot be read throws, so no record is taken for unused.
+    const groups = () => {
+      readJSON(store.file, {});
+      const found = [];
+      for (const name of fs.readdirSync(store.secretDir)) {
+        if (!name.endsWith(".json")) continue;
+        const refs = markerRefs(readJSON(path.join(store.secretDir, name), null));
+        if (refs.length) found.push(refs);
+      }
+      return found;
+    };
+    return {
+      kind: GITHUB_KIND,
+      markers: () => groups().flat(),
+      markerGroups: groups,
+      // One entry per connection, so the counts count connections.
+      plaintext: () =>
+        store.credentials.flatMap((item) => {
+          const token = store.token(item.id);
+          if (!token) return [];
+          const secret = basicSecret(token);
+          return [
+            { id: item.id, origin: item.host, placement: GITHUB_PLACEMENT, secret },
+          ];
+        }),
+      commit: () => false,
+      settle: () => {},
+      takeIn: (ref, secret) => {
+        const token = exportedToken(secret);
+        if (!token) return false;
+        if (taken.has(ref)) return taken.get(ref) === token;
+        const item = store.credentials.find((entry) =>
+          Object.values(this.refs(entry.id) ?? {}).includes(ref),
+        );
+        if (!item) return false;
+        const refs = Object.values(this.refs(item.id));
+        store.writeSecret(item, token);
+        store.save();
+        for (const each of refs) taken.set(each, token);
+        return true;
+      },
+    };
   }
 
   /** The connection's refs by origin, or null when its token is no marker. */
@@ -173,7 +330,7 @@ export class GithubTokenVault {
       store.save();
       saved = { ...saved, tokenCheck: check };
     }
-    return this.saved(saved);
+    return saved;
   }
 
   // Fills `refs` with one record per origin; false when the vault leaves the token a
