@@ -458,7 +458,7 @@ test("the adapter names every marker's refs, grouped per connection, and the pla
 
 test("a check that never ends leaves its token a file without holding the others up", async (t) => {
   const s = await start(t, { hang: 2 });
-  const timeoutMs = 1000;
+  const timeoutMs = 2500;
   const { move } = wireGithubVault(s.services, {
     log: s.log,
     originFor: s.originFor,

@@ -141,8 +141,10 @@ async function setup(
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ap-mcpdoor-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const home = path.join(dir, "home");
-  fs.mkdirSync(home);
+  // Short: the gh socket must fit below the temporary home (os.tmpdir() is too long on
+  // macOS, and the /tmp fallback would leave its folder behind).
+  const home = fs.mkdtempSync("/tmp/apgh-");
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const fake = await fakeGithub(t);
   const forwarder = await startForwarder(t);
   const refs = {};
