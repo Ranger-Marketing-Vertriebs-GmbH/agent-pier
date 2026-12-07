@@ -341,13 +341,17 @@ token the vault holds:
   copy.
 - **Speech:** the speech database (`speech/`, with the Deepgram and voice keys) is in
   no backup, in either mode.
+- **GitHub connections:** a backup with **Include encrypted credentials** carries the
+  connection's secret file (`repository-secrets/`), which then holds the references of
+  its records ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)).
+  Backups taken before the move still hold the token.
 
 Restored onto the same vault instance (the restored folder takes the enrolled folder's
 place before its first start), a reference whose record the vault still holds keeps
 working. Anywhere else (another computer, another vault instance, file mode) the
-connection or channel is without a token: its form asks for it, and once the restored
-instance has started in vault mode, the vault notice counts it as no longer in the key
-vault. The restore report does not list such a Plane connection or channel, because
+connection or channel is without a token: its form asks for it (a GitHub connection
+needs its token saved again), and once the restored instance has started in vault
+mode, the vault notice counts it as no longer in the key vault. The restore report does not list such a Plane connection or channel, because
 the restore cannot ask the vault. A backup taken in file mode brings plaintext tokens;
 restored into a vault-mode instance, they move into the vault at its next start.
 
