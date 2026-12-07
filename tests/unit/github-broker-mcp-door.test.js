@@ -411,7 +411,7 @@ test("a granted host without a usable record answers 502 and sends nothing", asy
   });
   assert.equal(answer.status, 502);
   assert.equal(answer.headers["content-type"], "text/plain; charset=utf-8");
-  assert.ok(!answer.body.includes("uploads.github.com"));
+  assert.doesNotMatch(answer.body, /github/);
   assert.equal(s.fake.requests.length, 0);
   // The connection's other origins still go through the vault.
   assert.equal(
