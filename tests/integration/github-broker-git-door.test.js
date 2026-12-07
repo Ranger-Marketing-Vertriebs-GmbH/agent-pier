@@ -316,6 +316,9 @@ async function setup(
     markedAt ??= relay.requests;
     markRejected(id);
   };
+  // A short home keeps the gh sockets of session holders inside a test folder.
+  const ghHome = fs.mkdtempSync("/tmp/apgh-");
+  t.after(() => fs.rmSync(ghHome, { recursive: true, force: true }));
   const broker = new GithubBroker({
     dataDir,
     routes,
@@ -324,10 +327,11 @@ async function setup(
     directRequest,
     log,
     limits: doorLimits,
+    home: ghHome,
   });
   const { port } = await broker.start();
   t.after(() => broker.close());
-  const { token: access } = broker.issue("session:s1", {
+  const { token: access } = await broker.issue("session:s1", {
     hosts: { [HOST]: "c1" },
     sandboxed: false,
   });
@@ -529,7 +533,7 @@ test("CONNECT to a host that is not granted answers 403", async (t) => {
     assert.equal(answer.status, 403, target);
   }
   // A grant for another holder's host does not route this holder.
-  s.broker.issue("session:s2", { hosts: { "github.com": "c1" }, sandboxed: false });
+  await s.broker.issue("session:s2", { hosts: { "github.com": "c1" }, sandboxed: false });
   const answer = await connect(s.port, { target: "github.com:443", token: s.access });
   answer.socket.destroy();
   assert.equal(answer.status, 403);
@@ -725,7 +729,7 @@ test("a holder has at most maxTunnels tunnels open; a further CONNECT answers 50
   assert.equal(refused.headers.connection, "close");
   assert.match(refused.headers["content-type"], /^text\/plain/);
   // Another holder is not counted with this one.
-  const { token: other } = s.broker.issue("session:s2", {
+  const { token: other } = await s.broker.issue("session:s2", {
     hosts: { [HOST]: "c1" },
     sandboxed: false,
   });
@@ -807,6 +811,8 @@ test(
 test("the port is kept across a restart and replaced when taken", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ap-gport-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ghHome = fs.mkdtempSync("/tmp/apgh-");
+  t.after(() => fs.rmSync(ghHome, { recursive: true, force: true }));
   const log = collector();
   const make = () => {
     const accessTokens = new AccessTokens({
@@ -824,6 +830,7 @@ test("the port is kept across a restart and replaced when taken", async (t) => {
       accessTokens,
       forwarderSocket: null,
       log,
+      home: ghHome,
     });
     t.after(() => broker.close());
     return broker;
@@ -832,12 +839,15 @@ test("the port is kept across a restart and replaced when taken", async (t) => {
   const { port } = await first.start();
   assert.ok(port > 0);
   assert.equal(first.port, port);
-  const { token } = first.issue("session:s1", { hosts: {}, sandboxed: false });
+  const { token } = await first.issue("session:s1", { hosts: {}, sandboxed: false });
   await first.close();
   const second = make();
   assert.equal((await second.start()).port, port);
   // Access tokens survive the restart.
-  assert.equal(second.issue("session:s1", { hosts: {}, sandboxed: false }).token, token);
+  assert.equal(
+    (await second.issue("session:s1", { hosts: {}, sandboxed: false })).token,
+    token,
+  );
   await second.close();
   const taker = net.createServer();
   await new Promise((resolve) => taker.listen(port, "127.0.0.1", resolve));

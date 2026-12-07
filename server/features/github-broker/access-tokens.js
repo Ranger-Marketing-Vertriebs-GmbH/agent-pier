@@ -79,6 +79,11 @@ export class AccessTokens {
     return { holder, grants: structuredClone(this.#byHolder.get(holder).grants) };
   }
 
+  /** The holder's token, or null. */
+  token(holder) {
+    return this.#byHolder.get(holder)?.token ?? null;
+  }
+
   revoke(holder) {
     const current = this.#byHolder.get(holder);
     if (!current) return false;

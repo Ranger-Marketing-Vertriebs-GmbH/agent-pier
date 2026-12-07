@@ -3,7 +3,8 @@
 // (a 401 through the vault) is per connection and lives in memory; while it stands the
 // connection's hosts go anonymous. A connection whose token is a file goes `own`: the
 // caller's own Authorization is passed on. A connection in the vault with no record for
-// the asked origin is refused, never anonymous or own.
+// the asked origin is refused, never anonymous or own. A door that passes GitHub's 401 on
+// (gh, MCP) asks with `mark: false`: the mark is not applied there.
 import { githubOrigins } from "../repositories/github-token-vault.js";
 
 // A bare DNS name: labels of letters, digits and inner hyphens, no port, dot at the end,
@@ -39,14 +40,14 @@ export class BrokerRoutes {
     return this.#rejected.has(credentialId);
   }
 
-  route(token, hostname) {
+  route(token, hostname, { mark = true } = {}) {
     const found = this.#accessTokens.resolve(token);
     if (!found || typeof hostname !== "string") return null;
     const host = hostname.toLowerCase();
     if (!DNS_NAME.test(host)) return null;
     for (const [key, credentialId] of Object.entries(found.grants.hosts ?? {})) {
       try {
-        const route = this.#routeOne(found.holder, key, credentialId, host);
+        const route = this.#routeOne(found.holder, key, credentialId, host, mark);
         if (route !== undefined) return route;
       } catch {
         // A removed connection or an unreadable secret routes nothing; others still may.
@@ -56,7 +57,7 @@ export class BrokerRoutes {
   }
 
   // undefined: this grant does not serve `host`; null: it does, but nothing may be sent.
-  #routeOne(holder, key, credentialId, host) {
+  #routeOne(holder, key, credentialId, host, mark) {
     const connection = this.#repositories.credential(credentialId);
     if (!connection?.host || new URL(connection.host).hostname.toLowerCase() !== key)
       return;
@@ -65,7 +66,7 @@ export class BrokerRoutes {
     );
     if (!origin) return;
     const base = { holder, credentialId, origin };
-    if (this.#rejected.has(credentialId)) return { ...base, mode: "anonymous" };
+    if (mark && this.#rejected.has(credentialId)) return { ...base, mode: "anonymous" };
     const refs = this.#githubTokens.refs(credentialId);
     if (refs) {
       const ref = refs[origin];
