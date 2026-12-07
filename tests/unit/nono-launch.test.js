@@ -368,6 +368,24 @@ test("adapter launches open exactly the adapter port placeholder", () => {
   assert.equal(adapted.adapter.token, "t", "the adapter block stays on the launch");
 });
 
+test("a launch's open ports become --open-port flags in a sandbox and leave the record", () => {
+  const base = { command: "/opt/claude", args: ["-p", "x"], env: {}, openPorts: [4567] };
+  const sandboxed = wrapWithNono({
+    launch: { ...base, adapter: { token: "t" } },
+    executable: "/bin/nono",
+    profile: "default",
+  });
+  const end = sandboxed.args.indexOf("--");
+  const opened = sandboxed.args
+    .slice(0, end)
+    .flatMap((value, index, args) => (value === "--open-port" ? [args[index + 1]] : []));
+  assert.deepEqual(opened, ["4567", "__AGENTPIER_ADAPTER_PORT__"]);
+  assert.equal(sandboxed.openPorts, undefined);
+  const plain = wrapWithNono({ launch: base, executable: null, profile: null });
+  assert.equal(plain.args.includes("--open-port"), false);
+  assert.equal(plain.openPorts, undefined);
+});
+
 test("an installed release names its releases folder; a checkout names none", (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-releases-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

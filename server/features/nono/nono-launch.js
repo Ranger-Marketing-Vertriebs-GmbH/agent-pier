@@ -127,8 +127,9 @@ export function grantArguments(grants, { isDirectory = existingDirectory } = {})
  * Everything after `--` belongs to the CLI, which is why reload can keep
  * appending resume flags to the end of the argument list. A launch that sets XDG
  * folders starts the CLI through `env` there (nono-environment.js). Without a sandbox
- * profile the launch is returned untouched, minus the grants the session
- * record must not carry.
+ * profile the launch is returned untouched, minus the grants and open ports the
+ * session record must not carry. `openPorts` are loopback ports an integration's
+ * process talks to (the GitHub broker's git door), each opened with `--open-port`.
  */
 export function wrapWithNono({
   launch,
@@ -138,7 +139,7 @@ export function wrapWithNono({
   isDirectory,
   releases = releasesDirectory(),
 }) {
-  const { sandboxGrants, ...rest } = launch;
+  const { sandboxGrants, openPorts = [], ...rest } = launch;
   if (!profile) return { ...rest, args: [...(rest.args || [])] };
   // nono gets none of an account's XDG folders (nono-environment.js).
   const { outer, assignments } = separateEnvironment(rest.env);
@@ -186,6 +187,8 @@ export function wrapWithNono({
       // with an open network it grants nothing new, since the adapter already holds the
       // port. The port exists only once the launcher bound the adapter, which then
       // substitutes the placeholder (`substituteAdapterUrl`).
+      // The same holds for the GitHub broker's git door (`openPorts`).
+      ...openPorts.flatMap((port) => ["--open-port", String(port)]),
       ...(launch.adapter ? ["--open-port", ADAPTER_PORT_PLACEHOLDER] : []),
       "--",
       ...cliCommand(launch, assignments),

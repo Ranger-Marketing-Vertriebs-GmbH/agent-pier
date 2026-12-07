@@ -179,7 +179,10 @@ export function createReloadLifecycle(services) {
             launch,
             replace: true,
           });
-          launch = await github.prepare(input());
+          launch = await github.prepare({
+            ...input(),
+            sandboxed: Boolean(session.sandbox?.profile),
+          });
           launch = await agentbus.prepare({
             ...input(),
             enabled: session.agentbus?.enabled !== false,

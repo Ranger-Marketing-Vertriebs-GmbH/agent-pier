@@ -10,10 +10,11 @@ import { AccessTokens } from "../features/github-broker/access-tokens.js";
 import { BrokerRoutes } from "../features/github-broker/broker-routes.js";
 import { GithubBroker, brokerDir } from "../features/github-broker/github-broker.js";
 import { GithubTokenVault } from "../features/repositories/github-token-vault.js";
+import { keepFolderHolders } from "../features/repositories/github-vault-launch.js";
 import { forwarderSocketFor } from "../features/ssh/vault-token-wire.js";
 
-// `{ broker, routes }` of a vault-mode start, or null when the vault serves no
-// forwarder path.
+// `{ broker, routes, accessTokens }` of a vault-mode start, or null when the vault serves
+// no forwarder path.
 function createBroker(services, vault, log, seams) {
   const forwarderSocket = forwarderSocketFor(
     services.sshManagement?.store?.keyBackend?.agentSocket,
@@ -37,7 +38,7 @@ function createBroker(services, vault, log, seams) {
     log,
     ...seams,
   });
-  return { broker, routes };
+  return { broker, routes, accessTokens };
 }
 
 // A check that GitHub took the token clears the connection's rejected mark.
@@ -46,7 +47,8 @@ const ACCEPTED = new Set(["valid", "expiring"]);
 /**
  * Sets `services.githubTokens` and `services.repositories.vault` (and in vault mode
  * `services.githubBroker` and `services.repositories.broker`, with the hooks that clear
- * a connection's rejected mark after a successful check or a new token) and answers
+ * a connection's rejected mark after a successful check or a new token, and hands the
+ * broker to `services.github` for session launches) and answers
  * `{ adapter, move, routes }` (`routes` null without a broker), or null without a
  * repository store or token backend. `originFor` and `moveTimeoutMs` are test seams of
  * GithubTokenVault (identity and 3 s in production), `brokerSeams` the broker's
@@ -76,7 +78,7 @@ export function wireGithubVault(
     // The tokens still move; only the broker's users go without it.
     log.warn(`GitHub broker could not be set up (${error?.code || "error"}).`);
   }
-  const { broker = null, routes = null } = created ?? {};
+  const { broker = null, routes = null, accessTokens = null } = created ?? {};
   if (broker) {
     services.githubBroker = broker;
     repositories.broker = broker;
@@ -84,9 +86,20 @@ export function wireGithubVault(
       if (ACCEPTED.has(result?.state)) routes.clearRejected(id);
     };
     vault.onSaved = (id) => routes.clearRejected(id);
+    // Sessions launched from now on use the broker for connections in the vault.
+    if (services.github)
+      Object.assign(services.github, {
+        broker,
+        accessTokens,
+        brokerHome: brokerSeams.home,
+      });
   }
   const move = async () => {
     try {
+      // Only sessions and agents that still have a github-sessions folder keep their
+      // access token; the gh sockets of the others are not opened again.
+      if (broker && services.github)
+        await broker.retain(keepFolderHolders(services.github.directory));
       await broker?.start();
     } catch (error) {
       log.warn(`GitHub broker could not start (${error?.code || "error"}).`);
