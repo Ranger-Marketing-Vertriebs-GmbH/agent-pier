@@ -1,0 +1,168 @@
+// The git door of the GitHub broker. A session's git reaches GitHub hosts through the
+// broker as its HTTPS proxy (`http.https://<host>/.proxy`), proving its holder with the
+// access token as the proxy password. A CONNECT to port 443 of a host the token is
+// granted is answered 200; the door then ends TLS with a leaf of the broker CA for that
+// host (HTTP/1.1 only) and sends each request through the vault forwarder with the
+// record of the host's origin, so git never sees the token. The route is decided
+// before any TLS, so a leaf is made only for a granted host.
+//
+// A rejected token must not break what works without one: when GitHub answers 401 to a
+// request that carried the token, the connection is marked rejected; a request without
+// a body is repeated without the token, and while the mark stands every request goes
+// to GitHub from the server itself (the forwarder always adds the token), without any
+// credential of the client. A 401 to a request with a body is passed on.
+import http from "node:http";
+import tls from "node:tls";
+import {
+  directExchange,
+  forwardExchange,
+  hasBody,
+  plainAnswer,
+  relayResponse,
+  vaultAnswer,
+} from "./vault-exchange.js";
+
+// The methods the vault forwards; others are refused on the anonymous path as well.
+const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
+const REALM = 'Basic realm="AgentPier GitHub broker"';
+// A tunnel with no traffic for this long is closed (the vault bounds a waiting answer
+// to 120 s).
+const IDLE_MS = 300_000;
+const reasons = {
+  400: "Bad Request",
+  403: "Forbidden",
+  407: "Proxy Authentication Required",
+};
+
+const holderKind = (holder) => String(holder).split(":")[0];
+
+// The access token of `Proxy-Authorization: Basic base64(<user>:<token>)`, or null.
+function proxyToken(header) {
+  const match = /^basic\s+([A-Za-z0-9+/]+={0,2})$/i.exec(String(header ?? "").trim());
+  if (!match) return null;
+  const text = Buffer.from(match[1], "base64").toString("utf8");
+  const colon = text.indexOf(":");
+  return colon === -1 || colon === text.length - 1 ? null : text.slice(colon + 1);
+}
+
+// Answers a CONNECT on its raw socket and closes it.
+function refuse(socket, status, headers = []) {
+  const lines = [
+    `HTTP/1.1 ${status} ${reasons[status]}`,
+    ...headers,
+    "Content-Length: 0",
+    "Connection: close",
+  ];
+  if (socket.writable) socket.end(`${lines.join("\r\n")}\r\n\r\n`);
+  else socket.destroy();
+}
+
+// The host a Host header or TLS server name names, lowercase, port 443 allowed.
+function namedHost(value) {
+  if (typeof value !== "string") return null;
+  const host = value.toLowerCase();
+  return host.endsWith(":443") ? host.slice(0, -4) : host;
+}
+
+export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log }) {
+  // The TLS socket of each tunnel → { token, host }.
+  const tunnels = new WeakMap();
+  const warn = (line) => {
+    try {
+      log?.warn?.(line);
+    } catch {
+      // A log that fails never fails a request.
+    }
+  };
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch(() => plainAnswer(res, 502, "The GitHub broker failed."));
+  });
+  server.timeout = IDLE_MS;
+
+  async function handle(req, res) {
+    req.on("error", () => {});
+    res.on("error", () => {});
+    const tunnel = tunnels.get(req.socket);
+    if (!tunnel) return plainAnswer(res, 421, "Misdirected request.", { close: true });
+    const { token, host } = tunnel;
+    // Every request is checked against the CONNECT target again.
+    const sni = req.socket.servername;
+    if (namedHost(req.headers.host) !== host || (sni && namedHost(sni) !== host))
+      return plainAnswer(res, 421, "This connection serves another host.", {
+        close: true,
+      });
+    if (!methods.has(req.method) || !req.url.startsWith("/"))
+      return plainAnswer(res, 405, "Not allowed through the GitHub broker.", {
+        close: true,
+      });
+    const route = routes.route(token, host);
+    if (!route || (route.mode !== "vault" && route.mode !== "anonymous"))
+      return plainAnswer(res, 403, "This host is not granted.", { close: true });
+    const anonymous = () =>
+      directExchange({ origin: route.origin, req, res, request: directRequest });
+    if (route.mode === "anonymous") return anonymous();
+
+    const kind = holderKind(route.holder);
+    const { status, vaultError, response } = await forwardExchange({
+      socket: forwarderSocket,
+      ref: route.ref,
+      req,
+      res: null,
+    });
+    if (!response) {
+      warn(`GitHub broker: the key vault did not answer a git request for ${host}.`);
+      return plainAnswer(res, 502, "The key vault is not reachable.");
+    }
+    if (vaultError) {
+      response.resume();
+      warn(
+        `GitHub broker: a git request of a ${kind} for ${host} failed in the key vault (${vaultError}).`,
+      );
+      const answer = vaultAnswer(vaultError);
+      return plainAnswer(res, answer.status, answer.text);
+    }
+    if (status !== 401) return relayResponse(response, res);
+    routes.markRejected(route.credentialId);
+    const repeat = !hasBody(req);
+    warn(
+      `GitHub broker: ${host} answered 401 to the token of a ${kind}'s connection; its git requests go on without it.`,
+    );
+    if (!repeat) return relayResponse(response, res);
+    response.destroy();
+    return anonymous();
+  }
+
+  function connect(req, socket, head) {
+    socket.on("error", () => {});
+    const token = proxyToken(req.headers["proxy-authorization"]);
+    if (!token || !routes.granted(token))
+      return refuse(socket, 407, [`Proxy-Authenticate: ${REALM}`]);
+    const target = /^([^:/@\s]+):(\d+)$/.exec(req.url ?? "");
+    if (!target) return refuse(socket, 400);
+    const host = target[1].toLowerCase();
+    if (target[2] !== "443") return refuse(socket, 403);
+    const route = routes.route(token, host);
+    // A host whose token is a file gets no proxy configuration: refused like any other.
+    if (!route || (route.mode !== "vault" && route.mode !== "anonymous"))
+      return refuse(socket, 403);
+    let secureContext;
+    try {
+      secureContext = ca.contextFor(host);
+    } catch {
+      return refuse(socket, 403);
+    }
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (head?.length) socket.unshift(head);
+    const secure = new tls.TLSSocket(socket, {
+      isServer: true,
+      secureContext,
+      ALPNProtocols: ["http/1.1"],
+    });
+    secure.on("error", () => secure.destroy());
+    tunnels.set(secure, { token, host });
+    server.emit("connection", secure);
+  }
+
+  return { connect };
+}

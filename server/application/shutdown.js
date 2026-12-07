@@ -80,6 +80,7 @@ export function createShutdown({ services, wss, server }) {
     await services.mcpTransport?.close();
     await services.operationsEvents?.close();
     await services.githubTokenMonitor?.close();
+    await services.githubBroker?.close();
     await services.updateChecker?.close();
     await services.systemStatus?.close();
     await services.storageCleanup?.close();
