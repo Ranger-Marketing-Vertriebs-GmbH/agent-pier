@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  MIN_GITHUB_TOKEN_LENGTH,
   basicToken,
   forwarderSocketFor,
   sameBinding,
@@ -172,4 +173,29 @@ test("basicToken reads the password of a Basic value", () => {
   assert.equal(basicToken(encode("user:")), null);
   assert.equal(basicToken(""), null);
   assert.equal(basicToken(undefined), null);
+});
+
+test("a github record's Basic secret needs a token the server would take, of a few characters at least", () => {
+  const encode = (text) => Buffer.from(text).toString("base64");
+  const placement = { in: "header", name: "authorization", prefix: "Basic " };
+  const record = (secret, kind = "github") => ({
+    ref: "8d0bc0d6-3c3f-4f43-9f7f-5d2c4bd4b6a1",
+    kind,
+    origin: "https://github.com",
+    placement,
+    secret,
+  });
+  assert.equal(MIN_GITHUB_TOKEN_LENGTH, 4);
+  for (const token of ["ghp_abc", "abcd", "a b c d", "x".repeat(1000)])
+    assert.ok(tokenRecord(record(encode(`x-access-token:${token}`))), token.slice(0, 10));
+  for (const token of ["", "a", "abc", " abcd", "abcd ", "ab\tcd", "ab\u007fcd"]) {
+    const secret = encode(`x-access-token:${token}`);
+    assert.equal(tokenRecord(record(secret)), null, JSON.stringify(token.slice(0, 10)));
+    assert.equal(validSecret(placement, secret, "github"), false);
+  }
+  // No Basic value at all.
+  assert.equal(tokenRecord(record("ghp_plain")), null);
+  // Other kinds keep the plain rule.
+  assert.ok(tokenRecord(record(encode("x-access-token:a"), "telegram")));
+  assert.equal(validSecret(placement, encode("x-access-token:a")), true);
 });

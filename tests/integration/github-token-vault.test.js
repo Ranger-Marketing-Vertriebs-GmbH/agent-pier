@@ -503,6 +503,15 @@ test("a token the vault refuses keeps the token a file (outside-limits)", async 
   );
 });
 
+test("a token too short for the vault's reflected check keeps the token a file (outside-limits)", async (t) => {
+  const { store, backend, vault: v, fake, readSecret } = await setup(t);
+  const saved = await v.create({ ...input, token: "abc" });
+  assert.deepEqual(readSecret(saved.id), { token: "abc" });
+  assert.deepEqual(await backend.list(), []);
+  assert.deepEqual(fake.authorizations, []);
+  assert.equal(store.credential(saved.id).tokenFileReason, "outside-limits");
+});
+
 test("records the vault's list does not prove keep the token a file without a reason", async (t) => {
   const { store, backend, vault: v, fake, readSecret } = await setup(t);
   const list = backend.list.bind(backend);

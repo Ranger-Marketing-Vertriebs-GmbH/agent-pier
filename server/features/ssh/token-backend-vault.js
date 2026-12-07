@@ -114,7 +114,7 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
       await refresh();
       if (backend.fileReasonFor(kind)) return null;
       const binding = tokenBinding({ origin, placement });
-      if (!binding || !validSecret(binding.placement, secret)) return null;
+      if (!binding || !validSecret(binding.placement, secret, kind)) return null;
       const ref = randomUUID();
       await ask(() => tokens.put({ ref, kind, ...binding, secret }));
       held.set(ref, { ref, kind, ...binding });
