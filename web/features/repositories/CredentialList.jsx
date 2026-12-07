@@ -8,6 +8,13 @@ import api from "../../lib/api.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { hostHasPort } from "./hosts.js";
 import TokenCheckStatus from "./TokenCheckStatus.jsx";
+// Where the token is kept; a file shows only when the vault gave a reason it is one.
+const storageLine = ({ tokenStorage, tokenFileReason }) =>
+  tokenStorage === "vault"
+    ? copy.tokenStorage.inVault
+    : tokenFileReason
+      ? copy.tokenStorage.file(tokenFileReason)
+      : null;
 export default function CredentialList({
   credentials,
   cloning = false,
@@ -116,6 +123,9 @@ export default function CredentialList({
               </dd>
             </div>
           </dl>
+          {storageLine(credential) && (
+            <p className="field-description">{storageLine(credential)}</p>
+          )}
         </li>
       ))}
     </ul>

@@ -44,6 +44,21 @@ export const credentialListCopy = {
   columnToken: "Token",
   columnCommitIdentity: "Commit identity",
   commitIdentityUnset: "Not set · git keeps its own identity",
+  tokenStorage: {
+    inVault: "Token in the key vault",
+    // A reason code the web app does not know says nothing.
+    file: (reason) => {
+      const text = {
+        "update-needed": "the installed key vault is too old and must be set up again",
+        "no-forwarder": "the key vault has no HTTPS connection for it",
+        "proxy-or-ca": "AgentPier uses a proxy or its own certificate authority",
+        "outside-limits": "this connection is outside what the key vault can serve",
+        "host-tls": "the key vault cannot verify this host's certificate",
+        "host-unreachable": "the key vault cannot reach this host",
+      }[reason];
+      return text ? `Token is a readable file: ${text}.` : null;
+    },
+  },
 };
 export const githubAccessPageCopy = {
   pageHeadingTitle: "GitHub connections",
