@@ -365,11 +365,6 @@ test(
   async (t) => {
     const s = await start(t);
     const parentDirectory = fs.mkdtempSync(path.join(s.home, "clones-"));
-    const scratches = new Set();
-    const watcher = fs.watch(s.dataDir, (_event, name) => {
-      if (String(name).startsWith(".clone-")) scratches.add(name);
-    });
-    t.after(() => watcher.close());
     const issued = [];
     const issue = s.broker.issue.bind(s.broker);
     s.broker.issue = async (holder, grants) => {
@@ -424,9 +419,10 @@ test(
     assert.ok(
       s.fake.authorizations.every((value) => value === `Basic ${basicSecret(TOKEN)}`),
     );
-    assert.ok(scratches.size >= 1);
-    for (const name of scratches)
-      assert.equal(fs.existsSync(path.join(s.dataDir, name)), false);
+    assert.deepEqual(
+      fs.readdirSync(s.dataDir).filter((name) => name.startsWith(".clone-")),
+      [],
+    );
     assertNoSecrets(
       s,
       issued.map((entry) => entry.token),

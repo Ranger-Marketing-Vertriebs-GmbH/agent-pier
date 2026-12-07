@@ -359,7 +359,11 @@ export class RepositoryStore {
       return null;
     current.tokenCheck = result;
     this.save();
-    this.onChecked?.(id, result);
+    try {
+      this.onChecked?.(id, result);
+    } catch {
+      // A listener never fails a check.
+    }
     return this.listCredentials().find((item) => item.id === id);
   }
   async discover({ credentialId, query = "", organization = "", page = "1" } = {}) {
@@ -566,8 +570,9 @@ export class RepositoryStore {
       if (error.status) throw error;
       throw problem(serverMessages.repositories.cloneTargetOrTokenFailed);
     } finally {
-      if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
+      // The holder goes first: a scratch folder that cannot be removed keeps no holder.
       await door?.cleanup().catch(() => {});
+      if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
     }
   }
 }
