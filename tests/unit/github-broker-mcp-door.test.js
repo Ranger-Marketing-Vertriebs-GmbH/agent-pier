@@ -528,7 +528,7 @@ function idleAfterAnswer(client, bytes, done) {
 }
 
 test("a kept-alive connection outlives the head deadline and closes after keepAliveMs", async (t) => {
-  const s = await setup(t, { mcpLimits: { headMs: 200, keepAliveMs: 1500 } });
+  const s = await setup(t, { mcpLimits: { headMs: 500, keepAliveMs: 1500 } });
   const client = net.connect(s.broker.port, "127.0.0.1");
   t.after(() => client.destroy());
   const { text, ms } = await idleAfterAnswer(

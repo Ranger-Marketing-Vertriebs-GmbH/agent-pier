@@ -110,6 +110,8 @@ async function attempt(read, fallback) {
 // recovery (the start's guard held them; a restart alone does not move them); else none
 // (a restart moves them: also GitHub connections left because the vault could not reach
 // their host, which every start tries again, and their files' own reasons say so).
+// A GitHub connection to a host the broker does not serve is not counted at all: no
+// restart moves it, and the GitHub page names its reason (github-token-vault.js).
 // A token is one group of refs (adapter.markerGroups, else one per marker): in the vault
 // when the vault holds every ref, needing attention when it lacks any.
 async function tokenCounts(backend, adapters, recoveryPending) {

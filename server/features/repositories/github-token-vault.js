@@ -11,10 +11,10 @@
 // the old records. In file mode, or while new GitHub tokens stay files
 // (`fileReasonFor("github")`), every call is the store's as before.
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem, readJSON } from "../../lib/storage.js";
+import { brokerServes } from "../github-broker/broker-host.js";
 import { basicToken, sameBinding, validRef } from "../ssh/vault-token-wire.js";
 import { checkGithubToken, githubApiBase, tokenType } from "./github-token-check.js";
 import { tokenValue } from "./repository-store.js";
@@ -25,11 +25,6 @@ export const GITHUB_PLACEMENT = Object.freeze({
   name: "authorization",
   prefix: "Basic ",
 });
-// Whether the GitHub broker's doors serve `host`: no port other than 443, no IP literal.
-const servedHost = (host) => {
-  const url = new URL(host);
-  return !url.port && !net.isIP(url.hostname.replace(/^\[|\]$/g, ""));
-};
 // Vault failures that mean "the vault cannot reach this host", not "the token is bad".
 const hostReasons = new Set(["tls", "unreachable"]);
 // The start's move: how long its check through the records may take, and how many
@@ -160,7 +155,8 @@ export class GithubTokenVault {
 
   /**
    * Moves every token the store still holds as plaintext into the vault, each connection
-   * as a save does (its own records, proof, check, marker), up to 4 at once; a host the
+   * as a save does (its own records, proof, check, marker), up to 4 at once (a host the
+   * broker does not serve is skipped: its token stays a file as it is); a host the
    * vault cannot reach, or whose check takes longer than 3 s, keeps its token a file
    * with that reason, and is tried again at the next start. A secret file that cannot be
    * read stays. Nothing is tried while new GitHub tokens stay files, and nothing more
@@ -174,6 +170,9 @@ export class GithubTokenVault {
     const store = this.repositories;
     const entries = [];
     for (const item of store.credentials) {
+      // A host the broker does not serve stays a file without a write or a log line; one
+      // that is served (again) moves.
+      if (!brokerServes(item.host)) continue;
       try {
         const token = store.token(item.id);
         if (token) entries.push({ id: item.id, host: item.host, token });
@@ -269,9 +268,11 @@ export class GithubTokenVault {
       markers: () => groups().flat(),
       markerGroups: groups,
       // One entry per connection, so the counts count connections.
-      // A secret file that cannot be read is skipped.
+      // A secret file that cannot be read is skipped, and so is a connection to a host the
+      // broker does not serve: no start moves it, and the GitHub page names its reason.
       plaintext: () =>
         store.credentials.flatMap((item) => {
+          if (!brokerServes(item.host)) return [];
           let token = null;
           try {
             token = store.token(item.id);
@@ -328,7 +329,10 @@ export class GithubTokenVault {
     const inVault = Boolean(secret?.vaultRefs);
     const fileReason =
       this.vaultMode && secret?.token
-        ? (credential.tokenFileReason ?? this.tokens.fileReasonFor(GITHUB_KIND) ?? null)
+        ? (credential.tokenFileReason ??
+          (brokerServes(credential.host) ? null : "host-unsupported") ??
+          this.tokens.fileReasonFor(GITHUB_KIND) ??
+          null)
         : null;
     return {
       ...credential,
@@ -348,7 +352,7 @@ export class GithubTokenVault {
     let fileReason = null;
     let check = null;
     try {
-      if (!servedHost(host)) fileReason = "host-unsupported";
+      if (!brokerServes(host)) fileReason = "host-unsupported";
       else if (await this.putAll(host, token, refs)) {
         const outcome = await this.check(host, token, refs, timeoutMs);
         if (outcome.reason) {

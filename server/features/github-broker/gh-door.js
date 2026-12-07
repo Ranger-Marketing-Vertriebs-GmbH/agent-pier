@@ -13,8 +13,8 @@
 //   its granted hosts and GITHUB_DOWNLOAD_HOSTS there.
 // - The door never reaches an IP literal, localhost or a port other than 443.
 import crypto from "node:crypto";
-import net from "node:net";
 import { githubOrigins } from "../repositories/github-token-vault.js";
+import { ghTargetHost } from "./broker-host.js";
 import {
   directExchange,
   directLimits,
@@ -35,7 +35,8 @@ export const GITHUB_DOWNLOAD_HOSTS = Object.freeze([
 /**
  * Bounds of one gh socket: open connections, a request head complete within `headMs`,
  * `idleMs` without traffic closes a connection, a kept-alive connection waits
- * `keepAliveMs` for its next request (longer than the reuse of gh's Go HTTP client);
+ * `keepAliveMs` for its next request (longer than the 90 s gh's Go HTTP client keeps an
+ * idle connection for reuse);
  * `direct` bounds the requests the server sends itself (directLimits). No bound on a
  * body's total time.
  */
@@ -43,28 +44,13 @@ export const ghDoorLimits = Object.freeze({
   maxConnections: 32,
   headMs: 10_000,
   idleMs: 300_000,
-  keepAliveMs: 60_000,
+  keepAliveMs: 120_000,
   direct: directLimits,
 });
 
 const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
-// A dotted DNS name whose last label starts with a letter: no IP literal in any form the
-// resolver accepts (127.1, 0x7f.0.0.1, 2130706433), no single label.
-const DNS_NAME =
-  /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
 const holderKind = (holder) => String(holder).split(":")[0];
 const digest = (value) => crypto.createHash("sha256").update(value).digest();
-
-/** The host a Host header names, lowercase, or null for anything the door must not reach. */
-export function ghTargetHost(value) {
-  if (typeof value !== "string") return null;
-  let host = value.trim().toLowerCase();
-  if (host.endsWith(":443")) host = host.slice(0, -4);
-  if (!DNS_NAME.test(host) || net.isIP(host)) return null;
-  if (host === "localhost" || host.endsWith(".localhost")) return null;
-  return host;
-}
 
 // The access token of `Authorization: token <t>` (or `Bearer <t>`), or null.
 function accessTokenOf(header) {

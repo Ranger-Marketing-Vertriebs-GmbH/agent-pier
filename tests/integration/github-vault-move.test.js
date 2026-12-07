@@ -549,40 +549,65 @@ test("take-in of a readable connection is not stopped by another's unreadable se
   assert.equal(fs.existsSync(path.join(s.dataDir, "vault-export")), false);
 });
 
-test("a connection to a host with a port or an IP address stays a file with host-unsupported", async (t) => {
+test("a connection to a host the broker does not serve stays a file untouched, uncounted and unlogged", async (t) => {
   const s = await start(t);
   const odd = [
-    s.repositories.createCredential({
-      name: "Port",
-      host: "https://ghe.example:8443",
-      token: TOKENS[2],
-    }).id,
-    s.repositories.createCredential({
-      name: "Address",
-      host: "https://10.0.0.5",
-      token: TOKENS[2],
-    }).id,
-  ];
+    ["Port", "https://ghe.example:8443"],
+    ["Address", "https://10.0.0.5"],
+    ["Single label", "https://ghe"],
+    ["Local", "https://git.localhost"],
+  ].map(
+    ([name, host]) =>
+      s.repositories.createCredential({ name, host, token: TOKENS[2] }).id,
+  );
+  const bytes = (id) => fs.readFileSync(s.repositories.secretFile(id));
+  const before = odd.map((id) => [
+    bytes(id),
+    fs.statSync(s.repositories.secretFile(id)).mtimeMs,
+  ]);
   await s.wire();
   for (const id of s.ids) assert.deepEqual(Object.keys(s.readSecret(id)), ["vaultRefs"]);
-  for (const id of odd) {
-    assert.deepEqual(s.readSecret(id), { token: TOKENS[2] });
+  for (const [index, id] of odd.entries()) {
+    // Not written again.
+    assert.deepEqual(bytes(id), before[index][0]);
+    assert.equal(fs.statSync(s.repositories.secretFile(id)).mtimeMs, before[index][1]);
     const item = s.repositories.credential(id);
-    assert.equal(item.tokenFileReason, "host-unsupported");
-    assert.equal(s.services.githubTokens.view(item).tokenStorage, "file");
+    assert.equal(item.tokenFileReason, undefined);
+    const view = s.services.githubTokens.view(item);
+    assert.deepEqual(
+      [view.tokenStorage, view.tokenFileReason],
+      ["file", "host-unsupported"],
+    );
   }
   // Only the two served connections were checked, and only theirs are in the vault.
   assert.equal(s.fake.authorizations.length, 2);
   assert.equal((await s.githubRecords()).length, 2 + 4);
+  // No restart moves them: the vault status does not count them as left.
   assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
     tokensInVault: 2,
     tokensNeedingAttention: 0,
-    tokensLeftAsFiles: 2,
+    tokensLeftAsFiles: 0,
     tokensFileReason: null,
   });
   assert.ok(
-    s.log.lines.some((line) => line.startsWith("2 GitHub tokens stay plaintext")),
+    !s.log.lines.some((line) => line.includes("stay plaintext")),
+    s.log.lines.join("\n"),
   );
-  // The two left files hold their token, as before; no other token is anywhere.
+  // Their files hold their token, as before; no other token is anywhere.
   assertNoSecrets(s, TOKENS.slice(0, 2));
+});
+
+test("a connection marked host-unsupported whose host is served moves at the next start", async (t) => {
+  const s = await start(t);
+  // What a save left when the rule did not serve this host.
+  const id = s.repositories.createCredential(
+    { name: "Served now", host: "https://served.corp.example", token: TOKENS[2] },
+    { fileReason: "host-unsupported" },
+  ).id;
+  assert.equal(s.repositories.credential(id).tokenFileReason, "host-unsupported");
+  await s.wire();
+  assert.deepEqual(Object.keys(s.readSecret(id)), ["vaultRefs"]);
+  const item = s.repositories.credential(id);
+  assert.equal(item.tokenFileReason, undefined);
+  assert.equal(s.services.githubTokens.view(item).tokenStorage, "vault");
 });
