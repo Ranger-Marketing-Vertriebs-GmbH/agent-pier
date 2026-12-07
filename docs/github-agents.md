@@ -80,6 +80,8 @@ When the helper has no token for a request, it writes one line to git's error ou
 
 git never prompts for a user name in these cases.
 
+For a connection whose token is in the [key vault](#github-tokens-in-the-key-vault), git does not use this helper; when the broker answers 401, git stops with `told us to quit` instead, and the quit helper's comment names this guide.
+
 <a id="commit-identität-pro-token"></a>
 
 ### Commit identity per token
@@ -116,7 +118,7 @@ Once a day the server checks every saved token whose last check is older than a 
 The generated files live under `github-sessions/<AgentPier session ID>/` in the data directory:
 
 - `config.yml`: native schema with `version: 1`, so `gh` migrates no old configuration and asks no extra questions for it. When the selection metadata is damaged or missing, AgentPier replaces the file with a value without an object root, which every `gh` version rejects as an invalid configuration, and then removes every token from `hosts.yml`.
-- `hosts.yml`: host assignment and token; JSON-compatible YAML, mode 0600.
+- `hosts.yml`: host assignment and token; JSON-compatible YAML, mode 0600. For a connection whose token is in the [key vault](#github-tokens-in-the-key-vault) it holds the session's access token for the broker instead.
 - `selection.json`: selected profile IDs and hosts, without tokens.
 
 The folders are 0700. Tokens do not appear in process arguments, session metadata or API responses. A web service restart keeps the assignment and synchronizes the saved tokens again. The helper only reads these files and writes to no credential manager.
@@ -126,6 +128,24 @@ The folders are 0700. Tokens do not appear in process arguments, session metadat
 The GitHub CLI supports only hosts without their own port here. API aliases of `github.com` or `ghe.com` are not passed on as independent hosts, because `gh` normalizes them. Such existing profiles stay available for direct HTTPS clones.
 
 Sandboxed sessions get read access to the install root's `current` link and its `releases/` directory, so the helper still starts after an update; see [sandbox grants](sandbox.md#the-grant-model).
+
+<a id="github-tokens-in-the-key-vault"></a>
+
+## GitHub tokens in the key vault
+
+With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, AgentPier moves each connection's token into the vault at its next start ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)). Sessions, agents and the server then use the token through a **broker** in the AgentPier server, and the vault adds the token to every request that needs it. No session, agent or other process of your user can read the token any more. Under **Connections › GitHub connections** each connection then says "Token in the key vault.", or why its token is still a readable file. The design is recorded in [ADR 0012](adr/0012-github-tokens-in-the-vault.md).
+
+Each session or agent proves itself to the broker with an **access token**, a random value AgentPier makes for it that is no GitHub secret. It is valid only for the connections selected for that session or agent.
+
+- **git.** For each host whose token is in the vault and its `gist.<host>`, the session's git configuration sends HTTPS through the broker as a proxy on `127.0.0.1` (`http.https://<host>/.proxy`, with the access token as the proxy password), trusts the broker's own certificate authority for that host (`http.https://<host>/.sslCAInfo`), clears the owner's credential helpers and adds only the quit helper. It also clears the helpers for the proxy's address (`credential.http://127.0.0.1:<port>.helper`), because git would otherwise hand the access token to the owner's global helper (keychain or `~/.git-credentials`). Other remotes keep the owner's setup. When the session inherits `GIT_SSL_CAINFO`, which git prefers to the host-scoped setting, the session gets `ca-bundle.pem` in its folder with the inherited certificates and the broker's, and the variable names that bundle; git then trusts the broker's authority for every host. The broker speaks HTTP/1.1 only and allows at most 32 open connections per session; `git fetch --jobs` or `submodule.fetchJobs` above about 16 can hit that limit, and git does not retry.
+- **gh.** `config.yml` sets `http_unix_socket` to the session's own socket (under `~/.agentpier-gh/`), and `hosts.yml` holds the access token. `gh` sends every request over that socket; the broker adds the token for the session's hosts in the vault, passes the session's hosts whose token is a file on with that token, and sends requests for other hosts (download links and the like) on without any credential. A sandboxed session reaches only its own hosts and GitHub's download hosts that way. A shell session keeps the owner's `gh`.
+- **A rejected token.** When GitHub answers 401 to a git request with the token (the token expired or was revoked), AgentPier marks the connection and sends its git requests on without the token: public repositories keep working, and a private one fails at once with git's `told us to quit` instead of asking for a password. A successful **Check** (or the daily check) or a new token ends this. The mark is kept in memory only: after a restart the first 401 sets it again. `gh` and the MCP server get GitHub's 401 as it is.
+- **Running sessions.** A session started before its connection moved has no GitHub access until it is reloaded. Sessions keep working across an AgentPier restart.
+- **Sandboxed sessions** are granted read access to the certificate authority file (or the bundle), their own gh socket and, with `--open-port`, the broker's port ([sandbox grants](sandbox.md#github-connections-in-the-key-vault)).
+- **Agents.** An agent shell gets the same git and `gh` wiring through its `shell-env.sh`. The agents' GitHub MCP server talks to the broker as if it were a GitHub Enterprise Server (`GITHUB_HOST=http://127.0.0.1:<port>`) with its access token, one per connection and level. The **Read** level keeps its push refusal and the MCP server's `--read-only`; the broker itself does not limit what a token may do.
+- **The server's own calls** (the token check, repository search, tickets and pull requests, cloning a project) use the token through the vault as well.
+
+A token stays a file when the vault cannot reach the host or verify its certificate, and for the other reasons the [vault guide](ssh-access.md#github-tokens-in-the-vault) lists. A GitHub Enterprise Server on a port other than 443 is not served by the broker: its token moves into the vault and the server's API calls use it, but sessions never get such a profile (see above), and the server clones a project from it without the token, so only a public repository clones ([ADR 0012, limits](adr/0012-github-tokens-in-the-vault.md#limits)). Any process of your user can still use the connections through the broker; the token becomes unreadable, not unusable.
 
 <a id="installation-und-prüfung"></a>
 
@@ -141,4 +161,4 @@ Sources: [GitHub CLI environment](https://cli.github.com/manual/gh_help_environm
 
 ## Permanent agents
 
-Permanent agents use these token profiles too: in an agent's **Access** tab, **GitHub** chooses the level (**Read** or **Read and write**) and a profile, preselected with the **Default for agents**. The agent then gets the official GitHub MCP server with that profile and, with shell access, its own folder `github-sessions/agent-<agent-id>/` in the same layout as a session, so `gh` and `git` in its commands use this profile instead of the owner's login. Its git helper is started with `--session` and that folder, like an owner shell's. Rotation and deletion work there the same way. At the **Read** level, `git push` to the profile's host is refused with a message naming the level; fetch, clone and pull keep working. This is best effort: the agent runs as the owner, other git configuration can bypass it, and `gh` keeps everything the token allows. Only a token without write permissions enforces **Read** on GitHub itself. Details are in [GitHub for agents](assistant-gateway.md#github-for-agents).
+Permanent agents use these token profiles too (in vault mode through the broker, see [GitHub tokens in the key vault](#github-tokens-in-the-key-vault)): in an agent's **Access** tab, **GitHub** chooses the level (**Read** or **Read and write**) and a profile, preselected with the **Default for agents**. The agent then gets the official GitHub MCP server with that profile and, with shell access, its own folder `github-sessions/agent-<agent-id>/` in the same layout as a session, so `gh` and `git` in its commands use this profile instead of the owner's login. Its git helper is started with `--session` and that folder, like an owner shell's. Rotation and deletion work there the same way. At the **Read** level, `git push` to the profile's host is refused with a message naming the level; fetch, clone and pull keep working. This is best effort: the agent runs as the owner, other git configuration can bypass it, and `gh` keeps everything the token allows. Only a token without write permissions enforces **Read** on GitHub itself. Details are in [GitHub for agents](assistant-gateway.md#github-for-agents).

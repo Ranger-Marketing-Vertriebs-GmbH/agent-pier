@@ -346,7 +346,8 @@ Root, and anyone who can become root without a password, are on the vault's side
 - The installation-trust limits of ADR 0009 apply unchanged.
 
 Out of scope: OAuth logins (ChatGPT, MCP), mail passwords, the VAPID key, and every
-token handed to sessions, CLIs or agents (GitHub, provider and account keys, MCP
-headers, the secrets store, Telegram bots OpenClaw runs natively, Hermes agents'
-`.env`, Deepgram, web search); proxy and private-CA support inside the vault; and any
-change to file mode.
+token handed to sessions, CLIs or agents (provider and account keys, MCP headers, the
+secrets store, Telegram bots OpenClaw runs natively, Hermes agents' `.env`, Deepgram,
+web search); proxy and private-CA support inside the vault; and any change to file
+mode. GitHub connection tokens, out of scope here, moved into the vault later
+([ADR 0012](0012-github-tokens-in-the-vault.md)).

@@ -370,7 +370,12 @@ all use that one folder. Its [chat files](#chat-files) lie outside it, in a fold
 chat. Its shell PATH starts with
 its GitHub folder and its SSH agent's `bin/`, as on OpenClaw; Hermes's commands inherit
 the gateway's PATH (`tools/environments/local.py`), so a change restarts the agent's
-set.
+set. Its commands do not run through AgentPier's exec wrapper and never source the
+GitHub folder's `shell-env.sh`, so the variables that file sets (`GH_CONFIG_DIR`, the
+git configuration, in [vault mode](github-agents.md#github-tokens-in-the-key-vault)
+with the broker's access token) join the gateway's environment
+(`agent-github-shell.js`): every process of the gateway has them, and a change restarts
+the set too.
 
 ### Attached images
 

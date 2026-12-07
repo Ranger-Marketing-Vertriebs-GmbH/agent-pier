@@ -275,6 +275,26 @@ nothing new. The adapter already holds that port. With a blocking profile, it op
 one hole the session needs. This has been verified on macOS; Linux behavior is
 unverified. See [the adapter's security model](protocol-adapter.md#security).
 
+<a id="github-connections-in-the-key-vault"></a>
+
+**GitHub connections in the key vault.** In vault mode a session's git and `gh` reach
+the hosts of its GitHub connections through the GitHub broker in the AgentPier server
+([GitHub tokens in the key vault](github-agents.md#github-tokens-in-the-key-vault)).
+A sandboxed session with such a connection is additionally granted read access to the
+broker's CA file (`<dataDir>/github-broker/ca.pem`, or the session's
+`ca-bundle.pem`, which lies in its GitHub folder), its own gh socket
+(`--allow-unix-socket` on that one file, never its folder, which holds the sockets of
+other sessions and agents), and `--open-port <broker port>` for git's proxy on
+`127.0.0.1`. As with the adapter, the server cannot tell whether a profile blocks the
+network, so every sandboxed launch with a connection in the vault gets the flag; with
+an open network it grants nothing new. For the same reason the broker treats every
+sandboxed session as one without network: requests `gh` sends for other hosts than the
+session's own reach only GitHub's download hosts. On Linux the flag has a wider meaning:
+Landlock's network rules know port numbers, not addresses, so the session may then
+connect to that port on any address, not only on loopback. And Landlock does not
+restrict connecting to a Unix socket, so on Linux the socket grant confines nothing
+(see [limitation 7](#known-limitations)).
+
 nono cannot initialize nested inside another operating-system sandbox: if the AgentPier
 server process itself already runs under one, wrapping a session in nono on top of it
 fails at launch. Run AgentPier unsandboxed if you want to use this feature.
@@ -808,7 +828,17 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    session listed the token records and sent requests with a stored token, while
    reading files outside its grants was denied) and on macOS on a profile with network
    access, for the reasons above. It can then use those tokens towards their origins,
-   and add and remove token records, though never read a token.
+   and add and remove token records, though never read a token. The same holds for
+   the records of GitHub connections
+   ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)).
+
+   The gh sockets of the GitHub broker (`~/.agentpier-gh/<hash>/<hash>.sock`) follow
+   the same rule: a sandboxed session is granted only its own, but on Linux, and on
+   macOS on a profile with network access, it can connect to another session's or
+   agent's socket whose path it knows. Requests that need a token still need that
+   holder's access token, but the socket of a holder that is not sandboxed passes
+   requests for any other host on port 443 on without credentials, so on Linux a
+   session on a profile that blocks the network can reach such hosts through it.
 
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads

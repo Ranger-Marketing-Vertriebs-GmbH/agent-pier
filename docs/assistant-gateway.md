@@ -4537,7 +4537,12 @@ confirmation round trip, which AgentPier does not configure: an agent with shell
 access can still delete a repository with `gh repo delete` when the token allows it. The token reaches the server only through its environment
 (`GITHUB_PERSONAL_ACCESS_TOKEN`; `GITHUB_HOST` for a GitHub Enterprise host) in the
 compiled `openclaw.json`, like every stdio server's values: never in its arguments,
-the agent's instructions, a response or AgentPier's own state. Because OpenClaw
+the agent's instructions, a response or AgentPier's own state. In
+[vault mode](github-agents.md#github-tokens-in-the-key-vault) the server instead gets
+`GITHUB_HOST=http://127.0.0.1:<broker port>` and an access token of the GitHub broker
+for its profile and level as `GITHUB_PERSONAL_ACCESS_TOKEN`; the broker adds the real
+token through the key vault, and the GitHub token is in no compiled configuration.
+Because OpenClaw
 starts every compiled stdio server for every session (see
 [stdio servers](#local-commands-stdio)), agents that share a profile and level share
 one server. Each distinct profile and level still costs one server process per OpenClaw
@@ -4591,6 +4596,11 @@ folder is removed at the next refresh or Gateway start. The token never appears 
 agent's instructions or files, but with shell access the agent runs as the owner and
 can read it like the owner can. Like sessions, this separates
 configurations, not operating-system users: a command with shell runs as the owner.
+In [vault mode](github-agents.md#github-tokens-in-the-key-vault) `hosts.yml` holds the
+agent's access token for the GitHub broker instead of the token, `config.yml` names the
+agent's gh socket, and `shell-env.sh` sends git for the host through the broker instead
+of the helper; the agent can no longer read the token, but can use it through the
+broker.
 
 At the **Read** level, `git push` from the agent's shell to the profile's host
 fails with a clear message, while fetch, clone and pull keep working.

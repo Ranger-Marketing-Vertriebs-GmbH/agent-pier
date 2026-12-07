@@ -338,14 +338,15 @@ mit Shell-Zugriff arbeitet mit deinen Anmeldungen, Dateien und Schlüsseln; loka
 MCP-Server führen Befehle auf dem Host aus; der eigene Telegram-Bot eines Agenten
 antwortet den Personen, die du zulässt; und Fragen und Aufgaben eines Lead-Agenten
 laufen ohne Freigabe bei seinen Mitgliedern. Siehe [SECURITY.md](SECURITY.md).
-Verwaltete private SSH-Schlüssel, SFTP-Passwörter und die API-Tokens von
-Plane-Verbindungen, Telegram-Kanälen und der Stimme des Sprechmodus sind Dateien, die
-sie lesen können, außer du richtest den optionalen
+Verwaltete private SSH-Schlüssel, SFTP-Passwörter, die Tokens der GitHub-Verbindungen
+und die API-Tokens von Plane-Verbindungen, Telegram-Kanälen und der Stimme des
+Sprechmodus sind Dateien, die sie lesen können, außer du richtest den optionalen
 [SSH-Key-Vault](docs/ssh-access.md#ssh-key-vault) ein (auf Englisch): einen Dienst
 unter einem eigenen Systembenutzer, der sie verwahrt, mit den Schlüsseln nur signiert,
 sich selbst bei SFTP-Servern anmeldet und Anfragen, die ein Token brauchen, selbst
-sendet, sodass Sessions und Agenten Schlüssel, Passwörter und Tokens im Vault nicht
-lesen können. Jeder Prozess deines Benutzers kann aber weiterhin jeden Schlüssel, jedes
+sendet (GitHub nutzen Sessions und Agenten über einen Vermittler in AgentPier),
+sodass Sessions und Agenten Schlüssel, Passwörter und Tokens im Vault nicht lesen
+können. Jeder Prozess deines Benutzers kann aber weiterhin jeden Schlüssel, jedes
 gespeicherte SFTP-Passwort und jedes Token über den Vault nutzen, unabhängig davon, was
 ihm freigegeben ist.
 
