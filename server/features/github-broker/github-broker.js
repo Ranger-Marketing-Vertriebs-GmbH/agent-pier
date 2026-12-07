@@ -7,7 +7,8 @@
 // `limits` are the git door's (gitDoorLimits). Sessions and agents also get a gh door:
 // one Unix socket each (ghSocketLocation), opened by issue, closed by revoke and retain,
 // and opened again by start for every holder access.json keeps; `ghLimits` bound each
-// (ghDoorLimits).
+// (ghDoorLimits). The listener's plain HTTP requests are the MCP door's (mcp-door.js),
+// bounded by `mcpLimits` (mcpDoorLimits).
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -19,6 +20,7 @@ import { ghSocketLocation } from "../repositories/github-vault-launch.js";
 import { loadBrokerCa } from "./broker-ca.js";
 import { createGhDoor, ghDoorLimits } from "./gh-door.js";
 import { createGitDoor } from "./git-door.js";
+import { createMcpDoor, mcpDoorLimits } from "./mcp-door.js";
 
 /** The broker's state folder in a data directory. */
 export const brokerDir = (dataDir) => path.join(dataDir, "github-broker");
@@ -47,6 +49,8 @@ export class GithubBroker {
   #log;
   #ca;
   #door;
+  #mcpLimits;
+  #mcpDoor;
   #server = null;
   #sockets = new Set();
   #starting = null;
@@ -66,6 +70,7 @@ export class GithubBroker {
     limits,
     ghLimits,
     home = os.homedir(),
+    mcpLimits,
   }) {
     this.#ghLimits = { ...ghDoorLimits, ...ghLimits };
     this.#dataDir = dataDir;
@@ -84,6 +89,13 @@ export class GithubBroker {
       directRequest,
       log,
       limits,
+    });
+    this.#mcpLimits = { ...mcpDoorLimits, ...mcpLimits };
+    this.#mcpDoor = createMcpDoor({
+      routes,
+      forwarderSocket,
+      log,
+      maxConnections: this.#mcpLimits.maxConnections,
     });
   }
 
@@ -145,11 +157,16 @@ export class GithubBroker {
   }
 
   async #listen() {
-    const server = http.createServer((_req, res) => {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Not found.\n");
-    });
-    server.headersTimeout = 30_000;
+    const { headMs, idleMs } = this.#mcpLimits;
+    const server = http.createServer(
+      {
+        headersTimeout: headMs,
+        requestTimeout: 0,
+        connectionsCheckingInterval: Math.min(1000, headMs),
+      },
+      this.#mcpDoor,
+    );
+    server.timeout = idleMs;
     server.on("connection", (socket) => {
       this.#sockets.add(socket);
       socket.once("close", () => this.#sockets.delete(socket));
