@@ -127,7 +127,7 @@ const ROOT_ALLOWED = {
     "Hermes agent environment, not a coding CLI",
   "server/features/assistants/runtimes/hermes/hermes-install.js":
     "Hermes installer scratch environment",
-  "server/features/repositories/repository-store.js": "git scratch environment",
+  "server/features/repositories/repository-clone.js": "git scratch environment",
   "server/features/operations/releases.js":
     "scrubbed environment names for release builds",
   "server/features/pipelines/artifact-reader.js": "ignored file names in pipelines",

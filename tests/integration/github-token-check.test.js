@@ -7,6 +7,7 @@ import path from "node:path";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
 import { GithubTokenMonitor } from "../../server/features/repositories/github-token-monitor.js";
 import {
+  checkGithubToken,
   githubApiBase,
   tokenExpiry,
 } from "../../server/features/repositories/github-token-check.js";
@@ -119,6 +120,35 @@ test("a check reports login, scopes, expiry, token type and SAML SSO without the
   // The stored result belongs to the old token; a new token clears it.
   repositories.updateCredential(classic.id, { name: "Work", token: "ghp_other" });
   assert.equal(repositories.credential(classic.id).tokenCheck, undefined);
+});
+
+test("without a token the check sends no Authorization and reports the known type", async () => {
+  const seen = [];
+  const answer = (headers) =>
+    new Response(JSON.stringify({ login: "octo" }), { status: 200, headers });
+  const fetchImpl = async (url, options) => {
+    seen.push({ url: String(url), headers: options.headers });
+    return answer({ "x-oauth-scopes": "repo" });
+  };
+  const known = await checkGithubToken({
+    host: "https://ghe.test",
+    knownType: "fine-grained",
+    fetchImpl,
+  });
+  assert.equal(known.state, "valid");
+  assert.equal(known.tokenType, "fine-grained");
+  assert.deepEqual(known.scopes, ["repo"]);
+  assert.deepEqual(
+    seen.map((item) => [item.url, Object.hasOwn(item.headers, "Authorization")]),
+    [["https://ghe.test/api/v3/user", false]],
+  );
+  // An unknown prefix leaves the type to what GitHub's headers tell.
+  const unknown = await checkGithubToken({
+    host: "https://ghe.test",
+    knownType: "unknown",
+    fetchImpl,
+  });
+  assert.equal(unknown.tokenType, "classic");
 });
 
 test("rejected, expired, expiring and rate-limited tokens are told apart", async (t) => {
