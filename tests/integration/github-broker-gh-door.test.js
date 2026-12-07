@@ -520,6 +520,18 @@ test("a granted host without a usable record answers 502 and sends nothing", asy
     headers: { authorization: `token ${s.token}` },
   });
   assert.equal(other.status, 200);
+  // A sandboxed holder gets the same answer.
+  const sandboxed = await s.broker.issue("agent:sandboxed", {
+    ...GRANTS,
+    sandboxed: true,
+  });
+  const refused = await overSocket(sandboxed.socket, {
+    host: "api.github.com",
+    path: "/user",
+    headers: { authorization: `token ${sandboxed.token}` },
+  });
+  assert.equal(refused.status, 502);
+  assert.equal(s.direct.requests.length, 0);
 });
 
 test("a gh socket takes at most maxConnections connections", async (t) => {
@@ -569,4 +581,30 @@ test("a direct request whose answer is late answers 504; a stalled answer ends t
   assert.match(stalled.text, /^HTTP\/1\.1 200/);
   assert.match(stalled.text, /partial$/);
   assert.equal(s.direct.requests.length, 2);
+});
+
+test("the answer deadline of a direct request starts once its body is sent", async (t) => {
+  const s = await setup(t, { ghLimits: { direct: { headMs: 100, idleMs: 5000 } } });
+  // A body that takes three times the deadline to arrive.
+  const answer = await new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        socketPath: s.socket,
+        method: "POST",
+        path: "/upload",
+        headers: { host: "example.com", "content-length": "2" },
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk) => (body += chunk));
+        res.on("end", () => resolve({ status: res.statusCode, body }));
+      },
+    );
+    req.on("error", reject);
+    req.write("a");
+    setTimeout(() => req.end("b"), 300);
+  });
+  assert.equal(answer.status, 200);
+  assert.equal(answer.body, "uploaded\n");
+  assert.equal(s.direct.requests.length, 1);
 });
