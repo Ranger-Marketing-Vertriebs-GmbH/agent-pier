@@ -301,7 +301,7 @@ test("a token the vault lacks is a warning, but not while the vault is unreachab
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page).getByRole("status")).toContainText(
-    "1 API token is no longer in the key vault. Enter it again where it is used (ticket connection, Telegram channel or speech settings).",
+    "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel or speech settings).",
   );
   state.vault = { ...state.vault, reachable: false };
   await liveStub.pushRest("ssh.vault");

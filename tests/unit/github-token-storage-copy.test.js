@@ -10,6 +10,7 @@ const reasons = [
   "outside-limits",
   "host-tls",
   "host-unreachable",
+  "host-unsupported",
 ];
 
 for (const [language, catalog] of [
@@ -17,8 +18,10 @@ for (const [language, catalog] of [
   ["en", en],
 ]) {
   test(`${language}: every token file reason has its own text`, () => {
-    const { file, inVault } = catalog.credentialListCopy.tokenStorage;
+    const { file, inVault, missing } = catalog.credentialListCopy.tokenStorage;
     assert.ok(inVault);
+    assert.ok(missing);
+    assert.notEqual(missing, inVault);
     const generic = file("unknown-reason");
     for (const reason of [...reasons, "unknown-reason"]) {
       const text = file(reason);

@@ -11,6 +11,7 @@
 // the old records. In file mode, or while new GitHub tokens stay files
 // (`fileReasonFor("github")`), every call is the store's as before.
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem, readJSON } from "../../lib/storage.js";
@@ -24,6 +25,11 @@ export const GITHUB_PLACEMENT = Object.freeze({
   name: "authorization",
   prefix: "Basic ",
 });
+// Whether the GitHub broker's doors serve `host`: no port other than 443, no IP literal.
+const servedHost = (host) => {
+  const url = new URL(host);
+  return !url.port && !net.isIP(url.hostname.replace(/^\[|\]$/g, ""));
+};
 // Vault failures that mean "the vault cannot reach this host", not "the token is bad".
 const hostReasons = new Set(["tls", "unreachable"]);
 // The start's move: how long its check through the records may take, and how many
@@ -217,7 +223,7 @@ export class GithubTokenVault {
       this.log.warn(
         reason
           ? `${left}: ${reason}.`
-          : `${left} (refused by the key vault, its host not reachable through it, or its file unreadable).`,
+          : `${left} (refused by the key vault, its host not served by the GitHub broker or not reachable through the vault, or its file unreadable).`,
       );
     }
     return result;
@@ -315,6 +321,10 @@ export class GithubTokenVault {
   /** The credential as the API shows it: where its token lives, and why a file. */
   view(credential) {
     const secret = this.repositories.secret(credential.id);
+    // A ref the vault does not hold (restored onto another vault, removed behind the
+    // server's back, or file mode with a marker left): the token must be entered again.
+    // `holds` answers from the refs the vault last listed, without asking it.
+    const missing = markerRefs(secret).some((ref) => this.tokens?.holds(ref) === false);
     const inVault = Boolean(secret?.vaultRefs);
     const fileReason =
       this.vaultMode && secret?.token
@@ -322,21 +332,24 @@ export class GithubTokenVault {
         : null;
     return {
       ...credential,
-      tokenStorage: inVault ? "vault" : "file",
+      tokenStorage: missing ? "missing" : inVault ? "vault" : "file",
       tokenFileReason: fileReason,
     };
   }
 
   // Puts the records of `token` for `host`, proves and checks them, then lets `write`
-  // save the marker (or the token, when the vault cannot reach the host). Records no
-  // marker names after a failure are removed again.
+  // save the marker, or the token with the reason it stays a file: a host no door of
+  // the broker serves (`host-unsupported`), a token the vault refuses (`outside-limits`,
+  // unless the vault takes no GitHub tokens at all, which `view` names), or a host the
+  // vault cannot reach. Records no marker names after a failure are removed again.
   async withRecords(host, token, id, write, { timeoutMs } = {}) {
     const store = this.repositories;
     const refs = {};
     let fileReason = null;
     let check = null;
     try {
-      if (await this.putAll(host, token, refs)) {
+      if (!servedHost(host)) fileReason = "host-unsupported";
+      else if (await this.putAll(host, token, refs)) {
         const outcome = await this.check(host, token, refs, timeoutMs);
         if (outcome.reason) {
           fileReason = `host-${outcome.reason}`;
@@ -344,7 +357,7 @@ export class GithubTokenVault {
             `The GitHub token for ${new URL(host).hostname} stays a file: the key vault cannot reach the host (${outcome.reason}).`,
           );
         } else check = outcome.result;
-      }
+      } else if (!this.tokens.fileReasonFor(GITHUB_KIND)) fileReason = "outside-limits";
     } catch (error) {
       await this.drop(Object.values(refs));
       throw error;

@@ -12,9 +12,11 @@ import TokenCheckStatus from "./TokenCheckStatus.jsx";
 const storageLine = ({ tokenStorage, tokenFileReason }) =>
   tokenStorage === "vault"
     ? copy.tokenStorage.inVault
-    : tokenFileReason
-      ? copy.tokenStorage.file(tokenFileReason)
-      : null;
+    : tokenStorage === "missing"
+      ? copy.tokenStorage.missing
+      : tokenFileReason
+        ? copy.tokenStorage.file(tokenFileReason)
+        : null;
 export default function CredentialList({
   credentials,
   cloning = false,

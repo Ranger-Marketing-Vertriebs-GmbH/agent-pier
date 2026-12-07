@@ -203,8 +203,8 @@ export const sshCopy = {
         : `${count} API tokens (GitHub, Plane, Telegram bots, speech) are in the key vault. AgentPier can use them but cannot read them.`,
     tokensNeedingAttention: (count) =>
       count === 1
-        ? "1 API token is no longer in the key vault. Enter it again where it is used (ticket connection, Telegram channel or speech settings)."
-        : `${count} API tokens are no longer in the key vault. Enter them again where they are used (ticket connection, Telegram channel or speech settings).`,
+        ? "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel or speech settings)."
+        : `${count} API tokens are no longer in the key vault. Enter them again where they are used (GitHub connection, ticket connection, Telegram channel or speech settings).`,
     tokensLeftAsFiles: (count) =>
       count === 1
         ? "1 API token is still a readable file."

@@ -532,3 +532,41 @@ test("take-in of a readable connection is not stopped by another's unreadable se
   assert.deepEqual(s.readSecret(s.id), { token: "ghp_abc" });
   assert.equal(fs.existsSync(path.join(s.dataDir, "vault-export")), false);
 });
+
+test("a connection to a host with a port or an IP address stays a file with host-unsupported", async (t) => {
+  const s = await start(t);
+  const odd = [
+    s.repositories.createCredential({
+      name: "Port",
+      host: "https://ghe.example:8443",
+      token: TOKENS[2],
+    }).id,
+    s.repositories.createCredential({
+      name: "Address",
+      host: "https://10.0.0.5",
+      token: TOKENS[2],
+    }).id,
+  ];
+  await s.wire();
+  for (const id of s.ids) assert.deepEqual(Object.keys(s.readSecret(id)), ["vaultRefs"]);
+  for (const id of odd) {
+    assert.deepEqual(s.readSecret(id), { token: TOKENS[2] });
+    const item = s.repositories.credential(id);
+    assert.equal(item.tokenFileReason, "host-unsupported");
+    assert.equal(s.services.githubTokens.view(item).tokenStorage, "file");
+  }
+  // Only the two served connections were checked, and only theirs are in the vault.
+  assert.equal(s.fake.authorizations.length, 2);
+  assert.equal((await s.githubRecords()).length, 2 + 4);
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 2,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 2,
+    tokensFileReason: null,
+  });
+  assert.ok(
+    s.log.lines.some((line) => line.startsWith("2 GitHub tokens stay plaintext")),
+  );
+  // The two left files hold their token, as before; no other token is anywhere.
+  assertNoSecrets(s, TOKENS.slice(0, 2));
+});
