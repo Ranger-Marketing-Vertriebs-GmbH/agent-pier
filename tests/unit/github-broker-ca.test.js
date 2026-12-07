@@ -14,6 +14,15 @@ function tempDir(t) {
   return path.join(dir, "broker");
 }
 
+// Decodes the DER INTEGER after the version field: the sign bit of its first byte.
+function serialIsPositive(certificate) {
+  const at = certificate.raw.indexOf(Buffer.from("a003020102" + "02", "hex"));
+  assert.ok(at > 0);
+  const size = certificate.raw[at + 6];
+  assert.ok(size >= 1 && size <= 17);
+  return (certificate.raw[at + 7] & 0x80) === 0;
+}
+
 async function withServer(ca, run) {
   const server = tls.createServer({
     SNICallback: (name, cb) => {
@@ -70,7 +79,8 @@ test("the CA is made once and reused", (t) => {
       Buffer.from("0603551d0f0101ff04040302 0204".replace(/ /g, ""), "hex"),
     ),
   );
-  assert.ok(ca.serialNumber && !/^[89a-f]/i.test(ca.serialNumber));
+  assert.equal(serialIsPositive(ca), true);
+  assert.equal(ca.keyUsage, undefined);
   const years = (new Date(ca.validTo) - new Date(ca.validFrom)) / (365.25 * 864e5);
   assert.ok(years > 9.9 && years < 10.1);
   assert.equal(fs.statSync(path.join(dir, "ca-key.pem")).mode & 0o777, 0o600);
@@ -108,8 +118,7 @@ test("a leaf verifies against the CA for its host only, in a real handshake", as
     );
     assert.ok(leaf.raw.includes(Buffer.from("0603551d23", "hex")), "authority key id");
     assert.ok(leaf.raw.includes(Buffer.from("0603551d0e", "hex")), "subject key id");
-    assert.equal(leaf.serialNumber.length, 32);
-    assert.ok(Number.parseInt(leaf.serialNumber[0], 16) < 8, "serial is positive");
+    assert.equal(serialIsPositive(leaf), true);
     assert.equal(leaf.verify(new X509Certificate(ca.caPem).publicKey), true);
 
     // The leaf made for github.com must not pass for another host.
@@ -151,13 +160,13 @@ test("hostnames that cannot be a DNS name are refused", (t) => {
     assert.throws(() => ca.contextFor(bad), /hostname/i);
 });
 
-test("no key material leaks into errors", (t) => {
+test("an unstorable CA fails without key bytes in the message", (t) => {
   const dir = tempDir(t);
-  loadBrokerCa({ dir });
-  fs.writeFileSync(path.join(dir, "ca-key.pem"), "garbage", { mode: 0o600 });
+  fs.mkdirSync(path.join(dir, "ca-key.pem"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "ca-key.pem", "SECRETBYTES"), "SECRETBYTES");
   assert.throws(
-    () => loadBrokerCa({ dir }).contextFor("github.com"),
-    (error) => !/garbage|PRIVATE KEY/.test(String(error.message)),
+    () => loadBrokerCa({ dir }),
+    (error) => !/SECRETBYTES|PRIVATE KEY/.test(`${error.message}${error.stack}`),
   );
 });
 
@@ -188,4 +197,61 @@ test("OpenSSL accepts the chain when it is installed", async (t) => {
     ]);
   assert.equal(verify("github.com").status, 0);
   assert.notEqual(verify("api.github.com").status, 0);
+});
+
+test("every serial is positive, whatever the random bytes are", (t) => {
+  const base = tempDir(t);
+  for (let index = 0; index < 600; index++) {
+    const ca = loadBrokerCa({ dir: path.join(base, String(index)) });
+    assert.equal(serialIsPositive(new X509Certificate(ca.caPem)), true);
+  }
+});
+
+async function assertHandshake(ca) {
+  await withServer(ca, async (port) => {
+    const result = await connect(port, { ca: ca.caPem, servername: "github.com" });
+    assert.equal(result.authorized, true);
+  });
+}
+
+test("a certificate that does not belong to the key is replaced", async (t) => {
+  const dir = tempDir(t);
+  const other = tempDir(t);
+  const first = loadBrokerCa({ dir });
+  loadBrokerCa({ dir: other });
+  fs.copyFileSync(path.join(other, "ca-key.pem"), path.join(dir, "ca-key.pem"));
+  const repaired = loadBrokerCa({ dir });
+  assert.notEqual(repaired.caPem, first.caPem);
+  await assertHandshake(repaired);
+  assert.equal(loadBrokerCa({ dir }).caPem, repaired.caPem);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(dir)).filter((entry) => entry.startsWith(".broker-ca-")),
+    [],
+  );
+});
+
+test("a corrupt ca.pem is replaced", async (t) => {
+  const dir = tempDir(t);
+  const first = loadBrokerCa({ dir });
+  fs.writeFileSync(path.join(dir, "ca.pem"), "not a certificate");
+  const repaired = loadBrokerCa({ dir });
+  assert.notEqual(repaired.caPem, first.caPem);
+  await assertHandshake(repaired);
+});
+
+test("an expired CA is replaced", (t) => {
+  const dir = tempDir(t);
+  const start = Date.parse("2026-12-07T10:00:00Z");
+  const first = loadBrokerCa({ dir, now: () => start });
+  assert.equal(loadBrokerCa({ dir, now: () => start + 3000 * 864e5 }).caPem, first.caPem);
+  const later = loadBrokerCa({ dir, now: () => start + 3700 * 864e5 });
+  assert.notEqual(later.caPem, first.caPem);
+});
+
+test("a key with a wider mode is repaired on load", (t) => {
+  const dir = tempDir(t);
+  loadBrokerCa({ dir });
+  fs.chmodSync(path.join(dir, "ca-key.pem"), 0o644);
+  loadBrokerCa({ dir });
+  assert.equal(fs.statSync(path.join(dir, "ca-key.pem")).mode & 0o777, 0o600);
 });

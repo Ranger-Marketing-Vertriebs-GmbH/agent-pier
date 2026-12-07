@@ -29,6 +29,7 @@ const LEAF_VALIDITY = 7 * DAY;
 const LEAF_BACKDATE = 60 * 60 * 1000;
 const LEAF_RENEW_BEFORE = DAY;
 
+const CA_NAME = "AgentPier GitHub Broker CA";
 const octets = (bytes) => der(0x04, bytes);
 const name = (commonName) =>
   sequence(
@@ -126,8 +127,8 @@ function writeAtomic(file, content, mode) {
 function createCa(now) {
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const certPem = issue({
-    subject: "AgentPier GitHub Broker CA",
-    issuer: "AgentPier GitHub Broker CA",
+    subject: CA_NAME,
+    issuer: CA_NAME,
     publicKey,
     signingKey: privateKey,
     now,
@@ -137,24 +138,54 @@ function createCa(now) {
   return { certPem, keyPem: privateKey.export({ type: "pkcs8", format: "pem" }) };
 }
 
+const spkiOf = (key) => key.export({ type: "spki", format: "der" });
+
+// The pair on disk, or null when a file is missing, unreadable, expired or the
+// certificate does not belong to the key. Nothing here puts key bytes in a message.
+function readPair(caFile, keyFile, now) {
+  try {
+    const caPem = fs.readFileSync(caFile, "utf8");
+    const caKey = createPrivateKey(fs.readFileSync(keyFile));
+    const certificate = new X509Certificate(caPem);
+    if (!spkiOf(certificate.publicKey).equals(spkiOf(createPublicKey(caKey))))
+      return null;
+    if (Date.parse(certificate.validTo) <= now) return null;
+    return { caPem, caKey };
+  } catch {
+    return null;
+  }
+}
+
+// Both files are written into a fresh private folder beside the target and moved
+// into place; the pair is then read back, so a second process that raced us ends up
+// with whatever consistent pair is on disk instead of a mismatched one.
+function replacePair(dir, caFile, keyFile, now) {
+  const staging = fs.mkdtempSync(path.join(path.dirname(dir), ".broker-ca-"));
+  try {
+    const created = createCa(now);
+    writeAtomic(path.join(staging, "ca-key.pem"), created.keyPem, 0o600);
+    writeAtomic(path.join(staging, "ca.pem"), created.certPem, 0o644);
+    fs.renameSync(path.join(staging, "ca-key.pem"), keyFile);
+    fs.renameSync(path.join(staging, "ca.pem"), caFile);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 export function loadBrokerCa({ dir, now = Date.now }) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
   const caFile = path.join(dir, "ca.pem");
   const keyFile = path.join(dir, "ca-key.pem");
-  if (!fs.existsSync(caFile) || !fs.existsSync(keyFile)) {
-    const created = createCa(now());
-    // The key lands first: a crash in between leaves no certificate, so both are remade.
-    fs.rmSync(caFile, { force: true });
-    writeAtomic(keyFile, created.keyPem, 0o600);
-    writeAtomic(caFile, created.certPem, 0o644);
+  let pair = readPair(caFile, keyFile, now());
+  for (let attempt = 0; !pair && attempt < 2; attempt++) {
+    replacePair(dir, caFile, keyFile, now());
+    pair = readPair(caFile, keyFile, now());
   }
-  const caPem = fs.readFileSync(caFile, "utf8");
-  const caKey = createPrivateKey(fs.readFileSync(keyFile));
-  const issuerKeyId = keyIdentifier(
-    createPublicKey(caKey).export({ type: "spki", format: "der" }),
-  );
-  new X509Certificate(caPem);
+  if (!pair) throw new Error("The broker certificate authority could not be stored.");
+  if (fs.existsSync(keyFile)) fs.chmodSync(keyFile, 0o600);
+  const { caPem, caKey } = pair;
+  const issuerKeyId = keyIdentifier(spkiOf(createPublicKey(caKey)));
 
   const leaves = new Map();
   function contextFor(hostname) {
@@ -165,7 +196,7 @@ export function loadBrokerCa({ dir, now = Date.now }) {
     const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const cert = issue({
       subject: host,
-      issuer: "AgentPier GitHub Broker CA",
+      issuer: CA_NAME,
       publicKey,
       signingKey: caKey,
       issuerKeyId,
