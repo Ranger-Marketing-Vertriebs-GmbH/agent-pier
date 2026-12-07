@@ -293,7 +293,8 @@ session's own reach only GitHub's download hosts. On Linux the flag has a wider 
 Landlock's network rules know port numbers, not addresses, so the session may then
 connect to that port on any address, not only on loopback. And Landlock does not
 restrict connecting to a Unix socket, so on Linux the socket grant confines nothing
-(see [limitation 7](#known-limitations)).
+(see [limitation 7](#known-limitations)). Both follow from Landlock's design and were
+not verified with nono on Linux for the broker.
 
 nono cannot initialize nested inside another operating-system sandbox: if the AgentPier
 server process itself already runs under one, wrapping a session in nono on top of it
@@ -837,8 +838,12 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    macOS on a profile with network access, it can connect to another session's or
    agent's socket whose path it knows. Requests that need a token still need that
    holder's access token, but the socket of a holder that is not sandboxed passes
-   requests for any other host on port 443 on without credentials, so on Linux a
-   session on a profile that blocks the network can reach such hosts through it.
+   requests for any other host on port 443 on without credentials. A sandboxed
+   session on Linux that knew the path of such a socket could therefore reach HTTPS
+   hosts through it even on a profile that blocks the network. This follows from
+   Landlock's design (it does not confine Unix sockets); it was not verified with nono
+   on Linux. The socket names are hashes and their folders are not granted, so a
+   session has to learn a path some other way, as for the SSH agent sockets above.
 
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads

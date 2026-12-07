@@ -350,7 +350,7 @@ Restored onto the same vault instance (the restored folder takes the enrolled fo
 place before its first start), a reference whose record the vault still holds keeps
 working. Anywhere else (another computer, another vault instance, file mode) the
 connection or channel is without a token: its form asks for it (a GitHub connection
-needs its token saved again), and once the restored instance has started in vault
+shows "Token is no longer in the key vault. Enter it again."), and once the restored instance has started in vault
 mode, the vault notice counts it as no longer in the key vault. The restore report does not list such a Plane connection or channel, because
 the restore cannot ask the vault. A backup taken in file mode brings plaintext tokens;
 restored into a vault-mode instance, they move into the vault at its next start.
