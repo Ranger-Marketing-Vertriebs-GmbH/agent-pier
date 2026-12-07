@@ -25,7 +25,9 @@ import {
 
 export const forwarderLimits = Object.freeze({
   maxRequests: 32,
-  maxConnections: 64,
+  // Every budget at once (32 here, 64 of github) and room for management requests and
+  // refusals: a full github budget must not keep a long poll from connecting.
+  maxConnections: 128,
   clientHeadersMs: 10_000,
   connectMs: 10_000,
   headersMs: 120_000,

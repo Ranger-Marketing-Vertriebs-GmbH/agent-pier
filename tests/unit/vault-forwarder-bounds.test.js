@@ -598,6 +598,42 @@ test("github forwards have their own budget", async (t) => {
   for (const pending of open) assert.equal((await pending).status, 200);
 });
 
+test("a full github budget leaves connections for the other kinds", async (t) => {
+  assert.ok(
+    forwarderLimits.maxConnections >
+      forwarderLimits.maxRequests + forwarderLimits.kinds.github.maxRequests,
+  );
+  const f = await limited(t, {
+    maxConnections: 6,
+    maxRequests: 2,
+    kinds: { github: { maxRequests: 3 } },
+  });
+  const held = [];
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/hold") held.push(res);
+    else res.end("ok");
+  });
+  const plane = putKind(f, "plane", { origin: d.origin, placement: bearer });
+  const github = putKind(f, "github", { origin: d.origin, placement: bearer });
+  const send = (ref, target) =>
+    forwarderRequest(f.socket, { path: target, headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const open = [];
+  for (let i = 0; i < 3; i += 1) open.push(send(github, "/hold"));
+  await until(() => held.length === 3, "the full github budget held");
+  // A plane request still connects and is forwarded, and a long poll can be held.
+  const quick = await send(plane, "/x");
+  assert.equal(quick.status, 200);
+  assert.equal(quick.body.toString(), "ok");
+  open.push(send(plane, "/hold"));
+  await until(() => held.length === 4, "a held plane request");
+  assert.equal(
+    (await forwarderRequest(f.socket, { path: "/.vault/tokens" })).status,
+    200,
+  );
+  for (const res of held) res.end("done");
+  for (const pending of open) assert.equal((await pending).status, 200);
+});
+
 test("a github request ends after kinds.github.requestMs, not requestMs", async (t) => {
   const f = await limited(t, { requestMs: 50, kinds: { github: { requestMs: 400 } } });
   const d = await startDestination(t, (_req, res) => {
