@@ -210,6 +210,17 @@ export class GithubBroker {
     return { token, socket: socketPath };
   }
 
+  /** The holder's access token, or null. */
+  token(holder) {
+    return this.#accessTokens.token(holder);
+  }
+
+  /** Where the gh socket of a session or agent holder with a token listens, or null. */
+  socket(holder) {
+    if (!ghHolder(holder) || !this.#accessTokens.token(holder)) return null;
+    return ghSocketLocation(this.#dataDir, holder, { home: this.#home });
+  }
+
   /** Drops the holder's access token and closes its gh socket. */
   async revoke(holder) {
     const gone = this.#accessTokens.revoke(holder);

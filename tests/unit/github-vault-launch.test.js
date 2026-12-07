@@ -23,6 +23,7 @@ import {
   caBundle,
   ghSocketLocation,
   ghVaultFiles,
+  quitHelper,
   vaultGitConfig,
 } from "../../server/features/repositories/github-vault-launch.js";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
@@ -52,7 +53,7 @@ function fileTreeText(folder) {
 const vaultRefs = (host) =>
   Object.fromEntries(githubOrigins(host).map((origin) => [origin, randomUUID()]));
 
-async function setup(t, { broker: withBroker = true } = {}) {
+async function setup(t, { broker: withBroker = true, start = true } = {}) {
   // Short: the gh socket must fit below the temporary home.
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "apvl-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -63,7 +64,16 @@ async function setup(t, { broker: withBroker = true } = {}) {
   t.after(() => repositories.close?.());
   const cwd = path.join(root, "work");
   fs.mkdirSync(cwd);
-  const s = { root, home, dataDir: repositories.dataDir, repositories, cwd };
+  const warnings = [];
+  const s = {
+    root,
+    home,
+    dataDir: repositories.dataDir,
+    repositories,
+    cwd,
+    warnings,
+    log: { ...silent, warn: (line) => warnings.push(String(line)) },
+  };
   if (withBroker) {
     s.tokens = new AccessTokens({
       file: path.join(brokerDir(s.dataDir), "access.json"),
@@ -83,13 +93,13 @@ async function setup(t, { broker: withBroker = true } = {}) {
       log: silent,
     });
     t.after(() => s.broker.close());
-    await s.broker.start();
+    if (start) await s.broker.start();
   }
   s.github = new GithubCredentials({
     dataDir: s.dataDir,
     repositories,
     resolveGh: () => "/fixture/gh",
-    ...(withBroker ? { broker: s.broker, accessTokens: s.tokens, brokerHome: home } : {}),
+    ...(withBroker ? { broker: s.broker, log: s.log } : {}),
   });
   s.vaultConnection = (host = "https://github.com", name = "Vault") =>
     repositories.createCredential(
@@ -102,7 +112,7 @@ async function setup(t, { broker: withBroker = true } = {}) {
   return s;
 }
 
-test("vaultGitConfig scopes the proxy, the CA and an empty helper to each host and its gist host", () => {
+test("vaultGitConfig scopes the proxy, the CA and the quit helper to each host and its gist host", () => {
   const config = vaultGitConfig(["github.com"], {
     port: 4567,
     token: "tok",
@@ -115,9 +125,13 @@ test("vaultGitConfig scopes the proxy, the CA and an empty helper to each host a
       ["http.https://github.com/.sslCAInfo", "/ca.pem"],
       ["http.https://github.com/.proxyAuthMethod", "basic"],
       ["credential.https://github.com.helper", ""],
+      ["credential.https://github.com.helper", quitHelper],
     ],
   );
-  assert.equal(config.length, 8);
+  // The proxy's own helpers are cleared once: git would store the access token there.
+  assert.deepEqual(config.at(-1), ["credential.http://127.0.0.1:4567.helper", ""]);
+  assert.equal(config.length, 11);
+  assert.deepEqual(vaultGitConfig([], { port: 1, token: "t", caFile: "/c" }), []);
   assert.ok(config.some(([key]) => key === "http.https://gist.github.com/.proxy"));
   // GitHub Enterprise Server serves gists under gist.<host>.
   const server = vaultGitConfig(["git.example.test"], {
@@ -135,6 +149,8 @@ test("vaultGitConfig scopes the proxy, the CA and an empty helper to each host a
       "http.https://corp.ghe.com/.sslCAInfo",
       "http.https://corp.ghe.com/.proxyAuthMethod",
       "credential.https://corp.ghe.com.helper",
+      "credential.https://corp.ghe.com.helper",
+      "credential.http://127.0.0.1:1.helper",
     ],
   );
 });
@@ -193,7 +209,8 @@ test("a coding session with a connection in the vault gets broker wiring and no 
   );
   assert.equal(config["http.https://gist.github.com/.sslCAInfo"], broker.caFile);
   assert.equal(config["http.https://github.com/.proxyAuthMethod"], "basic");
-  assert.equal(config["credential.https://github.com.helper"], "");
+  assert.equal(config["credential.https://github.com.helper"], quitHelper);
+  assert.equal(config[`credential.http://127.0.0.1:${broker.port}.helper`], "");
   assert.ok(
     !Object.values(launch.env).some((value) =>
       String(value).includes("--git-credential"),
@@ -420,7 +437,13 @@ test("wireGithubVault hands the broker to the sessions and keeps only holders wi
     log: silent,
   });
   const grants = { hosts: {}, sandboxed: false };
-  for (const holder of ["session:kept", "session:gone", "agent:gone", "mcp:c1:read"])
+  for (const holder of [
+    "session:kept",
+    "session:gone",
+    "agent:gone",
+    "mcp:c1:read",
+    "server:c1:left-by-a-crash",
+  ])
     tokens.issue(holder, grants);
   const services = {
     config: { dataDir },
@@ -438,4 +461,40 @@ test("wireGithubVault hands the broker to the sessions and keeps only holders wi
     log: silent,
   });
   assert.deepEqual(kept.holders().sort(), ["mcp:c1:read", "session:kept"]);
+});
+
+test("the broker names a holder's token and gh socket, null without a token", async (t) => {
+  const { broker, dataDir, home } = await setup(t);
+  assert.equal(broker.token("session:s1"), null);
+  assert.equal(broker.socket("session:s1"), null);
+  const { token, socket } = await broker.issue("session:s1", {
+    hosts: {},
+    sandboxed: false,
+  });
+  assert.equal(broker.token("session:s1"), token);
+  assert.equal(broker.socket("session:s1"), socket);
+  assert.equal(socket, ghSocketLocation(dataDir, "session:s1", { home }));
+  await broker.issue("server:c1:x", { hosts: {}, sandboxed: false });
+  assert.equal(broker.socket("server:c1:x"), null);
+});
+
+test("a launch before the broker listens warns once and leaves vault hosts without access", async (t) => {
+  const { github, tokens, cwd, warnings, vaultConnection, folder } = await setup(t, {
+    start: false,
+  });
+  vaultConnection();
+  const launch = await github.prepare({
+    id: "s1",
+    account,
+    cwd,
+    launch: { env: {}, args: [] },
+  });
+  assert.equal(warnings.length, 1);
+  assert.doesNotMatch(warnings[0], /ghp_|127\.0\.0\.1/);
+  assert.equal(tokens.token("session:s1"), null);
+  assert.equal(launch.openPorts, undefined);
+  assert.equal(
+    readJson(path.join(folder("s1"), "hosts.yml"))["github.com"].oauth_token,
+    "agentpier-disabled-no-token",
+  );
 });

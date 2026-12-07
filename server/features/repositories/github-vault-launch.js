@@ -33,6 +33,14 @@ export function ghSocketLocation(dataDir, holder, { home = os.homedir() } = {}) 
   return `/tmp/agentpier-gh-${process.getuid?.() ?? "user"}-${hashOf(data, 20)}/${name}`;
 }
 
+// Runs after the helpers git is told to use for a host. git consults it only when they
+// returned no credential (revoked token, unreadable session files, helper failure, a 401
+// through the broker's door) and then fails at once instead of prompting for a user name
+// inside the agent's pane. The comment swallows the operation git appends and names the
+// cause in git's "told us to quit" error. Other hosts keep the user's own git behaviour.
+export const quitHelper =
+  "!echo quit=1 # AgentPier helper returned no credential for this host; see docs/github-agents.md";
+
 // The hosts git talks to for a connection to `host`: the host and, where githubOrigins
 // lists it, gist.<host>. git never asks api.<host> or uploads.<host>; ghe.com has no
 // gist host.
@@ -44,18 +52,26 @@ function gitHosts(host) {
 /**
  * The git configuration (`[key, value]` pairs for GIT_CONFIG_KEY_n/VALUE_n) that sends
  * each host's HTTPS traffic through the broker's git door: the proxy with the access
- * token, the CA that signs the door's certificates and no credential helper (the door
- * adds the token). Scoped to those hosts; every other remote keeps the user's setup.
+ * token, the CA that signs the door's certificates and none of the user's credential
+ * helpers (the door adds the token), only the quit helper, so that a 401 fails at once.
+ * Scoped to those hosts; every other remote keeps the user's setup. The proxy's own
+ * helpers are cleared too: after a successful request git hands the proxy credential
+ * (the access token) to the configured helpers to store, which would put it into the
+ * owner's keychain or ~/.git-credentials.
  */
 export function vaultGitConfig(hosts, { port, token, caFile }) {
-  return hosts.flatMap((host) =>
+  const entries = hosts.flatMap((host) =>
     gitHosts(host).flatMap((name) => [
       [`http.https://${name}/.proxy`, `http://x:${token}@127.0.0.1:${port}`],
       [`http.https://${name}/.sslCAInfo`, caFile],
       [`http.https://${name}/.proxyAuthMethod`, "basic"],
       [`credential.https://${name}.helper`, ""],
+      [`credential.https://${name}.helper`, quitHelper],
     ]),
   );
+  return entries.length
+    ? [...entries, [`credential.http://127.0.0.1:${port}.helper`, ""]]
+    : entries;
 }
 
 /** gh's hosts.yml entries (the access token) and config.yml (the holder's gh socket). */
@@ -97,8 +113,9 @@ export const folderHolder = (name) =>
   name.startsWith("agent-") ? `agent:${name.slice("agent-".length)}` : `session:${name}`;
 
 /**
- * A `retain` filter for the broker: session and agent holders only while their
- * github-sessions folder exists; other holders (MCP pairs, the server) are left alone.
+ * The broker's `retain` filter at the server's start: session and agent holders only
+ * while their github-sessions folder exists, no `server:` holder (no clone runs yet; one
+ * left by a crash would keep a live token), MCP pairs left alone.
  */
 export function keepFolderHolders(directory) {
   let names = [];
@@ -108,5 +125,7 @@ export function keepFolderHolders(directory) {
     /* No folders: no session or agent holder stays. */
   }
   const holders = new Set(names.map(folderHolder));
-  return (holder) => !/^(session|agent):/.test(holder) || holders.has(holder);
+  return (holder) =>
+    !holder.startsWith("server:") &&
+    (!/^(session|agent):/.test(holder) || holders.has(holder));
 }

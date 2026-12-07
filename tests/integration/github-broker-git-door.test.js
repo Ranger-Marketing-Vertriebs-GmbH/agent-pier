@@ -26,6 +26,7 @@ import {
   basicSecret,
   githubOrigins,
 } from "../../server/features/repositories/github-token-vault.js";
+import { vaultGitConfig } from "../../server/features/repositories/github-vault-launch.js";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
 import { forwarderLimits } from "../../vault/forwarder.mjs";
 import { startForwarder } from "../helpers/vault-forwarder-fixture.js";
@@ -899,3 +900,93 @@ test("the wiring builds and starts the broker in vault mode only, before the mov
   assert.ok(broker.port > 0);
   assert.ok(fs.existsSync(path.join(dir, "github-broker", "ca.pem")));
 });
+
+// git as a session runs it: the configuration vaultGitConfig builds for the session, a
+// global configuration (a temporary file, never the user's) whose credential helper logs
+// every call, and a GIT_ASKPASS that records being asked. No terminal-prompt switch: a
+// prompt git would show in the agent's pane reaches the askpass script instead.
+function sessionGit(t, s, args) {
+  const spy = fs.mkdtempSync(path.join(s.dir, "spy-"));
+  const helperLog = path.join(spy, "helper.log");
+  const askpassLog = path.join(spy, "askpass.log");
+  const helper = path.join(spy, "helper.sh");
+  const askpass = path.join(spy, "askpass.sh");
+  fs.writeFileSync(
+    helper,
+    `#!/bin/sh\n{ echo "op=$1"; cat; echo ---; } >> '${helperLog}'\n`,
+    {
+      mode: 0o700,
+    },
+  );
+  fs.writeFileSync(askpass, `#!/bin/sh\necho asked >> '${askpassLog}'\necho nobody\n`, {
+    mode: 0o700,
+  });
+  const globalConfig = path.join(spy, "gitconfig");
+  fs.writeFileSync(globalConfig, `[credential]\n\thelper = ${helper}\n`);
+  const entries = vaultGitConfig([HOST], {
+    port: s.port,
+    token: s.access,
+    caFile: s.broker.caFile,
+  });
+  const env = gitEnv(s.home, {
+    GIT_CONFIG_GLOBAL: globalConfig,
+    GIT_ASKPASS: askpass,
+    GIT_CONFIG_COUNT: String(entries.length),
+  });
+  delete env.GIT_TERMINAL_PROMPT;
+  entries.forEach(([key, value], index) => {
+    env[`GIT_CONFIG_KEY_${index}`] = key;
+    env[`GIT_CONFIG_VALUE_${index}`] = value;
+  });
+  const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+  return run("git", args, { cwd: s.home, env }).then((result) => ({
+    ...result,
+    helperLog: read(helperLog),
+    asked: read(askpassLog),
+  }));
+}
+
+test(
+  "a session's git never hands the access token to the owner's credential helper",
+  { skip: gitMissing },
+  async (t) => {
+    const s = await setup(t);
+    await seedRepositories(s.reposRoot, s.home);
+    const result = await sessionGit(t, s, ["ls-remote", `https://${HOST}/o/r.git`]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /refs\/heads\/main/);
+    // Neither `store` nor `get` for the proxy (or anything else) reached the helper.
+    assert.equal(result.helperLog, "");
+    assert.equal(result.asked, "");
+  },
+);
+
+test(
+  "a 401 through the door ends a session's git at once with the quit helper",
+  { skip: gitMissing },
+  async (t) => {
+    const s = await setup(t, { token: "ghp_bad" });
+    await seedRepositories(s.reposRoot, s.home);
+    const result = await sessionGit(t, s, ["ls-remote", `https://${HOST}/o/r.git`]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /told us to quit/);
+    assert.equal(result.asked, "", "git asked for a user name");
+    assert.equal(result.helperLog, "");
+    assert.ok(!result.stderr.includes(s.access));
+  },
+);
+
+test(
+  "under a rejected mark a session's git still reads a public repository",
+  { skip: gitMissing },
+  async (t) => {
+    const s = await setup(t, { token: "ghp_bad" });
+    await seedRepositories(s.reposRoot, s.home);
+    const result = await sessionGit(t, s, ["ls-remote", `https://${HOST}/o/pub.git`]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /refs\/heads\/main/);
+    assert.equal(s.routes.rejected("c1"), true);
+    assert.equal(result.asked, "");
+    assert.equal(result.helperLog, "");
+  },
+);
