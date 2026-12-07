@@ -503,6 +503,32 @@ test("a token the vault refuses keeps the token a file (outside-limits)", async 
   );
 });
 
+test("records the vault's list does not prove keep the token a file without a reason", async (t) => {
+  const { store, backend, vault: v, fake, readSecret } = await setup(t);
+  const list = backend.list.bind(backend);
+  // The list after the puts lacks one of them.
+  const mocked = t.mock.method(backend, "list", async () => (await list()).slice(1));
+  const saved = await v.create(input);
+  mocked.mock.restore();
+  assert.deepEqual(readSecret(saved.id), { token: "ghp_abc" });
+  assert.deepEqual(await backend.list(), []);
+  assert.deepEqual(fake.authorizations, []);
+  assert.equal(store.credential(saved.id).tokenFileReason, undefined);
+  assert.deepEqual(
+    [v.view(saved).tokenStorage, v.view(saved).tokenFileReason],
+    ["file", null],
+  );
+  // Another binding is not proof either.
+  const rebound = t.mock.method(backend, "list", async () =>
+    (await list()).map((record) => ({ ...record, origin: "https://other.example" })),
+  );
+  const again = await v.create({ ...input, name: "Again" });
+  rebound.mock.restore();
+  assert.equal(store.credential(again.id).tokenFileReason, undefined);
+  assert.deepEqual(readSecret(again.id), { token: "ghp_abc" });
+  assert.deepEqual(await backend.list(), []);
+});
+
 test("a marker whose records the vault does not hold shows as missing", async (t) => {
   const { store, backend, vault: v } = await setup(t);
   const saved = await v.create(input);
