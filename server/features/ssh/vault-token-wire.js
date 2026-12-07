@@ -120,9 +120,31 @@ export function tokenPlacement(value) {
   return null;
 }
 
-/** Whether the secret fits the placement. */
-export function validSecret(placement, secret) {
+/**
+ * The shortest token a record of kind github carries inside its `Basic` value: the
+ * forwarder's reflected check looks for that token in every answer header, which a
+ * shorter one would match by chance.
+ */
+export const MIN_GITHUB_TOKEN_LENGTH = 4;
+
+// Whether a github secret is a `Basic` value whose token the server's own validation
+// takes (repository-store.js tokenValue: trimmed, no control characters, at most 16384
+// characters) and is MIN_GITHUB_TOKEN_LENGTH long at least.
+function validGithubSecret(secret) {
+  const token = basicToken(secret);
+  return (
+    typeof token === "string" &&
+    token.length >= MIN_GITHUB_TOKEN_LENGTH &&
+    token.length <= 16384 &&
+    token === token.trim() &&
+    !/[\x00-\x1f\x7f]/.test(token)
+  );
+}
+
+/** Whether the secret fits the placement (and for kind github, validGithubSecret). */
+export function validSecret(placement, secret, kind) {
   if (typeof secret !== "string" || !placement) return false;
+  if (kind === "github" && !validGithubSecret(secret)) return false;
   if (placement.in === "header") {
     return (
       secret.length >= 1 &&
@@ -169,7 +191,7 @@ export function tokenRecord(value) {
   const { ref, kind, origin, placement, secret } = value;
   const binding = tokenBinding({ origin, placement });
   if (!binding || !validRef(ref) || !validKind(kind)) return null;
-  if (!validSecret(binding.placement, secret)) return null;
+  if (!validSecret(binding.placement, secret, kind)) return null;
   return { ref, kind, origin: binding.origin, placement: binding.placement, secret };
 }
 
