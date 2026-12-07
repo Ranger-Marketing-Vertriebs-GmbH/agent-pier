@@ -114,7 +114,9 @@ export function createGitDoor({
   );
   server.timeout = IDLE_MS;
   // The tunnels reach this server without a listen; Node checks the head deadline of
-  // its connections only once it is "listening".
+  // its connections only once it is "listening": it hooks its connection tracking
+  // (headersTimeout) to that event. Relies on Node's internals; the git door's slow-head
+  // tests fail if a Node release moves that hook.
   server.emit("listening");
 
   async function handle(req, res) {
