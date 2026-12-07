@@ -184,12 +184,34 @@ export function loadBrokerCa({ dir, now = Date.now }) {
   }
   if (!pair) throw new Error("The broker certificate authority could not be stored.");
   if (fs.existsSync(keyFile)) fs.chmodSync(keyFile, 0o600);
-  const { caPem, caKey } = pair;
-  const issuerKeyId = keyIdentifier(spkiOf(createPublicKey(caKey)));
-
+  let { caPem, caKey } = pair;
+  let issuerKeyId = keyIdentifier(spkiOf(createPublicKey(caKey)));
+  // Another process may have replaced the pair after we loaded it. Notice that by the
+  // identity of ca.pem (moved in last) and adopt a consistent pair; never write here.
+  const identity = () => {
+    try {
+      const stat = fs.statSync(caFile);
+      return `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+    } catch {
+      return null;
+    }
+  };
+  let seen = identity();
   const leaves = new Map();
+  function followDisk() {
+    const found = identity();
+    if (found === seen) return;
+    const next = readPair(caFile, keyFile, now());
+    if (!next) return;
+    seen = found;
+    ({ caPem, caKey } = next);
+    issuerKeyId = keyIdentifier(spkiOf(createPublicKey(caKey)));
+    leaves.clear();
+  }
+
   function contextFor(hostname) {
     const host = hostnameOf(hostname);
+    followDisk();
     const current = now();
     const cached = leaves.get(host);
     if (cached && current < cached.renewAt) return cached.context;
@@ -212,5 +234,11 @@ export function loadBrokerCa({ dir, now = Date.now }) {
     return context;
   }
 
-  return { caFile, caPem, contextFor };
+  return {
+    caFile,
+    get caPem() {
+      return caPem;
+    },
+    contextFor,
+  };
 }
