@@ -47,7 +47,7 @@ export const credentialListCopy = {
   commitIdentityUnset: "Nicht gesetzt · git behält die eigene Identität",
   tokenStorage: {
     inVault: "Token im Key-Vault",
-    // Ein Grund, den die Web-App nicht kennt, sagt nichts.
+    // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass das Token eine Datei ist.
     file: (reason) => {
       const text = {
         "update-needed":
@@ -56,11 +56,13 @@ export const credentialListCopy = {
         "proxy-or-ca":
           "AgentPier nutzt einen Proxy oder eine eigene Zertifizierungsstelle",
         "outside-limits":
-          "Diese Verbindung liegt außerhalb dessen, was der Key-Vault bedienen kann",
+          "Dieser Zugang liegt außerhalb dessen, was der Key-Vault bedienen kann",
         "host-tls": "Der Key-Vault kann das Zertifikat dieses Hosts nicht prüfen",
         "host-unreachable": "Der Key-Vault erreicht diesen Host nicht",
       }[reason];
-      return text ? `Token ist eine lesbare Datei: ${text}.` : null;
+      return text
+        ? `Token ist eine lesbare Datei: ${text}.`
+        : "Token ist eine lesbare Datei.";
     },
   },
 };
