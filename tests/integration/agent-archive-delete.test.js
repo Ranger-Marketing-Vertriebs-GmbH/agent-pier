@@ -388,3 +388,26 @@ test("deleting an agent drops its device grants and keeps its devices", async (t
     { kind: "agent", id: other.agent.id, name: "Other", manage: true },
   ]);
 });
+
+test("deleting an agent revokes its shell's GitHub folder and broker access", async (t) => {
+  const f = lifecycleFixture(t);
+  const other = f.populated("Other");
+  const { agent } = f.populated();
+  const discarded = [];
+  f.services.github = {
+    discardAgent: async (id) => {
+      discarded.push(id);
+      if (id === other.agent.id) throw new Error("disk full");
+    },
+  };
+  await f.lifecycle.archive(agent.id, { revision: agent.revision });
+  await f.lifecycle.delete(agent.id, { name: "Helper" });
+  assert.deepEqual(discarded, [agent.id]);
+  assert.equal(f.lifecycle.exists(agent.id), false);
+  // A discard that fails does not hold up the delete; the next refresh sweeps it.
+  const theirs = f.store.storedAssistant(other.agent.id);
+  await f.lifecycle.archive(theirs.id, { revision: theirs.revision });
+  await f.lifecycle.delete(theirs.id, { name: "Other" });
+  assert.deepEqual(discarded, [agent.id, other.agent.id]);
+  assert.equal(f.lifecycle.exists(other.agent.id), false);
+});

@@ -325,6 +325,12 @@ export async function purgeAgent(services, agent, channelIds = []) {
         fs.rmSync(path.join(dataDir, "ssh", "agents", `${name}${suffix}`), {
           force: true,
         });
+  // Its shell's GitHub folder and broker access token with its gh socket; what fails
+  // here goes with the next GitHub refresh (agent-github.js sweep).
+  await services
+    .github?.()
+    ?.discardAgent?.(agent.id)
+    .catch(() => {});
   removeRows(assistants.store.db, agent.id);
   assistants.config?.applied?.delete(agent.id);
 }
