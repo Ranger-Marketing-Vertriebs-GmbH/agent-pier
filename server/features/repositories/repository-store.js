@@ -239,16 +239,34 @@ export class RepositoryStore {
     if (fileReason) item.tokenFileReason = fileReason;
     else delete item.tokenFileReason;
   }
-  createCredential(
-    { name, host, token, agentDefault, commitIdentity } = {},
-    { vaultRefs = null, fileReason = null } = {},
-  ) {
-    const identity = identityValue(commitIdentity);
+  /**
+   * The checked input of a create (no `id`) or of an update of `id`, refused in the
+   * order the store answers its errors; writes nothing.
+   */
+  credentialInput({ name, host, token, agentDefault, commitIdentity } = {}, id = null) {
+    const invalidDefault = () => {
+      if (agentDefault !== undefined && typeof agentDefault !== "boolean")
+        throw problem(serverMessages.repositories.invalidDefaultAgent);
+    };
+    if (id === null) {
+      const identity = identityValue(commitIdentity);
+      name = nameValue(name);
+      host = httpsOrigin(host);
+      token = tokenValue(token);
+      invalidDefault();
+      return { name, host, token, agentDefault, identity };
+    }
+    const identity =
+      commitIdentity === undefined ? undefined : identityValue(commitIdentity);
+    const item = this.credential(id);
+    invalidDefault();
     name = nameValue(name);
-    host = httpsOrigin(host);
-    token = tokenValue(token);
-    if (agentDefault !== undefined && typeof agentDefault !== "boolean")
-      throw problem(serverMessages.repositories.invalidDefaultAgent);
+    host = host === undefined ? item.host : httpsOrigin(host);
+    token = tokenValue(token, true);
+    return { item, name, host, token, agentDefault, identity };
+  }
+  createCredential(input, { vaultRefs = null, fileReason = null } = {}) {
+    const { name, host, token, agentDefault, identity } = this.credentialInput(input);
     this.materializeDefaults();
     const selected = agentDefault ?? !this.credentials.some((item) => item.host === host);
     const item = {
@@ -266,20 +284,12 @@ export class RepositoryStore {
     this.onChange?.();
     return { ...item };
   }
-  updateCredential(
-    id,
-    { name, host, token, agentDefault, commitIdentity } = {},
-    { vaultRefs = null, fileReason = null } = {},
-  ) {
-    const identity =
-      commitIdentity === undefined ? undefined : identityValue(commitIdentity);
-    const item = this.credential(id);
-    if (agentDefault !== undefined && typeof agentDefault !== "boolean")
-      throw problem(serverMessages.repositories.invalidDefaultAgent);
+  updateCredential(id, input, { vaultRefs = null, fileReason = null } = {}) {
+    const { item, name, host, token, agentDefault, identity } = this.credentialInput(
+      input,
+      id,
+    );
     this.discoveryCache.delete(id);
-    name = nameValue(name);
-    host = host === undefined ? item.host : httpsOrigin(host);
-    token = tokenValue(token, true);
     this.materializeDefaults();
     const selected =
       agentDefault ??
@@ -289,6 +299,8 @@ export class RepositoryStore {
     if (token) this.writeSecret(item, token, { vaultRefs, fileReason });
     // A check describes one token on one host; a new token or host needs a new one.
     if (token || host !== item.host) delete item.tokenCheck;
+    // A host the vault could not reach says nothing about another host.
+    if (!token && host !== item.host) delete item.tokenFileReason;
     Object.assign(item, { name, host });
     if (identity) item.commitIdentity = identity;
     else if (identity === null) delete item.commitIdentity;

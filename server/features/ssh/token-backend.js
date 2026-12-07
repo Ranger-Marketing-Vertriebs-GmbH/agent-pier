@@ -34,9 +34,12 @@
 //
 // Each token store offers an adapter to the move and the reconciliation:
 //
-// adapter.kind                     "plane" | "telegram-channel" | "speech"
+// adapter.kind                     "plane" | "telegram-channel" | "speech" | "github"
 // adapter.markers()                string[]: every ref the store names; throws when the store
 //                                  cannot be read
+// adapter.markerGroups?()          string[][]: the same refs grouped per token, for a store
+//                                  whose token has several records (github: one per origin);
+//                                  without it every ref is a token of its own
 // adapter.plaintext()              [{ id, origin, placement, secret }]: tokens the store still
 //                                  holds as plaintext
 // adapter.commit(id, ref, secret)  boolean: replaces the plaintext of `id` with the marker `ref`,
@@ -45,6 +48,9 @@
 //                                  the plaintext (no-op for files)
 // adapter.takeIn(ref, secret)      boolean: file mode; when an entry names `ref`, writes `secret`
 //                                  back as its plaintext and drops the marker
+//
+// The github adapter has no commit (its move is GithubTokenVault.moveAll, kept out of
+// moveTokensToVault), and its takeIn writes the token decoded from the Basic value.
 import { createVaultTokenBackend, ownNetworkSettings } from "./token-backend-vault.js";
 
 export { createVaultTokenBackend, ownNetworkSettings };

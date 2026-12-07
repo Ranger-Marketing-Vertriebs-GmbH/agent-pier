@@ -4,6 +4,9 @@
 // back in (file mode). The vault status then counts the tokens (vault-status.js), and a
 // change of the refs the vault holds reaches the views that show them.
 //
+// GitHub connection tokens have their own adapter and move (github-vault-wiring.js):
+// one connection holds a record per origin, and its move checks the token first.
+//
 // The Telegram channel and speech stores belong to the agent feature, which may be
 // switched off: their adapters then open the database on disk for one call and close
 // it again, so the tokens of a switched-off feature move as well.
@@ -22,6 +25,7 @@ import {
 import { validSecret } from "../features/ssh/vault-token-wire.js";
 import { ticketConnectionsChanged } from "../features/tickets/live-topics.js";
 import { updateRecoveryPending } from "../features/assistants/runtime-update-pending.js";
+import { wireGithubVault } from "./github-vault-wiring.js";
 
 // What an adapter answers while its database does not exist. Its markers are unknown,
 // not none: the reconciliation keeps the records of its kind (a partial restore may
@@ -100,9 +104,13 @@ async function attempt(read, fallback) {
 // The vault status's token counts (vault-status.js setTokenCounts). The file reason:
 // the backend's, whenever tokens are in the vault or left as files (under a proxy or
 // own CA the tokens in the vault may fail as well); else, for tokens left as files,
-// "outside-limits" when one is outside the vault's limits, else "update-recovery" when
-// Telegram bot tokens are left while an agent update needs recovery (the start's guard
-// held them; a restart alone does not move them); else none (a restart moves them).
+// the reason the backend names for the kind of a token left (github needs a later vault
+// protocol), else "outside-limits" when one is outside the vault's limits, else
+// "update-recovery" when Telegram bot tokens are left while an agent update needs
+// recovery (the start's guard held them; a restart alone does not move them); else none
+// (a restart moves them).
+// A token is one group of refs (adapter.markerGroups, else one per marker): in the vault
+// when the vault holds every ref, needing attention when it lacks any.
 async function tokenCounts(backend, adapters, recoveryPending) {
   const vault = backend.mode === "vault";
   let inVault = 0;
@@ -110,16 +118,25 @@ async function tokenCounts(backend, adapters, recoveryPending) {
   let leftAsFiles = 0;
   let outsideLimits = false;
   let telegramLeft = false;
+  let kindReason = null;
   for (const adapter of adapters) {
-    for (const ref of await attempt(() => adapter.markers(), [])) {
-      const held = backend.holds(ref);
-      if (held === true) inVault += 1;
-      else if (held === false && vault) needingAttention += 1;
+    const groups = await attempt(
+      async () =>
+        adapter.markerGroups
+          ? await adapter.markerGroups()
+          : (await adapter.markers()).map((ref) => [ref]),
+      [],
+    );
+    for (const group of groups) {
+      const held = group.map((ref) => backend.holds(ref));
+      if (held.every((each) => each === true)) inVault += 1;
+      else if (vault && held.includes(false)) needingAttention += 1;
     }
     if (!vault) continue;
     const entries = await attempt(() => adapter.plaintext(), []);
     leftAsFiles += entries.length;
     telegramLeft ||= adapter.kind === "telegram-channel" && entries.length > 0;
+    if (entries.length) kindReason ??= backend.fileReasonFor?.(adapter.kind) ?? null;
     outsideLimits ||= entries.some(
       (entry) => !validSecret(entry.placement, entry.secret),
     );
@@ -127,7 +144,8 @@ async function tokenCounts(backend, adapters, recoveryPending) {
   let fileReason = null;
   if (inVault > 0 || leftAsFiles > 0) fileReason = backend.fileReason ?? null;
   if (!fileReason && leftAsFiles > 0) {
-    if (outsideLimits) fileReason = "outside-limits";
+    if (kindReason) fileReason = kindReason;
+    else if (outsideLimits) fileReason = "outside-limits";
     else if (telegramLeft && recoveryPending()) fileReason = "update-recovery";
   }
   return { inVault, needingAttention, leftAsFiles, fileReason };
@@ -161,24 +179,33 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * signals the vault status, the ticket connections and the channels (`services.live`
  * read per call). Never throws; the counts and signals are wired also when the step
  * failed. While an agent update needs recovery, Telegram bot tokens do not move.
+ * GitHub tokens move after the others and before the reconciliation (wireGithubVault;
+ * `originFor` is its test seam).
  */
-export async function wireVaultTokens(services, { log = console, now = Date.now } = {}) {
+export async function wireVaultTokens(
+  services,
+  { log = console, now = Date.now, originFor } = {},
+) {
   const backend = services?.sshVault?.tokenBackend;
   if (!backend) return;
   let adapters = [];
   try {
-    adapters = tokenAdapters(services);
+    const github = wireGithubVault(services, { log, originFor });
+    adapters = [...tokenAdapters(services), ...(github ? [github.adapter] : [])];
     const run = async () => {
       if (backend.mode === "vault") {
         // Telegram bot tokens stay plaintext until the update is recovered.
-        let moving = adapters;
+        // GitHub has its own move: one ref per id and no check before the commit
+        // would not do for a connection's record set.
+        let moving = adapters.filter((adapter) => adapter !== github?.adapter);
         if (updateNeedsRecovery(services)) {
-          moving = adapters.filter((adapter) => adapter.kind !== "telegram-channel");
+          moving = moving.filter((adapter) => adapter.kind !== "telegram-channel");
           log.warn(
             "Telegram bot tokens stay with their channels until the next start: an agent update needs recovery.",
           );
         }
         await moveTokensToVault({ backend, adapters: moving, log });
+        await github?.move();
         await reconcileTokens({ backend, adapters, log });
       } else {
         await takeInExportedTokens({ dataDir: services.config.dataDir, adapters, log });
