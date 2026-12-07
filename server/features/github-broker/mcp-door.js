@@ -12,6 +12,7 @@
 //   does not apply here.
 // - A connection whose token is a file is not used through the door (403): its MCP
 //   server gets the token itself. A connection without a usable record answers 502.
+import { accessTokenOf, forwardedMethods } from "./door-rules.js";
 import { forwardExchange, hasBody, plainAnswer } from "./vault-exchange.js";
 
 /**
@@ -29,14 +30,6 @@ export const mcpDoorLimits = Object.freeze({
   keepAliveMs: 120_000,
   maxListenerConnections: 512,
 });
-
-const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
-
-// The access token of `Authorization: Bearer <t>` (or `token <t>`), or null.
-function accessTokenOf(header) {
-  const match = /^(?:bearer|token)\s+(\S+)$/i.exec(String(header ?? "").trim());
-  return match ? match[1] : null;
-}
 
 // Whether a path (without its query) names a `.` or `..` segment, also percent-encoded.
 function dotSegment(pathPart) {
@@ -118,7 +111,7 @@ export function createMcpDoor({
     res.on("error", () => {});
     // A body the answer leaves unread must not hold up the connection.
     const close = hasBody(req);
-    if (!methods.has(req.method))
+    if (!forwardedMethods.has(req.method))
       return plainAnswer(res, 405, "Not allowed through the GitHub broker.", { close });
     const token = accessTokenOf(req.headers.authorization);
     const found = token ? routes.granted(token) : null;

@@ -15,6 +15,7 @@
 import crypto from "node:crypto";
 import { githubOrigins } from "../repositories/github-token-vault.js";
 import { ghTargetHost } from "./broker-host.js";
+import { accessTokenOf, forwardedMethods, holderKind } from "./door-rules.js";
 import {
   directExchange,
   directLimits,
@@ -48,15 +49,7 @@ export const ghDoorLimits = Object.freeze({
   direct: directLimits,
 });
 
-const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
-const holderKind = (holder) => String(holder).split(":")[0];
 const digest = (value) => crypto.createHash("sha256").update(value).digest();
-
-// The access token of `Authorization: token <t>` (or `Bearer <t>`), or null.
-function accessTokenOf(header) {
-  const match = /^(?:token|bearer)\s+(\S+)$/i.exec(String(header ?? "").trim());
-  return match ? match[1] : null;
-}
 
 function sameToken(given, expected) {
   return (
@@ -107,7 +100,7 @@ export function createGhDoor({
     const close = hasBody(req);
     const host = ghTargetHost(req.headers.host);
     if (!host) return plainAnswer(res, 403, "This host cannot be reached.", { close });
-    if (!methods.has(req.method) || !String(req.url).startsWith("/"))
+    if (!forwardedMethods.has(req.method) || !String(req.url).startsWith("/"))
       return plainAnswer(res, 405, "Not allowed through the GitHub broker.", { close });
     const token = accessToken();
     const found = token ? routes.granted(token) : null;
