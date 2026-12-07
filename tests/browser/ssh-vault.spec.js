@@ -285,7 +285,7 @@ test("vault mode names the tokens in the vault", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page)).toContainText(
-    "3 API tokens (Plane, Telegram bots, speech) are in the key vault. AgentPier can use them but cannot read them.",
+    "3 API tokens (GitHub, Plane, Telegram bots, speech) are in the key vault. AgentPier can use them but cannot read them.",
   );
 });
 
@@ -357,7 +357,9 @@ test("a proxy is named when every token is in the vault, other reasons are not",
   await liveStub.pushRest("ssh.vault");
   await expect(notice(page)).not.toContainText("proxy");
   await expect(notice(page)).not.toContainText("does not serve its connection");
-  await expect(notice(page)).toContainText("3 API tokens (Plane, Telegram bots, speech)");
+  await expect(notice(page)).toContainText(
+    "3 API tokens (GitHub, Plane, Telegram bots, speech)",
+  );
 });
 
 test("the update advice is not repeated for tokens", async ({ page }) => {
@@ -396,7 +398,7 @@ test("the token texts read correctly in German", async ({ page }) => {
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
   await expect(region).toContainText(
-    "1 API-Token (Plane, Telegram-Bot oder Sprachausgabe) liegt im Key-Vault.",
+    "1 API-Token (GitHub, Plane, Telegram-Bot oder Sprachausgabe) liegt im Key-Vault.",
   );
   await expect(region).toContainText("2 API-Tokens sind noch lesbare Dateien.");
   await expect(region).toContainText(
