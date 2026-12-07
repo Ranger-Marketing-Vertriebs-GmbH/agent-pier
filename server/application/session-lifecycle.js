@@ -281,6 +281,7 @@ export function createSessionLifecycle(services) {
         cwd,
         launch,
         purpose: login ? "login" : undefined,
+        sandboxed: Boolean(body.nonoProfile),
       });
       busLaunch =
         account.tool === "shell"
