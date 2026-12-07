@@ -14,8 +14,10 @@
 // - The door never reaches an IP literal, localhost or a port other than 443.
 import crypto from "node:crypto";
 import net from "node:net";
+import { githubOrigins } from "../repositories/github-token-vault.js";
 import {
   directExchange,
+  directLimits,
   forwardExchange,
   hasBody,
   plainAnswer,
@@ -29,6 +31,18 @@ export const GITHUB_DOWNLOAD_HOSTS = Object.freeze([
   "raw.githubusercontent.com",
   "gist.githubusercontent.com",
 ]);
+
+/**
+ * Bounds of one gh socket: open connections, a request head complete within `headMs`,
+ * `idleMs` without traffic closes a connection; `direct` bounds the requests the server
+ * sends itself (directLimits). No bound on a body's total time.
+ */
+export const ghDoorLimits = Object.freeze({
+  maxConnections: 32,
+  headMs: 10_000,
+  idleMs: 300_000,
+  direct: directLimits,
+});
 
 const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 // A dotted DNS name whose last label starts with a letter: no IP literal in any form the
@@ -63,9 +77,21 @@ function sameToken(given, expected) {
   );
 }
 
+// Whether `host` is a host of a connection the grants name (the grant's key is the
+// connection's hostname).
+function grantedHost(grants, host) {
+  return Object.keys(grants?.hosts ?? {}).some((key) => {
+    try {
+      return githubOrigins(`https://${key}`).some((o) => new URL(o).hostname === host);
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * The request handler of one holder's socket. `accessToken()` answers the holder's
- * current access token (null once revoked).
+ * current access token (null once revoked); `limits` are ghDoorLimits.direct.
  */
 export function createGhDoor({
   holder,
@@ -74,6 +100,7 @@ export function createGhDoor({
   forwarderSocket,
   directRequest,
   log,
+  limits = ghDoorLimits.direct,
 }) {
   const kind = holderKind(holder);
   const warn = (line) => {
@@ -107,6 +134,7 @@ export function createGhDoor({
         res,
         keepAuthorization: true,
         request: directRequest,
+        limits,
       });
     if (route) {
       if (!sameToken(accessTokenOf(req.headers.authorization), token))
@@ -125,6 +153,10 @@ export function createGhDoor({
         );
       return;
     }
+    // A granted connection that cannot serve this host (no record for its origin, or
+    // unreadable) is refused, never sent on without its token.
+    if (grantedHost(found.grants, host))
+      return plainAnswer(res, 502, "This GitHub connection cannot be used.", { close });
     if (found.grants?.sandboxed && !GITHUB_DOWNLOAD_HOSTS.includes(host))
       return plainAnswer(res, 403, "This host is not granted.", { close });
     const { status } = await directExchange({
@@ -132,6 +164,7 @@ export function createGhDoor({
       req,
       res,
       request: directRequest,
+      limits,
     });
     if (status === null)
       warn(`GitHub broker: ${host} could not be reached for a gh request of a ${kind}.`);

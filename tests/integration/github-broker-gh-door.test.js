@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -46,13 +47,21 @@ function tracked(server) {
   };
 }
 
-// A fake GitHub that records every request. `/redirect` answers 302, `/unauth` 401.
+// A fake GitHub that records every request. `/redirect` answers 302, `/unauth` 401,
+// `/hang` never answers, `/stall` stops after part of its answer, `/upload` answers once
+// the body has ended.
 async function fakeGithub(t) {
   const fake = { requests: [] };
   const server = http.createServer((req, res) => {
     req.resume();
     const entry = { method: req.method, url: req.url, headers: req.headers };
     fake.requests.push(entry);
+    if (req.url === "/hang") return;
+    if (req.url === "/stall") {
+      res.writeHead(200, { "content-length": "100" });
+      return res.write("partial");
+    }
+    if (req.url === "/upload") return req.on("end", () => res.end("uploaded\n"));
     if (req.url === "/redirect") {
       res.writeHead(302, {
         location: "https://release-assets.githubusercontent.com/asset?sig=x",
@@ -80,7 +89,7 @@ async function fakeGithub(t) {
  * A broker with connection c1 to github.com (records in the vault, or a file token with
  * `own`); `issued` holders get their sockets. Home and data dir are temp folders.
  */
-async function setup(t, { own = false, dataDir, home } = {}) {
+async function setup(t, { own = false, dataDir, home, ghLimits, missingOrigin } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ap-ghdoor-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   // A short home keeps the sockets inside a test folder (not the /tmp fallback).
@@ -135,7 +144,14 @@ async function setup(t, { own = false, dataDir, home } = {}) {
     });
     const routes = new BrokerRoutes({
       accessTokens,
-      githubTokens: { refs: (id) => (id === "c1" && !own ? refs : null) },
+      githubTokens: {
+        refs: (id) => {
+          if (id !== "c1" || own) return null;
+          const kept = { ...refs };
+          delete kept[missingOrigin];
+          return kept;
+        },
+      },
       repositories,
     });
     const broker = new GithubBroker({
@@ -146,6 +162,7 @@ async function setup(t, { own = false, dataDir, home } = {}) {
       directRequest,
       log,
       home,
+      ghLimits,
     });
     t.after(() => broker.close());
     return { broker, routes };
@@ -175,6 +192,18 @@ function overSocket(socket, { method = "GET", host, path: target, headers = {} }
     );
     req.on("error", reject);
     req.end();
+  });
+}
+
+/** Raw bytes over the socket; resolves `{ text, ms }` when the server closed it. */
+function untilClosed(socket, bytes = "") {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const client = net.connect(socket, () => bytes && client.write(bytes));
+    let text = "";
+    client.on("data", (chunk) => (text += chunk));
+    client.on("error", () => {});
+    client.on("close", () => resolve({ text, ms: Date.now() - started, client }));
   });
 }
 
@@ -318,18 +347,31 @@ test("a Host that is an IP literal, localhost, another port or no DNS name answe
   assert.equal(s.fake.requests.length, 0);
 });
 
-test("a host whose connection is a file keeps the caller's Authorization and goes direct", async (t) => {
+test("a host whose connection is a file keeps the caller's Authorization only and goes direct", async (t) => {
   const s = await setup(t, { own: true });
   const answer = await overSocket(s.socket, {
     host: "api.github.com",
     path: "/user",
-    headers: { authorization: `token ${FILE_TOKEN}` },
+    headers: { authorization: `token ${FILE_TOKEN}`, cookie: "a=b" },
   });
   assert.equal(answer.status, 200);
   assert.equal(s.direct.requests.length, 1);
   assert.equal(s.direct.requests[0].hostname, "api.github.com");
   assert.equal(s.direct.requests[0].headers.authorization, `token ${FILE_TOKEN}`);
+  assert.equal(s.direct.requests[0].headers.cookie, undefined);
   assert.equal(s.fake.forwarded().length, 0);
+  // A sandboxed holder is served on its granted host as well.
+  const sandboxed = await s.broker.issue("agent:sandboxed", {
+    ...GRANTS,
+    sandboxed: true,
+  });
+  const again = await overSocket(sandboxed.socket, {
+    host: "api.github.com",
+    path: "/user",
+    headers: { authorization: `token ${FILE_TOKEN}` },
+  });
+  assert.equal(again.status, 200);
+  assert.equal(s.direct.requests[1].headers.authorization, `token ${FILE_TOKEN}`);
 });
 
 test("GitHub's 401 is passed on and sets no mark", async (t) => {
@@ -416,4 +458,115 @@ test("the socket path stays under 104 bytes for a long data directory", async (t
   });
   assert.equal(answer.status, 200);
   assert.equal(fs.statSync(path.dirname(location)).mode & 0o777, 0o700);
+});
+
+test("Proxy-Authorization never reaches an upstream on any path", async (t) => {
+  const vault = await setup(t);
+  const own = await setup(t, { own: true });
+  const proxy = { "proxy-authorization": "Basic eDp5" };
+  for (const [s, host, authorization] of [
+    [vault, "api.github.com", `token ${vault.token}`],
+    [vault, "codeload.github.com", undefined],
+    [own, "api.github.com", `token ${FILE_TOKEN}`],
+  ]) {
+    const answer = await overSocket(s.socket, {
+      host,
+      path: "/user",
+      headers: { ...proxy, ...(authorization ? { authorization } : {}) },
+    });
+    assert.equal(answer.status, 200, host);
+  }
+  for (const s of [vault, own]) {
+    assert.ok(s.fake.requests.length > 0);
+    for (const seen of s.fake.requests)
+      assert.equal(seen.headers["proxy-authorization"], undefined);
+  }
+});
+
+test("an absolute-form target or a Host with a trailing dot is refused and nothing is sent", async (t) => {
+  const s = await setup(t);
+  const absolute = await overSocket(s.socket, {
+    host: "other.example",
+    path: "https://other.example/x",
+  });
+  assert.equal(absolute.status, 405);
+  for (const host of ["api.github.com.", "example.com."]) {
+    const answer = await overSocket(s.socket, {
+      host,
+      path: "/user",
+      headers: { authorization: `token ${s.token}` },
+    });
+    assert.equal(answer.status, 403, host);
+  }
+  assert.equal(s.fake.requests.length, 0);
+  assert.equal(s.direct.requests.length, 0);
+});
+
+test("a granted host without a usable record answers 502 and sends nothing", async (t) => {
+  const s = await setup(t, { missingOrigin: "https://api.github.com" });
+  const answer = await overSocket(s.socket, {
+    host: "api.github.com",
+    path: "/user",
+    headers: { authorization: `token ${s.token}` },
+  });
+  assert.equal(answer.status, 502);
+  assert.ok(!answer.body.includes("api.github.com"));
+  assert.equal(s.fake.requests.length, 0);
+  assert.equal(s.direct.requests.length, 0);
+  // The connection's other hosts still go through the vault.
+  const other = await overSocket(s.socket, {
+    host: "github.com",
+    path: "/user",
+    headers: { authorization: `token ${s.token}` },
+  });
+  assert.equal(other.status, 200);
+});
+
+test("a gh socket takes at most maxConnections connections", async (t) => {
+  const s = await setup(t, { ghLimits: { maxConnections: 2 } });
+  const open = [net.connect(s.socket), net.connect(s.socket)];
+  await Promise.all(open.map((client) => once(client, "connect")));
+  t.after(() => open.forEach((client) => client.destroy()));
+  const third = await untilClosed(s.socket);
+  assert.equal(third.text, "");
+  assert.ok(open.every((client) => !client.destroyed));
+  for (const client of open) client.destroy();
+  await Promise.all(open.map((client) => once(client, "close")));
+  // Freed places are taken again.
+  const answer = await overSocket(s.socket, { host: "codeload.github.com", path: "/x" });
+  assert.equal(answer.status, 200);
+});
+
+test("a request head must be complete in time, and an idle connection is closed", async (t) => {
+  const s = await setup(t, {
+    ghLimits: { headMs: 100, idleMs: 300, direct: { headMs: 5000, idleMs: 5000 } },
+  });
+  const silent = await untilClosed(s.socket);
+  assert.match(silent.text, /^HTTP\/1\.1 408/);
+  const partial = await untilClosed(s.socket, "GET /x HTTP/1.1\r\nHost: example.com\r\n");
+  assert.match(partial.text, /^HTTP\/1\.1 408/);
+  assert.equal(s.direct.requests.length, 0);
+  // A body that stops arriving: the connection is closed after idleMs and the upstream
+  // request ends with it.
+  const stalled = await untilClosed(
+    s.socket,
+    "POST /upload HTTP/1.1\r\nHost: example.com\r\nContent-Length: 10\r\n\r\nx",
+  );
+  assert.equal(stalled.text, "");
+  assert.ok(stalled.ms >= 250, `closed after ${stalled.ms} ms`);
+  assert.equal(s.direct.requests.length, 1);
+});
+
+test("a direct request whose answer is late answers 504; a stalled answer ends the connection", async (t) => {
+  const s = await setup(t, { ghLimits: { direct: { headMs: 100, idleMs: 200 } } });
+  const late = await overSocket(s.socket, { host: "example.com", path: "/hang" });
+  assert.equal(late.status, 504);
+  assert.match(late.body, /did not answer in time/);
+  const stalled = await untilClosed(
+    s.socket,
+    "GET /stall HTTP/1.1\r\nHost: example.com\r\n\r\n",
+  );
+  assert.match(stalled.text, /^HTTP\/1\.1 200/);
+  assert.match(stalled.text, /partial$/);
+  assert.equal(s.direct.requests.length, 2);
 });

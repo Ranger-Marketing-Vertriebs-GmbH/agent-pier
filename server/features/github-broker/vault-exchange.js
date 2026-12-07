@@ -75,7 +75,7 @@ function keptHeaders(headers, dropped, { keepAuthorization = false } = {}) {
   const named = connectionNames(headers.connection);
   const kept = {};
   for (const [name, value] of Object.entries(headers)) {
-    const own = keepAuthorization && (name === "authorization" || name === "cookie");
+    const own = keepAuthorization && name === "authorization";
     if (!own && (dropped.has(name) || named.has(name) || name.startsWith("proxy-")))
       continue;
     kept[name] = value;
@@ -139,11 +139,15 @@ export function relayResponse(response, res, { close = false } = {}) {
   });
 }
 
-function exchange(request, options, { req, res }) {
+// Resolves the answer's head, null when the other side failed, or "timeout" when the
+// head did not arrive within `headMs`. `idleMs` ends an upstream without traffic.
+function exchange(request, options, { req, res, headMs = 0, idleMs = 0 }) {
   return new Promise((resolve) => {
     let headed = false;
+    let timer = null;
     const settle = (response) => {
-      if (headed) return response?.destroy();
+      clearTimeout(timer);
+      if (headed) return response?.destroy?.();
       headed = true;
       resolve(response);
     };
@@ -155,9 +159,22 @@ function exchange(request, options, { req, res }) {
     }
     upstream.on("error", () => settle(null));
     upstream.on("response", settle);
+    if (headMs)
+      timer = setTimeout(() => {
+        settle("timeout");
+        upstream.destroy();
+      }, headMs);
+    if (idleMs) upstream.setTimeout(idleMs, () => upstream.destroy());
     sendBody(req, res, upstream);
   });
 }
+
+/**
+ * Bounds of a request the server sends itself (directExchange): the answer's head within
+ * `headMs` of sending the request (else 504), and `idleMs` without traffic ends the
+ * upstream. No bound on a body's total time.
+ */
+export const directLimits = Object.freeze({ headMs: 30_000, idleMs: 300_000 });
 
 /**
  * Sends `req` through the forwarder `socket` with the token record `ref` and streams
@@ -194,8 +211,9 @@ export async function forwardExchange({ socket, ref, req, res, path = req.url })
 
 /**
  * Sends `req` to `origin` from the server itself, without the client's Authorization
- * and Cookie unless `keepAuthorization`, and streams the answer to `res`; resolves
- * `{ status }` once the exchange ended (`status` null: the origin was not reached).
+ * and Cookie (only its Authorization with `keepAuthorization`), and streams the answer
+ * to `res`; resolves `{ status }` once the exchange ended (`status` null: the origin was
+ * not reached or did not answer within `limits.headMs`, answered 502 or 504).
  */
 export async function directExchange({
   origin,
@@ -204,6 +222,7 @@ export async function directExchange({
   path = req.url,
   keepAuthorization = false,
   request = https.request,
+  limits = directLimits,
 }) {
   const url = new URL(origin);
   const options = {
@@ -214,7 +233,16 @@ export async function directExchange({
     headers: { ...outgoingHeaders(req, { keepAuthorization }), host: url.host },
     agent: false,
   };
-  const response = await exchange(request, options, { req, res });
+  const response = await exchange(request, options, {
+    req,
+    res,
+    ...directLimits,
+    ...limits,
+  });
+  if (response === "timeout") {
+    plainAnswer(res, 504, "GitHub did not answer in time.", { close: hasBody(req) });
+    return { status: null };
+  }
   if (!response) {
     plainAnswer(res, 502, "GitHub could not be reached.", { close: hasBody(req) });
     return { status: null };
