@@ -4543,9 +4543,8 @@ the agent's instructions, a response or AgentPier's own state. In
 for its profile and level as `GITHUB_PERSONAL_ACCESS_TOKEN`; the broker adds the real
 token through the key vault, and the GitHub token is in no configuration AgentPier
 compiles from then on (the runtime's own recovery copies may still hold it; see
-[SSH key vault](ssh-access.md#github-tokens-in-the-vault)). A connection whose host has
-a port of its own or is an IP address keeps its token as a file and is compiled as
-before.
+[SSH key vault](ssh-access.md#github-tokens-in-the-vault)). A connection whose host is
+not a full host name on port 443 keeps its token as a file and is compiled as before.
 Because OpenClaw
 starts every compiled stdio server for every session (see
 [stdio servers](#local-commands-stdio)), agents that share a profile and level share

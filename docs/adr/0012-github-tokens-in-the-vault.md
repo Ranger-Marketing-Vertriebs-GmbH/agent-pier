@@ -67,11 +67,14 @@ clone of a large repository short.
    - any other host (GitHub Enterprise Server): the host's origin and
      `https://gist.<host>`.
 
-   Only hosts on port 443 named by a DNS name get records. A connection whose host has
-   a port of its own or is an IP address (IPv4 or IPv6) keeps its token as a file with
-   the reason `host-unsupported` ("Token is a readable file: the key vault's GitHub
-   access does not serve a host with its own port or an IP address."): no door of the
-   broker serves such a host, so it works as in file mode (decision 22).
+   Only a host the broker serves gets records: a full host name on port 443, by one
+   rule shared with the gh door (`brokerServes` in
+   `server/features/github-broker/broker-host.js`). A host with a port of its own, an
+   IPv4 or IPv6 address, a single-label name, a name with a trailing dot, `localhost` or
+   a name under `.localhost` keeps its token as a file with the reason
+   `host-unsupported` ("Token is a readable file: the key vault's GitHub access serves
+   only a full host name on port 443."), worked out from the host; such a connection
+   works as in file mode (decision 22).
 
    The connection's secret file then holds a **marker**,
    `{ "vaultRefs": { "<origin>": "<ref>", … } }`, and no `token` member, so a release
@@ -95,7 +98,7 @@ clone of a large repository short.
    the vault's reason (`update-needed`, `no-forwarder`, `proxy-or-ca`). A vault that does
    not answer fails the save. The connection list shows where each token is kept:
    "Token in the key vault.", "Token is a readable file: <reason>." for a file with a
-   reason, and "Token is no longer in the key vault. Enter it again." for a marker that
+   reason, and "Token is no longer in the key vault. Edit the connection and enter the token again." for a marker that
    names a record the vault does not hold (after a restore onto another vault, a record
    removed by hand, or a marker left in file mode); the vault notice counts such a
    connection among the tokens to enter again.
@@ -105,8 +108,10 @@ clone of a large repository short.
    plaintext token is moved as a save does it (records, proof, check, marker), up to
    four connections at once. A check that takes longer than 3 seconds counts as
    `unreachable`. A connection the vault cannot serve keeps its token as a file with its
-   reason (`host-tls`, `host-unreachable`, `host-unsupported`, `outside-limits`) and is
-   tried again at every start; a secret file that cannot be read stays
+   reason (`host-tls`, `host-unreachable`, `outside-limits`) and is tried again at every
+   start. A connection to a host the broker does not serve is skipped: the move does
+   not touch or log it, and the vault status does not count it among the tokens left as
+   files, so the key vault notice asks for no restart for it; a secret file that cannot be read stays
    as it is; a vault that stops answering ends the run. Records no marker names are
    removed by the reconciliation of ADR 0011. The reconciliation, the status counts
    (one count per connection), `export` and the take-in in file mode use the same
@@ -252,7 +257,7 @@ clone of a large repository short.
     `submodule.fetchJobs` above about 16 can hit it. Each gh socket and each MCP holder
     take at most 32 connections. A TLS handshake and a request head must complete
     within 10 seconds, and 300 seconds without traffic close a connection. A kept-alive
-    connection on a gh socket or on the listener (the MCP door) waits 60 seconds for its
+    connection on a gh socket or on the listener (the MCP door) waits 120 seconds for its
     next request. A request the server sends to
     GitHub itself (the anonymous git path, the gh door's direct path) waits at most 30
     seconds for the answer's head. No door limits a transfer's total time; the vault
@@ -273,9 +278,10 @@ clone of a large repository short.
     with (identity in production), so that tests can run the real forwarder against a
     loopback fake GitHub.
 22. **Hosts the broker does not serve.** A connection with `host-unsupported` is used
-    as in file mode: the server's clone uses AgentPier's credential helper, sessions
-    never select it (`gh` cannot address a host with a port), and the agents' MCP
-    server gets the token itself with `GITHUB_HOST` naming the host and its port.
+    as in file mode: the server's clone and sessions use AgentPier's credential helper
+    and `hosts.yml` (a host with a port is not selected for sessions at all, because
+    `gh` cannot address it), and the agents' MCP server gets the token itself with
+    `GITHUB_HOST` naming the host.
 23. **Running sessions and changes.** The broker reads a connection's records for every
     request, so a rotation that stays in the vault reaches running sessions at once. A
     connection that changes between file and vault (moved at a start, saved as a file
@@ -297,8 +303,8 @@ clone of a large repository short.
   traffic; with a CA bundle the CA is trusted for every host in that git (see Limits).
 - The design wanted the token removed from the agents' stored MCP environment at the
   move; the build compiles it again at the next refresh or start (20).
-- A host with a port of its own or an IP address was not considered in the design; it
-  stays a file (2, 22).
+- Hosts the broker does not serve (a port, an IP address, a single label, a trailing
+  dot, `localhost`) were not considered in the design; they stay files (2, 22).
 
 ## Trust boundary
 
@@ -364,7 +370,7 @@ anyone who can become root without a password, are on the vault's side.
   that matters.
 - **Hosts that stay files.** A connection whose host the vault cannot reach or whose
   certificate it cannot verify (a proxy or a private CA only the server or git knows),
-  whose host has a port of its own or is an IP address, every connection while the
+  whose host is not a full host name on port 443, every connection while the
   server runs with a proxy or its own CA (`proxy-or-ca` of ADR 0011, decision 9) or the
   vault serves no forwarder, while the vault is older than protocol 4, and a token
   outside the vault's limits keep the token as a readable file.
