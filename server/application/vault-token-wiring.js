@@ -108,7 +108,8 @@ async function attempt(read, fallback) {
 // protocol), else "outside-limits" when one is outside the vault's limits, else
 // "update-recovery" when Telegram bot tokens are left while an agent update needs
 // recovery (the start's guard held them; a restart alone does not move them); else none
-// (a restart moves them).
+// (a restart moves them: also GitHub connections left because the vault could not reach
+// their host, which every start tries again, and their files' own reasons say so).
 // A token is one group of refs (adapter.markerGroups, else one per marker): in the vault
 // when the vault holds every ref, needing attention when it lacks any.
 async function tokenCounts(backend, adapters, recoveryPending) {

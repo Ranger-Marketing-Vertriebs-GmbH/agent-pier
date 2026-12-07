@@ -92,17 +92,26 @@ async function closedOrigin() {
   return `http://127.0.0.1:${port}`;
 }
 
+// A loopback server that accepts every request and never answers it.
+async function silentOrigin(t) {
+  const server = http.createServer(() => {});
+  t.after(await listen(server));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
 /**
  * The services a start has when wireVaultTokens runs, with GitHub connections written
  * in file mode: one to an Enterprise Server (2 origins) and one to github.com (4).
  * `others` also seeds the Plane, Telegram and speech tokens. `down` adds a connection
- * whose host the vault cannot reach.
+ * whose host the vault cannot reach, `hang` that many whose host accepts the connection
+ * and never answers.
  */
-async function start(t, { mode = "vault", others = false, down = false } = {}) {
+async function start(t, { mode = "vault", others = false, down = false, hang = 0 } = {}) {
   const dataDir = dataFolder(t, "ap-gvm-");
   if (others) seedFileMode(dataDir);
   const fake = await fakeGithub(t);
   const closed = down ? await closedOrigin() : null;
+  const silent = hang ? await silentOrigin(t) : null;
   const repositories = new RepositoryStore({ dataDir, home: dataDir });
   t.after(() => repositories.close());
   const ids = [
@@ -112,6 +121,14 @@ async function start(t, { mode = "vault", others = false, down = false } = {}) {
   if (down)
     ids.push(
       repositories.createCredential({ name: "Down", host: DOWN, token: TOKENS[2] }).id,
+    );
+  for (let index = 1; index <= hang; index += 1)
+    ids.push(
+      repositories.createCredential({
+        name: `Hang ${index}`,
+        host: `https://hang${index}.corp.example`,
+        token: `ghp_hang${index}`,
+      }).id,
     );
   const v = mode === "vault" ? await startTokenVault(t, vault) : null;
   const keyBackend = v
@@ -136,8 +153,11 @@ async function start(t, { mode = "vault", others = false, down = false } = {}) {
     dataDir,
     tokens: services.sshVault.tokenBackend,
   });
-  const originFor = (origin) =>
-    closed && origin.includes("down.") ? closed : fake.origin;
+  const originFor = (origin) => {
+    if (closed && origin.includes("down.")) return closed;
+    if (silent && origin.includes("hang")) return silent;
+    return fake.origin;
+  };
   const readSecret = (id) =>
     JSON.parse(fs.readFileSync(repositories.secretFile(id), "utf8"));
   const githubRecords = async () =>
@@ -152,6 +172,7 @@ async function start(t, { mode = "vault", others = false, down = false } = {}) {
     log,
     readSecret,
     githubRecords,
+    originFor,
     wire: () => wireVaultTokens(services, { log, originFor }),
   };
 }
@@ -433,4 +454,81 @@ test("the adapter names every marker's refs, grouped per connection, and the pla
   );
   assert.deepEqual((await adapter.markers()).sort(), expected.flat().sort());
   assert.deepEqual(await adapter.plaintext(), []);
+});
+
+test("a check that never ends leaves its token a file without holding the others up", async (t) => {
+  const s = await start(t, { hang: 2 });
+  const timeoutMs = 1000;
+  const { move } = wireGithubVault(s.services, {
+    log: s.log,
+    originFor: s.originFor,
+    moveTimeoutMs: timeoutMs,
+  });
+  const started = performance.now();
+  const result = await move();
+  const elapsed = performance.now() - started;
+  assert.deepEqual(result, { moved: 2, left: 2 });
+  // The two silent hosts waited at the same time, not one after the other.
+  assert.ok(elapsed < 2 * timeoutMs, `the move took ${Math.round(elapsed)} ms`);
+  assert.deepEqual(Object.keys(s.readSecret(s.ids[0])), ["vaultRefs"]);
+  assert.deepEqual(Object.keys(s.readSecret(s.ids[1])), ["vaultRefs"]);
+  for (const [index, id] of s.ids.slice(2).entries()) {
+    assert.deepEqual(s.readSecret(id), { token: `ghp_hang${index + 1}` });
+    assert.equal(s.repositories.credential(id).tokenFileReason, "host-unreachable");
+  }
+  // Each moved connection's marker names exactly its own records, and no other
+  // record is left in the vault.
+  const records = await s.githubRecords();
+  assert.equal(records.length, 2 + 4);
+  for (const id of s.ids.slice(0, 2)) {
+    const refs = Object.values(s.readSecret(id).vaultRefs);
+    assert.equal(new Set(refs).size, refs.length);
+    assert.ok(refs.every((ref) => records.some((record) => record.ref === ref)));
+  }
+  const access = s.repositories.credentialAccess(s.ids[1], "https://api.github.com");
+  assert.equal((await access.fetchImpl("https://api.github.com/user")).status, 200);
+  assert.equal(s.fake.authorizations.at(-1), `Basic ${basicSecret(TOKENS[1])}`);
+});
+
+test("a GitHub secret file that cannot be read stops neither the move, the other kinds' reconciliation nor the take-in", async (t) => {
+  const s = await start(t, { others: true });
+  // A stray Plane record and a stray GitHub record, as a crashed start leaves them.
+  const plane = await s.v.backend.put(
+    {
+      kind: "plane",
+      origin: "https://plane.example.test",
+      placement: { in: "header", name: "x-api-key", prefix: "" },
+    },
+    "made-up-key",
+  );
+  const github = await s.v.backend.put(
+    { kind: GITHUB_KIND, origin: s.fake.origin, placement: GITHUB_PLACEMENT },
+    basicSecret("ghp_gone"),
+  );
+  fs.writeFileSync(s.repositories.secretFile(s.ids[0]), "{ not json");
+  await s.wire();
+  // The readable connection moved, the unreadable file is as it was.
+  assert.deepEqual(Object.keys(s.readSecret(s.ids[1])), ["vaultRefs"]);
+  assert.equal(
+    fs.readFileSync(s.repositories.secretFile(s.ids[0]), "utf8"),
+    "{ not json",
+  );
+  const refs = (await s.v.backend.list()).map((record) => record.ref);
+  assert.ok(!refs.includes(plane), "the stray Plane record went");
+  // While a secret file cannot be read no GitHub record goes.
+  assert.ok(refs.includes(github), "the GitHub records stay");
+  assert.equal((await s.githubRecords()).length, 4 + 1);
+  assert.ok(s.log.lines.some((line) => line.includes("kind github are kept")));
+  assert.ok(
+    s.log.lines.some((line) => line.startsWith("1 GitHub token stays plaintext")),
+  );
+  assertNoSecrets(s);
+});
+
+test("take-in of a readable connection is not stopped by another's unreadable secret file", async (t) => {
+  const s = await exported(t);
+  fs.writeFileSync(s.repositories.secretFile(s.ids[0]), "{ not json");
+  await s.wire();
+  assert.deepEqual(s.readSecret(s.id), { token: "ghp_abc" });
+  assert.equal(fs.existsSync(path.join(s.dataDir, "vault-export")), false);
 });

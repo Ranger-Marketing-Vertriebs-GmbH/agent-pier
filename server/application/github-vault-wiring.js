@@ -8,9 +8,13 @@ import { GithubTokenVault } from "../features/repositories/github-token-vault.js
 /**
  * Sets `services.githubTokens` and `services.repositories.vault` and answers
  * `{ adapter, move }`, or null without a repository store or token backend. `originFor`
- * is the test seam of GithubTokenVault (identity in production).
+ * and `moveTimeoutMs` are test seams of GithubTokenVault (identity and 3 s in
+ * production).
  */
-export function wireGithubVault(services, { log = console, originFor } = {}) {
+export function wireGithubVault(
+  services,
+  { log = console, originFor, moveTimeoutMs } = {},
+) {
   const repositories = services?.repositories;
   const tokens = services?.sshVault?.tokenBackend;
   if (!repositories || !tokens) return null;
@@ -19,6 +23,7 @@ export function wireGithubVault(services, { log = console, originFor } = {}) {
     tokens,
     log,
     ...(originFor ? { originFor } : {}),
+    ...(moveTimeoutMs ? { moveTimeoutMs } : {}),
   });
   services.githubTokens = vault;
   repositories.vault = vault;
