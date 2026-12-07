@@ -103,7 +103,8 @@ const tokenKeys = [
 export class GithubCredentials {
   /**
    * `broker` (a GithubBroker; null: file mode) serves connections whose token is in the
-   * key vault; the vault wiring sets it (github-vault-wiring.js).
+   * key vault; the vault wiring sets it (github-vault-wiring.js). `environment` is the
+   * server's own, which agent shells inherit (their GIT_SSL_CAINFO).
    */
   constructor({
     dataDir,
@@ -112,12 +113,14 @@ export class GithubCredentials {
     helperLocation,
     broker = null,
     log = console,
+    environment = process.env,
   } = {}) {
     this.dataDir = fs.realpathSync(dataDir);
     this.directory = path.join(this.dataDir, "github-sessions");
     this.repositories = repositories;
     this.broker = broker;
     this.log = log;
+    this.environment = environment;
     this.helperLocation = helperLocation || (() => githubHelperLocation());
     this.resolveGh =
       resolveGh ||
@@ -390,11 +393,16 @@ export class GithubCredentials {
     writeJsonAtomic(path.join(folder, "selection.json"), { id, selections });
     const vault = await this.brokerSession(id, selections, false);
     this.write(folder, selections);
+    // An inherited GIT_SSL_CAINFO would override the door's CA in the agent's shell: a
+    // bundle of both takes its place there, as for sessions.
+    const inheritedCa = vault && this.environment.GIT_SSL_CAINFO;
+    const caFile =
+      vault && caBundle({ inherited: inheritedCa, caFile: this.broker.caFile, folder });
     const config = vault
       ? vaultGitConfig(vault.hosts, {
           port: this.broker.port,
           token: vault.token,
-          caFile: this.broker.caFile,
+          caFile,
         })
       : gitCredentialConfig(selections, this.helperLocation(), folder);
     const identity = selectedCommitIdentity(this.repositories, folder, selections);
@@ -411,6 +419,7 @@ export class GithubCredentials {
       `export GH_CONFIG_DIR=${quote(folder)}`,
       "export GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0",
       `unset ${tokenKeys.join(" ")}`,
+      ...(inheritedCa ? [`export GIT_SSL_CAINFO=${quote(caFile)}`] : []),
       // gh defaults to github.com; an Enterprise profile names its host.
       ...(host === "github.com" ? [] : [`export GH_HOST=${quote(host)}`]),
       ...config.flatMap(([key, value], index) => [
