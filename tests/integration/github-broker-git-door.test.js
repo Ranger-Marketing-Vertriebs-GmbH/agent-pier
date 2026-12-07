@@ -891,7 +891,18 @@ test("the wiring builds and starts the broker in vault mode only, before the mov
   wireGithubVault(files, { log: collector() });
   assert.equal(files.githubBroker, undefined);
   const vault = services("vault");
-  const { move } = wireGithubVault(vault, { log: collector() });
+  // A short home keeps the gh sockets in a test folder; the broker sends nothing itself.
+  const home = fs.mkdtempSync("/tmp/apgh-");
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const { move } = wireGithubVault(vault, {
+    log: collector(),
+    brokerSeams: {
+      home,
+      directRequest: () => {
+        throw new Error("the GitHub broker sends no request in this test");
+      },
+    },
+  });
   const broker = vault.githubBroker;
   assert.ok(broker instanceof GithubBroker);
   t.after(() => broker.close());

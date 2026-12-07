@@ -181,17 +181,17 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * read per call). Never throws; the counts and signals are wired also when the step
  * failed. While an agent update needs recovery, Telegram bot tokens do not move.
  * GitHub tokens move after the others and before the reconciliation (wireGithubVault;
- * `originFor` is its test seam).
+ * `originFor` and `brokerSeams` are its test seams).
  */
 export async function wireVaultTokens(
   services,
-  { log = console, now = Date.now, originFor } = {},
+  { log = console, now = Date.now, originFor, brokerSeams } = {},
 ) {
   const backend = services?.sshVault?.tokenBackend;
   if (!backend) return;
   let adapters = [];
   try {
-    const github = wireGithubVault(services, { log, originFor });
+    const github = wireGithubVault(services, { log, originFor, brokerSeams });
     adapters = [...tokenAdapters(services), ...(github ? [github.adapter] : [])];
     const run = async () => {
       if (backend.mode === "vault") {

@@ -158,6 +158,22 @@ async function start(t, { mode = "vault", others = false, down = false, hang = 0
     if (silent && origin.includes("hang")) return silent;
     return fake.origin;
   };
+  // A broker (none while no forwarder path is wired) keeps its gh sockets below a
+  // temporary home, never sends a request itself, and is closed with the test.
+  const brokerHome = fs.mkdtempSync("/tmp/apgh-");
+  t.after(() => fs.rmSync(brokerHome, { recursive: true, force: true }));
+  const brokerSeams = {
+    home: brokerHome,
+    directRequest: () => {
+      throw new Error("the GitHub broker sends no request in this test");
+    },
+  };
+  const brokers = new Set();
+  t.after(() => Promise.all([...brokers].map((broker) => broker.close())));
+  const tracked = (wired) => {
+    if (services.githubBroker) brokers.add(services.githubBroker);
+    return wired;
+  };
   const readSecret = (id) =>
     JSON.parse(fs.readFileSync(repositories.secretFile(id), "utf8"));
   const githubRecords = async () =>
@@ -173,7 +189,11 @@ async function start(t, { mode = "vault", others = false, down = false, hang = 0
     readSecret,
     githubRecords,
     originFor,
-    wire: () => wireVaultTokens(services, { log, originFor }),
+    wire: async () =>
+      tracked(await wireVaultTokens(services, { log, originFor, brokerSeams })),
+    // wireGithubVault as the start's token step calls it.
+    wireGithub: (options = {}) =>
+      tracked(wireGithubVault(services, { log, brokerSeams, ...options })),
   };
 }
 
@@ -394,7 +414,7 @@ async function exported(t, secretOf = () => basicSecret("ghp_abc")) {
 
 test("take-in writes { token } back from any of a connection's exported records and deletes all of its files", async (t) => {
   const s = await exported(t);
-  const { adapter } = wireGithubVault(s.services, { log: s.log });
+  const { adapter } = s.wireGithub();
   const result = await takeInExportedTokens({
     dataDir: s.dataDir,
     adapters: [adapter],
@@ -433,7 +453,7 @@ test("take-in refuses a record whose decoded token differs from the one already 
 
 test("the adapter names every marker's refs, grouped per connection, and the plaintext per connection", async (t) => {
   const s = await start(t);
-  const { adapter } = wireGithubVault(s.services, { log: s.log });
+  const { adapter } = s.wireGithub();
   assert.equal(adapter.kind, GITHUB_KIND);
   const plaintext = await adapter.plaintext();
   assert.deepEqual(
@@ -459,11 +479,7 @@ test("the adapter names every marker's refs, grouped per connection, and the pla
 test("a check that never ends leaves its token a file without holding the others up", async (t) => {
   const s = await start(t, { hang: 2 });
   const timeoutMs = 2500;
-  const { move } = wireGithubVault(s.services, {
-    log: s.log,
-    originFor: s.originFor,
-    moveTimeoutMs: timeoutMs,
-  });
+  const { move } = s.wireGithub({ originFor: s.originFor, moveTimeoutMs: timeoutMs });
   const started = performance.now();
   const result = await move();
   const elapsed = performance.now() - started;

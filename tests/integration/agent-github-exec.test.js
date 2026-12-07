@@ -87,6 +87,10 @@ async function agentFolder(t, { vault = false, environment = {} } = {}) {
       accessTokens,
       forwarderSocket: path.join(root, "no-forwarder.sock"),
       home,
+      // Nothing leaves the machine, also for a git that reaches the broker.
+      directRequest: () => {
+        throw new Error("the GitHub broker sends no request in this test");
+      },
       log: silent,
     });
     t.after(() => broker.close());
@@ -148,7 +152,12 @@ for (const vault of [false, true])
       runtime: async () => fake.runtime,
       stopTimeoutMs: 3000,
     });
-    t.after(() => made.supervisor.stop());
+    // The stop writes the state tree again: remove the fake's folder once more after it
+    // (after hooks run in the order they were added).
+    t.after(async () => {
+      await made.supervisor.stop();
+      fs.rmSync(fake.root, { recursive: true, force: true });
+    });
     const desired = () =>
       contractAgent(
         "agent-1",

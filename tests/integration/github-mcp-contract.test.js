@@ -230,6 +230,9 @@ test(
       accessTokens,
       forwarderSocket: forwarder.socket,
       home: dir,
+      directRequest: () => {
+        throw new Error("the GitHub broker sends no request in this test");
+      },
       log: { warn() {}, info() {}, error() {} },
     });
     t.after(() => broker.close());
