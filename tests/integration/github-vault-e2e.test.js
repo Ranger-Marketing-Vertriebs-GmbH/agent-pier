@@ -70,10 +70,13 @@ const nonoMissing =
         // (tests/matrix/nono-adapter-loopback.test.js, facts R1b).
         `nono's --open-port under a blocking profile is unverified on ${process.platform}`
       : false);
+// AGENTPIER_REQUIRE_NONO=1 (the full suite's macOS nono step): a missing nono fails the
+// nono test instead of skipping it.
+const requireNono = process.env.AGENTPIER_REQUIRE_NONO === "1";
 for (const [tool, reason] of [
   ["git", gitMissing],
   ["gh", ghMissing],
-  ["nono", nonoMissing],
+  ["nono", requireNono ? false : nonoMissing],
 ])
   if (reason)
     console.log(`# GitHub vault end-to-end tests with ${tool} skipped: ${reason}`);
@@ -492,8 +495,9 @@ async function inNono(t, id, block, script) {
 
 test(
   "the same git and gh calls under nono with the session's grants, with and without a profile that blocks the network",
-  { skip: nonoMissing, timeout: 240_000 },
+  { skip: requireNono ? false : nonoMissing, timeout: 240_000 },
   async (t) => {
+    assert.equal(nonoMissing, false, `AGENTPIER_REQUIRE_NONO is set: ${nonoMissing}`);
     // A loopback port the session was not given: the fake GitHub itself.
     const other = `http://127.0.0.1:${w.fake.port}/o/pub.git/info/refs`;
     const script = [
