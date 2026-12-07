@@ -529,3 +529,14 @@ test("in file mode a marker left behind shows as missing", async (t) => {
   assert.deepEqual(readSecret(saved.id), { vaultRefs });
   assert.equal(v.view(saved).tokenStorage, "missing");
 });
+
+test("a check listener that throws does not fail the check", async (t) => {
+  const { store, vault: v } = await setup(t);
+  const saved = await v.create(input);
+  store.onChecked = () => {
+    throw new Error("listener failed");
+  };
+  const checked = await store.checkCredential(saved.id);
+  assert.equal(checked.tokenCheck.state, "valid");
+  assert.equal(store.credential(saved.id).tokenCheck.state, "valid");
+});
