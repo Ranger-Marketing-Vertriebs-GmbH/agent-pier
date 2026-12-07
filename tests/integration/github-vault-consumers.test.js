@@ -463,6 +463,24 @@ test(
   },
 );
 
+test("a clone while the broker is not running says the key vault's GitHub access is not available", async (t) => {
+  const s = await start(t);
+  await s.broker.close();
+  assert.equal(s.repositories.broker.port, null);
+  const parentDirectory = fs.mkdtempSync(path.join(s.home, "clones-"));
+  await assert.rejects(
+    s.repositories.clone({
+      credentialId: s.id,
+      url: `${HOST}/o/r.git`,
+      parentDirectory,
+      folderName: "r",
+    }),
+    { message: serverMessages.repositories.vaultGithubUnavailable, status: 503 },
+  );
+  assert.equal(fs.existsSync(path.join(parentDirectory, "r")), false);
+  assert.deepEqual(s.fake.authorizations, []);
+});
+
 test("in file mode all four use the token as before", async (t) => {
   const s = await start(t, { mode: "file" });
   assert.equal(s.repositories.broker, null);

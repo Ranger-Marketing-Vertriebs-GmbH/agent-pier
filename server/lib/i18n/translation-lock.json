@@ -1751,6 +1751,7 @@
   "repositories.targetFolderRequired": "de:a6f9c66883bc en:67ccd1d19001",
   "repositories.targetParentUnavailable": "de:5226abc74f67 en:41d0e9c38273",
   "repositories.validHttpsHostRequired": "de:f484074e7ead en:f037644dd339",
+  "repositories.vaultGithubUnavailable": "de:d63c4af30b01 en:d7706a1011b3",
   "requests.allow": "de:987c0928ab3b en:e213c161d5ce",
   "requests.always": "de:179369f81584 en:977618bd8bc7",
   "requests.approval": "de:e11a96304b7a en:d1e6dc5fb28f",

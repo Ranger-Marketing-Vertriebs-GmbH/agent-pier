@@ -38,6 +38,8 @@ export const repositories = Object.freeze({
   invalidSearchText: "Bitte einen Suchtext mit maximal 200 Zeichen eingeben.",
   invalidOrganization: "Ungültige Organisation.",
   invalidPage: "Ungültige Ergebnisseite.",
+  vaultGithubUnavailable:
+    "Der GitHub-Zugang des Key-Vaults ist gerade nicht verfügbar. Bitte später erneut versuchen.",
   profileTokenMissing:
     "Das Zugriffstoken dieses Profils fehlt. Bitte das Profil aktualisieren.",
   cloneServiceStopping:

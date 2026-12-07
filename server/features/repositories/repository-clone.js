@@ -27,7 +27,9 @@ const DOOR_BYPASS = ["GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "NO_PROXY", "no_proxy"]
  * config. `cleanup` revokes the holder.
  */
 export async function vaultCloneSetup(broker, credential) {
-  if (!broker?.port) throw problem(serverMessages.repositories.profileTokenMissing);
+  // The token is in the vault; only the broker that would use it is not running.
+  if (!broker?.port)
+    throw problem(serverMessages.repositories.vaultGithubUnavailable, 503);
   const holder = `server:${credential.id}:${randomUUID()}`;
   const { token } = await broker.issue(holder, {
     hosts: { [new URL(credential.host).hostname]: credential.id },
