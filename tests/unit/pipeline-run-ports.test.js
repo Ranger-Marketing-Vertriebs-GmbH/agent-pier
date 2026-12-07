@@ -181,11 +181,17 @@ for (const host of ["127.0.0.1", "0.0.0.0", "::1", "::"])
   });
 
 test("the port probe reports a free port as free", async () => {
-  const server = net.createServer();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  assert.equal(await portAvailable(port), true);
+  // A port just freed may be taken by a test running in parallel before the probe: a
+  // fresh one is tried then. A probe that never answers "free" fails every try.
+  const answers = [];
+  for (let attempt = 0; attempt < 5 && !answers.includes(true); attempt++) {
+    const server = net.createServer();
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    await new Promise((resolve) => server.close(resolve));
+    answers.push(await portAvailable(port));
+  }
+  assert.equal(answers.at(-1), true, `answers: ${answers.join(", ")}`);
 });
 
 test("operator range settings are bounded and keep the default otherwise", () => {
