@@ -706,7 +706,7 @@ test("CONNECT to a host whose token is a file answers 403", async (t) => {
 });
 
 test("a tunnel without a TLS handshake or without a request head in time is closed", async (t) => {
-  const s = await setup(t, { doorLimits: { handshakeMs: 50, headMs: 50 } });
+  const s = await setup(t, { doorLimits: { handshakeMs: 500, headMs: 500 } });
   const silent = await connect(s.port, { token: s.access });
   assert.equal(silent.status, 200);
   t.after(() => silent.socket.destroy());

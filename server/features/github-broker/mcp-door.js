@@ -16,12 +16,17 @@ import { forwardExchange, hasBody, plainAnswer } from "./vault-exchange.js";
 
 /**
  * Bounds of the MCP door on the broker's listener: a request head complete within
- * `headMs`, `idleMs` without traffic closes a connection, open connections per holder.
+ * `headMs`, `idleMs` without traffic closes a connection, open connections per holder;
+ * a kept-alive connection waits `keepAliveMs` for its next request (longer than the
+ * reuse of Go's HTTP client, so a reused connection is not closed under it). The
+ * listener as a whole (every door, any caller) takes `maxListenerConnections`.
  */
 export const mcpDoorLimits = Object.freeze({
   maxConnections: 32,
   headMs: 10_000,
   idleMs: 300_000,
+  keepAliveMs: 60_000,
+  maxListenerConnections: 512,
 });
 
 const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);

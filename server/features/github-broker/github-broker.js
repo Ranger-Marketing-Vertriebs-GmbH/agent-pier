@@ -157,7 +157,7 @@ export class GithubBroker {
   }
 
   async #listen() {
-    const { headMs, idleMs } = this.#mcpLimits;
+    const { headMs, idleMs, keepAliveMs, maxListenerConnections } = this.#mcpLimits;
     const server = http.createServer(
       {
         headersTimeout: headMs,
@@ -167,6 +167,8 @@ export class GithubBroker {
       this.#mcpDoor,
     );
     server.timeout = idleMs;
+    server.keepAliveTimeout = keepAliveMs;
+    server.maxConnections = maxListenerConnections;
     server.on("connection", (socket) => {
       this.#sockets.add(socket);
       socket.once("close", () => this.#sockets.delete(socket));
@@ -268,7 +270,7 @@ export class GithubBroker {
     for (const folder of ghSocketFolders(socketPath)) privateFolder(folder);
     // A socket file nobody listens on (a crash) is replaced; a live one is refused.
     await clearStaleSocket(socketPath);
-    const { maxConnections, headMs, idleMs, direct } = this.#ghLimits;
+    const { maxConnections, headMs, idleMs, keepAliveMs, direct } = this.#ghLimits;
     const server = http.createServer(
       {
         headersTimeout: headMs,
@@ -287,6 +289,7 @@ export class GithubBroker {
     );
     server.maxConnections = maxConnections;
     server.timeout = idleMs;
+    server.keepAliveTimeout = keepAliveMs;
     const connections = new Set();
     server.on("connection", (socket) => {
       connections.add(socket);
