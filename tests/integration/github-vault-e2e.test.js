@@ -587,7 +587,7 @@ test(
 );
 
 test(
-  "after everything, no file under the data directory, no log line and no git or gh trace holds the token or its Basic value",
+  "after everything, no file under the data directory, the session's HOME and XDG folders or a clone, no log line and no git or gh trace holds the token or its Basic value",
   { skip: gitMissing },
   async (t) => {
     const work = workDir(t, "trace-");
@@ -616,11 +616,28 @@ test(
       assert.match(ghTrace.stderr, /GET .*\/api\/v3\/user/);
       assert.match(ghTrace.stderr, /Authorization: token /);
       traces.push(`${ghTrace.stdout}${ghTrace.stderr}`);
+      await ghOk(
+        ["repo", "clone", `${GH_HOST}/o/r`, path.join(work, "gh-r"), "--", "-q"],
+        work,
+      );
+    }
+    // The data directory, the session's HOME with its XDG folders (where git and gh
+    // keep state and caches), and the clones.
+    const swept = [w.dataDir, w.home, work];
+    const files = swept.flatMap((dir) =>
+      filesBelow(dir).map((entry) => ({ dir, ...entry })),
+    );
+    assert.ok(files.some(({ file }) => file === path.join(work, "r", ".git", "config")));
+    if (!ghMissing) {
+      assert.ok(
+        files.some(({ file }) => file === path.join(work, "gh-r", ".git", "config")),
+      );
     }
     const leaks = [];
-    for (const { file, bytes } of filesBelow(w.dataDir))
+    for (const { dir, file, bytes } of files)
       for (const secret of SECRETS)
-        if (bytes.includes(secret)) leaks.push(`${path.relative(w.dataDir, file)}`);
+        if (bytes.includes(secret))
+          leaks.push(`${path.relative(w.root, dir)}: ${path.relative(dir, file)}`);
     assert.deepEqual(leaks, []);
     // The access tokens, and the proxy credential git sends with them.
     const access = [...w.accessTokens].flatMap((token) => [
