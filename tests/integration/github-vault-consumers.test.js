@@ -449,3 +449,166 @@ test("in file mode all four use the token as before", async (t) => {
   assert.ok(s.fake.authorizations.length >= 4);
   assert.ok(s.fake.authorizations.every((value) => value === `Bearer ${TOKEN}`));
 });
+
+// One plain HTTP request as gh sends it over a gh socket (`socketPath`) or as the MCP
+// server sends it to the broker's listener (`port`); `{ status, body }`.
+function brokerRequest({ socketPath, port, host, path: target, authorization }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        ...(socketPath ? { socketPath } : { host: "127.0.0.1", port }),
+        path: target,
+        headers: { host: host ?? `127.0.0.1:${port}`, authorization },
+        agent: false,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () =>
+          resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString() }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+const GH = new URL(HOST).hostname;
+const HOST2 = "https://git2.corp.example";
+
+// A session holder granted both connections, and the MCP holder of the first; requests
+// through the gh door (the API of either host) and the MCP door.
+async function liveAccess(s, id2) {
+  const session = await s.broker.issue("session:live", {
+    hosts: { [GH]: s.id, [new URL(HOST2).hostname]: id2 },
+    sandboxed: false,
+  });
+  const mcp = s.broker.issueToken(`mcp:${s.id}:write`, {
+    hosts: { [GH]: s.id },
+    sandboxed: false,
+  });
+  const gh = (host = GH) =>
+    brokerRequest({
+      socketPath: session.socket,
+      host,
+      path: "/api/v3/user",
+      authorization: `token ${session.token}`,
+    });
+  const viaMcp = () =>
+    brokerRequest({
+      port: s.broker.port,
+      path: "/api/v3/user",
+      authorization: `Bearer ${mcp}`,
+    });
+  return { session, mcp, gh, viaMcp };
+}
+
+test("restored onto a vault without the records: each connection shows missing, the doors refuse, saving the token again repairs it", async (t) => {
+  const s = await start(t);
+  const second = await s.services.githubTokens.create({
+    name: "Corp 2",
+    host: HOST2,
+    token: TOKEN,
+  });
+  const live = await liveAccess(s, second.id);
+  assert.equal((await live.gh()).status, 200);
+  assert.equal((await live.gh(new URL(HOST2).hostname)).status, 200);
+  assert.equal((await live.viaMcp()).status, 200);
+  // The vault comes back without any record, as after a restore onto another vault.
+  const refs = [s.id, second.id].flatMap((id) =>
+    Object.values(readSecret(s.repositories, id).vaultRefs),
+  );
+  assert.equal(refs.length, 4);
+  await s.v.stop();
+  for (const ref of refs) fs.rmSync(s.v.tokenFile(ref));
+  await s.v.restart();
+  await s.v.backend.list();
+  s.fake.authorizations.length = 0;
+  const storage = () =>
+    s.repositories
+      .listCredentials()
+      .map((item) => [item.name, s.services.githubTokens.view(item).tokenStorage]);
+  assert.deepEqual(storage(), [
+    ["Corp", "missing"],
+    ["Corp 2", "missing"],
+  ]);
+  // Nothing is sent without the token: the doors answer the vault's refusal.
+  const refused = "The key vault holds no token for this GitHub connection.\n";
+  for (const answer of [
+    await live.gh(),
+    await live.gh(new URL(HOST2).hostname),
+    await live.viaMcp(),
+  ])
+    assert.deepEqual(answer, { status: 401, body: refused });
+  assert.equal(s.fake.authorizations.length, 0);
+  // Saving the token again repairs each connection; the running session goes on.
+  await s.services.githubTokens.update(s.id, { name: "Corp", token: TOKEN });
+  assert.deepEqual(storage(), [
+    ["Corp", "vault"],
+    ["Corp 2", "missing"],
+  ]);
+  assert.equal((await live.gh()).status, 200);
+  assert.equal((await live.viaMcp()).status, 200);
+  assert.equal((await live.gh(new URL(HOST2).hostname)).status, 401);
+  await s.services.githubTokens.update(second.id, { name: "Corp 2", token: TOKEN });
+  assert.equal((await live.gh(new URL(HOST2).hostname)).status, 200);
+  assertNoSecrets(s);
+  for (const line of s.log.lines)
+    for (const access of [live.session.token, live.mcp])
+      assert.ok(!line.includes(access));
+});
+
+test("the vault going down and coming back while a session's access is live: 502 while down, then it works without a reload", async (t) => {
+  const s = await start(t);
+  const live = await liveAccess(s, s.id);
+  assert.equal((await live.gh()).status, 200);
+  await s.v.stop();
+  const down = { status: 502, body: "The key vault is not reachable.\n" };
+  assert.deepEqual(await live.gh(), down);
+  assert.deepEqual(await live.viaMcp(), down);
+  await s.v.restart();
+  const again = await live.gh();
+  assert.equal(again.status, 200);
+  assert.match(again.body, /octo/);
+  assert.equal((await live.viaMcp()).status, 200);
+  assert.ok(s.log.lines.some((line) => /did not answer a gh request/.test(line)));
+  assertNoSecrets(s);
+  for (const line of s.log.lines)
+    for (const access of [live.session.token, live.mcp])
+      assert.ok(!line.includes(access));
+});
+
+test("sessions and agents of a deleted connection: their grants route nothing and the broker goes on", async (t) => {
+  const s = await start(t);
+  const second = await s.services.githubTokens.create({
+    name: "Corp 2",
+    host: HOST2,
+    token: TOKEN,
+  });
+  const live = await liveAccess(s, second.id);
+  const agent = await s.broker.issue("agent:a1", {
+    hosts: { [GH]: s.id },
+    sandboxed: false,
+  });
+  await s.services.githubTokens.remove(s.id);
+  assert.equal(fs.existsSync(s.repositories.secretFile(s.id)), false);
+  const before = s.fake.authorizations.length;
+  const unusable = { status: 502, body: "This GitHub connection cannot be used.\n" };
+  assert.deepEqual(await live.gh(), unusable);
+  assert.deepEqual(
+    await brokerRequest({
+      socketPath: agent.socket,
+      host: GH,
+      path: "/api/v3/user",
+      authorization: `token ${agent.token}`,
+    }),
+    unusable,
+  );
+  assert.deepEqual(await live.viaMcp(), unusable);
+  for (const access of [live.session.token, agent.token])
+    assert.equal(s.routes.route(access, GH), null);
+  assert.equal(s.fake.authorizations.length, before);
+  // The session's other connection still works.
+  assert.equal((await live.gh(new URL(HOST2).hostname)).status, 200);
+});
