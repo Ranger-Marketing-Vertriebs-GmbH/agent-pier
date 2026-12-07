@@ -423,11 +423,16 @@ test("a host change without a new token drops the stored file reason", async (t)
   assert.equal(store.token(saved.id), "ghp_abc");
 });
 
-// No door of the GitHub broker serves a port other than 443 or an IP literal.
+// No door of the GitHub broker serves a port other than 443, an IP literal, a single
+// label, a trailing dot or localhost.
 for (const [label, host] of [
   ["a port", "https://ghe.example:8443"],
   ["an IPv4 address", "https://10.0.0.5"],
   ["an IPv6 address", "https://[fd00::5]"],
+  ["a single label", "https://ghe"],
+  ["a trailing dot", "https://ghe.example."],
+  ["localhost", "https://localhost"],
+  ["a .localhost name", "https://git.localhost"],
 ])
   test(`a host with ${label} keeps the token a file (host-unsupported)`, async (t) => {
     const { store, backend, vault: v, fake, readSecret } = await setup(t);

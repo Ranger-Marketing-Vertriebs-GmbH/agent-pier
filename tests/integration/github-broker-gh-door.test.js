@@ -570,7 +570,7 @@ test("a request head must be complete in time, and an idle connection is closed"
 });
 
 test("a kept-alive connection outlives the head deadline and closes after keepAliveMs", async (t) => {
-  const s = await setup(t, { ghLimits: { headMs: 200, keepAliveMs: 1500 } });
+  const s = await setup(t, { ghLimits: { headMs: 500, keepAliveMs: 1500 } });
   const client = net.connect(s.socket);
   t.after(() => client.destroy());
   const closed = new Promise((resolve) => {

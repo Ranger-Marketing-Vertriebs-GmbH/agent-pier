@@ -47,7 +47,8 @@ export const credentialListCopy = {
   commitIdentityUnset: "Nicht gesetzt · git behält die eigene Identität",
   tokenStorage: {
     inVault: "Token im Key-Vault.",
-    missing: "Token ist nicht mehr im Key-Vault. Gib es neu ein.",
+    missing:
+      "Token ist nicht mehr im Key-Vault. Bearbeite den Zugang und gib das Token neu ein.",
     // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass das Token eine Datei ist.
     file: (reason) => {
       const text = {
@@ -61,7 +62,7 @@ export const credentialListCopy = {
         "host-tls": "Der Key-Vault kann das Zertifikat dieses Hosts nicht prüfen",
         "host-unreachable": "Der Key-Vault erreicht diesen Host nicht",
         "host-unsupported":
-          "Der GitHub-Zugriff über den Key-Vault bedient keinen Host mit eigenem Port oder IP-Adresse",
+          "Der GitHub-Zugriff über den Key-Vault bedient nur vollständige Hostnamen auf Port 443",
       }[reason];
       return text
         ? `Token ist eine lesbare Datei: ${text}.`
