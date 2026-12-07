@@ -54,11 +54,12 @@ const vaultRefs = (host) =>
   Object.fromEntries(githubOrigins(host).map((origin) => [origin, randomUUID()]));
 
 async function setup(t, { broker: withBroker = true, start = true } = {}) {
-  // Short: the gh socket must fit below the temporary home.
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "apvl-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const home = path.join(root, "h");
-  fs.mkdirSync(home);
+  // Short: the gh socket must fit below the temporary home (os.tmpdir() is too long on
+  // macOS, and the /tmp fallback would leave its folder behind).
+  const home = fs.mkdtempSync("/tmp/apgh-");
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const dataDir = path.join(root, "data");
   const repositories = new RepositoryStore({ dataDir, home });
   t.after(() => repositories.close?.());
