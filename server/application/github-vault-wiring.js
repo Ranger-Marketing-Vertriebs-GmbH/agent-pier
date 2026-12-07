@@ -4,7 +4,11 @@
 // take-in, and the move of plaintext tokens, which has its own path (one record per
 // origin and a check before the marker; github-token-vault.js moveAll). In vault mode
 // also the GitHub broker (`services.githubBroker`), started before the move; shutdown.js
-// closes it.
+// closes it. After the move, at every start in vault mode, no copy of a moved token
+// stays: the gh folders of sessions and agents are written again and the agents'
+// GitHub access is compiled again (at their next start while they are switched off);
+// a session that runs keeps what it has until it is reloaded.
+import fs from "node:fs";
 import path from "node:path";
 import { AccessTokens } from "../features/github-broker/access-tokens.js";
 import { BrokerRoutes } from "../features/github-broker/broker-routes.js";
@@ -39,6 +43,48 @@ function createBroker(services, vault, log, seams) {
     ...seams,
   });
   return { broker, routes };
+}
+
+// What a crash leaves of a write or clone that may hold a file-mode token: a secret
+// file's temporary (storage.js writePrivateText), a gh folder's (writeJsonAtomic, and
+// github-credentials.js writeAtomic for shell-env.sh and the push helper) and a clone's
+// scratch folder with its credential.json (repository-store.js clone).
+const leftovers = [
+  ["secrets", /^[^/]+\.json\.[0-9a-f-]{36}\.tmp$/],
+  ["folder", /^\.tmp-\d+-[0-9a-f]+$|^[^/]+\.\d+\.tmp$/],
+  ["data", /^\.clone-[A-Za-z0-9]{6}$/],
+];
+
+const entries = (dir) => {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+};
+
+// Removes the leftovers above; at the start, before anything writes or clones there.
+function removeLeftovers(services, log) {
+  const dataDir = services.config?.dataDir;
+  const dirs = {
+    data: dataDir ? [dataDir] : [],
+    secrets: [services.repositories.secretDir].filter(Boolean),
+    folder: entries(services.github?.directory)
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(entry.parentPath, entry.name)),
+  };
+  let failed = false;
+  for (const [where, pattern] of leftovers)
+    for (const dir of dirs[where])
+      for (const entry of entries(dir))
+        if (pattern.test(entry.name))
+          try {
+            fs.rmSync(path.join(dir, entry.name), { recursive: true, force: true });
+          } catch {
+            failed = true;
+          }
+  if (failed)
+    log.warn("A leftover of an interrupted GitHub token write could not be removed.");
 }
 
 // A check that GitHub took the token clears the connection's rejected mark.
@@ -89,6 +135,16 @@ export function wireGithubVault(
     // Sessions launched from now on use the broker for connections in the vault.
     if (services.github) services.github.broker = broker;
   }
+  // The agents' GitHub access compiled again (agent-github.js refresh), not awaited:
+  // their runtimes converge in the background, under admission. False while the agent
+  // feature is switched off.
+  const refreshAgents = () => {
+    const assistants = services.assistants;
+    const agentGithub = assistants?.workflows?.github;
+    if (!agentGithub) return false;
+    assistants.admit(() => agentGithub.refresh()).catch(() => {});
+    return true;
+  };
   const move = async () => {
     try {
       // Only sessions and agents that still have a github-sessions folder keep their
@@ -99,7 +155,27 @@ export function wireGithubVault(
     } catch (error) {
       log.warn(`GitHub broker could not start (${error?.code || "error"}).`);
     }
-    return vault.moveAll();
+    const result = await vault.moveAll();
+    if (!vault.vaultMode) return result;
+    // At every start in vault mode, once the broker listens: the copies file mode wrote
+    // go, and the gh folders and the agents' configuration name the broker (the start's
+    // own sync ran before it existed).
+    removeLeftovers(services, log);
+    try {
+      await services.github?.sync();
+    } catch (error) {
+      log.warn(
+        `GitHub session folders could not be written (${error?.code || "error"}).`,
+      );
+    }
+    if (!refreshAgents()) {
+      services.assistantFeature?.events?.once("started", refreshAgents);
+      if (result.moved)
+        log.info(
+          "GitHub tokens moved into the key vault: the agents' stored GitHub configuration is written again at their next start.",
+        );
+    }
+    return result;
   };
   return { adapter: vault.tokenStore(), move, routes };
 }
