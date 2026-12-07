@@ -22,6 +22,8 @@ import {
 
 /** The vault protocol that brings the forwarder and token records. */
 const TOKEN_PROTOCOL = 3;
+/** Kinds that need a later protocol: a protocol 3 vault would cut a git pack short. */
+const kindProtocol = { github: 4 };
 const caVariables = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
 /** Whether this server routes through a proxy or trusts its own CA. */
@@ -35,9 +37,11 @@ export function ownNetworkSettings(env = process.env) {
 // The file reasons under which the vault serves this instance no forwarder.
 const unservedReasons = new Set(["update-needed", "no-forwarder"]);
 
-// Why new tokens stay files, as one version reply says; null when the vault takes them.
-function fileReasonOf(info, forwarder, env) {
-  if (!(info.version >= TOKEN_PROTOCOL)) return "update-needed";
+// Why new tokens of `kind` stay files, as one version reply says; null when the vault
+// takes them.
+function fileReasonOf(info, forwarder, env, kind) {
+  const needed = Object.hasOwn(kindProtocol, kind) ? kindProtocol[kind] : TOKEN_PROTOCOL;
+  if (!(info.version >= needed)) return "update-needed";
   if (!forwarder || info.forwarderSocket !== forwarder) return "no-forwarder";
   if (ownNetworkSettings(env)) return "proxy-or-ca";
   return null;
@@ -52,6 +56,8 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
   const tokens = forwarder ? new VaultTokenClient({ socket: forwarder }) : null;
   // ref → { ref, kind, origin, placement }; null until the vault listed them.
   let held = null;
+  // The file reasons of the kinds in kindProtocol, as the last version reply said.
+  let kindReasons = {};
 
   // One vault call; a vault that does not answer becomes the API problem (503).
   async function ask(call) {
@@ -76,6 +82,12 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
       held = new Map(entries.map((entry) => [entry.ref, entry]));
     }
     backend.fileReason = fileReasonOf(info, forwarder, env);
+    kindReasons = Object.fromEntries(
+      Object.keys(kindProtocol).map((kind) => [
+        kind,
+        fileReasonOf(info, forwarder, env, kind),
+      ]),
+    );
     return { info, served, entries };
   }
   async function probe() {
@@ -93,10 +105,14 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
     onReachability: null,
     onChange: null,
     probe,
+    // fileReason for tokens of `kind`, as the last probe saw it.
+    fileReasonFor(kind) {
+      return Object.hasOwn(kindReasons, kind) ? kindReasons[kind] : backend.fileReason;
+    },
     // The new ref, or null when the token stays with its store as plaintext.
     async put({ kind, origin, placement }, secret) {
       await refresh();
-      if (backend.fileReason) return null;
+      if (backend.fileReasonFor(kind)) return null;
       const binding = tokenBinding({ origin, placement });
       if (!binding || !validSecret(binding.placement, secret)) return null;
       const ref = randomUUID();
@@ -141,7 +157,9 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
   };
 
   const state = () =>
-    `${backend.fileReason}|${held === null ? "-" : [...held.keys()].sort().join(",")}`;
+    `${backend.fileReason},${Object.values(kindReasons).join(",")}|${
+      held === null ? "-" : [...held.keys()].sort().join(",")
+    }`;
   // The operations run one at a time: a list answered after a later put or remove would
   // otherwise overwrite what that put or remove did to the held refs. Reachability is
   // reported only by operations that asked the vault; a change of the held refs or the

@@ -7,14 +7,18 @@
 // backend.mode              "file" | "vault"
 // backend.fileReason        null | "update-needed" | "no-forwarder" | "proxy-or-ca": why new
 //                           tokens stay files, as the last probe saw it (always null for files)
+// backend.fileReasonFor(kind)
+//                           the same for tokens of `kind`: a kind may need a later vault
+//                           protocol (github needs 4) and then reads "update-needed"
 // backend.onReachability    (reachable) => void | null
-// backend.onChange          () => void | null; held refs or fileReason changed
+// backend.onChange          () => void | null; held refs or a file reason changed
 // await backend.probe()     { version, forwarder, tokens }; renews the held refs when the vault
 //                           serves the forwarder; the file backend answers
 //                           { version: 0, forwarder: null, tokens: null }
 // await backend.put({ kind, origin, placement }, secret)
 //                           the new ref, or null when the token is to stay with the store as
-//                           plaintext (file mode, a fileReason, or outside the vault's limits)
+//                           plaintext (file mode, fileReasonFor(kind), or outside the vault's
+//                           limits)
 // await backend.remove(ref) void; an unknown ref is fine; does nothing while no forwarder
 //                           is served
 // await backend.list()      [{ ref, kind, origin, placement }]; renews the held refs; the
@@ -53,6 +57,9 @@ export function createFileTokenBackend() {
     onChange: null,
     async probe() {
       return { version: 0, forwarder: null, tokens: null };
+    },
+    fileReasonFor() {
+      return null;
     },
     async put() {
       return null;

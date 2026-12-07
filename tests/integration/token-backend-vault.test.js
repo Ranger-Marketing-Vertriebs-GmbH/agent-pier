@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 import { createVaultTokenBackend } from "../../server/features/ssh/token-backend.js";
+import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { validRef } from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startDestination } from "../helpers/vault-forwarder-fixture.js";
@@ -47,7 +48,7 @@ test("put stores a record, answers its ref, and the access uses it", async (t) =
   });
   assert.equal(d.requests.length, 1);
   assert.deepEqual(await backend.probe(), {
-    version: 3,
+    version: 4,
     forwarder: v.forwarderSocket,
     tokens: 1,
   });
@@ -234,7 +235,7 @@ test("a vault without a token folder reports no-forwarder", async (t) => {
   const { backend } = v;
   const observed = [];
   backend.onReachability = (reachable) => observed.push(reachable);
-  assert.deepEqual(await backend.probe(), { version: 3, forwarder: null, tokens: 0 });
+  assert.deepEqual(await backend.probe(), { version: 4, forwarder: null, tokens: 0 });
   assert.equal(backend.fileReason, "no-forwarder");
   assert.equal(await backend.put(bindingFor("https://plane.example"), SECRET), null);
   // The vault answers: list and remove have nothing to do, and it counts as reachable.
@@ -274,4 +275,40 @@ test("no error or log line carries the secret", async (t) => {
     texts.push(fs.readFileSync(file, "latin1"));
   }
   for (const text of texts) assert.ok(!text.includes(SECRET));
+});
+
+test("a protocol 3 vault takes plane tokens and leaves github tokens as files", async (t) => {
+  const v = await startTokenVault(t, vault);
+  // The daemon speaks protocol 4; the reply is read as a protocol 3 vault's.
+  const versionInfo = VaultClient.prototype.versionInfo;
+  t.mock.method(VaultClient.prototype, "versionInfo", async function () {
+    return { ...(await versionInfo.call(this)), version: 3 };
+  });
+  const d = await startDestination(t);
+  const { backend } = v;
+  const origin = d.origin;
+  const placement = { in: "header", name: "authorization", prefix: "Basic " };
+  const secret = Buffer.from(`x-access-token:${SECRET}`).toString("base64");
+  assert.equal(backend.fileReasonFor("github"), null);
+  assert.equal((await backend.probe()).version, 3);
+  assert.equal(backend.fileReason, null);
+  assert.equal(backend.fileReasonFor("github"), "update-needed");
+  assert.equal(backend.fileReasonFor("plane"), null);
+  assert.equal(await backend.put({ kind: "github", origin, placement }, secret), null);
+  assert.match(
+    await backend.put({ kind: "plane", origin, placement }, secret),
+    /^[0-9a-f-]{36}$/,
+  );
+  assert.deepEqual(
+    (await backend.list()).map((entry) => entry.kind),
+    ["plane"],
+  );
+  // On protocol 4 the github token goes into the vault as well.
+  t.mock.restoreAll();
+  let changes = 0;
+  backend.onChange = () => (changes += 1);
+  await backend.probe();
+  assert.equal(changes, 1);
+  assert.ok(validRef(await backend.put({ kind: "github", origin, placement }, secret)));
+  assert.equal(backend.fileReasonFor("github"), null);
 });

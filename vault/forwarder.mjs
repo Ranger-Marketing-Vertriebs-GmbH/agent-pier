@@ -18,6 +18,7 @@ import {
   VAULT_TOKEN_HEADER,
   VAULT_TOKEN_PATH,
   VAULT_TOKEN_PLACEHOLDER,
+  basicToken,
   tokenOrigin,
   validRef,
 } from "../server/features/ssh/vault-token-wire.js";
@@ -32,6 +33,15 @@ export const forwarderLimits = Object.freeze({
   requestMs: 1_800_000,
   maxBodyBytes: 67_108_864,
   maxManagementBytes: 65_536,
+  // Kinds with their own bounds, over the ones above, and their own count of forwards
+  // at once. A git pack has no useful size bound and a clone may take hours.
+  kinds: Object.freeze({
+    github: Object.freeze({
+      maxRequests: 64,
+      requestMs: 21_600_000,
+      maxBodyBytes: Infinity,
+    }),
+  }),
 });
 
 const controlHeader = VAULT_TOKEN_HEADER.toLowerCase();
@@ -90,9 +100,15 @@ function keptHeaders(rawHeaders, dropped) {
   return kept;
 }
 
-// Whether any response header name or value carries the secret, also percent-encoded.
-function reflects(rawHeaders, secret) {
-  const forms = [secret, encodeURIComponent(secret)].map((form) => form.toLowerCase());
+// Whether any response header name or value carries the secret, also percent-encoded;
+// for a pre-encoded `Basic` value also the password inside it.
+function reflects(rawHeaders, { secret, placement }) {
+  const raw = [secret];
+  const inner = placement.prefix === "Basic " ? basicToken(secret) : null;
+  if (inner) raw.push(inner);
+  const forms = raw
+    .flatMap((form) => [form, encodeURIComponent(form)])
+    .map((form) => form.toLowerCase());
   return rawHeaders.some((field) => {
     const lower = field.toLowerCase();
     return forms.some((form) => lower.includes(form));
@@ -131,7 +147,8 @@ export function serveForwarder({
   log = () => {},
   limits = forwarderLimits,
 }) {
-  let active = 0;
+  // Forwards at once per budget: a kind with its own bounds, or "" for the others.
+  const active = new Map();
   const headerTimers = new WeakMap();
 
   const note = (code, ref) =>
@@ -387,12 +404,18 @@ export function serveForwarder({
     if (!record) return refuse(req, res, "unknown-token", ref);
     const target = upstreamPath(req.url, record);
     if (target === null) return refuse(req, res, "bad-request", ref);
+    const own = Object.hasOwn(limits.kinds ?? {}, record.kind)
+      ? limits.kinds[record.kind]
+      : null;
+    const bounds = { ...limits, ...own };
+    const budget = own ? record.kind : "";
     const declared = req.headers["content-length"];
-    if (declared !== undefined && Number(declared) > limits.maxBodyBytes) {
+    if (declared !== undefined && Number(declared) > bounds.maxBodyBytes) {
       return refuse(req, res, "too-large", ref);
     }
-    if (active >= limits.maxRequests) return refuse(req, res, "busy", ref);
-    active += 1;
+    const running = active.get(budget) ?? 0;
+    if (running >= bounds.maxRequests) return refuse(req, res, "busy", ref);
+    active.set(budget, running + 1);
 
     let upstream = null;
     let done = false;
@@ -402,11 +425,11 @@ export function serveForwarder({
     let connectTimer = null;
     let headersTimer = null;
     let idleTimer = null;
-    const requestTimer = setTimeout(() => fail("timeout"), limits.requestMs);
+    const requestTimer = setTimeout(() => fail("timeout"), bounds.requestMs);
 
     const armIdle = () => {
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => fail("timeout"), limits.idleMs);
+      idleTimer = setTimeout(() => fail("timeout"), bounds.idleMs);
     };
     const disarmIdle = () => {
       clearTimeout(idleTimer);
@@ -418,7 +441,7 @@ export function serveForwarder({
     function end() {
       if (done) return;
       done = true;
-      active -= 1;
+      active.set(budget, active.get(budget) - 1);
       clearTimeout(requestTimer);
       clearTimeout(connectTimer);
       clearTimeout(headersTimer);
@@ -443,7 +466,7 @@ export function serveForwarder({
     } catch {
       return fail("bad-request");
     }
-    connectTimer = setTimeout(() => fail("timeout"), limits.connectMs);
+    connectTimer = setTimeout(() => fail("timeout"), bounds.connectMs);
 
     function ready() {
       clearTimeout(connectTimer);
@@ -471,7 +494,7 @@ export function serveForwarder({
       if (done || headWritten) return;
       // Sent completely: wait for the head, however long a poll takes, up to headersMs.
       disarmIdle();
-      headersTimer = setTimeout(() => fail("timeout"), limits.headersMs);
+      headersTimer = setTimeout(() => fail("timeout"), bounds.headersMs);
     });
     upstream.on("response", (response) => respond(response));
     // A 101 is no response the forwarder passes on.
@@ -485,7 +508,7 @@ export function serveForwarder({
     function onRequestData(chunk) {
       touch();
       sent += chunk.length;
-      if (sent > limits.maxBodyBytes) return fail("too-large");
+      if (sent > bounds.maxBodyBytes) return fail("too-large");
       if (!upstream.write(chunk)) req.pause();
     }
     upstream.on("drain", () => req.resume());
@@ -505,10 +528,10 @@ export function serveForwarder({
       const status = response.statusCode;
       const length = response.headers["content-length"];
       const bodyless = req.method === "HEAD" || status === 204 || status === 304;
-      if (!bodyless && length !== undefined && Number(length) > limits.maxBodyBytes) {
+      if (!bodyless && length !== undefined && Number(length) > bounds.maxBodyBytes) {
         return fail("too-large");
       }
-      if (reflects(response.rawHeaders, record.secret)) return fail("reflected");
+      if (reflects(response.rawHeaders, record)) return fail("reflected");
       try {
         res.writeHead(status, [
           ...keptHeaders(response.rawHeaders, droppedResponse),
@@ -526,7 +549,7 @@ export function serveForwarder({
         if (done) return;
         touch();
         received += chunk.length;
-        if (received > limits.maxBodyBytes) return fail("too-large");
+        if (received > bounds.maxBodyBytes) return fail("too-large");
         if (!res.write(chunk)) response.pause();
       });
       res.on("drain", () => response.resume());

@@ -508,3 +508,132 @@ test("a destination that switches protocols answers unreachable", async (t) => {
   assert.equal(res.status, 502);
   assert.equal(vaultError(res), "unreachable");
 });
+
+// --- Bounds of kind github --------------------------------------------------------
+
+function putKind(f, kind, record) {
+  const ref = randomUUID();
+  f.tokens.put({ ref, kind, secret: SECRET, ...record });
+  return ref;
+}
+
+test("a github record passes a body over maxBodyBytes in both directions", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t, (req, res, entry) => {
+    if (req.url === "/down") res.end(Buffer.alloc(4096, 5));
+    else res.end(String(entry.body.length));
+  });
+  const ref = putKind(f, "github", { origin: d.origin, placement: bearer });
+  const response = await forwarderRequest(f.socket, {
+    method: "POST",
+    path: "/up",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+    body: Buffer.alloc(4096, 1),
+  });
+  const up = { status: response.status, received: Number(response.body.toString()) };
+  assert.equal(up.status, 200);
+  assert.equal(up.received, 4096);
+  // Chunked as well: no declared length to check up front.
+  const { req, answer: chunked } = openRequest(f.socket, {
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  req.write(Buffer.alloc(3000, 1));
+  req.end(Buffer.alloc(3000, 2));
+  assert.equal((await chunked).body.toString(), "6000");
+  const down = await forwarderRequest(f.socket, {
+    path: "/down",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(down.status, 200);
+  assert.equal(down.body.length, 4096);
+});
+
+test("a plane record with the same body still answers too-large", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t);
+  const ref = putKind(f, "plane", { origin: d.origin, placement: bearer });
+  const answer = await forwarderRequest(f.socket, {
+    method: "POST",
+    path: "/up",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+    body: Buffer.alloc(4096, 1),
+  });
+  assert.equal(answer.status, 413);
+  assert.equal(answer.headers["agentpier-vault-error"], "too-large");
+  assert.equal(d.requests.length, 0);
+});
+
+test("github forwards have their own budget", async (t) => {
+  const f = await limited(t, { maxRequests: 2, kinds: { github: { maxRequests: 3 } } });
+  const held = [];
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/hold") held.push(res);
+    else res.end("ok");
+  });
+  const plane = putKind(f, "plane", { origin: d.origin, placement: bearer });
+  const github = putKind(f, "github", { origin: d.origin, placement: bearer });
+  const send = (ref, target) =>
+    forwarderRequest(f.socket, { path: target, headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const open = [send(plane, "/hold"), send(plane, "/hold")];
+  await until(() => held.length === 2, "two held plane requests");
+  for (let i = 0; i < 3; i += 1) open.push(send(github, "/hold"));
+  await until(() => held.length === 5, "three held github requests");
+  const fourthGithub = await send(github, "/x");
+  assert.equal(fourthGithub.status, 503);
+  assert.equal(fourthGithub.headers["agentpier-vault-error"], "busy");
+  const thirdPlane = await send(plane, "/x");
+  assert.equal(thirdPlane.status, 503);
+  assert.equal(thirdPlane.headers["agentpier-vault-error"], "busy");
+  // After one github request ends, the next github request is forwarded.
+  held[2].end("done");
+  assert.equal((await open[2]).status, 200);
+  const next = await send(github, "/x");
+  assert.equal(next.status, 200);
+  assert.equal(next.body.toString(), "ok");
+  // Plane is still full, also for a kind named like an object member.
+  assert.equal(vaultError(await send(plane, "/x")), "busy");
+  const member = putKind(f, "constructor", { origin: d.origin, placement: bearer });
+  assert.equal(vaultError(await send(member, "/x")), "busy");
+  for (const res of held) res.end("done");
+  for (const pending of open) assert.equal((await pending).status, 200);
+});
+
+test("a github request ends after kinds.github.requestMs, not requestMs", async (t) => {
+  const f = await limited(t, { requestMs: 50, kinds: { github: { requestMs: 400 } } });
+  const d = await startDestination(t, (_req, res) => {
+    res.writeHead(200);
+    const timer = setInterval(() => res.write("."), 20);
+    res.once("close", () => clearInterval(timer));
+  });
+  const ref = putKind(f, "github", { origin: d.origin, placement: bearer });
+  const started = Date.now();
+  await assert.rejects(
+    forwarderRequest(f.socket, { path: "/x", headers: { [VAULT_TOKEN_HEADER]: ref } }),
+  );
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 350, `took ${elapsed} ms`);
+  assert.ok(elapsed < 3000, `took ${elapsed} ms`);
+});
+
+test("a response that reflects the raw token of a Basic record answers reflected", async (t) => {
+  const f = await startForwarder(t);
+  const d = await startDestination(t, (_req, res) => {
+    res.setHeader("X-Echo", "ghp_reflectme");
+    res.end("ok");
+  });
+  const ref = randomUUID();
+  f.tokens.put({
+    ref,
+    kind: "github",
+    origin: d.origin,
+    placement: { in: "header", name: "authorization", prefix: "Basic " },
+    secret: Buffer.from("x-access-token:ghp_reflectme").toString("base64"),
+  });
+  const answer = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(answer.status, 502);
+  assert.equal(answer.headers["agentpier-vault-error"], "reflected");
+  assert.equal(answer.body.length, 0);
+});
