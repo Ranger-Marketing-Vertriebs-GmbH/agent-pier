@@ -84,7 +84,7 @@ export async function setup(
       listProjects: () => [],
       // File mode: the token, and the ticket service's own fetch is used.
       credentialAccess: (id) =>
-        id === "c1" ? { token: "gh-token", fetchImpl: globalThis.fetch } : null,
+        id === "c1" ? { token: "gh-token", fetchImpl: null } : null,
       credential: (id) => ({ id, name: "Work", host: "https://github.com" }),
     },
     github: { selections: () => [{ host: "github.com", credentialId: "c1" }] },
