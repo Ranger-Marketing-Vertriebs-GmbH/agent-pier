@@ -44,33 +44,35 @@ export class BrokerRoutes {
     if (!found || typeof hostname !== "string") return null;
     const host = hostname.toLowerCase();
     if (!DNS_NAME.test(host)) return null;
-    for (const credentialId of new Set(Object.values(found.grants.hosts ?? {}))) {
-      const origin = this.#originOf(credentialId, host);
-      if (!origin) continue;
-      const base = { holder: found.holder, credentialId, origin };
-      if (this.#rejected.has(credentialId)) return { ...base, mode: "anonymous" };
-      const refs = this.#githubTokens.refs(credentialId);
-      if (refs) {
-        const ref = refs[origin];
-        return ref ? { ...base, mode: "vault", ref } : null;
+    for (const [key, credentialId] of Object.entries(found.grants.hosts ?? {})) {
+      try {
+        const route = this.#routeOne(found.holder, key, credentialId, host);
+        if (route !== undefined) return route;
+      } catch {
+        // A removed connection or an unreadable secret routes nothing; others still may.
       }
-      return this.#repositories.secret(credentialId)?.token
-        ? { ...base, mode: "own" }
-        : null;
     }
     return null;
   }
 
-  // The origin of the connection that serves `host`, or null (connection gone, host not its).
-  #originOf(credentialId, host) {
+  // undefined: this grant does not serve `host`; null: it does, but nothing may be sent.
+  #routeOne(holder, key, credentialId, host) {
     const connection = this.#repositories.credential(credentialId);
-    if (!connection?.host) return null;
-    try {
-      return (
-        githubOrigins(connection.host).find((o) => new URL(o).hostname === host) ?? null
-      );
-    } catch {
-      return null;
+    if (!connection?.host || new URL(connection.host).hostname.toLowerCase() !== key)
+      return;
+    const origin = githubOrigins(connection.host).find(
+      (o) => new URL(o).hostname === host,
+    );
+    if (!origin) return;
+    const base = { holder, credentialId, origin };
+    if (this.#rejected.has(credentialId)) return { ...base, mode: "anonymous" };
+    const refs = this.#githubTokens.refs(credentialId);
+    if (refs) {
+      const ref = refs[origin];
+      return ref ? { ...base, mode: "vault", ref } : null;
     }
+    return this.#repositories.secret(credentialId)?.token
+      ? { ...base, mode: "own" }
+      : null;
   }
 }

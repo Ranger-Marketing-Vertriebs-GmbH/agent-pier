@@ -10,11 +10,13 @@ const digest = (token) => crypto.createHash("sha256").update(token).digest("hex"
 
 export class AccessTokens {
   #file;
+  #log;
   #byHolder = new Map(); // holder -> { token, grants }
   #byDigest = new Map(); // sha256(token) -> holder
 
-  constructor({ file }) {
+  constructor({ file, log = console }) {
     this.#file = file;
+    this.#log = log;
     this.#load();
   }
 
@@ -22,13 +24,28 @@ export class AccessTokens {
     let data;
     try {
       data = JSON.parse(fs.readFileSync(this.#file, "utf8"));
-    } catch {
+    } catch (error) {
+      if (error?.code !== "ENOENT") this.#setAside();
       return;
     }
     for (const [holder, entry] of Object.entries(data?.holders ?? {})) {
       if (typeof entry?.token !== "string" || !entry.grants) continue;
       this.#byHolder.set(holder, { token: entry.token, grants: entry.grants });
       this.#byDigest.set(digest(entry.token), holder);
+    }
+  }
+
+  // A file that cannot be read is kept as <file>.damaged, never silently dropped.
+  #setAside() {
+    const aside = `${this.#file}.damaged`;
+    try {
+      fs.renameSync(this.#file, aside);
+      fs.chmodSync(aside, 0o600);
+      this.#log?.warn?.(`GitHub broker access-token file was damaged; kept as ${aside}`);
+    } catch {
+      this.#log?.warn?.(
+        "GitHub broker access-token file is damaged and could not be set aside",
+      );
     }
   }
 
@@ -48,7 +65,7 @@ export class AccessTokens {
   issue(holder, grants) {
     const current = this.#byHolder.get(holder);
     const token = current?.token ?? crypto.randomBytes(32).toString("base64url");
-    this.#byHolder.set(holder, { token, grants });
+    this.#byHolder.set(holder, { token, grants: structuredClone(grants) });
     this.#byDigest.set(digest(token), holder);
     this.#save();
     return token;
@@ -59,7 +76,7 @@ export class AccessTokens {
     if (typeof token !== "string" || !token) return null;
     const holder = this.#byDigest.get(digest(token));
     if (holder === undefined) return null;
-    return { holder, grants: this.#byHolder.get(holder).grants };
+    return { holder, grants: structuredClone(this.#byHolder.get(holder).grants) };
   }
 
   revoke(holder) {
@@ -74,13 +91,16 @@ export class AccessTokens {
   /** Drops every holder `keep` rejects; returns how many went. */
   retain(keep) {
     let dropped = 0;
-    for (const [holder, current] of [...this.#byHolder]) {
-      if (keep(holder)) continue;
-      this.#byHolder.delete(holder);
-      this.#byDigest.delete(digest(current.token));
-      dropped += 1;
+    try {
+      for (const [holder, current] of [...this.#byHolder]) {
+        if (keep(holder)) continue;
+        this.#byHolder.delete(holder);
+        this.#byDigest.delete(digest(current.token));
+        dropped += 1;
+      }
+    } finally {
+      if (dropped) this.#save();
     }
-    if (dropped) this.#save();
     return dropped;
   }
 
