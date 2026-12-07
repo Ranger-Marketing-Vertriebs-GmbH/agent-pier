@@ -5,7 +5,7 @@
 // `git http-backend` that the records' origin points at, and real `git` with no global
 // or system configuration.
 import assert from "node:assert/strict";
-import { execFile, spawn, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
@@ -30,6 +30,7 @@ import {
 import { vaultGitConfig } from "../../server/features/repositories/github-vault-launch.js";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
 import { forwarderLimits } from "../../vault/forwarder.mjs";
+import { httpBackend } from "../helpers/fake-github.js";
 import { startForwarder } from "../helpers/vault-forwarder-fixture.js";
 
 const HOST = "git.corp.example";
@@ -167,59 +168,7 @@ async function fakeGithub(t, root) {
       res.writeHead(401, { "www-authenticate": 'Basic realm="GitHub"' });
       return res.end("Bad credentials\n");
     }
-    const env = {
-      PATH: process.env.PATH,
-      GIT_PROJECT_ROOT: root,
-      GIT_HTTP_EXPORT_ALL: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-      REQUEST_METHOD: req.method,
-      PATH_INFO: url.pathname,
-      QUERY_STRING: url.search.slice(1),
-      CONTENT_TYPE: req.headers["content-type"] ?? "",
-      REMOTE_ADDR: "127.0.0.1",
-      ...(authorized ? { REMOTE_USER: "octo" } : {}),
-      ...(req.headers["content-length"]
-        ? { CONTENT_LENGTH: req.headers["content-length"] }
-        : {}),
-      ...(req.headers["content-encoding"]
-        ? { HTTP_CONTENT_ENCODING: req.headers["content-encoding"] }
-        : {}),
-      ...(req.headers["git-protocol"]
-        ? { GIT_PROTOCOL: req.headers["git-protocol"] }
-        : {}),
-    };
-    const cgi = spawn("git", ["http-backend"], { env });
-    res.once("close", () => cgi.kill());
-    req.pipe(cgi.stdin);
-    cgi.stdin.on("error", () => {});
-    cgi.stderr.resume();
-    let head = Buffer.alloc(0);
-    let sent = false;
-    cgi.stdout.on("data", (chunk) => {
-      if (sent) return void res.write(chunk);
-      head = Buffer.concat([head, chunk]);
-      let end = head.indexOf("\r\n\r\n");
-      let gap = 4;
-      if (end < 0) [end, gap] = [head.indexOf("\n\n"), 2];
-      if (end < 0) return;
-      let status = 200;
-      const headers = {};
-      for (const line of head.subarray(0, end).toString().split(/\r?\n/)) {
-        const colon = line.indexOf(":");
-        const key = line.slice(0, colon);
-        const value = line.slice(colon + 1).trim();
-        if (key.toLowerCase() === "status") status = Number.parseInt(value, 10);
-        else headers[key] = value;
-      }
-      res.writeHead(status, headers);
-      sent = true;
-      res.write(head.subarray(end + gap));
-    });
-    cgi.on("close", () => {
-      if (!sent) res.writeHead(500);
-      res.end();
-    });
+    return httpBackend(root, req, res, url, authorized ? "octo" : null);
   });
   const close = tracked(server);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
