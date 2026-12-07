@@ -172,3 +172,20 @@ export function tokenRecord(value) {
   if (!validSecret(binding.placement, secret)) return null;
   return { ref, kind, origin: binding.origin, placement: binding.placement, secret };
 }
+
+const base64Pattern = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * The password of a pre-encoded `Basic` value (base64 of `user:password`), or null
+ * when the value is no canonical base64 of such a pair or the password is empty.
+ */
+export function basicToken(secret) {
+  if (typeof secret !== "string" || secret.length % 4 !== 0) return null;
+  if (!base64Pattern.test(secret)) return null;
+  const bytes = Buffer.from(secret, "base64");
+  if (bytes.toString("base64") !== secret) return null;
+  const text = bytes.toString("utf8");
+  const colon = text.indexOf(":");
+  if (colon === -1 || colon === text.length - 1) return null;
+  return text.slice(colon + 1);
+}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  basicToken,
   forwarderSocketFor,
   sameBinding,
   tokenOrigin,
@@ -159,4 +160,16 @@ test("sameBinding compares origin and placement, not kind or secret", () => {
   );
   assert.equal(sameBinding(base, { ...base, origin: "nope" }), false);
   assert.equal(tokenRecord({ ...base, extra: 1 }).extra, undefined);
+});
+
+test("basicToken reads the password of a Basic value", () => {
+  const encode = (text) => Buffer.from(text).toString("base64");
+  assert.equal(basicToken(encode("x-access-token:ghp_abc")), "ghp_abc");
+  assert.equal(basicToken(encode("x-access-token:a:b")), "a:b");
+  assert.equal(basicToken("not base64 !"), null);
+  assert.equal(basicToken(encode("nocolon")), null);
+  // An empty password would match every response.
+  assert.equal(basicToken(encode("user:")), null);
+  assert.equal(basicToken(""), null);
+  assert.equal(basicToken(undefined), null);
 });

@@ -66,6 +66,7 @@ test("the file backend keeps every token with its store", async () => {
   const backend = createFileTokenBackend();
   assert.equal(backend.mode, "file");
   assert.equal(backend.fileReason, null);
+  assert.equal(backend.fileReasonFor("github"), null);
   assert.deepEqual(await backend.probe(), { version: 0, forwarder: null, tokens: null });
   assert.equal(await backend.put(binding, "s"), null);
   const ref = randomUUID();
@@ -141,6 +142,8 @@ test("a protocol 2 vault keeps new tokens with their stores and says why", async
   backend.onReachability = (reachable) => observed.push(reachable);
   assert.deepEqual(await backend.probe(), { version: 2, forwarder: null, tokens: null });
   assert.equal(backend.fileReason, "update-needed");
+  assert.equal(backend.fileReasonFor("plane"), "update-needed");
+  assert.equal(backend.fileReasonFor("github"), "update-needed");
   assert.equal(await backend.put(binding, "made-up"), null);
   assert.equal(backend.holds(randomUUID()), null);
   // The vault answers: list and remove have nothing to do and report it reachable.
@@ -168,6 +171,8 @@ test("an agent socket without a forwarder path is a set-up problem, not an outag
   backend.onReachability = (reachable) => observed.push(reachable);
   assert.deepEqual(await backend.probe(), { version: 3, forwarder: null, tokens: 0 });
   assert.equal(backend.fileReason, "no-forwarder");
+  // Protocol 3 is too old for github tokens before the forwarder counts.
+  assert.equal(backend.fileReasonFor("github"), "update-needed");
   assert.deepEqual(await backend.list(), []);
   assert.equal(await backend.remove(randomUUID()), undefined);
   assert.equal(await backend.put(binding, "made-up"), null);
