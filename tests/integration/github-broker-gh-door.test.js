@@ -510,7 +510,7 @@ test("a granted host without a usable record answers 502 and sends nothing", asy
     headers: { authorization: `token ${s.token}` },
   });
   assert.equal(answer.status, 502);
-  assert.ok(!answer.body.includes("api.github.com"));
+  assert.doesNotMatch(answer.body, /github/);
   assert.equal(s.fake.requests.length, 0);
   assert.equal(s.direct.requests.length, 0);
   // The connection's other hosts still go through the vault.

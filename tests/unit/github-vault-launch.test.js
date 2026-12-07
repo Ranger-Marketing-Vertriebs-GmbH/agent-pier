@@ -123,7 +123,7 @@ test("vaultGitConfig scopes the proxy, the CA and the quit helper to each host a
     caFile: "/ca.pem",
   });
   assert.deepEqual(
-    config.filter(([key]) => key.includes("://github.com")),
+    config.filter(([key]) => !key.includes("gist.") && !key.includes("127.0.0.1")),
     [
       ["http.https://github.com/.proxy", "http://x:tok@127.0.0.1:4567"],
       ["http.https://github.com/.sslCAInfo", "/ca.pem"],
