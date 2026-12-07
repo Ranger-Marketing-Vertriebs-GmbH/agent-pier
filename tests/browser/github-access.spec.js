@@ -196,7 +196,7 @@ test("token changes wait while a clone started elsewhere is running", async ({
 });
 
 test.describe("where a connection's token is kept", () => {
-  const vaultLine = "Token in the key vault";
+  const vaultLine = "Token in the key vault.";
   const fileLine =
     "Token is a readable file: the key vault cannot verify this host's certificate.";
 
@@ -227,9 +227,6 @@ test.describe("where a connection's token is kept", () => {
     await expect(rows.nth(0)).not.toContainText("readable file");
     await expect(rows.nth(1)).toContainText(fileLine);
     await expect(rows.nth(1)).not.toContainText(vaultLine);
-    await page.screenshot({
-      path: "/private/tmp/claude-501/-Users-d-kaulig-Projects-agent-pier/bd73f6b8-a347-44fb-9b0c-e48ed99490f8/scratchpad/task13-credential-list.png",
-    });
   });
 
   test("file mode and a file without a reason show no storage line", async ({ page }) => {
@@ -245,8 +242,10 @@ test.describe("where a connection's token is kept", () => {
     const reasons = {
       "update-needed": "the installed key vault is too old and must be set up again",
       "no-forwarder": "the key vault has no HTTPS connection for it",
-      "proxy-or-ca": "AgentPier uses a proxy or its own certificate authority",
-      "outside-limits": "this connection is outside what the key vault can serve",
+      "proxy-or-ca":
+        "AgentPier runs with a proxy or its own certificate authority, which the key vault does not support yet",
+      "outside-limits":
+        "the token is too long or contains characters the key vault does not accept",
       "host-tls": "the key vault cannot verify this host's certificate",
       "host-unreachable": "the key vault cannot reach this host",
     };

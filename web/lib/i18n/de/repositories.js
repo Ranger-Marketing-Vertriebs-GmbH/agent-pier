@@ -46,7 +46,7 @@ export const credentialListCopy = {
   columnCommitIdentity: "Commit-Identität",
   commitIdentityUnset: "Nicht gesetzt · git behält die eigene Identität",
   tokenStorage: {
-    inVault: "Token im Key-Vault",
+    inVault: "Token im Key-Vault.",
     // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass das Token eine Datei ist.
     file: (reason) => {
       const text = {
@@ -54,9 +54,9 @@ export const credentialListCopy = {
           "Der installierte Key-Vault ist zu alt und muss neu eingerichtet werden",
         "no-forwarder": "Der Key-Vault hat dafür keine HTTPS-Verbindung",
         "proxy-or-ca":
-          "AgentPier nutzt einen Proxy oder eine eigene Zertifizierungsstelle",
+          "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle, die der Key-Vault noch nicht unterstützt",
         "outside-limits":
-          "Dieser Zugang liegt außerhalb dessen, was der Key-Vault bedienen kann",
+          "Das Token ist zu lang oder enthält Zeichen, die der Key-Vault nicht annimmt",
         "host-tls": "Der Key-Vault kann das Zertifikat dieses Hosts nicht prüfen",
         "host-unreachable": "Der Key-Vault erreicht diesen Host nicht",
       }[reason];
