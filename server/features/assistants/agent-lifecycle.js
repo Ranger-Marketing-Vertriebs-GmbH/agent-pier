@@ -59,6 +59,8 @@ export class AgentLifecycle {
       audit: s.audit,
       // Read late: the devices are wired after the agents (device-wiring.js).
       deviceGrants: () => s.agentDeviceGrants ?? null,
+      // The sessions' and agent shells' GitHub folders (github-credentials.js).
+      github: () => s.github ?? null,
     };
   }
   get a() {
