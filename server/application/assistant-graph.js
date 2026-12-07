@@ -550,7 +550,7 @@ export function connectAssistantServices(graph) {
           proxy: mcpChanges.proxy("openclaw"),
         }),
         // Each agent's GitHub folder on its shell PATH (agent-github.js shellPaths).
-        githubShell: workflows.github.shellPaths(shared),
+        githubShell: await workflows.github.shellPaths(shared),
         sshShell: workflows.agentSsh?.shellPaths(shared),
         webTools: {
           search: webSearch.resolve(),

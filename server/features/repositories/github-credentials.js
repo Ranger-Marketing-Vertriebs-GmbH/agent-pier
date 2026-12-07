@@ -228,7 +228,7 @@ export class GithubCredentials {
     let hosts = selections.filter((s) => this.inVault(s.credentialId)).map((s) => s.host);
     if (hosts.length && !this.broker.port) {
       this.log?.warn?.(
-        "GitHub broker is not running yet: a session starts without its GitHub connections in the key vault.",
+        "GitHub broker is not running yet: a session or agent shell starts without its GitHub connections in the key vault.",
       );
       hosts = [];
     }
@@ -365,18 +365,21 @@ export class GithubCredentials {
    * selected profile, plus `bin/`, the marker the exec wrapper finds on the agent's
    * PATH (exec-shell.js), and `shell-env.sh`, which the wrapper sources. That file
    * names the folder and the git helper; the token stays in hosts.yml, which only gh
-   * and the helper read. With `level` "read", git refuses pushes to the host
+   * and the helper read. A connection whose token is in the key vault goes through the
+   * broker instead (holder `agent:<id>`, not sandboxed: agents do not run under nono):
+   * git through its door with the access token, gh through the agent's socket; no
+   * GitHub token is written. With `level` "read", git refuses pushes to the host
    * (readOnlyPushConfig); anything else is Read and write. Returns the marker
    * directory, or null for a profile whose host native gh cannot address (the
    * folder is removed then).
    */
-  prepareAgent(agentId, credentialId, level = "read") {
+  async prepareAgent(agentId, credentialId, level = "read") {
     const id = agentFolderName(agentId);
     const folder = this.folder(id);
     const entry = this.repositories.listCredentials().find((c) => c.id === credentialId);
     const host = entry && nativeHost(entry.host);
     if (!host) {
-      this.discardAgent(agentId);
+      await this.discardAgent(agentId);
       return null;
     }
     const selections = [{ host, credentialId }];
@@ -385,8 +388,15 @@ export class GithubCredentials {
     ensureDir(path.join(folder, "bin"));
     writeJsonAtomic(path.join(folder, "config.yml"), { version: 1 });
     writeJsonAtomic(path.join(folder, "selection.json"), { id, selections });
+    const vault = await this.brokerSession(id, selections, false);
     this.write(folder, selections);
-    const config = gitCredentialConfig(selections, this.helperLocation(), folder);
+    const config = vault
+      ? vaultGitConfig(vault.hosts, {
+          port: this.broker.port,
+          token: vault.token,
+          caFile: this.broker.caFile,
+        })
+      : gitCredentialConfig(selections, this.helperLocation(), folder);
     const identity = selectedCommitIdentity(this.repositories, folder, selections);
     if (identity)
       config.push(["user.name", identity.name], ["user.email", identity.email]);
@@ -397,7 +407,7 @@ export class GithubCredentials {
       writeAtomic(helper, readOnlyHelper, 0o700);
     } else fs.rmSync(helper, { force: true });
     const lines = [
-      "# Written by AgentPier for this agent's shell; it holds no token.",
+      "# Written by AgentPier for this agent's shell; it holds no GitHub token.",
       `export GH_CONFIG_DIR=${quote(folder)}`,
       "export GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0",
       `unset ${tokenKeys.join(" ")}`,
@@ -422,15 +432,20 @@ export class GithubCredentials {
   agentMarker(agentId) {
     return path.join(this.folder(agentFolderName(agentId)), "bin");
   }
-  /** Removes an agent shell's GitHub folder; nothing when there is none. */
-  discardAgent(agentId) {
-    const folder = this.folder(agentFolderName(agentId));
+  /**
+   * Removes an agent shell's GitHub folder, its broker access token and gh socket;
+   * nothing when there is none.
+   */
+  async discardAgent(agentId) {
+    const id = agentFolderName(agentId);
+    const folder = this.folder(id);
     try {
       if (fs.lstatSync(folder).isDirectory())
         fs.rmSync(folder, { recursive: true, force: true });
     } catch {
       /* Absent. */
     }
+    await this.broker?.revoke(folderHolder(id));
   }
   /** The agent ids that have a GitHub folder now. */
   agentFolders() {

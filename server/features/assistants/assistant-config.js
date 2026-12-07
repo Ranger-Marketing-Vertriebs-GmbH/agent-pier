@@ -353,7 +353,7 @@ export class AssistantConfig {
     // An agent with GitHub access starts with its GitHub folder (agent-github.js),
     // then its SSH agent's bin/ (agent-ssh-shell.js).
     const shellPath = [
-      ...(this.githubShellPath?.(assistant) || []),
+      ...((await this.githubShellPath?.(assistant)) || []),
       ...(this.sshShellPath?.(assistant) || []),
     ];
     const pathPrepend = [...shellPath, ...(this.shellPathPrepend?.() || [])];

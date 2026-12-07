@@ -70,7 +70,7 @@ export async function ownProcessInputs(
   const craft = !!config.craftAvailable?.();
   const devices = !!config.devicesAvailable?.();
   const shellPath = [
-    ...(config.githubShellPath?.(assistant) || []),
+    ...((await config.githubShellPath?.(assistant)) || []),
     ...(config.sshShellPath?.(assistant) || []),
   ];
   const plainSsh = tools

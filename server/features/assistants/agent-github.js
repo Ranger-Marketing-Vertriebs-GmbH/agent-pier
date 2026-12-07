@@ -10,6 +10,7 @@ import {
 import { mcpEligible } from "../mcp-servers/mcp-inputs.js";
 import { isUserAgent } from "../users/user-access.js";
 import { runtimeAccepts } from "./runtimes/runtime-for.js";
+import { nativeHost } from "../repositories/session-git-credential.js";
 
 // GitHub access for agents through AgentPier's token profiles (AGENTPIER-129): the
 // official GitHub MCP server, bound per agent with its profile's token, and with shell
@@ -47,13 +48,22 @@ export const githubServerName = (credentialId, level) =>
     .digest("hex")
     .slice(0, 8)}`;
 
-/** The server's environment: the token, and the host for GitHub Enterprise. */
-export function githubServerEnv(host, token) {
+/**
+ * The server's environment: the token, and the host for GitHub Enterprise. With
+ * `brokerUrl` (a connection whose token is in the key vault), `token` is the pair's
+ * broker access token and the server takes the broker's MCP door as its GitHub
+ * Enterprise host, whatever the connection's host.
+ */
+export function githubServerEnv(host, token, { brokerUrl = null } = {}) {
+  if (brokerUrl) return { GITHUB_PERSONAL_ACCESS_TOKEN: token, GITHUB_HOST: brokerUrl };
   return {
     GITHUB_PERSONAL_ACCESS_TOKEN: token,
     ...(host && host !== "https://github.com" ? { GITHUB_HOST: host } : {}),
   };
 }
+
+// The broker holder of a profile and level's MCP server, shared by the agents on it.
+const mcpHolder = (credentialId, level) => `mcp:${credentialId}:${level}`;
 
 /** A saved access `{ credentialId, level }` or null; refuses anything else. */
 export function githubAccessInput(value, credentials = []) {
@@ -173,8 +183,9 @@ export class AgentGithub {
   /**
    * The servers, bindings and secrets the agents' access compiles to, in the shape
    * readMcpInputs reads from the server store: a stdio server per profile and level,
-   * its token only in the server's env. None while the managed server is missing or a
-   * token cannot be read; `taken` holds the store's own server names, which win.
+   * its token only in the server's env (for a token in the key vault, the pair's broker
+   * access token). None while the managed server is missing or a token cannot be read;
+   * `taken` holds the store's own server names, which win.
    */
   mcpInputs(profiles = [], taken = new Set()) {
     const inputs = { servers: [], bindings: {}, secrets: {} };
@@ -189,8 +200,8 @@ export class AgentGithub {
       const id = `github:${access.credentialId}:${access.level}`;
       if (names.has(name.toLowerCase())) continue;
       if (!(id in inputs.secrets)) {
-        const token = this.token(access.credentialId);
-        if (!token) continue;
+        const env = this.serverEnv(access);
+        if (!env) continue;
         inputs.servers.push({
           id,
           name,
@@ -199,14 +210,33 @@ export class AgentGithub {
           args: githubServerArgs(access.level),
           managed: "github",
         });
-        inputs.secrets[id] = {
-          headers: {},
-          env: githubServerEnv(access.entry.host, token),
-        };
+        inputs.secrets[id] = { headers: {}, env };
       }
       inputs.bindings[profile.id] = [id];
     }
     return inputs;
+  }
+  /**
+   * The env of a profile and level's server, or null: the token itself, or for a token
+   * in the key vault the pair's access token (`mcp:<credentialId>:<level>`, one granted
+   * host, not sandboxed) and the broker's MCP door, while the broker runs.
+   */
+  serverEnv(access) {
+    const github = this.w.s.github;
+    if (github?.inVault?.(access.credentialId)) {
+      const { broker } = github;
+      const host = nativeHost(access.entry.host);
+      if (!broker.port || !host) return null;
+      const token = broker.issueToken(mcpHolder(access.credentialId, access.level), {
+        hosts: { [host]: access.credentialId },
+        sandboxed: false,
+      });
+      return githubServerEnv(access.entry.host, token, {
+        brokerUrl: `http://127.0.0.1:${broker.port}`,
+      });
+    }
+    const token = this.token(access.credentialId);
+    return token ? githubServerEnv(access.entry.host, token) : null;
   }
   token(credentialId) {
     try {
@@ -223,14 +253,18 @@ export class AgentGithub {
   /**
    * Directories an agent's shell PATH starts with: its GitHub folder's marker (the
    * exec wrapper sources its environment) and the managed gh, when the agent has
-   * shell and GitHub access. Prepares the folder on the way; never throws.
+   * shell and GitHub access. Prepares the folder on the way; never rejects.
    */
-  shellPath(assistant) {
+  async shellPath(assistant) {
     const github = this.w.s.github;
     const access = personalShell(assistant) !== "off" && this.forAgent(assistant);
     if (!github || !access) return [];
     try {
-      const marker = github.prepareAgent(assistant.id, access.credentialId, access.level);
+      const marker = await github.prepareAgent(
+        assistant.id,
+        access.credentialId,
+        access.level,
+      );
       if (!marker) return [];
       const gh = path.join(github.dataDir, "clis", "gh", "bin");
       return [marker, ...(fs.existsSync(gh) ? [gh] : [])];
@@ -256,25 +290,37 @@ export class AgentGithub {
     }
   }
   /** `{ [assistantId]: directories }` for a Gateway start; removes stale folders. */
-  shellPaths(profiles = []) {
+  async shellPaths(profiles = []) {
     const paths = {};
     for (const profile of profiles) {
-      const dirs = this.shellPath(profile);
+      const dirs = await this.shellPath(profile);
       if (dirs.length) paths[profile.id] = dirs;
     }
-    this.sweep(new Set(Object.keys(paths)));
+    await this.sweep(new Set(Object.keys(paths)));
     return paths;
   }
-  sweep(keep) {
+  // Removes the shell folders (and broker holders) of agents not in `keep`.
+  async sweep(keep) {
     const github = this.w.s.github;
     if (!github?.agentFolders) return;
     for (const id of github.agentFolders())
       if (!keep.has(id))
         try {
-          github.discardAgent(id);
+          await github.discardAgent(id);
         } catch {
           /* Retried at the next refresh. */
         }
+  }
+  // Drops the broker holders of MCP pairs no agent uses any more.
+  async retainPairs(profiles) {
+    const pairs = new Set();
+    for (const profile of profiles) {
+      const access = mcpEligible(profile) && this.forAgent(profile);
+      if (access) pairs.add(mcpHolder(access.credentialId, access.level));
+    }
+    await this.w.s.github?.broker
+      ?.retain((holder) => !holder.startsWith("mcp:") || pairs.has(holder))
+      .catch(() => {});
   }
   /** A secret-free fingerprint of who uses which profile at which level. */
   signature(profiles) {
@@ -288,20 +334,24 @@ export class AgentGithub {
   /**
    * Brings the running Gateway in line after an access, grant or profile change: MCP
    * servers (tokens included) are patched in, each agent with or without GitHub is
-   * re-applied (instructions and shell PATH), stale shell folders go. The managed
-   * server is installed on first use. Callers hold the admission lock.
+   * re-applied (instructions and shell PATH), stale shell folders and the broker
+   * holders of unused MCP pairs go. The managed server is installed on first use.
+   * Callers hold the admission lock.
    */
   async refresh(ids) {
     const profiles = this.w.a.store.listAssistants();
     const used = profiles.filter((p) => this.forAgent(p));
     if (used.length) this.w.s.githubMcp?.ensure();
-    this.sweep(new Set(used.filter((p) => personalShell(p) !== "off").map((p) => p.id)));
+    await this.sweep(
+      new Set(used.filter((p) => personalShell(p) !== "off").map((p) => p.id)),
+    );
     this.last = this.signature(profiles);
     const mcp = this.w.a.mcp;
     if (mcp) {
       mcp.pending = true;
       await mcp.applySaved();
     }
+    await this.retainPairs(profiles);
     // Agents that use GitHub now or did at the last refresh, and the ones named.
     const before = this.used || new Set();
     this.used = new Set(used.map((p) => p.id));
