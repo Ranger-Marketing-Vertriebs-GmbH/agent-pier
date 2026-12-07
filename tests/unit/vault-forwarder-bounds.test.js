@@ -511,9 +511,14 @@ test("a destination that switches protocols answers unreachable", async (t) => {
 
 // --- Bounds of kind github --------------------------------------------------------
 
+// A github record carries a Basic value of a token (vault-token-wire.js validSecret).
 function putKind(f, kind, record) {
   const ref = randomUUID();
-  f.tokens.put({ ref, kind, secret: SECRET, ...record });
+  const secret =
+    kind === "github"
+      ? Buffer.from(`x-access-token:${SECRET}`).toString("base64")
+      : SECRET;
+  f.tokens.put({ ref, kind, secret, ...record });
   return ref;
 }
 
