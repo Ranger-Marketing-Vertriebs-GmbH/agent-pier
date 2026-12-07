@@ -14,31 +14,38 @@ let routes;
 let refs;
 let hostsOf;
 let secrets;
+let warnings;
 const grants = { hosts: { "github.com": "c1" }, sandboxed: false };
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "broker-routes-"));
   file = path.join(dir, "access-tokens.json");
   hostsOf = { c1: "https://github.com", c2: "https://git.corp.example" };
+  warnings = [];
   refs = {};
   for (const origin of githubOrigins("https://github.com"))
     refs[origin] = `ref-${origin}`;
   const corp = {};
   for (const origin of githubOrigins("https://git.corp.example"))
     corp[origin] = `corp-${origin}`;
-  const vaultRefs = { c1: refs, c2: corp };
-  secrets = {};
-  tokens = new AccessTokens({ file });
+  secrets = { c1: { vaultRefs: refs }, c2: { vaultRefs: corp } };
+  // Like the real store: credential() throws for a missing id, secret() can throw.
+  const repositories = {
+    credential: (id) => {
+      if (!hostsOf[id]) throw new Error("not found");
+      return { id, host: hostsOf[id] };
+    },
+    secret: (id) => {
+      if (secrets[id] instanceof Error) throw secrets[id];
+      return secrets[id] ?? null;
+    },
+  };
+  tokens = new AccessTokens({ file, log: { warn: (line) => warnings.push(line) } });
   routes = new BrokerRoutes({
     accessTokens: tokens,
-    githubTokens: { refs: (id) => vaultRefs[id] ?? null },
-    repositories: {
-      credential: (id) => (hostsOf[id] ? { id, host: hostsOf[id] } : undefined),
-      secret: (id) =>
-        secrets[id] ?? (vaultRefs[id] ? { vaultRefs: vaultRefs[id] } : null),
-    },
+    githubTokens: { refs: (id) => repositories.secret(id)?.vaultRefs ?? null },
+    repositories,
   });
-  routes.vaultRefs = vaultRefs;
 });
 
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -89,7 +96,6 @@ test("another holder's token never routes a connection it was not granted", () =
 
 test("a connection that became a file routes as own, one missing a record routes as null", () => {
   const token = tokens.issue("session:s1", grants);
-  routes.vaultRefs.c1 = null;
   secrets.c1 = { token: "ghp_x" };
   assert.deepEqual(
     { ...routes.route(token, "api.github.com") },
@@ -100,8 +106,7 @@ test("a connection that became a file routes as own, one missing a record routes
       mode: "own",
     },
   );
-  routes.vaultRefs.c1 = { "https://github.com": "r" };
-  secrets.c1 = undefined;
+  secrets.c1 = { vaultRefs: { "https://github.com": "r" } };
   assert.equal(routes.route(token, "github.com").mode, "vault");
   assert.equal(routes.route(token, "api.github.com"), null);
   routes.markRejected("c1");
@@ -114,6 +119,33 @@ test("a removed connection routes nothing", () => {
   assert.equal(routes.route(token, "github.com"), null);
   routes.markRejected("c1");
   assert.equal(routes.route(token, "github.com"), null);
+  assert.equal(routes.granted(token).holder, "session:s1");
+});
+
+test("a failing connection routes nothing and the token's other connections still route", () => {
+  const token = tokens.issue("session:s1", {
+    hosts: { "gone.example": "c9", "github.com": "c1", "git.corp.example": "c2" },
+    sandboxed: false,
+  });
+  assert.equal(routes.route(token, "github.com").mode, "vault");
+  secrets.c1 = new Error("damaged secret file");
+  assert.equal(routes.route(token, "github.com"), null);
+  assert.equal(routes.route(token, "git.corp.example").mode, "vault");
+  assert.equal(routes.route(token, "gone.example"), null);
+});
+
+test("the grant key decides which connection serves a host", () => {
+  const wrong = tokens.issue("session:s1", {
+    hosts: { "git.corp.example": "c1" },
+    sandboxed: false,
+  });
+  assert.equal(routes.route(wrong, "github.com"), null);
+  assert.equal(routes.route(wrong, "git.corp.example"), null);
+  const token = tokens.issue("session:s2", grants);
+  assert.equal(routes.route(token, "github.com").mode, "vault");
+  hostsOf.c1 = "https://git.corp.example";
+  assert.equal(routes.route(token, "github.com"), null);
+  assert.equal(routes.route(token, "git.corp.example"), null);
 });
 
 test("tokens survive a restart and a holder keeps its token", () => {
@@ -130,9 +162,48 @@ test("tokens survive a restart and a holder keeps its token", () => {
   assert.deepEqual(fs.readdirSync(dir), ["access-tokens.json"]);
 });
 
-test("a damaged file starts empty", () => {
-  fs.writeFileSync(file, "{nope");
-  assert.deepEqual(new AccessTokens({ file }).holders(), []);
+test("a damaged file is kept aside and warned about without a token", () => {
+  const secret = "tok-SECRET-value";
+  fs.writeFileSync(file, `{"holders":{"x":{"token":"${secret}"`);
+  const warn = [];
+  assert.deepEqual(
+    new AccessTokens({ file, log: { warn: (l) => warn.push(l) } }).holders(),
+    [],
+  );
+  assert.equal(fs.readFileSync(`${file}.damaged`, "utf8").includes(secret), true);
+  assert.equal(fs.statSync(`${file}.damaged`).mode & 0o777, 0o600);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(warn.length, 1);
+  assert.equal(warn[0].includes(secret), false);
+  assert.deepEqual(
+    new AccessTokens({ file, log: { warn: () => assert.fail() } }).holders(),
+    [],
+  );
+});
+
+test("grants are copied in and out", () => {
+  const mine = { hosts: { "github.com": "c1" }, sandboxed: false };
+  const token = tokens.issue("session:s1", mine);
+  mine.hosts["evil.example"] = "c2";
+  tokens.resolve(token).grants.hosts["evil.example"] = "c2";
+  assert.deepEqual(tokens.resolve(token).grants, grants);
+  assert.deepEqual(new AccessTokens({ file }).resolve(token).grants, grants);
+});
+
+test("retain with a throwing predicate keeps memory and file in step", () => {
+  const a = tokens.issue("session:s1", grants);
+  const b = tokens.issue("agent:a1", grants);
+  assert.throws(() =>
+    tokens.retain((holder) => {
+      if (holder === "agent:a1") throw new Error("boom");
+      return false;
+    }),
+  );
+  assert.equal(tokens.resolve(a), null);
+  assert.notEqual(tokens.resolve(b), null);
+  const again = new AccessTokens({ file });
+  assert.equal(again.resolve(a), null);
+  assert.notEqual(again.resolve(b), null);
 });
 
 test("revoke and retain drop holders", () => {
