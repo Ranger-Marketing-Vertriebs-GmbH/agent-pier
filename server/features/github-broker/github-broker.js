@@ -3,7 +3,8 @@
 // vault, proving who calls with an access token. Its state lives in
 // <dataDir>/github-broker/: state.json (the port, kept across restarts so running
 // sessions' git configuration stays valid), access.json (AccessTokens) and the CA
-// (broker-ca.js). A saved port that is taken means a new one and one warning.
+// (broker-ca.js). A saved port that cannot be had means a new one and one warning.
+// `limits` are the git door's (gitDoorLimits).
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -32,6 +33,7 @@ export class GithubBroker {
     forwarderSocket,
     directRequest = https.request,
     log = console,
+    limits,
   }) {
     this.#dir = brokerDir(dataDir);
     this.#accessTokens = accessTokens;
@@ -43,6 +45,7 @@ export class GithubBroker {
       forwarderSocket,
       directRequest,
       log,
+      limits,
     });
   }
 
@@ -107,9 +110,10 @@ export class GithubBroker {
     try {
       await listen(saved ?? 0);
     } catch (error) {
-      if (!saved || error?.code !== "EADDRINUSE") throw error;
+      // A saved port that cannot be had, whatever the reason, means a new one.
+      if (!saved) throw error;
       this.#log?.warn?.(
-        "GitHub broker moved to a new port; running sessions need a reload.",
+        `GitHub broker moved to a new port (${error?.code || "error"}); running sessions need a reload.`,
       );
       await listen(0);
     }

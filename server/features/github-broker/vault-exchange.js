@@ -120,7 +120,7 @@ function sendBody(req, res, upstream) {
  * Streams `response` to the client's `res` with back pressure and resolves when the
  * client's answer ended. An answer cut short ends the client's connection.
  */
-export function relayResponse(response, res) {
+export function relayResponse(response, res, { close = false } = {}) {
   return new Promise((resolve) => {
     res.once("close", () => {
       if (!res.writableFinished) response.destroy();
@@ -131,7 +131,10 @@ export function relayResponse(response, res) {
     response.once("close", () => {
       if (!response.complete) res.destroy();
     });
-    res.writeHead(response.statusCode, keptHeaders(response.headers, droppedResponse));
+    res.writeHead(response.statusCode, {
+      ...keptHeaders(response.headers, droppedResponse),
+      ...(close ? { connection: "close" } : {}),
+    });
     response.pipe(res);
   });
 }
@@ -173,7 +176,8 @@ export async function forwardExchange({ socket, ref, req, res, path = req.url })
   };
   const head = await exchange(http.request, options, { req, res });
   if (!head) {
-    if (res) plainAnswer(res, 502, "The key vault is not reachable.");
+    if (res)
+      plainAnswer(res, 502, "The key vault is not reachable.", { close: hasBody(req) });
     return { status: null, vaultError: null, ...(res ? {} : { response: null }) };
   }
   const failure = head.headers[errorHeader];
@@ -183,7 +187,7 @@ export async function forwardExchange({ socket, ref, req, res, path = req.url })
   if (vaultError) {
     head.resume();
     const answer = vaultAnswer(vaultError);
-    plainAnswer(res, answer.status, answer.text);
+    plainAnswer(res, answer.status, answer.text, { close: hasBody(req) });
   } else await relayResponse(head, res);
   return { status, vaultError };
 }
@@ -212,7 +216,7 @@ export async function directExchange({
   };
   const response = await exchange(request, options, { req, res });
   if (!response) {
-    plainAnswer(res, 502, "GitHub could not be reached.");
+    plainAnswer(res, 502, "GitHub could not be reached.", { close: hasBody(req) });
     return { status: null };
   }
   await relayResponse(response, res);

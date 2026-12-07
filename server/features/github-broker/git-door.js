@@ -28,10 +28,19 @@ const REALM = 'Basic realm="AgentPier GitHub broker"';
 // A tunnel with no traffic for this long is closed (the vault bounds a waiting answer
 // to 120 s).
 const IDLE_MS = 300_000;
+// From the 200 to the TLS handshake done; from a tunnel ready for a request (handshake
+// done, or the previous answer ended) to that request's head complete; open tunnels per
+// holder. No bound on a body or an answer: packs take long, and the vault bounds them.
+export const gitDoorLimits = Object.freeze({
+  handshakeMs: 10_000,
+  headMs: 10_000,
+  maxTunnels: 32,
+});
 const reasons = {
   400: "Bad Request",
   403: "Forbidden",
   407: "Proxy Authentication Required",
+  503: "Service Unavailable",
 };
 
 const holderKind = (holder) => String(holder).split(":")[0];
@@ -46,14 +55,16 @@ function proxyToken(header) {
 }
 
 // Answers a CONNECT on its raw socket and closes it.
-function refuse(socket, status, headers = []) {
+function refuse(socket, status, headers = [], text = "") {
+  const body = text ? `${text}\n` : "";
   const lines = [
     `HTTP/1.1 ${status} ${reasons[status]}`,
     ...headers,
-    "Content-Length: 0",
+    ...(body ? ["Content-Type: text/plain; charset=utf-8"] : []),
+    `Content-Length: ${Buffer.byteLength(body)}`,
     "Connection: close",
   ];
-  if (socket.writable) socket.end(`${lines.join("\r\n")}\r\n\r\n`);
+  if (socket.writable) socket.end(`${lines.join("\r\n")}\r\n\r\n${body}`);
   else socket.destroy();
 }
 
@@ -64,9 +75,19 @@ function namedHost(value) {
   return host.endsWith(":443") ? host.slice(0, -4) : host;
 }
 
-export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log }) {
-  // The TLS socket of each tunnel → { token, host }.
+export function createGitDoor({
+  routes,
+  ca,
+  forwarderSocket,
+  directRequest,
+  log,
+  limits = gitDoorLimits,
+}) {
+  const { handshakeMs, headMs, maxTunnels } = { ...gitDoorLimits, ...limits };
+  // The TLS socket of each tunnel → { token, host, timer }.
   const tunnels = new WeakMap();
+  // Open tunnels per holder.
+  const open = new Map();
   const warn = (line) => {
     try {
       log?.warn?.(line);
@@ -85,7 +106,12 @@ export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log 
     res.on("error", () => {});
     const tunnel = tunnels.get(req.socket);
     if (!tunnel) return plainAnswer(res, 421, "Misdirected request.", { close: true });
+    // The head is in; the next request's deadline starts when this answer ended.
+    clearTimeout(tunnel.timer);
+    res.once("close", () => awaitHead(req.socket, tunnel));
     const { token, host } = tunnel;
+    // A body the answer leaves unread must not hold up the tunnel.
+    const close = hasBody(req);
     // Every request is checked against the CONNECT target again.
     const sni = req.socket.servername;
     if (namedHost(req.headers.host) !== host || (sni && namedHost(sni) !== host))
@@ -112,7 +138,7 @@ export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log 
     });
     if (!response) {
       warn(`GitHub broker: the key vault did not answer a git request for ${host}.`);
-      return plainAnswer(res, 502, "The key vault is not reachable.");
+      return plainAnswer(res, 502, "The key vault is not reachable.", { close });
     }
     if (vaultError) {
       response.resume();
@@ -120,7 +146,7 @@ export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log 
         `GitHub broker: a git request of a ${kind} for ${host} failed in the key vault (${vaultError}).`,
       );
       const answer = vaultAnswer(vaultError);
-      return plainAnswer(res, answer.status, answer.text);
+      return plainAnswer(res, answer.status, answer.text, { close });
     }
     if (status !== 401) return relayResponse(response, res);
     routes.markRejected(route.credentialId);
@@ -128,7 +154,7 @@ export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log 
     warn(
       `GitHub broker: ${host} answered 401 to the token of a ${kind}'s connection; its git requests go on without it.`,
     );
-    if (!repeat) return relayResponse(response, res);
+    if (!repeat) return relayResponse(response, res, { close: true });
     response.destroy();
     return anonymous();
   }
@@ -136,7 +162,8 @@ export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log 
   function connect(req, socket, head) {
     socket.on("error", () => {});
     const token = proxyToken(req.headers["proxy-authorization"]);
-    if (!token || !routes.granted(token))
+    const holder = token ? routes.granted(token)?.holder : undefined;
+    if (holder === undefined)
       return refuse(socket, 407, [`Proxy-Authenticate: ${REALM}`]);
     const target = /^([^:/@\s]+):(\d+)$/.exec(req.url ?? "");
     if (!target) return refuse(socket, 400);
@@ -152,6 +179,15 @@ export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log 
     } catch {
       return refuse(socket, 403);
     }
+    const count = open.get(holder) ?? 0;
+    if (count >= maxTunnels)
+      return refuse(socket, 503, [], "Too many open git connections; try again shortly.");
+    open.set(holder, count + 1);
+    socket.once("close", () => {
+      const left = open.get(holder) - 1;
+      if (left > 0) open.set(holder, left);
+      else open.delete(holder);
+    });
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head?.length) socket.unshift(head);
     const secure = new tls.TLSSocket(socket, {
@@ -160,8 +196,21 @@ export function createGitDoor({ routes, ca, forwarderSocket, directRequest, log 
       ALPNProtocols: ["http/1.1"],
     });
     secure.on("error", () => secure.destroy());
-    tunnels.set(secure, { token, host });
+    const tunnel = { token, host, timer: null };
+    tunnels.set(secure, tunnel);
+    tunnel.timer = setTimeout(() => socket.destroy(), handshakeMs);
+    secure.once("secure", () => awaitHead(secure, tunnel));
+    secure.once("close", () => {
+      clearTimeout(tunnel.timer);
+      socket.destroy();
+    });
     server.emit("connection", secure);
+  }
+
+  // A tunnel ready for a request: its head must be complete within headMs.
+  function awaitHead(secure, tunnel) {
+    clearTimeout(tunnel.timer);
+    if (!secure.destroyed) tunnel.timer = setTimeout(() => secure.destroy(), headMs);
   }
 
   return { connect };

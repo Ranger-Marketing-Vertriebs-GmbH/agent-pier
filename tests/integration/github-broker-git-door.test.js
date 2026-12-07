@@ -251,7 +251,10 @@ async function countingRelay(t, target) {
  * A broker with one connection `c1` to HOST whose records hold `token` (none stored with
  * `missing`), granted to the holder session:s1.
  */
-async function setup(t, { token = TOKEN, limits, missing = false } = {}) {
+async function setup(
+  t,
+  { token = TOKEN, limits, missing = false, own = false, doorLimits } = {},
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ap-gdoor-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, "home");
@@ -283,11 +286,14 @@ async function setup(t, { token = TOKEN, limits, missing = false } = {}) {
       if (id !== "c1") throw new Error("not found");
       return { id, host: `https://${HOST}` };
     },
-    secret: (id) => (id === "c1" ? { vaultRefs: refs } : null),
+    secret: (id) => {
+      if (id !== "c1") return null;
+      return own ? { token: "ghp_file" } : { vaultRefs: refs };
+    },
   };
   const routes = new BrokerRoutes({
     accessTokens,
-    githubTokens: { refs: (id) => (id === "c1" ? refs : null) },
+    githubTokens: { refs: (id) => (id === "c1" && !own ? refs : null) },
     repositories,
   });
   // The fake GitHub stands in for every host the server would reach itself.
@@ -317,6 +323,7 @@ async function setup(t, { token = TOKEN, limits, missing = false } = {}) {
     forwarderSocket: relay.socket,
     directRequest,
     log,
+    limits: doorLimits,
   });
   const { port } = await broker.start();
   t.after(() => broker.close());
@@ -647,9 +654,94 @@ test("a 401 for a POST is passed on and not repeated", async (t) => {
   });
   assert.equal(answer.status, 401);
   assert.equal(answer.body, "Bad credentials\n");
+  assert.equal(answer.headers.connection, "close");
   assert.equal(s.fake.requests.length, 1);
   assert.equal(s.forwarder.relay.requests, 1);
   assert.deepEqual(s.direct.requests, []);
+  assert.equal(s.routes.rejected("c1"), true);
+});
+
+test("a vault refusal of a request with a body ends the tunnel instead of reading the rest", async (t) => {
+  const busyLimits = {
+    ...forwarderLimits,
+    kinds: { github: { ...forwarderLimits.kinds.github, maxRequests: 0 } },
+  };
+  const s = await setup(t, { limits: busyLimits });
+  const secure = await tunnel(t, s);
+  const closed = once(secure, "close");
+  const answered = new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        createConnection: () => secure,
+        method: "POST",
+        path: "/o/r.git/git-receive-pack",
+        headers: { host: HOST, "content-length": "1000000" },
+      },
+      (res) => {
+        res.resume();
+        resolve(res);
+      },
+    );
+    req.on("error", reject);
+    // Most of the body never comes.
+    req.write("0000");
+  });
+  const res = await answered;
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.headers.connection, "close");
+  await closed;
+});
+
+test("CONNECT to a host whose token is a file answers 403", async (t) => {
+  const s = await setup(t, { own: true });
+  assert.equal(s.routes.route(s.access, HOST).mode, "own");
+  const answer = await connect(s.port, { token: s.access });
+  answer.socket.destroy();
+  assert.equal(answer.status, 403);
+});
+
+test("a tunnel without a TLS handshake or without a request head in time is closed", async (t) => {
+  const s = await setup(t, { doorLimits: { handshakeMs: 50, headMs: 50 } });
+  const silent = await connect(s.port, { token: s.access });
+  assert.equal(silent.status, 200);
+  t.after(() => silent.socket.destroy());
+  await once(silent.socket, "close");
+  // Part of a head, then nothing.
+  const secure = await tunnel(t, s);
+  const closed = once(secure, "close");
+  secure.write(`GET /echo HTTP/1.1\r\nHost: ${HOST}\r\nX-Slow: `);
+  await closed;
+});
+
+test("a holder has at most maxTunnels tunnels open; a further CONNECT answers 503", async (t) => {
+  const s = await setup(t, { doorLimits: { maxTunnels: 2 } });
+  const first = await connect(s.port, { token: s.access });
+  const second = await connect(s.port, { token: s.access });
+  t.after(() => [first, second].forEach((answer) => answer.socket.destroy()));
+  assert.deepEqual([first.status, second.status], [200, 200]);
+  const refused = await connect(s.port, { token: s.access });
+  refused.socket.destroy();
+  assert.equal(refused.status, 503);
+  assert.equal(refused.headers.connection, "close");
+  assert.match(refused.headers["content-type"], /^text\/plain/);
+  // Another holder is not counted with this one.
+  const { token: other } = s.broker.issue("session:s2", {
+    hosts: { [HOST]: "c1" },
+    sandboxed: false,
+  });
+  const theirs = await connect(s.port, { token: other });
+  theirs.socket.destroy();
+  assert.equal(theirs.status, 200);
+  // A closed tunnel frees its place once the broker saw it close.
+  first.socket.destroy();
+  let again;
+  do {
+    again?.socket.destroy();
+    await new Promise((resolve) => setImmediate(resolve));
+    again = await connect(s.port, { token: s.access });
+  } while (again.status === 503);
+  again.socket.destroy();
+  assert.equal(again.status, 200);
 });
 
 test("a client that goes away ends the forwarder request", async (t) => {
@@ -754,6 +846,7 @@ test("the port is kept across a restart and replaced when taken", async (t) => {
   const moved = (await third.start()).port;
   assert.notEqual(moved, port);
   assert.equal(log.lines.length, 1);
+  assert.match(log.lines[0], /EADDRINUSE/);
   assert.ok(!log.lines[0].includes(token));
   const state = JSON.parse(
     fs.readFileSync(path.join(dir, "github-broker", "state.json"), "utf8"),
