@@ -51,6 +51,9 @@ async function startBroker(t, repositories) {
     accessTokens: tokens,
     forwarderSocket: path.join(home, "no-forwarder.sock"),
     home,
+    directRequest: () => {
+      throw new Error("the GitHub broker sends no request in this test");
+    },
     log: silent,
   });
   t.after(() => broker.close());

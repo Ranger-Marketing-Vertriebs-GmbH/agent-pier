@@ -91,6 +91,9 @@ async function setup(t, { broker: withBroker = true, start = true } = {}) {
       accessTokens: s.tokens,
       forwarderSocket: path.join(root, "no-forwarder.sock"),
       home,
+      directRequest: () => {
+        throw new Error("the GitHub broker sends no request in this test");
+      },
       log: silent,
     });
     t.after(() => s.broker.close());
@@ -453,7 +456,15 @@ test("wireGithubVault hands the broker to the sessions and keeps only holders wi
     sshManagement: { store: { keyBackend: { agentSocket: path.join(root, "a.sock") } } },
     sshVault: { tokenBackend: { mode: "vault" } },
   };
-  const wired = wireGithubVault(services, { log: silent, brokerSeams: { home } });
+  const wired = wireGithubVault(services, {
+    log: silent,
+    brokerSeams: {
+      home,
+      directRequest: () => {
+        throw new Error("the GitHub broker sends no request in this test");
+      },
+    },
+  });
   t.after(() => services.githubBroker?.close());
   assert.equal(github.broker, services.githubBroker);
   await wired.move();

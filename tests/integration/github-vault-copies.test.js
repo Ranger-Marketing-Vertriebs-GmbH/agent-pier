@@ -219,7 +219,12 @@ async function startInVaultMode(t, s, { agents = true } = {}) {
   const wired = wireGithubVault(services, {
     log: s.log,
     originFor: () => s.fake.origin,
-    brokerSeams: { home: s.brokerHome },
+    brokerSeams: {
+      home: s.brokerHome,
+      directRequest: () => {
+        throw new Error("the GitHub broker sends no request in this test");
+      },
+    },
   });
   t.after(() => services.githubBroker?.close());
   s.services = services;
