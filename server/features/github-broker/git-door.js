@@ -13,6 +13,7 @@
 // credential of the client. A 401 to a request with a body is passed on.
 import http from "node:http";
 import tls from "node:tls";
+import { forwardedMethods, holderKind } from "./door-rules.js";
 import {
   directExchange,
   forwardExchange,
@@ -22,8 +23,6 @@ import {
   vaultAnswer,
 } from "./vault-exchange.js";
 
-// The methods the vault forwards; others are refused on the anonymous path as well.
-const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const REALM = 'Basic realm="AgentPier GitHub broker"';
 // A tunnel with no traffic for this long is closed (the vault bounds a waiting answer
 // to 120 s).
@@ -45,8 +44,6 @@ const reasons = {
   407: "Proxy Authentication Required",
   503: "Service Unavailable",
 };
-
-const holderKind = (holder) => String(holder).split(":")[0];
 
 // The access token of `Proxy-Authorization: Basic base64(<user>:<token>)`, or null.
 function proxyToken(header) {
@@ -134,7 +131,7 @@ export function createGitDoor({
       return plainAnswer(res, 421, "This connection serves another host.", {
         close: true,
       });
-    if (!methods.has(req.method) || !req.url.startsWith("/"))
+    if (!forwardedMethods.has(req.method) || !req.url.startsWith("/"))
       return plainAnswer(res, 405, "Not allowed through the GitHub broker.", {
         close: true,
       });

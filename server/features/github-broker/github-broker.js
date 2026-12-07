@@ -18,6 +18,7 @@ import { clearStaleSocket } from "../../lib/stale-socket.js";
 import { privateFolder } from "../../lib/storage.js";
 import { ghSocketLocation } from "../repositories/github-vault-launch.js";
 import { loadBrokerCa } from "./broker-ca.js";
+import { holderKind } from "./door-rules.js";
 import { createGhDoor, ghDoorLimits } from "./gh-door.js";
 import { createGitDoor } from "./git-door.js";
 import { createMcpDoor, mcpDoorLimits } from "./mcp-door.js";
@@ -27,7 +28,6 @@ export const brokerDir = (dataDir) => path.join(dataDir, "github-broker");
 
 // The holders that run gh: sessions and agents.
 const ghHolder = (holder) => /^(session|agent):./.test(holder);
-const holderKind = (holder) => String(holder).split(":")[0];
 
 // The private folders of a gh socket: ~/.agentpier-gh and the data dir's folder below
 // it, or the one /tmp folder.
