@@ -37,9 +37,10 @@ export function parseGithubRemote(remote) {
   return { host: `https://${host.toLowerCase()}`, owner: parts[0], repo: parts[1] };
 }
 
+// Without a token the vault's fetch adds the Authorization on the way.
 function headers(token) {
   return {
-    Authorization: `Bearer ${token}`,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
   };

@@ -300,7 +300,7 @@ test("mark done and remove of an armed PR need a confirmation while GitHub is un
   assert.equal(f.items()[0].prUnchecked, true);
   await settled(f);
   // A token that is gone for good: Remove goes on once confirmed and names the PR.
-  f.tickets.repositories.token = () => null;
+  f.tickets.repositories.credentialAccess = () => null;
   const item = f.items().find((entry) => entry.id === second.id);
   park(f, item.id, "githubRequired", {
     pr: { number: 31, url: "https://github.com/acme/app/pull/31", headRef: "x" },

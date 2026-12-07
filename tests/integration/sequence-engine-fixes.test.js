@@ -276,7 +276,7 @@ test("a token profile that is gone parks running and awaiting tickets", async (t
       await f.engine.run();
     }
     const state = f.items()[0].state;
-    f.tickets.repositories.token = () => null;
+    f.tickets.repositories.credentialAccess = () => null;
     await f.engine.run();
     assert.equal(f.items()[0].forgeFailingSince, T0);
     f.clock.now = T0 + 29 * MIN;

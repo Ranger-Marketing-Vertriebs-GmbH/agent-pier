@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -149,6 +150,32 @@ test("without a token the check sends no Authorization and reports the known typ
     fetchImpl,
   });
   assert.equal(unknown.tokenType, "classic");
+});
+
+test("a kept check result reaches onChecked; a marker without the vault is a missing token", async (t) => {
+  const { requests, fetchImpl } = await fakeGithub(t);
+  const repositories = store(t, fetchImpl);
+  const seen = [];
+  repositories.onChecked = (id, result) => seen.push([id, result.state]);
+  const item = repositories.createCredential({
+    name: "Work",
+    host: "https://ghe.test",
+    token: "ghp_classic",
+  });
+  await repositories.checkCredential(item.id);
+  // A token in the vault while no vault is wired: nothing reaches GitHub.
+  fs.writeFileSync(
+    repositories.secretFile(item.id),
+    JSON.stringify({ vaultRefs: { "https://ghe.test": randomUUID() } }),
+  );
+  const before = requests.length;
+  const missing = await repositories.checkCredential(item.id);
+  assert.equal(missing.tokenCheck.error, "tokenMissing");
+  assert.equal(requests.length, before);
+  assert.deepEqual(seen, [
+    [item.id, "valid"],
+    [item.id, "invalid"],
+  ]);
 });
 
 test("rejected, expired, expiring and rate-limited tokens are told apart", async (t) => {
