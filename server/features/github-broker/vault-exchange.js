@@ -1,0 +1,220 @@
+// One client request of a broker door, streamed in both directions: through the vault's
+// forwarder socket with the control header naming a token record (the vault adds the
+// token), or by the server itself to GitHub without any credential of the client. The
+// client's Authorization, Proxy-* and Host headers and the hop-by-hop headers never
+// travel on. A client that goes away ends the request on the other side; a side that
+// cuts the answer after its head ends the client's connection. Nothing here names a
+// token, a ref or a request target in an error or an answer.
+import http from "node:http";
+import https from "node:https";
+import { VAULT_ERROR_HEADER, VAULT_TOKEN_HEADER } from "../ssh/vault-token-wire.js";
+
+const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
+const hopByHop = new Set([
+  "connection",
+  "keep-alive",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+// Request headers that never travel on; the framing is set again from the request.
+const droppedRequest = new Set([
+  ...hopByHop,
+  "host",
+  "expect",
+  "content-length",
+  "authorization",
+  "cookie",
+  VAULT_TOKEN_HEADER.toLowerCase(),
+  errorHeader,
+]);
+const droppedResponse = new Set([...hopByHop, errorHeader]);
+
+const answers = {
+  busy: [503, "The key vault is busy; try again shortly."],
+  "unknown-token": [401, "The key vault holds no token for this GitHub connection."],
+  timeout: [504, "The request through the key vault took too long."],
+  "too-large": [413, "The request is too large for the key vault."],
+  "bad-request": [400, "The key vault refused the request."],
+  unreachable: [502, "GitHub could not be reached through the key vault."],
+  tls: [502, "The key vault could not verify GitHub's certificate."],
+  reflected: [502, "GitHub's answer was withheld: it repeated the token."],
+};
+const otherFailure = [502, "The key vault could not forward the request."];
+
+/** The answer a door gives for a failure code of the vault: `{ status, text }`. */
+export function vaultAnswer(code) {
+  const [status, text] = Object.hasOwn(answers, code) ? answers[code] : otherFailure;
+  return { status, text };
+}
+
+/** Answers `status` with one line of plain text, once nothing was sent yet. */
+export function plainAnswer(res, status, text, { close = false } = {}) {
+  if (res.headersSent) return void res.destroy();
+  const body = `${text}\n`;
+  res.writeHead(status, {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    ...(close ? { Connection: "close" } : {}),
+  });
+  res.end(body);
+}
+
+// The header names a Connection header lists, lowercase.
+function connectionNames(value) {
+  const names = new Set();
+  for (const name of String(value ?? "").split(",")) {
+    const trimmed = name.trim().toLowerCase();
+    if (trimmed) names.add(trimmed);
+  }
+  return names;
+}
+
+function keptHeaders(headers, dropped, { keepAuthorization = false } = {}) {
+  const named = connectionNames(headers.connection);
+  const kept = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const own = keepAuthorization && (name === "authorization" || name === "cookie");
+    if (!own && (dropped.has(name) || named.has(name) || name.startsWith("proxy-")))
+      continue;
+    kept[name] = value;
+  }
+  return kept;
+}
+
+/** Whether a request carries a body. */
+export function hasBody(req) {
+  const length = req.headers["content-length"];
+  if (length !== undefined) return Number(length) > 0;
+  return req.headers["transfer-encoding"] !== undefined;
+}
+
+// The client's headers for the other side, with the body's framing set again.
+function outgoingHeaders(req, extra) {
+  const headers = keptHeaders(req.headers, droppedRequest, extra);
+  if (req.headers["content-length"] !== undefined)
+    headers["content-length"] = req.headers["content-length"];
+  else if (req.headers["transfer-encoding"] !== undefined)
+    headers["transfer-encoding"] = "chunked";
+  return headers;
+}
+
+// Streams the request body to `upstream` with back pressure; a request without a body
+// (or one already read) just ends it. The client going away ends `upstream`.
+function sendBody(req, res, upstream) {
+  const cancel = () => upstream.destroy();
+  res?.once("close", () => {
+    if (!res.writableFinished) cancel();
+  });
+  req.socket?.once("close", cancel);
+  upstream.once("close", () => req.socket?.off("close", cancel));
+  if (!hasBody(req) || req.readableEnded) {
+    req.resume();
+    return upstream.end();
+  }
+  req.pipe(upstream);
+}
+
+/**
+ * Streams `response` to the client's `res` with back pressure and resolves when the
+ * client's answer ended. An answer cut short ends the client's connection.
+ */
+export function relayResponse(response, res) {
+  return new Promise((resolve) => {
+    res.once("close", () => {
+      if (!res.writableFinished) response.destroy();
+      resolve();
+    });
+    if (res.destroyed) return response.destroy();
+    response.on("error", () => {});
+    response.once("close", () => {
+      if (!response.complete) res.destroy();
+    });
+    res.writeHead(response.statusCode, keptHeaders(response.headers, droppedResponse));
+    response.pipe(res);
+  });
+}
+
+function exchange(request, options, { req, res }) {
+  return new Promise((resolve) => {
+    let headed = false;
+    const settle = (response) => {
+      if (headed) return response?.destroy();
+      headed = true;
+      resolve(response);
+    };
+    let upstream;
+    try {
+      upstream = request(options);
+    } catch {
+      return settle(null);
+    }
+    upstream.on("error", () => settle(null));
+    upstream.on("response", settle);
+    sendBody(req, res, upstream);
+  });
+}
+
+/**
+ * Sends `req` through the forwarder `socket` with the token record `ref` and streams
+ * the answer to `res`; resolves `{ status, vaultError }` once the exchange ended
+ * (`status` null: the vault did not answer). With `res: null` it resolves at the
+ * answer's head with `{ status, vaultError, response }` and the caller relays or
+ * discards `response`.
+ */
+export async function forwardExchange({ socket, ref, req, res, path = req.url }) {
+  const options = {
+    socketPath: socket,
+    method: req.method,
+    path,
+    headers: { ...outgoingHeaders(req), [VAULT_TOKEN_HEADER]: ref },
+    agent: false,
+  };
+  const head = await exchange(http.request, options, { req, res });
+  if (!head) {
+    if (res) plainAnswer(res, 502, "The key vault is not reachable.");
+    return { status: null, vaultError: null, ...(res ? {} : { response: null }) };
+  }
+  const failure = head.headers[errorHeader];
+  const vaultError = failure === undefined ? null : String(failure);
+  const status = head.statusCode;
+  if (!res) return { status, vaultError, response: head };
+  if (vaultError) {
+    head.resume();
+    const answer = vaultAnswer(vaultError);
+    plainAnswer(res, answer.status, answer.text);
+  } else await relayResponse(head, res);
+  return { status, vaultError };
+}
+
+/**
+ * Sends `req` to `origin` from the server itself, without the client's Authorization
+ * and Cookie unless `keepAuthorization`, and streams the answer to `res`; resolves
+ * `{ status }` once the exchange ended (`status` null: the origin was not reached).
+ */
+export async function directExchange({
+  origin,
+  req,
+  res,
+  path = req.url,
+  keepAuthorization = false,
+  request = https.request,
+}) {
+  const url = new URL(origin);
+  const options = {
+    hostname: url.hostname,
+    port: Number(url.port) || 443,
+    method: req.method,
+    path,
+    headers: { ...outgoingHeaders(req, { keepAuthorization }), host: url.host },
+    agent: false,
+  };
+  const response = await exchange(request, options, { req, res });
+  if (!response) {
+    plainAnswer(res, 502, "GitHub could not be reached.");
+    return { status: null };
+  }
+  await relayResponse(response, res);
+  return { status: response.statusCode };
+}
