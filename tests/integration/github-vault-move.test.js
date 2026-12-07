@@ -339,6 +339,23 @@ test("the status counts one token per connection, not per record", async (t) => 
   });
 });
 
+test("a GitHub token too short for the vault stays a file and the status names outside-limits", async (t) => {
+  const s = await start(t);
+  const short = s.repositories.createCredential({
+    name: "Short",
+    host: "https://short.corp.example",
+    token: "abc",
+  }).id;
+  await s.wire();
+  assert.deepEqual(s.readSecret(short), { token: "abc" });
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 2,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 1,
+    tokensFileReason: "outside-limits",
+  });
+});
+
 test("a connection with one record missing in the vault needs attention once", async (t) => {
   const s = await start(t);
   await s.wire();

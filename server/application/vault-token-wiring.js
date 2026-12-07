@@ -141,7 +141,7 @@ async function tokenCounts(backend, adapters, recoveryPending) {
     telegramLeft ||= adapter.kind === "telegram-channel" && entries.length > 0;
     if (entries.length) kindReason ??= backend.fileReasonFor?.(adapter.kind) ?? null;
     outsideLimits ||= entries.some(
-      (entry) => !validSecret(entry.placement, entry.secret),
+      (entry) => !validSecret(entry.placement, entry.secret, adapter.kind),
     );
   }
   let fileReason = null;

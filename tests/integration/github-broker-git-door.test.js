@@ -676,7 +676,7 @@ test("a tunnel without a TLS handshake or without a request head in time is clos
     secure,
     `GET /echo HTTP/1.1\r\nHost: ${HOST}\r\nX-Slow: `,
   );
-  assert.match(answer, /^(HTTP\/1\.1 408 |$)/);
+  assert.match(answer, /^HTTP\/1\.1 408 /);
   // A tunnel that never sends a head is closed as well.
   const silentTls = await tunnel(t, s);
   assert.match(await rawUntilClose(silentTls, ""), /^(HTTP\/1\.1 408 |$)/);
@@ -996,10 +996,18 @@ test("a broker that could not start is tried again a bounded number of times", a
   });
   const late = wire([5, 5, 5], github);
   const calls = failing(late.broker, 2);
+  // Each try runs the start's whole sequence: retain, then start.
+  const retain = late.broker.retain.bind(late.broker);
+  let retained = 0;
+  late.broker.retain = (keep) => {
+    retained += 1;
+    return retain(keep);
+  };
   await late.move();
   assert.equal(late.broker.port, null);
   await synced;
   assert.equal(calls(), 3);
+  assert.equal(retained, 3);
   assert.ok(late.broker.port > 0);
   assert.equal(late.log.lines.filter((line) => /could not start/.test(line)).length, 2);
   // A broker that never starts is tried as often as there are delays, then no more.

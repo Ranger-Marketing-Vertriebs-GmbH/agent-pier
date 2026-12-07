@@ -223,8 +223,8 @@ function removeIfEmpty(folder) {
  * Writes the tokens scripts/vault.mjs export left in `<dataDir>/vault-export/
  * http-tokens/` back to their stores (file mode) and deletes each file taken in. A file
  * that is not usable, whose kind no adapter has or that its store does not take in (as
- * a ref no store names) stays, and its name is logged. The folders go when empty. Resolves with `{ taken, left }`, `left`
- * the names of the files that stay, sorted.
+ * a ref no store names) stays, and its name is logged. The folders go when empty.
+ * Resolves with `{ taken, left }`, `left` the names of the files that stay, sorted.
  */
 export async function takeInExportedTokens({ dataDir, adapters, log = console }) {
   const result = { taken: 0, left: [] };

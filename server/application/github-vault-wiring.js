@@ -164,6 +164,13 @@ export function wireGithubVault(
       );
     }
   };
+  // Only sessions and agents that still have a github-sessions folder keep their access
+  // token; the gh sockets of the others are not opened again. Then the broker listens.
+  const startBroker = async () => {
+    if (services.github)
+      await broker.retain(keepFolderHolders(services.github.directory));
+    await broker.start();
+  };
   // A broker that could not start is tried again after each delay; once it listens,
   // the gh folders and the agents' configuration name it. A closed broker ends it.
   const retryStart = (attempt = 0) => {
@@ -171,7 +178,7 @@ export function wireGithubVault(
     if (delay === undefined) return;
     setTimeout(async () => {
       try {
-        await broker.start();
+        await startBroker();
       } catch (error) {
         if (error?.code === "GITHUB_BROKER_CLOSED") return;
         log.warn(`GitHub broker could not start (${error?.code || "error"}).`);
@@ -184,11 +191,7 @@ export function wireGithubVault(
   };
   const move = async () => {
     try {
-      // Only sessions and agents that still have a github-sessions folder keep their
-      // access token; the gh sockets of the others are not opened again.
-      if (broker && services.github)
-        await broker.retain(keepFolderHolders(services.github.directory));
-      await broker?.start();
+      if (broker) await startBroker();
     } catch (error) {
       log.warn(`GitHub broker could not start (${error?.code || "error"}).`);
       retryStart();
