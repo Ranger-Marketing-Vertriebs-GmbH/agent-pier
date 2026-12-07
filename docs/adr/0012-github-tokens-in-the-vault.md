@@ -257,8 +257,8 @@ clone of a large repository short.
     `submodule.fetchJobs` above about 16 can hit it. Each gh socket and each MCP holder
     take at most 32 connections. A TLS handshake and a request head must complete
     within 10 seconds, and 300 seconds without traffic close a connection. A kept-alive
-    connection on a gh socket or on the listener (the MCP door) waits 120 seconds for its
-    next request. A request the server sends to
+    connection on a gh socket, in a git tunnel or on the listener (the MCP door) waits
+    120 seconds for its next request. A request the server sends to
     GitHub itself (the anonymous git path, the gh door's direct path) waits at most 30
     seconds for the answer's head. No door limits a transfer's total time; the vault
     bounds a forwarded GitHub request as in 5.

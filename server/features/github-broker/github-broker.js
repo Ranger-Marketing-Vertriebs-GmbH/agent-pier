@@ -345,6 +345,7 @@ export class GithubBroker {
     const server = this.#server;
     this.#server = null;
     this.port = null;
+    this.#door.close();
     if (!server) return;
     const closed = new Promise((resolve) => server.close(() => resolve()));
     for (const socket of this.#sockets) socket.destroy();
