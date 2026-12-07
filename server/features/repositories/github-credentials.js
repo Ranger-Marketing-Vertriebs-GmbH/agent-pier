@@ -10,8 +10,8 @@ import { githubHelperLocation } from "./github-helper-location.js";
 import {
   caBundle,
   folderHolder,
-  ghSocketLocation,
   ghVaultFiles,
+  quitHelper,
   vaultGitConfig,
 } from "./github-vault-launch.js";
 import { problem } from "../../lib/storage.js";
@@ -30,13 +30,6 @@ import {
 import { isCodingCli } from "../clis/catalog.js";
 export { gitCredential, runGitCredentialCommand };
 const disabledConfig = "agentpier-disabled";
-// Runs after our helper for each selected host. git consults it only when ours
-// returned no credential (revoked token, unreadable session files, helper failure)
-// and then fails at once instead of prompting for a user name inside the agent's
-// pane. The comment swallows the operation git appends and names the cause in
-// git's "told us to quit" error. Other hosts keep the user's own git behaviour.
-const quitHelper =
-  "!echo quit=1 # AgentPier helper returned no credential for this host; see docs/github-agents.md";
 
 /**
  * The temporary git configuration that routes HTTPS authentication for each selected
@@ -110,9 +103,7 @@ const tokenKeys = [
 export class GithubCredentials {
   /**
    * `broker` (a GithubBroker; null: file mode) serves connections whose token is in the
-   * key vault, `accessTokens` names a folder holder's access token, `brokerHome` is the
-   * broker's home for its gh sockets (os.homedir() when undefined). The vault wiring sets
-   * all three (github-vault-wiring.js).
+   * key vault; the vault wiring sets it (github-vault-wiring.js).
    */
   constructor({
     dataDir,
@@ -120,15 +111,13 @@ export class GithubCredentials {
     resolveGh,
     helperLocation,
     broker = null,
-    accessTokens = null,
-    brokerHome,
+    log = console,
   } = {}) {
     this.dataDir = fs.realpathSync(dataDir);
     this.directory = path.join(this.dataDir, "github-sessions");
     this.repositories = repositories;
     this.broker = broker;
-    this.accessTokens = accessTokens;
-    this.brokerHome = brokerHome;
+    this.log = log;
     this.helperLocation = helperLocation || (() => githubHelperLocation());
     this.resolveGh =
       resolveGh ||
@@ -215,10 +204,10 @@ export class GithubCredentials {
       }
     }
     const holder = folderHolder(path.basename(folder));
-    const token = vaultHosts.length ? this.accessTokens?.token(holder) : null;
+    const token = vaultHosts.length ? this.broker?.token(holder) : null;
+    const socket = token && this.broker.socket(holder);
     let config = { version: 1 };
-    if (token) {
-      const socket = ghSocketLocation(this.dataDir, holder, { home: this.brokerHome });
+    if (socket) {
       const files = ghVaultFiles(vaultHosts, { token, socket });
       Object.assign(hosts, files.hosts);
       config = files.config;
@@ -236,9 +225,13 @@ export class GithubCredentials {
   async brokerSession(id, selections, sandboxed) {
     if (!this.broker) return null;
     const holder = folderHolder(id);
-    const hosts = this.broker.port
-      ? selections.filter((s) => this.inVault(s.credentialId)).map((s) => s.host)
-      : [];
+    let hosts = selections.filter((s) => this.inVault(s.credentialId)).map((s) => s.host);
+    if (hosts.length && !this.broker.port) {
+      this.log?.warn?.(
+        "GitHub broker is not running yet: a session starts without its GitHub connections in the key vault.",
+      );
+      hosts = [];
+    }
     if (!hosts.length) {
       await this.broker.revoke(holder);
       return null;

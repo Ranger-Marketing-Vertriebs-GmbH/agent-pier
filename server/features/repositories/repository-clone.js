@@ -8,7 +8,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { gitMessageEnvironment } from "../../lib/git-locale.js";
 import { safeGitArgs } from "../../lib/git-command.js";
 import { problem } from "../../lib/storage.js";
-import { githubOrigins } from "./github-token-vault.js";
+import { vaultGitConfig } from "./github-vault-launch.js";
 
 // Settings of the environment that would take a clone through the git door past the
 // broker: a CA file or folder (git prefers it to http.sslCAInfo) and the hosts that
@@ -20,7 +20,8 @@ const DOOR_BYPASS = ["GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "NO_PROXY", "no_proxy"]
  * an access token of a holder of its own per clone (`server:<credentialId>:<uuid>`; a
  * second issue for one holder shares its token, and the first clone's cleanup would
  * revoke it under the second), granted that connection's host, and the `key=value`
- * settings that send every origin of the connection through the broker with its CA.
+ * settings that send the connection's git hosts through the broker with its CA
+ * (vaultGitConfig, the one builder of that configuration).
  * The settings hold the access token: they go to git through its environment
  * (cloneEnvironment), never its argument list, and git keeps them out of the clone's
  * config. `cleanup` revokes the holder.
@@ -32,11 +33,11 @@ export async function vaultCloneSetup(broker, credential) {
     hosts: { [new URL(credential.host).hostname]: credential.id },
     sandboxed: false,
   });
-  const configs = githubOrigins(credential.host).flatMap((origin) => [
-    `http.${origin}/.proxy=http://x:${token}@127.0.0.1:${broker.port}`,
-    `http.${origin}/.sslCAInfo=${broker.caFile}`,
-    `http.${origin}/.proxyAuthMethod=basic`,
-  ]);
+  const configs = vaultGitConfig([new URL(credential.host).hostname], {
+    port: broker.port,
+    token,
+    caFile: broker.caFile,
+  }).map(([key, value]) => `${key}=${value}`);
   return { configs, cleanup: () => broker.revoke(holder) };
 }
 
