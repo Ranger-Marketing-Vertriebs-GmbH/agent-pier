@@ -140,7 +140,8 @@ export function relayResponse(response, res, { close = false } = {}) {
 }
 
 // Resolves the answer's head, null when the other side failed, or "timeout" when the
-// head did not arrive within `headMs`. `idleMs` ends an upstream without traffic.
+// head did not arrive within `headMs` of the request being fully sent. `idleMs` ends an
+// upstream without traffic.
 function exchange(request, options, { req, res, headMs = 0, idleMs = 0 }) {
   return new Promise((resolve) => {
     let headed = false;
@@ -159,11 +160,15 @@ function exchange(request, options, { req, res, headMs = 0, idleMs = 0 }) {
     }
     upstream.on("error", () => settle(null));
     upstream.on("response", settle);
+    // The deadline starts once the request is fully sent: an upload takes its time.
     if (headMs)
-      timer = setTimeout(() => {
-        settle("timeout");
-        upstream.destroy();
-      }, headMs);
+      upstream.once("finish", () => {
+        if (headed) return;
+        timer = setTimeout(() => {
+          settle("timeout");
+          upstream.destroy();
+        }, headMs);
+      });
     if (idleMs) upstream.setTimeout(idleMs, () => upstream.destroy());
     sendBody(req, res, upstream);
   });
@@ -171,8 +176,8 @@ function exchange(request, options, { req, res, headMs = 0, idleMs = 0 }) {
 
 /**
  * Bounds of a request the server sends itself (directExchange): the answer's head within
- * `headMs` of sending the request (else 504), and `idleMs` without traffic ends the
- * upstream. No bound on a body's total time.
+ * `headMs` of the request being fully sent (else 504), and `idleMs` without traffic
+ * ends the upstream. No bound on a body's total time.
  */
 export const directLimits = Object.freeze({ headMs: 30_000, idleMs: 300_000 });
 
