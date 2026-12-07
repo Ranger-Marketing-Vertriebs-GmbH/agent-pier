@@ -38,7 +38,7 @@ function exportsOf(line) {
 /**
  * The variables the GitHub shell-env.sh of an agent names, for the first folder of
  * `pathPrepend` that is such a folder's bin/ (github-sessions/agent-<id>/bin): `{}`
- * without one, or when the file is missing or holds a line of another form.
+ * without one, or when the file is missing or holds a line of another form (warned).
  */
 export function githubShellVariables(pathPrepend = []) {
   const marker = pathPrepend.find(
@@ -61,7 +61,13 @@ export function githubShellVariables(pathPrepend = []) {
     // never has.
     if (!line || line.startsWith("#") || line.startsWith("unset ")) continue;
     const pairs = exportsOf(line);
-    if (!pairs) return {};
+    if (!pairs) {
+      // Without the line or the folder: they name paths and may name an access token.
+      console.warn(
+        "An agent's GitHub shell-env.sh has a line AgentPier cannot read; its Hermes shell gets no GitHub variables.",
+      );
+      return {};
+    }
     for (const [name, value] of pairs) variables[name] = value;
   }
   return variables;

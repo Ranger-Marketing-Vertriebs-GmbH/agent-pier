@@ -263,7 +263,7 @@ test(
       assert.match(request.url, /^\/repos\/octo\/app(\/|$)/);
       assert.ok(!request.url.startsWith("/raw/"));
       assert.ok(!String(request.auth).includes(access));
-      assert.ok(request.auth, request.url);
+      assert.equal(request.auth, `Basic ${basicSecret(token)}`, request.url);
     }
     assert.doesNotMatch(client.stderr(), new RegExp(access));
   },

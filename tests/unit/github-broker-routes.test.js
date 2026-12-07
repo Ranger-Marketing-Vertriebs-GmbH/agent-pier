@@ -270,3 +270,24 @@ test("with mark: false a marked connection still routes through the vault", () =
   secrets.c1 = { token: "ghp_file" };
   assert.equal(routes.route(token, "github.com", { mark: false }).mode, "own");
 });
+
+test("issuing a holder's unchanged grants again does not rewrite the file", () => {
+  const token = tokens.issue("mcp:c1:read", {
+    hosts: { "github.com": "c1" },
+    sandboxed: false,
+  });
+  const written = fs.statSync(file).ino;
+  // Deeply equal grants, another object and key order: nothing is written.
+  assert.equal(
+    tokens.issue("mcp:c1:read", { sandboxed: false, hosts: { "github.com": "c1" } }),
+    token,
+  );
+  assert.equal(fs.statSync(file).ino, written);
+  // Changed grants are written.
+  tokens.issue("mcp:c1:read", { hosts: { "github.com": "c2" }, sandboxed: false });
+  assert.notEqual(fs.statSync(file).ino, written);
+  assert.deepEqual(new AccessTokens({ file }).resolve(token).grants, {
+    hosts: { "github.com": "c2" },
+    sandboxed: false,
+  });
+});

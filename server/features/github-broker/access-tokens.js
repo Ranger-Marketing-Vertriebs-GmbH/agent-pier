@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 const digest = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
@@ -61,9 +62,13 @@ export class AccessTokens {
     fs.renameSync(temp, this.#file);
   }
 
-  /** The holder's token (new on first use); its grants are replaced. */
+  /**
+   * The holder's token (new on first use); its grants are replaced. Grants deeply equal
+   * to the holder's write nothing (the agents' MCP inputs issue at every compile).
+   */
   issue(holder, grants) {
     const current = this.#byHolder.get(holder);
+    if (current && isDeepStrictEqual(current.grants, grants)) return current.token;
     const token = current?.token ?? crypto.randomBytes(32).toString("base64url");
     this.#byHolder.set(holder, { token, grants: structuredClone(grants) });
     this.#byDigest.set(digest(token), holder);
