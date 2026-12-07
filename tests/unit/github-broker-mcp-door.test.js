@@ -522,3 +522,23 @@ test("the listener answers on 127.0.0.1 only", async (t) => {
   assert.equal(await reaches("127.0.0.1"), true);
   assert.equal(await reaches("::1"), false);
 });
+
+test("issueToken gives an MCP or server holder its token at once, the one issue keeps; a session or agent holder is refused", async (t) => {
+  const s = await setup(t);
+  // The MCP holder setup issued: the same token, its grants replaced, persisted.
+  const other = { hosts: { "acme.ghe.com": "c2" }, sandboxed: false };
+  assert.equal(s.broker.issueToken(HOLDER, other), s.token);
+  assert.deepEqual(s.routes.granted(s.token).grants, other);
+  const server = s.broker.issueToken("server:clone", s.grants);
+  assert.equal(s.broker.token("server:clone"), server);
+  assert.equal((await s.broker.issue("server:clone", s.grants)).token, server);
+  const saved = JSON.parse(
+    fs.readFileSync(path.join(path.dirname(s.broker.caFile), "access.json"), "utf8"),
+  );
+  assert.equal(saved.holders["server:clone"].token, server);
+  // Holders with a gh socket go through issue, which opens it.
+  for (const holder of ["session:s1", "agent:a1", "agent:", "other:x", "mcp"])
+    assert.throws(() => s.broker.issueToken(holder, s.grants), /issue/, holder);
+  assert.equal(s.broker.token("agent:a1"), null);
+  assert.equal(s.broker.socket("agent:a1"), null);
+});

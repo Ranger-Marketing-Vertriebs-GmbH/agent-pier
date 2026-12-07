@@ -26,6 +26,7 @@ import {
 } from "../../server/features/assistants/runtimes/openclaw/openclaw-config/mcp-servers.js";
 import { assistantBootstrap } from "../../server/features/assistants/assistant-bootstrap.js";
 import { execShellScript } from "../../server/features/assistants/exec-shell.js";
+import { githubShellVariables } from "../../server/features/assistants/agent-github-shell.js";
 import {
   GithubCredentials,
   readOnlyHelperFile,
@@ -69,6 +70,20 @@ test("the token goes into the server's environment, the host only for Enterprise
     GITHUB_PERSONAL_ACCESS_TOKEN: "t",
     GITHUB_HOST: "https://ghe.example.com",
   });
+});
+
+test("with the broker, the server takes its MCP door as host for every host kind", () => {
+  const brokerUrl = "http://127.0.0.1:4567";
+  for (const host of [
+    "https://github.com",
+    "https://acme.ghe.com",
+    "https://ghe.example.com",
+    undefined,
+  ])
+    assert.deepEqual(githubServerEnv(host, "access", { brokerUrl }), {
+      GITHUB_PERSONAL_ACCESS_TOKEN: "access",
+      GITHUB_HOST: brokerUrl,
+    });
 });
 
 test("an access names a known profile and a level", () => {
@@ -308,7 +323,7 @@ test("the exec wrapper sources only an agent's GitHub folder on its exec PATH", 
   assert.equal(run(`${path.join(folder, "bin")}:/usr/bin:/bin`), `|owner-token|${home}`);
 });
 
-test("an agent's shell environment refuses pushes to its host only for Read", (t) => {
+test("an agent's shell environment refuses pushes to its host only for Read", async (t) => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agent-github-ro-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const github = new GithubCredentials({
@@ -320,8 +335,8 @@ test("an agent's shell environment refuses pushes to its host only for Read", (t
     },
     helperLocation: () => ({ node: "/node", script: "/helper.js", reads: [] }),
   });
-  const shellEnv = (level) => {
-    const marker = github.prepareAgent("a1", "p1", level);
+  const shellEnv = async (level) => {
+    const marker = await github.prepareAgent("a1", "p1", level);
     return {
       env: fs.readFileSync(path.join(path.dirname(marker), "shell-env.sh"), "utf8"),
       helper: path.join(marker, readOnlyHelperFile),
@@ -332,7 +347,7 @@ test("an agent's shell environment refuses pushes to its host only for Read", (t
     "git@ghe.example.com:",
     "ssh://git@ghe.example.com/",
   ];
-  const read = shellEnv("read");
+  const read = await shellEnv("read");
   // Six credential entries, then the push rewrites, counted after them.
   assert.match(read.env, /^export GIT_CONFIG_COUNT=10$/m);
   rewrites.forEach((prefix, index) => {
@@ -354,10 +369,45 @@ test("an agent's shell environment refuses pushes to its host only for Read", (t
       error.status === 1 && error.stderr.toString().trim() === readOnlyPushMessage,
   );
   // Read and write: no rewrite, no helper; switching back restores both.
-  const write = shellEnv("write");
+  const write = await shellEnv("write");
   assert.doesNotMatch(write.env, /pushInsteadOf/);
   assert.match(write.env, /^export GIT_CONFIG_COUNT=6$/m);
   assert.equal(fs.existsSync(write.helper), false);
-  assert.equal(shellEnv("read").env, read.env);
+  assert.equal((await shellEnv("read")).env, read.env);
   assert.ok(fs.existsSync(read.helper));
+});
+
+test("a runtime without the exec wrapper reads the GitHub shell-env.sh as variables", async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agent-gh-vars-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const folder = path.join(dir, "github-sessions", "agent-a1");
+  fs.mkdirSync(path.join(folder, "bin"), { recursive: true });
+  const file = path.join(folder, "shell-env.sh");
+  fs.writeFileSync(
+    file,
+    [
+      "# comment",
+      "export GH_CONFIG_DIR='/a b/c'",
+      "export GH_NO_UPDATE_NOTIFIER=1 GIT_TERMINAL_PROMPT=0",
+      "unset GH_TOKEN GH_HOST",
+      "export GIT_CONFIG_VALUE_0='!'\\''/node'\\'' --x'",
+      "export GIT_CONFIG_VALUE_1=''",
+      "",
+    ].join("\n"),
+  );
+  const marker = path.join(folder, "bin");
+  assert.deepEqual(githubShellVariables(["/usr/local/bin", marker]), {
+    GH_CONFIG_DIR: "/a b/c",
+    GH_NO_UPDATE_NOTIFIER: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_VALUE_0: "!'/node' --x",
+    GIT_CONFIG_VALUE_1: "",
+  });
+  // Only an agent's GitHub folder counts; a line of another form gives nothing.
+  assert.deepEqual(githubShellVariables([path.join(dir, "bin")]), {});
+  assert.deepEqual(githubShellVariables([]), {});
+  fs.appendFileSync(file, "export X=$(id)\n");
+  assert.deepEqual(githubShellVariables([marker]), {});
+  fs.rmSync(file);
+  assert.deepEqual(githubShellVariables([marker]), {});
 });

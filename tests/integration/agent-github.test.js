@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { workflowFixture } from "../helpers/assistant-workflow-fixture.js";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
@@ -18,26 +19,72 @@ import { githubServerName } from "../../server/features/assistants/agent-github.
 import { TeamStore } from "../../server/features/assistants/team-store.js";
 import { execShellScript } from "../../server/features/assistants/exec-shell.js";
 import { assistantBootstrap } from "../../server/features/assistants/assistant-bootstrap.js";
+import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
+import { BrokerRoutes } from "../../server/features/github-broker/broker-routes.js";
+import {
+  GithubBroker,
+  brokerDir,
+} from "../../server/features/github-broker/github-broker.js";
+import { githubOrigins } from "../../server/features/repositories/github-token-vault.js";
 
 const token = "ghp_agent_token_never_shown";
 const rotated = "ghp_rotated_token_never_shown";
 
-// An agent, two token profiles, the session credentials and an installed server.
-async function setup(t) {
+const silent = { warn() {}, info() {}, error() {} };
+
+// A started broker (temporary home, no forwarder) for `repositories`, as in vault mode.
+async function startBroker(t, repositories) {
+  // Short, so the gh sockets stay below it and go with it.
+  const home = fs.realpathSync(fs.mkdtempSync("/tmp/apag-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const tokens = new AccessTokens({
+    file: path.join(brokerDir(repositories.dataDir), "access.json"),
+    log: silent,
+  });
+  const broker = new GithubBroker({
+    dataDir: repositories.dataDir,
+    routes: new BrokerRoutes({
+      accessTokens: tokens,
+      githubTokens: { refs: (id) => repositories.secret(id)?.vaultRefs ?? null },
+      repositories,
+    }),
+    accessTokens: tokens,
+    forwarderSocket: path.join(home, "no-forwarder.sock"),
+    home,
+    log: silent,
+  });
+  t.after(() => broker.close());
+  await broker.start();
+  return { broker, tokens };
+}
+
+// An agent, two token profiles, the session credentials and an installed server. With
+// `vault`, the Work profile's token is in the key vault and a broker serves it.
+async function setup(t, { vault = false } = {}) {
   const f = await workflowFixture(t);
   // The real path, as AgentPier's data directory is: the session files refuse links.
   const repositories = new RepositoryStore({ dataDir: fs.realpathSync(f.dataDir) });
-  const work = repositories.createCredential({
-    name: "Work",
-    host: "https://github.com",
-    token,
-  });
+  const work = repositories.createCredential(
+    { name: "Work", host: "https://github.com", token },
+    vault
+      ? {
+          vaultRefs: Object.fromEntries(
+            githubOrigins("https://github.com").map((o) => [o, randomUUID()]),
+          ),
+        }
+      : {},
+  );
   const ghe = repositories.createCredential({
     name: "Enterprise",
     host: "https://ghe.example.com",
     token: "ghe-token",
   });
-  const github = new GithubCredentials({ dataDir: f.dataDir, repositories });
+  const brokered = vault ? await startBroker(t, repositories) : {};
+  const github = new GithubCredentials({
+    dataDir: f.dataDir,
+    repositories,
+    ...(vault ? { broker: brokered.broker, log: silent } : {}),
+  });
   const executable = path.join(f.dataDir, "clis", "github-mcp-server");
   let ensured = 0;
   const githubMcp = {
@@ -69,6 +116,7 @@ async function setup(t) {
   };
   return {
     ...f,
+    ...brokered,
     repositories,
     github,
     githubMcp,
@@ -168,9 +216,9 @@ test("with shell, gh and git use the agent's profile, never the owner's", async 
   const agent = () => f.store.getAssistant(f.id);
   f.save({ credentialId: f.work.id, level: "read" });
   // Without shell the agent has no GitHub folder on its PATH.
-  assert.deepEqual(f.workflows.github.shellPath(agent()), []);
+  assert.deepEqual(await f.workflows.github.shellPath(agent()), []);
   f.setShell("full");
-  const [marker] = f.workflows.github.shellPath(agent());
+  const [marker] = await f.workflows.github.shellPath(agent());
   const folder = path.dirname(marker);
   assert.equal(path.basename(folder), `agent-${f.id}`);
   const env = fs.readFileSync(path.join(folder, "shell-env.sh"), "utf8");
@@ -262,7 +310,7 @@ test("with shell, gh and git use the agent's profile, never the owner's", async 
   assert.equal(answer({ GH_CONFIG_DIR: folder }), "");
   // Without access the folder goes at the next start's sweep.
   f.save(null);
-  assert.deepEqual(f.workflows.github.shellPaths(f.store.listAssistants()), {});
+  assert.deepEqual(await f.workflows.github.shellPaths(f.store.listAssistants()), {});
   assert.equal(fs.existsSync(folder), false);
 });
 
@@ -289,8 +337,8 @@ test("a refresh installs the server on first use and re-applies the agents", asy
 });
 
 // A lead with GitHub access and one running task member.
-async function team(t, memberGrants) {
-  const f = await setup(t);
+async function team(t, memberGrants, options) {
+  const f = await setup(t, options);
   f.save({ credentialId: f.work.id, level: "write" });
   const teams = new TeamStore({
     store: f.store,
@@ -349,13 +397,13 @@ test("a GitHub Enterprise profile names its host for gh in the agent's shell", a
   const f = await setup(t);
   f.setShell("full");
   f.save({ credentialId: f.ghe.id, level: "read" });
-  const [marker] = f.workflows.github.shellPath(f.store.getAssistant(f.id));
+  const [marker] = await f.workflows.github.shellPath(f.store.getAssistant(f.id));
   const env = fs.readFileSync(path.join(path.dirname(marker), "shell-env.sh"), "utf8");
   assert.match(env, /^export GH_HOST='ghe\.example\.com'$/m);
   // Without writing anything, the same directories serve the approval analysis.
   assert.deepEqual(f.workflows.github.shellDirs(f.store.getAssistant(f.id)), [marker]);
   f.save({ credentialId: f.work.id, level: "read" });
-  f.workflows.github.shellPath(f.store.getAssistant(f.id));
+  await f.workflows.github.shellPath(f.store.getAssistant(f.id));
   assert.doesNotMatch(
     fs.readFileSync(path.join(path.dirname(marker), "shell-env.sh"), "utf8"),
     /GH_HOST=/,
@@ -431,4 +479,185 @@ test("a user agent's stored GitHub access never compiles", async (t) => {
   assert.equal(f.workflows.github.forAgent(agent), null);
   assert.equal(f.workflows.github.describe(agent), null);
   assert.equal(f.workflows.github.held(f.id), null);
+});
+
+// Every file's text below `folder`, to look for a token.
+const fileTreeText = (folder) =>
+  fs
+    .readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => fs.readFileSync(path.join(entry.parentPath, entry.name), "utf8"))
+    .join("\n");
+
+test("an agent's shell-env.sh wires git and gh to the broker and holds no token", async (t) => {
+  const f = await setup(t, { vault: true });
+  f.setShell("full");
+  f.save({ credentialId: f.work.id, level: "write" });
+  const [marker] = await f.workflows.github.shellPath(f.store.getAssistant(f.id));
+  const folder = path.dirname(marker);
+  const file = path.join(folder, "shell-env.sh");
+  const text = fs.readFileSync(file, "utf8");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const holder = `agent:${f.id}`;
+  const access = f.broker.token(holder);
+  assert.ok(access);
+  // git: the broker's door with the agent's access token and CA, never our helper.
+  assert.match(text, /http\.https:\/\/github\.com\/\.proxy/);
+  assert.ok(text.includes(`'http://x:${access}@127.0.0.1:${f.broker.port}'`));
+  assert.ok(text.includes(`'${f.broker.caFile}'`));
+  assert.match(text, /credential\.http:\/\/127\.0\.0\.1:\d+\.helper/);
+  assert.ok(!text.includes("--git-credential"));
+  assert.doesNotMatch(text, /pushInsteadOf/);
+  // gh: the access token in hosts.yml and the agent's own socket.
+  const hosts = JSON.parse(fs.readFileSync(path.join(folder, "hosts.yml"), "utf8"));
+  assert.equal(hosts["github.com"].oauth_token, access);
+  const config = JSON.parse(fs.readFileSync(path.join(folder, "config.yml"), "utf8"));
+  assert.equal(config.http_unix_socket, f.broker.socket(holder));
+  assert.ok(fs.existsSync(config.http_unix_socket));
+  // Not sandboxed: agents do not run under nono.
+  assert.deepEqual(f.tokens.resolve(access).grants, {
+    hosts: { "github.com": f.work.id },
+    sandboxed: false,
+  });
+  assert.ok(!fileTreeText(folder).includes(token));
+  // Prepared again (each apply), the agent keeps its access token.
+  await f.workflows.github.shellPath(f.store.getAssistant(f.id));
+  assert.equal(f.broker.token(holder), access);
+  // The wrapper's shell sees the folder and git the door's proxy for github.com.
+  const home = path.join(f.dataDir, "home");
+  fs.mkdirSync(home);
+  const wrapper = path.join(f.dataDir, "sh");
+  fs.writeFileSync(wrapper, execShellScript(home), { mode: 0o700 });
+  const seen = execFileSync(
+    wrapper,
+    [
+      "-c",
+      'printf "%s\\n" "$GH_CONFIG_DIR"; git config --get http.https://github.com/.proxy',
+    ],
+    {
+      env: { PATH: `${marker}:/usr/bin:/bin`, GIT_CONFIG_NOSYSTEM: "1", HOME: home },
+      encoding: "utf8",
+    },
+  ).split("\n");
+  assert.equal(seen[0], folder);
+  assert.equal(seen[1], `http://x:${access}@127.0.0.1:${f.broker.port}`);
+});
+
+test("Read access still refuses pushes through pushInsteadOf", async (t) => {
+  const f = await setup(t, { vault: true });
+  f.setShell("full");
+  f.save({ credentialId: f.work.id, level: "read" });
+  const [marker] = await f.workflows.github.shellPath(f.store.getAssistant(f.id));
+  const text = fs.readFileSync(path.join(path.dirname(marker), "shell-env.sh"), "utf8");
+  assert.match(text, /http\.https:\/\/github\.com\/\.proxy/);
+  for (const prefix of [
+    "https://github.com/",
+    "git@github.com:",
+    "ssh://git@github.com/",
+    "https://gist.github.com/",
+  ])
+    assert.ok(text.includes(`'${prefix}'\n`), prefix);
+  assert.match(text, /url\.agentpier-read-only:\/\/github\.com\/\.pushInsteadOf/);
+  assert.ok(fs.existsSync(path.join(marker, "git-remote-agentpier-read-only")));
+});
+
+test("the MCP inputs name the broker and the pair's access token", async (t) => {
+  const f = await setup(t, { vault: true });
+  f.save({ credentialId: f.work.id, level: "read" });
+  const credentialId = f.work.id;
+  const inputs = f.workflows.github.mcpInputs(f.store.listAssistants());
+  const env = inputs.secrets[`github:${credentialId}:read`].env;
+  const grants = { hosts: { "github.com": credentialId }, sandboxed: false };
+  assert.deepEqual(env, {
+    GITHUB_PERSONAL_ACCESS_TOKEN: f.tokens.issue(`mcp:${credentialId}:read`, grants),
+    GITHUB_HOST: `http://127.0.0.1:${f.broker.port}`,
+  });
+  assert.deepEqual(f.tokens.resolve(env.GITHUB_PERSONAL_ACCESS_TOKEN), {
+    holder: `mcp:${credentialId}:read`,
+    grants,
+  });
+  assert.ok(inputs.servers[0].args.includes("--read-only"));
+  // The compiled server takes the same; the GitHub token is nowhere.
+  const sections = f.compiled();
+  assert.deepEqual(sections.servers[githubServerName(credentialId, "read")].env, env);
+  assert.doesNotMatch(JSON.stringify([inputs, sections]), new RegExp(token));
+  // A profile whose token is a file keeps the token itself.
+  f.save({ credentialId: f.ghe.id, level: "write" });
+  assert.deepEqual(f.compiled().servers[githubServerName(f.ghe.id, "write")].env, {
+    GITHUB_PERSONAL_ACCESS_TOKEN: "ghe-token",
+    GITHUB_HOST: "https://ghe.example.com",
+  });
+});
+
+test("an MCP server in vault mode waits for a running broker", async (t) => {
+  const f = await setup(t, { vault: true });
+  f.save({ credentialId: f.work.id, level: "read" });
+  await f.broker.close();
+  assert.deepEqual(f.compiled().servers, {});
+  assert.equal(f.tokens.token(`mcp:${f.work.id}:read`), null);
+});
+
+test("two agents on the same profile and level share one access token", async (t) => {
+  const f = await team(t, { github: "write" }, { vault: true });
+  const id = `github:${f.work.id}:write`;
+  const inputs = f.workflows.github.mcpInputs(f.store.listAssistants());
+  assert.equal(inputs.servers.length, 1);
+  assert.deepEqual(inputs.bindings[f.id], [id]);
+  assert.deepEqual(inputs.bindings[f.member.assistantId], [id]);
+  const shared = inputs.secrets[id].env.GITHUB_PERSONAL_ACCESS_TOKEN;
+  assert.equal(shared, f.tokens.token(`mcp:${f.work.id}:write`));
+  // The next compile keeps it; another level is another pair with its own.
+  assert.equal(
+    f.workflows.github.mcpInputs(f.store.listAssistants()).secrets[id].env
+      .GITHUB_PERSONAL_ACCESS_TOKEN,
+    shared,
+  );
+  f.teams.write(f.teams.member(f.member.id), { grants: { github: "read" } });
+  const split = f.workflows.github.mcpInputs(f.store.listAssistants());
+  const read = split.secrets[`github:${f.work.id}:read`].env.GITHUB_PERSONAL_ACCESS_TOKEN;
+  assert.notEqual(read, shared);
+  assert.equal(split.secrets[id].env.GITHUB_PERSONAL_ACCESS_TOKEN, shared);
+});
+
+test("sweep and discardAgent revoke the agent's holder; an unused pair's holder goes at refresh", async (t) => {
+  const f = await setup(t, { vault: true });
+  f.assistants.mcp = { applySaved: async () => {} };
+  f.assistants.runtime = { client: { ready: true } };
+  f.assistants.config = { apply: async () => {} };
+  f.setShell("full");
+  f.save({ credentialId: f.work.id, level: "read" });
+  const holder = `agent:${f.id}`;
+  await f.workflows.github.refresh();
+  f.workflows.github.mcpInputs(f.store.listAssistants());
+  const [marker] = await f.workflows.github.shellPath(f.store.getAssistant(f.id));
+  const socket = f.broker.socket(holder);
+  assert.ok(f.broker.token(holder) && fs.existsSync(socket));
+  assert.ok(f.tokens.token(`mcp:${f.work.id}:read`));
+  // discardAgent: the folder, the access token and the gh socket go.
+  await f.github.discardAgent(f.id);
+  assert.equal(fs.existsSync(path.dirname(marker)), false);
+  assert.equal(f.broker.token(holder), null);
+  assert.equal(fs.existsSync(socket), false);
+  // The sweep at a start for an agent without shell does the same.
+  await f.workflows.github.shellPath(f.store.getAssistant(f.id));
+  assert.ok(f.broker.token(holder));
+  f.setShell("off");
+  assert.deepEqual(await f.workflows.github.shellPaths(f.store.listAssistants()), {});
+  assert.equal(f.broker.token(holder), null);
+  assert.equal(fs.existsSync(path.dirname(marker)), false);
+  // A refresh keeps the pair in use and drops it once no agent uses it.
+  f.workflows.github.mcpInputs(f.store.listAssistants());
+  await f.workflows.github.refresh();
+  assert.ok(f.tokens.token(`mcp:${f.work.id}:read`));
+  f.save({ credentialId: f.work.id, level: "write" });
+  f.workflows.github.mcpInputs(f.store.listAssistants());
+  await f.workflows.github.refresh();
+  assert.equal(f.tokens.token(`mcp:${f.work.id}:read`), null);
+  assert.ok(f.tokens.token(`mcp:${f.work.id}:write`));
+  // Other holders stay.
+  f.tokens.issue("session:s1", { hosts: {}, sandboxed: false });
+  f.save(null);
+  await f.workflows.github.refresh();
+  assert.equal(f.tokens.token(`mcp:${f.work.id}:write`), null);
+  assert.ok(f.tokens.token("session:s1"));
 });

@@ -210,6 +210,17 @@ export class GithubBroker {
     return { token, socket: socketPath };
   }
 
+  /**
+   * The access token of a holder without a gh socket (`mcp:`, `server:`) with
+   * `grants`, at once: the same token issue gives, persisted the same way. A session or
+   * agent holder throws: it needs issue, which opens its gh socket.
+   */
+  issueToken(holder, grants) {
+    if (!/^(mcp|server):/.test(String(holder)))
+      throw Error("A session or agent holder needs issue for its gh socket.");
+    return this.#accessTokens.issue(holder, grants);
+  }
+
   /** The holder's access token, or null. */
   token(holder) {
     return this.#accessTokens.token(holder);

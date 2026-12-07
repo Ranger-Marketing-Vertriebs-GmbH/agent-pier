@@ -10,6 +10,7 @@ import { hermesApprovals } from "./hermes-approvals.js";
 import { hermesAgentFiles } from "./hermes-files.js";
 import { bundledSkillNames, hermesSkills, seededSkillNames } from "./hermes-skills.js";
 import { hermesEnvironment } from "./hermes-environment.js";
+import { githubShellVariables } from "../../agent-github-shell.js";
 import { hermesDeliveries, hermesRoutines } from "./hermes-routines.js";
 import { hermesModels } from "./hermes-models.js";
 import { hermesChannels } from "./hermes-channels.js";
@@ -193,6 +194,7 @@ export function createHermesRuntime({
     zone = supervisor.timezone ?? null;
   };
   const supervisor = new HermesSupervisor({ ...options, prepare });
+  const baseExtra = { ...supervisor.extra };
   // The agent's own Chromium: launched for its browser calls, headless unless its
   // setting and a visible browser app allow a window, stopped with the set.
   browser = new HermesBrowser({
@@ -318,10 +320,15 @@ export function createHermesRuntime({
         // The agent's shell PATH starts with its GitHub folder and its SSH agent's
         // bin/ (desired shell.pathPrepend); the gateway's PATH is its commands', read
         // at its start (tools/environments/local.py), so a change restarts the set.
+        // Its commands do not source the GitHub folder's shell-env.sh: its variables
+        // join the gateway's environment, and a change restarts the set too.
         const pathPrepend = [...(read?.shell?.pathPrepend || [])];
+        const extra = { ...baseExtra, ...githubShellVariables(pathPrepend) };
         const pathChanged =
-          JSON.stringify(pathPrepend) !== JSON.stringify(supervisor.pathPrepend || []);
+          JSON.stringify(pathPrepend) !== JSON.stringify(supervisor.pathPrepend || []) ||
+          JSON.stringify(extra) !== JSON.stringify(supervisor.extra || {});
         supervisor.pathPrepend = pathPrepend;
+        supervisor.extra = extra;
         const { availability } = supervisor.status();
         if (!isRunning(availability)) {
           await supervisor.start();

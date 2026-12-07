@@ -10,24 +10,67 @@ import {
   readOnlyPushMessage,
 } from "../../server/features/repositories/github-credentials.js";
 import { execShellScript } from "../../server/features/assistants/exec-shell.js";
+import { randomUUID } from "node:crypto";
+import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
+import { BrokerRoutes } from "../../server/features/github-broker/broker-routes.js";
+import {
+  GithubBroker,
+  brokerDir,
+} from "../../server/features/github-broker/github-broker.js";
+import { githubOrigins } from "../../server/features/repositories/github-token-vault.js";
+
+const silent = { warn() {}, info() {}, error() {} };
+
+// A started broker for `repositories` (vault mode), its home a short temp folder, so
+// the gh sockets stay below it and go with it.
+async function startBroker(t, repositories) {
+  const home = fs.realpathSync(fs.mkdtempSync("/tmp/apro-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const accessTokens = new AccessTokens({
+    file: path.join(brokerDir(repositories.dataDir), "access.json"),
+    log: silent,
+  });
+  const broker = new GithubBroker({
+    dataDir: repositories.dataDir,
+    routes: new BrokerRoutes({
+      accessTokens,
+      githubTokens: { refs: (id) => repositories.secret(id)?.vaultRefs ?? null },
+      repositories,
+    }),
+    accessTokens,
+    forwarderSocket: path.join(home, "no-forwarder.sock"),
+    home,
+    log: silent,
+  });
+  t.after(() => broker.close());
+  await broker.start();
+  return broker;
+}
 
 // AGENTPIER-211: real git in an agent's shell, through the exec wrapper as OpenClaw
 // runs it (OPENCLAW_PREPEND_PATH, fact d). github.com is served by a local bare
 // repository: a global config of the test's own rewrites https://github.com/ and
-// git@github.com: to it, so fetches need no network and no credential.
-function setup(t) {
+// git@github.com: to it, so fetches need no network and no credential. With `vault`,
+// the profile's token is in the key vault and a broker serves it.
+async function setup(t, { vault = false } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agent-gh-ro-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dataDir = path.join(dir, "data");
   const home = path.join(dir, "home");
   for (const folder of [dataDir, home]) fs.mkdirSync(folder);
   const repositories = new RepositoryStore({ dataDir });
-  const work = repositories.createCredential({
-    name: "Work",
-    host: "https://github.com",
-    token: "ghp_read_only_test_token",
-  });
-  const github = new GithubCredentials({ dataDir, repositories });
+  const work = repositories.createCredential(
+    { name: "Work", host: "https://github.com", token: "ghp_read_only_test_token" },
+    vault
+      ? {
+          vaultRefs: Object.fromEntries(
+            githubOrigins("https://github.com").map((o) => [o, randomUUID()]),
+          ),
+        }
+      : {},
+  );
+  const broker = vault ? await startBroker(t, repositories) : null;
+  const github = new GithubCredentials({ dataDir, repositories, broker, log: silent });
   const remotes = path.join(dir, "remotes");
   const globalConfig = path.join(dir, "gitconfig");
   fs.writeFileSync(
@@ -78,6 +121,8 @@ function setup(t) {
   return {
     dir,
     git,
+    shellEnv: () =>
+      fs.readFileSync(path.join(path.dirname(marker), "shell-env.sh"), "utf8"),
     shell,
     remoteHead: () =>
       git([
@@ -88,15 +133,15 @@ function setup(t) {
         "--format=%s",
         "main",
       ]),
-    level: (level) => {
-      marker = github.prepareAgent("a1", work.id, level);
+    level: async (level) => {
+      marker = await github.prepareAgent("a1", work.id, level);
     },
   };
 }
 
-test("with Read, git push to the profile's host fails and fetch keeps working", (t) => {
-  const f = setup(t);
-  f.level("read");
+test("with Read, git push to the profile's host fails and fetch keeps working", async (t) => {
+  const f = await setup(t);
+  await f.level("read");
   const clone = f.shell("git clone -q https://github.com/o/r.git agent");
   assert.equal(clone.status, 0, clone.stderr);
   const commit = f.shell("cd agent && git commit -q --allow-empty -m second");
@@ -125,15 +170,32 @@ test("with Read, git push to the profile's host fails and fetch keeps working", 
   assert.equal(f.remoteHead(), "upstream");
 });
 
-test("with Read and write, git push from the agent's shell works", (t) => {
-  const f = setup(t);
-  f.level("read");
+test("with Read and write, git push from the agent's shell works", async (t) => {
+  const f = await setup(t);
+  await f.level("read");
   assert.equal(f.shell("git clone -q https://github.com/o/r.git agent").status, 0);
   // The level changed in Work -> GitHub: the folder is prepared again.
-  f.level("write");
+  await f.level("write");
   const push = f.shell(
     "cd agent && git commit -q --allow-empty -m second && git push -q origin HEAD:main",
   );
   assert.equal(push.status, 0, push.stderr);
   assert.equal(f.remoteHead(), "second");
+});
+
+test("with Read in vault mode, git push still fails and fetch keeps working", async (t) => {
+  const f = await setup(t, { vault: true });
+  await f.level("read");
+  assert.match(f.shellEnv(), /http\.https:\/\/github\.com\/\.proxy/);
+  assert.match(f.shellEnv(), /pushInsteadOf/);
+  const clone = f.shell("git clone -q https://github.com/o/r.git agent");
+  assert.equal(clone.status, 0, clone.stderr);
+  const push = f.shell(
+    "cd agent && git commit -q --allow-empty -m second && git push origin HEAD:main",
+  );
+  assert.notEqual(push.status, 0);
+  assert.ok(push.stderr.includes(readOnlyPushMessage), push.stderr);
+  assert.equal(f.remoteHead(), "first");
+  const fetch = f.shell("cd agent && git fetch -q origin");
+  assert.equal(fetch.status, 0, fetch.stderr);
 });
