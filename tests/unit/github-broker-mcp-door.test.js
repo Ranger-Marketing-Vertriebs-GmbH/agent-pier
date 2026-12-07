@@ -4,6 +4,7 @@
 // the machine.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -508,6 +509,56 @@ test("a request head must be complete in time, and an idle connection is closed"
   );
   assert.equal(stalled.text, "");
   assert.ok(stalled.ms >= 250, `closed after ${stalled.ms} ms`);
+});
+
+// One request on a raw connection that stays open; how long the connection lived
+// after its answer ended.
+function idleAfterAnswer(client, bytes, done) {
+  return new Promise((resolve) => {
+    let text = "";
+    let answeredAt = null;
+    client.on("error", () => {});
+    client.on("data", (chunk) => {
+      text += chunk;
+      if (answeredAt === null && done.test(text)) answeredAt = Date.now();
+    });
+    client.on("close", () => resolve({ text, ms: Date.now() - answeredAt }));
+    client.write(bytes);
+  });
+}
+
+test("a kept-alive connection outlives the head deadline and closes after keepAliveMs", async (t) => {
+  const s = await setup(t, { mcpLimits: { headMs: 200, keepAliveMs: 1500 } });
+  const client = net.connect(s.broker.port, "127.0.0.1");
+  t.after(() => client.destroy());
+  const { text, ms } = await idleAfterAnswer(
+    client,
+    `GET /api/v3/user HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${s.token}\r\n\r\n`,
+    /octo/,
+  );
+  assert.match(text, /^HTTP\/1\.1 200/);
+  assert.doesNotMatch(text, /408/);
+  // Far past the head deadline, well before Node's own 5 s keep-alive.
+  assert.ok(ms >= 1400 && ms < 4500, `closed ${ms} ms after the answer`);
+});
+
+test("the listener takes at most maxListenerConnections connections of any caller", async (t) => {
+  const s = await setup(t, { mcpLimits: { maxListenerConnections: 2 } });
+  const open = [1, 2].map(() => net.connect(s.broker.port, "127.0.0.1"));
+  t.after(() => open.forEach((client) => client.destroy()));
+  open.forEach((client) => client.on("error", () => {}));
+  await Promise.all(open.map((client) => once(client, "connect")));
+  const third = await untilClosed(s.broker.port);
+  assert.equal(third.text, "");
+  assert.ok(open.every((client) => !client.destroyed));
+  for (const client of open) client.destroy();
+  await Promise.all(open.map((client) => once(client, "close")));
+  // Freed places are taken again.
+  let status;
+  for (let attempt = 0; attempt < 50 && status !== 200; attempt += 1)
+    status = (await request(s, { path: "/api/v3/user", headers: bearer(s.token) }))
+      .status;
+  assert.equal(status, 200);
 });
 
 test("the listener answers on 127.0.0.1 only", async (t) => {

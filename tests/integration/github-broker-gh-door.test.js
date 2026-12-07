@@ -569,8 +569,32 @@ test("a request head must be complete in time, and an idle connection is closed"
   assert.equal(s.direct.requests.length, 1);
 });
 
+test("a kept-alive connection outlives the head deadline and closes after keepAliveMs", async (t) => {
+  const s = await setup(t, { ghLimits: { headMs: 200, keepAliveMs: 1500 } });
+  const client = net.connect(s.socket);
+  t.after(() => client.destroy());
+  const closed = new Promise((resolve) => {
+    let text = "";
+    let answeredAt = null;
+    client.on("error", () => {});
+    client.on("data", (chunk) => {
+      text += chunk;
+      if (answeredAt === null && /octo/.test(text)) answeredAt = Date.now();
+    });
+    client.on("close", () => resolve({ text, ms: Date.now() - answeredAt }));
+  });
+  client.write(
+    `GET /user HTTP/1.1\r\nHost: api.github.com\r\nAuthorization: token ${s.token}\r\n\r\n`,
+  );
+  const { text, ms } = await closed;
+  assert.match(text, /^HTTP\/1\.1 200/);
+  assert.doesNotMatch(text, /408/);
+  // Far past the head deadline, well before Node's own 5 s keep-alive.
+  assert.ok(ms >= 1400 && ms < 4500, `closed ${ms} ms after the answer`);
+});
+
 test("a direct request whose answer is late answers 504; a stalled answer ends the connection", async (t) => {
-  const s = await setup(t, { ghLimits: { direct: { headMs: 100, idleMs: 200 } } });
+  const s = await setup(t, { ghLimits: { direct: { headMs: 500, idleMs: 1000 } } });
   const late = await overSocket(s.socket, { host: "example.com", path: "/hang" });
   assert.equal(late.status, 504);
   assert.match(late.body, /did not answer in time/);
@@ -584,7 +608,7 @@ test("a direct request whose answer is late answers 504; a stalled answer ends t
 });
 
 test("the answer deadline of a direct request starts once its body is sent", async (t) => {
-  const s = await setup(t, { ghLimits: { direct: { headMs: 100, idleMs: 5000 } } });
+  const s = await setup(t, { ghLimits: { direct: { headMs: 500, idleMs: 5000 } } });
   // A body that takes three times the deadline to arrive.
   const answer = await new Promise((resolve, reject) => {
     const req = http.request(
@@ -602,7 +626,7 @@ test("the answer deadline of a direct request starts once its body is sent", asy
     );
     req.on("error", reject);
     req.write("a");
-    setTimeout(() => req.end("b"), 300);
+    setTimeout(() => req.end("b"), 1500);
   });
   assert.equal(answer.status, 200);
   assert.equal(answer.body, "uploaded\n");

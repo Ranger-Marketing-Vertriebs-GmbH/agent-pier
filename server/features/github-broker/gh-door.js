@@ -34,13 +34,16 @@ export const GITHUB_DOWNLOAD_HOSTS = Object.freeze([
 
 /**
  * Bounds of one gh socket: open connections, a request head complete within `headMs`,
- * `idleMs` without traffic closes a connection; `direct` bounds the requests the server
- * sends itself (directLimits). No bound on a body's total time.
+ * `idleMs` without traffic closes a connection, a kept-alive connection waits
+ * `keepAliveMs` for its next request (longer than the reuse of gh's Go HTTP client);
+ * `direct` bounds the requests the server sends itself (directLimits). No bound on a
+ * body's total time.
  */
 export const ghDoorLimits = Object.freeze({
   maxConnections: 32,
   headMs: 10_000,
   idleMs: 300_000,
+  keepAliveMs: 60_000,
   direct: directLimits,
 });
 
