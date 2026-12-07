@@ -1,13 +1,47 @@
 // The server-side `git clone` of a repository profile: an environment that keeps no
-// inherited Git override, and the run of git with timeout, shutdown and failure text.
+// inherited Git override, the GitHub broker's git door for a connection whose token is
+// in the key vault, and the run of git with timeout, shutdown and failure text.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { gitMessageEnvironment } from "../../lib/git-locale.js";
 import { safeGitArgs } from "../../lib/git-command.js";
 import { problem } from "../../lib/storage.js";
+import { githubOrigins } from "./github-token-vault.js";
 
-export function cloneEnvironment(scratch) {
+// Settings of the environment that would take a clone through the git door past the
+// broker: a CA file or folder (git prefers it to http.sslCAInfo) and the hosts that
+// skip a proxy.
+const DOOR_BYPASS = ["GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "NO_PROXY", "no_proxy"];
+
+/**
+ * The git door for the server's clone of a connection whose token is in the key vault:
+ * an access token of a holder of its own per clone (`server:<credentialId>:<uuid>`; a
+ * second issue for one holder shares its token, and the first clone's cleanup would
+ * revoke it under the second), granted that connection's host, and the `key=value`
+ * settings that send every origin of the connection through the broker with its CA.
+ * The settings hold the access token: they go to git through its environment
+ * (cloneEnvironment), never its argument list, and git keeps them out of the clone's
+ * config. `cleanup` revokes the holder.
+ */
+export async function vaultCloneSetup(broker, credential) {
+  if (!broker?.port) throw problem(serverMessages.repositories.profileTokenMissing);
+  const holder = `server:${credential.id}:${randomUUID()}`;
+  const { token } = await broker.issue(holder, {
+    hosts: { [new URL(credential.host).hostname]: credential.id },
+    sandboxed: false,
+  });
+  const configs = githubOrigins(credential.host).flatMap((origin) => [
+    `http.${origin}/.proxy=http://x:${token}@127.0.0.1:${broker.port}`,
+    `http.${origin}/.sslCAInfo=${broker.caFile}`,
+    `http.${origin}/.proxyAuthMethod=basic`,
+  ]);
+  return { configs, cleanup: () => broker.revoke(holder) };
+}
+
+/** The clone's environment; `configs` (`key=value`) reach git as GIT_CONFIG_*. */
+export function cloneEnvironment(scratch, configs = []) {
   const env = { ...process.env };
   // Preserve proxy and custom certificate support, but discard every inherited
   // Git override (config injection, helpers, tracing, executable paths, etc.).
@@ -16,6 +50,13 @@ export function cloneEnvironment(scratch) {
       delete env[key];
   delete env.NODE_OPTIONS;
   delete env.NODE_PATH;
+  if (configs.length) for (const key of DOOR_BYPASS) delete env[key];
+  configs.forEach((config, index) => {
+    const split = config.indexOf("=");
+    env[`GIT_CONFIG_KEY_${index}`] = config.slice(0, split);
+    env[`GIT_CONFIG_VALUE_${index}`] = config.slice(split + 1);
+  });
+  if (configs.length) env.GIT_CONFIG_COUNT = String(configs.length);
   // runClone classifies failures by their English text.
   return gitMessageEnvironment({
     ...env,
@@ -75,11 +116,10 @@ export function runClone(args, options, timeoutMs, signal) {
       if (code === 0) return resolve();
       // Never surface raw Git output: servers can echo credentials in any error.
       let message = serverMessages.repositories.cloneFailed;
-      if (
-        /authentication failed|could not read Username|access denied|403|401/i.test(
-          stderr,
-        )
-      )
+      // Through the git door (no helper) a refused token ends in git's prompt for one.
+      const refused =
+        /authentication failed|could not read (Username|Password)|unable to get password|access denied|403|401/i;
+      if (refused.test(stderr))
         message = serverMessages.repositories.cloneAuthenticationFailed;
       else if (/certificate|SSL peer|SSL connect/i.test(stderr))
         message = serverMessages.repositories.cloneCertificateFailed;

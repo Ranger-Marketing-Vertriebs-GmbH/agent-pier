@@ -75,7 +75,7 @@ test("a session that is gone parks with sessionEnded", async (t) => {
 
 test("a project without GitHub access parks with githubRequired", async (t) => {
   const f = await sequenceFixture(t);
-  f.tickets.repositories.token = () => null;
+  f.tickets.repositories.credentialAccess = () => null;
   f.append([KEY, "acme/app#13"]);
   await f.engine.run();
   await assertParked(f, "githubRequired");

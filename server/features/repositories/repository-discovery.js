@@ -12,11 +12,16 @@ export function validRepositoryComponent(value) {
   );
 }
 
+/** The API base the repository list of a connection to `host` is read from. */
+export function discoveryApiBase(host) {
+  return host === "https://github.com" ? "https://api.github.com" : `${host}/api/v3`;
+}
+
 // Use only API paths constructed here. Neither Link nor clone_url returned by
-// an upstream server is allowed to choose where a saved token is sent.
+// an upstream server is allowed to choose where a saved token is sent. Without `token`
+// the requests carry no Authorization: `fetchImpl` is the key vault's and adds it.
 export async function discoverAccessibleRepositories({ host, token, fetchImpl, signal }) {
-  const base =
-    host === "https://github.com" ? "https://api.github.com" : `${host}/api/v3`;
+  const base = discoveryApiBase(host);
   const repositories = new Map();
   const organizations = new Set();
   let truncated = false;
@@ -33,7 +38,7 @@ export async function discoverAccessibleRepositories({ host, token, fetchImpl, s
       const response = await fetchImpl(url, {
         headers: {
           Accept: "application/vnd.github+json",
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           "User-Agent": "AgentPier",
           "X-GitHub-Api-Version": "2022-11-28",
         },

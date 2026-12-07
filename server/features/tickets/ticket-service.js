@@ -114,7 +114,7 @@ export class TicketService {
     throw problem(copy.projectNotFound, 404);
   }
 
-  /** The GitHub access of a project folder, or null when a piece is missing. */
+  /** A folder's GitHub access or null; in vault mode token null, fetch the vault's. */
   async githubAccess(projectPath) {
     const remote = parseGithubRemote(await this.gitRemotes.read(projectPath));
     if (!remote) return null;
@@ -129,8 +129,12 @@ export class TicketService {
       .selections(canonical)
       .find((entry) => entry.host === hostname);
     if (!selection) return null;
-    const token = this.repositories.token(selection.credentialId);
-    if (!token) return null;
+    const apiBase = githubApiBase(remote.host);
+    const access = this.repositories.credentialAccess(
+      selection.credentialId,
+      new URL(apiBase).origin,
+    );
+    if (!access) return null;
     let credential;
     try {
       credential = this.repositories.credential(selection.credentialId);
@@ -141,9 +145,9 @@ export class TicketService {
       host: remote.host,
       owner: remote.owner,
       repo: remote.repo,
-      apiBase: githubApiBase(remote.host),
-      token,
-      fetchImpl: this.fetchImpl,
+      apiBase,
+      token: access.token,
+      fetchImpl: access.token ? this.fetchImpl : access.fetchImpl,
       credential: { id: credential.id, name: credential.name },
     };
   }

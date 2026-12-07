@@ -8,9 +8,10 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   discoverAccessibleRepositories,
+  discoveryApiBase,
   validRepositoryComponent,
 } from "./repository-discovery.js";
-import { cloneEnvironment, runClone } from "./repository-clone.js";
+import { cloneEnvironment, runClone, vaultCloneSetup } from "./repository-clone.js";
 import {
   checkGithubToken,
   githubApiBase,
@@ -116,6 +117,8 @@ export class RepositoryStore {
     this.vault = null;
     // (id, result) => void after a check's result was kept.
     this.onChecked = null;
+    // The GitHub broker in vault mode (its git door clones such connections), else null.
+    this.broker = null;
     this.file = path.join(this.dataDir, "repositories.json");
     this.secretDir = privateDirectory(path.join(this.dataDir, "repository-secrets"));
     const saved = readJSON(this.file, { credentials: [], projects: [] });
@@ -371,14 +374,16 @@ export class RepositoryStore {
     page = Number(page);
     let cached = this.discoveryCache.get(credential.id);
     if (!cached || cached.expires <= Date.now()) {
-      const secret = readJSON(this.secretFile(credential.id), null);
-      if (!secret?.token) throw problem(serverMessages.repositories.profileTokenMissing);
+      const access = this.credentialAccess(
+        credential.id,
+        new URL(discoveryApiBase(credential.host)).origin,
+      );
+      if (!access) throw problem(serverMessages.repositories.profileTokenMissing);
       const controller = new AbortController();
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
       const pending = discoverAccessibleRepositories({
         host: credential.host,
-        token: secret.token,
-        fetchImpl: this.fetchImpl,
+        ...access,
         signal,
       });
       cached = { pending, expires: Date.now() + 60000 };
@@ -473,6 +478,7 @@ export class RepositoryStore {
     this.startGuard?.(destination);
     let identity;
     let scratch;
+    let door = null;
     try {
       try {
         fs.mkdirSync(destination, { mode: 0o700 });
@@ -484,8 +490,10 @@ export class RepositoryStore {
       identity = fs.lstatSync(destination);
       scratch = fs.mkdtempSync(path.join(this.dataDir, ".clone-"));
       fs.chmodSync(scratch, 0o700);
-      if (credential) {
-        const secret = readJSON(this.secretFile(credential.id), null);
+      const secret = credential && this.secret(credential.id);
+      // A token in the vault clones through the broker's git door, with no helper.
+      if (secret?.vaultRefs) door = await vaultCloneSetup(this.broker, credential);
+      else if (credential) {
         if (!secret?.token)
           throw problem(serverMessages.repositories.profileTokenMissing);
         writePrivate(path.join(scratch, "credential.json"), {
@@ -496,7 +504,7 @@ export class RepositoryStore {
       const helper = `!${shellQuote(process.execPath)} ${shellQuote(fileURLToPath(new URL("../../git-credential.mjs", import.meta.url)))}`;
       const configs = [
         "credential.helper=",
-        ...(credential ? [`credential.helper=${helper}`] : []),
+        ...(credential && !door ? [`credential.helper=${helper}`] : []),
         "credential.useHttpPath=false",
         "credential.interactive=false",
         "core.hooksPath=/dev/null",
@@ -519,7 +527,7 @@ export class RepositoryStore {
       ];
       await runClone(
         args,
-        { cwd: scratch, env: cloneEnvironment(scratch) },
+        { cwd: scratch, env: cloneEnvironment(scratch, door?.configs) },
         this.cloneTimeoutMs,
         signal,
       );
@@ -559,6 +567,7 @@ export class RepositoryStore {
       throw problem(serverMessages.repositories.cloneTargetOrTokenFailed);
     } finally {
       if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
+      await door?.cleanup().catch(() => {});
     }
   }
 }

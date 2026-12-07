@@ -68,6 +68,14 @@ test("drops pull requests and follows pages", async (t) => {
   assert.deepEqual(labels, ["bug", "feature"]);
 });
 
+test("without a token the source sends no Authorization (the vault's fetch adds it)", async (t) => {
+  const fake = await fakeGithub(t, { issues: [githubIssue(1)] });
+  const { tickets } = await githubSource.list({ ...accessFor(fake), token: null }, {});
+  assert.equal(tickets.length, 1);
+  assert.ok(fake.calls.length > 0);
+  assert.ok(fake.calls.every((call) => call.authorization === undefined));
+});
+
 test("a label filter asks GitHub and keeps the labels of every open issue", async (t) => {
   const fake = await fakeGithub(t, {
     issues: [

@@ -185,7 +185,9 @@ export async function sequenceFixture(
     },
     repositories: {
       listProjects: () => [],
-      token: (id) => (id === "c1" ? "gh-token" : null),
+      // File mode: the token, and the ticket service's own fetch is used.
+      credentialAccess: (id) =>
+        id === "c1" ? { token: "gh-token", fetchImpl: globalThis.fetch } : null,
       credential: (id) => ({ id, name: "Work", host: "https://github.com" }),
     },
     github: { selections: () => [{ host: "github.com", credentialId: "c1" }] },
