@@ -589,6 +589,21 @@ test("the MCP inputs name the broker and the pair's access token", async (t) => 
   });
 });
 
+test("in vault mode a host with a port keeps its token in the MCP env, as in file mode", async (t) => {
+  const f = await setup(t, { vault: true });
+  // What the key vault's save leaves for a host no broker door serves.
+  const ported = f.repositories.createCredential(
+    { name: "Ported", host: "https://ghe.example.com:8443", token: "ported-token" },
+    { fileReason: "host-unsupported" },
+  );
+  f.save({ credentialId: ported.id, level: "read" });
+  assert.deepEqual(f.compiled().servers[githubServerName(ported.id, "read")].env, {
+    GITHUB_PERSONAL_ACCESS_TOKEN: "ported-token",
+    GITHUB_HOST: "https://ghe.example.com:8443",
+  });
+  assert.equal(f.tokens.token(`mcp:${ported.id}:read`), null);
+});
+
 test("an MCP server in vault mode waits for a running broker", async (t) => {
   const f = await setup(t, { vault: true });
   f.save({ credentialId: f.work.id, level: "read" });

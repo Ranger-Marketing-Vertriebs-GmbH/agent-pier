@@ -238,6 +238,20 @@ test.describe("where a connection's token is kept", () => {
     await expect(list).not.toContainText("readable file");
   });
 
+  test("a connection whose records the key vault no longer holds says so", async ({
+    page,
+  }) => {
+    const list = await openList(page, [
+      { name: "Missing", tokenStorage: "missing", tokenFileReason: null },
+    ]);
+    const row = list.getByRole("listitem");
+    await expect(row).toContainText(
+      "Token is no longer in the key vault. Enter it again.",
+    );
+    await expect(row).not.toContainText(vaultLine);
+    await expect(row).not.toContainText("readable file");
+  });
+
   test("every reason has its own text", async ({ page }) => {
     const reasons = {
       "update-needed": "the installed key vault is too old and must be set up again",
@@ -248,6 +262,8 @@ test.describe("where a connection's token is kept", () => {
         "the token is too long or contains characters the key vault does not accept",
       "host-tls": "the key vault cannot verify this host's certificate",
       "host-unreachable": "the key vault cannot reach this host",
+      "host-unsupported":
+        "the key vault's GitHub access does not serve a host with its own port or an IP address",
     };
     const list = await openList(
       page,

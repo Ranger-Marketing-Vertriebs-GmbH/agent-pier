@@ -3,6 +3,7 @@
 // a loopback fake GitHub. `originFor` maps every logical origin to the fake.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -22,6 +23,7 @@ import {
 import { createFileTokenBackend } from "../../server/features/ssh/token-backend.js";
 import { validRef } from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+import { environment, gitFixture } from "../helpers/repositories.js";
 import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
 
 const vault = createVaultDaemonFixture();
@@ -419,4 +421,111 @@ test("a host change without a new token drops the stored file reason", async (t)
   assert.equal(store.credential(saved.id).tokenFileReason, undefined);
   assert.equal(v.view(moved).tokenFileReason, null);
   assert.equal(store.token(saved.id), "ghp_abc");
+});
+
+// No door of the GitHub broker serves a port other than 443 or an IP literal.
+for (const [label, host] of [
+  ["a port", "https://ghe.example:8443"],
+  ["an IPv4 address", "https://10.0.0.5"],
+  ["an IPv6 address", "https://[fd00::5]"],
+])
+  test(`a host with ${label} keeps the token a file (host-unsupported)`, async (t) => {
+    const { store, backend, vault: v, fake, readSecret } = await setup(t);
+    const put = t.mock.method(backend, "put");
+    const saved = await v.create({ ...input, host });
+    assert.deepEqual(readSecret(saved.id), { token: "ghp_abc" });
+    assert.equal(put.mock.callCount(), 0);
+    assert.deepEqual(fake.authorizations, []);
+    assert.equal(saved.tokenFileReason, "host-unsupported");
+    assert.deepEqual(
+      [v.view(saved).tokenStorage, v.view(saved).tokenFileReason],
+      ["file", "host-unsupported"],
+    );
+    // A new token stays a file for the same reason.
+    const updated = await v.update(saved.id, { name: "Corp", token: "ghp_new" });
+    assert.equal(updated.tokenFileReason, "host-unsupported");
+    assert.deepEqual(readSecret(saved.id), { token: "ghp_new" });
+    assert.equal(put.mock.callCount(), 0);
+    assert.deepEqual(await backend.list(), []);
+  });
+
+test("the server's clone of a host with a port and an IP address uses the credential helper", async (t) => {
+  const { store, vault: v } = await setup(t);
+  const dir = path.dirname(store.dataDir);
+  const fixture = await gitFixture(t, dir);
+  environment(t, { GIT_SSL_CAINFO: fixture.ca });
+  const saved = await v.create({
+    ...input,
+    host: fixture.origin,
+    token: "private-fixture-token",
+  });
+  assert.equal(saved.tokenFileReason, "host-unsupported");
+  // The git door is never asked.
+  store.broker = {
+    port: 1,
+    issue: () => assert.fail("the git door was used"),
+  };
+  const project = await store.clone({
+    credentialId: saved.id,
+    url: `${fixture.origin}/repo.git`,
+    parentDirectory: dir,
+    folderName: "cloned",
+  });
+  assert.equal(
+    fs.readFileSync(path.join(project.path, "README.md"), "utf8"),
+    "Authentic HTTPS fixture content\n",
+  );
+  assert.ok(
+    fixture.requests.some(
+      (request) => request.auth === `Basic ${basicSecret("private-fixture-token")}`,
+    ),
+  );
+});
+
+test("a token the vault refuses keeps the token a file (outside-limits)", async (t) => {
+  const { store, backend, vault: v, fake, readSecret } = await setup(t);
+  // Its Basic value is longer than the vault takes for a header secret.
+  const long = `ghp_${"a".repeat(13000)}`;
+  const saved = await v.create({ ...input, token: long });
+  assert.deepEqual(readSecret(saved.id), { token: long });
+  assert.deepEqual(await backend.list(), []);
+  assert.deepEqual(fake.authorizations, []);
+  assert.equal(store.credential(saved.id).tokenFileReason, "outside-limits");
+  assert.deepEqual(
+    [v.view(saved).tokenStorage, v.view(saved).tokenFileReason],
+    ["file", "outside-limits"],
+  );
+});
+
+test("a marker whose records the vault does not hold shows as missing", async (t) => {
+  const { store, backend, vault: v } = await setup(t);
+  const saved = await v.create(input);
+  const refs = Object.values(v.refs(saved.id));
+  await backend.remove(refs[0]);
+  assert.equal(backend.holds(refs[0]), false);
+  assert.deepEqual(
+    [v.view(saved).tokenStorage, v.view(saved).tokenFileReason],
+    ["missing", null],
+  );
+  // A vault that has not answered yet may still hold them.
+  const unknown = new GithubTokenVault({
+    repositories: store,
+    tokens: { mode: "vault", holds: () => null, fileReasonFor: () => null },
+  });
+  assert.equal(unknown.view(saved).tokenStorage, "vault");
+});
+
+test("in file mode a marker left behind shows as missing", async (t) => {
+  const {
+    store,
+    vault: v,
+    readSecret,
+  } = await setup(t, {
+    tokens: createFileTokenBackend(),
+  });
+  const saved = await v.create(input);
+  const vaultRefs = Object.fromEntries(githubOrigins(HOST).map((o) => [o, randomUUID()]));
+  fs.writeFileSync(store.secretFile(saved.id), JSON.stringify({ vaultRefs }));
+  assert.deepEqual(readSecret(saved.id), { vaultRefs });
+  assert.equal(v.view(saved).tokenStorage, "missing");
 });
