@@ -92,8 +92,11 @@ const json = (res, status, body, headers = {}) => {
   res.end(JSON.stringify(body));
 };
 
-// One request through `git http-backend` (a CGI), its answer streamed back.
-function httpBackend(root, req, res, url, user) {
+/**
+ * One request through `git http-backend` (a CGI) for the bare repositories under
+ * `root`, its answer streamed back; `user` (or null) is the CGI's REMOTE_USER.
+ */
+export function httpBackend(root, req, res, url, user) {
   const cgi = spawn("git", ["http-backend"], {
     env: {
       PATH: process.env.PATH,

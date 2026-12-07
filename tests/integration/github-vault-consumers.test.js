@@ -6,7 +6,7 @@
 // `originFor` maps every logical origin to and that serves `git http-backend`; in file
 // mode the same calls send the token as before.
 import assert from "node:assert/strict";
-import { execFile, spawn, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -22,6 +22,7 @@ import {
 import { githubSource } from "../../server/features/tickets/sources/github.js";
 import { TicketService } from "../../server/features/tickets/ticket-service.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
+import { httpBackend } from "../helpers/fake-github.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
 import { collector, dataFolder, filesBelow } from "../helpers/token-store-seed.js";
@@ -137,60 +138,7 @@ async function fakeGithub(t, root, accepted) {
         },
       ]);
     if (api !== null) return json(res, 404, { message: "Not Found" });
-    const cgi = spawn("git", ["http-backend"], {
-      env: {
-        PATH: process.env.PATH,
-        GIT_PROJECT_ROOT: root,
-        GIT_HTTP_EXPORT_ALL: "1",
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-        REQUEST_METHOD: req.method,
-        PATH_INFO: url.pathname,
-        QUERY_STRING: url.search.slice(1),
-        CONTENT_TYPE: req.headers["content-type"] ?? "",
-        REMOTE_ADDR: "127.0.0.1",
-        REMOTE_USER: "octo",
-        ...(req.headers["content-length"]
-          ? { CONTENT_LENGTH: req.headers["content-length"] }
-          : {}),
-        ...(req.headers["content-encoding"]
-          ? { HTTP_CONTENT_ENCODING: req.headers["content-encoding"] }
-          : {}),
-        ...(req.headers["git-protocol"]
-          ? { GIT_PROTOCOL: req.headers["git-protocol"] }
-          : {}),
-      },
-    });
-    res.once("close", () => cgi.kill());
-    req.pipe(cgi.stdin);
-    cgi.stdin.on("error", () => {});
-    cgi.stderr.resume();
-    let head = Buffer.alloc(0);
-    let sent = false;
-    cgi.stdout.on("data", (chunk) => {
-      if (sent) return void res.write(chunk);
-      head = Buffer.concat([head, chunk]);
-      let end = head.indexOf("\r\n\r\n");
-      let gap = 4;
-      if (end < 0) [end, gap] = [head.indexOf("\n\n"), 2];
-      if (end < 0) return;
-      let status = 200;
-      const headers = {};
-      for (const line of head.subarray(0, end).toString().split(/\r?\n/)) {
-        const colon = line.indexOf(":");
-        const key = line.slice(0, colon);
-        const value = line.slice(colon + 1).trim();
-        if (key.toLowerCase() === "status") status = Number.parseInt(value, 10);
-        else headers[key] = value;
-      }
-      res.writeHead(status, headers);
-      sent = true;
-      res.write(head.subarray(end + gap));
-    });
-    cgi.on("close", () => {
-      if (!sent) res.writeHead(500);
-      res.end();
-    });
+    return httpBackend(root, req, res, url, "octo");
   });
   t.after(await listen(server));
   fake.port = server.address().port;
