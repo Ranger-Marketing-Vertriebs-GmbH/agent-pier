@@ -26,6 +26,10 @@ export const GITHUB_PLACEMENT = Object.freeze({
 });
 // Vault failures that mean "the vault cannot reach this host", not "the token is bad".
 const hostReasons = new Set(["tls", "unreachable"]);
+// The start's move: how long its check through the records may take, and how many
+// connections move at once.
+const MOVE_CHECK_TIMEOUT_MS = 3000;
+const MOVE_CONCURRENCY = 4;
 
 /** The origins a connection to `host` needs a record for. */
 export function githubOrigins(host) {
@@ -83,6 +87,7 @@ export class GithubTokenVault {
     originFor = (origin) => origin,
     onSaved = () => {},
     log = console,
+    moveTimeoutMs = MOVE_CHECK_TIMEOUT_MS,
   }) {
     this.repositories = repositories;
     this.tokens = tokens;
@@ -90,6 +95,7 @@ export class GithubTokenVault {
     this.originFor = originFor;
     this.onSaved = onSaved;
     this.log = log;
+    this.moveTimeoutMs = moveTimeoutMs;
   }
   get vaultMode() {
     return this.tokens?.mode === "vault";
@@ -147,53 +153,71 @@ export class GithubTokenVault {
   }
 
   /**
-   * Moves every token the store still holds as plaintext into the vault, one connection
-   * after the other as a save does (records, proof, check, marker); a host the vault
-   * cannot reach keeps its token a file with that reason. Nothing is tried while new
-   * GitHub tokens stay files, and nothing more once the vault does not answer. A crash
-   * before a marker leaves records no marker names (the reconciliation removes them).
-   * Vault mode only; never throws. Resolves with `{ moved, left }`; one log line, without
-   * a token, names the tokens left.
+   * Moves every token the store still holds as plaintext into the vault, each connection
+   * as a save does (its own records, proof, check, marker), up to 4 at once; a host the
+   * vault cannot reach, or whose check takes longer than 3 s, keeps its token a file
+   * with that reason, and is tried again at the next start. A secret file that cannot be
+   * read stays. Nothing is tried while new GitHub tokens stay files, and nothing more
+   * once the vault does not answer. A crash before a marker leaves records no marker
+   * names (the reconciliation removes them). Vault mode only; never throws. Resolves
+   * with `{ moved, left }`; one log line, without a token, names the tokens left.
    */
   async moveAll() {
     const result = { moved: 0, left: 0 };
     if (!this.vaultMode) return result;
     const store = this.repositories;
-    const entries = store.credentials.flatMap((item) => {
-      const token = store.token(item.id);
-      return token ? [{ id: item.id, host: item.host, token }] : [];
-    });
-    if (!entries.length) return result;
-    let reason = null;
-    try {
-      await this.tokens.probe();
-      const kindReason = this.tokens.fileReasonFor(GITHUB_KIND);
-      if (kindReason) reason = `the key vault takes no new GitHub tokens (${kindReason})`;
-    } catch (error) {
-      reason = vaultFailure(error);
-    }
-    for (const [index, entry] of entries.entries()) {
-      if (reason) {
-        result.left += entries.length - index;
-        break;
-      }
+    const entries = [];
+    for (const item of store.credentials) {
       try {
-        await this.withRecords(entry.host, entry.token, entry.id, (options) =>
-          this.commitMove(entry, options),
-        );
-        if (this.refs(entry.id)) result.moved += 1;
-        else result.left += 1;
-      } catch (error) {
+        const token = store.token(item.id);
+        if (token) entries.push({ id: item.id, host: item.host, token });
+      } catch {
+        // A secret file that cannot be read stays as it is.
         result.left += 1;
-        if (error?.code === "SSH_VAULT_UNREACHABLE") reason = vaultFailure(error);
       }
     }
+    let reason = null;
+    if (entries.length)
+      try {
+        await this.tokens.probe();
+        const kindReason = this.tokens.fileReasonFor(GITHUB_KIND);
+        if (kindReason)
+          reason = `the key vault takes no new GitHub tokens (${kindReason})`;
+      } catch (error) {
+        reason = vaultFailure(error);
+      }
+    // Up to MOVE_CONCURRENCY connections at once, each with its own records; a vault
+    // that stops answering ends the run and the rest stay files.
+    let next = 0;
+    const work = async () => {
+      while (next < entries.length && !reason) {
+        const entry = entries[next++];
+        try {
+          await this.withRecords(
+            entry.host,
+            entry.token,
+            entry.id,
+            (options) => this.commitMove(entry, options),
+            { timeoutMs: this.moveTimeoutMs },
+          );
+          if (this.refs(entry.id)) result.moved += 1;
+          else result.left += 1;
+        } catch (error) {
+          result.left += 1;
+          if (error?.code === "SSH_VAULT_UNREACHABLE") reason ??= vaultFailure(error);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(MOVE_CONCURRENCY, entries.length) }, work),
+    );
+    result.left += entries.length - next;
     if (result.left) {
       const left = `${result.left} GitHub ${result.left === 1 ? "token stays" : "tokens stay"} plaintext`;
       this.log.warn(
         reason
           ? `${left}: ${reason}.`
-          : `${left} (refused by the key vault or its host not reachable through it).`,
+          : `${left} (refused by the key vault, its host not reachable through it, or its file unreadable).`,
       );
     }
     return result;
@@ -239,9 +263,13 @@ export class GithubTokenVault {
       markers: () => groups().flat(),
       markerGroups: groups,
       // One entry per connection, so the counts count connections.
+      // A secret file that cannot be read is skipped.
       plaintext: () =>
         store.credentials.flatMap((item) => {
-          const token = store.token(item.id);
+          let token = null;
+          try {
+            token = store.token(item.id);
+          } catch {}
           if (!token) return [];
           const secret = basicSecret(token);
           return [
@@ -254,11 +282,17 @@ export class GithubTokenVault {
         const token = exportedToken(secret);
         if (!token) return false;
         if (taken.has(ref)) return taken.get(ref) === token;
-        const item = store.credentials.find((entry) =>
-          Object.values(this.refs(entry.id) ?? {}).includes(ref),
-        );
+        // A secret file that cannot be read names no ref here.
+        const refsOf = (id) => {
+          try {
+            return Object.values(this.refs(id) ?? {});
+          } catch {
+            return [];
+          }
+        };
+        const item = store.credentials.find((entry) => refsOf(entry.id).includes(ref));
         if (!item) return false;
-        const refs = Object.values(this.refs(item.id));
+        const refs = refsOf(item.id);
         store.writeSecret(item, token);
         store.save();
         for (const each of refs) taken.set(each, token);
@@ -296,14 +330,14 @@ export class GithubTokenVault {
   // Puts the records of `token` for `host`, proves and checks them, then lets `write`
   // save the marker (or the token, when the vault cannot reach the host). Records no
   // marker names after a failure are removed again.
-  async withRecords(host, token, id, write) {
+  async withRecords(host, token, id, write, { timeoutMs } = {}) {
     const store = this.repositories;
     const refs = {};
     let fileReason = null;
     let check = null;
     try {
       if (await this.putAll(host, token, refs)) {
-        const outcome = await this.check(host, token, refs);
+        const outcome = await this.check(host, token, refs, timeoutMs);
         if (outcome.reason) {
           fileReason = `host-${outcome.reason}`;
           this.log.warn(
@@ -364,14 +398,18 @@ export class GithubTokenVault {
 
   // The token check through the API origin's record; `reason` names a vault failure
   // that means the vault cannot reach the host.
-  async check(host, token, refs) {
+  // With `timeoutMs` (the move), a check that runs out of time counts as `unreachable`.
+  async check(host, token, refs, timeoutMs) {
     const api = new URL(githubApiBase(host)).origin;
     const fetchImpl = this.fetchFor(refs[api], api);
     let reason = null;
+    const timeout = timeoutMs ? AbortSignal.timeout(timeoutMs) : null;
+    const stopping = this.repositories.checks?.signal;
+    const signals = [stopping, timeout].filter(Boolean);
     const result = await checkGithubToken({
       host,
       knownType: tokenType(token),
-      signal: this.repositories.checks?.signal,
+      signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0],
       fetchImpl: async (...args) => {
         try {
           return await fetchImpl(...args);
@@ -382,6 +420,7 @@ export class GithubTokenVault {
         }
       },
     });
+    if (timeout?.aborted && !stopping?.aborted) reason ??= "unreachable";
     return { result, reason };
   }
 
