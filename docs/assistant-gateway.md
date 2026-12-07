@@ -4541,7 +4541,11 @@ the agent's instructions, a response or AgentPier's own state. In
 [vault mode](github-agents.md#github-tokens-in-the-key-vault) the server instead gets
 `GITHUB_HOST=http://127.0.0.1:<broker port>` and an access token of the GitHub broker
 for its profile and level as `GITHUB_PERSONAL_ACCESS_TOKEN`; the broker adds the real
-token through the key vault, and the GitHub token is in no compiled configuration.
+token through the key vault, and the GitHub token is in no configuration AgentPier
+compiles from then on (the runtime's own recovery copies may still hold it; see
+[SSH key vault](ssh-access.md#github-tokens-in-the-vault)). A connection whose host has
+a port of its own or is an IP address keeps its token as a file and is compiled as
+before.
 Because OpenClaw
 starts every compiled stdio server for every session (see
 [stdio servers](#local-commands-stdio)), agents that share a profile and level share
@@ -4589,8 +4593,9 @@ AgentPier's helper alone (`credential.https://<host>.helper` and
 `--session <folder>` like an owner shell's), plus the profile's commit identity and, for a GitHub
 Enterprise profile, `GH_HOST`. The same directories (the marker and the managed
 `gh`) also feed the approval analysis, so **Always allow** resolves `gh` as it runs. `shell-env.sh` holds no
-token, so `env` in the agent's shell shows none; `gh` and the helper read it from
-`hosts.yml`. Token rotation and deletion update `hosts.yml` with the sessions' sync. An
+GitHub token, so `env` in the agent's shell shows none; `gh` and the helper read it from
+`hosts.yml`. In vault mode `shell-env.sh` holds the broker access token instead (in the
+git proxy URL). Token rotation and deletion update `hosts.yml` with the sessions' sync. An
 agent without shell or without GitHub access has no folder on its `PATH`, and the
 folder is removed at the next refresh or Gateway start. The token never appears in the
 agent's instructions or files, but with shell access the agent runs as the owner and

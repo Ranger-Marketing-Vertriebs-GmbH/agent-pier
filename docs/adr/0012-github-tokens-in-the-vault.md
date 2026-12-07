@@ -67,6 +67,12 @@ clone of a large repository short.
    - any other host (GitHub Enterprise Server): the host's origin and
      `https://gist.<host>`.
 
+   Only hosts on port 443 named by a DNS name get records. A connection whose host has
+   a port of its own or is an IP address (IPv4 or IPv6) keeps its token as a file with
+   the reason `host-unsupported` ("Token is a readable file: the key vault's GitHub
+   access does not serve a host with its own port or an IP address."): no door of the
+   broker serves such a host, so it works as in file mode (decision 22).
+
    The connection's secret file then holds a **marker**,
    `{ "vaultRefs": { "<origin>": "<ref>", … } }`, and no `token` member, so a release
    before this decision reads it as "no token" rather than as a wrong one. Because the
@@ -82,16 +88,25 @@ clone of a large repository short.
    A rotation writes the new records, switches the marker, then removes the old ones.
    Changing a connection's host needs the token again, because the records are bound to
    the old host's origins. A token the check finds invalid is still stored in the
-   vault, with its check result. A token the vault does not take (outside its limits,
-   or while it takes no GitHub tokens) is saved as a file; a vault that does not answer
-   fails the save.
+   vault, with its check result. A host the broker does not serve (decision 2) is saved
+   as a file with `host-unsupported`, before any record is put. A token the vault
+   refuses for its limits is saved as a file with `outside-limits`; while the vault
+   takes no GitHub tokens at all, the token is saved as a file and the connection shows
+   the vault's reason (`update-needed`, `no-forwarder`, `proxy-or-ca`). A vault that does
+   not answer fails the save. The connection list shows where each token is kept:
+   "Token in the key vault.", "Token is a readable file: <reason>." for a file with a
+   reason, and "Token is no longer in the key vault. Enter it again." for a marker that
+   names a record the vault does not hold (after a restore onto another vault, a record
+   removed by hand, or a marker left in file mode); the vault notice counts such a
+   connection among the tokens to enter again.
 4. **Move at start.** The generic move of ADR 0011 (one ref per marker, no check before
    the commit) does not fit a set of records with a check, so GitHub tokens have their
    own move, which runs after the other tokens and before the reconciliation. Each
    plaintext token is moved as a save does it (records, proof, check, marker), up to
    four connections at once. A check that takes longer than 3 seconds counts as
    `unreachable`. A connection the vault cannot serve keeps its token as a file with its
-   reason and is tried again at every start; a secret file that cannot be read stays
+   reason (`host-tls`, `host-unreachable`, `host-unsupported`, `outside-limits`) and is
+   tried again at every start; a secret file that cannot be read stays
    as it is; a vault that stops answering ends the run. Records no marker names are
    removed by the reconciliation of ADR 0011. The reconciliation, the status counts
    (one count per connection), `export` and the take-in in file mode use the same
@@ -112,7 +127,7 @@ clone of a large repository short.
    which sessions, agents and the server itself use connections whose token is in the
    vault. Its state lives in `<data>/github-broker/`: `state.json` (the port, kept
    across restarts so that running sessions' configuration stays valid; a saved port
-   that cannot be had means a new port, a warning, and reloads), `access.json` (the
+   that cannot be had means a new port, a warning, and running sessions need a reload), `access.json` (the
    access tokens, mode 0600) and the broker CA. Every request it sends to GitHub with a
    token from the vault goes through the vault's forwarder with the record of the
    request's origin. The client's `Authorization`, `Cookie` and `Proxy-*` headers do
@@ -143,10 +158,11 @@ clone of a large repository short.
 9. **The gh door.** Each session and agent shell gets one Unix socket, named in its
    `config.yml` as `http_unix_socket`; `gh` then sends every request over it as plain
    HTTP, with the access token from `hosts.yml` as `Authorization: token …`. The
-   sockets live under `~/.agentpier-gh/<hash of the data directory>/<hash of the
-holder>.sock` (folders 0700, socket 0600), or under
-   `/tmp/agentpier-gh-<uid>-<hash>/` when that path would be longer than 100 bytes: the
-   session's own folder in the data directory would exceed the 104 bytes macOS allows.
+   sockets are not in the session's GitHub folder, because a path in the data directory
+   would exceed the 104 bytes macOS allows: they live under
+   `~/.agentpier-gh/<hash of the data directory>/<hash of the holder>.sock` (folders
+   0700, socket 0600), or under `/tmp/agentpier-gh-<uid>-<hash>/` when that path would
+   exceed 100 bytes.
    - A granted host whose token is in the vault needs the holder's access token (else
      401, nothing sent) and goes through the vault.
    - A granted host whose token is a file (a session may hold connections of both
@@ -205,8 +221,9 @@ holder>.sock` (folders 0700, socket 0600), or under
 14. **An inherited `GIT_SSL_CAINFO`.** git prefers this variable to the host-scoped
     `http.sslCAInfo`, so a session that inherits it gets, in its own folder,
     `ca-bundle.pem` with the inherited file's certificates and the broker CA, and the
-    variable then names that bundle. OpenClaw agent shells get the same through
-    `shell-env.sh`. The server's own clone removes the variable instead.
+    variable then names that bundle. Agent shells get the same through `shell-env.sh`
+    (Hermes through the gateway's environment). The server's own clone removes the
+    variable instead.
 15. **Agents.** An agent shell with a connection in the vault gets the same git and gh
     wiring through its `shell-env.sh` (holder `agent:<id>`, never sandboxed). OpenClaw
     sources that file through its exec wrapper as before. Hermes runs its commands
@@ -229,16 +246,20 @@ holder>.sock` (folders 0700, socket 0600), or under
     `ca.pem` 0644, `ca-key.pem` 0600 in `<data>/github-broker/`), and leaf certificates
     per host name valid for seven days, made only for a granted host. The CA has no
     name constraints.
-18. **Bounds.** The git door allows at most 32 open tunnels per holder; git does not
-    retry a refused `CONNECT`, so `git fetch --jobs` or `submodule.fetchJobs` above
-    about 16 can hit it. Each gh socket and each MCP holder take at most 32
-    connections. A TLS handshake and a request head must complete within 10 seconds,
-    and 300 seconds without traffic close a connection. A request the server sends to
+18. **Bounds.** The broker's listener takes at most 512 connections of any caller, the
+    git door's tunnels included. The git door allows at most 32 open tunnels per
+    holder; git does not retry a refused `CONNECT`, so `git fetch --jobs` or
+    `submodule.fetchJobs` above about 16 can hit it. Each gh socket and each MCP holder
+    take at most 32 connections. A TLS handshake and a request head must complete
+    within 10 seconds, and 300 seconds without traffic close a connection. A kept-alive
+    connection on a gh socket or on the listener (the MCP door) waits 60 seconds for its
+    next request. A request the server sends to
     GitHub itself (the anonymous git path, the gh door's direct path) waits at most 30
     seconds for the answer's head. No door limits a transfer's total time; the vault
     bounds a forwarded GitHub request as in 5.
-19. **Failures.** The vault's failure codes reach the tools as short plain-text
-    answers: `busy` 503, `unknown-token` 401, `timeout` 504, `too-large` 413,
+19. **Failures.** A vault that does not answer gives git and `gh` a 502 "The key
+    vault is not reachable."; nothing falls back to a file. The vault's failure codes
+    reach the tools as short plain-text answers: `busy` 503, `unknown-token` 401, `timeout` 504, `too-large` 413,
     `bad-request` 400, `unreachable`, `tls` and `reflected` 502. Log lines name the
     holder kind, the host and the code, never a token or an access token.
 20. **Existing copies.** At every start in vault mode, once the broker listens and the
@@ -251,6 +272,16 @@ holder>.sock` (folders 0700, socket 0600), or under
 21. **Tests.** `originFor` maps a record's logical origin to the origin it is stored
     with (identity in production), so that tests can run the real forwarder against a
     loopback fake GitHub.
+22. **Hosts the broker does not serve.** A connection with `host-unsupported` is used
+    as in file mode: the server's clone uses AgentPier's credential helper, sessions
+    never select it (`gh` cannot address a host with a port), and the agents' MCP
+    server gets the token itself with `GITHUB_HOST` naming the host and its port.
+23. **Running sessions and changes.** The broker reads a connection's records for every
+    request, so a rotation that stays in the vault reaches running sessions at once. A
+    connection that changes between file and vault (moved at a start, saved as a file
+    while the vault cannot take it, back in file mode after an export) changes the
+    session's git and gh configuration, which a running session keeps until it is
+    reloaded.
 
 ### Where the build differs from the design
 
@@ -266,8 +297,8 @@ holder>.sock` (folders 0700, socket 0600), or under
   traffic; with a CA bundle the CA is trusted for every host in that git (see Limits).
 - The design wanted the token removed from the agents' stored MCP environment at the
   move; the build compiles it again at the next refresh or start (20).
-- A GitHub Enterprise Server host with a port other than 443 was not considered in the
-  design; see Limits.
+- A host with a port of its own or an IP address was not considered in the design; it
+  stays a file (2, 22).
 
 ## Trust boundary
 
@@ -277,15 +308,17 @@ anyone who can become root without a password, are on the vault's side.
 
 ## Consequences
 
-- In vault mode, a moved GitHub token is in no file of the data directory, no
-  session's or agent's folder, no compiled runtime configuration AgentPier writes from
-  then on, and no process environment; no process of the AgentPier user can read it
-  from the vault.
+- In vault mode, a moved GitHub token is in no file AgentPier writes from then on, no
+  session's or agent's folder and no process environment AgentPier sets; the runtimes'
+  own recovery copies and other earlier copies listed under Limits may still hold it.
+  No process of the AgentPier user can read it from the vault.
 - `git`, `gh` and the MCP server work as before for hosts in the vault, in sessions
   with and without the sandbox and in agent shells. The server sees every request and
   answer, only not the token.
 - Running sessions keep working across a server restart: the port and the CA are kept,
-  and the files are written again once the broker has started. Sessions started before
+  and the files are written again once the broker has started. If the saved port is
+  taken by then, the broker gets a new one and logs that running sessions need a
+  reload. Sessions started before
   their connection moved into the vault have no GitHub access until they are reloaded.
 - A vault older than protocol 4 keeps its keys, SFTP passwords and other tokens; the
   SSH settings say an update is needed, and GitHub tokens stay files until the
@@ -311,15 +344,16 @@ anyone who can become root without a password, are on the vault's side.
   in the environment of every process of the agent's gateway, not only its shell
   commands.
 - **The sandbox and sockets.** On Linux the sandbox (Landlock) does not restrict
-  connecting to a Unix socket, so the socket grant is not needed there and confines
-  nothing: a sandboxed session can connect to any holder's gh socket whose path it
-  knows, and on macOS one on a profile with network access can as well
+  connecting to a Unix socket, so the socket grant confines nothing there: a sandboxed
+  session can connect to any holder's gh socket whose path it knows, and on macOS one
+  on a profile with network access can as well
   ([sandbox limitation 7](../sandbox.md#known-limitations)). Through the socket of a
   holder that is not sandboxed it reaches any host on port 443 without credentials,
   which a profile that blocks the network would otherwise deny; requests with a token
   need that holder's access token. `--open-port` opens a port number: on Linux
   (Landlock's network rules know ports, not addresses) the session can then reach that
-  port on every address, not only on loopback.
+  port on every address, not only on loopback. Both Linux statements follow from
+  Landlock's design and were not verified with nono on Linux for the broker.
 - **Copies that stay.** AgentPier rewrites every copy it wrote itself. It does not
   touch the runtimes' own recovery copies (`assistants/state/openclaw.json.bak` to
   `.bak.4` and `.last-good`, a Hermes agent's
@@ -330,17 +364,17 @@ anyone who can become root without a password, are on the vault's side.
   that matters.
 - **Hosts that stay files.** A connection whose host the vault cannot reach or whose
   certificate it cannot verify (a proxy or a private CA only the server or git knows),
-  every connection while the server runs with a proxy or its own CA (`proxy-or-ca` of
-  ADR 0011, decision 9) or the vault serves no forwarder, while the vault is older than
-  protocol 4, and a token outside the vault's limits keep the token as a file.
-- **GitHub Enterprise Server on another port.** Such a connection's records carry the
-  port, so its token moves and the server's API calls (check, search, tickets) work
-  through the vault. The broker does not serve it: sessions and agents never get such
-  a connection (`gh` cannot address a host with a port, in either mode), and the
-  server's clone of a project on it runs without the token, because the git door
-  accepts port 443 only and the proxy configuration names the host without the port. A
-  public repository then clones, a private one fails with an authentication error.
-  This follows from the code and was not tested.
+  whose host has a port of its own or is an IP address, every connection while the
+  server runs with a proxy or its own CA (`proxy-or-ca` of ADR 0011, decision 9) or the
+  vault serves no forwarder, while the vault is older than protocol 4, and a token
+  outside the vault's limits keep the token as a readable file.
+- **Inherited `NO_PROXY`.** A session that inherits `NO_PROXY` or `no_proxy` naming a
+  GitHub host makes git bypass the broker's proxy for that host; git then fails the TLS
+  check, because the host-scoped CA is the broker's, also for public repositories. The
+  server's own clone removes these variables; sessions keep them, because removing
+  them would change other tools. Do not list GitHub hosts in `NO_PROXY`.
+- **A restored connection.** A connection restored onto another vault, or whose records
+  were removed, has no usable token until it is saved again; the list says so.
 - The rejected mark is per connection and in memory: one extra failed request per
   connection and restart.
 - A GitHub download host added later answers 403 to sandboxed sessions until the list
@@ -354,14 +388,31 @@ anyone who can become root without a password, are on the vault's side.
 Unit and integration tests cover the records and the move, the three doors with the
 real forwarder code run unprivileged against a loopback fake GitHub, real `git` and,
 where installed, `gh` and `nono`, session and agent wiring, and that no token is left in
-the data directory after the move. The end-to-end results are recorded in the pull
-request.
+the data directory after the move.
+
+`tests/integration/github-vault-e2e.test.js` runs the whole chain on macOS with git
+2.56.0, gh 2.100.0, nono 0.79.0, a real vault daemon run unprivileged and a loopback
+fake GitHub Enterprise Server, with a session prepared as AgentPier prepares one:
+
+- git clone, commit, push, fetch, a shallow clone and a submodule through the broker;
+- a pack over 64 MiB in each direction, compared byte for byte;
+- `gh api`, GraphQL, `gh repo clone` and `gh release download` with a redirect to a
+  download host, which received no credential;
+- the same git and gh calls in two sessions under nono, one on a profile that blocks
+  the network and one that does not; a direct connection to another loopback port
+  failed under the blocking profile;
+- a server restart, and a restart of the vault daemon, between two git calls of the
+  same session, with the same port, CA and access token afterwards;
+- the rejected-token path: a public repository still cloned, a private one failed with
+  "told us to quit" and no prompt, and a new token cleared the mark;
+- a sweep of every file in the data directory, the logs and git's and gh's traces for
+  the token and its `Basic` value, which appeared nowhere.
 
 Not verified: a real GitHub Enterprise Server and `<tenant>.ghe.com`; `gist.github.com`
 and `uploads.github.com` with the `Basic` value against the real service; Git LFS push
 and LFS on GitHub Enterprise Server (LFS fetch from a public github.com repository
-worked); the behaviour of a GitHub Enterprise Server connection on a port other than
-443 described above; the web interface in WebKit.
+worked in the experiments); nono on Linux (the test skips there); the web interface in
+WebKit.
 
 ## Out of scope
 
