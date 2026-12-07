@@ -175,6 +175,9 @@ and agents that work as a team.
 
 ## Install
 
+New here? Watch the whole setup, from an empty Mac to a coding agent on your phone, step
+by step: [video walkthrough](https://www.youtube.com/watch?v=SxCumVc7Xhg) (9 minutes).
+
 **macOS or Linux (Debian, Ubuntu), install script.** Installs prerequisites and the
 login service; on Linux a systemd user service that starts at boot without a login:
 
