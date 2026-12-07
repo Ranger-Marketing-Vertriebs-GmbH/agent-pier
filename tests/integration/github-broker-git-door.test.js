@@ -757,6 +757,43 @@ test("a kept-alive tunnel waits keepAliveMs for its next request, a slow head he
   assert.ok(Date.now() - idleSince >= 2000, `closed after ${Date.now() - idleSince} ms`);
 });
 
+test("a second request on a kept-alive tunnel for another host is refused and reaches nothing", async (t) => {
+  const s = await setup(t);
+  const secure = await tunnel(t, s);
+  const keep = { connection: "keep-alive" };
+  assert.equal((await send(secure, { path: "/echo", headers: keep })).status, 200);
+  const before = { fake: s.fake.requests.length, relay: s.forwarder.relay.requests };
+  const other = `Proxy-Authorization: Basic ${Buffer.from(`x:${s.access}`).toString("base64")}`;
+  const answer = await rawUntilClose(
+    secure,
+    `GET /echo HTTP/1.1\r\nHost: other.example\r\n${other}\r\n\r\n`,
+  );
+  assert.match(answer, /^HTTP\/1\.1 421 /);
+  assert.equal(s.fake.requests.length, before.fake);
+  assert.equal(s.forwarder.relay.requests, before.relay);
+  assert.deepEqual(s.direct.requests, []);
+});
+
+test("a request hidden behind a Content-Length and Transfer-Encoding conflict is never forwarded", async (t) => {
+  const s = await setup(t);
+  const secure = await tunnel(t, s);
+  const keep = { connection: "keep-alive" };
+  assert.equal((await send(secure, { path: "/echo", headers: keep })).status, 200);
+  const before = { fake: s.fake.requests.length, relay: s.forwarder.relay.requests };
+  const hidden = "GET /o/r.git/info/refs HTTP/1.1\r\nHost: other.example\r\n\r\n";
+  const body = `0\r\n\r\n${hidden}`;
+  const answer = await rawUntilClose(
+    secure,
+    `POST /echo HTTP/1.1\r\nHost: ${HOST}\r\nContent-Length: ${body.length}\r\n` +
+      `Transfer-Encoding: chunked\r\n\r\n${body}`,
+  );
+  assert.match(answer, /^HTTP\/1\.1 400 /);
+  assert.equal((answer.match(/HTTP\/1\.1 /g) ?? []).length, 1);
+  assert.equal(s.fake.requests.length, before.fake);
+  assert.equal(s.forwarder.relay.requests, before.relay);
+  assert.deepEqual(s.direct.requests, []);
+});
+
 test("a holder has at most maxTunnels tunnels open; a further CONNECT answers 503", async (t) => {
   const s = await setup(t, { doorLimits: { maxTunnels: 2 } });
   const first = await connect(s.port, { token: s.access });

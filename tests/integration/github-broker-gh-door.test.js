@@ -593,6 +593,48 @@ test("a kept-alive connection outlives the head deadline and closes after keepAl
   assert.ok(ms >= 1400 && ms < 4500, `closed ${ms} ms after the answer`);
 });
 
+test("each request on a kept-alive socket is routed on its own; no credential carries over", async (t) => {
+  const s = await setup(t);
+  const auth = `Authorization: token ${s.token}\r\n`;
+  const { text } = await untilClosed(
+    s.socket,
+    `GET /user HTTP/1.1\r\nHost: api.github.com\r\n${auth}\r\n` +
+      // Another host on the same connection: sent direct, without the Authorization.
+      `GET /other HTTP/1.1\r\nHost: example.com\r\n${auth}\r\n` +
+      // The granted host again without the access token: nothing is sent.
+      `GET /user HTTP/1.1\r\nHost: api.github.com\r\nConnection: close\r\n\r\n`,
+  );
+  assert.deepEqual(
+    [...text.matchAll(/^HTTP\/1\.1 (\d{3})/gm)].map((match) => match[1]),
+    ["200", "200", "401"],
+  );
+  assert.deepEqual(
+    s.fake.forwarded().map((request) => request.url),
+    ["/user"],
+  );
+  assert.equal(s.direct.requests.length, 1);
+  assert.equal(s.direct.requests[0].hostname, "example.com");
+  assert.equal(s.direct.requests[0].headers.authorization, undefined);
+  assertNoSecrets(s, [{ body: text }]);
+});
+
+test("a request hidden behind a Content-Length and Transfer-Encoding conflict is never sent", async (t) => {
+  const s = await setup(t);
+  const hidden =
+    `GET /user HTTP/1.1\r\nHost: api.github.com\r\n` +
+    `Authorization: token ${s.token}\r\n\r\n`;
+  const body = `0\r\n\r\n${hidden}`;
+  const { text } = await untilClosed(
+    s.socket,
+    `POST /upload HTTP/1.1\r\nHost: example.com\r\nContent-Length: ${body.length}\r\n` +
+      `Transfer-Encoding: chunked\r\n\r\n${body}`,
+  );
+  assert.match(text, /^HTTP\/1\.1 400 /);
+  assert.equal((text.match(/^HTTP\/1\.1 /gm) ?? []).length, 1);
+  assert.deepEqual(s.fake.requests, []);
+  assert.deepEqual(s.direct.requests, []);
+});
+
 test("a direct request whose answer is late answers 504; a stalled answer ends the connection", async (t) => {
   const s = await setup(t, { ghLimits: { direct: { headMs: 500, idleMs: 1000 } } });
   const late = await overSocket(s.socket, { host: "example.com", path: "/hang" });
