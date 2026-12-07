@@ -98,7 +98,8 @@ export async function ruleMonitorFixture(
     },
     repositories: {
       listProjects: () => [],
-      token: (id) => (id === "c1" ? "gh-token" : null),
+      credentialAccess: (id) =>
+        id === "c1" ? { token: "gh-token", fetchImpl: null } : null,
       credential: (id) => ({ id, name: "Work", host: "https://github.com" }),
     },
     github: { selections: () => [{ host: "github.com", credentialId: "c1" }] },
