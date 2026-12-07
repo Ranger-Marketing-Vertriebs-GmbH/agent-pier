@@ -352,8 +352,9 @@ export class GithubTokenVault {
     let fileReason = null;
     let check = null;
     try {
-      if (!brokerServes(host)) fileReason = "host-unsupported";
-      else if (await this.putAll(host, token, refs)) {
+      const put = brokerServes(host) ? await this.putAll(host, token, refs) : null;
+      if (!put) fileReason = "host-unsupported";
+      else if (put === "held") {
         const outcome = await this.check(host, token, refs, timeoutMs);
         if (outcome.reason) {
           fileReason = `host-${outcome.reason}`;
@@ -361,7 +362,8 @@ export class GithubTokenVault {
             `The GitHub token for ${new URL(host).hostname} stays a file: the key vault cannot reach the host (${outcome.reason}).`,
           );
         } else check = outcome.result;
-      } else if (!this.tokens.fileReasonFor(GITHUB_KIND)) fileReason = "outside-limits";
+      } else if (put === "refused" && !this.tokens.fileReasonFor(GITHUB_KIND))
+        fileReason = "outside-limits";
     } catch (error) {
       await this.drop(Object.values(refs));
       throw error;
@@ -384,8 +386,10 @@ export class GithubTokenVault {
     return saved;
   }
 
-  // Fills `refs` with one record per origin; false when the vault leaves the token a
-  // file (outside its limits) or does not hold what it was given.
+  // Fills `refs` with one record per origin: "held" when the vault's list proves every
+  // record, "refused" when the vault leaves the token a file (outside its limits, or
+  // while it takes no GitHub tokens), "unproven" when its list lacks a record or shows
+  // another binding.
   async putAll(host, token, refs) {
     const secret = basicSecret(token);
     for (const origin of githubOrigins(host)) {
@@ -397,11 +401,11 @@ export class GithubTokenVault {
         },
         secret,
       );
-      if (!ref) return false;
+      if (!ref) return "refused";
       refs[origin] = ref;
     }
     const listed = new Map((await this.tokens.list()).map((r) => [r.ref, r]));
-    return Object.entries(refs).every(([origin, ref]) => {
+    const held = Object.entries(refs).every(([origin, ref]) => {
       const record = listed.get(ref);
       return (
         record?.kind === GITHUB_KIND &&
@@ -411,6 +415,7 @@ export class GithubTokenVault {
         })
       );
     });
+    return held ? "held" : "unproven";
   }
 
   // The token check through the API origin's record; `reason` names a vault failure
