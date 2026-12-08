@@ -730,14 +730,42 @@ test("sweeps the data directory, env and CLI configs for the key", async () => {
   // Each CLI's configuration lies in the swept tree and was written for the door: it
   // names the door URL, or the launch hands the door over in its environment or its
   // adapter block.
-  const door = `http://127.0.0.1:${w.broker.port}/model/`;
+  // URLs compared by their parsed parts: the broker's loopback port, a /model/ path.
+  const urlsIn = (text) =>
+    [...String(text).matchAll(/https?:\/\/[^\s"'\\]+/g)].flatMap(([raw]) =>
+      URL.canParse(raw) ? [new URL(raw)] : [],
+    );
+  const isDoor = (url) =>
+    url.protocol === "http:" &&
+    url.hostname === "127.0.0.1" &&
+    Number(url.port) === w.broker.port &&
+    url.pathname.startsWith("/model/");
+  const namesDoor = (text) => urlsIn(text).some(isDoor);
   for (const session of swept) {
     const { file, door: named } = configOf[session.tool](session.env, session);
     const label = `${session.tool} ${session.name}`;
     assert.ok(fs.lstatSync(file).isFile(), label);
     assert.ok(inside(fs.realpathSync(file)), label);
-    if (named) assert.ok(fs.readFileSync(file, "utf8").includes(door), label);
-    else assert.ok(JSON.stringify([session.env, session.adapter]).includes(door), label);
+    const text = fs.readFileSync(file, "utf8");
+    if (named) assert.ok(namesDoor(text), label);
+    else assert.ok(namesDoor(JSON.stringify([session.env, session.adapter])), label);
+    if (session.tool !== "claude") continue;
+    // Claude Code's own file holds trust and its state: no credential and no address
+    // but the door's. Its base URL and token come from the launch's environment.
+    const config = JSON.parse(text);
+    for (const name of ["primaryApiKey", "apiKeyHelper", "env"])
+      assert.equal(Object.hasOwn(config, name), false, `${label}: ${name}`);
+    assert.deepEqual(
+      urlsIn(text).filter((url) => !isDoor(url)),
+      [],
+      label,
+    );
+    if (!session.adapter) {
+      assert.ok(isDoor(new URL(session.env.ANTHROPIC_BASE_URL)), label);
+      assert.ok(w.accessTokens.has(session.env.ANTHROPIC_AUTH_TOKEN), label);
+      assert.equal(session.env.ANTHROPIC_API_KEY ?? "", "", label);
+      assert.equal(session.env.ANTHROPIC_CUSTOM_HEADERS, undefined, label);
+    }
   }
   // No link leads out of the swept tree: a key behind one would be missed.
   const entries = entriesBelow(w.root);
