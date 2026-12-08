@@ -466,6 +466,21 @@ test("removing a connection removes its records", async (t) => {
   assert.deepEqual(connections.list(), []);
 });
 
+test("a corrupt secret file does not block removing the connection", async (t) => {
+  for (const tokens of [undefined, createFileTokenBackend()]) {
+    const { vault: keys, connections, secretPath } = await setup(t, { tokens });
+    const saved = await keys.createConnection({
+      providerId: "openrouter",
+      name: "OR",
+      apiKey: KEY,
+    });
+    fs.writeFileSync(secretPath(saved.id), "{not json");
+    await keys.removeConnection(saved.id);
+    assert.deepEqual(connections.list(), []);
+    assert.equal(fs.existsSync(secretPath(saved.id)), false);
+  }
+});
+
 test("the public record's view hook applies to list and get", async (t) => {
   const { vault: keys, connections } = await setup(t);
   connections.view = (record) => keys.view(record, "connection");

@@ -155,9 +155,19 @@ export class ModelKeyVault {
   }
 
   async removeConnection(id) {
-    const old = this.refs(credentialName("connection", id));
+    const old = this.removedRefs(credentialName("connection", id));
     this.connections.remove(id);
     if (old) await this.drop(Object.values(old));
+  }
+
+  // The refs a credential being removed leaves behind, in vault mode. An unreadable key
+  // file blocks no removal: its records go with the start's reconciliation.
+  removedRefs(name) {
+    try {
+      return this.vaultMode ? this.refs(name) : null;
+    } catch {
+      return null;
+    }
   }
 
   // An account's key goes into the vault only when it is the account's own
@@ -184,12 +194,7 @@ export class ModelKeyVault {
   }
 
   async removeAccount(id) {
-    let old = null;
-    try {
-      if (this.vaultMode) old = this.refs(credentialName("account", id));
-    } catch {
-      // An unreadable key file: its records go with the start's reconciliation.
-    }
+    const old = this.removedRefs(credentialName("account", id));
     this.accounts.remove(id);
     if (old) await this.drop(Object.values(old));
   }
