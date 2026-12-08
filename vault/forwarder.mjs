@@ -25,9 +25,10 @@ import {
 
 export const forwarderLimits = Object.freeze({
   maxRequests: 32,
-  // Every budget at once (32 here, 64 of github) and room for management requests and
-  // refusals: a full github budget must not keep a long poll from connecting.
-  maxConnections: 128,
+  // Every budget at once (32 here, 64 of github, 256 of model-key) and 64 room for
+  // management requests and refusals: full github and model-key budgets must not keep a
+  // long poll from connecting.
+  maxConnections: 416,
   clientHeadersMs: 10_000,
   connectMs: 10_000,
   headersMs: 120_000,
@@ -36,12 +37,21 @@ export const forwarderLimits = Object.freeze({
   maxBodyBytes: 67_108_864,
   maxManagementBytes: 65_536,
   // Kinds with their own bounds, over the ones above, and their own count of forwards
-  // at once. A git pack has no useful size bound and a clone may take hours.
+  // at once. A git pack has no useful size bound and a clone may take hours. A model
+  // call streams for long, may think minutes before its head or between two chunks, and
+  // many sessions call at once.
   kinds: Object.freeze({
     github: Object.freeze({
       maxRequests: 64,
       requestMs: 21_600_000,
       maxBodyBytes: Infinity,
+    }),
+    "model-key": Object.freeze({
+      maxRequests: 256,
+      idleMs: 300_000,
+      headersMs: 600_000,
+      requestMs: 3_600_000,
+      maxBodyBytes: 134_217_728,
     }),
   }),
 });

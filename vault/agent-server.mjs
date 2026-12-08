@@ -27,8 +27,9 @@ export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 // version@agentpier.dev: u32 protocol, string relay socket, string relay host key,
 // u32 password records, string forwarder socket, u32 token records. Tokens are managed
 // on the forwarder socket only; the agent socket names it and counts them. Protocol 4
-// adds the forwarder's own bounds for tokens of kind github; the reply is unchanged.
-const protocolVersion = 4;
+// adds the forwarder's own bounds for tokens of kind github, protocol 5 those for kind
+// model-key; the reply is unchanged.
+const protocolVersion = 5;
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");
