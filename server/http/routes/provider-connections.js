@@ -6,8 +6,14 @@ export function providerConnectionRoutes(services) {
   router.get("/provider-connections", (_request, response) =>
     response.json({ connections: providerConnections.list() }),
   );
-  router.post("/provider-connections", (request, response) =>
-    response.status(201).json(providerConnections.create(request.body)),
+  // The model key vault saves keys (vault mode); resolve it per request.
+  router.post("/provider-connections", async (request, response) =>
+    response
+      .status(201)
+      .json(
+        await (services.modelKeys?.createConnection(request.body) ??
+          providerConnections.create(request.body)),
+      ),
   );
   router.post("/provider-connections/test", async (request, response) => {
     // A client that disconnects aborts the upstream requests and releases the test lock.
@@ -42,6 +48,10 @@ export function providerConnectionRoutes(services) {
       result = await change(
         request,
         () =>
+          services.modelKeys?.updateConnection(
+            request.params.id,
+            withoutConfirmation(request.body),
+          ) ??
           providerConnections.update(
             request.params.id,
             withoutConfirmation(request.body),
@@ -55,7 +65,13 @@ export function providerConnectionRoutes(services) {
   });
   router.delete("/provider-connections/:id", async (request, response) => {
     try {
-      await change(request, () => providerConnections.remove(request.params.id), true);
+      await change(
+        request,
+        () =>
+          services.modelKeys?.removeConnection(request.params.id) ??
+          providerConnections.remove(request.params.id),
+        true,
+      );
     } catch (error) {
       return restartRequired(response, error);
     }

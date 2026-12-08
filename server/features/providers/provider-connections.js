@@ -5,13 +5,13 @@ import { randomUUID } from "node:crypto";
 import { problem, nameValue, writePrivate } from "../../lib/storage.js";
 import { providerDefinition } from "./provider-definitions.js";
 import {
-  endpointOrigins,
   endpointTools,
   inheritAdapterSettings,
   validateEndpoint,
 } from "./endpoint-config.js";
 import { cliDefinition } from "../clis/catalog.js";
 import { toolRoutes } from "./endpoint-routing.js";
+import { connectionSlots, slotOrigins } from "./model-key-slots.js";
 const validId = (id) => typeof id === "string" && /^[a-f0-9-]{36}$/.test(id);
 function read(file, fallback) {
   let descriptor;
@@ -59,6 +59,11 @@ function inputValue(input, creation) {
     throw problem(serverMessages.accounts.keyRotationOrRemoval);
   return input.apiKey?.trim();
 }
+/** Whether a secret file holds a key: plaintext, or a marker naming vault records. */
+export const hasKey = (secret) => !!secret?.apiKey || !!secret?.vaultRefs;
+const sameOrigins = (providerId, a, b) =>
+  JSON.stringify(slotOrigins(connectionSlots({ providerId, endpoint: a }))) ===
+  JSON.stringify(slotOrigins(connectionSlots({ providerId, endpoint: b })));
 export class ProviderConnections {
   constructor({ dataDir }) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -66,6 +71,10 @@ export class ProviderConnections {
     this.file = path.join(this.dataDir, "provider-connections.json");
     this.directory = path.join(this.dataDir, "provider-connection-secrets");
     this.launches = new Map();
+    // Set by the model vault's wiring: the public record as the API shows it, and the
+    // model access that hands out door tokens (vault mode with a broker).
+    this.view = null;
+    this.modelAccess = null;
     fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const info = fs.lstatSync(this.directory);
     if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid()))
@@ -104,9 +113,9 @@ export class ProviderConnections {
   }
   public(record) {
     const definition = providerDefinition(record.providerId);
-    const hasSecret = !!this.secret(record.id)?.apiKey;
+    const hasSecret = hasKey(this.secret(record.id));
     const endpoint = definition.kind === "endpoint";
-    return {
+    const value = {
       id: record.id,
       name: record.name,
       providerId: record.providerId,
@@ -132,6 +141,7 @@ export class ProviderConnections {
           }
         : {}),
     };
+    return this.view ? this.view(value) : value;
   }
   list() {
     return this.records.map((record) => this.public(record));
@@ -158,35 +168,14 @@ export class ProviderConnections {
     if (this.launches.has(id))
       throw problem(serverMessages.providers.connectionPreparingSession, 409);
   }
-  create(input) {
-    const key = inputValue(input, true),
-      name = nameValue(input.name);
-    const definition = providerDefinition(input.providerId);
-    if (!definition.responsesGate && input.responsesAccess !== undefined)
-      throw problem(serverMessages.providers.responsesEntitlementZaiOnly);
-    if ((definition.kind === "endpoint") !== (input.endpoint !== undefined))
-      throw problem(serverMessages.providers.invalidConnectionFields);
-    const now = new Date().toISOString();
-    const record = {
-      id: randomUUID(),
-      name,
-      providerId: input.providerId,
-      createdAt: now,
-      updatedAt: now,
-      ...(definition.responsesGate
-        ? { responsesAccess: input.responsesAccess === true }
-        : {}),
-      ...(definition.kind === "endpoint"
-        ? { endpoint: validateEndpoint(input.endpoint) }
-        : {}),
-    };
-    if (key)
-      writePrivate(path.join(this.directory, `${record.id}.json`), { apiKey: key });
-    this.records.push(record);
-    this.save();
-    return this.public(record);
+  /**
+   * The validated save of `input` (a new connection, or the connection `id`): its key,
+   * provider and endpoint, without a write. An origin change without a key is refused.
+   */
+  input(input, id = null) {
+    return id === null ? this.createInput(input) : this.updateInput(input, id);
   }
-  update(id, input) {
+  updateInput(input, id) {
     this.requireMutable(id);
     const key = inputValue(input, false),
       current = this.record(id);
@@ -200,14 +189,61 @@ export class ProviderConnections {
         ? validateEndpoint(inheritAdapterSettings(input.endpoint, current.endpoint))
         : current.endpoint;
     if (
-      endpoint &&
-      this.secret(current.id)?.apiKey &&
+      hasKey(this.secret(current.id)) &&
       !key &&
       !input.removeApiKey &&
-      JSON.stringify(endpointOrigins(endpoint)) !==
-        JSON.stringify(endpointOrigins(current.endpoint))
+      !sameOrigins(current.providerId, endpoint, current.endpoint)
     )
       throw problem(serverMessages.providers.endpointKeyReentryRequired, 409);
+    return { key, providerId: current.providerId, endpoint };
+  }
+  createInput(input) {
+    const key = inputValue(input, true);
+    nameValue(input.name);
+    const definition = providerDefinition(input.providerId);
+    if (!definition.responsesGate && input.responsesAccess !== undefined)
+      throw problem(serverMessages.providers.responsesEntitlementZaiOnly);
+    if ((definition.kind === "endpoint") !== (input.endpoint !== undefined))
+      throw problem(serverMessages.providers.invalidConnectionFields);
+    const endpoint =
+      definition.kind === "endpoint" ? validateEndpoint(input.endpoint) : undefined;
+    return { key, providerId: input.providerId, endpoint };
+  }
+  // The key file: a marker (`vaultRefs`), the key with the reason it stays a file, or
+  // the key alone.
+  writeSecret(id, key, { vaultRefs = null, fileReason = null } = {}) {
+    writePrivate(
+      path.join(this.directory, `${id}.json`),
+      vaultRefs
+        ? { vaultRefs }
+        : fileReason
+          ? { apiKey: key, fileReason }
+          : { apiKey: key },
+    );
+  }
+  create(input, options = {}) {
+    const { key, providerId, endpoint } = this.createInput(input);
+    const definition = providerDefinition(providerId);
+    const now = new Date().toISOString();
+    const record = {
+      id: randomUUID(),
+      name: nameValue(input.name),
+      providerId,
+      createdAt: now,
+      updatedAt: now,
+      ...(definition.responsesGate
+        ? { responsesAccess: input.responsesAccess === true }
+        : {}),
+      ...(endpoint ? { endpoint } : {}),
+    };
+    if (key) this.writeSecret(record.id, key, options);
+    this.records.push(record);
+    this.save();
+    return this.public(record);
+  }
+  update(id, input, options = {}) {
+    const { key, endpoint } = this.updateInput(input, id);
+    const current = this.record(id);
     const record = {
       ...current,
       ...(input.name !== undefined ? { name: nameValue(input.name) } : {}),
@@ -219,7 +255,7 @@ export class ProviderConnections {
     };
     const file = path.join(this.directory, `${current.id}.json`);
     if (input.removeApiKey) fs.rmSync(file, { force: true });
-    else if (key) writePrivate(file, { apiKey: key });
+    else if (key) this.writeSecret(current.id, key, options);
     this.records = this.records.map((value) => (value.id === id ? record : value));
     this.save();
     return this.public(record);
