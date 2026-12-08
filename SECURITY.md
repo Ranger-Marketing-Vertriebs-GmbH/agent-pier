@@ -56,10 +56,7 @@ Complete initial user setup before sharing permitted network access; in network 
 the setup form asks for a one-time code from the AgentPier computer. Use the
 documented private remote-access configuration and protect the machine and its
 backups. Credentials are stored in private files and are not automatically
-encrypted at rest. Backups seal or leave out credentials, with one documented
-exception: a backup that includes the agents contains the Brave Search key of their web
-search in plain text, even without encrypted credentials; keep backups as protected as
-the data directory ([details](docs/backups.md)). That includes the logins of managed coding CLI accounts: Codex's
+encrypted at rest. That includes the logins of managed coding CLI accounts: Codex's
 `auth.json` and, on macOS since 2.18, Claude Code's `.credentials.json` in the
 account's profile folder (mode 0600) instead of a keychain item, so that sandboxed
 sessions can use the account without the keychain being opened to them
@@ -70,7 +67,7 @@ get an access token (OpenClaw's ChatGPT profile) or a credential for AgentPier's
 loopback proxy, never a refresh token. During an MCP OAuth login or renewal, and when
 its MCP proxy follows a redirect of such a server, AgentPier
 connects only to the server's own origin and to addresses no more internal than that
-server; the server's access token is sent to its own origin only ([details](docs/mcp.md#oauth-logins-held-by-agentpier)). See [login](docs/login.md) and [remote access](docs/remote-access.md).
+server; the server's access token is sent to its own origin only ([details](docs/mcp.md#oauth-logins-held-by-agentpier)). See [login](docs/login.md) and [remote access](docs/remote-access.md). Backups seal or leave out credentials, with one documented exception: a backup that includes the agents contains the Brave Search key of their web search in plain text, even without encrypted credentials; keep backups as protected as the data directory ([details](docs/backups.md)).
 
 Managed SSH private keys, SFTP passwords and the HTTP tokens named below are files in
 the data directory by default, readable by every process of the AgentPier user, including sessions and
