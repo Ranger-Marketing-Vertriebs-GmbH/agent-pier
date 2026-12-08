@@ -199,12 +199,13 @@ export class ModelKeyVault {
 
   // `save` for a stored credential, then removes the records of a removed, rotated or
   // switched key; none while its marker still names them. A store write that fails puts
-  // the key file back as it was, so its marker names the records it named before.
+  // the key file back as it was just before it (a save running alongside may have
+  // changed it since this one began), so its marker names the records it named then.
   async saveAgain(type, id, key, slots, write) {
     const old = this.refs(credentialName(type, id));
-    const undo = secretFileUndo(this.sources[type].file(id));
     try {
       return await this.save(type, key, slots, (options) => {
+        const undo = secretFileUndo(this.sources[type].file(id));
         try {
           return write(options);
         } catch (error) {

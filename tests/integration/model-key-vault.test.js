@@ -748,3 +748,33 @@ test("a store save that fails after the marker leaves no record and no marker", 
   assert.deepEqual(connections.get(saved.id).endpoint.openaiBaseUrl, ep.openaiBaseUrl);
   assert.deepEqual(await listedRefs(), Object.values(before.vaultRefs).sort());
 });
+
+test("overlapping rotations whose second store write fails keep the first's marker and records", async (t) => {
+  const { vault: keys, connections, listedRefs, readSecret } = await setup(t);
+  const saved = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  const save = connections.save.bind(connections);
+  let saves = 0;
+  connections.save = () => {
+    saves += 1;
+    if (saves === 2)
+      throw Object.assign(new Error("The disk is full"), { code: "ENOSPC" });
+    return save();
+  };
+  const results = await Promise.allSettled([
+    keys.updateConnection(saved.id, { apiKey: NEW_KEY }),
+    keys.updateConnection(saved.id, { apiKey: "fixture-" + "rotated-value-three" }),
+  ]);
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ["fulfilled", "rejected"],
+  );
+  // The marker names exactly the records the vault holds: the first rotation's.
+  const marker = Object.values(readSecret(saved.id).vaultRefs).sort();
+  assert.equal(marker.length, 1);
+  assert.deepEqual(await listedRefs(), marker);
+  assert.equal(keys.view(connections.get(saved.id)).keyStorage, "vault");
+});
