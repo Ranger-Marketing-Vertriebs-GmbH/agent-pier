@@ -481,3 +481,27 @@ test("the account routes save through the model key vault when one is set", asyn
     ["remove", saved.id],
   ]);
 });
+
+test("an account's key file is never read through a link", async (t) => {
+  const { vault: keys, accounts, secretPath, dataDir } = await setup(t);
+  const a = await keys.createAccount({
+    name: "r",
+    tool: "codex",
+    apiKey: KEY,
+    provider: OPENROUTER,
+  });
+  // A session of the account may write its folder: it links the key file elsewhere.
+  const elsewhere = path.join(dataDir, "elsewhere.json");
+  fs.copyFileSync(secretPath(a.id), elsewhere);
+  fs.rmSync(secretPath(a.id));
+  fs.symlinkSync(elsewhere, secretPath(a.id));
+  const account = accounts.accounts.find((entry) => entry.id === a.id);
+  assert.throws(() => accounts.secret(account), { code: "ELOOP" });
+  assert.throws(() => keys.refs(`a-${a.id}`), { code: "ELOOP" });
+  assert.throws(() => keys.tokenStore().markers(), { code: "ELOOP" });
+  assert.equal(keys.view(accounts.get(a.id), "account").keyStorage, null);
+  // A second name for the file (a hard link) is refused as well.
+  fs.rmSync(secretPath(a.id));
+  fs.linkSync(elsewhere, secretPath(a.id));
+  assert.throws(() => accounts.secret(account), { status: 400 });
+});
