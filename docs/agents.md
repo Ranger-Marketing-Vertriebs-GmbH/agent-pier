@@ -750,8 +750,8 @@ A switch with fresh chats also has the new model review the agent's memory; see
   without one the switch is disabled and says so). The search provider is set once
   under **Connections › Services for agents › Web search** (DuckDuckGo, Brave Search or
   Perplexity through OpenRouter; with the OpenRouter key in the key vault, OpenClaw
-  agents need it entered there once more, see
-  [search provider](assistant-gateway.md#search-provider)). **Read PDFs** reads PDF files in the agent's
+  agents need the key entered once more under **Connections › Services for agents ›
+  Web search**, see [search provider](assistant-gateway.md#search-provider)). **Read PDFs** reads PDF files in the agent's
   workspace with the agent's own model when it accepts images, scanned pages
   included. For agents whose model does not, an optional fallback model reads them,
   chosen under **Connections › Services for agents › PDF reading** from the model

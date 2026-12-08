@@ -131,8 +131,11 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
      by the upstream base path, for example `…/model/c-<id>/main/api/v1` for OpenRouter.
      Slot names, not refs, so a rotated key changes no URL a running session holds.
    - **Auth**: the access token arrives as `Authorization: Bearer <token>` or as
-     `x-api-key: <token>`. Neither header travels on; the forwarder also drops
-     `Authorization`, `Cookie` and `Proxy-*`. The holder's grant `models` lists the
+     `x-api-key: <token>`. Neither header travels on. The broker's exchange
+     (`vault-exchange.js`) also drops `Authorization`, `Cookie` and `Proxy-*`; the
+     vault's forwarder drops hop-by-hop headers, `Host`, `Expect`, `Content-Length`,
+     `Accept-Encoding` and its own control header, and replaces any header of the
+     placement's name with the key. The holder's grant `models` lists the
      credential names it may use.
    - **Check order**, each refusal answered at once:
      1. a browser (`Origin` or `Sec-Fetch-Site` present): 403;
@@ -264,7 +267,7 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     the CLI vendor's own (Anthropic on Claude Code, OpenAI on Codex and OpenCode),
     Codex's `auth.json` and CLI subscription logins stay as they are, in vault mode as
     in file mode. They get no storage line and never count in the vault notice.
-13. **Catalog-provider account keys are in scope** (coordinator, accepted). A managed
+13. **Catalog-provider account keys are in scope.** A managed
     account with its own OpenRouter or Z.ai key holds a provider key in a folder its
     sandboxed sessions may write, so it moves like a connection's key and is saved,
     rotated and removed through the vault.
@@ -307,9 +310,11 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     requests the door's 502 "The key vault is not reachable."; saves fail with the
     vault's 503; nothing falls back to a file. Launches still start (the door is
     reached, the vault is not). Keys that moved need the broker: while it is not running
-    (its setup failed or it is still being retried, ADR 0012 decision 19), a launch, a
-    Craft build or an agent compile that needs a moved key fails with "AgentPier's model
-    access is not available; restart AgentPier." (503), and a marker whose file cannot be
+    (its setup failed or it is still being retried, ADR 0012 decision 19), a session
+    launch or a Craft build that needs a moved key fails with "AgentPier's model access
+    is not available; restart AgentPier." (503); an agent whose model uses such a key is
+    blocked ("This model connection is not available for agents.") until the broker runs
+    and the agents compile again; and a marker whose file cannot be
     read fails it with "The provider API key of this connection cannot be read. Enter it
     again in AgentPier." (500). The broker port is kept across restarts, so running
     sessions keep working; a new port is logged, sessions then need a reload, and agents
@@ -321,7 +326,8 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     vault that does not answer, or a marker in file mode, fails the test with "The key
     vault is not running. Start the service dev.agentpier.vault." (503); a marker that
     names no record for a slot fails it with "The provider API key of this connection
-    cannot be read. Enter it again in AgentPier." (409). Nothing falls back to a file. A key typed into the form is sent as plaintext, as before. This is
+    cannot be read. Enter it again in AgentPier." (409). Nothing falls back to a file. A
+    key typed into the form is sent as plaintext, as before. This is
     the server's only own call with a stored provider key; it uses the vault directly
     and shares the vault's budget, outside the door's counts.
 19. **Mode switch and downgrade.** `export` writes each model-key record to
@@ -344,7 +350,7 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     topic; a change of the refs the vault holds now also signals `state`, beside the
     `ssh.vault` topic.
 
-### Where the build differs from the design
+### Changes made during implementation
 
 - The holder of an agent with its own process set is `model:agent:<agentId>`, not one
   named after the runtime: ADR 0007 forbids runtime ids in shared code.
@@ -456,18 +462,20 @@ copy, backups with markers, and the storage line in the browser.
 
 `tests/integration/model-door-load.test.js` runs the broker's listener and the door
 against a loopback fake provider through the vault's forwarder: a 4-minute silence in a
-6-minute stream and an answer head at 9 minutes (scaled 1:100, with control cases the
+6-minute stream and an answer head at 9 minutes (scaled 1:50, with control cases the
 bounds cut; unscaled against the real daemon with `AGENTPIER_LONG_TESTS=1`), 100 MiB in
 each direction, 256 streams over 4 holders with a 65th of one holder answered 429 and a
 fifth holder 503, a client abort and backpressure.
 
 `tests/integration/model-vault-e2e.test.js` runs a real vault daemon, unprivileged, with
 connections moved at a start, and with `AGENTPIER_CLI_MODEL_DOOR_CONTRACT=1` the real
-Claude Code 2.1.339, Codex 0.174.0 and OpenCode 1.19.6 for OpenRouter, Z.ai, an
+Claude Code, Codex and OpenCode for OpenRouter, Z.ai, an
 endpoint with its own key header, an adapter route and a catalog-provider account;
-under nono 0.79.0 with a network-blocking profile on macOS; server and vault restarts
+under nono with a network-blocking profile on macOS; server and vault restarts
 between two calls; the readable 502 of a down vault; and a sweep of the data directory,
-HOME, the project, the launch records and the logs, which held no key.
+HOME, the project, the launch records and the logs, which held no key. The opt-in run
+of 2026-12-08 was run against Claude Code 2.1.339, Codex 0.174.0, OpenCode 1.19.6 and
+nono 0.79.0.
 
 Not verified: real OpenClaw and Hermes turns through the door (only their compiled
 configuration is tested); real long reasoning turns against the bounds; nono on Linux;

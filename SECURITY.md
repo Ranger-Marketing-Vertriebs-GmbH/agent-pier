@@ -87,7 +87,14 @@ forwarder socket can still make requests with a stored token to that token's ori
 on Linux this includes sandboxed sessions, because the Linux sandbox restricts file
 access by path but not connecting to a Unix socket the user may open; on macOS,
 sandboxed sessions on a profile with network access. Not granting the socket is
-defence in depth, not a boundary. Tokens stay readable files while the vault is
+defence in depth, not a boundary. From protocol 4 the vault also holds GitHub tokens, and
+from protocol 5 the API keys of provider connections (OpenRouter, Z.ai, endpoints and an
+account's own OpenRouter or Z.ai key); sessions and agents use them through AgentPier's
+broker on a loopback port, GitHub through its git and `gh` doors and provider keys
+through its model door, each holder with its own access token and only for the
+connections granted to it. Any unsandboxed process of the AgentPier user can read the
+broker's access tokens file (`<data directory>/github-broker/access.json`) and use every
+holder's grants. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate
 authority, which the vault does not use, and when a token is outside the vault's
 limits. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
@@ -115,9 +122,12 @@ sandboxed session with the SSH tools is granted the vault socket and the relay s
 and can use, not read, every vault key and SFTP password of its instance; a sandboxed
 session on Linux, and on macOS one with network access, can also reach the forwarder
 socket and use, not read, every token in the vault. Mail
-passwords, other tokens (provider and account keys, GitHub, MCP headers, OAuth
-logins), the secrets store and CLI logins are not covered by the vault and stay as
-described above. See [ADR 0009](docs/adr/0009-ssh-key-vault.md),
-[ADR 0010](docs/adr/0010-sftp-passwords-in-the-vault.md) and
-[ADR 0011](docs/adr/0011-http-tokens-in-the-vault.md) for the trust boundary and the
+passwords, the CLI vendors' own API keys on accounts (Anthropic, OpenAI), Codex's
+`auth.json`, MCP headers, OAuth logins, the secrets store and CLI logins are not
+covered by the vault and stay as described above. See
+[ADR 0009](docs/adr/0009-ssh-key-vault.md),
+[ADR 0010](docs/adr/0010-sftp-passwords-in-the-vault.md),
+[ADR 0011](docs/adr/0011-http-tokens-in-the-vault.md),
+[ADR 0012](docs/adr/0012-github-tokens-in-the-vault.md) and
+[ADR 0013](docs/adr/0013-model-keys-in-the-vault.md) for the trust boundary and the
 full list of limits.
