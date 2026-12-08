@@ -1,4 +1,6 @@
 import { connectionCopy as copy } from "../../lib/i18n/messages/connections.js";
+import { providerCopy } from "../../lib/i18n/messages/providers.js";
+import { keyStorageLine } from "./key-storage.js";
 import { connectionProviderName } from "./provider-name.js";
 
 function endpointHost(connection) {
@@ -11,13 +13,17 @@ function endpointHost(connection) {
   }
 }
 
-/** Provider · endpoint host · key state, as the connection list shows it. */
+/**
+ * Provider · endpoint host · key state, as the connection list shows it. A saved key
+ * names where it is kept while the key vault is on.
+ */
 export function connectionSummary(connection) {
   return [
     connectionProviderName(connection),
     endpointHost(connection),
     connection.hasSecret
-      ? copy.keySaved
+      ? (keyStorageLine(connection, "connection", providerCopy.keyStorage) ??
+        copy.keySaved)
       : connection.launchable
         ? copy.keyNotRequired
         : copy.keyMissing,

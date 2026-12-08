@@ -158,7 +158,7 @@ export const connectionCopy = {
       "Leer lassen, um den Key als Authorization: Bearer zu senden. Beispiel: api-key.",
     keyOptional: "Für lokale Server optional",
     keyReentry:
-      "Die Adresse hat sich geändert. Gib den API-Key erneut ein oder entferne ihn.",
+      "Die Adresse oder der Auth-Header hat sich geändert. Gib den API-Key erneut ein oder entferne ihn.",
     test: "Verbindung testen",
     testing: "Teste …",
     testCost:

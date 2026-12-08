@@ -237,3 +237,208 @@ test("central connection rotation removal and deletion preserve one immutable pr
     .click();
   await expect(accountRow(page, "Shared Z.ai")).toHaveCount(0);
 });
+
+// Where each key is kept while the key vault is on (keyStorage on the records): a
+// subtle line in the list row and under the key field, and the live `state` topic
+// carries a change of the vault.
+const endpointOn = (openaiBaseUrl, authHeader = null) => ({
+  preset: "custom",
+  openaiBaseUrl,
+  anthropicBaseUrl: null,
+  protocols: { messages: false, responses: false, chatCompletions: true },
+  authHeader,
+  models: [
+    {
+      modelId: "qwen3",
+      label: "qwen3",
+      contextTokens: 32768,
+      outputTokens: null,
+      source: "detected",
+      contextEdited: false,
+    },
+  ],
+  lastTest: null,
+});
+const storedConnections = () => [
+  {
+    id: "router",
+    name: "Vault OpenRouter",
+    providerId: "openrouter",
+    hasSecret: true,
+    launchable: true,
+    tools: ["codex", "claude", "opencode"],
+    keyStorage: "vault",
+    keyFileReason: null,
+  },
+  {
+    id: "gpu",
+    name: "Local GPU",
+    providerId: "endpoint",
+    endpoint: endpointOn("http://127.0.0.1:11434/v1"),
+    hasSecret: true,
+    launchable: true,
+    tools: ["codex", "opencode"],
+    keyStorage: "file",
+    keyFileReason: "plain-http",
+  },
+  {
+    id: "lab",
+    name: "Restored lab",
+    providerId: "endpoint",
+    endpoint: endpointOn("https://lab.example.test/v1"),
+    hasSecret: true,
+    launchable: true,
+    tools: ["codex", "opencode"],
+    keyStorage: "missing",
+    keyFileReason: null,
+  },
+  {
+    id: "zai",
+    name: "File Z.ai",
+    providerId: "zai",
+    hasSecret: true,
+    launchable: true,
+    tools: ["claude", "opencode"],
+    keyStorage: "file",
+    keyFileReason: "no-forwarder",
+  },
+];
+test("the connection list and page say where each key is kept and follow vault changes live in English", async ({
+  page,
+  liveStub,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
+  const controls = await fixture(page);
+  nativeAccounts(controls);
+  controls.state.providerConnections = storedConnections();
+  await page.goto(baseURL + "/accounts");
+  await expect(accountRow(page, "Vault OpenRouter")).toContainText(
+    "OpenRouter · Key in the key vault.",
+  );
+  await expect(accountRow(page, "Local GPU")).toContainText(
+    "127.0.0.1:11434 · Key is a readable file: the endpoint uses plain HTTP, which the key vault does not send keys over.",
+  );
+  await expect(accountRow(page, "Restored lab")).toContainText(
+    "lab.example.test · Key is no longer in the key vault. Edit the connection and enter the key again.",
+  );
+  await expect(accountRow(page, "File Z.ai")).toContainText(
+    "Key is a readable file: the key vault has no HTTPS connection for it.",
+  );
+  await expect(page.locator(".accounts-hub")).not.toContainText("API key saved");
+  if (process.env.KEY_STORAGE_SCREENSHOT)
+    await page.screenshot({ path: process.env.KEY_STORAGE_SCREENSHOT });
+  // A vault change pushes `state`; the row switches from "file" to "vault".
+  await liveStub.waitForSubscribe("state");
+  controls.state.providerConnections = controls.state.providerConnections.map((item) =>
+    item.id === "zai" ? { ...item, keyStorage: "vault", keyFileReason: null } : item,
+  );
+  await liveStub.pushRest("state");
+  await expect(accountRow(page, "File Z.ai")).toContainText("Key in the key vault.");
+  await expect(accountRow(page, "File Z.ai")).not.toContainText("readable file");
+  // The connection's page shows the line under the key, without a badge.
+  const detail = await openAccountItem(page, "Restored lab");
+  const line = detail.getByText(
+    "Key is no longer in the key vault. Edit the connection and enter the key again.",
+    { exact: true },
+  );
+  await expect(line).toBeVisible();
+  await expect(line).toHaveClass("field-description");
+  // A key in the vault is bound to its header as well: changing it needs the key again.
+  await openAccountItem(page, "Local GPU");
+  await expect(detail.getByText(/^Key is a readable file: the endpoint/)).toBeVisible();
+});
+
+test("a vaulted endpoint key needs entering again when its auth header changes", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
+  const controls = await fixture(page);
+  nativeAccounts(controls);
+  controls.state.providerConnections = [
+    {
+      ...storedConnections()[2],
+      name: "Vault lab",
+      keyStorage: "vault",
+    },
+    {
+      ...storedConnections()[2],
+      id: "plain",
+      name: "Plain lab",
+      keyStorage: "file",
+      keyFileReason: "outside-limits",
+    },
+  ];
+  await page.goto(baseURL + "/accounts");
+  for (const [name, blocked] of [
+    ["Vault lab", true],
+    ["Plain lab", false],
+  ]) {
+    const detail = await openAccountItem(page, name);
+    const header = detail.getByLabel("Auth header name");
+    if (!(await header.isVisible()))
+      await detail.getByText("Advanced", { exact: true }).click();
+    await header.fill("api-key");
+    const hint = detail.getByText(
+      "The address or the auth header changed. Enter the API key again or remove it.",
+      { exact: true },
+    );
+    if (blocked) {
+      await expect(hint).toBeVisible();
+      await expect(
+        saveBar(page).getByRole("button", { name: "Save connection", exact: true }),
+      ).toBeDisabled();
+    } else await expect(hint).toHaveCount(0);
+    await saveBar(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  }
+});
+
+test("German: the storage lines of a connection and of a catalog-provider account", async ({
+  page,
+}) => {
+  const controls = await fixture(page);
+  nativeAccounts(controls);
+  controls.state.providerConnections = storedConnections();
+  await page.goto(baseURL + "/accounts");
+  await expect(accountRow(page, "Vault OpenRouter")).toContainText(
+    "Schlüssel im Schlüsseltresor.",
+  );
+  await expect(accountRow(page, "Local GPU")).toContainText(
+    "Schlüssel ist eine lesbare Datei: der Endpunkt nutzt unverschlüsseltes HTTP, über das der Schlüsseltresor keine Schlüssel sendet.",
+  );
+  await expect(accountRow(page, "Restored lab")).toContainText(
+    "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite die Verbindung und gib den Schlüssel erneut ein.",
+  );
+  controls.state.accounts = [
+    {
+      id: "router-account",
+      name: "Router account",
+      tool: "opencode",
+      kind: "managed",
+      hasSecret: true,
+      provider: { id: "openrouter", modelId: "z-ai/glm-5.3" },
+      keyStorage: "missing",
+      keyFileReason: null,
+    },
+    {
+      id: "vendor-account",
+      name: "Vendor account",
+      tool: "claude",
+      kind: "managed",
+      hasSecret: true,
+      keyStorage: null,
+      keyFileReason: null,
+    },
+  ];
+  await page.goto(baseURL + "/coding/clis?tab=accounts");
+  const detail = await openAccountItem(page, "Router account");
+  await expect(
+    detail.getByText(
+      "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite das Konto und gib den Schlüssel erneut ein.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  // A vendor key (Anthropic on Claude) never shows a storage line.
+  await openAccountItem(page, "Vendor account");
+  await expect(accountDetail(page)).not.toContainText("Schlüsseltresor");
+  await expect(accountDetail(page)).not.toContainText("lesbare Datei");
+});

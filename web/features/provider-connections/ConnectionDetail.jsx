@@ -6,6 +6,7 @@ import ListCard from "../../components/ListCard.jsx";
 import { CheckboxRow } from "../../components/ListRow.jsx";
 import useResource from "../../lib/useResource.js";
 import { connectionCopy as copy } from "../../lib/i18n/messages/connections.js";
+import { providerCopy } from "../../lib/i18n/messages/providers.js";
 import AccountDetail, { AccountSaveBar } from "../accounts/AccountDetail.jsx";
 import FieldRow from "../accounts/FieldRow.jsx";
 import KeyField from "../accounts/KeyField.jsx";
@@ -32,6 +33,7 @@ import {
   usableProtocols,
   withoutTest,
 } from "./endpoint-draft.js";
+import { keyStorageLine } from "./key-storage.js";
 import { connectionProviderName } from "./provider-name.js";
 import "./connections.css";
 
@@ -118,6 +120,7 @@ export default function ConnectionDetail({
       apiKey: values.apiKey,
       removeApiKey: values.removeApiKey,
     });
+  const storageLine = keyStorageLine(connection, "connection", providerCopy.keyStorage);
   const modelsBlocked = endpoint && modelsInvalid(values.endpoint.models);
   const missingContext = endpoint ? missingContextModels(values.endpoint) : [];
   const missingKey = missingContext.map((model) => model.modelId).join("\n");
@@ -252,6 +255,7 @@ export default function ConnectionDetail({
               />
             )}
           </ListCard>
+          {storageLine && <p className="field-description">{storageLine}</p>}
           {providers.loading && !connection && <p role="status">{copy.loading}</p>}
           <ErrorMessage error={providers.error} />
           {keyReentry && <p role="alert">{copy.endpoint.keyReentry}</p>}

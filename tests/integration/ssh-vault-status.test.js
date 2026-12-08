@@ -179,3 +179,110 @@ test("a password operation against a stopped vault flips the status and signals 
   store.passwordBackend.onRelayChange(null);
   assert.deepEqual(invalidated.toSorted(), ["connections.problems", "ssh.vault"]);
 });
+
+// Provider keys in the vault status's token counts (vault-token-wiring.js): a key in the
+// vault counts as a token in it; a key on plain HTTP stays a file that no restart moves,
+// so it is not "left as files"; a vendor key (Anthropic on Claude) is never counted.
+test("provider keys count in the vault, plain-HTTP and vendor keys never as files", async (t) => {
+  const { default: fs } = await import("node:fs");
+  const { default: os } = await import("node:os");
+  const { default: path } = await import("node:path");
+  const { createVaultBackend } =
+    await import("../../server/features/ssh/key-backend-vault.js");
+  const { wireSshVault } = await import("../../server/features/ssh/vault-status.js");
+  const { wireVaultTokens } =
+    await import("../../server/application/vault-token-wiring.js");
+  const { AccountStore } =
+    await import("../../server/features/accounts/account-store.js");
+  const { ProviderConnections } =
+    await import("../../server/features/providers/provider-connections.js");
+  const { TicketStore } = await import("../../server/features/tickets/ticket-store.js");
+  const { createVaultDaemonFixture } = await import("../helpers/vault-daemon-fixture.js");
+  const { startTokenVault } = await import("../helpers/vault-token-backend-fixture.js");
+  const { startDestination } = await import("../helpers/vault-forwarder-fixture.js");
+  const vault = createVaultDaemonFixture();
+  t.after(() => vault.cleanup());
+  const v = await startTokenVault(t, vault);
+  const destination = await startDestination(t);
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-svt-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, "data");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const connections = new ProviderConnections({ dataDir });
+  const router = connections.create({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: "sk-or-fixture-status-1",
+  });
+  const plain = connections.create({
+    providerId: "endpoint",
+    name: "GPU",
+    apiKey: "sk-gpu-fixture-status-1",
+    endpoint: {
+      preset: "custom",
+      openaiBaseUrl: "http://127.0.0.1:11434/v1",
+      anthropicBaseUrl: null,
+      protocols: { messages: false, responses: false, chatCompletions: true },
+      authHeader: null,
+      models: [
+        {
+          modelId: "qwen3",
+          label: "qwen3",
+          contextTokens: 32768,
+          outputTokens: null,
+          source: "detected",
+          contextEdited: false,
+        },
+      ],
+      lastTest: null,
+    },
+  });
+  const accounts = new AccountStore({
+    dataDir,
+    home: dataDir,
+    providerConnections: connections,
+  });
+  const vendor = accounts.create({
+    name: "k",
+    tool: "claude",
+    apiKey: "sk-ant-fixture-status-1",
+  });
+  const keyBackend = Object.assign(createVaultBackend({ socket: v.agentSocket }), {
+    enrollment: { socket: v.agentSocket, passwordlessSudo: false },
+  });
+  const log = { warn() {}, info() {}, error() {} };
+  const services = {
+    config: { dataDir },
+    live: { invalidate() {} },
+    providerConnections: connections,
+    accounts,
+  };
+  services.sshVault = await wireSshVault(
+    { dataDir },
+    { store: { keyBackend, keyStore: { raw: () => [] } } },
+    () => services.live,
+    { log },
+  );
+  services.ticketStore = new TicketStore({
+    dataDir,
+    tokens: services.sshVault.tokenBackend,
+  });
+  await wireVaultTokens(services, { log, originFor: () => destination.origin });
+  const value = await services.sshVault.read();
+  assert.equal(value.mode, "vault");
+  assert.deepEqual(
+    {
+      inVault: value.tokensInVault,
+      needingAttention: value.tokensNeedingAttention,
+      leftAsFiles: value.tokensLeftAsFiles,
+      reason: value.tokensFileReason,
+    },
+    { inVault: 1, needingAttention: 0, leftAsFiles: 0, reason: null },
+  );
+  // The records say the same: the plain-HTTP key is a file with its reason, the vendor
+  // key has no line.
+  assert.equal(connections.get(router.id).keyStorage, "vault");
+  assert.equal(connections.get(plain.id).keyStorage, "file");
+  assert.equal(connections.get(plain.id).keyFileReason, "plain-http");
+  assert.equal(accounts.get(vendor.id).keyStorage, null);
+});
