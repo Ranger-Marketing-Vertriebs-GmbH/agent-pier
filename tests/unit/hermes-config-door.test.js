@@ -95,9 +95,10 @@ const envOf = (home) =>
       }),
   );
 const configOf = (home) => readHermesConfig(home.files["config.yaml"]);
-const loopback = (env) => {
-  for (const name of ["NO_PROXY", "no_proxy"])
-    assert.deepEqual(env[name].split(",").slice(-2), ["127.0.0.1", "localhost"], name);
+// No proxy in the .env: the process keeps loopback outside the host's proxy itself.
+const noLine = (env) => {
+  assert.equal(env.NO_PROXY, undefined);
+  assert.equal(env.no_proxy, undefined);
 };
 
 test("OpenRouter Hermes model: provider openrouter, door base_url, token in OPENROUTER_API_KEY", () => {
@@ -115,7 +116,7 @@ test("OpenRouter Hermes model: provider openrouter, door base_url, token in OPEN
   const env = envOf(home);
   assert.equal(env[openRouterKeyEnv], TOKEN);
   assert.equal(env[endpointKeyEnv], undefined);
-  loopback(env);
+  noLine(env);
 });
 
 test("endpoint Hermes model: door base_url, no extra_headers", () => {
@@ -129,7 +130,7 @@ test("endpoint Hermes model: door base_url, no extra_headers", () => {
   assert.equal(model.key_env, endpointKeyEnv);
   assert.equal(model.extra_headers, undefined);
   assert.equal(envOf(chat)[endpointKeyEnv], TOKEN);
-  loopback(envOf(chat));
+  noLine(envOf(chat));
   // On Responses: the named provider calls the door with the token as a bearer too.
   const responses = compileHome(
     desiredAgent(profile(), { model: lease("c-azure", azureDoor(true), "endpoint") }),
@@ -200,20 +201,53 @@ test("mixture and PDF entries use the door and their own env names", () => {
   assert.equal(home.files[".env"].includes("fixture-key"), false);
 });
 
-test("a door home keeps the owner's NO_PROXY hosts and compiles the same .env again", () => {
-  const agent = desiredAgent(profile(), {
+test("a door home writes NO_PROXY only for a proxy its .env sets, byte-stable", () => {
+  const doorAgent = desiredAgent(profile(), {
     model: lease("c-main", openRouterDoor("c-main", "vendor/main"), "openrouter"),
   });
-  const existing = { ".env": "OTHER='kept'\nNO_PROXY=intranet.example.test\n" };
-  const first = compileHome(agent, { workspace, existing });
-  assert.equal(envOf(first).OTHER, "kept");
-  assert.equal(envOf(first).NO_PROXY, "intranet.example.test,127.0.0.1,localhost");
-  assert.equal(envOf(first).no_proxy, "intranet.example.test,127.0.0.1,localhost");
-  const second = compileHome(agent, {
-    workspace,
-    existing: { ".env": first.files[".env"] },
+  const fileAgent = desiredAgent(profile(), {
+    model: lease(
+      "c-main",
+      {
+        ...openRouterDoor("c-main", "vendor/main"),
+        baseUrl: "https://openrouter.ai/api/v1",
+        apiKey: "sk-or-file-fixture",
+      },
+      "openrouter",
+    ),
   });
-  assert.equal(second.files[".env"], first.files[".env"]);
+  const compile = (agent, text) =>
+    compileHome(agent, { workspace, existing: { ".env": text } }).files[".env"];
+  // No proxy in the .env: no line, and the owner's own NO_PROXY stays as written.
+  const plain = compile(doorAgent, "OTHER='kept'\nNO_PROXY=intranet.example.test\n");
+  assert.equal(envOf({ files: { ".env": plain } }).NO_PROXY, "intranet.example.test");
+  assert.equal(envOf({ files: { ".env": plain } }).no_proxy, undefined);
+  // A proxy in the .env: both lines, its hosts with loopback added.
+  const proxied =
+    "HTTPS_PROXY=http://proxy.example.test:3128\nNO_PROXY=intranet.example.test\n";
+  const first = compile(doorAgent, proxied);
+  assert.equal(
+    envOf({ files: { ".env": first } }).NO_PROXY,
+    "intranet.example.test,127.0.0.1,localhost",
+  );
+  assert.equal(
+    envOf({ files: { ".env": first } }).no_proxy,
+    "intranet.example.test,127.0.0.1,localhost",
+  );
+  assert.equal(compile(doorAgent, first), first);
+  // A lowercase all_proxy counts as well.
+  const all = compile(doorAgent, "all_proxy=socks5://proxy.example.test:1080\n");
+  assert.equal(envOf({ files: { ".env": all } }).no_proxy, "127.0.0.1,localhost");
+  // No door any more (file mode): the lines written lose loopback, the owner's hosts
+  // stay (both spellings hold the merged list).
+  const back = compile(fileAgent, first);
+  assert.equal(envOf({ files: { ".env": back } }).NO_PROXY, "intranet.example.test");
+  assert.equal(envOf({ files: { ".env": back } }).no_proxy, "intranet.example.test");
+  assert.equal(compile(fileAgent, back), back);
+  // The proxy removed from the .env: the lines it needed go.
+  const unproxied = compile(doorAgent, all.replace(/^all_proxy=.*\n/m, ""));
+  assert.equal(envOf({ files: { ".env": unproxied } }).NO_PROXY, undefined);
+  assert.equal(envOf({ files: { ".env": unproxied } }).no_proxy, undefined);
 });
 
 test("Hermes Perplexity search uses the door and the agent's token, not the stored copy", () => {

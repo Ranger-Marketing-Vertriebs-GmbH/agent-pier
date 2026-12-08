@@ -9,6 +9,7 @@ import {
   resyncDeliveries,
 } from "./main-chat-swap.js";
 import { deferredSwaps } from "./deferred-swaps.js";
+import { modelCheck } from "./option-connections.js";
 import { startMemoryReviews } from "./memory-review.js";
 
 /**
@@ -101,10 +102,17 @@ export function chatFree(service, conversationId) {
   return !service.longChats?.running.has(conversationId);
 }
 
-// The model as the owner reads it; one that no longer resolves keeps its id.
-export async function modelName(service, model) {
+// The model as the owner reads it; one that no longer resolves keeps its id. `agentId`:
+// an agent of the switch, whose runtime decides how the model is checked (modelCheck).
+export async function modelName(service, model, agentId) {
+  let agent = null;
   try {
-    const lease = await service.models.resolve(model);
+    agent = agentId ? service.store.getAssistant(agentId) : null;
+  } catch {
+    /* Checked as the shared runtime's. */
+  }
+  try {
+    const lease = await service.models.resolve(model, modelCheck(agent));
     lease.release?.();
     return String(lease.display?.model || model.modelId);
   } catch {
@@ -161,8 +169,8 @@ export async function swapNow(service, plan, { hold = false, admit = false } = {
   stampFamilies(service, plan);
   if (!plan?.fresh) return result;
   const details = {
-    from: await modelName(service, plan.from),
-    to: await modelName(service, plan.to),
+    from: await modelName(service, plan.from, plan.agents[0]),
+    to: await modelName(service, plan.to, plan.agents[0]),
   };
   for (const assistantId of plan.agents) {
     let swapped = false;

@@ -13,6 +13,8 @@ export const sessionHolder = (id) => `model:session:${id}`;
 export const craftHolder = (key) => `model:craft:${key}`;
 export const agentHolder = (agentId) => `model:agent:${agentId}`;
 
+// The placeholder credential of a check (checkProvider): no access token is ever it.
+const CHECK_TOKEN = "model-door-check";
 const SESSION = "model:session:";
 const AGENT = "model:agent:";
 
@@ -126,6 +128,22 @@ export class ModelAccess {
     const token = this.allow(holder, name);
     const port = this.#broker.port;
     return { token, url: (slot, basePath) => doorUrl(port, name, slot, basePath) };
+  }
+
+  /**
+   * `{ token, url(slot, basePath) }` for a check that compiles nothing (a model chosen
+   * for an agent on a process set of its own, whose apply sets its grants): no holder
+   * is granted anything and the token opens nothing. Null as agentProvider.
+   */
+  checkProvider(connectionId) {
+    const name = this.connectionName(connectionId);
+    if (!name) return null;
+    this.#requireAvailable();
+    const port = this.#broker.port;
+    return {
+      token: CHECK_TOKEN,
+      url: (slot, basePath) => doorUrl(port, name, slot, basePath),
+    };
   }
 
   async revoke(holder) {
