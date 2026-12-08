@@ -221,7 +221,7 @@ export const sshCopy = {
       proxyOrCa:
         "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle; beides unterstützt der Key-Vault noch nicht. API-Tokens bleiben Dateien; Tokens, die schon im Vault liegen, können fehlschlagen, bis die Einstellung entfernt oder der Vault exportiert ist.",
       outsideLimits:
-        "Manche API-Tokens sind zu lang oder enthalten Zeichen, die der Key-Vault nicht annimmt; sie bleiben Dateien.",
+        "Manche API-Tokens sind zu kurz oder zu lang oder enthalten Zeichen, die der Key-Vault nicht annimmt; sie bleiben Dateien.",
       updateRecovery:
         "Telegram-Bot-Tokens bleiben Dateien, bis die Wiederherstellung des unfertigen Updates der Agenten-Laufzeit abgeschlossen ist.",
       retry: "Starte AgentPier neu, um API-Tokens in den Key-Vault zu verschieben.",
