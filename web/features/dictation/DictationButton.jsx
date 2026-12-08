@@ -113,7 +113,8 @@ export default function DictationButton({ text, onText, disabled = false }) {
           </button>
         </span>
       )}
-      <span className="sr-only" role="status">
+      {/* `visually-hidden` and not `sr-only`, which only the agent chat styles. */}
+      <span className="visually-hidden" role="status">
         {noticeText(notice)}
       </span>
     </span>
