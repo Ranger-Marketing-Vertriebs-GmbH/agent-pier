@@ -507,6 +507,27 @@ test("the door asks a vault that has not listed its records yet", async (t) => {
     originFor: keys.originFor,
   });
   assert.equal(await down.target(name, "main"), "no-vault");
+  // Lookups that arrive while the vault is being asked share that one question.
+  let lists = 0;
+  const slow = new ModelKeyVault({
+    connections: keys.connections,
+    tokens: {
+      ...backend,
+      holds: () => null,
+      record: () => null,
+      list: async () => {
+        lists += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        throw Object.assign(new Error("down"), { code: "SSH_VAULT_UNREACHABLE" });
+      },
+    },
+    originFor: keys.originFor,
+  });
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => slow.target(name, "main")),
+  );
+  assert.deepEqual(results, Array(8).fill("no-vault"));
+  assert.equal(lists, 1);
 });
 
 test("file mode saves exactly as before", async (t) => {

@@ -392,8 +392,12 @@ export class ModelKeyVault {
     const found = this.slotRef(name, slot);
     if (!found) return null;
     const { ref, entry } = found;
-    // Not listed yet (the vault did not answer at the start): ask it once.
-    if (this.usable(ref, entry) === null) await this.tokens.list().catch(() => {});
+    // Not listed yet (the vault did not answer at the start): ask it once for all lookups.
+    if (this.usable(ref, entry) === null)
+      await (this.listing ??= this.tokens
+        .list()
+        .catch(() => {})
+        .finally(() => (this.listing = null)));
     const usable = this.usable(ref, entry);
     if (usable === null) return "no-vault";
     if (!usable) return "missing";
