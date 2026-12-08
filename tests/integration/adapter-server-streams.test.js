@@ -124,12 +124,12 @@ test("the idle timeout before upstream headers fails a Responses stream in-band"
   assert.equal(server.snapshot().errors["transport.timeout"], 1);
 });
 
-test("the 240 s idle limit lets a long silence through and ends a longer one (scaled 1:100)", async (t) => {
+test("the 240 s idle limit lets a long silence through and ends a longer one (scaled 1:50)", async (t) => {
   assert.equal(ADAPTER_IDLE_TIMEOUT_MS, 240_000);
   // Below the vault's own idle bound of a model-key forward: through the model door the
   // adapter ends a silence first, with an error the CLI shows.
   assert.ok(ADAPTER_IDLE_TIMEOUT_MS < forwarderLimits.kinds["model-key"].idleMs);
-  const scale = 100;
+  const scale = 50;
   const events = chatEvents();
   const silentFor = async (seconds) => {
     const up = await scriptedUpstream(t, async (_e, res) => {
