@@ -21,7 +21,17 @@ function realFolders(folder) {
   }
 }
 
-// Whether the file was rewritten; a link, an unreadable or non-JSON file stays.
+// A real folder (no link), or false.
+function realFolder(folder) {
+  try {
+    return fs.lstatSync(folder).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// Whether the file was rewritten; a link, an unreadable or non-JSON file stays. A write
+// that fails throws (the caller counts it and leaves the file as it is).
 function scrubFile(file) {
   let parsed;
   try {
@@ -38,10 +48,31 @@ function scrubFile(file) {
   return true;
 }
 
-/** Drops every `ap-*` provider from each agent's models.json; the files rewritten. */
-export function scrubAgentModelFiles(stateDir) {
+/**
+ * Drops every `ap-*` provider from each agent's models.json; the files rewritten. A
+ * file that cannot be rewritten (a read-only folder, a full disk) is left as it is and
+ * the others are still cleaned, so the Gateway starts; one warning per run names how
+ * many were left and their error codes, never a path, an agent or a key.
+ */
+export function scrubAgentModelFiles(stateDir, { warn = console.warn } = {}) {
   let rewritten = 0;
-  for (const agent of realFolders(path.join(stateDir, "agents")))
-    if (scrubFile(path.join(agent, "agent", "models.json"))) rewritten += 1;
+  const failed = [];
+  for (const agent of realFolders(path.join(stateDir, "agents"))) {
+    const folder = path.join(agent, "agent");
+    if (!realFolder(folder)) continue;
+    try {
+      if (scrubFile(path.join(folder, "models.json"))) rewritten += 1;
+    } catch (error) {
+      // An fs error code only (EACCES, ENOSPC): no message, which names the path.
+      const code = error?.code;
+      failed.push(
+        typeof code === "string" && /^E[A-Z0-9]+$/.test(code) ? code : "unknown",
+      );
+    }
+  }
+  if (failed.length)
+    warn(
+      `Agent model files left with earlier providers: ${failed.length} (${[...new Set(failed)].sort().join(", ")}).`,
+    );
   return rewritten;
 }

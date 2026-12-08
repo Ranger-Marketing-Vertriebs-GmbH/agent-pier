@@ -100,3 +100,38 @@ test("a linked models.json is not followed", (t) => {
   assert.equal(scrubAgentModelFiles(dir), 0);
   assert.equal(fs.readFileSync(outside, "utf8"), withAgentPier());
 });
+
+test("a file that cannot be rewritten is left, the others are cleaned, one warning", (t) => {
+  if (process.getuid?.() === 0) return t.skip("root writes into a read-only folder");
+  const dir = stateDir(t);
+  const locked = modelsFile(dir, "ap-locked", withAgentPier());
+  const open = modelsFile(dir, "ap-open", withAgentPier());
+  const warnings = [];
+  fs.chmodSync(path.dirname(locked), 0o500);
+  try {
+    assert.equal(scrubAgentModelFiles(dir, { warn: (line) => warnings.push(line) }), 1);
+  } finally {
+    fs.chmodSync(path.dirname(locked), 0o700);
+  }
+  assert.equal(fs.readFileSync(locked, "utf8"), withAgentPier());
+  assert.ok(!fs.readFileSync(open, "utf8").includes(KEY));
+  assert.deepEqual(warnings, [
+    "Agent model files left with earlier providers: 1 (EACCES).",
+  ]);
+  for (const text of [dir, "ap-locked", KEY])
+    assert.equal(warnings[0].includes(text), false);
+});
+
+test("a linked agent folder is not followed", (t) => {
+  const dir = stateDir(t);
+  const outside = path.join(dir, "outside");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "models.json"), withAgentPier());
+  fs.mkdirSync(path.join(dir, "agents", "linked"), { recursive: true });
+  fs.symlinkSync(outside, path.join(dir, "agents", "linked", "agent"));
+  assert.equal(scrubAgentModelFiles(dir), 0);
+  assert.equal(
+    fs.readFileSync(path.join(outside, "models.json"), "utf8"),
+    withAgentPier(),
+  );
+});
