@@ -252,12 +252,13 @@ test("file mode: counts are zero and exported tokens are taken in", async (t) =>
   });
 });
 
-test("a change of the held refs invalidates ssh.vault, the ticket connections and the channels", async (t) => {
+test("a change of the held refs invalidates ssh.vault, the ticket connections, the channels and the state", async (t) => {
   const s = await start(t);
   await wireVaultTokens(s.services, { log: s.log });
   s.invalidated.length = 0;
   await s.tokens.onChange();
-  for (const name of ["ssh.vault", "tickets.connections", "agent.channels"])
+  // The state carries the provider connections and accounts with their key storage.
+  for (const name of ["ssh.vault", "tickets.connections", "agent.channels", "state"])
     assert.ok(s.invalidated.includes(name), name);
   // The hub is read per call: one that comes later is the one told.
   const later = [];

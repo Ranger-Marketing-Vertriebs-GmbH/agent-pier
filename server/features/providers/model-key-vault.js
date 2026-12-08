@@ -423,6 +423,8 @@ export class ModelKeyVault {
 
   /** The public record as the API shows it: where its key lives, and why a file. */
   view(record, type = "connection") {
+    // A record the store's view hook (model-vault-wiring.js) already showed.
+    if (Object.hasOwn(record, "keyStorage")) return record;
     if (!this.vaultMode) return none(record);
     const account = type === "account";
     const slots = account ? accountSlots(record) : connectionSlots(record);

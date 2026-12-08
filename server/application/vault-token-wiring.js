@@ -6,6 +6,8 @@
 //
 // GitHub connection tokens have their own adapter and move (github-vault-wiring.js):
 // one connection holds a record per origin, and its move checks the token first.
+// Provider keys too (model-vault-wiring.js): their move checks that the vault reaches
+// the provider, and the broker's model holders are retained first.
 //
 // The Telegram channel and speech stores belong to the agent feature, which may be
 // switched off: their adapters then open the database on disk for one call and close
@@ -26,6 +28,7 @@ import { validSecret } from "../features/ssh/vault-token-wire.js";
 import { ticketConnectionsChanged } from "../features/tickets/live-topics.js";
 import { updateRecoveryPending } from "../features/assistants/runtime-update-pending.js";
 import { wireGithubVault } from "./github-vault-wiring.js";
+import { wireModelVault } from "./model-vault-wiring.js";
 
 // What an adapter answers while its database does not exist. Its markers are unknown,
 // not none: the reconciliation keeps the records of its kind (a partial restore may
@@ -183,7 +186,9 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * read per call). Never throws; the counts and signals are wired also when the step
  * failed. While an agent update needs recovery, Telegram bot tokens do not move.
  * GitHub tokens move after the others and before the reconciliation (wireGithubVault;
- * `originFor` and `brokerSeams` are its test seams).
+ * `originFor` and `brokerSeams` are its test seams), provider keys right after them
+ * (wireModelVault; its model holders are retained before anything moves). A change of
+ * the held refs also signals the live `state` topic.
  */
 export async function wireVaultTokens(
   services,
@@ -194,13 +199,22 @@ export async function wireVaultTokens(
   let adapters = [];
   try {
     const github = wireGithubVault(services, { log, originFor, brokerSeams });
-    adapters = [...tokenAdapters(services), ...(github ? [github.adapter] : [])];
+    const model = await wireModelVault(services, {
+      log,
+      broker: github?.broker ?? null,
+      accessTokens: github?.accessTokens ?? null,
+      forwarderSocket: github?.forwarderSocket ?? null,
+      originFor,
+    });
+    const own = [github?.adapter, model?.adapter].filter(Boolean);
+    adapters = [...tokenAdapters(services), ...own];
     const run = async () => {
       if (backend.mode === "vault") {
         // Telegram bot tokens stay plaintext until the update is recovered.
-        // GitHub has its own move: one ref per id and no check before the commit
-        // would not do for a connection's record set.
-        let moving = adapters.filter((adapter) => adapter !== github?.adapter);
+        // GitHub and provider keys have their own moves: one ref per id and no check
+        // before the commit would not do for a credential's record set.
+        await model?.retain();
+        let moving = adapters.filter((adapter) => !own.includes(adapter));
         if (updateNeedsRecovery(services)) {
           moving = moving.filter((adapter) => adapter.kind !== "telegram-channel");
           log.warn(
@@ -209,6 +223,7 @@ export async function wireVaultTokens(
         }
         await moveTokensToVault({ backend, adapters: moving, log });
         await github?.move();
+        await model?.move();
         await reconcileTokens({ backend, adapters, log });
       } else {
         await takeInExportedTokens({ dataDir: services.config.dataDir, adapters, log });
@@ -247,6 +262,7 @@ export async function wireVaultTokens(
       vaultStatusChanged(live);
       ticketConnectionsChanged(live);
       agentChannelsChanged(live);
+      live?.invalidate("state");
     } catch {}
   };
 }
