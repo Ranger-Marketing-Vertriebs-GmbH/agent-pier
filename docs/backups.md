@@ -134,7 +134,9 @@ either copy travel only in the sealed sidecar, exactly as without this split.
   hour and time zone) hold only configuration. In `web-search.sqlite` the table
   `perplexity_copy`, the owner's copy of a provider key for Perplexity web search
   ([tokens in the key vault](#tokens-in-the-key-vault)), is a credential table: its row
-  travels only in the sealed sidecar of a backup with credentials, or not at all.
+  travels only in the sealed sidecar of a backup with credentials, or not at all. The
+  Brave Search key in its table `credentials` is not a sealed credential table: it
+  travels in plaintext in every agent backup, as before.
 - OpenClaw's databases below `state/` (the global `state/state/openclaw.sqlite`,
   each agent's `agents/<agent>/agent/openclaw-agent.sqlite` and any other) keep the
   rows of an allowlist only: `agent_databases`, `agent_provenance`,

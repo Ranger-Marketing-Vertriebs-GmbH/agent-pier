@@ -167,7 +167,7 @@ installed Claude Code, Codex and OpenCode, each launched as AgentPier launches t
 against OpenRouter, Z.ai, an endpoint with its own key header, an adapter route and a
 catalog-provider account through the model door; a CLI that is missing or below its
 minimum version is skipped. The door's unscaled long cases (a 9-minute answer head
-against the real daemon's bounds) take about ten minutes and run only on request:
+against the real daemon's bounds) take about nine minutes and run only on request:
 
 ```sh
 AGENTPIER_CLI_MODEL_DOOR_CONTRACT=1 node --test tests/integration/model-vault-e2e.test.js

@@ -296,15 +296,17 @@ shell access works with your logins, files and keys; local MCP servers run comma
 on the host; an agent's own Telegram bot answers the people you allow; and a lead
 agent's questions and tasks run on its members without approval. See
 [SECURITY.md](SECURITY.md). Managed SSH private keys, SFTP passwords, the tokens of
-GitHub connections, the API keys of provider connections and the API tokens of Plane
+GitHub connections, the API keys of provider connections, an account's own OpenRouter
+or Z.ai key and the API tokens of Plane
 connections, Telegram channels and talk mode's voice are files they can read, unless
 you set up the optional [SSH key vault](docs/ssh-access.md#ssh-key-vault): a service
 under its own system user that holds them, only signs with the keys, signs in to SFTP
 servers itself and sends the requests that need a token itself (sessions and agents
 use GitHub and their model providers through a broker in AgentPier), so sessions and
 agents cannot read a key, password or token the vault holds. The keys of CLI accounts
-that use the CLI vendor's own API (Anthropic, OpenAI) stay files. Any process of your user can still use every key, stored SFTP password and token
-through the vault, whatever was granted to it.
+that use the CLI vendor's own API (Anthropic, OpenAI) stay files. Any process of your
+user can still use every key, stored SFTP password and token through the vault,
+whatever was granted to it.
 
 ## Development
 

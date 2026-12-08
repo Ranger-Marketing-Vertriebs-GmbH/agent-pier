@@ -345,8 +345,10 @@ the vault reaches running sessions at once.
 **Vault down or model access missing.** While the vault does not answer, model calls get
 "The key vault is not reachable." and nothing falls back to a file. Keys that moved
 need AgentPier's model access, which runs with the GitHub broker: while it is not
-running, launching a session, a Craft build or an agent with such a key fails with
-"AgentPier's model access is not available; restart AgentPier."
+running, launching a session or a Craft build with such a key fails with "AgentPier's
+model access is not available; restart AgentPier.", and an agent whose model uses such
+a key is blocked ("This model connection is not available for agents.") until the
+broker runs and the agents compile again.
 
 **Test connection** with the saved key of an endpoint in the vault sends its requests
 through the vault. When the form changes a base URL's origin or the auth header, the
