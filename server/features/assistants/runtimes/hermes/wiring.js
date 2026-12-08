@@ -17,6 +17,7 @@ import { OverrideStore } from "../openclaw/openclaw-config/overrides.js";
 import { advancedValues } from "../../advanced-config.js";
 import { attachHermesFleet, hermesFleetOf } from "./hermes-hosts.js";
 import { hermesRoutes } from "./hermes-routes.js";
+import { agentHolder } from "../../../providers/model-access.js";
 
 /**
  * The Hermes fleet of an assistant graph (ADR 0006 decision 4): one process set per
@@ -66,10 +67,12 @@ export function hermesAgentFleet(supervisor, { dataDir, store, created = {} }) {
 /**
  * The owner's PDF fallback (pdf-model-settings.js) as a Hermes home compiles it
  * (hermes-config/pdf.js): the connection a model lease names (`provider`, or
- * `chatgpt` for a ChatGPT login) and whether its model takes images; null without a
- * usable one or for an agent whose own model (`own`) takes images. Never throws.
+ * `chatgpt` for a ChatGPT login), its `kind`, whether its model takes images and the
+ * lease's door credential `name`; null without a usable one or for an agent whose own
+ * model (`own`) takes images. The lease is resolved for `holder`, the agent's model
+ * door holder. Never throws.
  */
-export async function hermesPdfFallback(models, selection, own) {
+export async function hermesPdfFallback(models, selection, own, holder) {
   if (!models || !selection?.ready) return null;
   const model = { connectionId: selection.connectionId, modelId: selection.modelId };
   let lease;
@@ -77,11 +80,13 @@ export async function hermesPdfFallback(models, selection, own) {
     // An agent whose own model takes images (the policy's own answer, also for an
     // OpenRouter model the compiled section cannot tell) never needs the fallback.
     if (own && models.imageInput(own) === true) return null;
-    lease = await models.resolve(model);
+    lease = await models.resolve(model, { holder });
     const images = models.imageInput(model) === true;
     const id = pdfFallbackId(model);
     if (lease.chatgpt) return { chatgpt: { ...lease.chatgpt }, images, id };
-    return lease.provider ? { provider: lease.provider, images, id } : null;
+    if (!lease.provider) return null;
+    const { provider, kind, name } = lease;
+    return { provider, ...(kind && { kind }), images, id, ...(name && { name }) };
   } catch {
     return null;
   } finally {
@@ -98,10 +103,24 @@ export async function hermesPdfFallback(models, selection, own) {
  * owner's web search settings (hermes-config/web.js); and the model proxy
  * (model-logins/runtime-proxy.js) for a ChatGPT login, and the login AgentPier holds
  * that the agent creates images with through it (model-accounts.js heldImageLogin);
- * and the owner's PDF fallback (hermesPdfFallback).
+ * and the owner's PDF fallback (hermesPdfFallback). Model connections whose keys the
+ * key vault holds are reached through the model door with the agent's own token
+ * (holder `model:agent:<id>`); `modelNames` lists their door credentials, which the
+ * apply grants the agent with its other leases' (own-process-guidance.js).
  */
 export const hermesApplyWiring = ({ bridge, webTools, proxy }) => ({
   hermesInputs: async (assistant) => {
+    const holder = assistant ? agentHolder(assistant.id) : undefined;
+    const search = webSearchInput(bridge.assistants?.models, webTools, holder);
+    const pdfFallback =
+      webTools?.pdf && assistant
+        ? await hermesPdfFallback(
+            bridge.assistants?.models,
+            webTools.pdf(),
+            assistant.model,
+            holder,
+          )
+        : undefined;
     await webTools?.prepareBrowser?.();
     const detected = webTools?.detect?.();
     // AgentPier's model proxy, through which the agent reaches a ChatGPT login
@@ -125,19 +144,53 @@ export const hermesApplyWiring = ({ bridge, webTools, proxy }) => ({
             allowPrivateNetwork: webTools.network().allowPrivateNetwork === true,
           }
         : null,
-      // The owner's web search provider and its key (web-search-settings.js resolve).
-      web: webTools?.webSearch ? { search: webTools.webSearch.resolve() } : undefined,
-      pdfFallback:
-        webTools?.pdf && assistant
-          ? await hermesPdfFallback(
-              bridge.assistants?.models,
-              webTools.pdf(),
-              assistant.model,
-            )
-          : undefined,
+      // The owner's web search provider and its key or door (webSearchInput).
+      web: search?.web,
+      pdfFallback,
+      modelNames: [search?.name, pdfFallback?.name].filter(Boolean),
     };
   },
 });
+
+/**
+ * The owner's web search settings as a Hermes home compiles them (hermes-config/
+ * web.js): `{ web, name }`, undefined without them. Perplexity through an OpenRouter
+ * connection whose key the key vault holds is asked through the model door with the
+ * agent's token (`holder`), never with the key, and `name` is that connection's door
+ * credential; every other choice is web-search-settings.js resolve().
+ */
+function webSearchInput(models, webTools, holder) {
+  const settings = webTools?.webSearch;
+  if (!settings) return undefined;
+  const access = models?.modelAccess;
+  const { provider, connectionId } = (access && settings.get()) || {};
+  if (provider !== "perplexity" || !openRouter(models, connectionId))
+    return { web: { search: settings.resolve() } };
+  try {
+    const name = access.connectionName(connectionId);
+    if (!name) return { web: { search: settings.resolve() } };
+    const door = access.agentProvider(connectionId, holder);
+    return {
+      web: {
+        search: { provider, key: door.token, requiresPlugin: true },
+        searchUrl: `${door.url("main", "/api/v1")}/chat/completions`,
+      },
+      name,
+    };
+  } catch {
+    // An unreadable key file or a door that does not listen: no search this apply.
+    return { web: { search: { provider, requiresPlugin: true, unavailable: true } } };
+  }
+}
+
+const openRouter = (models, connectionId) => {
+  if (!connectionId) return false;
+  try {
+    return models.connections.get(connectionId)?.providerId === "openrouter";
+  } catch {
+    return false;
+  }
+};
 
 const stableCode = (error, fallback) =>
   /^[A-Z][A-Z0-9_]*$/.test(error?.code || "") ? error.code : fallback;

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { speaksChatCompletions } from "./model.js";
+import { isOpenRouter, speaksChatCompletions } from "./model.js";
 
 // Read PDFs for a Hermes agent (AGENTPIER-364), as an OpenClaw agent reads them
 // (pdf-policy.js, OpenClaw's pdf tool in its extraction mode): AgentPier's own `pdf`
@@ -29,7 +29,6 @@ export const pdfKeyEnv = "AUXILIARY_AGENTPIER_PDF_API_KEY";
 // PDFs a call reads at most, as OpenClaw's pdf tool.
 export const pdfLimit = 10;
 export const pdfToolFile = "pdf_tool.py";
-const openRouterUrl = "https://openrouter.ai/api/v1";
 
 let source = null;
 /** The tool's Python source, as the team plugin writes it. */
@@ -85,8 +84,9 @@ function keyHeader(provider) {
  * How the tool reaches the fallback: `{ fallback, env }`, or null when Hermes cannot
  * (a transport other than Chat Completions, a login AgentPier does not hold). `pdf`:
  * the fallback connection as an apply resolves it (`{ provider }` of a model lease or
- * `{ chatgpt }`, `images`: whether it takes images, and `id`: pdf-policy.js
- * pdfFallbackId, which the tool compares with the guard's answer at each call).
+ * `{ chatgpt }`, `kind`: the lease's, `images`: whether it takes images, and `id`:
+ * pdf-policy.js pdfFallbackId, which the tool compares with the guard's answer at
+ * each call). In vault mode `provider` calls the model door with the agent's token.
  */
 function fallbackOf(pdf, modelProxy) {
   if (pdf?.chatgpt) {
@@ -109,7 +109,7 @@ function fallbackOf(pdf, modelProxy) {
   const provider = pdf?.provider;
   const [model] = provider?.models || [];
   if (!speaksChatCompletions(provider) || !model?.id) return null;
-  const header = provider.baseUrl === openRouterUrl ? null : keyHeader(provider);
+  const header = isOpenRouter(pdf.kind, provider) ? null : keyHeader(provider);
   return {
     fallback: {
       id: pdf.id,

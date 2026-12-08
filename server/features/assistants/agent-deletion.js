@@ -2,6 +2,7 @@ import { sshLockNames } from "../ssh/ssh-execution-lock.js";
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfileName } from "./browser-profile-names.js";
+import { agentHolder } from "../providers/model-access.js";
 import {
   agentHosts,
   hostConnection,
@@ -331,6 +332,9 @@ export async function purgeAgent(services, agent, channelIds = []) {
     .github?.()
     ?.discardAgent?.(agent.id)
     .catch(() => {});
+  // Its model door access token (an agent on a process set of its own has one); what
+  // fails here goes at the next start (model-access.js keepModelHolders).
+  await services.modelAccess?.revoke(agentHolder(agent.id)).catch(() => {});
   removeRows(assistants.store.db, agent.id);
   assistants.config?.applied?.delete(agent.id);
 }

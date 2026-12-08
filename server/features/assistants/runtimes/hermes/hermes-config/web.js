@@ -42,7 +42,13 @@ version: "1"
 description: AgentPier web fetch and Perplexity search through OpenRouter
 `;
 
-const source = `"""AgentPier web tools for this agent: web fetch, and Perplexity through OpenRouter.
+// OpenRouter's chat completions, where the Perplexity backend asks; in vault mode the
+// model door's (webHome `web.searchUrl`).
+export const searchUrlDefault = `${openRouterUrl}/chat/completions`;
+
+const source = (
+  searchUrl,
+) => `"""AgentPier web tools for this agent: web fetch, and Perplexity through OpenRouter.
 
 Written by AgentPier into this agent's Hermes home; AgentPier replaces it on every
 configuration change. web.json says whether this agent may fetch pages.
@@ -59,7 +65,7 @@ from agent.web_search_provider import WebSearchProvider
 
 _DIR = os.path.dirname(os.path.abspath(__file__))
 _KEY = "${perplexityKeyEnv}"
-_URL = "${openRouterUrl}/chat/completions"
+_URL = "${searchUrl}"
 _MODEL = "${perplexityModel}"
 # A page larger than this is cut; Hermes truncates the text again (extract_char_limit).
 _MAX_BYTES = 5 * 1024 * 1024
@@ -281,6 +287,8 @@ export function ddgsInstalled(record) {
 }
 
 const safeKey = (key) => typeof key === "string" && !!key && !/['\r\n]/.test(key);
+// A URL the plugin's Python string holds as it is.
+const safeUrl = (url) => typeof url === "string" && /^https?:\/\/[^\s"'\\]+$/.test(url);
 
 /**
  * The web search and fetch part of `agent`'s home (a desiredAgent): `{ plugin,
@@ -288,7 +296,10 @@ const safeKey = (key) => typeof key === "string" && !!key && !/['\r\n]/.test(key
  * `web`: `{ search, ddgs }` — the owner's resolved search settings
  * (WebSearchSettings.resolve: `{ provider, key?, unavailable? }`) and whether the
  * installation has ddgs (ddgsInstalled); without it the search backend stays as it
- * is (home.js then owns no key name either). `env.values`: the key to write. Pure.
+ * is (home.js then owns no key name either). `web.searchUrl`: where Perplexity is
+ * asked, in vault mode the model door with the agent's token as `search.key`
+ * (hermes/wiring.js); OpenRouter's own without it. `env.values`: the key to write.
+ * Pure.
  */
 export function webHome(agent, web) {
   const { webSearch, webFetch } = agent.web;
@@ -308,11 +319,12 @@ export function webHome(agent, web) {
     }
   }
   const searching = !!backend;
+  const searchUrl = safeUrl(web?.searchUrl) ? web.searchUrl : searchUrlDefault;
   return Object.freeze({
     plugin: webPlugin,
     files: Object.freeze({
       [`${webDirectory}/plugin.yaml`]: manifest,
-      [`${webDirectory}/__init__.py`]: source,
+      [`${webDirectory}/__init__.py`]: source(searchUrl),
       [`${webDirectory}/web.json`]: `${JSON.stringify({ fetch: !!webFetch }, null, 2)}\n`,
     }),
     // web_search alone (`search`) goes while no backend can serve it; a search
@@ -324,5 +336,7 @@ export function webHome(agent, web) {
     ]),
     env: Object.freeze({ values }),
     unsupported: Object.freeze(webSearch && known && !searching ? ["webSearch"] : []),
+    // Where Perplexity search goes, while it is the backend (home.js NO_PROXY).
+    searchUrl: backend === perplexityBackend ? searchUrl : null,
   });
 }
