@@ -390,3 +390,54 @@ test("the routes save through the model key vault when one is set", async (t) =>
     ["remove", saved.id],
   ]);
 });
+
+test("a plaintext key keeps the origin rule: same-origin slot changes need no key", (t) => {
+  const { connections } = fixture(t);
+  const endpoint = {
+    preset: "custom",
+    openaiBaseUrl: "https://gpu.example.test/v1",
+    anthropicBaseUrl: null,
+    protocols: { messages: false, responses: false, chatCompletions: true },
+    authHeader: null,
+    models: [
+      {
+        modelId: "m",
+        label: "m",
+        contextTokens: 32768,
+        outputTokens: null,
+        source: "detected",
+        contextEdited: false,
+      },
+    ],
+    lastTest: null,
+  };
+  const { id } = connections.create({
+    name: "E",
+    providerId: "endpoint",
+    endpoint,
+    apiKey: "fixture-key",
+  });
+  const both = {
+    ...endpoint,
+    anthropicBaseUrl: "https://gpu.example.test",
+    protocols: { ...endpoint.protocols, messages: true },
+  };
+  connections.update(id, { endpoint: both }); // add
+  connections.update(id, {
+    endpoint: {
+      ...both,
+      openaiBaseUrl: "https://gpu.example.test",
+      anthropicBaseUrl: "https://gpu.example.test/v1",
+    },
+  }); // swap
+  connections.update(id, { endpoint }); // remove
+  connections.update(id, { endpoint: { ...endpoint, authHeader: "X-Api-Key" } });
+  assert.deepEqual(connections.secret(id), { apiKey: "fixture-key" });
+  assert.throws(
+    () =>
+      connections.update(id, {
+        endpoint: { ...endpoint, openaiBaseUrl: "https://other.example.test/v1" },
+      }),
+    { status: 409 },
+  );
+});
