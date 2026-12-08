@@ -65,7 +65,7 @@ export const hasKey = (secret) => !!secret?.apiKey || !!secret?.vaultRefs;
 // Whether a key may stay as it is when the endpoint changes from `before` to `after`.
 // A plaintext key follows its origins (one set for the whole endpoint); a marker's
 // records are bound to each slot's origin and placement, so every slot must keep both.
-function keyFits(secret, providerId, after, before) {
+export function keyFits(secret, providerId, after, before) {
   if (secret?.apiKey)
     return (
       !after ||

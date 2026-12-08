@@ -64,7 +64,7 @@ async function setup(t) {
   destination.requests.length = 0;
   const tester = new EndpointTester({ connections });
   tester.modelKeys = keys;
-  return { tester, destination, saved, v, lines, connections };
+  return { tester, destination, saved, v, lines, connections, keys };
 }
 
 test("a stored-key test sends through the vault and the provider sees the vault's key", async (t) => {
@@ -114,6 +114,39 @@ test("a vault that does not answer fails the test without a key file fallback", 
   assert.deepEqual(lines, []);
   // The next test runs again.
   assert.equal(tester.running, false);
+});
+
+test("a changed key header does not use the vault's key, as a changed origin", async (t) => {
+  const { tester, destination, saved } = await setup(t);
+  const result = await tester.test({
+    connectionId: saved.id,
+    endpoint: { ...endpoint, authHeader: "x-api-key" },
+  });
+  assert.deepEqual(result.warnings, ["storedKeyNotUsed"]);
+  assert.equal(destination.requests.length, 0);
+});
+
+test("a marker while the vault is switched off fails as a vault that is down", async (t) => {
+  const { tester, destination, saved, connections } = await setup(t);
+  tester.modelKeys = new ModelKeyVault({ connections, tokens: null });
+  await assert.rejects(tester.test({ connectionId: saved.id, endpoint }), {
+    status: 503,
+    code: "SSH_VAULT_UNREACHABLE",
+    message: serverMessages.ssh.vaultUnreachable,
+  });
+  assert.equal(destination.requests.length, 0);
+  assert.equal(tester.running, false);
+});
+
+test("a key the vault no longer holds asks for the key again", async (t) => {
+  const { tester, destination, saved, v, keys } = await setup(t);
+  for (const ref of Object.values(keys.refs(`c-${saved.id}`)))
+    await v.backend.remove(ref);
+  await assert.rejects(tester.test({ connectionId: saved.id, endpoint }), {
+    status: 409,
+    message: serverMessages.providers.providerKeyUnreadable,
+  });
+  assert.equal(destination.requests.length, 0);
 });
 
 test("without a vault the stored key is read from its file, as before", async (t) => {

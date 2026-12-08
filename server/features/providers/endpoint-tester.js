@@ -6,6 +6,14 @@ import { runEndpointTest } from "./endpoint-probe.js";
 import { connectionSlots, credentialName } from "./model-key-slots.js";
 import { vaultEndpointRequest } from "./vault-endpoint-request.js";
 import { vaultUnreachable } from "../ssh/ssh-errors.js";
+import { keyFits } from "./provider-connections.js";
+
+// The vault failures that end a stored-key test with a fixed problem.
+const VAULT_FAILURES = {
+  SSH_VAULT_UNREACHABLE: vaultUnreachable,
+  MODEL_KEY_NOT_IN_VAULT: () =>
+    problem(serverMessages.providers.providerKeyUnreadable, 409),
+};
 
 const DRAFT_KEYS = ["connectionId", "endpoint", "apiKey", "probeModelId"];
 const ENDPOINT_KEYS = ["preset", "openaiBaseUrl", "anthropicBaseUrl", "authHeader"];
@@ -65,17 +73,22 @@ export class EndpointTester {
         throw problem(serverMessages.providers.endpointTestConnectionInvalid);
       previousModels = record.endpoint.models;
       if (body.apiKey === undefined) {
-        const same =
-          JSON.stringify(endpointOrigins(endpoint)) ===
-          JSON.stringify(endpointOrigins(record.endpoint));
         const name = credentialName("connection", record.id);
-        const inVault = !!this.modelKeys?.refs(name);
-        const stored = inVault ? "" : this.connections.secret(record.id)?.apiKey || "";
-        if (same && inVault) request = this.vaultRequest(record, name);
+        const refs = this.modelKeys?.refs(name);
+        // A marker's records place the key by the saved slots: the vault is used only
+        // while the form keeps every slot's origin and key header (as a save does).
+        const same = refs
+          ? keyFits({ vaultRefs: refs }, record.providerId, endpoint, record.endpoint)
+          : JSON.stringify(endpointOrigins(endpoint)) ===
+            JSON.stringify(endpointOrigins(record.endpoint));
+        const stored = refs ? "" : this.connections.secret(record.id)?.apiKey || "";
+        if (same && refs) request = this.vaultRequest(record, name);
         else if (same) apiKey = stored;
-        else if (stored || inVault) warnings.push("storedKeyNotUsed");
+        else if (stored || refs) warnings.push("storedKeyNotUsed");
       }
     }
+    // A marker the vault cannot serve (vault switched off): nothing is sent.
+    if (request?.failure) throw request.failure();
     if (this.running) throw problem(serverMessages.providers.endpointTestBusy, 429);
     this.running = true;
     try {
@@ -88,31 +101,40 @@ export class EndpointTester {
         lookup: this.lookup,
         ...(request ? { request: request.send } : {}),
       });
-      // No fallback to a key file: the test says the vault is down instead.
-      if (request?.unreachable) throw vaultUnreachable();
+      // No fallback to a key file: the test names the vault's failure instead.
+      if (request?.failure) throw request.failure();
       return { ...result, warnings: [...new Set([...warnings, ...result.warnings])] };
     } finally {
       this.running = false;
     }
   }
-  // Requests for the stored connection's origins through the vault; `unreachable` turns
-  // true when the vault did not answer, and later requests then fail without trying.
+  // Requests for the stored connection's origins through the vault. A vault that does
+  // not answer, is switched off, or lacks the key sets `failure` (a problem factory);
+  // later requests then fail without trying.
   vaultRequest(record, name) {
     const slots = connectionSlots(record);
+    const access = new Map(
+      slots.map((slot) => [slot.slot, this.modelKeys.access(name, slot.slot)]),
+    );
+    const state = { failure: null };
+    // Switched off: the vault is not running; on, a marker without a slot's ref.
+    if ([...access.values()].some((each) => !each))
+      state.failure = this.modelKeys.vaultMode
+        ? VAULT_FAILURES.MODEL_KEY_NOT_IN_VAULT
+        : vaultUnreachable;
     const accessFor = (origin) => {
       const slot = slots.find((each) => each.origin === origin);
-      const access = slot && this.modelKeys.access(name, slot.slot);
-      return access ? { fetchImpl: access.fetchImpl, header: slot.placement.name } : null;
+      const found = slot && access.get(slot.slot);
+      return found ? { fetchImpl: found.fetchImpl, header: slot.placement.name } : null;
     };
     const viaVault = vaultEndpointRequest(accessFor);
-    const state = { unreachable: false };
     state.send = async (options) => {
-      if (state.unreachable)
-        throw Object.assign(new Error("network"), { reason: "network" });
+      if (state.failure) throw Object.assign(new Error("network"), { reason: "network" });
       try {
         return await viaVault(options);
       } catch (error) {
-        if (error?.code === "SSH_VAULT_UNREACHABLE") state.unreachable = true;
+        if (Object.hasOwn(VAULT_FAILURES, error?.code ?? ""))
+          state.failure = VAULT_FAILURES[error.code];
         throw error;
       }
     };

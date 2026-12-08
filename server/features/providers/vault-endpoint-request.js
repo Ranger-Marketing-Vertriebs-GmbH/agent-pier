@@ -2,7 +2,8 @@
 // stored key itself: the server never reads it. Same options and result as
 // endpointRequest (endpoint-http.js), with its body cap and its tagged reasons; the
 // vault resolves the host, so there is no `lookup`. A vault that does not answer fails
-// with reason "network" and the code SSH_VAULT_UNREACHABLE, so the caller can say so;
+// with reason "network" and the code SSH_VAULT_UNREACHABLE, one that no longer holds the
+// key with the code MODEL_KEY_NOT_IN_VAULT, so the caller can say so;
 // no error carries the URL, a header or a body.
 
 const LIMIT = 1024 * 1024;
@@ -22,6 +23,8 @@ function failure(error, signal) {
   if (signal.aborted) return abortReason(signal);
   if (error?.code === "SSH_VAULT_UNREACHABLE") return tagged("network", error.code);
   if (error?.code === "VAULT_FETCH_ORIGIN") return tagged("notAllowed");
+  if (error?.code === "VAULT_FORWARD_FAILED" && error.reason === "unknown-token")
+    return tagged("network", "MODEL_KEY_NOT_IN_VAULT");
   if (error?.code === "VAULT_FORWARD_FAILED")
     return tagged(FORWARD_REASONS.get(error.reason) ?? "network");
   return tagged("network");
