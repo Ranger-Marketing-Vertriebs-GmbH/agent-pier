@@ -102,10 +102,7 @@ test("the vault daemon serves its forwarder with the exported limits", () => {
   // The daemon passes no limits of its own, so serveForwarder takes its default: the
   // forwarderLimits these tests assert and scale.
   const main = fs.readFileSync(path.resolve("vault/main.mjs"), "utf8");
-  const calls = [...main.matchAll(/serveForwarder\(\{([^}]*)\}\)/g)];
-  assert.equal(calls.length, 1);
-  const names = calls[0][1].split(",").map((name) => name.trim());
-  assert.deepEqual(names, [
+  assert.deepEqual(forwarderArguments(main), [
     "server: forwarder.server",
     "tokens",
     "auditFile",
@@ -114,8 +111,48 @@ test("the vault daemon serves its forwarder with the exported limits", () => {
     "log",
   ]);
   const forwarder = fs.readFileSync(path.resolve("vault/forwarder.mjs"), "utf8");
-  assert.match(forwarder, /^  limits = forwarderLimits,$/m);
+  // The parameter default, on its own line or not.
+  assert.match(forwarder, /\blimits\s*=\s*forwarderLimits\b/);
 });
+
+test("the source check of the forwarder call reads it however Prettier wraps it", () => {
+  const wrapped = [
+    "    serveForwarder({",
+    "      server: forwarder.server,",
+    "      tokens,",
+    "      auditFile,",
+    "      uid,",
+    "      instanceId,",
+    "      log,",
+    "    });",
+  ].join("\n");
+  const names = forwarderArguments(wrapped);
+  assert.deepEqual(names, [
+    "server: forwarder.server",
+    "tokens",
+    "auditFile",
+    "uid",
+    "instanceId",
+    "log",
+  ]);
+  assert.deepEqual(
+    forwarderArguments("serveForwarder({ server: forwarder.server, tokens, log });"),
+    ["server: forwarder.server", "tokens", "log"],
+  );
+  assert.throws(() => forwarderArguments("serveForwarder(options);"));
+});
+
+// The members of the one object literal vault/main.mjs passes to serveForwarder, on one
+// line or wrapped, without a trailing comma's empty entry. Throws unless exactly one
+// call passes an object literal.
+function forwarderArguments(source) {
+  const calls = [...source.matchAll(/\bserveForwarder\(\s*\{([^}]*)\}\s*\)/g)];
+  assert.equal(calls.length, 1);
+  return calls[0][1]
+    .split(",")
+    .map((name) => name.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
 
 /**
  * The GitHub broker's listener with the model door over `forwarderSocket`: `NAME`'s
