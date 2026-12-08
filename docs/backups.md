@@ -375,9 +375,11 @@ shows "Token is no longer in the key vault. Edit the connection and enter the to
 mode, the vault notice counts it as no longer in the key vault. The restore report does not list such a Plane connection or channel, because
 the restore cannot ask the vault. A backup taken in file mode brings plaintext tokens;
 restored into a vault-mode instance, they move into the vault at its next start. A
-provider key's reference restored into an instance in file mode shows no storage line,
-and launches with it fail with "AgentPier's model access is not available; restart
-AgentPier." until the key is entered again.
+provider key's reference restored into an instance in file mode shows "Key is no longer
+in the key vault. Edit the connection and enter the key again." (for an account: "…
+Edit the account and enter the key again."), and launches with it fail with "This
+provider API key is no longer available: it is only in a key vault this AgentPier does
+not use. Enter it again in AgentPier." until the key is entered again.
 
 Moving a Telegram bot token into the vault destroys the agent runtime's backup keys,
 as rotating the token does. Earlier

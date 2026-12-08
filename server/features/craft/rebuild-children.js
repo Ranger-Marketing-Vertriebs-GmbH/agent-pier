@@ -4,7 +4,7 @@ import { logCraftFailure } from "./craft-log.js";
 import { craftEnvironment, rebuildsConfigDir } from "../tools/craft-config.js";
 import { craftCommand } from "../tools/craft-row.js";
 import { RebuildProcesses } from "./rebuild-processes.js";
-import { craftHolder } from "../providers/model-access.js";
+import { craftHolder, markerRefusal } from "../providers/model-access.js";
 
 const messages = serverMessages.craft;
 const tool = "craft-anything";
@@ -110,7 +110,7 @@ export class RebuildChildren {
     const door = this.accounts.modelAccess?.launchDoor(account, craftHolder(key)) ?? null;
     // Without a door such a key is absent: refused, as a session launch is.
     if (!door && account.provider && this.accounts.secret(account)?.vaultRefs)
-      throw problem(serverMessages.providers.modelAccessUnavailable, 503);
+      throw markerRefusal(this.accounts.vaultMode);
     let env;
     try {
       env = {

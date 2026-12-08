@@ -37,6 +37,17 @@ export function keepModelHolders({ sessionIds, agentIds }) {
 
 const sortedUnique = (names) => [...new Set(names)].sort();
 
+/**
+ * The refusal of a launch whose key is a marker but gets no door: in vault mode the
+ * broker does not run (a restart helps); otherwise the key is only in a vault this
+ * instance does not use (a vault-mode backup restored, the vault removed) and must be
+ * entered again.
+ */
+export const markerRefusal = (vaultMode) =>
+  vaultMode
+    ? problem(serverMessages.providers.modelAccessUnavailable, 503)
+    : problem(serverMessages.providers.providerKeyNoLongerAvailable, 409);
+
 export class ModelAccess {
   #broker;
   #keys;

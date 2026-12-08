@@ -20,6 +20,7 @@ import {
   sessionHolder,
 } from "../../server/features/providers/model-access.js";
 import { ProviderConnections } from "../../server/features/providers/provider-connections.js";
+import { createFileTokenBackend } from "../../server/features/ssh/token-backend.js";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
@@ -374,12 +375,27 @@ test("a launch onto an account without a door drops the session's earlier grant"
   assert.equal(s.token(sessionHolder("s1")), null);
 });
 
-test("a marker in file mode fails the launch instead of launching without a key", async (t) => {
+test("a marker in file mode fails the launch and says to enter the key again", async (t) => {
   const s = await start(t);
-  // As a snapshot restored without a vault: the marker stays, no model access exists.
+  // As a vault-mode backup restored into file mode: the marker stays, no model access
+  // exists, and a restart would not help.
   s.services.providerConnections.modelAccess = null;
-  await assert.rejects(s.launch(), unavailable);
+  delete s.services.modelAccess;
+  s.services.modelKeys.tokens = createFileTokenBackend();
+  const gone = {
+    status: 409,
+    message: serverMessages.providers.providerKeyNoLongerAvailable,
+  };
+  await assert.rejects(s.launch(), gone);
   assert.equal(s.created.length, 0);
+  const craft = craftChildren(s);
+  await assert.rejects(
+    craft.children.use(s.account.id, "deep", async () => {}),
+    gone,
+  );
+  assert.equal(craft.spawned.length, 0);
+  // The account shows that its key must be entered again.
+  assert.equal(s.accounts.get(s.account.id).keyStorage, "missing");
 });
 
 test("other environment() callers get no key and no token", async (t) => {

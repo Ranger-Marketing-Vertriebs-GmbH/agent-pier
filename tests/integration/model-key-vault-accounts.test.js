@@ -362,6 +362,24 @@ test("a ref the vault does not hold shows missing; the view hook applies to list
   assert.equal(keys.target(`a-${a.id}`, "main"), "missing");
 });
 
+test("an account marker outside vault mode shows missing", async (t) => {
+  const { vault: keys, accounts, connections } = await setup(t);
+  const a = await keys.createAccount({
+    name: "r",
+    tool: "codex",
+    apiKey: KEY,
+    provider: OPENROUTER,
+  });
+  const files = new ModelKeyVault({
+    connections,
+    accounts,
+    tokens: createFileTokenBackend(),
+  });
+  accounts.view = (record) => files.view(record, "account");
+  assert.equal(accounts.get(a.id).keyStorage, "missing");
+  assert.equal(accounts.get("local-claude").keyStorage, null);
+});
+
 test("an account key stays a file with a 7-character key", async (t) => {
   const { vault: keys, backend, readSecret } = await setup(t);
   const a = await keys.createAccount({

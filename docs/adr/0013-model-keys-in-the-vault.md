@@ -322,8 +322,8 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     a broker that listens on a later try has the agents compile again at once
     (OpenClaw through the deferred Gateway restart, Hermes agents through their apply);
     and a marker whose file cannot be
-    read fails it with "The provider API key of this connection cannot be read. Enter it
-    again in AgentPier." (500). The broker port is kept across restarts, so running
+    read fails it with "This provider API key cannot be read. Enter it again in
+    AgentPier." (500). The broker port is kept across restarts, so running
     sessions keep working; a new port is logged, sessions then need a reload, and agents
     compile again at start.
 18. **The endpoint test.** **Test connection** with the stored key of a connection in
@@ -332,8 +332,8 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     origin or key header, the stored key is not used and the test warns as before. A
     vault that does not answer, or a marker in file mode, fails the test with "The key
     vault is not running. Start the service dev.agentpier.vault." (503); a marker that
-    names no record for a slot fails it with "The provider API key of this connection
-    cannot be read. Enter it again in AgentPier." (409). Nothing falls back to a file. A
+    names no record for a slot fails it with "This provider API key cannot be read.
+    Enter it again in AgentPier." (409). Nothing falls back to a file. A
     key typed into the form is sent as plaintext, as before. This is
     the server's only own call with a stored provider key; it uses the vault directly
     and shares the vault's budget, outside the door's counts.
@@ -451,9 +451,12 @@ anyone who can become root without a password, are on the vault's side.
   launching; an `https:` endpoint on a private or loopback address is allowed by both.
 - **WebSocket upgrades are refused** by the forwarder; a provider API that needs one does
   not work through the door.
-- **A marker in file mode.** A marker restored into an instance in file mode shows no
-  storage line, and launches with it fail with "AgentPier's model access is not
-  available; restart AgentPier." until the key is entered again.
+- **A marker in file mode.** A marker restored into an instance in file mode (or left
+  when the vault was removed without an export) shows the key as no longer in the key
+  vault, and a session launch or a Craft build with it fails with "This provider API key
+  is no longer available: it is only in a key vault this AgentPier does not use. Enter
+  it again in AgentPier." (409) until the key is entered again; the restart message is
+  only for vault mode while the broker does not run.
 
 ## Verification
 

@@ -63,5 +63,7 @@ export const providers = Object.freeze({
   endpointTestConnectionInvalid: "Only custom endpoint connections can be tested.",
   modelAccessUnavailable: "AgentPier's model access is not available; restart AgentPier.",
   providerKeyUnreadable:
-    "The provider API key of this connection cannot be read. Enter it again in AgentPier.",
+    "This provider API key cannot be read. Enter it again in AgentPier.",
+  providerKeyNoLongerAvailable:
+    "This provider API key is no longer available: it is only in a key vault this AgentPier does not use. Enter it again in AgentPier.",
 });

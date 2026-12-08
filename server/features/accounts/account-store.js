@@ -30,6 +30,7 @@ import {
 } from "../../lib/storage.js";
 import { CODING_CLI_IDS, cliDefinition, cliName, isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { markerRefusal } from "../providers/model-access.js";
 const TOOLS = CODING_CLI_IDS.map((id) => ({ id, name: cliName(id) }));
 const SHELL = { id: "shell", name: "Shell" };
 const launchModes = (tool) =>
@@ -158,6 +159,10 @@ export class AccountStore {
   // in file mode and without a broker.
   get modelAccess() {
     return this.providerConnections?.modelAccess ?? null;
+  }
+  // Whether provider keys go into the key vault (set by the same wiring).
+  get vaultMode() {
+    return this.providerConnections?.modelKeys?.vaultMode === true;
   }
   // The local accounts: one per CLI and the shell, using the user's own setup.
   localAccounts() {
@@ -566,8 +571,7 @@ export class AccountStore {
     const root = this.profile(id);
     // Without a door a key the vault holds fails the launch; no key file is read.
     const secret = this.secret(account);
-    if (!door && secret?.vaultRefs)
-      throw problem(serverMessages.providers.modelAccessUnavailable, 503);
+    if (!door && secret?.vaultRefs) throw markerRefusal(this.vaultMode);
     return prepareProviderLaunch(account, secret, launch, {
       root,
       catalog: this.providerCatalog,
