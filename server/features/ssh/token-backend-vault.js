@@ -14,6 +14,7 @@ import { VaultClient } from "./vault-client.js";
 import { createVaultFetch } from "./vault-fetch.js";
 import { VaultTokenClient } from "./vault-token-client.js";
 import {
+  MODEL_KEY_KIND,
   checkedRef,
   forwarderSocketFor,
   tokenBinding,
@@ -22,8 +23,11 @@ import {
 
 /** The vault protocol that brings the forwarder and token records. */
 const TOKEN_PROTOCOL = 3;
-/** Kinds that need a later protocol: a protocol 3 vault would cut a git pack short. */
-const kindProtocol = { github: 4 };
+/**
+ * Kinds that need a later protocol: a protocol 3 vault would cut a git pack short, a
+ * protocol 4 vault a model call that thinks for minutes.
+ */
+const kindProtocol = { github: 4, [MODEL_KEY_KIND]: 5 };
 const caVariables = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
 /** Whether this server routes through a proxy or trusts its own CA. */

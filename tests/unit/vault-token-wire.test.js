@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MIN_GITHUB_TOKEN_LENGTH,
+  MIN_MODEL_KEY_LENGTH,
+  MODEL_KEY_KIND,
   basicToken,
   forwarderSocketFor,
   sameBinding,
@@ -198,4 +200,23 @@ test("a github record's Basic secret needs a token the server would take, of a f
   // Other kinds keep the plain rule.
   assert.ok(tokenRecord(record(encode("x-access-token:a"), "telegram")));
   assert.equal(validSecret(placement, encode("x-access-token:a")), true);
+});
+
+test("a model key shorter than 8 characters is outside the limits", () => {
+  const placement = { in: "header", name: "authorization", prefix: "Bearer " };
+  assert.equal(MODEL_KEY_KIND, "model-key");
+  assert.equal(MIN_MODEL_KEY_LENGTH, 8);
+  assert.equal(validSecret(placement, "sk-1234", MODEL_KEY_KIND), false);
+  assert.equal(validSecret(placement, "sk-12345", MODEL_KEY_KIND), true);
+  const record = (secret) => ({
+    ref: "0f8fad5b-d9cb-469f-a165-70867728950e",
+    kind: MODEL_KEY_KIND,
+    origin: "https://api.example.test",
+    placement,
+    secret,
+  });
+  assert.equal(tokenRecord(record("sk-1234")), null);
+  assert.ok(tokenRecord(record("sk-12345")));
+  // Other kinds keep the plain rule.
+  assert.equal(validSecret(placement, "sk-1234", "plane"), true);
 });

@@ -141,10 +141,24 @@ function validGithubSecret(secret) {
   );
 }
 
-/** Whether the secret fits the placement (and for kind github, validGithubSecret). */
+/** The kind of a provider's model key (an API key that model calls carry). */
+export const MODEL_KEY_KIND = "model-key";
+
+/**
+ * The shortest model key: the forwarder's reflected check looks for the key in every
+ * answer header, which a shorter one (a dummy key of a local endpoint) would match by
+ * chance.
+ */
+export const MIN_MODEL_KEY_LENGTH = 8;
+
+/**
+ * Whether the secret fits the placement (and for kind github, validGithubSecret; for
+ * kind model-key, MIN_MODEL_KEY_LENGTH).
+ */
 export function validSecret(placement, secret, kind) {
   if (typeof secret !== "string" || !placement) return false;
   if (kind === "github" && !validGithubSecret(secret)) return false;
+  if (kind === MODEL_KEY_KIND && secret.length < MIN_MODEL_KEY_LENGTH) return false;
   if (placement.in === "header") {
     return (
       secret.length >= 1 &&

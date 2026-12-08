@@ -128,21 +128,21 @@ function publicLine(frame) {
 }
 
 const relayHostKey = `ssh-ed25519 ${blobOf(ed25519KeyText()).toString("base64")}`;
-// The version reply without a relay, a forwarder or records: u32 4, two empty strings,
+// The version reply without a relay, a forwarder or records: u32 5, two empty strings,
 // u32 0, an empty string and u32 0.
-const plainVersion = [29, 0, 0, 0, 4, ...Array(20).fill(0)];
+const plainVersion = [29, 0, 0, 0, 5, ...Array(20).fill(0)];
 
-test("version extension answers 4, the relay socket, its host key and the record count", async () => {
+test("version extension answers 5, the relay socket, its host key and the record count", async () => {
   const v = await vault({ relay: { socket: "/tmp/r.sock", hostKey: relayHostKey } });
   assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 4,
+    version: 5,
     relaySocket: "/tmp/r.sock",
     relayHostKey,
     passwords: 0,
     forwarderSocket: null,
     tokens: 0,
   });
-  assert.equal(await new VaultClient({ socket: v.socket }).version(), 4);
+  assert.equal(await new VaultClient({ socket: v.socket }).version(), 5);
   v.passwords.put(passwordRecord());
   v.passwords.put(passwordRecord({ accessId: randomUUID() }));
   assert.equal((await new VaultClient({ socket: v.socket }).versionInfo()).passwords, 2);
@@ -167,7 +167,7 @@ test("the version reply ends with the forwarder socket and the token count", asy
     assert.ok(reader.done);
     return values;
   };
-  assert.deepEqual(await fieldsOf(), [4, "", "", 0, "/tmp/f.http.sock", 0]);
+  assert.deepEqual(await fieldsOf(), [5, "", "", 0, "/tmp/f.http.sock", 0]);
   tokens.put({
     ref: randomUUID(),
     kind: "plane",
@@ -175,7 +175,7 @@ test("the version reply ends with the forwarder socket and the token count", asy
     placement: { in: "header", name: "x-api-key", prefix: "" },
     secret: "made-up",
   });
-  assert.deepEqual(await fieldsOf(), [4, "", "", 0, "/tmp/f.http.sock", 1]);
+  assert.deepEqual(await fieldsOf(), [5, "", "", 0, "/tmp/f.http.sock", 1]);
 });
 
 test("without a relay the version reply carries empty relay fields", async () => {
@@ -183,7 +183,7 @@ test("without a relay the version reply carries empty relay fields", async () =>
   const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
   assert.deepEqual([...frames[0]], plainVersion);
   assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 4,
+    version: 5,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
@@ -195,7 +195,7 @@ test("without a relay the version reply carries empty relay fields", async () =>
   const bare = await vault({ withPasswords: false });
   const client = new VaultClient({ socket: bare.socket });
   assert.deepEqual(await client.versionInfo(), {
-    version: 4,
+    version: 5,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,

@@ -606,7 +606,9 @@ test("github forwards have their own budget", async (t) => {
 test("a full github budget leaves connections for the other kinds", async (t) => {
   assert.ok(
     forwarderLimits.maxConnections >
-      forwarderLimits.maxRequests + forwarderLimits.kinds.github.maxRequests,
+      forwarderLimits.maxRequests +
+        forwarderLimits.kinds.github.maxRequests +
+        forwarderLimits.kinds["model-key"].maxRequests,
   );
   const f = await limited(t, {
     maxConnections: 6,
@@ -677,4 +679,82 @@ test("a response that reflects the raw token of a Basic record answers reflected
   assert.equal(answer.status, 502);
   assert.equal(answer.headers["agentpier-vault-error"], "reflected");
   assert.equal(answer.body.length, 0);
+});
+
+// --- Bounds of kind model-key -----------------------------------------------------
+
+test("model-key records have their own budget and bounds", () => {
+  assert.deepEqual(forwarderLimits.kinds["model-key"], {
+    maxRequests: 256,
+    idleMs: 300_000,
+    headersMs: 600_000,
+    requestMs: 3_600_000,
+    maxBodyBytes: 134_217_728,
+  });
+  assert.equal(forwarderLimits.maxConnections, 416);
+});
+
+test("a model-key record survives a 70 s gap and a 125 s head", async (t) => {
+  // The real limits, one second scaled to 10 ms.
+  const scale = (ms) => ms / 100;
+  const own = forwarderLimits.kinds["model-key"];
+  const f = await limited(t, {
+    idleMs: scale(forwarderLimits.idleMs),
+    headersMs: scale(forwarderLimits.headersMs),
+    kinds: {
+      ...forwarderLimits.kinds,
+      "model-key": { ...own, idleMs: scale(own.idleMs), headersMs: scale(own.headersMs) },
+    },
+  });
+  const timers = new Set();
+  t.after(() => timers.forEach(clearTimeout));
+  const later = (ms, run) => timers.add(setTimeout(run, ms));
+  const d = await startDestination(t, (req, res) => {
+    const gap = () => {
+      res.write("a");
+      later(scale(70_000), () => res.end("b"));
+    };
+    if (req.url === "/gap") {
+      res.writeHead(200);
+      gap();
+    } else {
+      later(scale(125_000), () => {
+        res.writeHead(200);
+        gap();
+      });
+    }
+  });
+  const send = (ref, target) =>
+    forwarderRequest(f.socket, { path: target, headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const plane = putKind(f, "plane", { origin: d.origin, placement: bearer });
+  const model = putKind(f, "model-key", { origin: d.origin, placement: bearer });
+  // The default bounds cut both: the head after headersMs, the body gap after idleMs.
+  const lateHead = await send(plane, "/head");
+  assert.equal(lateHead.status, 504);
+  assert.equal(vaultError(lateHead), "timeout");
+  await assert.rejects(send(plane, "/gap"));
+  // The model-key bounds pass both, also in one request.
+  const answer = await send(model, "/head");
+  assert.equal(answer.status, 200);
+  assert.equal(answer.body.toString(), "ab");
+});
+
+test("model-key forwards count against their own budget, not the default 32", async (t) => {
+  const f = await startForwarder(t);
+  const held = [];
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/hold") held.push(res);
+    else res.end("ok");
+  });
+  const model = putKind(f, "model-key", { origin: d.origin, placement: bearer });
+  const send = (target) =>
+    forwarderRequest(f.socket, {
+      path: target,
+      headers: { [VAULT_TOKEN_HEADER]: model },
+    });
+  const count = forwarderLimits.maxRequests + 1;
+  const open = Array.from({ length: count }, () => send("/hold"));
+  await until(() => held.length === count, `${count} held model-key requests`);
+  for (const res of held) res.end("done");
+  for (const pending of open) assert.equal((await pending).status, 200);
 });
