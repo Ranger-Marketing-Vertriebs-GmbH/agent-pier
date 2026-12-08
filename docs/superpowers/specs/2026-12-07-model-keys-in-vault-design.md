@@ -29,7 +29,9 @@ every Call written before 2026-12-08 and is told about the later ones.
 2. **Perplexity web search** (OpenClaw): probe loopback first. If the runtime refuses
    it, the settings page asks for the key again when Perplexity is chosen with a
    connection whose key is in the vault, and keeps that copy for the runtime config
-   only; the connection stays in the vault (§6.5).
+   only; the connection stays in the vault (§6.5). **Probe outcome (2026-12-08):
+   loopback refused** (`withTrustedWebSearchEndpoint` blocks 127.0.0.1 and localhost),
+   so the re-entry path applies; the copy lives in `web-search.sqlite` (approved).
 3. **Bounds for `model-key` records:** `requestMs` 1 h, `maxBodyBytes` 128 MiB per
    direction (§6.1).
 4. **Storage line stays subtle:** "Key is a readable file: …" is a plain line, no badge
@@ -78,8 +80,7 @@ keys:
 - agents: OpenClaw providers; Hermes model, mixture, PDF and web search;
 - the server's own calls with these keys.
 
-The only exception: the OpenClaw Perplexity copy, if the probe shows loopback is refused
-(decision 2).
+The only exception: the OpenClaw Perplexity copy (decision 2; the probe refused loopback).
 
 Owner rules:
 
@@ -425,19 +426,15 @@ credential and slot.
   stopped) removes every `ap-*` provider from each agent's `models.json`; OpenClaw writes
   the current ones from `openclaw.json` at its next start.
 
-**OpenClaw Perplexity** (decision 2). First plan task: probe the plugin against a
-loopback `webSearch.baseUrl`.
-
-- **Loopback accepted:** `plugins.entries.perplexity.config.webSearch` =
-  `{ apiKey: <model:openclaw token>, baseUrl: <door URL>/api/v1 }`; the Perplexity
-  connection is in the holder's grants; nothing stays a file.
-- **Loopback refused:** when Perplexity is chosen with a connection whose key is in the
-  vault, the agents' web search settings ask for the key once more. **Call
-  (2026-12-08):** that copy is kept beside the Brave key in the web search settings
-  (`web-search.sqlite`, the store `WebSearchSettings` already keeps the Brave key in),
-  because each recompile writes it into `openclaw.json`; it is never written to the
-  connection's file, and the connection stays in the vault. Without the copy, search
-  is not ready. Hermes always uses the door.
+**OpenClaw Perplexity** (decision 2). The probe found loopback refused (OpenClaw
+2026.11.13 throws `SsrFBlockedError` for 127.0.0.1 and localhost; no config lifts it).
+So when Perplexity is chosen with a connection whose key is in the vault, the agents'
+web search settings ask for the key once more. The copy is kept beside the Brave key in
+`web-search.sqlite` (approved), because each recompile writes it into `openclaw.json` in
+today's shape (`webSearch.apiKey`, no `baseUrl`; an `sk-or-` key selects OpenRouter); it
+is never written to the connection's file, and the connection stays in the vault.
+Without the copy, search is not ready. OpenClaw's Perplexity never uses the door; Hermes
+always does.
 
 **Hermes** (`runtimes/hermes/hermes-config/`), holder `model:hermes:<agentId>`:
 
@@ -537,7 +534,7 @@ the move:
 
 ### 6.8 Down, restart, mode switch
 
-- **Vault down**: 502 "The key vault is not reachable." Saves fail. No file fallback.
+- **Vault down**: model requests get the door's 502 "The key vault is not reachable."; saves fail with the vault's own 503. No file fallback.
 - **Broker not running in vault mode**: setup failed or still retrying
   (`wireGithubVault` `retryStart`). **Call:** a launch, Craft build or agent compile
   that needs a moved key fails with "AgentPier's model access is not available; restart
@@ -574,7 +571,7 @@ the move:
 - **Vault notice** (`SshVaultNotice.jsx`): counts include model keys; `plain-http` does
   not count as "left as files".
 - **Edit form**: an origin change makes the key required, with a hint.
-- **Perplexity** (only if the probe refuses loopback): the web search settings show a
+- **Perplexity** (the probe refused loopback): the web search settings show a
   key field when Perplexity is chosen with a connection whose key is in the vault.
 
 ### 6.10 Backups and restore
@@ -589,7 +586,7 @@ the move:
 
 ## 7. Verification plan
 
-1. **Probe first**: OpenClaw Perplexity against a loopback fake (decision 2).
+1. **Probe first** (done 2026-12-08: loopback refused): OpenClaw Perplexity against a loopback fake.
 2. **Unit tests**:
    - door: prefix regex; base-path and dot/`%2e`/`%2f`/`//`/backslash refusals; auth from
      Bearer and `x-api-key`, and removal of that header; grants; caps (429/503); every
@@ -638,7 +635,7 @@ the move:
 2. **Vendor keys of managed accounts stay readable** (decision 1). Document as a limit.
 3. **Real silence and head times** are unmeasured: owner check (§7.6); raise bounds if
    anything is cut.
-4. **Perplexity copy**, if the probe refuses loopback: one readable copy in the web
+4. **Perplexity copy** (the probe refused loopback): one readable copy in the web
    search settings and `openclaw.json`. Document.
 5. **One vault process carries all model streams**, and every request opens a new TLS
    connection: measure the added latency in §7.6 (expect about 50–150 ms); document.
@@ -654,4 +651,4 @@ the move:
 Module boundaries, the launch-description swap helper, retain predicates, the move order
 relative to the GitHub move, the `models.json` cleanup site and the snapshot handling are
 fixed in `docs/superpowers/plans/2026-12-08-model-keys-in-vault.md`. Follow-up ticket:
-Perplexity through the door, if it stays a copy.
+Perplexity through the door (OpenClaw keeps a copy for now).
