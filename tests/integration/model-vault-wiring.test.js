@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 import express from "express";
+import { wireModelVault } from "../../server/application/model-vault-wiring.js";
 import { wireVaultTokens } from "../../server/application/vault-token-wiring.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { EndpointTester } from "../../server/features/providers/endpoint-tester.js";
@@ -139,15 +140,18 @@ async function start(t, { mode = "vault", key = true, sessions = [] } = {}) {
 }
 
 // An agent feature whose OpenClaw gateway has `availability`, with the deferred restart
-// that records each request and the agents `agents` names.
+// that records each request, the agents `agents` names and the applies of agents on a
+// host of their own.
 function agentFeature(availability = "ready", agents = []) {
   const requests = [];
+  const applied = [];
   return {
     requests,
+    applied,
     assistants: {
       runtime: { status: () => ({ availability }) },
       store: { listAssistants: () => agents },
-      config: {},
+      config: { apply: async (id) => applied.push(id) },
     },
     synchronization: { pending: { request: (reason) => requests.push(reason) } },
   };
@@ -336,20 +340,30 @@ test("a save shows the saved record through the view once", async (t) => {
   assert.equal(views, 1);
 });
 
-test("a move with moved > 0 requests one deferred gateway restart; moved 0 requests none", async (t) => {
+// One agent on a host of its own and one on the shared host.
+const AGENTS = [
+  { id: "h1", runtime: "hermes" },
+  { id: "o1", runtime: "openclaw" },
+];
+
+test("a move with moved > 0 requests one deferred gateway restart and applies own-process agents; moved 0 does neither", async (t) => {
   const moved = await start(t);
-  const feature = agentFeature("ready");
+  const feature = agentFeature("ready", AGENTS);
   moved.services.assistants = feature.assistants;
   moved.services.assistantProviderSynchronization = feature.synchronization;
   await moved.wire();
   assert.deepEqual(feature.requests, ["connection"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(feature.applied, ["h1"]);
 
   const none = await start(t, { key: false });
-  const idle = agentFeature("ready");
+  const idle = agentFeature("ready", AGENTS);
   none.services.assistants = idle.assistants;
   none.services.assistantProviderSynchronization = idle.synchronization;
   await none.wire();
   assert.deepEqual(idle.requests, []);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(idle.applied, []);
 
   // A gateway that is switched off compiles at its next start.
   const disabled = await start(t);
@@ -407,4 +421,47 @@ test("a save with the vault down answers the vault's 503 at the route", async (t
     ["Kept"],
   );
   assert.equal(s.connections.secret(id), null);
+});
+
+test("a move that fails still leaves no launch file behind", async (t) => {
+  const s = await start(t);
+  const sessions = path.join(s.dataDir, "sessions");
+  fs.mkdirSync(sessions, { recursive: true });
+  const launch = path.join(sessions, "s1.launch.json");
+  const model = await wireModelVault(s.services, { log: s.log });
+  s.services.modelKeys.moveAll = async () => {
+    throw Object.assign(new Error("broken store"), { code: "BROKEN" });
+  };
+  fs.writeFileSync(launch, JSON.stringify({ env: { OPENROUTER_API_KEY: KEY } }));
+  assert.deepEqual(await model.move(), { moved: 0, left: 0 });
+  assert.equal(fs.existsSync(launch), false);
+  assert.ok(s.log.lines.some((line) => line.includes("BROKEN")));
+});
+
+test("a GitHub move that throws still deletes the launch files and moves the keys", async (t) => {
+  const s = await start(t);
+  const sessions = path.join(s.dataDir, "sessions");
+  fs.mkdirSync(sessions, { recursive: true });
+  const launch = path.join(sessions, "s1.launch.json");
+  fs.writeFileSync(launch, JSON.stringify({ env: { OPENROUTER_API_KEY: KEY } }));
+  // The GitHub move reads the credentials first; the wiring before it does not.
+  let broken = false;
+  const list = s.services.sessions.list;
+  s.services.sessions.list = async () => {
+    broken = true;
+    return list();
+  };
+  let credentials = s.services.repositories.credentials;
+  Object.defineProperty(s.services.repositories, "credentials", {
+    get() {
+      if (broken) throw Object.assign(new Error("broken"), { code: "BROKEN" });
+      return credentials;
+    },
+    set(value) {
+      credentials = value;
+    },
+  });
+  await s.wire();
+  assert.equal(fs.existsSync(launch), false);
+  assert.deepEqual(Object.keys(s.secret(s.connectionId)), ["vaultRefs"]);
 });

@@ -61,8 +61,8 @@ function removeLaunchFiles(dataDir, log) {
  * with a broker `services.modelAccess` and `services.providerConnections.modelAccess`.
  * Answers `{ adapter, move, retain }`, or null without provider connections or a token
  * backend. `retain()` keeps the broker's model holders of sessions and Hermes agents
- * that exist, and OpenClaw's (no-op without a broker); `move()` moves the plaintext
- * keys, deletes leftover launch files and, when a key moved, refreshes the agents;
+ * that exist, and OpenClaw's (no-op without a broker); `move()` deletes leftover
+ * launch files, moves the plaintext keys and, when a key moved, refreshes the agents;
  * neither throws. `originFor` and `moveTimeoutMs` are test seams of ModelKeyVault.
  */
 export async function wireModelVault(
@@ -131,9 +131,16 @@ export async function wireModelVault(
   };
 
   const move = async () => {
-    const result = await keys.moveAll();
-    if (!keys.vaultMode) return result;
+    if (!keys.vaultMode) return keys.moveAll();
+    // First, so a move that fails leaves no launch file with a key behind.
     removeLaunchFiles(services.config.dataDir, log);
+    let result;
+    try {
+      result = await keys.moveAll();
+    } catch (error) {
+      log.warn(`Provider keys could not be moved (${error?.code || "error"}).`);
+      return { moved: 0, left: 0 };
+    }
     if (result.moved > 0 && !refreshAgents())
       services.assistantFeature?.events?.once("started", refreshAgents);
     return result;
