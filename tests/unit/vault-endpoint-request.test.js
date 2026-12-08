@@ -109,6 +109,10 @@ test("vault failures map to endpointRequest's reasons without detail", async () 
     [coded("VAULT_FORWARD_FAILED", { reason: "timeout" }), { reason: "timeout" }],
     [coded("VAULT_FORWARD_FAILED", { reason: "too-large" }), { reason: "tooLarge" }],
     [coded("VAULT_FORWARD_FAILED", { reason: "tls" }), { reason: "network" }],
+    [
+      coded("VAULT_FORWARD_FAILED", { reason: "unknown-token" }),
+      { reason: "network", code: "MODEL_KEY_NOT_IN_VAULT" },
+    ],
     [coded("VAULT_FETCH_ORIGIN"), { reason: "notAllowed" }],
     [new TypeError("fetch failed"), { reason: "network" }],
   ];
