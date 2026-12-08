@@ -60,9 +60,12 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
    GitHub retain dropping `model:` holders or the model retain dropping GitHub holders).
    Pinned by `the start retain keeps live holders and drops the others of both kinds`
    (Task 8) and `a full compile replaces the openclaw grants` (Task 12).
-4. **Vault mode falls back to a file, or file mode changes.** Pinned by
-   `file mode launches are byte-identical to the pre-change output` (Task 9) and
-   `a down vault fails the launch and the save, never reading a file` (Task 10).
+4. **Vault mode falls back to a file, or file mode changes** (spec §6.8: a down vault
+   gives the door's 502 and failed saves, never a key file). Pinned by
+   `file mode launches are byte-identical to the pre-change output` (Task 9),
+   `a down vault fails the save and writes nothing` (Task 4) and
+   `a launch with a moved key never reads a key file, vault down or broker down`
+   (Task 10).
 5. **Tokens or transport ids churn between compiles** (gateway restart loop). Pinned by
    `two Hermes compiles write a byte-identical .env` (Task 13) and
    `resolve keeps the transport id across compiles in vault mode` (Task 12).
@@ -73,9 +76,8 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
 
 **Files:**
 
-- Create: scratch only, under the session scratchpad (`perplexity-probe/`); no tracked
-  file changes.
-- Modify: this plan's Task 14 header line `**Probe outcome:**` (record the result).
+- Create: scratch files only, under the session scratchpad (`perplexity-probe/`).
+- Modify: this plan's Task 14 line `**Probe outcome:**` (the only tracked change).
 
 **Interfaces:**
 
@@ -107,14 +109,10 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
       `git commit -am "docs: record the Perplexity loopback probe in the model keys plan"`
       (with the trailer).
 
-**What the outcome changes:**
-
-- `loopback-accepted`: Task 14 takes branch A (door URL and token in the plugin config;
-  no key field). Task 17 documents no Perplexity limit.
-- `loopback-refused`: Task 14 takes branch B (key field and stored copy). Task 17
-  documents the copy as a limit and the follow-up ticket "Perplexity through the model
-  door".
-- Neither outcome changes Tasks 2–13 or 15–16.
+**Outcome (done, commit 3c14313a8): `loopback-refused`.** Task 14 implements the key
+re-entry and the stored copy; Task 13 gives Hermes's web search the door; Task 17
+documents the copy as a limit and the follow-up ticket "Perplexity through the model
+door". No task grants the Perplexity connection to `model:openclaw`.
 
 ---
 
@@ -211,6 +209,7 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
   export function accountSlots(account)    // -> Slot[]: [] unless kind "managed", a catalog provider, no `internal`
   export function urlFileReason(slots)     // -> "plain-http" | null
   export function slotOrigins(slots)       // -> { [slot]: origin }, keys sorted
+  export function slotForOrigin(slots, origin) // -> slot name | null
   export function doorUrl(port, name, slot, basePath = "") // -> `http://127.0.0.1:${port}/model/${name}/${slot}${basePath}`
   ```
 
@@ -223,7 +222,11 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
   - `endpoints.opencode`: `openrouter` `https://openrouter.ai/api/v1`, `zai`
     `https://api.z.ai/api/paas/v4`, `zai-coding-plan` `https://api.z.ai/api/coding/paas/v4`.
     Confirm each against models.dev's provider `api` field when building; if one
-    differs, use models.dev's and say so in the commit message.
+    differs, use models.dev's and say so in the commit message. `ZAI_ENDPOINTS` is one
+    object shared by `zai` and `zai-coding-plan`: give each provider its own
+    `endpoints` copy with its `opencode` URL; never mutate the shared object.
+  - `slotForOrigin(slots, origin)` (also exported) → the slot name whose origin equals
+    `origin`, or null (Task 11 uses it).
   - Endpoint slot `anthropic` from `anthropicBaseUrl` (reach `<path>/v1/models`), slot
     `openai` from `openaiBaseUrl` (reach `<path>/models`); `basePaths` = `[pathname]`
     (`""` for a bare origin); placement name = `authHeader.toLowerCase()` with prefix
@@ -313,6 +316,7 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
 - Modify: `server/features/providers/provider-connections.js`,
   `server/http/routes/provider-connections.js`.
 - Test: `tests/integration/model-key-vault.test.js`,
+  `tests/integration/model-key-backups.test.js` (create),
   `tests/integration/provider-connections.test.js` (extend; find the existing file with
   `grep -l ProviderConnections tests/integration tests/unit`).
 
@@ -328,7 +332,9 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
   ProviderConnections#input(input, id = null) // -> { key, providerId, endpoint } validated, no write
   ProviderConnections#create(input, { vaultRefs = null, fileReason = null } = {})
   ProviderConnections#update(id, input, { vaultRefs = null, fileReason = null } = {})
-  ProviderConnections#view // optional hook: (publicRecord) => publicRecord, set by wiring; public() applies it
+  ProviderConnections#view // optional hook: (publicRecord) => publicRecord; public() applies it; Task 8 sets it
+  ProviderConnections#modelAccess = null // plain property; Task 8 sets it to the ModelAccess (vault mode with a broker);
+                                         // AccountStore and AssistantModels read it through their providerConnections/connections
   // writes: vaultRefs -> { vaultRefs }; fileReason -> { apiKey, fileReason }; else { apiKey } as today
 
   // model-key-vault.js
@@ -339,19 +345,20 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
     async createConnection(input)        // -> public record
     async updateConnection(id, input)    // -> public record
     async removeConnection(id)
-    async moveAll()        // -> { moved, left }; never throws
+    async moveAll()        // -> { moved, left }; never throws (Task 8 refreshes agents when moved > 0)
     tokenStore()           // adapter, see below
     refs(name)             // -> { [slot]: ref } | null
     access(name, slot)     // -> { ref, origin, basePaths, fetchImpl } | null (vault mode, marker present)
     target(name, slot)     // -> { ref, basePaths } | "missing" | null  (door lookup; "missing": marker names a ref the vault does not hold)
-    view(publicRecord, type) // -> { ...publicRecord, keyStorage, keyFileReason }
+    view(publicRecord, type) // type "connection" | "account" -> { ...publicRecord, keyStorage, keyFileReason }
   }
   ```
 
   Adapter (`tokenStore()`): `{ kind: MODEL_KEY_KIND, markers(), markerGroups(), plaintext(), settle() {}, takeIn(ref, secret, record) }`, no `commit`. `markers()` throws when a store file cannot be read. `plaintext()` returns one `{ id: name, origin, placement, secret }` per credential with a plaintext key and no `plain-http` reason (first slot). `takeIn` writes `{ apiKey: secret }` for the credential whose marker names `ref`, and answers true for every other ref of that marker with the same secret for the rest of the adapter's life (as `GithubTokenVault.tokenStore`).
+  `view(record, "account")` returns `keyStorage: null, keyFileReason: null` in this task (Task 5 fills it), so Task 8 can set the accounts hook whether or not Task 5 lands.
   `view`: `keyStorage` = `null` outside vault mode or without a key; `"missing"` when any marker ref has `tokens.holds(ref) === false`; `"vault"` with `vaultRefs`; else `"file"` with `keyFileReason` = the stored `fileReason` ?? `urlFileReason(slots)` ?? `tokens.fileReasonFor(MODEL_KEY_KIND)` ?? `null`.
   Save algorithm (`withRecords(slots, key, write)`, private): `urlFileReason` → write `{ apiKey, fileReason: "plain-http" }` without puts; else put one record per slot with `{ kind, origin: originFor(origin), placement }`; any `null` put → `"refused"` → `fileReason "outside-limits"` unless the kind has a backend reason; list-prove (`"held"`/`"unproven"`, as `GithubTokenVault.putAll`); reach check per slot (`GET reachPath`, 3 s, any status = reachable, vault error `tls` → `host-tls`, `unreachable` or timeout → `host-unreachable`); then `write({ vaultRefs })` or `write({ fileReason })`; records no marker names are removed; the old refs go after the new marker is written.
-  Error: a vault that does not answer throws `SSH_VAULT_UNREACHABLE` from the save (the route answers 503); nothing is written.
+  Error: a vault that does not answer throws `SSH_VAULT_UNREACHABLE` from the save (its own status 503, as every vault-backed save answers today; the door's 502 of spec §6.8 is for model requests); nothing is written.
 
 - [ ] **Step 1: Failing tests** (integration, real daemon fixture via `startTokenVault`, fake https destination via `startDestination` and `originFor`):
   ```js
@@ -395,10 +402,14 @@ passes the door` and `256 streams over 4 holders pass, a 65th of one holder gets
   test("takeIn writes the key back and accepts the sibling slot", async (t) => {});
   test("a ref the vault does not hold shows missing", async (t) => {});
   test("file mode saves exactly as before", async (t) => {
-    /* createConnection with a file backend writes { apiKey } and no keyStorage value */
+    /* createConnection with a file backend writes { apiKey }; the record has keyStorage null */
+  });
+  // tests/integration/model-key-backups.test.js (snapshot helpers of the existing backup tests)
+  test("a snapshot with credentials carries the connection marker and restore puts it back", async (t) => {
+    /* restored provider-connection-secrets/<id>.json deep-equals { vaultRefs: { main: ref } } */
   });
   ```
-- [ ] **Step 2: Run, expect failures**: `node --test tests/integration/model-key-vault.test.js`
+- [ ] **Step 2: Run, expect failures**: `node --test tests/integration/model-key-vault.test.js tests/integration/model-key-backups.test.js`
 - [ ] **Step 3: Implement.** Mirror `GithubTokenVault` (`withRecords`, `putAll`, `check`,
       `dropUnnamed`, `drop`, `moveAll` with `MOVE_CONCURRENCY` 4). `ProviderConnections.update`'s
       re-entry check becomes: `hasKey(secret) && !key && !input.removeApiKey &&` the
@@ -469,6 +480,9 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   });
   test("moveAll moves catalog-provider account keys and skips vendor keys", async (t) => {});
   test("the vault notice counts no vendor-key account", async (t) => {});
+  test("a snapshot with credentials carries the account marker and restore puts it back", async (t) => {
+    /* profiles/<id>/secret.json travels sealed via profile-capture.js; restored file deep-equals { vaultRefs: { main: ref } } */
+  });
   test("environment() of a moved account carries no key and no token", async (t) => {
     const env = accounts.environment(id);
     assert.equal(env.OPENROUTER_API_KEY ?? "", "");
@@ -518,6 +532,9 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   - Method not in `forwardedMethods` → 404 `not_found_error`.
   - Status table exactly as spec §6.3, `content-type: application/json`.
   - `req.socket.setTimeout(660_000)` for every `/model/` request.
+  - Check order: browser headers → method → prefix and path → token (401) → grant (403)
+    → **holder cap (429) before door cap (503)** → record lookup (502 missing) →
+    forward. A holder at 64 gets 429 even while the door holds 256.
   - One `log.warn` per refusal or failure: `Model door: <holderKind> <connection|account> <upstream host> <code>.`; nothing on success.
   - `issueToken` accepts `^(mcp|server|model):`.
   - `mcpDoorLimits.maxListenerConnections` = 1024.
@@ -560,6 +577,8 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   test("a 257th request gets 503 overloaded_error", async () => {});
   test("a missing record answers 502 with the re-enter text", async () => {});
   test("vault errors map: busy 503, timeout 504, too-large 413, tls 502", async () => {});
+  test("an unreachable vault socket answers 502 'The key vault is not reachable.'", async () => {});
+  test("with 256 open, a holder's 65th gets 429, another holder's request 503", async () => {});
   test("no log line carries the token, the path or the query", async () => {});
   // integration: real broker listener, stub forwarder socket
   test("the broker sends /model/ to the model door and everything else to the MCP door", async (t) => {});
@@ -588,8 +607,8 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
 
 - Consumes: `GithubBroker` (`issueToken`, `token`, `revoke`, `port`, `useModelDoor`),
   `ModelKeyVault` (`refs`, `target`, `vaultMode`), `createModelDoor` (Task 6),
-  `credentialName`, `doorUrl` (Task 3), `AccessTokens.resolve` through the broker's
-  routes.
+  `credentialName`, `doorUrl` (Task 3); `accessTokens` (`AccessTokens`) and
+  `forwarderSocket`, passed in by Task 8.
 - Produces:
 
   ```js
@@ -615,8 +634,16 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   // when the credential is a marker but !available.
   ```
 
-  The constructor builds the door's `routes` (`resolve` via the broker's access tokens,
-  `target` via `keys.target`) and calls `broker.useModelDoor(createModelDoor(...))`.
+  Constructor arguments come from Task 8: `broker`, `accessTokens` and `forwarderSocket`
+  are the values `createBroker` in `github-vault-wiring.js` already builds (Task 8 makes
+  `wireGithubVault` return them); `keys` is the `ModelKeyVault`. Tokens are issued through
+  `broker.issueToken` and current grants read with
+  `accessTokens.resolve(accessTokens.token(holder))?.grants`.
+  The constructor builds the door's `routes` (`resolve` = `accessTokens.resolve`,
+  `target` = `keys.target`) and calls
+  `broker.useModelDoor(createModelDoor({ routes, forwarderSocket, log }))`.
+  `nameFor(account)`: an account with `internal.connectionId` → `connectionName(that id)`;
+  an own catalog-provider key with a marker → `"a-<id>"`; everything else → null.
   New server message `providers.modelAccessUnavailable`: en "AgentPier's model access is
   not available; restart AgentPier.", de "Der Modellzugang von AgentPier ist nicht
   verfügbar; starte AgentPier neu."
@@ -698,12 +725,24 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
 
   ```js
   // model-vault-wiring.js
-  export async function wireModelVault(services, { log = console, broker = null, originFor, moveTimeoutMs } = {})
+  export async function wireModelVault(services, {
+    log = console, broker = null, accessTokens = null, forwarderSocket = null, originFor, moveTimeoutMs,
+  } = {})
   // -> { adapter, move, retain } | null (null without services.providerConnections or a token backend)
-  // sets services.modelKeys (ModelKeyVault, also in file mode),
-  //      services.modelAccess (ModelAccess, vault mode with a broker only),
-  //      providerConnections.view and accounts.view (the storage fields)
-  // retain(): await broker.retain(keepModelHolders({ sessionIds, hermesAgentIds }))
+  // wireVaultTokens calls it right after wireGithubVault with
+  //   { log, broker: github?.broker ?? null, accessTokens: github?.accessTokens ?? null,
+  //     forwarderSocket: github?.forwarderSocket ?? null, originFor }
+  // This function is the ONE owner of every setter:
+  //   services.modelKeys = keys                         (ModelKeyVault, also in file mode)
+  //   services.modelAccess = access                     (ModelAccess; only in vault mode with a broker, else undefined)
+  //   services.providerConnections.modelAccess = access (same value; AccountStore reads it as
+  //       this.providerConnections.modelAccess (Task 10), AssistantModels as this.connections.modelAccess (Task 12))
+  //   services.providerConnections.view = (r) => keys.view(r, "connection")
+  //   services.accounts.view = (r) => keys.view(r, "account")
+  //   services.endpointTester.modelKeys = keys          (when services.endpointTester exists; read by Task 11)
+  //   services.webSearchSettings / Hermes need no setter: they reach ModelAccess through
+  //       providerConnections.modelAccess (Tasks 13, 14)
+  // retain(): await broker.retain(keepModelHolders({ sessionIds, hermesAgentIds })); no-op without broker
   // move(): result = await keys.moveAll(); deletes every <dataDir>/sessions/*.launch.json;
   //         when result.moved > 0, refreshes agents (below); resolves result
   ```
@@ -718,8 +757,16 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   5. `reconcileTokens` with adapters including `model.adapter`.
      File mode: `takeInExportedTokens` with `model.adapter` in the list.
      `backend.onChange` additionally calls `services.live?.invalidate("state")`.
-     Agent refresh after a move with `moved > 0`: OpenClaw through
-     `services.assistantProviderSynchronization.change(<first moved connection used by an agent>, async () => {}, { confirmed: true, revokes: true })` when the gateway runs (it stops it, runs `prepare()`, restarts); nothing when it does not (its start runs `prepare()`); Hermes through `applyOwnProcessAgents(services.assistants)` (`web-tools-changes.js`); when the feature has not started yet, once on `services.assistantFeature.events` `"started"`, as `wireGithubVault` does. Never throws; failures log one line without ids.
+     Agent refresh, only when `moved > 0` (no connection ids needed): OpenClaw, when its
+     gateway runs (`hostOf(runtime).status().availability !== "disabled"`), through
+     `services.assistantProviderSynchronization.pending.request("connection")` — the
+     deferred restart a saved connection change uses today (`pending-restart.js`); it
+     restarts once nothing is busy and the start runs `prepare()`; a stopped gateway needs
+     nothing (its next start runs `prepare()`). Hermes through
+     `applyOwnProcessAgents(services.assistants)` (`web-tools-changes.js`). When the
+     agent feature has not started yet, run the refresh once on
+     `services.assistantFeature.events` `"started"`, as `wireGithubVault` does. Never
+     throws; a failure logs one line without ids.
 
 - [ ] **Step 1: Failing tests.**
   ```js
@@ -749,6 +796,10 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
     assert.ok(live.invalidated.includes("state"));
   });
   test("file mode takes exported model keys back in", async (t) => {});
+  test("wiring sets modelKeys, modelAccess, providerConnections.modelAccess and both view hooks", async (t) => {
+    assert.equal(services.providerConnections.modelAccess, services.modelAccess);
+  });
+  test("a move with moved > 0 requests one deferred gateway restart; moved 0 requests none", async (t) => {});
   ```
 - [ ] **Step 2: Run, expect failures**: `node --test tests/integration/model-vault-wiring.test.js tests/integration/vault-token-wiring.test.js`
 - [ ] **Step 3: Implement.** `vault-token-wiring.js` gains only the calls above (it stays
@@ -785,6 +836,9 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   //  description.auth.header = null; description.door = { port }
   //  endpoint (endpoint kind only): openaiBaseUrl/anthropicBaseUrl swapped the same way, authHeader null
   //  secret = { apiKey: door.token }
+  //  `description` may also be a launchTarget() value (no selection/model; Task 10's
+  //  accountEnvironment passes one): only `kind`, `endpoints` and `auth` are read and
+  //  every other field is copied unchanged; `endpoint` may be null/undefined (catalog)
   // prepareProviderLaunch(account, secret, launch, { ..., door = null })
   //  with door: applies vaultLaunchInputs right after launchDescription(), then
   //  withLoopbackNoProxy(env) and launch.openPorts = [...new Set([...(launch.openPorts ?? []), door.port])]
@@ -832,8 +886,8 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   test("codex minVersion is 0.174.0", () =>
     assert.equal(codexDefinition.minVersion, "0.174.0"));
   ```
-  Capture the golden fixtures first (Step 1a) by running the current
-  `prepareProviderLaunch` over the cases and writing JSON with fake keys.
+  Before writing the tests above, capture the golden fixtures by running the
+  unchanged `prepareProviderLaunch` over the cases and writing JSON with fake keys.
 - [ ] **Step 2: Run, expect failures**: `node --test tests/unit/vault-launch.test.js tests/unit/provider-launch-door.test.js`
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the tests plus `node --test tests/unit/*provider*.test.js tests/unit/cli-*.test.js tests/unit/endpoint-launch*.test.js` and the CLI contract tests for Codex (`grep -l minVersion tests` to find them).
@@ -853,7 +907,7 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
 **Interfaces:**
 
 - Consumes: `ModelAccess` (`launchDoor`, `revoke`), `sessionHolder`, `craftHolder`
-  (Task 7); `prepareProviderLaunch(..., { door })` (Task 9);
+  (Task 7); `providerConnections.modelAccess` and `services.modelAccess` (set by Task 8); `prepareProviderLaunch(..., { door })` (Task 9);
   `vaultLaunchInputs` (Task 9).
 - Produces:
 
@@ -863,8 +917,13 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   //  passed to prepareProviderLaunch(..., { door })
   AccountStore#environment(id, { ownSshAgent, door = null })
   AccountStore#accountEnvironment(account, { ownSshAgent, door = null }) // door applies vaultLaunchInputs to launchTarget()
-  AccountStore#modelAccess // set by model-vault-wiring (vault mode with broker), else undefined
+  get AccountStore#modelAccess() // add this getter: this.providerConnections?.modelAccess ?? null
+                                 // (Task 8 sets providerConnections.modelAccess; nothing sets it on AccountStore)
   ```
+  - A provider account whose key is a marker but gets no `door` (no `modelHolder`, or
+    `modelAccess` null) fails with `problem(serverMessages.providers.modelAccessUnavailable, 503)`
+    before `prepareProviderLaunch`; it never reads or sends a file key. The only
+    `command` callers are the two lifecycles below.
   - `session-lifecycle.js`: move `const id = trusted.id || randomUUID()` above
     `accounts.command(...)` and pass `modelHolder: sessionHolder(id)` for non-login
     launches; on a launch failure before the session record exists, `await
@@ -882,10 +941,12 @@ services.modelAccess?.revoke(sessionHolder(id))`.
   test("a reload reuses the session's token", async (t) => {});
   test("deleting a session revokes its model holder", async (t) => {});
   test("a Craft child gets a model:craft token and loses it at exit", async (t) => {});
-  test("a down vault fails the launch and the save, never reading a file", async (t) => {
-    // marker present, vault daemon stopped: the launch still gets the door (the door answers 502);
-    // the broker not listening: launch rejects with status 503 modelAccessUnavailable;
-    // no code path reads a key file
+  test("a launch with a moved key never reads a key file, vault down or broker down", async (t) => {
+    // marker present, vault daemon stopped: the launch succeeds with door URL + token,
+    //   and a model request through it answers 502 "The key vault is not reachable." (spec §6.8);
+    // marker present, broker not listening: the launch rejects with status 503 modelAccessUnavailable;
+    // in both cases no env, argv or launch.json value equals the key
+    // (the save side of a down vault is Task 4's "a down vault fails the save and writes nothing")
   });
   test("other environment() callers get no key and no token", () => {
     for (const env of [
@@ -932,9 +993,12 @@ services.modelAccess?.revoke(sessionHolder(id))`.
   ```
 
   `EndpointTester.test`: when `body.apiKey === undefined`, the origins are the same and
-  `services.modelKeys.refs("c-<id>")` exists, it calls `runEndpointTest` with
-  `apiKey: ""` and `request: vaultEndpointRequest(...)`; a typed key uses plaintext as
-  today.
+  `modelKeys.refs("c-<id>")` exists, it calls `runEndpointTest` with `apiKey: ""` and
+  `request: vaultEndpointRequest(accessFor)`; a typed key uses plaintext as today.
+  `EndpointTester` owns the origin → slot mapping:
+  `accessFor = (origin) => { const slot = slotForOrigin(connectionSlots(record), origin); return slot ? modelKeys.access(name, slot) : null; }`
+  (`slotForOrigin`, `connectionSlots` from Task 3). `EndpointTester` declares the
+  property `modelKeys = null`; Task 8's `wireModelVault` already sets it.
 
 - [ ] **Step 1: Failing tests.**
   ```js
@@ -964,7 +1028,8 @@ services.modelAccess?.revoke(sessionHolder(id))`.
 
 **Interfaces:**
 
-- Consumes: `ModelAccess.agentProvider`, `grantExactly`, `OPENCLAW_HOLDER` (Task 7).
+- Consumes: `ModelAccess.agentProvider`, `grantExactly`, `OPENCLAW_HOLDER` (Task 7);
+  `hasKey` (Task 4); `providerConnections.modelAccess` (set by Task 8).
 - Produces:
 
   ```js
@@ -975,12 +1040,13 @@ services.modelAccess?.revoke(sessionHolder(id))`.
   AssistantModels#resolve({ connectionId, modelId }, { holder = OPENCLAW_HOLDER } = {})
   //  vault mode with a marker: provider.baseUrl = url("main", "/api/v1") (OpenRouter) or the
   //  endpoint's door URL; provider.apiKey = token; no authHeader/headers;
-  //  the lease gains `name` ("c-<id>") so compilers can collect grants
-  AssistantModels#modelAccess // set by model-vault-wiring
+  //  the lease gains `name` ("c-<id>", null when the key is not a marker) so compilers can collect grants
+  get AssistantModels#modelAccess() // add this getter: this.connections?.modelAccess ?? null
+                                    // (Task 8 sets providerConnections.modelAccess; nothing sets it on AssistantModels)
   ```
 
   `AssistantProviderSynchronization.prepare()` in vault mode (when
-  `a.models.modelAccess` is set): first `scrubAgentModelFiles(a.runtime.paths.state)`,
+  `a.models.modelAccess` is non-null): first `scrubAgentModelFiles(a.runtime.paths.state)`,
   then, after every lease is resolved (primaries, options, PDF), `grantExactly(OPENCLAW_HOLDER, <names of every lease compiled>)`, before `writePrivate(a.runtime.paths.config, …)`.
   The "OpenRouter needs a key" check uses `hasKey(secret)`.
   The comment in `resolve` about "offline preparation removes stale connection
@@ -1007,6 +1073,9 @@ services.modelAccess?.revoke(sessionHolder(id))`.
     assert.deepEqual(grantsOf(OPENCLAW_HOLDER), { models: ["c-c1"] });
   });
   test("openclaw.json carries no key after prepare in vault mode", async () => {});
+  test("Doctor's key withholding treats a door token like a key", () => {
+    /* withholdProviderKeys (runtime-doctor.js) removes and restores models.providers.*.apiKey tokens unchanged */
+  });
   test("file mode compiles exactly as before and does not scrub", async () => {});
   ```
 - [ ] **Step 2: Run, expect failures**: `node --test tests/unit/openclaw-models-scrub.test.js tests/integration/assistant-models-vault.test.js`
@@ -1029,8 +1098,10 @@ services.modelAccess?.revoke(sessionHolder(id))`.
 
 **Interfaces:**
 
-- Consumes: `AssistantModels.resolve(selection, { holder })` (Task 12), `hermesHolder`,
-  `grantExactly`, `revoke` (Task 7).
+- Consumes: `AssistantModels.resolve(selection, { holder })` and the getter
+  `AssistantModels#modelAccess` (Task 12; this is where Hermes code gets `modelAccess`),
+  `hermesHolder`, `grantExactly`, `connectionName`, `agentProvider`, `revoke` (Task 7);
+  `services.modelAccess` in `agent-deletion.js` (Task 8).
 - Produces:
   - Every lease a Hermes agent's apply resolves passes `{ holder: hermesHolder(agentId) }`;
     after the apply resolved all leases (model, mixture advisors, PDF fallback, web search
@@ -1039,8 +1110,13 @@ services.modelAccess?.revoke(sessionHolder(id))`.
     through to `baseSection`, `slotEntry`, the PDF section) instead of
     `provider.baseUrl === openRouterUrl`.
   - `web.js`: `_URL` from a new argument `searchUrl` (default `openRouterUrl +
-"/chat/completions"`); vault mode passes `url("main", "/api/v1") + "/chat/completions"`
-    and the agent's token as `perplexityKeyEnv`.
+"/chat/completions"`). Hermes never calls `WebSearchSettings.keyFor` for Perplexity in
+    vault mode: it reads the chosen connection from `WebSearchSettings.get().connectionId`,
+    and when `modelAccess.connectionName(connectionId)` is non-null it calls
+    `modelAccess.agentProvider(connectionId, hermesHolder(agentId))` and passes
+    `url("main", "/api/v1") + "/chat/completions"` as `searchUrl` and the token as
+    `perplexityKeyEnv`; that connection's name is in the agent's `grantExactly` set. A
+    plaintext connection key (file) keeps today's path through `keyFor`.
   - The agent's `.env` gets `NO_PROXY`/`no_proxy` containing `127.0.0.1` when any door
     URL is compiled (same rule as `withLoopbackNoProxy`).
   - `agent-deletion.js`: `await services.modelAccess?.revoke(hermesHolder(id))` where the
@@ -1053,6 +1129,7 @@ services.modelAccess?.revoke(sessionHolder(id))`.
   test("mixture and PDF entries use the door and their own env names", () => {});
   test("two Hermes compiles write a byte-identical .env", async () => {});
   test("a deleted Hermes agent loses its holder", async () => {});
+  test("Hermes Perplexity search uses the door and the agent's token, not the stored copy", () => {});
   test("file mode Hermes output is byte-identical to before", () => {});
   ```
 - [ ] **Step 2: Run, expect failures**: `node --test tests/unit/hermes-config-door.test.js tests/integration/hermes-model-vault.test.js`
@@ -1066,60 +1143,62 @@ services.modelAccess?.revoke(sessionHolder(id))`.
 
 **Probe outcome:** `loopback-refused` (OpenClaw 2026.11.13: the plugin honours
 `webSearch.baseUrl`, but `withTrustedWebSearchEndpoint` throws `SsrFBlockedError` for
-`127.0.0.1` and `localhost`; no plugin or `tools.web` field lifts it). Take branch B.
+`127.0.0.1` and `localhost`; no plugin or `tools.web` field lifts it). Without
+`baseUrl`, a key that does not start with `sk-or-` goes to `api.perplexity.ai`; the stored
+copy below is the OpenRouter key itself, so the plugin config keeps today's shape
+(`webSearch: { apiKey }`, no `baseUrl`). OpenClaw's Perplexity therefore never uses the
+door: no Perplexity grant for `model:openclaw`, no `keyFor` through a holder.
 
-**Files (both branches):**
+**Files:**
 
-- Modify: `server/features/assistants/web-search-settings.js`,
-  `server/features/assistants/runtimes/openclaw/openclaw-config/web-tools.js`.
-- Test: `tests/integration/web-search-perplexity-vault.test.js`.
-
-**Files (branch B only):** the web search settings route (find it with
-`grep -rn "webSearch" server/http/routes`), the settings UI component that edits the
-web search provider (find it with `grep -rln "perplexity" web/features`), its texts in
-`web/lib/i18n/en/` and `web/lib/i18n/de/` (same catalog as the existing Perplexity
-texts), `tests/browser/` spec for the field.
+- Modify: `server/features/assistants/web-search-settings.js`, the web search settings
+  route (find it with `grep -rn "webSearch" server/http/routes`), the settings UI
+  component that edits the web search provider (find it with
+  `grep -rln "perplexity" web/features`), its texts in `web/lib/i18n/en/` and
+  `web/lib/i18n/de/` (the catalog holding the existing Perplexity texts).
+- Test: `tests/integration/web-search-perplexity-vault.test.js`, the `tests/browser/`
+  spec that covers the web search settings (extend).
 
 **Interfaces:**
 
-- Consumes: `ModelAccess.agentProvider` (Task 7), `hasKey` (Task 4), `OPENCLAW_HOLDER`.
-- Produces, branch A (`loopback-accepted`):
-  - `WebSearchSettings.keyFor("perplexity", id)` in vault mode answers
-    `{ token, baseUrl }` from `agentProvider(id, OPENCLAW_HOLDER)` (baseUrl
-    `url("main", "/api/v1")`); `get().ready` is true for a marker.
-  - `webToolsSections` writes `plugins.entries.perplexity.config.webSearch =
-{ apiKey: token, baseUrl }`; the Perplexity connection's name is in the OpenClaw
-    grants (`prepare()` adds it).
-- Produces, branch B (`loopback-refused`):
-  - `credentials` table gains `perplexity_key TEXT` (`ALTER TABLE … ADD COLUMN` when
-    missing); `WebSearchSettings.setPerplexityKey(value)` (validated with `keyPattern`),
-    cleared when the provider or connection changes.
+- Consumes: `hasKey` (Task 4); `WebSearchSettings` reaches the connection's marker
+  through its existing `connections` (`ProviderConnections`).
+- Produces:
+  - `web-search.sqlite` gains a one-row table beside `credentials` (whose `brave_key`
+    is `NOT NULL`, so the copy cannot share its row):
+    `CREATE TABLE IF NOT EXISTS perplexity_copy(id INTEGER PRIMARY KEY CHECK(id=1), connection_id TEXT NOT NULL, key TEXT NOT NULL)`.
+  - `WebSearchSettings.setPerplexityKey(connectionId, value)` (validated with
+    `keyPattern`; refuses unless Perplexity is chosen with that connection); the copy is
+    deleted when the provider or the connection changes, or the connection is removed.
   - `keyFor("perplexity", id)`: plaintext connection key as today; with a marker, the
-    stored copy or `undefined` (not ready).
+    stored copy for that connection or `undefined` (not ready).
   - `get()` adds `perplexityKeyNeeded: true` when Perplexity is chosen with a marker
-    connection and no copy.
-  - UI: a key field under the Perplexity choice while `perplexityKeyNeeded`, texts en
+    connection and no copy (absent otherwise).
+  - `web-tools.js` unchanged: it receives the copy through `resolve()` as it receives
+    a plaintext key today.
+  - UI: a key field under the Perplexity choice while `perplexityKeyNeeded`; texts en
     "This connection's key is in the key vault, which OpenClaw's Perplexity search
-    cannot use. Enter the key again; AgentPier keeps this copy for web search only." and
-    a German version of the same meaning; label "OpenRouter key for web search" /
-    "OpenRouter-Schlüssel für die Websuche".
-  - Hermes uses the door in both branches (Task 13).
+    cannot use. Enter the key again; AgentPier keeps this copy for web search only." /
+    de "Der Schlüssel dieser Verbindung liegt im Schlüsseltresor, den die
+    Perplexity-Suche von OpenClaw nicht nutzen kann. Gib den Schlüssel erneut ein;
+    AgentPier behält diese Kopie nur für die Websuche."; label "OpenRouter key for web
+    search" / "OpenRouter-Schlüssel für die Websuche".
+  - Hermes does not read this copy (Task 13 gives it the door).
 
-- [ ] **Step 1: Failing tests** for the branch taken:
+- [ ] **Step 1: Failing tests.**
   ```js
-  // A
-  test("Perplexity compiles with the door URL and the openclaw token", () => {});
-  // B
-  test("Perplexity with a vault connection is not ready until the key is entered", () => {});
-  test("the entered copy compiles into openclaw.json and the connection file stays a marker", () => {});
-  test("changing the connection clears the copy", () => {});
-  // both
+  test("Perplexity with a vault connection is not ready until the key is entered", () => {
+    assert.equal(settings.get().ready, false);
+    assert.equal(settings.get().perplexityKeyNeeded, true);
+  });
+  test("the entered copy compiles into openclaw.json as webSearch.apiKey without baseUrl, and the connection file stays a marker", () => {});
+  test("changing the provider or the connection, or removing the connection, deletes the copy", () => {});
   test("file mode web search compiles exactly as before", () => {});
   ```
 - [ ] **Step 2: Run, expect failures**: `node --test tests/integration/web-search-perplexity-vault.test.js`
-- [ ] **Step 3: Implement** the branch; for B run `npm run i18n:confirm -- <catalog>`
-      and commit the lock file; exercise the field in English and German.
-- [ ] **Step 4: Run** the test plus `node --test tests/integration/web-search*.test.js tests/unit/web-tools*.test.js`; for B also `npx playwright test tests/browser/<spec>`.
+- [ ] **Step 3: Implement**; run `npm run i18n:confirm -- <catalog>` and commit the lock
+      file; exercise the field in English and German.
+- [ ] **Step 4: Run** the test plus `node --test tests/integration/web-search*.test.js tests/unit/web-tools*.test.js` and `npx playwright test <the extended spec>`.
 - [ ] **Step 5: Commit** `feat: run Perplexity web search with provider keys in the key vault`.
 
 ---
@@ -1146,7 +1225,10 @@ texts), `tests/browser/` spec for the field.
 - Produces:
 
   ```js
-  export function keyStorageLine(record, messages) // -> string | null; null when keyStorage is null
+  export function keyStorageLine(record, kind, messages) // kind "connection" | "account"
+  // -> string | null; null when keyStorage is null or absent (a record without the field, e.g. accounts if Task 5 was dropped); kind picks missingConnection or missingAccount.
+  // The caller knows the kind: ConnectionDetail and the connection row pass "connection",
+  // AccountDetail passes "account". Records carry no type field.
   ```
 
   Texts (en / de), keys under `providers.keyStorage`:
@@ -1156,19 +1238,38 @@ texts), `tests/browser/` spec for the field.
   - `missingAccount`: same with "account" / "Konto".
   - reason `plain-http`: spec §6.9 table text; other reasons reuse the GitHub reason
     texts (import them from the repositories catalog rather than copying).
-  - Edit form hint when the origin changes: "A new address needs the key again." / "Eine neue Adresse braucht den Schlüssel erneut."
+  - Key required on an origin change: no new text. The server rule is Task 4's
+    (`ProviderConnections.update` answers 409 `endpointKeyReentryRequired` for a marker
+    as for a plaintext key). The form already blocks saving through `keyReentryRequired`
+    (`ConnectionDetail.jsx`, `copy.endpoint.keyReentry`), fed by `hasSecret`, which Task 4
+    makes true for a marker; this task only adds a test that a marker connection triggers it.
     Rendering: a plain secondary text line (the style `CredentialList.jsx` uses for
     `storageLine`); no badge, no new colour, no font under 11px.
 
 - [ ] **Step 1: Failing tests.**
   ```js
   test("keyStorageLine", () => {
-    assert.equal(keyStorageLine({ keyStorage: null }, m), null);
-    assert.equal(keyStorageLine({ keyStorage: "vault" }, m), "Key in the key vault.");
+    assert.equal(keyStorageLine({ keyStorage: null }, "account", m), null);
     assert.equal(
-      keyStorageLine({ keyStorage: "file", keyFileReason: "plain-http" }, m),
+      keyStorageLine({ keyStorage: "vault" }, "connection", m),
+      "Key in the key vault.",
+    );
+    assert.equal(
+      keyStorageLine(
+        { keyStorage: "file", keyFileReason: "plain-http" },
+        "connection",
+        m,
+      ),
       "Key is a readable file: the endpoint uses plain HTTP, which the key vault does not send keys over.",
     );
+    assert.match(
+      keyStorageLine({ keyStorage: "missing" }, "account", m),
+      /Edit the account/,
+    );
+  });
+  test("a marker connection with a changed origin needs the key again", () => {
+    // keyReentryRequired({ connection, draft, apiKey, removeApiKey }) from endpoint-draft.js:
+    // connection.hasSecret true (a marker), draft with another openaiBaseUrl origin, no apiKey -> true
   });
   // browser (live stub): a vault change pushes "state" and the row switches from "file" to "vault"
   // status: plain-http does not count as left as files; vendor-key accounts never count
@@ -1206,7 +1307,9 @@ texts), `tests/browser/` spec for the field.
   test("a 4-minute silence inside a 6-minute stream passes the door", async (t) => {});
   test("a non-streamed head at 9 minutes passes", async (t) => {});
   test("100 MiB both ways pass", async (t) => {});
-  test("256 streams over 4 holders pass, a 65th of one holder gets 429", async (t) => {});
+  test("256 streams over 4 holders pass, a 65th of one holder gets 429", async (t) => {
+    // relies on Task 6's check order: holder cap (429) before door cap (503)
+  });
   test("a client abort reaches the provider; a paused reader holds the provider back", async (t) => {});
   test("a protocol 4 daemon leaves model keys files with update-needed", async (t) => {});
   // model-vault-e2e.test.js (skip each CLI when not installed; never the real HOME)
@@ -1258,7 +1361,7 @@ texts), `tests/browser/` spec for the field.
       spec §8 in that order, consequences). Decisions to state: kind `model-key` and its
       bounds; protocol 5; shortest key 8; slots and origins; `plain-http`; the model door,
       URL shape, auth, error body, caps; holders and retain; launch swap; agents and the
-      `models.json` scrub; Perplexity per Task 1's outcome; vendor account keys out of scope;
+      `models.json` scrub; the Perplexity copy as a limit (probe: loopback refused); vendor account keys out of scope;
       catalog-provider account keys in scope (unless Task 5 was dropped); move order; copies;
       down vault; mode switch and downgrade; UI and live.
 - [ ] **Step 2:** Update each guide with what a user or operator sees: where keys live,
