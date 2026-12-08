@@ -186,6 +186,7 @@ export async function probeCapabilities({
   results,
   signal,
   lookup,
+  request = endpointRequest,
   timeoutMs = 30_000,
 }) {
   const planned = probes(endpoint, model);
@@ -198,7 +199,7 @@ export async function probeCapabilities({
       return null;
     }
     try {
-      return await endpointRequest({
+      return await request({
         url: planned[name].url,
         method: "POST",
         body,
