@@ -318,8 +318,10 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     (its setup failed or it is still being retried, ADR 0012 decision 19), a session
     launch or a Craft build that needs a moved key fails with "AgentPier's model access
     is not available; restart AgentPier." (503); an agent whose model uses such a key is
-    blocked ("This model connection is not available for agents.") until the broker runs
-    and the agents compile again; and a marker whose file cannot be
+    blocked ("This model connection is not available for agents.") until the broker runs:
+    a broker that listens on a later try has the agents compile again at once
+    (OpenClaw through the deferred Gateway restart, Hermes agents through their apply);
+    and a marker whose file cannot be
     read fails it with "The provider API key of this connection cannot be read. Enter it
     again in AgentPier." (500). The broker port is kept across restarts, so running
     sessions keep working; a new port is logged, sessions then need a reload, and agents

@@ -188,18 +188,26 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * GitHub tokens move after the others and before the reconciliation (wireGithubVault;
  * `originFor` and `brokerSeams` are its test seams), provider keys right after them
  * (wireModelVault; its model holders are retained before anything moves). A change of
- * the held refs also signals the live `state` topic.
+ * the held refs also signals the live `state` topic. A broker that listens only on a
+ * later try compiles the agents' providers again (`startRetryMs` is its test seam).
  */
 export async function wireVaultTokens(
   services,
-  { log = console, now = Date.now, originFor, brokerSeams } = {},
+  { log = console, now = Date.now, originFor, brokerSeams, startRetryMs } = {},
 ) {
   const backend = services?.sshVault?.tokenBackend;
   if (!backend) return;
   let adapters = [];
   try {
-    const github = wireGithubVault(services, { log, originFor, brokerSeams });
-    const model = await wireModelVault(services, {
+    let model = null;
+    const github = wireGithubVault(services, {
+      log,
+      originFor,
+      brokerSeams,
+      startRetryMs,
+      onLaterStart: () => model?.brokerStarted(),
+    });
+    model = await wireModelVault(services, {
       log,
       broker: github?.broker ?? null,
       accessTokens: github?.accessTokens ?? null,

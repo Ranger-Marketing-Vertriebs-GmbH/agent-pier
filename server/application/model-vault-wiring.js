@@ -57,14 +57,15 @@ function removeLaunchFiles(dataDir, log) {
 
 /**
  * Sets `services.modelKeys` and `services.providerConnections.modelKeys` (also in file
- * mode), the view hooks of the provider
- * connections and the accounts, `services.endpointTester.modelKeys`, and in vault mode
- * with a broker `services.modelAccess` and `services.providerConnections.modelAccess`.
- * Answers `{ adapter, move, retain }`, or null without provider connections or a token
- * backend. `retain()` keeps the broker's model holders of sessions and Hermes agents
- * that exist, and OpenClaw's (no-op without a broker); `move()` deletes leftover
- * launch files, moves the plaintext keys and, when a key moved, refreshes the agents;
- * neither throws. `originFor` and `moveTimeoutMs` are test seams of ModelKeyVault.
+ * mode), the view hooks of the provider connections and the accounts,
+ * `services.endpointTester.modelKeys`, and in vault mode with a broker
+ * `services.modelAccess` and `services.providerConnections.modelAccess`. Answers
+ * `{ adapter, move, retain, brokerStarted }`, or null without provider connections or a
+ * token backend. `retain()` keeps the broker's model holders of sessions and Hermes
+ * agents that exist, and the Gateway's (no-op without a broker); `move()` deletes
+ * leftover launch files, moves the plaintext keys and, when a key moved, refreshes the
+ * agents; `brokerStarted()` refreshes them when a key is in the vault; none of them
+ * throws. `originFor` and `moveTimeoutMs` are test seams of ModelKeyVault.
  */
 export async function wireModelVault(
   services,
@@ -148,5 +149,15 @@ export async function wireModelVault(
     return result;
   };
 
-  return { adapter: keys.tokenStore(), move, retain };
+  // The broker listens only on a later try (github-vault-wiring.js): the agents compiled
+  // while it was down run blocked on every key in the vault.
+  const brokerStarted = () => {
+    let held = true;
+    try {
+      held = keys.tokenStore().markers().length > 0;
+    } catch {}
+    if (held) refreshAgents();
+  };
+
+  return { adapter: keys.tokenStore(), move, retain, brokerStarted };
 }
