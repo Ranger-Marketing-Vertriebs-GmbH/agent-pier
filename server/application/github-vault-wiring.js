@@ -104,6 +104,7 @@ const START_RETRY_MS = [5_000, 30_000, 120_000, 600_000];
  * and `moveTimeoutMs` are test seams of GithubTokenVault (identity and 3 s in
  * production), `brokerSeams` the broker's
  * (`home`, `directRequest`), `startRetryMs` the delays of START_RETRY_MS.
+ * `onLaterStart()` runs once a broker that could not start listens on a later try.
  */
 export function wireGithubVault(
   services,
@@ -113,6 +114,7 @@ export function wireGithubVault(
     moveTimeoutMs,
     brokerSeams = {},
     startRetryMs = START_RETRY_MS,
+    onLaterStart = () => {},
   } = {},
 ) {
   const repositories = services?.repositories;
@@ -193,6 +195,7 @@ export function wireGithubVault(
       log.info("GitHub broker started on a later try.");
       await syncFolders();
       refreshAgents();
+      onLaterStart();
     }, delay).unref();
   };
   const move = async () => {

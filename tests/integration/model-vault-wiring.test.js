@@ -15,7 +15,11 @@ import { wireModelVault } from "../../server/application/model-vault-wiring.js";
 import { wireVaultTokens } from "../../server/application/vault-token-wiring.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { EndpointTester } from "../../server/features/providers/endpoint-tester.js";
-import { ModelAccess } from "../../server/features/providers/model-access.js";
+import { GithubBroker } from "../../server/features/github-broker/github-broker.js";
+import {
+  ModelAccess,
+  agentHolder,
+} from "../../server/features/providers/model-access.js";
 import { ModelKeyVault } from "../../server/features/providers/model-key-vault.js";
 import { connectionSlots } from "../../server/features/providers/model-key-slots.js";
 import { ProviderConnections } from "../../server/features/providers/provider-connections.js";
@@ -106,8 +110,9 @@ async function start(t, { mode = "vault", key = true, sessions = [] } = {}) {
   const brokerHome = fs.mkdtempSync("/tmp/apmvw-");
   t.after(() => fs.rmSync(brokerHome, { recursive: true, force: true }));
   t.after(() => services.githubBroker?.close());
-  const wire = () =>
+  const wire = (options = {}) =>
     wireVaultTokens(services, {
+      ...options,
       log,
       originFor: () => destination.origin,
       brokerSeams: {
@@ -386,6 +391,44 @@ test("a move with moved > 0 requests one deferred gateway restart and applies ow
   assert.deepEqual(started.requests, []);
   events.emit("started");
   assert.deepEqual(started.requests, ["connection"]);
+});
+
+test("a broker that listens only on a later try refreshes the agents once and opens the door", async (t) => {
+  const s = await start(t);
+  // An earlier start moved the key; this start finds it in the vault already.
+  await s.wire();
+  await s.services.githubBroker.close();
+  const feature = agentFeature("ready", AGENTS);
+  s.services.assistants = feature.assistants;
+  s.services.assistantProviderSynchronization = feature.synchronization;
+  const original = GithubBroker.prototype.start;
+  let tries = 0;
+  t.mock.method(GithubBroker.prototype, "start", function () {
+    tries += 1;
+    if (tries === 1)
+      return Promise.reject(Object.assign(new Error("no"), { code: "EADDRINUSE" }));
+    return original.call(this);
+  });
+  await s.wire({ startRetryMs: [5] });
+  const holder = agentHolder("h1");
+  assert.equal(s.services.githubBroker.port, null);
+  assert.throws(() => s.services.modelAccess.agentProvider(s.connectionId, holder), {
+    status: 503,
+  });
+  assert.deepEqual(feature.requests, []);
+  const deadline = Date.now() + 5000;
+  while (!feature.requests.length && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(tries, 2);
+  assert.deepEqual(feature.requests, ["connection"]);
+  assert.deepEqual(feature.applied, ["h1"]);
+  const door = s.services.modelAccess.agentProvider(s.connectionId, holder);
+  assert.equal(
+    new URL(door.url("main", "/api/v1")).port,
+    String(s.services.githubBroker.port),
+  );
+  assert.equal(typeof door.token, "string");
 });
 
 test("a save with the vault down answers the vault's 503 at the route", async (t) => {

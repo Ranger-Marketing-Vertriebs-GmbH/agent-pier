@@ -348,7 +348,8 @@ need AgentPier's model access, which runs with the GitHub broker: while it is no
 running, launching a session or a Craft build with such a key fails with "AgentPier's
 model access is not available; restart AgentPier.", and an agent whose model uses such
 a key is blocked ("This model connection is not available for agents.") until the
-broker runs and the agents compile again.
+broker runs. A broker that starts on a later try has the agents compile again by
+themselves.
 
 **Test connection** with the saved key of an endpoint in the vault sends its requests
 through the vault. When the form changes a base URL's origin or the auth header, the
