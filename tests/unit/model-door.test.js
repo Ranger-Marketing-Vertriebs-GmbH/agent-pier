@@ -27,9 +27,12 @@ const holders = {
   [GITHUB_TOKEN]: { holder: "session:s1", grants: { models: ["c-a"] } },
 };
 
+// Every route lookup, so a test can tell whether the door asked.
+const lookups = [];
 const routes = {
   resolve: (token) => holders[token] ?? null,
   target(name, slot) {
+    lookups.push([name, slot]);
     if (name === "c-a" && slot === "main")
       return {
         ref: REF,
@@ -156,7 +159,7 @@ for (const bad of [
   "/model/c-a/main",
   "/model/c-a/main?x=1",
   "/model/c-a/openai/api/v1/x",
-  "/model/c-unknown/main/api/v1/x",
+  "/model/a-own/main/v1/x",
   "/model/x-a/main/api/v1/x",
 ])
   test(`refuses ${bad} with 404`, async (t) => {
@@ -484,12 +487,40 @@ test("without a valid token an unknown route answers the same 401 as a known one
     assert.equal(answer.body, known.body, path);
     assert.deepEqual(answer.headers["content-type"], known.headers["content-type"]);
   }
-  // With a valid token the unknown route is 404.
+  // With a valid token a granted name without a route is 404.
   const unknown = await s.get({
-    path: "/model/c-unknown/main/api/v1/x",
+    path: "/model/a-own/main/v1/x",
     headers: bearer(TOKEN),
   });
   assert.equal(unknown.status, 404);
   assert.equal(errorOf(unknown).type, "not_found_error");
+  assert.equal(s.stub.requests.length, 0);
+});
+
+test("a valid token without a grant gets one 403 for existing and unknown names", async (t) => {
+  const s = await door(t);
+  lookups.length = 0;
+  const existing = await s.get({
+    path: "/model/c-b/main/api/v1/x",
+    headers: bearer(TOKEN),
+  });
+  const outside = await s.get({
+    path: "/model/c-b/main/other/x",
+    headers: bearer(TOKEN),
+  });
+  const unknown = await s.get({
+    path: "/model/c-unknown/main/api/v1/x",
+    headers: bearer(TOKEN),
+  });
+  const otherSlot = await s.get({ path: "/model/c-b/openai/x", headers: bearer(TOKEN) });
+  for (const answer of [existing, outside, unknown, otherSlot]) {
+    assert.equal(answer.status, 403);
+    assert.equal(answer.body, existing.body);
+  }
+  assert.deepEqual(errorOf(existing), {
+    type: "permission_error",
+    message: "This session may not use this connection.",
+  });
+  assert.deepEqual(lookups, []);
   assert.equal(s.stub.requests.length, 0);
 });

@@ -204,7 +204,10 @@ export function createModelDoor({
     if (!found || !String(found.holder).startsWith("model:")) return refuse("token");
     facts.holder = holderKind(String(found.holder).slice("model:".length));
 
-    // Only a valid token learns whether a route exists.
+    // Only a name the holder is granted is looked up: whether any other exists stays
+    // unknown to it.
+    const models = found.grants?.models;
+    if (!Array.isArray(models) || !models.includes(parsed.name)) return refuse("grant");
     const target = routes.target(parsed.name, parsed.slot);
     if (!target) return refuse("route");
     if (target !== "missing") {
@@ -213,8 +216,6 @@ export function createModelDoor({
       if (!Array.isArray(target.basePaths) || !withinBase(parsed.rest, target.basePaths))
         return refuse("route");
     }
-    const models = found.grants?.models;
-    if (!Array.isArray(models) || !models.includes(parsed.name)) return refuse("grant");
     const full = admit(found.holder, res);
     if (full) return refuse(full);
     if (target === "missing") return refuse("missing");
