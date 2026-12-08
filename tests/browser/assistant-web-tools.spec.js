@@ -445,6 +445,74 @@ for (const [label, use] of [
       });
     });
 
+    for (const [language, texts] of [
+      [
+        "en",
+        {
+          label: "OpenRouter key for web search",
+          note: "This connection's key is in the key vault",
+          save: "Save search settings",
+        },
+      ],
+      [
+        "de",
+        {
+          label: "OpenRouter-Schlüssel für die Websuche",
+          note: "Der Schlüssel dieser Verbindung liegt im Schlüsseltresor",
+          save: "Sucheinstellungen speichern",
+        },
+      ],
+    ])
+      test(`Perplexity on a vault connection asks for the key once (${language})`, async ({
+        page,
+      }) => {
+        const connection = (id, name, keyStorage) => ({
+          id,
+          name,
+          providerId: "openrouter",
+          hasSecret: true,
+          launchable: true,
+          tools: ["codex"],
+          keyStorage,
+        });
+        const state = await setup(page, {
+          language,
+          connections: [
+            connection("or1", "Vault OpenRouter", "vault"),
+            connection("or2", "File OpenRouter", "file"),
+          ],
+          vaultConnections: ["or1"],
+          search: {
+            provider: "perplexity",
+            connectionId: "or1",
+            ready: false,
+            perplexityKeyNeeded: true,
+          },
+        });
+        await page.goto(baseURL + "/accounts");
+        const panel = await openAccountItem(
+          page,
+          language === "en" ? "Web search" : "Websuche",
+        );
+        await expect(panel.getByText(texts.note)).toBeVisible();
+        // A connection whose key is a file needs no copy.
+        await panel.locator("select").selectOption("or2");
+        await expect(panel.getByLabel(texts.label)).toHaveCount(0);
+        await panel.locator("select").selectOption("or1");
+        await panel.getByLabel(texts.label).fill("sk-or-copy-fixture-key");
+        await panel.getByRole("button", { name: texts.save }).click();
+        await expect.poll(() => state.puts.length).toBe(1);
+        expect(state.puts[0]).toEqual({
+          revision: 0,
+          provider: "perplexity",
+          connectionId: "or1",
+          perplexityKey: "sk-or-copy-fixture-key",
+        });
+        await expect(panel.getByLabel(texts.label)).toHaveCount(0);
+        await expect(panel.getByText(texts.note)).toHaveCount(0);
+        expect(await page.content()).not.toContain("sk-or-copy-fixture-key");
+      });
+
     test("a search provider change asks before restarting the service", async ({
       page,
     }) => {

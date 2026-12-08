@@ -21,6 +21,7 @@ const serverOf = (settings) => ({
   provider: settings?.provider ?? "duckduckgo",
   connectionId: settings?.connectionId || "",
   braveKey: "",
+  perplexityKey: "",
 });
 
 /** The search provider agents use; keys are written here and never shown again. */
@@ -41,6 +42,15 @@ export default function WebSearchSettings({
     (connection) => connection.providerId === "openrouter",
   );
   const { reloadWebSearch } = data;
+  // OpenClaw's Perplexity search cannot use a key the key vault holds: the owner enters
+  // it again for a chosen vault connection that has no copy yet.
+  const perplexityKeyField = (values) =>
+    values.provider === "perplexity" &&
+    openRouter.some(
+      (connection) =>
+        connection.id === values.connectionId && connection.keyStorage === "vault",
+    ) &&
+    (values.connectionId !== settings?.connectionId || !!settings?.perplexityKeyNeeded);
   const server = useMemo(
     () => serverOf(settings),
     [settings?.provider, settings?.connectionId], // eslint-disable-line react-hooks/exhaustive-deps
@@ -68,6 +78,9 @@ export default function WebSearchSettings({
               : {}),
             ...(values.provider === "brave" && values.braveKey
               ? { braveKey: values.braveKey }
+              : {}),
+            ...(perplexityKeyField(values) && values.perplexityKey
+              ? { perplexityKey: values.perplexityKey }
               : {}),
             ...confirmations,
           });
@@ -176,20 +189,40 @@ export default function WebSearchSettings({
           </ListCard>
           {values.provider === "perplexity" &&
             (openRouter.length ? (
-              <ListCard>
-                <SelectRow
-                  label={copy.connection}
-                  value={values.connectionId}
-                  onChange={(value) => edit("connectionId", value)}
-                  options={[
-                    { value: "", label: copy.noConnection },
-                    ...openRouter.map((connection) => ({
-                      value: connection.id,
-                      label: connection.name,
-                    })),
-                  ]}
-                />
-              </ListCard>
+              <>
+                <ListCard>
+                  <SelectRow
+                    label={copy.connection}
+                    value={values.connectionId}
+                    onChange={(value) => edit("connectionId", value)}
+                    options={[
+                      { value: "", label: copy.noConnection },
+                      ...openRouter.map((connection) => ({
+                        value: connection.id,
+                        label: connection.name,
+                      })),
+                    ]}
+                  />
+                </ListCard>
+                {perplexityKeyField(values) && (
+                  <>
+                    <p className="accounts-note" role="status">
+                      {copy.perplexityKeyNeeded}
+                    </p>
+                    <ListCard>
+                      <FieldRow label={copy.perplexityKey}>
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          maxLength={1024}
+                          value={values.perplexityKey}
+                          onChange={(event) => edit("perplexityKey", event.target.value)}
+                        />
+                      </FieldRow>
+                    </ListCard>
+                  </>
+                )}
+              </>
             ) : (
               <p className="accounts-note">{copy.noConnections}</p>
             ))}

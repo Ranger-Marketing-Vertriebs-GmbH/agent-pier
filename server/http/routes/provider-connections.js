@@ -65,11 +65,14 @@ export function providerConnectionRoutes(services) {
   });
   router.delete("/provider-connections/:id", async (request, response) => {
     try {
+      // The web search's copy of the key goes with the connection.
       await change(
         request,
-        () =>
-          services.modelKeys?.removeConnection(request.params.id) ??
-          providerConnections.remove(request.params.id),
+        async () => {
+          await (services.modelKeys?.removeConnection(request.params.id) ??
+            providerConnections.remove(request.params.id));
+          services.assistantWebSearch?.forgetConnection(request.params.id);
+        },
         true,
       );
     } catch (error) {

@@ -418,6 +418,9 @@ export const assistantCopy = {
     braveKeyStored: "Key stored",
     braveKeyMissing: "No key stored",
     removeKey: "Remove Brave key",
+    perplexityKey: "OpenRouter key for web search",
+    perplexityKeyNeeded:
+      "This connection's key is in the key vault, which OpenClaw's Perplexity search cannot use. Enter the key again; AgentPier keeps this copy for web search only.",
     ready: "Ready",
     notConfigured: "Not configured: agents cannot search the web until this is complete.",
     save: "Save search settings",
