@@ -98,18 +98,6 @@ export function urlFileReason(slots) {
   return slots.some((slot) => slot.origin.startsWith("http:")) ? "plain-http" : null;
 }
 
-export function slotOrigins(slots) {
-  return Object.fromEntries(
-    slots
-      .map((slot) => [slot.slot, slot.origin])
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  );
-}
-
-export function slotForOrigin(slots, origin) {
-  return slots.find((slot) => slot.origin === origin)?.slot ?? null;
-}
-
 export function doorUrl(port, name, slot, basePath = "") {
   return `http://127.0.0.1:${port}/model/${name}/${slot}${basePath}`;
 }

@@ -6,8 +6,6 @@ import {
   credentialName,
   doorUrl,
   parseCredentialName,
-  slotForOrigin,
-  slotOrigins,
   urlFileReason,
 } from "../../server/features/providers/model-key-slots.js";
 import { PROVIDERS } from "../../server/features/providers/provider-definitions.js";
@@ -129,26 +127,6 @@ test("vendor-key and connection-backed accounts have no slots", () => {
     accountSlots({ kind: "managed", tool: "codex", provider: { id: "zai" } }).length,
     1,
   );
-});
-
-test("slot origins are keyed by slot in sorted order and looked up by origin", () => {
-  const slots = connectionSlots({
-    id: "e",
-    providerId: "endpoint",
-    endpoint: {
-      openaiBaseUrl: "https://b.example.test/v1",
-      anthropicBaseUrl: "https://a.example.test",
-      authHeader: null,
-    },
-  });
-  const origins = slotOrigins(slots);
-  assert.deepEqual(Object.keys(origins), ["anthropic", "openai"]);
-  assert.deepEqual(origins, {
-    anthropic: "https://a.example.test",
-    openai: "https://b.example.test",
-  });
-  assert.equal(slotForOrigin(slots, "https://b.example.test"), "openai");
-  assert.equal(slotForOrigin(slots, "https://c.example.test"), null);
 });
 
 test("credential names round-trip and refuse other shapes", () => {

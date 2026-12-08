@@ -126,8 +126,7 @@ test("a new OpenRouter connection in vault mode stores only a marker", async (t)
   });
   assert.equal(keys.target(name, "openai"), null);
   const access = keys.access(name, "main");
-  assert.equal(access.ref, file.vaultRefs.main);
-  assert.equal(access.origin, "https://openrouter.ai");
+  assert.deepEqual(Object.keys(access), ["fetchImpl"]);
   const response = await access.fetchImpl(
     "https://openrouter.ai/api/v1/chat/completions",
   );

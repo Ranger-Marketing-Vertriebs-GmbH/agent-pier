@@ -384,19 +384,12 @@ export class ModelKeyVault {
   }
 
   /**
-   * `{ ref, origin, basePaths, fetchImpl }` for requests to the slot's upstream with the
-   * credential's key, or null (file mode, no marker, or no such slot).
+   * `{ fetchImpl }` for requests to the slot's upstream with the credential's key, or
+   * null (file mode, no marker, or no such slot).
    */
   access(name, slot) {
     const found = this.slotRef(name, slot);
-    if (!found) return null;
-    const { ref, entry } = found;
-    return {
-      ref,
-      origin: entry.origin,
-      basePaths: [...entry.basePaths],
-      fetchImpl: this.fetchFor(ref, entry.origin),
-    };
+    return found ? { fetchImpl: this.fetchFor(found.ref, found.entry.origin) } : null;
   }
 
   /**
