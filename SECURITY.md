@@ -56,7 +56,10 @@ Complete initial user setup before sharing permitted network access; in network 
 the setup form asks for a one-time code from the AgentPier computer. Use the
 documented private remote-access configuration and protect the machine and its
 backups. Credentials are stored in private files and are not automatically
-encrypted at rest. That includes the logins of managed coding CLI accounts: Codex's
+encrypted at rest. Backups seal or leave out credentials, with one documented
+exception: a backup that includes the agents contains the Brave Search key of their web
+search in plain text, even without encrypted credentials; keep backups as protected as
+the data directory ([details](docs/backups.md)). That includes the logins of managed coding CLI accounts: Codex's
 `auth.json` and, on macOS since 2.18, Claude Code's `.credentials.json` in the
 account's profile folder (mode 0600) instead of a keychain item, so that sandboxed
 sessions can use the account without the keychain being opened to them

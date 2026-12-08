@@ -3367,7 +3367,9 @@ sign in, solve a check or search, and **Hand back** returns it.
 - **Perplexity** uses an existing OpenRouter connection's key; searches are billed to
   that OpenRouter account.
 - **Brave Search** takes its own API key, stored in `assistants/web-search.sqlite`.
-  The browser only learns whether a key is stored.
+  The browser only learns whether a key is stored. Agent backups carry this key in
+  plain text ([backups](backups.md#agent-databases)); keep them as protected as the
+  data directory.
 
 The provider plugins are bundled with the managed runtime (see
 [runtime updates](assistant-runtime-updates.md#bundled-search-plugins)). The key is
