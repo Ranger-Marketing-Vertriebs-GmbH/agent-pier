@@ -242,6 +242,14 @@ test("file mode launches are byte-identical to the pre-change output", () => {
   }
 });
 
+// Every http(s) URL a text names, parsed.
+const urlsIn = (text) =>
+  [...text.matchAll(/https?:\/\/[^\s"'\\<>]+/g)].flatMap(([raw]) =>
+    URL.canParse(raw) ? [new URL(raw)] : [],
+  );
+// The upstreams of the golden cases: the endpoint's host and the catalog providers'.
+const UPSTREAM_HOSTS = new Set(["llm.example", "openrouter.ai", "api.z.ai"]);
+
 test("vault mode leaves vendor-key accounts byte-identical and never writes the key", () => {
   const door = { door: { port: 4999, token: TOKEN, name: "c-x" } };
   for (const [tool, cases] of Object.entries(GOLDEN_CASES)) {
@@ -254,6 +262,24 @@ test("vault mode leaves vendor-key accounts byte-identical and never writes the 
       const text = runGoldenCase(tool, make(tool), door);
       assert.equal(text.includes(GOLDEN_KEY), false, `${tool}-${name}`);
       assert.equal(text.includes(TOKEN), true, `${tool}-${name}`);
+      // The launch names the door, by its parsed parts, and no upstream any more (the
+      // catalog's records still name the model list they were fetched from).
+      const urls = urlsIn(text.replace(/"(source|contextSource)": "[^"]*"/g, ""));
+      assert.ok(
+        urls.some(
+          (url) =>
+            url.protocol === "http:" &&
+            url.hostname === "127.0.0.1" &&
+            url.port === "4999" &&
+            url.pathname.startsWith("/model/c-x/"),
+        ),
+        `${tool}-${name}`,
+      );
+      assert.deepEqual(
+        urls.filter((url) => UPSTREAM_HOSTS.has(url.hostname)).map(String),
+        [],
+        `${tool}-${name}`,
+      );
     }
   }
 });
