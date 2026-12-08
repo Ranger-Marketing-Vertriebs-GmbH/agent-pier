@@ -17,8 +17,8 @@ import { GithubTokenVault } from "../features/repositories/github-token-vault.js
 import { keepFolderHolders } from "../features/repositories/github-vault-launch.js";
 import { forwarderSocketFor } from "../features/ssh/vault-token-wire.js";
 
-// `{ broker, routes }` of a vault-mode start, or null when the vault serves no
-// forwarder path.
+// `{ broker, routes, accessTokens, forwarderSocket }` of a vault-mode start, or null
+// when the vault serves no forwarder path.
 function createBroker(services, vault, log, seams) {
   const forwarderSocket = forwarderSocketFor(
     services.sshManagement?.store?.keyBackend?.agentSocket,
@@ -42,7 +42,7 @@ function createBroker(services, vault, log, seams) {
     log,
     ...seams,
   });
-  return { broker, routes };
+  return { broker, routes, accessTokens, forwarderSocket };
 }
 
 // What a crash leaves of a write or clone that may hold a file-mode token: a secret
@@ -99,9 +99,10 @@ const START_RETRY_MS = [5_000, 30_000, 120_000, 600_000];
  * `services.githubBroker` and `services.repositories.broker`, with the hooks that clear
  * a connection's rejected mark after a successful check or a new token, and hands the
  * broker to `services.github` for session launches) and answers
- * `{ adapter, move, routes }` (`routes` null without a broker), or null without a
- * repository store or token backend. `originFor` and `moveTimeoutMs` are test seams of
- * GithubTokenVault (identity and 3 s in production), `brokerSeams` the broker's
+ * `{ adapter, move, routes, broker, accessTokens, forwarderSocket }` (the last four null
+ * without a broker), or null without a repository store or token backend. `originFor`
+ * and `moveTimeoutMs` are test seams of GithubTokenVault (identity and 3 s in
+ * production), `brokerSeams` the broker's
  * (`home`, `directRequest`), `startRetryMs` the delays of START_RETRY_MS.
  */
 export function wireGithubVault(
@@ -134,7 +135,12 @@ export function wireGithubVault(
     // The tokens still move; only the broker's users go without it.
     log.warn(`GitHub broker could not be set up (${error?.code || "error"}).`);
   }
-  const { broker = null, routes = null } = created ?? {};
+  const {
+    broker = null,
+    routes = null,
+    accessTokens = null,
+    forwarderSocket = null,
+  } = created ?? {};
   if (broker) {
     services.githubBroker = broker;
     repositories.broker = broker;
@@ -212,5 +218,12 @@ export function wireGithubVault(
     }
     return result;
   };
-  return { adapter: vault.tokenStore(), move, routes };
+  return {
+    adapter: vault.tokenStore(),
+    move,
+    routes,
+    broker,
+    accessTokens,
+    forwarderSocket,
+  };
 }
