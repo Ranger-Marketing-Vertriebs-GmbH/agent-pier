@@ -263,3 +263,62 @@ test("an endpoint model's transport carries no price: AgentPier knows none", (t)
   lease.release();
   assert.equal("cost" in lease.provider.models[0], false);
 });
+
+test("transports of gone connections, models and door holders are pruned", (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-models-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const connections = new ProviderConnections({ dataDir });
+  const model = (modelId) => ({
+    modelId,
+    label: modelId,
+    contextTokens: 32768,
+    outputTokens: null,
+    source: "detected",
+    contextEdited: false,
+  });
+  const endpoint = (ids) => ({
+    preset: "custom",
+    // A local endpoint needs no key.
+    openaiBaseUrl: "http://127.0.0.1:11434/v1",
+    anthropicBaseUrl: "",
+    protocols: { messages: false, responses: false, chatCompletions: true },
+    authHeader: null,
+    models: ids.map(model),
+    lastTest: null,
+  });
+  const c = connections.create({
+    providerId: "endpoint",
+    name: "GPU",
+    endpoint: endpoint(["a", "b"]),
+  });
+  const models = new AssistantModels({ connections });
+  const idOf = (modelId) => {
+    const lease = models.resolve({ connectionId: c.id, modelId });
+    lease.release();
+    return lease.providerId;
+  };
+  const first = idOf("a");
+  assert.equal(idOf("a"), first);
+  // A model the endpoint no longer lists loses its transport.
+  connections.update(c.id, { endpoint: endpoint(["b"]) });
+  idOf("b");
+  connections.update(c.id, { endpoint: endpoint(["a", "b"]) });
+  assert.notEqual(idOf("a"), first);
+  // A door holder whose token was revoked loses its transport.
+  let issued = true;
+  connections.modelAccess = {
+    issued: () => issued,
+    agentProvider: () => ({ token: "door-token", url: () => "http://127.0.0.1:1/x" }),
+  };
+  const door = () => {
+    const lease = models.resolve({ connectionId: c.id, modelId: "a" }, { holder: "h" });
+    lease.release();
+    return lease.providerId;
+  };
+  const held = door();
+  assert.equal(door(), held);
+  issued = false;
+  idOf("b");
+  issued = true;
+  assert.notEqual(door(), held);
+});
