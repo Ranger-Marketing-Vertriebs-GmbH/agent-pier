@@ -51,6 +51,12 @@ function learnedCapabilities(upstream, given, previous) {
   }
 }
 
+/**
+ * How long a stream may stay silent: below the 300 s of both CLIs and of the key vault's
+ * model-key forwards (vault/forwarder.mjs), so the adapter ends a silence first and says so.
+ */
+export const ADAPTER_IDLE_TIMEOUT_MS = 240_000;
+
 /** Largest accepted client request body (Codex sends large requests). */
 export const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024;
 
@@ -65,7 +71,7 @@ export const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024;
 export function createAdapterServer(config, options = {}) {
   const {
     keepaliveMs = 15_000,
-    idleTimeoutMs = 240_000,
+    idleTimeoutMs = ADAPTER_IDLE_TIMEOUT_MS,
     maxBodyBytes = MAX_REQUEST_BODY_BYTES,
     lookup,
     now = Date.now,
