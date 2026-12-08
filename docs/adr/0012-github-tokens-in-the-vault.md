@@ -131,6 +131,9 @@ clone of a large repository short.
    `github` needs protocol 4: a vault of protocol 3 keeps serving the tokens of ADR 0011,
    while GitHub tokens stay files with the reason `update-needed` (`fileReasonFor(kind)`
    decides per kind) and the SSH settings say the vault needs an update.
+   Amended by [ADR 0013](0013-model-keys-in-the-vault.md): protocol 5 adds kind
+   `model-key` with its own bounds and budget, and the forwarder socket accepts 416
+   connections per instance.
 6. **The broker.** One loopback listener (`127.0.0.1`) of the AgentPier server, through
    which sessions, agents and the server itself use connections whose token is in the
    vault. Its state lives in `<data>/github-broker/`: `state.json` (the port, kept
@@ -140,6 +143,8 @@ clone of a large repository short.
    token from the vault goes through the vault's forwarder with the record of the
    request's origin. The client's `Authorization`, `Cookie` and `Proxy-*` headers do
    not travel on, except the `Authorization` of a file-mode host on the gh door (9).
+   Amended by [ADR 0013](0013-model-keys-in-the-vault.md): the listener also serves the
+   model door (`/model/…`) for `model:` holders, which use provider keys in the vault.
 7. **Access tokens.** The broker knows each caller, the **holder**, by a random
    **access token**. A holder is a session, an agent's shell, an MCP server for one
    connection and access level (shared by the agents on that pair), or one clone the
@@ -267,7 +272,9 @@ clone of a large repository short.
     120 seconds for its next request. A request the server sends to
     GitHub itself (the anonymous git path, the gh door's direct path) waits at most 30
     seconds for the answer's head. No door limits a transfer's total time; the vault
-    bounds a forwarded GitHub request as in 5.
+    bounds a forwarded GitHub request as in 5. Amended by
+    [ADR 0013](0013-model-keys-in-the-vault.md): the listener takes at most 1024
+    connections, and a model door request's socket waits up to 660 seconds.
 19. **Failures.** A vault that does not answer gives git and `gh` a 502 "The key
     vault is not reachable."; nothing falls back to a file. The vault's failure codes
     reach the tools as short plain-text answers: `busy` 503, `unknown-token` 401, `timeout` 504, `too-large` 413,
@@ -278,7 +285,8 @@ clone of a large repository short.
     GitHub folders are written again and the agents' GitHub access is compiled again.
     While it does not run, the server's clone of a connection in the vault fails with
     503 "The key vault's GitHub access is not available right now. Please try again
-    later."
+    later." Amended by [ADR 0013](0013-model-keys-in-the-vault.md): the model door
+    answers with its own JSON error bodies, not these texts.
 20. **Existing copies.** At every start in vault mode, once the broker listens and the
     move has run, AgentPier writes every session's and agent's GitHub folder again,
     removes what an interrupted write or clone of file mode may have left (temporary
@@ -443,4 +451,5 @@ tokens handed to sessions, CLIs or agents (provider and account keys, MCP header
 secrets store; AGENTPIER-526 continues); a proxy or private CA inside the vault
 (AGENTPIER-530); keeping processes of the AgentPier user from using a token
 (AGENTPIER-531); nono's own proxy, which was not evaluated; and any change to file
-mode.
+mode. Provider keys moved into the vault later
+([ADR 0013](0013-model-keys-in-the-vault.md)).

@@ -159,6 +159,21 @@ AGENTPIER_GITHUB_MCP_CONTRACT=1 node --test tests/integration/github-mcp-contrac
 The second form downloads and checks the pinned release into a temporary folder first.
 Without either variable the test is reported as skipped.
 
+The model door contract is opt-in too. `tests/integration/model-vault-e2e.test.js`
+always runs a real vault daemon, unprivileged, with provider keys moved into it, a
+loopback fake provider, nono with curl on macOS, server and vault restarts, a down
+vault and a sweep of the data directory for the key. With the switch it also runs the
+installed Claude Code, Codex and OpenCode, each launched as AgentPier launches them,
+against OpenRouter, Z.ai, an endpoint with its own key header, an adapter route and a
+catalog-provider account through the model door; a CLI that is missing or below its
+minimum version is skipped. The door's unscaled long cases (a 9-minute answer head
+against the real daemon's bounds) take about ten minutes and run only on request:
+
+```sh
+AGENTPIER_CLI_MODEL_DOOR_CONTRACT=1 node --test tests/integration/model-vault-e2e.test.js
+AGENTPIER_LONG_TESTS=1 node --test tests/integration/model-door-load.test.js
+```
+
 The Deepgram live dictation contract is opt-in too. It streams a second of a quiet tone
 through `DictationService` to Deepgram's real live endpoint and expects a clean
 close after `CloseStream`. It uses only a key of its own, never a key stored in

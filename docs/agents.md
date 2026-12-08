@@ -749,7 +749,9 @@ A switch with fresh chats also has the new model review the agent's memory; see
   (through a ChatGPT account connected under **Connections › Model access** as **ChatGPT for agents**;
   without one the switch is disabled and says so). The search provider is set once
   under **Connections › Services for agents › Web search** (DuckDuckGo, Brave Search or
-  Perplexity through OpenRouter). **Read PDFs** reads PDF files in the agent's
+  Perplexity through OpenRouter; with the OpenRouter key in the key vault, OpenClaw
+  agents need it entered there once more, see
+  [search provider](assistant-gateway.md#search-provider)). **Read PDFs** reads PDF files in the agent's
   workspace with the agent's own model when it accepts images, scanned pages
   included. For agents whose model does not, an optional fallback model reads them,
   chosen under **Connections › Services for agents › PDF reading** from the model
@@ -2712,6 +2714,11 @@ and [Private chats of restricted users](assistant-gateway.md#private-chats-of-re
   ([Android devices](devices.md#what-a-device-can-reach)).
 - Secrets you grant an agent are readable by it, and a shell can also change the file
   that holds them. Grant tokens with the fewest rights needed ([secrets](secrets.md)).
+- Model provider keys are readable by an agent with shell access unless the
+  [key vault](providers.md#provider-keys-in-the-key-vault) holds them; then agents call
+  their models through AgentPier's model door with an access token and never see the
+  key. The copy of an OpenRouter key that Perplexity web search keeps in vault mode
+  stays readable ([search provider](assistant-gateway.md#search-provider)).
 - Local (stdio) MCP servers run commands on the host; AgentPier asks before you bind
   one.
 - A bot for other people lets them use what the agent remembers and its web tools and

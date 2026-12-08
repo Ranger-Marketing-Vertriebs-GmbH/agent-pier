@@ -130,8 +130,11 @@ either copy travel only in the sealed sidecar, exactly as without this split.
   indexes, queued messages, routine results and events, memory notes, hidden
   long-chat hints, action history, team records other than policy and settings (teams, members, groups of members,
   lead requests), and Telegram inbox, outbox
-  and unknown senders. `web-search.sqlite`, `pdf-model.sqlite` and `dreaming.sqlite`
-  (the dreaming switch, hour and time zone) hold only configuration.
+  and unknown senders. `pdf-model.sqlite` and `dreaming.sqlite` (the dreaming switch,
+  hour and time zone) hold only configuration. In `web-search.sqlite` the table
+  `perplexity_copy`, the owner's copy of a provider key for Perplexity web search
+  ([tokens in the key vault](#tokens-in-the-key-vault)), is a credential table: its row
+  travels only in the sealed sidecar of a backup with credentials, or not at all.
 - OpenClaw's databases below `state/` (the global `state/state/openclaw.sqlite`,
   each agent's `agents/<agent>/agent/openclaw-agent.sqlite` and any other) keep the
   rows of an allowlist only: `agent_databases`, `agent_provenance`,
@@ -209,9 +212,12 @@ instead.
 With **Include encrypted credentials**, sealed in the passphrase capsule (AES-256-GCM,
 scrypt-derived key):
 
-- Each managed profile's `secret.json` (API key) and the allowlisted login and
-  configuration files of its CLI (table below).
-- Provider connection keys, repository credentials, the API keys of Plane connections
+- Each managed profile's `secret.json` (API key; with the
+  [key vault](#tokens-in-the-key-vault), an account's own OpenRouter or Z.ai key there
+  is only the vault's reference) and the allowlisted login and configuration files of
+  its CLI (table below).
+- Provider connection keys (with the key vault, only the vault's references),
+  repository credentials, the API keys of Plane connections
   (`ticket-source-secrets/`; a restore without them lists each Plane connection by
   name as needing its key again, "Plane connection <name> (enter the API key again)";
   with the [key vault](#tokens-in-the-key-vault) a file holds only the vault's
@@ -328,9 +334,10 @@ password are the exception, because their password cannot be recreated from a ke
 ## Tokens in the key vault
 
 With the [SSH key vault](ssh-access.md#http-tokens-in-the-vault), the API keys of Plane
-connections, the bot tokens of AgentPier's Telegram channels and the voice keys of
-talk mode live in the vault, and their stores keep only a reference to the vault's
-record. Backups follow each store's existing rules and carry the references, never a
+connections, the bot tokens of AgentPier's Telegram channels, the voice keys of talk
+mode, the tokens of GitHub connections and the keys of provider connections and
+provider accounts live in the vault, and their stores keep only a reference to the
+vault's record. Backups follow each store's existing rules and carry the references, never a
 token the vault holds:
 
 - **Plane:** a backup with **Include encrypted credentials** carries the connection's
@@ -345,15 +352,30 @@ token the vault holds:
   connection's secret file (`repository-secrets/`), which then holds the references of
   its records ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)).
   Backups taken before the move still hold the token.
+- **Provider keys:** a backup with **Include encrypted credentials** carries the secret
+  files of provider connections (`provider-connection-secrets/`) and of accounts with
+  their own OpenRouter or Z.ai key (`profiles/<id>/secret.json`), which then hold the
+  references of their records
+  ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)). The restore
+  report counts such a connection or account as having its key. Backups taken before
+  the move still hold the key.
+- **Perplexity copy:** the copy of an OpenRouter key that Perplexity web search keeps
+  while that key is in the vault (`assistants/web-search.sqlite`, table
+  `perplexity_copy`) travels in agent backups only sealed, or not at all. A restored
+  copy can be stale against the key in the vault; enter it again under **Connections ›
+  Services for agents › Web search** if search fails.
 
 Restored onto the same vault instance (the restored folder takes the enrolled folder's
 place before its first start), a reference whose record the vault still holds keeps
 working. Anywhere else (another computer, another vault instance, file mode) the
 connection or channel is without a token: its form asks for it (a GitHub connection
-shows "Token is no longer in the key vault. Edit the connection and enter the token again."), and once the restored instance has started in vault
+shows "Token is no longer in the key vault. Edit the connection and enter the token again.", a provider connection "Key is no longer in the key vault. Edit the connection and enter the key again."), and once the restored instance has started in vault
 mode, the vault notice counts it as no longer in the key vault. The restore report does not list such a Plane connection or channel, because
 the restore cannot ask the vault. A backup taken in file mode brings plaintext tokens;
-restored into a vault-mode instance, they move into the vault at its next start.
+restored into a vault-mode instance, they move into the vault at its next start. A
+provider key's reference restored into an instance in file mode shows no storage line,
+and launches with it fail with "AgentPier's model access is not available; restart
+AgentPier." until the key is entered again.
 
 Moving a Telegram bot token into the vault destroys the agent runtime's backup keys,
 as rotating the token does. Earlier

@@ -14,7 +14,7 @@ Create a provider connection once, then select the CLI, compatible access and mo
 
 Central keys are stored once. AgentPier creates an isolated managed profile for each connection/source account/CLI/model selection and keeps that identity for history after restart. Rotation affects future launches; deleting a connection prevents new launches while retaining existing session history. Native configuration, plugins and MCP settings are not copied into these profiles. AgentPier prepares its own Memory, AgentBus, GitHub and request integrations through the shared session lifecycle.
 
-The API and internal boundary are documented in [provider-connections-design.md](refactor/provider-connections-design.md). Default backups retain connection metadata; encrypted credential backups also include the central key. A restore without credentials requires adding the key again.
+The API and internal boundary are documented in [provider-connections-design.md](refactor/provider-connections-design.md). Default backups retain connection metadata; encrypted credential backups also include the central key (with the [key vault](#provider-keys-in-the-key-vault), only the vault's references). A restore without credentials requires adding the key again.
 
 Create the connection through `POST /api/provider-connections`:
 
@@ -175,7 +175,11 @@ CLI resolves the host again when it connects.
 name is set under _Advanced_ (for example `api-key`). The
 key is bound to the connection's origins (scheme, host and port of both base URLs).
 Changing any of them while a key is saved is rejected with HTTP 409 until you enter the
-key again or remove it. A test with changed origins does not send the saved key.
+key again or remove it. A test with changed origins does not send the saved key. A key
+in the [key vault](#provider-keys-in-the-key-vault) is bound more tightly: changing a
+base URL's origin or the auth header, or adding or removing a base URL, needs the key
+again ("The address or the auth header changed. Enter the API key again or remove
+it.").
 
 **Test connection.** Reads the model list (10 s timeout) and sends one minimal request per
 protocol (90 s each, 180 s in total). Only one test runs at a time. The result is a
@@ -293,6 +297,77 @@ For Codex with either Z.ai service, select the verified `glm-5.3` model and expl
 
 Rotate a key by updating `apiKey`. An omitted or empty key preserves the saved key. Remove it with `removeApiKey: true`; a provider account without a key remains editable but cannot launch or enter browser authentication. Rotating and removing in one request is invalid. Changing the provider requires a fresh key or explicit removal so that the previous provider's credential is never forwarded to another service. Set `provider: null` to return a managed account to its native provider; the same key-switch rule applies. The HTTP layer prevents mutations while an account has active sessions.
 
+## Provider keys in the key vault
+
+Without the key vault, provider keys are files that every process of your user can
+read, sessions and agents included. With the [SSH key vault](ssh-access.md#ssh-key-vault)
+set up (vault mode), AgentPier moves them into the vault at its next start: the keys of
+provider connections under **Connections › Model access** (OpenRouter, Z.ai, Z.ai
+Coding Plan and custom endpoints) and the OpenRouter or Z.ai key of a managed account
+with a provider. Sessions, agents and the Craft builder keep calling their provider,
+but none of them holds the key any more: each gets a loopback URL of the **model door**
+in AgentPier and an access token of its own, and the vault adds the key to each request
+on its way to the provider. The design and its limits are recorded in
+[ADR 0013](adr/0013-model-keys-in-the-vault.md).
+
+Not covered: an account whose key is the CLI vendor's own (an Anthropic key on Claude
+Code, an OpenAI key on Codex or OpenCode), Codex's `auth.json` and CLI logins. These
+stay as they are, show no storage line and are not counted by the vault notice.
+
+**Where a key is kept.** In vault mode the connection list, the connection's detail and
+an account with its own provider key say where the key is:
+
+- "Key in the key vault."
+- "Key is a readable file: <reason>." The key stays a file when the endpoint uses plain
+  HTTP, loopback included ("the endpoint uses plain HTTP, which the key vault does not
+  send keys over"), when the vault cannot verify the host's certificate or cannot reach
+  the host, when the installed vault is too old (it needs protocol 5), when the vault
+  has no HTTPS forwarder, when AgentPier runs with a proxy or its own certificate
+  authority, and when the key is outside the vault's limits (shorter than 8 characters
+  among them). A host the vault could not reach is tried again at every start; a
+  plain-HTTP endpoint is not, and the vault notice does not count it.
+- "Key is no longer in the key vault. Edit the connection and enter the key again." (for
+  an account: "… Edit the account and enter the key again."), after a restore onto
+  another vault or when the record was removed.
+
+**Saving a key.** A new or changed key goes into the vault when you save it. Before the
+reference replaces the key, AgentPier checks that the vault reaches the provider with
+one request for its model list (any answer counts; the key is not checked). While the
+vault does not answer, saving a key fails.
+
+**Running sessions.** Sessions started before their key moved into the vault keep the
+key in their environment until you reload them ([Reload & resume](session-reload.md)).
+The key was readable before the move and may also be in earlier backups, update
+snapshots, the agent runtimes' own recovery copies and shell history. Renew the key at
+the provider after the move if that matters. A new key for a connection that stays in
+the vault reaches running sessions at once.
+
+**Vault down or model access missing.** While the vault does not answer, model calls get
+"The key vault is not reachable." and nothing falls back to a file. Keys that moved
+need AgentPier's model access, which runs with the GitHub broker: while it is not
+running, launching a session, a Craft build or an agent with such a key fails with
+"AgentPier's model access is not available; restart AgentPier."
+
+**Test connection** with the saved key of an endpoint in the vault sends its requests
+through the vault. When the form changes a base URL's origin or the auth header, the
+saved key is not sent, as before.
+
+**Sandbox.** A sandboxed session whose key is in the vault gets `--open-port` for the
+model door's port, also on a profile that blocks the network
+([sandbox](sandbox.md#provider-keys-in-the-key-vault)).
+
+**Older vault, downgrade.** Provider keys need vault protocol 5. An older vault keeps
+serving everything else while provider keys stay files ("the installed key vault is too
+old and must be set up again"); run the vault's install command again and restart
+AgentPier. A release before this one reads a moved key as "no key": before you
+downgrade, export the vault, start this release once in file mode (it takes the keys
+back), then install the older release, as described in
+[status, update, export and removal](ssh-access.md#status-update-export-and-removal).
+
+**Perplexity web search** on OpenClaw cannot use the model door. When its OpenRouter
+connection's key is in the vault, **Connections › Services for agents › Web search** asks
+for the key once more ([search provider](assistant-gateway.md#search-provider)).
+
 ## Native configuration and context
 
 | CLI         | OpenRouter                                                                                    | Z.ai services                                                | Endpoint                            |
@@ -301,7 +376,7 @@ Rotate a key by updating `apiKey`. An omitted or empty key preserves the saved k
 | Claude Code | Anthropic gateway endpoint and token authentication                                           | Z.ai Anthropic endpoint and token authentication             | if the endpoint offers the protocol |
 | OpenCode    | Native `openrouter` adapter and `OPENROUTER_API_KEY`                                          | Native `zai` / `zai-coding-plan` adapter and `ZHIPU_API_KEY` | if the endpoint offers the protocol |
 
-Only private secret storage and the child environment contain keys. Public account/catalog/session metadata, command arguments, and generated provider configuration contain no key values. Codex routing is pinned through native configuration overrides; OpenCode's launch config preserves its native adapter and merges with existing MCP/extension settings.
+Only private secret storage and the child environment contain keys; with the [key vault](#provider-keys-in-the-key-vault), the child environment holds an access token of the model door instead. Public account/catalog/session metadata, command arguments, and generated provider configuration contain no key values. Codex routing is pinned through native configuration overrides; OpenCode's launch config preserves its native adapter and merges with existing MCP/extension settings.
 
 Context metadata separates the provider headline (`contextTokens`), routing limit (`routingContextTokens`), generated output limit (`outputTokens`), and the context budget configured for the CLI (`assumedContextTokens`). `contextStatus` describes configuration, not proof of an inference request. `effectiveModelId` starts as `null`; a launch request alone does not prove what a CLI actually used.
 

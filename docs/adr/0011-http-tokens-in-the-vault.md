@@ -350,4 +350,7 @@ token handed to sessions, CLIs or agents (provider and account keys, MCP headers
 secrets store, Telegram bots OpenClaw runs natively, Hermes agents' `.env`, Deepgram,
 web search); proxy and private-CA support inside the vault; and any change to file
 mode. GitHub connection tokens, out of scope here, moved into the vault later
-([ADR 0012](0012-github-tokens-in-the-vault.md)).
+([ADR 0012](0012-github-tokens-in-the-vault.md)), and so did the keys of provider
+connections and the OpenRouter and Z.ai keys of accounts
+([ADR 0013](0013-model-keys-in-the-vault.md)), including the provider keys in Hermes
+agents' `.env`; the vendor keys of CLI accounts stay out of scope.

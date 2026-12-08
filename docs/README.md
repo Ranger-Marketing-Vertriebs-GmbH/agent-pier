@@ -85,6 +85,7 @@ _(German)_ are not translated yet.
 | [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md)         | SFTP passwords in the vault, used through a relay       |
 | [ADR 0011](adr/0011-http-tokens-in-the-vault.md)            | HTTP tokens in the vault, used through a forwarder      |
 | [ADR 0012](adr/0012-github-tokens-in-the-vault.md)          | GitHub tokens in the vault, used through a broker       |
+| [ADR 0013](adr/0013-model-keys-in-the-vault.md)             | Provider keys in the vault, used through a model door   |
 | [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI           |
 | [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol |
 | [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads           |
