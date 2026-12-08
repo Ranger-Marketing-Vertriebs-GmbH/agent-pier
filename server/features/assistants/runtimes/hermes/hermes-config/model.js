@@ -54,28 +54,60 @@ export function isDoorUrl(url) {
   }
 }
 
-// The .env names that keep loopback outside the host's proxy (doorNoProxy).
-export const noProxyEnvNames = Object.freeze(["NO_PROXY", "no_proxy"]);
-const noProxyLine = /^\s*(?:export\s+)?(NO_PROXY|no_proxy)\s*=\s*(.*?)\s*$/;
+const noProxyNames = ["NO_PROXY", "no_proxy"];
+const proxyNames = new Set(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]);
+const loopback = "127.0.0.1,localhost";
+const envEntry = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/;
+// The hosts of a NO_PROXY value AgentPier can write back, loopback left out.
+const hostsOf = (value) =>
+  (value || "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter((host) => /^[^\s'"\\]+$/.test(host) && !loopback.split(",").includes(host));
 
 /**
- * NO_PROXY and no_proxy for a home that calls the model door: the hosts the .env
- * text `existing` names, with loopback added (adapter-launch.js withLoopbackNoProxy),
- * so the same .env compiles to the same values again.
+ * The NO_PROXY and no_proxy lines of a home's .env (`existing`), `{ owned, values }`
+ * for home-merge.js mergeEnv. The agent's process already keeps loopback outside the
+ * host's proxy (hermes-environment.js proxyEnvironment); only a proxy the .env sets
+ * itself (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, either case) is not covered. So while
+ * the home calls the model door (`door`) and the .env sets a proxy, both lines hold
+ * the hosts the .env names with loopback added last (adapter-launch.js
+ * withLoopbackNoProxy); a line written so earlier (quoted, loopback last) loses that
+ * loopback again once either is gone, and goes when nothing else is left. Any other
+ * line stays as the owner wrote it. The same .env compiles to the same lines.
  */
-export function doorNoProxy(existing) {
-  const env = {};
+export function noProxyEnv(existing, door) {
+  const found = {};
+  const ours = new Set();
+  let proxied = false;
   for (const line of (existing || "").split(/\r?\n/)) {
-    const [, name, value] = line.match(noProxyLine) || [];
-    if (name)
-      env[name] = value
-        .replace(/^(['"])(.*)\1$/, "$2")
-        .split(",")
-        .filter((host) => /^[^\s'"\\]+$/.test(host.trim()))
-        .join(",");
+    const [, name, raw] = line.match(envEntry) || [];
+    if (!name) continue;
+    const value = raw.replace(/^(['"])(.*)\1$/, "$2");
+    if (proxyNames.has(name.toUpperCase()) && value) proxied = true;
+    if (!noProxyNames.includes(name)) continue;
+    found[name] = value;
+    if (raw.startsWith("'") && raw.endsWith(`${loopback}'`)) ours.add(name);
+    else ours.delete(name);
   }
-  withLoopbackNoProxy(env);
-  return { NO_PROXY: env.NO_PROXY, no_proxy: env.no_proxy };
+  if (door && proxied) {
+    const env = {
+      NO_PROXY: hostsOf(found.NO_PROXY).join(","),
+      no_proxy: hostsOf(found.no_proxy).join(","),
+    };
+    withLoopbackNoProxy(env);
+    return {
+      owned: noProxyNames,
+      values: { NO_PROXY: env.NO_PROXY, no_proxy: env.no_proxy },
+    };
+  }
+  const owned = noProxyNames.filter((name) => ours.has(name));
+  const values = {};
+  for (const name of owned) {
+    const hosts = hostsOf(found[name]).join(",");
+    if (hosts) values[name] = hosts;
+  }
+  return { owned, values };
 }
 
 /**

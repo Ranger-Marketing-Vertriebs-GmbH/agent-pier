@@ -3,7 +3,7 @@ import {
   recompiles,
   validateDefinition,
 } from "./assistant-validation.js";
-import { createAgent } from "./agent-creation.js";
+import { checkModel, createAgent } from "./agent-creation.js";
 import { AgentGroups } from "./agent-groups.js";
 import { AgentOrder, OWNER_ORDER } from "./agent-order.js";
 import { listedAgents } from "./agent-lifecycle.js";
@@ -333,10 +333,8 @@ export class AssistantService {
         ((member?.kind === "member" && this.teams.store.activeMember(member)) ||
           agentTurnPending(this, id));
       if (active) throw assistantProblem("active", 409);
-      if (patch.model) {
-        const lease = await this.models.resolve(patch.model);
-        lease.release();
-      }
+      if (patch.model)
+        await checkModel(this.models, { ...current, ...patch }, patch.model);
       // Check-ins need memory, and so does a permanent agent while dreaming is on;
       // refused before any change. Check-ins run in the main chat, which the job
       // opens when the agent has none yet.

@@ -106,7 +106,9 @@ export class AssistantModels {
    * The compiled provider of a model of a connection, as a lease. A connection whose key
    * the key vault holds calls the loopback model door with `holder`'s access token, the
    * connection added to its grants; the lease's `name` ("c-<id>", else null) lets a
-   * full compile grant the holder exactly what it compiled.
+   * full compile grant the holder exactly what it compiled. `holder` null: a check of a
+   * model for an agent on a process set of its own, which grants nothing (its apply
+   * sets its grants); such a lease is never compiled.
    */
   resolve({ connectionId, modelId }, { holder = OPENCLAW_HOLDER } = {}) {
     textValue(modelId, 256);
@@ -125,7 +127,10 @@ export class AssistantModels {
       const secret = this.connections.secret(connectionId);
       if (connection.providerId === "openrouter" && !hasKey(secret))
         throw assistantProblem("provider");
-      const door = this.modelAccess?.agentProvider(connectionId, holder) ?? null;
+      const door =
+        (holder === null
+          ? this.modelAccess?.checkProvider(connectionId)
+          : this.modelAccess?.agentProvider(connectionId, holder)) ?? null;
       const apiKey = door ? null : secret?.apiKey;
       if (connection.providerId === "openrouter" && !door && !apiKey)
         throw assistantProblem("provider");
@@ -158,7 +163,8 @@ export class AssistantModels {
       // from openclaw.json; in vault mode it also removes them, keys included, from each
       // agent's models.json (the host's removeCompiledProviders). A door provider
       // keeps its ID across compiles: its URL and token do not change.
-      const key = JSON.stringify([connectionId, modelId]);
+      // Per holder through the door: each holder's token is its own.
+      const key = JSON.stringify([connectionId, modelId, ...(door ? [holder] : [])]);
       let transport = this.#transports.get(key);
       if (!transport || !isDeepStrictEqual(transport.provider, provider)) {
         transport = {

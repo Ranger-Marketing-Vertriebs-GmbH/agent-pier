@@ -18,6 +18,7 @@ import { advancedValues } from "../../advanced-config.js";
 import { attachHermesFleet, hermesFleetOf } from "./hermes-hosts.js";
 import { hermesRoutes } from "./hermes-routes.js";
 import { agentHolder } from "../../../providers/model-access.js";
+import { personalCapabilities, releasedCapabilities } from "../../native-capabilities.js";
 
 /**
  * The Hermes fleet of an assistant graph (ADR 0006 decision 4): one process set per
@@ -111,15 +112,20 @@ export async function hermesPdfFallback(models, selection, own, holder) {
 export const hermesApplyWiring = ({ bridge, webTools, proxy }) => ({
   hermesInputs: async (assistant) => {
     const holder = assistant ? agentHolder(assistant.id) : undefined;
-    const search = webSearchInput(bridge.assistants?.models, webTools, holder);
+    // A web capability the agent holds, as its desired state compiles it: only what it
+    // uses resolves a lease, so its holder is granted nothing else.
+    const uses = (key) =>
+      !!assistant &&
+      (personalCapabilities(assistant)[key] === true ||
+        releasedCapabilities(assistant).includes(key));
+    const models = bridge.assistants?.models;
+    const search = webSearchInput(models, webTools, holder, uses("webSearch"));
+    // Null (no fallback) for an agent that does not read PDFs: its home has no pdf tool.
     const pdfFallback =
       webTools?.pdf && assistant
-        ? await hermesPdfFallback(
-            bridge.assistants?.models,
-            webTools.pdf(),
-            assistant.model,
-            holder,
-          )
+        ? uses("readPdfs")
+          ? await hermesPdfFallback(models, webTools.pdf(), assistant.model, holder)
+          : null
         : undefined;
     await webTools?.prepareBrowser?.();
     const detected = webTools?.detect?.();
@@ -157,12 +163,13 @@ export const hermesApplyWiring = ({ bridge, webTools, proxy }) => ({
  * web.js): `{ web, name }`, undefined without them. Perplexity through an OpenRouter
  * connection whose key the key vault holds is asked through the model door with the
  * agent's token (`holder`), never with the key, and `name` is that connection's door
- * credential; every other choice is web-search-settings.js resolve().
+ * credential; every other choice, and an agent without web search (`wanted` false),
+ * is web-search-settings.js resolve().
  */
-function webSearchInput(models, webTools, holder) {
+function webSearchInput(models, webTools, holder, wanted) {
   const settings = webTools?.webSearch;
   if (!settings) return undefined;
-  const access = models?.modelAccess;
+  const access = wanted ? models?.modelAccess : null;
   const { provider, connectionId } = (access && settings.get()) || {};
   if (provider !== "perplexity" || !openRouter(models, connectionId))
     return { web: { search: settings.resolve() } };

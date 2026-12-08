@@ -28,6 +28,10 @@ import { attachHermesFleet } from "../../server/features/assistants/runtimes/her
 import { hermesApplyWiring } from "../../server/features/assistants/runtimes/hermes/wiring.js";
 import { compileHome } from "../../server/features/assistants/runtimes/hermes/hermes-config/home.js";
 import { readHermesConfig } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
+import { checkModel } from "../../server/features/assistants/agent-creation.js";
+import { modelCheck } from "../../server/features/assistants/option-connections.js";
+import { validateMemberModel } from "../../server/features/assistants/member-models.js";
+import { modelName } from "../../server/features/assistants/model-switch.js";
 
 const PORT = 41236;
 const REF = "11111111-2222-4333-8444-555555555555";
@@ -148,6 +152,7 @@ function fixture(t) {
   };
   return {
     dataDir,
+    models,
     store,
     c,
     config,
@@ -213,14 +218,19 @@ test("a Hermes apply resolves every lease for the agent's holder and grants exac
   const env = home.files[".env"];
   for (const key of Object.values(KEYS)) assert.equal(env.includes(key), false);
   assert.match(env, new RegExp(`^OPENROUTER_API_KEY='${token}'$`, "m"));
-  assert.match(env, /^NO_PROXY='127\.0\.0\.1,localhost'$/m);
+  // No proxy in the .env: the process keeps loopback outside the host's proxy.
+  assert.doesNotMatch(env, /^NO_PROXY=/m);
 });
 
 test("two Hermes compiles write a byte-identical .env", async (t) => {
   const f = fixture(t);
   const agent = fullScene(f);
   await f.config.applyOnce(agent.id);
-  const first = f.compileLast();
+  // An .env that sets a proxy of its own: NO_PROXY keeps the door outside it.
+  const first = f.compileLast({
+    ".env": "HTTPS_PROXY='http://proxy.example.test:3128'\n",
+  });
+  assert.match(first.files[".env"], /^NO_PROXY='127\.0\.0\.1,localhost'$/m);
   // A second apply (a settings change elsewhere) and its compile over the home.
   f.config.reset();
   await f.config.applyOnce(agent.id);
@@ -281,4 +291,38 @@ test("a deleted Hermes agent loses its holder", async (t) => {
   assert.equal(f.tokens.token(agentHolder(agent.id)), null);
   // Another agent's holder stays.
   assert.notEqual(f.tokens.token(agentHolder(other.id)), null);
+});
+
+test("a Hermes agent without PDF reading and web search is granted only its model's connection", async (t) => {
+  const f = fixture(t);
+  f.setPdf({ ready: true, connectionId: f.c.reader.id, modelId: "vendor/pdf" });
+  f.webSearch.save({ revision: 0, provider: "perplexity", connectionId: f.c.search.id });
+  const agent = f.create({
+    capabilities: { memory: false, reminders: false, readPdfs: false, webSearch: false },
+  });
+  await f.config.applyOnce(agent.id);
+  assert.deepEqual(f.grants(agentHolder(agent.id)).models, [`c-${f.c.main.id}`]);
+  const input = f.applies.at(-1);
+  assert.equal(input.pdfFallback, null);
+  assert.equal(input.web.searchUrl, undefined);
+});
+
+test("validating a model for a Hermes agent leaves model:openclaw's grants unchanged", async (t) => {
+  const f = fixture(t);
+  const agent = f.create();
+  await f.config.applyOnce(agent.id);
+  const own = f.grants(agentHolder(agent.id));
+  const model = { connectionId: f.c.advisor.id, modelId: "vendor/adv" };
+  // Choosing, changing and naming a model, creating an agent, a lead's member model.
+  await checkModel(f.models, agent, model);
+  await checkModel(f.models, { runtime: "hermes" }, model);
+  await validateMemberModel(f.models, model, modelCheck(agent));
+  const service = { models: f.models, store: f.store };
+  assert.equal(await modelName(service, model, agent.id), "vendor/adv");
+  assert.equal(f.grants(OPENCLAW_HOLDER), null);
+  // Nor is the agent granted it: its apply sets its grants.
+  assert.deepEqual(f.grants(agentHolder(agent.id)), own);
+  // An OpenClaw agent's check adds to the shared holder, as before.
+  await checkModel(f.models, { runtime: "openclaw" }, model);
+  assert.deepEqual(f.grants(OPENCLAW_HOLDER).models, [`c-${f.c.advisor.id}`]);
 });

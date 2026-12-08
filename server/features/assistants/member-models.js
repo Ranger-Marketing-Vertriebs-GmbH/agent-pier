@@ -148,11 +148,12 @@ export function memberModelInput(model) {
  * refuses one the owner cannot run now (a connection without its key, a signed-out
  * ChatGPT account, an endpoint model not in its list). The lease is given back at
  * once; the member's next turn takes its own. Returns the ids and the owner's names.
+ * `check`: the resolve options of the check (option-connections.js modelCheck).
  */
-export async function validateMemberModel(models, { connectionId, modelId }) {
+export async function validateMemberModel(models, { connectionId, modelId }, check = {}) {
   let lease;
   try {
-    lease = await models.resolve({ connectionId, modelId });
+    lease = await models.resolve({ connectionId, modelId }, check);
   } catch (error) {
     // An unknown connection is a model the lead cannot give, like any other.
     throw error?.key ? error : assistantProblem("provider");
@@ -166,14 +167,14 @@ export async function validateMemberModel(models, { connectionId, modelId }) {
  * validateMemberModel, plus the owner's names for it (`modelLabel`) for the approval
  * card. A label the lead sent itself is dropped; one unusable model refuses them all.
  */
-export function proposedMemberModels(models, members) {
+export function proposedMemberModels(models, members, check = {}) {
   if (!Array.isArray(members)) return members;
   return Promise.all(
     members.map(async (member) => {
       if (!member || typeof member !== "object") return member;
       const { model, modelLabel: _forged, ...rest } = member;
       if (!("model" in member)) return rest;
-      const chosen = await validateMemberModel(models, memberModelInput(model));
+      const chosen = await validateMemberModel(models, memberModelInput(model), check);
       return {
         ...rest,
         model: { connectionId: chosen.connectionId, modelId: chosen.modelId },

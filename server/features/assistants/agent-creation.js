@@ -5,6 +5,17 @@ import { auditProactivity, proactivityChange } from "./proactivity-changes.js";
 import { ownProcess } from "./runtimes/runtime-for.js";
 import { refuseRuntimeChoice } from "./own-process-agents.js";
 import { validateRuntimeOptions } from "./runtimes/runtime-options.js";
+import { modelCheck } from "./option-connections.js";
+
+/**
+ * Refuses a `model` that `agent` (its record, or the input it is created from) cannot
+ * run now (models.resolve); the lease is given back at once, and an agent on a process
+ * set of its own is granted nothing by it (modelCheck).
+ */
+export async function checkModel(models, agent, model) {
+  const lease = await models.resolve(model, modelCheck(agent));
+  lease.release();
+}
 
 // Creation validates the chosen area after asynchronous model/template checks,
 // before storing anything. Group assignment never applies runtime configuration.
@@ -38,8 +49,7 @@ export async function createAgent(service, body, { userAccess = null } = {}) {
         { models: service.models },
       );
     }
-    const lease = await service.models.resolve(input.model || {});
-    lease.release();
+    await checkModel(service.models, input, input.model || {});
     // Options that need a plugin the running Gateway did not load (the first memory
     // wiki): queued in the app, else confirmed and restarted once created
     // (assistant-service.js update does the same).
