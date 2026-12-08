@@ -355,7 +355,7 @@ test("a ref the vault does not hold shows missing; the view hook applies to list
     apiKey: KEY,
     provider: OPENROUTER,
   });
-  assert.equal(accounts.get(a.id).keyStorage, "vault");
+  assert.equal(keys.view(accounts.get(a.id), "account").keyStorage, "vault");
   assert.equal(accounts.list().find((entry) => entry.id === a.id).keyStorage, "vault");
   assert.equal(accounts.get("local-claude").keyStorage, null);
   await backend.remove(keys.refs(`a-${a.id}`).main);
@@ -507,13 +507,21 @@ test("an account's key file is never read through a link", async (t) => {
   assert.throws(() => accounts.secret(account), { status: 400 });
 });
 
-// The store's save fails once, after the key file was written.
+// The store's next write of accounts.json fails (its folder lies below a regular file),
+// after the key file was written; the store's own save and its undo run as in production.
 function failSaveOnce(store) {
-  const save = store.save;
-  store.save = () => {
-    store.save = save;
-    throw Object.assign(new Error("The disk is full"), { code: "ENOSPC" });
-  };
+  const real = store.file;
+  const blocker = path.join(path.dirname(real), "save-blocker");
+  fs.writeFileSync(blocker, "");
+  let failed = false;
+  Object.defineProperty(store, "file", {
+    configurable: true,
+    get() {
+      if (failed) return real;
+      failed = true;
+      return path.join(blocker, "folder", "accounts.json");
+    },
+  });
 }
 
 test("an account save that fails leaves no profile, record or orphaned marker", async (t) => {
@@ -522,7 +530,7 @@ test("an account save that fails leaves no profile, record or orphaned marker", 
   failSaveOnce(accounts);
   await assert.rejects(
     keys.createAccount({ name: "r", tool: "codex", apiKey: KEY, provider: OPENROUTER }),
-    { code: "ENOSPC" },
+    { code: "ENOTDIR" },
   );
   assert.equal(accounts.list().length, before);
   assert.deepEqual(await listedRefs(), []);
@@ -538,10 +546,16 @@ test("an account save that fails leaves no profile, record or orphaned marker", 
   failSaveOnce(accounts);
   await assert.rejects(
     keys.updateAccount(a.id, { name: "r", apiKey: ZAI_KEY, provider: ZAI }),
-    { code: "ENOSPC" },
+    { code: "ENOTDIR" },
   );
   assert.deepEqual(readSecret(a.id), old);
   assert.deepEqual(await listedRefs(), Object.values(old.vaultRefs).sort());
+  // The account in memory is the saved one, so the next save of any account keeps it.
+  assert.equal(accounts.get(a.id).provider.id, OPENROUTER.id);
+  assert.equal(keys.view(accounts.get(a.id), "account").keyStorage, "vault");
+  await keys.createAccount({ name: "other", tool: "codex", apiKey: NEW_KEY });
+  const onDisk = JSON.parse(fs.readFileSync(accounts.file, "utf8"));
+  assert.equal(onDisk.find((entry) => entry.id === a.id).provider.id, OPENROUTER.id);
 });
 
 test("a new account that fails after it was saved keeps its records", async (t) => {

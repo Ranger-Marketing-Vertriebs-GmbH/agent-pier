@@ -231,8 +231,14 @@ export class AccountStore {
     if (a.kind !== "managed") throw problem(serverMessages.accounts.localProfileReadOnly);
     return path.join(this.dataDir, "profiles", a.id);
   }
-  save() {
-    writePrivate(this.file, this.accounts);
+  // A failed write runs `undo` first: a change left in memory would go with the next save.
+  save(undo) {
+    try {
+      writePrivate(this.file, this.accounts);
+    } catch (error) {
+      undo?.();
+      throw error;
+    }
   }
   // The key file of the managed account `id` (also one being created): a marker
   // (`vaultRefs`), the key with the reason it stays a file, or the key alone.
@@ -305,14 +311,11 @@ export class AccountStore {
       providerSelected: !!account.provider,
     });
     this.accounts.push(a);
-    try {
-      this.save();
-    } catch (error) {
-      // An account the store does not keep leaves no profile, its key file included.
+    // An account the store does not keep leaves no profile, its key file included.
+    this.save(() => {
       this.accounts.pop();
       fs.rmSync(root, { recursive: true, force: true });
-      throw error;
-    }
+    });
     // A new account has nothing in the keychain to move; it starts on its file store.
     void this.settleLogin(a.id);
     this.environment(a.id);
@@ -322,6 +325,7 @@ export class AccountStore {
     const { name, key, removeApiKey, account } = this.updateInput(id, input);
     const root = this.profile(id);
     const a = this.accounts.find((a) => a.id === id);
+    const before = structuredClone(this.accounts);
     const selection = account.provider;
     if (selection) a.provider = selection;
     else delete a.provider;
@@ -336,7 +340,7 @@ export class AccountStore {
       a.hasSecret = true;
     }
     a.name = name;
-    this.save();
+    this.save(() => (this.accounts = before));
     return this.publicAccount(a);
   }
   remove(id) {
