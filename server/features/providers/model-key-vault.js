@@ -400,14 +400,15 @@ export class ModelKeyVault {
   }
 
   /**
-   * The door's lookup: `{ ref, basePaths }`, "missing" when the marker names a ref the
-   * vault does not hold, or null.
+   * The door's lookup: `{ ref, origin, basePaths }`, "missing" when the marker names a
+   * ref the vault does not hold, or null.
    */
   target(name, slot) {
     const found = this.slotRef(name, slot);
     if (!found) return null;
     if (this.tokens.holds(found.ref) === false) return "missing";
-    return { ref: found.ref, basePaths: [...found.entry.basePaths] };
+    const { ref, entry } = found;
+    return { ref, origin: entry.origin, basePaths: [...entry.basePaths] };
   }
 
   // The marker's ref and the slot of `name`, in vault mode.

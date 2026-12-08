@@ -71,4 +71,8 @@ export const providers = Object.freeze({
     "Ein anderer Endpunkt-Test läuft gerade. Versuche es gleich noch einmal.",
   endpointTestConnectionInvalid:
     "Nur eigene Endpunkt-Verbindungen können getestet werden.",
+  modelAccessUnavailable:
+    "Der Modellzugang von AgentPier ist nicht verfügbar; starte AgentPier neu.",
+  providerKeyUnreadable:
+    "Der Provider-API-Key dieses Zugangs kann nicht gelesen werden. Gib ihn in AgentPier erneut ein.",
 });

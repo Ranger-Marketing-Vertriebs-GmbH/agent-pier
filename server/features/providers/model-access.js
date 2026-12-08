@@ -1,0 +1,134 @@
+// Access to the model door for the things that call a provider: a session, the Craft
+// builder, OpenClaw and each agent are `model:` holders of the GitHub broker,
+// each with its own access token and the credential names (`c-<id>`, `a-<id>`) it may
+// use. Only a key the vault holds (a marker) goes through the door; a key that is still
+// a file, file mode and vendor keys answer null and keep today's direct path.
+import { createModelDoor } from "../github-broker/model-door.js";
+import { serverMessages } from "../../lib/i18n/de.js";
+import { problem } from "../../lib/storage.js";
+import { accountSlots, credentialName, doorUrl } from "./model-key-slots.js";
+
+export const OPENCLAW_HOLDER = "model:openclaw";
+export const sessionHolder = (id) => `model:session:${id}`;
+export const craftHolder = (key) => `model:craft:${key}`;
+export const agentHolder = (agentId) => `model:agent:${agentId}`;
+
+const SESSION = "model:session:";
+const AGENT = "model:agent:";
+
+/**
+ * Which holders a server start keeps: every non-model holder and OpenClaw; a session's
+ * or agent's while it still exists (every agent holder when the agent store
+ * could not be read, `agentIds` null); never a Craft builder's.
+ */
+export function keepModelHolders({ sessionIds, agentIds }) {
+  return (holder) => {
+    const name = String(holder);
+    if (!name.startsWith("model:")) return true;
+    if (name === OPENCLAW_HOLDER) return true;
+    if (name.startsWith(SESSION)) return sessionIds.has(name.slice(SESSION.length));
+    if (name.startsWith(AGENT))
+      return agentIds === null || agentIds.has(name.slice(AGENT.length));
+    return false;
+  };
+}
+
+const sortedUnique = (names) => [...new Set(names)].sort();
+
+export class ModelAccess {
+  #broker;
+  #keys;
+  #accessTokens;
+
+  constructor({ broker, keys, accessTokens, forwarderSocket, log = console }) {
+    this.#broker = broker;
+    this.#keys = keys;
+    this.#accessTokens = accessTokens;
+    const routes = {
+      resolve: (token) => accessTokens.resolve(token),
+      target: (name, slot) => keys.target(name, slot),
+    };
+    broker.useModelDoor(createModelDoor({ routes, forwarderSocket, log }));
+  }
+
+  /** Whether the broker listens, so door URLs lead somewhere. */
+  get available() {
+    return this.#broker.port != null;
+  }
+
+  // The name when the credential's key is a marker, in vault mode. A key file that
+  // cannot be read fails the launch with a message that names no file.
+  #marked(name) {
+    if (!this.#keys.vaultMode) return null;
+    let refs;
+    try {
+      refs = this.#keys.refs(name);
+    } catch {
+      throw problem(serverMessages.providers.providerKeyUnreadable, 500);
+    }
+    return refs ? name : null;
+  }
+
+  /**
+   * The credential name an account launches with: its connection's for a
+   * connection-backed account, its own for a catalog-provider key; null for a key that
+   * is a file, in file mode, and for vendor keys.
+   */
+  nameFor(account) {
+    const connectionId = account?.internal?.connectionId;
+    if (connectionId) return this.connectionName(connectionId);
+    if (typeof account?.id !== "string" || !accountSlots(account).length) return null;
+    return this.#marked(credentialName("account", account.id));
+  }
+
+  /** `c-<id>`, or null when the connection's key is not a marker. */
+  connectionName(connectionId) {
+    return this.#marked(credentialName("connection", connectionId));
+  }
+
+  #requireAvailable() {
+    if (!this.available)
+      throw problem(serverMessages.providers.modelAccessUnavailable, 503);
+  }
+
+  /**
+   * `{ port, token, name }` for a launch with `account`: `holder` is granted exactly its
+   * credential. Null when the account's key does not go through the door.
+   */
+  launchDoor(account, holder) {
+    const name = this.nameFor(account);
+    if (!name) return null;
+    this.#requireAvailable();
+    const token = this.grantExactly(holder, [name]);
+    return { port: this.#broker.port, token, name };
+  }
+
+  /** The holder's token, with `name` added to its grants. */
+  allow(holder, name) {
+    const current = this.#accessTokens.resolve(this.#accessTokens.token(holder));
+    const models = Array.isArray(current?.grants?.models) ? current.grants.models : [];
+    return this.grantExactly(holder, [...models, name]);
+  }
+
+  /** The holder's token, granted exactly `names`; equal grants write nothing. */
+  grantExactly(holder, names) {
+    return this.#broker.issueToken(holder, { models: sortedUnique(names) });
+  }
+
+  /**
+   * `{ token, url(slot, basePath) }` for an agent using the connection through the door,
+   * the connection added to the holder's grants; null when its key is not a marker.
+   */
+  agentProvider(connectionId, holder) {
+    const name = this.connectionName(connectionId);
+    if (!name) return null;
+    this.#requireAvailable();
+    const token = this.allow(holder, name);
+    const port = this.#broker.port;
+    return { token, url: (slot, basePath) => doorUrl(port, name, slot, basePath) };
+  }
+
+  async revoke(holder) {
+    await this.#broker.revoke(holder);
+  }
+}

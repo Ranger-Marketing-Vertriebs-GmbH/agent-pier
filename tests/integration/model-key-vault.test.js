@@ -121,6 +121,7 @@ test("a new OpenRouter connection in vault mode stores only a marker", async (t)
   assert.deepEqual(keys.refs(name), file.vaultRefs);
   assert.deepEqual(keys.target(name, "main"), {
     ref: file.vaultRefs.main,
+    origin: "https://openrouter.ai",
     basePaths: ["/api", "/api/v1"],
   });
   assert.equal(keys.target(name, "openai"), null);

@@ -61,4 +61,7 @@ export const providers = Object.freeze({
     "The endpoint address changed. Enter the API key again or remove it.",
   endpointTestBusy: "Another endpoint test is running. Try again shortly.",
   endpointTestConnectionInvalid: "Only custom endpoint connections can be tested.",
+  modelAccessUnavailable: "AgentPier's model access is not available; restart AgentPier.",
+  providerKeyUnreadable:
+    "The provider API key of this connection cannot be read. Enter it again in AgentPier.",
 });
