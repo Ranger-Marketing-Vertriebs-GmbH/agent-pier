@@ -301,6 +301,7 @@ test("wiring sets modelKeys, modelAccess, providerConnections.modelAccess and bo
   assert.ok(services.modelAccess instanceof ModelAccess);
   assert.equal(services.providerConnections.modelAccess, services.modelAccess);
   assert.equal(services.endpointTester.modelKeys, services.modelKeys);
+  assert.equal(services.providerConnections.modelKeys, services.modelKeys);
   assert.equal(services.modelAccess.available, true);
   const connection = s.connections.get(s.connectionId);
   assert.equal(connection.keyStorage, "vault");
@@ -316,6 +317,7 @@ test("file mode sets modelKeys and the view hooks, and no model access", async (
   const s = await start(t, { mode: "file" });
   await s.wire();
   assert.ok(s.services.modelKeys instanceof ModelKeyVault);
+  assert.equal(s.services.providerConnections.modelKeys.vaultMode, false);
   assert.equal(s.services.modelAccess, undefined);
   assert.equal(s.connections.modelAccess, null);
   assert.equal(s.connections.get(s.connectionId).keyStorage, null);

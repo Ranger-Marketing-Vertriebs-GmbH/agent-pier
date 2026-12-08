@@ -26,6 +26,10 @@ import { fileURLToPath } from "node:url";
 import { createSessionLifecycle } from "../../server/application/session-lifecycle.js";
 import { wireVaultTokens } from "../../server/application/vault-token-wiring.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { AssistantModels } from "../../server/features/assistants/assistant-models.js";
+import { AssistantProviderSynchronization } from "../../server/features/assistants/assistant-provider-synchronization.js";
+import { AssistantStore } from "../../server/features/assistants/assistant-store.js";
+import { runtimePaths } from "../../server/features/assistants/runtime-paths.js";
 import { cliDefinition } from "../../server/features/clis/catalog.js";
 import {
   INSTALLATION_ROOT,
@@ -37,6 +41,7 @@ import { ProviderAccess } from "../../server/features/providers/provider-access.
 import { ProviderCatalog } from "../../server/features/providers/provider-catalog.js";
 import { ProviderConnections } from "../../server/features/providers/provider-connections.js";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
+import { writePrivate } from "../../server/lib/storage.js";
 import { atLeast, parseCliVersion } from "../../server/features/tools/cli-version.js";
 import { installedClis } from "../helpers/cli-contract.js";
 import { CODEX_NO_PLUGIN_SYNC } from "../helpers/codex-cli.js";
@@ -291,6 +296,23 @@ before(async () => {
       },
     }),
   });
+  // An agent ran on the OpenRouter connection at an earlier start in file mode and has
+  // since moved on: its provider, key included, is still in openclaw.json and in the
+  // agent's models.json (stale-providers test).
+  const paths = runtimePaths(w.dataDir);
+  const stale = {
+    providers: {
+      [`ap-${w.connections.openrouter}-old`]: {
+        baseUrl: "https://openrouter.ai/api/v1",
+        apiKey: KEYS.openrouter,
+      },
+    },
+  };
+  writePrivate(paths.config, { agents: { entries: {} }, models: stale });
+  writePrivate(
+    path.join(paths.state, "agents", "ap-gone", "agent", "models.json"),
+    stale,
+  );
   world.after(async () => {
     await w.services?.githubBroker?.close();
     await w.services?.repositories?.close();
@@ -676,6 +698,26 @@ const configOf = {
     door: true,
   }),
 };
+
+test("an agent start drops the provider of a connection no agent uses any more", async (t) => {
+  const store = new AssistantStore({ dataDir: w.dataDir });
+  t.after(() => store.close());
+  const assistants = {
+    store,
+    models: new AssistantModels({ connections: w.services.providerConnections }),
+    runtime: { paths: runtimePaths(w.dataDir), client: { ready: false } },
+    config: { reset() {} },
+  };
+  const sync = new AssistantProviderSynchronization({
+    assistants,
+    connections: w.services.providerConnections,
+    maintenance: {},
+  });
+  await sync.prepare();
+  const config = JSON.parse(fs.readFileSync(assistants.runtime.paths.config, "utf8"));
+  assert.deepEqual(config.models.providers, {});
+  // The sweep below finds the key in neither file.
+});
 
 test("sweeps the data directory, env and CLI configs for the key", async () => {
   // A launch of every CLI with every credential, whether or not the CLI ran.

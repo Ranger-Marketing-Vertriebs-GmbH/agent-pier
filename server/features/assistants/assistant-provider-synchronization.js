@@ -40,16 +40,17 @@ export class AssistantProviderSynchronization {
   // Authored config is updated while stopped; native contract tests verify that
   // the Gateway actually consumes these references after restart. In vault mode the
   // providers call the model door with the shared holder's token, which is granted
-  // exactly the connections compiled here, and no agent's models.json keeps an
-  // earlier start's provider with its key.
+  // exactly the connections compiled here, and neither openclaw.json nor any agent's
+  // models.json keeps an earlier start's provider with its key, also without a broker.
   async prepare() {
     const a = this.assistants;
     if (hostReady(a.runtime)) throw assistantProblem("active", 409);
     const config = readJSON(a.runtime.paths.config, null);
     if (!config) return;
     const access = a.models.modelAccess ?? null;
+    const vault = a.models.vaultMode;
     // Stopped (above): no earlier start's provider keeps its key in the host's state.
-    if (access) hostOf(a.runtime).removeCompiledProviders?.();
+    if (vault) hostOf(a.runtime).removeCompiledProviders?.();
     this.compiledNames = new Set();
     const profiles = a.store.listAssistants();
     const entries = config.agents?.entries || config.agents?.list;
@@ -71,8 +72,15 @@ export class AssistantProviderSynchronization {
       ...[...options.values()].flat().map((entry) => entry.connectionId),
       ...(pdf ? [pdf.connectionId] : []),
     ];
+    // Vault mode: every provider of AgentPier's, as a key moved at this start may be one
+    // of a connection no agent uses any more; the live ones are compiled again below.
     for (const key of Object.keys(providers))
-      if (connectionIds.some((id) => key.startsWith(`ap-${id}-`))) delete providers[key];
+      if (
+        vault
+          ? key.startsWith("ap-")
+          : connectionIds.some((id) => key.startsWith(`ap-${id}-`))
+      )
+        delete providers[key];
     const blocked = new Set();
     for (const profile of profiles) {
       const entry = Array.isArray(entries)

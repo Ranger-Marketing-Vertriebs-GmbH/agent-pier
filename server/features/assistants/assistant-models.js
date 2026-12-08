@@ -19,6 +19,10 @@ export class AssistantModels {
   get modelAccess() {
     return this.connections?.modelAccess ?? null;
   }
+  // Whether provider keys go into the key vault, with or without a broker.
+  get vaultMode() {
+    return this.connections?.modelKeys?.vaultMode === true;
+  }
   // OpenRouter lists input modalities per model; a model outside the catalog
   // stays text-only.
   #openRouterImages(modelId) {
