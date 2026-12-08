@@ -23,6 +23,25 @@ export class AssistantModels {
   get vaultMode() {
     return this.connections?.modelKeys?.vaultMode === true;
   }
+  // Drops the transports of connections that are gone, of models an endpoint no longer
+  // lists, and of door holders whose token was revoked. An OpenRouter model no longer
+  // used keeps its small entry until the process ends.
+  #pruneTransports() {
+    const records = this.connections?.records;
+    if (!Array.isArray(records)) return;
+    const byId = new Map(records.map((record) => [record.id, record]));
+    const access = this.modelAccess;
+    for (const [key, { connectionId, modelId, holder }] of this.#transports) {
+      const record = byId.get(connectionId);
+      const models = record?.endpoint?.models;
+      if (
+        !record ||
+        (Array.isArray(models) && !models.some((model) => model.modelId === modelId)) ||
+        (holder && access && !access.issued(holder))
+      )
+        this.#transports.delete(key);
+    }
+  }
   // OpenRouter lists input modalities per model; a model outside the catalog
   // stays text-only.
   #openRouterImages(modelId) {
@@ -169,11 +188,15 @@ export class AssistantModels {
       // keeps its ID across compiles: its URL and token do not change.
       // Per holder through the door: each holder's token is its own.
       const key = JSON.stringify([connectionId, modelId, ...(door ? [holder] : [])]);
+      this.#pruneTransports();
       let transport = this.#transports.get(key);
       if (!transport || !isDeepStrictEqual(transport.provider, provider)) {
         transport = {
           provider: structuredClone(provider),
           id: `ap-${connectionId}-${randomUUID()}`,
+          connectionId,
+          modelId,
+          holder: door ? holder : null,
         };
         this.#transports.set(key, transport);
       }

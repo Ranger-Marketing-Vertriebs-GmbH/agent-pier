@@ -157,6 +157,11 @@ export class ModelAccess {
     };
   }
 
+  /** Whether `holder` still has an access token. */
+  issued(holder) {
+    return this.#accessTokens.token(holder) !== null;
+  }
+
   async revoke(holder) {
     await this.#broker.revoke(holder);
   }
