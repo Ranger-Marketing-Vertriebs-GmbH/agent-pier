@@ -222,8 +222,12 @@ export async function wireVaultTokens(
           );
         }
         await moveTokensToVault({ backend, adapters: moving, log });
-        await github?.move();
-        await model?.move();
+        // A GitHub move that fails still leaves the provider keys' step its run.
+        try {
+          await github?.move();
+        } finally {
+          await model?.move();
+        }
         await reconcileTokens({ backend, adapters, log });
       } else {
         await takeInExportedTokens({ dataDir: services.config.dataDir, adapters, log });
