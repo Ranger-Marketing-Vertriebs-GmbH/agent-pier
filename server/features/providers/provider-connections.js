@@ -33,6 +33,32 @@ export function readSecretFile(file, fallback) {
     if (descriptor !== undefined) fs.closeSync(descriptor);
   }
 }
+/**
+ * Puts the key file `file` back as it is now (its JSON, or no file) when the returned
+ * function is called; best effort. A file that cannot be read now is left alone.
+ */
+export function secretFileUndo(file) {
+  let before;
+  try {
+    before = readSecretFile(file, null);
+  } catch {
+    return () => {};
+  }
+  return () => {
+    try {
+      if (before) writePrivate(file, before);
+      else fs.rmSync(file, { force: true });
+    } catch {
+      // The start's reconciliation keeps the records a marker names.
+    }
+  };
+}
+/** Whether `value` can be a key: at most 16384 visible Latin-1 characters. */
+export const keyText = (value) =>
+  typeof value === "string" &&
+  value.length <= 16384 &&
+  // Keys travel as HTTP header values, which only carry visible Latin-1 bytes.
+  !/[\x00-\x1f\x7f]|[^\x00-\xff]/.test(value);
 function inputValue(input, creation) {
   const allowed = [
     "name",
@@ -48,13 +74,7 @@ function inputValue(input, creation) {
     Object.keys(input).some((key) => !allowed.includes(key))
   )
     throw problem(serverMessages.providers.invalidConnectionFields);
-  if (
-    input.apiKey !== undefined &&
-    (typeof input.apiKey !== "string" ||
-      input.apiKey.length > 16384 ||
-      // Keys travel as HTTP header values, which only carry visible Latin-1 bytes.
-      /[\x00-\x1f\x7f]|[^\x00-\xff]/.test(input.apiKey))
-  )
+  if (input.apiKey !== undefined && !keyText(input.apiKey))
     throw problem(serverMessages.providers.invalidApiKey);
   if (input.removeApiKey !== undefined && typeof input.removeApiKey !== "boolean")
     throw problem(serverMessages.providers.invalidKeyRemoval);
@@ -258,7 +278,14 @@ export class ProviderConnections {
     };
     if (key) this.writeSecret(record.id, key, options);
     this.records.push(record);
-    this.save();
+    try {
+      this.save();
+    } catch (error) {
+      // A connection the store does not keep leaves no key file (nor a marker).
+      this.records = this.records.filter((value) => value !== record);
+      fs.rmSync(path.join(this.directory, `${record.id}.json`), { force: true });
+      throw error;
+    }
     return this.public(record);
   }
   update(id, input, options = {}) {
@@ -276,8 +303,15 @@ export class ProviderConnections {
     const file = path.join(this.directory, `${current.id}.json`);
     if (input.removeApiKey) fs.rmSync(file, { force: true });
     else if (key) this.writeSecret(current.id, key, options);
+    const before = this.records;
     this.records = this.records.map((value) => (value.id === id ? record : value));
-    this.save();
+    try {
+      this.save();
+    } catch (error) {
+      // The key file is the caller's to put back (model-key-vault.js saveAgain).
+      this.records = before;
+      throw error;
+    }
     return this.public(record);
   }
   remove(id) {

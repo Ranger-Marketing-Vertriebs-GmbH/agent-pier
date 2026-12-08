@@ -75,10 +75,11 @@ export function fetchToOrigin(fetchImpl, target, origin) {
  * names a kind the vault takes no records of), then runs `move(entry)` for up to
  * MOVE_CONCURRENCY entries at once; `move` answers whether the entry moved. A vault
  * that stops answering ends the run and the rest stay. Resolves with
- * `{ moved, left, reason }`, `reason` null when nothing ended the run.
+ * `{ moved, left, reason }`, `reason` null when nothing ended the run; `left` starts at
+ * the credentials the caller already left (an unreadable file).
  */
-export async function moveRecordSets(entries, move, { tokens, kind, refusal }) {
-  const result = { moved: 0, left: 0 };
+export async function moveRecordSets(entries, move, { tokens, kind, refusal, left = 0 }) {
+  const result = { moved: 0, left };
   let reason = null;
   if (entries.length)
     try {

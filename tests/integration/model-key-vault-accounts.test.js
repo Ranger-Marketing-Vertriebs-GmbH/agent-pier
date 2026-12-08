@@ -505,3 +505,57 @@ test("an account's key file is never read through a link", async (t) => {
   fs.linkSync(elsewhere, secretPath(a.id));
   assert.throws(() => accounts.secret(account), { status: 400 });
 });
+
+// The store's save fails once, after the key file was written.
+function failSaveOnce(store) {
+  const save = store.save;
+  store.save = () => {
+    store.save = save;
+    throw Object.assign(new Error("The disk is full"), { code: "ENOSPC" });
+  };
+}
+
+test("an account save that fails leaves no profile, record or orphaned marker", async (t) => {
+  const { vault: keys, accounts, profile, listedRefs, readSecret } = await setup(t);
+  const before = accounts.list().length;
+  failSaveOnce(accounts);
+  await assert.rejects(
+    keys.createAccount({ name: "r", tool: "codex", apiKey: KEY, provider: OPENROUTER }),
+    { code: "ENOSPC" },
+  );
+  assert.equal(accounts.list().length, before);
+  assert.deepEqual(await listedRefs(), []);
+  assert.deepEqual(fs.readdirSync(path.dirname(profile("x"))), []);
+  // A provider switch whose save fails keeps the old marker and its records.
+  const a = await keys.createAccount({
+    name: "r",
+    tool: "opencode",
+    apiKey: KEY,
+    provider: OPENROUTER,
+  });
+  const old = readSecret(a.id);
+  failSaveOnce(accounts);
+  await assert.rejects(
+    keys.updateAccount(a.id, { name: "r", apiKey: ZAI_KEY, provider: ZAI }),
+    { code: "ENOSPC" },
+  );
+  assert.deepEqual(readSecret(a.id), old);
+  assert.deepEqual(await listedRefs(), Object.values(old.vaultRefs).sort());
+});
+
+test("a new account that fails after it was saved keeps its records", async (t) => {
+  const { vault: keys, accounts, listedRefs, readSecret } = await setup(t);
+  accounts.logins = {
+    settle: async () => {},
+    environment: () => {
+      throw new Error("The login store failed");
+    },
+  };
+  await assert.rejects(
+    keys.createAccount({ name: "r", tool: "codex", apiKey: KEY, provider: OPENROUTER }),
+    /login store/,
+  );
+  accounts.logins = null;
+  const [saved] = accounts.list().filter((entry) => entry.kind === "managed");
+  assert.deepEqual(await listedRefs(), Object.values(readSecret(saved.id).vaultRefs));
+});

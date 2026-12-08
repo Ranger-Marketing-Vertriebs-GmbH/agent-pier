@@ -195,9 +195,9 @@ export class GithubTokenVault {
         kind: GITHUB_KIND,
         refusal: (kindReason) =>
           `the key vault takes no new GitHub tokens (${kindReason})`,
+        left: unreadable,
       },
     );
-    result.left += unreadable;
     if (result.left) {
       const left = `${result.left} GitHub ${result.left === 1 ? "token stays" : "tokens stay"} plaintext`;
       this.log.warn(
