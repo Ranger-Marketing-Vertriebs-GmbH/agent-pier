@@ -12,6 +12,7 @@ import { parseSessionActivity } from "../features/sessions/session-activity.js";
 import { problem } from "../lib/storage.js";
 import { addGrant } from "../features/nono/sandbox-grants.js";
 import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
+import { sessionHolder } from "../features/providers/model-access.js";
 
 export function createReloadLifecycle(services) {
   async function prepareReload(session, nativeId, targetAccountId) {
@@ -67,6 +68,7 @@ export function createReloadLifecycle(services) {
     let launch = await accounts.command(account.id, binaries, false, session.launchMode, {
       modelId,
       ownSshAgent: services.preferences?.get().sessionsUseOwnSshAgent !== false,
+      modelHolder: sessionHolder(session.id),
     });
     // A task profile session keeps the permission settings it was launched with;
     // records from before these were stored fall back to the launch mode alone.

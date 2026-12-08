@@ -12,6 +12,8 @@ import { resolveRoute, routeBaseUrl } from "../providers/endpoint-routing.js";
 import { providerEnvironment } from "../providers/provider-environment.js";
 import { launchTarget } from "../providers/launch-description.js";
 import { prepareProviderLaunch } from "../providers/provider-launch.js";
+import { vaultLaunchInputs } from "../providers/vault-launch.js";
+import { withLoopbackNoProxy } from "../providers/adapter-launch.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { cleanEnvironment } from "../../lib/clean-environment.js";
 import {
@@ -151,6 +153,11 @@ export class AccountStore {
     this.logins = null;
     // Set by the model vault's wiring: the public account as the API shows it.
     this.view = null;
+  }
+  // The model door's access (model-access.js), set by the model vault's wiring; null
+  // in file mode and without a broker.
+  get modelAccess() {
+    return this.providerConnections?.modelAccess ?? null;
   }
   // The local accounts: one per CLI and the shell, using the user's own setup.
   localAccounts() {
@@ -335,7 +342,9 @@ export class AccountStore {
       ? this.logins.environment(account, this.profile(id), env)
       : env;
   }
-  accountEnvironment(account, { ownSshAgent = true } = {}) {
+  // `door` ({ port, token, name }, model-access.js launchDoor) points a provider account
+  // at the model door with its access token; without one a key the vault holds is absent.
+  accountEnvironment(account, { ownSshAgent = true, door = null } = {}) {
     const id = account.id;
     const env = { ...cleanEnvironment(process.env, { ownSshAgent }), HOME: this.home };
     if (account.tool === "shell") return env;
@@ -358,13 +367,18 @@ export class AccountStore {
       } catch {
         endpoint = undefined;
       }
-      return providerEnvironment(
+      const target = launchTarget(account, endpoint);
+      if (!door) return providerEnvironment(account, secret, env, root, target);
+      const inputs = vaultLaunchInputs({ description: target, endpoint }, door);
+      const result = providerEnvironment(
         account,
-        secret,
+        inputs.secret,
         env,
         root,
-        launchTarget(account, endpoint),
+        inputs.description,
       );
+      withLoopbackNoProxy(result);
+      return result;
     }
     if (isCodingCli(account.tool))
       Object.assign(env, cliDriver(account.tool).profileEnv(root));
@@ -451,7 +465,7 @@ export class AccountStore {
     executables,
     login = false,
     launchMode = "default",
-    { modelId, cliVersion, ownSshAgent = true } = {},
+    { modelId, cliVersion, ownSshAgent = true, modelHolder = null } = {},
   ) {
     let account = this.get(id);
     const endpoint = this.endpointFor(account);
@@ -542,7 +556,15 @@ export class AccountStore {
       return launch;
     }
     const root = this.profile(id);
-    return prepareProviderLaunch(account, this.secret(account), launch, {
+    // A key the vault holds reaches the CLI only through the model door, as the
+    // holder's access token; without a door the launch fails and never reads a key file.
+    const door = modelHolder
+      ? (this.modelAccess?.launchDoor(account, modelHolder) ?? null)
+      : null;
+    const secret = this.secret(account);
+    if (!door && secret?.vaultRefs)
+      throw problem(serverMessages.providers.modelAccessUnavailable, 503);
+    return prepareProviderLaunch(account, secret, launch, {
       root,
       catalog: this.providerCatalog,
       cliVersion: cli?.version ?? null,
@@ -550,6 +572,7 @@ export class AccountStore {
       connectionName: endpoint
         ? this.providerConnections.record(account.internal.connectionId).name
         : undefined,
+      door,
     });
   }
 }

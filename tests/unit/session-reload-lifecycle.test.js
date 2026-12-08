@@ -137,6 +137,7 @@ test("a live model display name is launched, not the older model of the last res
   assert.deepEqual(f.calls.find(([key]) => key === "command")[1], {
     modelId: "claude-opus-4-6",
     ownSshAgent: true,
+    modelHolder: "model:session:session",
   });
   assert.equal(plan.modelFallback, null);
   assert.equal(plan.launch.nativeModelId, "claude-opus-4-6");
@@ -158,6 +159,7 @@ test("Claude Code 2.1.322's own names reload: Fable 5.2, and Sonnet 5.5 right af
     assert.deepEqual(f.calls.find(([key]) => key === "command")[1], {
       modelId: expected,
       ownSshAgent: true,
+      modelHolder: "model:session:session",
     });
     assert.equal(plan.modelFallback, null);
   }
@@ -171,6 +173,7 @@ test("a model name that cannot be mapped reloads with the launch model and says 
   assert.deepEqual(f.calls.find(([key]) => key === "command")[1], {
     modelId: "claude-sonnet-4-6",
     ownSshAgent: true,
+    modelHolder: "model:session:session",
   });
   assert.deepEqual(plan.modelFallback, {
     displayed: "Mythos Preview",
@@ -184,6 +187,7 @@ test("a model name that cannot be mapped reloads with the launch model and says 
   assert.deepEqual(bare.calls.find(([key]) => key === "command")[1], {
     modelId: undefined,
     ownSshAgent: true,
+    modelHolder: "model:session:session",
   });
   assert.deepEqual(defaulted.modelFallback, {
     displayed: "Mythos Preview",

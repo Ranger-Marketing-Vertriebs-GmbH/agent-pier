@@ -10,6 +10,7 @@ import {
 import { profileLocation } from "../features/cli-profiles/configuration.js";
 import { cliDefinition, isCodingCli } from "../features/clis/catalog.js";
 import { addGrant } from "../features/nono/sandbox-grants.js";
+import { sessionHolder } from "../features/providers/model-access.js";
 import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
 import { talkAgentIds } from "../features/session-talk/live-topics.js";
 import { createSshProjectBinding } from "../features/ssh/ssh-project-scope.js";
@@ -196,7 +197,20 @@ export function createSessionLifecycle(services) {
       releaseAccount();
     }
   }
-  async function launchResolved(
+  async function launchResolved(body, login, trusted, resolved, access) {
+    const id = trusted.id || randomUUID();
+    try {
+      return await launchSession(id, body, login, trusted, resolved, access);
+    } catch (error) {
+      // A model door token issued for a session that did not come to exist goes too.
+      const stored = await sessions.list().catch(() => []);
+      if (!stored.some((session) => session.id === id))
+        await services.modelAccess?.revoke(sessionHolder(id)).catch(() => {});
+      throw error;
+    }
+  }
+  async function launchSession(
+    id,
     body,
     login,
     trusted,
@@ -237,6 +251,7 @@ export function createSessionLifecycle(services) {
     let launch = await accounts.command(account.id, binaries, login, body.launchMode, {
       modelId: trusted.modelId ?? nativeModelId,
       ownSshAgent,
+      modelHolder: login ? null : sessionHolder(id),
     });
     // A managed account whose login is still in the keychain, with nothing in this
     // launch signing it in otherwise, would start signed out in a sandbox: refused
@@ -254,7 +269,6 @@ export function createSessionLifecycle(services) {
     if (!login && services.cliMcp)
       launch = await services.cliMcp.prepare({ account, launch });
     if (!login) sharedProfiles?.prepare(account, launch);
-    const id = trusted.id || randomUUID();
     if (!login && pinsSessionId(account.tool) && !trusted.transformLaunch)
       launch.args.push(...cliDefinition(account.tool).sessionIdArgs(id));
     const attachments =

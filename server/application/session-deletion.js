@@ -1,3 +1,5 @@
+import { sessionHolder } from "../features/providers/model-access.js";
+
 /** Delete a stopped session and its data through the same path for HTTP and agents. */
 export async function deleteSession(services, session) {
   const id = session.id;
@@ -27,6 +29,7 @@ export async function deleteSession(services, session) {
   services.chatSync?.discard(id);
   await services.bindings.discard(id);
   await services.github.discard(id);
+  await services.modelAccess?.revoke(sessionHolder(id));
   services.models.remove(id);
   services.live?.invalidate("state");
 }
