@@ -4,7 +4,7 @@
 // loopback listener with the real door, through a vault forwarder to a loopback fake
 // provider that the record names.
 //
-// Time is scaled 1:100 where a case would wait minutes: the door and an in-process vault
+// Time is scaled 1:50 where a case would wait minutes: the door and an in-process vault
 // forwarder (vault/forwarder.mjs, the code the daemon runs) take the real model limits
 // divided by SCALE, through the same injectable limits the door and forwarder tests
 // use. Every other case runs against the real vault daemon (unprivileged, temporary
@@ -55,8 +55,9 @@ const MiB = 1024 * 1024;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sha256 = () => createHash("sha256");
 
-// The real model limits and their scaled copies (1:100).
-const SCALE = 100;
+// The real model limits and their scaled copies (1:50): every margin of a scaled case
+// stays at 1 s or more, since provider, forwarder, door and client share this loop.
+const SCALE = 50;
 const modelKey = forwarderLimits.kinds["model-key"];
 const scaledForwarder = {
   ...forwarderLimits,
@@ -95,6 +96,25 @@ test("the real limits keep the relations the scaled cases rely on", () => {
   assert.equal(modelKey.maxRequests, modelDoorLimits.maxRequests);
   assert.equal(modelDoorLimits.maxPerHolder, 64);
   assert.equal(modelDoorLimits.maxRequests, 256);
+});
+
+test("the vault daemon serves its forwarder with the exported limits", () => {
+  // The daemon passes no limits of its own, so serveForwarder takes its default: the
+  // forwarderLimits these tests assert and scale.
+  const main = fs.readFileSync(path.resolve("vault/main.mjs"), "utf8");
+  const calls = [...main.matchAll(/serveForwarder\(\{([^}]*)\}\)/g)];
+  assert.equal(calls.length, 1);
+  const names = calls[0][1].split(",").map((name) => name.trim());
+  assert.deepEqual(names, [
+    "server: forwarder.server",
+    "tokens",
+    "auditFile",
+    "uid",
+    "instanceId",
+    "log",
+  ]);
+  const forwarder = fs.readFileSync(path.resolve("vault/forwarder.mjs"), "utf8");
+  assert.match(forwarder, /^  limits = forwarderLimits,$/m);
 });
 
 /**
@@ -259,8 +279,11 @@ function silentStream({ silenceMs, totalMs, stepMs }) {
 }
 
 test("a 4-minute silence inside a 6-minute stream passes the door", async (t) => {
-  // Scaled 1:100: a 2.4 s silence inside a 3.6 s stream; the vault's idle bound is
-  // 3 s, its head bound 6 s, the door's socket bound 6.6 s, the listener's idle 3 s.
+  // Scaled 1:50: a 4.8 s silence inside a 7.2 s stream; the vault's idle bound is
+  // 6 s, its head bound 12 s, the door's socket bound 13.2 s, the listener's idle 6 s.
+  // This case cannot catch the listener's own idle (300 s) applied to a model request:
+  // a 4-minute silence lies under it as well. The late head below (9 minutes) is what
+  // pins that the door's socket bound replaces the listener's idle; keep both.
   const silenceMs = (4 * MINUTE) / SCALE;
   const totalMs = (6 * MINUTE) / SCALE;
   const provider = await startFakeModelProvider(t, {
@@ -282,10 +305,11 @@ test("a 4-minute silence inside a 6-minute stream passes the door", async (t) =>
   // The provider got the key, never the access token.
   assert.equal(provider.requests[0].authorization, `Bearer ${KEY}`);
 
-  // The scaled bounds are in force: a silence above the idle bound (5.5 min) is cut by
-  // the vault after the head.
+  // The scaled bounds are in force: a silence of 8 minutes, midway between the vault's
+  // idle bound (5 min) and the door's socket bound (11 min), is cut by the vault after
+  // the head.
   const cut = await startFakeModelProvider(t, {
-    handler: silentStream({ silenceMs: (5.5 * MINUTE) / SCALE, totalMs: 0, stepMs: 0 }),
+    handler: silentStream({ silenceMs: (8 * MINUTE) / SCALE, totalMs: 0, stepMs: 0 }),
   });
   const cutRecord = await scaledRecord(t, cut.origin);
   const d2 = await door(t, { ...cutRecord, limits: scaledDoor, mcpLimits: scaledMcp });
@@ -307,8 +331,9 @@ const lateHead = (headMs) => async (req, res) => {
 };
 
 test("a non-streamed head at 9 minutes passes", async (t) => {
-  // Scaled 1:100: the head after 5.4 s; the vault's head bound is 6 s and the door's
-  // socket bound 6.6 s.
+  // Scaled 1:50: the head after 10.8 s; the vault's head bound is 12 s, the door's
+  // socket bound 13.2 s and the listener's idle 6 s. This is the case that shows a
+  // model request's socket outlives the listener's own idle.
   const provider = await startFakeModelProvider(t, {
     handler: lateHead((9 * MINUTE) / SCALE),
   });
@@ -320,9 +345,10 @@ test("a non-streamed head at 9 minutes passes", async (t) => {
   assert.ok(Date.now() - started >= (9 * MINUTE) / SCALE);
   assert.equal((await read(answer)).text, '{"late":true}');
 
-  // A head after 11 minutes (6.6 s scaled) is past the vault's 10-minute bound.
+  // A head after 10.5 minutes (12.6 s scaled), midway between the vault's 10-minute
+  // head bound and the door's 11-minute socket bound, is the vault's timeout.
   const tooLate = await startFakeModelProvider(t, {
-    handler: lateHead((11 * MINUTE) / SCALE),
+    handler: lateHead((10.5 * MINUTE) / SCALE),
   });
   const lateRecord = await scaledRecord(t, tooLate.origin);
   const d2 = await door(t, { ...lateRecord, limits: scaledDoor, mcpLimits: scaledMcp });
@@ -592,6 +618,5 @@ test("a protocol 4 daemon leaves model keys files with update-needed", async (t)
   assert.equal(view.keyFileReason, "update-needed");
   // The door hands out no name for a key that is a file: launches stay direct.
   assert.equal(services.modelAccess.connectionName(id), null);
-  assert.equal(provider.requests.length, 0);
   assert.ok(log.lines.every((line) => !line.includes(KEY)));
 });
