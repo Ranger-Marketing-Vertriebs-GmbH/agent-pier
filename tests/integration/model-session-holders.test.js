@@ -264,8 +264,8 @@ test("a launch that fails after the token was issued revokes it", async (t) => {
   assert.equal(s.token(sessionHolder("s1")), null);
 });
 
-test("a Craft child gets a model:craft token and loses it at exit", async (t) => {
-  const s = await start(t);
+// The Craft builder children of `s` on a client stub; `spawned` records each start.
+function craftChildren(s) {
   const spawned = [];
   const children = new RebuildChildren({
     dataDir: s.dataDir,
@@ -297,6 +297,12 @@ test("a Craft child gets a model:craft token and loses it at exit", async (t) =>
     running: () => false,
     lost: () => {},
   });
+  return { children, spawned };
+}
+
+test("a Craft child gets a model:craft token and loses it at exit", async (t) => {
+  const s = await start(t);
+  const { children, spawned } = craftChildren(s);
   const key = children.key(s.account.id, "deep");
   await children.use(s.account.id, "deep", async () => {});
   const token = s.token(craftHolder(key));
@@ -339,7 +345,33 @@ test("a launch with a moved key never reads a key file, vault down or broker dow
   delete s.services.modelAccess;
   await assert.rejects(s.launch({}, { id: "s3" }), unavailable);
   assert.equal(s.created.length, count);
+  for (const id of ["s2", "s3"]) assert.equal(s.token(sessionHolder(id)), null);
+  // A Craft builder child of the account is refused the same way, before it starts.
+  const craft = craftChildren(s);
+  await assert.rejects(
+    craft.children.use(s.account.id, "deep", async () => {}),
+    unavailable,
+  );
+  assert.equal(craft.spawned.length, 0);
+  assert.equal(s.token(craftHolder(craft.children.key(s.account.id, "deep"))), null);
   assert.equal(filesUnder(path.join(s.dataDir, "profiles")).includes(KEY), false);
+});
+
+test("a launch onto an account without a door drops the session's earlier grant", async (t) => {
+  const s = await start(t);
+  await s.launch({}, { id: "s1" });
+  assert.ok(s.token(sessionHolder("s1")));
+  // A reload of the session onto a Codex account with its own OpenAI key.
+  const vendor = s.accounts.create({
+    name: "OpenAI",
+    tool: "codex",
+    apiKey: `sk-openai-fixture-${randomUUID()}`,
+  });
+  const cli = s.services.tools()[0].path;
+  await s.accounts.command(vendor.id, { codex: cli }, false, "default", {
+    modelHolder: sessionHolder("s1"),
+  });
+  assert.equal(s.token(sessionHolder("s1")), null);
 });
 
 test("a marker in file mode fails the launch instead of launching without a key", async (t) => {

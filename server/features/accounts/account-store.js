@@ -543,6 +543,14 @@ export class AccountStore {
       for (const grant of this.logins?.grants(account, this.profile(id)) || [])
         launch = addGrant(launch, grant);
     }
+    // A key the vault holds reaches the CLI only through the model door, as the
+    // holder's access token. A launch without a door (vendor key, key file) drops the
+    // holder's earlier grant, e.g. a reload onto another account.
+    const door =
+      modelHolder && account.provider
+        ? (this.modelAccess?.launchDoor(account, modelHolder) ?? null)
+        : null;
+    if (modelHolder && !door) await this.modelAccess?.revoke(modelHolder);
     if (!account.provider) {
       // Logins and work sessions both write credentials. Every plain managed launch
       // repairs the file stores an older account may lack and overrides them on the
@@ -556,11 +564,7 @@ export class AccountStore {
       return launch;
     }
     const root = this.profile(id);
-    // A key the vault holds reaches the CLI only through the model door, as the
-    // holder's access token; without a door the launch fails and never reads a key file.
-    const door = modelHolder
-      ? (this.modelAccess?.launchDoor(account, modelHolder) ?? null)
-      : null;
+    // Without a door a key the vault holds fails the launch; no key file is read.
     const secret = this.secret(account);
     if (!door && secret?.vaultRefs)
       throw problem(serverMessages.providers.modelAccessUnavailable, 503);
