@@ -131,6 +131,12 @@ test("session chat: dictation fills AgentPier's composer and can send right away
   await expect(field).toBeVisible();
   await page.getByRole("button", { name: "Start dictation" }).click();
   await expect(field).toHaveValue("please check");
+  // The status is announced, not shown: it once took the microphone's room here.
+  const status = page.getByRole("status").filter({ hasText: "Recording" });
+  await expect(status).toHaveCount(1);
+  expect((await status.boundingBox()).width).toBeLessThanOrEqual(1);
+  const stop = await page.getByRole("button", { name: "Stop dictation" }).boundingBox();
+  expect(Math.abs(stop.width - stop.height)).toBeLessThan(1);
   await page.getByRole("button", { name: "Stop dictation" }).click();
   await expect.poll(() => inputs).toEqual(["please check the tests."]);
   expect(stream.sockets).toBe(1);
