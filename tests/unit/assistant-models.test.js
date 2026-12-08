@@ -321,4 +321,19 @@ test("transports of gone connections, models and door holders are pruned", (t) =
   idOf("b");
   issued = true;
   assert.notEqual(door(), held);
+  // A removed connection loses its transports: brought back with the same record (as
+  // a restore could), its model gets a new transport.
+  connections.modelAccess = null;
+  const kept = idOf("a");
+  assert.equal(idOf("a"), kept);
+  const record = connections.records.find((entry) => entry.id === c.id);
+  const other = connections.create({
+    providerId: "endpoint",
+    name: "Other",
+    endpoint: endpoint(["a"]),
+  });
+  connections.remove(c.id);
+  models.resolve({ connectionId: other.id, modelId: "a" }).release();
+  connections.records = [...connections.records, record];
+  assert.notEqual(idOf("a"), kept);
 });
