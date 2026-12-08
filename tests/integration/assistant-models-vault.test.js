@@ -16,6 +16,7 @@ import { AssistantStore } from "../../server/features/assistants/assistant-store
 import { runtimePaths } from "../../server/features/assistants/runtime-paths.js";
 import { readJSON, writePrivate } from "../../server/lib/storage.js";
 import { AssistantProviderSynchronization } from "../../server/features/assistants/assistant-provider-synchronization.js";
+import { WebSearchSettings } from "../../server/features/assistants/web-search-settings.js";
 import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
 import {
   ModelAccess,
@@ -249,10 +250,29 @@ test("resolve keeps the transport id across compiles in vault mode", async (t) =
 test("a full compile replaces the openclaw grants", async (t) => {
   const f = fixture(t);
   const { a1, a2 } = scene(f);
-  await f.prepare();
-  assert.deepEqual(f.grants(), {
-    models: [f.c.router, f.c.spare, f.c.azure, f.c.reader].map((c) => `c-${c.id}`).sort(),
+  // Perplexity web search on a connection no agent model uses, its key in the vault:
+  // the plugin does not go through the door, so it never grants `model:openclaw`.
+  const search = f.connections.create({
+    name: "search",
+    providerId: "openrouter",
+    apiKey: "search-fixture-key",
   });
+  writePrivate(path.join(f.connections.directory, `${search.id}.json`), {
+    vaultRefs: { main: REF },
+  });
+  const webSearch = new WebSearchSettings({
+    dataDir: path.dirname(f.paths.root),
+    connections: f.connections,
+  });
+  t.after(() => webSearch.close());
+  webSearch.save({ revision: 0, provider: "perplexity", connectionId: search.id });
+  webSearch.resolve();
+  const compiled = [f.c.router, f.c.spare, f.c.azure, f.c.reader]
+    .map((c) => `c-${c.id}`)
+    .sort();
+  await f.prepare();
+  assert.deepEqual(f.grants(), { models: compiled });
+  assert.equal(f.grants().models.includes(`c-${search.id}`), false);
   // Only the router remains compiled; a check of another connection between the
   // compiles (a model switch validates through resolve) grants it until then.
   f.store.updateAssistant(a1.id, { runtimeOptions: {} }, a1.revision);
@@ -271,6 +291,8 @@ test("a full compile replaces the openclaw grants", async (t) => {
       { holder: OPENCLAW_HOLDER },
     )
     .release();
+  assert.deepEqual(f.grants(), { models: compiled });
+  webSearch.resolve();
   await f.prepare();
   assert.deepEqual(f.grants(), { models: [`c-${f.c.router.id}`] });
 });
