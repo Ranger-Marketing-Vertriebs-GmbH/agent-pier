@@ -126,13 +126,13 @@ test("a changed key header does not use the vault's key, as a changed origin", a
   assert.equal(destination.requests.length, 0);
 });
 
-test("a marker while the vault is switched off fails as a vault that is down", async (t) => {
+test("a marker outside vault mode asks for the key again", async (t) => {
   const { tester, destination, saved, connections } = await setup(t);
+  // A vault-mode backup restored here, or the vault removed without an export.
   tester.modelKeys = new ModelKeyVault({ connections, tokens: null });
   await assert.rejects(tester.test({ connectionId: saved.id, endpoint }), {
-    status: 503,
-    code: "SSH_VAULT_UNREACHABLE",
-    message: serverMessages.ssh.vaultUnreachable,
+    status: 409,
+    message: serverMessages.providers.providerKeyNoLongerAvailable,
   });
   assert.equal(destination.requests.length, 0);
   assert.equal(tester.running, false);
