@@ -141,3 +141,30 @@ condition = "AND"
 paths = ['''(^|/)tests/integration/device-bridge-wda-device-build\.test\.js$''']
 regexTarget = "line"
 regexes = ['''(?m)^\s*const key = "16\.15\.3-17F113-ABCDE12345";$''']
+
+# The provider key vault tests save synthetic provider keys and then prove that no
+# file, config or log holds them. These exact values are fixtures, not credentials.
+# Keep file and line exact.
+[[allowlists]]
+description = "Exact synthetic provider keys in the model key vault tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)tests/integration/model-key-vault(-accounts)?\.test\.js$''']
+regexTarget = "line"
+regexes = ['''(?m)^const (?:KEY = "sk-or-fixture-key-1"|NEW_KEY = "sk-or-fixture-key-2"|ZAI_KEY = "zai-fixture-key-1");$''']
+
+[[allowlists]]
+description = "Exact synthetic provider key in the model key backup test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)tests/integration/model-key-backups\.test\.js$''']
+regexTarget = "line"
+regexes = ['''(?m)^\s*\{ name: "Vaulted", providerId: "openrouter", apiKey: "sk-or-fixture-key-1" \},$''']
+
+[[allowlists]]
+description = "Exact synthetic provider key in the agent models scrub test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)tests/unit/openclaw-models-scrub\.test\.js$''']
+regexTarget = "line"
+regexes = ['''(?m)^const KEY = "scrub-fixture-key-123";$''']
