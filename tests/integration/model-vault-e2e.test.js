@@ -46,7 +46,7 @@ import {
   startFakeModelProvider,
 } from "../helpers/fake-model-provider.js";
 import { guardProcess } from "../helpers/process-guard.js";
-import { collector, filesBelow } from "../helpers/token-store-seed.js";
+import { collector } from "../helpers/token-store-seed.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
 
@@ -301,11 +301,6 @@ before(async () => {
       Object.keys(JSON.parse(fs.readFileSync(path.join(store.directory, `${id}.json`)))),
       ["vaultRefs"],
       `${kind}: ${w.log.lines.join("\n")}`,
-    );
-  for (const id of Object.values(w.connections))
-    assert.deepEqual(
-      Object.keys(JSON.parse(fs.readFileSync(path.join(store.directory, `${id}.json`)))),
-      ["vaultRefs"],
     );
   // An account of each CLI with its own catalog key, saved straight into the vault.
   w.accounts = {};
@@ -653,22 +648,80 @@ test("a down vault gives the readable 502", async () => {
   assert.equal((await call(session)).status, 200);
 });
 
+// Every file and symlink below `dir`, links not followed.
+function entriesBelow(dir) {
+  return fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .filter((file) => {
+      const stat = fs.lstatSync(file);
+      return stat.isFile() || stat.isSymbolicLink();
+    });
+}
+
+// The configuration file each CLI's launch writes, and whether it names the upstream
+// itself (Claude Code takes its base URL from the environment; an adapter route's
+// Codex configuration names the adapter, which holds the door).
+const configOf = {
+  claude: (env) => ({
+    file: path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"),
+    door: false,
+  }),
+  codex: (env, session) => ({
+    file: path.join(env.CODEX_HOME, "config.toml"),
+    door: !session.adapter,
+  }),
+  opencode: (env) => ({
+    file: path.join(env.XDG_CONFIG_HOME, "opencode", "opencode.json"),
+    door: true,
+  }),
+};
+
 test("sweeps the data directory, env and CLI configs for the key", async () => {
   // A launch of every CLI with every credential, whether or not the CLI ran.
+  const swept = [];
   for (const cli of CLIS)
     for (const kind of KINDS)
-      if (!(cli === "opencode" && kind === "adapter-route")) await launch(cli, kind);
+      if (!(cli === "opencode" && kind === "adapter-route"))
+        swept.push((await launch(cli, kind)).session);
+  const inside = (file) => !path.relative(w.root, file).startsWith("..");
+  // Each CLI's configuration lies in the swept tree and was written for the door: it
+  // names the door URL, or the launch hands the door over in its environment or its
+  // adapter block.
+  const door = `http://127.0.0.1:${w.broker.port}/model/`;
+  for (const session of swept) {
+    const { file, door: named } = configOf[session.tool](session.env, session);
+    const label = `${session.tool} ${session.name}`;
+    assert.ok(fs.lstatSync(file).isFile(), label);
+    assert.ok(inside(fs.realpathSync(file)), label);
+    if (named) assert.ok(fs.readFileSync(file, "utf8").includes(door), label);
+    else assert.ok(JSON.stringify([session.env, session.adapter]).includes(door), label);
+  }
+  // No link leads out of the swept tree: a key behind one would be missed.
+  const entries = entriesBelow(w.root);
+  const links = entries.filter((file) => fs.lstatSync(file).isSymbolicLink());
+  for (const link of links)
+    assert.ok(inside(fs.realpathSync(link)), `${link} points outside the swept tree`);
   const filesContaining = (dir, secrets) =>
-    filesBelow(dir)
-      .filter(({ bytes }) => secrets.some((secret) => bytes.includes(secret)))
-      .map(({ file }) => path.relative(w.root, file));
-  // The data directory holds every profile with its CLI configuration, the sessions'
-  // folders and the broker's state; HOME and the project are the sessions' own.
-  const profiles = path.join(w.dataDir, "profiles");
-  assert.ok(filesBelow(profiles).length > 0);
-  assert.deepEqual(filesContaining(w.dataDir, ALL_KEYS), []);
-  assert.deepEqual(filesContaining(w.home, ALL_KEYS), []);
-  assert.deepEqual(filesContaining(w.project, ALL_KEYS), []);
+    entriesBelow(dir)
+      .filter((file) => fs.lstatSync(file).isFile())
+      .filter((file) => {
+        const bytes = fs.readFileSync(file);
+        return secrets.some((secret) => bytes.includes(secret));
+      })
+      .map((file) => path.relative(w.root, file));
+  // The sweep finds a key where one is: a planted file deep in a profile.
+  const planted = path.join(
+    path.dirname(configOf.codex(swept.find((s) => s.tool === "codex").env, {}).file),
+    "planted.txt",
+  );
+  fs.writeFileSync(planted, `x${KEYS.openrouter}x`);
+  assert.deepEqual(filesContaining(w.root, ALL_KEYS), [path.relative(w.root, planted)]);
+  fs.rmSync(planted);
+  // Everything this world wrote: the data directory with every profile, CLI
+  // configuration, session folder and the broker's state, HOME, the project, the
+  // launch files' folders.
+  assert.deepEqual(filesContaining(w.root, ALL_KEYS), []);
   // The launches' environments and arguments.
   for (const session of w.launches)
     for (const key of ALL_KEYS)
