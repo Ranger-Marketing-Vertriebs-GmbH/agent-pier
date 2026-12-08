@@ -59,6 +59,7 @@ async function setup(t, { tokens: given } = {}) {
     accounts,
     connections,
     backend,
+    v,
     vault: keys,
     destination,
     lines,
@@ -558,4 +559,35 @@ test("a new account that fails after it was saved keeps its records", async (t) 
   accounts.logins = null;
   const [saved] = accounts.list().filter((entry) => entry.kind === "managed");
   assert.deepEqual(await listedRefs(), Object.values(readSecret(saved.id).vaultRefs));
+});
+
+test("a down vault fails an account save and changes nothing", async (t) => {
+  const { vault: keys, accounts, v, dataDir, readSecret } = await setup(t);
+  const a = await keys.createAccount({
+    name: "r",
+    tool: "opencode",
+    apiKey: KEY,
+    provider: OPENROUTER,
+  });
+  const marker = readSecret(a.id);
+  const before = accounts.list();
+  const profiles = fs.readdirSync(path.join(dataDir, "profiles")).sort();
+  await v.stop();
+  const down = { code: "SSH_VAULT_UNREACHABLE" };
+  await assert.rejects(
+    keys.createAccount({ name: "n", tool: "codex", apiKey: KEY, provider: OPENROUTER }),
+    down,
+  );
+  await assert.rejects(keys.updateAccount(a.id, { name: "r", apiKey: NEW_KEY }), down);
+  await assert.rejects(
+    keys.updateAccount(a.id, { name: "r", apiKey: ZAI_KEY, provider: ZAI }),
+    down,
+  );
+  // No new account or profile, the old marker and settings as they were.
+  assert.deepEqual(accounts.list(), before);
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, "profiles")).sort(), profiles);
+  assert.deepEqual(readSecret(a.id), marker);
+  // A vendor key does not need the vault.
+  const vendor = await keys.createAccount({ name: "o", tool: "codex", apiKey: NEW_KEY });
+  assert.equal(vendor.keyStorage, null);
 });
