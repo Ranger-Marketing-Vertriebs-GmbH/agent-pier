@@ -11,6 +11,7 @@ import { openClawRoutines } from "./openclaw-routines.js";
 import { openClawSkills } from "./openclaw-skills.js";
 import { openClawSessions } from "./openclaw-sessions.js";
 import { embeddingPortOffset } from "./openclaw-config/semantic-memory.js";
+import { scrubAgentModelFiles } from "./agent-models-scrub.js";
 
 // One opaque handle per Gateway client: a restart replaces the client, so the handle
 // tells callers whether an await crossed one. Shared by every adapter of a process.
@@ -129,6 +130,9 @@ function openClawHost(supervisor) {
     restart: () => supervisor.restart(),
     // Synchronous: a preview checks its target against these ports on every open.
     loopbackPorts: () => loopbackPorts(supervisor),
+    // While stopped, in vault mode: AgentPier's providers out of each agent's
+    // models.json, keys included (agent-models-scrub.js).
+    removeCompiledProviders: () => scrubAgentModelFiles(supervisor.paths.state),
     ...openClawLifecycle(supervisor),
   };
 }
