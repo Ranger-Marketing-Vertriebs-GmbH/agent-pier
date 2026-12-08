@@ -8,7 +8,8 @@
 // one Unix socket each (ghSocketLocation), opened by issue, closed by revoke and retain,
 // and opened again by start for every holder access.json keeps; `ghLimits` bound each
 // (ghDoorLimits). The listener's plain HTTP requests are the MCP door's (mcp-door.js),
-// bounded by `mcpLimits` (mcpDoorLimits).
+// bounded by `mcpLimits` (mcpDoorLimits), except `/model/…`, which go to the model door
+// (model-door.js) set by useModelDoor.
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -22,6 +23,7 @@ import { holderKind } from "./door-rules.js";
 import { createGhDoor, ghDoorLimits } from "./gh-door.js";
 import { createGitDoor } from "./git-door.js";
 import { createMcpDoor, mcpDoorLimits } from "./mcp-door.js";
+import { modelDoorMissing } from "./model-door.js";
 
 /** The broker's state folder in a data directory. */
 export const brokerDir = (dataDir) => path.join(dataDir, "github-broker");
@@ -51,6 +53,7 @@ export class GithubBroker {
   #door;
   #mcpLimits;
   #mcpDoor;
+  #modelDoor = modelDoorMissing;
   #server = null;
   #sockets = new Set();
   #starting = null;
@@ -174,7 +177,11 @@ export class GithubBroker {
         requestTimeout: 0,
         connectionsCheckingInterval: Math.min(1000, headMs),
       },
-      this.#mcpDoor,
+      // Node sets `server.timeout` again for each request on a kept-alive socket.
+      (req, res) =>
+        req.url?.startsWith("/model/")
+          ? this.#modelDoor(req, res)
+          : this.#mcpDoor(req, res),
     );
     server.timeout = idleMs;
     server.keepAliveTimeout = keepAliveMs;
@@ -211,6 +218,11 @@ export class GithubBroker {
     return { port: this.port };
   }
 
+  /** Sends the listener's `/model/` requests to `handler` (createModelDoor). */
+  useModelDoor(handler) {
+    this.#modelDoor = handler;
+  }
+
   /**
    * The holder's access token with `grants`, and for a session or an agent the path of
    * its gh socket, listening once this resolves (`socket` null for other holders).
@@ -223,12 +235,12 @@ export class GithubBroker {
   }
 
   /**
-   * The access token of a holder without a gh socket (`mcp:`, `server:`) with
+   * The access token of a holder without a gh socket (`mcp:`, `server:`, `model:`) with
    * `grants`, at once: the same token issue gives, persisted the same way. A session or
    * agent holder throws: it needs issue, which opens its gh socket.
    */
   issueToken(holder, grants) {
-    if (!/^(mcp|server):/.test(String(holder)))
+    if (!/^(mcp|server|model):/.test(String(holder)))
       throw Error("A session or agent holder needs issue for its gh socket.");
     return this.#accessTokens.issue(holder, grants);
   }
