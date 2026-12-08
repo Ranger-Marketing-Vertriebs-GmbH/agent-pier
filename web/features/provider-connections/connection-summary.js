@@ -21,7 +21,7 @@ export function connectionSummary(connection) {
   return [
     connectionProviderName(connection),
     endpointHost(connection),
-    connection.hasSecret
+    connection.hasSecret || connection.keyStorage === "missing"
       ? (keyStorageLine(connection, "connection", providerCopy.keyStorage) ??
         copy.keySaved)
       : connection.launchable
