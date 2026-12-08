@@ -326,3 +326,42 @@ test("validating a model for a Hermes agent leaves model:openclaw's grants uncha
   await checkModel(f.models, { runtime: "openclaw" }, model);
   assert.deepEqual(f.grants(OPENCLAW_HOLDER).models, [`c-${f.c.advisor.id}`]);
 });
+
+test("a Hermes agent never receives the owner's Perplexity copy of a vault key", async (t) => {
+  const f = fixture(t);
+  const copy = "sk-or-owner-copy-fixture";
+  f.webSearch.save({
+    revision: 0,
+    provider: "perplexity",
+    connectionId: f.c.search.id,
+    perplexityKey: copy,
+  });
+  // Without web search: unavailable, the copy stays out of its input and .env.
+  const quiet = f.create({
+    capabilities: { memory: false, reminders: false, readPdfs: false, webSearch: false },
+  });
+  await f.config.applyOnce(quiet.id);
+  assert.equal(JSON.stringify(f.applies.at(-1)).includes(copy), false);
+  assert.equal(f.compileLast().files[".env"].includes(copy), false);
+  // Without the model door (no broker wired): unavailable, never the copy. Its model
+  // runs on a connection whose key is a file.
+  const connections = f.models.connections;
+  const plain = connections.create({
+    name: "plain",
+    providerId: "openrouter",
+    apiKey: "plain-fixture-key",
+  });
+  connections.modelAccess = null;
+  const searching = f.create({
+    model: { connectionId: plain.id, modelId: "vendor/main" },
+  });
+  await f.config.applyOnce(searching.id);
+  const input = f.applies.at(-1);
+  assert.deepEqual(input.web.search, {
+    provider: "perplexity",
+    requiresPlugin: true,
+    unavailable: true,
+  });
+  assert.equal(JSON.stringify(input).includes(copy), false);
+  assert.equal(f.compileLast().files[".env"].includes(copy), false);
+});

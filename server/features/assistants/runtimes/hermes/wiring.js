@@ -163,19 +163,26 @@ export const hermesApplyWiring = ({ bridge, webTools, proxy }) => ({
  * web.js): `{ web, name }`, undefined without them. Perplexity through an OpenRouter
  * connection whose key the key vault holds is asked through the model door with the
  * agent's token (`holder`), never with the key, and `name` is that connection's door
- * credential; every other choice, and an agent without web search (`wanted` false),
- * is web-search-settings.js resolve().
+ * credential; for an agent without web search (`wanted` false) or without the door it
+ * is unavailable, never the owner's copy of the key. Every other choice is
+ * web-search-settings.js resolve().
  */
 function webSearchInput(models, webTools, holder, wanted) {
   const settings = webTools?.webSearch;
   if (!settings) return undefined;
-  const access = wanted ? models?.modelAccess : null;
-  const { provider, connectionId } = (access && settings.get()) || {};
-  if (provider !== "perplexity" || !openRouter(models, connectionId))
+  const { provider, connectionId } = settings.get();
+  if (provider !== "perplexity" || !settings.inVault(connectionId))
     return { web: { search: settings.resolve() } };
+  // A key the vault holds reaches the agent only through the door, never as the copy
+  // the owner entered for the shared runtime's Perplexity plugin.
+  const unavailable = {
+    web: { search: { provider, requiresPlugin: true, unavailable: true } },
+  };
+  const access = wanted ? models?.modelAccess : null;
+  if (!access) return unavailable;
   try {
     const name = access.connectionName(connectionId);
-    if (!name) return { web: { search: settings.resolve() } };
+    if (!name) return unavailable;
     const door = access.agentProvider(connectionId, holder);
     return {
       web: {
@@ -186,18 +193,9 @@ function webSearchInput(models, webTools, holder, wanted) {
     };
   } catch {
     // An unreadable key file or a door that does not listen: no search this apply.
-    return { web: { search: { provider, requiresPlugin: true, unavailable: true } } };
+    return unavailable;
   }
 }
-
-const openRouter = (models, connectionId) => {
-  if (!connectionId) return false;
-  try {
-    return models.connections.get(connectionId)?.providerId === "openrouter";
-  } catch {
-    return false;
-  }
-};
 
 const stableCode = (error, fallback) =>
   /^[A-Z][A-Z0-9_]*$/.test(error?.code || "") ? error.code : fallback;

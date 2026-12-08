@@ -224,7 +224,7 @@ test("starts check the browser first, the status names a launch problem", async 
   const launch = { name: "Chromium", problem: "sandbox", usable: true };
   const webTools = new WebToolsChanges({
     assistants: {},
-    webSearch: { resolve: () => null },
+    webSearch: { get: () => ({ provider: "duckduckgo" }), resolve: () => null },
     detect: () => {
       order.push("detect");
       return {

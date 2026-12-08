@@ -26,6 +26,8 @@ import { destroyBackupKeys } from "../../server/features/assistants/backup-crede
 const botToken = "fixture-bot-token-123456";
 const providerKey = "fixture-provider-key-abcdef";
 const oauth = "fixture-oauth-refresh-987";
+// The owner's copy of a vault model key for Perplexity web search.
+const searchCopy = "sk-or-search-copy-fixture";
 const passphrase = "assistant backup fixture phrase";
 
 function fixture(t) {
@@ -57,6 +59,12 @@ function assistantData(root) {
     .prepare("INSERT INTO channel_credentials VALUES (?,?)")
     .run("telegram", botToken);
   channels.close();
+  const search = new DatabaseSync(path.join(root, "web-search.sqlite"));
+  search.exec(
+    "CREATE TABLE perplexity_copy(id INTEGER PRIMARY KEY CHECK(id=1), connection_id TEXT NOT NULL, key TEXT NOT NULL)",
+  );
+  search.prepare("INSERT INTO perplexity_copy VALUES (1,?,?)").run("or1", searchCopy);
+  search.close();
   write(root, "settings.json", JSON.stringify({ enabled: true }));
   write(
     root,
@@ -152,7 +160,7 @@ test("host backups include assistant data without runtimes, caches or keys", asy
     );
   // Without credentials nothing secret is kept, not even in sealed form.
   const bytes = plaintext(backup.file);
-  for (const secret of [botToken, providerKey, oauth])
+  for (const secret of [botToken, providerKey, oauth, searchCopy])
     assert.equal(bytes.includes(secret), false);
   assert.equal(
     paths.some((name) => name.endsWith(".agentpier-sealed")),
@@ -181,6 +189,10 @@ test("host backups include assistant data without runtimes, caches or keys", asy
     rows(path.join(restored, "assistants.sqlite"), "SELECT id FROM assistants")[0].id,
     "home",
   );
+  assert.deepEqual(
+    rows(path.join(restored, "web-search.sqlite"), "SELECT * FROM perplexity_copy"),
+    [],
+  );
   assert.equal(fs.existsSync(path.join(restored, "workspaces/home/notes.md")), false);
   assert.equal(fs.existsSync(path.join(restored, "state/credentials/oauth.json")), false);
   assert.ok(report.credentialsNeedingLogin.includes("assistants"));
@@ -195,7 +207,7 @@ test("credentialed host backups seal assistant secrets with a revocable key", as
   });
   const id = backup.backup.id;
   const bytes = plaintext(backup.file);
-  for (const secret of [botToken, providerKey, oauth])
+  for (const secret of [botToken, providerKey, oauth, searchCopy])
     assert.equal(bytes.includes(secret), false);
   assert.ok(fs.existsSync(path.join(root, "backup-keys", `${id}.key`)));
 
@@ -214,6 +226,11 @@ test("credentialed host backups seal assistant secrets with a revocable key", as
       "SELECT token FROM channel_credentials",
     )[0].token,
     botToken,
+  );
+  assert.equal(
+    rows(path.join(restored, "web-search.sqlite"), "SELECT key FROM perplexity_copy")[0]
+      .key,
+    searchCopy,
   );
   assert.equal(
     JSON.parse(fs.readFileSync(path.join(restored, "state/openclaw.json"))).models
@@ -244,6 +261,10 @@ test("credentialed host backups seal assistant secrets with a revocable key", as
   assert.ok(withheld.credentialsNeedingLogin.includes("assistants"));
   assert.deepEqual(
     rows(path.join(revoked, "channels.sqlite"), "SELECT * FROM channel_credentials"),
+    [],
+  );
+  assert.deepEqual(
+    rows(path.join(revoked, "web-search.sqlite"), "SELECT * FROM perplexity_copy"),
     [],
   );
   assert.equal(

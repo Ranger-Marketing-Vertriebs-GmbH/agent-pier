@@ -60,6 +60,32 @@ function fixture(t) {
   return { dataDir, connections, settings, marker, file, secretFile, copies };
 }
 
+// The provider connection routes over the fixture, with `modelKeys` when given.
+async function serve(t, f, extra = {}) {
+  const app = express();
+  app.use(express.json());
+  app.use(
+    "/api",
+    providerConnectionRoutes({
+      providerConnections: f.connections,
+      assistantWebSearch: f.settings,
+      ...extra,
+    }),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+  return (id, method, body) =>
+    fetch(`http://127.0.0.1:${port}/api/provider-connections/${id}`, {
+      method,
+      ...(body && {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+}
+
 const plugins = {
   perplexity: {
     id: "perplexity",
@@ -164,11 +190,20 @@ test("the copy is refused unless Perplexity is chosen with that vault connection
   assert.throws(() => f.settings.setPerplexityKey(other.id, COPY), invalid);
   assert.throws(() => f.settings.setPerplexityKey(router.id, "with space"), invalid);
   assert.throws(() => f.settings.setPerplexityKey(router.id, ""), invalid);
+  // A model key has at least 8 characters, surrounding whitespace not counted.
+  assert.throws(() => f.settings.setPerplexityKey(router.id, "sk-or-1"), invalid);
+  assert.throws(() => f.settings.setPerplexityKey(router.id, " sk-or-1 \n"), invalid);
   for (const input of [
     { revision: 1, provider: "brave", perplexityKey: COPY },
     { revision: 1, provider: "perplexity", perplexityKey: COPY },
     { revision: 1, provider: "perplexity", connectionId: plain.id, perplexityKey: COPY },
     { revision: 1, provider: "perplexity", connectionId: router.id, perplexityKey: 7 },
+    {
+      revision: 1,
+      provider: "perplexity",
+      connectionId: router.id,
+      perplexityKey: "short",
+    },
   ])
     assert.throws(() => f.settings.save(input), invalid);
   assert.equal(f.settings.get().revision, 1);
@@ -198,28 +233,101 @@ test("changing the provider or the connection, or removing the connection, delet
   assert.deepEqual(f.copies(), []);
   choose(6);
   // Removing the connection through its route forgets the copy.
-  const app = express();
-  app.use(express.json());
-  app.use(
-    "/api",
-    providerConnectionRoutes({
-      providerConnections: f.connections,
-      assistantWebSearch: f.settings,
-    }),
-  );
-  const server = app.listen(0, "127.0.0.1");
-  t.after(() => server.close());
-  await new Promise((resolve) => server.once("listening", resolve));
-  const { port } = server.address();
-  const response = await fetch(
-    `http://127.0.0.1:${port}/api/provider-connections/${router.id}`,
-    {
-      method: "DELETE",
-    },
-  );
+  const request = await serve(t, f);
+  const response = await request(router.id, "DELETE");
   assert.equal(response.status, 204);
   assert.deepEqual(f.copies(), []);
   assert.equal(f.settings.resolve().unavailable, true);
+});
+
+test("a pasted copy is stored without its surrounding whitespace", (t) => {
+  const f = fixture(t);
+  const router = f.marker("router");
+  f.settings.save({
+    revision: 0,
+    provider: "perplexity",
+    connectionId: router.id,
+    perplexityKey: `  ${COPY}\n`,
+  });
+  assert.deepEqual(f.copies(), [{ connection_id: router.id, key: COPY }]);
+  f.settings.setPerplexityKey(router.id, `${COPY}-2\r\n`);
+  assert.equal(f.settings.resolve().key, `${COPY}-2`);
+});
+
+test("a new or removed connection key deletes the copy", async (t) => {
+  const f = fixture(t);
+  const router = f.marker("router");
+  const choose = (revision) =>
+    f.settings.save({
+      revision,
+      provider: "perplexity",
+      connectionId: router.id,
+      perplexityKey: COPY,
+    });
+  // The key vault keeps a marker for a new key (model-key-vault.js updateConnection).
+  const modelKeys = {
+    updateConnection: async (id, input) => {
+      const updated = f.connections.update(id, input);
+      if (!input.removeApiKey)
+        writePrivate(path.join(f.connections.directory, `${id}.json`), {
+          vaultRefs: { main: REF },
+        });
+      return updated;
+    },
+    removeConnection: async (id) => f.connections.remove(id),
+  };
+  const request = await serve(t, f, { modelKeys });
+  choose(0);
+  const renamed = await request(router.id, "PATCH", { name: "renamed" });
+  assert.equal(renamed.status, 200);
+  assert.deepEqual(f.copies(), [{ connection_id: router.id, key: COPY }]);
+  const replaced = await request(router.id, "PATCH", { apiKey: "sk-or-new-fixture-key" });
+  assert.equal(replaced.status, 200);
+  assert.deepEqual(f.copies(), []);
+  assert.deepEqual(f.secretFile(router), { vaultRefs: { main: REF } });
+  assert.equal(f.settings.get().perplexityKeyNeeded, true);
+  assert.equal(f.settings.get().ready, false);
+  choose(1);
+  const removed = await request(router.id, "PATCH", { removeApiKey: true });
+  assert.equal(removed.status, 200);
+  assert.deepEqual(f.copies(), []);
+  assert.equal(f.settings.get().ready, false);
+});
+
+test("a connection whose key is a file again has no copy", (t) => {
+  const f = fixture(t);
+  const router = f.marker("router");
+  const other = f.marker("other");
+  const choose = (connection) =>
+    f.settings.save({
+      revision: f.settings.get().revision,
+      provider: "perplexity",
+      connectionId: connection.id,
+      perplexityKey: COPY,
+    });
+  const takeIn = (connection) =>
+    writePrivate(path.join(f.connections.directory, `${connection.id}.json`), {
+      apiKey: FILE_KEY,
+    });
+  // A take-in while running: the next read drops the copy and uses the file key.
+  choose(router);
+  takeIn(router);
+  assert.equal(f.settings.resolve().key, FILE_KEY);
+  assert.deepEqual(f.copies(), []);
+  // Moved into the vault again: no stale copy comes back.
+  writePrivate(path.join(f.connections.directory, `${router.id}.json`), {
+    vaultRefs: { main: REF },
+  });
+  assert.equal(f.settings.get().perplexityKeyNeeded, true);
+  // A take-in before a start: the start drops the copy.
+  choose(other);
+  takeIn(other);
+  const restarted = new WebSearchSettings({
+    dataDir: f.dataDir,
+    connections: f.connections,
+  });
+  t.after(() => restarted.close());
+  assert.deepEqual(f.copies(), []);
 });
 
 test("file mode web search compiles exactly as before", (t) => {

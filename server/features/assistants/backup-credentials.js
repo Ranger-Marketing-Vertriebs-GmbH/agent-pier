@@ -35,6 +35,9 @@ const credentialTables = new Set([
   "worker_environment_credentials",
   "channel_credentials",
   "native_telegram_credentials",
+  // The owner's copy of a vault model key for Perplexity web search
+  // (web-search-settings.js).
+  "perplexity_copy",
   // OpenClaw 2026.10.7's machine state holds the model credentials Doctor copies
   // (authProfiles.store), Web Push VAPID keys and update recovery keys among keys
   // that cannot all be classified: the whole table is sealed.
