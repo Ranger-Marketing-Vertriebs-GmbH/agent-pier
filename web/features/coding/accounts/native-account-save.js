@@ -24,10 +24,14 @@ export function nativeAccountBody(values, account) {
   return body;
 }
 
-/** A stored key belongs to the old provider: switching needs a new one or removal. */
+/**
+ * A stored key belongs to the old provider: switching needs a new one or removal. A
+ * key-vault marker this instance cannot use ("missing") still names the old provider's
+ * records, as the server keeps them until the key is replaced or removed.
+ */
 export const keyChangeRequired = (values, account, providerId) =>
   Boolean(
-    account?.hasSecret &&
+    (account?.hasSecret || account?.keyStorage === "missing") &&
     (account.provider?.id || "") !== providerId &&
     !values.apiKey.trim() &&
     !values.removeApiKey,

@@ -61,6 +61,13 @@ test("switching the provider of an account with a key requires a new key", () =>
     keyChangeRequired({ ...values, removeApiKey: true }, legacy, "openrouter"),
     false,
   );
+  // A key-vault marker outside vault mode shows no key, yet still names one.
+  const stale = { ...legacy, hasSecret: false, keyStorage: "missing" };
+  assert.equal(keyChangeRequired(values, stale, "openrouter"), true);
+  assert.equal(
+    keyChangeRequired({ ...values, removeApiKey: true }, stale, "openrouter"),
+    false,
+  );
 });
 
 test("the step posts or patches and reports the result", async () => {
