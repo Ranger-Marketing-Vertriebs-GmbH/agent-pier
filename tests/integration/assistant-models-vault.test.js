@@ -1,6 +1,6 @@
 // OpenClaw's providers in vault mode: a connection whose key the vault holds (a marker)
 // compiles with a loopback model-door URL and the access token of the shared holder
-// `model:openclaw` instead of its URL and key, and a full compile grants that holder
+// `model:gateway` instead of its URL and key, and a full compile grants that holder
 // exactly the connections it compiled. In file mode nothing changes: openclaw.json is
 // compared with a capture taken from the code before the door. Real ProviderConnections,
 // AccessTokens and ModelAccess in a temporary directory; the broker and the key vault
@@ -20,7 +20,7 @@ import { WebSearchSettings } from "../../server/features/assistants/web-search-s
 import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
 import {
   ModelAccess,
-  OPENCLAW_HOLDER,
+  GATEWAY_HOLDER,
   agentHolder,
 } from "../../server/features/providers/model-access.js";
 import { parseCredentialName } from "../../server/features/providers/model-key-slots.js";
@@ -155,7 +155,7 @@ function fixture(t, { vault = true } = {}) {
     await sync.prepare();
     return readJSON(paths.config);
   };
-  const grants = () => tokens.resolve(tokens.token(OPENCLAW_HOLDER))?.grants ?? null;
+  const grants = () => tokens.resolve(tokens.token(GATEWAY_HOLDER))?.grants ?? null;
   return {
     paths,
     store,
@@ -195,7 +195,7 @@ test("resolve gives the door URL and the openclaw token in vault mode", (t) => {
     connectionId: f.c.router.id,
     modelId: "vendor/chat",
   });
-  const token = f.tokens.token(OPENCLAW_HOLDER);
+  const token = f.tokens.token(GATEWAY_HOLDER);
   assert.equal(typeof token, "string");
   assert.equal(router.name, `c-${f.c.router.id}`);
   assert.equal(router.provider.baseUrl, door(f.c.router, "main", "/api/v1"));
@@ -251,7 +251,7 @@ test("a full compile replaces the openclaw grants", async (t) => {
   const f = fixture(t);
   const { a1, a2 } = scene(f);
   // Perplexity web search on a connection no agent model uses, its key in the vault:
-  // the plugin does not go through the door, so it never grants `model:openclaw`.
+  // the plugin does not go through the door, so it never grants `model:gateway`.
   const search = f.connections.create({
     name: "search",
     providerId: "openrouter",
@@ -288,7 +288,7 @@ test("a full compile replaces the openclaw grants", async (t) => {
   f.models
     .resolve(
       { connectionId: f.c.azure.id, modelId: "deploy" },
-      { holder: OPENCLAW_HOLDER },
+      { holder: GATEWAY_HOLDER },
     )
     .release();
   assert.deepEqual(f.grants(), { models: compiled });
@@ -303,7 +303,7 @@ test("openclaw.json carries no key after prepare in vault mode", async (t) => {
   const config = await f.prepare();
   const text = fs.readFileSync(f.paths.config, "utf8");
   for (const key of Object.values(KEYS)) assert.equal(text.includes(key), false, key);
-  const token = f.tokens.token(OPENCLAW_HOLDER);
+  const token = f.tokens.token(GATEWAY_HOLDER);
   const { providers } = config.models;
   const one = config.agents.entries[a1.runtimeAgentId].model;
   const two = config.agents.entries[a2.runtimeAgentId].model;
@@ -333,7 +333,7 @@ test("Doctor's key withholding treats a door token like a key", async (t) => {
   scene(f);
   await f.prepare();
   const before = fs.readFileSync(f.paths.config, "utf8");
-  const token = f.tokens.token(OPENCLAW_HOLDER);
+  const token = f.tokens.token(GATEWAY_HOLDER);
   const withheld = withholdProviderKeys(f.paths);
   assert.equal(withheld.filter(([, value]) => value === token).length, 4);
   assert.equal(fs.readFileSync(f.paths.config, "utf8").includes(token), false);
@@ -481,7 +481,7 @@ test("file mode compiles exactly as before and does not scrub", async (t) => {
   await f.prepare();
   const text = normalized(fs.readFileSync(f.paths.config, "utf8"), f);
   assert.equal(text, FILE_MODE_CAPTURE);
-  assert.equal(f.tokens.token(OPENCLAW_HOLDER), null);
+  assert.equal(f.tokens.token(GATEWAY_HOLDER), null);
   assert.deepEqual(readJSON(f.agentModels(a1)), {
     providers: { [`ap-${f.c.router.id}-old`]: { apiKey: AGENT_MODELS_KEY } },
   });

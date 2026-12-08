@@ -87,7 +87,7 @@ With the [key vault](providers.md#provider-keys-in-the-key-vault), a connection 
 key is in the vault compiles without the key: the provider's base URL is AgentPier's
 loopback model door and its `apiKey` an access token, and the vault adds the key on the
 way to the provider. All OpenClaw agents share one access token (holder
-`model:openclaw`), because they run in one Gateway with one `openclaw.json`; it is
+`model:gateway`), because they run in one Gateway with one `openclaw.json`; it is
 granted exactly the connections compiled there, again at every full compile. In vault
 mode each start, while the Gateway is stopped, also removes AgentPier's `ap-*`
 providers from every agent's `models.json`, where OpenClaw's merge would otherwise keep

@@ -180,7 +180,7 @@ test("the start retain keeps live holders and drops the others of both kinds", a
     "model:session:s1",
     "model:session:gone",
     "model:craft:k",
-    "model:openclaw",
+    "model:gateway",
     "model:agent:h1",
     "model:agent:gone",
     "mcp:c:read",
@@ -205,7 +205,7 @@ test("the start retain keeps live holders and drops the others of both kinds", a
   assert.deepEqual(s.holders().sort(), [
     "mcp:c:read",
     "model:agent:h1",
-    "model:openclaw",
+    "model:gateway",
     "model:session:s1",
     "session:s1",
   ]);

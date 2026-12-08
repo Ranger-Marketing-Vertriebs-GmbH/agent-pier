@@ -6,7 +6,7 @@ import { inheritsFromLead, personalCapabilities } from "./native-capabilities.js
 import { leadOf } from "./agent-desired-state.js";
 import { hostOf, hostReady } from "./runtimes/runtime-for.js";
 import { optionConnections } from "./runtimes/runtime-options.js";
-import { OPENCLAW_HOLDER } from "../providers/model-access.js";
+import { GATEWAY_HOLDER } from "../providers/model-access.js";
 
 const blockedModel = { primary: "agentpier-unavailable/blocked", fallbacks: [] };
 const central = (profile) => !profile.model.connectionId.startsWith("openclaw:");
@@ -115,7 +115,7 @@ export class AssistantProviderSynchronization {
       }
     }
     await this.preparePdf(config, providers, pdf);
-    if (access) access.grantExactly(OPENCLAW_HOLDER, [...this.compiledNames]);
+    if (access) access.grantExactly(GATEWAY_HOLDER, [...this.compiledNames]);
     config.models = { ...config.models, providers };
     writePrivate(a.runtime.paths.config, config);
     this.blocked = blocked;
