@@ -4,6 +4,7 @@ import { cliDriver } from "../clis/drivers.js";
 import { launchDescription } from "./launch-description.js";
 import { endpointToolSearch } from "./endpoint-config.js";
 import { providerEnvironment } from "./provider-environment.js";
+import { vaultLaunchInputs } from "./vault-launch.js";
 import {
   adapterBlock,
   createSessionToken,
@@ -12,12 +13,28 @@ import {
 
 export function prepareProviderLaunch(
   account,
-  secret,
+  upstreamSecret,
   launch,
-  { root, catalog, cliVersion, endpoint, connectionName } = {},
+  {
+    root,
+    catalog,
+    cliVersion,
+    endpoint: upstreamEndpoint,
+    connectionName,
+    door = null,
+  } = {},
 ) {
   if (!account.provider || account.kind !== "managed") return launch;
-  const description = launchDescription(account, { catalog, endpoint });
+  // With a door the key stays in the vault: the CLI gets the loopback door URL and a
+  // per-session access token in place of the upstream URL and key.
+  const inputs = {
+    description: launchDescription(account, { catalog, endpoint: upstreamEndpoint }),
+    endpoint: upstreamEndpoint,
+    secret: upstreamSecret,
+  };
+  const { description, endpoint, secret } = door
+    ? vaultLaunchInputs(inputs, door)
+    : inputs;
   const { selection, model } = description;
   if (
     description.auth.required &&
@@ -29,7 +46,7 @@ export function prepareProviderLaunch(
   const env = providerEnvironment(account, secret, launch.env, root, description, {
     adapterToken: token,
   });
-  if (adapterRoute) withLoopbackNoProxy(env);
+  if (adapterRoute || door) withLoopbackNoProxy(env);
   const metadata = {
     ...model,
     id: selection.id,
@@ -45,6 +62,9 @@ export function prepareProviderLaunch(
     args: [...launch.args],
     env,
     provider: metadata,
+    ...(door
+      ? { openPorts: [...new Set([...(launch.openPorts ?? []), door.port])] }
+      : {}),
     ...(adapterRoute
       ? {
           adapter: adapterBlock({

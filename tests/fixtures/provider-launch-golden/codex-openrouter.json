@@ -1,0 +1,66 @@
+{
+  "result": {
+    "command": "/opt/codex",
+    "args": [
+      "--fixture-flag",
+      "-c",
+      "model=\"anthropic/claude-sonnet-4.6\"",
+      "-c",
+      "model_provider=\"openrouter\"",
+      "-c",
+      "cli_auth_credentials_store=\"file\"",
+      "-c",
+      "mcp_oauth_credentials_store=\"file\"",
+      "-c",
+      "model_providers={\"openrouter\"={\"name\"=\"OpenRouter\",\"wire_api\"=\"responses\",\"base_url\"=\"https://openrouter.ai/api/v1\",\"auth\"={\"command\"=\"sh\",\"args\"=[\"-c\",\"printf '%s' \\\"$OPENROUTER_API_KEY\\\"\"]}}}",
+      "-c",
+      "model_context_window=1000000",
+      "--model",
+      "anthropic/claude-sonnet-4.6"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example",
+      "CODEX_HOME": "<ROOT>/providers/openrouter/codex",
+      "OPENROUTER_API_KEY": "golden-upstream-key-0001"
+    },
+    "provider": {
+      "providerId": "openrouter",
+      "modelId": "anthropic/claude-sonnet-4.6",
+      "label": "Claude Sonnet 4.6",
+      "contextTokens": 1000000,
+      "routingContextTokens": 1000000,
+      "outputTokens": 128000,
+      "pricing": {
+        "inputPerMTok": null,
+        "outputPerMTok": null,
+        "cacheReadPerMTok": null,
+        "cacheWritePerMTok": null
+      },
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "https://openrouter.ai/api/v1/models",
+      "fetchedAt": "2026-09-06T00:00:00.000Z",
+      "capabilities": {
+        "toolCalling": true,
+        "reasoning": true,
+        "imageInput": false
+      },
+      "id": "openrouter",
+      "requestedModelId": "anthropic/claude-sonnet-4.6",
+      "effectiveModelId": null,
+      "cliModelId": "anthropic/claude-sonnet-4.6",
+      "assumedContextTokens": 1000000,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": true,
+      "contextSource": "https://openrouter.ai/api/v1/models"
+    }
+  },
+  "files": {
+    "providers/openrouter/codex/config.toml": "model = \"anthropic/claude-sonnet-4.6\"\nmodel_provider = \"openrouter\"\ncli_auth_credentials_store = \"file\"\nmcp_oauth_credentials_store = \"file\"\nmodel_context_window = 1000000\n\n[model_providers.openrouter]\nname = \"OpenRouter\"\nwire_api = \"responses\"\nbase_url = \"https://openrouter.ai/api/v1\"\n\n[model_providers.openrouter.auth]\ncommand = \"sh\"\nargs = [ \"-c\", \"printf '%s' \\\"$OPENROUTER_API_KEY\\\"\" ]\n"
+  }
+}

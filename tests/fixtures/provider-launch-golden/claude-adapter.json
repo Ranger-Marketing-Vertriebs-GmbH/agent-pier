@@ -1,0 +1,80 @@
+{
+  "result": {
+    "command": "/opt/claude",
+    "args": [
+      "--fixture-flag",
+      "--model",
+      "qwen3"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example,127.0.0.1,localhost",
+      "CLAUDE_CONFIG_DIR": "<ROOT>/providers/endpoint/claude",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<ROOT>/providers/endpoint/claude",
+      "ANTHROPIC_BASE_URL": "__AGENTPIER_ADAPTER_URL__",
+      "ANTHROPIC_API_KEY": "",
+      "ANTHROPIC_AUTH_TOKEN": "<ADAPTER_TOKEN>",
+      "CLAUDE_CODE_ATTRIBUTION_HEADER": "0",
+      "no_proxy": "corp.example,127.0.0.1,localhost",
+      "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "65536",
+      "ANTHROPIC_MODEL": "qwen3",
+      "ANTHROPIC_DEFAULT_OPUS_MODEL": "qwen3",
+      "ANTHROPIC_DEFAULT_SONNET_MODEL": "qwen3",
+      "ANTHROPIC_DEFAULT_HAIKU_MODEL": "qwen3",
+      "ANTHROPIC_DEFAULT_FABLE_MODEL": "qwen3",
+      "CLAUDE_CODE_SUBAGENT_MODEL": "qwen3",
+      "ANTHROPIC_CUSTOM_MODEL_OPTION": "qwen3",
+      "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "Qwen",
+      "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8192",
+      "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+    },
+    "provider": {
+      "providerId": "endpoint",
+      "modelId": "qwen3",
+      "label": "Qwen",
+      "contextTokens": 65536,
+      "routingContextTokens": null,
+      "outputTokens": 8192,
+      "images": true,
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "endpoint",
+      "fetchedAt": null,
+      "id": "endpoint",
+      "requestedModelId": "qwen3",
+      "effectiveModelId": null,
+      "cliModelId": "qwen3",
+      "assumedContextTokens": 65536,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": true,
+      "route": {
+        "mode": "adapter",
+        "source": "chatCompletions"
+      },
+      "notice": "This provider documents non-Claude models; Anthropic does not support them. Restart the session to change the model and its context budget."
+    },
+    "adapter": {
+      "token": "<ADAPTER_TOKEN>",
+      "clientProtocol": "messages",
+      "upstreamProtocol": "chat",
+      "upstream": {
+        "baseUrl": "https://llm.example/v1",
+        "authHeader": null,
+        "apiKey": "golden-upstream-key-0001"
+      },
+      "model": {
+        "modelId": "qwen3",
+        "contextTokens": 65536,
+        "outputTokens": 8192,
+        "images": true
+      },
+      "capabilities": {},
+      "thinkTagExtraction": false
+    }
+  },
+  "files": {}
+}

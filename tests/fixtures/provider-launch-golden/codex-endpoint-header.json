@@ -1,0 +1,63 @@
+{
+  "result": {
+    "command": "/opt/codex",
+    "args": [
+      "--fixture-flag",
+      "-c",
+      "model=\"qwen3\"",
+      "-c",
+      "model_provider=\"agentpier-endpoint\"",
+      "-c",
+      "cli_auth_credentials_store=\"file\"",
+      "-c",
+      "mcp_oauth_credentials_store=\"file\"",
+      "-c",
+      "model_context_window=65536",
+      "-c",
+      "model_catalog_json=\"<ROOT>/providers/endpoint/codex/models.json\"",
+      "-c",
+      "model_providers={\"agentpier-endpoint\"={\"name\"=\"GPU\",\"wire_api\"=\"responses\",\"requires_openai_auth\"=false,\"base_url\"=\"https://llm.example/v1\",\"env_http_headers\"={\"X-Api-Key\"=\"AGENTPIER_ENDPOINT_API_KEY\"}}}",
+      "--model",
+      "qwen3"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example",
+      "CODEX_HOME": "<ROOT>/providers/endpoint/codex",
+      "AGENTPIER_ENDPOINT_API_KEY": "golden-upstream-key-0001"
+    },
+    "provider": {
+      "providerId": "endpoint",
+      "modelId": "qwen3",
+      "label": "Qwen",
+      "contextTokens": 65536,
+      "routingContextTokens": null,
+      "outputTokens": 8192,
+      "images": true,
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "endpoint",
+      "fetchedAt": null,
+      "id": "endpoint",
+      "requestedModelId": "qwen3",
+      "effectiveModelId": null,
+      "cliModelId": "qwen3",
+      "assumedContextTokens": 65536,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": true,
+      "route": {
+        "mode": "native",
+        "source": "responses"
+      },
+      "contextSource": "endpoint"
+    }
+  },
+  "files": {
+    "providers/endpoint/codex/config.toml": "model = \"qwen3\"\nmodel_provider = \"agentpier-endpoint\"\ncli_auth_credentials_store = \"file\"\nmcp_oauth_credentials_store = \"file\"\nmodel_context_window = 65536\nmodel_catalog_json = \"<ROOT>/providers/endpoint/codex/models.json\"\n\n[model_providers.agentpier-endpoint]\nname = \"GPU\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nbase_url = \"https://llm.example/v1\"\n\n[model_providers.agentpier-endpoint.env_http_headers]\nX-Api-Key = \"AGENTPIER_ENDPOINT_API_KEY\"\n",
+    "providers/endpoint/codex/models.json": "{\n  \"models\": [\n    {\n      \"slug\": \"qwen3\",\n      \"display_name\": \"Qwen\",\n      \"description\": \"Custom endpoint model\",\n      \"default_reasoning_level\": \"medium\",\n      \"supported_reasoning_levels\": [\n        {\n          \"effort\": \"medium\",\n          \"description\": \"Medium\"\n        }\n      ],\n      \"shell_type\": \"shell_command\",\n      \"visibility\": \"list\",\n      \"supported_in_api\": true,\n      \"priority\": 0,\n      \"base_instructions\": \"\",\n      \"supports_reasoning_summaries\": false,\n      \"default_reasoning_summary\": \"none\",\n      \"support_verbosity\": false,\n      \"apply_patch_tool_type\": \"freeform\",\n      \"truncation_policy\": {\n        \"mode\": \"bytes\",\n        \"limit\": 10000\n      },\n      \"context_window\": 65536,\n      \"max_context_window\": 65536,\n      \"effective_context_window_percent\": 95,\n      \"supports_parallel_tool_calls\": true,\n      \"experimental_supported_tools\": [],\n      \"input_modalities\": [\n        \"text\",\n        \"image\"\n      ]\n    }\n  ]\n}\n"
+  }
+}

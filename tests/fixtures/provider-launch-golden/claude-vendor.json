@@ -1,0 +1,14 @@
+{
+  "result": {
+    "command": "/opt/claude",
+    "args": [
+      "--fixture-flag"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example"
+    }
+  },
+  "files": {}
+}

@@ -1,0 +1,57 @@
+{
+  "result": {
+    "command": "/opt/opencode",
+    "args": [
+      "--fixture-flag",
+      "--model",
+      "openrouter/anthropic/claude-sonnet-4.6"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example",
+      "XDG_CONFIG_HOME": "<ROOT>/providers/openrouter/config",
+      "XDG_DATA_HOME": "<ROOT>/providers/openrouter/data",
+      "XDG_STATE_HOME": "<ROOT>/providers/openrouter/state",
+      "XDG_CACHE_HOME": "<ROOT>/providers/openrouter/cache",
+      "OPENROUTER_API_KEY": "golden-upstream-key-0001",
+      "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"openrouter/anthropic/claude-sonnet-4.6\",\"provider\":{\"openrouter\":{\"options\":{\"apiKey\":\"{env:OPENROUTER_API_KEY}\"},\"models\":{\"anthropic/claude-sonnet-4.6\":{\"name\":\"Claude Sonnet 4.6\",\"limit\":{\"context\":1000000,\"output\":128000}}}}}}"
+    },
+    "provider": {
+      "providerId": "openrouter",
+      "modelId": "anthropic/claude-sonnet-4.6",
+      "label": "Claude Sonnet 4.6",
+      "contextTokens": 1000000,
+      "routingContextTokens": 1000000,
+      "outputTokens": 128000,
+      "pricing": {
+        "inputPerMTok": null,
+        "outputPerMTok": null,
+        "cacheReadPerMTok": null,
+        "cacheWritePerMTok": null
+      },
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "https://openrouter.ai/api/v1/models",
+      "fetchedAt": "2026-09-06T00:00:00.000Z",
+      "capabilities": {
+        "toolCalling": true,
+        "reasoning": true,
+        "imageInput": false
+      },
+      "id": "openrouter",
+      "requestedModelId": "anthropic/claude-sonnet-4.6",
+      "effectiveModelId": null,
+      "cliModelId": "openrouter/anthropic/claude-sonnet-4.6",
+      "assumedContextTokens": 1000000,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": false
+    }
+  },
+  "files": {
+    "providers/openrouter/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"openrouter/anthropic/claude-sonnet-4.6\",\n  \"provider\": {\n    \"openrouter\": {\n      \"options\": {\n        \"apiKey\": \"{env:OPENROUTER_API_KEY}\"\n      },\n      \"models\": {\n        \"anthropic/claude-sonnet-4.6\": {\n          \"name\": \"Claude Sonnet 4.6\",\n          \"limit\": {\n            \"context\": 1000000,\n            \"output\": 128000\n          }\n        }\n      }\n    }\n  }\n}\n"
+  }
+}

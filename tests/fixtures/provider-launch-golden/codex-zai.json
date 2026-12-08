@@ -1,0 +1,66 @@
+{
+  "result": {
+    "command": "/opt/codex",
+    "args": [
+      "--fixture-flag",
+      "-c",
+      "model=\"glm-5.3\"",
+      "-c",
+      "model_provider=\"zai\"",
+      "-c",
+      "cli_auth_credentials_store=\"file\"",
+      "-c",
+      "mcp_oauth_credentials_store=\"file\"",
+      "-c",
+      "model_providers={\"zai\"={\"name\"=\"Z.ai\",\"wire_api\"=\"responses\",\"base_url\"=\"https://api.z.ai/api/v1\",\"env_key\"=\"ZAI_API_KEY\"}}",
+      "-c",
+      "model_catalog_json=\"<ROOT>/providers/zai/codex/models.json\"",
+      "-c",
+      "model_context_window=1048576",
+      "-c",
+      "model_reasoning_effort=\"high\"",
+      "--model",
+      "glm-5.3"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example",
+      "CODEX_HOME": "<ROOT>/providers/zai/codex",
+      "ZAI_API_KEY": "golden-upstream-key-0001"
+    },
+    "provider": {
+      "providerId": "zai",
+      "modelId": "glm-5.3",
+      "label": "GLM-5.3",
+      "contextTokens": 1000000,
+      "routingContextTokens": null,
+      "outputTokens": 131072,
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "https://models.dev/api.json",
+      "fetchedAt": "2026-09-06T00:00:00.000Z",
+      "capabilities": {
+        "toolCalling": true,
+        "reasoning": true
+      },
+      "codexContextTokens": 1048576,
+      "codexContextSource": "https://docs.z.ai/devpack/tool/codex",
+      "id": "zai",
+      "requestedModelId": "glm-5.3",
+      "effectiveModelId": null,
+      "cliModelId": "glm-5.3",
+      "assumedContextTokens": 1048576,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": true,
+      "contextSource": "https://docs.z.ai/devpack/tool/codex"
+    }
+  },
+  "files": {
+    "providers/zai/codex/config.toml": "model = \"glm-5.3\"\nmodel_provider = \"zai\"\ncli_auth_credentials_store = \"file\"\nmcp_oauth_credentials_store = \"file\"\nmodel_catalog_json = \"<ROOT>/providers/zai/codex/models.json\"\nmodel_context_window = 1048576\nmodel_reasoning_effort = \"high\"\n\n[model_providers.zai]\nname = \"Z.ai\"\nwire_api = \"responses\"\nbase_url = \"https://api.z.ai/api/v1\"\nenv_key = \"ZAI_API_KEY\"\n",
+    "providers/zai/codex/models.json": "{\n  \"models\": [\n    {\n      \"slug\": \"glm-5.3\",\n      \"display_name\": \"GLM-5.3\",\n      \"description\": \"GLM via Z.ai Responses API\",\n      \"default_reasoning_level\": \"high\",\n      \"supported_reasoning_levels\": [\n        {\n          \"effort\": \"low\",\n          \"description\": \"Low\"\n        },\n        {\n          \"effort\": \"high\",\n          \"description\": \"High\"\n        }\n      ],\n      \"shell_type\": \"shell_command\",\n      \"visibility\": \"list\",\n      \"supported_in_api\": true,\n      \"priority\": 0,\n      \"base_instructions\": \"\",\n      \"supports_reasoning_summaries\": true,\n      \"default_reasoning_summary\": \"none\",\n      \"support_verbosity\": false,\n      \"apply_patch_tool_type\": \"freeform\",\n      \"truncation_policy\": {\n        \"mode\": \"bytes\",\n        \"limit\": 10000\n      },\n      \"context_window\": 1048576,\n      \"max_context_window\": 1048576,\n      \"effective_context_window_percent\": 95,\n      \"supports_parallel_tool_calls\": true,\n      \"experimental_supported_tools\": [],\n      \"input_modalities\": [\n        \"text\"\n      ]\n    }\n  ]\n}\n"
+  }
+}

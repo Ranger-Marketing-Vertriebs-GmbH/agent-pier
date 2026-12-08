@@ -16,3 +16,5 @@ coverage/
 tests/fixtures/openclaw-golden/
 # The Hermes compiler's output, compared byte for byte (hermes-config-golden.test.js).
 tests/fixtures/hermes-golden/
+# Provider launches in file mode, compared byte for byte (provider-launch-door.test.js).
+tests/fixtures/provider-launch-golden/
