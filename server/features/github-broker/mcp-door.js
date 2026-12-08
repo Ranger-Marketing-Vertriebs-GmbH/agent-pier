@@ -28,11 +28,11 @@ export const mcpDoorLimits = Object.freeze({
   headMs: 10_000,
   idleMs: 300_000,
   keepAliveMs: 120_000,
-  maxListenerConnections: 512,
+  maxListenerConnections: 1024,
 });
 
-// Whether a path (without its query) names a `.` or `..` segment, also percent-encoded.
-function dotSegment(pathPart) {
+/** Whether a path (without its query) names a `.` or `..` segment, also percent-encoded. */
+export function dotSegment(pathPart) {
   return pathPart.split("/").some((segment) => {
     const plain = segment.toLowerCase().replaceAll("%2e", ".");
     return plain === "." || plain === "..";
