@@ -82,6 +82,20 @@ Superseded native model-cache entries may remain in private runtime storage; the
 managed selection no longer references them.
 Credential values remain in private runtime configuration and request transport;
 capability responses expose model choices and stable availability reasons only.
+
+With the [key vault](providers.md#provider-keys-in-the-key-vault), a connection whose
+key is in the vault compiles without the key: the provider's base URL is AgentPier's
+loopback model door and its `apiKey` an access token, and the vault adds the key on the
+way to the provider. All OpenClaw agents share one access token (holder
+`model:openclaw`), because they run in one Gateway with one `openclaw.json`; it is
+granted exactly the connections compiled there, again at every full compile. In vault
+mode each start, while the Gateway is stopped, also removes AgentPier's `ap-*`
+providers from every agent's `models.json`, where OpenClaw's merge would otherwise keep
+an earlier key; a file that cannot be rewritten is left with a warning, and the Gateway
+still starts. Hermes agents get an access token each, granted exactly the connections
+the agent uses ([Hermes runtime](hermes-runtime.md#model-connection)). A connection
+whose key is still a file (a plain-HTTP endpoint, for example) compiles its key as
+before. The design is recorded in [ADR 0013](adr/0013-model-keys-in-the-vault.md).
 OpenClaw owns request streaming, tool execution, and context handling. Its transport
 configuration is documented in the [custom provider reference](https://docs.openclaw.ai/gateway/config-tools/custom-providers).
 

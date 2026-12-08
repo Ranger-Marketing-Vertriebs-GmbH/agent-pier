@@ -123,6 +123,19 @@ one of OpenClaw's entries.
 | ChatGPT login AgentPier holds        | `provider: openai-codex`, `default`; pool row in `auth.json`                                                                                                                           | `HERMES_CODEX_BASE_URL`       |
 | ChatGPT login OpenClaw holds         | refused until moved to AgentPier                                                                                                                                                       | none                          |
 
+With the [key vault](providers.md#provider-keys-in-the-key-vault), a connection whose
+key is in the vault compiles to AgentPier's loopback model door instead: `base_url` is
+the door's URL (for OpenRouter `provider: openrouter` with `base_url` set to the door's
+`/api/v1`), the `.env` variable holds the agent's own access token (holder
+`model:agent:<agentId>`, granted exactly the connections this agent uses), and no
+`extra_headers` are written; the vault adds the key. The mixture, PDF fallback and
+Perplexity web search parts follow the same rule with their own variables. The token
+stays the same across compiles, so a compile changes `.env` only when the configuration
+changes. When the agent's `.env` sets a proxy itself (`HTTP_PROXY`, `HTTPS_PROXY` or
+`ALL_PROXY`, in either case), AgentPier writes `NO_PROXY` and `no_proxy` lines there
+with loopback added; otherwise the agent's process already keeps loopback outside the
+host's proxy and no line is written.
+
 A connection that sends a key and offers Responses (the Azure OpenAI preset ticks it)
 runs the agent's own model on Responses, the rule OpenClaw agents follow
 ([model connections](assistant-model-connections.md)): Azure reasoning deployments
@@ -534,7 +547,11 @@ search setting:
 Hermes's own Perplexity backend calls Perplexity's Search API (`POST /search`), which
 OpenRouter does not serve. AgentPier's plugin therefore asks `perplexity/sonar-pro`
 through OpenRouter's chat completions, as OpenClaw's Perplexity plugin does, and returns
-the answer with its citations. Hermes strips both keys from every command and process it
+the answer with its citations. With the OpenRouter connection's key in the
+[key vault](providers.md#provider-keys-in-the-key-vault), the plugin asks the model door
+with the agent's own access token instead; it never reads the copy of the key that
+OpenClaw's Perplexity search keeps ([search provider](assistant-gateway.md#search-provider)).
+Hermes strips both keys from every command and process it
 starts (`tools/environments/local_env_policy.py`). A provider Hermes cannot serve (no
 key, or DuckDuckGo on an installation without ddgs) is named as `webSearch` and its tool
 is withheld (`search` in `agent.disabled_toolsets`). `web.keyless_fallback` stays off. A

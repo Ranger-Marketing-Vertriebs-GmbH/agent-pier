@@ -165,7 +165,11 @@ from `launchModes` (`server/features/accounts/account-store.js`).
 directory, key, description, adapterRoute, adapterToken })` returns the launch
   environment; `launch(result, ctx)` (Claude Code) or `endpointLaunch` and `catalogLaunch`
   (Codex, OpenCode) configure the launch. The module imports only leaf helpers, never
-  `provider-environment.js`, `provider-launch.js` or `drivers.js`.
+  `provider-environment.js`, `provider-launch.js` or `drivers.js`. With a provider key
+  in the key vault the driver is unchanged: `prepareProviderLaunch` hands it a launch
+  description whose URLs are the loopback model door (`http://127.0.0.1:<port>/model/…`)
+  and whose key is the session's access token, with no auth header
+  ([provider keys in the key vault](providers.md#provider-keys-in-the-key-vault)).
 - `transfer`: `null` unless `capabilities.accountTransfer`; otherwise how a session moves
   between accounts: `locate`, `safePath`, `destination`, `companions` and `validator`.
 - `profileFiles`: `{ roots, credentials, backupAllowlist, configFiles }`, the profile
@@ -353,6 +357,9 @@ member is used.
    Check whether the CLI keeps its login in the system keychain or verifies TLS
    through it: a sandboxed session reaches neither, so such a CLI needs a
    `loginStore` or a `sandboxLaunch` (see [sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)).
+   For provider connections in the key vault the CLI must accept a plain `http://`
+   loopback base URL and a placeholder key in its usual key variable; check that with
+   the model door contract (`AGENTPIER_CLI_MODEL_DOOR_CONTRACT=1`, [testing](testing.md)).
    Then walk the files in the branch budget (below) and decide for each whether the new
    CLI needs handling there; prefer a capability or driver member to a new branch.
 7. Add the CLI's mark to `web/components/ProviderMark.jsx`; UI copy goes through the

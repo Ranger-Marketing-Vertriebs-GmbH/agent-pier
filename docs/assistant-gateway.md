@@ -3374,6 +3374,22 @@ The provider plugins are bundled with the managed runtime (see
 written only into the provider plugin's entry in the Gateway configuration, which
 OpenClaw redacts on read; it is not passed as an environment variable.
 
+With the [key vault](providers.md#provider-keys-in-the-key-vault), the OpenRouter
+connection's key is in the vault and AgentPier cannot hand it to the Perplexity plugin,
+which refuses AgentPier's loopback model door (its SSRF guard blocks `127.0.0.1` and
+`localhost`, and no setting lifts it). When Perplexity is chosen with such a
+connection, the web search settings show **OpenRouter key for web search** with "This
+connection's key is in the key vault, which OpenClaw's Perplexity search cannot use.
+Enter the key again; AgentPier keeps this copy for web search only." Until it is
+entered, search shows **Not configured**; this also happens once when a connection's
+key moves into the vault. AgentPier keeps the copy in `assistants/web-search.sqlite`
+(table `perplexity_copy`), plaintext by design, and compiles it into the plugin's entry
+as before; the connection's own key stays in the vault. The copy is deleted when
+another provider or connection is chosen, when the connection is deleted, when its key
+is replaced or removed, and when its key is a file again. It travels in agent backups
+only sealed, or not at all ([backups](backups.md#tokens-in-the-key-vault)). Hermes
+agents search through the model door and never read the copy.
+
 <a id="restart-confirmation"></a>
 
 ### Pending restart
@@ -3453,7 +3469,8 @@ account logout restarts at once and is refused while agents are busy. Advanced
 OpenClaw settings that need a restart still ask for confirmation and are refused
 while agents are busy. With the Gateway stopped, every save is stored and compiled
 at the next start. Rotating the OpenRouter key that Perplexity uses takes effect at
-the next Gateway start.
+the next Gateway start; with the key vault it deletes the Perplexity copy, which must be
+entered again ([search provider](#search-provider)).
 
 ### Offline-only commands
 
@@ -3533,8 +3550,9 @@ login and the forget still do.
 - **No browser found:** the **Use a browser** switch is disabled with a hint to install
   Chrome, Brave, Edge or Chromium. An agent that already has it switched on keeps
   the setting but is not granted `browser`.
-- **Search not set up** (Perplexity without a usable OpenRouter connection, Brave
-  without a key): the **Search the web** switch is disabled and the web search
+- **Search not set up** (Perplexity without a usable OpenRouter connection, or with a
+  connection in the key vault and no copy of its key for web search; Brave without a
+  key): the **Search the web** switch is disabled and the web search
   settings show **Not configured**. `web_search` is withheld; OpenClaw would
   otherwise offer it and fail every call.
 - **Documents:** OpenClaw offers `view_image` only for models that accept images.

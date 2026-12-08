@@ -296,6 +296,20 @@ restrict connecting to a Unix socket, so on Linux the socket grant confines noth
 (see [limitation 7](#known-limitations)). Both follow from Landlock's design and were
 not verified with nono on Linux for the broker.
 
+<a id="provider-keys-in-the-key-vault"></a>
+
+**Provider keys in the key vault.** In vault mode a session whose provider key is in the
+vault calls its provider through the model door, on the same broker port on
+`127.0.0.1`, with an access token in place of the key
+([provider keys in the key vault](providers.md#provider-keys-in-the-key-vault)). Every
+sandboxed launch with such a key gets `--open-port <broker port>`, so a profile that
+blocks the network still reaches its model through the door; with an open network it
+grants nothing new. An account's own OpenRouter or Z.ai key, kept in the account's
+profile folder that its sessions may read and write, is then only the vault's
+reference there. On Linux the flag opens the
+port on every address, as above. A session that uses a CLI vendor's own key (an
+Anthropic key on Claude Code, an OpenAI key on Codex or OpenCode) is not affected.
+
 nono cannot initialize nested inside another operating-system sandbox: if the AgentPier
 server process itself already runs under one, wrapping a session in nono on top of it
 fails at launch. Run AgentPier unsandboxed if you want to use this feature.
@@ -831,7 +845,9 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    access, for the reasons above. It can then use those tokens towards their origins,
    and add and remove token records, though never read a token. The same holds for
    the records of GitHub connections
-   ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)).
+   ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)) and of
+   provider keys
+   ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)).
 
    The gh sockets of the GitHub broker (`~/.agentpier-gh/<hash>/<hash>.sock`) follow
    the same rule: a sandboxed session is granted only its own, but on Linux, and on
