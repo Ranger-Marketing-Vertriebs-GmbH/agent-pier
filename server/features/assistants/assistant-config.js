@@ -21,7 +21,7 @@ import {
 } from "./built-in-skills.js";
 import { compilerFor, ownProcess, runtimeFor } from "./runtimes/runtime-for.js";
 import { desiredAgent, leadOf } from "./agent-desired-state.js";
-import { resolveOptionConnections } from "./option-connections.js";
+import { ownProcessModels, resolveOptionConnections } from "./option-connections.js";
 // Bootstrap files the Gateway exposes besides AGENTS.md. AgentPier never creates
 // them (skipBootstrap), so any content is foreign and is neutralized. USER.md is
 // the owner's preference note and stays under owner control.
@@ -234,6 +234,7 @@ export class AssistantConfig {
       const own = await ownProcessInputs(this, assistant, {
         tools: !!inputs.connection,
         images: !!(inputs.modelProxy && inputs.imageLogin),
+        modelNames: [lease.name, ...(inputs.modelNames || [])],
       });
       const desired = desiredAgent(assistant, {
         ssh: own.ssh,
@@ -256,6 +257,7 @@ export class AssistantConfig {
           providerId: lease.providerId,
           provider: lease.provider,
           agentRuntime: lease.agentRuntime,
+          kind: lease.kind,
           // A ChatGPT login: the profile the model proxy reaches (model-accounts.js).
           ...(lease.chatgpt && { chatgpt: lease.chatgpt }),
         },
@@ -305,7 +307,7 @@ export class AssistantConfig {
   async applyOnce(id) {
     assertWired(this);
     const assistant = this.store.getAssistant(id),
-      lease = await this.models.resolve(assistant.model);
+      lease = await this.models.resolve(assistant.model, ownProcessModels(assistant));
     if (ownProcess(assistant))
       try {
         return await this.applyOwnProcess(assistant, lease);

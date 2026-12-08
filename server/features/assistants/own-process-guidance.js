@@ -1,7 +1,7 @@
 import { mayCreateProjects, mayOpenPreviews } from "./goal-turns.js";
 import { recallsChats } from "./native-capabilities.js";
 import { memoryFor, traitOf } from "./runtimes/runtime-for.js";
-import { resolveOptionConnections } from "./option-connections.js";
+import { ownProcessModels, resolveOptionConnections } from "./option-connections.js";
 
 /**
  * The instructions' guidance (assistant-bootstrap.js) of an agent on the shared
@@ -58,12 +58,15 @@ export function gatewayGuidance(
  * image creation is, while its images reach the chat through the team plugin
  * (`images`: a ChatGPT login AgentPier holds serves them, hermes-config/images.js).
  * `optionConnections`: the model connections its runtime options name, resolved
- * (option-connections.js). Never fails the apply.
+ * (option-connections.js). In vault mode the agent's model door holder is then granted
+ * exactly the door credentials of its leases: `modelNames`, those of the leases the
+ * apply resolved before (its model, PDF fallback and web search), and its options'.
+ * Never fails the apply.
  */
 export async function ownProcessInputs(
   config,
   assistant,
-  { tools = false, images = false } = {},
+  { tools = false, images = false, modelNames = [] } = {},
 ) {
   const senderFacing = !!config.senderFacing?.(assistant);
   const ssh = !!config.sshGranted?.(assistant);
@@ -95,5 +98,13 @@ export async function ownProcessInputs(
     previews: tools && mayOpenPreviews(assistant, senderFacing),
   };
   const optionConnections = await resolveOptionConnections(config.models, assistant);
+  const { holder } = ownProcessModels(assistant);
+  const names = [...modelNames, ...optionConnections.map((entry) => entry.name)];
+  try {
+    // Every lease allowed its own name already: this only drops what it no longer uses.
+    config.models?.modelAccess?.grantExactly(holder, names.filter(Boolean));
+  } catch {
+    /* The next apply narrows the grants again. */
+  }
   return { ssh, craft, devices, shellPath, guidance, optionConnections };
 }

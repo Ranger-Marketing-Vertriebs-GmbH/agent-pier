@@ -1,4 +1,5 @@
 import { agentPierPoolSource } from "./home-merge.js";
+import { withLoopbackNoProxy } from "../../../../providers/adapter-launch.js";
 
 // An agent's model connection (agent-desired-state.js `model`: { ref, providerId,
 // provider, agentRuntime }) as Hermes's `model` section and the secrets its .env
@@ -29,6 +30,53 @@ export const modelEnvNames = Object.freeze([
 ]);
 
 export const openRouterUrl = "https://openrouter.ai/api/v1";
+
+/**
+ * Whether a connection's provider is OpenRouter: the lease's `kind`
+ * (assistant-models.js), since in vault mode its URL is the loopback model door;
+ * a provider without a kind is told by OpenRouter's URL.
+ */
+export const isOpenRouter = (kind, provider) =>
+  kind === "openrouter" || provider?.baseUrl === openRouterUrl;
+
+/**
+ * Whether `url` is the loopback model door (providers/model-key-slots.js doorUrl),
+ * which a provider calls in vault mode with the agent's access token.
+ */
+export function isDoorUrl(url) {
+  try {
+    const { protocol, hostname, pathname } = new URL(url);
+    return (
+      protocol === "http:" && hostname === "127.0.0.1" && /^\/model\/[ac]-/.test(pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+// The .env names that keep loopback outside the host's proxy (doorNoProxy).
+export const noProxyEnvNames = Object.freeze(["NO_PROXY", "no_proxy"]);
+const noProxyLine = /^\s*(?:export\s+)?(NO_PROXY|no_proxy)\s*=\s*(.*?)\s*$/;
+
+/**
+ * NO_PROXY and no_proxy for a home that calls the model door: the hosts the .env
+ * text `existing` names, with loopback added (adapter-launch.js withLoopbackNoProxy),
+ * so the same .env compiles to the same values again.
+ */
+export function doorNoProxy(existing) {
+  const env = {};
+  for (const line of (existing || "").split(/\r?\n/)) {
+    const [, name, value] = line.match(noProxyLine) || [];
+    if (name)
+      env[name] = value
+        .replace(/^(['"])(.*)\1$/, "$2")
+        .split(",")
+        .filter((host) => /^[^\s'"\\]+$/.test(host.trim()))
+        .join(",");
+  }
+  withLoopbackNoProxy(env);
+  return { NO_PROXY: env.NO_PROXY, no_proxy: env.no_proxy };
+}
 
 /**
  * Whether Hermes can reach a connection's provider (assistant-models.js) over Chat
@@ -124,11 +172,14 @@ function baseSection(connection, modelProxy) {
   if (!speaksChatCompletions(provider)) return { unsupported: "modelProtocol" };
   const [model] = provider.models || [];
   if (!model?.id) return { unsupported: "modelProtocol" };
-  if (provider.baseUrl === openRouterUrl)
+  if (isOpenRouter(connection.kind, provider))
     return {
       section: {
         provider: "openrouter",
         default: model.id,
+        // The model door in vault mode (Hermes's openrouter provider takes
+        // `model.base_url`); OpenRouter's own URL needs none.
+        ...(provider.baseUrl !== openRouterUrl && { base_url: provider.baseUrl }),
         api_mode: "chat_completions",
       },
       env: provider.apiKey ? { [openRouterKeyEnv]: provider.apiKey } : {},

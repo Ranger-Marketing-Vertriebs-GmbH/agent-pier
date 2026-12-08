@@ -1,5 +1,11 @@
 import { envNames, mergeAuth, mergeConfig, mergeEnv } from "./home-merge.js";
-import { modelEnvNames, modelSection } from "./model.js";
+import {
+  doorNoProxy,
+  isDoorUrl,
+  modelEnvNames,
+  modelSection,
+  noProxyEnvNames,
+} from "./model.js";
 import { mixtureEnvOwned, mixtureHome } from "./mixture.js";
 import {
   approvalMode,
@@ -291,6 +297,15 @@ export function compileHome(
     ...practicalDefaults,
   ];
   const writeLimit = writeRoots(agent, workspace);
+  // A model, mixture, PDF or search URL that is the loopback model door (vault mode):
+  // loopback stays outside the host's proxy.
+  const door = [
+    ...config
+      .filter(([at]) => at[0] === "model" || at[0] === "providers")
+      .map(([, value]) => value?.base_url),
+    pdf?.settings.fallback?.url,
+    webPart?.searchUrl,
+  ].some(isDoorUrl);
   // .env names a part of the home owns only while the desired state knows that part:
   // the model's key names while the model is known, the MCP names while the store is,
   // the bot's while its settings are.
@@ -306,6 +321,7 @@ export function compileHome(
       ...(images && imagePart.env ? Object.keys(imagePart.env) : []),
       // The PDF fallback's key while the model and the fallback are known.
       ...(pdfKnown ? [pdfKeyEnv] : []),
+      ...(door ? noProxyEnvNames : []),
       // The write limit of an agent of restricted users, until it is none (tools.js).
       ...(writeLimit || envNames(existing[".env"]).has(writeRootEnv)
         ? [writeRootEnv]
@@ -320,6 +336,7 @@ export function compileHome(
       ...(images && imagePart.env),
       ...(pdfKnown && pdf?.env),
       ...(writeLimit && { [writeRootEnv]: writeLimit }),
+      ...(door && doorNoProxy(existing[".env"])),
     },
   };
   // The proxy's pool row: the ChatGPT model's, else the image login's (images.js).

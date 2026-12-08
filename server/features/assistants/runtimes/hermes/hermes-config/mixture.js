@@ -1,8 +1,8 @@
 import { readHermesConfig } from "./home-merge.js";
 import {
   endpointKeyEnv,
+  isOpenRouter,
   openRouterKeyEnv,
-  openRouterUrl,
   speaksChatCompletions,
 } from "./model.js";
 
@@ -136,7 +136,7 @@ function slotEntry(provider, keyEnv) {
 function aggregatorEntry(model) {
   if (!model || model.chatgpt) return null;
   const provider = model.provider;
-  const keyEnv = provider?.baseUrl === openRouterUrl ? openRouterKeyEnv : endpointKeyEnv;
+  const keyEnv = isOpenRouter(model.kind, provider) ? openRouterKeyEnv : endpointKeyEnv;
   return slotEntry(provider, keyEnv);
 }
 

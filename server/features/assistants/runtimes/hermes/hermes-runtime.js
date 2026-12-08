@@ -141,7 +141,7 @@ export function createHermesRuntime({
       // The owner's web search settings, once the installation (ddgs) is known.
       web:
         inputs.web && installed
-          ? { search: inputs.web.search, ddgs: ddgsInstalled(installed) }
+          ? { ...inputs.web, ddgs: ddgsInstalled(installed) }
           : undefined,
       // A port is chosen only for an agent that wants the browser, its own or the
       // one its lead granted it as a temporary member.
