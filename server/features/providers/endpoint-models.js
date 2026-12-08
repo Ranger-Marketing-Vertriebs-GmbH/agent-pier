@@ -50,10 +50,16 @@ async function pool(items, size, task) {
   return results;
 }
 
-export async function listEndpointModels({ endpoint, apiKey, signal, lookup }) {
+export async function listEndpointModels({
+  endpoint,
+  apiKey,
+  signal,
+  lookup,
+  request = endpointRequest,
+}) {
   const headers = authHeaders(apiKey, endpoint.authHeader);
   const call = (url, options = {}) =>
-    endpointRequest({
+    request({
       url,
       headers,
       timeoutMs: LIST_TIMEOUT,

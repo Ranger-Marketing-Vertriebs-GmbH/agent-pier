@@ -72,6 +72,7 @@ export async function runEndpointTest({
   previousModels = [],
   signal,
   lookup,
+  request = endpointRequest,
 }) {
   const deadline = AbortSignal.timeout(TOTAL_TIMEOUT);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -80,6 +81,7 @@ export async function runEndpointTest({
     apiKey,
     signal: combined,
     lookup,
+    request,
   });
   const azure = endpoint.preset === "azure";
   // Azure's /models reports the resource's base models, never its deployments: they
@@ -114,7 +116,7 @@ export async function runEndpointTest({
   for (const [name, probe] of Object.entries(planned)) {
     if (!model || !probe) continue;
     try {
-      results[name] = await endpointRequest({
+      results[name] = await request({
         url: probe.url,
         method: "POST",
         body: probe.body,
@@ -164,6 +166,7 @@ export async function runEndpointTest({
         results,
         signal: combined,
         lookup,
+        request,
       })
     : {};
   if (azureBasePathMissing(endpoint)) {
