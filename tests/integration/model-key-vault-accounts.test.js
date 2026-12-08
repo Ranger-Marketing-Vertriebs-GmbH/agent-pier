@@ -106,7 +106,7 @@ test("a Codex account with an OpenRouter key keeps only a marker in its profile"
   const [reach] = destination.requests;
   assert.equal(reach.url, "/api/v1/models");
   assert.equal(reach.headers.authorization, `Bearer ${KEY}`);
-  assert.deepEqual(keys.target(`a-${a.id}`, "main"), {
+  assert.deepEqual(await keys.target(`a-${a.id}`, "main"), {
     ref: readSecret(a.id).vaultRefs.main,
     origin: "https://openrouter.ai",
     basePaths: ["/api", "/api/v1"],
@@ -359,7 +359,7 @@ test("a ref the vault does not hold shows missing; the view hook applies to list
   assert.equal(accounts.get("local-claude").keyStorage, null);
   await backend.remove(keys.refs(`a-${a.id}`).main);
   assert.equal(accounts.get(a.id).keyStorage, "missing");
-  assert.equal(keys.target(`a-${a.id}`, "main"), "missing");
+  assert.equal(await keys.target(`a-${a.id}`, "main"), "missing");
 });
 
 test("an account marker outside vault mode shows missing", async (t) => {
@@ -414,7 +414,7 @@ test("file mode saves accounts exactly as before", async (t) => {
   assert.deepEqual(readSecret(a.id), { apiKey: NEW_KEY });
   assert.equal(accounts.environment(a.id).OPENAI_API_KEY, undefined);
   assert.deepEqual(await keys.moveAll(), { moved: 0, left: 0 });
-  assert.equal(keys.target(`a-${a.id}`, "main"), null);
+  assert.equal(await keys.target(`a-${a.id}`, "main"), null);
   await keys.removeAccount(a.id);
   assert.throws(() => accounts.get(a.id), { status: 404 });
 });

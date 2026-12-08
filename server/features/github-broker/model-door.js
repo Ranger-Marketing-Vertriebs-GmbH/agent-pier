@@ -139,7 +139,8 @@ export function modelDoorMissing(req, res) {
 /**
  * The request handler of the model door. `routes.resolve(token)` gives `{ holder,
  * grants }` (only `model:` holders pass; `grants.models` lists the credential names);
- * `routes.target(name, slot)` gives `{ ref, basePaths }`, "missing" or null.
+ * `routes.target(name, slot)` gives (or resolves with) `{ ref, basePaths }`, "missing",
+ * "no-vault" or null.
  */
 export function createModelDoor({
   routes,
@@ -212,9 +213,10 @@ export function createModelDoor({
     // unknown to it.
     const models = found.grants?.models;
     if (!Array.isArray(models) || !models.includes(parsed.name)) return refuse("grant");
-    const target = routes.target(parsed.name, parsed.slot);
+    const target = await routes.target(parsed.name, parsed.slot);
     if (!target) return refuse("route");
-    if (target !== "missing") {
+    const unusable = target === "missing" || target === "no-vault";
+    if (!unusable) {
       // A route that names its upstream origin puts the host in the log line.
       if (URL.canParse(target.origin)) facts.host = new URL(target.origin).hostname;
       if (!Array.isArray(target.basePaths) || !withinBase(parsed.rest, target.basePaths))
@@ -222,7 +224,7 @@ export function createModelDoor({
     }
     const full = admit(found.holder, res);
     if (full) return refuse(full);
-    if (target === "missing") return refuse("missing");
+    if (unusable) return refuse(target);
 
     const path = parsed.rest.startsWith("/") ? parsed.rest : `/${parsed.rest}`;
     const { status, vaultError, response } = await forwardExchange({

@@ -119,12 +119,12 @@ test("a new OpenRouter connection in vault mode stores only a marker", async (t)
   assert.equal(reach.headers.authorization, `Bearer ${KEY}`);
   const name = `c-${saved.id}`;
   assert.deepEqual(keys.refs(name), file.vaultRefs);
-  assert.deepEqual(keys.target(name, "main"), {
+  assert.deepEqual(await keys.target(name, "main"), {
     ref: file.vaultRefs.main,
     origin: "https://openrouter.ai",
     basePaths: ["/api", "/api/v1"],
   });
-  assert.equal(keys.target(name, "openai"), null);
+  assert.equal(await keys.target(name, "openai"), null);
   const access = keys.access(name, "main");
   assert.deepEqual(Object.keys(access), ["fetchImpl"]);
   const response = await access.fetchImpl(
@@ -408,13 +408,102 @@ test("a ref the vault does not hold shows missing", async (t) => {
   const shown = keys.view(connections.get(saved.id), "connection");
   assert.equal(shown.keyStorage, "missing");
   assert.equal(shown.keyFileReason, null);
-  assert.equal(keys.target(name, "main"), "missing");
+  assert.equal(await keys.target(name, "main"), "missing");
   // The accounts hook answers null until accounts have keys of their own.
   assert.deepEqual(keys.view({ id: "x" }, "account"), {
     id: "x",
     keyStorage: null,
     keyFileReason: null,
   });
+});
+
+test("a marker naming a record of another kind or origin is refused", async (t) => {
+  const { vault: keys, backend, connections, secretPath, destination } = await setup(t);
+  const saved = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  const name = `c-${saved.id}`;
+  const bearer = { in: "header", name: "authorization", prefix: "Bearer " };
+  const secret = "fixture-" + "record-value";
+  // The daemon sends any record to its own origin; only the marker ties it to a slot.
+  const github = await backend.put(
+    { kind: "github", origin: destination.origin, placement: bearer },
+    secret,
+  );
+  const elsewhere = await backend.put(
+    { kind: "model-key", origin: "https://other.example.test", placement: bearer },
+    secret,
+  );
+  const header = await backend.put(
+    {
+      kind: "model-key",
+      origin: destination.origin,
+      placement: { in: "header", name: "x-api-key", prefix: "" },
+    },
+    secret,
+  );
+  for (const ref of [github, elsewhere, header]) {
+    fs.writeFileSync(secretPath(saved.id), JSON.stringify({ vaultRefs: { main: ref } }));
+    assert.equal(await keys.target(name, "main"), "missing");
+    assert.equal(keys.access(name, "main"), null);
+    assert.equal(keys.view(connections.get(saved.id)).keyStorage, "missing");
+  }
+});
+
+test("an empty marker counts as missing, at the door and in the view", async (t) => {
+  const { vault: keys, connections, secretPath } = await setup(t);
+  const saved = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  const name = `c-${saved.id}`;
+  fs.writeFileSync(secretPath(saved.id), JSON.stringify({ vaultRefs: {} }));
+  assert.equal(await keys.target(name, "main"), "missing");
+  assert.equal(keys.access(name, "main"), null);
+  assert.equal(keys.view(connections.get(saved.id)).keyStorage, "missing");
+});
+
+test("the door asks a vault that has not listed its records yet", async (t) => {
+  const { vault: keys, backend } = await setup(t);
+  const saved = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  const name = `c-${saved.id}`;
+  let listed = false;
+  const fresh = new ModelKeyVault({
+    connections: keys.connections,
+    tokens: {
+      ...backend,
+      mode: "vault",
+      holds: (ref) => (listed ? backend.holds(ref) : null),
+      record: (ref) => (listed ? backend.record(ref) : null),
+      list: async () => {
+        listed = true;
+        return backend.list();
+      },
+    },
+    originFor: keys.originFor,
+  });
+  assert.equal((await fresh.target(name, "main")).ref, keys.refs(name).main);
+  // A vault that does not answer leaves the door without a usable record.
+  const down = new ModelKeyVault({
+    connections: keys.connections,
+    tokens: {
+      ...backend,
+      holds: () => null,
+      record: () => null,
+      list: async () => {
+        throw Object.assign(new Error("down"), { code: "SSH_VAULT_UNREACHABLE" });
+      },
+    },
+    originFor: keys.originFor,
+  });
+  assert.equal(await down.target(name, "main"), "no-vault");
 });
 
 test("file mode saves exactly as before", async (t) => {
@@ -438,7 +527,7 @@ test("file mode saves exactly as before", async (t) => {
   await keys.updateConnection(saved.id, { apiKey: NEW_KEY });
   assert.deepEqual(readSecret(saved.id), { apiKey: NEW_KEY });
   assert.deepEqual(await keys.moveAll(), { moved: 0, left: 0 });
-  assert.equal(keys.target(`c-${saved.id}`, "main"), null);
+  assert.equal(await keys.target(`c-${saved.id}`, "main"), null);
   await keys.removeConnection(saved.id);
   assert.deepEqual(connections.list(), []);
   // Without a backend at all, the same.
