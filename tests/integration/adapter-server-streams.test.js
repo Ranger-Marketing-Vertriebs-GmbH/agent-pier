@@ -9,6 +9,8 @@ import { scriptedUpstream, sse } from "../helpers/scripted-upstream.js";
 import { loadFixture } from "../helpers/protocol-adapter.js";
 import { TOKEN, KEY, authorized } from "../helpers/adapter-fixture.js";
 import { startAdapterServer as start, until } from "../helpers/adapter-process.js";
+import { ADAPTER_IDLE_TIMEOUT_MS } from "../../server/features/adapter-runtime/adapter-server.js";
+import { forwarderLimits } from "../../vault/forwarder.mjs";
 
 const claudeBody = () => loadFixture("clients/claude-code/text.json").body;
 const codexBody = () => loadFixture("clients/codex/text.json").body;
@@ -120,6 +122,38 @@ test("the idle timeout before upstream headers fails a Responses stream in-band"
   assert.match(text, /event: response\.created/);
   assert.equal(lastEvent(text), "response.failed");
   assert.equal(server.snapshot().errors["transport.timeout"], 1);
+});
+
+test("the 240 s idle limit lets a long silence through and ends a longer one (scaled 1:100)", async (t) => {
+  assert.equal(ADAPTER_IDLE_TIMEOUT_MS, 240_000);
+  // Below the vault's own idle bound of a model-key forward: through the model door the
+  // adapter ends a silence first, with an error the CLI shows.
+  assert.ok(ADAPTER_IDLE_TIMEOUT_MS < forwarderLimits.kinds["model-key"].idleMs);
+  const scale = 100;
+  const events = chatEvents();
+  const silentFor = async (seconds) => {
+    const up = await scriptedUpstream(t, async (_e, res) => {
+      head(res);
+      res.write(events[0] + events[1]);
+      await delay((seconds * 1000) / scale);
+      res.end(events.slice(2).join(""));
+    });
+    const { url, server } = await start(
+      t,
+      up,
+      {},
+      { idleTimeoutMs: ADAPTER_IDLE_TIMEOUT_MS / scale, keepaliveMs: 15_000 / scale },
+    );
+    const text = await (await post(`${url}/v1/messages`, claudeBody())).text();
+    return {
+      last: lastEvent(text),
+      timeouts: server.snapshot().errors["stream.timeout"],
+    };
+  };
+  // Three minutes of silence pass; the vault's five minutes do not.
+  const [short, long] = await Promise.all([silentFor(180), silentFor(300)]);
+  assert.deepEqual(short, { last: "message_stop", timeouts: undefined });
+  assert.deepEqual(long, { last: "error", timeouts: 1 });
 });
 
 test("a client disconnect closes the upstream request and is not a timeout", async (t) => {
