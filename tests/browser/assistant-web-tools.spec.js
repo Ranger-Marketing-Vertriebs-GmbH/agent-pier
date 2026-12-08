@@ -458,7 +458,7 @@ for (const [label, use] of [
         "de",
         {
           label: "OpenRouter-Schlüssel für die Websuche",
-          note: "Der Schlüssel dieser Verbindung liegt im Schlüsseltresor",
+          note: "Der Schlüssel dieses Zugangs liegt im Key-Vault",
           save: "Sucheinstellungen speichern",
         },
       ],

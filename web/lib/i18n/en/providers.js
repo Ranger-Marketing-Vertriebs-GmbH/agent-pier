@@ -56,7 +56,9 @@ export const providerCopy = {
       const text =
         reason === "plain-http"
           ? "the endpoint uses plain HTTP, which the key vault does not send keys over"
-          : tokenFileReasonCopy[reason];
+          : Object.hasOwn(tokenFileReasonCopy, reason)
+            ? tokenFileReasonCopy[reason]
+            : null;
       return text ? `Key is a readable file: ${text}.` : "Key is a readable file.";
     },
     missingConnection:

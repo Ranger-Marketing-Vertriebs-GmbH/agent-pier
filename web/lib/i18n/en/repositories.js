@@ -41,7 +41,7 @@ export const tokenFileReasonCopy = {
   "proxy-or-ca":
     "AgentPier runs with a proxy or its own certificate authority, which the key vault does not support yet",
   "outside-limits":
-    "the token is too long or contains characters the key vault does not accept",
+    "the value is too long or contains characters the key vault does not accept",
   "host-tls": "the key vault cannot verify this host's certificate",
   "host-unreachable": "the key vault cannot reach this host",
   "host-unsupported":
@@ -64,7 +64,9 @@ export const credentialListCopy = {
       "Token is no longer in the key vault. Edit the connection and enter the token again.",
     // A reason code this web app does not know still says the token is a file.
     file: (reason) => {
-      const text = tokenFileReasonCopy[reason];
+      const text = Object.hasOwn(tokenFileReasonCopy, reason)
+        ? tokenFileReasonCopy[reason]
+        : null;
       return text ? `Token is a readable file: ${text}.` : "Token is a readable file.";
     },
   },

@@ -51,20 +51,22 @@ export const providerCopy = {
   // Wo der Schlüssel eines Provider-Zugangs oder eines Kontos mit Katalog-Anbieter liegt
   // (key-storage.js); die Gründe, die GitHub-Tokens teilen, lauten wie dort.
   keyStorage: {
-    vault: "Schlüssel im Schlüsseltresor.",
+    vault: "Schlüssel im Key-Vault.",
     // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass der Schlüssel eine Datei ist.
     file: (reason) => {
       const text =
         reason === "plain-http"
-          ? "der Endpunkt nutzt unverschlüsseltes HTTP, über das der Schlüsseltresor keine Schlüssel sendet"
-          : tokenFileReasonCopy[reason];
+          ? "Der Endpunkt nutzt unverschlüsseltes HTTP, über das der Key-Vault keine Schlüssel sendet"
+          : Object.hasOwn(tokenFileReasonCopy, reason)
+            ? tokenFileReasonCopy[reason]
+            : null;
       return text
         ? `Schlüssel ist eine lesbare Datei: ${text}.`
         : "Schlüssel ist eine lesbare Datei.";
     },
     missingConnection:
-      "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite die Verbindung und gib den Schlüssel erneut ein.",
+      "Der Schlüssel ist nicht mehr im Key-Vault. Bearbeite den Zugang und gib den Schlüssel erneut ein.",
     missingAccount:
-      "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite das Konto und gib den Schlüssel erneut ein.",
+      "Der Schlüssel ist nicht mehr im Key-Vault. Bearbeite das Konto und gib den Schlüssel erneut ein.",
   },
 };

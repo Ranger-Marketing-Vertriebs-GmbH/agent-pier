@@ -66,7 +66,7 @@ export const providers = Object.freeze({
   endpointContextRequired:
     "Trage für dieses Modell in der Endpunkt-Verbindung die Kontextgröße ein, bevor du es startest.",
   endpointKeyReentryRequired:
-    "Die Endpunkt-Adresse hat sich geändert. Gib den API-Key erneut ein oder entferne ihn.",
+    "Die Endpunkt-Adresse oder der Auth-Header hat sich geändert. Gib den API-Key erneut ein oder entferne ihn.",
   endpointTestBusy:
     "Ein anderer Endpunkt-Test läuft gerade. Versuche es gleich noch einmal.",
   endpointTestConnectionInvalid:
