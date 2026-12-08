@@ -36,7 +36,12 @@ import {
   parseCredentialName,
   urlFileReason,
 } from "./model-key-slots.js";
-import { hasKey, readSecretFile } from "./provider-connections.js";
+import {
+  hasKey,
+  keyText,
+  readSecretFile,
+  secretFileUndo,
+} from "./provider-connections.js";
 
 // Vault failures that mean "the vault cannot reach this host", not "the key is bad".
 const hostReasons = new Map([
@@ -53,13 +58,7 @@ const vaultError = (error) =>
 
 // An exported record's secret, when it is one the store would save as a key.
 const exportedKey = (secret) =>
-  typeof secret === "string" &&
-  secret.length > 0 &&
-  secret.length <= 16384 &&
-  secret === secret.trim() &&
-  !/[\x00-\x1f\x7f]|[^\x00-\xff]/.test(secret)
-    ? secret
-    : null;
+  keyText(secret) && secret && secret === secret.trim() ? secret : null;
 
 const none = (record) => ({ ...record, keyStorage: null, keyFileReason: null });
 
@@ -105,6 +104,7 @@ export class ModelKeyVault {
             .readdirSync(connections.directory)
             .filter((file) => file.endsWith(".json"))
             .map((file) => path.join(connections.directory, file)),
+        file: (id) => path.join(connections.directory, `${id}.json`),
         ids: () => connections.records.map((record) => record.id),
         secret: (id) => connections.secret(id),
         write: (id, key, options) => connections.writeSecret(id, key, options),
@@ -116,10 +116,8 @@ export class ModelKeyVault {
     const own = () => accounts.accounts.filter((account) => accountSlots(account).length);
     const find = (id) => own().find((account) => account.id === id);
     sources.account = {
-      files: () =>
-        own().map((account) =>
-          path.join(accounts.dataDir, "profiles", account.id, "secret.json"),
-        ),
+      files: () => own().map((account) => sources.account.file(account.id)),
+      file: (id) => path.join(accounts.dataDir, "profiles", id, "secret.json"),
       ids: () => own().map((account) => account.id),
       secret: (id) => (find(id) ? accounts.secret(find(id)) : null),
       write: (id, key, options) => accounts.writeSecret(id, key, options),
@@ -148,20 +146,19 @@ export class ModelKeyVault {
     );
   }
 
-  async removeConnection(id) {
-    const old = this.removedRefs(credentialName("connection", id));
-    this.connections.remove(id);
-    if (old) await this.drop(Object.values(old));
+  removeConnection(id) {
+    return this.removeWith("connection", id, () => this.connections.remove(id));
   }
 
-  // The refs a credential being removed leaves behind, in vault mode. An unreadable key
-  // file blocks no removal: its records go with the start's reconciliation.
-  removedRefs(name) {
+  // Removes a credential through `remove()`, then its records in vault mode. An
+  // unreadable key file blocks no removal: its records go with the start's reconciliation.
+  async removeWith(type, id, remove) {
+    let old = null;
     try {
-      return this.vaultMode ? this.refs(name) : null;
-    } catch {
-      return null;
-    }
+      old = this.vaultMode ? this.refs(credentialName(type, id)) : null;
+    } catch {}
+    remove();
+    if (old) await this.drop(Object.values(old));
   }
 
   // An account's key goes into the vault only when it is the account's own
@@ -187,30 +184,36 @@ export class ModelKeyVault {
     return this.saveAgain("account", id, key, slots, update);
   }
 
-  async removeAccount(id) {
-    const old = this.removedRefs(credentialName("account", id));
-    this.accounts.remove(id);
-    if (old) await this.drop(Object.values(old));
+  removeAccount(id) {
+    return this.removeWith("account", id, () => this.accounts.remove(id));
   }
 
   // Saves through `write(options)`: with the key's records when the vault takes them.
-  async save(type, key, slots, write, name = null) {
+  async save(type, key, slots, write) {
     const saved =
       key && slots.length && this.takesKeys
-        ? await this.withRecords(slots, key, write, { name })
+        ? await this.withRecords(slots, key, write)
         : write();
     return this.view(saved, type);
   }
 
   // `save` for a stored credential, then removes the records of a removed, rotated or
-  // switched key; none while its marker still names them.
+  // switched key; none while its marker still names them. A store write that fails puts
+  // the key file back as it was, so its marker names the records it named before.
   async saveAgain(type, id, key, slots, write) {
-    const name = credentialName(type, id);
-    const old = this.refs(name);
+    const old = this.refs(credentialName(type, id));
+    const undo = secretFileUndo(this.sources[type].file(id));
     try {
-      return await this.save(type, key, slots, write, name);
+      return await this.save(type, key, slots, (options) => {
+        try {
+          return write(options);
+        } catch (error) {
+          undo();
+          throw error;
+        }
+      });
     } finally {
-      await this.dropUnnamed(name, old);
+      await this.dropUnmarked(old);
     }
   }
 
@@ -236,8 +239,7 @@ export class ModelKeyVault {
           if (!key || !slots.length || urlFileReason(slots)) continue;
           entries.push({ type, id, name: credentialName(type, id), key, slots });
         } catch {
-          // A secret file that cannot be read stays as it is.
-          unreadable += 1;
+          unreadable += 1; // A secret file that cannot be read stays as it is.
         }
       }
     // Each credential with its own records; a vault that stops answering ends the run
@@ -249,7 +251,7 @@ export class ModelKeyVault {
           entry.slots,
           entry.key,
           (options) => this.commitMove(entry, options),
-          { name: entry.name, timeoutMs: this.moveTimeoutMs },
+          { timeoutMs: this.moveTimeoutMs },
         );
         return Boolean(this.refs(entry.name));
       },
@@ -258,9 +260,9 @@ export class ModelKeyVault {
         kind: MODEL_KEY_KIND,
         refusal: (kindReason) =>
           `the key vault takes no new provider keys: ${kindReason}`,
+        left: unreadable,
       },
     );
-    result.left += unreadable;
     if (result.left)
       this.log.warn(
         `${result.left} provider ${result.left === 1 ? "key stays" : "keys stay"} plaintext (${
@@ -473,12 +475,7 @@ export class ModelKeyVault {
   // (`outside-limits`, unless the vault takes no model keys at all, which `view` names),
   // or a host the vault cannot reach. Records no marker names after a failure are
   // removed again.
-  async withRecords(
-    slots,
-    key,
-    write,
-    { name = null, timeoutMs = REACH_TIMEOUT_MS } = {},
-  ) {
+  async withRecords(slots, key, write, { timeoutMs = REACH_TIMEOUT_MS } = {}) {
     const plain = urlFileReason(slots);
     if (plain || !slots.length) return write({ fileReason: plain });
     const refs = {};
@@ -509,7 +506,9 @@ export class ModelKeyVault {
     try {
       return write({ vaultRefs, fileReason });
     } catch (error) {
-      if (vaultRefs) await this.dropUnnamed(name, vaultRefs);
+      // A store that saved the marker before failing (a new account whose later step
+      // threw) keeps its records; any other new record goes.
+      if (vaultRefs) await this.dropUnmarked(vaultRefs);
       throw error;
     }
   }
@@ -568,15 +567,14 @@ export class ModelKeyVault {
     return fetchToOrigin(fetchImpl, this.originFor(origin), origin);
   }
 
-  // Removes the refs of `candidates` the credential's marker does not name (all of them
-  // for a credential that was never saved).
-  async dropUnnamed(name, candidates) {
+  // Removes the refs of `candidates` no marker of any credential names.
+  async dropUnmarked(candidates) {
     if (!candidates) return;
     let named;
     try {
-      named = name && this.refs(name);
+      named = this.tokenStore().markers();
     } catch {
-      // An unreadable marker: keep every candidate, the reconciliation decides.
+      // A store that cannot be read: keep every candidate, the reconciliation decides.
       return;
     }
     await dropUnnamedRecords(this.tokens, named, candidates);

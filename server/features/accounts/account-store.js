@@ -305,7 +305,14 @@ export class AccountStore {
       providerSelected: !!account.provider,
     });
     this.accounts.push(a);
-    this.save();
+    try {
+      this.save();
+    } catch (error) {
+      // An account the store does not keep leaves no profile, its key file included.
+      this.accounts.pop();
+      fs.rmSync(root, { recursive: true, force: true });
+      throw error;
+    }
     // A new account has nothing in the keychain to move; it starts on its file store.
     void this.settleLogin(a.id);
     this.environment(a.id);

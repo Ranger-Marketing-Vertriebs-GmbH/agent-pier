@@ -680,3 +680,43 @@ test("an error that is not the vault's fails the save and leaves no record", asy
   assert.deepEqual(connections.list(), []);
   assert.deepEqual(await backend.list(), []);
 });
+
+// The store's save fails once, after the key file was written.
+function failSaveOnce(store) {
+  const save = store.save;
+  store.save = () => {
+    store.save = save;
+    throw Object.assign(new Error("The disk is full"), { code: "ENOSPC" });
+  };
+}
+
+test("a store save that fails after the marker leaves no record and no marker", async (t) => {
+  const { vault: keys, connections, listedRefs, readSecret } = await setup(t);
+  failSaveOnce(connections);
+  await assert.rejects(
+    keys.createConnection({ providerId: "openrouter", name: "OR", apiKey: KEY }),
+    { code: "ENOSPC" },
+  );
+  assert.deepEqual(connections.list(), []);
+  assert.deepEqual(fs.readdirSync(connections.directory), []);
+  assert.deepEqual(await listedRefs(), []);
+  // A rotation whose save fails keeps the old marker and its records.
+  const saved = await keys.createConnection({
+    providerId: "endpoint",
+    name: "GPU",
+    endpoint: ep,
+    apiKey: KEY,
+  });
+  const before = readSecret(saved.id);
+  failSaveOnce(connections);
+  await assert.rejects(
+    keys.updateConnection(saved.id, {
+      apiKey: NEW_KEY,
+      endpoint: { ...ep, openaiBaseUrl: "https://other.example.test/v1" },
+    }),
+    { code: "ENOSPC" },
+  );
+  assert.deepEqual(readSecret(saved.id), before);
+  assert.deepEqual(connections.get(saved.id).endpoint.openaiBaseUrl, ep.openaiBaseUrl);
+  assert.deepEqual(await listedRefs(), Object.values(before.vaultRefs).sort());
+});
