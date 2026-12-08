@@ -21,7 +21,10 @@ const REF = "11111111-2222-4333-8444-555555555555";
 const OK_PATH = "/model/c-a/main/api/v1/chat/completions?x=1";
 
 const holders = {
-  [TOKEN]: { holder: "model:session:s1", grants: { models: ["a-own", "c-a", "c-gone"] } },
+  [TOKEN]: {
+    holder: "model:session:s1",
+    grants: { models: ["a-own", "c-a", "c-gone", "c-unlisted"] },
+  },
   [OTHER_TOKEN]: { holder: "model:session:s2", grants: { models: ["c-a"] } },
   [THIRD_TOKEN]: { holder: "model:hermes:h1", grants: { models: ["c-a"] } },
   [GITHUB_TOKEN]: { holder: "session:s1", grants: { models: ["c-a"] } },
@@ -41,6 +44,8 @@ const routes = {
       };
     if (name === "c-b" && slot === "main") return { ref: REF, basePaths: ["/api/v1"] };
     if (name === "c-gone" && slot === "main") return "missing";
+    // An asynchronous lookup: a vault that has not listed its records and does not answer.
+    if (name === "c-unlisted" && slot === "main") return Promise.resolve("no-vault");
     return null;
   },
 };
@@ -341,6 +346,20 @@ test("a missing record answers 502 with the re-enter text", async (t) => {
   assert.equal(s.stub.requests.length, 0);
   // Without a token the route answers 401 first.
   assert.equal((await s.get({ path: "/model/c-gone/main/v1/x" })).status, 401);
+});
+
+test("a record the server could not check with the vault answers 502 not reachable", async (t) => {
+  const s = await door(t);
+  const answer = await s.get({
+    path: "/model/c-unlisted/main/v1/x",
+    headers: bearer(TOKEN),
+  });
+  assert.equal(answer.status, 502);
+  assert.deepEqual(errorOf(answer), {
+    type: "api_error",
+    message: "The key vault is not reachable.",
+  });
+  assert.equal(s.stub.requests.length, 0);
 });
 
 test("vault errors map: busy 503, timeout 504, too-large 413, tls 502", async (t) => {

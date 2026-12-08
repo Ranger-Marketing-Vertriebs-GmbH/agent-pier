@@ -29,7 +29,7 @@ import {
   putRecords,
   recordTakeIn,
 } from "../ssh/vault-record-set.js";
-import { MODEL_KEY_KIND, validRef } from "../ssh/vault-token-wire.js";
+import { MODEL_KEY_KIND, sameBinding, validRef } from "../ssh/vault-token-wire.js";
 import {
   accountSlots,
   connectionSlots,
@@ -376,29 +376,55 @@ export class ModelKeyVault {
    */
   access(name, slot) {
     const found = this.slotRef(name, slot);
-    return found ? { fetchImpl: this.fetchFor(found.ref, found.entry.origin) } : null;
+    return found && this.usable(found.ref, found.entry) !== false
+      ? { fetchImpl: this.fetchFor(found.ref, found.entry.origin) }
+      : null;
   }
 
   /**
-   * The door's lookup: `{ ref, origin, basePaths }`, "missing" when the marker names a
-   * ref the vault does not hold, or null.
+   * The door's lookup: `{ ref, origin, basePaths }`; "missing" when the marker names no
+   * ref for the slot, a ref the vault does not hold, or a record the slot may not use;
+   * "no-vault" when the vault has not listed its records and does not answer; or null.
    */
-  target(name, slot) {
+  async target(name, slot) {
     const found = this.slotRef(name, slot);
     if (!found) return null;
-    if (this.tokens.holds(found.ref) === false) return "missing";
     const { ref, entry } = found;
+    // Not listed yet (the vault did not answer at the start): ask it once.
+    if (this.usable(ref, entry) === null) await this.tokens.list().catch(() => {});
+    const usable = this.usable(ref, entry);
+    if (usable === null) return "no-vault";
+    if (!usable) return "missing";
     return { ref, origin: entry.origin, basePaths: [...entry.basePaths] };
   }
 
-  // The marker's ref and the slot of `name`, in vault mode.
+  // The marker's ref (any value) and the slot of `name`, in vault mode with a marker.
   slotRef(name, slot) {
     if (!this.vaultMode) return null;
     const credential = this.credential(name);
     if (!credential) return null;
-    const ref = this.refs(name)?.[slot];
+    const refs = this.refs(name);
     const entry = credential.source.slots(credential.id).find((s) => s.slot === slot);
-    return validRef(ref) && entry ? { ref, entry } : null;
+    return refs && entry ? { ref: refs[slot], entry } : null;
+  }
+
+  // Whether the vault's last list shows `ref` as a record the slot `entry` may use: kind
+  // "model-key", bound to the slot's origin and placement. A marker naming any other
+  // record (an account's marker sits in a folder its sessions may write) is refused, as
+  // the vault itself would send that record's secret to its own origin. Null while the
+  // vault has not listed its records.
+  usable(ref, entry) {
+    if (!validRef(ref)) return false;
+    const held = this.tokens.holds(ref);
+    if (held !== true) return held;
+    const record = this.tokens.record(ref);
+    return (
+      record?.kind === MODEL_KEY_KIND &&
+      sameBinding(record, {
+        origin: this.originFor(entry.origin),
+        placement: entry.placement,
+      })
+    );
   }
 
   /** The public record as the API shows it: where its key lives, and why a file. */
@@ -423,9 +449,11 @@ export class ModelKeyVault {
     // The key must be entered again: a marker outside vault mode (a vault-mode backup
     // restored, the vault removed without an export), or a ref the vault does not hold
     // (restored onto another vault, removed behind the server's back; `holds` answers
-    // from the refs the vault last listed, without asking it).
-    const held = (ref) => this.tokens.holds(ref) !== false;
-    if (this.vaultMode ? !markerRefs(secret).every(held) : !secret.apiKey)
+    // from the refs the vault last listed, without asking it), an empty marker, or a
+    // record a slot may not use.
+    const unusable = (entry) =>
+      this.usable(secret.vaultRefs?.[entry.slot], entry) === false;
+    if (!secret.apiKey && (!this.vaultMode || slots.some(unusable)))
       return { ...record, keyStorage: "missing", keyFileReason: null };
     if (!this.vaultMode) return none(record);
     if (secret.vaultRefs) return { ...record, keyStorage: "vault", keyFileReason: null };

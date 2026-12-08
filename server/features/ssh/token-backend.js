@@ -24,6 +24,8 @@
 // await backend.list()      [{ ref, kind, origin, placement }]; renews the held refs; the
 //                           vault only; [] while no forwarder is served (held refs unchanged)
 // backend.holds(ref)        true | false | null (null: the vault has not answered yet)
+// backend.record(ref)       { ref, kind, origin, placement } as the vault last listed it,
+//                           or null
 // backend.access(ref)       { ref, fetchImpl }: fetchImpl is vaultFetch(ref)
 //
 // The vault backend runs probe, put, remove and list one at a time, each asking for the
@@ -76,6 +78,9 @@ export function createFileTokenBackend() {
     },
     holds() {
       return false;
+    },
+    record() {
+      return null;
     },
     access() {
       throw new TypeError("Tokens in file mode are not used through the vault");

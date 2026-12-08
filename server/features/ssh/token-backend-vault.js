@@ -140,6 +140,10 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
     holds(ref) {
       return held === null ? null : held.has(ref);
     },
+    // The record as the vault last listed it, or null.
+    record(ref) {
+      return held?.get(ref) ?? null;
+    },
     access(ref) {
       checkedRef(ref);
       if (!forwarder) throw new TypeError("The vault serves no forwarder");
