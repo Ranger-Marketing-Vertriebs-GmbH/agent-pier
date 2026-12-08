@@ -41,7 +41,7 @@ export const tokenFileReasonCopy = {
   "proxy-or-ca":
     "AgentPier runs with a proxy or its own certificate authority, which the key vault does not support yet",
   "outside-limits":
-    "the value is too long or contains characters the key vault does not accept",
+    "the value is too short or too long, or contains characters the key vault does not accept",
   "host-tls": "the key vault cannot verify this host's certificate",
   "host-unreachable": "the key vault cannot reach this host",
   "host-unsupported":

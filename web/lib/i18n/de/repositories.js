@@ -43,7 +43,7 @@ export const tokenFileReasonCopy = {
   "proxy-or-ca":
     "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle, die der Key-Vault noch nicht unterstützt",
   "outside-limits":
-    "Der Wert ist zu lang oder enthält Zeichen, die der Key-Vault nicht annimmt",
+    "Der Wert ist zu kurz oder zu lang oder enthält Zeichen, die der Key-Vault nicht annimmt",
   "host-tls": "Der Key-Vault kann das Zertifikat dieses Hosts nicht prüfen",
   "host-unreachable": "Der Key-Vault erreicht diesen Host nicht",
   "host-unsupported":

@@ -313,7 +313,7 @@ for (const [reason, text] of [
   ["update-needed", "The installed key vault is too old for API tokens."],
   ["no-forwarder", "The key vault does not serve its connection for API tokens"],
   ["proxy-or-ca", "AgentPier runs with a proxy or its own certificate authority"],
-  ["outside-limits", "Some API tokens are too long or contain characters"],
+  ["outside-limits", "Some API tokens are too short or too long, or contain characters"],
   [
     "update-recovery",
     "Telegram bot tokens stay files until the pending agent update is recovered.",
