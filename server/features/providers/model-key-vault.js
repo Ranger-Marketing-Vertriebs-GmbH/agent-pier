@@ -11,13 +11,18 @@
 // switches the marker, then removes the old records. In file mode, or while new model
 // keys stay files (`fileReasonFor("model-key")`), every call is the store's as before.
 //
-// Credentials are named `c-<id>` (connections); a second marker source (accounts) adds
-// its own entry to `sources`.
+// A managed account's own catalog-provider key (OpenRouter, Z.ai: `accountSlots`) lives
+// the same way, its marker in profiles/<id>/secret.json. Vendor keys (Anthropic on
+// Claude, OpenAI on Codex and OpenCode) are not the vault's: their saves go to the
+// account store untouched, and nothing here reads their files.
+//
+// Credentials are named `c-<id>` (connections) and `a-<id>` (accounts).
 import fs from "node:fs";
 import path from "node:path";
 import { readJSON } from "../../lib/storage.js";
 import { MODEL_KEY_KIND, sameBinding, validRef } from "../ssh/vault-token-wire.js";
 import {
+  accountSlots,
   connectionSlots,
   credentialName,
   parseCredentialName,
@@ -94,22 +99,39 @@ export class ModelKeyVault {
     return this.vaultMode && !this.tokens.fileReasonFor(MODEL_KEY_KIND);
   }
 
-  // The marker sources by credential type: each reads a credential's secret file and
-  // its slots. Task 5 adds accounts.
+  // The marker sources by credential type: each lists its secret files and reads a
+  // credential's secret file and its slots. Accounts count only with a catalog-provider
+  // key of their own.
   get sources() {
     const connections = this.connections;
-    return {
+    const sources = {
       connection: {
-        directory: connections.directory,
+        files: () =>
+          fs
+            .readdirSync(connections.directory)
+            .filter((file) => file.endsWith(".json"))
+            .map((file) => path.join(connections.directory, file)),
         ids: () => connections.records.map((record) => record.id),
         secret: (id) => connections.secret(id),
         write: (id, key, options) => connections.writeSecret(id, key, options),
-        slots: (id) => {
-          const record = connections.records.find((value) => value.id === id);
-          return record ? connectionSlots(record) : [];
-        },
+        slots: (id) => connectionSlots(connections.records.find((r) => r.id === id)),
       },
     };
+    const accounts = this.accounts;
+    if (!accounts) return sources;
+    const own = () => accounts.accounts.filter((account) => accountSlots(account).length);
+    const find = (id) => own().find((account) => account.id === id);
+    sources.account = {
+      files: () =>
+        own().map((account) =>
+          path.join(accounts.dataDir, "profiles", account.id, "secret.json"),
+        ),
+      ids: () => own().map((account) => account.id),
+      secret: (id) => (find(id) ? accounts.secret(find(id)) : null),
+      write: (id, key, options) => accounts.writeSecret(id, key, options),
+      slots: (id) => accountSlots(find(id)),
+    };
+    return sources;
   }
 
   async createConnection(input = {}) {
@@ -117,41 +139,80 @@ export class ModelKeyVault {
     if (!this.vaultMode) return this.view(store.create(input), "connection");
     // Refused input costs no record.
     const { key, providerId, endpoint } = store.input(input);
-    if (!key || !this.takesKeys) return this.view(store.create(input), "connection");
-    const saved = await this.withRecords(
-      connectionSlots({ providerId, endpoint }),
-      key,
-      (options) => store.create(input, options),
+    return this.save("connection", key, connectionSlots({ providerId, endpoint }), (o) =>
+      store.create(input, o),
     );
-    return this.view(saved, "connection");
   }
 
   async updateConnection(id, input = {}) {
     const store = this.connections;
     if (!this.vaultMode) return this.view(store.update(id, input), "connection");
     const { key, providerId, endpoint } = store.updateInput(input, id);
-    const name = credentialName("connection", id);
-    const old = this.refs(name);
-    try {
-      if (!key || !this.takesKeys)
-        return this.view(store.update(id, input), "connection");
-      const saved = await this.withRecords(
-        connectionSlots({ providerId, endpoint }),
-        key,
-        (options) => store.update(id, input, options),
-        { name },
-      );
-      return this.view(saved, "connection");
-    } finally {
-      // A removed or rotated key's records; none while the marker still names them.
-      await this.dropUnnamed(name, old);
-    }
+    const slots = connectionSlots({ providerId, endpoint });
+    return this.saveAgain("connection", id, key, slots, (o) =>
+      store.update(id, input, o),
+    );
   }
 
   async removeConnection(id) {
     const old = this.refs(credentialName("connection", id));
     this.connections.remove(id);
     if (old) await this.drop(Object.values(old));
+  }
+
+  // An account's key goes into the vault only when it is the account's own
+  // catalog-provider key; every other account is the store's as before.
+  async createAccount(input = {}) {
+    const store = this.accounts;
+    if (!this.vaultMode) return this.view(store.create(input), "account");
+    const { key, account } = store.input(input);
+    return this.save("account", key, accountSlots(account), (o) =>
+      store.create(input, o),
+    );
+  }
+
+  async updateAccount(id, input = {}) {
+    const store = this.accounts;
+    const update = (options) => store.update(id, input, options);
+    if (!this.vaultMode) return this.view(update(), "account");
+    const { key, account } = store.input(input, id);
+    const slots = accountSlots(account);
+    // Neither before nor after a key of the vault's.
+    if (!slots.length && !accountSlots(store.find(id)).length)
+      return this.view(update(), "account");
+    return this.saveAgain("account", id, key, slots, update);
+  }
+
+  async removeAccount(id) {
+    let old = null;
+    try {
+      if (this.vaultMode) old = this.refs(credentialName("account", id));
+    } catch {
+      // An unreadable key file: its records go with the start's reconciliation.
+    }
+    this.accounts.remove(id);
+    if (old) await this.drop(Object.values(old));
+  }
+
+  // Saves through `write(options)`: with the key's records when the vault takes them.
+  async save(type, key, slots, write, name = null) {
+    const saved =
+      key && slots.length && this.takesKeys
+        ? await this.withRecords(slots, key, write, { name })
+        : write();
+    return this.view(saved, type);
+  }
+
+  // `save` for a stored credential, then removes the records of a removed, rotated or
+  // switched key; none while its marker still names them.
+  async saveAgain(type, id, key, slots, write) {
+    const name = credentialName(type, id);
+    const old = this.refs(name);
+    try {
+      return await this.save(type, key, slots, write, name);
+    } finally {
+      await this.dropUnnamed(name, old);
+    }
   }
 
   /**
@@ -252,9 +313,8 @@ export class ModelKeyVault {
     const groups = () => {
       const found = [];
       for (const source of Object.values(this.sources))
-        for (const file of fs.readdirSync(source.directory)) {
-          if (!file.endsWith(".json")) continue;
-          const refs = markerRefs(readJSON(path.join(source.directory, file), null));
+        for (const file of source.files()) {
+          const refs = markerRefs(readJSON(file, null));
           if (refs.length) found.push(refs);
         }
       return found;
@@ -362,9 +422,21 @@ export class ModelKeyVault {
 
   /** The public record as the API shows it: where its key lives, and why a file. */
   view(record, type = "connection") {
-    // Accounts follow with their own keys (Task 5).
-    if (type !== "connection" || !this.vaultMode) return none(record);
-    const secret = this.connections.secret(record.id);
+    if (!this.vaultMode) return none(record);
+    const account = type === "account";
+    const slots = account ? accountSlots(record) : connectionSlots(record);
+    // Vendor keys, local and connection-backed accounts have no storage line.
+    if (account && !slots.length) return none(record);
+    let secret;
+    try {
+      secret = account
+        ? this.accounts.secret(record)
+        : this.connections.secret(record.id);
+    } catch (error) {
+      // An account's unreadable key file shows no line; the account list still loads.
+      if (!account) throw error;
+      return none(record);
+    }
     if (!hasKey(secret)) return none(record);
     // A ref the vault does not hold (restored onto another vault, or removed behind the
     // server's back): the key must be entered again. `holds` answers from the refs the
@@ -377,7 +449,7 @@ export class ModelKeyVault {
       keyStorage: "file",
       keyFileReason:
         secret.fileReason ??
-        urlFileReason(connectionSlots(record)) ??
+        urlFileReason(slots) ??
         this.tokens.fileReasonFor(MODEL_KEY_KIND) ??
         null,
     };

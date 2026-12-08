@@ -14,8 +14,13 @@ export function accountsRoutes(services) {
   router.get("/accounts/:id/auth-status", async (req, res) =>
     res.json(await services.accountAuthStatus.get(req.params.id)),
   );
+  // The model key vault saves catalog-provider keys (vault mode); resolve it per request.
   router.post("/accounts", async (req, res) =>
-    res.status(201).json(accounts.create(req.body)),
+    res
+      .status(201)
+      .json(
+        await (services.modelKeys?.createAccount(req.body) ?? accounts.create(req.body)),
+      ),
   );
   async function assertMutable(id, requiresIdle, message) {
     const active = requiresIdle && (await activeFor(id));
@@ -34,14 +39,16 @@ export function accountsRoutes(services) {
         changesCredentials,
         serverMessages.accounts.stopBeforeKeyChange,
       );
-      return accounts.update(req.params.id, req.body);
+      return await (services.modelKeys?.updateAccount(req.params.id, req.body) ??
+        accounts.update(req.params.id, req.body));
     });
     res.json(account);
   });
   router.delete("/accounts/:id", async (req, res) => {
     await mutateAccount(req.params.id, async () => {
       await assertMutable(req.params.id, true, serverMessages.accounts.stopBeforeDelete);
-      accounts.remove(req.params.id);
+      await (services.modelKeys?.removeAccount(req.params.id) ??
+        accounts.remove(req.params.id));
       // A pending brokered MCP login of the account must not write into it later.
       services.codexMcpLogins?.prune();
     });

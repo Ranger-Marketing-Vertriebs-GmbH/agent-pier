@@ -123,6 +123,13 @@ function removeCodexApiKey(root) {
   if (Object.keys(remaining).length) writePrivate(file, remaining);
   else fs.rmSync(file, { force: true });
 }
+function validApiKey(apiKey) {
+  if (
+    apiKey !== undefined &&
+    (typeof apiKey !== "string" || apiKey.length > 16384 || /[\x00-\x1f]/.test(apiKey))
+  )
+    throw problem(serverMessages.accounts.invalidApiKey);
+}
 export class AccountStore {
   constructor({
     dataDir,
@@ -142,28 +149,43 @@ export class AccountStore {
     this.providerConnections = providerConnections;
     // Set by the application (managed-logins.js); null keeps every CLI's own store.
     this.logins = null;
+    // Set by the model vault's wiring: the public account as the API shows it.
+    this.view = null;
+  }
+  // The local accounts: one per CLI and the shell, using the user's own setup.
+  localAccounts() {
+    return [...TOOLS, SHELL].map((t) => ({
+      id: `local-${t.id}`,
+      name: serverMessages.accounts.localAccountName(t.name),
+      // The browser renders the name in its own language (web/lib/server-names.js).
+      nameKey: "accounts.localAccountName",
+      nameArgs: [t.name],
+      tool: t.id,
+      kind: "local",
+      hasSecret: false,
+      createdAt: null,
+    }));
+  }
+  // The account as the API shows it: a copy, through the view hook when one is set.
+  publicAccount(account) {
+    const value = structuredClone(account);
+    return this.view ? this.view(value) : value;
   }
   list() {
-    return [
-      ...[...TOOLS, SHELL].map((t) => ({
-        id: `local-${t.id}`,
-        name: serverMessages.accounts.localAccountName(t.name),
-        // The browser renders the name in its own language (web/lib/server-names.js).
-        nameKey: "accounts.localAccountName",
-        nameArgs: [t.name],
-        tool: t.id,
-        kind: "local",
-        hasSecret: false,
-        createdAt: null,
-      })),
-      ...this.accounts.filter((a) => !a.internal).map((a) => structuredClone(a)),
-    ];
+    return [...this.localAccounts(), ...this.accounts.filter((a) => !a.internal)].map(
+      (a) => this.publicAccount(a),
+    );
+  }
+  // The stored account (or a local one) without the view hook.
+  find(id) {
+    const a =
+      this.accounts.find((a) => a.id === id) ||
+      this.localAccounts().find((a) => a.id === id);
+    if (!a) throw problem(serverMessages.accounts.notFound, 404);
+    return a;
   }
   get(id) {
-    const a =
-      this.accounts.find((a) => a.id === id) || this.list().find((a) => a.id === id);
-    if (!a) throw problem(serverMessages.accounts.notFound, 404);
-    return structuredClone(a);
+    return this.publicAccount(this.find(id));
   }
   connectionProfile(input) {
     return connectionProfile(this, input);
@@ -191,56 +213,52 @@ export class AccountStore {
     await resolveEndpointTarget(url, { timeoutMs, ...(lookup ? { lookup } : {}) });
   }
   profile(id) {
-    const a = this.get(id);
+    const a = this.find(id);
     if (a.kind !== "managed") throw problem(serverMessages.accounts.localProfileReadOnly);
     return path.join(this.dataDir, "profiles", a.id);
   }
   save() {
     writePrivate(this.file, this.accounts);
   }
-  create({ name, tool, apiKey, provider } = {}) {
+  // The key file of the managed account `id` (also one being created): a marker
+  // (`vaultRefs`), the key with the reason it stays a file, or the key alone.
+  writeSecret(id, key, { vaultRefs = null, fileReason = null } = {}) {
+    writePrivate(
+      path.join(this.dataDir, "profiles", id, "secret.json"),
+      vaultRefs
+        ? { vaultRefs }
+        : fileReason
+          ? { apiKey: key, fileReason }
+          : { apiKey: key },
+    );
+  }
+  /**
+   * The validated save of `input` (a new account, or the account `id`) without a write:
+   * its name, trimmed key and the account as it would be saved.
+   */
+  input(input = {}, id = null) {
+    return id === null ? this.createInput(input) : this.updateInput(id, input);
+  }
+  createInput({ name, tool, apiKey, provider } = {}) {
     name = nameValue(name);
     if (!TOOLS.some((t) => t.id === tool))
       throw problem(serverMessages.common.unknownCliTool);
-    if (
-      apiKey !== undefined &&
-      (typeof apiKey !== "string" || apiKey.length > 16384 || /[\x00-\x1f]/.test(apiKey))
-    )
-      throw problem(serverMessages.accounts.invalidApiKey);
+    validApiKey(apiKey);
     const key = apiKey?.trim();
     const selection = validateProviderSelection(provider, tool, this.providerCatalog);
-    const a = {
-      id: randomUUID(),
-      name,
-      tool,
+    const account = {
       kind: "managed",
-      hasSecret: !!key,
-      createdAt: new Date().toISOString(),
+      tool,
       ...(selection ? { provider: selection } : {}),
     };
-    const root = privateDirectory(path.join(this.dataDir, "profiles", a.id));
-    if (key) writePrivate(path.join(root, "secret.json"), { apiKey: key });
-    credentialsOf(tool)?.seedProfile(root, {
-      apiKey: key,
-      providerSelected: !!selection,
-    });
-    this.accounts.push(a);
-    this.save();
-    // A new account has nothing in the keychain to move; it starts on its file store.
-    void this.settleLogin(a.id);
-    this.environment(a.id);
-    return structuredClone(a);
+    return { name, key, account };
   }
-  update(id, { name, apiKey, provider, removeApiKey = false } = {}) {
-    if (this.get(id).internal)
+  updateInput(id, { name, apiKey, provider, removeApiKey = false } = {}) {
+    if (this.find(id).internal)
       throw problem(serverMessages.accounts.generatedProfileReadOnly, 409);
-    const root = this.profile(id);
+    this.profile(id);
     name = nameValue(name);
-    if (
-      apiKey !== undefined &&
-      (typeof apiKey !== "string" || apiKey.length > 16384 || /[\x00-\x1f]/.test(apiKey))
-    )
-      throw problem(serverMessages.accounts.invalidApiKey);
+    validApiKey(apiKey);
     const a = this.accounts.find((a) => a.id === id);
     const key = apiKey?.trim();
     if (typeof removeApiKey !== "boolean" || (removeApiKey && key))
@@ -251,6 +269,39 @@ export class AccountStore {
         : validateProviderSelection(provider, a.tool, this.providerCatalog);
     if (selection?.id !== a.provider?.id && a.hasSecret && !key && !removeApiKey)
       throw problem(serverMessages.accounts.providerSwitchKeyRequired, 409);
+    const { provider: _provider, ...rest } = a;
+    const account = selection ? { ...rest, provider: selection } : rest;
+    return { name, key, removeApiKey, account };
+  }
+  create(input = {}, options = {}) {
+    const { name, key, account } = this.createInput(input);
+    const a = {
+      id: randomUUID(),
+      name,
+      tool: account.tool,
+      kind: "managed",
+      hasSecret: !!key,
+      createdAt: new Date().toISOString(),
+      ...(account.provider ? { provider: account.provider } : {}),
+    };
+    const root = privateDirectory(path.join(this.dataDir, "profiles", a.id));
+    if (key) this.writeSecret(a.id, key, options);
+    credentialsOf(a.tool)?.seedProfile(root, {
+      apiKey: key,
+      providerSelected: !!account.provider,
+    });
+    this.accounts.push(a);
+    this.save();
+    // A new account has nothing in the keychain to move; it starts on its file store.
+    void this.settleLogin(a.id);
+    this.environment(a.id);
+    return this.publicAccount(a);
+  }
+  update(id, input = {}, options = {}) {
+    const { name, key, removeApiKey, account } = this.updateInput(id, input);
+    const root = this.profile(id);
+    const a = this.accounts.find((a) => a.id === id);
+    const selection = account.provider;
     if (selection) a.provider = selection;
     else delete a.provider;
     if (removeApiKey) {
@@ -259,13 +310,13 @@ export class AccountStore {
     }
     if (removeApiKey || selection) removeCodexApiKey(root);
     if (key) {
-      writePrivate(path.join(root, "secret.json"), { apiKey: key });
+      this.writeSecret(id, key, options);
       credentialsOf(a.tool)?.storeApiKey(root, key, { providerSelected: !!selection });
       a.hasSecret = true;
     }
     a.name = name;
     this.save();
-    return structuredClone(a);
+    return this.publicAccount(a);
   }
   remove(id) {
     if (this.get(id).internal)
