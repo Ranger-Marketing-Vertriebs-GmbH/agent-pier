@@ -1,0 +1,60 @@
+{
+  "result": {
+    "command": "/opt/claude",
+    "args": [
+      "--fixture-flag",
+      "--model",
+      "glm-5.3"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example",
+      "CLAUDE_CONFIG_DIR": "<ROOT>/providers/zai/claude",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<ROOT>/providers/zai/claude",
+      "ANTHROPIC_BASE_URL": "https://api.z.ai/api/anthropic",
+      "ANTHROPIC_API_KEY": "",
+      "ANTHROPIC_AUTH_TOKEN": "golden-upstream-key-0001",
+      "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "1000000",
+      "ANTHROPIC_MODEL": "glm-5.3",
+      "ANTHROPIC_DEFAULT_OPUS_MODEL": "glm-5.3",
+      "ANTHROPIC_DEFAULT_SONNET_MODEL": "glm-5.3",
+      "ANTHROPIC_DEFAULT_HAIKU_MODEL": "glm-5.3",
+      "ANTHROPIC_DEFAULT_FABLE_MODEL": "glm-5.3",
+      "CLAUDE_CODE_SUBAGENT_MODEL": "glm-5.3",
+      "ANTHROPIC_CUSTOM_MODEL_OPTION": "glm-5.3",
+      "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "GLM-5.3",
+      "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000"
+    },
+    "provider": {
+      "providerId": "zai",
+      "modelId": "glm-5.3",
+      "label": "GLM-5.3",
+      "contextTokens": 1000000,
+      "routingContextTokens": null,
+      "outputTokens": 131072,
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "https://models.dev/api.json",
+      "fetchedAt": "2026-09-06T00:00:00.000Z",
+      "capabilities": {
+        "toolCalling": true,
+        "reasoning": true
+      },
+      "codexContextTokens": 1048576,
+      "codexContextSource": "https://docs.z.ai/devpack/tool/codex",
+      "id": "zai",
+      "requestedModelId": "glm-5.3",
+      "effectiveModelId": null,
+      "cliModelId": "glm-5.3",
+      "assumedContextTokens": 1000000,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": true,
+      "notice": "This provider documents non-Claude models; Anthropic does not support them. Restart the session to change the model and its context budget."
+    }
+  },
+  "files": {}
+}

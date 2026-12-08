@@ -1,0 +1,52 @@
+{
+  "result": {
+    "command": "/opt/opencode",
+    "args": [
+      "--fixture-flag",
+      "--model",
+      "zai/glm-5.3"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example",
+      "XDG_CONFIG_HOME": "<ROOT>/providers/zai/config",
+      "XDG_DATA_HOME": "<ROOT>/providers/zai/data",
+      "XDG_STATE_HOME": "<ROOT>/providers/zai/state",
+      "XDG_CACHE_HOME": "<ROOT>/providers/zai/cache",
+      "ZHIPU_API_KEY": "golden-upstream-key-0001",
+      "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"zai/glm-5.3\",\"provider\":{\"zai\":{\"options\":{\"apiKey\":\"{env:ZHIPU_API_KEY}\"},\"models\":{\"glm-5.3\":{\"name\":\"GLM-5.3\",\"limit\":{\"context\":1000000,\"output\":131072}}}}}}"
+    },
+    "provider": {
+      "providerId": "zai",
+      "modelId": "glm-5.3",
+      "label": "GLM-5.3",
+      "contextTokens": 1000000,
+      "routingContextTokens": null,
+      "outputTokens": 131072,
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "https://models.dev/api.json",
+      "fetchedAt": "2026-09-06T00:00:00.000Z",
+      "capabilities": {
+        "toolCalling": true,
+        "reasoning": true
+      },
+      "codexContextTokens": 1048576,
+      "codexContextSource": "https://docs.z.ai/devpack/tool/codex",
+      "id": "zai",
+      "requestedModelId": "glm-5.3",
+      "effectiveModelId": null,
+      "cliModelId": "zai/glm-5.3",
+      "assumedContextTokens": 1000000,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": false
+    }
+  },
+  "files": {
+    "providers/zai/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"zai/glm-5.3\",\n  \"provider\": {\n    \"zai\": {\n      \"options\": {\n        \"apiKey\": \"{env:ZHIPU_API_KEY}\"\n      },\n      \"models\": {\n        \"glm-5.3\": {\n          \"name\": \"GLM-5.3\",\n          \"limit\": {\n            \"context\": 1000000,\n            \"output\": 131072\n          }\n        }\n      }\n    }\n  }\n}\n"
+  }
+}

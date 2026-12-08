@@ -1,0 +1,65 @@
+{
+  "result": {
+    "command": "/opt/claude",
+    "args": [
+      "--fixture-flag",
+      "--model",
+      "anthropic/claude-sonnet-4.6[1m]"
+    ],
+    "env": {
+      "PATH": "/bin",
+      "HOME": "<ROOT>",
+      "NO_PROXY": "corp.example",
+      "CLAUDE_CONFIG_DIR": "<ROOT>/providers/openrouter/claude",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<ROOT>/providers/openrouter/claude",
+      "ANTHROPIC_BASE_URL": "https://openrouter.ai/api",
+      "ANTHROPIC_API_KEY": "",
+      "ANTHROPIC_AUTH_TOKEN": "golden-upstream-key-0001",
+      "ANTHROPIC_MODEL": "anthropic/claude-sonnet-4.6[1m]",
+      "ANTHROPIC_DEFAULT_OPUS_MODEL": "anthropic/claude-sonnet-4.6[1m]",
+      "ANTHROPIC_DEFAULT_SONNET_MODEL": "anthropic/claude-sonnet-4.6[1m]",
+      "ANTHROPIC_DEFAULT_HAIKU_MODEL": "anthropic/claude-sonnet-4.6[1m]",
+      "ANTHROPIC_DEFAULT_FABLE_MODEL": "anthropic/claude-sonnet-4.6[1m]",
+      "CLAUDE_CODE_SUBAGENT_MODEL": "anthropic/claude-sonnet-4.6[1m]",
+      "ANTHROPIC_CUSTOM_MODEL_OPTION": "anthropic/claude-sonnet-4.6[1m]",
+      "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "Claude Sonnet 4.6",
+      "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000",
+      "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
+    },
+    "provider": {
+      "providerId": "openrouter",
+      "modelId": "anthropic/claude-sonnet-4.6",
+      "label": "Claude Sonnet 4.6",
+      "contextTokens": 1000000,
+      "routingContextTokens": 1000000,
+      "outputTokens": 128000,
+      "pricing": {
+        "inputPerMTok": null,
+        "outputPerMTok": null,
+        "cacheReadPerMTok": null,
+        "cacheWritePerMTok": null
+      },
+      "tools": [
+        "codex",
+        "claude",
+        "opencode"
+      ],
+      "source": "https://openrouter.ai/api/v1/models",
+      "fetchedAt": "2026-09-06T00:00:00.000Z",
+      "capabilities": {
+        "toolCalling": true,
+        "reasoning": true,
+        "imageInput": false
+      },
+      "id": "openrouter",
+      "requestedModelId": "anthropic/claude-sonnet-4.6",
+      "effectiveModelId": null,
+      "cliModelId": "anthropic/claude-sonnet-4.6[1m]",
+      "assumedContextTokens": 1000000,
+      "contextStatus": "configured",
+      "modelChangeRequiresRestart": false,
+      "notice": null
+    }
+  },
+  "files": {}
+}

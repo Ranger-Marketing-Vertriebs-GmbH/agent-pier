@@ -43,6 +43,9 @@ export function catalogLaunch(result, { description, selection, model, metadata,
     provider: {
       [selection.id]: {
         options: {
+          // Only a vault launch names a URL: the loopback model door. Otherwise OpenCode
+          // uses its own provider URL, as before.
+          ...(description.door ? { baseURL: description.endpoints.opencode } : {}),
           apiKey: `{env:${description.auth.keyEnv}}`,
         },
         models: {
