@@ -15,7 +15,16 @@ import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem, readJSON } from "../../lib/storage.js";
 import { brokerServes } from "../github-broker/broker-host.js";
-import { basicToken, sameBinding, validRef } from "../ssh/vault-token-wire.js";
+import {
+  dropRecords,
+  dropUnnamedRecords,
+  fetchToOrigin,
+  markerRefs,
+  moveRecordSets,
+  putRecords,
+  recordTakeIn,
+} from "../ssh/vault-record-set.js";
+import { basicToken } from "../ssh/vault-token-wire.js";
 import { checkGithubToken, githubApiBase, tokenType } from "./github-token-check.js";
 import { tokenValue } from "./repository-store.js";
 
@@ -27,10 +36,8 @@ export const GITHUB_PLACEMENT = Object.freeze({
 });
 // Vault failures that mean "the vault cannot reach this host", not "the token is bad".
 const hostReasons = new Set(["tls", "unreachable"]);
-// The start's move: how long its check through the records may take, and how many
-// connections move at once.
+// How long the start's move may take for its check through the records.
 const MOVE_CHECK_TIMEOUT_MS = 3000;
-const MOVE_CONCURRENCY = 4;
 
 /** The origins a connection to `host` needs a record for. */
 export function githubOrigins(host) {
@@ -57,18 +64,6 @@ export function basicSecret(token) {
 /** The token of a record secret, or null. */
 export function tokenOfBasic(secret) {
   return basicToken(secret);
-}
-
-const vaultFailure = (error) =>
-  error?.code === "SSH_VAULT_UNREACHABLE"
-    ? "the key vault is not reachable"
-    : `the key vault could not be asked (${error?.code || "error"})`;
-
-// The valid refs a secret file's marker names.
-function markerRefs(saved) {
-  const refs = saved?.vaultRefs;
-  if (!refs || typeof refs !== "object" || Array.isArray(refs)) return [];
-  return Object.values(refs).filter(validRef);
 }
 
 // The token of an exported record's secret, when it is one the store would save.
@@ -165,9 +160,9 @@ export class GithubTokenVault {
    * with `{ moved, left }`; one log line, without a token, names the tokens left.
    */
   async moveAll() {
-    const result = { moved: 0, left: 0 };
-    if (!this.vaultMode) return result;
+    if (!this.vaultMode) return { moved: 0, left: 0 };
     const store = this.repositories;
+    let unreadable = 0;
     const entries = [];
     for (const item of store.credentials) {
       // A host the broker does not serve stays a file without a write or a log line; one
@@ -178,45 +173,31 @@ export class GithubTokenVault {
         if (token) entries.push({ id: item.id, host: item.host, token });
       } catch {
         // A secret file that cannot be read stays as it is.
-        result.left += 1;
+        unreadable += 1;
       }
     }
-    let reason = null;
-    if (entries.length)
-      try {
-        await this.tokens.probe();
-        const kindReason = this.tokens.fileReasonFor(GITHUB_KIND);
-        if (kindReason)
-          reason = `the key vault takes no new GitHub tokens (${kindReason})`;
-      } catch (error) {
-        reason = vaultFailure(error);
-      }
-    // Up to MOVE_CONCURRENCY connections at once, each with its own records; a vault
-    // that stops answering ends the run and the rest stay files.
-    let next = 0;
-    const work = async () => {
-      while (next < entries.length && !reason) {
-        const entry = entries[next++];
-        try {
-          await this.withRecords(
-            entry.host,
-            entry.token,
-            entry.id,
-            (options) => this.commitMove(entry, options),
-            { timeoutMs: this.moveTimeoutMs },
-          );
-          if (this.refs(entry.id)) result.moved += 1;
-          else result.left += 1;
-        } catch (error) {
-          result.left += 1;
-          if (error?.code === "SSH_VAULT_UNREACHABLE") reason ??= vaultFailure(error);
-        }
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(MOVE_CONCURRENCY, entries.length) }, work),
+    // Each connection with its own records; a vault that stops answering ends the run
+    // and the rest stay files.
+    const { reason, ...result } = await moveRecordSets(
+      entries,
+      async (entry) => {
+        await this.withRecords(
+          entry.host,
+          entry.token,
+          entry.id,
+          (options) => this.commitMove(entry, options),
+          { timeoutMs: this.moveTimeoutMs },
+        );
+        return Boolean(this.refs(entry.id));
+      },
+      {
+        tokens: this.tokens,
+        kind: GITHUB_KIND,
+        refusal: (kindReason) =>
+          `the key vault takes no new GitHub tokens (${kindReason})`,
+      },
     );
-    result.left += entries.length - next;
+    result.left += unreadable;
     if (result.left) {
       const left = `${result.left} GitHub ${result.left === 1 ? "token stays" : "tokens stay"} plaintext`;
       this.log.warn(
@@ -253,7 +234,6 @@ export class GithubTokenVault {
    */
   tokenStore() {
     const store = this.repositories;
-    const taken = new Map();
     // A store that cannot be read throws, so no record is taken for unused.
     const groups = () => {
       readJSON(store.file, {});
@@ -264,6 +244,14 @@ export class GithubTokenVault {
         if (refs.length) found.push(refs);
       }
       return found;
+    };
+    // A secret file that cannot be read names no ref here.
+    const refsOf = (id) => {
+      try {
+        return Object.values(this.refs(id) ?? {});
+      } catch {
+        return [];
+      }
     };
     return {
       kind: GITHUB_KIND,
@@ -287,36 +275,34 @@ export class GithubTokenVault {
         }),
       commit: () => false,
       settle: () => {},
-      takeIn: (ref, secret, record) => {
-        const token = exportedToken(secret);
-        if (!token) return false;
-        if (taken.has(ref)) return taken.get(ref) === token;
-        const holdsAlready = (entry) => {
-          try {
-            return (
-              store.token(entry.id) === token &&
-              githubOrigins(entry.host).some((o) => this.originFor(o) === record?.origin)
-            );
-          } catch {
-            return false;
-          }
-        };
-        // A secret file that cannot be read names no ref here.
-        const refsOf = (id) => {
-          try {
-            return Object.values(this.refs(id) ?? {});
-          } catch {
-            return [];
-          }
-        };
-        const item = store.credentials.find((entry) => refsOf(entry.id).includes(ref));
-        if (!item) return store.credentials.some(holdsAlready);
-        const refs = refsOf(item.id);
-        store.writeSecret(item, token);
-        store.save();
-        for (const each of refs) taken.set(each, token);
-        return true;
-      },
+      takeIn: recordTakeIn({
+        exported: exportedToken,
+        ownerOf: (ref) => {
+          const item = store.credentials.find((entry) => refsOf(entry.id).includes(ref));
+          return item
+            ? {
+                refs: refsOf(item.id),
+                write: (token) => {
+                  store.writeSecret(item, token);
+                  store.save();
+                },
+              }
+            : null;
+        },
+        holdsAlready: (token, record) =>
+          store.credentials.some((entry) => {
+            try {
+              return (
+                store.token(entry.id) === token &&
+                githubOrigins(entry.host).some(
+                  (o) => this.originFor(o) === record?.origin,
+                )
+              );
+            } catch {
+              return false;
+            }
+          }),
+      }),
     };
   }
 
@@ -402,32 +388,12 @@ export class GithubTokenVault {
   // record, "refused" when the vault leaves the token a file (outside its limits, or
   // while it takes no GitHub tokens), "unproven" when its list lacks a record or shows
   // another binding.
-  async putAll(host, token, refs) {
-    const secret = basicSecret(token);
-    for (const origin of githubOrigins(host)) {
-      const ref = await this.tokens.put(
-        {
-          kind: GITHUB_KIND,
-          origin: this.originFor(origin),
-          placement: GITHUB_PLACEMENT,
-        },
-        secret,
-      );
-      if (!ref) return "refused";
-      refs[origin] = ref;
-    }
-    const listed = new Map((await this.tokens.list()).map((r) => [r.ref, r]));
-    const held = Object.entries(refs).every(([origin, ref]) => {
-      const record = listed.get(ref);
-      return (
-        record?.kind === GITHUB_KIND &&
-        sameBinding(record, {
-          origin: this.originFor(origin),
-          placement: GITHUB_PLACEMENT,
-        })
-      );
-    });
-    return held ? "held" : "unproven";
+  putAll(host, token, refs) {
+    const bindings = githubOrigins(host).map((origin) => [
+      origin,
+      { kind: GITHUB_KIND, origin: this.originFor(origin), placement: GITHUB_PLACEMENT },
+    ]);
+    return putRecords(this.tokens, bindings, basicSecret(token), refs);
   }
 
   // The token check through the API origin's record; `reason` names a vault failure
@@ -462,12 +428,7 @@ export class GithubTokenVault {
   // origin its record is bound to.
   fetchFor(ref, origin) {
     const { fetchImpl } = this.tokens.access(ref);
-    const target = this.originFor(origin);
-    if (target === origin) return fetchImpl;
-    return (input, init) => {
-      const url = new URL(input?.url ?? String(input));
-      return fetchImpl(`${target}${url.pathname}${url.search}`, init);
-    };
+    return fetchToOrigin(fetchImpl, this.originFor(origin), origin);
   }
 
   saved(credential) {
@@ -479,12 +440,11 @@ export class GithubTokenVault {
   // them for a connection that was never saved).
   async dropUnnamed(id, candidates) {
     if (!candidates) return;
-    const named = new Set(Object.values((id && this.refs(id)) || {}));
-    await this.drop(Object.values(candidates).filter((ref) => !named.has(ref)));
+    await dropUnnamedRecords(this.tokens, id && this.refs(id), candidates);
   }
 
   // Best effort: a record left behind goes with the start's reconciliation.
-  async drop(refs) {
-    for (const ref of refs) await this.tokens.remove(ref).catch(() => {});
+  drop(refs) {
+    return dropRecords(this.tokens, refs);
   }
 }

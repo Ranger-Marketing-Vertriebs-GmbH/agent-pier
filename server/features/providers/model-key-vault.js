@@ -20,7 +20,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readJSON } from "../../lib/storage.js";
-import { MODEL_KEY_KIND, sameBinding, validRef } from "../ssh/vault-token-wire.js";
+import {
+  dropRecords,
+  dropUnnamedRecords,
+  fetchToOrigin,
+  markerRefs,
+  moveRecordSets,
+  putRecords,
+  recordTakeIn,
+} from "../ssh/vault-record-set.js";
+import { MODEL_KEY_KIND, validRef } from "../ssh/vault-token-wire.js";
 import {
   accountSlots,
   connectionSlots,
@@ -36,26 +45,12 @@ const hostReasons = new Map([
   ["unreachable", "host-unreachable"],
   ["timeout", "host-unreachable"],
 ]);
-// How long the reach check through one record may take, and how many credentials the
-// start's move handles at once.
+// How long the reach check through one record may take.
 const REACH_TIMEOUT_MS = 3000;
-const MOVE_CONCURRENCY = 4;
 
 // Errors of the vault and its forwarder (vault-fetch.js, ssh-errors.js), by code.
 const vaultError = (error) =>
   typeof error?.code === "string" && /^(SSH_)?VAULT_/.test(error.code);
-
-const vaultFailure = (error) =>
-  error?.code === "SSH_VAULT_UNREACHABLE"
-    ? "the key vault is not reachable"
-    : `the key vault could not be asked (${error?.code || "error"})`;
-
-// The valid refs a secret file's marker names.
-function markerRefs(saved) {
-  const refs = saved?.vaultRefs;
-  if (!refs || typeof refs !== "object" || Array.isArray(refs)) return [];
-  return Object.values(refs).filter(validRef);
-}
 
 // An exported record's secret, when it is one the store would save as a key.
 const exportedKey = (secret) =>
@@ -231,8 +226,8 @@ export class ModelKeyVault {
    * `{ moved, left }`; one log line, without a name or key, counts the keys left.
    */
   async moveAll() {
-    const result = { moved: 0, left: 0 };
-    if (!this.vaultMode) return result;
+    if (!this.vaultMode) return { moved: 0, left: 0 };
+    let unreadable = 0;
     const entries = [];
     for (const [type, source] of Object.entries(this.sources))
       for (const id of source.ids()) {
@@ -243,44 +238,30 @@ export class ModelKeyVault {
           entries.push({ type, id, name: credentialName(type, id), key, slots });
         } catch {
           // A secret file that cannot be read stays as it is.
-          result.left += 1;
+          unreadable += 1;
         }
       }
-    let reason = null;
-    if (entries.length)
-      try {
-        await this.tokens.probe();
-        const kindReason = this.tokens.fileReasonFor(MODEL_KEY_KIND);
-        if (kindReason)
-          reason = `the key vault takes no new provider keys: ${kindReason}`;
-      } catch (error) {
-        reason = vaultFailure(error);
-      }
-    // Up to MOVE_CONCURRENCY credentials at once, each with its own records; a vault
-    // that stops answering ends the run and the rest stay files.
-    let next = 0;
-    const work = async () => {
-      while (next < entries.length && !reason) {
-        const entry = entries[next++];
-        try {
-          await this.withRecords(
-            entry.slots,
-            entry.key,
-            (options) => this.commitMove(entry, options),
-            { name: entry.name, timeoutMs: this.moveTimeoutMs },
-          );
-          if (this.refs(entry.name)) result.moved += 1;
-          else result.left += 1;
-        } catch (error) {
-          result.left += 1;
-          if (error?.code === "SSH_VAULT_UNREACHABLE") reason ??= vaultFailure(error);
-        }
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(MOVE_CONCURRENCY, entries.length) }, work),
+    // Each credential with its own records; a vault that stops answering ends the run
+    // and the rest stay files.
+    const { reason, ...result } = await moveRecordSets(
+      entries,
+      async (entry) => {
+        await this.withRecords(
+          entry.slots,
+          entry.key,
+          (options) => this.commitMove(entry, options),
+          { name: entry.name, timeoutMs: this.moveTimeoutMs },
+        );
+        return Boolean(this.refs(entry.name));
+      },
+      {
+        tokens: this.tokens,
+        kind: MODEL_KEY_KIND,
+        refusal: (kindReason) =>
+          `the key vault takes no new provider keys: ${kindReason}`,
+      },
     );
-    result.left += entries.length - next;
+    result.left += unreadable;
     if (result.left)
       this.log.warn(
         `${result.left} provider ${result.left === 1 ? "key stays" : "keys stay"} plaintext (${
@@ -313,7 +294,6 @@ export class ModelKeyVault {
    * is taken in as well, so its export file goes.
    */
   tokenStore() {
-    const taken = new Map();
     // A store that cannot be read throws, so no record is taken for unused.
     const groups = () => {
       const found = [];
@@ -351,26 +331,28 @@ export class ModelKeyVault {
           return [{ id: credentialName(type, id), origin, placement, secret }];
         }),
       settle: () => {},
-      takeIn: (ref, secret, record) => {
-        const key = exportedKey(secret);
-        if (!key) return false;
-        if (taken.has(ref)) return taken.get(ref) === key;
-        const named = credentials().find(({ source, id }) =>
-          markerRefs(secretOf(source, id)).includes(ref),
-        );
-        if (!named)
-          return credentials().some(
+      takeIn: recordTakeIn({
+        exported: exportedKey,
+        ownerOf: (ref) => {
+          const named = credentials().find(({ source, id }) =>
+            markerRefs(secretOf(source, id)).includes(ref),
+          );
+          return named
+            ? {
+                refs: markerRefs(secretOf(named.source, named.id)),
+                write: (key) => named.source.write(named.id, key),
+              }
+            : null;
+        },
+        holdsAlready: (key, record) =>
+          credentials().some(
             ({ source, id }) =>
               secretOf(source, id)?.apiKey === key &&
               source
                 .slots(id)
                 .some((slot) => this.originFor(slot.origin) === record?.origin),
-          );
-        const refs = markerRefs(secretOf(named.source, named.id));
-        named.source.write(named.id, key);
-        for (const each of refs) taken.set(each, key);
-        return true;
-      },
+          ),
+      }),
     };
   }
 
@@ -509,24 +491,12 @@ export class ModelKeyVault {
   // record, "refused" when the vault leaves the key a file (outside its limits, or while
   // it takes no model keys), "unproven" when its list lacks a record or shows another
   // binding.
-  async putAll(slots, key, refs) {
-    for (const { slot, origin, placement } of slots) {
-      const ref = await this.tokens.put(
-        { kind: MODEL_KEY_KIND, origin: this.originFor(origin), placement },
-        key,
-      );
-      if (!ref) return "refused";
-      refs[slot] = ref;
-    }
-    const listed = new Map((await this.tokens.list()).map((r) => [r.ref, r]));
-    const held = slots.every(({ slot, origin, placement }) => {
-      const record = listed.get(refs[slot]);
-      return (
-        record?.kind === MODEL_KEY_KIND &&
-        sameBinding(record, { origin: this.originFor(origin), placement })
-      );
-    });
-    return held ? "held" : "unproven";
+  putAll(slots, key, refs) {
+    const bindings = slots.map(({ slot, origin, placement }) => [
+      slot,
+      { kind: MODEL_KEY_KIND, origin: this.originFor(origin), placement },
+    ]);
+    return putRecords(this.tokens, bindings, key, refs);
   }
 
   // One GET on each slot's model-list path through its record; any HTTP status counts
@@ -568,32 +538,25 @@ export class ModelKeyVault {
     const fetchImpl = this.fetchSeam
       ? this.fetchSeam(ref)
       : this.tokens.access(ref).fetchImpl;
-    const target = this.originFor(origin);
-    if (target === origin) return fetchImpl;
-    return (input, init) => {
-      const url = new URL(input?.url ?? String(input));
-      return fetchImpl(`${target}${url.pathname}${url.search}`, init);
-    };
+    return fetchToOrigin(fetchImpl, this.originFor(origin), origin);
   }
 
   // Removes the refs of `candidates` the credential's marker does not name (all of them
   // for a credential that was never saved).
   async dropUnnamed(name, candidates) {
     if (!candidates) return;
-    let named = {};
+    let named;
     try {
-      named = (name && this.refs(name)) || {};
+      named = name && this.refs(name);
     } catch {
       // An unreadable marker: keep every candidate, the reconciliation decides.
       return;
     }
-    const keep = new Set(Object.values(named));
-    await this.drop(Object.values(candidates).filter((ref) => !keep.has(ref)));
+    await dropUnnamedRecords(this.tokens, named, candidates);
   }
 
   // Best effort: a record left behind goes with the start's reconciliation.
-  async drop(refs) {
-    for (const ref of refs)
-      if (validRef(ref)) await this.tokens.remove(ref).catch(() => {});
+  drop(refs) {
+    return dropRecords(this.tokens, refs);
   }
 }
