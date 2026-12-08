@@ -196,10 +196,10 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
    | --------------------------- | -------------------------------------------------------- | -------------------- | --------------------------------------------------------------- |
    | `model:session:<sessionId>` | a coding session's CLI and its adapter                   | at launch and reload | when the session is deleted, or a launch fails before it exists |
    | `model:craft:<key>`         | one Craft builder child                                  | at spawn             | when the child exits or closes                                  |
-   | `model:openclaw`            | the one OpenClaw Gateway                                 | at compile           | never; its grants are replaced at every full compile            |
+   | `model:gateway`             | the one OpenClaw Gateway                                 | at compile           | never; its grants are replaced at every full compile            |
    | `model:agent:<agentId>`     | one agent on a runtime with its own process set (Hermes) | at compile           | when the agent is deleted                                       |
 
-   All OpenClaw agents share `model:openclaw`: they run in one Gateway process with one
+   All OpenClaw agents share `model:gateway`: they run in one Gateway process with one
    `openclaw.json` that any of them can read, so tokens per agent would separate
    nothing. Its grants are replaced at each full compile by exactly the connections
    compiled into `openclaw.json`. A per-agent holder is granted exactly the connections
@@ -208,7 +208,7 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
    token in a Hermes `.env` stays byte-identical across compiles and no restart loop
    follows. At every start in vault mode, before anything moves, the broker keeps
    `model:session:*` only for sessions that exist, `model:agent:*` only for agents that
-   exist (all of them when the agent store cannot be read), keeps `model:openclaw` and
+   exist (all of them when the agent store cannot be read), keeps `model:gateway` and
    drops every `model:craft:*`.
 
 9. **Launch swap.** Vault mode changes the launch inputs, not the CLI drivers: when the
@@ -231,7 +231,7 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
    get the key variables empty. A key that is still a file launches as before.
 10. **Agents.**
     - **OpenClaw**: a connection in the vault compiles to the door URL with the
-      `model:openclaw` token as `apiKey` and no `authHeader` or `headers`. The marker
+      `model:gateway` token as `apiKey` and no `authHeader` or `headers`. The marker
       satisfies the "OpenRouter needs a key" check.
     - **`models.json` scrub**: in vault mode, while the Gateway is stopped before a
       start, every `ap-*` provider entry is removed from each agent's
@@ -249,7 +249,7 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
       when that `.env` itself sets a proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, in
       either case); the agent's process otherwise already keeps loopback outside the
       host's proxy. A model checked for a Hermes agent without being compiled grants
-      nothing to `model:openclaw`.
+      nothing to `model:gateway`.
 11. **Perplexity web search on OpenClaw.** The plugin refuses loopback URLs, so it
     cannot use the door. In vault mode, when Perplexity is chosen with an OpenRouter
     connection whose key is in the vault, **Connections › Services for agents › Web

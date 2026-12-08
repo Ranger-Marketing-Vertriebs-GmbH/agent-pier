@@ -1,14 +1,14 @@
 // Access to the model door for the things that call a provider: a session, the Craft
-// builder, OpenClaw and each agent are `model:` holders of the GitHub broker,
-// each with its own access token and the credential names (`c-<id>`, `a-<id>`) it may
-// use. Only a key the vault holds (a marker) goes through the door; a key that is still
+// builder, the shared agent Gateway and each agent are `model:` holders of the GitHub
+// broker, each with its own access token and the credential names (`c-<id>`, `a-<id>`)
+// it may use. Only a key the vault holds (a marker) goes through the door; a key that is still
 // a file, file mode and vendor keys answer null and keep today's direct path.
 import { createModelDoor } from "../github-broker/model-door.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { accountSlots, credentialName, doorUrl } from "./model-key-slots.js";
 
-export const OPENCLAW_HOLDER = "model:openclaw";
+export const GATEWAY_HOLDER = "model:gateway";
 export const sessionHolder = (id) => `model:session:${id}`;
 export const craftHolder = (key) => `model:craft:${key}`;
 export const agentHolder = (agentId) => `model:agent:${agentId}`;
@@ -19,15 +19,15 @@ const SESSION = "model:session:";
 const AGENT = "model:agent:";
 
 /**
- * Which holders a server start keeps: every non-model holder and OpenClaw; a session's
- * or agent's while it still exists (every agent holder when the agent store
+ * Which holders a server start keeps: every non-model holder and the Gateway's; a
+ * session's or agent's while it still exists (every agent holder when the agent store
  * could not be read, `agentIds` null); never a Craft builder's.
  */
 export function keepModelHolders({ sessionIds, agentIds }) {
   return (holder) => {
     const name = String(holder);
     if (!name.startsWith("model:")) return true;
-    if (name === OPENCLAW_HOLDER) return true;
+    if (name === GATEWAY_HOLDER) return true;
     if (name.startsWith(SESSION)) return sessionIds.has(name.slice(SESSION.length));
     if (name.startsWith(AGENT))
       return agentIds === null || agentIds.has(name.slice(AGENT.length));

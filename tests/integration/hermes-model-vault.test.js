@@ -19,7 +19,7 @@ import { purgeAgent } from "../../server/features/assistants/agent-deletion.js";
 import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
 import {
   ModelAccess,
-  OPENCLAW_HOLDER,
+  GATEWAY_HOLDER,
   agentHolder,
 } from "../../server/features/providers/model-access.js";
 import { parseCredentialName } from "../../server/features/providers/model-key-slots.js";
@@ -201,7 +201,7 @@ test("a Hermes apply resolves every lease for the agent's holder and grants exac
     [f.c.main, f.c.advisor, f.c.reader, f.c.search].map((c) => `c-${c.id}`).sort(),
   );
   // Nothing of it went to the shared OpenClaw holder.
-  assert.equal(f.grants(OPENCLAW_HOLDER), null);
+  assert.equal(f.grants(GATEWAY_HOLDER), null);
   const home = f.compileLast();
   const config = readHermesConfig(home.files["config.yaml"]);
   assert.equal(
@@ -307,7 +307,7 @@ test("a Hermes agent without PDF reading and web search is granted only its mode
   assert.equal(input.web.searchUrl, undefined);
 });
 
-test("validating a model for a Hermes agent leaves model:openclaw's grants unchanged", async (t) => {
+test("validating a model for a Hermes agent leaves model:gateway's grants unchanged", async (t) => {
   const f = fixture(t);
   const agent = f.create();
   await f.config.applyOnce(agent.id);
@@ -319,12 +319,12 @@ test("validating a model for a Hermes agent leaves model:openclaw's grants uncha
   await validateMemberModel(f.models, model, modelCheck(agent));
   const service = { models: f.models, store: f.store };
   assert.equal(await modelName(service, model, agent.id), "vendor/adv");
-  assert.equal(f.grants(OPENCLAW_HOLDER), null);
+  assert.equal(f.grants(GATEWAY_HOLDER), null);
   // Nor is the agent granted it: its apply sets its grants.
   assert.deepEqual(f.grants(agentHolder(agent.id)), own);
   // An OpenClaw agent's check adds to the shared holder, as before.
   await checkModel(f.models, { runtime: "openclaw" }, model);
-  assert.deepEqual(f.grants(OPENCLAW_HOLDER).models, [`c-${f.c.advisor.id}`]);
+  assert.deepEqual(f.grants(GATEWAY_HOLDER).models, [`c-${f.c.advisor.id}`]);
 });
 
 test("a Hermes agent never receives the owner's Perplexity copy of a vault key", async (t) => {

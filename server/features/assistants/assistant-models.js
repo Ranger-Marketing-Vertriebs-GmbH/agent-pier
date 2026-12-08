@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantProblem, textValue } from "./assistant-validation.js";
 import { validModelId } from "../providers/provider-definitions.js";
-import { OPENCLAW_HOLDER } from "../providers/model-access.js";
+import { GATEWAY_HOLDER } from "../providers/model-access.js";
 import { credentialName } from "../providers/model-key-slots.js";
 import { hasKey } from "../providers/provider-connections.js";
 import {
@@ -110,7 +110,7 @@ export class AssistantModels {
    * model for an agent on a process set of its own, which grants nothing (its apply
    * sets its grants); such a lease is never compiled.
    */
-  resolve({ connectionId, modelId }, { holder = OPENCLAW_HOLDER } = {}) {
+  resolve({ connectionId, modelId }, { holder = GATEWAY_HOLDER } = {}) {
     textValue(modelId, 256);
     if (
       typeof connectionId === "string" &&

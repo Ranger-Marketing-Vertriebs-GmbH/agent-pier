@@ -140,7 +140,7 @@ test("the listener keeps a /model/ socket past the MCP door's 300 s idle", async
 
 test("issueToken takes model: holders", async (t) => {
   const s = await setup(t);
-  for (const holder of ["model:session:s1", "model:openclaw", "model:hermes:h1"]) {
+  for (const holder of ["model:session:s1", "model:gateway", "model:hermes:h1"]) {
     const token = s.broker.issueToken(holder, { models: ["c-or1"] });
     assert.equal(typeof token, "string");
     assert.equal(s.broker.token(holder), token);

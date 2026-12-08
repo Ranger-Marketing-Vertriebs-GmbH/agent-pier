@@ -9,7 +9,7 @@ import test from "node:test";
 import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
 import {
   ModelAccess,
-  OPENCLAW_HOLDER,
+  GATEWAY_HOLDER,
   craftHolder,
   agentHolder,
   keepModelHolders,
@@ -149,27 +149,27 @@ test("launchDoor throws modelAccessUnavailable when the broker does not listen",
 test("allow keeps the token and sorts the grants; equal grants write nothing", (t) => {
   const { access, tokens, file, dir } = setup();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const first = access.allow(OPENCLAW_HOLDER, "c-zz");
-  const second = access.allow(OPENCLAW_HOLDER, "a-own1");
-  const third = access.allow(OPENCLAW_HOLDER, "c-or1");
+  const first = access.allow(GATEWAY_HOLDER, "c-zz");
+  const second = access.allow(GATEWAY_HOLDER, "a-own1");
+  const third = access.allow(GATEWAY_HOLDER, "c-or1");
   assert.equal(second, first);
   assert.equal(third, first);
   assert.deepEqual(tokens.resolve(first), {
-    holder: "model:openclaw",
+    holder: "model:gateway",
     grants: { models: ["a-own1", "c-or1", "c-zz"] },
   });
   fs.rmSync(file);
-  assert.equal(access.allow(OPENCLAW_HOLDER, "c-or1"), first);
+  assert.equal(access.allow(GATEWAY_HOLDER, "c-or1"), first);
   assert.equal(fs.existsSync(file), false);
 });
 
 test("grantExactly replaces the grants with the sorted unique names", (t) => {
   const { access, tokens, dir } = setup();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const token = access.allow(OPENCLAW_HOLDER, "c-old");
-  assert.equal(access.grantExactly(OPENCLAW_HOLDER, ["c-b", "a-a", "c-b"]), token);
+  const token = access.allow(GATEWAY_HOLDER, "c-old");
+  assert.equal(access.grantExactly(GATEWAY_HOLDER, ["c-b", "a-a", "c-b"]), token);
   assert.deepEqual(tokens.resolve(token).grants, { models: ["a-a", "c-b"] });
-  access.grantExactly(OPENCLAW_HOLDER, []);
+  access.grantExactly(GATEWAY_HOLDER, []);
   assert.deepEqual(tokens.resolve(token).grants, { models: [] });
 });
 
@@ -227,7 +227,7 @@ test("the door's routes resolve tokens and ask the key vault for targets", async
 });
 
 test("holder names", () => {
-  assert.equal(OPENCLAW_HOLDER, "model:openclaw");
+  assert.equal(GATEWAY_HOLDER, "model:gateway");
   assert.equal(sessionHolder("s1"), "model:session:s1");
   assert.equal(craftHolder("k"), "model:craft:k");
   assert.equal(agentHolder("h1"), "model:agent:h1");
@@ -242,14 +242,14 @@ test("keepModelHolders keeps live holders of both kinds and drops the rest", () 
     [
       "session:s9",
       "mcp:x:read",
-      "model:openclaw",
+      "model:gateway",
       "model:session:s1",
       "model:session:s2",
       "model:craft:k",
       "model:agent:h1",
       "model:agent:h2",
     ].filter(keep),
-    ["session:s9", "mcp:x:read", "model:openclaw", "model:session:s1", "model:agent:h1"],
+    ["session:s9", "mcp:x:read", "model:gateway", "model:session:s1", "model:agent:h1"],
   );
 });
 
