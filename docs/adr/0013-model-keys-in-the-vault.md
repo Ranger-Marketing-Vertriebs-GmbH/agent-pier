@@ -142,8 +142,10 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
      2. a method other than GET, HEAD, POST, PUT, PATCH or DELETE: 404;
      3. the raw request target: the prefix must match
         `^/model/(c|a)-[A-Za-z0-9_-]{1,64}/(main|anthropic|openai)(/|\?|$)`, and the
-        rest may hold no `.` or `..` segment (also percent-encoded), no `%2f`, `%5c`,
-        `//`, backslash or `#`: else 404;
+        rest's path may hold no `.` segment and no segment that starts with `..` (also
+        percent-encoded), no `;` or `%3b` (no provider API uses path parameters, and
+        `..;/` climbs on some servers), no `%2f`, `%5c`, `//`, backslash or `#`: else
+        404;
      4. the token: missing, unknown, or not a `model:` holder's: 401;
      5. the grant: a credential name the holder is not granted: 403;
      6. the route: a slot the credential does not have, or a path outside the slot's

@@ -5,7 +5,8 @@
 //
 // - The raw request target is checked before anything is normalised: the prefix, then
 //   the rest of the path must lie in one of the slot's base paths (per segment) and name
-//   no `.`/`..` segment (also percent-encoded), no `%2f`, `%5c`, `//`, `\` or `#`.
+//   no `.` segment or one that starts with `..` (also percent-encoded), no `;`, `%3b`,
+//   `%2f`, `%5c`, `//`, `\` or `#`.
 // - The token arrives as `Authorization: Bearer <t>` or `x-api-key: <t>`; neither header
 //   travels on. Browsers (`Origin`, `Sec-Fetch-Site`) are refused.
 // - Every refusal is one JSON error body the OpenAI and Anthropic SDKs both read, and one
@@ -38,12 +39,15 @@ export function parseModelTarget(url) {
 }
 
 // Whether the raw rest of a target is free of anything a server could read as another
-// path: fragments, backslashes, empty or dot segments, encoded slashes.
+// path: fragments, backslashes, empty or dot segments, encoded slashes, and segments
+// that start with `..` or carry a `;` (path parameters, as in `..;/`), also encoded. No
+// provider API the door serves uses path parameters.
 function plainRest(rest) {
   if (rest.includes("#") || rest.includes("\\")) return false;
   const query = rest.indexOf("?");
   const pathPart = query === -1 ? rest : rest.slice(0, query);
-  if (pathPart.includes("//") || /%2f|%5c/i.test(pathPart)) return false;
+  if (pathPart.includes("//") || /%2f|%5c|;|%3b/i.test(pathPart)) return false;
+  if (/(^|\/)(\.|%2e){2}/i.test(pathPart)) return false;
   return !dotSegment(pathPart);
 }
 

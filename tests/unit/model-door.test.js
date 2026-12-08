@@ -148,6 +148,12 @@ for (const bad of [
   "/model/c-a/main/api/v1/%2E%2E/x",
   "/model/c-a/main/api/v1/%2e./x",
   "/model/c-a/main/api/v1/./x",
+  "/model/c-a/main/api/v1/..;/x",
+  "/model/c-a/main/api/v1/%2e%2e;/x",
+  "/model/c-a/main/api/v1/...",
+  "/model/c-a/main/api/v1/..x/y",
+  "/model/c-a/main/api/v1/models;a=b",
+  "/model/c-a/main/api/v1/a%3Bb",
   "/model/c-a/main/api/v1/a%2Fb",
   "/model/c-a/main/api/v1/a%2fb",
   "/model/c-a/main/api/v1/a%5Cb",
@@ -173,6 +179,13 @@ for (const bad of [
     });
     assert.equal(s.stub.requests.length, 0);
   });
+
+test("a query may hold `;` and `..`, and a segment may hold dots inside", async (t) => {
+  const s = await door(t);
+  const target = "/model/c-a/main/api/v1/models/v1..2?filter=a;b&up=../x";
+  assert.equal((await s.get({ path: target, headers: bearer(TOKEN) })).status, 200);
+  assert.equal(s.stub.requests.at(-1).url, "/api/v1/models/v1..2?filter=a;b&up=../x");
+});
 
 test("a method the vault does not forward gets 404", async (t) => {
   const s = await door(t);
