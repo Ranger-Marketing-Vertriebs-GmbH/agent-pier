@@ -437,7 +437,7 @@ export const assistantCopy = {
     removeKey: "Brave-Schlüssel entfernen",
     perplexityKey: "OpenRouter-Schlüssel für die Websuche",
     perplexityKeyNeeded:
-      "Der Schlüssel dieser Verbindung liegt im Schlüsseltresor, den die Perplexity-Suche von OpenClaw nicht nutzen kann. Gib den Schlüssel erneut ein; AgentPier behält diese Kopie nur für die Websuche.",
+      "Der Schlüssel dieses Zugangs liegt im Key-Vault, den die Perplexity-Suche von OpenClaw nicht nutzen kann. Gib den Schlüssel erneut ein; AgentPier behält diese Kopie nur für die Websuche.",
     ready: "Bereit",
     notConfigured:
       "Nicht eingerichtet: Agenten können das Web erst durchsuchen, wenn dies vollständig ist.",

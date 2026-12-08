@@ -43,7 +43,7 @@ export const tokenFileReasonCopy = {
   "proxy-or-ca":
     "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle, die der Key-Vault noch nicht unterstützt",
   "outside-limits":
-    "Das Token ist zu lang oder enthält Zeichen, die der Key-Vault nicht annimmt",
+    "Der Wert ist zu lang oder enthält Zeichen, die der Key-Vault nicht annimmt",
   "host-tls": "Der Key-Vault kann das Zertifikat dieses Hosts nicht prüfen",
   "host-unreachable": "Der Key-Vault erreicht diesen Host nicht",
   "host-unsupported":
@@ -66,7 +66,9 @@ export const credentialListCopy = {
       "Token ist nicht mehr im Key-Vault. Bearbeite den Zugang und gib das Token neu ein.",
     // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass das Token eine Datei ist.
     file: (reason) => {
-      const text = tokenFileReasonCopy[reason];
+      const text = Object.hasOwn(tokenFileReasonCopy, reason)
+        ? tokenFileReasonCopy[reason]
+        : null;
       return text
         ? `Token ist eine lesbare Datei: ${text}.`
         : "Token ist eine lesbare Datei.";

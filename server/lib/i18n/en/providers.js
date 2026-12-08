@@ -58,7 +58,7 @@ export const providers = Object.freeze({
   endpointContextRequired:
     "Enter the context size for this model in the endpoint connection before launching it.",
   endpointKeyReentryRequired:
-    "The endpoint address changed. Enter the API key again or remove it.",
+    "The endpoint address or auth header changed. Enter the API key again or remove it.",
   endpointTestBusy: "Another endpoint test is running. Try again shortly.",
   endpointTestConnectionInvalid: "Only custom endpoint connections can be tested.",
   modelAccessUnavailable: "AgentPier's model access is not available; restart AgentPier.",

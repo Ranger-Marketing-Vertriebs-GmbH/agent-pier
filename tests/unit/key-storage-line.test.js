@@ -39,6 +39,23 @@ test("a record without the field, or in file mode, has no line", () => {
   assert.equal(keyStorageLine(null, "connection", m), null);
 });
 
+test("a reason named like an object member renders the generic file line", () => {
+  for (const reason of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    assert.equal(
+      keyStorageLine({ keyStorage: "file", keyFileReason: reason }, "connection", m),
+      "Key is a readable file.",
+    );
+    assert.equal(
+      enRepositories.credentialListCopy.tokenStorage.file(reason),
+      "Token is a readable file.",
+    );
+    assert.equal(
+      deRepositories.credentialListCopy.tokenStorage.file(reason),
+      "Token ist eine lesbare Datei.",
+    );
+  }
+});
+
 test("a file without a reason, or with one this app does not know, still says file", () => {
   for (const reason of [null, undefined, "some-future-reason"])
     assert.equal(
@@ -75,15 +92,15 @@ test("German texts", () => {
   const g = de.providerCopy.keyStorage;
   assert.equal(
     keyStorageLine({ keyStorage: "vault" }, "connection", g),
-    "Schlüssel im Schlüsseltresor.",
+    "Schlüssel im Key-Vault.",
   );
   assert.equal(
     keyStorageLine({ keyStorage: "file", keyFileReason: "plain-http" }, "connection", g),
-    "Schlüssel ist eine lesbare Datei: der Endpunkt nutzt unverschlüsseltes HTTP, über das der Schlüsseltresor keine Schlüssel sendet.",
+    "Schlüssel ist eine lesbare Datei: Der Endpunkt nutzt unverschlüsseltes HTTP, über das der Key-Vault keine Schlüssel sendet.",
   );
   assert.equal(
     keyStorageLine({ keyStorage: "missing" }, "connection", g),
-    "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite die Verbindung und gib den Schlüssel erneut ein.",
+    "Der Schlüssel ist nicht mehr im Key-Vault. Bearbeite den Zugang und gib den Schlüssel erneut ein.",
   );
   assert.match(
     keyStorageLine({ keyStorage: "missing" }, "account", g),

@@ -343,11 +343,13 @@ test("the connection list and page say where each key is kept and follow vault c
   );
   await expect(line).toBeVisible();
   await expect(line).toHaveClass("field-description");
-  // A key in the vault is bound to its header as well: changing it needs the key again.
+  // A plain-HTTP endpoint names its reason on its page as well.
   await openAccountItem(page, "Local GPU");
   await expect(detail.getByText(/^Key is a readable file: the endpoint/)).toBeVisible();
 });
 
+// A key in the vault is bound to its header as well: changing it needs the key again;
+// a plaintext key keeps the origin-only rule.
 test("a vaulted endpoint key needs entering again when its auth header changes", async ({
   page,
 }) => {
@@ -400,13 +402,13 @@ test("German: the storage lines of a connection and of a catalog-provider accoun
   controls.state.providerConnections = storedConnections();
   await page.goto(baseURL + "/accounts");
   await expect(accountRow(page, "Vault OpenRouter")).toContainText(
-    "Schlüssel im Schlüsseltresor.",
+    "Schlüssel im Key-Vault.",
   );
   await expect(accountRow(page, "Local GPU")).toContainText(
-    "Schlüssel ist eine lesbare Datei: der Endpunkt nutzt unverschlüsseltes HTTP, über das der Schlüsseltresor keine Schlüssel sendet.",
+    "Schlüssel ist eine lesbare Datei: Der Endpunkt nutzt unverschlüsseltes HTTP, über das der Key-Vault keine Schlüssel sendet.",
   );
   await expect(accountRow(page, "Restored lab")).toContainText(
-    "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite die Verbindung und gib den Schlüssel erneut ein.",
+    "Der Schlüssel ist nicht mehr im Key-Vault. Bearbeite den Zugang und gib den Schlüssel erneut ein.",
   );
   controls.state.accounts = [
     {
@@ -433,12 +435,12 @@ test("German: the storage lines of a connection and of a catalog-provider accoun
   const detail = await openAccountItem(page, "Router account");
   await expect(
     detail.getByText(
-      "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite das Konto und gib den Schlüssel erneut ein.",
+      "Der Schlüssel ist nicht mehr im Key-Vault. Bearbeite das Konto und gib den Schlüssel erneut ein.",
       { exact: true },
     ),
   ).toBeVisible();
   // A vendor key (Anthropic on Claude) never shows a storage line.
   await openAccountItem(page, "Vendor account");
-  await expect(accountDetail(page)).not.toContainText("Schlüsseltresor");
+  await expect(accountDetail(page)).not.toContainText("Key-Vault");
   await expect(accountDetail(page)).not.toContainText("lesbare Datei");
 });
