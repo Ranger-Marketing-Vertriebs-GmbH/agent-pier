@@ -1064,7 +1064,9 @@ services.modelAccess?.revoke(sessionHolder(id))`.
 
 ### Task 14: Perplexity web search in vault mode
 
-**Probe outcome:** _(Task 1 writes `loopback-accepted` or `loopback-refused` here.)_
+**Probe outcome:** `loopback-refused` (OpenClaw 2026.11.13: the plugin honours
+`webSearch.baseUrl`, but `withTrustedWebSearchEndpoint` throws `SsrFBlockedError` for
+`127.0.0.1` and `localhost`; no plugin or `tools.web` field lifts it). Take branch B.
 
 **Files (both branches):**
 
