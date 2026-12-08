@@ -4,6 +4,10 @@ import { assistantProblem } from "./assistant-validation.js";
 
 const providers = ["duckduckgo", "perplexity", "brave"];
 const keyPattern = /^[\x21-\x7e]{1,1024}$/;
+// A model key's copy: at least the 8 characters of a model key, surrounding whitespace
+// (a pasted line end) trimmed before it is checked.
+const copyPattern = /^[\x21-\x7e]{8,1024}$/;
+const trimmed = (value) => (typeof value === "string" ? value.trim() : value);
 
 /** The owner's choice of web search provider for agents; keys never leave this class. */
 export class WebSearchSettings {
@@ -16,6 +20,29 @@ export class WebSearchSettings {
         // plugin refuses the loopback model door. The connection keeps its marker.
         "CREATE TABLE IF NOT EXISTS perplexity_copy(id INTEGER PRIMARY KEY CHECK(id=1), connection_id TEXT NOT NULL, key TEXT NOT NULL);",
     );
+    this.dropStaleCopy();
+  }
+  /**
+   * Deletes a copy whose connection is gone or whose key is no longer a vault marker
+   * (taken back into its file, or the provider changed), so a later move into the
+   * vault never brings a stale copy back. Runs at start and before every read.
+   */
+  dropStaleCopy() {
+    const row = this.db
+      .prepare("SELECT connection_id FROM perplexity_copy WHERE id=1")
+      .get();
+    if (!row) return;
+    let stale;
+    try {
+      const record = this.connections?.list().find((c) => c.id === row.connection_id);
+      stale =
+        record?.providerId !== "openrouter" ||
+        !this.connections.secret(row.connection_id)?.vaultRefs;
+    } catch {
+      // An unreadable store decides nothing; the copy stays until it can be read.
+      return;
+    }
+    if (stale) this.forgetConnection(row.connection_id);
   }
   braveKey() {
     return this.db.prepare("SELECT brave_key FROM credentials WHERE id=1").get()
@@ -43,16 +70,18 @@ export class WebSearchSettings {
   }
   /** A plaintext key file's key; with a marker, the owner's copy for web search. */
   perplexityKey(connectionId) {
+    this.dropStaleCopy();
     const secret = this.perplexitySecret(connectionId);
     if (secret?.vaultRefs) return this.perplexityCopy(connectionId);
     return secret?.apiKey || undefined;
   }
   /** Keeps the owner's copy of a vault key; only for the chosen Perplexity connection. */
-  setPerplexityKey(connectionId, value) {
+  setPerplexityKey(connectionId, input) {
     const row = this.row();
+    const value = trimmed(input);
     if (
       typeof value !== "string" ||
-      !keyPattern.test(value) ||
+      !copyPattern.test(value) ||
       row.provider !== "perplexity" ||
       !connectionId ||
       row.connection_id !== connectionId ||
@@ -80,6 +109,7 @@ export class WebSearchSettings {
     return this.db.prepare("SELECT * FROM settings WHERE id=1").get();
   }
   get() {
+    this.dropStaleCopy();
     const row = this.row();
     const ready =
       row.provider === "duckduckgo" || !!this.keyFor(row.provider, row.connection_id);
@@ -114,7 +144,8 @@ export class WebSearchSettings {
       )
     )
       throw assistantProblem("invalid");
-    const { provider, connectionId, braveKey, perplexityKey } = input;
+    const { provider, connectionId, braveKey } = input;
+    const perplexityKey = trimmed(input.perplexityKey);
     if (
       !providers.includes(provider) ||
       !Number.isInteger(input.revision) ||
@@ -129,7 +160,7 @@ export class WebSearchSettings {
       (perplexityKey !== undefined &&
         (provider !== "perplexity" ||
           typeof perplexityKey !== "string" ||
-          !keyPattern.test(perplexityKey) ||
+          !copyPattern.test(perplexityKey) ||
           !this.inVault(connectionId)))
     )
       throw assistantProblem("invalid");

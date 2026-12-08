@@ -45,17 +45,22 @@ export function providerConnectionRoutes(services) {
   router.patch("/provider-connections/:id", async (request, response) => {
     let result;
     try {
+      // A new or removed key also ends the web search's copy of the old one.
       result = await change(
         request,
-        () =>
-          services.modelKeys?.updateConnection(
+        async () => {
+          const updated = await (services.modelKeys?.updateConnection(
             request.params.id,
             withoutConfirmation(request.body),
           ) ??
-          providerConnections.update(
-            request.params.id,
-            withoutConfirmation(request.body),
-          ),
+            providerConnections.update(
+              request.params.id,
+              withoutConfirmation(request.body),
+            ));
+          if (revokesKey(request.body))
+            services.assistantWebSearch?.forgetConnection(request.params.id);
+          return updated;
+        },
         revokesKey(request.body),
       );
     } catch (error) {
