@@ -142,9 +142,9 @@ export class ModelAccess {
   }
 
   /**
-   * `{ token, url(slot, basePath) }` for a check that compiles nothing (a model chosen
-   * for an agent on a process set of its own, whose apply sets its grants): no holder
-   * is granted anything and the token opens nothing. Null as agentProvider.
+   * `{ token, url(slot, basePath) }` for a check that compiles nothing (the apply or
+   * compile that runs the model sets its grants): no holder is granted anything and the
+   * token opens nothing. Null as agentProvider.
    */
   checkProvider(connectionId) {
     const name = this.connectionName(connectionId);
