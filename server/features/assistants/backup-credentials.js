@@ -7,7 +7,9 @@ import { privateFolder } from "./runtime-paths.js";
 import { isRuntimeCredential } from "./runtimes/runtime-backup-paths.js";
 
 /**
- * Update backups keep credentials only in sealed form (AES-256-GCM). Each backup has
+ * Update backups keep credentials only in sealed form (AES-256-GCM), except the Brave
+ * Search key of web-search.sqlite (`credentials`, not in credentialTables), which travels
+ * in plain text by documented decision (docs/backups.md). Each backup has
  * its own key, which lives solely in the live private store. Logging out, rotating or
  * disconnecting a credential destroys every backup key first, so a later rollback
  * restores history and state but can never resurrect the revoked credential.

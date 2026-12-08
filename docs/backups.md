@@ -135,8 +135,10 @@ either copy travel only in the sealed sidecar, exactly as without this split.
   `perplexity_copy`, the owner's copy of a provider key for Perplexity web search
   ([tokens in the key vault](#tokens-in-the-key-vault)), is a credential table: its row
   travels only in the sealed sidecar of a backup with credentials, or not at all. The
-  Brave Search key in its table `credentials` is not a sealed credential table: it
-  travels in plaintext in every agent backup, as before.
+  Brave Search key in its table `credentials` is the exception to sealed credentials,
+  by decision: **an agent backup contains the Brave Search key in plain text**, with or
+  without **Include encrypted credentials**. Keep backups as protected as the data
+  directory itself.
 - OpenClaw's databases below `state/` (the global `state/state/openclaw.sqlite`,
   each agent's `agents/<agent>/agent/openclaw-agent.sqlite` and any other) keep the
   rows of an allowlist only: `agent_databases`, `agent_provenance`,
@@ -377,9 +379,10 @@ the restore cannot ask the vault. A backup taken in file mode brings plaintext t
 restored into a vault-mode instance, they move into the vault at its next start. A
 provider key's reference restored into an instance in file mode shows "Key is no longer
 in the key vault. Edit the connection and enter the key again." (for an account: "…
-Edit the account and enter the key again."), and launches with it fail with "This
-provider API key is no longer available: it is only in a key vault this AgentPier does
-not use. Enter it again in AgentPier." until the key is entered again.
+Edit the account and enter the key again."), counts as no key, is not offered for a
+launch, and launches and **Test connection** with it fail with "This provider API key
+is no longer available: it is only in a key vault this AgentPier does not use. Enter it
+again in AgentPier." until the key is entered again.
 
 Moving a Telegram bot token into the vault destroys the agent runtime's backup keys,
 as rotating the token does. Earlier

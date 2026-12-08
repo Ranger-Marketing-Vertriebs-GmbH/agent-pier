@@ -48,11 +48,13 @@ import { agentSecretMember } from "../secrets/secret-format.js";
 
 /**
  * Host backups carry the assistant folder except what is installed, cached, derived
- * or bound to this host's live processes and paths. Credentials never leave in plain
- * text: with credentials (and the feature on) they are sealed under a per-backup key
- * that stays in the live private store (assistants/backup-keys) and is destroyed by
- * every logout or revocation; otherwise they are left out entirely. MCP OAuth logins
- * are always left out, like the MCP servers they belong to.
+ * or bound to this host's live processes and paths. Credentials leave only sealed:
+ * with credentials (and the feature on) they are sealed under a per-backup key that
+ * stays in the live private store (assistants/backup-keys) and is destroyed by every
+ * logout or revocation; otherwise they are left out entirely. MCP OAuth logins are
+ * always left out, like the MCP servers they belong to. The one exception, by owner
+ * decision and documented (docs/backups.md): the Brave Search key in
+ * web-search.sqlite's `credentials` table travels in plain text in every backup.
  */
 const prefix = "assistants";
 const excludedFolders = new Set([

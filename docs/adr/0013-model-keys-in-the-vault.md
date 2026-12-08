@@ -153,7 +153,13 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
         example `/api` and `/api/v1` for OpenRouter): 404;
      7. the holder's cap of 64 requests at once: 429 with `retry-after: 2`;
      8. the door's cap of 256 requests at once: 503;
-     9. a marker whose record the vault does not hold: 502;
+     9. a marker that names no ref for the slot, a ref the vault does not hold, or a
+        record the vault's last list does not show as kind `model-key` bound to the
+        slot's origin and placement: 502 (record missing). The vault daemon forwards a
+        record to its own origin with its own secret whatever its kind; only the marker
+        ties a record to a slot, and an account's marker sits in a folder its sandboxed
+        sessions may write. A vault that has not listed its records yet is asked once;
+        when it does not answer: 502 (vault not reachable);
      10. otherwise the request goes through the vault's forwarder with the slot's record.
 
      A caller without a valid token, or without a grant for a name, cannot learn whether
@@ -287,7 +293,11 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     the key a file with `host-tls` or `host-unreachable`; a key the vault refuses for
     its limits stays a file with `outside-limits`; a record the list does not prove
     leaves the key a file without a reason. A rotation writes the new records, switches
-    the marker, then removes the old ones; a failed write removes the new ones. A vault
+    the marker, then removes the old ones. A failed store write puts the key file back
+    as it was (a new connection or account is taken out again, key file and profile
+    included) and then removes every new or old record no marker names, so neither an
+    orphaned record nor a marker without its records stays. Key files of accounts are
+    read without following links, as connection key files are. A vault
     that does not answer fails the save (503). A key in the vault must be entered again
     when a slot's origin or key header changes or a slot is added or removed, because
     its records are bound to them; a plaintext key keeps the previous rule (any origin
@@ -332,9 +342,11 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     the vault sends its requests through the vault (the vault's `fetch` look-alike of
     ADR 0011, with the same result shape and 1 MB cap). If the form changes a slot's
     origin or key header, the stored key is not used and the test warns as before. A
-    vault that does not answer, or a marker in file mode, fails the test with "The key
-    vault is not running. Start the service dev.agentpier.vault." (503); a marker that
-    names no record for a slot fails it with "This provider API key cannot be read.
+    vault that does not answer fails the test with "The key vault is not running. Start
+    the service dev.agentpier.vault." (503); a marker in file mode fails it with "This
+    provider API key is no longer available: it is only in a key vault this AgentPier
+    does not use. Enter it again in AgentPier." (409); a marker that names no usable
+    record for a slot (7, step 9) fails it with "This provider API key cannot be read.
     Enter it again in AgentPier." (409). Nothing falls back to a file. A
     key typed into the form is sent as plaintext, as before. This is
     the server's only own call with a stored provider key; it uses the vault directly
@@ -377,6 +389,12 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
   Gateway start.
 - Leftover launch files are deleted before the move, not after it, so a move that fails
   leaves no launch file with a key.
+- Review follow-ups (AGENTPIER-537): the door and the endpoint test use a marker's
+  record only when the vault's list shows it as kind `model-key` bound to the slot (7,
+  step 9); an empty marker counts as missing; a failed store write leaves no orphaned
+  record or marker (14); account key files are read without following links; a marker
+  in file mode counts as no key and is not offered for a launch (Limits), and the
+  endpoint test says to enter it again (18).
 
 ## Trust boundary
 
@@ -455,10 +473,17 @@ anyone who can become root without a password, are on the vault's side.
   not work through the door.
 - **A marker in file mode.** A marker restored into an instance in file mode (or left
   when the vault was removed without an export) shows the key as no longer in the key
-  vault, and a session launch or a Craft build with it fails with "This provider API key
-  is no longer available: it is only in a key vault this AgentPier does not use. Enter
-  it again in AgentPier." (409) until the key is entered again; the restart message is
+  vault; the connection or account reports no key (`hasSecret` false), a connection is
+  not launchable and not offered for a launch or to agents, and a session launch, a
+  Craft build or **Test connection** with it fails with "This provider API key is no
+  longer available: it is only in a key vault this AgentPier does not use. Enter it
+  again in AgentPier." (409) until the key is entered again; the restart message is
   only for vault mode while the broker does not run.
+- **The Brave Search key travels in plain text in agent backups** (owner decision,
+  2026-12-08). It stays in `assistants/web-search.sqlite`, table `credentials`, which
+  is not a sealed credential table, so every backup that includes the agents holds it
+  readable, with or without encrypted credentials. Keep backups as protected as the
+  data directory ([backups](../backups.md)).
 
 ## Verification
 
