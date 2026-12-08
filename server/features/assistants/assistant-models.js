@@ -111,8 +111,8 @@ export class AssistantModels {
    * the key vault holds calls the loopback model door with `holder`'s access token, the
    * connection added to its grants; the lease's `name` ("c-<id>", else null) lets a
    * full compile grant the holder exactly what it compiled. `holder` null: a check of a
-   * model for an agent on a process set of its own, which grants nothing (its apply
-   * sets its grants); such a lease is never compiled.
+   * model (option-connections.js MODEL_CHECK), which grants nothing; such a lease is
+   * never compiled.
    */
   resolve({ connectionId, modelId }, { holder = GATEWAY_HOLDER } = {}) {
     textValue(modelId, 256);

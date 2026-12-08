@@ -29,7 +29,6 @@ import { hermesApplyWiring } from "../../server/features/assistants/runtimes/her
 import { compileHome } from "../../server/features/assistants/runtimes/hermes/hermes-config/home.js";
 import { readHermesConfig } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
 import { checkModel } from "../../server/features/assistants/agent-creation.js";
-import { modelCheck } from "../../server/features/assistants/option-connections.js";
 import { validateMemberModel } from "../../server/features/assistants/member-models.js";
 import { modelName } from "../../server/features/assistants/model-switch.js";
 
@@ -307,24 +306,19 @@ test("a Hermes agent without PDF reading and web search is granted only its mode
   assert.equal(input.web.searchUrl, undefined);
 });
 
-test("validating a model for a Hermes agent leaves model:gateway's grants unchanged", async (t) => {
+test("validating a model grants no holder, whatever the agent's runtime", async (t) => {
   const f = fixture(t);
   const agent = f.create();
   await f.config.applyOnce(agent.id);
   const own = f.grants(agentHolder(agent.id));
   const model = { connectionId: f.c.advisor.id, modelId: "vendor/adv" };
-  // Choosing, changing and naming a model, creating an agent, a lead's member model.
-  await checkModel(f.models, agent, model);
-  await checkModel(f.models, { runtime: "hermes" }, model);
-  await validateMemberModel(f.models, model, modelCheck(agent));
-  const service = { models: f.models, store: f.store };
-  assert.equal(await modelName(service, model, agent.id), "vendor/adv");
+  // Choosing, changing and naming a model, creating an agent, a lead's member model:
+  // each check gives its lease back at once, and the apply's own resolve grants.
+  await checkModel(f.models, model);
+  await validateMemberModel(f.models, model);
+  assert.equal(await modelName({ models: f.models }, model), "vendor/adv");
   assert.equal(f.grants(GATEWAY_HOLDER), null);
-  // Nor is the agent granted it: its apply sets its grants.
   assert.deepEqual(f.grants(agentHolder(agent.id)), own);
-  // An OpenClaw agent's check adds to the shared holder, as before.
-  await checkModel(f.models, { runtime: "openclaw" }, model);
-  assert.deepEqual(f.grants(GATEWAY_HOLDER).models, [`c-${f.c.advisor.id}`]);
 });
 
 test("a Hermes agent never receives the owner's Perplexity copy of a vault key", async (t) => {

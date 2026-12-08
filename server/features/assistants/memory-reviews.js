@@ -132,8 +132,8 @@ export async function recordReviews(service, plan, reviews) {
       switchId: randomUUID(),
       createdAt: store.now(),
       switch: {
-        from: await modelName(service, plan.from, plan.agents[0]),
-        to: await modelName(service, plan.to, plan.agents[0]),
+        from: await modelName(service, plan.from),
+        to: await modelName(service, plan.to),
       },
       chatAgentId,
       conversationId: mainConversation(service.store, chatAgentId, null)?.id ?? null,

@@ -31,7 +31,6 @@ import { WorkGoals } from "./work-goals.js";
 import { followArchive, refuseDeleting } from "./agent-own-jobs.js";
 import { hostOf, runtimeAccepts } from "./runtimes/runtime-for.js";
 import { checkModel } from "./agent-creation.js";
-import { modelCheck } from "./option-connections.js";
 function exact(input, keys) {
   if (
     !input ||
@@ -247,15 +246,10 @@ export class TeamService {
       );
     // User agents never lead a team (user-agent-lock.js).
     refuseUserAgent(parent);
-    await checkModel(a.models, parent, parent.model);
+    await checkModel(a.models, parent.model);
     inv.assertCurrent();
-    // A model the owner cannot run now refuses the proposal before it is stored; its
-    // members run on the lead's runtime.
-    const chosen = await proposedMemberModels(
-      a.models,
-      input.members,
-      modelCheck(parent),
-    );
+    // A model the owner cannot run now refuses the proposal before it is stored.
+    const chosen = await proposedMemberModels(a.models, input.members);
     inv.assertCurrent();
     const members = await resolveTemplates(a.templates, chosen);
     inv.assertCurrent();

@@ -5,15 +5,14 @@ import { auditProactivity, proactivityChange } from "./proactivity-changes.js";
 import { ownProcess } from "./runtimes/runtime-for.js";
 import { refuseRuntimeChoice } from "./own-process-agents.js";
 import { validateRuntimeOptions } from "./runtimes/runtime-options.js";
-import { modelCheck } from "./option-connections.js";
+import { MODEL_CHECK } from "./option-connections.js";
 
 /**
- * Refuses a `model` that `agent` (its record, or the input it is created from) cannot
- * run now (models.resolve); the lease is given back at once, and an agent on a process
- * set of its own is granted nothing by it (modelCheck).
+ * Refuses a `model` that cannot run now (models.resolve); the lease is given back at
+ * once and grants nothing (MODEL_CHECK).
  */
-export async function checkModel(models, agent, model) {
-  const lease = await models.resolve(model, modelCheck(agent));
+export async function checkModel(models, model) {
+  const lease = await models.resolve(model, MODEL_CHECK);
   lease.release();
 }
 
@@ -49,7 +48,7 @@ export async function createAgent(service, body, { userAccess = null } = {}) {
         { models: service.models },
       );
     }
-    await checkModel(service.models, input, input.model || {});
+    await checkModel(service.models, input.model || {});
     // Options that need a plugin the running Gateway did not load (the first memory
     // wiki): queued in the app, else confirmed and restarted once created
     // (assistant-service.js update does the same).

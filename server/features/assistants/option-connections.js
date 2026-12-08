@@ -11,11 +11,11 @@ export const ownProcessModels = (agent) =>
   ownProcess(agent) ? { holder: agentHolder(agent.id) } : {};
 
 /**
- * How a check of a model chosen for `agent` (its record, or the input it is created
- * from) resolves: for an agent on a process set of its own it grants nothing, since
- * its apply sets its grants exactly; any other as its runtime's compile does.
+ * How a check of a model resolves (assistant-models.js resolve): it grants no model
+ * door holder anything. Every check gives its lease back at once; the apply or compile
+ * that runs the model resolves it again for its own holder.
  */
-export const modelCheck = (agent) => (ownProcess(agent) ? { holder: null } : {});
+export const MODEL_CHECK = Object.freeze({ holder: null });
 
 /**
  * The model connections the runtime options of `agent` name

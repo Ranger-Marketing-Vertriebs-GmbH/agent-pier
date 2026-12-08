@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { assistantProblem, textValue } from "./assistant-validation.js";
 import { exact } from "./assistant-access.js";
 import { leadsMember } from "./member-reach.js";
-import { modelCheck } from "./option-connections.js";
 import { memberModelInput, validateMemberModel } from "./member-models.js";
 import {
   effectiveModel,
@@ -140,13 +139,10 @@ export class MemberEdits {
     if (!("model" in input)) return this.updateNow(inv, input);
     // Who may change it comes first: no model is resolved for a member the lead
     // cannot edit (updateNow checks it all again after the awaits).
-    const { lead } = this.target(inv, input.memberId);
-    const models = this.assistants.models;
-    // A member runs on its lead's runtime.
+    this.target(inv, input.memberId);
     const chosen = await validateMemberModel(
-      models,
+      this.assistants.models,
       memberModelInput(input.model),
-      modelCheck(lead),
     );
     return this.updateNow(inv, input, { ...chosen, previous: await this.label(input) });
   }
@@ -166,8 +162,7 @@ export class MemberEdits {
       return null;
     }
     const { model } = record;
-    const check = modelCheck(record);
-    const display = await validateMemberModel(this.assistants.models, model, check).then(
+    const display = await validateMemberModel(this.assistants.models, model).then(
       (named) => named.display,
       () => ({ connection: model.connectionId, model: model.modelId }),
     );

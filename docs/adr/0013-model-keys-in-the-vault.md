@@ -252,8 +252,10 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
       the door. `NO_PROXY` and `no_proxy` lines are written into the agent's `.env` only
       when that `.env` itself sets a proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, in
       either case); the agent's process otherwise already keeps loopback outside the
-      host's proxy. A model checked for a Hermes agent without being compiled grants
-      nothing to `model:gateway`.
+      host's proxy.
+    - **Checks.** A model checked without being compiled (chosen, changed, named or
+      given to a team member, on any runtime) grants no holder anything; the compile or
+      apply that runs it resolves it again for its own holder.
 11. **Perplexity web search on OpenClaw.** The plugin refuses loopback URLs, so it
     cannot use the door. In vault mode, when Perplexity is chosen with an OpenRouter
     connection whose key is in the vault, **Connections › Services for agents › Web

@@ -333,8 +333,7 @@ export class AssistantService {
         ((member?.kind === "member" && this.teams.store.activeMember(member)) ||
           agentTurnPending(this, id));
       if (active) throw assistantProblem("active", 409);
-      if (patch.model)
-        await checkModel(this.models, { ...current, ...patch }, patch.model);
+      if (patch.model) await checkModel(this.models, patch.model);
       // Check-ins need memory, and so does a permanent agent while dreaming is on;
       // refused before any change. Check-ins run in the main chat, which the job
       // opens when the agent has none yet.
