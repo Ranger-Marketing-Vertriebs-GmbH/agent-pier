@@ -200,26 +200,29 @@ test("revoke drops the holder's token", async (t) => {
 test("the door's routes resolve tokens and ask the key vault for targets", async (t) => {
   const { access, doors, targets, dir } = setup();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  access.launchDoor(orAccount, sessionHolder("s1"));
-  // A request with no token is refused after the route lookup, without a forwarder.
-  const answer = await new Promise((resolve) => {
-    const res = {
-      headersSent: false,
-      on() {},
-      once() {},
-      writeHead(status) {
-        this.status = status;
-      },
-      end() {
-        resolve(this.status);
-      },
-    };
-    doors[0](
-      { method: "POST", url: "/model/c-or1/main/api/v1/x", headers: {}, on() {} },
-      res,
-    );
-  });
-  assert.equal(answer, 401);
+  const { token } = access.launchDoor(orAccount, sessionHolder("s1"));
+  // Requests the door refuses before any forward: no forwarder is needed.
+  const ask = (url, headers) =>
+    new Promise((resolve) => {
+      const res = {
+        headersSent: false,
+        on() {},
+        once() {},
+        writeHead(status) {
+          this.status = status;
+        },
+        end() {
+          resolve(this.status);
+        },
+      };
+      doors[0]({ method: "POST", url, headers, on() {} }, res);
+    });
+  // Without a token the door asks the key vault nothing.
+  assert.equal(await ask("/model/c-or1/main/api/v1/x", {}), 401);
+  assert.deepEqual(targets, []);
+  // With the holder's token it resolves the target; a path outside it is 404.
+  const headers = { authorization: `Bearer ${token}` };
+  assert.equal(await ask("/model/c-or1/main/other/x", headers), 404);
   assert.deepEqual(targets, [["c-or1", "main"]]);
 });
 
