@@ -9,6 +9,9 @@ import path from "node:path";
 import test, { after } from "node:test";
 import { ProviderConnections } from "../../server/features/providers/provider-connections.js";
 import { ModelKeyVault } from "../../server/features/providers/model-key-vault.js";
+import { ProviderAccess } from "../../server/features/providers/provider-access.js";
+import { AssistantModels } from "../../server/features/assistants/assistant-models.js";
+import { serverMessages } from "../../server/lib/i18n/de.js";
 import { createFileTokenBackend } from "../../server/features/ssh/token-backend.js";
 import { MODEL_KEY_KIND, validRef } from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
@@ -569,7 +572,32 @@ test("a marker outside vault mode shows the key as missing", async (t) => {
     const shown = files.view(connections.get(saved.id), "connection");
     assert.equal(shown.keyStorage, "missing");
     assert.equal(shown.keyFileReason, null);
+    // No key this instance can use: nothing to launch with.
+    assert.equal(shown.hasSecret, false);
+    assert.equal(shown.launchable, false);
   }
+  // A launch names the key to enter again, not a missing key in general.
+  const files = new ModelKeyVault({ connections, tokens: createFileTokenBackend() });
+  connections.view = (record) => files.view(record, "connection");
+  const access = new ProviderAccess({
+    accounts: { get: () => ({ id: "local-claude", tool: "claude", kind: "local" }) },
+    connections,
+  });
+  assert.throws(
+    () =>
+      access.resolve({
+        accountId: "local-claude",
+        tool: "claude",
+        providerConnectionId: saved.id,
+        providerModelId: "anthropic/claude-sonnet-4.6",
+      }),
+    { status: 409, message: serverMessages.providers.providerKeyNoLongerAvailable },
+  );
+  // The agents' model list does not offer it either.
+  const [capability] = new AssistantModels({ connections }).listCapabilities();
+  assert.equal(capability.available, false);
+  assert.equal(capability.reason, "credentialsRequired");
+  connections.view = null;
   // A key that is a file shows no line in file mode, as before.
   const file = new ModelKeyVault({ connections, tokens: createFileTokenBackend() });
   const plain = await file.createConnection({

@@ -455,7 +455,15 @@ export class ModelKeyVault {
     const unusable = (entry) =>
       this.usable(secret.vaultRefs?.[entry.slot], entry) === false;
     if (!secret.apiKey && (!this.vaultMode || slots.some(unusable)))
-      return { ...record, keyStorage: "missing", keyFileReason: null };
+      return {
+        ...record,
+        // Outside vault mode no launch can use the marker: no key, nothing to launch.
+        ...(this.vaultMode
+          ? {}
+          : { hasSecret: false, ...(account ? {} : { launchable: false }) }),
+        keyStorage: "missing",
+        keyFileReason: null,
+      };
     if (!this.vaultMode) return none(record);
     if (secret.vaultRefs) return { ...record, keyStorage: "vault", keyFileReason: null };
     return {

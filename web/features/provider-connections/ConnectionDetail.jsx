@@ -233,7 +233,8 @@ export default function ConnectionDetail({
                 if (endpoint) invalidateTest();
               }}
             />
-            {connection?.hasSecret && (
+            {/* A marker outside vault mode holds no usable key, but may be removed. */}
+            {(connection?.hasSecret || connection?.keyStorage === "missing") && (
               <CheckboxRow
                 label={copy.removeKey}
                 checked={values.removeApiKey}

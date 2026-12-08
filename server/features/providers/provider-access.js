@@ -2,6 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { cliDefinition, isCodingCli } from "../clis/catalog.js";
 import { providerDefinition, validateProviderSelection } from "./provider-definitions.js";
+import { markerRefusal } from "./model-access.js";
 export class ProviderAccess {
   constructor({ accounts, connections, providerCatalog, preferences }) {
     this.preferences = preferences;
@@ -29,8 +30,11 @@ export class ProviderAccess {
     if (login || source.tool === "shell")
       throw problem(serverMessages.providers.connectionRequiresWorkSession);
     const connection = this.connections.get(body.providerConnectionId);
+    // Not launchable with a marker: outside vault mode (model-key-vault.js view).
     if (!connection.launchable)
-      throw problem(serverMessages.providers.apiKeyRequiredForSession, 409);
+      throw connection.keyStorage === "missing"
+        ? markerRefusal(false)
+        : problem(serverMessages.providers.apiKeyRequiredForSession, 409);
     if (!connection.tools.includes(source.tool))
       throw problem(serverMessages.providers.connectionToolUnsupported);
     const definition = providerDefinition(connection.providerId);

@@ -394,8 +394,9 @@ test("a marker in file mode fails the launch and says to enter the key again", a
     gone,
   );
   assert.equal(craft.spawned.length, 0);
-  // The account shows that its key must be entered again.
+  // The account shows that its key must be entered again, and holds none.
   assert.equal(s.accounts.get(s.account.id).keyStorage, "missing");
+  assert.equal(s.accounts.get(s.account.id).hasSecret, false);
 });
 
 test("other environment() callers get no key and no token", async (t) => {

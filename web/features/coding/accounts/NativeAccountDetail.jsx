@@ -239,7 +239,7 @@ export default function NativeAccountDetail({
                   onChange={(event) => draft.set("apiKey", event.target.value)}
                 />
               </FieldRow>
-              {account?.hasSecret && (
+              {(account?.hasSecret || account?.keyStorage === "missing") && (
                 <CheckboxRow
                   label={providerCopy.keyRemove}
                   checked={values.removeApiKey}

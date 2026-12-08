@@ -205,9 +205,10 @@ const slots = (endpoint) => {
 
 // As the server's keyFits: a plaintext key follows its origins; a key in the key vault
 // (a marker, also one the vault no longer holds) is bound to each slot's origin and
-// key header, so a changed, added or removed slot or header needs the key again.
+// key header, so a changed, added or removed slot or header needs the key again. A
+// marker outside vault mode holds no key (`hasSecret` false) and still binds the slots.
 export const keyReentryRequired = ({ connection, draft, apiKey, removeApiKey }) =>
-  Boolean(connection?.hasSecret) &&
+  (Boolean(connection?.hasSecret) || connection?.keyStorage === "missing") &&
   !apiKey.trim() &&
   !removeApiKey &&
   !!connection.endpoint &&
