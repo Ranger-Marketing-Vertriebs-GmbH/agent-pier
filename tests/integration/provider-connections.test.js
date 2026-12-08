@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ProviderConnections } from "../../server/features/providers/provider-connections.js";
+import express from "express";
+import {
+  ProviderConnections,
+  hasKey,
+} from "../../server/features/providers/provider-connections.js";
+import { providerConnectionRoutes } from "../../server/http/routes/provider-connections.js";
 import { ProviderCatalog } from "../../server/features/providers/provider-catalog.js";
 import { ProviderAccess } from "../../server/features/providers/provider-access.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
@@ -231,4 +236,157 @@ test("doctor checks central key presence without treating generated profiles as 
     report.checks.some((check) => check.id.startsWith("account.")),
     false,
   );
+});
+test("hasKey counts a plaintext key and a vault marker", () => {
+  assert.equal(hasKey(null), false);
+  assert.equal(hasKey({}), false);
+  assert.equal(hasKey({ apiKey: "fixture-key" }), true);
+  assert.equal(
+    hasKey({ vaultRefs: { main: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab" } }),
+    true,
+  );
+});
+test("input validates a save without writing, and the save writes a marker or a reason", (t) => {
+  const { connections } = fixture(t);
+  const before = fs.readdirSync(connections.directory);
+  assert.deepEqual(
+    connections.input({ name: "OR", providerId: "openrouter", apiKey: " fixture-key " }),
+    { key: "fixture-key", providerId: "openrouter", endpoint: undefined },
+  );
+  assert.throws(() => connections.input({ name: "", providerId: "openrouter" }));
+  assert.deepEqual(connections.list(), []);
+  assert.deepEqual(fs.readdirSync(connections.directory), before);
+  const ref = "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab";
+  const marked = connections.create(
+    { name: "OR", providerId: "openrouter", apiKey: "fixture-key" },
+    { vaultRefs: { main: ref } },
+  );
+  assert.deepEqual(connections.secret(marked.id), { vaultRefs: { main: ref } });
+  assert.equal(marked.hasSecret, true);
+  assert.equal(marked.launchable, true);
+  assert.deepEqual(connections.input({ name: "x" }, marked.id), {
+    key: undefined,
+    providerId: "openrouter",
+    endpoint: undefined,
+  });
+  connections.update(marked.id, { apiKey: "fixture-key-2" }, { fileReason: "host-tls" });
+  assert.deepEqual(connections.secret(marked.id), {
+    apiKey: "fixture-key-2",
+    fileReason: "host-tls",
+  });
+  connections.update(marked.id, { apiKey: "fixture-key-3" });
+  assert.deepEqual(connections.secret(marked.id), { apiKey: "fixture-key-3" });
+  assert.throws(() => connections.input({ name: "x" }, "missing"), { status: 404 });
+  const release = connections.acquire(marked.id);
+  assert.throws(() => connections.input({ name: "x" }, marked.id), { status: 409 });
+  release();
+});
+test("an origin change with a marker needs the key again; the view hook shapes records", (t) => {
+  const { connections } = fixture(t);
+  const endpoint = {
+    preset: "custom",
+    openaiBaseUrl: "https://gpu.example.test/v1",
+    anthropicBaseUrl: null,
+    protocols: { messages: false, responses: false, chatCompletions: true },
+    authHeader: null,
+    models: [
+      {
+        modelId: "m",
+        label: "m",
+        contextTokens: 32768,
+        outputTokens: null,
+        source: "detected",
+        contextEdited: false,
+      },
+    ],
+    lastTest: null,
+  };
+  const { id } = connections.create(
+    { name: "E", providerId: "endpoint", endpoint, apiKey: "fixture-key" },
+    { vaultRefs: { openai: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab" } },
+  );
+  const moved = { ...endpoint, openaiBaseUrl: "https://other.example.test/v1" };
+  assert.throws(() => connections.update(id, { endpoint: moved }), { status: 409 });
+  // Adding a slot on the same origin needs the key too: the marker has no record for it.
+  assert.throws(
+    () =>
+      connections.update(id, {
+        endpoint: {
+          ...endpoint,
+          anthropicBaseUrl: "https://gpu.example.test",
+          protocols: { ...endpoint.protocols, messages: true },
+        },
+      }),
+    { status: 409 },
+  );
+  connections.update(id, { endpoint: moved, removeApiKey: true });
+  assert.equal(connections.secret(id), null);
+  assert.equal(connections.modelAccess, null);
+  connections.view = (record) => ({ ...record, keyStorage: "file" });
+  assert.equal(connections.get(id).keyStorage, "file");
+});
+test("the routes save through the model key vault when one is set", async (t) => {
+  const { connections } = fixture(t);
+  const calls = [];
+  const services = { providerConnections: connections };
+  const app = express();
+  app.use(express.json(), providerConnectionRoutes(services));
+  app.use((error, _request, response, _next) =>
+    response.status(error.status || 500).json({ error: error.message }),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const request = (route, method, body) =>
+    fetch(`http://127.0.0.1:${server.address().port}${route}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  // Without a model key vault, the store saves as before.
+  const plain = await (
+    await request("/provider-connections", "POST", {
+      name: "Plain",
+      providerId: "openrouter",
+    })
+  ).json();
+  assert.equal(plain.keyStorage, undefined);
+  // Set later (resolved per request).
+  services.modelKeys = {
+    async createConnection(body) {
+      calls.push(["create", body.name]);
+      return { ...connections.create(body), keyStorage: "vault" };
+    },
+    async updateConnection(id, body) {
+      calls.push(["update", id, body]);
+      return { ...connections.update(id, body), keyStorage: "vault" };
+    },
+    async removeConnection(id) {
+      calls.push(["remove", id]);
+      connections.remove(id);
+    },
+  };
+  const created = await request("/provider-connections", "POST", {
+    name: "OR",
+    providerId: "openrouter",
+    apiKey: "fixture-key",
+  });
+  assert.equal(created.status, 201);
+  const saved = await created.json();
+  assert.equal(saved.keyStorage, "vault");
+  const patched = await request(`/provider-connections/${saved.id}`, "PATCH", {
+    name: "Renamed",
+    confirmRestart: true,
+  });
+  assert.equal(patched.status, 200);
+  assert.equal((await patched.json()).name, "Renamed");
+  assert.equal(
+    (await request(`/provider-connections/${saved.id}`, "DELETE")).status,
+    204,
+  );
+  assert.deepEqual(calls, [
+    ["create", "OR"],
+    ["update", saved.id, { name: "Renamed" }],
+    ["remove", saved.id],
+  ]);
 });
