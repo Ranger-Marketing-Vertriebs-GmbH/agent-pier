@@ -2900,6 +2900,8 @@
   "assistants:assistantCopy.webSearch.noConnections": "de:ee3a3bd43a6a en:b1a0ef00b74d",
   "assistants:assistantCopy.webSearch.notConfigured": "de:d9eed4458656 en:b28f8b35fa45",
   "assistants:assistantCopy.webSearch.perplexity": "de:519c08a19a07 en:ac1c6ab62d0a",
+  "assistants:assistantCopy.webSearch.perplexityKey": "de:5825c4c2af74 en:98adbcdb7c54",
+  "assistants:assistantCopy.webSearch.perplexityKeyNeeded": "de:435451858940 en:5497af32b63d",
   "assistants:assistantCopy.webSearch.provider": "de:26ac2e8ec10a en:be4d7406878a",
   "assistants:assistantCopy.webSearch.ready": "de:8d4d4830b4da en:5fa7aac5375c",
   "assistants:assistantCopy.webSearch.removeKey": "de:4ed5d6b61238 en:120e476f14f5",

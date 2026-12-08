@@ -18,7 +18,10 @@ const affected = { agents: [{ id: "home", name: "Home" }], teamMembers: 0 };
 export async function setup(page, options = {}) {
   const controls = await fixture(page);
   controls.state.providerConnections = options.connections || [];
-  await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
+  await page.addInitScript(
+    (language) => localStorage.setItem("agentpier-language", language),
+    options.language || "en",
+  );
   const agent = { ...home, ...options.assistant };
   const state = {
     resets: 0,
@@ -117,12 +120,20 @@ export async function setup(page, options = {}) {
             : body.braveKey
               ? true
               : state.search.hasBraveKey;
+        // A vault connection's key copy (options.vaultConnections) is kept once sent.
+        const keyNeeded =
+          body.provider === "perplexity" &&
+          (options.vaultConnections || []).includes(body.connectionId) &&
+          !body.perplexityKey &&
+          (body.connectionId !== state.search.connectionId ||
+            !!state.search.perplexityKeyNeeded);
         state.search = {
           revision: state.search.revision + 1,
           provider: body.provider,
           ...(body.connectionId ? { connectionId: body.connectionId } : {}),
           hasBraveKey,
-          ready: body.provider !== "brave" || hasBraveKey,
+          ready: (body.provider !== "brave" || hasBraveKey) && !keyNeeded,
+          ...(keyNeeded ? { perplexityKeyNeeded: true } : {}),
         };
       }
       return route.fulfill({ json: state.search });
