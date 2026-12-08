@@ -38,8 +38,9 @@ const KEYS = {
   reader: "reader-fixture-key",
 };
 const AGENT_MODELS_KEY = "agent-models-fixture-key";
+const STALE_KEY = "stale-provider-fixture-key";
 
-function fixture(t, { vault = true } = {}) {
+function fixture(t, { vault = true, access = true } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-models-vault-"));
   const paths = runtimePaths(dataDir);
   const store = new AssistantStore({ dataDir });
@@ -106,13 +107,16 @@ function fixture(t, { vault = true } = {}) {
         connections.secret(parseCredentialName(name)?.id)?.vaultRefs ?? null,
       target: () => null,
     };
-    connections.modelAccess = new ModelAccess({
-      broker,
-      keys,
-      accessTokens: tokens,
-      forwarderSocket: path.join(dataDir, "forwarder.sock"),
-      log: { warn() {} },
-    });
+    connections.modelKeys = keys;
+    // `access` false: vault mode whose broker did not come up, so no model access.
+    if (access)
+      connections.modelAccess = new ModelAccess({
+        broker,
+        keys,
+        accessTokens: tokens,
+        forwarderSocket: path.join(dataDir, "forwarder.sock"),
+        log: { warn() {} },
+      });
   }
   const models = new AssistantModels({ connections });
   let pdf = null;
@@ -138,14 +142,15 @@ function fixture(t, { vault = true } = {}) {
   });
   const agentModels = (agent) =>
     path.join(paths.state, "agents", agent.runtimeAgentId, "agent", "models.json");
-  const prepare = async () => {
+  // `stale`: providers an earlier start compiled into openclaw.json.
+  const prepare = async ({ stale = {} } = {}) => {
     const entries = Object.fromEntries(
       store.listAssistants().map((agent) => [agent.runtimeAgentId, {}]),
     );
     writePrivate(paths.config, {
       tools: { allow: ["pdf"] },
       agents: { defaults: {}, entries },
-      models: { providers: { unrelated: { apiKey: "keep-fixture-key" } } },
+      models: { providers: { unrelated: { apiKey: "keep-fixture-key" }, ...stale } },
     });
     // What OpenClaw's merge mode kept from an earlier start, key included.
     for (const agent of store.listAssistants())
@@ -328,6 +333,23 @@ test("openclaw.json carries no key after prepare in vault mode", async (t) => {
   }
 });
 
+test("vault mode drops the providers of a connection no agent uses any more", async (t) => {
+  for (const access of [true, false]) {
+    const f = fixture(t, { access });
+    const { a1 } = scene(f);
+    // The connection an agent ran on before it switched: its key moved into the vault
+    // at this start, its earlier provider still in openclaw.json with the key.
+    const gone = f.connections.create({ name: "gone", providerId: "openrouter" });
+    const stale = { [`ap-${gone.id}-old`]: { apiKey: STALE_KEY } };
+    const config = await f.prepare({ stale });
+    assert.equal(Object.hasOwn(config.models.providers, `ap-${gone.id}-old`), false);
+    assert.equal(fs.readFileSync(f.paths.config, "utf8").includes(STALE_KEY), false);
+    assert.equal(config.models.providers.unrelated.apiKey, "keep-fixture-key");
+    // Without model access too, the agents' models.json lose their earlier providers.
+    assert.deepEqual(readJSON(f.agentModels(a1)).providers, {}, `access ${access}`);
+  }
+});
+
 test("Doctor's key withholding treats a door token like a key", async (t) => {
   const f = fixture(t);
   scene(f);
@@ -474,6 +496,14 @@ function normalized(text, f) {
     "$1ID",
   );
 }
+
+test("file mode keeps the providers of a connection no agent uses", async (t) => {
+  const f = fixture(t, { vault: false });
+  scene(f);
+  const stale = { "ap-gone-old": { apiKey: STALE_KEY } };
+  const config = await f.prepare({ stale });
+  assert.deepEqual(config.models.providers["ap-gone-old"], stale["ap-gone-old"]);
+});
 
 test("file mode compiles exactly as before and does not scrub", async (t) => {
   const f = fixture(t, { vault: false });

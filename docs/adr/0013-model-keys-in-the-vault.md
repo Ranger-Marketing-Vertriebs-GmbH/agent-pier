@@ -236,9 +236,11 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
       `model:gateway` token as `apiKey` and no `authHeader` or `headers`. The marker
       satisfies the "OpenRouter needs a key" check.
     - **`models.json` scrub**: in vault mode, while the Gateway is stopped before a
-      start, every `ap-*` provider entry is removed from each agent's
-      `<state>/agents/<agentId>/agent/models.json`; OpenClaw writes the current ones from
-      `openclaw.json` at its start. A file that cannot be rewritten is left as it is,
+      start, every `ap-*` provider entry is removed from `openclaw.json` and from each
+      agent's `<state>/agents/<agentId>/agent/models.json`, also when the broker is
+      down; the start compiles the providers agents still use again, and OpenClaw writes
+      them into `models.json` at its start. So a key that moved at this start leaves no
+      copy behind in the provider of a connection no agent uses any more. A file that cannot be rewritten is left as it is,
       with one warning that names how many files and their error codes, and the Gateway
       still starts. A link or a linked agent folder is skipped.
     - **Hermes** (holder `model:agent:<agentId>`): OpenRouter compiles to
@@ -304,8 +306,9 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     off, that happens when it starts.
 16. **Copies.** After the move AgentPier has rewritten every copy it wrote itself: the
     two secret files hold markers, leftover launch files are deleted, `openclaw.json` and
-    the Hermes `.env` files are compiled with tokens, and each OpenClaw agent's
-    `models.json` loses its `ap-*` entries. It does not touch the runtimes' own recovery
+    the Hermes `.env` files are compiled with tokens (`openclaw.json` keeps no provider
+    of a connection no agent uses), and each OpenClaw agent's `models.json` loses its
+    `ap-*` entries. It does not touch the runtimes' own recovery
     copies (`openclaw.json.bak*`, `.last-good`, a Hermes agent's `backups/`), earlier
     backups and snapshots, or shell history.
 17. **Down vault and missing broker.** A vault that does not answer gives model

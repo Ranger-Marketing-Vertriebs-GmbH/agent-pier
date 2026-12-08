@@ -90,9 +90,10 @@ way to the provider. All OpenClaw agents share one access token (holder
 `model:gateway`), because they run in one Gateway with one `openclaw.json`; it is
 granted exactly the connections compiled there, again at every full compile. In vault
 mode each start, while the Gateway is stopped, also removes AgentPier's `ap-*`
-providers from every agent's `models.json`, where OpenClaw's merge would otherwise keep
-an earlier key; a file that cannot be rewritten is left with a warning, and the Gateway
-still starts. Hermes agents get an access token each, granted exactly the connections
+providers from `openclaw.json` (the ones agents still use are compiled again) and from
+every agent's `models.json`, where OpenClaw's merge would otherwise keep an earlier
+key; a file that cannot be rewritten is left with a warning, and the Gateway still
+starts. Hermes agents get an access token each, granted exactly the connections
 the agent uses ([Hermes runtime](hermes-runtime.md#model-connection)). A connection
 whose key is still a file (a plain-HTTP endpoint, for example) compiles its key as
 before. The design is recorded in [ADR 0013](adr/0013-model-keys-in-the-vault.md).

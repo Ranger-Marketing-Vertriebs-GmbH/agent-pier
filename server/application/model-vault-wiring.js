@@ -56,7 +56,8 @@ function removeLaunchFiles(dataDir, log) {
 }
 
 /**
- * Sets `services.modelKeys` (also in file mode), the view hooks of the provider
+ * Sets `services.modelKeys` and `services.providerConnections.modelKeys` (also in file
+ * mode), the view hooks of the provider
  * connections and the accounts, `services.endpointTester.modelKeys`, and in vault mode
  * with a broker `services.modelAccess` and `services.providerConnections.modelAccess`.
  * Answers `{ adapter, move, retain }`, or null without provider connections or a token
@@ -88,6 +89,7 @@ export async function wireModelVault(
     ...(moveTimeoutMs ? { moveTimeoutMs } : {}),
   });
   services.modelKeys = keys;
+  connections.modelKeys = keys;
   connections.view = (record) => keys.view(record, "connection");
   if (services.accounts)
     services.accounts.view = (record) => keys.view(record, "account");
