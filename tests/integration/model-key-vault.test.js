@@ -466,6 +466,31 @@ test("removing a connection removes its records", async (t) => {
   assert.deepEqual(connections.list(), []);
 });
 
+test("a marker outside vault mode shows the key as missing", async (t) => {
+  const { vault: keys, connections, readSecret } = await setup(t);
+  const saved = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  assert.deepEqual(Object.keys(readSecret(saved.id)), ["vaultRefs"]);
+  // A vault-mode backup restored into file mode, or the vault removed without export.
+  for (const tokens of [createFileTokenBackend(), null]) {
+    const files = new ModelKeyVault({ connections, tokens });
+    const shown = files.view(connections.get(saved.id), "connection");
+    assert.equal(shown.keyStorage, "missing");
+    assert.equal(shown.keyFileReason, null);
+  }
+  // A key that is a file shows no line in file mode, as before.
+  const file = new ModelKeyVault({ connections, tokens: createFileTokenBackend() });
+  const plain = await file.createConnection({
+    providerId: "zai",
+    name: "Z",
+    apiKey: KEY,
+  });
+  assert.equal(plain.keyStorage, null);
+});
+
 test("a corrupt secret file does not block removing the connection", async (t) => {
   for (const tokens of [undefined, createFileTokenBackend()]) {
     const { vault: keys, connections, secretPath } = await setup(t, { tokens });

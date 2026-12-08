@@ -328,7 +328,11 @@ an account with its own provider key say where the key is:
   plain-HTTP endpoint is not, and the vault notice does not count it.
 - "Key is no longer in the key vault. Edit the connection and enter the key again." (for
   an account: "… Edit the account and enter the key again."), after a restore onto
-  another vault or when the record was removed.
+  another vault or when the record was removed. The same line shows when a reference
+  reaches an instance without the vault (a vault-mode backup restored in file mode, or
+  the vault removed without an export); launching with it then fails with "This
+  provider API key is no longer available: it is only in a key vault this AgentPier
+  does not use. Enter it again in AgentPier."
 
 **Saving a key.** A new or changed key goes into the vault when you save it. Before the
 reference replaces the key, AgentPier checks that the vault reaches the provider with

@@ -74,5 +74,7 @@ export const providers = Object.freeze({
   modelAccessUnavailable:
     "Der Modellzugang von AgentPier ist nicht verfügbar; starte AgentPier neu.",
   providerKeyUnreadable:
-    "Der Provider-API-Key dieses Zugangs kann nicht gelesen werden. Gib ihn in AgentPier erneut ein.",
+    "Dieser Provider-API-Key kann nicht gelesen werden. Gib ihn in AgentPier erneut ein.",
+  providerKeyNoLongerAvailable:
+    "Dieser Provider-API-Key ist nicht mehr verfügbar: Er liegt nur in einem Key-Vault, den dieses AgentPier nicht nutzt. Gib ihn in AgentPier erneut ein.",
 });

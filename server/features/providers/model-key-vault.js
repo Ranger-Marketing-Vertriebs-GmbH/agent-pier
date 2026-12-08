@@ -423,7 +423,6 @@ export class ModelKeyVault {
   view(record, type = "connection") {
     // A record the store's view hook (model-vault-wiring.js) already showed.
     if (Object.hasOwn(record, "keyStorage")) return record;
-    if (!this.vaultMode) return none(record);
     const account = type === "account";
     const slots = account ? accountSlots(record) : connectionSlots(record);
     // Vendor keys, local and connection-backed accounts have no storage line.
@@ -439,11 +438,14 @@ export class ModelKeyVault {
       return none(record);
     }
     if (!hasKey(secret)) return none(record);
-    // A ref the vault does not hold (restored onto another vault, or removed behind the
-    // server's back): the key must be entered again. `holds` answers from the refs the
-    // vault last listed, without asking it.
-    if (markerRefs(secret).some((ref) => this.tokens.holds(ref) === false))
+    // The key must be entered again: a marker outside vault mode (a vault-mode backup
+    // restored, the vault removed without an export), or a ref the vault does not hold
+    // (restored onto another vault, removed behind the server's back; `holds` answers
+    // from the refs the vault last listed, without asking it).
+    const held = (ref) => this.tokens.holds(ref) !== false;
+    if (this.vaultMode ? !markerRefs(secret).every(held) : !secret.apiKey)
       return { ...record, keyStorage: "missing", keyFileReason: null };
+    if (!this.vaultMode) return none(record);
     if (secret.vaultRefs) return { ...record, keyStorage: "vault", keyFileReason: null };
     return {
       ...record,
