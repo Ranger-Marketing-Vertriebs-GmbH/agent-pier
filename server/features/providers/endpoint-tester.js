@@ -7,6 +7,7 @@ import { connectionSlots, credentialName } from "./model-key-slots.js";
 import { vaultEndpointRequest } from "./vault-endpoint-request.js";
 import { vaultUnreachable } from "../ssh/ssh-errors.js";
 import { keyFits } from "./provider-connections.js";
+import { markerRefusal } from "./model-access.js";
 
 // The vault failures that end a stored-key test with a fixed problem.
 const VAULT_FAILURES = {
@@ -109,19 +110,20 @@ export class EndpointTester {
     }
   }
   // Requests for the stored connection's origins through the vault. A vault that does
-  // not answer, is switched off, or lacks the key sets `failure` (a problem factory);
-  // later requests then fail without trying.
+  // not answer or lacks the key, or a marker outside vault mode, sets `failure` (a
+  // problem factory); later requests then fail without trying.
   vaultRequest(record, name) {
     const slots = connectionSlots(record);
     const access = new Map(
       slots.map((slot) => [slot.slot, this.modelKeys.access(name, slot.slot)]),
     );
     const state = { failure: null };
-    // Switched off: the vault is not running; on, a marker without a slot's ref.
+    // In vault mode a marker without a usable ref for a slot; outside it a marker only a
+    // vault this instance does not use can serve: the key must be entered again.
     if ([...access.values()].some((each) => !each))
       state.failure = this.modelKeys.vaultMode
         ? VAULT_FAILURES.MODEL_KEY_NOT_IN_VAULT
-        : vaultUnreachable;
+        : () => markerRefusal(false);
     const accessFor = (origin) => {
       const slot = slots.find((each) => each.origin === origin);
       const found = slot && access.get(slot.slot);
