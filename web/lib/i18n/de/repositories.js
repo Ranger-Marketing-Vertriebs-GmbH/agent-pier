@@ -34,6 +34,21 @@ export const credentialDialogCopy = {
   tokenPrivacyDescription:
     "Das Token wird lokal gespeichert und anschließend nicht angezeigt.",
 };
+// Warum ein Token oder Schlüssel eine lesbare Datei bleibt, nach dem Grund des Vaults;
+// Provider-Schlüssel (providers.js keyStorage) nutzen sie mit.
+export const tokenFileReasonCopy = {
+  "update-needed":
+    "Der installierte Key-Vault ist zu alt und muss neu eingerichtet werden",
+  "no-forwarder": "Der Key-Vault hat dafür keine HTTPS-Verbindung",
+  "proxy-or-ca":
+    "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle, die der Key-Vault noch nicht unterstützt",
+  "outside-limits":
+    "Das Token ist zu lang oder enthält Zeichen, die der Key-Vault nicht annimmt",
+  "host-tls": "Der Key-Vault kann das Zertifikat dieses Hosts nicht prüfen",
+  "host-unreachable": "Der Key-Vault erreicht diesen Host nicht",
+  "host-unsupported":
+    "Der GitHub-Zugriff über den Key-Vault bedient nur vollständige Hostnamen auf Port 443",
+};
 export const credentialListCopy = {
   tokenSaved: "Token gespeichert",
   tokenMissing: "Kein Token gespeichert",
@@ -51,19 +66,7 @@ export const credentialListCopy = {
       "Token ist nicht mehr im Key-Vault. Bearbeite den Zugang und gib das Token neu ein.",
     // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass das Token eine Datei ist.
     file: (reason) => {
-      const text = {
-        "update-needed":
-          "Der installierte Key-Vault ist zu alt und muss neu eingerichtet werden",
-        "no-forwarder": "Der Key-Vault hat dafür keine HTTPS-Verbindung",
-        "proxy-or-ca":
-          "AgentPier läuft mit einem Proxy oder einer eigenen Zertifizierungsstelle, die der Key-Vault noch nicht unterstützt",
-        "outside-limits":
-          "Das Token ist zu lang oder enthält Zeichen, die der Key-Vault nicht annimmt",
-        "host-tls": "Der Key-Vault kann das Zertifikat dieses Hosts nicht prüfen",
-        "host-unreachable": "Der Key-Vault erreicht diesen Host nicht",
-        "host-unsupported":
-          "Der GitHub-Zugriff über den Key-Vault bedient nur vollständige Hostnamen auf Port 443",
-      }[reason];
+      const text = tokenFileReasonCopy[reason];
       return text
         ? `Token ist eine lesbare Datei: ${text}.`
         : "Token ist eine lesbare Datei.";

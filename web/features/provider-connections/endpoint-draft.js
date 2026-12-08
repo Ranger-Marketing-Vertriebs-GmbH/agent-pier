@@ -188,11 +188,32 @@ const origins = (endpoint) =>
 export const originsChanged = (saved, draft) =>
   !!saved && origins(saved) !== origins(draft);
 
+// Mirrors the server's connectionSlots for an endpoint: each URL's slot with its origin
+// and the header that carries the key (null: Authorization with "Bearer ").
+const slots = (endpoint) => {
+  const header = (endpoint.authHeader || "").trim().toLowerCase() || null;
+  return JSON.stringify(
+    [
+      ["anthropic", endpoint.anthropicBaseUrl],
+      ["openai", endpoint.openaiBaseUrl],
+    ]
+      .map(([slot, url]) => [slot, (url || "").trim()])
+      .filter(([, url]) => url)
+      .map(([slot, url]) => [slot, origin(url), header]),
+  );
+};
+
+// As the server's keyFits: a plaintext key follows its origins; a key in the key vault
+// (a marker, also one the vault no longer holds) is bound to each slot's origin and
+// key header, so a changed, added or removed slot or header needs the key again.
 export const keyReentryRequired = ({ connection, draft, apiKey, removeApiKey }) =>
   Boolean(connection?.hasSecret) &&
   !apiKey.trim() &&
   !removeApiKey &&
-  originsChanged(connection.endpoint, draft);
+  !!connection.endpoint &&
+  (["vault", "missing"].includes(connection.keyStorage)
+    ? slots(connection.endpoint) !== slots(draft)
+    : originsChanged(connection.endpoint, draft));
 
 /** Protocols a CLI can use: ticked, and Messages only with an Anthropic URL. */
 export const usableProtocols = (endpoint) =>

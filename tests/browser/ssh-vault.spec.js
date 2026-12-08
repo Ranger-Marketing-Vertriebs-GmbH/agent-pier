@@ -285,7 +285,7 @@ test("vault mode names the tokens in the vault", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page)).toContainText(
-    "3 API tokens (GitHub, Plane, Telegram bots, speech) are in the key vault. AgentPier can use them but cannot read them.",
+    "3 API tokens (GitHub, Plane, Telegram bots, speech, provider keys) are in the key vault. AgentPier can use them but cannot read them.",
   );
 });
 
@@ -301,7 +301,7 @@ test("a token the vault lacks is a warning, but not while the vault is unreachab
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page).getByRole("status")).toContainText(
-    "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel or speech settings).",
+    "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel, speech settings, provider connection or account).",
   );
   state.vault = { ...state.vault, reachable: false };
   await liveStub.pushRest("ssh.vault");
@@ -358,7 +358,7 @@ test("a proxy is named when every token is in the vault, other reasons are not",
   await expect(notice(page)).not.toContainText("proxy");
   await expect(notice(page)).not.toContainText("does not serve its connection");
   await expect(notice(page)).toContainText(
-    "3 API tokens (GitHub, Plane, Telegram bots, speech)",
+    "3 API tokens (GitHub, Plane, Telegram bots, speech, provider keys)",
   );
 });
 
@@ -398,7 +398,7 @@ test("the token texts read correctly in German", async ({ page }) => {
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
   await expect(region).toContainText(
-    "1 API-Token (GitHub, Plane, Telegram-Bot oder Sprachausgabe) liegt im Key-Vault.",
+    "1 API-Token (GitHub, Plane, Telegram-Bot, Sprachausgabe oder Provider-Schlüssel) liegt im Key-Vault.",
   );
   await expect(region).toContainText("2 API-Tokens sind noch lesbare Dateien.");
   await expect(region).toContainText(

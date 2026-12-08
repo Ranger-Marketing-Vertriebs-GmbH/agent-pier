@@ -1,3 +1,4 @@
+import { tokenFileReasonCopy } from "./repositories.js";
 export const providerCopy = {
   section: "API provider & model",
   provider: "API provider",
@@ -46,4 +47,21 @@ export const providerCopy = {
   modelDetails: "Context & provider",
   restart: "Switching models requires a new session.",
   accountDetails: "Provider model & context",
+  // Where the key of a provider connection or a catalog-provider account is kept
+  // (key-storage.js); the reasons GitHub tokens share read as theirs.
+  keyStorage: {
+    vault: "Key in the key vault.",
+    // A reason code this web app does not know still says the key is a file.
+    file: (reason) => {
+      const text =
+        reason === "plain-http"
+          ? "the endpoint uses plain HTTP, which the key vault does not send keys over"
+          : tokenFileReasonCopy[reason];
+      return text ? `Key is a readable file: ${text}.` : "Key is a readable file.";
+    },
+    missingConnection:
+      "Key is no longer in the key vault. Edit the connection and enter the key again.",
+    missingAccount:
+      "Key is no longer in the key vault. Edit the account and enter the key again.",
+  },
 };

@@ -6,6 +6,10 @@ export const credentialDialogCopy = localizedCopy(
   de.credentialDialogCopy,
   en.credentialDialogCopy,
 );
+export const tokenFileReasonCopy = localizedCopy(
+  de.tokenFileReasonCopy,
+  en.tokenFileReasonCopy,
+);
 export const credentialListCopy = localizedCopy(
   de.credentialListCopy,
   en.credentialListCopy,

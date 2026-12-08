@@ -1,3 +1,4 @@
+import { tokenFileReasonCopy } from "./repositories.js";
 export const providerCopy = {
   section: "API-Anbieter & Modell",
   provider: "API-Anbieter",
@@ -47,4 +48,23 @@ export const providerCopy = {
   modelDetails: "Kontext & Anbieter",
   restart: "Modellwechsel benötigt eine neue Session.",
   accountDetails: "Anbietermodell & Kontext",
+  // Wo der Schlüssel eines Provider-Zugangs oder eines Kontos mit Katalog-Anbieter liegt
+  // (key-storage.js); die Gründe, die GitHub-Tokens teilen, lauten wie dort.
+  keyStorage: {
+    vault: "Schlüssel im Schlüsseltresor.",
+    // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass der Schlüssel eine Datei ist.
+    file: (reason) => {
+      const text =
+        reason === "plain-http"
+          ? "der Endpunkt nutzt unverschlüsseltes HTTP, über das der Schlüsseltresor keine Schlüssel sendet"
+          : tokenFileReasonCopy[reason];
+      return text
+        ? `Schlüssel ist eine lesbare Datei: ${text}.`
+        : "Schlüssel ist eine lesbare Datei.";
+    },
+    missingConnection:
+      "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite die Verbindung und gib den Schlüssel erneut ein.",
+    missingAccount:
+      "Der Schlüssel ist nicht mehr im Schlüsseltresor. Bearbeite das Konto und gib den Schlüssel erneut ein.",
+  },
 };
