@@ -294,9 +294,13 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     its limits stays a file with `outside-limits`; a record the list does not prove
     leaves the key a file without a reason. A rotation writes the new records, switches
     the marker, then removes the old ones. A failed store write puts the key file back
-    as it was (a new connection or account is taken out again, key file and profile
-    included) and then removes every new or old record no marker names, so neither an
-    orphaned record nor a marker without its records stays. Key files of accounts are
+    as it was just before that write (a new connection or account is taken out again,
+    key file and profile included, and the store's records in memory are restored) and
+    then removes every new or old record no marker names, so as a rule neither an
+    orphaned record nor a marker without its records stays. This is best effort: when
+    putting the key file back fails too (a full disk), the new marker keeps its records
+    and the key can show as missing until it is entered again.
+    Key files of accounts are
     read without following links, as connection key files are. A vault
     that does not answer fails the save (503). A key in the vault must be entered again
     when a slot's origin or key header changes or a slot is added or removed, because
