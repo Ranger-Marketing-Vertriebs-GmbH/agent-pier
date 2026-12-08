@@ -27,7 +27,12 @@ export function endpointCapability(connection) {
     !["api-key", "authorization"].includes(endpoint.authHeader.toLowerCase())
   )
     return { available: false, reason: "unsupportedAuthentication", models: [] };
-  if (!hasSecret && !localAuthentication(endpoint.openaiBaseUrl))
+  // A key the connection names but this instance cannot use (a key-vault marker outside
+  // vault mode) is no keyless local endpoint.
+  if (
+    connection.launchable === false ||
+    (!hasSecret && !localAuthentication(endpoint.openaiBaseUrl))
+  )
     return { available: false, reason: "credentialsRequired", models: [] };
   // Connections validate this catalog. The native runtime picks its own protocol
   // (nativeApi), independently of the connection's per-CLI routing choices.
