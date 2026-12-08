@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { keyStorageLine } from "../../web/features/provider-connections/key-storage.js";
 import { keyReentryRequired } from "../../web/features/provider-connections/endpoint-draft.js";
+import { connectionSummary } from "../../web/features/provider-connections/connection-summary.js";
+import { providerCopy } from "../../web/lib/i18n/messages/providers.js";
 import * as de from "../../web/lib/i18n/de/providers.js";
 import * as en from "../../web/lib/i18n/en/providers.js";
 import * as deRepositories from "../../web/lib/i18n/de/repositories.js";
@@ -126,6 +128,13 @@ const required = (keyStorage, draft, apiKey = "", removeApiKey = false) =>
     apiKey,
     removeApiKey,
   });
+
+test("the connection list keeps the missing-key line of a marker outside vault mode", () => {
+  const stale = { providerId: "openrouter", hasSecret: false, launchable: false };
+  const missing = providerCopy.keyStorage.missingConnection;
+  assert.equal(connectionSummary({ ...stale, keyStorage: "missing" }).at(-1), missing);
+  assert.notEqual(connectionSummary(stale).at(-1), missing);
+});
 
 test("a marker connection with a changed origin needs the key again", () => {
   const moved = form({ openaiBaseUrl: "https://other.example.test/v1" });
