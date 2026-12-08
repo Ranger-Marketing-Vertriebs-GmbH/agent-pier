@@ -127,6 +127,7 @@ export function rebuildsFixture(
   const profile = (id) => path.join(dir, "profiles", id);
   const accounts = {
     list: () => testAccounts,
+    get: (id) => testAccounts.find((account) => account.id === id) ?? { id },
     environment: (id) => {
       const env = { ...process.env };
       delete env.CLAUDE_CONFIG_DIR;

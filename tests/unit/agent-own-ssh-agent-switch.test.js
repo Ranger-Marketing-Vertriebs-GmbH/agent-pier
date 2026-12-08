@@ -89,6 +89,7 @@ function children(ownSshAgent) {
       writeConfig: () => {},
     },
     accounts: {
+      get: (id) => ({ id }),
       environment: (_id, options) => ({
         PATH: "/usr/bin",
         ...(options?.ownSshAgent === false ? {} : { SSH_AUTH_SOCK: OWNER }),

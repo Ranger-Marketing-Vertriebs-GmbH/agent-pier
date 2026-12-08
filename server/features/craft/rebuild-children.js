@@ -106,11 +106,11 @@ export class RebuildChildren {
     }
     // A provider key the vault holds reaches the builder through the model door, with
     // the child's own access token; it goes when the child exits or closes.
-    const door =
-      this.accounts.modelAccess?.launchDoor(
-        this.accounts.get(accountId),
-        craftHolder(key),
-      ) ?? null;
+    const account = this.accounts.get(accountId);
+    const door = this.accounts.modelAccess?.launchDoor(account, craftHolder(key)) ?? null;
+    // Without a door such a key is absent: refused, as a session launch is.
+    if (!door && account.provider && this.accounts.secret(account)?.vaultRefs)
+      throw problem(serverMessages.providers.modelAccessUnavailable, 503);
     let env;
     try {
       env = {
