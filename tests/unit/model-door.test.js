@@ -65,7 +65,13 @@ async function door(t, { forwarder, limits, socket } = {}) {
     return new Promise((resolve) => server.close(() => resolve()));
   });
   const port = server.address().port;
-  return { port, stub, lines: log.lines, get: (options) => send(port, options) };
+  return {
+    port,
+    stub,
+    lines: log.lines,
+    connections: sockets,
+    get: (options) => send(port, options),
+  };
 }
 
 const bearer = (token) => ({ authorization: `Bearer ${token}` });
@@ -406,11 +412,11 @@ test("no log line carries the token, the path or the query", async (t) => {
   await s.get({ path: "/model/a-own/main/v1/secret-part", headers: bearer(TOKEN) });
   assert.deepEqual(s.lines, [
     "Model door: session connection openrouter.ai no-vault.",
-    "Model door: - connection openrouter.ai token.",
+    "Model door: - connection - token.",
     "Model door: session connection - grant.",
     "Model door: - - - route.",
     "Model door: - - - browser.",
-    "Model door: - account - route.",
+    "Model door: session account - route.",
   ]);
   for (const line of s.lines)
     for (const secret of ["tok-", "secret-part", "query-part", "/api", "x.test", REF])
@@ -452,18 +458,38 @@ test("a client that goes away is not logged as a vault failure", async (t) => {
   client.end();
   await until(() => forwarder.held.length === 1);
   client.destroy();
-  // Its place is free again once its answer closed.
   forwarder.release();
-  let status;
-  for (let attempt = 0; attempt < 50 && status !== 200; attempt += 1) {
-    const next = s.get({ path: OK_PATH, headers: bearer(TOKEN) });
-    // A 429 answers at once; an admitted request waits in the stub until released.
-    const released = until(() => forwarder.held.length > 0)
-      .then(() => forwarder.release())
-      .catch(() => {});
-    status = (await next).status;
-    if (status === 200) await released;
-  }
-  assert.equal(status, 200);
+  // Its place is free again once its answer closed with its connection.
+  await until(() => s.connections.size === 0);
+  await new Promise((resolve) => setImmediate(resolve));
+  const next = s.get({ path: OK_PATH, headers: bearer(TOKEN) });
+  await until(() => forwarder.held.length === 1);
+  forwarder.release();
+  assert.equal((await next).status, 200);
   assert.deepEqual(s.lines, []);
+});
+
+test("without a valid token an unknown route answers the same 401 as a known one", async (t) => {
+  const s = await door(t);
+  const known = await s.get({ path: OK_PATH });
+  for (const [path, headers] of [
+    ["/model/c-unknown/main/api/v1/x", {}],
+    ["/model/c-unknown/main/api/v1/x", bearer("tok-unknown-0123456789")],
+    ["/model/a-unknown/openai/v1/x", { "x-api-key": GITHUB_TOKEN }],
+    ["/model/c-a/anthropic/v1/x", {}],
+    ["/model/c-a/main/other/v1", {}],
+  ]) {
+    const answer = await s.get({ path, headers });
+    assert.equal(answer.status, 401, path);
+    assert.equal(answer.body, known.body, path);
+    assert.deepEqual(answer.headers["content-type"], known.headers["content-type"]);
+  }
+  // With a valid token the unknown route is 404.
+  const unknown = await s.get({
+    path: "/model/c-unknown/main/api/v1/x",
+    headers: bearer(TOKEN),
+  });
+  assert.equal(unknown.status, 404);
+  assert.equal(errorOf(unknown).type, "not_found_error");
+  assert.equal(s.stub.requests.length, 0);
 });

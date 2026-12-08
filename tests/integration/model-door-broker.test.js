@@ -134,7 +134,7 @@ test("the listener keeps a /model/ socket past the MCP door's 300 s idle", async
     defaults(req, res);
     seen = req.socket.timeout;
   });
-  assert.equal((await s.get({ path: "/model/c-x/main/" })).status, 404);
+  assert.equal((await s.get({ path: "/model/c-x/main/" })).status, 401);
   assert.equal(seen, 660_000);
 });
 

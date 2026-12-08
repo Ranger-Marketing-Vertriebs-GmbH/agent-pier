@@ -189,17 +189,10 @@ export function createModelDoor({
     if (req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)
       return refuse("browser");
     if (!forwardedMethods.has(req.method)) return refuse("method", refusals.route);
+    // Checks of the raw target alone, before the token: they name no stored route.
     const parsed = parseModelTarget(req.url);
     if (!parsed || !plainRest(parsed.rest)) return refuse("route");
     facts.credential = parseCredentialName(parsed.name)?.type ?? "-";
-    const target = routes.target(parsed.name, parsed.slot);
-    if (!target) return refuse("route");
-    if (target !== "missing") {
-      // A route that names its upstream origin puts the host in the log line.
-      if (URL.canParse(target.origin)) facts.host = new URL(target.origin).hostname;
-      if (!Array.isArray(target.basePaths) || !withinBase(parsed.rest, target.basePaths))
-        return refuse("route");
-    }
 
     const bearer = accessTokenOf(req.headers.authorization);
     const apiKey = req.headers["x-api-key"];
@@ -210,6 +203,16 @@ export function createModelDoor({
     const found = token ? routes.resolve(token) : null;
     if (!found || !String(found.holder).startsWith("model:")) return refuse("token");
     facts.holder = holderKind(String(found.holder).slice("model:".length));
+
+    // Only a valid token learns whether a route exists.
+    const target = routes.target(parsed.name, parsed.slot);
+    if (!target) return refuse("route");
+    if (target !== "missing") {
+      // A route that names its upstream origin puts the host in the log line.
+      if (URL.canParse(target.origin)) facts.host = new URL(target.origin).hostname;
+      if (!Array.isArray(target.basePaths) || !withinBase(parsed.rest, target.basePaths))
+        return refuse("route");
+    }
     const models = found.grants?.models;
     if (!Array.isArray(models) || !models.includes(parsed.name)) return refuse("grant");
     const full = admit(found.holder, res);
