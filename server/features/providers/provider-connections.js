@@ -5,13 +5,14 @@ import { randomUUID } from "node:crypto";
 import { problem, nameValue, writePrivate } from "../../lib/storage.js";
 import { providerDefinition } from "./provider-definitions.js";
 import {
+  endpointOrigins,
   endpointTools,
   inheritAdapterSettings,
   validateEndpoint,
 } from "./endpoint-config.js";
 import { cliDefinition } from "../clis/catalog.js";
 import { toolRoutes } from "./endpoint-routing.js";
-import { connectionSlots, slotOrigins } from "./model-key-slots.js";
+import { connectionSlots } from "./model-key-slots.js";
 const validId = (id) => typeof id === "string" && /^[a-f0-9-]{36}$/.test(id);
 function read(file, fallback) {
   let descriptor;
@@ -61,9 +62,23 @@ function inputValue(input, creation) {
 }
 /** Whether a secret file holds a key: plaintext, or a marker naming vault records. */
 export const hasKey = (secret) => !!secret?.apiKey || !!secret?.vaultRefs;
-const sameOrigins = (providerId, a, b) =>
-  JSON.stringify(slotOrigins(connectionSlots({ providerId, endpoint: a }))) ===
-  JSON.stringify(slotOrigins(connectionSlots({ providerId, endpoint: b })));
+// Whether a key may stay as it is when the endpoint changes from `before` to `after`.
+// A plaintext key follows its origins (one set for the whole endpoint); a marker's
+// records are bound to each slot's origin and placement, so every slot must keep both.
+function keyFits(secret, providerId, after, before) {
+  if (secret?.apiKey)
+    return (
+      !after ||
+      JSON.stringify(endpointOrigins(after)) === JSON.stringify(endpointOrigins(before))
+    );
+  const use = (endpoint) =>
+    JSON.stringify(
+      connectionSlots({ providerId, endpoint })
+        .map(({ slot, origin, placement }) => [slot, origin, placement])
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+  return use(after) === use(before);
+}
 export class ProviderConnections {
   constructor({ dataDir }) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -188,11 +203,12 @@ export class ProviderConnections {
       input.endpoint !== undefined
         ? validateEndpoint(inheritAdapterSettings(input.endpoint, current.endpoint))
         : current.endpoint;
+    const secret = this.secret(current.id);
     if (
-      hasKey(this.secret(current.id)) &&
+      hasKey(secret) &&
       !key &&
       !input.removeApiKey &&
-      !sameOrigins(current.providerId, endpoint, current.endpoint)
+      !keyFits(secret, current.providerId, endpoint, current.endpoint)
     )
       throw problem(serverMessages.providers.endpointKeyReentryRequired, 409);
     return { key, providerId: current.providerId, endpoint };

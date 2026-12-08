@@ -54,12 +54,12 @@ async function closedOrigin() {
   return `http://127.0.0.1:${port}`;
 }
 
-async function setup(t, { target, tokens: given, handler } = {}) {
+async function setup(t, { target, tokens: given, handler, wrap, fetchSeam } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-mkv-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const destination = target ? null : await startDestination(t, handler);
   const v = given ? null : await startTokenVault(t, vault);
-  const backend = given ?? v.backend;
+  const backend = given ?? (wrap ? wrap(v.backend) : v.backend);
   const connections = new ProviderConnections({ dataDir: path.join(root, "data") });
   const lines = [];
   const log = { warn: (line) => lines.push(String(line)), error: () => {} };
@@ -68,6 +68,7 @@ async function setup(t, { target, tokens: given, handler } = {}) {
     tokens: backend,
     originFor: () => target ?? destination.origin,
     log,
+    fetchSeam,
   });
   const secretPath = (id) => path.join(connections.directory, `${id}.json`);
   const readSecret = (id) => JSON.parse(fs.readFileSync(secretPath(id), "utf8"));
@@ -476,4 +477,77 @@ test("the public record's view hook applies to list and get", async (t) => {
   assert.equal(connections.get(saved.id).keyStorage, "vault");
   assert.equal(connections.list()[0].keyStorage, "vault");
   assert.equal(connections.modelAccess, null);
+});
+
+test("an authHeader change without a key is refused for a marker", async (t) => {
+  const { vault: keys, listedRefs } = await setup(t);
+  const { id } = await keys.createConnection({
+    providerId: "endpoint",
+    name: "GPU",
+    endpoint: ep,
+    apiKey: KEY,
+  });
+  const refs = keys.refs(`c-${id}`);
+  await assert.rejects(
+    keys.updateConnection(id, { endpoint: { ...ep, authHeader: "X-Api-Key" } }),
+    { status: 409 },
+  );
+  assert.deepEqual(keys.refs(`c-${id}`), refs);
+  assert.deepEqual(await listedRefs(), Object.values(refs).sort());
+});
+
+test("records the vault's list does not prove leave the key a file, with a log line", async (t) => {
+  const {
+    vault: keys,
+    readSecret,
+    lines,
+    v,
+  } = await setup(t, {
+    wrap: (backend) => ({ ...backend, list: async () => [] }),
+  });
+  const saved = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  assert.deepEqual(readSecret(saved.id), { apiKey: KEY });
+  assert.equal(saved.keyStorage, "file");
+  assert.deepEqual(await v.backend.list(), []);
+  assert.deepEqual(lines, [
+    "A provider key stays a file: the key vault's list did not prove its records.",
+  ]);
+});
+
+test("another vault failure in the reach check leaves the key a file and logs its code", async (t) => {
+  const busy = () => async () => {
+    throw Object.assign(new Error("The vault could not forward the request"), {
+      code: "VAULT_FORWARD_FAILED",
+      reason: "busy",
+    });
+  };
+  const { vault: keys, backend, readSecret, lines } = await setup(t, { fetchSeam: busy });
+  const saved = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  assert.deepEqual(readSecret(saved.id), { apiKey: KEY });
+  assert.equal(saved.keyFileReason, null);
+  assert.deepEqual(await backend.list(), []);
+  assert.deepEqual(lines, [
+    "A provider key stays a file: its reach check failed (VAULT_FORWARD_FAILED busy).",
+  ]);
+});
+
+test("an error that is not the vault's fails the save and leaves no record", async (t) => {
+  const broken = () => {
+    throw new TypeError("a bug");
+  };
+  const { vault: keys, backend, connections } = await setup(t, { fetchSeam: broken });
+  await assert.rejects(
+    keys.createConnection({ providerId: "openrouter", name: "OR", apiKey: KEY }),
+    TypeError,
+  );
+  assert.deepEqual(connections.list(), []);
+  assert.deepEqual(await backend.list(), []);
 });

@@ -36,6 +36,10 @@ const hostReasons = new Map([
 const REACH_TIMEOUT_MS = 3000;
 const MOVE_CONCURRENCY = 4;
 
+// Errors of the vault and its forwarder (vault-fetch.js, ssh-errors.js), by code.
+const vaultError = (error) =>
+  typeof error?.code === "string" && /^(SSH_)?VAULT_/.test(error.code);
+
 const vaultFailure = (error) =>
   error?.code === "SSH_VAULT_UNREACHABLE"
     ? "the key vault is not reachable"
@@ -406,7 +410,11 @@ export class ModelKeyVault {
             `A provider key stays a file: the key vault cannot reach its host (${reach.reason}).`,
           );
         } else reached = reach.reached;
-      } else if (put === "refused" && !this.tokens.fileReasonFor(MODEL_KEY_KIND))
+      } else if (put === "unproven")
+        this.log.warn(
+          "A provider key stays a file: the key vault's list did not prove its records.",
+        );
+      else if (put === "refused" && !this.tokens.fileReasonFor(MODEL_KEY_KIND))
         fileReason = "outside-limits";
     } catch (error) {
       await this.drop(Object.values(refs));
@@ -449,8 +457,9 @@ export class ModelKeyVault {
   // One GET on each slot's model-list path through its record; any HTTP status counts
   // as reachable. Resolves with `{ reached, reason }`: `reason` names the first slot the
   // vault cannot reach (`host-tls`, `host-unreachable`); any other vault failure leaves
-  // the key unproven, a file without a reason, as a list that lacks a record does. A
-  // vault that does not answer rejects.
+  // the key unproven, a file without a reason, as a list that lacks a record does (one
+  // log line names the code). A vault that does not answer, and any error that is not
+  // the vault's, rejects.
   async reach(slots, refs, timeoutMs) {
     for (const { slot, origin, reachPath } of slots) {
       const signal = AbortSignal.timeout(timeoutMs);
@@ -465,6 +474,13 @@ export class ModelKeyVault {
         if (signal.aborted) return { reached: false, reason: "host-unreachable" };
         if (error?.code === "VAULT_FORWARD_FAILED" && hostReasons.has(error.reason))
           return { reached: false, reason: hostReasons.get(error.reason) };
+        // Any other vault failure leaves the key unproven; anything else is a fault.
+        if (!vaultError(error)) throw error;
+        this.log.warn(
+          `A provider key stays a file: its reach check failed (${error.code}${
+            error.code === "VAULT_FORWARD_FAILED" ? ` ${error.reason}` : ""
+          }).`,
+        );
         return { reached: false, reason: null };
       }
     }
