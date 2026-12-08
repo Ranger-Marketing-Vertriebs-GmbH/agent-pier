@@ -22,6 +22,7 @@ export const PROVIDERS = Object.freeze({
     endpoints: {
       messages: "https://openrouter.ai/api",
       responses: "https://openrouter.ai/api/v1",
+      opencode: "https://openrouter.ai/api/v1",
     },
     keyEnv: { codex: "OPENROUTER_API_KEY", opencode: "OPENROUTER_API_KEY" },
   },
@@ -34,7 +35,7 @@ export const PROVIDERS = Object.freeze({
     responsesGate: true,
     catalogUrl: "https://models.dev/api.json",
     codexName: "Z.ai",
-    endpoints: ZAI_ENDPOINTS,
+    endpoints: { ...ZAI_ENDPOINTS, opencode: "https://api.z.ai/api/paas/v4" },
     keyEnv: ZAI_KEY_ENV,
   },
   "zai-coding-plan": {
@@ -46,7 +47,7 @@ export const PROVIDERS = Object.freeze({
     responsesGate: true,
     catalogUrl: "https://models.dev/api.json",
     codexName: "Z.ai",
-    endpoints: ZAI_ENDPOINTS,
+    endpoints: { ...ZAI_ENDPOINTS, opencode: "https://api.z.ai/api/coding/paas/v4" },
     keyEnv: ZAI_KEY_ENV,
   },
   endpoint: {
