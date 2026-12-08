@@ -31,6 +31,7 @@ import {
 import { CODING_CLI_IDS, cliDefinition, cliName, isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
 import { markerRefusal } from "../providers/model-access.js";
+import { readSecretFile } from "../providers/provider-connections.js";
 const TOOLS = CODING_CLI_IDS.map((id) => ({ id, name: cliName(id) }));
 const SHELL = { id: "shell", name: "Shell" };
 const launchModes = (tool) =>
@@ -205,7 +206,8 @@ export class AccountStore {
   secret(account) {
     return account.internal?.kind === "provider-connection"
       ? this.providerConnections?.secret(account.internal.connectionId) || null
-      : readJSON(path.join(this.profile(account.id), "secret.json"), null);
+      : // Sessions of the account may write its folder: a link is not followed.
+        readSecretFile(path.join(this.profile(account.id), "secret.json"), null);
   }
   endpointFor(account) {
     if (account.provider?.id !== "endpoint") return undefined;

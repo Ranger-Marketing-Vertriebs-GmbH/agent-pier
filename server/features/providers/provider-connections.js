@@ -14,7 +14,11 @@ import { cliDefinition } from "../clis/catalog.js";
 import { toolRoutes } from "./endpoint-routing.js";
 import { connectionSlots } from "./model-key-slots.js";
 const validId = (id) => typeof id === "string" && /^[a-f0-9-]{36}$/.test(id);
-function read(file, fallback) {
+/**
+ * A provider key file's JSON, or `fallback` when there is none. The file is opened
+ * without following a link and must be a regular file with one name, at most 1 MiB.
+ */
+export function readSecretFile(file, fallback) {
   let descriptor;
   try {
     descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -97,7 +101,7 @@ export class ProviderConnections {
     fs.chmodSync(this.directory, 0o700);
     this.invalid = [];
     this.skipped = [];
-    this.records = read(this.file, []);
+    this.records = readSecretFile(this.file, []);
     if (
       !Array.isArray(this.records) ||
       this.records.some((record) => !validId(record.id))
@@ -124,7 +128,7 @@ export class ProviderConnections {
     const record = validId(id) && this.records.find((value) => value.id === id);
     if (!record) return null;
     // Request IDs select records; only persisted or generated IDs name files.
-    return read(path.join(this.directory, `${record.id}.json`), null);
+    return readSecretFile(path.join(this.directory, `${record.id}.json`), null);
   }
   public(record) {
     const definition = providerDefinition(record.providerId);

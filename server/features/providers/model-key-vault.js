@@ -19,7 +19,6 @@
 // Credentials are named `c-<id>` (connections) and `a-<id>` (accounts).
 import fs from "node:fs";
 import path from "node:path";
-import { readJSON } from "../../lib/storage.js";
 import {
   dropRecords,
   dropUnnamedRecords,
@@ -37,7 +36,7 @@ import {
   parseCredentialName,
   urlFileReason,
 } from "./model-key-slots.js";
-import { hasKey } from "./provider-connections.js";
+import { hasKey, readSecretFile } from "./provider-connections.js";
 
 // Vault failures that mean "the vault cannot reach this host", not "the key is bad".
 const hostReasons = new Map([
@@ -299,7 +298,7 @@ export class ModelKeyVault {
       const found = [];
       for (const source of Object.values(this.sources))
         for (const file of source.files()) {
-          const refs = markerRefs(readJSON(file, null));
+          const refs = markerRefs(readSecretFile(file, null));
           if (refs.length) found.push(refs);
         }
       return found;
