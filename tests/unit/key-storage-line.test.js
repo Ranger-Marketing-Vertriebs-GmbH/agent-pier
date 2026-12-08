@@ -135,6 +135,17 @@ test("a marker connection with a changed origin needs the key again", () => {
     assert.equal(required(storage, moved, "", true), false, storage);
   }
   assert.equal(required("vault", form()), false);
+  // A marker outside vault mode holds no usable key, yet the server keeps its slots.
+  const stale = { hasSecret: false, keyStorage: "missing", endpoint: saved };
+  assert.equal(
+    keyReentryRequired({
+      connection: stale,
+      draft: moved,
+      apiKey: "",
+      removeApiKey: false,
+    }),
+    true,
+  );
 });
 
 test("a marker's key header or a new slot needs the key again; a plaintext key keeps the origin rule", () => {
