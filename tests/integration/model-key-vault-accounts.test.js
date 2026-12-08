@@ -108,6 +108,7 @@ test("a Codex account with an OpenRouter key keeps only a marker in its profile"
   assert.equal(reach.headers.authorization, `Bearer ${KEY}`);
   assert.deepEqual(keys.target(`a-${a.id}`, "main"), {
     ref: readSecret(a.id).vaultRefs.main,
+    origin: "https://openrouter.ai",
     basePaths: ["/api", "/api/v1"],
   });
   assert.equal(JSON.stringify(a).includes(KEY), false);

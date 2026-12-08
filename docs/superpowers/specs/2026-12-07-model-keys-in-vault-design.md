@@ -310,7 +310,7 @@ retain (`keepFolderHolders`) never touch them.
 | `model:session:<sessionId>` | the CLI and its adapter (the adapter runs in the session's launcher, same trust) | at launch and reload | at session deletion, where GitHub's `discard` runs |
 | `model:craft:<childKey>`    | a Craft builder child                                                            | at spawn             | at its exit                                        |
 | `model:openclaw`            | the one OpenClaw gateway, granted every connection compiled into `openclaw.json` | at compile           | grants replaced at each full compile               |
-| `model:hermes:<agentId>`    | one Hermes agent                                                                 | at compile           | when the agent is deleted                          |
+| `model:agent:<agentId>`    | one Hermes agent                                                                 | at compile           | when the agent is deleted                          |
 
 - **Why one OpenClaw holder is acceptable:** every OpenClaw agent runs in one gateway
   process with one `openclaw.json`, and providers are shared per connection and model.
@@ -318,7 +318,7 @@ retain (`keepFolderHolders`) never touch them.
   nothing.
 - `issueToken` is widened from `^(mcp|server):` to `^(mcp|server|model):`.
 - At start, a retain keeps `model:session:*` only for sessions that exist, drops every
-  `model:craft:*`, keeps `model:hermes:*` for agents that exist, and keeps
+  `model:craft:*`, keeps `model:agent:*` for agents that exist, and keeps
   `model:openclaw`.
 
 **Forwarding and answers.**
@@ -436,7 +436,7 @@ is never written to the connection's file, and the connection stays in the vault
 Without the copy, search is not ready. OpenClaw's Perplexity never uses the door; Hermes
 always does.
 
-**Hermes** (`runtimes/hermes/hermes-config/`), holder `model:hermes:<agentId>`:
+**Hermes** (`runtimes/hermes/hermes-config/`), holder `model:agent:<agentId>`:
 
 - OpenRouter: `provider: openrouter` + `base_url: D/api/v1`, `OPENROUTER_API_KEY=T`.
 - Endpoint (`model.js`): door `base_url`, no `extra_headers`,

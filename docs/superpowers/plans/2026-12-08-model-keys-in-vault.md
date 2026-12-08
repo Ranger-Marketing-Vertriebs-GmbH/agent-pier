@@ -37,7 +37,7 @@ closed state. If a name here does not exist after the rebase, stop and report.
 - File modes unchanged: secret files and markers 0600, their folders 0700.
 - Vault bounds for `model-key`: `maxRequests` 256, `idleMs` 300_000, `headersMs` 600_000, `requestMs` 3_600_000, `maxBodyBytes` 134_217_728; instance `maxConnections` 416; protocol 5; shortest key 8 characters.
 - Door bounds: 64 concurrent requests per holder (429, `retry-after: 2`), 256 for the door (503), socket timeout 660_000 ms per `/model/` request, `maxListenerConnections` 1024.
-- Holders: `model:session:<sessionId>`, `model:craft:<childKey>`, `model:openclaw`, `model:hermes:<agentId>`; grants `{ models: [<sorted credential names>] }`; credential names `c-<connectionId>` and `a-<accountId>`.
+- Holders: `model:session:<sessionId>`, `model:craft:<childKey>`, `model:openclaw`, `model:agent:<agentId>`; grants `{ models: [<sorted credential names>] }`; credential names `c-<connectionId>` and `a-<accountId>`.
 - Commit messages in English with a `feat:`, `fix:`, `test:`, `docs:` or `chore:` prefix and the trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; never push.
 - Vendor API keys of managed accounts (Anthropic on Claude, OpenAI on Codex and OpenCode) and Codex `auth.json` are out of scope: never touch their code paths.
 
@@ -615,10 +615,10 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   export const OPENCLAW_HOLDER = "model:openclaw";
   export const sessionHolder = (id) => `model:session:${id}`;
   export const craftHolder = (key) => `model:craft:${key}`;
-  export const hermesHolder = (agentId) => `model:hermes:${agentId}`;
-  export function keepModelHolders({ sessionIds, hermesAgentIds }) // -> (holder) => boolean
+  export const agentHolder = (agentId) => `model:agent:${agentId}`;
+  export function keepModelHolders({ sessionIds, agentIds }) // -> (holder) => boolean
   //   non-model holders: true; model:openclaw: true; model:craft:*: false;
-  //   model:session:<id>: sessionIds.has(id); model:hermes:<id>: hermesAgentIds === null || hermesAgentIds.has(id)
+  //   model:session:<id>: sessionIds.has(id); model:agent:<id>: agentIds === null || agentIds.has(id)
   export class ModelAccess {
     constructor({ broker, keys, accessTokens, forwarderSocket, log = console })
     get available()                       // broker listening (port set)
@@ -667,7 +667,7 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   test("keepModelHolders keeps live holders of both kinds and drops the rest", () => {
     const keep = keepModelHolders({
       sessionIds: new Set(["s1"]),
-      hermesAgentIds: new Set(["h1"]),
+      agentIds: new Set(["h1"]),
     });
     assert.deepEqual(
       [
@@ -677,22 +677,22 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
         "model:session:s1",
         "model:session:s2",
         "model:craft:k",
-        "model:hermes:h1",
-        "model:hermes:h2",
+        "model:agent:h1",
+        "model:agent:h2",
       ].filter(keep),
       [
         "session:s9",
         "mcp:x:read",
         "model:openclaw",
         "model:session:s1",
-        "model:hermes:h1",
+        "model:agent:h1",
       ],
     );
   });
   test("an unreadable agent store keeps every hermes holder", () => {
     assert.equal(
-      keepModelHolders({ sessionIds: new Set(), hermesAgentIds: null })(
-        "model:hermes:h2",
+      keepModelHolders({ sessionIds: new Set(), agentIds: null })(
+        "model:agent:h2",
       ),
       true,
     );
@@ -742,7 +742,7 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   //   services.endpointTester.modelKeys = keys          (when services.endpointTester exists; read by Task 11)
   //   services.webSearchSettings / Hermes need no setter: they reach ModelAccess through
   //       providerConnections.modelAccess (Tasks 13, 14)
-  // retain(): await broker.retain(keepModelHolders({ sessionIds, hermesAgentIds })); no-op without broker
+  // retain(): await broker.retain(keepModelHolders({ sessionIds, agentIds })); no-op without broker
   // move(): result = await keys.moveAll(); deletes every <dataDir>/sessions/*.launch.json;
   //         when result.moved > 0, refreshes agents (below); resolves result
   ```
@@ -781,10 +781,10 @@ tests). If dropped, Tasks 9, 10 and 16 skip their `a-` and catalog-account cases
   });
   test("the start retain keeps live holders and drops the others of both kinds", async (t) => {
     // access.json seeded with session:s1 (folder exists), session:gone, model:session:s1 (session exists),
-    // model:session:gone, model:craft:k, model:openclaw, model:hermes:h1, mcp:c:read
+    // model:session:gone, model:craft:k, model:openclaw, model:agent:h1, mcp:c:read
     assert.deepEqual(holders().sort(), [
       "mcp:c:read",
-      "model:hermes:h1",
+      "model:agent:h1",
       "model:openclaw",
       "model:session:s1",
       "session:s1",
@@ -1100,12 +1100,12 @@ services.modelAccess?.revoke(sessionHolder(id))`.
 
 - Consumes: `AssistantModels.resolve(selection, { holder })` and the getter
   `AssistantModels#modelAccess` (Task 12; this is where Hermes code gets `modelAccess`),
-  `hermesHolder`, `grantExactly`, `connectionName`, `agentProvider`, `revoke` (Task 7);
+  `agentHolder`, `grantExactly`, `connectionName`, `agentProvider`, `revoke` (Task 7);
   `services.modelAccess` in `agent-deletion.js` (Task 8).
 - Produces:
-  - Every lease a Hermes agent's apply resolves passes `{ holder: hermesHolder(agentId) }`;
+  - Every lease a Hermes agent's apply resolves passes `{ holder: agentHolder(agentId) }`;
     after the apply resolved all leases (model, mixture advisors, PDF fallback, web search
-    connection), `grantExactly(hermesHolder(agentId), names)`.
+    connection), `grantExactly(agentHolder(agentId), names)`.
   - The compilers decide "OpenRouter" from `lease.kind === "openrouter"` (pass `kind`
     through to `baseSection`, `slotEntry`, the PDF section) instead of
     `provider.baseUrl === openRouterUrl`.
@@ -1113,13 +1113,13 @@ services.modelAccess?.revoke(sessionHolder(id))`.
 "/chat/completions"`). Hermes never calls `WebSearchSettings.keyFor` for Perplexity in
     vault mode: it reads the chosen connection from `WebSearchSettings.get().connectionId`,
     and when `modelAccess.connectionName(connectionId)` is non-null it calls
-    `modelAccess.agentProvider(connectionId, hermesHolder(agentId))` and passes
+    `modelAccess.agentProvider(connectionId, agentHolder(agentId))` and passes
     `url("main", "/api/v1") + "/chat/completions"` as `searchUrl` and the token as
     `perplexityKeyEnv`; that connection's name is in the agent's `grantExactly` set. A
     plaintext connection key (file) keeps today's path through `keyFor`.
   - The agent's `.env` gets `NO_PROXY`/`no_proxy` containing `127.0.0.1` when any door
     URL is compiled (same rule as `withLoopbackNoProxy`).
-  - `agent-deletion.js`: `await services.modelAccess?.revoke(hermesHolder(id))` where the
+  - `agent-deletion.js`: `await services.modelAccess?.revoke(agentHolder(id))` where the
     GitHub discard for agents runs.
 
 - [ ] **Step 1: Failing tests.**
