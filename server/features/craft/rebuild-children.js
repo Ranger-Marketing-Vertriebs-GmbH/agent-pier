@@ -4,6 +4,7 @@ import { logCraftFailure } from "./craft-log.js";
 import { craftEnvironment, rebuildsConfigDir } from "../tools/craft-config.js";
 import { craftCommand } from "../tools/craft-row.js";
 import { RebuildProcesses } from "./rebuild-processes.js";
+import { craftHolder } from "../providers/model-access.js";
 
 const messages = serverMessages.craft;
 const tool = "craft-anything";
@@ -103,11 +104,24 @@ export class RebuildChildren {
     } catch (error) {
       throw problem(messages.rebuildUnavailable(error.message), 409);
     }
-    const env = {
-      ...this.accounts.environment(accountId, { ownSshAgent }),
-      ...craftEnvironment(this.dataDir),
-      CRAFT_ANYTHING_CONFIG_DIR: configDir,
-    };
+    // A provider key the vault holds reaches the builder through the model door, with
+    // the child's own access token; it goes when the child exits or closes.
+    const door =
+      this.accounts.modelAccess?.launchDoor(
+        this.accounts.get(accountId),
+        craftHolder(key),
+      ) ?? null;
+    let env;
+    try {
+      env = {
+        ...this.accounts.environment(accountId, { ownSshAgent, door }),
+        ...craftEnvironment(this.dataDir),
+        CRAFT_ANYTHING_CONFIG_DIR: configDir,
+      };
+    } catch (error) {
+      await this.revokeModel(key);
+      throw error;
+    }
     let client;
     try {
       client = await this.clientFactory({
@@ -119,10 +133,14 @@ export class RebuildChildren {
         track: this.processes,
       });
     } catch (error) {
+      await this.revokeModel(key);
       throw problem(messages.rebuildUnavailable(error.message), 409);
     }
     entry.client = client;
     client.onExit((event) => {
+      // Not when a newer child of the same key holds the token already.
+      const current = this.entries.get(key);
+      if (!current || current === entry) void this.revokeModel(key);
       if (event.expected) return;
       if (this.entries.get(key) === entry) this.entries.delete(key);
       this.disarm(entry);
@@ -137,6 +155,13 @@ export class RebuildChildren {
       throw problem(messages.rebuildsStopping, 409);
     }
     return client;
+  }
+
+  /** Revokes the model door token of the child `key`; a failure is logged only. */
+  async revokeModel(key) {
+    await this.accounts.modelAccess
+      ?.revoke(craftHolder(key))
+      .catch((error) => logCraftFailure("revoke a Craft Anything model token", error));
   }
 
   /** Server start: ends what the previous server's children left running. */
@@ -210,8 +235,9 @@ export class RebuildChildren {
           }),
         ]);
         this.timers.clearTimeout(timer);
-        if (client === late) return entry.spawned?.close();
-        await client?.close({ stopProjects: stopProjects(key) });
+        if (client === late) await entry.spawned?.close();
+        else await client?.close({ stopProjects: stopProjects(key) });
+        await this.revokeModel(key);
       }),
     );
   }
