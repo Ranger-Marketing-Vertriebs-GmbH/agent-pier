@@ -772,3 +772,9 @@ the vault knows an instance by the path of its data directory, so a moved or cop
 directory starts without usable keys, SFTP passwords and HTTP tokens. Export them
 before moving, start AgentPier once so that it takes the tokens back in, and set up the
 vault again for the new folder.
+
+Provider connections and provider keys must keep exactly one name per file
+(`provider-connections.json`, `provider-connection-secrets/` and an account's
+`profiles/<id>/secret.json`): AgentPier refuses to read such a file with a second hard
+link. A hard-link snapshot of the live data directory (`cp -al`) therefore makes
+account and connection keys unreadable; copy the files instead.
