@@ -25,6 +25,10 @@ export { RUNTIME_SLOTS } from "./runtime-surfaces.js";
  *   - subscribe(listener): calls `listener(status)` on each change; returns unsubscribe.
  *   - start(), stop(), restart(): promises that settle once the host got there;
  *     assertStopped(): rejects while a process of the host still runs.
+ *   - removeCompiledProviders(), optional: while stopped, removes the providers
+ *     AgentPier compiled at earlier starts, keys included, from state the host keeps
+ *     beside its configuration; the next start writes the current ones again. A host
+ *     without such state has none.
  *   Install, update and rollback serve AgentPier's update journal
  *   (runtime-updates.js), which owns the selection (`runtime.json`), the staged
  *   candidate, maintenance and the snapshot; install records are opaque objects with

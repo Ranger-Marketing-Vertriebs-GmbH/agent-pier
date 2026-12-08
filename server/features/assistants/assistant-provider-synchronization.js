@@ -6,6 +6,7 @@ import { inheritsFromLead, personalCapabilities } from "./native-capabilities.js
 import { leadOf } from "./agent-desired-state.js";
 import { hostOf, hostReady } from "./runtimes/runtime-for.js";
 import { optionConnections } from "./runtimes/runtime-options.js";
+import { OPENCLAW_HOLDER } from "../providers/model-access.js";
 
 const blockedModel = { primary: "agentpier-unavailable/blocked", fallbacks: [] };
 const central = (profile) => !profile.model.connectionId.startsWith("openclaw:");
@@ -32,15 +33,24 @@ export class AssistantProviderSynchronization {
     this.blocked = new Set();
     this.changing = false;
     this.pdfFallback = null;
+    // The door credentials (lease names) of the providers the last start compiled.
+    this.compiledNames = new Set();
   }
   // Called after runtime config preparation, before spawning the owned Gateway.
   // Authored config is updated while stopped; native contract tests verify that
-  // the Gateway actually consumes these references after restart.
+  // the Gateway actually consumes these references after restart. In vault mode the
+  // providers call the model door with the shared holder's token, which is granted
+  // exactly the connections compiled here, and no agent's models.json keeps an
+  // earlier start's provider with its key.
   async prepare() {
     const a = this.assistants;
     if (hostReady(a.runtime)) throw assistantProblem("active", 409);
     const config = readJSON(a.runtime.paths.config, null);
     if (!config) return;
+    const access = a.models.modelAccess ?? null;
+    // Stopped (above): no earlier start's provider keeps its key in the host's state.
+    if (access) hostOf(a.runtime).removeCompiledProviders?.();
+    this.compiledNames = new Set();
     const profiles = a.store.listAssistants();
     const entries = config.agents?.entries || config.agents?.list;
     const providers = { ...config.models?.providers };
@@ -88,7 +98,7 @@ export class AssistantProviderSynchronization {
         }
         lease = await a.models.resolve(profile.model);
         if (!lease.provider || !lease.providerId) throw assistantProblem("provider");
-        providers[lease.providerId] = lease.provider;
+        this.compile(providers, lease);
         entry.model = {
           primary: lease.modelRef,
           fallbacks: await this.fallbacks(
@@ -105,10 +115,16 @@ export class AssistantProviderSynchronization {
       }
     }
     await this.preparePdf(config, providers, pdf);
+    if (access) access.grantExactly(OPENCLAW_HOLDER, [...this.compiledNames]);
     config.models = { ...config.models, providers };
     writePrivate(a.runtime.paths.config, config);
     this.blocked = blocked;
     a.config.reset?.();
+  }
+  /** Puts a lease's provider into `providers` and notes its door credential. */
+  compile(providers, lease) {
+    providers[lease.providerId] = lease.provider;
+    if (lease.name) this.compiledNames.add(lease.name);
   }
   /**
    * The fallback model refs of one agent's entry at a start, in the owner's order,
@@ -126,7 +142,7 @@ export class AssistantProviderSynchronization {
         lease = await this.assistants.models.resolve(selection);
         if (!lease.provider || !lease.providerId) continue;
         if (lease.modelRef === primary || refs.includes(lease.modelRef)) continue;
-        providers[lease.providerId] = lease.provider;
+        this.compile(providers, lease);
         refs.push(lease.modelRef);
       } catch {
         // Left out: the agent runs on its model and the fallbacks that resolved.
@@ -161,7 +177,7 @@ export class AssistantProviderSynchronization {
       } else if (pdf) {
         lease = await this.assistants.models.resolve(pdf);
         if (lease.provider && lease.providerId) {
-          providers[lease.providerId] = lease.provider;
+          this.compile(providers, lease);
           primary = lease.modelRef;
         }
       }

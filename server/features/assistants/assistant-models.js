@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantProblem, textValue } from "./assistant-validation.js";
 import { validModelId } from "../providers/provider-definitions.js";
+import { OPENCLAW_HOLDER } from "../providers/model-access.js";
+import { credentialName } from "../providers/model-key-slots.js";
+import { hasKey } from "../providers/provider-connections.js";
 import {
   assistantEndpointProvider,
   endpointCapability,
@@ -11,6 +14,10 @@ export class AssistantModels {
   // `catalog` is the central provider catalog (providers/provider-catalog.js).
   constructor({ connections, accounts, catalog }) {
     Object.assign(this, { connections, accounts, catalog });
+  }
+  // Door tokens in vault mode with a broker (model-vault-wiring.js), else null.
+  get modelAccess() {
+    return this.connections?.modelAccess ?? null;
   }
   // OpenRouter lists input modalities per model; a model outside the catalog
   // stays text-only.
@@ -95,7 +102,13 @@ export class AssistantModels {
       }),
     ];
   }
-  resolve({ connectionId, modelId }) {
+  /**
+   * The compiled provider of a model of a connection, as a lease. A connection whose key
+   * the key vault holds calls the loopback model door with `holder`'s access token, the
+   * connection added to its grants; the lease's `name` ("c-<id>", else null) lets a
+   * full compile grant the holder exactly what it compiled.
+   */
+  resolve({ connectionId, modelId }, { holder = OPENCLAW_HOLDER } = {}) {
     textValue(modelId, 256);
     if (
       typeof connectionId === "string" &&
@@ -109,18 +122,24 @@ export class AssistantModels {
       throw assistantProblem("provider");
     const release = this.connections.acquire(connectionId);
     try {
-      const apiKey = this.connections.secret(connectionId)?.apiKey;
-      if (connection.providerId === "openrouter" && !apiKey)
+      const secret = this.connections.secret(connectionId);
+      if (connection.providerId === "openrouter" && !hasKey(secret))
+        throw assistantProblem("provider");
+      const door = this.modelAccess?.agentProvider(connectionId, holder) ?? null;
+      const apiKey = door ? null : secret?.apiKey;
+      if (connection.providerId === "openrouter" && !door && !apiKey)
         throw assistantProblem("provider");
       const cost =
         connection.providerId === "openrouter" ? this.#openRouterCost(modelId) : null;
       const provider =
         connection.providerId === "endpoint"
-          ? assistantEndpointProvider(connection, modelId, apiKey)
+          ? assistantEndpointProvider(connection, modelId, apiKey, door)
           : {
-              baseUrl: "https://openrouter.ai/api/v1",
+              baseUrl: door
+                ? door.url("main", "/api/v1")
+                : "https://openrouter.ai/api/v1",
               api: "openai-completions",
-              apiKey,
+              apiKey: door ? door.token : apiKey,
               models: [
                 {
                   id: modelId,
@@ -134,8 +153,11 @@ export class AssistantModels {
       // Native models.json and config.patch merge old provider fields. A new
       // transport identity prevents stale endpoints/keys/headers surviving edits.
       // IDs are opaque, not publicly reproducible hashes of credential material.
-      // A fresh process also gets fresh IDs; offline preparation removes stale
-      // connection providers before installing the current transport references.
+      // A fresh process also gets fresh IDs. The offline preparation of a start
+      // (AssistantProviderSynchronization.prepare) removes stale connection providers
+      // from openclaw.json; in vault mode it also removes them, keys included, from each
+      // agent's models.json (the host's removeCompiledProviders). A door provider
+      // keeps its ID across compiles: its URL and token do not change.
       const key = JSON.stringify([connectionId, modelId]);
       let transport = this.#transports.get(key);
       if (!transport || !isDeepStrictEqual(transport.provider, provider)) {
@@ -153,6 +175,8 @@ export class AssistantModels {
         kind: connection.providerId,
         modelRef: `${providerId}/${modelId}`,
         provider,
+        // The door credential the provider uses, so a compile can grant exactly these.
+        name: door ? credentialName("connection", connectionId) : null,
         // What the owner sees; the agent names these instead of the opaque provider.
         display: { connection: connection.name, model: provider.models[0].name },
         release,

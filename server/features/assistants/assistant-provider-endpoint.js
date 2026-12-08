@@ -96,23 +96,33 @@ function nativeCompat(endpoint, api) {
 const refusesReasoning = (endpoint, api) =>
   api === "openai-responses" &&
   endpoint.adapterCapabilities?.responses?.reasoningEffort === false;
-export function assistantEndpointProvider(connection, modelId, apiKey) {
+/**
+ * The runtime's provider for one model of an endpoint connection. With `door`
+ * (ModelAccess.agentProvider: the key is in the key vault) the provider calls the
+ * loopback model door with the holder's access token as a bearer, and the vault's
+ * forwarder places the key as the connection names it; otherwise it calls the
+ * endpoint with `apiKey`.
+ */
+export function assistantEndpointProvider(connection, modelId, apiKey, door = null) {
   const capability = endpointCapability(connection);
   const model = capability.models.find((model) => model.modelId === modelId);
   if (!capability.available || !model) throw assistantProblem("provider");
-  const { openaiBaseUrl: baseUrl, authHeader } = connection.endpoint;
-  if (connection.hasSecret && !apiKey) throw assistantProblem("provider");
+  const { openaiBaseUrl, authHeader } = connection.endpoint;
+  const key = door ? door.token : apiKey;
+  if (connection.hasSecret && !key) throw assistantProblem("provider");
   const images = connection.endpoint.models.find((m) => m.modelId === modelId)?.images;
-  const api = nativeApi(connection.endpoint, apiKey);
+  const api = nativeApi(connection.endpoint, key);
   const compat = nativeCompat(connection.endpoint, api);
   return {
-    baseUrl,
+    baseUrl: door
+      ? door.url("openai", new URL(openaiBaseUrl).pathname.replace(/\/+$/, ""))
+      : openaiBaseUrl,
     api,
-    ...(apiKey ? { apiKey } : {}),
+    ...(key ? { apiKey: key } : {}),
     // request.auth alone leaves the SDK's Bearer credential intact. An empty
     // Authorization override suppresses that credential; the pinned SDK accepts
     // this only with api-key (or an explicitly selected raw Authorization header).
-    ...(apiKey && authHeader
+    ...(!door && apiKey && authHeader
       ? {
           authHeader: false,
           headers: { authorization: "", [authHeader.toLowerCase()]: apiKey },
