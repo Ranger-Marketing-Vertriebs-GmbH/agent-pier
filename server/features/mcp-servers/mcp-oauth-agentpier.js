@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { privateDirectory, readJSON, writePrivate } from "../../lib/storage.js";
 import { oauthFetch } from "./oauth-fetch.js";
-import { loginRef } from "./mcp-login-rules.js";
+import { validRef } from "../ssh/vault-token-wire.js";
+import { loginRef, staleLoginRef } from "./mcp-login-rules.js";
 
 // OAuth logins of central MCP servers that AgentPier runs and holds itself (MCP SDK
 // `auth()`: RFC 9728 protected resource metadata, RFC 8414 discovery, RFC 7591
@@ -26,6 +27,8 @@ import { loginRef } from "./mcp-login-rules.js";
 // without `tokens` and `obtainedAt`, with `vault: { ref }` naming the vault record. The
 // vault renews it; the server never does, and never reads it as logged out
 // (`token()` throws IN_VAULT). An older AgentPier reads a marker as held and logged out.
+// A record with tokens is a file login even when it still names a vault record (an
+// older AgentPier kept `vault` through a new login); its next write drops that member.
 
 const refreshSkewMs = 30_000;
 export const pendingMs = 10 * 60 * 1000;
@@ -38,6 +41,7 @@ const clean = (record) => {
 };
 
 export class McpOAuthVault {
+  #renewals = new Map(); // serverId -> server-side renewals running
   constructor({ dataDir }) {
     this.file = path.join(dataDir, "model-logins", "mcp-oauth.json");
     const saved = readJSON(this.file, { servers: [] });
@@ -59,7 +63,9 @@ export class McpOAuthVault {
     return this.records.get(serverId)?.held === true;
   }
   patch(serverId, patch) {
-    const next = clean({ ...this.records.get(serverId), serverId, ...patch });
+    const record = this.records.get(serverId);
+    const stale = staleLoginRef(record) && { vault: undefined };
+    const next = clean({ ...record, ...stale, serverId, ...patch });
     this.records.set(serverId, next);
     this.#persist();
     return next;
@@ -71,15 +77,35 @@ export class McpOAuthVault {
     return [...this.records.values()];
   }
   /**
+   * Marks a server-side renewal of `serverId` as running until the returned function
+   * is called: no seal lands meanwhile.
+   */
+  renewal(serverId) {
+    this.#renewals.set(serverId, (this.#renewals.get(serverId) ?? 0) + 1);
+    let open = true;
+    return () => {
+      if (!open) return;
+      open = false;
+      const left = this.#renewals.get(serverId) - 1;
+      if (left > 0) this.#renewals.set(serverId, left);
+      else this.#renewals.delete(serverId);
+    };
+  }
+  /**
    * Replaces the tokens of `serverId` by the marker of vault record `ref`, only while
-   * the tokens are still `expected` (the ones put into the vault); else false.
+   * the record still is `expected` (the one put into the vault: its tokens, URL, client
+   * id and grant) and no server-side renewal of it runs; else false.
    */
   seal(serverId, ref, expected) {
     const record = this.records.get(serverId);
     if (
+      !validRef(ref) ||
       !record?.tokens ||
-      loginRef(record) ||
-      !isDeepStrictEqual(record.tokens, expected)
+      this.#renewals.has(serverId) ||
+      !isDeepStrictEqual(record.tokens, expected?.tokens) ||
+      record.url !== expected.url ||
+      record.client?.info?.client_id !== expected.client?.info?.client_id ||
+      !isDeepStrictEqual(record.grant, expected.grant)
     )
       return false;
     const { name, url, client, grant } = record;
@@ -159,9 +185,11 @@ class VaultProvider {
     return record?.url === this.server.url ? record.tokens : undefined;
   }
   // A new login over a marker is a file login again until it is sealed anew;
-  // `replaced` keeps the ref of the marker it replaced, whose record goes after it.
+  // `replaced` keeps the ref of the marker (or stale ref) it replaced, whose record goes
+  // after it.
   saveTokens(tokens) {
-    this.replaced = loginRef(this.vault.get(this.server.id)) ?? this.replaced;
+    const record = this.vault.get(this.server.id);
+    this.replaced = loginRef(record) ?? staleLoginRef(record) ?? this.replaced;
     this.vault.patch(this.server.id, {
       tokens,
       obtainedAt: Date.now(),
@@ -296,7 +324,8 @@ export class AgentPierMcpOAuth {
   }
   /** Drops the tokens; the server stays AgentPier's and needs a new login. */
   async logout(serverId) {
-    const ref = loginRef(this.vault.get(serverId));
+    const record = this.vault.get(serverId);
+    const ref = loginRef(record) ?? staleLoginRef(record);
     if (this.vault.get(serverId))
       this.vault.patch(serverId, {
         tokens: undefined,
@@ -309,7 +338,8 @@ export class AgentPierMcpOAuth {
   }
   /** Forgets the server altogether (deleted, renamed or moved to another URL). */
   async forget(serverId) {
-    const ref = loginRef(this.vault.get(serverId));
+    const record = this.vault.get(serverId);
+    const ref = loginRef(record) ?? staleLoginRef(record);
     this.vault.remove(serverId);
     for (const [state, login] of this.pending)
       if (login.serverId === serverId) this.pending.delete(state);
@@ -369,12 +399,14 @@ export class AgentPierMcpOAuth {
         this.#refresh(server).finally(() => this.#refreshing.delete(server.id)),
       );
     await this.#refreshing.get(server.id);
-    // Sealed into the vault meanwhile: still signed in, just not here.
+    // The renewed login moved into the key vault (#settle): signed in, just not here.
     if (loginRef(this.vault.get(server.id))) throw failure("IN_VAULT");
     const next = this.vault.get(server.id)?.tokens;
     if (!next?.access_token) throw failure("LOGIN_REQUIRED");
     return next.access_token;
   }
+  // A marker never starts a renewal, and no seal lands while one runs (`renewal`): the
+  // check and the mark happen before the first await.
   async #refresh(server) {
     const record = this.vault.get(server.id);
     if (loginRef(record)) throw failure("IN_VAULT");
@@ -382,18 +414,23 @@ export class AgentPierMcpOAuth {
     const provider = new VaultProvider(this.vault, server, {
       redirectUrl: record?.client?.redirectUrl,
     });
+    const renewed = this.vault.renewal(server.id);
+    // A marker written meanwhile all the same: still signed in, just not here.
+    const sealed = () => loginRef(this.vault.get(server.id));
     let result;
     try {
       result = await auth(provider, this.#options(server, provider));
     } catch (error) {
-      // Sealed into the vault meanwhile, which may have rotated the refresh token.
-      if (loginRef(this.vault.get(server.id))) throw failure("IN_VAULT");
+      if (sealed()) throw failure("IN_VAULT");
       // A revoked or reused refresh token: the SDK invalidated the tokens.
       if (!this.vault.get(server.id)?.tokens) throw failure("LOGIN_REQUIRED");
       throw Object.assign(failure("REFRESH_FAILED"), { cause: error });
+    } finally {
+      renewed();
     }
     // The SDK asked for a browser: the refresh token was refused.
     if (result !== "AUTHORIZED") {
+      if (sealed()) throw failure("IN_VAULT");
       this.vault.patch(server.id, { tokens: undefined, obtainedAt: undefined });
       throw failure("LOGIN_REQUIRED");
     }

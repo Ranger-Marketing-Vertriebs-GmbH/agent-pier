@@ -11,7 +11,12 @@ import {
 } from "../../server/features/mcp-servers/mcp-oauth-agentpier.js";
 import { McpOAuthHolders } from "../../server/features/mcp-servers/mcp-oauth-holders.js";
 import { McpLoginVault } from "../../server/features/mcp-servers/mcp-login-vault.js";
-import { loginRef } from "../../server/features/mcp-servers/mcp-login-rules.js";
+import {
+  loginBinding,
+  loginRef,
+  loginTokens,
+  staleLoginRef,
+} from "../../server/features/mcp-servers/mcp-login-rules.js";
 import { codedError } from "../../server/features/ssh/ssh-agent-shared.js";
 import {
   createFileTokenBackend,
@@ -211,14 +216,10 @@ test("a login renewed during the put stays a file", async (t) => {
   assert.equal(status.oauthStorage, "file");
 });
 
-test("a renewal that lands after the seal makes the file authoritative again", async (t) => {
-  const { dataDir, store, server, logins, fileLogin, oauthRecords, oauth } =
-    await setup(t);
-  await fileLogin();
-  const firstRefresh = store.get(server.id).tokens.refresh_token;
-  // A server-side renewal of the file login, held at the token endpoint.
+/** A server-side renewal of the file login of `server`, held at the token endpoint. */
+function heldRenewal({ dataDir, store, logins, server }) {
   let reached;
-  const atEndpoint = new Promise((resolve) => (reached = resolve));
+  const reachedEndpoint = new Promise((resolve) => (reached = resolve));
   let release;
   const gate = new Promise((resolve) => (release = resolve));
   const renewing = new AgentPierMcpOAuth({
@@ -236,11 +237,49 @@ test("a renewal that lands after the seal makes the file authoritative again", a
   const renewal = renewing.token(server, {
     stale: store.get(server.id).tokens.access_token,
   });
-  await atEndpoint;
-  // Meanwhile the login moves into the vault with the refresh token being rotated.
-  assert.equal(await logins.seal(server.id), "vault");
-  const sealedRef = loginRef(store.get(server.id));
-  assert.ok(sealedRef);
+  renewal.catch(() => {});
+  return { renewal, reachedEndpoint, release };
+}
+
+test("a login is not sealed while the server renews it", async (t) => {
+  const s = await setup(t);
+  const { store, server, logins, fileLogin, oauthRecords } = s;
+  await fileLogin();
+  const { renewal, reachedEndpoint, release } = heldRenewal(s);
+  await reachedEndpoint;
+  // The seal is refused: the record just put goes, and the login stays a file.
+  assert.equal(await logins.seal(server.id), "file");
+  assert.equal(loginRef(store.get(server.id)), null);
+  assert.ok(store.get(server.id).tokens.refresh_token);
+  assert.deepEqual(await oauthRecords(), []);
+  release();
+  // After the renewal the renewed login moves through the usual seal.
+  await assert.rejects(renewal, { code: "IN_VAULT" });
+  const ref = loginRef(store.get(server.id));
+  assert.ok(ref);
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [ref],
+  );
+});
+
+test("a renewal that lands after the seal makes the file authoritative again", async (t) => {
+  const s = await setup(t);
+  const { store, server, fileLogin, oauthRecords, oauth, v } = s;
+  await fileLogin();
+  const firstRefresh = store.get(server.id).tokens.refresh_token;
+  const { renewal, reachedEndpoint, release } = heldRenewal(s);
+  await reachedEndpoint;
+  // A seal no longer lands here; the marker is written straight into the file, with
+  // the vault record of the refresh token being rotated, to keep the defence covered.
+  const record = store.get(server.id);
+  const sealedRef = await v.backend.putLogin(loginBinding(record), loginTokens(record));
+  store.patch(server.id, {
+    tokens: undefined,
+    obtainedAt: undefined,
+    vault: { ref: sealedRef },
+  });
+  assert.equal(loginRef(store.get(server.id)), sealedRef);
   release();
   // The renewal's tokens land over the marker: the server holds the live pair again,
   // the record with the dead refresh token goes, and the login moves anew.
@@ -262,6 +301,51 @@ test("a renewal that lands after the seal makes the file authoritative again", a
   assert.equal(refreshes.length, 1);
   assert.equal(refreshes[0].refused, undefined);
   assert.ok(firstRefresh);
+});
+
+test("a login re-registered during the put stays a file", async (t) => {
+  const { store, server, login, oauthRecords } = await setup(t, {
+    // The client registration changes while the vault takes the login.
+    tokens: (v, loginFile, definition) =>
+      Object.assign(Object.create(v.backend), {
+        async putLogin(binding, pair) {
+          const ref = await v.backend.putLogin(binding, pair);
+          const { client } = loginFile.get(definition.id);
+          loginFile.patch(definition.id, {
+            client: { ...client, info: { ...client.info, client_id: "another-client" } },
+          });
+          return ref;
+        },
+      }),
+  });
+  await login();
+  const record = store.get(server.id);
+  assert.equal(loginRef(record), null);
+  assert.ok(record.tokens.access_token);
+  assert.equal(record.client.info.client_id, "another-client");
+  assert.deepEqual(await oauthRecords(), []);
+});
+
+test("tokens win over a stale marker", async (t) => {
+  const { store, server, logins, agentpier, fileLogin, oauthRecords, v } = await setup(t);
+  await fileLogin();
+  const record = store.get(server.id);
+  // An older AgentPier's vault record, still named beside a newer file login.
+  const staleRef = await v.backend.putLogin(loginBinding(record), loginTokens(record));
+  store.patch(server.id, { vault: { ref: staleRef } });
+  assert.equal(staleLoginRef(store.get(server.id)), staleRef);
+  assert.equal(logins.vaulted(server.id), false);
+  assert.equal((await logins.status(server)).oauthStorage, "file");
+  assert.deepEqual(logins.tokenStore().markers(), []);
+  assert.equal(await agentpier.token(server), record.tokens.access_token);
+  // Sealed anew: the stale record goes.
+  assert.equal(await logins.seal(server.id), "vault");
+  const ref = loginRef(store.get(server.id));
+  assert.notEqual(ref, staleRef);
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [ref],
+  );
 });
 
 test("an older vault keeps logins as files", async (t) => {

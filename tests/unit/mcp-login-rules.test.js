@@ -5,6 +5,7 @@ import {
   loginFileReason,
   loginRef,
   loginTokens,
+  staleLoginRef,
 } from "../../server/features/mcp-servers/mcp-login-rules.js";
 
 const firstAccess = "plain-words-first-access";
@@ -36,6 +37,13 @@ const full = () => ({
   },
   obtainedAt: 1_000_000,
 });
+/** `full()` with `changes` over its tokens. */
+const withTokens = (changes) => {
+  const record = full();
+  Object.assign(record.tokens, changes);
+  return record;
+};
+const tooShort = "short";
 
 test("file reasons", () => {
   assert.equal(loginFileReason(full(), now), null);
@@ -51,15 +59,20 @@ test("file reasons", () => {
     "insecure-url",
   );
   assert.equal(loginFileReason({ ...full(), grant: undefined }, now), "endpoint-unknown");
+  assert.equal(
+    loginFileReason({ ...full(), grant: { tokenEndpoint: null } }, now),
+    "endpoint-unknown",
+  );
   const secretClient = full();
   secretClient.client.info.client_secret = clientWords;
   assert.equal(loginFileReason(secretClient, now), "confidential-client");
   const noRefresh = full();
   delete noRefresh.tokens.refresh_token;
   assert.equal(loginFileReason(noRefresh, now), "no-refresh");
-  const shortAccess = full();
-  shortAccess.tokens.access_token = "short";
-  assert.equal(loginFileReason(shortAccess, now), "outside-limits");
+  assert.equal(
+    loginFileReason(withTokens({ access_token: tooShort }), now),
+    "outside-limits",
+  );
   const longClient = full();
   longClient.client.info.client_id = "c".repeat(600);
   assert.equal(loginFileReason(longClient, now), "outside-limits");
@@ -96,6 +109,10 @@ test("the binding and tokens of a login", () => {
   const noLifetime = full();
   delete noLifetime.tokens.expires_in;
   assert.equal(loginTokens(noLifetime, now).expiresAt, now + 3_600_000);
+  assert.equal(
+    loginTokens(withTokens({ expires_in: null }), now).expiresAt,
+    now + 3_600_000,
+  );
   const noRefresh = full();
   delete noRefresh.tokens.refresh_token;
   assert.equal(loginTokens(noRefresh, now), null);
@@ -107,4 +124,13 @@ test("the ref of a login in the vault", () => {
   assert.equal(loginRef({ ...full(), tokens: undefined, vault: { ref } }), ref);
   assert.equal(loginRef({ ...full(), vault: { ref: "not-a-ref" } }), null);
   assert.equal(loginRef(null), null);
+  assert.equal(staleLoginRef({ ...full(), tokens: undefined, vault: { ref } }), null);
+});
+
+test("tokens win over a stale marker", () => {
+  const both = { ...full(), vault: { ref } };
+  assert.equal(loginRef(both), null);
+  assert.equal(staleLoginRef(both), ref);
+  assert.equal(loginFileReason(both, now), null);
+  assert.equal(staleLoginRef(full()), null);
 });

@@ -11,12 +11,26 @@ import {
 // of, and why a login stays a file. The checks are the vault's wire rules
 // (vault-token-wire.js), so a login that passes here is one the vault accepts.
 
-/** Without `expires_in` an access token counts as valid for one hour. */
+/** Without `expires_in` (or with null) an access token counts as valid for one hour. */
 export const DEFAULT_LIFETIME_MS = 3_600_000;
 
-/** The ref of the vault record a marker points at, or null (tokens in the file). */
+/**
+ * The ref of the vault record a marker points at, or null (tokens in the file). Tokens
+ * win: a record with tokens is a file login even when it also names a vault record.
+ */
 export function loginRef(record) {
+  if (record?.tokens) return null;
   const ref = record?.vault?.ref;
+  return validRef(ref) ? ref : null;
+}
+
+/**
+ * The ref a file login still names beside its tokens, or null: a record an older
+ * AgentPier kept through a new login after a downgrade. Nothing holds it any more; the
+ * start's reconciliation removes it, as no marker names it.
+ */
+export function staleLoginRef(record) {
+  const ref = record?.tokens ? record.vault?.ref : null;
   return validRef(ref) ? ref : null;
 }
 
@@ -53,7 +67,7 @@ export function loginTokens(record, now = Date.now()) {
   const lifetime = Number(tokens.expires_in);
   const obtainedAt = Number.isFinite(record.obtainedAt) ? record.obtainedAt : now;
   const expiresAt =
-    tokens.expires_in !== undefined && Number.isFinite(lifetime)
+    tokens.expires_in != null && Number.isFinite(lifetime)
       ? Math.round(obtainedAt + lifetime * 1000)
       : now + DEFAULT_LIFETIME_MS;
   return oauthTokens({
@@ -72,7 +86,7 @@ export function loginTokens(record, now = Date.now()) {
  */
 export function loginFileReason(record, now = Date.now()) {
   const endpoint = record?.grant?.tokenEndpoint;
-  if (!secureOrigin(record?.url) || (endpoint !== undefined && !secureOrigin(endpoint)))
+  if (!secureOrigin(record?.url) || (endpoint != null && !secureOrigin(endpoint)))
     return "insecure-url";
   if (typeof endpoint !== "string") return "endpoint-unknown";
   if (record.client?.info?.client_secret !== undefined) return "confidential-client";
