@@ -15,7 +15,8 @@ import { VaultClient } from "./vault-client.js";
  * records, the OAuth logins of MCP servers that the vault renews. An older vault keeps
  * signing (and, from protocol 2, keeps the SFTP passwords; from protocol 3, the other
  * tokens; from protocol 4, the GitHub tokens; from protocol 5, the model keys; from
- * protocol 6, the service keys; from protocol 7, the MCP headers), but its status says an update is needed.
+ * protocol 6, the service keys; from protocol 7, the MCP headers), but its status says
+ * an update is needed.
  */
 export const VAULT_PROTOCOL = 8;
 

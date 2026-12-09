@@ -84,7 +84,6 @@ async function loginProxy(t) {
     });
     state.target = async () => ({
       refs: [ref],
-      names: ["authorization"],
       origin: upstream.origin,
       socket: f.socket,
     });

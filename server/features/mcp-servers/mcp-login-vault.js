@@ -20,7 +20,6 @@ import {
   OAUTH_PLACEMENT,
   oauthRecord,
   sameOAuthBinding,
-  tokenOrigin,
   validRef,
 } from "../ssh/vault-token-wire.js";
 import { limitRefusal } from "./mcp-header-move.js";
@@ -28,6 +27,7 @@ import {
   expiryField,
   loginBinding,
   loginFileReason,
+  loginOrigin,
   loginRef,
   loginTokens,
   staleLoginRef,
@@ -37,15 +37,6 @@ import {
 const LIST_MS = 5000;
 // The file reasons under which the vault serves no oauth record here.
 const unservedReasons = new Set(["update-needed", "no-forwarder"]);
-
-/** The origin of a login's server URL (https, or http on a loopback host), or null. */
-function loginOrigin(url) {
-  try {
-    return tokenOrigin(new URL(url).origin);
-  } catch {
-    return null;
-  }
-}
 
 // What the adapter's markers answer while the login file does not exist: unknown, not
 // none, so the reconciliation keeps the oauth records (a partial restore may bring the
@@ -66,6 +57,7 @@ const putReason = (error) =>
 export class McpLoginVault {
   #listing = null;
   #listedAt = -Infinity;
+  #listFailed = false;
   #sealing = new Map();
 
   /**
@@ -216,16 +208,23 @@ export class McpLoginVault {
     await this.#remove(ref);
   }
 
-  // Asks the vault for its list; shared, at most once per LIST_MS.
-  async #fresh() {
-    if (this.now() - this.#listedAt < LIST_MS) return;
-    await (this.#listing ??= Promise.resolve()
+  // Asks the vault for its list, one call shared by every caller; notes whether the
+  // vault answered.
+  #list() {
+    return (this.#listing ??= Promise.resolve()
       .then(() => this.tokens.list())
-      .catch(() => {})
+      .then(
+        () => (this.#listFailed = false),
+        () => (this.#listFailed = true),
+      )
       .finally(() => {
         this.#listedAt = this.now();
         this.#listing = null;
       }));
+  }
+  // `#list`, at most once per LIST_MS.
+  async #fresh() {
+    if (this.now() - this.#listedAt >= LIST_MS) await this.#list();
   }
   /** Forgets the last list: the proxy saw the vault answer `relogin`. */
   noteRelogin() {
@@ -240,7 +239,7 @@ export class McpLoginVault {
   }
 
   /**
-   * `{ refs, names, origin, socket }` of a login in the vault for `server` (its stored
+   * `{ refs, origin, socket }` of a login in the vault for `server` (its stored
    * definition); "missing" when the vault lacks the record, the record's kind or origin
    * differs, or the login was made for another URL; "update-needed" while the vault is
    * too old for logins; "no-vault" outside vault mode, without a forwarder socket, when
@@ -254,23 +253,14 @@ export class McpLoginVault {
     if (!this.serves) return "no-vault";
     const origin = loginOrigin(server.url);
     if (record.url !== server.url || !origin) return "missing";
-    if (this.tokens.holds(ref) === null)
-      await (this.#listing ??= Promise.resolve()
-        .then(() => this.tokens.list())
-        .catch(() => {})
-        .finally(() => (this.#listing = null)));
+    if (this.tokens.holds(ref) === null) await this.#list();
     const held = this.tokens.holds(ref);
     if (held === null) return "no-vault";
     const unserved = this.#unserved();
     if (unserved) return unserved === "update-needed" ? unserved : "no-vault";
     const entry = held ? this.tokens.record(ref) : null;
     if (entry?.kind !== OAUTH_KIND || entry.origin !== origin) return "missing";
-    return {
-      refs: [ref],
-      names: [OAUTH_PLACEMENT.name],
-      origin,
-      socket: this.forwarderSocket,
-    };
+    return { refs: [ref], origin, socket: this.forwarderSocket };
   }
 
   // Why the file login `record` stays a file in vault mode, or null.
@@ -288,7 +278,8 @@ export class McpLoginVault {
    * `today` is the file's status (AgentPierMcpOAuth). A marker reads from the vault's
    * list: "connected" (storage "vault"), "login-required" when the vault needs a new
    * login (storage "vault") or lacks the record (storage "missing"), "unknown" with
-   * storage "missing" and the reason while no vault serves it. A file login reads
+   * storage "missing" and the reason while no vault serves it or its last list failed
+   * ("vault-unreachable", until a list succeeds again). A file login reads
    * `today` with storage "file" and its reason in vault mode, without them otherwise.
    */
   async status(server, today = { oauthStatus: "unknown" }) {
@@ -307,7 +298,9 @@ export class McpLoginVault {
       await this.#fresh();
       reason =
         this.#unserved() ??
-        (this.tokens.holds(ref) === null ? "vault-unreachable" : null);
+        (this.#listFailed || this.tokens.holds(ref) === null
+          ? "vault-unreachable"
+          : null);
     }
     if (reason)
       return { oauthStatus: "unknown", oauthStorage: "missing", oauthFileReason: reason };

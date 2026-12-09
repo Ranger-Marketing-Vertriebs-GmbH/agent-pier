@@ -15,7 +15,8 @@ import {
   VAULT_TOKEN_PATH,
 } from "./vault-token-wire.js";
 
-// 2000 records (tokenLimits.maxTokens) of at most a few hundred bytes each.
+// 2000 records (tokenLimits.maxTokens): a few hundred bytes each, an oauth entry (three
+// URLs and a scope) up to about 7 KiB, so a vault of many maximum-size logins exceeds it.
 const maxReply = 4 * 1024 * 1024;
 
 const refused = (reason) =>

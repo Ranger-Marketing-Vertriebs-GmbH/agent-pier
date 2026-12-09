@@ -152,13 +152,14 @@ async function world(t, { expiresIn = 3600 } = {}) {
       if (init?.method === "GET") stream ??= answer.catch(() => null);
       return answer;
     };
+    // Closed after the test even when `connect` throws.
+    t.after(() => client.close().catch(() => {}));
     await client.connect(
       new StreamableHTTPClientTransport(new URL(entry.url), {
         requestInit: { headers: secrets[server.id].headers },
         fetch: tracked,
       }),
     );
-    t.after(() => client.close().catch(() => {}));
     const deadline = Date.now() + 5000;
     while (!stream) {
       assert.ok(Date.now() < deadline, "the client opened no GET stream");
@@ -326,7 +327,9 @@ test("a transient failure answers 503 and the next call works", async (t) => {
   const generation = (await w.oauthRecords()).find((r) => r.ref === ref).generation;
   w.oauth.expireAccessTokens();
   w.oauth.state.tokenFailure = 503;
+  const before = w.refreshes().length;
   const failed = await w.post();
+  assert.equal(w.refreshes().length, before + 1);
   assert.equal(failed.status, 503);
   assert.equal(failed.headers.get("retry-after"), "30");
   assert.equal((await failed.json()).error.code, "agentpier_refresh_failed");
@@ -335,6 +338,7 @@ test("a transient failure answers 503 and the next call works", async (t) => {
   assert.equal(record.generation, generation);
   w.oauth.state.tokenFailure = null;
   await w.echo(client, "after-outage");
+  assert.equal(w.refreshes().length, before + 2);
   assert.equal((await w.oauthRecords())[0].generation, generation + 1);
   // Still the vault's login: the server never renewed it.
   assert.equal(loginRef(w.store.get(w.server.id)), ref);
@@ -346,7 +350,9 @@ test("a terminal failure asks for a new login", async (t) => {
   const ref = sealedWithout(w, w.oauth.issued);
   w.oauth.expireAccessTokens();
   w.oauth.revokeRefreshTokens();
+  const before = w.refreshes().length;
   const refused = await w.post();
+  assert.equal(w.refreshes().length, before + 1);
   assert.equal(refused.status, 401);
   assert.equal(refused.headers.get("www-authenticate"), null);
   assert.equal((await refused.json()).error.code, "agentpier_login_required");

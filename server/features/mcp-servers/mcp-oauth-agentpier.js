@@ -2,7 +2,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { privateDirectory, readJSON, writePrivate } from "../../lib/storage.js";
+import { privateDirectory, readJSON, writePrivateText } from "../../lib/storage.js";
 import { oauthFetch } from "./oauth-fetch.js";
 import { validRef } from "../ssh/vault-token-wire.js";
 import { expiryField, loginRef, staleLoginRef } from "./mcp-login-rules.js";
@@ -51,9 +51,12 @@ export class McpOAuthVault {
         .map((r) => [r.serverId, r]),
     );
   }
+  // Durable: a seal's marker must outlive a power cut the vault's renewal survives.
   #persist() {
     privateDirectory(path.dirname(this.file));
-    writePrivate(this.file, { version: 1, servers: [...this.records.values()] });
+    const servers = [...this.records.values()];
+    const text = JSON.stringify({ version: 1, servers }, null, 2);
+    writePrivateText(this.file, text + "\n", 0o600, { durable: true });
   }
   get(serverId) {
     return this.records.get(serverId) || null;
@@ -417,13 +420,10 @@ export class AgentPierMcpOAuth {
       redirectUrl: record?.client?.redirectUrl,
     });
     const renewed = this.vault.renewal(server.id);
-    // A marker written meanwhile all the same: still signed in, just not here.
-    const sealed = () => loginRef(this.vault.get(server.id));
     let result;
     try {
       result = await auth(provider, this.#options(server, provider));
     } catch (error) {
-      if (sealed()) throw failure("IN_VAULT");
       // A revoked or reused refresh token: the SDK invalidated the tokens.
       if (!this.vault.get(server.id)?.tokens) throw failure("LOGIN_REQUIRED");
       throw Object.assign(failure("REFRESH_FAILED"), { cause: error });
@@ -432,7 +432,6 @@ export class AgentPierMcpOAuth {
     }
     // The SDK asked for a browser: the refresh token was refused.
     if (result !== "AUTHORIZED") {
-      if (sealed()) throw failure("IN_VAULT");
       this.vault.patch(server.id, { tokens: undefined, obtainedAt: undefined });
       throw failure("LOGIN_REQUIRED");
     }

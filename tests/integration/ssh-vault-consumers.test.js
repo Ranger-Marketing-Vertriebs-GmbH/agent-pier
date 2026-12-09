@@ -11,6 +11,7 @@ import path from "node:path";
 import ssh2 from "ssh2";
 import { toolError } from "../../server/features/assistants/tool-errors.js";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { VAULT_PROTOCOL } from "../../server/features/ssh/key-backend-vault.js";
 import { vaultUnreachable } from "../../server/features/ssh/ssh-errors.js";
 import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { SshAgentRegistry } from "../../server/features/ssh/ssh-agent-registry.js";
@@ -141,7 +142,7 @@ describe("vault keys with real OpenSSH", { skip: unsupported }, () => {
     // The pre-check asks through the key backend, so its answer reaches the status.
     const seen = [];
     f.store.keyBackend.onReachability = (reachable) => seen.push(reachable);
-    assert.equal(await probe(), 7);
+    assert.equal(await probe(), VAULT_PROTOCOL);
     assert.deepEqual(seen, [true]);
     f.store.keyBackend.onReachability = null;
     assert.deepEqual(await f.store.test(sftp.id), { ok: true });

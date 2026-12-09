@@ -136,7 +136,6 @@ test("a login goes into the vault and leaves a marker", async (t) => {
   assert.ok(Date.parse(status.oauthExpiresAt) > Date.now());
   assert.deepEqual(await logins.target(server), {
     refs: [loginRef(record)],
-    names: ["authorization"],
     origin: new URL(server.url).origin,
     socket: logins.forwarderSocket,
   });
@@ -564,6 +563,39 @@ test("a marker without a serving vault is missing", async (t) => {
   });
   assert.equal(await unlisted.target(server), "no-vault");
   // A marker never falls back to a file.
+  assert.equal(loginRef(store.get(server.id)), ref);
+});
+
+test("a marker reads as unreachable while the vault stops answering", async (t) => {
+  const { store, server, v, login } = await setup(t);
+  await login();
+  const ref = loginRef(store.get(server.id));
+  let clock = Date.now();
+  const logins = new McpLoginVault({
+    store,
+    tokens: v.backend,
+    forwarderSocket: v.forwarderSocket,
+    log: silent,
+    now: () => clock,
+  });
+  const unreachable = {
+    oauthStatus: "unknown",
+    oauthStorage: "missing",
+    oauthFileReason: "vault-unreachable",
+  };
+  assert.equal((await logins.status(server)).oauthStatus, "connected");
+
+  // The last list held the record; a failed list never keeps it "connected".
+  await v.stop();
+  clock += 6000;
+  assert.deepEqual(await logins.status(server), unreachable);
+  // Within the list's 5 s the failure stands without asking again.
+  await v.restart();
+  clock += 1000;
+  assert.deepEqual(await logins.status(server), unreachable);
+  // The next list that succeeds reads the vault again.
+  clock += 5000;
+  assert.equal((await logins.status(server)).oauthStatus, "connected");
   assert.equal(loginRef(store.get(server.id)), ref);
 });
 

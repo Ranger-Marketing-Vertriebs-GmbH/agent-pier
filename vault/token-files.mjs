@@ -59,9 +59,11 @@ function newOAuthRecord(value) {
   });
 }
 
-// The file text of a record: version 2 for kind oauth (its placement is fixed and not
-// stored), version 1 for every other kind.
-function recordText(record) {
+/**
+ * The file text of a record: version 2 for kind oauth (its placement is fixed and not
+ * stored), version 1 for every other kind. The export writes the same text.
+ */
+export function recordText(record) {
   if (record.kind !== OAUTH_KIND) return JSON.stringify({ version: 1, ...record });
   const { placement: _placement, ...rest } = record;
   return JSON.stringify({ version: OAUTH_RECORD_VERSION, ...rest });
