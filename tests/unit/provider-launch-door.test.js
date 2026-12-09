@@ -61,7 +61,7 @@ function launch(t, tool, provider, { door, block, launchExtra = {} } = {}) {
     {
       root,
       catalog,
-      cliVersion: "2.1.337",
+      cliVersion: "2.1.340",
       endpoint: block,
       connectionName: block ? "GPU" : undefined,
       door,
@@ -284,5 +284,5 @@ test("vault mode leaves vendor-key accounts byte-identical and never writes the 
   }
 });
 
-test("codex minVersion is 0.174.0", () =>
-  assert.equal(codexDefinition.minVersion, "0.174.0"));
+test("codex minVersion is 0.175.0", () =>
+  assert.equal(codexDefinition.minVersion, "0.175.0"));

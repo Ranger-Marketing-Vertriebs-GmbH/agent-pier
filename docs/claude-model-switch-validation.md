@@ -37,7 +37,7 @@ sessions …") follows the title, an effort row and a `/fast` hint sit below the
 options, and the footer offers the session-only key `s`. A footer without it would
 save the default and stays undriven.
 
-Claude Code 2.1.337, the minimum AgentPier supports, changed the picker again. Each
+Claude Code 2.1.337 changed the picker again. Each
 row now names the full model (`2.  Opus 5.5 ✔             For complex work …`) with a
 description column; the first row reads `Default (recommended)  Opus 5.5 · Best for …`;
 the effort row reads `○ Low effort ←/→ to adjust`; and the footer starts with a
@@ -60,7 +60,11 @@ effort row is not a model and stays in the terminal.
 
 All 2.1.337 fixtures were captured from the real CLI with a subscription in a private
 tmux server, leaving the picker with Esc each time; see
-`tests/fixtures/models/README.md`.
+`tests/fixtures/models/README.md`. Claude Code 2.1.340, the minimum AgentPier supports,
+was checked on 2026-12-09 with an API key in a disposable profile: its picker (alias
+rows such as `2. Opus  Opus 5.5 · Best for …` with prices, the effort row and the same
+footer) parses with the current model marked; the subscription picker was not captured
+again.
 
 ## Codex 0.169.1
 
