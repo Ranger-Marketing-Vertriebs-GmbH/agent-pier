@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +11,7 @@ import { MCP_HEADER_KIND } from "../../server/features/ssh/vault-token-wire.js";
 import { forwarderLimits } from "../../vault/forwarder.mjs";
 import { startForwarder } from "../helpers/vault-forwarder-fixture.js";
 import { startFakeMcpUpstream } from "../helpers/fake-mcp-upstream.js";
+import { vaultUpstream } from "../../server/features/mcp-servers/vault-upstream.js";
 
 // The `/mcp/<id>` route of the runtime proxy for a header server whose values are in
 // the key vault (mcp-proxy.js path b): every request goes through the vault's
@@ -348,4 +350,34 @@ test("refusals log the server id and code only", async (t) => {
   const logged = warnings.join("\n");
   for (const word of [...values, ...names])
     assert.equal(logged.includes(word), false, word);
+});
+
+test("a client's vault control headers never reach the vault", async (t) => {
+  const { up, refs, post } = await vaultProxy(t);
+  const res = await post(initialize, {
+    headers: { "agentpier-vault-token": refs[0], "agentpier-vault-error": "busy" },
+  });
+  assert.equal(res.status, 200);
+  await res.text();
+  assert.deepEqual(seenValues(up.requests[0]), values);
+  // What vaultUpstream hands the socket: its own refs only, no failure header.
+  const sent = [];
+  const request = (options, onResponse) => {
+    sent.push(options.headers);
+    const req = new EventEmitter();
+    req.end = () => onResponse({ statusCode: 204, headers: {}, resume() {}, on() {} });
+    return req;
+  };
+  const origin = "http://127.0.0.1:9";
+  await vaultUpstream({ socket: "/nowhere", refs: ["a", "b"], origin, request })(
+    `${origin}/mcp`,
+    {
+      method: "GET",
+      headers: { "agentpier-vault-token": "c", "AgentPier-Vault-Error": "busy" },
+    },
+  );
+  const names = Object.keys(sent[0]).map((name) => name.toLowerCase());
+  assert.equal(names.filter((name) => name === "agentpier-vault-token").length, 1);
+  assert.equal(names.includes("agentpier-vault-error"), false);
+  assert.equal(sent[0]["AgentPier-Vault-Token"], "a,b");
 });

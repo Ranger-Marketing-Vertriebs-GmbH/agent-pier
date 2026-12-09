@@ -127,6 +127,8 @@ export function createAssistantServices(options) {
     graph.assistants.cards = new AgentCards({ assistants: graph.assistants });
     return Object.fromEntries(assistantServiceNames.map((name) => [name, graph[name]]));
   } catch (error) {
+    // The host's proxy stays; the ChatGPT route of the failed graph goes with it.
+    options.runtimeProxy?.route("chatgpt", null);
     // Unconnected services are not closed through AssistantService; close each one
     // directly, one after another, so no two closes share a database.
     const closers = [
