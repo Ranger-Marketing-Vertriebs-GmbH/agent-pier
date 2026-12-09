@@ -1,0 +1,60 @@
+{
+  "_comment": "Codex 0.175.0 on macOS in a tmux pane no client was attached to: Codex cannot tell the terminal background and draws a gray rule above and below its composer (since 0.174.0). snapshots: idle, busy, queued and draft frames of the bound native probe (truecolor, 120 x 35, loopback provider). palette and multiline: a disposable CODEX_HOME in a 256-color tmux (120 x 40), idle and with the two-line draft a, b. Trailing blank rows were dropped.",
+  "version": "codex-cli 0.175.0",
+  "snapshots": {
+    "idle": {
+      "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.175.0)\u001b[0m\n     \u001b[2m~/project\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[1m?\u001b[0m for shortcuts\n",
+      "pane": {
+        "cursorX": 2,
+        "cursorY": 5,
+        "width": 120,
+        "height": 35
+      }
+    },
+    "busy": {
+      "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.175.0)\u001b[0m\n     \u001b[2m~/project\u001b[0m\n\n\u001b[2m  To get started, describe a task or try one of these commands:\u001b[0m\n\n  /init\u001b[2m - create an AGENTS.md file with instructions for Codex\u001b[0m\n  /status\u001b[2m - show current session configuration\u001b[0m\n  /permissions\u001b[2m - choose what Codex is allowed to do\u001b[0m\n  /model\u001b[2m - choose what model and reasoning effort to use\u001b[0m\n  /review\u001b[2m - review any changes and find issues\u001b[0m\n\n\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[38;2;238;238;238m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_HOLD\u001b[39m\n\n\u001b[49m\n\u001b[1m\u001b[38;2;128;128;128m•\u001b[0m \u001b[2mWorking\u001b[0m \u001b[2m(1s • \u001b[0;1mesc\u001b[0;2m to interrupt)\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mprobe default\u001b[39m · \u001b[38;2;171;223;167m~/project\u001b[39m · \u001b[38;2;166;227;161mAP_PROBE_HOLD\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                              ⚠ \u001b[38;2;196;167;103m3 warnings\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+      "pane": {
+        "cursorX": 2,
+        "cursorY": 19,
+        "width": 120,
+        "height": 35
+      }
+    },
+    "queued": {
+      "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.175.0)\u001b[0m\n     \u001b[2m~/project\u001b[0m\n\n\u001b[2m  To get started, describe a task or try one of these commands:\u001b[0m\n\n  /init\u001b[2m - create an AGENTS.md file with instructions for Codex\u001b[0m\n  /status\u001b[2m - show current session configuration\u001b[0m\n  /permissions\u001b[2m - choose what Codex is allowed to do\u001b[0m\n  /model\u001b[2m - choose what model and reasoning effort to use\u001b[0m\n  /review\u001b[2m - review any changes and find issues\u001b[0m\n\n\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[38;2;238;238;238m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_HOLD\u001b[39m\n\n\u001b[49m\n\u001b[1m\u001b[38;2;128;128;128m•\u001b[0m \u001b[2mWorking\u001b[0m \u001b[2m(1s • \u001b[0;1mesc\u001b[0;2m to interrupt)\u001b[0m\n\n\u001b[2m• \u001b[0mMessages to be submitted after next tool call\u001b[2m (press \u001b[0;1mesc\u001b[0;2m to interrupt and send immediately)\u001b[0m\n\u001b[2m  ↳ AP_PROBE_SECOND\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mprobe default\u001b[39m · \u001b[38;2;171;223;167m~/project\u001b[39m · \u001b[38;2;166;227;161mAP_PROBE_HOLD\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                              ⚠ \u001b[38;2;196;167;103m3 warnings\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+      "pane": {
+        "cursorX": 2,
+        "cursorY": 21,
+        "width": 120,
+        "height": 35
+      }
+    },
+    "draft": {
+      "raw": "\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m  synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal\u001b[39m\n\u001b[38;2;238;238;238m  draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic\u001b[39m\n\u001b[38;2;238;238;238m  terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long\u001b[39m\n\u001b[38;2;238;238;238m  synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal\u001b[39m\n\u001b[38;2;238;238;238m  draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic\u001b[39m\n\u001b[38;2;238;238;238m  terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long\u001b[39m\n\u001b[38;2;238;238;238m  synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal\u001b[39m\n\u001b[38;2;238;238;238m  draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic\u001b[39m\n\u001b[38;2;238;238;238m  terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long\u001b[39m\n\u001b[38;2;238;238;238m  synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal\u001b[39m\n\u001b[38;2;238;238;238m  draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic\u001b[39m\n\u001b[38;2;238;238;238m  terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long\u001b[39m\n\u001b[38;2;238;238;238m  synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal\u001b[39m\n\u001b[38;2;238;238;238m  draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic\u001b[39m\n\u001b[38;2;238;238;238m  terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft. Long\u001b[39m\n\u001b[38;2;238;238;238m  synthetic terminal draft. Long synthetic terminal draft. Long synthetic terminal draft.\u001b[39m\n\n\n\u001b[2m\u001b[49m• \u001b[0mSynthetic response complete: AP_PROBE_TERMINAL_SUBMIT.\n\n\u001b[2m  Worked for <1s • 09:48\u001b[0m\n\n\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[38;2;238;238;238m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_CHAT_AFTER_TERMINAL\u001b[39m\n\n\n\u001b[2m\u001b[49m• \u001b[0mSynthetic response complete: AP_PROBE_CHAT_AFTER_TERMINAL.\n\n\u001b[2m  Worked for <1s • 09:48\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mprobe default\u001b[39m · \u001b[38;2;171;223;167m~/project\u001b[39m · \u001b[38;2;166;227;161mAP_PROBE_HOLD\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                              ⚠ \u001b[38;2;196;167;103m3 warnings\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+      "pane": {
+        "cursorX": 2,
+        "cursorY": 31,
+        "width": 120,
+        "height": 35
+      }
+    }
+  },
+  "palette": {
+    "raw": "\n  \u001b[38;5;75m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.175.0)\u001b[0m\n     \u001b[2m~/proj\u001b[0m\n\n  \u001b[1m\u001b[38;5;211mTip:\u001b[0m Use the \u001b[1m\u001b[38;5;211mdesktop app\u001b[0m. Run \u001b[38;2;166;227;161mcodex app\u001b[39m to open it. It installs automatically if needed.\n\n\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;5;223mProbe default\u001b[39m · \u001b[38;5;151m~/proj\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts\n",
+    "pane": {
+      "cursorX": 2,
+      "cursorY": 7,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "multiline": {
+    "raw": "\n  \u001b[38;5;75m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.175.0)\u001b[0m\n     \u001b[2m~/proj\u001b[0m\n\n  \u001b[1m\u001b[38;5;211mTip:\u001b[0m Use the \u001b[1m\u001b[38;5;211mdesktop app\u001b[0m. Run \u001b[38;2;166;227;161mcodex app\u001b[39m to open it. It installs automatically if needed.\n\n\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m a\n  b\n\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;5;223mProbe default\u001b[39m · \u001b[38;5;151m~/proj\u001b[39m\n",
+    "pane": {
+      "cursorX": 3,
+      "cursorY": 8,
+      "width": 120,
+      "height": 40
+    }
+  }
+}

@@ -27,10 +27,40 @@ const ultraPrompt =
 const promptGlyph = (raw) =>
   raw.replace(new RegExp(ultraPrompt.source, "gm"), "\x1b[1m›\x1b[0m ");
 
+// Codex 0.174 marks its composer with a gray rule above and below while it cannot tell
+// the terminal's background, as in a tmux pane no client has attached to yet; with a
+// known background it fills the composer's padding rows instead. tmux carries the
+// rule's color into the next row, which then resets it (`\x1b[1m\x1b[39m›`). Only
+// the rules around the live prompt count, never a rule in the transcript.
+const rule = /^(?:\x1b\[[\d;]*m)*─{4,}(?:\x1b\[[\d;]*m)*$/;
+const borderedPrompt = /^\x1b\[1m\x1b\[39m›\x1b\[0m |^\x1b\[1m\x1b\[38;[\d;]+m»\x1b\[0m /;
+const carried = (row = "") => row.replace(/^((?:\x1b\[1m)?)\x1b\[39m/, "$1");
+/** The styled `rows` with the composer's rules read as its blank padding rows. */
+function withoutBorders(rows) {
+  let result = rows;
+  for (let top = 0; top < rows.length - 2; top++) {
+    if (!rule.test(rows[top]) || !borderedPrompt.test(rows[top + 1])) continue;
+    const bottom = rows.findIndex((row, i) => i > top + 1 && rule.test(row));
+    if (bottom < 0) continue;
+    if (result === rows) result = [...rows];
+    result[top] = result[bottom] = "";
+    result[top + 1] = carried(rows[top + 1]);
+    if (bottom + 1 < rows.length) result[bottom + 1] = carried(rows[bottom + 1]);
+  }
+  return result;
+}
+/** A raw screen as the readers below expect it: no composer rules, a bold ›. */
+const screenOf = (raw) => promptGlyph(withoutBorders(raw.split("\n")).join("\n"));
+
 /** `{ lines, original }`: the last screen rows, plain and styled. */
-export function activity({ lines: rows, original }) {
+export function activity({ lines: rows, original: screen }) {
+  const original = withoutBorders(screen);
   const lines = rows.map((line, i) =>
-    ultraPrompt.test(original[i] || "") ? `›${line.slice(1)}` : line,
+    original[i] !== screen[i]
+      ? clean(original[i])
+      : ultraPrompt.test(original[i] || "")
+        ? `›${line.slice(1)}`
+        : line,
   );
   const prompt = nativePromptRow(lines, { near: 10 });
   if (prompt < 0) return { state: "unknown" };
@@ -49,9 +79,11 @@ export function activity({ lines: rows, original }) {
   return { state: "idle" };
 }
 
-/** `{ lines, row, line, plain, pane }`: the screen around the cursor row. */
-export function composer({ lines, row, line: styled, plain: text, pane }) {
-  const line = promptGlyph(styled);
+/** `{ lines, row, pane }`: the styled screen rows and the cursor row among them. */
+export function composer({ lines: rows, row, pane }) {
+  const lines = withoutBorders(rows);
+  const line = promptGlyph(lines[row]);
+  const text = clean(line);
   if (
     !line.startsWith("\x1b[1m›\x1b[0m ") ||
     clean(lines[row + 1] || "").trim() ||
@@ -96,7 +128,7 @@ function parsePicker(raw) {
 }
 
 function promptReady(screen) {
-  const raw = promptGlyph(screen);
+  const raw = screenOf(screen);
   const text = plain(raw);
   const lines = styledLines(raw);
   const { index, footerText } = promptRow(lines);
@@ -167,7 +199,7 @@ export const modelPicker = {
   // Codex coalesces rapid keystrokes as a paste burst, including a following Enter.
   openKeys: [{ type: "/model" }, { pauseMs: 250 }, { keys: ["Enter"] }],
   parse: parsePicker,
-  current: (raw) => currentCodexModel(plain(promptGlyph(raw))),
+  current: (raw) => currentCodexModel(plain(screenOf(raw))),
   promptReady,
   unsupported: () => false,
   resolveDisplayed,
@@ -203,7 +235,9 @@ export function limitWarning({ styled, lines }) {
  * `{ styled, lines, row, pane, hashes }`: the hashes of the inputs Codex queued
  * after the next tool call; incomplete, wrapped or restyled rows read as none.
  */
-export function queuedInputs({ styled, lines, row, pane, hashes }) {
+export function queuedInputs({ styled: rows, row, pane, hashes }) {
+  const styled = withoutBorders(rows);
+  const lines = styled.map(clean);
   const values = [];
   let end = row - 1;
   while (end >= 0 && !lines[end].trim()) end--;
@@ -235,7 +269,7 @@ export function queuedInputs({ styled, lines, row, pane, hashes }) {
  * `rows`), `dialog` for a native selector, or undefined when neither shows.
  */
 export function promptState({ raw: screen, pane }) {
-  const raw = promptGlyph(screen);
+  const raw = screenOf(screen);
   const rows = raw.split("\n").slice(0, pane.height);
   const lines = rows.map(clean);
   const cursor = pane.cursorY;

@@ -613,6 +613,15 @@ Observed states include idle, busy, queued-while-busy, and a short Unicode draft
 The Claude Code and Codex captures were refreshed with Claude Code 2.1.335 and Codex
 0.173.0 on 2026-12-03 (the idle, busy and queued frames from the bound native probe,
 the drafts typed into a disposable profile); the OpenCode captures are older.
+From 0.174.0 on Codex draws a gray rule above and below its composer while it cannot
+tell the terminal's background, which is the case in a tmux pane no client has attached
+to, and so for a session AgentPier has just started; with a known background it fills
+the composer's padding rows instead, and without color (`NO_COLOR`) it draws neither.
+The Codex readers take the two rules around the live prompt for those blank padding
+rows, so the bordered composer reads like the plain one; a rule elsewhere on the screen
+stays a row. `tests/fixtures/tui-input/codex-0175-bordered.json` holds Codex 0.175.0's
+idle, busy, queued and after-turn frames of the bound native probe of 2026-12-09 and a
+two-line draft (`tests/unit/codex-composer-borders.test.js`).
 OpenCode also has a native Plan-mode composer capture produced by Tab; its message
 benchmark ran in Build mode.
 Codex uses a dim placeholder and bold `›`; Claude uses a `❯` composer between
