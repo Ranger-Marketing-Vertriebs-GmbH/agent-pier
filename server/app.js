@@ -65,6 +65,7 @@ import compression from "compression";
 import http from "node:http";
 import { createServices } from "./application/services.js";
 import { startRuntimes } from "./features/assistants/runtimes/runtime-wiring.js";
+import { applyAgentsAfterProxyMove } from "./application/runtime-proxy-wiring.js";
 import { confineRepositoryPrograms } from "./features/nono/sandboxed-repositories.js";
 import { attachLive, liveWriteSignals } from "./application/live-wiring.js";
 import { readStampHeader } from "./lib/read-stamp.js";
@@ -392,6 +393,7 @@ export async function createApplication(config) {
     services.autoResume.initialize().catch(report);
   });
   whenListening.push(() => services.assistantFeature.start());
+  whenListening.push(() => applyAgentsAfterProxyMove(services));
   // Each runtime's own start (runtime-wiring.js): the pinned Hermes runtime is
   // installed or staged when the owner enabled Hermes.
   whenListening.push(() => startRuntimes(services));
