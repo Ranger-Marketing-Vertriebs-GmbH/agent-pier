@@ -382,6 +382,13 @@ token the vault holds:
   values sealed, and OpenClaw's `openclaw.json.bak*`, a Hermes agent's `backups/` and
   earlier agent backups may still hold compiled copies; renew such values at the
   provider if that matters.
+- **MCP OAuth logins:** `model-logins/mcp-oauth.json`, where AgentPier keeps the OAuth
+  logins of MCP servers (in vault mode the registration and a marker naming the vault's
+  record, [MCP OAuth logins in the vault](ssh-access.md#mcp-oauth-logins-in-the-vault)),
+  is in no backup, in either mode. A restore does not bring these logins back: on an
+  installation without the file, sign in to those servers again. While the file is missing, the start keeps the vault's login
+  records; once a new login has written the file, the next start in vault mode removes
+  the records no marker names.
 - **Perplexity copy:** the copy of an OpenRouter key that Perplexity web search keeps
   while that key is in the vault (`assistants/web-search.sqlite`, table
   `perplexity_copy`) travels in agent backups only sealed, or not at all. A restored

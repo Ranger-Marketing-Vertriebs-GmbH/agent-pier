@@ -540,7 +540,7 @@ latency added by the vault per request.
 ## Out of scope
 
 Vendor API keys of managed accounts and Codex's `auth.json`; CLI subscription logins and
-OAuth logins; MCP header secrets and the secrets store; method and path rules per key;
+OAuth logins (MCP OAuth logins: ADR 0016; the ChatGPT login stays a file); MCP header secrets and the secrets store; method and path rules per key;
 keeping processes of the AgentPier user from using a key (AGENTPIER-531); WebSocket
 forwarding; budgets per holder beyond the fixed cap; Brave and Deepgram keys; Perplexity
 web search on OpenClaw through the door; and any change to file mode. WebSocket

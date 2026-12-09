@@ -543,7 +543,8 @@ The real-runtime check list is in
 
 ## Out of scope
 
-Perplexity web search on OpenClaw through the door; MCP header secrets; OAuth logins;
+Perplexity web search on OpenClaw through the door; MCP header secrets; OAuth logins
+(MCP OAuth logins: ADR 0016; the ChatGPT login stays a file);
 mail passwords; vendor account keys; keeping processes of the AgentPier user from using
 a key (AGENTPIER-531); WebSockets at the service door; and any change to file mode.
 

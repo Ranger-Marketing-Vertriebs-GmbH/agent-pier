@@ -446,7 +446,8 @@ WebKit.
 
 ## Out of scope
 
-Method and path rules per token; CLI subscription logins; OAuth logins and the other
+Method and path rules per token; CLI subscription logins; OAuth logins (MCP OAuth
+logins: ADR 0016; the ChatGPT login stays a file) and the other
 tokens handed to sessions, CLIs or agents (provider and account keys, MCP headers, the
 secrets store; AGENTPIER-526 continues); a proxy or private CA inside the vault
 (AGENTPIER-530); keeping processes of the AgentPier user from using a token

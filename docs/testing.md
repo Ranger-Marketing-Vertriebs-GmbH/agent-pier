@@ -300,6 +300,66 @@ vault daemon:
 - a sweep of the data directory, the CLI files, the runtime homes and the logs for the
   header values.
 
+### MCP OAuth logins in the key vault
+
+The OAuth logins of MCP servers in the key vault
+([ADR 0016](adr/0016-oauth-logins-in-the-vault.md)) are tested against fakes only:
+`tests/helpers/mcp-oauth-test-server.js` serves an MCP server and its authorization
+server on loopback HTTP (the record's origin rule allows http on a loopback host for
+this reason), and every token in these tests is a word string:
+
+- unit: `vault-token-wire.test.js` and `vault-token-files.test.js` (the record rules,
+  version 2, the put and the daemon's rewrite), `vault-forwarder-renew.test.js` (the
+  renewal: the 60-second window, one renewal per ref, the budget of 8, the time and size
+  caps, rotation, a missing `expires_in`, terminal and transient answers, a record
+  removed or replaced meanwhile, `renew-not-stored`, no redirect, no token in log or
+  audit lines), `vault-forwarder-oauth.test.js` (placement, the generation and renew
+  headers, waiting forwards and their budget, the reflected refresh token, a client
+  leaving during a renewal), `vault-forwarder.test.js`, `vault-forwarder-upgrade.test.js`
+  (no WebSocket for the kind), `vault-agent-server.test.js` and `vault-manifest.test.js`
+  (protocol 8, the new file), `mcp-login-rules.test.js` (bindings, tokens, file
+  reasons), `mcp-proxy-login-vault.test.js` (path (c) through an in-process forwarder:
+  the retry with the renew header, two clients renewing once, every answer, no CLI
+  access, dropped headers, log lines, a file login its renewal moved),
+  `vault-export-tokens.test.js`, `mcp-login-storage-line.test.js`,
+  `mcp-oauth-status-render.test.js` and `vault-status.test.js`;
+- integration: `mcp-oauth-agentpier.test.js` (the recorded grant, the seal's checks, a
+  login file of the previous version, tokens over a stale marker, no server renewal of
+  a marker); against the real vault daemon, unprivileged: `mcp-login-vault.test.js`
+  (seals, failed and unproven puts, renewals racing a seal, stale markers, reasons,
+  status, logout, removal, a changed URL, the adapter), `mcp-login-vault-wiring.test.js`
+  (the start's move, agents off, the reconciliation waiting for a seal, a missing and
+  an unreadable login file, an older vault, take-in), `token-backend-vault.test.js`,
+  `vault-forwarder-daemon.test.js`, `vault-token-move.test.js` and
+  `mcp-login-vault-e2e.test.js`: a login made in AgentPier used through the real daemon,
+  rotation across renewals, one shared renewal, a stale token after a 401, a transient
+  and a terminal failure, a daemon restart keeping the rotated token, a login made
+  before this change moving at its next renewal with that request answered, and a
+  sweep that finds no token outside the vault.
+
+What no run verified: real OAuth MCP servers (their rotation behaviour, how they handle
+`resource`, and the error bodies of their token endpoints) and a hard kill (SIGKILL) of
+the vault in the middle of a renewal. Before a release that ships this change, the
+final key vault test checks with a real vault daemon (protocol 8, `install` run again):
+
+- a login made before the update stays a file ("it moves when the login is next
+  renewed") and moves after its next renewal, while an agent's tool call that triggered
+  it is answered;
+- a new login to a real OAuth MCP server with rotating refresh tokens lands in the
+  vault (**In the key vault**), and `mcp-oauth.json` holds no token;
+- an agent (OpenClaw and Hermes) calls a tool through the proxy across at least two
+  renewals, and a server that sends `resource` keeps working;
+- a revoked login (revoked at the provider) reads **Login required** and the agent
+  gets 401 `agentpier_login_required`; a new login replaces the record;
+- a stopped vault answers 502 `agentpier_vault_unreachable`, and the login works again
+  once it runs;
+- the vault killed (`kill -9`) during a renewal, restarted, and the login checked: it
+  either works or reads **Login required**;
+- logout and deleting the server remove the record (`vault.mjs status` counts);
+- export → a start in file mode → the login back as a file and working;
+- the vault's audit log has `token-renew` lines without a token, and a sweep of the
+  data directory, the runtime homes and the logs finds no token.
+
 ### Android devices
 
 Tests of Android devices never start Google's emulator or adb. `fakeAndroidSdk()` from
