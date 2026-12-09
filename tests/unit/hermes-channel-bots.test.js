@@ -114,6 +114,25 @@ test("without a key, people or eligibility nothing runs; an unknown bot is left 
   );
 });
 
+test("an unknown bot keeps the sender lock as the home had it (AGENTPIER-541)", () => {
+  const disabled = (files) =>
+    readHermesConfig(files["config.yaml"]).agent.disabled_toolsets;
+  // The store cannot be read: the bot keeps running, so its lock stays.
+  const running = home({}, bot).files;
+  const unknown = home({}, undefined, running);
+  for (const locked of ["session_search", "connections"])
+    assert.ok(disabled(unknown.files).includes(locked), locked);
+  assert.ok(unknown.config.some(([at]) => at.join(".") === "agent.disabled_toolsets"));
+  // Unknown again over that home: still locked.
+  const again = home({}, undefined, unknown.files);
+  assert.ok(disabled(again.files).includes("session_search"));
+  // A home without a bot gets no lock it never had.
+  const none = home({}, null).files;
+  assert.ok(!disabled(home({}, undefined, none).files).includes("session_search"));
+  // The next known read without a bot lifts it.
+  assert.ok(!disabled(home({}, null, unknown.files).files).includes("connections"));
+});
+
 test("the channels sub-port reports the adapter from Hermes's runtime record", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-channels-"));
   const supervisor = fakeHermesSupervisor({ agentId: "ap-a1" });

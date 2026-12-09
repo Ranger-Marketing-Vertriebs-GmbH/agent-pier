@@ -1294,7 +1294,10 @@ Channels › Telegram for other people**) runs on Hermes's own Telegram adapter 
 agent's gateway (`hermes-config/telegram.js`). AgentPier keeps the token, the allowed
 people and the speech key as for OpenClaw ([qualification](assistant-telegram-senders-qualification.md));
 the agent's apply compiles them (`assistant-channels/telegram-senders-own.js`) and a
-changed home restarts only that agent's set, so no Gateway restart is asked for.
+changed home restarts only that agent's set, so no Gateway restart is asked for. While
+the bot store cannot be read (and at a start without an apply) the home keeps its
+Telegram section, its token and the sender lock below as they are, so the bot never
+runs without the lock.
 
 | Setting                                                     | Effect                                                                 |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------- |

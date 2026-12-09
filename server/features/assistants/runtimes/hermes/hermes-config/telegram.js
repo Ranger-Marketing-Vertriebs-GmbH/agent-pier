@@ -5,6 +5,7 @@ import {
   deepgramKeyEnv,
   deepgramPlugin,
 } from "./deepgram-plugin.js";
+import { readHermesConfig } from "./home-merge.js";
 
 // The agent's own Telegram bot for other people (the `channelBots` capability) as
 // Hermes's own Telegram adapter runs it in the agent's messaging gateway
@@ -39,6 +40,25 @@ export const channelBotEnvNames = Object.freeze([telegramTokenEnv, deepgramKeyEn
 // accounts (toolsets.py `session_search`, `connections`), as OpenClaw's agents with a
 // bot get no session tools.
 export const senderLockedToolsets = Object.freeze(["connections", "session_search"]);
+
+/**
+ * The sender lock a home keeps while its bot is unknown (`agent.channelBot` undefined:
+ * the bot store could not be read, or a start without an apply): the locked toolsets
+ * its config.yaml (`existing`) disables now. The Telegram section and token stay as
+ * they are then, so a bot serving other people never gets them back (fail closed).
+ * Pure.
+ */
+export function keptSenderLock(existing) {
+  let disabled;
+  try {
+    disabled = readHermesConfig(existing).agent?.disabled_toolsets;
+  } catch {
+    // The merge refuses a file it cannot read: nothing is written then.
+  }
+  return Array.isArray(disabled)
+    ? senderLockedToolsets.filter((name) => disabled.includes(name))
+    : [];
+}
 // Hermes's own seed IPv4 addresses for api.telegram.org (plugins/platforms/telegram/
 // telegram_network.py SEED_FALLBACK_IPS). Without a configured list the adapter asks
 // Google's and Cloudflare's DNS-over-HTTPS resolvers for the host at every connect
