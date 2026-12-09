@@ -113,4 +113,10 @@ export const mcpServers = {
     "Reverse Engineer Anything und Craft Anything sind an keine CLI gebunden: Eine Session erhält sie einzeln unter Neue Session › Erweiterungen oder später über Neu laden & fortsetzen.",
   managedRemoveThroughTool:
     "AgentPier verwaltet diesen Server für ein Tool. Er lässt sich nur über dessen Karte unter CLIs & Erweiterungen › Installation entfernen.",
+  headersReenter:
+    "Bitte alle Header-Werte neu eingeben: Die Werte im Key-Vault lassen sich nicht auf die neue Adresse des Servers übertragen und nicht auf Header, die der Key-Vault nicht annimmt.",
+  headersVaultFull:
+    "Der Key-Vault ist voll: Der neue Header-Wert lässt sich nicht speichern. Bitte nicht mehr benötigte Tokens oder Header-Werte entfernen und erneut versuchen.",
+  headerValueReserved:
+    "Ein Header-Wert darf nicht mit der Markierung beginnen, die AgentPier für Werte im Key-Vault verwendet.",
 };

@@ -15,6 +15,9 @@ import { requireLiteralValues } from "./value-references.js";
  * A change can carry the coding CLIs the server goes to (`options.clis`): they are
  * checked with the definition and stored in the same write, so a refusal changes
  * neither, and the CLIs are reconciled only after both were stored.
+ * `headers()` answers the McpHeaderVault, or null: a save of header values puts their
+ * vault records before the store writes the markers (`seal`), and removes the records
+ * the save replaced or left unused afterwards (`settle`, `forget`).
  */
 export class CentralMcpChanges {
   constructor({
@@ -22,8 +25,21 @@ export class CentralMcpChanges {
     agents = () => null,
     maintenance = () => false,
     onSaved = async () => {},
+    headers = () => null,
   }) {
-    Object.assign(this, { servers, agents, maintenance, onSaved });
+    Object.assign(this, { servers, agents, maintenance, onSaved, headers });
+  }
+  /** Runs `store(input)` with the input `seal` prepared, then lets the vault settle. */
+  async sealed(id, input, store) {
+    const vault = this.headers() ?? null;
+    const sealed = vault ? await vault.seal(id, input) : { input };
+    let saved = null;
+    try {
+      saved = await store(sealed.input);
+      return saved;
+    } finally {
+      await vault?.settle({ ...sealed, id: id ?? saved?.id ?? null, ok: saved !== null });
+    }
   }
   list() {
     return this.servers.list();
@@ -55,18 +71,17 @@ export class CentralMcpChanges {
       wanted === undefined || !record(input)
         ? []
         : this.cliChange(input, [], wanted, options.confirmStdio).clis;
-    let server;
-    if (agents) server = await agents.create(input, { ...options, clis });
-    else {
-      if (record(input) && input.transport === "stdio")
+    const server = await this.sealed(null, input, async (sealed) => {
+      if (agents) return agents.create(sealed, { ...options, clis });
+      if (record(sealed) && sealed.transport === "stdio")
         requireStdioConfirmation(options.confirmStdio === true);
-      server = this.servers.create(input, {
+      return this.servers.create(sealed, {
         bind: clis.map((cli) => ["cli", cli]),
         pendingCommand: options.pendingCommand === true,
         packageRecord: options.packageRecord ?? null,
         managed: options.managed ?? null,
       });
-    }
+    });
     await this.onSaved();
     return server;
   }
@@ -85,15 +100,20 @@ export class CentralMcpChanges {
       change = this.cliChange(after, bound, wanted, options.confirmStdio);
     }
     const clis = wanted === undefined ? undefined : change.clis;
-    const result = agents
-      ? await agents.update(id, input, { ...options, clis })
-      : this.updateDirect(id, input, { ...options, clis });
+    const result = await this.sealed(id, input, async (sealed) =>
+      agents
+        ? agents.update(id, sealed, { ...options, clis })
+        : this.updateDirect(id, sealed, { ...options, clis }),
+    );
     await this.onSaved();
     return { ...result, cliChange: wanted === undefined ? null : change };
   }
   async remove(id) {
     const agents = this.admit();
+    const vault = this.headers() ?? null;
+    const refs = vault ? Object.values(vault.rows.refsOf(id)) : [];
     const result = agents ? await agents.remove(id) : this.removeDirect(id);
+    await vault?.forget(refs);
     await this.onSaved();
     return result;
   }
