@@ -30,6 +30,9 @@ export const terminalErrors = new Set([
   "unauthorized_client",
 ]);
 
+// The longest lifetime taken from expires_in: one year.
+const maxLifetimeMs = 31_536_000_000;
+
 const validRenew = (value) => Number.isSafeInteger(value) && value >= 1;
 
 // Whether `current` is still exactly the record a renewal started from: a record
@@ -88,14 +91,15 @@ export function createRenewer({
 
   async function renewOnce(ref, snapshot) {
     const host = new URL(snapshot.tokenEndpoint).hostname;
-    const done = (outcome) => {
+    // `outcome` goes to the note and audit line, `code` to the forward.
+    const done = (outcome, code = outcome) => {
       note(outcome, ref);
       audit({ action: "token-renew", ref, host, outcome });
-      return { code: outcome };
+      return { code };
     };
     const answer = await exchange(snapshot);
     const next = answer && nextState(answer, snapshot);
-    if (!next) return done("refresh-failed");
+    if (!next) return done(removed(ref) ? "unknown-token" : "refresh-failed");
     let current;
     try {
       current = tokens.get(ref);
@@ -108,7 +112,11 @@ export function createRenewer({
     try {
       written = tokens.rewrite(ref, next);
     } catch {
-      return done("refresh-failed");
+      // A renewed pair that could not be stored: the rotated refresh token is lost.
+      return done(
+        next.state === "ok" ? "renew-not-stored" : "refresh-failed",
+        "refresh-failed",
+      );
     }
     if (!written) return done("unknown-token");
     if (next.state === "relogin") return done("relogin");
@@ -123,6 +131,26 @@ export function createRenewer({
     return { record };
   }
 
+  // Whether the ref no longer holds an oauth record (a record that cannot be read is
+  // not taken as removed).
+  function removed(ref) {
+    try {
+      const current = tokens.get(ref);
+      return !current || current.kind !== OAUTH_KIND;
+    } catch {
+      return false;
+    }
+  }
+
+  // The lifetime in ms an expires_in gives: a positive number, or a numeric string of
+  // up to nine digits, at most one year; anything else is the default of one hour.
+  function lifetimeMs(value) {
+    const seconds =
+      typeof value === "string" && /^[0-9]{1,9}$/.test(value) ? Number(value) : value;
+    if (typeof seconds !== "number" || !(seconds > 0)) return limits.defaultLifetimeMs;
+    return Math.min(Math.round(seconds * 1000), maxLifetimeMs);
+  }
+
   // What to store after an answer of the token endpoint, or null when the answer is
   // unusable (the renewal failed for now and the record stays as it is).
   function nextState({ status, body }, snapshot) {
@@ -135,15 +163,12 @@ export function createRenewer({
       return { access, refresh, expiresAt, generation, state: "relogin" };
     }
     if (status !== 200) return null;
-    const lifetime = value.expires_in;
+    const rotated = value.refresh_token;
     const next = oauthTokens({
       access: value.access_token,
-      refresh: value.refresh_token ?? refresh,
-      expiresAt:
-        now() +
-        (typeof lifetime === "number" && lifetime > 0
-          ? Math.round(lifetime * 1000)
-          : limits.defaultLifetimeMs),
+      refresh:
+        rotated === undefined || rotated === null || rotated === "" ? refresh : rotated,
+      expiresAt: now() + lifetimeMs(value.expires_in),
     });
     return next ? { ...next, generation: generation + 1, state: "ok" } : null;
   }

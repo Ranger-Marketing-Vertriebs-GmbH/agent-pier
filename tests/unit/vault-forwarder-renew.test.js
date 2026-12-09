@@ -203,12 +203,78 @@ test("a missing refresh_token keeps the old one; a missing expires_in means one 
   assert.equal(record.access, secondAccess);
   assert.equal(record.refresh, firstRenewal);
   assert.equal(record.expiresAt, start + hour);
-  for (const expires of [0, -5, "3600", null]) {
+  for (const expires of [
+    0,
+    -5,
+    "0",
+    "-5",
+    "12.5",
+    "1234567890",
+    "",
+    null,
+    true,
+    [7200],
+  ]) {
     s.state.reply = () => [200, { access_token: secondAccess, expires_in: expires }];
     const again = s.login();
     const renewed = await s.renewer.ready(again);
     assert.equal(renewed.record.expiresAt, start + hour);
   }
+});
+
+test("a huge expires_in is cut to one year", async (t) => {
+  const s = await setup(t);
+  for (const expires of [1e300, 4_000_000_000_000, 999_999_999]) {
+    s.state.reply = () => [200, { ...granted, expires_in: expires }];
+    const ref = s.login();
+    const { record } = await s.renewer.ready(ref);
+    assert.equal(record.access, secondAccess);
+    assert.equal(record.expiresAt, start + 31_536_000_000);
+  }
+});
+
+test("a numeric string expires_in is used as that number", async (t) => {
+  const s = await setup(t, { reply: () => [200, { ...granted, expires_in: "3599" }] });
+  const ref = s.login();
+  const { record } = await s.renewer.ready(ref);
+  assert.equal(record.expiresAt, start + 3_599_000);
+});
+
+test("a negative expires_in means one hour", async (t) => {
+  const s = await setup(t, { reply: () => [200, { ...granted, expires_in: -3600 }] });
+  const ref = s.login();
+  const { record } = await s.renewer.ready(ref);
+  assert.equal(record.access, secondAccess);
+  assert.equal(record.expiresAt, start + hour);
+});
+
+test("an empty refresh_token keeps the old one", async (t) => {
+  const s = await setup(t, {
+    reply: () => [200, { access_token: secondAccess, refresh_token: "" }],
+  });
+  const ref = s.login();
+  const { record } = await s.renewer.ready(ref);
+  assert.equal(record.access, secondAccess);
+  assert.equal(record.refresh, firstRenewal);
+  assert.equal(record.generation, 2);
+});
+
+test("a renewed pair that cannot be stored is reported as renew-not-stored", async (t) => {
+  const s = await setup(t);
+  const ref = s.login();
+  const before = fs.readFileSync(s.fileOf(ref));
+  s.tokens.rewrite = () => {
+    throw Object.assign(new Error("The token record is invalid"), { code: "EIO" });
+  };
+  assert.deepEqual(await s.renewer.ready(ref), { code: "refresh-failed" });
+  assert.deepEqual(fs.readFileSync(s.fileOf(ref)), before);
+  assert.deepEqual(s.notes, [{ code: "renew-not-stored", ref }]);
+  assert.deepEqual(s.audits, [
+    { action: "token-renew", ref, host: "127.0.0.1", outcome: "renew-not-stored" },
+  ]);
+  const text = JSON.stringify([s.notes, s.audits]);
+  for (const value of [firstAccess, secondAccess, firstRenewal, nextRenewal])
+    assert.equal(text.indexOf(value), -1);
 });
 
 test("one renewal per ref", async (t) => {
@@ -279,7 +345,7 @@ async function closedPort() {
 }
 
 test("transient failures leave the record unchanged", async (t) => {
-  const s = await setup(t, { limits: { timeoutMs: 300 } });
+  const s = await setup(t);
   const cases = [
     ["503", () => [503, { error: "invalid_grant" }]],
     ["invalid_request", () => [400, { error: "invalid_request" }]],
@@ -323,15 +389,13 @@ test("transient failures leave the record unchanged", async (t) => {
 });
 
 test("an answer after the time limit fails the renewal", async (t) => {
-  const late = await startDestination(t, (_req, res) =>
-    setTimeout(() => json(res, 200, granted), 1_000),
-  );
+  // The endpoint never answers, so only the time limit can end the renewal.
+  const late = await startDestination(t, () => {});
   const s = await setup(t, { limits: { timeoutMs: 200 } });
   const ref = s.login({ tokenEndpoint: `${late.origin}/oauth/token` });
   const before = fs.readFileSync(s.fileOf(ref));
-  const started = Date.now();
   assert.deepEqual(await s.renewer.ready(ref), { code: "refresh-failed" });
-  assert.ok(Date.now() - started < 900);
+  assert.deepEqual(s.notes, [{ code: "refresh-failed", ref }]);
   assert.deepEqual(fs.readFileSync(s.fileOf(ref)), before);
   assert.equal(late.requests.length, 1);
   await s.renewer.ready(ref);
@@ -411,6 +475,37 @@ test("a record removed during the renewal is unknown", async (t) => {
   assert.deepEqual(await waiting, { code: "unknown-token" });
   assert.equal(s.tokens.get(ref), null);
   assert.equal(fs.existsSync(s.fileOf(ref)), false);
+  assert.deepEqual(s.notes, [{ code: "unknown-token", ref }]);
+  assert.deepEqual(s.audits, [
+    { action: "token-renew", ref, host: "127.0.0.1", outcome: "unknown-token" },
+  ]);
+});
+
+test("a record removed while the token endpoint fails is unknown", async (t) => {
+  // The record goes when the request arrives; then the endpoint fails or never answers.
+  for (const [name, answer, limits] of [
+    ["a 503", (res) => json(res, 503, {}), {}],
+    ["no answer in time", () => {}, { timeoutMs: 200 }],
+  ]) {
+    let remove = () => {};
+    const s = await setup(t, {
+      limits,
+      handler: (_req, res) => {
+        remove();
+        answer(res);
+      },
+    });
+    const ref = s.login();
+    remove = () => s.tokens.remove(ref);
+    assert.deepEqual(await s.renewer.ready(ref), { code: "unknown-token" }, name);
+    assert.equal(s.tokens.get(ref), null, name);
+    assert.deepEqual(s.notes, [{ code: "unknown-token", ref }], name);
+    assert.deepEqual(
+      s.audits,
+      [{ action: "token-renew", ref, host: "127.0.0.1", outcome: "unknown-token" }],
+      name,
+    );
+  }
 });
 
 test("a record replaced during the renewal does not get the old login's tokens", async (t) => {
