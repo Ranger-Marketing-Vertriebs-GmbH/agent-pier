@@ -236,7 +236,7 @@ test("test() succeeds against the fixture and fails with a wrong password", asyn
   await store.update(host.id, { remoteRoot: null, password: "wrong" });
   await assert.rejects(store.test(host.id), (error) => {
     assert.equal(error.status, 502);
-    assert.equal(error.message, serverMessages.ssh.connectionFailed);
+    assert.equal(error.message, serverMessages.ssh.sftpTestAuthFailed);
     assert.ok(!String(error.stack).includes("wrong"));
     return true;
   });

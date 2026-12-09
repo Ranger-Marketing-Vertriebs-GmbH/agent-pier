@@ -41,6 +41,19 @@ export const ssh = Object.freeze({
   hostKeyScanFailed: "Die Abfrage des SSH-Hostschlüssels ist fehlgeschlagen.",
   connectionFailed:
     "Die SSH-Verbindung ist fehlgeschlagen. Bitte Endpunkt, installierten öffentlichen Schlüssel und bestätigten Hostschlüssel prüfen.",
+  sftpTestFailed:
+    "Die SFTP-Verbindung ist fehlgeschlagen. Bitte Endpunkt und Anmeldedaten prüfen.",
+  sftpTestAuthFailed:
+    "Der SFTP-Server hat die Anmeldung abgelehnt. Bitte Benutzernamen und Passwort bzw. den installierten öffentlichen Schlüssel prüfen.",
+  sftpTestHostKeyMismatch:
+    "Der Hostschlüssel des SFTP-Servers passt nicht zum bestätigten Hostschlüssel.",
+  sftpTestUnreachable:
+    "Der SFTP-Server ist nicht erreichbar. Bitte Hostnamen und Port prüfen.",
+  sftpTestTimeout: "Der SFTP-Server hat nicht rechtzeitig geantwortet.",
+  sftpTestBusy:
+    "Die SFTP-Verbindung wurde vor der Anmeldung getrennt. Bitte gleich noch einmal versuchen.",
+  sftpTestNoFolder:
+    "Die Anmeldung hat geklappt, aber der freigegebene Ordner fehlt auf dem Server oder ist nicht lesbar.",
   catalogUnavailable: "Der SSH-Katalog ist nicht verfügbar.",
   catalogCapacity: "Die Kapazität des SSH-Katalogs ist erreicht.",
   managementBusy:

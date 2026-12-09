@@ -75,6 +75,30 @@ export function withTestOutcome(error, { code = null, hostKeyMismatch = false, d
   });
 }
 
+const sftpTestMessages = {
+  SFTP_AUTH_FAILED: "sftpTestAuthFailed",
+  SFTP_HOST_KEY_MISMATCH: "sftpTestHostKeyMismatch",
+  SFTP_UNREACHABLE: "sftpTestUnreachable",
+  SFTP_TIMEOUT: "sftpTestTimeout",
+  SFTP_BUSY: "sftpTestBusy",
+  SFTP_NOT_FOUND: "sftpTestNoFolder",
+  SFTP_PERMISSION: "sftpTestNoFolder",
+  SFTP_PATH_REFUSED: "sftpTestNoFolder",
+};
+
+/**
+ * The owner's message for a failed test: an SFTP test names its problem (its codes
+ * start with `SFTP_`), an SSH test (no code) keeps the OpenSSH advice.
+ */
+export function testFailureMessage(code) {
+  if (typeof code !== "string" || !code.startsWith("SFTP_"))
+    return serverMessages.ssh.connectionFailed;
+  const name = Object.hasOwn(sftpTestMessages, code)
+    ? sftpTestMessages[code]
+    : "sftpTestFailed";
+  return serverMessages.ssh[name];
+}
+
 /** Whether OpenSSH's stderr reports a changed host key. */
 export const reportsHostKeyChange = (text) =>
   typeof text === "string" && hostKeyChanged.test(text);
@@ -146,7 +170,7 @@ export class SshTestResults {
         detail: null,
         error: null,
       };
-    const message = serverMessages.ssh.connectionFailed;
+    const message = testFailureMessage(entry.code);
     return {
       ok: false,
       at: entry.at,

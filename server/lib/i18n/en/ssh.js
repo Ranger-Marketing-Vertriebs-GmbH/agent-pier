@@ -38,6 +38,17 @@ export const ssh = Object.freeze({
   hostKeyScanFailed: "SSH host key scan failed.",
   connectionFailed:
     "SSH connection failed. Check the endpoint, installed public key and confirmed host key.",
+  sftpTestFailed: "SFTP connection failed. Check the endpoint and the sign-in details.",
+  sftpTestAuthFailed:
+    "The SFTP server refused the sign-in. Check the user name and the password or the installed public key.",
+  sftpTestHostKeyMismatch:
+    "The SFTP server's host key does not match the confirmed host key.",
+  sftpTestUnreachable:
+    "The SFTP server could not be reached. Check the host name and the port.",
+  sftpTestTimeout: "The SFTP server did not answer in time.",
+  sftpTestBusy: "The SFTP connection was dropped before sign-in. Try again in a moment.",
+  sftpTestNoFolder:
+    "Signed in, but the allowed folder does not exist on the server or cannot be read.",
   catalogUnavailable: "SSH catalog is unavailable.",
   catalogCapacity: "SSH catalog capacity reached.",
   managementBusy: "SSH management is busy; retry with the same request ID.",

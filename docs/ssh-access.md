@@ -85,7 +85,10 @@ For a Proxmox host, use an account with the permissions needed for the intended 
 
 AgentPier keeps the last result of **Test connection** for each access: whether it
 succeeded, when, and for a failure one diagnostic line from OpenSSH (or the SFTP
-client's problem code). Key material, passwords, tokens and other long opaque values
+client's problem code). A failed SFTP test says what went wrong: the server refused the
+sign-in, could not be reached, did not answer in time, dropped the connection before
+the sign-in, showed another host key, or has no readable allowed folder; the problem
+code stays below the message. Key material, passwords, tokens and other long opaque values
 are removed from that line before it is stored, and it holds at most 200 characters;
 command output is never stored. The result survives restarts and shows in the list
 (**OK**, **Test failed**, **Host key changed** or **Untested**), in the details and in

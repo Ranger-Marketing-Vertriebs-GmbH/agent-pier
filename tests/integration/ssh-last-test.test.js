@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Backup } from "../../server/features/operations/backup.js";
@@ -8,6 +9,8 @@ import { Restore } from "../../server/features/operations/restore.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { runOpenSsh } from "../../server/features/ssh/ssh-keys.js";
+import { serverMessages } from "../../server/lib/i18n/de.js";
+import { englishServerMessages } from "../../server/lib/i18n/catalog-en.js";
 import { archiveText } from "../helpers/backup-archive.js";
 import { startSftpServer } from "../helpers/sftp-server.js";
 
@@ -66,10 +69,12 @@ test("SFTP test results persist across a reload and name the cause", async (t) =
   assert.equal(auth.ok, false);
   assert.equal(auth.code, "SFTP_AUTH_FAILED");
   assert.equal(auth.hostKeyMismatch, false);
-  assert.equal(auth.messageKey, "ssh.connectionFailed");
+  assert.equal(auth.messageKey, "ssh.sftpTestAuthFailed");
+  assert.equal(auth.detail, "SFTP_AUTH_FAILED");
   const hostKey = lastTest(reloaded, moved.id);
   assert.equal(hostKey.code, "SFTP_HOST_KEY_MISMATCH");
   assert.equal(hostKey.hostKeyMismatch, true);
+  assert.equal(hostKey.messageKey, "ssh.sftpTestHostKeyMismatch");
   const stored = fs.readFileSync(resultsFile(dataDir), "utf8");
   for (const secret of [password, "not-the-password"])
     assert.equal(stored.includes(secret), false);
@@ -81,6 +86,40 @@ test("SFTP test results persist across a reload and name the cause", async (t) =
   await reloaded.remove(good.id);
   assert.equal(stored.includes(good.id), true);
   assert.equal(fs.readFileSync(resultsFile(dataDir), "utf8").includes(good.id), false);
+});
+
+// AGENTPIER-529: the answer and the stored result name the SFTP problem, not the SSH
+// advice about an installed public key.
+test("an SFTP test names its specific problem in the answer and the last test", async (t) => {
+  const { dataDir, server, sftp } = await setup(t);
+  const store = start(dataDir);
+  const closed = net.createServer();
+  await new Promise((resolve) => closed.listen(0, server.host, resolve));
+  const freePort = closed.address().port;
+  await new Promise((resolve) => closed.close(resolve));
+  const cases = [
+    [
+      sftp("Wrong", { password: "not-the-password" }),
+      "SFTP_AUTH_FAILED",
+      "sftpTestAuthFailed",
+    ],
+    [sftp("Gone", { port: freePort }), "SFTP_UNREACHABLE", "sftpTestUnreachable"],
+    [sftp("No folder", { remoteRoot: "/no-such-folder" }), null, "sftpTestNoFolder"],
+  ];
+  for (const [input, code, key] of cases) {
+    const access = await store.create(input);
+    await assert.rejects(store.test(access.id), {
+      status: 502,
+      message: serverMessages.ssh[key],
+    });
+    const last = lastTest(store, access.id);
+    assert.equal(last.messageKey, `ssh.${key}`);
+    assert.equal(last.error, serverMessages.ssh[key]);
+    if (code) assert.equal(last.code, code);
+    assert.equal(last.detail, last.code);
+  }
+  assert.notEqual(serverMessages.ssh.sftpTestFailed, serverMessages.ssh.connectionFailed);
+  assert.ok(englishServerMessages.ssh.sftpTestAuthFailed);
 });
 
 test("SSH test failures keep a sanitized OpenSSH line and the host key state", async (t) => {
