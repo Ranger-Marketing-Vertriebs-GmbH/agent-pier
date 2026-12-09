@@ -109,9 +109,9 @@ test("the list carries headerStorage and headerFileReason before the CLI view", 
 test("the key vault notice names MCP server headers", () => {
   const enVault = enSsh.sshCopy.vault;
   const deVault = deSsh.sshCopy.vault;
-  assert.match(enVault.tokensActive(1), /an MCP server header\)/);
-  assert.match(enVault.tokensActive(2), /MCP server headers/);
+  assert.match(enVault.tokensActive(1), /MCP server header or MCP OAuth login\)/);
+  assert.match(enVault.tokensActive(2), /MCP server headers, MCP OAuth logins\)/);
   assert.match(enVault.tokensNeedingAttention(2), /an MCP server/);
-  assert.match(deVault.tokensActive(2), /MCP-Server-Header/);
+  assert.match(deVault.tokensActive(2), /MCP-Server-Header, MCP-OAuth-Anmeldungen\)/);
   assert.match(deVault.tokensNeedingAttention(1), /Konto oder MCP-Server\)/);
 });
