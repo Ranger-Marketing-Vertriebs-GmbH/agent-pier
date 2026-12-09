@@ -4,7 +4,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parse } from "smol-toml";
-import { remoteLaunchArgs } from "../../server/features/requests/codex-launch-args.js";
+import {
+  ownerReviewedArgs,
+  remoteLaunchArgs,
+} from "../../server/features/requests/codex-launch-args.js";
 import { appServerArgs } from "../../server/features/requests/codex-launch.js";
 import { OUTER_SANDBOX_VARIABLE } from "../../server/lib/sandbox.js";
 
@@ -173,4 +176,42 @@ test("without nono the launch keeps Codex's own sandbox", async (t) => {
   const options = await fixture(t);
   const result = remoteLaunchArgs([], options);
   assert.deepEqual(result, { terminal: [], overrides: [] });
+});
+
+test("Codex approvals stay with the person unless a reviewer is configured", async (t) => {
+  const options = await fixture(t);
+  const pinned = ["-c", 'approvals_reviewer="user"'];
+  assert.deepEqual(ownerReviewedArgs(["--no-alt-screen"], options), [
+    ...pinned,
+    "--no-alt-screen",
+  ]);
+  // A resumed TUI rejects permission settings: the pin moves to the owned server.
+  assert.deepEqual(
+    remoteLaunchArgs(ownerReviewedArgs(["resume", "thread-id"], options), options),
+    { terminal: ["resume", "thread-id"], overrides: pinned },
+  );
+  for (const chosen of [
+    ["-c", 'approvals_reviewer="auto_review"'],
+    ["--config", "approvals_reviewer = 'auto_review'"],
+    ['--config=approvals_reviewer="auto_review"'],
+  ])
+    assert.deepEqual(ownerReviewedArgs(chosen, options), chosen);
+  // A prompt that only mentions the key is not an override.
+  const prompt = ["--", "-c", "approvals_reviewer=x"];
+  assert.deepEqual(ownerReviewedArgs(prompt, options), [...pinned, ...prompt]);
+  await fs.writeFile(path.join(options.cwd, "config.toml"), "model = 'x'\n");
+  assert.deepEqual(ownerReviewedArgs([], options), pinned);
+  await fs.writeFile(
+    path.join(options.cwd, "config.toml"),
+    "approvals_reviewer = 'auto_review'\n",
+  );
+  assert.deepEqual(ownerReviewedArgs([], options), []);
+  await fs.rm(path.join(options.cwd, "config.toml"));
+  const project = path.join(options.cwd, "project");
+  await fs.mkdir(path.join(project, ".codex"), { recursive: true });
+  await fs.writeFile(
+    path.join(project, ".codex", "config.toml"),
+    'approvals_reviewer = "user"\n',
+  );
+  assert.deepEqual(ownerReviewedArgs([], { ...options, cwd: project }), []);
 });

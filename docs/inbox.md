@@ -158,6 +158,15 @@ which the CLI asks again. Only you can remember an approval; an agent answering 
 allows the single call. Plans, questions, startup screens and Codex's requests for more
 sandbox permissions are never remembered.
 
+Codex's approvals stay with you. From 0.175.0 Codex lets a reviewer of its own
+(`approvals_reviewer = "auto_review"`) answer the approval requests of an OpenAI account
+in a workspace-write session, which is how AgentPier starts every Codex session outside
+YOLO; such requests would never become a card. AgentPier therefore starts Codex with
+`approvals_reviewer="user"`. To hand approvals to Codex's reviewer instead, set
+`approvals_reviewer` in the account's `config.toml` or the project's
+`.codex/config.toml`: a configured value is kept
+(`ownerReviewedArgs` in `server/features/requests/codex-launch-args.js`).
+
 Some requests need no card at all. The list lives in one constant,
 `DEFAULT_ALLOWED` in `server/features/requests/cli-approval-defaults.js`:
 

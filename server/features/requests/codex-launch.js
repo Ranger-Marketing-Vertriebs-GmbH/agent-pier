@@ -1,4 +1,4 @@
-import { remoteLaunchArgs } from "./codex-launch-args.js";
+import { ownerReviewedArgs, remoteLaunchArgs } from "./codex-launch-args.js";
 import { isMainModule } from "../../lib/is-main-module.js";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
@@ -39,7 +39,11 @@ export async function runCodexLaunch(file, { env = process.env } = {}) {
     !Array.isArray(launch.args)
   )
     throw Error("Invalid Codex request launch");
-  const args = remoteLaunchArgs(adapterArgs(launch.args, env), { env, cwd: launch.cwd });
+  const place = { env, cwd: launch.cwd };
+  const args = remoteLaunchArgs(
+    ownerReviewedArgs(adapterArgs(launch.args, env), place),
+    place,
+  );
   // Commands stop a subagent or a background terminal through the proxy.
   const channel = new NativeRequestChannel({ env, commands: true });
   const keeper = fileURLToPath(new URL("./codex-owned-backend.js", import.meta.url));

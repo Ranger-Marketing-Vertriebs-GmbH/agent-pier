@@ -19,6 +19,12 @@ export function configRoot(env, home) {
 
 export const dataRoot = configRoot;
 
+/** The config.toml layers Codex reads for a session in `cwd`: the account's, the project's. */
+export const configFiles = (env, home, cwd) => [
+  path.join(configRoot(env, home), "config.toml"),
+  path.join(cwd, ".codex", "config.toml"),
+];
+
 export function parseAuthStatus(stdout, stderr, exitCode) {
   const output = stripVTControlCharacters(`${stdout || ""}\n${stderr || ""}`);
   if (exitCode === 0 && /^Logged in using .+/m.test(output)) return "authenticated";
