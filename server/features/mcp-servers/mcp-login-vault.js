@@ -58,6 +58,8 @@ export class McpLoginVault {
   #listing = null;
   #listedAt = -Infinity;
   #sealing = new Map();
+  // Whether a put or its proof found the vault not answering (moveAll's stop).
+  #away = false;
 
   /**
    * `store` the McpOAuthVault, `tokens` the token backend (file or vault, or null),
@@ -138,6 +140,7 @@ export class McpLoginVault {
       }
     } catch (error) {
       reason = putReason(error);
+      if (error?.code === "SSH_VAULT_UNREACHABLE") this.#away = true;
     } finally {
       // A record no marker names goes again.
       if (ref && loginRef(this.store.get(serverId)) !== ref) await this.#remove(ref);
@@ -160,15 +163,32 @@ export class McpLoginVault {
     }
   }
 
-  /** The start's move: `seal` for every file login with tokens. Never throws. */
+  /**
+   * The start's move: `seal` for every file login with tokens, each whole or not at
+   * all. A vault that does not answer ends the run (the rest is not tried) with one
+   * warning. Never throws.
+   */
   async moveAll() {
     let moved = 0;
     let left = 0;
+    let away = false;
     for (const record of this.store.all()) {
       if (!record.tokens || loginRef(record)) continue;
+      if (away) {
+        left += 1;
+        continue;
+      }
+      this.#away = false;
       if ((await this.seal(record.serverId)) === "vault") moved += 1;
-      else left += 1;
+      else {
+        left += 1;
+        away = this.#away;
+      }
     }
+    if (away)
+      this.log.warn(
+        "MCP OAuth logins stay in files until the next start: the key vault is not reachable.",
+      );
     return { moved, left };
   }
 

@@ -246,3 +246,61 @@ test("tokenLines names refs, kinds and paths, never a secret", (t) => {
   assert.equal(text.includes(SECRET), false, "no secret");
   assert.deepEqual(tokenLines({ written: [] }), ["Exported 0 HTTP token(s)."]);
 });
+
+test("the export writes oauth records as version 2", async (t) => {
+  const firstAccess = "plain-words-first-access";
+  const firstRenewal = "plain-words-first-renewal";
+  // As the vault stores it: record version 2, no placement (it is fixed).
+  const stored = {
+    version: 2,
+    ref: randomUUID(),
+    kind: "oauth",
+    origin: "https://mcp.example.test",
+    tokenEndpoint: "https://mcp.example.test/token",
+    clientId: "agentpier-test-client",
+    expiresAt: Date.now() + 3_600_000,
+    generation: 3,
+    state: "ok",
+    access: firstAccess,
+    refresh: firstRenewal,
+  };
+  const keyFolder = path.join(folder(t), "501", "instance");
+  const tokens = path.join(keyFolder, "tokens");
+  fs.mkdirSync(tokens, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(tokens, `${stored.ref}.json`), JSON.stringify(stored), {
+    mode: 0o600,
+  });
+  const records = readVaultTokens(fs, keyFolder);
+  assert.equal(records.length, 1);
+  const real = folder(t);
+  const result = writeVaultTokens(options, { real, owner, records });
+  const file = path.join(exportFolder(real), `${stored.ref}.json`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), stored);
+  const text = tokenLines(result).join("\n");
+  for (const word of [firstAccess, firstRenewal])
+    assert.equal(text.includes(word), false, "no token in the lines");
+  // The server's take-in hands the whole record to the oauth adapter.
+  const taken = [];
+  const warnings = [];
+  const outcome = await takeInExportedTokens({
+    dataDir: real,
+    adapters: [
+      {
+        kind: "oauth",
+        takeIn: async (ref, secret, record) => {
+          taken.push({ ref, secret, record });
+          return true;
+        },
+      },
+    ],
+    log: { warn: (line) => warnings.push(line) },
+  });
+  assert.deepEqual(outcome, { taken: 1, left: [] });
+  assert.deepEqual(warnings, []);
+  assert.equal(taken[0].ref, stored.ref);
+  assert.equal(taken[0].secret, undefined);
+  assert.equal(taken[0].record.access, firstAccess);
+  assert.equal(taken[0].record.refresh, firstRenewal);
+  assert.equal(taken[0].record.state, "ok");
+  assert.equal(fs.existsSync(path.join(real, "vault-export")), false);
+});

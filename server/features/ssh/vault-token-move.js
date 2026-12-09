@@ -15,7 +15,14 @@
 // stores' `tokenStore()` (token-backend.js).
 import fs from "node:fs";
 import path from "node:path";
-import { sameBinding, tokenRecord, validRef } from "./vault-token-wire.js";
+import {
+  OAUTH_KIND,
+  OAUTH_RECORD_VERSION,
+  oauthRecord,
+  sameBinding,
+  tokenRecord,
+  validRef,
+} from "./vault-token-wire.js";
 
 const unreachable = (error) => error?.code === "SSH_VAULT_UNREACHABLE";
 const MAX_EXPORT_BYTES = 64 * 1024;
@@ -202,14 +209,18 @@ function exportedText(file) {
   }
 }
 
-// The record of an export file named `<ref>.json`, or null.
+// The record of an export file named `<ref>.json`, or null: an oauth record from
+// record version 2 (both tokens, no secret), any other kind as before.
 function exportedRecord(folder, name) {
   const ref = name.endsWith(".json") ? name.slice(0, -".json".length) : null;
   if (!validRef(ref)) return null;
   const text = exportedText(path.join(folder, name));
   if (text === null) return null;
   try {
-    const record = tokenRecord(JSON.parse(text));
+    const content = JSON.parse(text);
+    const oauth =
+      content?.version === OAUTH_RECORD_VERSION && content.kind === OAUTH_KIND;
+    const record = oauth ? oauthRecord(content) : tokenRecord(content);
     return record?.ref === ref ? record : null;
   } catch {
     return null;
@@ -224,7 +235,9 @@ function removeIfEmpty(folder) {
 
 /**
  * Writes the tokens scripts/vault.mjs export left in `<dataDir>/vault-export/
- * http-tokens/` back to their stores (file mode) and deletes each file taken in. A file
+ * http-tokens/` back to their stores (file mode) and deletes each file taken in. Each
+ * adapter gets `takeIn(ref, secret, record)`; an oauth record has no `secret`, its
+ * tokens are in `record`. A file
  * that is not usable, whose kind no adapter has or that its store does not take in (as
  * a ref no store names) stays, and its name is logged. The folders go when empty.
  * Resolves with `{ taken, left }`, `left` the names of the files that stay, sorted.

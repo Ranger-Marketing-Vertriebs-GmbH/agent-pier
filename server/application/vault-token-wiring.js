@@ -14,6 +14,8 @@
 //
 // MCP header values too (mcp-vault-wiring.js): after the runtime proxy listens they
 // move a server at a time, and the CLIs and agents follow while any is in the vault.
+// MCP servers' OAuth logins too (wireMcpLogins): right after the header values, a login
+// at a time; their records take part in the reconciliation, counts and take-in.
 //
 // The Telegram channel, agent bot, speech and web search stores belong to the agent
 // feature, which may be switched off: their adapters then open the database on disk for
@@ -40,7 +42,7 @@ import {
 import { ticketConnectionsChanged } from "../features/tickets/live-topics.js";
 import { updateRecoveryPending } from "../features/assistants/runtime-update-pending.js";
 import { wireGithubVault } from "./github-vault-wiring.js";
-import { wireMcpVault } from "./mcp-vault-wiring.js";
+import { wireMcpLogins, wireMcpVault } from "./mcp-vault-wiring.js";
 import { wireModelVault } from "./model-vault-wiring.js";
 import { wireServiceVault } from "./service-vault-wiring.js";
 
@@ -264,7 +266,8 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * MCP header values move after GitHub and before the provider keys, once the runtime
  * proxy listens (wireMcpVault): a moved server, or any server in the vault, writes the
  * CLIs again and refreshes the agents in the same refresh; in file mode a header value
- * taken back in, or a marker left, does both.
+ * taken back in, or a marker left, does both. MCP OAuth logins move right after the
+ * header values (wireMcpLogins), with no refresh: the proxy URL and credential stay.
  */
 export async function wireVaultTokens(
   services,
@@ -304,7 +307,10 @@ export async function wireVaultTokens(
       forwarderSocket: github?.forwarderSocket ?? null,
     });
     const mcp = wireMcpVault(services, { log });
-    const own = [github?.adapter, model?.adapter, mcp?.adapter].filter(Boolean);
+    const logins = wireMcpLogins(services, { log });
+    const own = [github?.adapter, model?.adapter, mcp?.adapter, logins?.adapter].filter(
+      Boolean,
+    );
     adapters = [...tokenAdapters(services), ...own];
     const run = async () => {
       if (backend.mode === "vault") {
@@ -332,6 +338,8 @@ export async function wireVaultTokens(
           // Header values are host data: they move also while an update needs recovery
           // or the agent feature is off; only the agents' refresh waits for those.
           const headers = await mcp?.move();
+          // OAuth logins too; what the CLIs and agents compile for them stays.
+          await logins?.move();
           // One refresh of the agents per start, for the provider keys and the service
           // keys: after a move, and while the broker listens whenever a key is in the
           // vault, as Hermes homes compile only at an apply and the broker's port may be
