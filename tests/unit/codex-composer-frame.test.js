@@ -20,7 +20,35 @@ const { snapshots, palette, multiline } = JSON.parse(
     new URL("../fixtures/tui-input/codex-0175-bordered.json", import.meta.url),
   ),
 );
+const filled = JSON.parse(
+  fs.readFileSync(
+    new URL("../fixtures/tui-input/codex-0175-filled.json", import.meta.url),
+  ),
+);
 const empty = { state: "empty", text: "" };
+
+// With a known terminal background Codex fills its composer rows instead.
+test("the filled Codex composer reads like the plain one", () => {
+  for (const name of ["empty", "truecolor"]) {
+    const frame = filled[name];
+    assert.match(frame.raw, /\x1b\[48;[25];/, name);
+    assert.deepEqual(inspectChatComposer("codex", frame.raw, frame.pane), empty, name);
+    assert.equal(nativePromptState("codex", frame).state, "empty", name);
+    assert.equal(modelPromptReady("codex", frame.raw), true, name);
+    assert.equal(currentModel("codex", frame.raw), "Probe medium", name);
+    assert.equal(parseSessionActivity("codex", frame.raw).state, "idle", name);
+  }
+  const { draft, multiline } = filled;
+  assert.deepEqual(inspectChatComposer("codex", draft.raw, draft.pane), {
+    state: "text",
+    text: "hello draft",
+  });
+  assert.equal(modelPromptReady("codex", draft.raw), false);
+  assert.deepEqual(nativePromptState("codex", multiline), {
+    state: "draft",
+    rows: ["a", "b"],
+  });
+});
 
 test("the bordered Codex composer reads like the plain one", () => {
   // The probe's first frame, before Codex names a model in its footer, stays unread.

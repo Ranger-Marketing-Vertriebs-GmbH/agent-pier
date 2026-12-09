@@ -23,8 +23,8 @@ a custom provider parse to the same results, and they equal Codex 0.172.0's scre
 captured the same way. With a custom provider 0.173.0 lists the OpenAI catalog in
 `/model` rather than only the configured model. Codex 0.175.0's `/model` screen, opened
 on 2026-12-09 in a disposable `CODEX_HOME` with a custom provider and a model catalog of
-its own, parses the same way; its composer between gray rules is kept in
-`tests/fixtures/tui-input/codex-0175-bordered.json`.
+its own, parses the same way; its composer between gray rules and with a background fill is kept in
+`tests/fixtures/tui-input/codex-0175-bordered.json` and `codex-0175-filled.json`.
 
 `codex-0173-effort.ansi`, `-effort-more.ansi` (the "More reasoning…" row focused),
 `-effort-max.ansi` (Max is the current level), `-advanced.ansi`, `-advanced-max.ansi`
