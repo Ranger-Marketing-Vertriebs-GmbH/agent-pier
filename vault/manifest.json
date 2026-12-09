@@ -4,6 +4,7 @@
     "vault/audit.mjs",
     "vault/forwarder.mjs",
     "vault/forwarder-records.mjs",
+    "vault/forwarder-renew.mjs",
     "vault/forwarder-upgrade.mjs",
     "vault/key-files.mjs",
     "vault/main.mjs",
