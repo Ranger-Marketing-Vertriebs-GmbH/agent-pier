@@ -94,6 +94,7 @@ import { createAssistantFeature } from "./assistants.js";
 import { createBrowserHost, managedBrowserInUse } from "./browser-host.js";
 import { connectBrowsers } from "./browser-wiring.js";
 import { SessionAgentGrants } from "../features/session-talk/session-agent-grants.js";
+import { hostRuntimeProxy } from "./runtime-proxy-wiring.js";
 
 export async function createServices(config) {
   const mutationBarrier = new MutationBarrier();
@@ -200,8 +201,7 @@ export async function createServices(config) {
   });
   const refreshSessionSecrets = () => sessionSecrets.refresh().catch(() => {});
   secrets.onChange(refreshSessionSecrets);
-  // Every SSH agent socket of sessions and agents (docs/ssh-access.md); OpenSSH is
-  // asked once.
+  // SSH agent sockets of sessions and agents (docs/ssh-access.md); OpenSSH read once.
   const sshAgentRegistry = new SshAgentRegistry({
     dataDir: config.dataDir,
     audit,
@@ -563,6 +563,7 @@ export async function createServices(config) {
     views,
     mcpDirectory,
     nonoSandbox,
+    runtimeProxy: hostRuntimeProxy(config, () => services),
   };
   // Everything waiting for the owner, read lazily (server/features/inbox/).
   services.inbox = inbox = new OwnerInbox({ services });

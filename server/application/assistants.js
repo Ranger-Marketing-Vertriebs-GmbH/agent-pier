@@ -70,7 +70,8 @@ export const assistantServiceNames = [
   "assistantAgentSsh",
   // Skills the owner adds for agents (skill-catalog-wiring.js).
   "assistantSkillCatalog",
-  // The loopback proxy to AgentPier's logins (model-logins/runtime-proxy.js).
+  // The loopback proxy to AgentPier's logins (model-logins/runtime-proxy.js): the
+  // host's runtimeProxy (runtime-proxy-wiring.js) while agents run.
   "assistantRuntimeProxy",
 ];
 
@@ -142,6 +143,7 @@ export function createAssistantServices(options) {
       created.channels || created.speech,
       created.assistants || created.store,
       created.chatgptVault,
+      // Only a proxy of the graph's own; the host's stays.
       created.runtimeProxy,
     ].filter(Boolean);
     let released = Promise.resolve();
@@ -258,7 +260,11 @@ export function createAssistantFeature(services) {
     // One refresher per login: a vault of a released graph never renews again.
     assistantModelAccounts?.close();
     assistantModelAccounts?.vault?.close();
-    await assistantRuntimeProxy?.close().catch(() => {});
+    // The host's proxy keeps listening (its MCP route serves the CLIs too); only the
+    // ChatGPT route goes. A graph's own proxy (no host proxy) closes.
+    services.runtimeProxy?.route("chatgpt", null);
+    if (assistantRuntimeProxy !== services.runtimeProxy)
+      await assistantRuntimeProxy?.close().catch(() => {});
     // Its queued syncs stop and a running one settles before the stores close.
     await assistantAgentSecrets?.close();
     // Sockets close; folders and tokens stay for the next start (disable removes them).

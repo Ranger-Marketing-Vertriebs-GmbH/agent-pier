@@ -39,6 +39,8 @@ export function createShutdown({ services, wss, server }) {
     await rebuildsClosed;
     // Closes only the assistant services that the opt-in actually created.
     await services.assistantFeature?.close();
+    // The runtime proxy outlives the agent feature (runtime-proxy-wiring.js).
+    await services.runtimeProxy?.close().catch(() => {});
     services.chatStreams?.close();
     // Ends the inbox event streams, which would otherwise keep the server open.
     services.inbox?.close();
