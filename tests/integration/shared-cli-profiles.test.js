@@ -262,6 +262,44 @@ test("native extension edits synchronize across account launches without resurre
   assert.deepEqual(JSON.parse(fs.readFileSync(config(b))).mcpServers, {});
 });
 
+test("a profile file AgentPier created is never copied before sharing (AGENTPIER-542)", async (t) => {
+  const f = await applicationFixture(t),
+    accounts = f.application.accounts;
+  const fresh = accounts.create({ name: "Fresh", tool: "claude" }),
+    dormant = accounts.create({ name: "Dormant", tool: "claude" });
+  const root = (account) => accounts.environment(account.id).CLAUDE_CONFIG_DIR;
+  const config = (account) => path.join(root(account), ".claude.json");
+  const copy = (account) => `${config(account)}.before-sharing`;
+  // A central entry with a header value, as file mode writes it.
+  const entry = { type: "http", url: "http://127.0.0.1:9/mcp" };
+  entry.headers = { Authorization: "plain-words-header-value" };
+  fs.writeFileSync(
+    path.join(f.home, ".claude.json"),
+    JSON.stringify({ mcpServers: { central: entry } }),
+  );
+  // The dormant account holds an original file of its own.
+  fs.mkdirSync(root(dormant), { recursive: true });
+  fs.writeFileSync(config(dormant), JSON.stringify({ theme: "dark" }));
+  assert.equal(fs.existsSync(config(fresh)), false);
+  // The first start writes the file itself: there is no original to keep.
+  f.application.sharedProfiles.prepare(fresh, {});
+  assert.ok(fs.readFileSync(config(fresh), "utf8").includes("plain-words-header-value"));
+  assert.equal(fs.existsSync(copy(fresh)), false);
+  // Later starts never copy the file AgentPier wrote, with its header value.
+  f.application.sharedProfiles.prepare(fresh, {});
+  f.application.sharedProfiles.prepare(fresh, {});
+  assert.equal(fs.existsSync(copy(fresh)), false);
+  // A projection reaching an account first keeps its original before writing.
+  assert.deepEqual(f.application.sharedProfiles.project("claude"), []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(copy(dormant))), { theme: "dark" });
+  assert.ok(fs.readFileSync(config(dormant), "utf8").includes("central"));
+  assert.equal(fs.statSync(copy(dormant)).mode & 0o777, 0o600);
+  // Its next start takes no other copy.
+  fs.rmSync(copy(dormant));
+  f.application.sharedProfiles.prepare(dormant, {});
+  assert.equal(fs.existsSync(copy(dormant)), false);
+});
+
 test("migration retains whole conflicting skill packages and never claims ownership of a native skill", async (t) => {
   const f = await applicationFixture(t),
     accounts = f.application.accounts;
