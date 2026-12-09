@@ -113,11 +113,13 @@ test("a client Authorization and the control headers never go upstream", async (
   const ref = s.login();
   const answer = await s.send(ref, {
     Authorization: "Bearer client-words",
+    "AgentPier-Vault-Renew": "1",
     "AgentPier-Vault-Generation": "5",
   });
   assert.equal(answer.status, 200);
+  // The renew header asked for a renewal, so the renewed token went out.
   const [seen] = s.mcp.requests;
-  assert.equal(seen.headers.authorization, `Bearer ${firstAccess}`);
+  assert.equal(seen.headers.authorization, `Bearer ${secondAccess}`);
   const names = seen.rawHeaders.filter((_, i) => i % 2 === 0).map((n) => n.toLowerCase());
   assert.equal(names.filter((name) => name === "authorization").length, 1);
   for (const name of [
@@ -236,8 +238,21 @@ test("a reflected refresh token is withheld", async (t) => {
     },
   });
   const encoded = "plain-words/first+renewal";
-  const refs = [s.login(), s.login({ refresh: encoded }), s.login()];
-  echoes.push(`token=${firstRenewal}`, encodeURIComponent(encoded), firstAccess);
+  const access = "plain-words/first+access";
+  const refs = [
+    s.login(),
+    s.login({ refresh: encoded }),
+    s.login(),
+    s.login({ access }),
+    s.login({ refresh: encoded }),
+  ];
+  echoes.push(
+    `token=${firstRenewal}`,
+    encodeURIComponent(encoded),
+    firstAccess,
+    encodeURIComponent(access),
+    `token=${encodeURIComponent(encoded)}`,
+  );
   for (const ref of refs) {
     const answer = await s.send(ref);
     assert.equal(answer.status, 502);
@@ -295,7 +310,7 @@ test("oauth has its own budget of 128 and waiting forwards count", async (t) => 
   s.state.hold = true;
   const waiting = [s.send(ref), s.send(ref)];
   await until(() => s.state.waiting.length === 1, "the token request");
-  await delay(50);
+  await until(() => s.f.connections() === 2, "both forwards admitted");
   const third = await s.send(ref);
   assert.equal(third.status, 503);
   assert.equal(vaultError(third), "busy");
@@ -364,4 +379,23 @@ test("the wait for a renewal is bounded by the head bound", async (t) => {
   // The budget is free again.
   s.release();
   assert.equal((await s.send(ref)).status, 200);
+});
+
+test("a failure after the renewal closes that forward and the next is served", async (t) => {
+  const s = await setup(t, { limits: { kinds: { oauth: { maxRequests: 1 } } } });
+  const ref = s.login();
+  const stored = s.f.tokens.get.bind(s.f.tokens);
+  let reads = 0;
+  // The admission reads the record as stored; the read after it is one nothing can reach.
+  s.f.tokens.get = (key) => {
+    const record = stored(key);
+    return key === ref && ++reads === 2 ? { ...record, origin: "not an origin" } : record;
+  };
+  await assert.rejects(s.send(ref));
+  await until(() => s.f.connections() === 0, "the socket to close");
+  assert.equal(s.mcp.requests.length, 0);
+  const next = await s.send(ref);
+  assert.equal(next.status, 200);
+  assert.equal(next.headers["agentpier-vault-generation"], "1");
+  assert.ok(!s.f.logLines.join("\n").includes(firstAccess));
 });
