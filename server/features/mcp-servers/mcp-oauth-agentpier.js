@@ -128,8 +128,11 @@ export class McpOAuthVault {
 
 const tokenGrants = new Set(["authorization_code", "refresh_token"]);
 
-/** The grant details of a token request (`init` of a POST with a form body), or null. */
-function grantOf(input, init) {
+/**
+ * The grant type, token endpoint and `resource` of a token request (`init` of a POST
+ * with a form body), or null.
+ */
+function tokenRequestOf(input, init) {
   if (String(init?.method).toUpperCase() !== "POST") return null;
   const body = init.body;
   const form =
@@ -141,15 +144,47 @@ function grantOf(input, init) {
   if (!form || !tokenGrants.has(form.get("grant_type"))) return null;
   const url = typeof input === "string" || input instanceof URL ? input : input?.url;
   const resource = form.get("resource");
-  return { tokenEndpoint: new URL(url).href, ...(resource && { resource }) };
+  return {
+    type: form.get("grant_type"),
+    tokenEndpoint: new URL(url).href,
+    ...(resource && { resource }),
+  };
 }
 
-/** The SDK's OAuthClientProvider over one server's vault record. */
+// Answers of the token endpoint that say nothing about the refresh token: no answer
+// (fetch's TypeError), a server failure, "slow down", a 2xx the SDK could not read, or
+// an OAuth error of the server itself. The SDK reads some of them (`server_error`, a
+// body that is no OAuth error) as a refused refresh and asks for a browser.
+const passingErrors = new Set(["server_error", "temporarily_unavailable"]);
+async function passing(response) {
+  const { status } = response;
+  if (status < 300 || status >= 500 || status === 408 || status === 429) return true;
+  const answer = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return passingErrors.has(answer?.error);
+}
+
+/**
+ * The SDK's OAuthClientProvider over one server's vault record. A renewal's provider
+ * (`renews`: the tokens it renews) writes nothing once the record's tokens are no
+ * longer those (a logout, a removal or a new login came first). A marker does not
+ * count: the renewal's rotated tokens are then the live ones and land over it. A
+ * login's provider (`login`) neither renews nor drops the tokens held.
+ */
 class VaultProvider {
-  constructor(vault, server, { redirectUrl, state, verifier } = {}) {
+  constructor(vault, server, { redirectUrl, state, verifier, renews, login } = {}) {
     Object.assign(this, { vault, server, redirect: redirectUrl, stateValue: state });
-    this.verifier = verifier;
+    Object.assign(this, { verifier, renews, login });
     this.authorizationUrl = null;
+  }
+  /** Whether this renewal's tokens were replaced or dropped meanwhile. */
+  get overtaken() {
+    if (!this.renews) return false;
+    const record = this.vault.get(this.server.id);
+    if (loginRef(record)) return false;
+    return !isDeepStrictEqual(record?.tokens, this.renews);
   }
   get redirectUrl() {
     return this.redirect;
@@ -177,6 +212,7 @@ class VaultProvider {
     return client.info;
   }
   saveClientInformation(info) {
+    if (this.overtaken) return;
     this.vault.patch(this.server.id, {
       client: { info, redirectUrl: this.redirect, url: this.server.url },
     });
@@ -184,13 +220,14 @@ class VaultProvider {
   // A marker has no tokens here: the server never renews a login the vault holds.
   tokens() {
     const record = this.vault.get(this.server.id);
-    if (loginRef(record)) return undefined;
+    if (this.login || loginRef(record)) return undefined;
     return record?.url === this.server.url ? record.tokens : undefined;
   }
   // A new login over a marker is a file login again until it is sealed anew;
   // `replaced` keeps the ref of the marker (or stale ref) it replaced, whose record goes
   // after it.
   saveTokens(tokens) {
+    if (this.overtaken) return void (this.discarded = true);
     const record = this.vault.get(this.server.id);
     this.replaced = loginRef(record) ?? staleLoginRef(record) ?? this.replaced;
     this.vault.patch(this.server.id, {
@@ -216,10 +253,10 @@ class VaultProvider {
   }
   invalidateCredentials(scope) {
     const record = this.vault.get(this.server.id);
-    if (!record) return;
+    if (!record || this.overtaken) return;
     if (scope === "all" || scope === "client")
       this.vault.patch(this.server.id, { client: undefined });
-    if (scope === "all" || scope === "tokens")
+    if ((scope === "all" || scope === "tokens") && !this.login)
       this.vault.patch(this.server.id, { tokens: undefined, obtainedAt: undefined });
   }
 }
@@ -245,7 +282,8 @@ export class AgentPierMcpOAuth {
     return this.vault.held(serverId);
   }
   // Each token request notes its endpoint and resource on `provider`, which stores
-  // them with the tokens it saves.
+  // them with the tokens it saves; a refresh notes whether its answer was a passing
+  // failure (`provider.passing`).
   #options(server, provider, extra = {}) {
     const checked = oauthFetch(server.url, {
       ...(this.lookup && { lookup: this.lookup }),
@@ -254,10 +292,21 @@ export class AgentPierMcpOAuth {
     return {
       serverUrl: server.url,
       ...(server.oauthScope && { scope: server.oauthScope }),
-      fetchFn: (input, init) => {
-        const grant = grantOf(input, init);
-        if (grant) provider.grant = grant;
-        return checked(input, init);
+      fetchFn: async (input, init) => {
+        const request = tokenRequestOf(input, init);
+        if (!request) return checked(input, init);
+        const { type, ...grant } = request;
+        provider.grant = grant;
+        if (type !== "refresh_token") return checked(input, init);
+        let response;
+        try {
+          response = await checked(input, init);
+        } catch (error) {
+          provider.passing = error instanceof TypeError;
+          throw error;
+        }
+        provider.passing = await passing(response);
+        return response;
       },
       ...extra,
     };
@@ -265,23 +314,33 @@ export class AgentPierMcpOAuth {
   /**
    * Starts a login of `server` (its stored definition) returning to `redirectUrl`:
    * `{ authorizationUrl, state }`, or `{ connected: true }` when a renewal of the
-   * tokens AgentPier holds was enough.
+   * tokens AgentPier holds was enough. That renewal is the proxy's (`#renew`).
    */
   async start(server, { redirectUrl }) {
     for (const [state, login] of this.pending)
       if (login.serverId === server.id) this.pending.delete(state);
+    const record = this.vault.get(server.id);
+    if (!loginRef(record) && record?.url === server.url && record.tokens?.refresh_token)
+      try {
+        await this.#renew(server);
+        const renewed = this.vault.get(server.id);
+        if (renewed?.tokens || loginRef(renewed)) return { connected: true };
+      } catch {
+        // Refused, failed or ended meanwhile: a new login in the browser.
+      }
     const state = randomUUID();
-    const provider = new VaultProvider(this.vault, server, { redirectUrl, state });
-    // `auth()` renews held tokens: no seal lands meanwhile.
-    const renewed = this.vault.renewal(server.id);
+    const provider = new VaultProvider(this.vault, server, {
+      redirectUrl,
+      state,
+      login: true,
+    });
     let result;
     try {
       result = await auth(provider, this.#options(server, provider));
     } catch (error) {
       throw Object.assign(failure("oauth-failed"), { cause: error });
-    } finally {
-      renewed();
     }
+    // Only a flow without a browser (no redirect URL) ends here.
     if (result === "AUTHORIZED") {
       await this.#settle(server.id, provider);
       return { connected: true };
@@ -398,26 +457,33 @@ export class AgentPierMcpOAuth {
       if (due) throw failure("LOGIN_REQUIRED");
       return tokens.access_token;
     }
-    if (!this.#refreshing.has(server.id))
-      this.#refreshing.set(
-        server.id,
-        this.#refresh(server).finally(() => this.#refreshing.delete(server.id)),
-      );
-    await this.#refreshing.get(server.id);
+    await this.#renew(server);
     // The renewed login moved into the key vault (#settle): signed in, just not here.
     if (loginRef(this.vault.get(server.id))) throw failure("IN_VAULT");
     const next = this.vault.get(server.id)?.tokens;
     if (!next?.access_token) throw failure("LOGIN_REQUIRED");
     return next.access_token;
   }
+  // Every server-side renewal of one login is one flight: a rotating refresh token
+  // is sent once.
+  #renew(server) {
+    if (!this.#refreshing.has(server.id))
+      this.#refreshing.set(
+        server.id,
+        this.#refresh(server).finally(() => this.#refreshing.delete(server.id)),
+      );
+    return this.#refreshing.get(server.id);
+  }
   // A marker never starts a renewal, and no seal lands while one runs (`renewal`): the
-  // check and the mark happen before the first await.
+  // check and the mark happen before the first await. A logout, a removal or a new
+  // login during the renewal wins: its tokens are not written (`overtaken`).
   async #refresh(server) {
     const record = this.vault.get(server.id);
     if (loginRef(record)) throw failure("IN_VAULT");
     // The registration's redirect: without one the SDK runs a non-interactive grant.
     const provider = new VaultProvider(this.vault, server, {
       redirectUrl: record?.client?.redirectUrl,
+      renews: record?.tokens,
     });
     const renewed = this.vault.renewal(server.id);
     let result;
@@ -430,11 +496,16 @@ export class AgentPierMcpOAuth {
     } finally {
       renewed();
     }
-    // The SDK asked for a browser: the refresh token was refused.
-    if (result !== "AUTHORIZED") {
-      this.vault.patch(server.id, { tokens: undefined, obtainedAt: undefined });
-      throw failure("LOGIN_REQUIRED");
+    if (result === "AUTHORIZED") {
+      if (!provider.discarded) await this.#settle(server.id, provider);
+      return;
     }
-    await this.#settle(server.id, provider);
+    // The tokens changed meanwhile (the SDK dropped refused ones, or a logout).
+    if (provider.overtaken) return;
+    // The SDK asked for a browser. After a passing failure of the token endpoint the
+    // tokens stay for the next try; else the refresh token was refused (or not sent).
+    if (provider.passing) throw failure("REFRESH_FAILED");
+    this.vault.patch(server.id, { tokens: undefined, obtainedAt: undefined });
+    throw failure("LOGIN_REQUIRED");
   }
 }

@@ -413,7 +413,10 @@ flow's address rule (`oauth-fetch.js`) when the login was made, not at each rene
   without a refresh token, values outside the wire rules, logins made before this
   change until their next renewal, and every login while the vault is older, serves no
   forwarder, or AgentPier runs with a proxy or its own CA. The server renews those, as
-  before.
+  before, in one flight per login (also the renewal **Log in** tries first). A passing
+  failure of the token endpoint (5xx, 408, 429, `server_error`, no answer) keeps the
+  tokens and answers 503 `agentpier_refresh_failed` like the vault, and a logout or
+  removal during a renewal wins over the tokens it brings back (AGENTPIER-545).
 - **A vault put back to protocol 7** no longer reads version 2 records: the logins read
   missing (`update-needed`) until the vault is updated again; the record files stay.
 - **Status is as fresh as the last list** (at most 5 s old when the list is read, at
@@ -431,9 +434,6 @@ flow's address rule (`oauth-fetch.js`) when the login was made, not at each rene
 - **A sign-out on an older release can be undone by the upgrade**: the older code keeps
   the `vault` member, so after the upgrade the record is a marker again and the vault
   still holds its record.
-- **Starting a login (`start()`) can renew a file login** outside the single-flight map
-  of the proxy path (as before this change), so the same refresh token may be sent
-  twice; a follow-up, not fixed here.
 - **One new TLS connection per request and per renewal**, all in the one vault process.
 
 ## Verification
