@@ -10,10 +10,24 @@ import {
   MIN_MODEL_KEY_LENGTH,
   MIN_SERVICE_KEY_LENGTH,
   MODEL_KEY_KIND,
+  OAUTH_KIND,
+  OAUTH_PLACEMENT,
+  OAUTH_RECORD_VERSION,
+  MIN_OAUTH_TOKEN_LENGTH,
+  VAULT_ERRORS,
+  VAULT_GENERATION_HEADER,
+  VAULT_RENEW_HEADER,
   SERVICE_KEY_KINDS,
   basicToken,
   forwardRefs,
   forwarderSocketFor,
+  oauthBinding,
+  oauthLimits,
+  oauthListed,
+  oauthRecord,
+  renewNumber,
+  sameOAuthBinding,
+  tokenEndpoint,
   sameBinding,
   tokenOrigin,
   tokenLimits,
@@ -295,4 +309,173 @@ test("forwardRefs reads one to sixteen distinct refs", () => {
     42,
   ])
     assert.equal(forwardRefs(bad), null, String(bad));
+});
+
+const oauthFull = {
+  ref: "11111111-2222-4333-8444-555555555555",
+  kind: OAUTH_KIND,
+  origin: "https://mcp.example.test",
+  placement: OAUTH_PLACEMENT,
+  tokenEndpoint: "https://auth.example.test/oauth/token",
+  clientId: "plain-client",
+  resource: "https://mcp.example.test/mcp",
+  scope: "read write",
+  access: "plain-words-first-access",
+  refresh: "plain-words-first-renewal",
+  expiresAt: 1_800_000_000_000,
+  generation: 1,
+  state: "ok",
+};
+
+test("oauth names and limits", () => {
+  assert.equal(OAUTH_KIND, "oauth");
+  assert.equal(OAUTH_RECORD_VERSION, 2);
+  assert.equal(VAULT_GENERATION_HEADER, "AgentPier-Vault-Generation");
+  assert.equal(VAULT_RENEW_HEADER, "AgentPier-Vault-Renew");
+  assert.equal(MIN_OAUTH_TOKEN_LENGTH, 8);
+  assert.deepEqual(oauthLimits, {
+    maxRefreshLength: 16384,
+    maxClientIdLength: 512,
+    maxUrlLength: 2048,
+    maxScopeLength: 2048,
+  });
+  assert.equal(VAULT_ERRORS.relogin, 502);
+  assert.equal(VAULT_ERRORS["refresh-failed"], 502);
+  assert.equal(
+    tokenPlacement({ in: "header", name: "agentpier-vault-renew", prefix: "" }),
+    null,
+  );
+  assert.equal(
+    tokenPlacement({ in: "header", name: "agentpier-vault-generation", prefix: "" }),
+    null,
+  );
+});
+
+test("an oauth record needs its whole binding and both tokens", () => {
+  assert.deepEqual(oauthRecord(oauthFull).placement, {
+    in: "header",
+    name: "authorization",
+    prefix: "Bearer ",
+  });
+  assert.deepEqual(oauthRecord(oauthFull), oauthFull);
+  for (const drop of [
+    "origin",
+    "tokenEndpoint",
+    "clientId",
+    "access",
+    "refresh",
+    "expiresAt",
+    "generation",
+    "state",
+  ])
+    assert.equal(oauthRecord({ ...oauthFull, [drop]: undefined }), null, drop);
+  const { resource: _r, scope: _s, ...bare } = oauthFull;
+  assert.deepEqual(oauthRecord(bare), bare);
+  assert.equal(oauthRecord({ ...oauthFull, state: "relogin" }).state, "relogin");
+  assert.equal(oauthRecord({ ...oauthFull, state: "other" }), null);
+  assert.equal(oauthRecord({ ...oauthFull, generation: 0 }), null);
+  assert.equal(oauthRecord({ ...oauthFull, generation: 1.5 }), null);
+  assert.equal(oauthRecord({ ...oauthFull, access: "short" }), null);
+  assert.equal(oauthRecord({ ...oauthFull, refresh: "short" }), null);
+  assert.equal(oauthRecord({ ...oauthFull, refresh: "plain\nwords-renewal" }), null);
+  assert.equal(oauthRecord({ ...oauthFull, expiresAt: 0 }), null);
+  assert.equal(oauthRecord({ ...oauthFull, expiresAt: 1.5 }), null);
+  assert.equal(oauthRecord({ ...oauthFull, clientSecret: "x" }).clientSecret, undefined);
+  assert.equal(
+    oauthRecord({ ...oauthFull, placement: { in: "header", name: "x", prefix: "" } })
+      .placement.name,
+    "authorization",
+  );
+  const v1 = {
+    ref: oauthFull.ref,
+    kind: "oauth",
+    origin: oauthFull.origin,
+    placement: OAUTH_PLACEMENT,
+    secret: "plain-words-first-access",
+  };
+  assert.equal(tokenRecord(v1), null);
+});
+
+test("the token endpoint is https or loopback http, without credentials or fragment", () => {
+  const good = [
+    "https://auth.example.test/oauth/token",
+    "https://auth.example.test:8443/t?x=1",
+    "http://127.0.0.1:9000/token",
+    "http://localhost/token",
+  ];
+  for (const value of good) assert.equal(tokenEndpoint(value), value);
+  for (const bad of [
+    "http://auth.example.test/token",
+    "https://user:pass@auth.example.test/token",
+    "https://auth.example.test/token#frag",
+    "/relative",
+    "ftp://auth.example.test/token",
+    `https://auth.example.test/${"a".repeat(2048)}`,
+    "",
+    null,
+    42,
+  ])
+    assert.equal(tokenEndpoint(bad), null, String(bad));
+  assert.equal(
+    oauthRecord({ ...oauthFull, tokenEndpoint: "http://auth.example.test/t" }),
+    null,
+  );
+});
+
+test("oauthBinding validates and leaves absent members out", () => {
+  const { origin, tokenEndpoint: endpoint, clientId } = oauthFull;
+  assert.deepEqual(oauthBinding({ origin, tokenEndpoint: endpoint, clientId }), {
+    origin,
+    tokenEndpoint: endpoint,
+    clientId,
+  });
+  assert.equal(oauthBinding({ origin, tokenEndpoint: endpoint, clientId: "" }), null);
+  assert.equal(
+    oauthBinding({ origin, tokenEndpoint: endpoint, clientId: "a".repeat(513) }),
+    null,
+  );
+  assert.equal(
+    oauthBinding({ origin, tokenEndpoint: endpoint, clientId, resource: "nope" }),
+    null,
+  );
+  assert.equal(
+    oauthBinding({ origin, tokenEndpoint: endpoint, clientId, scope: "bad\u0001" }),
+    null,
+  );
+  assert.equal(oauthBinding(null), null);
+});
+
+test("the binding compares origin, endpoint, client, resource and scope", () => {
+  const a = oauthBinding(oauthFull);
+  assert.equal(sameOAuthBinding(a, { ...a }), true);
+  for (const change of [
+    { origin: "https://other.example.test" },
+    { tokenEndpoint: "https://auth.example.test/other" },
+    { clientId: "other-client" },
+    { resource: "https://mcp.example.test/other" },
+    { scope: "read" },
+  ])
+    assert.equal(sameOAuthBinding(a, { ...a, ...change }), false);
+  const { resource: _r, ...noResource } = a;
+  assert.equal(sameOAuthBinding(a, noResource), false);
+  assert.equal(sameOAuthBinding(noResource, { ...noResource, resource: "" }), false);
+  assert.equal(sameOAuthBinding(null, a), false);
+});
+
+test("the list form carries no token", () => {
+  const listed = oauthListed(oauthFull);
+  assert.deepEqual(
+    Object.keys(listed).filter((k) => ["access", "refresh"].includes(k)),
+    [],
+  );
+  assert.equal(listed.generation, 1);
+  assert.equal(listed.state, "ok");
+  assert.equal(oauthListed({ ...oauthFull, state: "x" }), null);
+});
+
+test("a renew number is a positive integer", () => {
+  assert.equal(renewNumber("3"), 3);
+  assert.equal(renewNumber("1234567890123456"), 1234567890123456);
+  for (const bad of ["0", "03", "-1", "1.5", "", "12345678901234567", " 3", null, 3])
+    assert.equal(renewNumber(bad), null, String(bad));
 });

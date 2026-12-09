@@ -9,6 +9,10 @@ export const VAULT_TOKEN_PLACEHOLDER = "AGENTPIER_VAULT_TOKEN";
 export const VAULT_TOKEN_HEADER = "AgentPier-Vault-Token";
 export const VAULT_ERROR_HEADER = "AgentPier-Vault-Error";
 export const VAULT_TOKEN_PATH = "/.vault/tokens";
+/** Answer header: the generation of an oauth record the answer was produced with. */
+export const VAULT_GENERATION_HEADER = "AgentPier-Vault-Generation";
+/** Request header: the generation of an oauth record the caller asks to renew. */
+export const VAULT_RENEW_HEADER = "AgentPier-Vault-Renew";
 
 /** The failure codes of the vault's own errors and their status codes. */
 export const VAULT_ERRORS = Object.freeze({
@@ -20,6 +24,8 @@ export const VAULT_ERRORS = Object.freeze({
   "too-large": 413,
   busy: 503,
   reflected: 502,
+  relogin: 502,
+  "refresh-failed": 502,
 });
 
 export const tokenLimits = Object.freeze({
@@ -59,6 +65,8 @@ const refusedHeaders = new Set([
   "keep-alive",
   VAULT_TOKEN_HEADER.toLowerCase(),
   VAULT_ERROR_HEADER.toLowerCase(),
+  VAULT_GENERATION_HEADER.toLowerCase(),
+  VAULT_RENEW_HEADER.toLowerCase(),
 ]);
 
 /** The forwarder socket beside an instance's agent socket, or null when it cannot be one. */
@@ -244,6 +252,8 @@ export function tokenRecord(value) {
   const { ref, kind, origin, placement, secret } = value;
   const binding = tokenBinding({ origin, placement });
   if (!binding || !validRef(ref) || !validKind(kind)) return null;
+  // An oauth record exists from record version 2 on only (see oauthRecord).
+  if (kind === OAUTH_KIND) return null;
   if (
     kind === MCP_HEADER_KIND &&
     (binding.placement.in !== "header" || binding.placement.prefix !== "")
@@ -268,4 +278,141 @@ export function basicToken(secret) {
   const colon = text.indexOf(":");
   if (colon === -1 || colon === text.length - 1) return null;
   return text.slice(colon + 1);
+}
+
+/** The kind of an MCP server's OAuth login: an access token the vault also renews. */
+export const OAUTH_KIND = "oauth";
+/** The record version of the kind oauth (a version 1 record of it does not exist). */
+export const OAUTH_RECORD_VERSION = 2;
+/** The placement of every oauth record: `Authorization: Bearer <access token>`. */
+export const OAUTH_PLACEMENT = Object.freeze({
+  in: "header",
+  name: "authorization",
+  prefix: "Bearer ",
+});
+/** The shortest access or refresh token, for the same reason as MIN_MODEL_KEY_LENGTH. */
+export const MIN_OAUTH_TOKEN_LENGTH = 8;
+
+export const oauthLimits = Object.freeze({
+  maxRefreshLength: 16384,
+  maxClientIdLength: 512,
+  maxUrlLength: 2048,
+  maxScopeLength: 2048,
+});
+
+const controlCharacters = /[\x00-\x1f\x7f]/;
+
+function absoluteUrl(value) {
+  if (typeof value !== "string" || value.length > oauthLimits.maxUrlLength) return null;
+  try {
+    new URL(value);
+  } catch {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * The token endpoint when it is an absolute https URL (or http on a loopback host)
+ * without credentials or fragment, as given; else null.
+ */
+export function tokenEndpoint(value) {
+  if (!absoluteUrl(value)) return null;
+  const url = new URL(value);
+  if (url.username || url.password || url.hash || value.includes("#")) return null;
+  if (url.protocol === "https:") return value;
+  if (url.protocol === "http:" && loopbackHosts.has(url.hostname)) return value;
+  return null;
+}
+
+/** The OAuth binding (origin, endpoint, client, optional resource and scope), or null. */
+export function oauthBinding(value) {
+  if (!value || typeof value !== "object") return null;
+  const origin = tokenOrigin(value.origin);
+  const endpoint = tokenEndpoint(value.tokenEndpoint);
+  const { clientId, resource, scope } = value;
+  if (!origin || !endpoint) return null;
+  if (
+    typeof clientId !== "string" ||
+    clientId.length < 1 ||
+    clientId.length > oauthLimits.maxClientIdLength ||
+    !printable.test(clientId)
+  )
+    return null;
+  const binding = { origin, tokenEndpoint: endpoint, clientId };
+  if (resource !== undefined) {
+    if (!absoluteUrl(resource)) return null;
+    binding.resource = resource;
+  }
+  if (scope !== undefined) {
+    if (
+      typeof scope !== "string" ||
+      scope.length > oauthLimits.maxScopeLength ||
+      !printable.test(scope)
+    )
+      return null;
+    binding.scope = scope;
+  }
+  return binding;
+}
+
+/** Whether two OAuth bindings agree in all five members. */
+export function sameOAuthBinding(a, b) {
+  const left = oauthBinding(a);
+  const right = oauthBinding(b);
+  if (!left || !right) return false;
+  return ["origin", "tokenEndpoint", "clientId", "resource", "scope"].every(
+    (key) => left[key] === right[key],
+  );
+}
+
+/** The token pair of an oauth record (fresh object), or null. */
+export function oauthTokens(value) {
+  if (!value || typeof value !== "object") return null;
+  const { access, refresh, expiresAt } = value;
+  if (!validSecret(OAUTH_PLACEMENT, access) || access.length < MIN_OAUTH_TOKEN_LENGTH)
+    return null;
+  if (
+    typeof refresh !== "string" ||
+    refresh.length < MIN_OAUTH_TOKEN_LENGTH ||
+    refresh.length > oauthLimits.maxRefreshLength ||
+    controlCharacters.test(refresh)
+  )
+    return null;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) return null;
+  return { access, refresh, expiresAt };
+}
+
+/** The list form of an oauth record (no tokens), or null. */
+export function oauthListed(value) {
+  if (!value || typeof value !== "object") return null;
+  const { ref, generation, state, expiresAt } = value;
+  const binding = oauthBinding(value);
+  if (!binding || !validRef(ref)) return null;
+  if (!Number.isSafeInteger(generation) || generation < 1) return null;
+  if (state !== "ok" && state !== "relogin") return null;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) return null;
+  return {
+    ref,
+    kind: OAUTH_KIND,
+    placement: OAUTH_PLACEMENT,
+    ...binding,
+    expiresAt,
+    generation,
+    state,
+  };
+}
+
+/** The oauth record as stored (fresh object, known members only), or null. */
+export function oauthRecord(value) {
+  const listed = oauthListed(value);
+  const tokens = oauthTokens(value);
+  if (!listed || !tokens) return null;
+  return { ...listed, ...tokens };
+}
+
+/** The generation a renew header names (a positive integer of up to 16 digits), or null. */
+export function renewNumber(value) {
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,15}$/.test(value)) return null;
+  return Number(value);
 }
