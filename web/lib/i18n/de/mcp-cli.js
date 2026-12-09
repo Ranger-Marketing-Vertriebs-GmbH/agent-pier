@@ -30,6 +30,8 @@ export const mcpCliCopy = {
     invalid: "sie kann den Server so nicht übernehmen",
     proxy:
       "die Werte liegen im Key-Vault und AgentPiers MCP-Proxy läuft noch nicht; der Eintrag folgt, sobald er läuft",
+    vault:
+      "die Header-Werte liegen im Key-Vault, den AgentPier gerade nicht nutzt; bitte die Header neu eingeben",
   },
   statusLine: (cli, status) => `${cli}: ${status}`,
   errorWithReason: (reason) => `konnte nicht eingetragen werden: ${reason}`,

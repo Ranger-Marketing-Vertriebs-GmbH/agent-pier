@@ -51,6 +51,13 @@ export class McpHeaderVault {
   get vaultMode() {
     return this.tokens?.mode === "vault";
   }
+  /**
+   * Whether the proxy can serve a vaulted server here: vault mode with a forwarder
+   * socket. Outside it (file mode, or no token backend) the CLIs and agents skip it.
+   */
+  get serves() {
+    return this.vaultMode && !!this.forwarderSocket;
+  }
 
   // `{ id, url, transport, auth }` of the stored server, or null.
   server(serverId) {

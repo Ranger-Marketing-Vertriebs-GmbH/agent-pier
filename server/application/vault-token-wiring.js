@@ -12,6 +12,9 @@
 // Agents' service keys too (service-vault-wiring.js): their three stores move in the
 // generic step below, and the service door is opened on the broker.
 //
+// MCP header values too (mcp-vault-wiring.js): after the runtime proxy listens they
+// move a server at a time, and the CLIs and agents follow where their entries changed.
+//
 // The Telegram channel, agent bot, speech and web search stores belong to the agent
 // feature, which may be switched off: their adapters then open the database on disk for
 // one call and close it again, so the tokens of a switched-off feature move as well.
@@ -37,6 +40,7 @@ import {
 import { ticketConnectionsChanged } from "../features/tickets/live-topics.js";
 import { updateRecoveryPending } from "../features/assistants/runtime-update-pending.js";
 import { wireGithubVault } from "./github-vault-wiring.js";
+import { wireMcpVault } from "./mcp-vault-wiring.js";
 import { wireModelVault } from "./model-vault-wiring.js";
 import { wireServiceVault } from "./service-vault-wiring.js";
 
@@ -257,6 +261,10 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * one of either is in the vault and the broker listens (Hermes homes compile only at
  * an apply; the broker's port may be new); after a later broker start when one of
  * either is in the vault; and in file mode when a service key was taken back in.
+ * MCP header values move after GitHub and before the provider keys, once the runtime
+ * proxy listens (wireMcpVault): a moved server, or a vaulted one whose proxy entry
+ * changed, writes the CLIs again and refreshes the agents in the same refresh; in file
+ * mode a header value taken back in does both.
  */
 export async function wireVaultTokens(
   services,
@@ -295,7 +303,8 @@ export async function wireVaultTokens(
       accessTokens: github?.accessTokens ?? null,
       forwarderSocket: github?.forwarderSocket ?? null,
     });
-    const own = [github?.adapter, model?.adapter].filter(Boolean);
+    const mcp = wireMcpVault(services, { log });
+    const own = [github?.adapter, model?.adapter, mcp?.adapter].filter(Boolean);
     adapters = [...tokenAdapters(services), ...own];
     const run = async () => {
       if (backend.mode === "vault") {
@@ -320,13 +329,18 @@ export async function wireVaultTokens(
         try {
           await github?.move();
         } finally {
+          // Header values are host data: they move also while an update needs recovery
+          // or the agent feature is off; only the agents' refresh waits for those.
+          const headers = await mcp?.move();
           // One refresh of the agents per start, for the provider keys and the service
           // keys: after a move, and while the broker listens whenever a key is in the
           // vault, as Hermes homes compile only at an apply and the broker's port may be
           // new. A broker that listens only later refreshes them then (onLaterStart).
           const listening = !!github?.broker?.port;
           const alsoRefresh =
-            serviceMoved || (listening && (await serviceKeyHeld(adapters)));
+            serviceMoved ||
+            headers?.refresh === true ||
+            (listening && (await serviceKeyHeld(adapters)));
           // The service keys' refresh needs providerConnections too: without them no model.
           await model?.move({ alsoRefresh, whenHeld: listening });
         }
@@ -334,16 +348,19 @@ export async function wireVaultTokens(
         // its put and its marker write, so no record a save just put goes here.
         await reconcileTokens({ backend, adapters, log });
       } else {
-        // A service key taken back in refreshes the agents once: Hermes homes compile
-        // only at an apply, and would keep naming the door.
+        // A service key or MCP header value taken back in refreshes the agents once:
+        // Hermes homes compile only at an apply, and would keep naming the door or
+        // the proxy.
         let serviceTaken = false;
+        let mcpTaken = false;
         const watched = adapters.map((adapter) =>
-          SERVICE_KEY_KINDS.includes(adapter.kind)
+          SERVICE_KEY_KINDS.includes(adapter.kind) || adapter === mcp?.adapter
             ? {
                 ...adapter,
                 takeIn: async (...args) => {
-                  const taken = await adapter.takeIn(...args);
-                  serviceTaken ||= taken === true;
+                  const taken = (await adapter.takeIn(...args)) === true;
+                  if (adapter === mcp?.adapter) mcpTaken ||= taken;
+                  else serviceTaken ||= taken;
                   return taken;
                 },
               }
@@ -354,7 +371,8 @@ export async function wireVaultTokens(
           adapters: watched,
           log,
         });
-        if (serviceTaken) model?.refreshAgents();
+        await mcp?.afterTakeIn(mcpTaken);
+        if (serviceTaken || mcpTaken) model?.refreshAgents();
       }
     };
     await (services.mutationBarrier ? services.mutationBarrier.run(run) : run());

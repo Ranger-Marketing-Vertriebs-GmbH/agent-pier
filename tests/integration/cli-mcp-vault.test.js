@@ -33,7 +33,12 @@ async function startProxy(t, f, name) {
 async function setup(t) {
   const f = cliMcpFixture(t);
   let proxy = await startProxy(t, f, "proxy-one");
-  const vault = new McpHeaderVault({ servers: f.servers, tokens: null });
+  // Vault mode with a forwarder socket: the proxy can serve the vaulted server.
+  const vault = new McpHeaderVault({
+    servers: f.servers,
+    tokens: { mode: "vault", holds: () => true, fileReasonFor: () => null },
+    forwarderSocket: path.join(f.root, "forwarder.sock"),
+  });
   const cli = new CliMcpBindings({
     servers: f.servers,
     extensions: f.extensions,

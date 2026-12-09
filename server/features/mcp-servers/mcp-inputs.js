@@ -39,7 +39,8 @@ export function mcpEligible(profile) {
  * member's own bindings, placeholder servers per member included.
  * `extra(names)` adds servers AgentPier manages itself in the same shape (the agents'
  * GitHub servers, agent-github.js mcpInputs); `names` are the store's, which win.
- * `proxy` (`{ url, credentialFor(serverId), held(serverId), vaulted(serverId) }`):
+ * `proxy` (`{ url, credentialFor(serverId), held(serverId), vaulted(serverId),
+ * serves() }`, `serves` false where the proxy cannot reach the key vault):
  * AgentPier's MCP proxy; an OAuth server whose login AgentPier holds and a header
  * server whose values are in the key vault compile through it (proxiedServers).
  */
@@ -101,15 +102,16 @@ export const proxyable = (server) => ["http", "sse"].includes(server?.transport)
  * servers whose login AgentPier holds (mcp-oauth-agentpier.js) and the header servers
  * whose values are in the key vault (`proxy.vaulted`, mcp-header-vault.js). Both
  * runtimes compile them like any server with headers and never see an OAuth token or
- * a header value. A vaulted server while the proxy does not listen gets `null`
- * secrets and is skipped: never its real URL without headers. Pure.
+ * a header value. A vaulted server while the proxy does not listen, or cannot reach
+ * the vault (`proxy.serves()` false, as in file mode), gets `null` secrets and is
+ * skipped: never its real URL without headers. Pure.
  */
 export function proxiedServers(inputs, proxy) {
   if (!proxy || inputs.unreadable) return inputs;
   inputs.servers = inputs.servers.map((server) => {
     if (!proxyable(server)) return server;
     const vaulted = server.auth === "headers" && proxy.vaulted?.(server.id) === true;
-    if (vaulted && !proxy.url) {
+    if (vaulted && (!proxy.url || proxy.serves?.() === false)) {
       inputs.secrets[server.id] = null;
       return server;
     }

@@ -6355,6 +6355,7 @@
   "mcp-cli:mcpCliCopy.reasons.too-large": "de:8f0b8d6fba71 en:8803aebbb7d3",
   "mcp-cli:mcpCliCopy.reasons.transport": "de:8e3e0036e265 en:2141a2bdbb09",
   "mcp-cli:mcpCliCopy.reasons.unreadable": "de:2581261dcd32 en:a5adf709bb0b",
+  "mcp-cli:mcpCliCopy.reasons.vault": "de:670aa4597209 en:6b207383a805",
   "mcp-cli:mcpCliCopy.reasons.write-failed": "de:08b006208b34 en:39aae24fc7b1",
   "mcp-cli:mcpCliCopy.removedOnSave": "de:779e9a702350 en:3a86acd4f39e",
   "mcp-cli:mcpCliCopy.restartNote": "de:f266aabebb31 en:509a8b0fdbbc",

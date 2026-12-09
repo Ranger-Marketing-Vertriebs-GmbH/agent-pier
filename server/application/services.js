@@ -53,7 +53,7 @@ import {
 import { fileJobsChanged } from "../features/files/live-topics.js";
 import { deliveriesChanged } from "../features/chat/live-delivery-topics.js";
 import { ExtensionsStore } from "../features/extensions/extension-store.js";
-import { McpServerStore } from "../features/mcp-servers/mcp-server-store.js";
+import { openMcpServers } from "./mcp-vault-wiring.js";
 import { CentralMcpChanges } from "../features/mcp-servers/central-changes.js";
 import { McpPackages } from "../features/mcp-packages/mcp-packages.js";
 import { createManagedTools, managedBindingsChanged } from "./craft-wiring.js";
@@ -337,15 +337,13 @@ export async function createServices(config) {
       console.error("AgentPier could not persist or deliver an operations event.");
     operationalWarnings.add("event-storage");
   };
-  // The central MCP servers exist with or without agents; a store that cannot be
-  // opened leaves the list unavailable (503) instead of stopping AgentPier.
-  let mcpServers = null;
-  try {
-    mcpServers = new McpServerStore({ dataDir: config.dataDir });
-  } catch {
-    console.error("AgentPier could not open the MCP server store.");
-    operationalWarnings.add("mcp-servers-storage");
-  }
+  // The central MCP servers and their header vault in every mode (mcp-vault-wiring.js).
+  const { mcpServers, mcpHeaderVault } = openMcpServers({
+    config,
+    sshVault,
+    sshManagement,
+    warnings: operationalWarnings,
+  });
   const mcpServerChanges =
     mcpServers &&
     new CentralMcpChanges({
@@ -545,6 +543,7 @@ export async function createServices(config) {
     ...tasks,
     extensions,
     mcpServers,
+    mcpHeaderVault,
     mcpServerChanges,
     mcpPackages,
     rea,

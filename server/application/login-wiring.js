@@ -105,6 +105,7 @@ export function mcpOAuthServices({
     credentialFor: (serverId) => runtimeProxy.credential(["mcp", serverId, consumer]),
     held: (serverId) => agentpier.held(serverId),
     vaulted: (serverId) => host.mcpHeaderVault?.vaulted(serverId) === true,
+    serves: () => host.mcpHeaderVault?.serves !== false,
   });
   return { oauth, proxy };
 }

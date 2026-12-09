@@ -89,6 +89,8 @@ export const mcpServers = Object.freeze({
   cliReasonPackage: "The server's package is not installed yet or is missing.",
   cliReasonProxy:
     "The server's values are in the key vault and reach the CLI through AgentPier's MCP proxy, which is not running yet. AgentPier writes the entry again once it runs.",
+  cliReasonVault:
+    "The server's header values are in the key vault, which AgentPier does not use now. Enter the headers again in AgentPier.",
   cliFindProxyEntry:
     "The entry points to AgentPier's MCP proxy and only works through it; it is not taken over as a server.",
   cliLoginNotBound:

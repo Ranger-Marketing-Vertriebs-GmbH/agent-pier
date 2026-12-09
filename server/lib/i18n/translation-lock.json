@@ -1077,6 +1077,7 @@
   "mcpServers.cliReasonProxy": "de:003e40b53c49 en:8161ed3d19b0",
   "mcpServers.cliReasonTooLarge": "de:2616bea60190 en:b12b57dae9a4",
   "mcpServers.cliReasonUnreadable": "de:467566a6fb0b en:0891f2b49da1",
+  "mcpServers.cliReasonVault": "de:b463eb67ca97 en:c23fc29549f5",
   "mcpServers.cliReasonWriteFailed": "de:19b0f5d8c826 en:4d9e322385d8",
   "mcpServers.cliStatusConflict": "de:6e4e0b65c697 en:6819e1918787",
   "mcpServers.cliStatusNameTaken": "de:e00d394507c6 en:00158e500b7e",

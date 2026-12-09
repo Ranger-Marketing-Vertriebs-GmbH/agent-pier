@@ -26,13 +26,14 @@ const reasonMessages = {
   failed: messages.cliReasonFailed,
   // One server: its connection type or cwd is unsupported by the CLI, its definition
   // cannot be written, the CLI holds its name twice, or its values are in the key
-  // vault while AgentPier's MCP proxy does not listen.
+  // vault while AgentPier's MCP proxy does not listen or cannot reach the vault.
   transport: messages.cliTransportUnsupported,
   cwd: messages.cliCwdUnsupported,
   invalid: messages.cliReasonInvalid,
   duplicate: messages.cliReasonDuplicate,
   package: messages.cliReasonPackage,
   proxy: messages.cliReasonProxy,
+  vault: messages.cliReasonVault,
   // A find AgentPier cannot take over.
   "unsupported-fields": messages.cliNotAdoptable,
   "env-references": messages.cliFindEnvReferences,
