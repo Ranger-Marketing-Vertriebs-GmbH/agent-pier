@@ -322,3 +322,77 @@ test("agents' own bots on the compiled path", options, async (t) => {
     assert.equal(logs.includes(secret), false, "secret in a log");
   assert.doesNotMatch(JSON.stringify(h.audit), /fixture-token|dg-fixture-key|Alice/);
 });
+
+// The key vault's service door (telegram-inputs.js): a bot token and the Deepgram key
+// the vault holds compile as `<botId>:T` with a per-account loopback `apiRoot` and as
+// `T` at a loopback Deepgram base URL. Verifies that OpenClaw accepts a token whose
+// part after the id has 43 characters (a base64url access token) and reads `apiRoot`
+// per account: no global apiRoot is compiled, so every Bot API call reaching the fake
+// came through the account's own. The vault is a stub over a Map; T is synthetic.
+test(
+  "door values: a 43-character token part and a per-account apiRoot",
+  options,
+  async (t) => {
+    const records = new Map();
+    let next = 0;
+    const tokens = {
+      mode: "vault",
+      fileReasonFor: () => null,
+      put: async (binding, secret) => {
+        const ref = `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
+        records.set(ref, { ...binding, secret });
+        return ref;
+      },
+      remove: async (ref) => records.delete(ref),
+      holds: (ref) => records.has(ref),
+      record: (ref) => (records.has(ref) ? { ref } : null),
+      access: (ref) => ({ ref }),
+    };
+    // Built at run time: base64url characters, visibly synthetic.
+    const door = "Tt-_".repeat(10) + "TtT";
+    assert.equal(door.length, 43);
+    const typed = "7004:fixture-token-door-abcdefghijklmnopqrstuvwxyz";
+    const doorBot = `7004:${door}`;
+    const identity = { id: 7004, username: "door_fixture_bot" };
+    const h = await telegramSendersGateway(t, installed, {
+      prefix: "telegram-door-",
+      bots: { [typed]: identity, [doorBot]: identity },
+      tokens,
+      doorToken: door,
+    });
+    const helper = h.create("Helper", {
+      capabilities: { memory: true, reminders: false },
+    });
+    await h.runtime.start();
+    await h.config.apply(helper.id);
+    await h.senders.saveSpeech({ apiKey: "dg-fixture-key", language: "de", revision: 0 });
+    await h.senders.save(
+      helper.id,
+      { token: typed, people: [alice], revision: null },
+      { confirmed: true },
+    );
+    assert.ok(h.senders.store.marker(helper.id), "the bot token is a marker");
+    assert.ok(h.speech.marker(), "the Deepgram key is a marker");
+    const id = h.store.getAssistant(helper.id).runtimeAgentId;
+    const running = await h.running();
+    t.diagnostic(`telegram=${JSON.stringify(running.channels.telegram)}`);
+    assert.equal(running.channels.telegram.apiRoot, undefined);
+    assert.ok(running.channels.telegram.accounts[id], "the Gateway accepted the account");
+    await h.polling(doorBot);
+    assert.equal(h.bots.polls(typed), 0, "only the door token reaches the Bot API");
+    await h.until(
+      async () => (await h.senders.get(helper.id)).status.state === "running",
+      "door bot running",
+    );
+    h.bots.text(doorBot, alice, "hello [m:door1]");
+    await h.until(() => h.bots.sent(doorBot, alice.id).length, "reply through the door");
+    // A voice note goes to the Deepgram door address with T.
+    h.bots.voice(doorBot, alice, "voice-door", Buffer.alloc(4096, 7));
+    await h.until(() => h.requests(transcript).length, "voice transcript");
+    assert.equal(h.deepgram.requests.at(-1).authorization, `Token ${door}`);
+    // Neither the typed token nor the key reaches the Gateway's configuration file.
+    const compiled = fs.readFileSync(h.runtime.paths.config, "utf8");
+    for (const secret of [typed, "dg-fixture-key"])
+      assert.equal(compiled.includes(secret), false, "a secret in openclaw.json");
+  },
+);

@@ -15,7 +15,7 @@ class FakeUpstream extends EventEmitter {
   }
 }
 
-function harness({ hasSecret = true, limits = {}, now = () => 0 } = {}) {
+function harness({ hasSecret = true, limits = {}, now = () => 0, lease = null } = {}) {
   const upstreams = [],
     audits = [];
   let leases = 0;
@@ -26,7 +26,7 @@ function harness({ hasSecret = true, limits = {}, now = () => 0 } = {}) {
       return {
         model: "nova-3",
         language: "de",
-        apiKey: "k",
+        ...(lease ?? { apiKey: "k" }),
         release: () => leases--,
       };
     },
@@ -239,4 +239,109 @@ test("a user's dictation is audited with her id, the owner's without one", () =>
   assert.equal(anna.actorUserId, "anna");
   assert.equal(anna.action, "speech.completed");
   assert.equal("actorUserId" in mine, false);
+});
+
+const VAULT_REF = "3f2b6c1e-8d4a-4f7e-9b1c-2a5d6e7f8091";
+
+// An access whose connect records what it opens.
+function vaultAccess() {
+  const opened = [];
+  return {
+    opened,
+    ref: VAULT_REF,
+    connect: (...args) => {
+      const upstream = new FakeUpstream();
+      Object.assign(upstream, { args });
+      opened.push(upstream);
+      return upstream;
+    },
+  };
+}
+
+test("a vault lease connects through its access and sends no Authorization", () => {
+  const access = vaultAccess();
+  const h = harness({ lease: { vaultRef: VAULT_REF, access } });
+  const c = h.client();
+  h.service.start({ holder: "a", client: c });
+  // The direct connect is not used; the access gets the URL alone, no headers.
+  assert.equal(h.upstreams.length, 0);
+  const [upstream] = access.opened;
+  assert.equal(upstream.args.length, 1);
+  assert.equal(upstream.args[0].origin, "wss://api.deepgram.com");
+  assert.equal(upstream.args[0].pathname, "/v1/listen");
+  upstream.emit("open");
+  assert.equal(h.leases(), 0);
+  assert.deepEqual(c.messages, [{ type: "ready", maxSeconds: 300 }]);
+  h.service.close();
+
+  // The vault's refusals and an unreachable vault are named.
+  const cases = [
+    [
+      (u) =>
+        u.emit(
+          "unexpected-response",
+          {},
+          { statusCode: 404, headers: { "agentpier-vault-error": "unknown-token" } },
+        ),
+      "keyMissing",
+    ],
+    [
+      (u) =>
+        u.emit(
+          "unexpected-response",
+          {},
+          { statusCode: 400, headers: { "agentpier-vault-error": "bad-request" } },
+        ),
+      "vaultUpdate",
+    ],
+    [(u) => u.emit("unexpected-response", {}, { statusCode: 402, headers: {} }), "quota"],
+    [
+      (u) => u.emit("error", Object.assign(new Error("x"), { code: "ENOENT" })),
+      "vaultDown",
+    ],
+    [
+      (u) => u.emit("error", Object.assign(new Error("x"), { code: "ECONNRESET" })),
+      "failed",
+    ],
+  ];
+  for (const [happen, code] of cases) {
+    const next = h.client();
+    h.service.start({ holder: "a", client: next });
+    const upstream = access.opened.at(-1);
+    happen(upstream);
+    assert.deepEqual(next.messages, [{ type: "error", code }]);
+    assert.ok(upstream.terminated);
+    upstream.emit("close", 1006);
+    assert.equal(h.leases(), 0);
+  }
+});
+
+test("a vault lease without access fails with vaultDown and releases the lease", () => {
+  const h = harness({ lease: { vaultRef: VAULT_REF, access: null } });
+  const c = h.client();
+  const session = h.service.start({ holder: "a", client: c });
+  assert.deepEqual(c.messages, [{ type: "error", code: "vaultDown" }]);
+  assert.equal(c.closed, 1000);
+  assert.equal(h.upstreams.length, 0);
+  assert.equal(h.leases(), 0);
+  assert.equal(h.service.active.size, 0);
+  assert.equal(h.audits[0].outcome, "failure");
+  // A session that already ended takes no audio.
+  const chunk = Buffer.alloc(320, 3);
+  session.audio(chunk);
+  assert.ok(chunk.every((byte) => byte === 0));
+});
+
+test("a direct connection ignores an AgentPier-Vault-Error header in Deepgram's answer", () => {
+  const h = harness();
+  const c = h.client();
+  h.service.start({ holder: "a", client: c });
+  const [upstream] = h.upstreams;
+  upstream.emit(
+    "unexpected-response",
+    {},
+    { statusCode: 401, headers: { "agentpier-vault-error": "unknown-token" } },
+  );
+  // Deepgram's 401, not the vault's missing key.
+  assert.deepEqual(c.messages, [{ type: "error", code: "auth" }]);
 });

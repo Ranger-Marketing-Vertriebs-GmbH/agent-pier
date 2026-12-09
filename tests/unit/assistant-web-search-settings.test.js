@@ -24,6 +24,8 @@ test("duckduckgo is the ready default", (t) => {
     provider: "duckduckgo",
     hasBraveKey: false,
     ready: true,
+    braveKeyStorage: null,
+    braveKeyFileReason: null,
   });
   assert.deepEqual(settings.resolve(), { provider: "duckduckgo", requiresPlugin: true });
 });

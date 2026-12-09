@@ -387,3 +387,76 @@ test("allowed people change live, without asking to restart", async ({ page }) =
     body: {},
   });
 });
+
+test("the bot settings say where the bot token is kept", async ({ page }) => {
+  await setupAssistantSettings(page);
+  const bot = { username: "helper_fixture_bot", revision: 2, people: [] };
+  const state = await senders(page, { bot: { ...bot, keyStorage: "vault" } });
+  await page.goto(baseURL + settingsPath("telegram"));
+  const section = page.getByRole("region", { name: "Telegram for other people" });
+  await expect(section.getByText("Bot token in the key vault.")).toBeVisible();
+  if (shots) {
+    await section.scrollIntoViewIfNeeded();
+    await section.screenshot({ path: path.join(shots, "telegram-token-vault.png") });
+  }
+  // A marker the vault no longer holds: the owner enters the token again.
+  state.view = {
+    ...state.view,
+    bot: { ...bot, keyStorage: "missing", keyFileReason: null },
+  };
+  await page.reload();
+  await expect(
+    section.getByText("Bot token is no longer in the key vault. Enter it again."),
+  ).toBeVisible();
+  await expect(section.getByText("Bot token in the key vault.")).toHaveCount(0);
+  if (shots) {
+    await section.scrollIntoViewIfNeeded();
+    await section.screenshot({ path: path.join(shots, "telegram-token-missing.png") });
+  }
+  // File mode answers no storage: no line.
+  state.view = { ...state.view, bot: { ...bot, keyStorage: null } };
+  await page.reload();
+  await expect(section.getByText("Bot @helper_fixture_bot")).toBeVisible();
+  await expect(section.getByText(/^Bot token (in|is)/)).toHaveCount(0);
+});
+
+test("speech recognition and web search say where their keys are kept", async ({
+  page,
+}) => {
+  await setupAssistantSettings(page);
+  await page.route(/\/api\/assistant-speech$/, (route) =>
+    route.fulfill({
+      json: {
+        revision: 1,
+        model: "nova-3",
+        language: "auto",
+        hasSecret: true,
+        keyStorage: "vault",
+        keyFileReason: null,
+      },
+    }),
+  );
+  await page.route(/\/api\/assistant-web-search$/, (route) =>
+    route.fulfill({
+      json: {
+        revision: 1,
+        provider: "brave",
+        hasBraveKey: false,
+        ready: false,
+        braveKeyStorage: "missing",
+        braveKeyFileReason: null,
+      },
+    }),
+  );
+  await page.goto(baseURL + "/accounts");
+  const speech = await openAccountItem(page, "Speech recognition");
+  await expect(speech.getByText("Key in the key vault.")).toBeVisible();
+  if (shots) await speech.screenshot({ path: path.join(shots, "speech-key-vault.png") });
+  const search = await openAccountItem(page, "Web search");
+  await expect(search.getByText("No key stored")).toBeVisible();
+  await expect(
+    search.getByText("Key is no longer in the key vault. Enter it again."),
+  ).toBeVisible();
+  if (shots)
+    await search.screenshot({ path: path.join(shots, "web-search-key-missing.png") });
+});

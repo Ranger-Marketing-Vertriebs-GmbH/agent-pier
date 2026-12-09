@@ -10,6 +10,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { ChannelStore } from "../../server/features/assistant-channels/channel-store.js";
+import { NativeTelegramStore } from "../../server/features/assistant-channels/native-telegram-store.js";
 import { writeAssistantFeature } from "../../server/features/assistants/assistant-feature.js";
 import {
   readBackupKey,
@@ -17,6 +18,7 @@ import {
   unseal,
 } from "../../server/features/assistants/backup-credentials.js";
 import { runtimePaths } from "../../server/features/assistants/runtime-paths.js";
+import { WebSearchSettings } from "../../server/features/assistants/web-search-settings.js";
 import {
   createUpdateSnapshot,
   restoreUpdateSnapshot,
@@ -111,7 +113,11 @@ async function move(stores, v) {
     adapters: stores.adapters(),
     log: collector(),
   });
-  assert.deepEqual(result, { moved: 4, left: 0 });
+  assert.deepEqual(result, {
+    moved: 4,
+    left: 0,
+    movedKinds: ["plane", "telegram-channel", "speech"],
+  });
 }
 
 const secretFile = (dataDir, id) =>
@@ -246,7 +252,7 @@ test("a file-mode backup restored into a vault-mode instance moves at the next s
       adapters: restored.adapters(),
       log: collector(),
     }),
-    { moved: 2, left: 0 },
+    { moved: 2, left: 0, movedKinds: ["plane", "telegram-channel"] },
   );
   const ref = restored.tickets.marker(planeId);
   assert.ok(validRef(ref));
@@ -365,6 +371,71 @@ test("a host backup with agent data taken in vault mode holds no bot token", asy
   await other.backend.list();
   assert.equal(elsewhere.get(channelId).hasSecret, false);
   assert.equal(elsewhere.secret(channelId), null);
+});
+
+test("a host backup taken in vault mode holds the agents' service key markers, not the keys", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const { dataDir, stores } = await installation(t);
+  const botToken = [4242, "word".repeat(8) + "abc"].join(":");
+  const deepgramKey = ["spoken", "words", "for", "a", "test"].join("-");
+  const braveKey = ["searched", "words", "for", "a", "test"].join("-");
+  const bots = new NativeTelegramStore({
+    db: stores.channels.db,
+    root: stores.channels.root,
+    tokens: () => stores.channels.tokens,
+  });
+  bots.save(
+    "assistant-two",
+    { identity: { id: 4242, username: "agent_two_bot", token: botToken }, people: [] },
+    null,
+  );
+  stores.speech.save({ revision: 0, apiKey: deepgramKey });
+  const webSearch = new WebSearchSettings({ dataDir });
+  t.after(() => webSearch.close());
+  webSearch.save({ revision: 0, provider: "brave", braveKey });
+  stores.use(v.backend);
+  webSearch.tokens = v.backend;
+  const result = await moveTokensToVault({
+    backend: v.backend,
+    adapters: [
+      ...stores.adapters(),
+      bots.tokenStore(),
+      stores.speech.tokenStore(),
+      webSearch.tokenStore(),
+    ],
+    log: collector(),
+  });
+  assert.equal(result.moved, 7);
+  const botRef = bots.marker("assistant-two");
+  const braveRef = webSearch.braveMarker();
+  assert.ok(validRef(botRef));
+  assert.ok(validRef(braveRef));
+  const { backup } = await backupAndRestore(t, dataDir);
+  const members = loadArchive(backup.file).files;
+  for (const member of members)
+    noSecretIn(
+      Buffer.from(member.content, "base64"),
+      [...SECRETS, botToken, deepgramKey, braveKey],
+      member.path,
+    );
+  // The public copies of the two databases carry the markers.
+  const copyOf = (name) => {
+    const copy = path.join(path.dirname(dataDir), `${name}-copy.sqlite`);
+    t.after(() => fs.rmSync(copy, { force: true }));
+    const member = members.find((entry) => entry.path === `assistants/${name}.sqlite`);
+    assert.ok(member, name);
+    fs.writeFileSync(copy, Buffer.from(member.content, "base64"));
+    return copy;
+  };
+  assert.deepEqual(
+    plainRows(rows(copyOf("channels"), "SELECT * FROM native_telegram_vault_refs")),
+    [{ assistant_id: "assistant-two", ref: botRef }],
+  );
+  const search = copyOf("web-search");
+  assert.deepEqual(plainRows(rows(search, "SELECT * FROM brave_vault_ref")), [
+    { id: 1, ref: braveRef },
+  ]);
+  assert.deepEqual(rows(search, "SELECT * FROM credentials"), []);
 });
 
 test("a host backup from before the move restores the channel without a token", async (t) => {

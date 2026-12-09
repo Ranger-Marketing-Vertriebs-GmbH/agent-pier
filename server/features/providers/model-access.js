@@ -36,6 +36,27 @@ export function keepModelHolders({ sessionIds, agentIds }) {
 }
 
 const sortedUnique = (names) => [...new Set(names)].sort();
+const list = (value) => (Array.isArray(value) ? value : []);
+
+/**
+ * A holder's grants as `{ models, services }` lists (empty when it has no token), for a
+ * writer that replaces one list and keeps the other.
+ */
+export function grantLists(accessTokens, holder) {
+  const grants = accessTokens.resolve(accessTokens.token(holder))?.grants;
+  return { models: list(grants?.models), services: list(grants?.services) };
+}
+
+/**
+ * The holder's token with `{ models }`, plus `services` when there are any (sorted,
+ * unique): a holder without a service keeps its old shape, and equal grants write
+ * nothing, so the token and `access.json` stay as they are.
+ */
+export function issueGrants(broker, holder, { models, services }) {
+  const grants = { models: sortedUnique(models) };
+  if (services.length) grants.services = sortedUnique(services);
+  return broker.issueToken(holder, grants);
+}
 
 /**
  * The refusal of a launch whose key is a marker but gets no door: in vault mode the
@@ -116,16 +137,19 @@ export class ModelAccess {
     return { port: this.#broker.port, token, name };
   }
 
-  /** The holder's token, with `name` added to its grants. */
+  /** The holder's token, with `name` added to its models; its services stay. */
   allow(holder, name) {
-    const current = this.#accessTokens.resolve(this.#accessTokens.token(holder));
-    const models = Array.isArray(current?.grants?.models) ? current.grants.models : [];
+    const { models } = grantLists(this.#accessTokens, holder);
     return this.grantExactly(holder, [...models, name]);
   }
 
-  /** The holder's token, granted exactly `names`; equal grants write nothing. */
+  /**
+   * The holder's token, its models exactly `names`; its services stay. Equal grants
+   * write nothing.
+   */
   grantExactly(holder, names) {
-    return this.#broker.issueToken(holder, { models: sortedUnique(names) });
+    const { services } = grantLists(this.#accessTokens, holder);
+    return issueGrants(this.#broker, holder, { models: names, services });
   }
 
   /**

@@ -1501,7 +1501,16 @@ The Team tab is hidden for team members and agents of users.
   itself, and AgentPier's [files from Telegram](#files-from-telegram) do not apply to
   it: the bundled OpenClaw version handles its people's photos and files on its own
   (it keeps them in its own media store, never in the agent's `attachments/` folder).
-  AgentPier's tests do not cover this.
+  AgentPier's tests do not cover this. With the
+  [SSH key vault](ssh-access.md#service-keys-in-the-vault) the vault keeps the bot
+  token, and a line under **Bot token** says so ("Bot token in the key vault."). The
+  agent service then gets a loopback door URL of AgentPier's service door and the
+  token `<bot id>:<access token>` instead of the bot token, and a Hermes agent gets
+  the same in its `.env` and `config.yaml`; the door passes only that bot's requests
+  and refuses `setWebhook`, `logOut` and `close`. When the token moves into the vault
+  at a start, the agent service restarts and each Hermes agent applies once; for a bot
+  the agent service runs, messages still pending at Telegram at that moment may arrive
+  twice or not at all.
 - **Notifications:** a read-only row leads to **Settings › App and notifications**,
   where each device chooses its push notifications ([notifications](notifications.md)).
 
@@ -2209,7 +2218,9 @@ speaking over the reply.
 Talk mode needs the Deepgram key for listening and a voice for speaking: an OpenAI or
 ElevenLabs API key under **Connections › Services for agents › Speech recognition ›
 Voice for talk mode**; with the [SSH key vault](ssh-access.md#http-tokens-in-the-vault)
-the vault keeps the OpenAI or ElevenLabs key and sends the readings itself. Without
+the vault keeps the OpenAI or ElevenLabs key and sends the readings itself, and it
+keeps the Deepgram key and opens the listening socket itself
+([service keys in the vault](ssh-access.md#service-keys-in-the-vault)). Without
 either, the button explains what is missing. It is for
 the owner's own chats (not users' chats, not a task member's chat), ends when the page
 is hidden, and after 30 minutes. Details and limits:
@@ -2719,6 +2730,13 @@ and [Private chats of restricted users](assistant-gateway.md#private-chats-of-re
   their models through AgentPier's model door with an access token and never see the
   key. The copy of an OpenRouter key that Perplexity web search keeps in vault mode
   stays readable ([search provider](assistant-gateway.md#search-provider)).
+- The bot tokens of agents' own bots, the Deepgram key and the Brave Search key are
+  readable by an agent with shell access unless the
+  [key vault](ssh-access.md#service-keys-in-the-vault) holds them; then agents use
+  Telegram, voice-note transcription and Brave search through AgentPier's service
+  door with the same access token, each only for what it is granted (a Hermes agent on
+  Brave searches through AgentPier's `agentpier-brave` backend), and never see the
+  key. A key that moves restarts the agent service and applies each Hermes agent once.
 - Local (stdio) MCP servers run commands on the host; AgentPier asks before you bind
   one.
 - A bot for other people lets them use what the agent remembers and its web tools and

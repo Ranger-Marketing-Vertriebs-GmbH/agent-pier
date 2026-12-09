@@ -7,6 +7,7 @@ import { assistantApi } from "./assistant-api.js";
 import RestartConfirmation from "./RestartConfirmation.jsx";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
 import { restartRequired } from "../provider-connections/restart-confirmation.js";
+import { serviceKeyStorageLine } from "../provider-connections/service-key-storage.js";
 import { runtimeNameOf } from "./runtime-list.js";
 import { traitOf } from "./runtime-traits.js";
 
@@ -38,6 +39,12 @@ export default function TelegramSendersSettings({ assistantId, runtime = null })
   const pollError = topic.error;
   const bot = data?.bot || null;
   const people = bot ? bot.people : draft;
+  // Where the bot's token is kept; read with the page (no live topic of its own).
+  const tokenStorage = serviceKeyStorageLine(
+    bot?.keyStorage,
+    bot?.keyFileReason,
+    copy.tokenStorage,
+  );
   // Runs `operation(confirmRestart)`, then `done()`; asks the owner first when the
   // server needs a restart, then repeats the same request with the confirmation.
   async function run(operation, confirmRestart = false, done = () => {}) {
@@ -238,6 +245,7 @@ export default function TelegramSendersSettings({ assistantId, runtime = null })
               />
             </label>
             <p className="assistant-note">{copy.tokenHint}</p>
+            {tokenStorage && <p className="assistant-note">{tokenStorage}</p>}
             <div className="assistant-actions">
               <button className="button primary" disabled={busy}>
                 {bot ? copy.saveToken : copy.connect}

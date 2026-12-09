@@ -60,7 +60,11 @@ export function assistantChannelRoutes({
   );
   router.get("/assistant-speech", (_req, res) => res.json(speech.get()));
   router.put("/assistant-speech", async (req, res) => {
-    if (!senders) return res.json(speech.save(req.body));
+    // A new key goes to the token backend before the write (speech-connections.js).
+    if (!senders)
+      return res.json(
+        await speech.withKey(req.body, (vaultRef) => speech.save(req.body, { vaultRef })),
+      );
     // The Deepgram key may run in the Gateway with the agents' own bots: a change
     // revokes backups and, once confirmed, restarts a Gateway that uses another key.
     const body = req.body;

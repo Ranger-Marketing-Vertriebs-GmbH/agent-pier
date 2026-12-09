@@ -45,6 +45,10 @@ const webTools = (extra = {}) => ({
   webReadability: false,
   ...extra,
 });
+// The service door of the scenarios with a key in the key vault: a synthetic access
+// token (one repeated letter) and a fixed loopback port.
+const DOOR_TOKEN = "T".repeat(43);
+const doorUrl = (service) => `http://127.0.0.1:9/svc/${service}`;
 const noMcp = { servers: [], bindings: {}, secrets: {}, redirectUrl: null };
 const noTelegram = { accounts: [], speech: null, unreadable: false };
 
@@ -259,6 +263,56 @@ export const goldenScenarios = {
       // A bot of an agent the file does not define yet waits for the next start.
       { existing: roster([agent("a1"), agent("a3")]) },
     ),
+  // A bot and the Deepgram key in the key vault (telegram-inputs.js): door values at
+  // the service door, beside a bot whose token is still a file.
+  "telegram-door": () =>
+    base({
+      profiles: [agent("a1", { capabilities: { memory: true } }), agent("a2")],
+      telegram: {
+        accounts: [
+          {
+            assistantId: "a1",
+            botId: "7000000001",
+            token: `7000000001:${DOOR_TOKEN}`,
+            apiRoot: doorUrl("telegram"),
+            vault: true,
+            tokenRevision: 2,
+            people: ["100"],
+          },
+          {
+            assistantId: "a2",
+            botId: "222",
+            token: "222:tok",
+            tokenRevision: 1,
+            people: ["200"],
+          },
+        ],
+        speech: {
+          apiKey: DOOR_TOKEN,
+          baseUrl: `${doorUrl("deepgram")}/v1`,
+          vault: true,
+          keyRevision: 4,
+          model: "nova-3",
+          language: "de",
+        },
+        unreadable: false,
+      },
+    }),
+  // The Brave key in the key vault (WebSearchSettings.resolve): the door's values.
+  "web-search-door": () =>
+    base({
+      profiles: [agent("a1", { capabilities: { webSearch: true } })],
+      webTools: webTools({
+        search: {
+          provider: "brave",
+          key: DOOR_TOKEN,
+          baseUrl: doorUrl("brave"),
+          vault: true,
+          requiresPlugin: true,
+        },
+        searchPlugins: { brave: { id: "brave", directory: "/golden/plugins/brave" } },
+      }),
+    }),
   // A lead, its permanent member and a temporary member running on its grants, and a
   // user agent under the hard lock.
   team: () =>

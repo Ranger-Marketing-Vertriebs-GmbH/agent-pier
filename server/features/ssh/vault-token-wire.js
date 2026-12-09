@@ -151,14 +151,31 @@ export const MODEL_KEY_KIND = "model-key";
  */
 export const MIN_MODEL_KEY_LENGTH = 8;
 
+/** The kind of an agent's own Telegram bot token (in the path, after `bot`). */
+export const AGENT_TELEGRAM_KIND = "agent-telegram";
+/** The kind of the Deepgram key. */
+export const DEEPGRAM_KIND = "deepgram";
+/** The kind of the Brave Search key. */
+export const BRAVE_KIND = "brave";
+/** The kinds of the agents' service keys. */
+export const SERVICE_KEY_KINDS = Object.freeze([
+  AGENT_TELEGRAM_KIND,
+  DEEPGRAM_KIND,
+  BRAVE_KIND,
+]);
+/** The shortest service key, for the same reason as MIN_MODEL_KEY_LENGTH. */
+export const MIN_SERVICE_KEY_LENGTH = 8;
+
 /**
  * Whether the secret fits the placement (and for kind github, validGithubSecret; for
- * kind model-key, MIN_MODEL_KEY_LENGTH).
+ * kind model-key, MIN_MODEL_KEY_LENGTH; for the service kinds, MIN_SERVICE_KEY_LENGTH).
  */
 export function validSecret(placement, secret, kind) {
   if (typeof secret !== "string" || !placement) return false;
   if (kind === "github" && !validGithubSecret(secret)) return false;
   if (kind === MODEL_KEY_KIND && secret.length < MIN_MODEL_KEY_LENGTH) return false;
+  if (SERVICE_KEY_KINDS.includes(kind) && secret.length < MIN_SERVICE_KEY_LENGTH)
+    return false;
   if (placement.in === "header") {
     return (
       secret.length >= 1 &&

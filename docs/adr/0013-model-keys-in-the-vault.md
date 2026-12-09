@@ -319,7 +319,8 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     providers again: OpenClaw through the deferred Gateway restart a connection change
     uses (a stopped Gateway compiles at its next start), Hermes agents through their own
     apply, which restarts each changed process set once. While the agent feature is
-    off, that happens when it starts.
+    off, that happens when it starts. With the broker listening, a start refreshes them
+    once also when a key is already in the vault (ADR 0014 decision 7).
 16. **Copies.** After the move AgentPier has rewritten every copy it wrote itself: the
     two secret files hold markers, leftover launch files are deleted, `openclaw.json` and
     the Hermes `.env` files are compiled with tokens (`openclaw.json` keeps no provider
@@ -340,8 +341,16 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
     and a marker whose file cannot be
     read fails it with "This provider API key cannot be read. Enter it again in
     AgentPier." (500). The broker port is kept across restarts, so running
-    sessions keep working; a new port is logged, sessions then need a reload, and agents
-    compile again at start.
+    sessions keep working; a new port is logged and sessions then need a reload. The
+    OpenClaw Gateway compiles the port at its own start. A Hermes home compiles only at
+    an apply, so at every start in vault mode with the broker listening and a key in
+    the vault each Hermes agent that may run (Hermes switched on and accepted, no
+    maintenance, no pending update recovery) is applied once, which starts its set
+    with the freshly compiled home (ADR 0014 decision 7); an apply of an
+    unchanged home of a running set writes nothing and restarts nothing. When Hermes is
+    switched on later, or the broker listens only later while the agent feature is off,
+    homes compiled before a port change stay as they were until the agent's next apply
+    (a chat, a settings save).
 18. **The endpoint test.** **Test connection** with the stored key of a connection in
     the vault sends its requests through the vault (the vault's `fetch` look-alike of
     ADR 0011, with the same result shape and 1 MB cap). If the form changes a slot's
@@ -464,8 +473,10 @@ anyone who can become root without a password, are on the vault's side.
   in their environment until reloaded. Renew keys if that matters.
 - **Linux nono** opens `--open-port` on every address, not only on loopback (Landlock's
   network rules know ports, not addresses).
-- **Oversized requests** surface in Node clients as a broken connection (EPIPE), not a
-  readable 413. Rare at 128 MiB.
+- **Oversized requests** surfaced in Node clients as a broken connection (EPIPE), not a
+  readable 413. Since [ADR 0014](0014-agent-service-keys-in-the-vault.md) the forwarder
+  half-closes a refused connection and drops it one second later, so a client that is
+  still sending reads the 413.
 - **Plain-HTTP endpoints**, loopback included, keep their key as a readable file (6), and
   so do keys shorter than 8 characters (4), keys of hosts the vault cannot reach or
   verify, and every key while AgentPier runs with a proxy or its own CA or the vault
@@ -473,8 +484,10 @@ anyone who can become root without a password, are on the vault's side.
 - **No address policy in the forwarder.** The vault connects to the origin of a stored
   record without the endpoint address checks AgentPier applies when testing and
   launching; an `https:` endpoint on a private or loopback address is allowed by both.
-- **WebSocket upgrades are refused** by the forwarder; a provider API that needs one does
-  not work through the door.
+- **No WebSockets through the model door**: it forwards no upgrade, so a provider API
+  that needs one does not work through it. The forwarder passes WebSockets only for kinds with an
+  upgrade budget, today only `deepgram`
+  ([ADR 0014](0014-agent-service-keys-in-the-vault.md)).
 - **A marker in file mode.** A marker restored into an instance in file mode (or left
   when the vault was removed without an export) shows the key as no longer in the key
   vault; the connection or account reports no key (`hasSecret` false), a connection is
@@ -487,7 +500,9 @@ anyone who can become root without a password, are on the vault's side.
   2026-12-08). It stays in `assistants/web-search.sqlite`, table `credentials`, which
   is not a sealed credential table, so every backup that includes the agents holds it
   readable, with or without encrypted credentials. Keep backups as protected as the
-  data directory ([backups](../backups.md)).
+  data directory ([backups](../backups.md)). Since
+  [ADR 0014](0014-agent-service-keys-in-the-vault.md) this holds only for a Brave key
+  that is a file: in vault mode the table holds the key's marker instead.
 
 ## Verification
 
@@ -528,4 +543,6 @@ Vendor API keys of managed accounts and Codex's `auth.json`; CLI subscription lo
 OAuth logins; MCP header secrets and the secrets store; method and path rules per key;
 keeping processes of the AgentPier user from using a key (AGENTPIER-531); WebSocket
 forwarding; budgets per holder beyond the fixed cap; Brave and Deepgram keys; Perplexity
-web search on OpenClaw through the door; and any change to file mode.
+web search on OpenClaw through the door; and any change to file mode. WebSocket
+forwarding for the Deepgram key and the Brave and Deepgram keys themselves followed in
+[ADR 0014](0014-agent-service-keys-in-the-vault.md).

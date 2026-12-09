@@ -108,6 +108,7 @@ test("the move puts each plaintext token under a fresh ref and leaves markers on
   assert.deepEqual(await moveTokensToVault({ backend: v.backend, adapters, log }), {
     moved: 4,
     left: 0,
+    movedKinds: ["plane", "telegram-channel", "speech"],
   });
   for (const adapter of adapters) assert.deepEqual(await adapter.plaintext(), []);
   assert.deepEqual(await markerCounts(adapters), [1, 1, 2]);
@@ -138,6 +139,7 @@ test("a second run moves nothing", async (t) => {
   assert.deepEqual(await moveTokensToVault({ backend: v.backend, adapters, log }), {
     moved: 0,
     left: 0,
+    movedKinds: [],
   });
   assert.deepEqual((await v.backend.list()).map((record) => record.ref).sort(), before);
   assert.deepEqual(log.lines, []);
@@ -165,6 +167,7 @@ test("a crash after the put leaves a stray record that the next start removes an
     {
       moved: 1,
       left: 0,
+      movedKinds: ["plane"],
     },
   );
   const records = (await v.backend.list()).filter((record) => record.kind === "plane");
@@ -191,7 +194,7 @@ test("a crash after the commit is complete: nothing to do", async (t) => {
   });
   assert.deepEqual(
     await moveTokensToVault({ backend: v.backend, adapters: [adapters[0]], log }),
-    { moved: 0, left: 0 },
+    { moved: 0, left: 0, movedKinds: [] },
   );
   assert.deepEqual(
     (await v.backend.list()).map((record) => record.ref),
@@ -214,7 +217,7 @@ test("a commit that fails removes the record and keeps the plaintext", async (t)
   const log = collector();
   assert.deepEqual(
     await moveTokensToVault({ backend: v.backend, adapters: [failing], log }),
-    { moved: 0, left: 1 },
+    { moved: 0, left: 1, movedKinds: [] },
   );
   assert.deepEqual(
     (await v.backend.list()).filter((record) => record.kind === "telegram-channel"),
@@ -232,7 +235,7 @@ test("a commit that fails removes the record and keeps the plaintext", async (t)
   });
   assert.deepEqual(
     await moveTokensToVault({ backend: v.backend, adapters: [refusing], log }),
-    { moved: 0, left: 1 },
+    { moved: 0, left: 1, movedKinds: [] },
   );
   assert.deepEqual(await v.backend.list(), []);
 });
@@ -255,7 +258,7 @@ test("a put the vault does not confirm keeps the plaintext", async (t) => {
   const before = await speech.plaintext();
   assert.deepEqual(
     await moveTokensToVault({ backend, adapters: [speech], log: collector() }),
-    { moved: 0, left: 2 },
+    { moved: 0, left: 2, movedKinds: [] },
   );
   assert.deepEqual(await speech.plaintext(), before);
   assert.deepEqual(await speech.markers(), []);
@@ -270,6 +273,7 @@ test("a token outside the limits stays a file and is counted", async (t) => {
   assert.deepEqual(await moveTokensToVault({ backend: v.backend, adapters, log }), {
     moved: 3,
     left: 1,
+    movedKinds: ["telegram-channel", "speech"],
   });
   assert.equal((await adapters[0].plaintext())[0].secret, "schlüssel");
   assert.deepEqual(await adapters[0].markers(), []);
@@ -287,6 +291,7 @@ test("with a fileReason nothing is tried", async (t) => {
   assert.deepEqual(await moveTokensToVault({ backend: v.backend, adapters, log }), {
     moved: 0,
     left: 4,
+    movedKinds: [],
   });
   assert.equal(v.backend.fileReason, "proxy-or-ca");
   assert.deepEqual(await v.backend.list(), []);
@@ -318,7 +323,7 @@ test("the log line under a file reason counts the tokens left and those the vaul
   const [plane] = stores.adapters();
   assert.deepEqual(
     await moveTokensToVault({ backend: v.backend, adapters: [plane], log }),
-    { moved: 0, left: 1 },
+    { moved: 0, left: 1, movedKinds: [] },
   );
   assert.deepEqual(log.lines, [
     "1 HTTP token stays plaintext: the key vault takes no new tokens (proxy-or-ca); it holds 1 token.",
@@ -335,7 +340,7 @@ test("a protocol 2 vault and a vault without forwarder leave every token where i
       adapters: first.stores.adapters(),
       log: collector(),
     }),
-    { moved: 0, left: 4 },
+    { moved: 0, left: 4, movedKinds: [] },
   );
   assert.equal(old.fileReason, "update-needed");
   assert.deepEqual(await plaintextCounts(first.stores.adapters()), [1, 1, 2]);
@@ -353,7 +358,7 @@ test("a protocol 2 vault and a vault without forwarder leave every token where i
       adapters: second.stores.adapters(),
       log: collector(),
     }),
-    { moved: 0, left: 4 },
+    { moved: 0, left: 4, movedKinds: [] },
   );
   assert.equal(v.backend.fileReason, "no-forwarder");
   assert.deepEqual(await plaintextCounts(second.stores.adapters()), [1, 1, 2]);
@@ -377,6 +382,7 @@ test("an unreachable vault leaves every token and logs one line", async (t) => {
   assert.deepEqual(await moveTokensToVault({ backend: v.backend, adapters, log }), {
     moved: 0,
     left: 4,
+    movedKinds: [],
   });
   assert.deepEqual(await plaintextCounts(adapters), [1, 1, 2]);
   assert.equal(log.lines.length, 1);
@@ -589,7 +595,7 @@ test("the Telegram move destroys the update backup keys", async (t) => {
       adapters: [stores.channels.tokenStore()],
       log: collector(),
     }),
-    { moved: 1, left: 0 },
+    { moved: 1, left: 0, movedKinds: ["telegram-channel"] },
   );
   assert.deepEqual(
     fs.readdirSync(keyFolder).filter((name) => name.endsWith(".key")),

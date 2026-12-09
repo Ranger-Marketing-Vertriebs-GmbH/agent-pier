@@ -147,7 +147,7 @@ test("the daemon binds a 0600 relay socket per instance and names it in the vers
     const relay = relaySocketFor(entry.socket);
     assert.equal(fs.statSync(relay).mode & 0o777, 0o600);
     assert.ok(fs.statSync(relay).isSocket());
-    assert.equal(infos[index].version, 5);
+    assert.equal(infos[index].version, 6);
     assert.equal(infos[index].relaySocket, relay);
     assert.ok(infos[index].relayHostKey.startsWith("ssh-ed25519 "));
     assert.equal(infos[index].relayHostKey.split(" ").length, 2);

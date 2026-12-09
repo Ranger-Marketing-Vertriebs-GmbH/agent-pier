@@ -67,7 +67,7 @@ get an access token (OpenClaw's ChatGPT profile) or a credential for AgentPier's
 loopback proxy, never a refresh token. During an MCP OAuth login or renewal, and when
 its MCP proxy follows a redirect of such a server, AgentPier
 connects only to the server's own origin and to addresses no more internal than that
-server; the server's access token is sent to its own origin only ([details](docs/mcp.md#oauth-logins-held-by-agentpier)). See [login](docs/login.md) and [remote access](docs/remote-access.md). Backups seal or leave out credentials, with one documented exception: a backup that includes the agents contains the Brave Search key of their web search in plain text, even without encrypted credentials; keep backups as protected as the data directory ([details](docs/backups.md)).
+server; the server's access token is sent to its own origin only ([details](docs/mcp.md#oauth-logins-held-by-agentpier)). See [login](docs/login.md) and [remote access](docs/remote-access.md). Backups seal or leave out credentials, with one documented exception: a backup that includes the agents contains the Brave Search key of their web search in plain text, even without encrypted credentials, unless the key vault below holds that key; keep backups as protected as the data directory ([details](docs/backups.md)).
 
 Managed SSH private keys, SFTP passwords and the HTTP tokens named below are files in
 the data directory by default, readable by every process of the AgentPier user, including sessions and
@@ -92,7 +92,11 @@ from protocol 5 the API keys of provider connections (OpenRouter, Z.ai, endpoint
 account's own OpenRouter or Z.ai key); sessions and agents use them through AgentPier's
 broker on a loopback port, GitHub through its git and `gh` doors and provider keys
 through its model door, each holder with its own access token and only for the
-connections granted to it. Any unsandboxed process of the AgentPier user can read the
+connections granted to it. From protocol 6 the vault also holds the bot tokens of
+agents' own Telegram bots, the Deepgram key and the Brave Search key; agents use them
+through the broker's service door with the same access tokens, each only for the
+services granted to it, and AgentPier's own dictation and talk mode reach Deepgram
+through a WebSocket the vault opens itself. Any unsandboxed process of the AgentPier user can read the
 broker's access tokens file (`<data directory>/github-broker/access.json`) and use every
 holder's grants. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate
@@ -128,6 +132,7 @@ covered by the vault and stay as described above. See
 [ADR 0009](docs/adr/0009-ssh-key-vault.md),
 [ADR 0010](docs/adr/0010-sftp-passwords-in-the-vault.md),
 [ADR 0011](docs/adr/0011-http-tokens-in-the-vault.md),
-[ADR 0012](docs/adr/0012-github-tokens-in-the-vault.md) and
-[ADR 0013](docs/adr/0013-model-keys-in-the-vault.md) for the trust boundary and the
+[ADR 0012](docs/adr/0012-github-tokens-in-the-vault.md),
+[ADR 0013](docs/adr/0013-model-keys-in-the-vault.md) and
+[ADR 0014](docs/adr/0014-agent-service-keys-in-the-vault.md) for the trust boundary and the
 full list of limits.

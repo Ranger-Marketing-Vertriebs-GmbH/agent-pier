@@ -1,3 +1,4 @@
+import { tokenFileReasonCopy } from "./repositories.js";
 export const telegramSendersCopy = {
   title: "Telegram für andere Personen",
   description:
@@ -17,6 +18,20 @@ export const telegramSendersCopy = {
   token: "Bot-Token",
   tokenHint:
     "Lege mit BotFather einen eigenen Bot für diesen Agenten an. Verwende nie deinen AgentPier-Bot oder den Bot eines anderen Agenten.",
+  // Wo das Bot-Token liegt (service-key-storage.js); die Gründe lauten wie bei GitHub.
+  tokenStorage: {
+    vault: "Bot-Token im Key-Vault.",
+    // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass das Token eine Datei ist.
+    file: (reason) => {
+      const text = Object.hasOwn(tokenFileReasonCopy, reason)
+        ? tokenFileReasonCopy[reason]
+        : null;
+      return text
+        ? `Bot-Token ist eine lesbare Datei: ${text}.`
+        : "Bot-Token ist eine lesbare Datei.";
+    },
+    missing: "Das Bot-Token ist nicht mehr im Key-Vault. Gib es erneut ein.",
+  },
   replaceToken: "Neuer Bot-Token",
   connect: "Bot verbinden",
   saveToken: "Token ersetzen",

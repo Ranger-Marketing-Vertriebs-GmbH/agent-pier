@@ -599,3 +599,162 @@ test(
     );
   },
 );
+
+// The key vault's service door (WebSearchSettings.resolve): a Brave key the vault holds
+// compiles as `webSearch: { apiKey: T, baseUrl: <door>/svc/brave }`. Verifies that the
+// bundled Brave plugin accepts a loopback `http://` base URL and sends T as its
+// subscription token there. The door is a loopback fake; T is synthetic.
+test(
+  "a Brave key in the key vault searches through a loopback door address",
+  options,
+  async (t) => {
+    assert.ok(path.isAbsolute(installed) && path.isAbsolute(contractDir));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-web-door-"));
+    const store = new AssistantStore({ dataDir });
+    const ledger = new RequestLedger(store.db);
+    const tool = { name: "web_search", arguments: { query: "agentpier door" } };
+    const model = await assistantModelServer({ tool });
+    const searches = [];
+    const brave = http.createServer((req, res) => {
+      searches.push({ url: req.url, token: req.headers["x-subscription-token"] });
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          web: {
+            results: [
+              {
+                title: "Door result",
+                url: "https://example.test/door",
+                description: "AGENTPIER_BRAVE_DOOR_MARKER",
+              },
+            ],
+          },
+        }),
+      );
+    });
+    await new Promise((r) => brave.listen(0, "127.0.0.1", r));
+    // Built at run time: base64url characters, visibly synthetic.
+    const door = "Tt-_".repeat(10) + "TtT";
+    const baseUrl = `http://127.0.0.1:${brave.address().port}/svc/brave`;
+    const fixture = { connectionId: "fixture", modelId: "fixture-model" };
+    const agent = store.createAssistant({
+      name: "Searcher",
+      instructions: "Use the tool.",
+      model: fixture,
+      capabilities: { memory: true, reminders: false, webSearch: true },
+    });
+    let selected;
+    const runtime = new RuntimeSupervisor({
+      dataDir,
+      install: async () => {
+        selected = await selectedAssistantRuntime({ dataDir: contractDir });
+        return {
+          ...selected,
+          teamPlugin: provisionTeamPlugin({
+            paths: runtime.paths,
+            runtimeVersion: selected.version,
+          }),
+        };
+      },
+    });
+    const models = {
+      resolve: () => ({
+        providerId: "fixture",
+        kind: "endpoint",
+        modelRef: "fixture/fixture-model",
+        provider: fixtureModel(model.url),
+        release() {},
+      }),
+    };
+    const synchronization = new AssistantProviderSynchronization({
+      assistants: { store, models, runtime, config: { reset() {} } },
+    });
+    runtime.beforeSpawn = () => synchronization.prepare();
+    const bridge = new TeamBridge({
+      assistants: { store, ledger, runtime },
+      generation: () => runtime.generation,
+      teams: { store: { context: () => ({ kind: "owner" }) } },
+    });
+    t.after(async () => {
+      try {
+        await runtime.close();
+        await bridge.close();
+        await model.close();
+        await new Promise((r) => {
+          brave.closeAllConnections();
+          brave.close(r);
+        });
+        store.close();
+      } finally {
+        fs.rmSync(dataDir, { recursive: true, force: true });
+      }
+    });
+    runtime.teamConfiguration = async (descriptor) => ({
+      directory: descriptor.teamPlugin.directory,
+      connection: await bridge.start(),
+      hostMaxConcurrent: 4,
+      native: { token: "web-door-fixture" },
+      profiles: store.listAssistants(),
+      webTools: {
+        search: {
+          provider: "brave",
+          key: door,
+          baseUrl,
+          vault: true,
+          requiresPlugin: true,
+        },
+        browser: { available: false },
+        searchPlugins: descriptor.searchPlugins || {},
+        ...bundledExtractors(descriptor),
+      },
+    });
+    await runtime.start();
+    const config = new AssistantConfig({
+      store,
+      workspaces: runtime.paths.workspaces,
+      runtime,
+      teamReady: () => bridge.status().ready,
+      hostCapacity: () => 4,
+      models,
+    });
+    config.nativeReady = () => true;
+    config.writeGuard = () => bridge.guardLive();
+    config.webToolsAvailable = () => runtime.webTools.availability;
+    await config.apply(agent.id);
+    await runtime.restart();
+    config.client = runtime.client;
+    config.reset();
+    await config.apply(agent.id);
+    assert.ok(selected.searchPlugins.brave, "the runtime bundles the Brave plugin");
+    const { config: running } = await runtime.client.call("config.get", {});
+    assert.equal(running.plugins.entries.brave?.config?.webSearch?.baseUrl, baseUrl);
+    assert.deepEqual(running.tools.web.search, { provider: "brave" });
+
+    const session = await createGatewaySession(runtime.client, {
+      agentId: agent.runtimeAgentId,
+      label: "brave-door",
+    });
+    const sent = await runtime.client.call("sessions.send", {
+      key: session.key,
+      message: "Use the tool.",
+      idempotencyKey: "brave-door",
+    });
+    const done = await runtime.client.call(
+      "agent.wait",
+      { runId: sent.runId, timeoutMs: 60000 },
+      { timeoutMs: 65000 },
+    );
+    assert.equal(done.status, "ok");
+    const result = model.requests
+      .flatMap((r) => r.messages || [])
+      .filter((m) => m.role === "tool")
+      .map((m) => String(m.content))
+      .at(-1);
+    t.diagnostic(`searches=${JSON.stringify(searches.map((s) => s.url))}`);
+    t.diagnostic(`result=${JSON.stringify(result?.slice(0, 400))}`);
+    assert.ok(searches.length >= 1, "the search reached the door address");
+    assert.ok(searches.every((s) => s.token === door));
+    assert.ok(searches[0].url.startsWith("/svc/brave/"), searches[0].url);
+    assert.match(result, /AGENTPIER_BRAVE_DOOR_MARKER/);
+  },
+);

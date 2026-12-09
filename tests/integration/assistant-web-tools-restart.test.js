@@ -356,3 +356,40 @@ test("in the app a changed search key is saved at once and its restart queued", 
     ["Home"],
   );
 });
+
+// A Brave key the vault took (withBraveKey hands its ref to the write): `refs` records
+// the ref each save was given; the stored row itself stays a file key here.
+function vaultSaves(f) {
+  const ref = "0f1e2d3c-4b5a-4968-8776-655443322110";
+  const refs = [];
+  const save = f.webSearch.save.bind(f.webSearch);
+  f.webSearch.withBraveKey = (_input, write) => write(ref);
+  f.webSearch.save = (input, options = {}) => {
+    refs.push(options.vaultRef);
+    return save(input);
+  };
+  return { ref, refs };
+}
+
+test("a vault ref reaches the save in the queued and in the confirmed restart branch", async (t) => {
+  const queuedBranch = fixture(t);
+  queuedBranch.agent("Home", { webSearch: true });
+  queuedBranch.started();
+  const queued = [];
+  queuedBranch.service.webTools.synchronization.pending = {
+    request: (reason) => queued.push(reason),
+  };
+  const inApp = vaultSaves(queuedBranch);
+  const brave = { revision: 0, provider: "brave", braveKey: "secret-brave-fixture" };
+  await queuedBranch.service.webTools.saveSearch(brave);
+  assert.deepEqual(queued, ["webSearch"]);
+  assert.deepEqual(inApp.refs, [inApp.ref]);
+
+  const confirmedBranch = fixture(t);
+  confirmedBranch.agent("Home", { webSearch: true });
+  confirmedBranch.started();
+  const confirmed = vaultSaves(confirmedBranch);
+  await confirmedBranch.service.webTools.saveSearch(brave, { confirmed: true });
+  assert.deepEqual(confirmedBranch.calls, ["enter", "stop", "quiesce", "start", "leave"]);
+  assert.deepEqual(confirmed.refs, [confirmed.ref]);
+});

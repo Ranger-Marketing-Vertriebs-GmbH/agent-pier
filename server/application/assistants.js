@@ -82,10 +82,13 @@ export function createAssistantServices(options) {
   const created = {};
   try {
     const graph = connectAssistantServices(constructAssistantGraph(options, created));
-    // Bot tokens and speech keys follow the vault's enrollment (vault-token-wiring.js).
+    // Bot tokens and service keys follow the vault's enrollment (vault-token-wiring.js).
     const tokens = options.sshVault?.tokenBackend;
     if (tokens)
-      graph.assistantChannels.store.tokens = graph.assistantSpeech.voice.tokens = tokens;
+      graph.assistantChannels.store.tokens =
+        graph.assistantSpeech.voice.tokens =
+        graph.assistantWebSearch.tokens =
+          tokens;
     graph.assistantAgentSecrets = connectAgentSecrets(options.secrets, graph);
     graph.assistantAgentSsh = created.agentSsh = connectAgentShellSsh(options, graph);
     graph.assistantSkillCatalog = connectSkillCatalog(graph);

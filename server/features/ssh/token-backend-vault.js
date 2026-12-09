@@ -1,7 +1,8 @@
 // The vault token backend: HTTP tokens live in the vault daemon, which holds each as a
 // record bound to an origin and a placement and inserts it into requests sent through
 // its forwarder socket (vault/forwarder.mjs). This side hands a token to the vault once
-// and never gets it back; it uses one through `access(ref).fetchImpl`.
+// and never gets it back; it uses one through `access(ref).fetchImpl`, or opens a
+// WebSocket with it through `access(ref).connect`.
 //
 // New tokens stay with their stores as plaintext while the vault cannot take them (an
 // older protocol, no forwarder) or while this server has its own network settings
@@ -13,8 +14,10 @@ import { vaultUnreachable } from "./ssh-errors.js";
 import { VaultClient } from "./vault-client.js";
 import { createVaultFetch } from "./vault-fetch.js";
 import { VaultTokenClient } from "./vault-token-client.js";
+import { createVaultWebSocket } from "./vault-websocket.js";
 import {
   MODEL_KEY_KIND,
+  SERVICE_KEY_KINDS,
   checkedRef,
   forwarderSocketFor,
   tokenBinding,
@@ -25,9 +28,14 @@ import {
 const TOKEN_PROTOCOL = 3;
 /**
  * Kinds that need a later protocol: a protocol 3 vault would cut a git pack short, a
- * protocol 4 vault a model call that thinks for minutes.
+ * protocol 4 vault a model call that thinks for minutes, a protocol 5 vault would hold
+ * the service kinds to the shared budget and pass no WebSocket.
  */
-const kindProtocol = { github: 4, [MODEL_KEY_KIND]: 5 };
+const kindProtocol = {
+  github: 4,
+  [MODEL_KEY_KIND]: 5,
+  ...Object.fromEntries(SERVICE_KEY_KINDS.map((kind) => [kind, 6])),
+};
 const caVariables = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
 /** Whether this server routes through a proxy or trusts its own CA. */
@@ -147,12 +155,14 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
     access(ref) {
       checkedRef(ref);
       if (!forwarder) throw new TypeError("The vault serves no forwarder");
+      const origin = () => held?.get(ref)?.origin ?? null;
       return {
         ref,
+        connect: createVaultWebSocket({ socket: forwarder, ref, origin }),
         fetchImpl: createVaultFetch({
           socket: forwarder,
           ref,
-          origin: () => held?.get(ref)?.origin ?? null,
+          origin,
           // While the vault is too old or serves no forwarder, a failed request is
           // that set-up problem, which the status names, not an outage.
           onReachability: (reachable) => {

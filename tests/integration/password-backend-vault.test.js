@@ -62,7 +62,7 @@ test("put lands in the vault, never in a file, and has/location agree", async (t
   assert.match(backend.relay.hostKey, /^ssh-ed25519 /);
   assert.deepEqual(await revisions(client, entry.accessId), [entry.revision]);
   const probed = await backend.probe();
-  assert.equal(probed.version, 5);
+  assert.equal(probed.version, 6);
   assert.equal(probed.passwords, 1);
   assert.deepEqual(probed.relay, backend.relay);
   // The same binding again succeeds; another binding for the pair is refused.

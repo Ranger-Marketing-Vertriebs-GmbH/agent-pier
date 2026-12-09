@@ -9,6 +9,9 @@ import {
   mergeEnv,
   readHermesConfig,
 } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
+import { desiredAgent } from "../../server/features/assistants/agent-desired-state.js";
+import { compileHome } from "../../server/features/assistants/runtimes/hermes/hermes-config/home.js";
+import { isDoorUrl } from "../../server/features/assistants/runtimes/hermes/hermes-config/model.js";
 import {
   goldenCompileInput,
   hermesGoldenScenarios,
@@ -161,4 +164,63 @@ test("the writer stays inside the home", (t) => {
   assert.throws(() => hermesCompiler.write(dir, outside), { code: "HERMES_HOME_UNSAFE" });
   assert.equal(fs.existsSync(path.join(path.dirname(dir), "escape.txt")), false);
   assert.throws(() => hermesCompiler.write("relative/home", home("no-tools")), TypeError);
+});
+
+test("a service door URL counts as a door for NO_PROXY, only when the .env sets a proxy", () => {
+  for (const service of ["telegram", "deepgram/v1", "brave"])
+    assert.equal(isDoorUrl(`http://127.0.0.1:9/svc/${service}`), true, service);
+  for (const url of [
+    "http://127.0.0.1:9/svc/other",
+    "http://127.0.0.1:9/svc/telegramx",
+    "http://127.0.0.1/svc/telegram",
+    "https://127.0.0.1:9/svc/telegram",
+    "http://localhost:9/svc/telegram",
+    "http://127.0.0.1:9",
+  ])
+    assert.equal(isDoorUrl(url), false, url);
+  const token = "T".repeat(43);
+  const profile = {
+    id: "a1",
+    name: "Helper",
+    runtime: "hermes",
+    runtimeAgentId: "ap-a1",
+    revision: 1,
+    shell: "off",
+    capabilities: { memory: true, webSearch: true },
+  };
+  const bot = (fields) => ({
+    token: ["7000000001", token].join(":"),
+    tokenRevision: 1,
+    people: ["1001"],
+    speech: null,
+    ...fields,
+  });
+  const brave = {
+    search: { provider: "brave", key: token, baseUrl: "http://127.0.0.1:9/svc/brave" },
+    ddgs: false,
+  };
+  const proxied = "HTTPS_PROXY=http://proxy.example.test:3128\n";
+  const noProxy = (channelBot, web, existing) => {
+    const text = compileHome(desiredAgent(profile, { channelBot }), {
+      web,
+      existing: { ".env": existing },
+    }).files[".env"];
+    return text.split("\n").find((line) => line.startsWith("NO_PROXY=")) ?? null;
+  };
+  const speech = {
+    apiKey: token,
+    baseUrl: "http://127.0.0.1:9/svc/deepgram/v1",
+    model: "nova-3",
+    language: "de",
+  };
+  for (const [channelBot, web] of [
+    [bot({ apiRoot: "http://127.0.0.1:9/svc/telegram" }), undefined],
+    [bot({ token: ["7000000001", "file-token"].join(":"), speech }), undefined],
+    [null, brave],
+  ]) {
+    assert.equal(noProxy(channelBot, web, proxied), "NO_PROXY='127.0.0.1,localhost'");
+    assert.equal(noProxy(channelBot, web, ""), null);
+  }
+  // A test seam's loopback Bot API is no door.
+  assert.equal(noProxy(bot({ apiRoot: "http://127.0.0.1:9" }), undefined, proxied), null);
 });

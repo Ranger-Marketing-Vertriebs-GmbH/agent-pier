@@ -19,6 +19,11 @@ export class AssistantModels {
   get modelAccess() {
     return this.connections?.modelAccess ?? null;
   }
+  // The service door's values in vault mode with a broker (service-vault-wiring.js),
+  // else null.
+  get serviceAccess() {
+    return this.connections?.serviceAccess ?? null;
+  }
   // Whether provider keys go into the key vault, with or without a broker.
   get vaultMode() {
     return this.connections?.modelKeys?.vaultMode === true;

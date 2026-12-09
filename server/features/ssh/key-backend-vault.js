@@ -9,12 +9,13 @@ import { VaultClient } from "./vault-client.js";
  * The vault protocol version this server needs (`version@agentpier.dev`). Protocol 2
  * adds SFTP password records and the SFTP relay (password-backend-vault.js); protocol 3
  * adds the HTTP forwarder and token records (token-backend-vault.js); protocol 4 adds
- * the forwarder's own bounds for GitHub tokens, protocol 5 those for model keys. An
- * older vault keeps signing (and, from protocol 2, keeps the SFTP passwords; from
- * protocol 3, the other tokens; from protocol 4, the GitHub tokens), but its status
- * says an update is needed.
+ * the forwarder's own bounds for GitHub tokens, protocol 5 those for model keys;
+ * protocol 6 adds the service kinds' budgets and WebSocket pass-through. An older vault
+ * keeps signing (and, from protocol 2, keeps the SFTP passwords; from protocol 3, the
+ * other tokens; from protocol 4, the GitHub tokens; from protocol 5, the model keys),
+ * but its status says an update is needed.
  */
-export const VAULT_PROTOCOL = 5;
+export const VAULT_PROTOCOL = 6;
 
 const unsupported = () =>
   codedError("SSH_AGENT_KEY_UNSUPPORTED", "The SSH key cannot be used with the vault");

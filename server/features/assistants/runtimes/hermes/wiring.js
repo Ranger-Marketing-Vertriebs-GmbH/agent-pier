@@ -18,6 +18,7 @@ import { advancedValues } from "../../advanced-config.js";
 import { attachHermesFleet, hermesFleetOf } from "./hermes-hosts.js";
 import { hermesRoutes } from "./hermes-routes.js";
 import { agentHolder } from "../../../providers/model-access.js";
+import { BRAVE_SERVICE } from "../../service-access.js";
 import { personalCapabilities, releasedCapabilities } from "../../native-capabilities.js";
 
 /**
@@ -164,13 +165,43 @@ export const hermesApplyWiring = ({ bridge, webTools, proxy }) => ({
  * connection whose key the key vault holds is asked through the model door with the
  * agent's token (`holder`), never with the key, and `name` is that connection's door
  * credential; for an agent without web search (`wanted` false) or without the door it
- * is unavailable, never the owner's copy of the key. Every other choice is
- * web-search-settings.js resolve().
+ * is unavailable, never the owner's copy of the key. A Brave key the vault holds is
+ * the agent's own service door (resolve(holder)) for an agent with web search, and
+ * unavailable for one without. Every other choice is web-search-settings.js
+ * resolve(). The agent's "search" grant then names `brave` exactly while its search
+ * goes through the door.
  */
 function webSearchInput(models, webTools, holder, wanted) {
   const settings = webTools?.webSearch;
   if (!settings) return undefined;
+  const search = searchInput(settings, models, holder, wanted);
+  if (holder) {
+    const names = wanted && search.web.search.baseUrl ? [BRAVE_SERVICE] : [];
+    try {
+      models?.serviceAccess?.grantGroup(holder, "search", names);
+    } catch {
+      // A grant that cannot be written: the door refuses (403) until the next apply.
+    }
+  }
+  return search;
+}
+
+function searchInput(settings, models, holder, wanted) {
   const { provider, connectionId } = settings.get();
+  if (provider === "brave") {
+    const unavailable = { provider, requiresPlugin: true, unavailable: true };
+    // Only an agent with web search gets a door token; without, a vault key is no key.
+    if (!(wanted && holder))
+      return {
+        web: { search: settings.braveHeld?.() ? unavailable : settings.resolve() },
+      };
+    try {
+      return { web: { search: settings.resolve(holder) } };
+    } catch {
+      // A door token that cannot be issued: no search this apply.
+      return { web: { search: unavailable } };
+    }
+  }
   if (provider !== "perplexity" || !settings.inVault(connectionId))
     return { web: { search: settings.resolve() } };
   // A key the vault holds reaches the agent only through the door, never as the copy

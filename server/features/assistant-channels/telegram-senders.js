@@ -4,13 +4,14 @@ import { personalEligible, personalShell } from "../assistants/native-capabiliti
 import { restartRequired } from "../assistants/assistant-provider-synchronization.js";
 import { temporaryMember } from "../assistants/team-presentation.js";
 import { destroyBackupKeys } from "../assistants/backup-credentials.js";
+import { GATEWAY_HOLDER } from "../providers/model-access.js";
 import { randomUUID } from "node:crypto";
 import { readJSON } from "../../lib/storage.js";
-import { readTelegramInputs, telegramEligible } from "./telegram-inputs.js";
+import { readTelegramInputs, serviceDoor, telegramEligible } from "./telegram-inputs.js";
 import { desiredState } from "../assistants/agent-desired-state.js";
 import { TelegramClient } from "./telegram-client.js";
 import { patchTelegramAllowlists } from "./telegram-live.js";
-import { validPeople } from "./native-telegram-store.js";
+import { nextTokenRevision, validPeople } from "./native-telegram-store.js";
 import { recordSenderChange } from "./telegram-senders-audit.js";
 import {
   applyOwnBots,
@@ -107,11 +108,12 @@ export class TelegramSenders {
     // failed }. One restart per revocation; refusals back off, then the owner decides.
     this.revocation = null;
   }
-  /** What the next Gateway start compiles (see runtime-supervisor.js). */
+  /** What the next Gateway start compiles (runtime-supervisor.js), door values too. */
   inputs() {
     return readTelegramInputs(this.store, this.speech, {
       apiRoot: this.apiRoot,
       deepgram: this.deepgram,
+      door: serviceDoor(this.assistants.models?.serviceAccess, GATEWAY_HOLDER),
     });
   }
   connected(assistantId) {
@@ -141,10 +143,7 @@ export class TelegramSenders {
       throw assistantProblem("telegramSendersRuntime", 409);
     return profile;
   }
-  /**
-   * What the Gateway runs or is starting with: the snapshot of its start, from the
-   * moment the start compiled it. Null while no Gateway runs or starts.
-   */
+  /** The snapshot the running or starting Gateway compiled; null while there is none. */
   running() {
     const runtime = this.assistants.runtime;
     return runtime.telegram || runtime.telegramStarting || null;
@@ -350,11 +349,12 @@ export class TelegramSenders {
   close() {
     clearTimeout(this.retry);
   }
-  /** The inputs once `assistantId` holds `account` (or none, for null). */
-  inputsWith(assistantId, account) {
+  /** The inputs with `changes` to the account `assistantId` holds (null: no account). */
+  inputsWith(assistantId, changes) {
     const inputs = this.inputs();
-    const others = inputs.accounts.filter((a) => a.assistantId !== assistantId);
-    inputs.accounts = account ? [...others, { assistantId, ...account }] : others;
+    const held = inputs.accounts.find((a) => a.assistantId === assistantId);
+    inputs.accounts = inputs.accounts.filter((a) => a !== held);
+    if (changes) inputs.accounts.push({ ...held, assistantId, ...changes });
     return inputs;
   }
   usage() {
@@ -498,27 +498,28 @@ export class TelegramSenders {
     const identity = input.token ? await this.identity(input.token) : undefined;
     if (identity) this.store.requireFree(identity.id, assistantId);
     // Validated before the comparison, so a malformed list never asks to restart.
-    const { people } = input;
+    const { people, revision } = input;
     const preview = people === undefined ? current?.people || [] : validPeople(people);
-    const stored = this.store.compiled().find((a) => a.assistantId === assistantId);
+    // A vault bot keeps its door values; a new token is told by its revision alone.
     const inputs = this.inputsWith(assistantId, {
       botId: identity ? String(identity.id) : current.botId,
-      token: identity?.token || stored?.token,
-      // A new token is the next revision; the token itself is never compared.
-      tokenRevision: identity ? (stored?.tokenRevision ?? 0) + 1 : stored?.tokenRevision,
+      ...(identity && {
+        token: identity.token,
+        tokenRevision: nextTokenRevision(current),
+      }),
       people: preview.map((person) => person.id),
     });
-    const saved = await this.commit(
-      inputs,
-      () => {
-        // Checked again: a shell raise or stdio binding may have raced this save.
-        this.eligible(assistantId);
-        const saved = this.store.save(assistantId, { identity, people }, input.revision);
-        // An agent serving other people keeps no memory wiki (openclaw-options.js).
-        this.assistants.store.restrictOptions?.(assistantId, { senderFacing: true });
-        return saved;
-      },
-      confirmed,
+    const write = (vaultRef) => () => {
+      // Checked again: a shell raise or stdio binding may have raced this save.
+      this.eligible(assistantId);
+      const bot = this.store.save(assistantId, { identity, people, vaultRef }, revision);
+      // An agent serving other people keeps no memory wiki (openclaw-options.js).
+      this.assistants.store.restrictOptions?.(assistantId, { senderFacing: true });
+      return bot;
+    };
+    // A new token goes to the token backend before the write (native-telegram-store.js).
+    const saved = await this.store.withToken(assistantId, identity?.token, (vaultRef) =>
+      this.commit(inputs, write(vaultRef), confirmed),
     );
     this.record(assistantId, current, saved, { token: !!identity });
     void applyOwnBots(this, [assistantId]);
@@ -528,10 +529,10 @@ export class TelegramSenders {
   async remove(assistantId, revision, { confirmed = false } = {}) {
     this.assistants.store.getAssistant(assistantId);
     const current = this.store.requireRevision(assistantId, revision);
-    await this.commit(
-      this.inputsWith(assistantId, null),
-      () => this.store.remove(assistantId, revision),
-      confirmed,
+    const inputs = this.inputsWith(assistantId, null);
+    const removal = () => this.store.remove(assistantId, revision);
+    await this.store.withToken(assistantId, null, () =>
+      this.commit(inputs, removal, confirmed),
     );
     this.record(assistantId, current, null);
     void applyOwnBots(this, [assistantId]);
@@ -550,23 +551,31 @@ export class TelegramSenders {
     if (record && inputs.accounts.length) {
       const current = inputs.speech || {};
       const apiKey = input.removeApiKey ? null : (input.apiKey ?? current.apiKey);
-      inputs.speech = apiKey
-        ? {
-            apiKey,
-            keyRevision: keyChanged ? this.speech.keyRevision() + 1 : current.keyRevision,
-            model: input.model ?? current.model ?? this.speech.get().model,
-            language: input.language ?? current.language ?? this.speech.get().language,
-          }
-        : null;
+      // A key in the vault reads without apiKey: the stored reading stands for it.
+      inputs.speech =
+        apiKey || (inputs.speech && !input.removeApiKey)
+          ? {
+              ...current,
+              apiKey,
+              keyRevision: keyChanged
+                ? this.speech.keyRevision() + 1
+                : current.keyRevision,
+              model: input.model ?? current.model ?? this.speech.get().model,
+              language: input.language ?? current.language ?? this.speech.get().language,
+            }
+          : null;
     }
-    const saved = await this.commit(
-      inputs,
-      () => {
-        if (keyChanged && (this.store.list().length || this.running()?.voice))
-          destroyBackupKeys(this.store.root);
-        return this.speech.save(input);
-      },
-      confirmed,
+    // A new key goes to the token backend before the write (speech-connections.js).
+    const saved = await this.speech.withKey(input, (vaultRef) =>
+      this.commit(
+        inputs,
+        () => {
+          if (keyChanged && (this.store.list().length || this.running()?.voice))
+            destroyBackupKeys(this.store.root);
+          return this.speech.save(input, { vaultRef });
+        },
+        confirmed,
+      ),
     );
     void applyOwnBots(this, ownBotAgents(this));
     return saved;

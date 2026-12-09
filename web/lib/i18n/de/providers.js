@@ -68,5 +68,7 @@ export const providerCopy = {
       "Der Schlüssel ist nicht mehr im Key-Vault. Bearbeite den Zugang und gib den Schlüssel erneut ein.",
     missingAccount:
       "Der Schlüssel ist nicht mehr im Key-Vault. Bearbeite das Konto und gib den Schlüssel erneut ein.",
+    // Ein Dienstschlüssel der Agenten (Spracherkennung, Websuche), auf seiner Seite eingegeben.
+    missingService: "Der Schlüssel ist nicht mehr im Key-Vault. Gib ihn erneut ein.",
   },
 };

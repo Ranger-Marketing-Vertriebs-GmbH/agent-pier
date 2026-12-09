@@ -64,6 +64,11 @@ const advisorConnections = [
   option("c-lab", endpoint("lab", "lab-model", "sk-lab-fixture")),
 ];
 const perplexity = { search: { provider: "perplexity", key: "sk-or-search-fixture" } };
+// The service door of the scenarios with a service key in the key vault, as in
+// tests/helpers/openclaw-golden-scenarios.js: a synthetic access token (one repeated
+// letter) and a fixed loopback port.
+const DOOR_TOKEN = "T".repeat(43);
+const serviceDoor = (service) => `http://127.0.0.1:9/svc/${service}`;
 
 export const hermesDoorScenarios = {
   // OpenRouter model aggregating two advisors, a PDF fallback on an Azure-style key
@@ -113,6 +118,59 @@ export const hermesDoorScenarios = {
       id: "c-local\nreader",
     },
     web: perplexity,
+  }),
+  // The agent's own bot and the Deepgram key in the key vault (telegram-senders-own.js
+  // ownBotRead): the agent's door values, on an OpenRouter model whose key is a file.
+  "telegram-door-bot": () => ({
+    agent: desiredAgent(
+      { ...profile([]), shell: "off", capabilities: { memory: true } },
+      {
+        model: lease(
+          "c-main",
+          openRouter("vendor/main", "sk-or-main-fixture"),
+          "openrouter",
+        ),
+        optionConnections: [],
+        channelBot: {
+          token: ["7000000001", DOOR_TOKEN].join(":"),
+          tokenRevision: 2,
+          people: ["100"],
+          speech: {
+            apiKey: DOOR_TOKEN,
+            model: "nova-3",
+            language: "de",
+            baseUrl: `${serviceDoor("deepgram")}/v1`,
+          },
+          apiRoot: serviceDoor("telegram"),
+        },
+      },
+    ),
+    web: undefined,
+  }),
+  // The Brave key in the key vault (WebSearchSettings.resolve(holder)): AgentPier's
+  // own Brave backend at the agent's door.
+  "brave-door-search": () => ({
+    agent: desiredAgent(
+      { ...profile([]), capabilities: { memory: true, webSearch: true, webFetch: true } },
+      {
+        model: lease(
+          "c-main",
+          openRouter("vendor/main", "sk-or-main-fixture"),
+          "openrouter",
+        ),
+        optionConnections: [],
+      },
+    ),
+    web: {
+      search: {
+        provider: "brave",
+        key: DOOR_TOKEN,
+        baseUrl: serviceDoor("brave"),
+        vault: true,
+        requiresPlugin: true,
+      },
+      ddgs: false,
+    },
   }),
 };
 

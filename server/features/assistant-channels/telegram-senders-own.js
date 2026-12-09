@@ -1,5 +1,7 @@
-import { readTelegramInputs, telegramEligible } from "./telegram-inputs.js";
+import { ownBotRuns, readTelegramInputs, telegramEligible } from "./telegram-inputs.js";
+import { telegramService, DEEPGRAM_SERVICE } from "../assistants/service-access.js";
 import { ownProcess } from "../assistants/runtimes/runtime-for.js";
+import { agentHolder } from "../providers/model-access.js";
 
 // Agents' own Telegram bots on a runtime that runs each agent in a process set of its
 // own (Hermes, ADR 0006 decision 4): the bot runs on the runtime's own Telegram
@@ -14,30 +16,72 @@ import { ownProcess } from "../assistants/runtimes/runtime-for.js";
 /**
  * What the agent's apply compiles for its own bot (desiredAgent `channelBot`):
  * `{ token, people, tokenRevision, speech, apiRoot?, deepgram? }`, null without a bot,
- * undefined while the store cannot be read (the home keeps what it has).
+ * undefined while the store cannot be read (the home keeps what it has). A token or
+ * Deepgram key the key vault holds reads as the agent's own door values (holder
+ * `model:agent:<id>`). The read then sets the agent's "bot" grants to what its home
+ * compiles: `t-<botId>` while its bot runs through the door (ownBotRuns), `deepgram`
+ * while that bot's speech goes through it; none while the agent's stdio or SSH facts
+ * cannot be read.
  */
 export function ownBotRead(senders, profile) {
+  const access = senders.assistants?.models?.serviceAccess ?? null;
+  const holder = agentHolder(profile.id);
   const inputs = readTelegramInputs(senders.store, senders.speech, {
     apiRoot: senders.apiRoot,
     deepgram: senders.deepgram,
+    door: doorOf(access, holder),
   });
   if (inputs.unreadable) return undefined;
   const account = inputs.accounts.find((a) => a.assistantId === profile.id);
+  const speech = account ? inputs.speech : null;
+  // Facts that cannot be read never widen a grant: the bot counts as not running.
+  let eligible = false;
+  try {
+    eligible = telegramEligible(profile, senders.stdioAgents(), senders.sshAgents());
+  } catch {}
+  const runs = ownBotRuns(account, eligible);
+  grantBot(senders, access, holder, [
+    ...(runs && account.vault ? [telegramService(account.botId)] : []),
+    ...(runs && speech?.vault ? [DEEPGRAM_SERVICE] : []),
+  ]);
   if (!account) return null;
+  const apiRoot = account.apiRoot ?? inputs.apiRoot;
   return {
     token: account.token,
     tokenRevision: account.tokenRevision,
     people: account.people,
-    speech: inputs.speech
+    speech: speech
       ? {
-          apiKey: inputs.speech.apiKey,
-          model: inputs.speech.model,
-          language: inputs.speech.language,
+          apiKey: speech.apiKey,
+          model: speech.model,
+          language: speech.language,
+          ...(speech.baseUrl && { baseUrl: speech.baseUrl }),
         }
       : null,
-    ...(inputs.apiRoot && { apiRoot: inputs.apiRoot }),
+    ...(apiRoot && { apiRoot }),
     ...(inputs.deepgram && { deepgram: inputs.deepgram }),
   };
+}
+
+// The agent's service door, issuing its token if it has none; null without one. It
+// throws only while issuing a first token, so never for a bot already running on it.
+function doorOf(access, holder) {
+  try {
+    return access?.door(holder) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// A grant that cannot be written never fails the read: the door answers 403 then.
+function grantBot(senders, access, holder, names) {
+  try {
+    access?.grantGroup(holder, "bot", names);
+  } catch (error) {
+    senders.warn?.(
+      `The agent's Telegram service grants could not be set (${error?.code || "ERROR"}).`,
+    );
+  }
 }
 
 /** Applies the agents `ids` that run in their own set; never rejects. */

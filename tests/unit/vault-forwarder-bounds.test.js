@@ -261,6 +261,102 @@ test("a declared request body over the limit answers too-large before connecting
   assert.equal(d.requests.length, 0);
 });
 
+test("a client still sending a body over the limit reads its too-large answer", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t);
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  // More than the socket buffers take: the client is still writing when the answer
+  // comes, and a connection closed at once would fail its write (EPIPE) first.
+  const size = 8 * 1024 * 1024;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const res = await forwarderRequest(f.socket, {
+      method: "POST",
+      path: "/x",
+      headers: { [VAULT_TOKEN_HEADER]: ref, "content-length": String(size) },
+      body: Buffer.alloc(size, 1),
+    });
+    assert.equal(res.status, 413);
+    assert.equal(vaultError(res), "too-large");
+  }
+  assert.equal(d.requests.length, 0);
+});
+
+test("a refused client that keeps its side open is cut about a second after the answer", async (t) => {
+  const f = await limited(t, { maxBodyBytes: 1024 });
+  const d = await startDestination(t);
+  const ref = put(f, { origin: d.origin, placement: bearer });
+  // A client that declares a large body, sends none of it and never ends its side.
+  const client = net.connect({ path: f.socket, allowHalfOpen: true });
+  t.after(() => client.destroy());
+  client.on("error", () => {});
+  let text = "";
+  let answered = 0;
+  client.on("data", (chunk) => {
+    text += chunk.toString("latin1");
+    if (!answered && text.includes("\r\n\r\n")) answered = Date.now();
+  });
+  client.write(
+    `POST /x HTTP/1.1\r\nHost: vault\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n` +
+      "Content-Length: 8388608\r\n\r\n",
+  );
+  await until(() => answered, "the refusal", 3000);
+  assert.match(text, /^HTTP\/1\.1 413 /);
+  assert.match(text.toLowerCase(), /agentpier-vault-error: too-large/);
+  // The forwarder's own socket of this connection goes, whatever the client does.
+  assert.equal(f.connections(), 1);
+  await until(() => f.connections() === 0, "the forwarder to close the connection", 3000);
+  const held = Date.now() - answered;
+  assert.ok(held >= 800 && held <= 2500, `${held} ms`);
+  assert.equal(d.requests.length, 0);
+
+  // A bodyless request's refusal closes at once, as before.
+  const res = await forwarderRequest(f.socket, {
+    path: "/x",
+    headers: { [VAULT_TOKEN_HEADER]: randomUUID() },
+  });
+  assert.equal(vaultError(res), "unknown-token");
+  await until(() => f.connections() === 0, "a bodyless refusal to close at once", 300);
+});
+
+test("a complete request's long answer reaches a reader that stalls over a second", async (t) => {
+  const count = 1000;
+  const f = await startForwarder(t);
+  // A list far larger than any socket buffer: long origins and placements, served
+  // by a stubbed list (the forwarder answers tokens.list() as it is).
+  const label = (c) => c.repeat(60);
+  const origin = `https://${["a", "b", "c", "d"].map(label).join(".")}.test`;
+  const placement = {
+    in: "header",
+    name: `x-${"n".repeat(60)}`,
+    prefix: "p".repeat(32),
+  };
+  f.tokens.list = () =>
+    Array.from({ length: count }, () => ({
+      ref: randomUUID(),
+      kind: "plane",
+      origin,
+      placement,
+    }));
+  const client = net.connect(f.socket);
+  t.after(() => client.destroy());
+  client.on("error", () => {});
+  const chunks = [];
+  const closed = new Promise((resolve) => client.once("close", resolve));
+  client.write(`GET /.vault/tokens HTTP/1.1\r\nHost: vault\r\nConnection: close\r\n\r\n`);
+  client.pause();
+  await delay(1500);
+  client.on("data", (chunk) => chunks.push(chunk));
+  client.resume();
+  await closed;
+  const text = Buffer.concat(chunks).toString("latin1");
+  const split = text.indexOf("\r\n\r\n");
+  assert.match(text, /^HTTP\/1\.1 200 /);
+  const declared = Number(/\r\ncontent-length: (\d+)/i.exec(text.slice(0, split))[1]);
+  assert.ok(declared > 4 * 65_536, `${declared} bytes`);
+  assert.equal(Buffer.byteLength(text.slice(split + 4), "latin1"), declared);
+  assert.equal(JSON.parse(text.slice(split + 4)).tokens.length, count);
+});
+
 test("a body of exactly the limit passes in both directions", async (t) => {
   const f = await limited(t, { maxBodyBytes: 1024 });
   const d = await startDestination(t, (_req, res) => res.end(Buffer.alloc(1024, 3)));
@@ -691,7 +787,6 @@ test("model-key records have their own budget and bounds", () => {
     requestMs: 3_600_000,
     maxBodyBytes: 134_217_728,
   });
-  assert.equal(forwarderLimits.maxConnections, 416);
 });
 
 test("a model-key record survives a 70 s gap and a 125 s head", async (t) => {
@@ -757,4 +852,96 @@ test("model-key forwards count against their own budget, not the default 32", as
   await until(() => held.length === count, `${count} held model-key requests`);
   for (const res of held) res.end("done");
   for (const pending of open) assert.equal((await pending).status, 200);
+});
+
+// --- Bounds of the service kinds --------------------------------------------------
+
+test("the service kinds have their own budgets", () => {
+  assert.equal(forwarderLimits.maxConnections, 608);
+  assert.deepEqual({ ...forwarderLimits.kinds["agent-telegram"] }, { maxRequests: 128 });
+  assert.equal(forwarderLimits.kinds.deepgram.maxRequests, 32);
+  assert.deepEqual(
+    { ...forwarderLimits.kinds.brave },
+    { maxRequests: 16, headersMs: 30_000, maxBodyBytes: 4_194_304 },
+  );
+});
+
+test("a full shared budget does not keep an agent bot's request out", async (t) => {
+  const f = await limited(t, {
+    maxRequests: 1,
+    kinds: { "agent-telegram": { maxRequests: 1 } },
+  });
+  const held = [];
+  const d = await startDestination(t, (req, res) => {
+    if (req.url === "/hold") held.push(res);
+    else res.end("ok");
+  });
+  const plane = putKind(f, "plane", { origin: d.origin, placement: bearer });
+  const bot = putKind(f, "agent-telegram", { origin: d.origin, placement: bearer });
+  const send = (ref, target) =>
+    forwarderRequest(f.socket, { path: target, headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const open = [send(plane, "/hold")];
+  await until(() => held.length === 1, "a held plane request");
+  assert.equal(vaultError(await send(plane, "/x")), "busy");
+  const first = await send(bot, "/x");
+  assert.equal(first.status, 200);
+  assert.equal(first.body.toString(), "ok");
+  open.push(send(bot, "/hold"));
+  await until(() => held.length === 2, "a held agent-telegram request");
+  const second = await send(bot, "/x");
+  assert.equal(second.status, 503);
+  assert.equal(vaultError(second), "busy");
+  for (const res of held) res.end("done");
+  for (const pending of open) assert.equal((await pending).status, 200);
+});
+
+test("a brave body over its bound is too-large, a head later than its bound a timeout", async (t) => {
+  const own = forwarderLimits.kinds.brave;
+  // The real body bound; the head bound scaled to 200 ms.
+  const f = await limited(t, {
+    kinds: { ...forwarderLimits.kinds, brave: { ...own, headersMs: 200 } },
+  });
+  const timers = new Set();
+  t.after(() => timers.forEach(clearTimeout));
+  const d = await startDestination(t, (req, res, entry) => {
+    if (req.url === "/late") timers.add(setTimeout(() => res.end("late"), 400));
+    else res.end(String(entry.body.length));
+  });
+  const brave = putKind(f, "brave", { origin: d.origin, placement: bearer });
+  const plane = putKind(f, "plane", { origin: d.origin, placement: bearer });
+  const upload = (ref, size) =>
+    forwarderRequest(f.socket, {
+      method: "POST",
+      path: "/up",
+      headers: { [VAULT_TOKEN_HEADER]: ref, "content-length": String(size) },
+      body: Buffer.alloc(size, 1),
+    });
+  const exact = await upload(brave, own.maxBodyBytes);
+  assert.equal(exact.status, 200);
+  assert.equal(exact.body.toString(), String(own.maxBodyBytes));
+  // Only the head: the forwarder answers on the declared length, before the body.
+  const { req, answer } = openRequest(f.socket, {
+    path: "/up",
+    headers: {
+      [VAULT_TOKEN_HEADER]: brave,
+      "content-length": String(own.maxBodyBytes + 1),
+    },
+  });
+  req.on("error", () => {});
+  req.flushHeaders();
+  const over = await answer;
+  req.destroy();
+  assert.equal(over.status, 413);
+  assert.equal(vaultError(over), "too-large");
+  assert.equal(d.requests.length, 1);
+  // The default bounds take the same body and wait for the same head.
+  assert.equal((await upload(plane, own.maxBodyBytes + 1)).status, 200);
+  const send = (ref) =>
+    forwarderRequest(f.socket, { path: "/late", headers: { [VAULT_TOKEN_HEADER]: ref } });
+  const late = await send(brave);
+  assert.equal(late.status, 504);
+  assert.equal(vaultError(late), "timeout");
+  const waited = await send(plane);
+  assert.equal(waited.status, 200);
+  assert.equal(waited.body.toString(), "late");
 });

@@ -1,9 +1,10 @@
 // OpenClaw writes each agent's `<state>/agents/<id>/agent/models.json` in merge mode and
 // keeps every provider entry already in it, with its key (2026.11.13,
-// mergeWithExistingProviderSecrets). AgentPier's providers there (`ap-*`) are copies of
-// openclaw.json's; in vault mode a start removes them while the Gateway is stopped, so a
-// key compiled by an earlier start does not outlive its move into the key vault. OpenClaw
-// writes the current ones again from openclaw.json at its next start.
+// mergeWithExistingProviderSecrets). AgentPier's providers there (`ap-*`, and `deepgram`
+// for voice notes) are copies of openclaw.json's; in vault mode a start removes them
+// while the Gateway is stopped, so a key compiled by an earlier start does not outlive
+// its move into the key vault. OpenClaw writes the current ones again from openclaw.json
+// at its next start.
 import fs from "node:fs";
 import path from "node:path";
 import { writePrivateText } from "../../../../lib/storage.js";
@@ -41,7 +42,9 @@ function scrubFile(file) {
     return false;
   }
   if (!isRecord(parsed) || !isRecord(parsed.providers)) return false;
-  const keys = Object.keys(parsed.providers).filter((key) => key.startsWith("ap-"));
+  const keys = Object.keys(parsed.providers).filter(
+    (key) => key.startsWith("ap-") || key === "deepgram",
+  );
   if (!keys.length) return false;
   for (const key of keys) delete parsed.providers[key];
   writePrivateText(file, `${JSON.stringify(parsed, null, 2)}\n`);
@@ -49,10 +52,10 @@ function scrubFile(file) {
 }
 
 /**
- * Drops every `ap-*` provider from each agent's models.json; the files rewritten. A
- * file that cannot be rewritten (a read-only folder, a full disk) is left as it is and
- * the others are still cleaned, so the Gateway starts; one warning per run names how
- * many were left and their error codes, never a path, an agent or a key.
+ * Drops every `ap-*` provider and `deepgram` from each agent's models.json; the files
+ * rewritten. A file that cannot be rewritten (a read-only folder, a full disk) is left
+ * as it is and the others are still cleaned, so the Gateway starts; one warning per run
+ * names how many were left and their error codes, never a path, an agent or a key.
  */
 export function scrubAgentModelFiles(stateDir, { warn = console.warn } = {}) {
   let rewritten = 0;

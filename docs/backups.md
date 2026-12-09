@@ -138,7 +138,9 @@ either copy travel only in the sealed sidecar, exactly as without this split.
   Brave Search key in its table `credentials` is the exception to sealed credentials,
   by decision: **an agent backup contains the Brave Search key in plain text**, with or
   without **Include encrypted credentials**. Keep backups as protected as the data
-  directory itself.
+  directory itself. With the [key vault](#tokens-in-the-key-vault) that table holds no
+  key and the table `brave_vault_ref` holds the vault's reference instead, unless the
+  key stayed a file.
 - OpenClaw's databases below `state/` (the global `state/state/openclaw.sqlite`,
   each agent's `agents/<agent>/agent/openclaw-agent.sqlite` and any other) keep the
   rows of an allowlist only: `agent_databases`, `agent_provenance`,
@@ -339,8 +341,9 @@ password are the exception, because their password cannot be recreated from a ke
 
 With the [SSH key vault](ssh-access.md#http-tokens-in-the-vault), the API keys of Plane
 connections, the bot tokens of AgentPier's Telegram channels, the voice keys of talk
-mode, the tokens of GitHub connections and the keys of provider connections and
-provider accounts live in the vault, and their stores keep only a reference to the
+mode, the tokens of GitHub connections, the keys of provider connections and
+provider accounts, and the agents' service keys (the bot tokens of agents' own bots,
+the Deepgram key and the Brave Search key) live in the vault, and their stores keep only a reference to the
 vault's record. Backups follow each store's existing rules and carry the references, never a
 token the vault holds:
 
@@ -350,8 +353,16 @@ token the vault holds:
 - **Telegram channels:** the credential tables of `channels.sqlite` travel only sealed,
   as before; the reference table is no secret and stays in the public configuration
   copy.
-- **Speech:** the speech database (`speech/`, with the Deepgram and voice keys) is in
-  no backup, in either mode.
+- **Agents' own bots:** the bot tokens in `native_telegram_credentials` travel only
+  sealed, as before; the reference table `native_telegram_vault_refs` stays in the
+  public configuration copy.
+- **Speech:** the speech database (`speech/`, with the Deepgram and voice keys or
+  their references) is in no backup, in either mode.
+- **Brave Search key:** a backup taken in vault mode holds the key's reference in
+  `assistants/web-search.sqlite` (table `brave_vault_ref`), not the key. A Brave key
+  that stayed a file (shorter than 8 characters, or while the vault cannot take it),
+  and every backup taken in file mode or before the move, still holds the key in plain
+  text ([agent databases](#agent-databases)).
 - **GitHub connections:** a backup with **Include encrypted credentials** carries the
   connection's secret file (`repository-secrets/`), which then holds the references of
   its records ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)).
@@ -382,9 +393,14 @@ in the key vault. Edit the connection and enter the key again." (for an account:
 Edit the account and enter the key again."), counts as no key, is not offered for a
 launch, and launches and **Test connection** with it fail with "This provider API key
 is no longer available: it is only in a key vault this AgentPier does not use. Enter it
-again in AgentPier." until the key is entered again.
+again in AgentPier." until the key is entered again. An agent's bot token, the Deepgram
+key or the Brave key whose reference is restored without its record reads as no key:
+the bot is not compiled, voice notes and dictation are off and web search shows as not
+configured until the key is entered again; the line under the key field says "Bot token
+is no longer in the key vault. Enter it again." or "Key is no longer in the key vault.
+Enter it again." in vault mode.
 
-Moving a Telegram bot token into the vault destroys the agent runtime's backup keys,
+Moving a Telegram bot token into the vault (of a channel or of an agent's own bot) destroys the agent runtime's backup keys,
 as rotating the token does. Earlier
 [runtime-update snapshots](assistant-runtime-updates.md) lose their credential rollback,
 and earlier host backups their sealed agent credentials, because both use the same
@@ -394,8 +410,9 @@ needing their login. To take tokens along to another folder or computer, export 
 vault first and start AgentPier once, so that it takes the tokens back into their
 stores ([status, update, export and removal](ssh-access.md#status-update-export-and-removal)).
 A backup with **Include encrypted credentials** taken after that holds the Plane keys,
-and the Telegram channel tokens while the agent feature is on (agent credentials are
-sealed only then); voice keys are in no backup and must be entered again.
+and the Telegram channel and agents' bot tokens while the agent feature is on (agent
+credentials are sealed only then), and an agent backup the Brave key in plain text
+again; voice and Deepgram keys are in no backup and must be entered again.
 
 ## Secrets in backups
 

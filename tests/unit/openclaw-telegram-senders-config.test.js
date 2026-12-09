@@ -410,3 +410,88 @@ test("revocations: a removed bot, person, token or speech key", () => {
   ])
     assert.equal(telegramRevoked(running, snap(desired)), true, JSON.stringify(desired));
 });
+
+// The service door (telegram-inputs.js): a bot or a Deepgram key in the key vault
+// compiles the holder's door values; a token or key still a file stays as it was.
+const DOOR_TOKEN = "T".repeat(43);
+const doorUrl = (service) => "http://127.0.0.1:9/svc/" + service;
+const doorAccount = (assistantId, people = ["111"]) => ({
+  assistantId,
+  botId: "7000000001",
+  token: "7000000001:" + DOOR_TOKEN,
+  apiRoot: doorUrl("telegram"),
+  vault: true,
+  tokenRevision: 2,
+  people,
+});
+const doorSpeech = {
+  apiKey: DOOR_TOKEN,
+  baseUrl: doorUrl("deepgram") + "/v1",
+  vault: true,
+  keyRevision: 5,
+  model: "nova-3",
+  language: "de",
+};
+
+test("a door account compiles apiRoot and <botId>:T per account; a file bot beside it keeps Telegram's address", () => {
+  const config = compile([profile("a"), profile("b")], {
+    accounts: [doorAccount("a"), account("b")],
+    speech: null,
+  });
+  const { telegram } = config.channels;
+  assert.equal(telegram.apiRoot, undefined);
+  assert.equal(telegram.accounts["ap-a"].botToken, "7000000001:" + DOOR_TOKEN);
+  assert.equal(telegram.accounts["ap-a"].apiRoot, "http://127.0.0.1:9/svc/telegram");
+  assert.equal(telegram.accounts["ap-b"].botToken, account("b").token);
+  assert.equal("apiRoot" in telegram.accounts["ap-b"], false);
+  // The signature names the door's address but never the token.
+  const sections = telegramSections({
+    profiles: [profile("a"), profile("b")],
+    telegram: { accounts: [doorAccount("a"), account("b")], speech: null },
+  });
+  const { signature } = telegramSnapshot(sections);
+  assert.ok(!signature.includes(DOOR_TOKEN));
+  assert.equal(JSON.parse(signature).accounts["ap-a"].apiRoot, doorUrl("telegram"));
+  assert.equal(JSON.parse(signature).accounts["ap-a"].tokenRevision, 2);
+});
+
+test("door speech compiles models.providers.deepgram with apiKey T, the door baseUrl, allowPrivateNetwork and no models", () => {
+  const config = compile([profile("a")], {
+    accounts: [doorAccount("a")],
+    speech: doorSpeech,
+  });
+  assert.deepEqual(config.models.providers.deepgram, {
+    apiKey: DOOR_TOKEN,
+    baseUrl: "http://127.0.0.1:9/svc/deepgram/v1",
+    request: { allowPrivateNetwork: true },
+    models: [],
+  });
+  assert.deepEqual(config.tools.media.models, [
+    { provider: "deepgram", model: "nova-3", language: "de", capabilities: ["audio"] },
+  ]);
+  // The voice part of the signature is the same as for a key that is a file.
+  const signature = (telegram) =>
+    JSON.parse(
+      telegramSnapshot(telegramSections({ profiles: [profile("a")], telegram }))
+        .signature,
+    ).voice;
+  assert.deepEqual(
+    signature({ accounts: [doorAccount("a")], speech: doorSpeech }),
+    signature({
+      accounts: [doorAccount("a")],
+      speech: { apiKey: "dg-key", keyRevision: 5, model: "nova-3", language: "de" },
+    }),
+  );
+});
+
+test("a vault account without a door is skipped", () => {
+  const { token: _token, apiRoot: _apiRoot, ...withoutDoor } = doorAccount("a");
+  const sections = telegramSections({
+    profiles: [profile("a"), profile("b")],
+    telegram: { accounts: [withoutDoor, account("b")], speech: null },
+  });
+  assert.deepEqual(Object.keys(sections.accounts), ["ap-b"]);
+  assert.deepEqual(sections.skipped, ["a"]);
+  const config = compile([profile("a")], { accounts: [withoutDoor], speech: null });
+  assert.deepEqual(config.channels, {});
+});

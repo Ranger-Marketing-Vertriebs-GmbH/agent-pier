@@ -77,8 +77,27 @@ export function parseLiveMessage(raw, { talk = false } = {}) {
   return { type: "transcript", final, text };
 }
 
-/** A stable code for a refused or failed live connection; never upstream text. */
-export function liveFailure({ status } = {}) {
+// The vault's refusals of a live socket (AgentPier-Vault-Error): its record is gone, its
+// WebSocket budget is full, or a vault before protocol 6 refuses every upgrade.
+const vaultFailures = {
+  "unknown-token": "keyMissing",
+  busy: "upstreamBusy",
+  "bad-request": "vaultUpdate",
+};
+// Why a Unix socket cannot be opened: no vault serves it.
+const vaultDownErrors = new Set(["ENOENT", "ECONNREFUSED", "EACCES", "ENOTSOCK"]);
+
+/**
+ * A stable code for a refused or failed live connection; never upstream text.
+ * `vaultError` is the vault's refusal, `socketError` the code of a connection that
+ * failed, `vault` whether it went through the vault's socket.
+ */
+export function liveFailure({ status, vaultError, socketError, vault } = {}) {
+  if (typeof vaultError === "string")
+    return Object.hasOwn(vaultFailures, vaultError)
+      ? vaultFailures[vaultError]
+      : "failed";
+  if (vault && vaultDownErrors.has(socketError)) return "vaultDown";
   if (status === 401 || status === 403) return "auth";
   if (status === 402) return "quota";
   if (status === 429) return "upstreamBusy";

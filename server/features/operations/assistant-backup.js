@@ -54,7 +54,9 @@ import { agentSecretMember } from "../secrets/secret-format.js";
  * logout or revocation; otherwise they are left out entirely. MCP OAuth logins are
  * always left out, like the MCP servers they belong to. The one exception, by owner
  * decision and documented (docs/backups.md): the Brave Search key in
- * web-search.sqlite's `credentials` table travels in plain text in every backup.
+ * web-search.sqlite's `credentials` table travels in plain text in every backup; a key
+ * the vault holds is only its marker in `brave_vault_ref`, a key that stayed a file
+ * travels as before.
  */
 const prefix = "assistants";
 const excludedFolders = new Set([

@@ -8,7 +8,8 @@
 // one Unix socket each (ghSocketLocation), opened by issue, closed by revoke and retain,
 // and opened again by start for every holder access.json keeps; `ghLimits` bound each
 // (ghDoorLimits). The listener's plain HTTP requests are the MCP door's (mcp-door.js),
-// bounded by `mcpLimits` (mcpDoorLimits), except `/model/…`, which go to the model door
+// bounded by `mcpLimits` (mcpDoorLimits), except `/svc/…`, which go to the service door
+// (service-door.js) set by useServiceDoor, and `/model/…`, which go to the model door
 // (model-door.js) set by useModelDoor.
 import fs from "node:fs";
 import http from "node:http";
@@ -24,6 +25,7 @@ import { createGhDoor, ghDoorLimits } from "./gh-door.js";
 import { createGitDoor } from "./git-door.js";
 import { createMcpDoor, mcpDoorLimits } from "./mcp-door.js";
 import { modelDoorMissing } from "./model-door.js";
+import { serviceDoorMissing } from "./service-door.js";
 
 /** The broker's state folder in a data directory. */
 export const brokerDir = (dataDir) => path.join(dataDir, "github-broker");
@@ -54,6 +56,7 @@ export class GithubBroker {
   #mcpLimits;
   #mcpDoor;
   #modelDoor = modelDoorMissing;
+  #serviceDoor = serviceDoorMissing;
   #server = null;
   #sockets = new Set();
   #starting = null;
@@ -178,10 +181,11 @@ export class GithubBroker {
         connectionsCheckingInterval: Math.min(1000, headMs),
       },
       // Node sets `server.timeout` again for each request on a kept-alive socket.
-      (req, res) =>
-        req.url?.startsWith("/model/")
-          ? this.#modelDoor(req, res)
-          : this.#mcpDoor(req, res),
+      (req, res) => {
+        if (req.url?.startsWith("/svc/")) return this.#serviceDoor(req, res);
+        if (req.url?.startsWith("/model/")) return this.#modelDoor(req, res);
+        return this.#mcpDoor(req, res);
+      },
     );
     server.timeout = idleMs;
     server.keepAliveTimeout = keepAliveMs;
@@ -216,6 +220,11 @@ export class GithubBroker {
     this.port = server.address().port;
     if (this.port !== saved) this.#persist(this.port);
     return { port: this.port };
+  }
+
+  /** Sends the listener's `/svc/` requests to `handler` (createServiceDoor). */
+  useServiceDoor(handler) {
+    this.#serviceDoor = handler;
   }
 
   /** Sends the listener's `/model/` requests to `handler` (createModelDoor). */

@@ -21,15 +21,15 @@ The Hermes compiler (`server/features/assistants/runtimes/hermes/hermes-compiler
 turns one agent's runtime-neutral desired state into these files of its home, and
 nothing else:
 
-| File                          | Content                                                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `config.yaml`                 | Model, toolsets, approvals, memory, skills, MCP, plugins, the agent's bot and the defaults                               |
-| `.env`                        | The model connection's key, the MCP servers' secrets, the agent's bot token and the Deepgram key, the PDF fallback's key |
-| `SOUL.md`                     | The agent's instructions                                                                                                 |
-| `plugins/agentpier-guard/`    | `plugin.yaml` and `__init__.py`, only for every-command approval                                                         |
-| `plugins/agentpier-team/`     | AgentPier's team tools, tool guard ([teams](#teams)) and pdf tool ([PDFs](#pdfs))                                        |
-| `plugins/agentpier-deepgram/` | `plugin.yaml` and `__init__.py`, only for a bot for other people with voice                                              |
-| `plugins/agentpier-web/`      | `plugin.yaml`, `__init__.py`, `web.json`: web fetch and Perplexity search ([web](#web-search))                           |
+| File                          | Content                                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `config.yaml`                 | Model, toolsets, approvals, memory, skills, MCP, plugins, the agent's bot and the defaults                                        |
+| `.env`                        | The model connection's key, the MCP servers' secrets, the agent's bot token and the Deepgram key, the PDF fallback's key          |
+| `SOUL.md`                     | The agent's instructions                                                                                                          |
+| `plugins/agentpier-guard/`    | `plugin.yaml` and `__init__.py`, only for every-command approval                                                                  |
+| `plugins/agentpier-team/`     | AgentPier's team tools, tool guard ([teams](#teams)) and pdf tool ([PDFs](#pdfs))                                                 |
+| `plugins/agentpier-deepgram/` | `plugin.yaml` and `__init__.py`, only for a bot for other people with voice                                                       |
+| `plugins/agentpier-web/`      | `plugin.yaml`, `__init__.py`, `web.json`: web fetch, Perplexity search and, with the key vault, Brave search ([web](#web-search)) |
 
 The agent's memory (`memories/MEMORY.md`, `memories/USER.md`) and the `AGENTS.md` of
 its work folder are not compiled: they are read and written through the agentFiles
@@ -542,6 +542,7 @@ search setting:
 | ----------------------------- | ----------------------------------------------------------- | ---------------------------------------- |
 | DuckDuckGo                    | `ddgs` (the installation's `ddgs` extra)                    | none                                     |
 | Brave                         | `brave-free`                                                | `BRAVE_SEARCH_API_KEY`                   |
+| Brave, key in the key vault   | `agentpier-brave` (AgentPier's `agentpier-web` plugin)      | `AUXILIARY_AGENTPIER_WEB_SEARCH_API_KEY` |
 | Perplexity through OpenRouter | `agentpier-perplexity` (AgentPier's `agentpier-web` plugin) | `AUXILIARY_AGENTPIER_WEB_SEARCH_API_KEY` |
 
 Hermes's own Perplexity backend calls Perplexity's Search API (`POST /search`), which
@@ -551,6 +552,16 @@ the answer with its citations. With the OpenRouter connection's key in the
 [key vault](providers.md#provider-keys-in-the-key-vault), the plugin asks the model door
 with the agent's own access token instead; it never reads the copy of the key that
 OpenClaw's Perplexity search keeps ([search provider](assistant-gateway.md#search-provider)).
+With the Brave key in the [key vault](ssh-access.md#service-keys-in-the-vault),
+`brave-free` cannot be used, because its endpoint is fixed: the plugin then carries a
+third backend, `agentpier-brave`, which asks Brave's web search
+(`/res/v1/web/search`, 1 to 20 results, 15-second timeout) at AgentPier's service door
+with the agent's own access token, and returns rows shaped as `brave-free` returns
+them. The door URL is written into the plugin, which then registers `agentpier-brave`
+in place of `agentpier-perplexity`, so the token never goes to OpenRouter;
+`BRAVE_SEARCH_API_KEY` is removed from `.env`. Only an agent with web search gets a
+grant for the Brave key. A Brave key that is a file keeps `brave-free`, and the plugin
+stays as it was.
 Hermes strips both keys from every command and process it
 starts (`tools/environments/local_env_policy.py`). A provider Hermes cannot serve (no
 key, or DuckDuckGo on an installation without ddgs) is named as `webSearch` and its tool
@@ -1310,6 +1321,31 @@ AgentPier compiles Hermes's own seed addresses as `platforms.telegram.extra.fall
 so no lookup goes to a third party, IPv4 is still tried before the dual-stack host name,
 and the host name stays the last path through the system resolver. Files reach the owner's paired chat when an agent shares them with
 `agentpier_share_file`, as on OpenClaw.
+
+With the [key vault](ssh-access.md#service-keys-in-the-vault), a bot token or Deepgram
+key in the vault compiles to AgentPier's loopback service door instead:
+`TELEGRAM_BOT_TOKEN` is `<bot id>:<access token>` (the agent's own token of holder
+`model:agent:<agentId>`, the one its model door uses), `platforms.telegram.extra`
+gains `base_url` and `base_file_url` (`http://127.0.0.1:<broker port>/svc/telegram/bot`
+and `…/svc/telegram/file/bot`), `AUXILIARY_AGENTPIER_DEEPGRAM_API_KEY` holds the same
+token and the Deepgram plugin's `base_url` is `…/svc/deepgram/v1`. The door grants the
+agent its bot and the Deepgram key only while its home runs that bot (a token, the
+agent may own a bot, at least one person allowed), and refuses the bot methods
+`setWebhook`, `logOut` and `close`. With any `base_url`, Hermes treats the Bot API as a
+local one and raises its own document limit; Telegram's 20 MB download limit and the
+vault's 64 MiB per body still apply. While AgentPier's broker does not listen, such a
+bot is not compiled and voice notes stay untranscribed. When the keys move into the
+vault at a start, each Hermes agent applies once, and a changed home restarts its set.
+At every later start in vault mode with the broker listening and a key in the vault,
+each agent that may run (Hermes switched on and accepted, no maintenance, no pending
+update recovery) is applied once, which starts its set with the freshly compiled home,
+so a home follows a new broker port; an apply of an unchanged home of a running set
+writes nothing and restarts nothing. A start in file mode that takes an exported key
+back in applies those agents once too, so their homes hold the key again instead of
+door values. When Hermes is switched on later, or the broker listens only later while
+the agent feature is off, homes compiled before a port change stay as they were until
+the agent's next apply (a chat, a settings save).
+`NO_PROXY` lines are written for these URLs under the rule of the model door.
 
 ## Routines
 

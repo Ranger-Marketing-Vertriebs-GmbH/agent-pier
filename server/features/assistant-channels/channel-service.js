@@ -47,6 +47,8 @@ export class ChannelService {
     this.nativeBots = new NativeTelegramStore({
       db: this.store.db,
       root: this.store.root,
+      tokens: () => this.store.tokens,
+      apiRoot,
     });
     this.ledger = new ChannelLedger(this.store.db, { maxVoiceSeconds });
     this.outbox = new ChannelOutbox(this.store.db, {

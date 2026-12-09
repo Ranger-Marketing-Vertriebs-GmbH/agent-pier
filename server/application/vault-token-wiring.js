@@ -9,13 +9,18 @@
 // Provider keys too (model-vault-wiring.js): their move checks that the vault reaches
 // the provider, and the broker's model holders are retained first.
 //
-// The Telegram channel and speech stores belong to the agent feature, which may be
-// switched off: their adapters then open the database on disk for one call and close
-// it again, so the tokens of a switched-off feature move as well.
+// Agents' service keys too (service-vault-wiring.js): their three stores move in the
+// generic step below, and the service door is opened on the broker.
+//
+// The Telegram channel, agent bot, speech and web search stores belong to the agent
+// feature, which may be switched off: their adapters then open the database on disk for
+// one call and close it again, so the tokens of a switched-off feature move as well.
 import fs from "node:fs";
 import path from "node:path";
 import { ChannelStore } from "../features/assistant-channels/channel-store.js";
+import { NativeTelegramStore } from "../features/assistant-channels/native-telegram-store.js";
 import { agentChannelsChanged } from "../features/assistants/live-topics.js";
+import { WebSearchSettings } from "../features/assistants/web-search-settings.js";
 import { SpeechConnections } from "../features/speech/speech-connections.js";
 import { vaultStatusChanged } from "../features/ssh/live-topics.js";
 import { createFileTokenBackend } from "../features/ssh/token-backend.js";
@@ -24,11 +29,16 @@ import {
   reconcileTokens,
   takeInExportedTokens,
 } from "../features/ssh/vault-token-move.js";
-import { validSecret } from "../features/ssh/vault-token-wire.js";
+import {
+  AGENT_TELEGRAM_KIND,
+  SERVICE_KEY_KINDS,
+  validSecret,
+} from "../features/ssh/vault-token-wire.js";
 import { ticketConnectionsChanged } from "../features/tickets/live-topics.js";
 import { updateRecoveryPending } from "../features/assistants/runtime-update-pending.js";
 import { wireGithubVault } from "./github-vault-wiring.js";
 import { wireModelVault } from "./model-vault-wiring.js";
+import { wireServiceVault } from "./service-vault-wiring.js";
 
 // What an adapter answers while its database does not exist. Its markers are unknown,
 // not none: the reconciliation keeps the records of its kind (a partial restore may
@@ -69,7 +79,10 @@ function storeAdapter(kind, { live, file, open }) {
   return adapter;
 }
 
-/** The token stores' adapters, in the order plane, telegram-channel, speech. */
+/**
+ * The token stores' adapters, in the order plane, telegram-channel, speech,
+ * agent-telegram, deepgram, brave.
+ */
 export function tokenAdapters(services) {
   const dataDir = services.config.dataDir;
   const tokens = () => services.sshVault?.tokenBackend ?? createFileTokenBackend();
@@ -93,7 +106,55 @@ export function tokenAdapters(services) {
         return { adapter: () => speech.voice.tokenStore(), close: () => speech.close() };
       },
     }),
+    // The agents' own bots share the channel database (channel-service.js).
+    storeAdapter(AGENT_TELEGRAM_KIND, {
+      live: () => services.assistantChannels?.nativeBots,
+      file: path.join(dataDir, "assistants", "channels.sqlite"),
+      open: () => {
+        const store = new ChannelStore({ dataDir, tokens: tokens() });
+        const bots = new NativeTelegramStore({
+          db: store.db,
+          root: store.root,
+          tokens: () => store.tokens,
+        });
+        return { adapter: () => bots.tokenStore(), close: () => store.close() };
+      },
+    }),
+    storeAdapter("deepgram", {
+      live: () => services.assistantSpeech,
+      file: path.join(dataDir, "speech", "connections.sqlite"),
+      open: () => {
+        const speech = new SpeechConnections({ dataDir, tokens: tokens() });
+        return { adapter: () => speech.tokenStore(), close: () => speech.close() };
+      },
+    }),
+    // With the provider connections, as assistant-graph.js builds it: without them the
+    // store would drop the owner's Perplexity copy as stale.
+    storeAdapter("brave", {
+      live: () => services.assistantWebSearch,
+      file: path.join(dataDir, "assistants", "web-search.sqlite"),
+      open: () => {
+        const settings = new WebSearchSettings({
+          dataDir,
+          connections: services.providerConnections,
+          tokens: tokens(),
+        });
+        return { adapter: () => settings.tokenStore(), close: () => settings.close() };
+      },
+    }),
   ];
+}
+
+// Kinds whose tokens an agent update's recovery needs plaintext: Telegram bot tokens.
+const RECOVERY_KINDS = ["telegram-channel", AGENT_TELEGRAM_KIND];
+
+// Whether one of the service key adapters names a marker; a store that cannot be read
+// names none.
+async function serviceKeyHeld(adapters) {
+  for (const adapter of adapters)
+    if (SERVICE_KEY_KINDS.includes(adapter.kind))
+      if ((await attempt(() => adapter.markers(), [])).length > 0) return true;
+  return false;
 }
 
 async function attempt(read, fallback) {
@@ -141,7 +202,7 @@ async function tokenCounts(backend, adapters, recoveryPending) {
     if (!vault) continue;
     const entries = await attempt(() => adapter.plaintext(), []);
     leftAsFiles += entries.length;
-    telegramLeft ||= adapter.kind === "telegram-channel" && entries.length > 0;
+    telegramLeft ||= RECOVERY_KINDS.includes(adapter.kind) && entries.length > 0;
     if (entries.length) kindReason ??= backend.fileReasonFor?.(adapter.kind) ?? null;
     outsideLimits ||= entries.some(
       (entry) => !validSecret(entry.placement, entry.secret, adapter.kind),
@@ -190,6 +251,12 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * (wireModelVault; its model holders are retained before anything moves). A change of
  * the held refs also signals the live `state` topic. A broker that listens only on a
  * later try compiles the agents' providers again (`startRetryMs` is its test seam).
+ * The agents' service keys move in the generic step (agent bot tokens held back like
+ * the channels' during a recovery) and the service door opens (wireServiceVault). The
+ * agents compile again once per start when a provider or service key moved, or when
+ * one of either is in the vault and the broker listens (Hermes homes compile only at
+ * an apply; the broker's port may be new); after a later broker start when one of
+ * either is in the vault; and in file mode when a service key was taken back in.
  */
 export async function wireVaultTokens(
   services,
@@ -205,7 +272,15 @@ export async function wireVaultTokens(
       originFor,
       brokerSeams,
       startRetryMs,
-      onLaterStart: () => model?.brokerStarted(),
+      // Never rejects: the retry does not wait for it.
+      onLaterStart: async () => {
+        if (!services.assistants) return;
+        let also = false;
+        try {
+          also = await serviceKeyHeld(tokenAdapters(services));
+        } catch {}
+        model?.brokerStarted({ also });
+      },
     });
     model = await wireModelVault(services, {
       log,
@@ -213,6 +288,12 @@ export async function wireVaultTokens(
       accessTokens: github?.accessTokens ?? null,
       forwarderSocket: github?.forwarderSocket ?? null,
       originFor,
+    });
+    wireServiceVault(services, {
+      log,
+      broker: github?.broker ?? null,
+      accessTokens: github?.accessTokens ?? null,
+      forwarderSocket: github?.forwarderSocket ?? null,
     });
     const own = [github?.adapter, model?.adapter].filter(Boolean);
     adapters = [...tokenAdapters(services), ...own];
@@ -224,21 +305,56 @@ export async function wireVaultTokens(
         await model?.retain();
         let moving = adapters.filter((adapter) => !own.includes(adapter));
         if (updateNeedsRecovery(services)) {
-          moving = moving.filter((adapter) => adapter.kind !== "telegram-channel");
+          moving = moving.filter((adapter) => !RECOVERY_KINDS.includes(adapter.kind));
           log.warn(
-            "Telegram bot tokens stay with their channels until the next start: an agent update needs recovery.",
+            "Telegram bot tokens stay plaintext until the next start: an agent update needs recovery.",
           );
         }
-        await moveTokensToVault({ backend, adapters: moving, log });
+        const { movedKinds } = await moveTokensToVault({
+          backend,
+          adapters: moving,
+          log,
+        });
+        const serviceMoved = movedKinds.some((kind) => SERVICE_KEY_KINDS.includes(kind));
         // A GitHub move that fails still leaves the provider keys' step its run.
         try {
           await github?.move();
         } finally {
-          await model?.move();
+          // One refresh of the agents per start, for the provider keys and the service
+          // keys: after a move, and while the broker listens whenever a key is in the
+          // vault, as Hermes homes compile only at an apply and the broker's port may be
+          // new. A broker that listens only later refreshes them then (onLaterStart).
+          const listening = !!github?.broker?.port;
+          const alsoRefresh =
+            serviceMoved || (listening && (await serviceKeyHeld(adapters)));
+          // The service keys' refresh needs providerConnections too: without them no model.
+          await model?.move({ alsoRefresh, whenHeld: listening });
         }
+        // Before the server listens: no save (each comes through a route) is between
+        // its put and its marker write, so no record a save just put goes here.
         await reconcileTokens({ backend, adapters, log });
       } else {
-        await takeInExportedTokens({ dataDir: services.config.dataDir, adapters, log });
+        // A service key taken back in refreshes the agents once: Hermes homes compile
+        // only at an apply, and would keep naming the door.
+        let serviceTaken = false;
+        const watched = adapters.map((adapter) =>
+          SERVICE_KEY_KINDS.includes(adapter.kind)
+            ? {
+                ...adapter,
+                takeIn: async (...args) => {
+                  const taken = await adapter.takeIn(...args);
+                  serviceTaken ||= taken === true;
+                  return taken;
+                },
+              }
+            : adapter,
+        );
+        await takeInExportedTokens({
+          dataDir: services.config.dataDir,
+          adapters: watched,
+          log,
+        });
+        if (serviceTaken) model?.refreshAgents();
       }
     };
     await (services.mutationBarrier ? services.mutationBarrier.run(run) : run());
@@ -274,6 +390,8 @@ export async function wireVaultTokens(
       vaultStatusChanged(live);
       ticketConnectionsChanged(live);
       agentChannelsChanged(live);
+      // An agent's own bot shows where its token lives.
+      live?.invalidate("agent.senders");
       live?.invalidate("state");
     } catch {}
   };

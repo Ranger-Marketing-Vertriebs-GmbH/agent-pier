@@ -173,6 +173,23 @@ test("grantExactly replaces the grants with the sorted unique names", (t) => {
   assert.deepEqual(tokens.resolve(token).grants, { models: [] });
 });
 
+test("grantExactly and allow keep the holder's services; equal grants write nothing", (t) => {
+  const { access, tokens, file, dir } = setup();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const token = access.grantExactly(GATEWAY_HOLDER, ["c-old"]);
+  tokens.issue(GATEWAY_HOLDER, { models: ["c-old"], services: ["brave", "deepgram"] });
+  assert.equal(access.grantExactly(GATEWAY_HOLDER, ["c-new"]), token);
+  assert.equal(access.allow(GATEWAY_HOLDER, "a-own1"), token);
+  assert.deepEqual(tokens.resolve(token).grants, {
+    models: ["a-own1", "c-new"],
+    services: ["brave", "deepgram"],
+  });
+  const before = fs.readFileSync(file, "utf8");
+  assert.equal(access.grantExactly(GATEWAY_HOLDER, ["c-new", "a-own1"]), token);
+  assert.equal(access.allow(GATEWAY_HOLDER, "c-new"), token);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
 test("agentProvider adds the connection to the holder and builds door URLs", (t) => {
   const { access, tokens, dir } = setup();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

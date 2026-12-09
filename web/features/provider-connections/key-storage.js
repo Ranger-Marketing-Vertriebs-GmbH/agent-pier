@@ -1,3 +1,5 @@
+import { serviceKeyStorageLine } from "./service-key-storage.js";
+
 /**
  * Where the key of a provider connection or a catalog-provider account is kept, as one
  * sentence of `messages` (providerCopy.keyStorage), or null for no line: file mode,
@@ -5,10 +7,9 @@
  * ("connection" | "account") names what the owner edits to enter a missing key again.
  */
 export function keyStorageLine(record, kind, messages) {
-  const storage = record?.keyStorage;
-  if (storage === "vault") return messages.vault;
-  if (storage === "file") return messages.file(record.keyFileReason);
-  if (storage === "missing")
-    return kind === "account" ? messages.missingAccount : messages.missingConnection;
-  return null;
+  return serviceKeyStorageLine(record?.keyStorage, record?.keyFileReason, {
+    vault: messages.vault,
+    file: messages.file,
+    missing: kind === "account" ? messages.missingAccount : messages.missingConnection,
+  });
 }

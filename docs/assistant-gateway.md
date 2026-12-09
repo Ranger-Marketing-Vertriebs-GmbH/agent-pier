@@ -966,7 +966,8 @@ request identities survive duplicate updates and restart. Telegram retains unrea
 updates for at most 24 hours; that provider limit still applies while disconnected.
 
 Configure Deepgram under **Connections › Services for agents › Speech recognition**. The key stays in a
-private backend store; model and language are shared by all assistant voice inputs.
+private backend store, or with the [key vault](ssh-access.md#service-keys-in-the-vault)
+in the vault, which then sends the transcription requests itself; model and language are shared by all assistant voice inputs.
 The adapter uses direct HTTP, smart formatting and model-specific proper-name hints,
 following the existing pattern in the user-owned Mimisbrunnr project. Voice notes
 use Ogg, with a 10 MiB / ten-minute cap. Downloaded bytes are bounded during reading,
@@ -1062,6 +1063,17 @@ access needs HTTPS or localhost, for example through Tailscale Serve) the microp
 stays visible but explains why it is unavailable. An opt-in contract test runs against
 the real endpoint only with a key of its own in `AGENTPIER_DEEPGRAM_TEST_KEY`.
 
+With the Deepgram key in the [key vault](ssh-access.md#service-keys-in-the-vault),
+AgentPier opens the live socket through the vault's forwarder instead: the vault
+connects to Deepgram, adds the key to the handshake and passes the socket on byte for
+byte, so the server never holds the key. A vault that is not running, a key no longer
+in the vault, a full vault (16 sockets per instance) and a vault too old for the
+pass-through end the dictation with their own messages ("The key vault is not running.
+Start the service dev.agentpier.vault.", "The Deepgram key is no longer in the key
+vault. Enter it again under Connections › Services for agents › Speech recognition.",
+"Deepgram is busy. Try again shortly.", "The key vault needs an update before dictation works."). The vault
+ends a socket after 35 minutes, 60 seconds without traffic or 128 MiB in one direction.
+
 ### Talk mode
 
 **Talk** in the agent chat header (AGENTPIER-291) runs the chat hands-free: each
@@ -1114,7 +1126,8 @@ behind it.
   never returned: the settings only say whether one is stored. With the
   [SSH key vault](ssh-access.md#http-tokens-in-the-vault) the vault holds the OpenAI
   and ElevenLabs keys (the database keeps its reference in `voice_vault_refs`) and
-  sends each reading itself; the Deepgram key stays in the database. The speech
+  sends each reading itself; since protocol 6 it holds the Deepgram key too
+  ([service keys in the vault](ssh-access.md#service-keys-in-the-vault)). The speech
   database is in no backup. A ChatGPT sign-in
   cannot read text aloud: image generation uses it through OpenClaw's Codex
   Responses route, but OpenClaw 2026.11.2's OpenAI speech provider needs an API key,
@@ -3369,7 +3382,10 @@ sign in, solve a check or search, and **Hand back** returns it.
 - **Brave Search** takes its own API key, stored in `assistants/web-search.sqlite`.
   The browser only learns whether a key is stored. Agent backups carry this key in
   plain text ([backups](backups.md#agent-databases)); keep them as protected as the
-  data directory.
+  data directory. With the [key vault](ssh-access.md#service-keys-in-the-vault) the
+  vault holds the key, backups hold only its reference, and agents search through
+  AgentPier's service door (`webSearch.baseUrl` is the door's loopback address and
+  `apiKey` the Gateway's access token).
 
 The provider plugins are bundled with the managed runtime (see
 [runtime updates](assistant-runtime-updates.md#bundled-search-plugins)). The key is

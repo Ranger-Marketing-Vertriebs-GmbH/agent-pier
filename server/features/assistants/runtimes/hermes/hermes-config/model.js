@@ -41,13 +41,17 @@ export const isOpenRouter = (kind, provider) =>
 
 /**
  * Whether `url` is the loopback model door (providers/model-key-slots.js doorUrl),
- * which a provider calls in vault mode with the agent's access token.
+ * which a provider calls in vault mode with the agent's access token, or the service
+ * door's Telegram, Deepgram or Brave route (assistants/service-access.js).
  */
 export function isDoorUrl(url) {
   try {
-    const { protocol, hostname, pathname } = new URL(url);
+    const { protocol, hostname, port, pathname } = new URL(url);
     return (
-      protocol === "http:" && hostname === "127.0.0.1" && /^\/model\/[ac]-/.test(pathname)
+      protocol === "http:" &&
+      hostname === "127.0.0.1" &&
+      (/^\/model\/[ac]-/.test(pathname) ||
+        (!!port && /^\/svc\/(?:telegram|deepgram|brave)(?:\/|$)/.test(pathname)))
     );
   } catch {
     return false;

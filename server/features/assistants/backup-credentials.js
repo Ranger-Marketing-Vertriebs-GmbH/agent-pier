@@ -9,10 +9,12 @@ import { isRuntimeCredential } from "./runtimes/runtime-backup-paths.js";
 /**
  * Update backups keep credentials only in sealed form (AES-256-GCM), except the Brave
  * Search key of web-search.sqlite (`credentials`, not in credentialTables), which travels
- * in plain text by documented decision (docs/backups.md). Each backup has
- * its own key, which lives solely in the live private store. Logging out, rotating or
- * disconnecting a credential destroys every backup key first, so a later rollback
- * restores history and state but can never resurrect the revoked credential.
+ * in plain text by documented decision (docs/backups.md); a key the vault holds is
+ * only its marker in `brave_vault_ref`, a key that stayed a file travels as before.
+ * Each backup has its own key, which lives solely in the live private store. Logging
+ * out, rotating or disconnecting a credential destroys every backup key first, so a
+ * later rollback restores history and state but can never resurrect the revoked
+ * credential.
  */
 export const sealedSuffix = ".agentpier-sealed";
 const magic = Buffer.from("APSEAL1\0");
