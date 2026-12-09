@@ -300,6 +300,46 @@ test("a profile file AgentPier created is never copied before sharing (AGENTPIER
   assert.equal(fs.existsSync(copy(dormant)), false);
 });
 
+test("a header move takes no copy for an account shared before AGENTPIER-542", async (t) => {
+  const f = await applicationFixture(t),
+    accounts = f.application.accounts;
+  const older = accounts.create({ name: "Older", tool: "claude" });
+  const root = (account) => accounts.environment(account.id).CLAUDE_CONFIG_DIR;
+  const config = (account) => path.join(root(account), ".claude.json");
+  const copy = (account) => `${config(account)}.before-sharing`;
+  const entry = { type: "http", url: "http://127.0.0.1:9/mcp" };
+  entry.headers = { Authorization: "plain-words-header-value" };
+  fs.writeFileSync(
+    path.join(f.home, ".claude.json"),
+    JSON.stringify({ mcpServers: { central: entry } }),
+  );
+  // Started once by an earlier version: AgentPier created the file with the header
+  // value, and the state entry records no first share.
+  f.application.sharedProfiles.prepare(older, {});
+  const stateFile = path.join(accounts.dataDir, "shared-cli-profiles.json");
+  const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  for (const saved of Object.values(state))
+    for (const profile of Object.values(saved.profiles)) delete profile.sharedAt;
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+  assert.equal(fs.existsSync(copy(older)), false);
+  // The header moves into the vault: the projection writes without copying the
+  // plaintext file it replaces.
+  entry.headers = { Authorization: "${AGENTPIER_VAULT_REF}" };
+  fs.writeFileSync(
+    path.join(f.home, ".claude.json"),
+    JSON.stringify({ mcpServers: { central: entry } }),
+  );
+  assert.deepEqual(f.application.sharedProfiles.project("claude"), []);
+  assert.equal(fs.existsSync(copy(older)), false);
+  assert.ok(!fs.readFileSync(config(older), "utf8").includes("plain-words-header-value"));
+  // An account the earlier version never reached is new: its own original is kept.
+  const later = accounts.create({ name: "Later", tool: "claude" });
+  fs.mkdirSync(root(later), { recursive: true });
+  fs.writeFileSync(config(later), JSON.stringify({ theme: "dark" }));
+  f.application.sharedProfiles.prepare(later, {});
+  assert.deepEqual(JSON.parse(fs.readFileSync(copy(later))), { theme: "dark" });
+});
+
 test("migration retains whole conflicting skill packages and never claims ownership of a native skill", async (t) => {
   const f = await applicationFixture(t),
     accounts = f.application.accounts;

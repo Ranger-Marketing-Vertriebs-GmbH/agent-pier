@@ -130,10 +130,13 @@ export class SharedCliProfiles {
       const copiedSkills = importAssets(source, target, conflicts);
       applyShared(target, mergeShared(current, incoming));
       migrateSkillRecords(this.accounts.dataDir, source, target, copiedSkills);
+      // `sharedAt: null`: not yet written by `share` (an entry from before
+      // AGENTPIER-542 has no `sharedAt` at all).
       saved.profiles[source.root] = {
         importedAt: new Date().toISOString(),
         conflicts,
         baseline: fingerprint(incoming),
+        sharedAt: null,
       };
       saved.conflicts = [...new Set([...saved.conflicts, ...conflicts])];
       writePrivate(this.file, state);
@@ -142,10 +145,11 @@ export class SharedCliProfiles {
   }
   /**
    * Carries the canonical profile of `tool` to every managed account that shares it
-   * already, as that account's next session start would (`prepare`, without its
-   * first-sharing backup), so that a dormant account keeps no entry AgentPier replaced
-   * (an MCP header value that moved into the key vault). Answers the ids of the
-   * accounts that failed; never throws.
+   * already, as that account's next session start would (`prepare`), so that a
+   * dormant account keeps no entry AgentPier replaced (an MCP header value that moved
+   * into the key vault). It takes the first-sharing copy only for an account not yet
+   * written (`share`), never for one shared before AGENTPIER-542, whose files may hold
+   * the old header values. Answers the ids of the accounts that failed; never throws.
    */
   project(tool) {
     const state = readJSON(this.file, {});
@@ -175,7 +179,7 @@ export class SharedCliProfiles {
     const source = profileLocation(this.accounts, this.resolve(account.id));
     seedBundledSkills(this.accounts.dataDir, source);
     if (account.kind !== "managed") return launch;
-    this.share(account, source);
+    this.share(account, source, { start: true });
     return launch;
   }
   /**
@@ -183,12 +187,14 @@ export class SharedCliProfiles {
    * first write (by a session start or a projection) keeps each original mixed file as
    * a private `.before-sharing` copy; later writes take none, so a file AgentPier
    * created itself, with MCP entries and their header values of that time, is never
-   * copied (AGENTPIER-542).
+   * copied (AGENTPIER-542). An account shared before that change (no `sharedAt`) may
+   * hold such a file already: only a session start (`start`) copies it, as before,
+   * never a projection, which runs when header values move.
    */
-  share(account, source) {
+  share(account, source, { start = false } = {}) {
     const target = profileLocation(this.accounts, account.id);
     const shared = readJSON(this.file, {})[account.id]?.profiles[target.root]?.sharedAt;
-    if (!shared) keepOriginals(target);
+    if (shared === null || (shared === undefined && start)) keepOriginals(target);
     // Another AgentPier instance's entries in the canonical profile stay there.
     applyShared(target, withoutForeignEntries(readShared(source), this.accounts.dataDir));
     linkAssets(source, target);
