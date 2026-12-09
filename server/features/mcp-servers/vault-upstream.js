@@ -1,0 +1,96 @@
+import http from "node:http";
+import { VAULT_ERROR_HEADER, VAULT_TOKEN_HEADER } from "../ssh/vault-token-wire.js";
+import {
+  MAX_REDIRECTS,
+  REDIRECTS,
+  RedirectRefused,
+  redirectedRequest,
+} from "./upstream-request.js";
+
+// A request of AgentPier's MCP proxy (mcp-proxy.js) to a header server whose values are
+// in the key vault: it goes as plain HTTP over the vault's forwarder socket with the
+// control header naming the server's records (several refs, comma-separated); the vault
+// adds every header value and sends the request to the records' origin. The proxy never
+// holds a value. A redirect is followed on that origin only (at most `MAX_REDIRECTS`,
+// with fetch's method rules); the records are bound to it, so another origin could
+// never get them and is refused. The vault's own failures come back in
+// `AgentPier-Vault-Error` and are thrown with their code.
+
+const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
+
+function discard(response) {
+  response.on("error", () => {});
+  response.resume();
+}
+
+const unreachable = () =>
+  Object.assign(new Error("The key vault is not reachable."), {
+    code: "VAULT_UNREACHABLE",
+  });
+
+/**
+ * `(target, { method, headers, body, signal })` for the vault forwarder at `socket`
+ * with the records `refs` bound to `origin`: `{ response }` with Node's response of the
+ * last hop (its body still streaming). Throws `RedirectRefused`, `{ code:
+ * "VAULT_FORWARD", vaultCode }` for an answer of the vault itself, or `{ code:
+ * "VAULT_UNREACHABLE" }` when the socket fails. `request` replaces http.request.
+ */
+export function vaultUpstream({ socket, refs, origin, request = http.request }) {
+  const send = (url, { method, headers, body, signal }) =>
+    new Promise((resolve, reject) => {
+      let req;
+      try {
+        req = request(
+          {
+            socketPath: socket,
+            method,
+            path: `${url.pathname}${url.search}`,
+            headers: {
+              ...headers,
+              ...(body !== undefined && { "content-length": String(body.length) }),
+              [VAULT_TOKEN_HEADER]: refs.join(","),
+            },
+            agent: false,
+            signal,
+          },
+          resolve,
+        );
+      } catch {
+        return reject(unreachable());
+      }
+      req.on("error", (error) =>
+        reject(error?.name === "AbortError" ? error : unreachable()),
+      );
+      req.end(body);
+    });
+  return async (target, { method, headers = {}, body, signal }) => {
+    let url = new URL(target);
+    if (url.origin !== origin) throw new RedirectRefused("origin", url);
+    let next = { method, headers, body };
+    for (let hop = 0; ; hop++) {
+      const response = await send(url, { ...next, signal });
+      const failure = response.headers[errorHeader];
+      if (failure !== undefined) {
+        discard(response);
+        throw Object.assign(new Error("The key vault refused the request."), {
+          code: "VAULT_FORWARD",
+          vaultCode: String(failure),
+        });
+      }
+      const location = REDIRECTS.has(response.statusCode) && response.headers.location;
+      if (!location) return { response };
+      discard(response);
+      let moved;
+      try {
+        moved = new URL(location, url);
+      } catch {
+        throw new RedirectRefused("location", null);
+      }
+      if (moved.origin !== origin) throw new RedirectRefused("origin", moved);
+      if (hop >= MAX_REDIRECTS) throw new RedirectRefused("hops", moved);
+      next = redirectedRequest(response.statusCode, next);
+      moved.hash = "";
+      url = moved;
+    }
+  };
+}

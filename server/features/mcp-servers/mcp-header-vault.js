@@ -67,11 +67,12 @@ export class McpHeaderVault {
   }
 
   /**
-   * `{ refs, origin, socket }` of a server whose header values are in the vault, the
-   * refs in header-name order; "missing" for a marker the vault does not hold, a
-   * malformed one, or a record of another kind or binding; "no-vault" outside vault
-   * mode, without a forwarder socket, or when the vault has not listed its records and
-   * does not answer; null for a server without markers.
+   * `{ refs, names, origin, socket }` of a server whose header values are in the vault,
+   * the refs and their lower-case header names in header-name order; "missing" for a
+   * marker the vault does not hold, a malformed one, or a record of another kind or
+   * binding; "no-vault" outside vault mode, without a forwarder socket, or when the
+   * vault has not listed its records and does not answer; null for a server without
+   * markers.
    */
   async target(serverId) {
     const marked = this.rows.rows(serverId).filter((row) => isHeaderMarker(row.value));
@@ -95,7 +96,12 @@ export class McpHeaderVault {
       if (!record || record.kind !== binding.kind || !sameBinding(record, binding))
         return "missing";
     }
-    return { refs: found.map(({ ref }) => ref), origin, socket: this.forwarderSocket };
+    return {
+      refs: found.map(({ ref }) => ref),
+      names: found.map(({ name }) => name.toLowerCase()),
+      origin,
+      socket: this.forwarderSocket,
+    };
   }
 
   // Why the plaintext headers of `server` stay files in vault mode, or null.

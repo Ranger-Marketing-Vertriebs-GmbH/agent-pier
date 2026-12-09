@@ -2,6 +2,7 @@ import { pipeline } from "node:stream";
 import { forwardHeaders, proxyError, readBody } from "../model-logins/runtime-proxy.js";
 import { endpointRewriter } from "./sse-endpoint-rewriter.js";
 import { RedirectRefused, bodyStreams, upstreamRequest } from "./upstream-request.js";
+import { vaultUpstream } from "./vault-upstream.js";
 
 // The MCP part of AgentPier's runtime proxy (model-logins/runtime-proxy.js):
 // `/mcp/<serverId>` is a Streamable HTTP passthrough to an OAuth MCP server whose
@@ -24,6 +25,12 @@ import { RedirectRefused, bodyStreams, upstreamRequest } from "./upstream-reques
 // on the server's own origin. A redirect that is not followed ends as 502
 // `upstream_redirect_refused`; a `Location` never reaches the runtime, which would
 // follow it on its own.
+//
+// Path (b): a header server whose values are in the key vault (mcp-header-vault.js)
+// passes the same way, for agents and for the coding CLIs (`cli:<id>`), but each
+// request goes through the vault's forwarder with the server's records
+// (vault-upstream.js, throughVault): the proxy never holds a value, redirects stay on
+// the records' origin, and the vault's failures answer as vaultAnswers lists.
 
 const responseDropped = new Set([
   "content-encoding",
@@ -41,7 +48,8 @@ const responseDropped = new Set([
  * `oauth`: AgentPierMcpOAuth (`held`, `token`); `headers`: McpHeaderVault (`vaulted`,
  * `target`) or null; `authorize(serverId, consumer)`: whether the credential's agent,
  * the OpenClaw Gateway or coding CLI (`cli:<id>`) may still use the server.
- * `warn` reports a redirect that was not followed, once per server and target;
+ * `warn` reports a redirect that was not followed, once per server and target, and a
+ * refusal of path (b), once per server and code;
  * `lookup` and `send` replace the DNS lookup and the pinned request in tests.
  */
 export function mcpRoute({
@@ -84,18 +92,20 @@ export function mcpRoute({
       !(await authorize(serverId, consumer))
     )
       return proxyError(res, 403, "forbidden", "This agent may not use this MCP server.");
-    // Header servers are not forwarded yet: no key vault forwarder is wired.
-    if (vaulted)
-      return proxyError(
-        res,
-        502,
-        "agentpier_vault_unreachable",
-        "The key vault is not reachable.",
-      );
+    // A refusal of path (b), logged once per server and code: no value, URL or name.
+    const refuse = (failure) => {
+      const [status, code, text, extra] = vaultAnswers[failure];
+      if (!warned.has(`${serverId} ${code}`) && warned.size < 200) {
+        warned.add(`${serverId} ${code}`);
+        warn(`AgentPier's MCP proxy refused a request for server ${serverId} (${code}).`);
+      }
+      return proxyError(res, status, code, text, extra);
+    };
     let body;
     try {
       body = req.method === "POST" ? await readBody(req) : undefined;
     } catch (error) {
+      if (vaulted && error.status === 413) return refuse("too-large");
       return proxyError(
         res,
         error.status || 400,
@@ -105,6 +115,15 @@ export function mcpRoute({
     }
     const abort = new AbortController();
     res.on("close", () => abort.abort());
+    let result;
+    if (vaulted)
+      try {
+        result = await throughVault(headers, serverId, target, req, body, abort.signal);
+      } catch (error) {
+        if (abort.signal.aborted) return res.destroy();
+        return refuse(vaultFailure(error));
+      }
+    // Path (a): an OAuth server with the access token AgentPier holds.
     const upstream = upstreamRequest(server.url, {
       lookup,
       ...(sendImpl && { send: sendImpl }),
@@ -124,11 +143,10 @@ export function mcpRoute({
       });
       return { ...result, token };
     };
-    let result;
     try {
-      result = await send();
+      result ??= await send();
       // Only the server itself can say that its token is stale.
-      if (result.response.statusCode === 401 && result.own) {
+      if (!vaulted && result.response.statusCode === 401 && result.own) {
         result.response.on("error", () => {}).destroy();
         result = await send(result.token);
       }
@@ -184,6 +202,71 @@ export function mcpRoute({
       (error) => error && abort.abort(),
     );
   };
+}
+
+// Path (b)'s answers to a failure (vaultFailure): status, code, message, headers.
+const vaultAnswers = {
+  missing: [
+    502,
+    "agentpier_header_missing",
+    "A header of this MCP server is no longer in the key vault. Enter the header again in AgentPier.",
+  ],
+  unreachable: [502, "agentpier_vault_unreachable", "The key vault is not reachable."],
+  busy: [
+    503,
+    "agentpier_vault_busy",
+    "The key vault is busy; retry shortly.",
+    { "retry-after": "2" },
+  ],
+  "too-large": [413, "request_too_large", "The request is too large for the key vault."],
+  timeout: [504, "upstream_timeout", "The MCP server did not answer in time."],
+  redirect: [
+    502,
+    "upstream_redirect_refused",
+    "The MCP server redirected to a URL AgentPier does not follow.",
+  ],
+  other: [502, "upstream_unreachable", "MCP server unreachable."],
+};
+
+/** The `vaultAnswers` key of an error of throughVault. */
+function vaultFailure(error) {
+  if (error instanceof RedirectRefused) return "redirect";
+  if (error?.code === "VAULT_UNREACHABLE") return "unreachable";
+  if (error?.code !== "VAULT_FORWARD") return "other";
+  if (error.vaultCode === "unknown-token") return "missing";
+  return ["busy", "too-large", "timeout"].includes(error.vaultCode)
+    ? error.vaultCode
+    : "other";
+}
+
+/**
+ * Path (b): one request of a header server whose values are in the key vault, through
+ * the vault's forwarder with the server's records (vault-upstream.js). The client's
+ * Authorization (the proxy credential), Cookie and any header of a record's name stay
+ * behind; the vault sets the records' values. No 401 replay: there is no login to
+ * renew. Throws for vaultFailure.
+ */
+async function throughVault(headers, serverId, target, req, body, signal) {
+  const found = await headers.target(serverId);
+  if (found === "missing")
+    throw Object.assign(Error("missing"), {
+      code: "VAULT_FORWARD",
+      vaultCode: "unknown-token",
+    });
+  if (!found || typeof found !== "object")
+    throw Object.assign(Error("no vault"), { code: "VAULT_UNREACHABLE" });
+  const names = (found.names || []).map((name) => name.toLowerCase());
+  return vaultUpstream(found)(target, {
+    method: req.method,
+    headers: forwardHeaders(req.headers, [
+      "cookie",
+      "accept-encoding",
+      "authorization",
+      ...names,
+    ]),
+    body,
+    signal,
+  });
 }
 
 /** The upstream URL of `/mcp/<id>/message?target=…`, or null off the server's origin. */

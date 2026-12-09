@@ -11,7 +11,7 @@ import { OAuthAddressRefused, addressRule, pinnedRequest } from "./oauth-fetch.j
 // headers of `private`) go to the server's own origin only.
 
 export const MAX_REDIRECTS = 5;
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+export const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 // Request headers that describe a body; dropped when a redirect turns a POST into a GET.
 const BODY_HEADERS = ["content-type", "content-encoding", "content-language"];
 // Headers that identify the caller to the server and stay on its origin: the MCP
@@ -32,6 +32,19 @@ export class RedirectRefused extends Error {
 
 const without = (headers, names) =>
   Object.fromEntries(Object.entries(headers).filter(([name]) => !names.includes(name)));
+
+/**
+ * The method, body and headers of the next hop after a redirect with `status`, as
+ * fetch does: 303 asks for a GET, and so do 301 and 302 after a POST.
+ */
+export function redirectedRequest(status, { method, body, headers }) {
+  if (
+    (status === 303 && method !== "GET" && method !== "HEAD") ||
+    ((status === 301 || status === 302) && method === "POST")
+  )
+    return { method: "GET", body: undefined, headers: without(headers, BODY_HEADERS) };
+  return { method, body, headers };
+}
 
 function discard(response) {
   response.on("error", () => {});
@@ -82,16 +95,11 @@ export function upstreamRequest(serverUrl, { lookup, send = pinnedRequest } = {}
         throw new RedirectRefused("location", null);
       }
       if (hop >= MAX_REDIRECTS) throw new RedirectRefused("hops", next);
-      // As fetch does: 303 asks for a GET, and so do 301 and 302 after a POST.
-      const status = response.statusCode;
-      if (
-        (status === 303 && method !== "GET" && method !== "HEAD") ||
-        ((status === 301 || status === 302) && method === "POST")
-      ) {
-        method = "GET";
-        body = undefined;
-        headers = without(headers, BODY_HEADERS);
-      }
+      ({ method, body, headers } = redirectedRequest(response.statusCode, {
+        method,
+        body,
+        headers,
+      }));
       next.hash = "";
       url = next;
     }
