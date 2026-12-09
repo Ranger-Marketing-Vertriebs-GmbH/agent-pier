@@ -218,10 +218,13 @@ export class RuntimeProxy {
       return proxyError(res, 401, "invalid_credential", "Invalid AgentPier credential.");
     return handler(req, res, { scope, rest: rest.join("/"), search: url.search });
   }
+  /** Stops listening; a listen still under way ends first, so no listener outlives it. */
   async close() {
+    const starting = this.#starting;
+    this.#starting = null;
+    await starting?.catch(() => {});
     const server = this.server;
     this.server = null;
-    this.#starting = null;
     if (!server) return;
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
