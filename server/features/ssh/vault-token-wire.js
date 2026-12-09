@@ -302,27 +302,30 @@ export const oauthLimits = Object.freeze({
 
 const controlCharacters = /[\x00-\x1f\x7f]/;
 
+/**
+ * The URL as given when it is an absolute https URL (or http on a loopback host)
+ * without whitespace, control characters, credentials or fragment; else null.
+ * (URL parsing strips tabs and line breaks silently, so they are refused first.)
+ */
 function absoluteUrl(value) {
   if (typeof value !== "string" || value.length > oauthLimits.maxUrlLength) return null;
+  if (controlCharacters.test(value) || value.includes(" ") || value.includes("#"))
+    return null;
+  let url;
   try {
-    new URL(value);
+    url = new URL(value);
   } catch {
     return null;
   }
-  return value;
-}
-
-/**
- * The token endpoint when it is an absolute https URL (or http on a loopback host)
- * without credentials or fragment, as given; else null.
- */
-export function tokenEndpoint(value) {
-  if (!absoluteUrl(value)) return null;
-  const url = new URL(value);
-  if (url.username || url.password || url.hash || value.includes("#")) return null;
+  if (url.username || url.password || url.hash) return null;
   if (url.protocol === "https:") return value;
   if (url.protocol === "http:" && loopbackHosts.has(url.hostname)) return value;
   return null;
+}
+
+/** The token endpoint under the rules of absoluteUrl, as given; else null. */
+export function tokenEndpoint(value) {
+  return absoluteUrl(value);
 }
 
 /** The OAuth binding (origin, endpoint, client, optional resource and scope), or null. */
@@ -414,5 +417,6 @@ export function oauthRecord(value) {
 /** The generation a renew header names (a positive integer of up to 16 digits), or null. */
 export function renewNumber(value) {
   if (typeof value !== "string" || !/^[1-9][0-9]{0,15}$/.test(value)) return null;
-  return Number(value);
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : null;
 }

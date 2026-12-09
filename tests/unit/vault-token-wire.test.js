@@ -422,6 +422,69 @@ test("the token endpoint is https or loopback http, without credentials or fragm
   );
 });
 
+test("an endpoint or resource with whitespace or control characters is refused", () => {
+  const { origin, tokenEndpoint: endpoint, clientId } = oauthFull;
+  for (const bad of [
+    "https://auth.example.test/\ttoken",
+    " https://auth.example.test/token",
+    "https://auth.example.test/token ",
+    "https://auth.example.test/token\n",
+    "https://auth.example.test/to\rken",
+    "https://auth.example.test/to ken",
+    "https://auth.example.test/to\u0000ken",
+    "https://auth.example.test/to\u007fken",
+  ]) {
+    assert.equal(tokenEndpoint(bad), null, JSON.stringify(bad));
+    assert.equal(
+      oauthBinding({ origin, tokenEndpoint: endpoint, clientId, resource: bad }),
+      null,
+      JSON.stringify(bad),
+    );
+  }
+});
+
+test("a resource is https or loopback http, without credentials or fragment", () => {
+  const { origin, tokenEndpoint: endpoint, clientId } = oauthFull;
+  const withResource = (resource) =>
+    oauthBinding({ origin, tokenEndpoint: endpoint, clientId, resource });
+  for (const good of [
+    "https://mcp.example.test/api",
+    "http://127.0.0.1:9000/mcp",
+    "http://localhost/mcp",
+  ])
+    assert.equal(withResource(good).resource, good);
+  for (const bad of [
+    "javascript:alert(1)",
+    "ftp://mcp.example.test/api",
+    "http://mcp.example.test/api",
+    "https://user:pass@mcp.example.test/api",
+    "https://user@mcp.example.test/api",
+    "https://mcp.example.test/api#frag",
+    "https://mcp.example.test/api#",
+    "/relative",
+    42,
+  ])
+    assert.equal(withResource(bad), null, String(bad));
+});
+
+test("the oauth validators refuse input that is not an object", () => {
+  for (const bad of [undefined, null, "text", 42, true]) {
+    assert.equal(oauthBinding(bad), null, String(bad));
+    assert.equal(oauthListed(bad), null, String(bad));
+    assert.equal(oauthRecord(bad), null, String(bad));
+  }
+});
+
+test("expiresAt and generation must be safe integers", () => {
+  const unsafe = Number.MAX_SAFE_INTEGER + 2;
+  assert.equal(oauthRecord({ ...oauthFull, expiresAt: unsafe }), null);
+  assert.equal(oauthRecord({ ...oauthFull, generation: unsafe }), null);
+  assert.equal(oauthListed({ ...oauthFull, expiresAt: unsafe }), null);
+  assert.equal(oauthListed({ ...oauthFull, generation: unsafe }), null);
+  assert.equal(oauthRecord({ ...oauthFull, expiresAt: Number.POSITIVE_INFINITY }), null);
+  assert.equal(oauthRecord({ ...oauthFull, generation: Number.NaN }), null);
+});
+
 test("oauthBinding validates and leaves absent members out", () => {
   const { origin, tokenEndpoint: endpoint, clientId } = oauthFull;
   assert.deepEqual(oauthBinding({ origin, tokenEndpoint: endpoint, clientId }), {
@@ -476,6 +539,9 @@ test("the list form carries no token", () => {
 test("a renew number is a positive integer", () => {
   assert.equal(renewNumber("3"), 3);
   assert.equal(renewNumber("1234567890123456"), 1234567890123456);
+  assert.equal(renewNumber("9007199254740991"), Number.MAX_SAFE_INTEGER);
+  for (const bad of ["9007199254740992", "9999999999999999"])
+    assert.equal(renewNumber(bad), null, bad);
   for (const bad of ["0", "03", "-1", "1.5", "", "12345678901234567", " 3", null, 3])
     assert.equal(renewNumber(bad), null, String(bad));
 });
