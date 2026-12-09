@@ -214,10 +214,10 @@ marker to a file, a plain storage line, file mode unchanged.
    passes through the vault's forwarder, for agents only (a `cli:<id>` credential is
    refused with 403, as for every OAuth server).
    - `McpLoginVault.target(server)` answers the forward target (the one ref, the
-     header name `authorization`, the origin and the forwarder socket) after checking
-     the vault's last list; `"missing"` when the vault
-     lacks the record, the record's kind or origin differs, or the login was made for
-     another URL; `"update-needed"` or `"no-vault"` when no vault serves it.
+     origin and the forwarder socket) after checking the vault's last list;
+     `"missing"` when the vault lacks the record, the record's kind or origin differs,
+     or the login was made for another URL; `"update-needed"` or `"no-vault"` when no
+     vault serves it.
    - The client's `Authorization`, `Cookie`, `Accept-Encoding` and the vault's control,
      renew and generation headers never travel on; the vault sets the access token.
      Bodies are buffered (at most 32 MiB), answers stream, an SSE server's `endpoint`
@@ -254,9 +254,10 @@ marker to a file, a plain storage line, file mode unchanged.
     `relogin` (storage `vault`), or when the vault lacks the record or the URL changed
     (storage `missing`); **unknown** with storage `missing` and the reason
     (`no-vault`, `no-forwarder`, `update-needed`) while no vault serves it, and
-    `vault-unreachable` while the vault has not answered a list since the start: the
-    vault may only be stopped. A vault that stops after it listed leaves the last
-    listed state in place. A file login keeps today's status, with
+    `vault-unreachable` while the vault's last list failed or it has not answered one
+    since the start: the vault may only be stopped. A marker never reads connected or
+    logged out from a list the vault did not answer; the next list that succeeds (at
+    most 5 s later) reads it again. A file login keeps today's status, with
     storage `file` and its reason in vault mode. The server list shows the badge
     **In the key vault** and one line: "The login is kept in the key vault, which
     renews it.", "The login stays in a file: <reason>.", "The login is in the key
@@ -282,25 +283,27 @@ marker to a file, a plain storage line, file mode unchanged.
       `vault-export/http-tokens/<ref>.json`; in file mode the start takes it in: the
       marker naming the ref becomes a file login with those tokens (the remaining
       lifetime as `expires_in`), or a logged-out login when the record's state was
-      `relogin`.
+      `relogin`. The export reads the record with the vault stopped and deletes it in
+      the same run, and only a start in file mode takes the file in, so the vault never
+      renews a login after its export: the exported refresh token is the current one.
 
 ### Failure behaviour
 
-| Situation                                                    | Agents through the proxy                                                               | Logins and status                                                                                                                                                        |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Vault down                                                   | 502 `agentpier_vault_unreachable`; nothing falls back to a file or a direct connection | the last listed state ("unknown", storage missing, `vault-unreachable` when the vault has not listed since the start); a new login stays a file with `vault-unreachable` |
-| Vault older than protocol 8                                  | logins in files as before; a marker answers 502 `agentpier_vault_unreachable`          | logins stay files (`update-needed`); a marker reads missing (`update-needed`)                                                                                            |
-| Vault mode without a forwarder socket                        | as above                                                                               | `no-forwarder`                                                                                                                                                           |
-| Proxy or own CA on the server                                | a marker is still forwarded (the vault uses neither) and may fail                      | new logins stay files (`proxy-or-ca`)                                                                                                                                    |
-| Record missing                                               | 401 `agentpier_login_required`                                                         | **Login required**, storage missing; a new login fixes it                                                                                                                |
-| Token endpoint refuses (`invalid_grant`, …)                  | 401 `agentpier_login_required` for every request                                       | **Login required**, storage vault; a new login replaces the record                                                                                                       |
-| Token endpoint fails otherwise (5xx, network, slow, too big) | 503 `agentpier_refresh_failed`, `retry-after: 30`; the next request tries again        | unchanged                                                                                                                                                                |
-| Eight renewals running                                       | 503 `agentpier_vault_busy`                                                             | unchanged                                                                                                                                                                |
-| Crash between the token answer and the write                 | a rotated refresh token is lost: the next renewal fails, then **Login required**       | new login                                                                                                                                                                |
-| File mode with markers left                                  | 502 `agentpier_vault_unreachable`                                                      | "unknown", storage missing (`no-vault`); a new login is a file login; `export` first avoids it                                                                           |
-| Login file absent                                            | no AgentPier login                                                                     | records kept; servers need a new login                                                                                                                                   |
-| Login file unreadable                                        | AgentPier cannot read its logins, as before this change                                | the start's token step leaves the logins out with a warning; records kept                                                                                                |
-| AgentPier downgraded                                         | the older release reads a marker as held and logged out (**Login required**)           | see Consequences                                                                                                                                                         |
+| Situation                                                    | Agents through the proxy                                                               | Logins and status                                                                                                                                |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Vault down                                                   | 502 `agentpier_vault_unreachable`; nothing falls back to a file or a direct connection | "unknown", storage missing, `vault-unreachable` from the first list the vault does not answer; a new login stays a file with `vault-unreachable` |
+| Vault older than protocol 8                                  | logins in files as before; a marker answers 502 `agentpier_vault_unreachable`          | logins stay files (`update-needed`); a marker reads missing (`update-needed`)                                                                    |
+| Vault mode without a forwarder socket                        | as above                                                                               | `no-forwarder`                                                                                                                                   |
+| Proxy or own CA on the server                                | a marker is still forwarded (the vault uses neither) and may fail                      | new logins stay files (`proxy-or-ca`)                                                                                                            |
+| Record missing                                               | 401 `agentpier_login_required`                                                         | **Login required**, storage missing; a new login fixes it                                                                                        |
+| Token endpoint refuses (`invalid_grant`, …)                  | 401 `agentpier_login_required` for every request                                       | **Login required**, storage vault; a new login replaces the record                                                                               |
+| Token endpoint fails otherwise (5xx, network, slow, too big) | 503 `agentpier_refresh_failed`, `retry-after: 30`; the next request tries again        | unchanged                                                                                                                                        |
+| Eight renewals running                                       | 503 `agentpier_vault_busy`                                                             | unchanged                                                                                                                                        |
+| Crash between the token answer and the write                 | a rotated refresh token is lost: the next renewal fails, then **Login required**       | new login                                                                                                                                        |
+| File mode with markers left                                  | 502 `agentpier_vault_unreachable`                                                      | "unknown", storage missing (`no-vault`); a new login is a file login; `export` first avoids it                                                   |
+| Login file absent                                            | no AgentPier login                                                                     | records kept; servers need a new login                                                                                                           |
+| Login file unreadable                                        | AgentPier cannot read its logins, as before this change                                | the start's token step leaves the logins out with a warning; records kept                                                                        |
+| AgentPier downgraded                                         | the older release reads a marker as held and logged out (**Login required**)           | see Consequences                                                                                                                                 |
 
 ### Changes made during implementation
 
@@ -414,15 +417,17 @@ flow's address rule (`oauth-fetch.js`) when the login was made, not at each rene
 - **A vault put back to protocol 7** no longer reads version 2 records: the logins read
   missing (`update-needed`) until the vault is updated again; the record files stay.
 - **Status is as fresh as the last list** (at most 5 s old when the list is read, at
-  once after a `relogin`); a vault that stops keeps the last listed state on the
-  server list, and the MCP list has no live topic.
+  once after a `relogin`); a vault that stops reads as not available from the first
+  list it does not answer, and the MCP list has no live topic.
 - **The old file content is replaced, not overwritten in place**: the login file is
   written by temp file and rename, so the blocks that held the tokens are not erased.
-  The file is not flushed (`fsync`) after the seal: a power loss right after it can
-  bring back the previous content with the tokens. The next start in vault mode then
-  removes the vault record no marker names and the login is a file again, which works
-  unless the vault had renewed it with a rotating refresh token meanwhile; then it
-  needs a new login.
+  Each write syncs the file and its folder (`fsync`), so a marker outlives a power cut
+  as the vault's record does; on macOS `fsync` does not flush the drive's cache
+  (`F_FULLFSYNC` would), the same limit as the vault's own files.
+- **A login made before this change without `expires_in`** in its token answer never
+  falls due on the server side (the file path reads such a token as never expiring),
+  so it records no `grant` and moves only after a 401 from its server or a new
+  **Log in**.
 - **A sign-out on an older release can be undone by the upgrade**: the older code keeps
   the `vault` member, so after the upgrade the record is a marker again and the vault
   still holds its record.
