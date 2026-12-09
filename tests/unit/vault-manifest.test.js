@@ -57,6 +57,7 @@ test("the manifest covers every import the daemon reaches", () => {
   assert.deepEqual(needed.sort(), [...manifest.modules].sort());
   for (const file of manifest.files)
     assert.ok(fs.existsSync(path.join(root, file)), file);
+  assert.ok(manifest.files.includes("vault/forwarder-records.mjs"));
   assert.ok(require.resolve("ssh2"));
 });
 

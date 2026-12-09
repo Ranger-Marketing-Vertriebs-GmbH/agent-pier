@@ -77,7 +77,7 @@ test("records outside the limits are invalid and name no value", () => {
   assert.throws(() => files.remove("nope"), { code: "VAULT_TOKEN_INVALID" });
 });
 
-test("the 501st record is refused, a same put at the limit is not", () => {
+test("a record over the limit is refused, a same put at the limit is not", () => {
   const files = new TokenFiles({ root: makeRoot(), maxTokens: 3 });
   const first = record();
   files.put(first);
@@ -192,4 +192,29 @@ test("leftover temp files are removed when the store opens, links are not follow
   assert.equal(fs.readFileSync(outside, "utf8"), "keep");
   assert.deepEqual(reopened.get(r.ref), r);
   assert.equal(reopened.count(), 1);
+});
+
+test("the vault holds 2000 records by default", () => {
+  const files = new TokenFiles({ root: makeRoot() });
+  for (let i = 0; i < 2000; i += 1) files.put(record());
+  assert.equal(files.count(), 2000);
+  assert.throws(() => files.put(record()), { code: "VAULT_TOKEN_LIMIT" });
+});
+
+test("an mcp-header record is stored as a header without a prefix only", () => {
+  const files = new TokenFiles({ root: makeRoot() });
+  const header = record({
+    kind: "mcp-header",
+    placement: { in: "header", name: "x-alpha", prefix: "" },
+    secret: "x",
+  });
+  assert.equal(files.put(header), "stored");
+  assert.deepEqual(files.get(header.ref), header);
+  for (const placement of [
+    { in: "path", prefix: "" },
+    { in: "header", name: "x-alpha", prefix: "Bearer " },
+  ])
+    assert.throws(() => files.put({ ...header, ref: randomUUID(), placement }), {
+      code: "VAULT_TOKEN_INVALID",
+    });
 });

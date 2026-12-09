@@ -269,6 +269,36 @@ test("a kind without an upgrade budget is 400 bad-request", async (t) => {
   assert.equal(d.handshakes.length, 0);
 });
 
+test("mcp-header refs, one or several, are 400 bad-request; a list with an unknown ref 404", async (t) => {
+  const f = await startForwarder(t);
+  const d = await startWebSocketDestination(t);
+  const mcp = (name) => {
+    const ref = randomUUID();
+    const placement = { in: "header", name, prefix: "" };
+    f.tokens.put({
+      ref,
+      kind: "mcp-header",
+      origin: d.origin,
+      placement,
+      secret: SECRET,
+    });
+    return ref;
+  };
+  const a = mcp("x-alpha");
+  const b = mcp("x-beta");
+  for (const [value, status, code] of [
+    [a, 400, "bad-request"],
+    [`${a},${b}`, 400, "bad-request"],
+    [`${a},${a}`, 400, "bad-request"],
+    [`${a},${randomUUID()}`, 404, "unknown-token"],
+  ]) {
+    const answer = await answered(connect(f, value));
+    assert.equal(answer.status, status, value);
+    assert.equal(answer.headers["agentpier-vault-error"], code, value);
+  }
+  assert.equal(d.handshakes.length, 0);
+});
+
 test("a refusal carries AgentPier-Vault-Error, an empty body and Connection: close", async (t) => {
   const f = await startForwarder(t);
   const answer = await raw(f.socket, upgradeHead(randomUUID()));

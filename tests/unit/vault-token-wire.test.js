@@ -4,15 +4,19 @@ import {
   AGENT_TELEGRAM_KIND,
   BRAVE_KIND,
   DEEPGRAM_KIND,
+  MAX_FORWARD_REFS,
+  MCP_HEADER_KIND,
   MIN_GITHUB_TOKEN_LENGTH,
   MIN_MODEL_KEY_LENGTH,
   MIN_SERVICE_KEY_LENGTH,
   MODEL_KEY_KIND,
   SERVICE_KEY_KINDS,
   basicToken,
+  forwardRefs,
   forwarderSocketFor,
   sameBinding,
   tokenOrigin,
+  tokenLimits,
   tokenPlacement,
   tokenRecord,
   validKind,
@@ -239,4 +243,56 @@ test("the three service kinds need 8 characters", () => {
   }
   assert.equal(validSecret(path, "1:short", AGENT_TELEGRAM_KIND), false);
   assert.equal(validSecret(header, "seven77", "speech"), true);
+});
+
+test("an mcp-header record is a header without a prefix", () => {
+  assert.equal(MCP_HEADER_KIND, "mcp-header");
+  assert.equal(tokenLimits.maxTokens, 2000);
+  const base = {
+    ref: "11111111-2222-4333-8444-555555555555",
+    kind: MCP_HEADER_KIND,
+    origin: "https://mcp.example.test",
+    secret: "x",
+  };
+  assert.deepEqual(
+    tokenRecord({ ...base, placement: { in: "header", name: "x-alpha", prefix: "" } }),
+    { ...base, placement: { in: "header", name: "x-alpha", prefix: "" } },
+  );
+  for (const placement of [
+    { in: "path", prefix: "" },
+    { in: "header", name: "authorization", prefix: "Bearer " },
+  ])
+    assert.equal(tokenRecord({ ...base, placement }), null);
+  // Other kinds keep their placements.
+  assert.ok(
+    tokenRecord({ ...base, kind: "plane", placement: { in: "path", prefix: "" } }),
+  );
+});
+
+test("forwardRefs reads one to sixteen distinct refs", () => {
+  const refs = Array.from(
+    { length: 17 },
+    (_, i) => `11111111-2222-4333-8444-${String(i).padStart(12, "0")}`,
+  );
+  const [a, b] = refs;
+  assert.equal(MAX_FORWARD_REFS, 16);
+  assert.deepEqual(forwardRefs(a), [a]);
+  assert.deepEqual(forwardRefs(`${a},${b}`), [a, b]);
+  assert.deepEqual(forwardRefs(refs.slice(0, 16).join(",")), refs.slice(0, 16));
+  for (const bad of [
+    refs.join(","),
+    `${a},${a}`,
+    `${a},,${b}`,
+    `${a},`,
+    `,${a}`,
+    `${a}, ${b}`,
+    ` ${a}`,
+    `${a},not-a-ref`,
+    "a,b",
+    "",
+    null,
+    undefined,
+    42,
+  ])
+    assert.equal(forwardRefs(bad), null, String(bad));
 });

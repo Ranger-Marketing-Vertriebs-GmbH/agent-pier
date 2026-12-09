@@ -349,7 +349,7 @@ test("a switched-off agent feature: the three databases on disk are moved all th
 
 test("a protocol 5 vault leaves the three keys files with update-needed", async (t) => {
   const s = await start(t);
-  // The daemon speaks protocol 6; the reply is read as a protocol 5 vault's.
+  // The daemon speaks protocol 7; the reply is read as a protocol 5 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 5 };
