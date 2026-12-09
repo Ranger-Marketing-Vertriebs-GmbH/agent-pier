@@ -1,6 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
-import { stubContext } from "../helpers/live-stub.js";
 
 // While the session works, the streamed reply grows with every frame. A reader who
 // scrolls up, even by a short trackpad or finger step, must stay where they are; a
@@ -115,37 +114,47 @@ test("a short wheel step up stays put while the reply streams; the bottom follow
   }
 });
 
-test("a short finger drag up stays put on a phone while the reply streams", async ({
-  browser,
-  browserName,
-}) => {
-  test.skip(browserName !== "chromium", "touch gestures are synthesized through CDP");
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 760 },
-    hasTouch: true,
-    isMobile: true,
-    locale: "en-GB",
-  });
-  await stubContext(context);
-  const page = await context.newPage();
-  try {
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
+
+  test("a short finger drag up stays put while the reply streams", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "touch input is dispatched over CDP");
     const chat = await chatFixture(page);
     await chat.stream("Streamed line 0 of the working reply.");
     await expect.poll(chat.gap).toBeLessThan(2);
     const box = await chat.list.boundingBox();
-    const cdp = await context.newCDPSession(page);
-    // A slow, short drag downwards scrolls the transcript up by about 40px.
-    await cdp.send("Input.synthesizeScrollGesture", {
-      x: Math.round(box.x + box.width / 2),
-      y: Math.round(box.y + box.height / 2),
-      yDistance: 40,
-      speed: 400,
-      gestureSourceType: "touch",
-      preventFling: true,
-    });
+    // Real touch input, a few pixels per move like a finger, so Chromium scrolls
+    // the list natively (Input.synthesizeScrollGesture scrolled nothing on the
+    // Linux CI runner). A 60px drag down, less the touch slop, scrolls the
+    // transcript up by less than the old 80px threshold.
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, dy = 0) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y: y + dy }],
+      });
+    await touch("touchStart");
+    for (let step = 1; step <= 12; step++) await touch("touchMove", step * 5);
+    // The finger rests before it lifts, so no fling scrolls on after the drag.
+    await page.waitForTimeout(200);
+    await touch("touchMove", 60);
+    await touch("touchEnd");
+    await cdp.detach();
     await expect.poll(chat.gap).toBeGreaterThan(20);
+    // Measure from where the drag came to rest.
+    await expect
+      .poll(async () => {
+        const before = await chat.top();
+        await page.waitForTimeout(100);
+        return (await chat.top()) - before;
+      })
+      .toBe(0);
+    expect(await chat.gap()).toBeLessThan(80);
     await expectStaysPut(chat, await chat.top(), 1);
-  } finally {
-    await context.close();
-  }
+  });
 });
