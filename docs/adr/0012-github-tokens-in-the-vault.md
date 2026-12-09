@@ -452,4 +452,5 @@ secrets store; AGENTPIER-526 continues); a proxy or private CA inside the vault
 (AGENTPIER-530); keeping processes of the AgentPier user from using a token
 (AGENTPIER-531); nono's own proxy, which was not evaluated; and any change to file
 mode. Provider keys moved into the vault later
-([ADR 0013](0013-model-keys-in-the-vault.md)).
+([ADR 0013](0013-model-keys-in-the-vault.md)), and so did MCP header values
+([ADR 0015](0015-mcp-headers-in-the-vault.md)).

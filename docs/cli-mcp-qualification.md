@@ -42,6 +42,15 @@ directory.
 | HTTP or SSE, OAuth | `{type:"http"\|"sse",url}`                  | `{url[,scopes:[...]]}` (HTTP only)           | `{type:"remote",url,oauth:{[scope]},enabled}`                    |
 | Timeouts (any)     | `+{timeout}` (tool, ms)                     | `+{startup_timeout_sec,tool_timeout_sec}`    | `+{timeout}` (tool, ms)                                          |
 
+A server whose header values are in the key vault is written in the "HTTP, headers" or
+"SSE, headers" form with AgentPier's MCP proxy as its URL
+(`http://127.0.0.1:<port>/mcp/<id>`) and a proxy credential as its only header,
+`Authorization: Bearer apx1.…` ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)). The
+native-entry contract writes such an entry (`ap-proxy`, a loopback `/mcp/srv-proxy`
+URL served by the live HTTP server in place of the proxy) for each CLI: Claude Code and
+OpenCode list it as connected and Codex as `streamable_http` with the `Authorization`
+header. It calls no tool through AgentPier's proxy.
+
 ## Support
 
 - Claude Code: stdio, HTTP, SSE. A stdio `cwd` is not in its schema (`claude mcp add-json` drops it), so a server with a working directory cannot be bound.

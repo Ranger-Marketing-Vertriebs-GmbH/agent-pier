@@ -776,6 +776,12 @@ until the owner logs in again. The owner's server overview resolves a Hermes age
 placeholders in its work folder and names its entry by the server's name, active while
 its set runs (`mcp-placeholder-view.js`).
 
+A header server whose values are in the key vault
+([MCP headers in the vault](ssh-access.md#mcp-headers-in-the-vault)) reaches the agent
+the same way: the proxy URL and this agent's proxy credential in `.env`, never a header
+value. While the proxy does not listen, or outside vault mode, such a server is left
+out.
+
 ### Not mapped yet
 
 The compiler names what an agent wants that Hermes does not get yet: ChatGPT logins

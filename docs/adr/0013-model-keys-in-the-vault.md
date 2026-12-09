@@ -545,4 +545,5 @@ keeping processes of the AgentPier user from using a key (AGENTPIER-531); WebSoc
 forwarding; budgets per holder beyond the fixed cap; Brave and Deepgram keys; Perplexity
 web search on OpenClaw through the door; and any change to file mode. WebSocket
 forwarding for the Deepgram key and the Brave and Deepgram keys themselves followed in
-[ADR 0014](0014-agent-service-keys-in-the-vault.md).
+[ADR 0014](0014-agent-service-keys-in-the-vault.md), MCP header secrets in
+[ADR 0015](0015-mcp-headers-in-the-vault.md).

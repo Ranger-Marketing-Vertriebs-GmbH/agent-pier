@@ -356,4 +356,7 @@ connections and the OpenRouter and Z.ai keys of accounts
 agents' `.env`; the vendor keys of CLI accounts stay out of scope. The bot tokens of
 agents' own Telegram bots (the ones OpenClaw and Hermes run natively), the Deepgram key
 and the Brave Search key of web search followed
-([ADR 0014](0014-agent-service-keys-in-the-vault.md)), with a service door for agents.
+([ADR 0014](0014-agent-service-keys-in-the-vault.md)), with a service door for agents,
+and then the header values of remote MCP servers
+([ADR 0015](0015-mcp-headers-in-the-vault.md)), used through AgentPier's MCP proxy. The
+record limit of decision 2 is 2000 since ADR 0015 (protocol 7).

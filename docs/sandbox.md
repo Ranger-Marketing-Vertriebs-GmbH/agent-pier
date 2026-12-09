@@ -310,6 +310,16 @@ reference there. On Linux the flag opens the
 port on every address, as above. A session that uses a CLI vendor's own key (an
 Anthropic key on Claude Code, an OpenAI key on Codex or OpenCode) is not affected.
 
+<a id="mcp-headers-in-the-key-vault"></a>
+
+**MCP headers in the key vault.** In vault mode a remote MCP server whose header values
+are in the vault reaches the CLI through AgentPier's MCP proxy on `127.0.0.1`
+([MCP headers in the vault](ssh-access.md#mcp-headers-in-the-vault)). A sandboxed launch
+of a CLI with such a server in effect (_written_) gets `--open-port <proxy port>`, so a
+profile that blocks the network still reaches the server through the proxy; with an
+open network it grants nothing new. On Linux the flag opens the port on every address,
+as above; this was not verified with nono on Linux for the proxy.
+
 nono cannot initialize nested inside another operating-system sandbox: if the AgentPier
 server process itself already runs under one, wrapping a session in nono on top of it
 fails at launch. Run AgentPier unsandboxed if you want to use this feature.
