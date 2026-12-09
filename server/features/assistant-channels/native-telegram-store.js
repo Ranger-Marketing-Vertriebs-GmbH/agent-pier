@@ -263,6 +263,29 @@ export class NativeTelegramStore {
       }),
     );
   }
+  /**
+   * Removes an agent's bot at any revision, for the agent's permanent delete
+   * (agent-deletion.js): its row, its token or marker, and the vault record the marker
+   * named (best effort: the reconciliation removes what is left). True when a bot was
+   * stored.
+   */
+  async discard(assistantId) {
+    const ref = this.marker(assistantId);
+    const stored = !!this.db
+      .prepare("SELECT 1 FROM native_telegram WHERE assistant_id=?")
+      .get(assistantId);
+    if (stored) destroyBackupKeys(this.root);
+    erasePlaintext(this.db, (erased) =>
+      this.transaction(() => {
+        if (this.dropCredential(assistantId)) erased();
+        this.db
+          .prepare("DELETE FROM native_telegram WHERE assistant_id=?")
+          .run(assistantId);
+      }),
+    );
+    await this.dropRef(ref);
+    return stored;
+  }
   // Deletes the bot's plaintext token and marker; true when a token was deleted.
   dropCredential(assistantId) {
     const had = !!this.db

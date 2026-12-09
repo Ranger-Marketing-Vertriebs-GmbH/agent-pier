@@ -466,9 +466,6 @@ anyone who can become root without a password, are on the vault's side.
 - **Homes after a late Hermes start.** When Hermes is switched on later, or the broker
   listens only later while the agent feature is off, Hermes homes compiled before a
   port change stay as they were until the agent's next apply (a chat, a settings save).
-- **A deleted agent leaves its bot's key behind** (AGENTPIER-540): deleting an agent
-  for good removes neither its bot's marker row nor the vault record (nor, in file
-  mode, the token row).
 - **An unreadable bot store drops the Hermes sender lock** (AGENTPIER-541): while the
   store cannot be read, a Hermes home keeps its Telegram section but no longer disables
   `session_search` and `connections`.

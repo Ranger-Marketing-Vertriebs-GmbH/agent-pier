@@ -474,8 +474,9 @@ A delete removes:
 - the agent with its settings, its chats with their OpenClaw transcripts, its workspace
   with attachments, notes and memory, dreaming's memory copies and shared files;
 - its routines, reminders, check-ins and hooks with their cron jobs, its Telegram
-  channel with pending deliveries, its browser profile, its access grants and lead
-  shares, waiting approvals and its SSH and SFTP job records;
+  channel with pending deliveries, its own bot for other people if one is still stored
+  (with its token, also the key vault's record of it), its browser profile, its access
+  grants and lead shares, waiting approvals and its SSH and SFTP job records;
 - its records of the coding sessions it started (the sessions themselves stay);
 - its OpenClaw agent state (`state/agents/<runtime agent>`) and its Gateway entry.
 
