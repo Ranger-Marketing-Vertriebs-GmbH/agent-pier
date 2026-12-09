@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { devOrigins, devPorts } from "../../server/lib/dev-ports.js";
+import { devOrigins, devPorts, ownPorts } from "../../server/lib/dev-ports.js";
 import { authorizeRequest } from "../../server/http/security.js";
 import { loadConfig } from "../../server/lib/config.js";
 import viteConfig, { devServer } from "../../vite.config.js";
@@ -150,4 +150,17 @@ test("vite.config.js serves and proxies on the derived ports only for the dev se
     if (saved === undefined) delete process.env.AGENTPIER_PORT_COUNT;
     else process.env.AGENTPIER_PORT_COUNT = saved;
   }
+});
+
+test("ownPorts covers the web port and a leased block", () => {
+  const block = ownPorts({ AGENTPIER_PORT: "41000", AGENTPIER_PORT_COUNT: "3" }, 41000);
+  assert.deepEqual([40999, 41000, 41001, 41002, 41003].map(block), [
+    false,
+    true,
+    true,
+    true,
+    false,
+  ]);
+  const plain = ownPorts({}, 4380);
+  assert.deepEqual([4379, 4380, 4381].map(plain), [false, true, false]);
 });

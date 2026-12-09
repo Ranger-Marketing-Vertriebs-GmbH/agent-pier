@@ -3,6 +3,7 @@ import { mcpRoute } from "../features/mcp-servers/mcp-proxy.js";
 import { clis } from "../features/mcp-servers/cli-native.js";
 import { proxyAccess } from "../features/assistants/proxy-access.js";
 import { accountIdOf } from "../features/assistants/model-accounts.js";
+import { ownPorts } from "../lib/dev-ports.js";
 
 // AgentPier's runtime proxy (model-logins/runtime-proxy.js) as a host service: it
 // listens from the start, with or without agents, and closes only at shutdown
@@ -14,7 +15,12 @@ import { accountIdOf } from "../features/assistants/model-accounts.js";
 
 /** The runtime proxy of the host `services()`, listening (or warning) at once. */
 export function hostRuntimeProxy(config, services) {
-  const proxy = new RuntimeProxy({ dataDir: config.dataDir });
+  // Never inside the instance's own ports: a dev stage's Vite needs the block's
+  // second port, and a saved port there would stay taken for good.
+  const proxy = new RuntimeProxy({
+    dataDir: config.dataDir,
+    reserved: ownPorts(process.env, Number(config.port)),
+  });
   proxy
     .start()
     .catch(() => console.warn("AgentPier's runtime proxy could not listen yet."));

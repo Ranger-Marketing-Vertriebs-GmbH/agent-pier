@@ -35,3 +35,16 @@ export function devOrigins(env = process.env) {
   const { vite } = devPorts(env);
   return [`http://127.0.0.1:${vite}`, `http://localhost:${vite}`];
 }
+
+/**
+ * Whether `port` is one of this instance's own ports, which no helper listener of it
+ * may take: the web port `webPort` and, with a leased block (AGENTPIER_PORT,
+ * AGENTPIER_PORT_COUNT), every port of the block. Values that do not form a block
+ * reserve the web port only.
+ */
+export function ownPorts(env = process.env, webPort) {
+  const base = integer(env.AGENTPIER_PORT ?? "");
+  const count = integer(env.AGENTPIER_PORT_COUNT ?? "");
+  const block = Number.isInteger(base) && Number.isInteger(count) && count >= 1;
+  return (port) => port === webPort || (block && port >= base && port < base + count);
+}
