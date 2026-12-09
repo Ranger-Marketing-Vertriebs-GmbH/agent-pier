@@ -328,10 +328,10 @@ export function serveForwarder({
       auditPut(ref, undefined, "refused");
       return answer(req, res, 400, { error: "invalid" });
     }
-    const { kind, origin, placement, secret } = body;
+    const { origin } = body;
     let result;
     try {
-      result = tokens.put({ ref, kind, origin, placement, secret });
+      result = tokens.put({ ...body, ref });
     } catch (error) {
       auditPut(ref, origin, "refused");
       const refusal = putRefusals[error?.code];
