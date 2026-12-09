@@ -147,7 +147,8 @@ test("an older vault protocol needs an update; an unreachable vault does not", a
   assert.deepEqual([second.reachable, second.updateNeeded], [false, false]);
   // Protocol 2 brings the SFTP password relay, protocol 3 the HTTP token forwarder,
   // protocol 4 the bounds for GitHub tokens, protocol 5 those for model keys, protocol 6
-  // those for the service kinds: a vault of protocol 1 to 5 needs an update.
+  // those for the service kinds, protocol 7 MCP header records: a vault of protocol 1
+  // to 6 needs an update.
   const one = await status({ keyBackend: fakeVault({ version: 1 }) }).value.read();
   assert.equal(one.updateNeeded, true);
   const two = await status({ keyBackend: fakeVault({ version: 2 }) }).value.read();
@@ -159,7 +160,9 @@ test("an older vault protocol needs an update; an unreachable vault does not", a
   const five = await status({ keyBackend: fakeVault({ version: 5 }) }).value.read();
   assert.equal(five.updateNeeded, true);
   const six = await status({ keyBackend: fakeVault({ version: 6 }) }).value.read();
-  assert.equal(six.updateNeeded, false);
+  assert.equal(six.updateNeeded, true);
+  const seven = await status({ keyBackend: fakeVault({ version: 7 }) }).value.read();
+  assert.equal(seven.updateNeeded, false);
 });
 
 test("observe signals only a change of reachability", () => {

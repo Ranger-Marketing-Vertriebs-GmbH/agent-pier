@@ -5,7 +5,11 @@ import path from "node:path";
 import test, { after } from "node:test";
 import { createVaultTokenBackend } from "../../server/features/ssh/token-backend.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
-import { MODEL_KEY_KIND, validRef } from "../../server/features/ssh/vault-token-wire.js";
+import {
+  MCP_HEADER_KIND,
+  MODEL_KEY_KIND,
+  validRef,
+} from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startDestination } from "../helpers/vault-forwarder-fixture.js";
 import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
@@ -358,4 +362,21 @@ test("a protocol 5 vault takes model keys", async (t) => {
   const response = await backend.access(ref).fetchImpl(`${d.origin}/v1/models`);
   assert.equal(response.status, 200);
   assert.equal(d.requests[0].headers.authorization, `Bearer ${SECRET}`);
+});
+
+test("a protocol 6 vault leaves MCP headers files; protocol 7 takes them", async (t) => {
+  const v = await startTokenVault(t, vault);
+  // The daemon speaks protocol 7; the reply is first read as a protocol 6 vault's.
+  const versionInfo = VaultClient.prototype.versionInfo;
+  let version = 6;
+  t.mock.method(VaultClient.prototype, "versionInfo", async function () {
+    return { ...(await versionInfo.call(this)), version };
+  });
+  const { backend } = v;
+  assert.equal((await backend.probe()).version, 6);
+  assert.equal(backend.fileReasonFor(MCP_HEADER_KIND), "update-needed");
+  assert.equal(backend.fileReasonFor(MODEL_KEY_KIND), null);
+  version = 7;
+  assert.equal((await backend.probe()).version, 7);
+  assert.equal(backend.fileReasonFor(MCP_HEADER_KIND), null);
 });

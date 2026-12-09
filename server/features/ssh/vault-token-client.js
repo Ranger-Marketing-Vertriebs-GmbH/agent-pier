@@ -13,8 +13,8 @@ import {
   VAULT_TOKEN_PATH,
 } from "./vault-token-wire.js";
 
-// 500 records of at most a few hundred bytes each.
-const maxReply = 1024 * 1024;
+// 2000 records (tokenLimits.maxTokens) of at most a few hundred bytes each.
+const maxReply = 4 * 1024 * 1024;
 
 const refused = (reason) =>
   Object.assign(codedError("SSH_VAULT_REFUSED", "The SSH key vault refused"), {
