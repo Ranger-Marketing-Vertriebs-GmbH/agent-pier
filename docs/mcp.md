@@ -616,7 +616,12 @@ public client `AgentPier`, PKCE S256 and the `resource` indicator) and returns t
 existing callback `<origin>/api/mcp-servers/oauth/callback`. The registration and the
 tokens live in `<data>/model-logins/mcp-oauth.json` (owner-only); AgentPier is their only
 refresher, 30 seconds before expiry and once on a 401, and a refused refresh token
-shows **Login required**. Neither runtime ever holds the tokens:
+shows **Login required**. A token endpoint that fails otherwise (5xx, 408, 429,
+`server_error`, no answer) keeps the login: the runtime gets 503
+`agentpier_refresh_failed` with `retry-after: 30` and the next request tries again.
+All renewals of one login share one request, also the one **Log in** tries first, and
+a logout or removal during a renewal wins over the tokens it brings back. Neither
+runtime ever holds the tokens:
 
 - AgentPier's MCP proxy (a loopback listener of its own, the same one as the
   [ChatGPT proxy](assistant-model-connections.md#chatgpt-logins-held-by-agentpier),

@@ -37,7 +37,9 @@ function json(res, status, value, headers = {}) {
  * `options.expiresIn` (seconds) applies to each access token issued from then on and
  * can be changed through `state.expiresIn`; `state.rejectTokens` makes `/mcp` refuse
  * every token, even a freshly refreshed one. `state.tokenDelayMs` delays every token
- * answer; while `state.tokenFailure` is set, the token endpoint answers that status.
+ * answer; while `state.tokenFailure` is set, the token endpoint answers that status with
+ * the OAuth error `state.tokenFailureError` (`temporarily_unavailable` by default), or
+ * with a plain text page when that is null.
  * `log` records every OAuth request (a refused token request with its cause);
  * `calls` every tool call with the token it arrived with; `issued` every access and
  * refresh token the token endpoint handed out. `issuerInCallback` adds
@@ -53,6 +55,7 @@ export async function oauthMcpServer({
     rejectTokens: false,
     tokenDelayMs: 0,
     tokenFailure: null,
+    tokenFailureError: "temporarily_unavailable",
   };
   const clients = new Map();
   const codes = new Map();
@@ -87,7 +90,11 @@ export async function oauthMcpServer({
       await new Promise((resolve) => setTimeout(resolve, state.tokenDelayMs));
     if (state.tokenFailure) {
       entry.refused = `status ${state.tokenFailure}`;
-      return json(res, state.tokenFailure, { error: "temporarily_unavailable" });
+      if (state.tokenFailureError === null) {
+        res.writeHead(state.tokenFailure, { "content-type": "text/html" });
+        return res.end("<html>Bad gateway</html>");
+      }
+      return json(res, state.tokenFailure, { error: state.tokenFailureError });
     }
     // `refused` tells a failed exchange's cause; the response carries only the error.
     const fail = (error, refused = error) => {

@@ -435,3 +435,112 @@ test("a login in the vault is never renewed by the server", async (t) => {
   assert.equal(agentpier.vault.get(server.id).vault, undefined);
   await assert.rejects(agentpier.token(server), { code: "LOGIN_REQUIRED" });
 });
+
+const refreshes = (oauth) =>
+  oauth.log.filter((entry) => entry.path === "/token" && entry.grant === "refresh_token");
+
+test("a passing failure of the token endpoint keeps the login and answers 503", async (t) => {
+  const { oauth, login, agentpier, server, url, proxy, holders } = await agentPierMcp(t);
+  await login();
+  const { tokens } = agentpier.vault.get(server.id);
+  const post = () =>
+    fetch(`${url}/mcp/srv-1`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${proxy.credential(["mcp", "srv-1", "agent-a"])}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+  oauth.expireAccessTokens();
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  // An OAuth `server_error` and a plain error page: the SDK reads both as a refresh
+  // that did not work and asks for a browser; the tokens stay.
+  for (const [status, error] of [
+    [500, "server_error"],
+    [502, null],
+    [429, "slow_down"],
+  ]) {
+    oauth.state.tokenFailure = status;
+    oauth.state.tokenFailureError = error;
+    const failed = await post();
+    assert.equal(failed.status, 503, `${status} ${error}`);
+    assert.equal(failed.headers.get("retry-after"), "30");
+    assert.equal((await failed.json()).error.code, "agentpier_refresh_failed");
+    assert.deepEqual(agentpier.vault.get(server.id).tokens, tokens);
+    assert.equal((await holders.decorate([server]))[0].oauthStatus, "connected");
+  }
+  assert.equal(refreshes(oauth).length, 3);
+  // A token endpoint that does not answer at all.
+  oauth.state.tokenFailure = null;
+  agentpier.fetchFn = (target, init) =>
+    target.pathname === "/token"
+      ? Promise.reject(new TypeError("fetch failed"))
+      : fetch(target, init);
+  await assert.rejects(agentpier.token(server), { code: "REFRESH_FAILED" });
+  assert.deepEqual(agentpier.vault.get(server.id).tokens, tokens);
+  agentpier.fetchFn = undefined;
+  // The next request after the outage renews with the same refresh token.
+  oauth.state.tokenFailure = null;
+  const answered = await post();
+  assert.equal(answered.status, 200);
+  await answered.body?.cancel();
+  assert.equal(refreshes(oauth).length, 4);
+  assert.notEqual(
+    agentpier.vault.get(server.id).tokens.access_token,
+    tokens.access_token,
+  );
+  // A refusal still asks for a new login.
+  oauth.revokeRefreshTokens();
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  await assert.rejects(agentpier.token(server), { code: "LOGIN_REQUIRED" });
+  assert.equal(agentpier.vault.get(server.id).tokens, undefined);
+});
+
+test("a logout or removal during a renewal wins over the renewed tokens", async (t) => {
+  const { oauth, login, agentpier, server } = await agentPierMcp(t);
+  for (const end of ["logout", "forget"]) {
+    await login();
+    agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+    oauth.state.tokenDelayMs = 200;
+    const before = refreshes(oauth).length;
+    const renewing = agentpier.token(server);
+    while (refreshes(oauth).length === before)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    await agentpier[end](server.id);
+    await assert.rejects(renewing, { code: "LOGIN_REQUIRED" }, end);
+    oauth.state.tokenDelayMs = 0;
+    const record = agentpier.vault.get(server.id);
+    if (end === "logout") {
+      assert.equal(record.tokens, undefined);
+      assert.equal(record.held, true);
+      assert.equal(agentpier.status(server).oauthStatus, "login-required");
+    } else assert.equal(record, null);
+  }
+});
+
+test("starting a login shares the renewal that runs", async (t) => {
+  const { oauth, login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  oauth.state.tokenDelayMs = 100;
+  const before = refreshes(oauth).length;
+  const [token, started] = await Promise.all([
+    agentpier.token(server),
+    agentpier.start(server, { redirectUrl }),
+  ]);
+  assert.deepEqual(started, { connected: true });
+  assert.equal(refreshes(oauth).length, before + 1);
+  assert.ok(refreshes(oauth).every((entry) => !entry.refused));
+  assert.equal(token, agentpier.vault.get(server.id).tokens.access_token);
+  // A start that finds no renewal running renews once itself.
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  const [again, second] = await Promise.all([
+    agentpier.start(server, { redirectUrl }),
+    agentpier.token(server),
+  ]);
+  assert.deepEqual(again, { connected: true });
+  assert.equal(refreshes(oauth).length, before + 2);
+  assert.equal(second, agentpier.vault.get(server.id).tokens.access_token);
+});
