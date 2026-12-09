@@ -63,7 +63,7 @@ function removeLaunchFiles(dataDir, log) {
 // and installed), under admission (none during maintenance); none while an agent
 // update needs recovery, as the feature's start (assistants.js startAssistantServices).
 // An apply starts a set that does not run, with the home it just compiled.
-function applyRunnableOwnAgents(services) {
+export function applyRunnableOwnAgents(services) {
   const assistants = services.assistants;
   if (services.assistantUpdates?.status().recoveryRequired) return;
   for (const profile of assistants.store.listAssistants())

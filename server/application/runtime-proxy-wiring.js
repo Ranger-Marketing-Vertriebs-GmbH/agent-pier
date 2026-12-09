@@ -4,6 +4,7 @@ import { clis } from "../features/mcp-servers/cli-native.js";
 import { proxyAccess } from "../features/assistants/proxy-access.js";
 import { accountIdOf } from "../features/assistants/model-accounts.js";
 import { ownPorts } from "../lib/dev-ports.js";
+import { applyRunnableOwnAgents } from "./model-vault-wiring.js";
 
 // AgentPier's runtime proxy (model-logins/runtime-proxy.js) as a host service: it
 // listens from the start, with or without agents, and closes only at shutdown
@@ -55,6 +56,28 @@ export function hostRuntimeProxy(config, services) {
     }),
   );
   return proxy;
+}
+
+/**
+ * Once the server listens: when the proxy gave up its saved port at this start, the
+ * Hermes agents apply again, now or when the agent feature is switched on, as their
+ * homes name the proxy URL and compile only at an apply. The Gateway compiles at its
+ * own start and the CLIs at their reconciliation. Never throws.
+ */
+export async function applyAgentsAfterProxyMove(services, { log = console } = {}) {
+  const proxy = services.runtimeProxy;
+  if (!proxy || !(await proxy.start().catch(() => null)) || !proxy.moved) return;
+  const apply = () => {
+    try {
+      applyRunnableOwnAgents(services);
+    } catch (error) {
+      log.warn(
+        `The agents could not apply the runtime proxy's new port (${error?.code || "error"}).`,
+      );
+    }
+  };
+  if (services.assistants) apply();
+  else services.assistantFeature?.events?.once("started", apply);
 }
 
 /**

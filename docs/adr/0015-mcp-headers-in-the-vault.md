@@ -213,7 +213,11 @@ consumer]`. Agents are as before (`openclaw` for the Gateway, a Hermes agent's
    with or without agents and closes only at shutdown. It never listens inside the
    instance's own ports (the web port and, with a leased dev block, `AGENTPIER_PORT` to
    `AGENTPIER_PORT + AGENTPIER_PORT_COUNT − 1`; `ownPorts` in `dev-ports.js`): a saved
-   or assigned port there is given up for another, which is saved. Switching agents off removes
+   or assigned port there is given up for another, which is saved. When the proxy gave
+   up its saved port (taken, or inside that block), the Hermes agents apply again once
+   the server listens, or when the agent feature is switched on: their homes name the
+   proxy URL and compile only at an apply (`applyAgentsAfterProxyMove`,
+   AGENTPIER-543). Switching agents off removes
    only the ChatGPT route (also when the agent graph cannot be built). A start that
    cannot listen warns once ("AgentPier's runtime proxy could not listen yet.") and is
    tried again at the next start's token step, not by a timer.

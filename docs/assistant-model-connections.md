@@ -259,7 +259,9 @@ OpenClaw's store at the next Gateway spawn instead.
 The model proxy is a listener of its own on `127.0.0.1` (port and key in
 `<data>/model-logins/proxy.json`, stable across restarts), never AgentPier's web
 port or another port of a leased dev port block (`AGENTPIER_PORT`,
-`AGENTPIER_PORT_COUNT`), so remote access cannot reach it; browser requests are refused. It runs with
+`AGENTPIER_PORT_COUNT`), so remote access cannot reach it; browser requests are refused. When its
+saved port is taken at a start, it listens on a new one and the Hermes agents apply
+again, so they name the new port (the Gateway compiles it at its own start). It runs with
 AgentPier whether agents are on or off; switching agents off removes only its ChatGPT
 route. A runtime holds only an HMAC credential for one scope (`chatgpt` + agent +
 profile, or one MCP server + agent or coding CLI for

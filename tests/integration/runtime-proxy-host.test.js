@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hostRuntimeProxy } from "../../server/application/runtime-proxy-wiring.js";
+import { EventEmitter } from "node:events";
+import {
+  applyAgentsAfterProxyMove,
+  hostRuntimeProxy,
+} from "../../server/application/runtime-proxy-wiring.js";
+import { attachAgentHosts } from "../../server/features/assistants/runtimes/runtime-for.js";
+import { RuntimeProxy } from "../../server/features/model-logins/runtime-proxy.js";
 import { createAssistantFeature } from "../../server/application/assistants.js";
 import { ProviderConnections } from "../../server/features/providers/provider-connections.js";
 
@@ -203,4 +209,62 @@ test("a graph that cannot be built leaves no ChatGPT route behind", async (t) =>
   assert.equal(res.status, 404);
   assert.equal((await res.json()).error.message, "Unknown route.");
   assert.ok(proxy.server?.listening);
+});
+
+// Agents with a Hermes agent (a host of its own) and an OpenClaw agent; `applied`
+// records the applies.
+function agentServices() {
+  const applied = [];
+  const runtime = { status: () => ({ availability: "ready" }) };
+  attachAgentHosts(runtime, "hermes", { available: () => true });
+  return {
+    applied,
+    assistants: {
+      runtime,
+      store: {
+        listAssistants: () => [
+          { id: "h1", runtime: "hermes" },
+          { id: "o1", runtime: "openclaw" },
+        ],
+      },
+      config: { apply: async (id) => applied.push(id) },
+      admit: async (operation) => operation(),
+    },
+  };
+}
+
+test("a proxy that moved to another port has the Hermes agents apply again", async (t) => {
+  const dataDir = tempDir(t, "runtime-proxy-moved-");
+  const quiet = { dataDir, warn: () => {} };
+  const first = new RuntimeProxy(quiet);
+  t.after(() => first.close());
+  await first.start();
+  // Kept its saved port: nothing to apply.
+  const agents = agentServices();
+  await applyAgentsAfterProxyMove({ runtimeProxy: first, ...agents });
+  assert.deepEqual(agents.applied, []);
+  // The saved port is taken by the first proxy: the second moves.
+  const second = new RuntimeProxy(quiet);
+  t.after(() => second.close());
+  await applyAgentsAfterProxyMove({ runtimeProxy: second, ...agents });
+  assert.equal(second.moved, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(agents.applied, ["h1"]);
+  // With the agent feature off: once it is switched on.
+  const third = new RuntimeProxy(quiet);
+  t.after(() => third.close());
+  const later = agentServices();
+  const events = new EventEmitter();
+  const services = {
+    runtimeProxy: third,
+    assistants: null,
+    assistantFeature: { events },
+  };
+  await applyAgentsAfterProxyMove(services);
+  assert.equal(third.moved, true);
+  assert.deepEqual(later.applied, []);
+  services.assistants = later.assistants;
+  events.emit("started");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(later.applied, ["h1"]);
 });
