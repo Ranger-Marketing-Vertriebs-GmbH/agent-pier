@@ -291,7 +291,8 @@ Root, and anyone who can become root without a password, are on the vault's side
   remove records on the forwarder socket; additions, removals and refused puts are in
   the audit log.
 - Single forwarded requests are not audited: a Telegram long poll alone would add
-  thousands of lines a day to a log that has no bound yet.
+  thousands of lines a day, and since the log is bounded (ADR 0009) they would push
+  the management lines out of it within days.
 - A destination that echoes the request in its response body reveals the token to
   whoever used it. Only response headers are checked.
 - The server sees all request and response content.

@@ -171,6 +171,34 @@ test("appendAudit writes one parseable line per call", () => {
   assert.equal(new Date(entry.time).toISOString(), entry.time);
 });
 
+// AGENTPIER-528: the log is bounded; the newest line always lands in audit.log, the
+// previous file moves to audit.log.1, and older lines beyond that are dropped.
+test("appendAudit rotates audit.log at its limit and keeps the newest lines", () => {
+  const dir = fs.mkdtempSync(path.join(folder, "rotate-"));
+  const file = path.join(dir, "audit.log");
+  const limit = 400;
+  const entry = (n) => ({ action: "relay", uid: 501, instanceId: "abc", n });
+  for (let n = 0; n < 40; n++) appendAudit(file, entry(n), { limit });
+  const read = (name) =>
+    fs
+      .readFileSync(name, "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line).n);
+  const current = read(file);
+  const previous = read(`${file}.1`);
+  assert.equal(current.at(-1), 39);
+  assert.equal(previous.at(-1) + 1, current[0], "no line lost between the two files");
+  assert.ok(fs.statSync(file).size <= limit);
+  assert.ok(fs.statSync(`${file}.1`).size <= limit);
+  assert.deepEqual(
+    fs.readdirSync(dir).sort(),
+    ["audit.log", "audit.log.1"],
+    "at most two files",
+  );
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+});
+
 test("list parses a key file once until it changes", (t) => {
   const keys = instance("cache");
   const root = path.join(folder, "cache", "instance");

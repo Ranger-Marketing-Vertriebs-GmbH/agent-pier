@@ -169,6 +169,11 @@ building.
 - On macOS the vault's key writes use `fsync`, which does not flush the drive cache;
   Node offers no `F_FULLFSYNC`.
 - The vault stores keys unencrypted, protected by file ownership only.
+- The audit log is bounded: once `audit.log` would pass 8 MiB it becomes `audit.log.1`
+  (replacing the older one) and a new `audit.log` starts, so the vault keeps at most
+  about 16 MiB of lines and never drops the newest. Any process of an enrolled user can
+  add lines (a refused put, a relay sign-in, a refused forwarder request) and can so
+  push older lines out of both files; a lasting record needs a copy taken elsewhere.
 - The vault is shared by every enrolled instance of the machine. It bounds what one
   client can make it do (64 connections per socket, a 60-second idle timeout, one
   request at a time per connection with a return to the event loop between two
