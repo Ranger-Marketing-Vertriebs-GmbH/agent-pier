@@ -19,7 +19,12 @@ import {
 import { memoryLimits } from "./memory.js";
 import { builtInOffered, learningEntry, skillEntries } from "./skills.js";
 import { mcpEntries, mcpEnvOwned } from "./mcp.js";
-import { channelBotEnvNames, channelBotHome, senderLockedToolsets } from "./telegram.js";
+import {
+  channelBotEnvNames,
+  channelBotHome,
+  keptSenderLock,
+  senderLockedToolsets,
+} from "./telegram.js";
 import { webDirectory, webEnvNames, webHome } from "./web.js";
 import { imageHome } from "./images.js";
 import { pdfHome, pdfKeyEnv } from "./pdf.js";
@@ -215,7 +220,12 @@ export function compileHome(
   const webPart = webHome(agent, web);
   const toolsets = [
     ...disabledToolsets(agent, level, { browser: browsing, images }),
-    ...(bot?.senders ? senderLockedToolsets : []),
+    // An unknown bot keeps the lock as it was (keptSenderLock).
+    ...(bot
+      ? bot.senders
+        ? senderLockedToolsets
+        : []
+      : keptSenderLock(existing["config.yaml"])),
     ...(agent.locked ? userLockedToolsets : []),
     ...(webPart?.toolsets || []),
   ];
