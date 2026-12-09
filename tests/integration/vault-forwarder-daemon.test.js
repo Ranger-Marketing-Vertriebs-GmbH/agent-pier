@@ -95,13 +95,13 @@ test("the daemon serves the forwarder socket beside the agent socket, mode 0600"
   assert.equal(fs.existsSync(http), false);
 });
 
-test("version reports protocol 7, the forwarder socket and the token count", async (t) => {
+test("version reports protocol 8, the forwarder socket and the token count", async (t) => {
   const l = layout([{ instanceId: "a" }]);
   await running(t, l);
   const { socket } = l.entries[0];
   const http = forwarderSocketFor(socket);
   const before = await versionFields(socket);
-  assert.equal(before[0], 7);
+  assert.equal(before[0], 8);
   assert.equal(before[1], relaySocketFor(socket));
   assert.match(before[2], /^ssh-ed25519 /);
   assert.deepEqual(before.slice(3), [0, http, 0]);
@@ -130,6 +130,63 @@ test("a token put over the socket is used for a forwarded request and survives a
   assert.equal(destination.requests[1].headers["x-api-key"], secret);
   assert.ok(!again.stderr().includes(secret));
   assert.ok(!d.stderr().includes(secret));
+});
+
+test("the daemon renews and keeps the rotated record across a restart", async (t) => {
+  const firstAccess = "plain-words-first-access";
+  const secondAccess = "plain-words-second-access";
+  const firstRenewal = "plain-words-first-renewal";
+  const nextRenewal = "plain-words-next-renewal";
+  const l = layout([{ instanceId: "a" }]);
+  const d = await running(t, l);
+  const http = forwarderSocketFor(l.entries[0].socket);
+  const mcp = await startDestination(t);
+  const endpoint = await startDestination(t, (_req, res) => {
+    const body = JSON.stringify({
+      access_token: secondAccess,
+      refresh_token: nextRenewal,
+      expires_in: 7200,
+    });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(body);
+  });
+  const ref = randomUUID();
+  const put = await forwarderRequest(http, {
+    method: "PUT",
+    path: `/.vault/tokens/${ref}`,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      kind: "oauth",
+      origin: mcp.origin,
+      tokenEndpoint: `${endpoint.origin}/oauth/token`,
+      clientId: "agentpier-test-client",
+      access: firstAccess,
+      refresh: firstRenewal,
+      expiresAt: Date.now() + 30_000,
+    }),
+  });
+  assert.equal(put.status, 201);
+  const first = await forward(http, ref);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers["agentpier-vault-generation"], "2");
+  assert.equal(endpoint.requests.length, 1);
+  assert.equal(mcp.requests[0].headers.authorization, `Bearer ${secondAccess}`);
+  await stop(d);
+  const again = await running(t, l);
+  const second = await forward(http, ref);
+  assert.equal(second.status, 200);
+  assert.equal(second.headers["agentpier-vault-generation"], "2");
+  assert.equal(endpoint.requests.length, 1, "the rotated record is not renewed again");
+  assert.equal(mcp.requests[1].headers.authorization, `Bearer ${secondAccess}`);
+  const listed = JSON.parse(
+    (await forwarderRequest(http, { path: "/.vault/tokens" })).body,
+  );
+  assert.equal(listed.tokens[0].generation, 2);
+  const audit = fs.readFileSync(path.join(l.state, "audit.log"), "utf8");
+  for (const text of [d.stderr(), again.stderr(), audit, JSON.stringify(listed)]) {
+    for (const token of [firstAccess, secondAccess, firstRenewal, nextRenewal])
+      assert.ok(!text.includes(token));
+  }
 });
 
 test("records are files 0600 below <state>/<uid>/<instanceId>/tokens", async (t) => {
@@ -189,7 +246,7 @@ test("without a usable token folder the instance serves keys and no forwarder", 
   const d = await running(t, l);
   const { socket } = l.entries[0];
   const fields = await versionFields(socket);
-  assert.equal(fields[0], 7);
+  assert.equal(fields[0], 8);
   assert.equal(fields[1], relaySocketFor(socket), "the relay is still served");
   assert.deepEqual(fields.slice(4), ["", 0]);
   assert.equal(await identities(socket), 0);
@@ -210,7 +267,7 @@ test("a forwarder socket path that is too long is not served", async (t) => {
   const http = `${socket.slice(0, -".sock".length)}.http.sock`;
   assert.equal(fs.existsSync(http), false);
   const fields = await versionFields(socket);
-  assert.equal(fields[0], 7);
+  assert.equal(fields[0], 8);
   assert.deepEqual(fields.slice(4), ["", 0]);
   assert.equal(await identities(socket), 0);
   assert.match(d.stderr(), /instance a: no forwarder, the socket path is too long/);

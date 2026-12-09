@@ -49,7 +49,7 @@ const send = (f, value, extra = {}) =>
   });
 
 test("mcp-header has the bounds of a long-lived MCP stream", () => {
-  assert.equal(forwarderLimits.maxConnections, 736);
+  assert.equal(forwarderLimits.maxConnections, 864);
   assert.deepEqual(
     { ...forwarderLimits.kinds[MCP_HEADER_KIND] },
     {

@@ -30,8 +30,10 @@ export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 // adds the forwarder's own bounds for tokens of kind github, protocol 5 those for kind
 // model-key, protocol 6 those for the service kinds (agent-telegram, deepgram, brave)
 // and the WebSocket pass-through, protocol 7 the kind mcp-header with its bounds and
-// forwards that name several of its refs; the reply is unchanged.
-const protocolVersion = 7;
+// forwards that name several of its refs, protocol 8 the kind oauth (OAuth logins the
+// vault renews itself) with the headers AgentPier-Vault-Renew and
+// AgentPier-Vault-Generation; the reply is unchanged.
+const protocolVersion = 8;
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");

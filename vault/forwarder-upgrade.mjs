@@ -18,6 +18,7 @@ import {
   upstreamTarget,
 } from "./forwarder-records.mjs";
 import {
+  OAUTH_KIND,
   VAULT_ERRORS,
   VAULT_ERROR_HEADER,
   VAULT_TOKEN_HEADER,
@@ -119,6 +120,9 @@ export function createUpgradeHandler({
     if (value === undefined || !accepted(req)) return refuse(socket, "bad-request", ref);
     const { record, code } = resolveForward(tokens, value);
     if (!record) return refuse(socket, code, ref);
+    // MCP's transports need no WebSocket: an OAuth login is neither renewed nor
+    // placed on this path.
+    if (record.kind === OAUTH_KIND) return refuse(socket, "bad-request", ref);
     const target = upstreamPath(req.url, record);
     const bounds = budgetOf(record);
     if (target === null || !bounds) return refuse(socket, "bad-request", ref);

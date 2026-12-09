@@ -6,38 +6,54 @@
 // never from the request. Without the control header only the token management under
 // /.vault/tokens is served. One request per connection. The vault's own failures answer
 // `AgentPier-Vault-Error: <code>` with an empty body; after the response head they cut
-// both connections. Log lines carry a failure code and a ref, never a target, a header
+// both connections. An OAuth login (kind oauth) is renewed first when due or asked for
+// (`AgentPier-Vault-Renew`, forwarder-renew.mjs); its answers name the generation used
+// (`AgentPier-Vault-Generation`). Log lines carry a failure code and a ref, never a target, a header
 // or a secret; audit lines carry the ref, the host and the outcome of management only.
 import http from "node:http";
 import https from "node:https";
 import { appendAudit } from "./audit.mjs";
 import {
+  forwardOptions,
   keptHeaders,
-  placedHeaders,
+  oauthForward,
   reflects,
   resolveForward,
   upstreamPath,
-  upstreamTarget,
 } from "./forwarder-records.mjs";
-import { renewLimits } from "./forwarder-renew.mjs";
+import { createRenewer, renewLimits } from "./forwarder-renew.mjs";
 import { createUpgradeHandler, upgradeLimits } from "./forwarder-upgrade.mjs";
 import {
   MCP_HEADER_KIND,
+  OAUTH_KIND,
   VAULT_ERRORS,
   VAULT_ERROR_HEADER,
+  VAULT_GENERATION_HEADER,
+  VAULT_RENEW_HEADER,
   VAULT_TOKEN_HEADER,
   VAULT_TOKEN_PATH,
+  renewNumber,
   tokenOrigin,
   validRef,
 } from "../server/features/ssh/vault-token-wire.js";
+
+// An MCP server's stream stays open for hours and may be quiet for minutes; so may one
+// with an OAuth login.
+const mcpBounds = Object.freeze({
+  maxRequests: 128,
+  headersMs: 600_000,
+  idleMs: 900_000,
+  requestMs: 21_600_000,
+  maxBodyBytes: 67_108_864,
+});
 
 export const forwarderLimits = Object.freeze({
   maxRequests: 32,
   // Every budget at once (32 here, 64 of github, 256 of model-key, +128 of
   // agent-telegram, +32 of deepgram, +16 of brave, +16 of deepgram's upgrades, +128 of
-  // mcp-header) and 64 room for management requests and refusals: full budgets must not
-  // keep a long poll from connecting.
-  maxConnections: 736,
+  // mcp-header, +128 of oauth) and 64 room for management requests and refusals: full
+  // budgets must not keep a long poll from connecting.
+  maxConnections: 864,
   clientHeadersMs: 10_000,
   connectMs: 10_000,
   headersMs: 120_000,
@@ -68,19 +84,16 @@ export const forwarderLimits = Object.freeze({
     "agent-telegram": Object.freeze({ maxRequests: 128 }),
     deepgram: Object.freeze({ maxRequests: 32, upgrade: upgradeLimits }),
     brave: Object.freeze({ maxRequests: 16, headersMs: 30_000, maxBodyBytes: 4_194_304 }),
-    // An MCP server's stream stays open for hours and may be quiet for minutes.
-    [MCP_HEADER_KIND]: Object.freeze({
-      maxRequests: 128,
-      headersMs: 600_000,
-      idleMs: 900_000,
-      requestMs: 21_600_000,
-      maxBodyBytes: 67_108_864,
-    }),
+    [MCP_HEADER_KIND]: mcpBounds,
+    // A forward waiting for its renewal counts.
+    [OAUTH_KIND]: mcpBounds,
   }),
 });
 
 const controlHeader = VAULT_TOKEN_HEADER.toLowerCase();
 const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
+const generationHeader = VAULT_GENERATION_HEADER.toLowerCase();
+const renewHeader = VAULT_RENEW_HEADER.toLowerCase();
 const hopByHop = [
   "connection",
   "keep-alive",
@@ -99,9 +112,16 @@ const droppedRequest = new Set([
   "expect",
   "content-length",
   controlHeader,
+  renewHeader,
+  generationHeader,
   "accept-encoding",
 ]);
-const droppedResponse = new Set([...hopByHop, "content-length", errorHeader]);
+const droppedResponse = new Set([
+  ...hopByHop,
+  "content-length",
+  errorHeader,
+  generationHeader,
+]);
 // The methods a forwarded request may use. TRACE would make a destination echo the
 // request head, the placed secret included; CONNECT and OPTIONS have no use here.
 const forwardedMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
@@ -139,6 +159,13 @@ export function serveForwarder({
       log(`forwarder of instance ${instanceId}: cannot write the audit log`);
     }
   }
+
+  const renewer = createRenewer({
+    tokens,
+    limits: limits.renew ?? renewLimits,
+    note,
+    audit,
+  });
 
   // Ends an answer. A body still arriving is cut 1 s after the answer went out: closed at
   // once, a client still sending fails its write (EPIPE) before it reads the answer.
@@ -349,22 +376,8 @@ export function serveForwarder({
 
   // --- Forwarding -------------------------------------------------------------------
 
-  function upstreamOptions(record, req, target) {
-    const url = new URL(record.origin);
-    const headers = placedHeaders(record, url.host, req.rawHeaders, droppedRequest);
-    headers.push("Accept-Encoding", "identity");
-    const length = req.headers["content-length"];
-    if (length !== undefined) headers.push("Content-Length", length);
-    else if (req.headers["transfer-encoding"])
-      headers.push("Transfer-Encoding", "chunked");
-    const { secure, options } = upstreamTarget(url);
-    return {
-      secure,
-      options: { ...options, method: req.method, path: target, headers },
-    };
-  }
-
-  // `value` names one ref or several; log lines name the first only.
+  // The admission of a forward: `value` names one ref or several; log lines name the
+  // first only.
   function forward(req, res, value) {
     const [ref] = value.split(",");
     if (!forwardedMethods.has(req.method)) return refuse(req, res, "bad-request", ref);
@@ -381,10 +394,52 @@ export function serveForwarder({
     if (declared !== undefined && Number(declared) > bounds.maxBodyBytes) {
       return refuse(req, res, "too-large", ref);
     }
+    const asked = req.headers[renewHeader];
+    const renew = asked === undefined ? null : renewNumber(asked);
+    if (record.kind === OAUTH_KIND && asked !== undefined && renew === null)
+      return refuse(req, res, "bad-request", ref);
     const running = active.get(budget) ?? 0;
     if (running >= bounds.maxRequests) return refuse(req, res, "busy", ref);
     active.set(budget, running + 1);
+    if (record.kind !== OAUTH_KIND)
+      return run(req, res, ref, record, target, bounds, budget);
+    renewFirst(req, res, ref, renew, target, bounds, budget);
+  }
 
+  // An OAuth login waits (at most headersMs) for the record to forward with, renewed
+  // when due or asked for. A refusal or a client that leaves releases the budget.
+  function renewFirst(req, res, ref, renew, target, bounds, budget) {
+    let waiting = true;
+    const stop = (release = true) => {
+      waiting = false;
+      clearTimeout(timer);
+      res.removeListener("close", gone);
+      if (release) active.set(budget, active.get(budget) - 1);
+    };
+    const gone = () => waiting && stop();
+    const timer = setTimeout(() => {
+      stop();
+      refuse(req, res, "timeout", ref);
+    }, bounds.headersMs);
+    res.once("close", gone);
+    renewer.ready(ref, { renew }).then(
+      ({ record, code }) => {
+        if (!waiting) return;
+        stop(!record);
+        if (!record) return refuse(req, res, code, ref);
+        run(req, res, ref, oauthForward(record), target, bounds, budget);
+      },
+      (error) => {
+        if (!waiting) return;
+        stop();
+        log(`forwarder of instance ${instanceId}: failed (${error?.code ?? "error"})`);
+        req.socket.destroy();
+      },
+    );
+  }
+
+  // The forward itself, its budget taken.
+  function run(req, res, ref, record, target, bounds, budget) {
     let upstream = null;
     let done = false;
     let headWritten = false;
@@ -428,7 +483,7 @@ export function serveForwarder({
 
     res.once("close", end);
 
-    const { secure, options } = upstreamOptions(record, req, target);
+    const { secure, options } = forwardOptions(record, req, target, droppedRequest);
     try {
       upstream = (secure ? https : http).request(options);
     } catch {
@@ -504,6 +559,9 @@ export function serveForwarder({
         res.writeHead(status, [
           ...keptHeaders(response.rawHeaders, droppedResponse),
           ...(length === undefined ? [] : ["Content-Length", length]),
+          ...(record.oauth
+            ? [VAULT_GENERATION_HEADER, String(record.oauth.generation)]
+            : []),
           "Connection",
           "close",
         ]);

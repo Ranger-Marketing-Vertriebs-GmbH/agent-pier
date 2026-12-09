@@ -857,7 +857,7 @@ test("model-key forwards count against their own budget, not the default 32", as
 // --- Bounds of the service kinds --------------------------------------------------
 
 test("the service kinds have their own budgets", () => {
-  assert.equal(forwarderLimits.maxConnections, 736);
+  assert.equal(forwarderLimits.maxConnections, 864);
   assert.deepEqual({ ...forwarderLimits.kinds["agent-telegram"] }, { maxRequests: 128 });
   assert.equal(forwarderLimits.kinds.deepgram.maxRequests, 32);
   assert.deepEqual(

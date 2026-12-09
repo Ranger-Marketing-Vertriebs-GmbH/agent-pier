@@ -192,7 +192,7 @@ test("ineligible servers stay files with a reason", async (t) => {
 
 test("a protocol 6 vault keeps header values as files with update-needed", async (t) => {
   const { store, v, vault: headerVault, id, lines } = await setup(t);
-  // The daemon speaks protocol 7; the reply is read as a protocol 6 vault's.
+  // The daemon speaks protocol 8; the reply is read as a protocol 6 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 6 };

@@ -288,7 +288,7 @@ test("a connection whose host the vault cannot reach stays a file; the others mo
 
 test("a protocol 3 vault moves plane tokens and leaves GitHub tokens with update-needed", async (t) => {
   const s = await start(t, { others: true });
-  // The daemon speaks protocol 7; the reply is read as a protocol 3 vault's.
+  // The daemon speaks protocol 8; the reply is read as a protocol 3 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 3 };
