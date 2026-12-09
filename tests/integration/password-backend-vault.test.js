@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { createPasswordBackend } from "../../server/features/ssh/password-backend.js";
+import { VAULT_PROTOCOL } from "../../server/features/ssh/key-backend-vault.js";
 import { SshPasswordStore } from "../../server/features/ssh/ssh-password-store.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
@@ -62,7 +63,7 @@ test("put lands in the vault, never in a file, and has/location agree", async (t
   assert.match(backend.relay.hostKey, /^ssh-ed25519 /);
   assert.deepEqual(await revisions(client, entry.accessId), [entry.revision]);
   const probed = await backend.probe();
-  assert.equal(probed.version, 7);
+  assert.equal(probed.version, VAULT_PROTOCOL);
   assert.equal(probed.passwords, 1);
   assert.deepEqual(probed.relay, backend.relay);
   // The same binding again succeeds; another binding for the pair is refused.

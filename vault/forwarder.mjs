@@ -8,8 +8,8 @@
 // `AgentPier-Vault-Error: <code>` with an empty body; after the response head they cut
 // both connections. An OAuth login (kind oauth) is renewed first when due or asked for
 // (`AgentPier-Vault-Renew`, forwarder-renew.mjs); its answers name the generation used
-// (`AgentPier-Vault-Generation`). Log lines carry a failure code and a ref, never a target, a header
-// or a secret; audit lines carry the ref, the host and the outcome of management only.
+// (`AgentPier-Vault-Generation`). Log lines: a failure code and a ref, never a target,
+// a header or a secret; audit lines (management, renewals): the ref, host and outcome.
 import http from "node:http";
 import https from "node:https";
 import { appendAudit } from "./audit.mjs";

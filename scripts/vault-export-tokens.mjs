@@ -7,12 +7,8 @@
 // version 2 with both tokens and without the fixed placement.
 // No token reaches the output, an error or a log.
 import path from "node:path";
-import {
-  OAUTH_KIND,
-  OAUTH_RECORD_VERSION,
-  validRef,
-} from "../server/features/ssh/vault-token-wire.js";
-import { parseTokenRecord } from "../vault/token-files.mjs";
+import { validRef } from "../server/features/ssh/vault-token-wire.js";
+import { parseTokenRecord, recordText } from "../vault/token-files.mjs";
 import {
   lstatOrNull,
   ownFolder,
@@ -52,17 +48,6 @@ export function readVaultTokens(fsImpl, keyFolder) {
   return records.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
 }
 
-// The file text of one record: version 2 for kind oauth (as the vault stores it),
-// version 1 with the binding and secret for every other kind.
-function exportText(record) {
-  if (record.kind === OAUTH_KIND) {
-    const { placement: _placement, ...rest } = record;
-    return JSON.stringify({ version: OAUTH_RECORD_VERSION, ...rest });
-  }
-  const { ref, kind, origin, placement, secret } = record;
-  return JSON.stringify({ version: 1, ref, kind, origin, placement, secret });
-}
-
 /**
  * Runs inside `asUser`. Writes each record to <real>/vault-export/http-tokens/<ref>.json
  * (0600, the owner's, both folders 0700 and the owner's). Answers
@@ -76,7 +61,7 @@ export function writeVaultTokens(options, { real, owner, records }) {
     const { ref, kind } = record;
     const folder = ownFolder(fsImpl, real, ["vault-export", "http-tokens"], owner, 0);
     const file = path.join(folder, `${ref}.json`);
-    const text = exportText(record);
+    const text = recordText(record);
     const aside = writeSecret(fsImpl, file, Buffer.from(`${text}\n`), owner, () =>
       path.join(folder, `${ref}.json.before-export-${stamp()}`),
     );

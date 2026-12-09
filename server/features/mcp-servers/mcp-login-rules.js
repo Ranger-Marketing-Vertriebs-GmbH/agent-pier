@@ -35,7 +35,7 @@ export function staleLoginRef(record) {
 }
 
 /** The origin of an https URL or a loopback http URL, or null. */
-function secureOrigin(value) {
+export function loginOrigin(value) {
   if (typeof value !== "string") return null;
   try {
     const { origin } = new URL(value);
@@ -47,7 +47,7 @@ function secureOrigin(value) {
 
 /** `{ origin, tokenEndpoint, clientId, resource?, scope? }` of a login, or null. */
 export function loginBinding(record) {
-  const origin = secureOrigin(record?.url);
+  const origin = loginOrigin(record?.url);
   const grant = record?.grant;
   if (!origin || !grant || typeof grant !== "object") return null;
   const scope = record.tokens?.scope;
@@ -86,7 +86,7 @@ export function loginTokens(record, now = Date.now()) {
  */
 export function loginFileReason(record, now = Date.now()) {
   const endpoint = record?.grant?.tokenEndpoint;
-  if (!secureOrigin(record?.url) || (endpoint != null && !secureOrigin(endpoint)))
+  if (!loginOrigin(record?.url) || (endpoint != null && !loginOrigin(endpoint)))
     return "insecure-url";
   if (typeof endpoint !== "string") return "endpoint-unknown";
   if (record.client?.info?.client_secret !== undefined) return "confidential-client";

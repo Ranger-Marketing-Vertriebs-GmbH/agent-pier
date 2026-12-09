@@ -26,10 +26,12 @@
 //                           it stays with its store; the file backend always answers null
 // await backend.remove(ref) void; an unknown ref is fine; does nothing while no forwarder
 //                           is served
-// await backend.list()      [{ ref, kind, origin, placement }]; renews the held refs; the
+// await backend.list()      [{ ref, kind, origin, placement }], an oauth entry also with
+//                           tokenEndpoint, clientId, resource?, scope?, expiresAt,
+//                           generation and state (never a token); renews the held refs; the
 //                           vault only; [] while no forwarder is served (held refs unchanged)
 // backend.holds(ref)        true | false | null (null: the vault has not answered yet)
-// backend.record(ref)       { ref, kind, origin, placement } as the vault last listed it,
+// backend.record(ref)       one entry of list() as the vault last listed it,
 //                           or null
 // backend.access(ref)       { ref, fetchImpl, connect }: fetchImpl is vaultFetch(ref);
 //                           connect(url, options) opens a WebSocket through the vault

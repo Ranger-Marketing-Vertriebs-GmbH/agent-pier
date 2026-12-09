@@ -167,7 +167,7 @@ test("forwards of one ref wait for its renewal", async (t) => {
   s.state.hold = true;
   const answers = Array.from({ length: 4 }, () => s.send(ref));
   await until(() => s.state.waiting.length === 1, "the token request");
-  await delay(50);
+  await until(() => s.f.connections() === 4, "all four forwards");
   assert.equal(s.mcp.requests.length, 0);
   s.release();
   for (const answer of await Promise.all(answers)) {
@@ -358,7 +358,7 @@ test("a client that leaves during the renewal frees the budget", async (t) => {
   req.destroy();
   await until(() => s.f.connections() === 0, "the client to be gone");
   const next = s.send(ref);
-  await delay(50);
+  await until(() => s.f.connections() === 1, "the next forward");
   s.release();
   const answer = await next;
   assert.equal(answer.status, 200);
