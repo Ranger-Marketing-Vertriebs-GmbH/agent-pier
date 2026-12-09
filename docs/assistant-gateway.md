@@ -4433,7 +4433,9 @@ would refuse aborts the restore before anything is written, while an address it
 would refuse is left out and reported. A restore without them lists each affected
 server in `credentialsNeedingLogin`: `mcp:<name>` when its header or environment
 values are missing, `mcp-address:<name>` when the token in its address is missing.
-Enter them again under **Connections › MCP servers**.
+Enter them again under **Connections › MCP servers**. With the key vault, header rows
+hold vault markers instead of values, and the capsule carries the markers
+([backups](backups.md#tokens-in-the-key-vault)).
 
 The restored instance's next start reconciles the coding CLIs: it writes managed
 entries a CLI lacks and leaves entries the owner changed as conflicts. A server

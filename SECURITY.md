@@ -96,7 +96,12 @@ connections granted to it. From protocol 6 the vault also holds the bot tokens o
 agents' own Telegram bots, the Deepgram key and the Brave Search key; agents use them
 through the broker's service door with the same access tokens, each only for the
 services granted to it, and AgentPier's own dictation and talk mode reach Deepgram
-through a WebSocket the vault opens itself. Any unsandboxed process of the AgentPier user can read the
+through a WebSocket the vault opens itself. From protocol 7 the vault also holds the
+header values of remote MCP servers; the coding CLIs and agents reach such a server
+through AgentPier's MCP proxy on a loopback port with a proxy credential of their own
+(also in the owner's home CLI files, so a CLI started outside AgentPier reaches it only
+while AgentPier runs), and any process of the AgentPier user that can read such a CLI
+file can use that server through the proxy. Any unsandboxed process of the AgentPier user can read the
 broker's access tokens file (`<data directory>/github-broker/access.json`) and use every
 holder's grants. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate

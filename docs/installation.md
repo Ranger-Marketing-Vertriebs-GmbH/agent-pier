@@ -647,8 +647,8 @@ audit log in `/var/db/agentpier-vault/`, and its log is `/var/log/dev.agentpier.
 AgentPier updates leave the vault alone. When the SSH settings say that the vault is
 older than AgentPier needs, run the install command again; it keeps the keys,
 passwords and tokens. Then restart AgentPier, so that it moves the SFTP password files,
-API tokens and provider keys that a vault older than that could not take (provider
-keys need vault protocol 5); until the restart, the SSH settings count those files as
+API tokens, provider keys and MCP header values that a vault older than that could not
+take (provider keys need vault protocol 5, MCP header values protocol 7); until the restart, the SSH settings count those files as
 not in the key vault, mark their hosts **Needs attention** and count the tokens as
 readable files. After the restart, reload sessions started before it: until then they
 keep the provider key in their environment

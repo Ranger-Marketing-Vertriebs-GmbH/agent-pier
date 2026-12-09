@@ -182,4 +182,7 @@ Telegram channel bot tokens and text-to-speech keys are decided in
 [ADR 0011](0011-http-tokens-in-the-vault.md); MCP headers, provider keys and GitHub
 tokens are not covered), the secrets store, CLI logins, session capability
 tokens, hardware-bound keys, per-use confirmation by the owner, and tooling that
-rotates keys on remote hosts.
+rotates keys on remote hosts. GitHub tokens, provider keys and MCP headers moved into
+the vault later ([ADR 0012](0012-github-tokens-in-the-vault.md),
+[ADR 0013](0013-model-keys-in-the-vault.md),
+[ADR 0015](0015-mcp-headers-in-the-vault.md)).

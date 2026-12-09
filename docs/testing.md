@@ -250,6 +250,56 @@ runtimes and a real vault daemon, on OpenClaw 2026.11.13 and Hermes 0.23.5:
 - the Brave plugin's schema accepting `webSearch.baseUrl` (the Gateway starts);
 - a sweep of the data directory, both runtime homes and the logs for the three keys.
 
+### MCP headers in the key vault
+
+The header values of remote MCP servers in the key vault
+([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)) are tested against fakes only; every
+value in these tests is a word string:
+
+- unit: `vault-forwarder-multi.test.js` (multi-record forwards and their refusals, the
+  16-character reflected rule, the kind's budget), `vault-token-wire.test.js` and
+  `vault-token-files.test.js` (the kind's placement rule, the 2000-record limit),
+  `vault-forwarder-upgrade.test.js` (no upgrade for the kind), `mcp-header-rules.test.js`,
+  `mcp-header-markers.test.js`, `mcp-proxy-vault.test.js` (the proxy route through an
+  in-process forwarder against `tests/helpers/fake-mcp-upstream.js`: three headers,
+  SSE, redirects, every failure answer, dropped client credentials, the log lines),
+  `mcp-inputs-vault.test.js` (both agent compilers), `mcp-header-storage-line.test.js`,
+  `runtime-proxy.test.js` and `proxy-access.test.js`;
+- integration: `mcp-header-vault.test.js`, `mcp-header-save.test.js` and
+  `mcp-header-vault-wiring.test.js` (the move, saves, an older vault, the take-in, a full
+  vault, a missing record and the start wiring against the real vault daemon,
+  unprivileged), `cli-mcp-vault.test.js` (proxy entries in temporary CLI homes, no
+  adoption of proxy entries, the sandbox port), `runtime-proxy-host.test.js` (the proxy
+  as a host service), `mcp-server-backup-crafted.test.js` (a marker through a backup and
+  restore) and `mcp-header-door-e2e.test.js`: the real store, `McpHeaderVault`, the
+  start's move, the host proxy, the CLI reconciler and both agent compilers with an
+  in-process forwarder and fake MCP servers; all three CLIs, the Gateway and a Hermes
+  agent reach a Streamable HTTP server with three headers and an SSE server, a
+  same-origin redirect is followed and a foreign one refused, a stopped forwarder and a
+  removed record answer 502, and a sweep of the data directory, the home, the compiled
+  files and the logs finds no value.
+
+The opt-in `cli-mcp-contract.test.js` ([CLI MCP qualification](cli-mcp-qualification.md))
+writes a proxy-shaped entry for each installed CLI and checks that the CLI accepts and
+lists it; it calls no tool through the proxy.
+
+Before a release that ships this change, the final key vault test checks with a real
+vault daemon:
+
+- a real remote MCP server over Streamable HTTP and one over legacy SSE, each with
+  several headers, through the vault over TLS;
+- Claude Code, Codex and OpenCode each calling a tool through the proxy against such a
+  server, from a session and from a terminal while AgentPier runs;
+- OpenClaw and a Hermes agent each calling a tool through the proxy for a header
+  server;
+- a long quiet event stream against the 15-minute idle bound, and the client
+  reconnecting;
+- a sandboxed session on Linux reaching the proxy port;
+- vault and server restarts in between, and a proxy port taken at start;
+- export → a start in file mode → the CLI entries back with plaintext headers;
+- a sweep of the data directory, the CLI files, the runtime homes and the logs for the
+  header values.
+
 ### Android devices
 
 Tests of Android devices never start Google's emulator or adb. `fakeAndroidSdk()` from

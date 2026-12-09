@@ -342,8 +342,8 @@ password are the exception, because their password cannot be recreated from a ke
 With the [SSH key vault](ssh-access.md#http-tokens-in-the-vault), the API keys of Plane
 connections, the bot tokens of AgentPier's Telegram channels, the voice keys of talk
 mode, the tokens of GitHub connections, the keys of provider connections and
-provider accounts, and the agents' service keys (the bot tokens of agents' own bots,
-the Deepgram key and the Brave Search key) live in the vault, and their stores keep only a reference to the
+provider accounts, the agents' service keys (the bot tokens of agents' own bots,
+the Deepgram key and the Brave Search key) and the header values of remote MCP servers live in the vault, and their stores keep only a reference to the
 vault's record. Backups follow each store's existing rules and carry the references, never a
 token the vault holds:
 
@@ -374,6 +374,14 @@ token the vault holds:
   ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)). The restore
   report counts such a connection or account as having its key. Backups taken before
   the move still hold the key.
+- **MCP headers:** the header rows of `mcp-servers/servers.sqlite` hold a marker in
+  place of each value ([MCP headers in the vault](ssh-access.md#mcp-headers-in-the-vault)).
+  The public copy leaves the rows out as before; a backup with **Include encrypted
+  credentials** seals them in its capsule as they are, so in vault mode it carries the
+  markers, never a value. Backups taken in file mode or before the move still hold the
+  values sealed, and OpenClaw's `openclaw.json.bak*`, a Hermes agent's `backups/` and
+  earlier agent backups may still hold compiled copies; renew such values at the
+  provider if that matters.
 - **Perplexity copy:** the copy of an OpenRouter key that Perplexity web search keeps
   while that key is in the vault (`assistants/web-search.sqlite`, table
   `perplexity_copy`) travels in agent backups only sealed, or not at all. A restored
@@ -398,7 +406,11 @@ key or the Brave key whose reference is restored without its record reads as no 
 the bot is not compiled, voice notes and dictation are off and web search shows as not
 configured until the key is entered again; the line under the key field says "Bot token
 is no longer in the key vault. Enter it again." or "Key is no longer in the key vault.
-Enter it again." in vault mode.
+Enter it again." in vault mode. An MCP server whose markers are restored without their
+records shows "Headers are no longer in the key vault. Enter them again."; until every
+header is entered again under **Connections › MCP servers**, its requests through
+AgentPier's MCP proxy fail with 502 in vault mode, and in file mode AgentPier writes no
+entry for it to the CLIs and the agents skip it.
 
 Moving a Telegram bot token into the vault (of a channel or of an agent's own bot) destroys the agent runtime's backup keys,
 as rotating the token does. Earlier

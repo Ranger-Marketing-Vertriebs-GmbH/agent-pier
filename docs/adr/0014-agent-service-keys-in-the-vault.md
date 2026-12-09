@@ -552,4 +552,7 @@ named Telegram bots OpenClaw runs natively, Deepgram and web search) and
 [ADR 0013](0013-model-keys-in-the-vault.md) (its limits "WebSocket upgrades are
 refused", "the Brave Search key travels in plain text in agent backups" and "oversized
 requests surface as EPIPE", and its out-of-scope entries "WebSocket forwarding" and
-"Brave and Deepgram keys").
+"Brave and Deepgram keys"). MCP header secrets followed in
+[ADR 0015](0015-mcp-headers-in-the-vault.md), which raises the vault to protocol 7 and
+the forwarder socket to 736 connections; the values for protocol 6 and 608 connections
+above are this ADR's.

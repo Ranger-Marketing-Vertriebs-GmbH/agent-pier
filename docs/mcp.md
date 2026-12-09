@@ -470,7 +470,12 @@ command is such a runner.
   each save and session start slower, though an unchanged file is parsed only once),
   _duplicate_ (the name is defined in two OpenCode files), _changed_ (the file kept
   changing during three attempts), _layout_, _write-failed_ or _failed_ (AgentPier
-  could not prepare the CLI's servers and tries again at the next session start). A single
+  could not prepare the CLI's servers and tries again at the next session start). A
+  server whose header values are in the key vault can also read _could not write: the
+  values are in the key vault and AgentPier's MCP proxy is not running yet; the entry
+  follows once it runs_ (AgentPier removes its entry until the proxy listens) or _could
+  not write: the header values are in the key vault, which AgentPier does not use now;
+  enter the headers again_ (file mode, or a vault without a forwarder). A single
   server can also be _invalid_ for a CLI (for example a value stored before AgentPier
   refused unpaired UTF-16 surrogates, which no CLI file can hold); it fails only its own
   entry. Another CLI or the agents are never held up by one CLI's file.
@@ -493,6 +498,12 @@ command is such a runner.
   unreadable. The find names the headers, environment variables or fields that use
   one (never a value), Adopt all skips it, and adopting it by key fails with the reason
   _env-references_ (`MCP_CLI_FIND_ENV_REFERENCES` from the adoption service).
+  An entry that points to AgentPier's MCP proxy (a loopback `http:` URL ending in
+  `/mcp/<id>` with an `Authorization: Bearer apx1.…` header) is AgentPier's own: it is
+  listed as "Points to AgentPier's MCP proxy and only works through it; it stays in the
+  CLI.", is never adopted or taken over, and a conflict or taken name of that shape
+  offers only **Write AgentPier's version**. In vault mode an adopted server with
+  headers moves into the key vault right after it is stored.
   **Adopt the change** for a hand edit that adds a reference is refused with
   `409 MCP_CLI_CHANGE_ENV_REFERENCES`. A field the CLI cannot express keeps the
   server's value: adopting a Claude Code edit keeps the OAuth scope, and a Claude Code
@@ -524,7 +535,15 @@ command is such a runner.
   [agent placeholders](#agent-placeholders) of a local server.
 - **Secrets.** Header and environment values are stored by AgentPier and written in
   plain text into the CLI files with mode 0600, because the CLIs read them there. They
-  never appear in API responses, logs or the audit trail (names only).
+  never appear in API responses, logs or the audit trail (names only). With the
+  [key vault](ssh-access.md#mcp-headers-in-the-vault), the header values of an HTTP or
+  SSE server move into the vault: the CLI files and the agents then get an entry of
+  AgentPier's MCP proxy (`http://127.0.0.1:<port>/mcp/<server id>` with a proxy
+  credential of their own as `Authorization`), and the proxy sends each request through
+  the vault, which adds the headers. The server's details then say "Headers are kept in
+  the key vault.", "Headers stay in a file: <reason>." or "Headers are no longer in the
+  key vault. Enter them again." Environment values of local servers stay plain text
+  ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)).
 - **OAuth.** AgentPier writes each CLI's OAuth form without static headers. Only Codex
   has a reliable login state (`codex mcp list --json`); for Claude Code (`/mcp` in a
   session) and OpenCode (`opencode mcp auth <name>`) AgentPier shows the login command.
@@ -580,7 +599,8 @@ command is such a runner.
     renamed, given another URL or auth method or unbound from Codex, end at once.
 - **Sandbox.** A bound stdio server whose entry is in effect (_written_) runs inside the CLI's nono sandbox; see
   [sandbox.md](sandbox.md#the-grant-model) for its grants and the working directories
-  that get none (`MCP_CWD_TOO_BROAD`).
+  that get none (`MCP_CWD_TOO_BROAD`). A session of a CLI with a server in the key
+  vault whose entry is _written_ gets the MCP proxy's port opened in its sandbox.
 - **Audit.** Binding and unbinding CLIs, conflict choices and adoptions are recorded as
   `mcp.updated`/`mcp.created` with the CLIs, never with an entry or a value.
 - **CLIs and extensions › Extensions** does not edit MCP servers: Skills and Plugins
@@ -599,8 +619,9 @@ refresher, 30 seconds before expiry and once on a 401, and a refused refresh tok
 shows **Login required**. Neither runtime ever holds the tokens:
 
 - AgentPier's MCP proxy (a loopback listener of its own, the same one as the
-  [ChatGPT proxy](assistant-model-connections.md#chatgpt-logins-held-by-agentpier))
-  serves `/mcp/<server id>` as a Streamable HTTP passthrough: `POST`, `GET` (the
+  [ChatGPT proxy](assistant-model-connections.md#chatgpt-logins-held-by-agentpier),
+  running with AgentPier whether agents are on or off) serves `/mcp/<server id>` as a
+  Streamable HTTP passthrough: `POST`, `GET` (the
   server's SSE stream) and `DELETE`, with `Mcp-Session-Id`, `Mcp-Protocol-Version`,
   `Last-Event-ID` and `Accept`. It injects the current access token, renews and replays
   a request once on a 401, and strips `WWW-Authenticate`, so no runtime starts an OAuth
@@ -631,6 +652,13 @@ shows **Login required**. Neither runtime ever holds the tokens:
 - OpenClaw and Hermes compile such a server as a plain HTTP server with the proxy URL
   and a proxy credential for that server alone as its `Authorization` header
   (`mcp-inputs.js` `proxiedServers`). Hermes agents can therefore bind OAuth servers.
+- In vault mode the same route also serves header servers whose values are in the
+  [key vault](ssh-access.md#mcp-headers-in-the-vault), to agents and to the coding
+  CLIs (each CLI with a credential of its own, valid while the server is bound to it).
+  Such a request goes through the vault's forwarder, which adds the headers; redirects
+  are followed only on the server's own origin, there is no renewal on a 401, and the
+  vault's failures answer 502, 503, 504 or 413
+  ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)).
 
 **Addresses the flow may reach.** The server's own metadata names the authorization
 server and its token and registration endpoints, on a login and again on every
