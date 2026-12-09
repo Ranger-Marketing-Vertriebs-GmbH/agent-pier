@@ -37,6 +37,12 @@ Native mode without explicit `--local-mock` exits with status 2 and a
 and removes its processes, private tmux socket, profiles, and project. Only
 synthetic markers, timing summaries, and sanitized screens are printed.
 
+For OpenCode the probe runs `opencode models` in the fresh profile before it starts the
+session. OpenCode 1.19.6 sets up its data folder on first use and drops an answer that
+is still streaming when that finishes, about three seconds after its first start; the
+probe's held response then never completed. A profile OpenCode has used before does not
+show this.
+
 Add `--http` to test the current application HTTP delivery path, including durable
 receipts and composer guards. This records server HTTP-entry-to-Enter-completion
 separately from caller-start-to-receipt and visible-echo latency. Native runs use
@@ -613,17 +619,17 @@ Observed states include idle, busy, queued-while-busy, and a short Unicode draft
 The Claude Code and Codex captures were refreshed with Claude Code 2.1.335 and Codex
 0.173.0 on 2026-12-03 (the idle, busy and queued frames from the bound native probe,
 the drafts typed into a disposable profile); the OpenCode captures are older.
-From 0.174.0 on Codex draws a gray rule above and below its composer while it cannot
-tell the terminal's background, which is the case in a tmux pane no client has attached
-to, and so for a session AgentPier has just started; with a known background it fills
-the composer's padding rows instead, and without color (`NO_COLOR`) it draws neither.
-The Codex readers take the two rules around the live prompt for those blank padding
-rows, so the bordered composer reads like the plain one; a rule elsewhere on the screen
-stays a row. `tests/fixtures/tui-input/codex-0175-bordered.json` holds Codex 0.175.0's
-idle, busy, queued and after-turn frames of the bound native probe of 2026-12-09 and a
-two-line draft (`tests/unit/codex-composer-borders.test.js`).
-OpenCode also has a native Plan-mode composer capture produced by Tab; its message
-benchmark ran in Build mode.
+Codex sets its composer apart in one of two ways. With a known terminal background it
+fills the composer's rows with a background color. While it cannot tell the background,
+which is the case in a tmux pane no client has attached to, and so for a session
+AgentPier has just started, it draws a gray rule above and below instead (from 0.174.0
+on); without color (`NO_COLOR`) it does neither. The Codex readers drop the fill and
+take the two rules around the live prompt for the composer's blank padding rows, so
+both read like the plain composer; a rule elsewhere on the screen stays a row.
+`tests/fixtures/tui-input/codex-0175-bordered.json` holds Codex 0.175.0's idle, busy,
+queued and after-turn frames of the bound native probe of 2026-12-09 and a two-line
+draft, `codex-0175-filled.json` the filled composer empty, with a draft and over two
+rows (`tests/unit/codex-composer-frame.test.js`).
 Codex uses a dim placeholder and bold `›`; Claude uses a `❯` composer between
 horizontal rules and an inverse-video cursor; OpenCode uses a left `┃` border,
 model footer, and bottom border. These are observations of these installed

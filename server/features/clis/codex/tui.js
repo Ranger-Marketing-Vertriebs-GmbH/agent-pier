@@ -27,22 +27,39 @@ const ultraPrompt =
 const promptGlyph = (raw) =>
   raw.replace(new RegExp(ultraPrompt.source, "gm"), "\x1b[1m›\x1b[0m ");
 
-// Codex 0.174 marks its composer with a gray rule above and below while it cannot tell
-// the terminal's background, as in a tmux pane no client has attached to yet; with a
-// known background it fills the composer's padding rows instead. tmux carries the
-// rule's color into the next row, which then resets it (`\x1b[1m\x1b[39m›`). Only
-// the rules around the live prompt count, never a rule in the transcript.
+// Codex sets its composer apart in one of two ways. With a known terminal background
+// it fills the composer's rows with a background color. While it cannot tell the
+// background, as in a tmux pane no client has attached to yet, Codex 0.174 draws a
+// gray rule above and below instead; tmux carries the rule's color into the next row,
+// which then resets it (`\x1b[1m\x1b[39m›`). The readers below know the composer
+// without either, so backgrounds are dropped and the two rules around the live
+// prompt, never a rule in the transcript, read as its blank padding rows.
+const background = (codes) => {
+  const kept = [];
+  for (let i = 0; i < codes.length; i++) {
+    if (codes[i] === "48") i += codes[i + 1] === "2" ? 4 : codes[i + 1] === "5" ? 2 : 0;
+    else if (codes[i] !== "49") kept.push(codes[i]);
+  }
+  return kept;
+};
+const unfilled = (row) =>
+  /\x1b\[(?:[\d;]*;)?4[89][;m]/.test(row)
+    ? row.replace(/\x1b\[([\d;]+)m/g, (sequence, codes) => {
+        const kept = background(codes.split(";"));
+        return kept.length ? `\x1b[${kept.join(";")}m` : "";
+      })
+    : row;
 const rule = /^(?:\x1b\[[\d;]*m)*─{4,}(?:\x1b\[[\d;]*m)*$/;
 const borderedPrompt = /^\x1b\[1m\x1b\[39m›\x1b\[0m |^\x1b\[1m\x1b\[38;[\d;]+m»\x1b\[0m /;
 const carried = (row = "") => row.replace(/^((?:\x1b\[1m)?)\x1b\[39m/, "$1");
-/** The styled `rows` with the composer's rules read as its blank padding rows. */
-function withoutBorders(rows) {
-  let result = rows;
+/** The styled `rows` with the composer's fill and rules read as the plain composer. */
+function plainComposer(screen) {
+  const rows = screen.map(unfilled);
+  const result = [...rows];
   for (let top = 0; top < rows.length - 2; top++) {
     if (!rule.test(rows[top]) || !borderedPrompt.test(rows[top + 1])) continue;
     const bottom = rows.findIndex((row, i) => i > top + 1 && rule.test(row));
     if (bottom < 0) continue;
-    if (result === rows) result = [...rows];
     result[top] = result[bottom] = "";
     result[top + 1] = carried(rows[top + 1]);
     if (bottom + 1 < rows.length) result[bottom + 1] = carried(rows[bottom + 1]);
@@ -50,11 +67,11 @@ function withoutBorders(rows) {
   return result;
 }
 /** A raw screen as the readers below expect it: no composer rules, a bold ›. */
-const screenOf = (raw) => promptGlyph(withoutBorders(raw.split("\n")).join("\n"));
+const screenOf = (raw) => promptGlyph(plainComposer(raw.split("\n")).join("\n"));
 
 /** `{ lines, original }`: the last screen rows, plain and styled. */
 export function activity({ lines: rows, original: screen }) {
-  const original = withoutBorders(screen);
+  const original = plainComposer(screen);
   const lines = rows.map((line, i) =>
     original[i] !== screen[i]
       ? clean(original[i])
@@ -81,7 +98,7 @@ export function activity({ lines: rows, original: screen }) {
 
 /** `{ lines, row, pane }`: the styled screen rows and the cursor row among them. */
 export function composer({ lines: rows, row, pane }) {
-  const lines = withoutBorders(rows);
+  const lines = plainComposer(rows);
   const line = promptGlyph(lines[row]);
   const text = clean(line);
   if (
@@ -236,7 +253,7 @@ export function limitWarning({ styled, lines }) {
  * after the next tool call; incomplete, wrapped or restyled rows read as none.
  */
 export function queuedInputs({ styled: rows, row, pane, hashes }) {
-  const styled = withoutBorders(rows);
+  const styled = plainComposer(rows);
   const lines = styled.map(clean);
   const values = [];
   let end = row - 1;
