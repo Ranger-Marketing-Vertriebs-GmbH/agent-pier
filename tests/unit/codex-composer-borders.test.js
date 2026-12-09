@@ -1,0 +1,95 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { inspectChatComposer } from "../../server/features/sessions/session-chat-input.js";
+import { parseSessionActivity } from "../../server/features/sessions/session-activity.js";
+import { nativePromptState } from "../../server/features/sessions/native-prompt.js";
+import {
+  inputHash,
+  nativeInputQueue,
+} from "../../server/features/chat/native-input-queue.js";
+import {
+  currentModel,
+  modelPromptReady,
+} from "../../server/features/models/model-parser.js";
+
+// Codex 0.174 draws a gray rule above and below its composer while it cannot tell
+// the terminal's background, as in a tmux pane no client has attached to.
+const { snapshots, palette, multiline } = JSON.parse(
+  fs.readFileSync(
+    new URL("../fixtures/tui-input/codex-0175-bordered.json", import.meta.url),
+  ),
+);
+const empty = { state: "empty", text: "" };
+
+test("the bordered Codex composer reads like the plain one", () => {
+  // The probe's first frame, before Codex names a model in its footer, stays unread.
+  const { idle, ...named } = snapshots;
+  assert.equal(inspectChatComposer("codex", idle.raw, idle.pane).state, "unknown");
+  for (const [name, frame] of Object.entries({ ...named, palette })) {
+    assert.match(frame.raw, /m─{36,}\n/, name);
+    assert.deepEqual(inspectChatComposer("codex", frame.raw, frame.pane), empty, name);
+    assert.equal(nativePromptState("codex", frame).state, "empty", name);
+    assert.equal(modelPromptReady("codex", frame.raw), true, name);
+  }
+  for (const name of ["busy", "queued", "draft"])
+    assert.equal(currentModel("codex", snapshots[name].raw), "probe", name);
+  assert.equal(currentModel("codex", palette.raw), "Probe");
+});
+
+test("activity and queued messages read above the composer's upper rule", () => {
+  assert.equal(parseSessionActivity("codex", snapshots.idle.raw).state, "idle");
+  assert.equal(parseSessionActivity("codex", snapshots.draft.raw).state, "idle");
+  assert.equal(parseSessionActivity("codex", snapshots.busy.raw).state, "working");
+  const { raw, pane } = snapshots.queued;
+  assert.deepEqual(nativeInputQueue("codex", raw, pane), [inputHash("AP_PROBE_SECOND")]);
+  for (const name of ["idle", "busy", "draft"])
+    assert.deepEqual(
+      nativeInputQueue("codex", snapshots[name].raw, snapshots[name].pane),
+      [],
+    );
+});
+
+test("a draft between the rules is read, also over two rows", () => {
+  const typed = palette.raw.replace("\x1b[2mAsk Codex to do anything\x1b[0m", "hello");
+  assert.notEqual(typed, palette.raw);
+  assert.deepEqual(inspectChatComposer("codex", typed, { ...palette.pane, cursorX: 7 }), {
+    state: "text",
+    text: "hello",
+  });
+  assert.equal(modelPromptReady("codex", typed), false);
+  assert.deepEqual(nativePromptState("codex", multiline), {
+    state: "draft",
+    rows: ["a", "b"],
+  });
+  assert.equal(modelPromptReady("codex", multiline.raw), false);
+  assert.equal(currentModel("codex", multiline.raw), "Probe");
+});
+
+test("the Ultra prompt reads between the rules too", () => {
+  const prompt = "\x1b[1m\x1b[39m›\x1b[0m ";
+  const ultra = palette.raw.replace(prompt, "\x1b[1m\x1b[38;5;141m»\x1b[0m ");
+  assert.ok(palette.raw.includes(prompt) && ultra !== palette.raw);
+  assert.deepEqual(inspectChatComposer("codex", ultra, palette.pane), empty);
+  assert.equal(modelPromptReady("codex", ultra), true);
+  assert.equal(parseSessionActivity("codex", ultra).state, "idle");
+});
+
+test("a rule that does not frame the live prompt stays a row of the screen", () => {
+  // The lower rule alone, as after a clipped capture: the footer has no blank row above.
+  const rows = palette.raw.split("\n");
+  const upper = rows.findIndex((row) => /─{36,}$/.test(row));
+  const clipped = rows.toSpliced(upper, 1, "").join("\n");
+  assert.equal(inspectChatComposer("codex", clipped, palette.pane).state, "unknown");
+  assert.equal(currentModel("codex", clipped), null);
+  // A transcript rule above an old prompt row is not the composer's.
+  const quoted =
+    "\x1b[38;5;244m────────\n\x1b[1;2m› \x1b[0mold\n\x1b[38;5;244m────────\n";
+  const screen = quoted + palette.raw;
+  const pane = { ...palette.pane, cursorY: palette.pane.cursorY + 3 };
+  assert.deepEqual(inspectChatComposer("codex", screen, pane), empty);
+  assert.equal(
+    inspectChatComposer("codex", quoted, { ...pane, cursorY: 1 }).state,
+    "unknown",
+  );
+});
