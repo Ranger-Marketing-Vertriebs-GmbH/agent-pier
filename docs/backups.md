@@ -348,8 +348,11 @@ vault's record. Backups follow each store's existing rules and carry the referen
 token the vault holds:
 
 - **Plane:** a backup with **Include encrypted credentials** carries the connection's
-  secret file in the capsule, which then holds the reference. The restore report does
-  not list such a connection as needing its key.
+  secret file in the capsule, which then holds the reference. The restore report lists
+  such a connection as needing its key ("Plane connection <name> (enter the API key
+  again)") when the restoring AgentPier runs in file mode, or its vault answers and does
+  not hold the reference; while its vault holds it or cannot answer, the report does not
+  list it.
 - **Telegram channels:** the credential tables of `channels.sqlite` travel only sealed,
   as before; the reference table is no secret and stays in the public configuration
   copy.
@@ -400,8 +403,11 @@ place before its first start), a reference whose record the vault still holds ke
 working. Anywhere else (another computer, another vault instance, file mode) the
 connection or channel is without a token: its form asks for it (a GitHub connection
 shows "Token is no longer in the key vault. Edit the connection and enter the token again.", a provider connection "Key is no longer in the key vault. Edit the connection and enter the key again."), and once the restored instance has started in vault
-mode, the vault notice counts it as no longer in the key vault. The restore report does not list such a Plane connection or channel, because
-the restore cannot ask the vault. A backup taken in file mode brings plaintext tokens;
+mode, the vault notice counts it as no longer in the key vault. The restore report
+names such a Plane connection when the restoring AgentPier's own vault does not hold
+its reference (see Plane above); it cannot know where the restored folder will start,
+so a connection whose reference that vault holds is not named, though it works only on
+that vault. The report does not list Telegram channels. A backup taken in file mode brings plaintext tokens;
 restored into a vault-mode instance, they move into the vault at its next start. A
 provider key's reference restored into an instance in file mode shows "Key is no longer
 in the key vault. Edit the connection and enter the key again." (for an account: "…

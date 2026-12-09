@@ -17,7 +17,12 @@ function fields(body, names) {
     throw problem(serverMessages.operations.invalidOptions);
   return body;
 }
-export function operationsRoutes({ operations, releaseMigration, notifications }) {
+export function operationsRoutes({
+  operations,
+  releaseMigration,
+  notifications,
+  sshVault,
+}) {
   const router = Router(),
     root = "/operations";
   router.get(`${root}/imported-history/agentbus`, (_req, res) =>
@@ -161,6 +166,7 @@ export function operationsRoutes({ operations, releaseMigration, notifications }
     res.status(202).json({
       job: operations.applyRestore(
         fields(req.body, ["archiveId", "projectMap", "passphrase", "targetDataDir"]),
+        { vaultTokens: sshVault?.tokenBackend },
       ),
     }),
   );
