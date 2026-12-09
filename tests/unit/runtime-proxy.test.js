@@ -319,3 +319,18 @@ test("the proxy never listens on a port of the instance's own block", async (t) 
   assert.equal(second.moved, true);
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).port, second.port);
 });
+
+test("a close during the listen leaves no listener behind", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-proxy-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const proxy = new RuntimeProxy({ dataDir, warn: () => {} });
+  const listening = proxy.start();
+  await proxy.close();
+  const url = await listening;
+  assert.equal(proxy.server, null);
+  await assert.rejects(fetch(`${url}/mcp/x`), TypeError);
+  // A start after the close listens again.
+  t.after(() => proxy.close());
+  const again = await proxy.start();
+  assert.equal((await fetch(`${again}/mcp/x`)).status, 404);
+});
