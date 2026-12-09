@@ -28,6 +28,10 @@ import {
 } from "../../server/features/assistants/agent-desired-state.js";
 import { compileHome } from "../../server/features/assistants/runtimes/hermes/hermes-config/home.js";
 import { compilerFor } from "../../server/features/assistants/runtimes/runtime-for.js";
+import {
+  documents,
+  profileLocation,
+} from "../../server/features/cli-profiles/configuration.js";
 import { CliMcpBindings } from "../../server/features/mcp-servers/cli-bindings.js";
 import { clis } from "../../server/features/mcp-servers/cli-native.js";
 import { HEADER_MARKER_PREFIX } from "../../server/features/mcp-servers/mcp-header-markers.js";
@@ -282,6 +286,18 @@ function post({ url, authorization }, message = initialize, headers = {}) {
   });
 }
 
+// Every shared profile file of the managed accounts, with its text.
+function managedFiles() {
+  return w.managed
+    .flatMap((account) => documents(profileLocation(w.f.accounts, account.id)))
+    .map((doc) => doc.file)
+    .filter((file) => fs.existsSync(file));
+}
+const managedProfileText = () =>
+  managedFiles()
+    .map((file) => fs.readFileSync(file, "utf8"))
+    .join("\n");
+
 // The proxy's error code of an answer.
 const codeOf = async (res) => (await res.json()).error.code;
 
@@ -354,7 +370,16 @@ before(async () => {
     warn: log.warn,
     proxy: () => w.services.runtimeProxy,
     headers: () => w.services.mcpHeaderVault,
+    profiles: w.f.sharedProfiles,
   });
+  w.f.sharedProfiles.ownedMcp = (tool) => w.services.cliMcp.owned(tool);
+
+  // A managed account of each CLI that last started in file mode: the projection
+  // copied the plaintext entries into its profile, and it stays dormant.
+  w.services.cliMcp.reconcileAll();
+  w.managed = clis.map((tool) => w.f.accounts.create({ name: `Managed ${tool}`, tool }));
+  for (const account of w.managed) w.f.sharedProfiles.prepare(account, null);
+  w.managedBefore = managedProfileText();
 
   // The start's token step in vault mode: the proxy listens, the values move, the
   // CLIs are written again.
@@ -378,6 +403,16 @@ test("the start moves both servers and writes no value anywhere", () => {
     assert.equal(record.kind, "mcp-header");
     assert.equal(record.origin, w.up.origin);
   }
+});
+
+test("the managed accounts' profiles follow the move at once", () => {
+  // Before the move each dormant profile held the plaintext entries ...
+  for (const value of VALUES) assert.ok(w.managedBefore.includes(value), "before");
+  // ... after it, the proxy entry and no value, without a session start.
+  const text = managedProfileText();
+  for (const value of VALUES) assert.ok(!text.includes(value), "after");
+  assert.ok(!text.includes(w.up.origin));
+  assert.ok(text.includes(`/mcp/${w.docs.id}`));
 });
 
 test("CLI and agents reach a Streamable HTTP server with three headers", async () => {
@@ -573,6 +608,7 @@ test("no header value is anywhere but in the vault", () => {
     w.openclawFile,
     path.join(w.hermesHome, ".env"),
     path.join(w.hermesHome, "config.yaml"),
+    ...managedFiles(),
   ];
   for (const file of compiledFiles) assert.ok(fs.existsSync(file), file);
   const dataFiles = filesBelow(w.f.dataDir);

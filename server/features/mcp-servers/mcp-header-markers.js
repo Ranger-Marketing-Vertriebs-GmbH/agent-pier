@@ -6,7 +6,7 @@
 // which refuses NUL, CR and LF but takes the marker's leading U+001F. A value that
 // starts with the prefix is never handed out as a header (`McpServerStore.secrets()`
 // skips it) and never adopted from a CLI file (cli-native.js).
-import { values } from "../extensions/mcp-config.js";
+import { record, values } from "../extensions/mcp-config.js";
 import { erasePlaintext } from "../../lib/plaintext-erasure.js";
 import { checkedRef, validRef } from "../ssh/vault-token-wire.js";
 
@@ -24,6 +24,39 @@ export function markerRef(value) {
   if (!isHeaderMarker(value)) return null;
   const ref = value.slice(HEADER_MARKER_PREFIX.length);
   return validRef(ref) ? ref : null;
+}
+
+// `{ [name]: value }` of server `id`'s header rows.
+const headerMap = (db, id) =>
+  Object.fromEntries(
+    db
+      .prepare(
+        "SELECT name,value FROM server_secrets WHERE server_id=? AND kind='header'",
+      )
+      .all(id)
+      .map(({ name, value }) => [name, value]),
+  );
+
+/**
+ * Runs `write`, a store write with its own transaction that may replace or delete
+ * header rows of server `id`, so that no plaintext header value it replaces or deletes
+ * stays in the database file, its free pages or its WAL, when the server holds a
+ * marker before the write or `headers` (the header map the write stores) carries one:
+ * such a server's values belong in the vault. Any other write runs as it is.
+ */
+export function eraseHeaderRows(db, id, headers, write) {
+  const before = Object.entries(headerMap(db, id));
+  const plain = before.filter(([, value]) => !isHeaderMarker(value));
+  const vaulted =
+    before.some(([, value]) => isHeaderMarker(value)) ||
+    (record(headers) && Object.values(headers).some(isHeaderMarker));
+  if (!plain.length || !vaulted) return write();
+  return erasePlaintext(db, (erased) => {
+    const result = write();
+    const after = headerMap(db, id);
+    if (plain.some(([name, value]) => after[name] !== value)) erased();
+    return result;
+  });
 }
 
 const sameMap = (a, b) => {

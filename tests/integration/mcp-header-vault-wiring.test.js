@@ -301,8 +301,16 @@ test("file mode takes exported headers back in", async (t) => {
   const s = await start(t, { mode: "file" });
   s.services.cliMcp.reconcileAll();
   exportHeaders(s);
+  // The servers named to the reconcile, whose managed CLI profiles follow at once.
+  const projected = [];
+  const reconcileAll = s.services.cliMcp.reconcileAll.bind(s.services.cliMcp);
+  s.services.cliMcp.reconcileAll = (moved) => {
+    projected.push(moved);
+    return reconcileAll(moved);
+  };
   await s.wire();
   await settled();
+  assert.deepEqual(projected, [[s.server.id]]);
   assert.equal(fs.existsSync(path.join(s.f.dataDir, "vault-export")), false);
   assert.deepEqual(s.rows.plaintextOf(s.server.id), {
     "X-Alpha": firstValue,

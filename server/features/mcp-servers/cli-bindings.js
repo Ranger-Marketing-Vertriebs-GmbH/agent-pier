@@ -49,11 +49,14 @@ export class CliMcpBindings {
     warn = console.warn,
     proxy = () => null,
     headers = () => null,
+    profiles = null,
   }) {
     Object.assign(this, { servers, changes, agentNames, oauthStatus, codexLogins, warn });
     // AgentPier's MCP proxy (RuntimeProxy) and the key vault's header servers
     // (McpHeaderVault): servers whose values are in the vault reach the CLIs through it.
     Object.assign(this, { proxy, headers });
+    // The shared CLI profiles (SharedCliProfiles): carry moved entries to managed ones.
+    this.profiles = profiles;
     // Directories a server's cwd must never open up to the sandbox (cli-grants.js).
     this.protectedDirs = { home, dataDir };
     this.reconciler = new CliMcpReconciler({
@@ -68,10 +71,14 @@ export class CliMcpBindings {
   /**
    * Brings every CLI in step with the store; one CLI never stops the others and never
    * throws, so a change that is already stored still answers success. The next
-   * session start (prepare) repairs what failed here.
+   * session start (prepare) repairs what failed here. `moved` names servers whose
+   * header values just moved into the key vault or were taken back in: each CLI bound
+   * to one of them that was written carries its entries to every managed account at
+   * once (shared-profiles.js `project`), so no dormant profile keeps the old entry.
    */
-  reconcileAll() {
+  reconcileAll(moved = []) {
     const results = Object.fromEntries(clis.map((cli) => [cli, this.reconcileOne(cli)]));
+    if (moved?.length && this.profiles) this.projectMoved(moved, results);
     // A server deleted, renamed or unbound from Codex ends its brokered logins.
     try {
       this.codexLogins()?.prune();
@@ -79,6 +86,22 @@ export class CliMcpBindings {
       this.warn(`Codex MCP logins could not be checked (${codeOf(error)}).`);
     }
     return results;
+  }
+  // The managed profiles of each written CLI bound to a server of `moved`.
+  projectMoved(moved, results) {
+    for (const cli of clis) {
+      if (results[cli]?.error) continue;
+      try {
+        if (!this.servers.bindings("cli", cli).some((id) => moved.includes(id))) continue;
+        const failed = this.profiles.project(cli);
+        if (failed.length)
+          this.warn(`MCP servers for ${cli} could not reach every managed account.`);
+      } catch (error) {
+        this.warn(
+          `MCP servers for ${cli} could not reach managed accounts (${codeOf(error)}).`,
+        );
+      }
+    }
   }
   /** `reconcile(cli)`; a store or programming error is logged by code and reported as `failed`. */
   reconcileOne(cli) {

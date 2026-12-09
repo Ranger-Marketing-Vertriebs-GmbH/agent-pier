@@ -177,6 +177,79 @@ test("a server not yet in a full vault stays a file", async (t) => {
   });
 });
 
+// Long enough for overflow pages, which split it: a copy is any piece of it.
+const longValue = `${"plain-words-for-omega-".repeat(300)}end`;
+const holdsLong = (bytes) => bytes.includes("plain-words-for-omega-");
+
+test("a sealing save, a delete and an OAuth switch leave no plaintext copy", async (t) => {
+  let full = true;
+  const s = await setup(t, {
+    wrap: (v) =>
+      Object.assign(Object.create(v.backend), {
+        async put(binding, secret) {
+          if (full)
+            throw Object.assign(codedError("SSH_VAULT_REFUSED"), { reason: "limit" });
+          return v.backend.put(binding, secret);
+        },
+      }),
+  });
+  // A full vault left the server a file; the next save seals the stored value.
+  const server = await create(s.changes, { "X-Alpha": longValue });
+  assert.equal(s.rawRow(server.id, "X-Alpha"), longValue);
+  assert.ok(holdsLong(s.dbFileBytes()));
+  full = false;
+  await s.changes.update(server.id, { revision: server.revision, name: "renamed" });
+  assert.ok(markerRef(s.rawRow(server.id, "X-Alpha")));
+  assert.ok(!holdsLong(s.dbFileBytes()));
+  // A half-moved server (a marker beside a plaintext row): deleting it and switching
+  // it to OAuth erase the plaintext row too.
+  for (const change of ["remove", "oauth"]) {
+    const half = await s.changes.create({
+      name: `half-${change}`,
+      transport: "http",
+      url,
+      headers: { "X-Alpha": firstValue, "X-Beta": secondValue },
+    });
+    s.store.db
+      .prepare(
+        "UPDATE server_secrets SET value=? WHERE server_id=? AND kind='header' AND name=?",
+      )
+      .run(longValue, half.id, "X-Beta");
+    assert.ok(holdsLong(s.dbFileBytes()));
+    if (change === "remove") await s.changes.remove(half.id);
+    else await s.changes.update(half.id, { revision: half.revision, auth: "oauth" });
+    assert.ok(!holdsLong(s.dbFileBytes()), change);
+  }
+});
+
+test("a save that moves stored plaintext names the server to onSaved", async (t) => {
+  let full = true;
+  const s = await setup(t, {
+    wrap: (v) =>
+      Object.assign(Object.create(v.backend), {
+        async put(binding, secret) {
+          if (full)
+            throw Object.assign(codedError("SSH_VAULT_REFUSED"), { reason: "limit" });
+          return v.backend.put(binding, secret);
+        },
+      }),
+  });
+  const saved = [];
+  s.changes.onSaved = async (moved) => saved.push(moved ?? []);
+  const server = await create(s.changes, { "X-Alpha": firstValue });
+  full = false;
+  const { server: renamed } = await s.changes.update(server.id, {
+    revision: server.revision,
+    name: "renamed",
+  });
+  // A save of a server already in the vault moves nothing.
+  await s.changes.update(server.id, {
+    revision: renamed.revision,
+    headers: { "X-Alpha": secondValue },
+  });
+  assert.deepEqual(saved, [[], [server.id], []]);
+});
+
 test("changing one header replaces only its record", async (t) => {
   const s = await setup(t);
   const server = await create(s.changes, {
@@ -335,6 +408,65 @@ test("file mode saves plaintext unchanged", async (t) => {
   });
 });
 
+test("file mode beside markers needs every header again", async (t) => {
+  const s = await setup(t, { file: true });
+  const server = await create(s.changes, {
+    "X-Alpha": firstValue,
+    "X-Beta": secondValue,
+  });
+  // Markers as a restored vault-mode backup leaves them.
+  const mark = (name, n) =>
+    s.store.db
+      .prepare(
+        "UPDATE server_secrets SET value=? WHERE server_id=? AND kind='header' AND name=?",
+      )
+      .run(headerMarker(`0b7c1f4e-1111-4a2b-8c3d-00000000000${n}`), server.id, name);
+  mark("X-Alpha", 1);
+  mark("X-Beta", 2);
+  const markers = {
+    "X-Alpha": s.rawRow(server.id, "X-Alpha"),
+    "X-Beta": s.rawRow(server.id, "X-Beta"),
+  };
+  await assert.rejects(
+    s.changes.update(server.id, {
+      revision: server.revision,
+      headers: { "X-Alpha": thirdValue },
+    }),
+    { status: 409, code: "MCP_HEADERS_REENTER" },
+  );
+  await assert.rejects(
+    s.changes.update(server.id, {
+      revision: server.revision,
+      headers: { "X-Gamma": thirdValue },
+    }),
+    { status: 409, code: "MCP_HEADERS_REENTER" },
+  );
+  assert.equal(s.rawRow(server.id, "X-Alpha"), markers["X-Alpha"]);
+  assert.equal(s.rawRow(server.id, "X-Gamma"), undefined);
+  assert.equal(s.store.get(server.id).revision, server.revision);
+  // A save that leaves only markers is stored; one with every header is plaintext.
+  const { server: renamed } = await s.changes.update(server.id, {
+    revision: server.revision,
+    name: "renamed",
+  });
+  await s.changes.update(server.id, {
+    revision: renamed.revision,
+    headers: { "X-Alpha": thirdValue, "X-Beta": fourthValue },
+  });
+  assert.deepEqual(s.store.secrets(server.id).headers, {
+    "X-Alpha": thirdValue,
+    "X-Beta": fourthValue,
+  });
+  assert.equal(s.headerVault.vaulted(server.id), false);
+  // A server with a marker beside a stored plaintext row is refused even for a rename.
+  mark("X-Alpha", 3);
+  const latest = s.store.get(server.id);
+  await assert.rejects(
+    s.changes.update(server.id, { revision: latest.revision, name: "again" }),
+    { status: 409, code: "MCP_HEADERS_REENTER" },
+  );
+});
+
 // POST /api/mcp-servers/cli-finds/adopt over `cliMcp` (adoption stores the found
 // values as plaintext, as cli-adoption.js does); answers the response and the audit.
 async function adoptThroughRoute(t, s, reconcileAll) {
@@ -383,15 +515,16 @@ async function adoptThroughRoute(t, s, reconcileAll) {
 test("an adopted find moves at once", async (t) => {
   const s = await setup(t);
   const reconciled = [];
-  const { response } = await adoptThroughRoute(t, s, async () => {
-    reconciled.push(s.headerVault.vaulted(s.store.list()[0].id));
+  const { response } = await adoptThroughRoute(t, s, async (moved) => {
+    reconciled.push(s.headerVault.vaulted(s.store.list()[0].id), moved);
   });
   assert.equal(response.status, 200);
   const body = await response.text();
   assert.ok(!body.includes(firstValue));
   const [found] = s.store.list();
   assert.ok(isHeaderMarker(s.rawRow(found.id, "Authorization")));
-  assert.deepEqual(reconciled, [true]);
+  // The moved server's managed CLI profiles follow (cli-bindings.js reconcileAll).
+  assert.deepEqual(reconciled, [true, [found.id]]);
   assert.deepEqual(await s.records(), Object.values(s.headerVault.rows.refsOf(found.id)));
 });
 

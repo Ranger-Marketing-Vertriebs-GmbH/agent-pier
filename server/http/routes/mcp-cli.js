@@ -13,13 +13,17 @@ import { mcpCliLoginRoutes } from "./mcp-cli-oauth.js";
 async function moveAdopted(services, adopted) {
   const vault = services.mcpHeaderVault;
   if (!vault?.vaultMode) return;
-  let moved = false;
+  const moved = [];
   for (const server of adopted)
-    if (server.headerNames?.length)
-      moved = (await vault.moveServer(server.id).catch(() => false)) || moved;
-  if (!moved) return;
+    if (
+      server.headerNames?.length &&
+      (await vault.moveServer(server.id).catch(() => false))
+    )
+      moved.push(server.id);
+  if (!moved.length) return;
   try {
-    await services.cliMcp?.reconcileAll();
+    // The managed accounts' profiles follow at once (cli-bindings.js reconcileAll).
+    await services.cliMcp?.reconcileAll(moved);
   } catch (error) {
     const code = /^[A-Z0-9_]{1,40}$/.test(error?.code ?? "") ? error.code : "ERROR";
     console.warn(

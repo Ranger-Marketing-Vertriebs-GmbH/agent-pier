@@ -11,7 +11,9 @@ import { requireLiteralValues } from "./value-references.js";
  * goes through McpChanges (admission, OpenClaw logouts, live apply). Without them the
  * store changes directly; a login OpenClaw may still hold under a server's old name or
  * address becomes a deferred logout, which the next Gateway start drains before it
- * compiles. `onSaved` runs after every stored change (the CLI reconciliation).
+ * compiles. `onSaved(moved)` runs after every stored change (the CLI reconciliation),
+ * `moved` the ids of servers whose stored header values the change moved into the
+ * vault (their managed CLI profiles follow at once).
  * A change can carry the coding CLIs the server goes to (`options.clis`): they are
  * checked with the definition and stored in the same write, so a refusal changes
  * neither, and the CLIs are reconciled only after both were stored.
@@ -29,14 +31,19 @@ export class CentralMcpChanges {
   }) {
     Object.assign(this, { servers, agents, maintenance, onSaved, headers });
   }
-  /** Runs `store(input)` with the input `seal` prepared, then lets the vault settle. */
+  /**
+   * Runs `store(input)` with the input `seal` prepared, then lets the vault settle.
+   * Answers `{ saved, moved }`, `moved` the ids whose stored plaintext header values
+   * this save moved into the vault (for `onSaved`).
+   */
   async sealed(id, input, store) {
     const vault = this.headers() ?? null;
+    const plain = id && vault ? Object.keys(vault.rows.plaintextOf(id)).length : 0;
     const sealed = vault ? await vault.seal(id, input) : { input };
     let saved = null;
     try {
       saved = await store(sealed.input);
-      return saved;
+      return { saved, moved: plain && sealed.added?.length ? [id] : [] };
     } finally {
       await vault?.settle({ ...sealed, id: id ?? saved?.id ?? null, ok: saved !== null });
     }
@@ -71,7 +78,7 @@ export class CentralMcpChanges {
       wanted === undefined || !record(input)
         ? []
         : this.cliChange(input, [], wanted, options.confirmStdio).clis;
-    const server = await this.sealed(null, input, async (sealed) => {
+    const { saved: server } = await this.sealed(null, input, async (sealed) => {
       if (agents) return agents.create(sealed, { ...options, clis });
       if (record(sealed) && sealed.transport === "stdio")
         requireStdioConfirmation(options.confirmStdio === true);
@@ -100,12 +107,12 @@ export class CentralMcpChanges {
       change = this.cliChange(after, bound, wanted, options.confirmStdio);
     }
     const clis = wanted === undefined ? undefined : change.clis;
-    const result = await this.sealed(id, input, async (sealed) =>
+    const { saved: result, moved } = await this.sealed(id, input, async (sealed) =>
       agents
         ? agents.update(id, sealed, { ...options, clis })
         : this.updateDirect(id, sealed, { ...options, clis }),
     );
-    await this.onSaved();
+    await this.onSaved(moved);
     return { ...result, cliChange: wanted === undefined ? null : change };
   }
   async remove(id) {
