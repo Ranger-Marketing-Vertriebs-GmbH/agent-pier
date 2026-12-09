@@ -80,7 +80,11 @@ export function ownerReviewedArgs(args, { env = process.env, cwd = process.cwd()
     configFiles(env, os.homedir(), cwd).some((file) => configures(file, REVIEWER))
   )
     return args;
-  return ["-c", `${REVIEWER}="user"`, ...args];
+  // After the launch's own options, like the sandbox arguments below, and before a
+  // prompt behind `--`.
+  const last = options.at(-1);
+  const prompt = last?.[0] === "--" ? args.length - last.length : args.length;
+  return args.toSpliced(prompt, 0, "-c", `${REVIEWER}="user"`);
 }
 
 // Remote TUIs cannot grant directories. Keep the grant on the owned app-server,

@@ -182,8 +182,8 @@ test("Codex approvals stay with the person unless a reviewer is configured", asy
   const options = await fixture(t);
   const pinned = ["-c", 'approvals_reviewer="user"'];
   assert.deepEqual(ownerReviewedArgs(["--no-alt-screen"], options), [
-    ...pinned,
     "--no-alt-screen",
+    ...pinned,
   ]);
   // A resumed TUI rejects permission settings: the pin moves to the owned server.
   assert.deepEqual(
@@ -199,6 +199,11 @@ test("Codex approvals stay with the person unless a reviewer is configured", asy
   // A prompt that only mentions the key is not an override.
   const prompt = ["--", "-c", "approvals_reviewer=x"];
   assert.deepEqual(ownerReviewedArgs(prompt, options), [...pinned, ...prompt]);
+  assert.deepEqual(ownerReviewedArgs(["--yolo", ...prompt], options), [
+    "--yolo",
+    ...pinned,
+    ...prompt,
+  ]);
   await fs.writeFile(path.join(options.cwd, "config.toml"), "model = 'x'\n");
   assert.deepEqual(ownerReviewedArgs([], options), pinned);
   await fs.writeFile(
