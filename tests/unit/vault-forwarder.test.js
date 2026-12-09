@@ -790,3 +790,86 @@ test("a record that cannot be read is no unknown token and the forwarder stays u
   assert.equal(res.status, 200);
   assert.equal(d.requests.length, 1);
 });
+
+const firstAccess = "plain-words-first-access";
+const firstRenewal = "plain-words-first-renewal";
+const nextRenewal = "plain-words-next-renewal";
+const loginFor = (origin) => ({
+  kind: "oauth",
+  origin,
+  tokenEndpoint: `${origin}/oauth/token`,
+  clientId: "agentpier-client",
+  access: firstAccess,
+  refresh: firstRenewal,
+  expiresAt: 1_900_000_000_000,
+});
+
+test("management: an oauth put answers stored, same, conflict and invalid", async (t) => {
+  const f = await startForwarder(t);
+  const ref = randomUUID();
+  const login = loginFor("https://mcp.example");
+  const stored = await management(f, "PUT", ref, { ...login, generation: 5 });
+  assert.equal(stored.status, 201);
+  assert.deepEqual(json(stored), { result: "stored" });
+  assert.equal(f.tokens.get(ref).generation, 1);
+  const same = await management(f, "PUT", ref, { ...login, refresh: nextRenewal });
+  assert.equal(same.status, 200);
+  assert.deepEqual(json(same), { result: "same" });
+  assert.equal(f.tokens.get(ref).refresh, firstRenewal);
+  const conflict = await management(f, "PUT", ref, { ...login, clientId: "other" });
+  assert.equal(conflict.status, 409);
+  const invalid = await management(f, "PUT", randomUUID(), { ...login, access: "short" });
+  assert.equal(invalid.status, 400);
+});
+
+test("management: the oauth limit answers 507", async (t) => {
+  const f = await startForwarder(t, { maxTokens: 1 });
+  const login = loginFor("https://mcp.example");
+  assert.equal((await management(f, "PUT", randomUUID(), login)).status, 201);
+  assert.equal((await management(f, "PUT", randomUUID(), login)).status, 507);
+});
+
+test("the list carries state and never a token", async (t) => {
+  const f = await startForwarder(t);
+  const ref = randomUUID();
+  const login = loginFor("https://mcp.example");
+  assert.equal((await management(f, "PUT", ref, login)).status, 201);
+  const response = await management(f, "GET");
+  const text = response.body.toString();
+  const listed = JSON.parse(text);
+  const [entry] = listed.tokens;
+  assert.deepEqual(
+    [entry.generation, entry.state, entry.expiresAt],
+    [1, "ok", login.expiresAt],
+  );
+  assert.deepEqual(
+    [entry.ref, entry.kind, entry.tokenEndpoint],
+    [ref, "oauth", login.tokenEndpoint],
+  );
+  assert.ok(!text.includes(firstAccess) && !text.includes(firstRenewal));
+});
+
+test("the audit line of an oauth put names ref and host only", async (t) => {
+  const f = await startForwarder(t);
+  const ref = randomUUID();
+  const login = loginFor("https://mcp.example");
+  assert.equal((await management(f, "PUT", ref, login)).status, 201);
+  assert.equal(
+    (await management(f, "PUT", ref, { ...login, clientId: "other" })).status,
+    409,
+  );
+  const lines = f.auditLines();
+  assert.deepEqual(
+    lines.map((line) => [line.action, line.outcome, line.ref, line.host]),
+    [
+      ["token-put", "stored", ref, "mcp.example"],
+      ["token-put", "refused", ref, "mcp.example"],
+    ],
+  );
+  for (const line of lines) {
+    assert.equal("tokenEndpoint" in line || "clientId" in line, false);
+    assert.equal("origin" in line, false);
+  }
+  const text = JSON.stringify(lines);
+  assert.ok(!text.includes(firstAccess) && !text.includes(firstRenewal));
+});

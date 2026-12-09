@@ -218,3 +218,213 @@ test("an mcp-header record is stored as a header without a prefix only", () => {
       code: "VAULT_TOKEN_INVALID",
     });
 });
+
+const firstAccess = "plain-words-first-access";
+const secondAccess = "plain-words-second-access";
+const firstRenewal = "plain-words-first-renewal";
+const nextRenewal = "plain-words-next-renewal";
+const loginFor = (overrides = {}) => ({
+  kind: "oauth",
+  origin: "https://mcp.example",
+  tokenEndpoint: "https://auth.example/oauth/token",
+  clientId: "agentpier-client",
+  resource: "https://mcp.example/mcp",
+  scope: "read write",
+  access: firstAccess,
+  refresh: firstRenewal,
+  expiresAt: 1_900_000_000_000,
+  ...overrides,
+});
+
+function oauthStore() {
+  const root = makeRoot();
+  return { root, files: new TokenFiles({ root }), ref: randomUUID(), login: loginFor() };
+}
+
+test("an oauth record is stored as version 2 with generation 1", () => {
+  const { root, files, ref, login } = oauthStore();
+  assert.equal(files.put({ ...login, ref, generation: 7, state: "relogin" }), "stored");
+  const file = path.join(root, `${ref}.json`);
+  const onDisk = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(onDisk.version, 2);
+  assert.deepEqual(onDisk, { version: 2, ref, ...login, generation: 1, state: "ok" });
+  assert.equal(mode(file), 0o600);
+  assert.equal(files.get(ref).generation, 1);
+  assert.equal(files.get(ref).state, "ok");
+  assert.deepEqual(files.get(ref).placement, {
+    in: "header",
+    name: "authorization",
+    prefix: "Bearer ",
+  });
+  assert.equal(files.get(ref).access, firstAccess);
+  assert.equal(files.count(), 1);
+});
+
+test("an oauth record without resource and scope keeps them absent", () => {
+  const { files, ref } = oauthStore();
+  const { resource: _resource, scope: _scope, ...bare } = loginFor();
+  assert.equal(files.put({ ...bare, ref }), "stored");
+  const stored = files.get(ref);
+  assert.equal("resource" in stored, false);
+  assert.equal("scope" in stored, false);
+});
+
+test("an oauth record outside the rules is invalid", () => {
+  const { files, ref, login } = oauthStore();
+  for (const bad of [
+    { ...login, tokenEndpoint: "http://auth.example/token" },
+    { ...login, access: "short" },
+    { ...login, refresh: undefined },
+    { ...login, expiresAt: 0 },
+    { ...login, clientId: "" },
+  ])
+    assert.throws(() => files.put({ ...bad, ref }), { code: "VAULT_TOKEN_INVALID" });
+  assert.equal(files.count(), 0);
+});
+
+test("the same binding again is same and keeps the vault's tokens", () => {
+  const { files, ref, login } = oauthStore();
+  files.put({ ...login, ref });
+  assert.equal(
+    files.put({
+      ...login,
+      ref,
+      access: secondAccess,
+      refresh: nextRenewal,
+      expiresAt: login.expiresAt + 1000,
+    }),
+    "same",
+  );
+  const kept = files.get(ref);
+  assert.equal(kept.access, firstAccess);
+  assert.equal(kept.refresh, firstRenewal);
+  assert.equal(kept.expiresAt, login.expiresAt);
+});
+
+test("another token endpoint under the same ref is a conflict", () => {
+  const { files, ref, login } = oauthStore();
+  files.put({ ...login, ref });
+  for (const change of [
+    { tokenEndpoint: "https://auth.example/other/token" },
+    { origin: "https://other.example" },
+    { clientId: "another-client" },
+    { resource: "https://mcp.example/other" },
+    { resource: undefined },
+    { scope: "read" },
+    { scope: undefined },
+  ])
+    assert.throws(() => files.put({ ...login, ...change, ref }), {
+      code: "VAULT_TOKEN_CONFLICT",
+    });
+  assert.equal(files.get(ref).tokenEndpoint, login.tokenEndpoint);
+});
+
+test("oauth over a version 1 record, or the reverse, is a conflict", () => {
+  const { files, login } = oauthStore();
+  const plain = record({
+    origin: login.origin,
+    placement: { in: "header", name: "authorization", prefix: "Bearer " },
+    secret: firstAccess,
+  });
+  files.put(plain);
+  assert.throws(() => files.put({ ...login, ref: plain.ref }), {
+    code: "VAULT_TOKEN_CONFLICT",
+  });
+  const ref = randomUUID();
+  files.put({ ...login, ref });
+  assert.throws(() => files.put({ ...plain, ref }), { code: "VAULT_TOKEN_CONFLICT" });
+});
+
+test("rewrite changes the five fields only", () => {
+  const { root, files, ref, login } = oauthStore();
+  files.put({ ...login, ref });
+  const before = files.get(ref);
+  const next = {
+    access: secondAccess,
+    refresh: nextRenewal,
+    expiresAt: login.expiresAt + 3_600_000,
+    generation: 2,
+    state: "ok",
+  };
+  assert.equal(
+    files.rewrite(ref, {
+      ...next,
+      origin: "https://other.example",
+      tokenEndpoint: "https://other.example/token",
+      clientId: "another-client",
+    }),
+    true,
+  );
+  assert.deepEqual(files.get(ref), { ...before, ...next });
+  const file = path.join(root, `${ref}.json`);
+  assert.equal(mode(file), 0o600);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).version, 2);
+  assert.deepEqual(
+    fs.readdirSync(root).filter((name) => name.startsWith(".tmp-")),
+    [],
+  );
+  assert.equal(files.count(), 1);
+  assert.equal(files.rewrite(ref, { ...next, state: "relogin" }), true);
+  assert.equal(files.get(ref).state, "relogin");
+  assert.throws(() => files.rewrite(ref, { ...next, generation: 1 }), {
+    code: "VAULT_TOKEN_INVALID",
+  });
+  assert.throws(() => files.rewrite(ref, { ...next, access: "short" }), {
+    code: "VAULT_TOKEN_INVALID",
+  });
+  assert.equal(files.get(ref).generation, 2);
+});
+
+test("rewrite never brings a removed record back", () => {
+  const { root, files, ref, login } = oauthStore();
+  files.put({ ...login, ref });
+  assert.equal(files.remove(ref), true);
+  const next = {
+    access: secondAccess,
+    refresh: nextRenewal,
+    expiresAt: login.expiresAt,
+    generation: 2,
+    state: "ok",
+  };
+  assert.equal(files.rewrite(ref, next), false);
+  assert.equal(fs.existsSync(path.join(root, `${ref}.json`)), false);
+  assert.equal(files.count(), 0);
+  const plain = record();
+  files.put(plain);
+  assert.equal(files.rewrite(plain.ref, next), false);
+  assert.equal(files.get(plain.ref).secret, plain.secret);
+  assert.equal(files.rewrite(randomUUID(), next), false);
+});
+
+test("a version 2 file with a version 1 body, or the reverse, is no record", () => {
+  const plain = record();
+  assert.equal(
+    parseTokenRecord(JSON.stringify({ version: 2, ...plain }), plain.ref),
+    null,
+  );
+  const ref = randomUUID();
+  const login = { ref, ...loginFor(), generation: 1, state: "ok" };
+  assert.equal(parseTokenRecord(JSON.stringify({ version: 1, ...login }), ref), null);
+  assert.equal(parseTokenRecord(JSON.stringify({ version: 2, ...login }), ref).ref, ref);
+  assert.equal(
+    parseTokenRecord(JSON.stringify({ version: 2, ...login, kind: "plane" }), ref),
+    null,
+  );
+  assert.equal(
+    parseTokenRecord(JSON.stringify({ version: 2, ...login }), randomUUID()),
+    null,
+  );
+});
+
+test("the list of oauth records carries no token", () => {
+  const { files, ref, login } = oauthStore();
+  files.put({ ...login, ref });
+  const [entry] = files.list();
+  assert.deepEqual(
+    [entry.generation, entry.state, entry.expiresAt],
+    [1, "ok", login.expiresAt],
+  );
+  assert.equal("access" in entry || "refresh" in entry || "secret" in entry, false);
+  const text = JSON.stringify(files.list());
+  assert.ok(!text.includes(firstAccess) && !text.includes(firstRenewal));
+});
