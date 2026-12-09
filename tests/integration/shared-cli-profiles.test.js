@@ -454,3 +454,30 @@ for (const tool of ["codex", "claude", "opencode"])
       ).backup.withCredentials,
     );
   });
+
+test("projecting the canonical profile leaves an account never launched unimported", async (t) => {
+  const f = await applicationFixture(t),
+    accounts = f.application.accounts,
+    shared = f.application.sharedProfiles;
+  const a = accounts.create({ name: "A", tool: "claude" });
+  const config = (account) =>
+    path.join(accounts.environment(account.id).CLAUDE_CONFIG_DIR, ".claude.json");
+  shared.prepare(a, {});
+  // Added after the last import: no launch, extension change or import saw it yet.
+  const c = accounts.create({ name: "C", tool: "claude" });
+  fs.mkdirSync(path.dirname(config(c)), { recursive: true });
+  fs.writeFileSync(
+    config(c),
+    JSON.stringify({ mcpServers: { dormant: { command: "fixture-dormant" } } }),
+  );
+  const hostFile = path.join(f.home, ".claude.json");
+  const stateFile = path.join(f.dataDir, "shared-cli-profiles.json");
+  assert.deepEqual(shared.project("claude"), []);
+  const host = () =>
+    fs.existsSync(hostFile) ? JSON.parse(fs.readFileSync(hostFile, "utf8")) : {};
+  assert.equal(host().mcpServers?.dormant, undefined);
+  assert.equal(JSON.parse(fs.readFileSync(stateFile, "utf8"))[c.id], undefined);
+  // Its first launch imports it, as documented.
+  shared.prepare(c, {});
+  assert.equal(host().mcpServers.dormant.command, "fixture-dormant");
+});

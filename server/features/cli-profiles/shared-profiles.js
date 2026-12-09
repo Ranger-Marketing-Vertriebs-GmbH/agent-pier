@@ -84,7 +84,13 @@ export class SharedCliProfiles {
         ),
     };
   }
-  migrate(id, { allowBusy = false } = {}) {
+  /**
+   * Imports each managed account of `id`'s CLI into the canonical profile (first
+   * sharing), or reconciles the ones imported before; `sharedOnly` skips the accounts
+   * never imported (`project`: first sharing waits for a launch, an extension change
+   * or an explicit import).
+   */
+  migrate(id, { allowBusy = false, sharedOnly = false } = {}) {
     if (!allowBusy && this.busy.has(this.resolve(id)))
       throw problem(serverMessages.accounts.waitForPluginOperation, 409);
     const canonicalId = this.resolve(id),
@@ -92,7 +98,10 @@ export class SharedCliProfiles {
     const state = readJSON(this.file, {});
     const owned = this.ownedMcp(target.account.tool);
     for (const account of this.accounts.accounts.filter(
-      (account) => account.tool === target.account.tool && account.kind === "managed",
+      (account) =>
+        account.tool === target.account.tool &&
+        account.kind === "managed" &&
+        (!sharedOnly || state[account.id]),
     )) {
       const source = profileLocation(this.accounts, account.id),
         conflicts = [];
@@ -159,7 +168,7 @@ export class SharedCliProfiles {
     );
     if (!shared.length) return [];
     try {
-      this.migrate(shared[0].id);
+      this.migrate(shared[0].id, { sharedOnly: true });
     } catch {
       return shared.map((account) => account.id);
     }
