@@ -82,10 +82,12 @@ export class McpHeaderRows {
   }
   /**
    * Replaces every header row of the server by the marker of `refs[name]`, only when
-   * its rows are exactly `expected` (same names, same values) and `refs` names a valid
-   * ref for each; else false and nothing changes. The plaintext leaves no copy behind.
+   * its rows are exactly `expected` (same names, same plaintext values, none a marker)
+   * and `refs` names a valid ref for each; else false and nothing changes. The
+   * plaintext leaves no copy behind.
    */
   commit(serverId, refs, expected) {
+    if (Object.values(expected ?? {}).some(isHeaderMarker)) return false;
     return erasePlaintext(this.db, (erased) =>
       this.servers.transaction(() => {
         const current = Object.fromEntries(

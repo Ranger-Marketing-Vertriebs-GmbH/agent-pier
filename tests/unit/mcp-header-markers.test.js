@@ -99,6 +99,19 @@ test("commit is all or nothing", () => {
     rows.commit(id, refs, { "X-Alpha": firstValue, "X-Beta": secondValue }),
     true,
   );
+  // A marker is never taken as the plaintext a commit replaces.
+  assert.equal(
+    rows.commit(
+      id,
+      { "X-Alpha": ref, "X-Beta": r2 },
+      {
+        "X-Alpha": headerMarker(r1),
+        "X-Beta": headerMarker(r2),
+      },
+    ),
+    false,
+  );
+  assert.deepEqual(rows.refsOf(id), refs);
   assert.deepEqual(rows.refsOf(id), refs);
   assert.deepEqual(rows.plaintextOf(id), {});
   assert.deepEqual(store.secrets(id).headers, {});
