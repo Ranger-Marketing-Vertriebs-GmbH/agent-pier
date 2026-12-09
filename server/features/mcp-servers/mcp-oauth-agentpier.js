@@ -1,8 +1,10 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { privateDirectory, readJSON, writePrivate } from "../../lib/storage.js";
 import { oauthFetch } from "./oauth-fetch.js";
+import { loginRef } from "./mcp-login-rules.js";
 
 // OAuth logins of central MCP servers that AgentPier runs and holds itself (MCP SDK
 // `auth()`: RFC 9728 protected resource metadata, RFC 8414 discovery, RFC 7591
@@ -15,9 +17,15 @@ import { oauthFetch } from "./oauth-fetch.js";
 //
 // The vault (<data>/model-logins/mcp-oauth.json, owner-only) keeps per server id the
 // server's name and URL the login is for, the client registration and its redirect
-// URL, and the tokens. A record exists from the first completed login on: the
-// server is then AgentPier's ("held") and stays so after a logout, so it never goes
-// back to an OpenClaw login. Pending logins live in memory only, like before.
+// URL, the tokens, and `grant`: where the last token request of the login went (its
+// token endpoint and the `resource` it sent). A record exists from the first completed
+// login on: the server is then AgentPier's ("held") and stays so after a logout, so it
+// never goes back to an OpenClaw login. Pending logins live in memory only, like before.
+//
+// A login the key vault holds (mcp-login-vault.js) is a marker instead: the record
+// without `tokens` and `obtainedAt`, with `vault: { ref }` naming the vault record. The
+// vault renews it; the server never does, and never reads it as logged out
+// (`token()` throws IN_VAULT). An older AgentPier reads a marker as held and logged out.
 
 const refreshSkewMs = 30_000;
 export const pendingMs = 10 * 60 * 1000;
@@ -59,6 +67,52 @@ export class McpOAuthVault {
   remove(serverId) {
     if (this.records.delete(serverId)) this.#persist();
   }
+  all() {
+    return [...this.records.values()];
+  }
+  /**
+   * Replaces the tokens of `serverId` by the marker of vault record `ref`, only while
+   * the tokens are still `expected` (the ones put into the vault); else false.
+   */
+  seal(serverId, ref, expected) {
+    const record = this.records.get(serverId);
+    if (
+      !record?.tokens ||
+      loginRef(record) ||
+      !isDeepStrictEqual(record.tokens, expected)
+    )
+      return false;
+    const { name, url, client, grant } = record;
+    this.records.set(
+      serverId,
+      clean({ serverId, name, url, held: true, client, grant, vault: { ref } }),
+    );
+    this.#persist();
+    return true;
+  }
+  /** Turns a marker back into a file login with `tokens` (the vault's take-in). */
+  unseal(serverId, tokens, obtainedAt) {
+    if (!this.records.has(serverId)) return null;
+    return this.patch(serverId, { tokens, obtainedAt, vault: undefined });
+  }
+}
+
+const tokenGrants = new Set(["authorization_code", "refresh_token"]);
+
+/** The grant details of a token request (`init` of a POST with a form body), or null. */
+function grantOf(input, init) {
+  if (String(init?.method).toUpperCase() !== "POST") return null;
+  const body = init.body;
+  const form =
+    body instanceof URLSearchParams
+      ? body
+      : typeof body === "string"
+        ? new URLSearchParams(body)
+        : null;
+  if (!form || !tokenGrants.has(form.get("grant_type"))) return null;
+  const url = typeof input === "string" || input instanceof URL ? input : input?.url;
+  const resource = form.get("resource");
+  return { tokenEndpoint: new URL(url).href, ...(resource && { resource }) };
 }
 
 /** The SDK's OAuthClientProvider over one server's vault record. */
@@ -98,10 +152,13 @@ class VaultProvider {
       client: { info, redirectUrl: this.redirect, url: this.server.url },
     });
   }
+  // A marker has no tokens here: the server never renews a login the vault holds.
   tokens() {
     const record = this.vault.get(this.server.id);
+    if (loginRef(record)) return undefined;
     return record?.url === this.server.url ? record.tokens : undefined;
   }
+  // A new login over a marker is a file login again until it is sealed anew.
   saveTokens(tokens) {
     this.vault.patch(this.server.id, {
       tokens,
@@ -110,6 +167,8 @@ class VaultProvider {
       url: this.server.url,
       held: true,
       relogin: undefined,
+      vault: undefined,
+      ...(this.grant && { grant: this.grant }),
     });
   }
   redirectToAuthorization(url) {
@@ -139,25 +198,34 @@ export class AgentPierMcpOAuth {
   constructor({
     dataDir,
     vault = new McpOAuthVault({ dataDir }),
+    logins = null,
     fetch,
     lookup,
     now = Date.now,
   }) {
-    // `fetch` and `lookup` replace the checked request and the DNS lookup in tests.
-    Object.assign(this, { vault, fetchFn: fetch, lookup, now });
+    // `fetch` and `lookup` replace the checked request and the DNS lookup in tests;
+    // `logins` is the login vault (mcp-login-vault.js) in vault mode.
+    Object.assign(this, { vault, logins, fetchFn: fetch, lookup, now });
     this.pending = new Map(); // state -> { serverId, name, url, verifier, redirectUrl, startedAt }
   }
   held(serverId) {
     return this.vault.held(serverId);
   }
-  #options(server, extra = {}) {
+  // Each token request notes its endpoint and resource on `provider`, which stores
+  // them with the tokens it saves.
+  #options(server, provider, extra = {}) {
+    const checked = oauthFetch(server.url, {
+      ...(this.lookup && { lookup: this.lookup }),
+      ...(this.fetchFn && { send: (url, init) => this.fetchFn(url, init) }),
+    });
     return {
       serverUrl: server.url,
       ...(server.oauthScope && { scope: server.oauthScope }),
-      fetchFn: oauthFetch(server.url, {
-        ...(this.lookup && { lookup: this.lookup }),
-        ...(this.fetchFn && { send: (url, init) => this.fetchFn(url, init) }),
-      }),
+      fetchFn: (input, init) => {
+        const grant = grantOf(input, init);
+        if (grant) provider.grant = grant;
+        return checked(input, init);
+      },
       ...extra,
     };
   }
@@ -173,7 +241,7 @@ export class AgentPierMcpOAuth {
     const provider = new VaultProvider(this.vault, server, { redirectUrl, state });
     let result;
     try {
-      result = await auth(provider, this.#options(server));
+      result = await auth(provider, this.#options(server, provider));
     } catch (error) {
       throw Object.assign(failure("oauth-failed"), { cause: error });
     }
@@ -209,14 +277,18 @@ export class AgentPierMcpOAuth {
     });
     const result = await auth(
       provider,
-      this.#options(server, { authorizationCode: code }),
+      this.#options(server, provider, { authorizationCode: code }),
     );
     if (result !== "AUTHORIZED") throw failure("oauth-failed");
   }
   /** Drops the tokens; the server stays AgentPier's and needs a new login. */
   logout(serverId) {
     if (this.vault.get(serverId))
-      this.vault.patch(serverId, { tokens: undefined, obtainedAt: undefined });
+      this.vault.patch(serverId, {
+        tokens: undefined,
+        obtainedAt: undefined,
+        vault: undefined,
+      });
     for (const [state, login] of this.pending)
       if (login.serverId === serverId) this.pending.delete(state);
   }
@@ -235,6 +307,9 @@ export class AgentPierMcpOAuth {
   /** "connected", "login-pending", "login-required" or "not-connected", and expiry. */
   status(server) {
     const record = this.vault.get(server.id);
+    // A login in the vault: only the login vault can tell its state.
+    if (loginRef(record) && !this.pendingFor(server.id))
+      return { oauthStatus: "unknown" };
     const tokens = record?.url === server.url ? record.tokens : null;
     if (tokens?.access_token)
       return {
@@ -250,10 +325,11 @@ export class AgentPierMcpOAuth {
    * The access token of `server` for the proxy, renewed first when it expires within
    * 30 seconds or when `stale` (the token an upstream answered 401 to) is still the
    * current one. Concurrent callers share one renewal. Throws LOGIN_REQUIRED when
-   * only a new login helps.
+   * only a new login helps, IN_VAULT when the key vault holds the login.
    */
   async token(server, { stale } = {}) {
     const record = this.vault.get(server.id);
+    if (loginRef(record)) throw failure("IN_VAULT");
     const tokens = record?.url === server.url ? record.tokens : null;
     if (!tokens?.access_token) throw failure("LOGIN_REQUIRED");
     const due = this.#expiresAt(record) - this.now() < refreshSkewMs;
@@ -268,18 +344,22 @@ export class AgentPierMcpOAuth {
         this.#refresh(server).finally(() => this.#refreshing.delete(server.id)),
       );
     await this.#refreshing.get(server.id);
+    // Sealed into the vault meanwhile: still signed in, just not here.
+    if (loginRef(this.vault.get(server.id))) throw failure("IN_VAULT");
     const next = this.vault.get(server.id)?.tokens;
     if (!next?.access_token) throw failure("LOGIN_REQUIRED");
     return next.access_token;
   }
   async #refresh(server) {
+    const record = this.vault.get(server.id);
+    if (loginRef(record)) throw failure("IN_VAULT");
     // The registration's redirect: without one the SDK runs a non-interactive grant.
     const provider = new VaultProvider(this.vault, server, {
-      redirectUrl: this.vault.get(server.id)?.client?.redirectUrl,
+      redirectUrl: record?.client?.redirectUrl,
     });
     let result;
     try {
-      result = await auth(provider, this.#options(server));
+      result = await auth(provider, this.#options(server, provider));
     } catch (error) {
       // A revoked or reused refresh token: the SDK invalidated the tokens.
       if (!this.vault.get(server.id)?.tokens) throw failure("LOGIN_REQUIRED");

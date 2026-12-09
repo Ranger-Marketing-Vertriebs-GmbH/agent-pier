@@ -252,3 +252,95 @@ test("an SSE server's stream and messages pass the proxy; its endpoint stays beh
     ["authorization_code", "refresh_token"],
   );
 });
+
+const vaultRef = "11111111-2222-4333-8444-555555555555";
+
+test("a completed login records where its tokens came from", async (t) => {
+  const { oauth, login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  const record = agentpier.vault.get(server.id);
+  assert.equal(new URL(record.grant.tokenEndpoint).pathname, "/token");
+  assert.equal(new URL(record.grant.tokenEndpoint).origin, new URL(oauth.url).origin);
+  // What the code exchange sent.
+  assert.equal(record.grant.resource, oauth.url);
+});
+
+test("a renewal by the server records the endpoint of an older login", async (t) => {
+  const { oauth, login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  // A login made before AgentPier recorded the grant, now past its expiry.
+  agentpier.vault.patch(server.id, {
+    grant: undefined,
+    obtainedAt: Date.now() - 7_200_000,
+  });
+  assert.equal(agentpier.vault.get(server.id).grant, undefined);
+  await agentpier.token(server);
+  assert.equal(oauth.log.filter((entry) => entry.grant === "refresh_token").length, 1);
+  const { grant } = agentpier.vault.get(server.id);
+  assert.equal(new URL(grant.tokenEndpoint).pathname, "/token");
+  assert.equal(grant.resource, oauth.url);
+});
+
+test("seal replaces the tokens only while they are the ones put", async (t) => {
+  const { login, agentpier, server, dataDir } = await agentPierMcp(t);
+  await login();
+  const store = agentpier.vault;
+  const id = server.id;
+  const file = path.join(dataDir, "model-logins", "mcp-oauth.json");
+  const { tokens } = store.get(id);
+  assert.equal(
+    store.seal(id, vaultRef, { ...tokens, access_token: "changed-words" }),
+    false,
+  );
+  assert.ok(store.get(id).tokens);
+  assert.equal(store.seal(id, vaultRef, tokens), true);
+  assert.deepEqual(Object.keys(store.get(id)).sort(), [
+    "client",
+    "grant",
+    "held",
+    "name",
+    "serverId",
+    "url",
+    "vault",
+  ]);
+  assert.deepEqual(store.get(id).vault, { ref: vaultRef });
+  assert.ok(!fs.readFileSync(file, "utf8").includes(tokens.access_token));
+  assert.ok(!fs.readFileSync(file, "utf8").includes(tokens.refresh_token));
+  assert.deepEqual(
+    store.all().map((record) => record.serverId),
+    [id],
+  );
+  // A marker is sealed once; a second seal changes nothing.
+  assert.equal(store.seal(id, vaultRef, tokens), false);
+  // The take-in brings the tokens back as a file login.
+  const back = store.unseal(id, tokens, 1_000);
+  assert.deepEqual(back.tokens, tokens);
+  assert.equal(back.obtainedAt, 1_000);
+  assert.equal(back.vault, undefined);
+  assert.equal(store.unseal("unknown", tokens, 1_000), null);
+});
+
+test("a login in the vault is never renewed by the server", async (t) => {
+  const { oauth, login, agentpier, server, holders } = await agentPierMcp(t);
+  await login();
+  const { tokens } = agentpier.vault.get(server.id);
+  assert.equal(agentpier.vault.seal(server.id, vaultRef, tokens), true);
+  await assert.rejects(agentpier.token(server), { code: "IN_VAULT" });
+  await assert.rejects(agentpier.token(server, { stale: tokens.access_token }), {
+    code: "IN_VAULT",
+  });
+  assert.equal(oauth.log.filter((entry) => entry.grant === "refresh_token").length, 0);
+  // Never read as "not signed in".
+  assert.notEqual(agentpier.status(server).oauthStatus, "login-required");
+  assert.equal(agentpier.held(server.id), true);
+  // A new login starts in the browser; no renewal answers it.
+  const started = await holders.start(server.id, {
+    requestOrigin: "http://127.0.0.1:4380",
+  });
+  assert.ok(started.authorizationUrl);
+  assert.equal(oauth.log.filter((entry) => entry.grant === "refresh_token").length, 0);
+  // A logout ends the marker: the login is then plainly logged out.
+  await agentpier.logout(server.id);
+  assert.equal(agentpier.vault.get(server.id).vault, undefined);
+  await assert.rejects(agentpier.token(server), { code: "LOGIN_REQUIRED" });
+});
