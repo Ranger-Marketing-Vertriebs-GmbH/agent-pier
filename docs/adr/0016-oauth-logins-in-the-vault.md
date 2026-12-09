@@ -195,7 +195,7 @@ marker to a file, a plain storage line, file mode unchanged.
      endpoint. Its next renewal by the server records `grant` and seals it, and the
      request that triggered the renewal is answered through the vault path
      (decision 9).
-   - **File reasons** (`loginFileReason`, then `kindReason`, then the last failed put):
+   - **File reasons** (`kindReason`, then `loginFileReason`, then the last failed put):
      `insecure-url` (the server URL or the recorded token endpoint is neither https
      nor http on loopback; such servers may be allowed by the login flow's address
      rule on a private network), `endpoint-unknown`, `confidential-client` (the
