@@ -5,7 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { desiredAgent } from "../../server/features/assistants/agent-desired-state.js";
 import { compileHome } from "../../server/features/assistants/runtimes/hermes/hermes-config/home.js";
-import { readHermesConfig } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
+import {
+  mergeConfig,
+  readHermesConfig,
+} from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
 import { hermesChannels } from "../../server/features/assistants/runtimes/hermes/hermes-channels.js";
 import {
   botActive,
@@ -131,6 +134,37 @@ test("an unknown bot keeps the sender lock as the home had it (AGENTPIER-541)", 
   assert.ok(!disabled(home({}, undefined, none).files).includes("session_search"));
   // The next known read without a bot lifts it.
   assert.ok(!disabled(home({}, null, unknown.files).files).includes("connections"));
+});
+
+test("an unknown bot locks a home with Telegram on that lost its lock (AGENTPIER-541)", () => {
+  const read = (files) => readHermesConfig(files["config.yaml"]);
+  // A home an earlier build unlocked: the bot still runs, the lock is gone.
+  const running = home({}, bot).files;
+  const toolsets = read(running).agent.disabled_toolsets.filter(
+    (name) => !["session_search", "connections"].includes(name),
+  );
+  const damaged = {
+    ...running,
+    "config.yaml": mergeConfig(running["config.yaml"], [
+      [["agent", "disabled_toolsets"], toolsets],
+    ]),
+  };
+  assert.ok(!read(damaged).agent.disabled_toolsets.includes("session_search"));
+  const healed = home({}, undefined, damaged).files;
+  for (const locked of ["session_search", "connections"])
+    assert.ok(read(healed).agent.disabled_toolsets.includes(locked), locked);
+  // The bot's speech plugin stays enabled while the bot is unknown.
+  assert.deepEqual(read(healed).plugins.enabled, ["agentpier-deepgram"]);
+  // A home whose Telegram section is off gets no lock.
+  const off = {
+    ...damaged,
+    "config.yaml": mergeConfig(damaged["config.yaml"], [
+      [["platforms", "telegram", "enabled"], false],
+    ]),
+  };
+  assert.ok(
+    !read(home({}, undefined, off).files).agent.disabled_toolsets.includes("connections"),
+  );
 });
 
 test("the channels sub-port reports the adapter from Hermes's runtime record", async () => {

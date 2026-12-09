@@ -1296,8 +1296,9 @@ people and the speech key as for OpenClaw ([qualification](assistant-telegram-se
 the agent's apply compiles them (`assistant-channels/telegram-senders-own.js`) and a
 changed home restarts only that agent's set, so no Gateway restart is asked for. While
 the bot store cannot be read (and at a start without an apply) the home keeps its
-Telegram section, its token and the sender lock below as they are, so the bot never
-runs without the lock.
+Telegram section, its token and its speech plugin as they are, and a home with
+Telegram on gets the full sender lock below, even one an earlier build left without
+it, so the bot never runs without the lock.
 
 | Setting                                                     | Effect                                                                 |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------- |

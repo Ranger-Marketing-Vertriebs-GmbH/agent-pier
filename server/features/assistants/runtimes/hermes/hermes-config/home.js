@@ -22,7 +22,7 @@ import { mcpEntries, mcpEnvOwned } from "./mcp.js";
 import {
   channelBotEnvNames,
   channelBotHome,
-  keptSenderLock,
+  keptBotParts,
   senderLockedToolsets,
 } from "./telegram.js";
 import { webDirectory, webEnvNames, webHome } from "./web.js";
@@ -216,23 +216,21 @@ export function compileHome(
   });
   // The agent's own bot, when the desired state knows it (an apply, not a bare start).
   const bot = agent.channelBot !== undefined ? channelBotHome(agent) : null;
+  // An unknown bot keeps its lock and speech plugin as the home has them.
+  const kept = bot ? null : keptBotParts(existing["config.yaml"]);
+  const botPlugin = bot ? bot.plugin : kept.plugin;
   // Web search and fetch (web.js); the search backend while the apply names `web`.
   const webPart = webHome(agent, web);
   const toolsets = [
     ...disabledToolsets(agent, level, { browser: browsing, images }),
-    // An unknown bot keeps the lock as it was (keptSenderLock).
-    ...(bot
-      ? bot.senders
-        ? senderLockedToolsets
-        : []
-      : keptSenderLock(existing["config.yaml"])),
+    ...(bot ? (bot.senders ? senderLockedToolsets : []) : kept.senders),
     ...(agent.locked ? userLockedToolsets : []),
     ...(webPart?.toolsets || []),
   ];
   const plugins = [
     ...(guard ? [guardPlugin] : []),
     ...(team ? [teamPlugin] : []),
-    ...(bot?.plugin ? [bot.plugin] : []),
+    ...(botPlugin ? [botPlugin] : []),
     ...(webPart ? [webPart.plugin] : []),
   ];
   const config = [
