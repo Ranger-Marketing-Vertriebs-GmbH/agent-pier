@@ -310,6 +310,12 @@ export async function purgeAgent(services, agent, channelIds = []) {
     if (channels?.store.db)
       remove(channels.store.db, "channel_follow_ups", "channel_id=?", channelId);
   for (const channel of own) await channels.forget(channel.id);
+  // Its own bot for other people (telegram-senders.js): the row with its token, or its
+  // marker and vault record. Archive and delete refuse an agent with a bot, but older
+  // data may still hold one. A Gateway that still runs it restarts without it
+  // (TelegramSenders converge); a Hermes agent's grants go with its holder below.
+  if (await channels?.nativeBots?.discard(agent.id))
+    assistants.telegramSenders?.schedule?.(0);
   try {
     mcpServers?.setBindings("agent", agent.id, []);
   } catch {

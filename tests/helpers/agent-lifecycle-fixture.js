@@ -22,6 +22,7 @@ import { AgentCardStore } from "../../server/features/assistants/agent-card-stor
 import { AgentProjectStore } from "../../server/features/assistants/agent-project-store.js";
 import { ChannelStore } from "../../server/features/assistant-channels/channel-store.js";
 import { TelegramFollowUps } from "../../server/features/assistant-channels/telegram-follow-ups.js";
+import { NativeTelegramStore } from "../../server/features/assistant-channels/native-telegram-store.js";
 import { RunStore } from "../../server/features/pipelines/run-store.js";
 import { ProjectMemory } from "../../server/features/memory/project-memory.js";
 
@@ -146,6 +147,8 @@ export function lifecycleFixture(t) {
   const channels = {
     list: [],
     store: { list: () => channels.list, db: channelStore.db },
+    // The agents' own bots (file backend; a test may swap in another).
+    nativeBots: new NativeTelegramStore({ db: channelStore.db, root: channelStore.root }),
     async forget(id) {
       if (fail.forget.has(id)) {
         fail.forget.delete(id);
