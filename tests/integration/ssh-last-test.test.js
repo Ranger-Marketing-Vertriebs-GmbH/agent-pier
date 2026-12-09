@@ -104,7 +104,11 @@ test("an SFTP test names its specific problem in the answer and the last test", 
       "sftpTestAuthFailed",
     ],
     [sftp("Gone", { port: freePort }), "SFTP_UNREACHABLE", "sftpTestUnreachable"],
-    [sftp("No folder", { remoteRoot: "/no-such-folder" }), "SFTP_NOT_FOUND", "sftpTestNoFolder"],
+    [
+      sftp("No folder", { remoteRoot: "/no-such-folder" }),
+      "SFTP_NOT_FOUND",
+      "sftpTestNoFolder",
+    ],
   ];
   for (const [input, code, key] of cases) {
     const access = await store.create(input);
