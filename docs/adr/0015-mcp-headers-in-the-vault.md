@@ -128,8 +128,16 @@ plain storage line, file mode unchanged byte for byte.
      `MCP_HEADERS_REENTER` ("Enter every header value again: …"); with every header
      given again it proceeds. A full vault answers 409 `MCP_HEADERS_VAULT_FULL` for a
      server already in the vault and leaves any other server a file (`vault-full`). A
-     vault that does not answer fails the save with 503 before anything is stored.
-     Deleting a server or a header removes its records; switching to OAuth drops them.
+     vault that does not answer fails a save that puts records with 503 before anything
+     is stored. Deleting a server or a header removes its records; switching to OAuth
+     drops them. Outside vault mode a save that would leave a stored marker beside
+     plaintext (new or stored) answers the same 409 `MCP_HEADERS_REENTER`; one that
+     gives every header stores them as plaintext.
+   - **No plaintext residue.** Every store write that replaces or deletes a plaintext
+     header row of a server that holds a marker before the write, or gets one with it
+     (a save that seals stored values, a delete, a switch to OAuth), runs with
+     `secure_delete` and the settle of `plaintext-erasure.js`, as the move does
+     (`eraseHeaderRows`, `mcp-header-markers.js`).
    - **Reconciliation, take-in.** `McpHeaderVault.tokenStore()` joins the adapters of
      `vault-token-wiring.js`: at start, records no marker names are removed; in file
      mode, values `export` wrote are taken back into their rows. The vault notice counts
@@ -180,7 +188,11 @@ consumer]`. Agents are as before (`openclaw` for the Gateway, a Hermes agent's
    `opencode`, valid while the server is bound to that CLI and a row holds a marker
    (`mcpConsumerAccess` in `runtime-proxy-wiring.js`); a CLI credential never reaches
    an OAuth server (403). One credential per server and CLI; the owner's home files and
-   the managed accounts share it through the profile projection.
+   the managed accounts share it through the profile projection. After the start's
+   move, a save or adoption that moves a server, and a take-in in file mode, each CLI
+   bound to such a server carries its canonical profile to every managed account that
+   already shares it at once (`CliMcpBindings.reconcileAll(moved)`,
+   `SharedCliProfiles.project`), so a dormant account keeps no old entry.
 
 7. **What gets compiled.** A server with markers is served only where the proxy can
    reach the vault (`McpHeaderVault.serves`: vault mode with a forwarder socket):
@@ -198,7 +210,10 @@ consumer]`. Agents are as before (`openclaw` for the Gateway, a Hermes agent's
    agent graph into the host services (`hostRuntimeProxy`,
    `server/application/runtime-proxy-wiring.js`): same `model-logins/proxy.json` (port
    and key), so compiled credentials stay valid. It listens on its saved loopback port
-   with or without agents and closes only at shutdown. Switching agents off removes
+   with or without agents and closes only at shutdown. It never listens inside the
+   instance's own ports (the web port and, with a leased dev block, `AGENTPIER_PORT` to
+   `AGENTPIER_PORT + AGENTPIER_PORT_COUNT − 1`; `ownPorts` in `dev-ports.js`): a saved
+   or assigned port there is given up for another, which is saved. Switching agents off removes
    only the ChatGPT route (also when the agent graph cannot be built). A start that
    cannot listen warns once ("AgentPier's runtime proxy could not listen yet.") and is
    tried again at the next start's token step, not by a timer.
@@ -208,18 +223,21 @@ consumer]`. Agents are as before (`openclaw` for the Gateway, a Hermes agent's
    `McpHeaderVault` exists whenever the MCP store does, in every mode, so marker-shaped
    input is refused and a server with markers is recognised everywhere. In vault mode
    the step starts the proxy (a second start is the same listen), moves every eligible
-   server, then reconciles the CLIs (no write when nothing changed) and requests the
-   agents' refresh when a server moved or any server is in the vault: an earlier start
-   may have skipped them while the proxy did not listen, the port may be new, and
-   Hermes homes compile only at an apply. The move is not held back by an agent
-   recovery or a switched-off agent feature; the refresh goes through the same gates
-   as the provider and service keys. In file mode the CLIs are reconciled and the
-   agents refreshed when values were taken back in or markers are left (the servers are
-   then skipped).
+   server, then reconciles the CLIs whenever a server moved or any server is in the
+   vault (no write when nothing changed), and requests the agents' refresh when a
+   server moved or a server in the vault is bound to an agent, directly or through a
+   lead: an earlier start may have skipped them while the proxy did not listen, the
+   port may be new, and Hermes homes compile only at an apply. The move is not held
+   back by an agent recovery or a switched-off agent feature; the refresh goes through
+   the same gates as the provider and service keys. In file mode the CLIs are
+   reconciled when values were taken back in or markers are left (the servers are then
+   skipped), and the agents refreshed when values were taken back in or a server with
+   markers is bound to an agent.
 
-10. **Proxy entries are never adopted.** An entry whose URL is a loopback `http:`
-    `/mcp/<id>` with an `Authorization: Bearer apx1.…` header (`isProxyEntry`,
-    `cli-native.js`) is AgentPier's own: a find of this shape is listed as not adoptable
+10. **Proxy entries are never adopted.** An entry whose URL is `http:` on a loopback
+    host (`127.0.0.1`, `localhost` or `[::1]`) with the path `/mcp/<id>` and an
+    `Authorization` header `Bearer apx1.…` (header name and scheme in any case;
+    `isProxyEntry`, `cli-native.js`) is AgentPier's own: a find of this shape is listed as not adoptable
     ("Points to AgentPier's MCP proxy and only works through it; it stays in the
     CLI."), and a conflict or taken name of this shape offers only **Write AgentPier's
     version** (no **Adopt the change**, no **Take over the CLI's entry**; `claim`
@@ -244,16 +262,16 @@ consumer]`. Agents are as before (`openclaw` for the Gateway, a Hermes agent's
 
 ### Failure behaviour
 
-| Situation                                         | CLIs and agents                                                                                                  | Saves                                   |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Vault down                                        | 502 `agentpier_vault_unreachable`; nothing falls back to a direct connection                                     | 503, nothing stored                     |
-| AgentPier not running, or its proxy not listening | the CLI cannot connect; at the next start entries are removed (`proxy`) until it listens, agents skip the server | unaffected                              |
-| Record missing                                    | 502 `agentpier_header_missing`; storage line "missing"                                                           | entering every header again fixes it    |
-| Some rows markers, some plaintext                 | "missing" everywhere; never forwarded with part of its headers                                                   | entering every header again fixes it    |
-| Vault older than protocol 7                       | values stay files (`update-needed`), compiled as in file mode                                                    | plaintext with reason                   |
-| Vault mode without a forwarder socket             | values stay files (`no-forwarder`); a server with markers is skipped (`vault`)                                   | plaintext; a kept marker → 409 re-enter |
-| Proxy or own CA on the server                     | values stay files (`proxy-or-ca`)                                                                                | plaintext with reason                   |
-| File mode with markers left                       | skipped: CLI entries removed (`vault`), agents skip it                                                           | 409 re-enter while a marker would stay  |
+| Situation                                         | CLIs and agents                                                                                                  | Saves                                                                                       |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Vault down                                        | 502 `agentpier_vault_unreachable`; nothing falls back to a direct connection                                     | 503 for a save with values to put, nothing stored                                           |
+| AgentPier not running, or its proxy not listening | the CLI cannot connect; at the next start entries are removed (`proxy`) until it listens, agents skip the server | unaffected                                                                                  |
+| Record missing                                    | 502 `agentpier_header_missing`; storage line "missing"                                                           | entering every header again fixes it                                                        |
+| Some rows markers, some plaintext                 | "missing" everywhere; never forwarded with part of its headers                                                   | vault mode: a save seals the plaintext; file mode: 409 re-enter until every header is given |
+| Vault older than protocol 7                       | values stay files (`update-needed`), compiled as in file mode                                                    | plaintext with reason                                                                       |
+| Vault mode without a forwarder socket             | values stay files (`no-forwarder`); a server with markers is skipped (`vault`)                                   | plaintext; a kept marker → 409 re-enter                                                     |
+| Proxy or own CA on the server                     | values stay files (`proxy-or-ca`)                                                                                | plaintext with reason                                                                       |
+| File mode with markers left                       | skipped: CLI entries removed (`vault`), agents skip it                                                           | 409 re-enter while a marker would stay beside plaintext; every header given → plaintext     |
 
 ### Changes made during implementation
 
@@ -275,9 +293,15 @@ consumer]`. Agents are as before (`openclaw` for the Gateway, a Hermes agent's
   interrupted take-in) answers "missing" in every mode and is never forwarded with part
   of its headers.
 - **Every start reconciles.** The design reconciled once after the move; every start
-  with a server in the vault now reconciles the CLIs (no write when nothing changed)
-  and refreshes the agents, as the service keys do, so a start whose proxy failed
-  earlier writes the entries again. File mode with markers left does the same.
+  with a server in the vault now reconciles the CLIs (no write when nothing changed),
+  so a start whose proxy failed earlier writes the entries again, and refreshes the
+  agents when a server moved or one in the vault is bound to an agent (directly or
+  through a lead). File mode with markers left does the same.
+- **Managed profiles follow at once.** The projection to managed accounts ran only at
+  each account's session start, so a dormant account kept the plaintext entry; a move
+  (or a take-in) now projects to every managed account that already shares the CLI.
+- **The proxy stays out of the instance's own ports.** As a host service it listens
+  at the first start; on port 0 the OS could hand it a port of a leased dev block.
 - **Redirect replay** needs a buffered body, so the proxy sends through
   `vault-upstream.js`, not the broker's one-ref `forwardExchange`.
 - **The proxy drops the vault's control headers** a client sends, besides the record
@@ -304,8 +328,10 @@ anyone who can become root without a password, are on the vault's side.
 - The values move at the first start in vault mode after the vault's `install` has run
   again for protocol 7. The CLI files are rewritten, the Gateway restarts and each
   Hermes agent applies once. Renewing values that were readable before is recommended.
-- Every vault-mode start with a server in the vault requests one Gateway restart and
-  one apply of each runnable Hermes agent, as for the service keys.
+- Every vault-mode start with a server in the vault bound to an agent (directly or
+  through a lead) requests one Gateway restart and one apply of each runnable Hermes
+  agent, as for the service keys; a server bound only to CLIs requests none after its
+  move.
 - Backups taken in vault mode hold markers, not values.
 - Downgrading AgentPier needs the way back first: `export`, one start of this release
   in file mode (it takes the values in), then the downgrade. A release older than this
@@ -334,16 +360,19 @@ anyone who can become root without a password, are on the vault's side.
 - **Adoption stores plaintext before its move**: a find adopted in vault mode is
   written with its values first and moved right after; an interrupted move leaves it a
   file until the next start.
-- **Proxy entries are recognised by shape**: a hand-edited entry using `localhost` or
-  `[::1]`, or a lower-case `bearer`, is not recognised as a proxy entry and could be
-  adopted with the proxy credential as its header value.
+- **Proxy entries are recognised by shape**: an entry on another loopback spelling
+  (such as `127.0.0.2` or a name the hosts file maps there) is not recognised as a
+  proxy entry and could be adopted with the proxy credential as its header value.
 - **The MCP list has no live topic**: a changed storage line shows when the list is
   read again.
 - **Bounds are chosen, not measured**: 128 forwards, 16 headers, 10 minutes to the
   head, 15 minutes idle, 6 hours and 64 MiB.
 - **Copies outside AgentPier's rewrite**: earlier backups, update snapshots, OpenClaw's
   `openclaw.json.bak*` and `.last-good`, a Hermes agent's `backups/`, profiles of
-  CLI accounts removed earlier, shell history.
+  CLI accounts removed earlier, a managed profile's `.before-sharing` copies (taken
+  when the account first shared, or by a later start of a file AgentPier had created),
+  a managed profile a CLI rewrites from memory while its session runs (the next start
+  replaces it), shell history.
 
 ## Verification
 
@@ -363,12 +392,16 @@ unprivileged; `cli-mcp-vault.test.js` (proxy entries in temporary homes, refusal
 adoption, the sandbox port); `runtime-proxy-host.test.js` (the host service);
 `mcp-server-backup-crafted.test.js` (a marker survives a backup and restore byte for
 byte); and `mcp-header-door-e2e.test.js`: the real store, `McpHeaderVault`, the start's
-move, the host proxy, the CLI reconciler and both agent compilers with an in-process
-forwarder and fake MCP servers, where all three CLIs, the Gateway and a Hermes agent
+move, the host proxy, the CLI reconciler, dormant managed accounts of each CLI and
+both agent compilers with an in-process forwarder and fake MCP servers, where the
+managed profiles lose the plaintext entries at the move, all three CLIs, the Gateway
+and a Hermes agent
 reach a Streamable HTTP server with three headers and an SSE server, a same-origin
 redirect is followed and a foreign one refused, a stopped forwarder and a removed
-record answer 502, and a sweep of the data directory, the home, the compiled files and
-the logs finds no value.
+record answer 502, and a sweep of the data directory, the home, the compiled files,
+the managed profiles and the logs finds no value. `mcp-header-save.test.js` also
+checks that a sealing save, a delete and an OAuth switch leave no copy of a long value
+in the database file or WAL.
 
 `cli-mcp-contract.test.js` (opt-in, against the installed CLIs) checks that each CLI
 accepts and lists a proxy-shaped entry; it calls no tool through the proxy.
