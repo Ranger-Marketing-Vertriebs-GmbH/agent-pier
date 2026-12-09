@@ -74,12 +74,16 @@ export default function useChatController({ active, session, request, onConnecti
     if (saved) stick.current = !restoreScrollAnchor(element, saved);
     if (saved && !stick.current) scroll.current = element.scrollTop;
     else element.scrollTop = stick.current ? element.scrollHeight : scroll.current;
+    scroll.current = element.scrollTop;
     // Keyboard animation and composer growth resize the message viewport without
     // changing the transcript, and live rows (a live-status frame's preparing line,
     // a wrapping reply) grow its content without a new snapshot. Follow its bottom
     // only while already following.
     const observer = new ResizeObserver(() => {
-      if (stick.current) element.scrollTop = element.scrollHeight;
+      if (stick.current) {
+        element.scrollTop = element.scrollHeight;
+        scroll.current = element.scrollTop;
+      }
       outputHeight.current = element.clientHeight;
     });
     observer.observe(element);
@@ -127,7 +131,11 @@ export default function useChatController({ active, session, request, onConnecti
       followBottom.current = false;
       stick.current = true;
     }
-    if (stick.current) output.current.scrollTop = output.current.scrollHeight;
+    // A follow records where it went, so a step up in the same frame is seen as one.
+    if (stick.current) {
+      output.current.scrollTop = output.current.scrollHeight;
+      scroll.current = output.current.scrollTop;
+    }
   }, [
     data,
     stream.replies,

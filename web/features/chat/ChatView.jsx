@@ -227,16 +227,18 @@ export default function ChatView({
           aria-label={commonCopy.chatHistory}
           onScroll={(event) => {
             if (!active) return;
+            const element = event.currentTarget;
+            // The last position: the previous scroll event or a programmatic follow.
+            const previous = scroll.current;
+            scroll.current = element.scrollTop;
             // Resizing can emit scroll before ResizeObserver runs. It must not
             // turn off bottom-following as though the user scrolled backwards.
-            if (event.currentTarget.clientHeight !== outputHeight.current) return;
-            const element = event.currentTarget;
-            scroll.current = element.scrollTop;
+            if (element.clientHeight !== outputHeight.current) return;
             // Following the end of a chat that barely overflows also lands near the
             // top, but must not page by itself: whether it did would depend on when
             // the live data arrived. Near the top and away from the end loads.
-            const atEnd =
-              element.scrollHeight - element.scrollTop - element.clientHeight < 2;
+            const gap = element.scrollHeight - element.scrollTop - element.clientHeight;
+            const atEnd = gap < 2;
             if (
               !atEnd &&
               scroll.current < 100 &&
@@ -244,11 +246,10 @@ export default function ChatView({
               resetStatus !== "requested"
             )
               void loadOlder();
-            stick.current =
-              event.currentTarget.scrollHeight -
-                event.currentTarget.scrollTop -
-                event.currentTarget.clientHeight <
-              80;
+            // Any step up leaves the bottom, however short: streamed output would
+            // otherwise pull a reader back before they got past a threshold. Near
+            // the end, only scrolling down (or a follow) resumes following.
+            stick.current = atEnd || (gap < 80 && element.scrollTop >= previous);
           }}
         >
           {data?.manualBindingSupported !== false &&
