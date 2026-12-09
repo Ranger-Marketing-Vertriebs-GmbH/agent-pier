@@ -23,6 +23,7 @@ import {
   mcpLocation,
   mcpSource,
   sshItems,
+  suggestsKeyInstall,
 } from "../../web/features/connections/connection-items.js";
 import { deleteImpact, grantHolders } from "../../web/features/connections/ssh-bulk.js";
 
@@ -399,4 +400,12 @@ test("binding to CLIs adds supported ones and names the others", () => {
     boundClis({ transport: "http", agentPlaceholders: true, clis: [] }, ["claude"]),
     { clis: [], unsupported: ["claude"] },
   );
+});
+
+test("the install-the-key hint shows only for an untyped or sign-in failure", () => {
+  assert.equal(suggestsKeyInstall({}), true);
+  assert.equal(suggestsKeyInstall({ code: null }), true);
+  assert.equal(suggestsKeyInstall({ code: "SFTP_AUTH_FAILED" }), true);
+  assert.equal(suggestsKeyInstall({ code: "SFTP_UNREACHABLE" }), false);
+  assert.equal(suggestsKeyInstall({ code: "SFTP_NOT_FOUND" }), false);
 });

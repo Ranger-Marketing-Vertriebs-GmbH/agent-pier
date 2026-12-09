@@ -34,6 +34,10 @@ export function sshStatus(access) {
   return test.hostKeyMismatch ? "hostKey" : "failed";
 }
 
+/** Whether a failed test points at the key not being installed on the server. */
+export const suggestsKeyInstall = (test) =>
+  !test?.code || test.code === "SFTP_AUTH_FAILED";
+
 /** The agent ids an SSH host's usage names (grants, lead shares and hooks). */
 const agentIds = (agents) => [...new Set((agents || []).map((agent) => agent.id))];
 

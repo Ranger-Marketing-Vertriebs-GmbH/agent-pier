@@ -49,6 +49,8 @@ Create a named SSH key in settings. Generate a dedicated Ed25519 key or import a
 
 Names can be changed without changing the key or its host assignments. Two keys of the same owner (one project, or global) cannot share a name, case and spacing aside; adding or renaming one to a taken name is refused with `409`. One key may be selected by multiple hosts; its entry shows the hosts using it. A referenced key cannot be deleted: its **Delete** stays off and the key says why. **Add SSH access** without any key opens **Add SSH key** first, says that an access needs a key, and opens the access form once the key is saved. To rotate a key, create a replacement, select it on the relevant hosts, then delete the unused old key. Deleting a host leaves its reusable key available. Editing, rotation, deletion and ownership changes are owner UI operations.
 
+In file mode the key list does not check the key files: a missing, empty or broken private file shows no badge, and the failure appears when the key is used.
+
 Ordinary API results and every MCP result contain public metadata only. **Download private key** is an explicit owner action in settings for generated and imported keys. It downloads the **unencrypted private key** through an authenticated POST; it does not render the contents in the page. Protect the downloaded file as a credential. No private key needs to be pasted into a conversation. With the [SSH key vault](#ssh-key-vault) set up there is no download: the key card says so and points to **Export keys, passwords and API tokens back to files** above the key list, which shows this installation's export command.
 
 ## Add a server

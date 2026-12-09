@@ -227,7 +227,8 @@ Root, and anyone who can become root without a password, are on the vault's side
 - Any process of the AgentPier user can fill the record limits (1000 per instance, 8 per
   access), after which saving a password fails. A put cannot test guesses of a stored
   password (the reply depends on the binding only), but refused puts are audited
-  without a cap, like signatures.
+  without a rate cap, like signatures; the log is bounded, so a flood pushes older lines
+  out.
 - The relay runs in the daemon's process; large transfers of one instance can slow
   signing for the other enrolled instances.
 - The idle timeout counts traffic, not use: a client that keeps transferring holds one

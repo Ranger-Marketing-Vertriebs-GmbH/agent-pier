@@ -351,8 +351,10 @@ token the vault holds:
   secret file in the capsule, which then holds the reference. The restore report lists
   such a connection as needing its key ("Plane connection <name> (enter the API key
   again)") when the restoring AgentPier runs in file mode, or its vault answers and does
-  not hold the reference; while its vault holds it or cannot answer, the report does not
-  list it.
+  not hold the reference; while its vault holds it, the report does not list it. A vault
+  that does not answer during the restore leaves the report silent about it, and the
+  command-line `restore` does not check the key vault at all, so it names no lost Plane
+  reference.
 - **Telegram channels:** the credential tables of `channels.sqlite` travel only sealed,
   as before; the reference table is no secret and stays in the public configuration
   copy.
