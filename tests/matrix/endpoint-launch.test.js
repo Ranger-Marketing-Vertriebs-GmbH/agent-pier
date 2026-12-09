@@ -46,7 +46,7 @@ function launch(
     key = "endpoint-secret",
     endpoint = endpointBlock(),
     modelId = "qwen3-coder:30b",
-    cliVersion = "2.1.337",
+    cliVersion = "2.1.340",
   } = {},
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-endpoint-launch-"));

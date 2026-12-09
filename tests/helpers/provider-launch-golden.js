@@ -120,7 +120,7 @@ export function runGoldenCase(tool, spec, options = {}) {
       {
         root,
         catalog,
-        cliVersion: "2.1.337",
+        cliVersion: "2.1.340",
         endpoint: spec.endpoint,
         connectionName: spec.connectionName,
         ...options,
