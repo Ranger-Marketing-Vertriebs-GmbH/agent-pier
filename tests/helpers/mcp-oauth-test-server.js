@@ -37,10 +37,10 @@ function json(res, status, value, headers = {}) {
  * `options.expiresIn` (seconds) applies to each access token issued from then on and
  * can be changed through `state.expiresIn`; `state.rejectTokens` makes `/mcp` refuse
  * every token, even a freshly refreshed one. `state.tokenDelayMs` delays every token
- * answer; while `state.tokenFailure` is set, the token endpoint answers that status. `log` records every OAuth request (a
- * refused token request with its cause); `calls` every tool call with the token it
- * arrived with. `issuerInCallback` adds RFC 9207's `iss` to the authorization
- * response and announces it in the metadata.
+ * answer; while `state.tokenFailure` is set, the token endpoint answers that status.
+ * `log` records every OAuth request (a refused token request with its cause);
+ * `calls` every tool call with the token it arrived with. `issuerInCallback` adds
+ * RFC 9207's `iss` to the authorization response and announces it in the metadata.
  */
 export async function oauthMcpServer({
   expiresIn = 3600,
