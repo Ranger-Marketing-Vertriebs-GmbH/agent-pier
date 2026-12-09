@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { problem, writePrivateText } from "../../lib/storage.js";
+import { problem, syncFile, writePrivateText } from "../../lib/storage.js";
 
 export const runOpenSsh = promisify(execFile);
 export const processOptions = {
@@ -108,15 +108,17 @@ export function privateKeyText(privateKey) {
 export async function prepareIdentity(directory, privateKey, run = runOpenSsh) {
   const file = path.join(directory, "identity");
   try {
+    // The private key must survive a power cut as well: its data is synced here, the
+    // folder's entries with identity.pub below (AGENTPIER-524).
     if (privateKey !== undefined) {
-      const normalized = privateKeyText(privateKey);
-      fs.writeFileSync(file, normalized, { mode: 0o600, flag: "wx" });
+      writePrivateText(file, privateKeyText(privateKey), 0o600, { durable: true });
     } else {
       await run(
         "ssh-keygen",
         ["-q", "-t", "ed25519", "-N", "", "-C", "agentpier", "-f", file],
         processOptions,
       );
+      syncFile(file);
     }
     fs.chmodSync(file, 0o600);
     const { stdout } = await run(

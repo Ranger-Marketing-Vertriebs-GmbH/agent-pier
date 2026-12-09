@@ -379,14 +379,15 @@ export class SshKeyStore {
           createdAt: access.createdAt,
           legacyHostIds: [],
         };
+        // Durable before the catalog names the key: a power cut must not leave a row
+        // whose key files are empty or missing (AGENTPIER-524).
         const directory = privateDirectory(this.identityDirectory(key.id));
-        fs.writeFileSync(path.join(directory, "identity"), privateKey, {
-          mode: 0o600,
-          flag: "w",
+        syncDirectory(this.directory);
+        writePrivateText(path.join(directory, "identity"), privateKey, 0o600, {
+          durable: true,
         });
-        fs.writeFileSync(path.join(directory, "identity.pub"), `${publicKey}\n`, {
-          mode: 0o600,
-          flag: "w",
+        writePrivateText(path.join(directory, "identity.pub"), `${publicKey}\n`, 0o600, {
+          durable: true,
         });
         keys = [...keys, key];
       }

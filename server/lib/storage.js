@@ -54,6 +54,15 @@ export function writePrivateText(file, text, mode = 0o600, { durable = false } =
   }
   if (durable) syncDirectory(path.dirname(file));
 }
+/** Makes the data of a file another program wrote durable, without following a link. */
+export function syncFile(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 /** Makes a folder's entries durable; a file system that cannot sync a folder is skipped. */
 export function syncDirectory(dir) {
   const fd = fs.openSync(dir, "r");
