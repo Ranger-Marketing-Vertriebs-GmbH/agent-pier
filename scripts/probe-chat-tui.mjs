@@ -182,6 +182,11 @@ async function probeNative(fixture, cleanup) {
     const version = (
       await execute(binary, ["--version"], { env, cwd: project })
     ).stdout.trim();
+    // OpenCode 1.19.6 sets up its data folder on first use and drops an answer that
+    // is still streaming when that finishes (about 3 s after its first start): the
+    // held response never completed in a fresh profile. The probe sends its first
+    // message at once, so it lets OpenCode set the profile up beforehand.
+    if (tool === "opencode") await execute(binary, ["models"], { env, cwd: project });
     const args =
       tool === "codex"
         ? [
