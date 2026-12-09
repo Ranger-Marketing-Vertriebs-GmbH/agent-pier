@@ -6,7 +6,15 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import { AgentPierMcpOAuth } from "../../server/features/mcp-servers/mcp-oauth-agentpier.js";
+import {
+  AgentPierMcpOAuth,
+  McpOAuthVault,
+} from "../../server/features/mcp-servers/mcp-oauth-agentpier.js";
+import {
+  loginFileReason,
+  loginRef,
+  staleLoginRef,
+} from "../../server/features/mcp-servers/mcp-login-rules.js";
 import { McpOAuthHolders } from "../../server/features/mcp-servers/mcp-oauth-holders.js";
 import { mcpRoute } from "../../server/features/mcp-servers/mcp-proxy.js";
 import { proxiedServers } from "../../server/features/mcp-servers/mcp-inputs.js";
@@ -287,13 +295,24 @@ test("seal replaces the tokens only while they are the ones put", async (t) => {
   const store = agentpier.vault;
   const id = server.id;
   const file = path.join(dataDir, "model-logins", "mcp-oauth.json");
-  const { tokens } = store.get(id);
+  const put = store.get(id);
+  const { tokens } = put;
   assert.equal(
-    store.seal(id, vaultRef, { ...tokens, access_token: "changed-words" }),
+    store.seal(id, vaultRef, {
+      ...put,
+      tokens: { ...tokens, access_token: "changed-words" },
+    }),
     false,
   );
-  assert.ok(store.get(id).tokens);
-  assert.equal(store.seal(id, vaultRef, tokens), true);
+  // An invalid ref is refused without touching the record.
+  assert.equal(store.seal(id, "not-a-ref", put), false);
+  assert.equal(store.get(id), put);
+  // So is a seal while the server renews the login.
+  const renewed = store.renewal(id);
+  assert.equal(store.seal(id, vaultRef, put), false);
+  renewed();
+  assert.equal(store.get(id), put);
+  assert.equal(store.seal(id, vaultRef, put), true);
   assert.deepEqual(Object.keys(store.get(id)).sort(), [
     "client",
     "grant",
@@ -311,27 +330,90 @@ test("seal replaces the tokens only while they are the ones put", async (t) => {
     [id],
   );
   // A marker is sealed once; a second seal changes nothing.
-  assert.equal(store.seal(id, vaultRef, tokens), false);
+  assert.equal(store.seal(id, vaultRef, put), false);
+  // A fresh store reads the marker back from the file.
+  const reloaded = new McpOAuthVault({ dataDir });
+  assert.equal(loginRef(reloaded.get(id)), vaultRef);
+  assert.equal(reloaded.get(id).tokens, undefined);
   // The take-in brings the tokens back as a file login.
   const back = store.unseal(id, tokens, 1_000);
   assert.deepEqual(back.tokens, tokens);
   assert.equal(back.obtainedAt, 1_000);
   assert.equal(back.vault, undefined);
   assert.equal(store.unseal("unknown", tokens, 1_000), null);
+  // A removed login is not sealed.
+  store.remove(id);
+  assert.equal(store.seal(id, vaultRef, put), false);
+  assert.equal(store.get(id), null);
+});
+
+test("a login file of the previous version parses as a file login", () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-oauth-previous-"));
+  try {
+    const folder = path.join(dataDir, "model-logins");
+    fs.mkdirSync(folder, { recursive: true });
+    const url = "https://mcp.example.test/mcp";
+    fs.writeFileSync(
+      path.join(folder, "mcp-oauth.json"),
+      JSON.stringify({
+        version: 1,
+        servers: [
+          {
+            serverId: "srv-1",
+            name: "docs",
+            url,
+            held: true,
+            client: { info: { client_id: "agentpier-client" }, redirectUrl, url },
+            tokens: {
+              access_token: "plain-words-older-access",
+              refresh_token: "plain-words-older-renewal",
+              token_type: "Bearer",
+              expires_in: 600,
+            },
+            obtainedAt: 1_000_000,
+          },
+        ],
+      }),
+    );
+    const record = new McpOAuthVault({ dataDir }).get("srv-1");
+    assert.equal(loginRef(record), null);
+    assert.equal(loginFileReason(record, 2_000_000), "endpoint-unknown");
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("tokens win over a stale marker", async (t) => {
+  const { login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  const store = agentpier.vault;
+  const { tokens } = store.get(server.id);
+  // An older AgentPier kept `vault` through a new login after a downgrade.
+  store.patch(server.id, { vault: { ref: vaultRef } });
+  const record = store.get(server.id);
+  assert.equal(loginRef(record), null);
+  assert.equal(staleLoginRef(record), vaultRef);
+  assert.equal(await agentpier.token(server), tokens.access_token);
+  assert.equal(agentpier.status(server).oauthStatus, "connected");
+  // The next write drops the stale member.
+  store.patch(server.id, { name: "docs" });
+  assert.equal(store.get(server.id).vault, undefined);
+  assert.deepEqual(store.get(server.id).tokens, tokens);
 });
 
 test("a login in the vault is never renewed by the server", async (t) => {
   const { oauth, login, agentpier, server, holders } = await agentPierMcp(t);
   await login();
-  const { tokens } = agentpier.vault.get(server.id);
-  assert.equal(agentpier.vault.seal(server.id, vaultRef, tokens), true);
+  const put = agentpier.vault.get(server.id);
+  const { tokens } = put;
+  assert.equal(agentpier.vault.seal(server.id, vaultRef, put), true);
   await assert.rejects(agentpier.token(server), { code: "IN_VAULT" });
   await assert.rejects(agentpier.token(server, { stale: tokens.access_token }), {
     code: "IN_VAULT",
   });
   assert.equal(oauth.log.filter((entry) => entry.grant === "refresh_token").length, 0);
   // Never read as "not signed in".
-  assert.notEqual(agentpier.status(server).oauthStatus, "login-required");
+  assert.equal(agentpier.status(server).oauthStatus, "unknown");
   assert.equal(agentpier.held(server.id), true);
   // A new login starts in the browser; no renewal answers it.
   const started = await holders.start(server.id, {

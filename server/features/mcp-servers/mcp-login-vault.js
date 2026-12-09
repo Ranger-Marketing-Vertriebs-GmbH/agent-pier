@@ -8,8 +8,11 @@
 // rules (mcp-login-rules.js), or when the put fails ("vault-unreachable", "vault-full",
 // "vault-refused"): a failed or unproven put leaves no record behind. A marker never
 // falls back to a file: without a serving vault it reads as missing, never as logged
-// out. A logout, a removal or a changed URL deletes the record; a new login, or a
-// server-side renewal that lands over a fresh marker, replaces it.
+// out. A logout, a removal or a changed URL deletes the record; a new login replaces
+// it. No seal lands while the server renews the login (the login stays a file, to move
+// after the renewal). A ref a file login still names beside its tokens (an older
+// AgentPier's) is stale: it goes once the login is sealed anew, else at the start's
+// reconciliation, as no marker names it.
 // No log line, error or status carries a token.
 import {
   OAUTH_KIND,
@@ -25,6 +28,7 @@ import {
   loginFileReason,
   loginRef,
   loginTokens,
+  staleLoginRef,
 } from "./mcp-login-rules.js";
 
 /** How long one vault list answers the status of every marker. */
@@ -109,7 +113,7 @@ export class McpLoginVault {
     }
   }
   async #put(serverId, record) {
-    const expected = record.tokens;
+    const stale = staleLoginRef(record);
     const binding = loginBinding(record);
     let ref = null;
     let reason = null;
@@ -123,9 +127,11 @@ export class McpLoginVault {
           listed.state === "ok" &&
           sameOAuthBinding(listed, binding);
         if (!proven) reason = "vault-unreachable";
-        // False when the tokens changed meanwhile (a renewal): the file stays.
-        else if (this.store.seal(serverId, ref, expected)) {
+        // False when the login changed meanwhile (tokens, URL, client or grant) or the
+        // server renews it: the file stays.
+        else if (this.store.seal(serverId, ref, record)) {
           this.reasons.delete(serverId);
+          if (stale && stale !== ref) await this.drop(serverId, stale);
           return "vault";
         }
       }
