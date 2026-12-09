@@ -14,6 +14,7 @@
 // AgentPier's) is stale: it goes once the login is sealed anew, else at the start's
 // reconciliation, as no marker names it.
 // No log line, error or status carries a token.
+import fs from "node:fs";
 import {
   OAUTH_KIND,
   OAUTH_PLACEMENT,
@@ -46,6 +47,14 @@ function loginOrigin(url) {
   }
 }
 
+// What the adapter's markers answer while the login file does not exist: unknown, not
+// none, so the reconciliation keeps the oauth records (a partial restore may bring the
+// file back), as for the other token stores (vault-token-wiring.js).
+const absent = () =>
+  Object.assign(new Error("The MCP login file does not exist"), {
+    code: "TOKEN_STORE_ABSENT",
+  });
+
 // Why a put failed, for the owner.
 const putReason = (error) =>
   error?.code === "SSH_VAULT_UNREACHABLE"
@@ -58,8 +67,6 @@ export class McpLoginVault {
   #listing = null;
   #listedAt = -Infinity;
   #sealing = new Map();
-  // Whether a put or its proof found the vault not answering (moveAll's stop).
-  #away = false;
 
   /**
    * `store` the McpOAuthVault, `tokens` the token backend (file or vault, or null),
@@ -94,7 +101,12 @@ export class McpLoginVault {
    * the call, "file" when it stays a file (or there is none), and always outside vault
    * mode. One seal per server at a time. Never throws.
    */
-  seal(serverId) {
+  async seal(serverId) {
+    const outcome = await this.#queued(serverId);
+    return outcome === "away" ? "file" : outcome;
+  }
+  // `seal`'s run, answering "away" (instead of "file") when the vault did not answer.
+  #queued(serverId) {
     const previous = this.#sealing.get(serverId) ?? Promise.resolve();
     const run = previous.then(() => this.#seal(serverId));
     const settled = run.finally(() => {
@@ -120,6 +132,7 @@ export class McpLoginVault {
     const binding = loginBinding(record);
     let ref = null;
     let reason = null;
+    let away = false;
     try {
       ref = await this.tokens.putLogin(binding, loginTokens(record, this.now()));
       if (!ref) reason = "vault-refused";
@@ -140,13 +153,14 @@ export class McpLoginVault {
       }
     } catch (error) {
       reason = putReason(error);
-      if (error?.code === "SSH_VAULT_UNREACHABLE") this.#away = true;
+      away = error?.code === "SSH_VAULT_UNREACHABLE";
     } finally {
       // A record no marker names goes again.
       if (ref && loginRef(this.store.get(serverId)) !== ref) await this.#remove(ref);
     }
     if (reason) this.#note(serverId, reason);
-    return loginRef(this.store.get(serverId)) ? "vault" : "file";
+    if (loginRef(this.store.get(serverId))) return "vault";
+    return away ? "away" : "file";
   }
   #note(serverId, reason) {
     if (this.reasons.get(serverId) === reason) return;
@@ -178,11 +192,11 @@ export class McpLoginVault {
         left += 1;
         continue;
       }
-      this.#away = false;
-      if ((await this.seal(record.serverId)) === "vault") moved += 1;
+      const outcome = await this.#queued(record.serverId);
+      if (outcome === "vault") moved += 1;
       else {
         left += 1;
-        away = this.#away;
+        away = outcome === "away";
       }
     }
     if (away)
@@ -326,14 +340,23 @@ export class McpLoginVault {
    * has one entry per file login; one outside the vault's rules has no placement, so
    * the counts read "outside-limits" for it. `takeIn(ref, secret, record)` (file mode)
    * turns the marker naming `ref` back into a file login with the exported record's
-   * tokens, or into a logged-out one when the vault needed a new login.
+   * tokens, or into a logged-out one when the vault needed a new login. `markers()`
+   * reads once the seals in flight settled: a server-side renewal's seal may run while
+   * the start reconciles (the runtime proxy listens by then), and a record it put
+   * before the reconciliation's list is then named by its marker or already removed;
+   * one put after the list is not among those the reconciliation removes. Without the
+   * login file the markers are unknown (TOKEN_STORE_ABSENT).
    */
   tokenStore() {
-    const markers = () => this.store.all().map(loginRef).filter(Boolean);
+    const markers = async () => {
+      await Promise.allSettled([...this.#sealing.values()]);
+      if (!fs.existsSync(this.store.file)) throw absent();
+      return this.store.all().map(loginRef).filter(Boolean);
+    };
     return {
       kind: OAUTH_KIND,
       markers,
-      markerGroups: () => markers().map((ref) => [ref]),
+      markerGroups: async () => (await markers()).map((ref) => [ref]),
       plaintext: () =>
         this.store
           .all()

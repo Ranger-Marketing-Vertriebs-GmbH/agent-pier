@@ -23,7 +23,7 @@ import { TicketStore } from "../../server/features/tickets/ticket-store.js";
 import { writeVaultTokens } from "../../scripts/vault-export-tokens.mjs";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
-import { collector, dataFolder } from "../helpers/token-store-seed.js";
+import { collector, dataFolder, seedFileMode } from "../helpers/token-store-seed.js";
 
 const vault = createVaultDaemonFixture();
 after(vault.cleanup);
@@ -34,7 +34,7 @@ const secondAccess = "plain-words-second-access";
 const nextRenewal = "plain-words-next-renewal";
 const WORDS = [firstAccess, firstRenewal, secondAccess, nextRenewal];
 const serverUrl = "http://127.0.0.1:9513/mcp";
-const tokenUrl = "http://127.0.0.1:9513/token";
+const endpointUrl = "http://127.0.0.1:9513/token";
 const clientId = "agentpier-test-client";
 const keys = () => ({ raw: () => [] });
 const hour = 3_600_000;
@@ -47,7 +47,7 @@ function login(serverId, { grant = true, tokens = true, ref = null } = {}) {
     url: serverUrl,
     held: true,
     client: { info: { client_id: clientId }, redirectUrl: "http://127.0.0.1/cb" },
-    ...(grant && { grant: { tokenEndpoint: tokenUrl } }),
+    ...(grant && { grant: { tokenEndpoint: endpointUrl } }),
     ...(tokens && {
       tokens: {
         access_token: firstAccess,
@@ -62,13 +62,20 @@ function login(serverId, { grant = true, tokens = true, ref = null } = {}) {
 }
 
 /** The services a start has when wireVaultTokens runs, with `logins` in the file. */
-async function start(t, { mode = "vault", logins = [] } = {}) {
+// `text` replaces the file's content, `file: false` leaves it absent; `seed` writes the
+// other stores' tokens in file mode first.
+async function start(
+  t,
+  { mode = "vault", logins = [], text = null, file: present = true, seed = false } = {},
+) {
   const dataDir = dataFolder(t, "ap-mlvw-");
   const file = path.join(dataDir, "model-logins", "mcp-oauth.json");
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify({ version: 1, servers: logins }), {
-    mode: 0o600,
-  });
+  if (present)
+    fs.writeFileSync(file, text ?? JSON.stringify({ version: 1, servers: logins }), {
+      mode: 0o600,
+    });
+  if (seed) seedFileMode(dataDir);
   const v = mode === "vault" ? await startTokenVault(t, vault) : null;
   const keyBackend = v
     ? Object.assign(createVaultBackend({ socket: v.agentSocket }), {
@@ -105,6 +112,17 @@ const tokenFields = (read) => ({
   tokensFileReason: read.tokensFileReason,
 });
 
+// The agent feature switched on, as assistants.js wires it (what the token step reads).
+function agentFeatureOn(services) {
+  services.assistants = {
+    runtime: { status: () => ({ availability: "ready" }) },
+    store: { listAssistants: () => [] },
+    config: { apply: async () => {} },
+    admit: async (operation) => operation(),
+  };
+  services.assistantUpdates = { status: () => ({ recoveryRequired: false }) };
+}
+
 function noTokenBelow(s) {
   for (const line of s.log.lines)
     for (const word of WORDS) assert.equal(line.includes(word), false, line);
@@ -112,7 +130,8 @@ function noTokenBelow(s) {
 
 test("the first vault-mode start moves the logins", async (t) => {
   const s = await start(t, { logins: [login("srv-1")] });
-  // The agent feature built the host's login vault first (login-wiring.js).
+  // The agent feature is on and built the host's login vault first (login-wiring.js).
+  agentFeatureOn(s.services);
   const logins = mcpLoginVaultFor(s.services);
   await s.wire();
   assert.equal(s.services.mcpLoginVault, logins);
@@ -125,7 +144,7 @@ test("the first vault-mode start moves the logins", async (t) => {
   const [listed] = await s.oauthRecords();
   assert.equal(listed.ref, ref);
   assert.equal(listed.clientId, clientId);
-  assert.equal(listed.tokenEndpoint, tokenUrl);
+  assert.equal(listed.tokenEndpoint, endpointUrl);
   const text = fs.readFileSync(s.file, "utf8");
   for (const word of WORDS) assert.equal(text.includes(word), false, word);
   assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
@@ -183,18 +202,134 @@ test("a login moves whole or not at all", async (t) => {
 
 test("the move runs with the agent feature off", async (t) => {
   const s = await start(t, { logins: [login("srv-1")] });
+  // No agent feature, and no login vault built before the token step.
   assert.equal(s.services.assistants, undefined);
   assert.equal(s.services.assistantMcpOAuth, undefined);
+  assert.equal(s.services.mcpLoginVault, undefined);
   await s.wire();
+  assert.equal(s.services.assistants, undefined);
   assert.ok(loginRef(s.saved().get("srv-1")));
   assert.equal((await s.oauthRecords()).length, 1);
+});
+
+test("the reconciliation waits for a login being sealed", async (t) => {
+  const s = await start(t);
+  const logins = mcpLoginVaultFor(s.services, { log: s.log });
+  const putLogin = s.tokens.putLogin;
+  let landed;
+  const put = new Promise((resolve) => (landed = resolve));
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  // The record is in the vault; its proof and marker wait for the gate.
+  s.tokens.putLogin = async (...args) => {
+    const ref = await putLogin.apply(s.tokens, args);
+    landed();
+    await gate;
+    return ref;
+  };
+  // A login completes (or the server renews one) while the token step runs: its
+  // record is put before the reconciliation lists the vault, its marker not yet.
+  const moveAll = logins.moveAll.bind(logins);
+  let sealing = null;
+  logins.moveAll = async () => {
+    const result = await moveAll();
+    logins.store.patch("srv-1", login("srv-1"));
+    sealing = logins.seal("srv-1");
+    await put;
+    return result;
+  };
+  // The gate opens once the reconciliation asks for the markers.
+  const tokenStore = logins.tokenStore.bind(logins);
+  logins.tokenStore = () => {
+    const adapter = tokenStore();
+    return {
+      ...adapter,
+      markers: () => {
+        const named = adapter.markers();
+        release();
+        return named;
+      },
+    };
+  };
+  await s.wire();
+  assert.equal(await sealing, "vault");
+  const ref = loginRef(s.saved().get("srv-1"));
+  assert.ok(ref);
+  assert.deepEqual(
+    (await s.oauthRecords()).map((one) => one.ref),
+    [ref],
+  );
+  noTokenBelow(s);
+});
+
+test("a login file that cannot be read leaves the other kinds their step", async (t) => {
+  const s = await start(t, { text: "{ not json", seed: true });
+  const binding = {
+    origin: new URL(serverUrl).origin,
+    tokenEndpoint: endpointUrl,
+    clientId,
+  };
+  const kept = await s.tokens.putLogin(binding, {
+    access: secondAccess,
+    refresh: nextRenewal,
+    expiresAt: Date.now() + hour,
+  });
+  await s.wire();
+  // The other kinds moved; the oauth records are not touched.
+  const records = await s.v.backend.list();
+  assert.ok(records.some((record) => record.kind === "plane"));
+  assert.deepEqual(
+    records.filter((record) => record.kind === "oauth").map((record) => record.ref),
+    [kept],
+  );
+  assert.equal(s.services.mcpLoginVault, undefined);
+  assert.equal(fs.readFileSync(s.file, "utf8"), "{ not json");
+  const lines = s.log.lines.filter((line) => /OAuth logins/.test(line));
+  assert.deepEqual(lines, ["MCP OAuth logins could not be read at start (ERROR)."]);
+  assert.equal(
+    s.log.lines.some((line) => /could not be checked at start/.test(line)),
+    false,
+    s.log.lines.join("\n"),
+  );
+  assert.ok((await s.services.sshVault.read()).tokensInVault > 0);
+  noTokenBelow(s);
+});
+
+test("a missing login file keeps the oauth records", async (t) => {
+  const s = await start(t, { file: false });
+  const binding = {
+    origin: new URL(serverUrl).origin,
+    tokenEndpoint: endpointUrl,
+    clientId,
+  };
+  const kept = await s.tokens.putLogin(binding, {
+    access: secondAccess,
+    refresh: nextRenewal,
+    expiresAt: Date.now() + hour,
+  });
+  await s.wire();
+  assert.deepEqual(
+    (await s.oauthRecords()).map((one) => one.ref),
+    [kept],
+  );
+  assert.equal(fs.existsSync(s.file), false);
+  // Without a line at every start.
+  assert.equal(
+    s.log.lines.some((line) => /oauth/i.test(line)),
+    false,
+    s.log.lines.join("\n"),
+  );
+  // A file without markers names none: the record goes.
+  fs.writeFileSync(s.file, JSON.stringify({ version: 1, servers: [] }), { mode: 0o600 });
+  await s.wire();
+  assert.deepEqual(await s.oauthRecords(), []);
 });
 
 test("records no marker names are removed at start", async (t) => {
   const s = await start(t);
   const binding = {
     origin: new URL(serverUrl).origin,
-    tokenEndpoint: tokenUrl,
+    tokenEndpoint: endpointUrl,
     clientId,
   };
   const pair = {
@@ -281,7 +416,7 @@ function exportLogin(s, ref, state) {
           kind: "oauth",
           placement: { in: "header", name: "authorization", prefix: "Bearer " },
           origin: new URL(serverUrl).origin,
-          tokenEndpoint: tokenUrl,
+          tokenEndpoint: endpointUrl,
           clientId,
           expiresAt: Date.now() + 1_800_000,
           generation: 4,

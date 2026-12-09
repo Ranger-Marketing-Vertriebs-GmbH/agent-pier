@@ -353,7 +353,10 @@ export async function wireVaultTokens(
           await model?.move({ alsoRefresh, whenHeld: listening });
         }
         // Before the server listens: no save (each comes through a route) is between
-        // its put and its marker write, so no record a save just put goes here.
+        // its put and its marker write, so no record a save just put goes here. The
+        // runtime proxy listens already: a server-side renewal may seal an MCP OAuth
+        // login meanwhile, and the logins' adapter reads its markers only once the
+        // seals in flight settled (McpLoginVault tokenStore).
         await reconcileTokens({ backend, adapters, log });
       } else {
         // A service key or MCP header value taken back in refreshes the agents once:

@@ -170,11 +170,20 @@ export function wireMcpVault(services, { log = console } = {}) {
  * backend. `adapter` takes part in the reconciliation (an oauth record no marker names
  * goes), the token counts and the take-in of exported logins (file mode). `move()`
  * (vault mode) moves every login it can, each whole or not at all, and answers
- * `{ moved, left }`; a vault that does not answer ends it with a warning. Never throws.
+ * `{ moved, left }`; a vault that does not answer ends it with a warning. A login file
+ * that cannot be read (invalid JSON, no access) answers null with one warning: the
+ * other kinds go on, and the oauth records stay (no adapter names their kind). Never
+ * throws.
  */
 export function wireMcpLogins(services, { log = console } = {}) {
   if (!services?.sshVault?.tokenBackend) return null;
-  const logins = mcpLoginVaultFor(services, { log });
+  let logins;
+  try {
+    logins = mcpLoginVaultFor(services, { log });
+  } catch (error) {
+    log.warn(`MCP OAuth logins could not be read at start (${codeOf(error)}).`);
+    return null;
+  }
   const move = async () => {
     try {
       return await logins.moveAll();
