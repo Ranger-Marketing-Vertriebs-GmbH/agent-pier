@@ -1,3 +1,4 @@
+import { tokenFileReasonCopy } from "./repositories.js";
 export const telegramSendersCopy = {
   title: "Telegram for other people",
   description:
@@ -17,6 +18,20 @@ export const telegramSendersCopy = {
   token: "Bot token",
   tokenHint:
     "Create a separate bot with BotFather for this agent. Never use your AgentPier bot or another agent's bot.",
+  // Where the bot token is kept (service-key-storage.js); the reasons read as GitHub's.
+  tokenStorage: {
+    vault: "Bot token in the key vault.",
+    // A reason code this web app does not know still says the token is a file.
+    file: (reason) => {
+      const text = Object.hasOwn(tokenFileReasonCopy, reason)
+        ? tokenFileReasonCopy[reason]
+        : null;
+      return text
+        ? `Bot token is a readable file: ${text}.`
+        : "Bot token is a readable file.";
+    },
+    missing: "Bot token is no longer in the key vault. Enter it again.",
+  },
   replaceToken: "New bot token",
   connect: "Connect bot",
   saveToken: "Replace token",

@@ -353,4 +353,7 @@ mode. GitHub connection tokens, out of scope here, moved into the vault later
 ([ADR 0012](0012-github-tokens-in-the-vault.md)), and so did the keys of provider
 connections and the OpenRouter and Z.ai keys of accounts
 ([ADR 0013](0013-model-keys-in-the-vault.md)), including the provider keys in Hermes
-agents' `.env`; the vendor keys of CLI accounts stay out of scope.
+agents' `.env`; the vendor keys of CLI accounts stay out of scope. The bot tokens of
+agents' own Telegram bots (the ones OpenClaw and Hermes run natively), the Deepgram key
+and the Brave Search key of web search followed
+([ADR 0014](0014-agent-service-keys-in-the-vault.md)), with a service door for agents.

@@ -1,7 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { AccessTokens } from "../../server/features/github-broker/access-tokens.js";
+import { AssistantProviderSynchronization } from "../../server/features/assistants/assistant-provider-synchronization.js";
+import { runtimePaths } from "../../server/features/assistants/runtime-paths.js";
+import { ServiceAccess } from "../../server/features/assistants/service-access.js";
+import {
+  GATEWAY_HOLDER,
+  ModelAccess,
+} from "../../server/features/providers/model-access.js";
+import { readJSON, writePrivate } from "../../server/lib/storage.js";
 
 import { fixture, people, token } from "../helpers/assistant-telegram-senders-fixture.js";
 
@@ -250,4 +261,273 @@ test("an own bot drops the agent's memory wiki", async (t) => {
   );
   await h.senders.save(agent.id, { token: token(1), people, revision: null });
   assert.equal(h.store.getAssistant(agent.id).runtimeOptions, undefined);
+});
+
+// The service door (telegram-inputs.js): a bot or a Deepgram key in the key vault
+// compiles the Gateway holder's door values, compared with door values.
+const DOOR_TOKEN = "T".repeat(43);
+const doorUrl = (service) => "http://127.0.0.1:9/svc/" + service;
+
+/** A key vault over a Map: every put is a record, a marker is held while present. */
+function stubVault() {
+  const records = new Map();
+  return {
+    mode: "vault",
+    records,
+    fileReasonFor: () => null,
+    async put(binding, secret) {
+      const ref = randomUUID();
+      records.set(ref, { ref, ...binding, secret });
+      return ref;
+    },
+    async remove(ref) {
+      records.delete(ref);
+    },
+    holds: (ref) => records.has(ref),
+    record: (ref) =>
+      records.has(ref) ? { ...records.get(ref), secret: undefined } : null,
+    access: (ref) => ({ ref }),
+  };
+}
+
+/** The telegram fixture with its bot tokens and the Deepgram key in a stub vault. */
+function vaultFixture(t) {
+  const tokens = stubVault();
+  const h = fixture(t, { tokens });
+  h.speech.voice.tokens = tokens;
+  const doors = [];
+  h.senders.assistants.models = {
+    serviceAccess: {
+      door: (holder) => {
+        doors.push(holder);
+        return { token: DOOR_TOKEN, url: doorUrl };
+      },
+    },
+  };
+  return { h, tokens, doors };
+}
+
+test("a people-only change to a bot in the vault is patched live, without a restart prompt", async (t) => {
+  const { h, tokens, doors } = vaultFixture(t);
+  const agent = h.agent();
+  const saved = await h.senders.save(agent.id, {
+    token: token(1),
+    people,
+    revision: null,
+  });
+  assert.ok(h.senders.store.marker(agent.id), "the token is a marker");
+  const [account] = h.senders.inputs().accounts;
+  assert.equal(account.token, "1001:" + DOOR_TOKEN);
+  assert.equal(account.apiRoot, doorUrl("telegram"));
+  assert.ok(doors.length && doors.every((holder) => holder === "model:gateway"));
+  h.start();
+  assert.equal(h.senders.differs(), false);
+  // A person removed: patched live, never a restart.
+  const fewer = await h.senders.save(agent.id, {
+    people: [people[1]],
+    revision: saved.bot.revision,
+  });
+  assert.equal(h.restarts.length, 0);
+  assert.equal(h.gateway.patches.length, 1);
+  assert.deepEqual(
+    h.gateway.patches[0].patch.channels.telegram.accounts[agent.runtimeAgentId].allowFrom,
+    ["222"],
+  );
+  assert.doesNotMatch(h.gateway.patches[0].raw, /TTTT/);
+  assert.equal(fewer.pending, false);
+  // A person added: patched live as well.
+  const more = await h.senders.save(agent.id, { people, revision: fewer.bot.revision });
+  assert.equal(h.restarts.length, 0);
+  assert.equal(h.gateway.patches.length, 2);
+  // A real rotation of the vault bot's token still asks for the restart.
+  const next = ["1001", "next".repeat(8) + "abc"].join(":");
+  h.bots.set(next, { id: 1001, username: "agent_one_bot" });
+  await assert.rejects(
+    h.senders.save(agent.id, { token: next, revision: more.bot.revision }),
+    { code: "ASSISTANT_RESTART_REQUIRED", key: "telegramSendersRestartRequired" },
+  );
+  const rotated = await h.senders.save(
+    agent.id,
+    { token: next, revision: more.bot.revision },
+    { confirmed: true },
+  );
+  assert.equal(h.restarts.length, 1);
+  assert.equal(rotated.bot.keyStorage, "vault");
+  assert.equal(h.senders.inputs().accounts[0].tokenRevision, 2);
+  assert.equal(tokens.records.size, 1);
+});
+
+test("a speech save that changes only the model asks for no restart beyond today's", async (t) => {
+  const KEY = "spoken-words-for-a-test";
+  const outcome = async (h) => {
+    const agent = h.agent();
+    await h.senders.save(agent.id, { token: token(1), people, revision: null });
+    await h.senders.saveSpeech({ revision: 0, apiKey: KEY });
+    h.start();
+    const result = [h.senders.differs(), h.runtime.telegram.voice];
+    // The same model again: nothing the Gateway runs changes.
+    await h.senders.saveSpeech({ revision: 1, model: "nova-3" });
+    result.push(h.restarts.length);
+    // Another model: what a key that is a file asks today.
+    result.push(
+      await h.senders.saveSpeech({ revision: 2, model: "nova-2" }).then(
+        () => "saved",
+        (error) => error.code,
+      ),
+    );
+    return result;
+  };
+  const { h } = vaultFixture(t);
+  const vault = await outcome(h);
+  assert.ok(h.speech.marker(), "the key is a marker");
+  assert.equal(h.senders.inputs().speech.baseUrl, doorUrl("deepgram") + "/v1");
+  const file = await outcome(fixture(t));
+  assert.deepEqual(vault, [false, true, 0, "ASSISTANT_RESTART_REQUIRED"]);
+  assert.deepEqual(vault, file);
+});
+
+test("prepare grants the Gateway exactly the compiled services and keeps its models", async (t) => {
+  const h = fixture(t);
+  const agent = h.agent();
+  const paths = runtimePaths(h.dataDir);
+  const accessTokens = new AccessTokens({
+    file: path.join(h.dataDir, "access-tokens.json"),
+    log: { warn() {} },
+  });
+  const broker = {
+    port: 41234,
+    issueToken: (holder, grants) => accessTokens.issue(holder, grants),
+    useServiceDoor() {},
+    useModelDoor() {},
+  };
+  const options = {
+    broker,
+    keys: { vaultMode: true, refs: () => null, target: () => null },
+    accessTokens,
+    forwarderSocket: path.join(h.dataDir, "forwarder.sock"),
+    log: { warn() {} },
+  };
+  const serviceAccess = new ServiceAccess(options);
+  const door = serviceAccess.door(GATEWAY_HOLDER);
+  const lease = {
+    provider: { baseUrl: "http://127.0.0.1:41234/m/c-one", models: [] },
+    providerId: "ap-c-one",
+    modelRef: "ap-c-one/m",
+    name: "c-one",
+    release() {},
+  };
+  const assistants = {
+    store: h.store,
+    runtime: { paths, client: { ready: false } },
+    config: { reset() {} },
+    models: {
+      vaultMode: true,
+      modelAccess: new ModelAccess(options),
+      serviceAccess,
+      resolve: async () => lease,
+    },
+  };
+  const sync = new AssistantProviderSynchronization({
+    assistants,
+    connections: {},
+    maintenance: {},
+  });
+  const fileToken = ["7000000002", "word".repeat(8) + "abc"].join(":");
+  const prepare = async (extra = {}) => {
+    writePrivate(paths.config, {
+      agents: { defaults: {}, entries: { [agent.runtimeAgentId]: {} } },
+      channels: {
+        telegram: {
+          accounts: {
+            [agent.runtimeAgentId]: {
+              botToken: "7000000001:" + door.token,
+              apiRoot: door.url("telegram"),
+            },
+            other: { botToken: fileToken },
+          },
+        },
+      },
+      models: {
+        providers: {
+          deepgram: { apiKey: door.token, baseUrl: door.url("deepgram") + "/v1" },
+        },
+      },
+      plugins: {
+        entries: {
+          brave: {
+            config: { webSearch: { apiKey: door.token, baseUrl: door.url("brave") } },
+          },
+        },
+      },
+      ...extra,
+    });
+    await sync.prepare();
+  };
+  const grants = () => accessTokens.resolve(accessTokens.token(GATEWAY_HOLDER)).grants;
+  await prepare();
+  assert.deepEqual(grants(), {
+    models: ["c-one"],
+    services: ["brave", "deepgram", "t-7000000001"],
+  });
+  assert.equal(accessTokens.token(GATEWAY_HOLDER), door.token, "the token stays");
+  const config = readJSON(paths.config);
+  assert.equal(config.models.providers["ap-c-one"].baseUrl, lease.provider.baseUrl);
+  // Equal grants write nothing.
+  const file = path.join(h.dataDir, "access-tokens.json");
+  const before = fs.readFileSync(file, "utf8");
+  await prepare();
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  // A start without the services takes them away and keeps the model.
+  await prepare({ channels: {}, plugins: {}, models: {} });
+  assert.deepEqual(grants(), { models: ["c-one"] });
+});
+
+// Records saved before token revisions existed carry none; compiled() reads them as 1.
+const dropTokenRevision = (h, assistantId) =>
+  h.channels.store.db
+    .prepare(
+      "UPDATE native_telegram SET body=json_remove(body,'$.tokenRevision') WHERE assistant_id=?",
+    )
+    .run(assistantId);
+
+test("rotating the token of a record without a token revision asks for the restart", async (t) => {
+  const next = ["1001", "next".repeat(8) + "abc"].join(":");
+  for (const vault of [false, true]) {
+    const h = vault ? vaultFixture(t).h : fixture(t);
+    h.bots.set(next, { id: 1001, username: "agent_one_bot" });
+    const agent = h.agent();
+    await h.senders.save(agent.id, { token: token(1), people, revision: null });
+    dropTokenRevision(h, agent.id);
+    assert.equal(h.senders.inputs().accounts[0].tokenRevision, 1);
+    h.start();
+    const { revision } = h.senders.store.get(agent.id);
+    await assert.rejects(
+      h.senders.save(agent.id, { token: next, revision }),
+      { code: "ASSISTANT_RESTART_REQUIRED" },
+      vault ? "vault bot" : "file bot",
+    );
+    await h.senders.save(agent.id, { token: next, revision }, { confirmed: true });
+    // The stored and the compiled revision agree, and differ from the running one.
+    assert.equal(h.senders.store.get(agent.id).tokenRevision, 2);
+    assert.equal(h.senders.inputs().accounts[0].tokenRevision, 2);
+  }
+});
+
+test("a door that cannot be issued compiles file bots as before and skips vault bots", async (t) => {
+  const { h, tokens } = vaultFixture(t);
+  const [inVault, inFile] = [h.agent("Vault"), h.agent("File")];
+  await h.senders.save(inVault.id, { token: token(1), people, revision: null });
+  tokens.put = async () => null;
+  await h.senders.save(inFile.id, { token: token(2), people, revision: null });
+  h.senders.assistants.models.serviceAccess.door = () => {
+    throw Object.assign(Error("access.json not written"), { code: "EACCES" });
+  };
+  const inputs = h.senders.inputs();
+  const byAgent = Object.fromEntries(inputs.accounts.map((a) => [a.assistantId, a]));
+  assert.equal(byAgent[inFile.id].token, token(2));
+  assert.equal("token" in byAgent[inVault.id], false);
+  assert.deepEqual(h.snapshot().accounts, [
+    h.store.getAssistant(inFile.id).runtimeAgentId,
+  ]);
+  assert.equal((await h.senders.get(inVault.id)).bot.assistantId, inVault.id);
 });

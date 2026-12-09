@@ -183,6 +183,73 @@ AgentPier, and is reported as skipped without one:
 AGENTPIER_DEEPGRAM_TEST_KEY=... node --test tests/integration/dictation-deepgram-live.test.js
 ```
 
+### Agent service keys in the key vault
+
+The bot tokens of agents' own bots, the Deepgram key and the Brave key in the key vault
+([ADR 0014](adr/0014-agent-service-keys-in-the-vault.md)) are tested against fakes
+only; every key in these tests is a word string built at run time:
+
+- unit: `vault-forwarder-upgrade.test.js` (the WebSocket pass-through and its end
+  paths), `vault-forwarder-bounds.test.js` and `vault-token-wire.test.js` (kinds,
+  budgets, the 8-character minimum), `door-rules.test.js`, `service-door.test.js`
+  (every step of the check order with all three token carriers), `service-access.test.js`,
+  `service-keys.test.js`, `native-telegram-vault.test.js`,
+  `speech-deepgram-vault.test.js`, `web-search-brave-vault.test.js`,
+  `key-storage-view.test.js`, `service-key-storage-line.test.js`,
+  `telegram-door-inputs.test.js` and `vault-websocket.test.js`, plus door cases in the
+  OpenClaw and Hermes compiler tests against the golden fixtures
+  `openclaw-golden/telegram-door.json`, `openclaw-golden/web-search-door.json`,
+  `hermes-door-golden/telegram-door-bot.txt` and `hermes-door-golden/brave-door-search.txt`;
+- integration: `service-door-broker.test.js` (the broker's routing),
+  `service-vault-wiring.test.js` (the move against the real vault daemon,
+  unprivileged), `dictation-vault.test.js` (dictation and talk turns through the
+  vault's WebSocket against a `ws` fake) and `service-door-e2e.test.js`: a real
+  forwarder and broker, the real stores and both runtimes' compiled configurations
+  against the fakes of `tests/helpers/fake-service-upstreams.js` (a Bot API with a
+  scaled long poll, Deepgram and Brave), with a stopped vault, a removed record, a
+  closed broker and a sweep of the data directory, the compiled files and the logs.
+
+The opt-in contracts have door cases, and the contract run of the `Assistant runtime`
+workflow (run 48272785381, 2026-12-09, Linux, the pinned OpenClaw and Hermes of that
+workflow) passed them against loopback fakes, not against the real service door, the
+real vault or the real Telegram, Brave and Deepgram:
+`assistant-telegram-senders-contract.test.js` ("door values: a 43-character token part
+and a per-account apiRoot": OpenClaw accepts a bot token with 43 characters after the
+id, polls only the account's own `apiRoot`, and a voice note reaches the Deepgram
+loopback address with the door token),
+`assistant-web-tools-compiled-contract.test.js` ("a Brave key in the key vault searches
+through a loopback door address": OpenClaw's Brave plugin sends a search to a loopback
+`http:` base URL) and `hermes-telegram-bots-contract.test.js` (Hermes runs a bot with a
+door-shaped token and calls none of `setWebhook`, `logOut` or `close` while polling).
+They do not cover OpenClaw copying `models.providers.deepgram` into the agents'
+`models.json`, the TLS path of the WebSocket upgrade, or any turn through the real door
+and a real vault daemon. They run with the variables of their
+[qualification](assistant-telegram-senders-qualification.md).
+
+Before a release that ships this change, the final key vault test checks with real
+runtimes and a real vault daemon, on OpenClaw 2026.11.13 and Hermes 0.23.5:
+
+- each runtime receives and answers a Telegram message, a photo and a voice note
+  through the service door;
+- Brave search on both (Hermes with `agentpier-brave`);
+- the bots' update offsets after the move (updates pending at the move may repeat or
+  be skipped once on OpenClaw);
+- the token-format and method assumptions: both runtimes accept a bot token whose
+  part after the bot id has 43 characters, and call neither `setWebhook`, `logOut`
+  nor `close` while polling;
+- OpenClaw's Brave plugin accepting the loopback `http:` door URL, OpenClaw copying
+  `models.providers.deepgram` into the agents' `models.json`, and
+  `request.allowPrivateNetwork` letting voice notes reach the Deepgram door;
+- dictation and a 30-minute talk session through the vault, which also covers the TLS
+  path of the WebSocket upgrade to Deepgram;
+- vault and server restarts in between;
+- export → a start in file mode → a voice note on OpenClaw (the `models.json` scrub of
+  the Deepgram door entry runs only in vault mode);
+- OpenClaw using the per-account `apiRoot` for file downloads too, not only for Bot
+  API calls;
+- the Brave plugin's schema accepting `webSearch.baseUrl` (the Gateway starts);
+- a sweep of the data directory, both runtime homes and the logs for the three keys.
+
 ### Android devices
 
 Tests of Android devices never start Google's emulator or adb. `fakeAndroidSdk()` from

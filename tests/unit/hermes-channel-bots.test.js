@@ -7,6 +7,10 @@ import { desiredAgent } from "../../server/features/assistants/agent-desired-sta
 import { compileHome } from "../../server/features/assistants/runtimes/hermes/hermes-config/home.js";
 import { readHermesConfig } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
 import { hermesChannels } from "../../server/features/assistants/runtimes/hermes/hermes-channels.js";
+import {
+  botActive,
+  channelBotHome,
+} from "../../server/features/assistants/runtimes/hermes/hermes-config/telegram.js";
 import { fakeHermesSupervisor } from "../helpers/hermes-fake-gateway.js";
 import {
   applyOwnBots,
@@ -203,4 +207,211 @@ test("the bot store reads into the agent's apply; saves apply its own set", asyn
   assert.deepEqual(await ownBotStatus(senders, agent, { people: [{ id: "7" }] }), {
     state: "pending",
   });
+});
+
+// A bot token or Deepgram key the key vault holds (Task 11 of the service keys plan):
+// the agent's own door values, the synthetic door token of the golden fixtures.
+const DOOR_TOKEN = "T".repeat(43);
+const DOOR = "http://127.0.0.1:9";
+const BOT_ID = "7000000001";
+const doorBot = (fields = {}) => ({
+  token: [BOT_ID, DOOR_TOKEN].join(":"),
+  tokenRevision: 2,
+  people: ["1001"],
+  speech: null,
+  apiRoot: `${DOOR}/svc/telegram`,
+  ...fields,
+});
+const envLines = (text) => (text || "").split("\n").filter(Boolean);
+
+test("a door bot compiles <botId>:T, base_url D/svc/telegram/bot and base_file_url D/svc/telegram/file/bot", () => {
+  const compiled = home({}, doorBot());
+  const extra = readHermesConfig(compiled.files["config.yaml"]).platforms.telegram.extra;
+  assert.equal(extra.base_url, `${DOOR}/svc/telegram/bot`);
+  assert.equal(extra.base_file_url, `${DOOR}/svc/telegram/file/bot`);
+  assert.ok(
+    envLines(compiled.files[".env"]).includes(
+      `TELEGRAM_BOT_TOKEN='${[BOT_ID, DOOR_TOKEN].join(":")}'`,
+    ),
+  );
+  assert.doesNotMatch(compiled.files["config.yaml"], new RegExp(DOOR_TOKEN));
+});
+
+test("door speech compiles the Deepgram key env as T and stt base_url D/svc/deepgram/v1", () => {
+  const speech = {
+    apiKey: DOOR_TOKEN,
+    baseUrl: `${DOOR}/svc/deepgram/v1`,
+    model: "nova-3",
+    language: "de",
+  };
+  const compiled = home({}, doorBot({ speech }));
+  const config = readHermesConfig(compiled.files["config.yaml"]);
+  assert.equal(config.stt["agentpier-deepgram"].base_url, `${DOOR}/svc/deepgram/v1`);
+  assert.ok(
+    envLines(compiled.files[".env"]).includes(
+      `AUXILIARY_AGENTPIER_DEEPGRAM_API_KEY='${DOOR_TOKEN}'`,
+    ),
+  );
+  // A test seam's Deepgram URL yields to the door's.
+  const seam = home({}, doorBot({ speech, deepgram: "http://127.0.0.1:8/v1" }));
+  assert.equal(
+    readHermesConfig(seam.files["config.yaml"]).stt["agentpier-deepgram"].base_url,
+    `${DOOR}/svc/deepgram/v1`,
+  );
+});
+
+// The bot store and speech key as ownBotRead reads them, with a fake ServiceAccess.
+function ownBotSenders({
+  vault = true,
+  speechVault = true,
+  door = true,
+  bot = true,
+  people = ["7"],
+}) {
+  const grants = [];
+  const doors = [];
+  const access = {
+    door: (holder) => {
+      doors.push(holder);
+      if (door === "throws") throw Error("the token could not be written");
+      return door
+        ? { token: DOOR_TOKEN, url: (service) => `${DOOR}/svc/${service}` }
+        : null;
+    },
+    grantGroup: (holder, group, names) => grants.push([holder, group, names]),
+  };
+  const account = {
+    assistantId: "a1",
+    botId: BOT_ID,
+    ...(vault ? { vault: true } : { token: [BOT_ID, "file-token"].join(":") }),
+    tokenRevision: 3,
+    people,
+  };
+  const stdio = new Set();
+  const senders = {
+    store: { compiled: () => (bot ? [account] : []) },
+    speech: {
+      acquire: () => ({
+        ...(speechVault ? { vaultRef: "ref-1" } : { apiKey: "spoken-words-for-a-test" }),
+        keyRevision: 1,
+        model: "nova-3",
+        language: "en",
+        release() {},
+      }),
+    },
+    warn: () => {},
+    stdioAgents: () => stdio,
+    sshAgents: () => new Set(),
+    assistants: { models: { serviceAccess: access } },
+  };
+  return { senders, grants, doors, stdio };
+}
+
+test("ownBotRead grants the agent its bot and deepgram, and nothing without a bot", () => {
+  const agent = profile();
+  const holder = "model:agent:a1";
+  const all = ownBotSenders({});
+  const read = ownBotRead(all.senders, agent);
+  assert.deepEqual(read, {
+    token: [BOT_ID, DOOR_TOKEN].join(":"),
+    tokenRevision: 3,
+    people: ["7"],
+    speech: {
+      apiKey: DOOR_TOKEN,
+      model: "nova-3",
+      language: "en",
+      baseUrl: `${DOOR}/svc/deepgram/v1`,
+    },
+    apiRoot: `${DOOR}/svc/telegram`,
+  });
+  assert.deepEqual(all.doors, [holder]);
+  assert.deepEqual(all.grants, [[holder, "bot", [`t-${BOT_ID}`, "deepgram"]]]);
+  // Grants shrink: the token back in its file, then the speech key too, then no bot.
+  const fileBot = ownBotSenders({ vault: false });
+  assert.equal(
+    ownBotRead(fileBot.senders, agent).token,
+    [BOT_ID, "file-token"].join(":"),
+  );
+  assert.deepEqual(fileBot.grants, [[holder, "bot", ["deepgram"]]]);
+  const files = ownBotSenders({ vault: false, speechVault: false });
+  assert.equal(ownBotRead(files.senders, agent).speech.apiKey, "spoken-words-for-a-test");
+  assert.deepEqual(files.grants, [[holder, "bot", []]]);
+  const none = ownBotSenders({ bot: false });
+  assert.equal(ownBotRead(none.senders, agent), null);
+  assert.deepEqual(none.grants, [[holder, "bot", []]]);
+  // Another agent's read grants that agent, never a1's bot.
+  const other = ownBotSenders({});
+  assert.equal(ownBotRead(other.senders, { id: "b2" }), null);
+  assert.deepEqual(other.grants, [["model:agent:b2", "bot", []]]);
+  // A grant that throws never fails the read.
+  const failing = ownBotSenders({});
+  failing.senders.assistants.models.serviceAccess.grantGroup = () => {
+    throw Error("disk full");
+  };
+  assert.equal(ownBotRead(failing.senders, agent).token, [BOT_ID, DOOR_TOKEN].join(":"));
+});
+
+test("a bot in the vault without a door is not run", () => {
+  const { senders, grants } = ownBotSenders({ door: false });
+  const read = ownBotRead(senders, profile());
+  assert.equal(read.token, undefined);
+  assert.equal(read.speech, null);
+  assert.deepEqual(grants, [["model:agent:a1", "bot", []]]);
+  const compiled = channelBotHome(desiredAgent(profile(), { channelBot: read }));
+  assert.equal(botActive(desiredAgent(profile(), { channelBot: read })), false);
+  assert.equal(compiled.senders, false);
+  assert.deepEqual(compiled.env, {});
+});
+
+test("ownBotRead grants only what the home compiles: an active bot and its door speech", () => {
+  const holder = "model:agent:a1";
+  // Not eligible (shell on): the home compiles no bot, so the door grants none.
+  const shell = ownBotSenders({});
+  ownBotRead(shell.senders, profile({ shell: "approval" }));
+  assert.deepEqual(shell.grants, [[holder, "bot", []]]);
+  // Eligible, but nobody allowed: not compiled either.
+  const nobody = ownBotSenders({ people: [] });
+  ownBotRead(nobody.senders, profile());
+  assert.deepEqual(nobody.grants, [[holder, "bot", []]]);
+  // An active bot whose speech key is a file: its bot alone.
+  const fileSpeech = ownBotSenders({ speechVault: false });
+  ownBotRead(fileSpeech.senders, profile());
+  assert.deepEqual(fileSpeech.grants, [[holder, "bot", [`t-${BOT_ID}`]]]);
+  // The same agent becomes ineligible (a stdio MCP server): the grant it had goes.
+  const later = ownBotSenders({});
+  ownBotRead(later.senders, profile());
+  assert.deepEqual(later.grants.at(-1), [holder, "bot", [`t-${BOT_ID}`, "deepgram"]]);
+  later.stdio.add("a1");
+  ownBotRead(later.senders, profile());
+  assert.deepEqual(later.grants.at(-1), [holder, "bot", []]);
+});
+
+test("eligibility facts that cannot be read grant nothing and fail nothing", () => {
+  const holder = "model:agent:a1";
+  for (const broken of [
+    (senders) =>
+      (senders.stdioAgents = () => {
+        throw Error("the MCP store cannot be read");
+      }),
+    (senders) =>
+      (senders.sshAgents = () => {
+        throw Error("the access store cannot be read");
+      }),
+    (senders) => delete senders.stdioAgents,
+    (senders) => delete senders.sshAgents,
+  ]) {
+    const read = ownBotSenders({});
+    broken(read.senders);
+    assert.equal(ownBotRead(read.senders, profile()).people.length, 1);
+    assert.deepEqual(read.grants, [[holder, "bot", []]]);
+  }
+});
+
+test("a door that throws compiles no door bot and fails nothing", () => {
+  const failing = ownBotSenders({ door: "throws" });
+  const read = ownBotRead(failing.senders, profile());
+  assert.equal(read.token, undefined);
+  assert.equal(read.speech, null);
+  assert.deepEqual(failing.grants, [["model:agent:a1", "bot", []]]);
+  assert.equal(botActive(desiredAgent(profile(), { channelBot: read })), false);
 });

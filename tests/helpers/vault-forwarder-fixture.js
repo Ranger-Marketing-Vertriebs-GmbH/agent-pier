@@ -6,6 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { WebSocketServer } from "ws";
 import { forwarderLimits, serveForwarder } from "../../vault/forwarder.mjs";
 import { TokenFiles } from "../../vault/token-files.mjs";
 
@@ -61,7 +62,7 @@ export async function startForwarder(t, { limits = forwarderLimits, maxTokens } 
       .filter(Boolean)
       .map((line) => JSON.parse(line));
   }
-  return { socket, tokens, auditLines, logLines };
+  return { socket, tokens, auditLines, logLines, connections: () => sockets.size };
 }
 
 /**
@@ -94,6 +95,43 @@ export async function startDestination(t, handler = (_req, res) => res.end("ok")
   const { port } = server.address();
   t.after(() => closeServer(server, sockets));
   return { origin: `http://127.0.0.1:${port}`, port, requests, server };
+}
+
+/**
+ * A loopback WebSocket destination: an http server whose upgrades go to a `ws`
+ * WebSocketServer. Each handshake is recorded as `{ url, headers }`; `handleUpgrade(req,
+ * socket, head)` answers it instead (a wrong accept, a 401, extra headers). Every
+ * accepted WebSocket is kept in `sockets`, in order; `onConnection(ws, req)` handles it,
+ * else it echoes text and binary messages.
+ */
+export async function startWebSocketDestination(t, { onConnection, handleUpgrade } = {}) {
+  const handshakes = [];
+  const sockets = [];
+  const server = http.createServer((_req, res) => {
+    res.statusCode = 404;
+    res.end();
+  });
+  const tcp = tracked(server);
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+  server.on("upgrade", (req, socket, head) => {
+    handshakes.push({ url: req.url, headers: req.headers });
+    socket.on("error", () => {});
+    if (handleUpgrade) return handleUpgrade(req, socket, head);
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      sockets.push(ws);
+      ws.on("error", () => {});
+      if (onConnection) return onConnection(ws, req);
+      ws.on("message", (data, isBinary) => ws.send(data, { binary: isBinary }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  t.after(() => {
+    for (const ws of sockets) ws.terminate();
+    wss.close();
+    return closeServer(server, tcp);
+  });
+  return { origin: `http://127.0.0.1:${port}`, port, handshakes, sockets };
 }
 
 /** One request through the forwarder socket; rejects when the answer ends short. */

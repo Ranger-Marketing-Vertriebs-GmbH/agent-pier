@@ -32,6 +32,10 @@ export const dictationCopy = Object.freeze({
     slow: "Die Verbindung zu Deepgram ist zu langsam. Versuche es erneut.",
     failed: "Die Spracheingabe wurde unerwartet beendet.",
     connection: "Die Verbindung zu AgentPier wurde unterbrochen.",
+    vaultDown: "Der Key-Vault läuft nicht. Starte den Dienst dev.agentpier.vault.",
+    keyMissing:
+      "Der Deepgram-Schlüssel ist nicht mehr im Key-Vault. Gib ihn unter Zugänge › Dienste für Agenten › Spracherkennung erneut ein.",
+    vaultUpdate: "Der Key-Vault braucht ein Update, bevor das Diktieren funktioniert.",
   },
   ended: {
     limit: (minutes) => `Das Diktat wurde nach ${minutes} Minuten beendet.`,

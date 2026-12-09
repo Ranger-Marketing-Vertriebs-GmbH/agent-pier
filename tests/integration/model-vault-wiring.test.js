@@ -31,6 +31,7 @@ import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startDestination } from "../helpers/vault-forwarder-fixture.js";
 import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
 import { collector, dataFolder } from "../helpers/token-store-seed.js";
+import { attachAgentHosts } from "../../server/features/assistants/runtimes/runtime-for.js";
 
 const vault = createVaultDaemonFixture();
 after(vault.cleanup);
@@ -146,17 +147,20 @@ async function start(t, { mode = "vault", key = true, sessions = [] } = {}) {
 
 // An agent feature whose OpenClaw gateway has `availability`, with the deferred restart
 // that records each request, the agents `agents` names and the applies of agents on a
-// host of their own.
+// host of their own (Hermes switched on, admission open).
 function agentFeature(availability = "ready", agents = []) {
   const requests = [];
   const applied = [];
+  const runtime = { status: () => ({ availability }) };
+  attachAgentHosts(runtime, "hermes", { available: () => true });
   return {
     requests,
     applied,
     assistants: {
-      runtime: { status: () => ({ availability }) },
+      runtime,
       store: { listAssistants: () => agents },
       config: { apply: async (id) => applied.push(id) },
+      admit: async (operation) => operation(),
     },
     synchronization: { pending: { request: (reason) => requests.push(reason) } },
   };

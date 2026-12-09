@@ -107,14 +107,17 @@ export function webToolsSections({ profiles, webTools, port, only }) {
   };
   const web = {};
   if (active("webSearch")) {
-    const { provider, key } = webTools.search;
+    const { provider, key, baseUrl } = webTools.search;
     const plugin = webTools.searchPlugins[provider];
     web.search = { provider };
     sections.plugins.allow.push(plugin.id);
     sections.plugins.paths.push(plugin.directory);
-    // The only place the key is written; config.get redacts it (sensitive).
+    // The only place the key is written; config.get redacts it (sensitive). A key in
+    // the key vault is the holder's token at the service door's address (`baseUrl`).
     if (key)
-      sections.plugins.entries[plugin.id] = { config: { webSearch: { apiKey: key } } };
+      sections.plugins.entries[plugin.id] = {
+        config: { webSearch: { apiKey: key, ...(baseUrl && { baseUrl }) } },
+      };
   }
   // Private and internal targets are refused before any request is sent.
   if (active("webFetch")) {

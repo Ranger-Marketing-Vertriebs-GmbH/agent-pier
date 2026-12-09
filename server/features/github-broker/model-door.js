@@ -13,9 +13,16 @@
 //   log line without token, key, path, query, header or body. A provider's own answer
 //   passes on unchanged; a failure after its head cuts the connection.
 import { parseCredentialName } from "../providers/model-key-slots.js";
-import { accessTokenOf, forwardedMethods, holderKind } from "./door-rules.js";
-import { dotSegment } from "./mcp-door.js";
-import { forwardExchange, hasBody, relayResponse } from "./vault-exchange.js";
+import {
+  accessTokenOf,
+  createAdmission,
+  forwardedMethods,
+  holderKind,
+  logCode,
+  plainRest,
+  writeRefusal,
+} from "./door-rules.js";
+import { forwardExchange, relayResponse } from "./vault-exchange.js";
 
 /**
  * Concurrent model requests per holder (429 beyond) and for the door (503 beyond), and
@@ -36,19 +43,6 @@ export function parseModelTarget(url) {
   const match = typeof url === "string" ? PREFIX.exec(url) : null;
   if (!match) return null;
   return { name: match[1], slot: match[2], rest: url.slice(match[0].length) };
-}
-
-// Whether the raw rest of a target is free of anything a server could read as another
-// path: fragments, backslashes, empty or dot segments, encoded slashes, and segments
-// that start with `..` or carry a `;` (path parameters, as in `..;/`), also encoded. No
-// provider API the door serves uses path parameters.
-function plainRest(rest) {
-  if (rest.includes("#") || rest.includes("\\")) return false;
-  const query = rest.indexOf("?");
-  const pathPart = query === -1 ? rest : rest.slice(0, query);
-  if (pathPart.includes("//") || /%2f|%5c|;|%3b/i.test(pathPart)) return false;
-  if (/(^|\/)(\.|%2e){2}/i.test(pathPart)) return false;
-  return !dotSegment(pathPart);
 }
 
 // Whether the rest's path is one of the base paths or below one, per segment.
@@ -114,21 +108,6 @@ const vaultFailures = {
 };
 const otherVaultFailure = modelDoorError(502, "api_error", NOT_REACHED);
 
-// Writes a refusal once nothing was sent yet; a body left unread closes the connection.
-function writeRefusal(req, res, { status, body }) {
-  if (res.headersSent) return void res.destroy();
-  res.writeHead(status, {
-    "content-type": "application/json",
-    "content-length": Buffer.byteLength(body),
-    ...(status === 429 ? { "retry-after": "2" } : {}),
-    ...(hasBody(req) ? { connection: "close" } : {}),
-  });
-  res.end(body);
-}
-
-// A vault failure code for a log line: only the vault's own short codes are named.
-const logCode = (code) => (/^[a-z][a-z-]{0,31}$/.test(code) ? code : "other");
-
 /** The answer of a listener without a model door. */
 export function modelDoorMissing(req, res) {
   req.on("error", () => {});
@@ -152,9 +131,8 @@ export function createModelDoor({
     ...modelDoorLimits,
     ...limits,
   };
-  // holder -> its requests in flight; `total` counts all of them.
-  const inFlight = new Map();
-  let total = 0;
+  // The holder's bound comes first: one holder never shows as door-full.
+  const { admit } = createAdmission({ maxPerHolder, maxRequests });
 
   const warn = (line) => {
     try {
@@ -163,23 +141,6 @@ export function createModelDoor({
       // A log that fails never fails a request.
     }
   };
-
-  // Counts a request of `holder` until its answer is closed; the refusal code when it
-  // has no place. The holder's bound comes first: one holder never shows as door-full.
-  function admit(holder, res) {
-    const own = inFlight.get(holder) ?? 0;
-    if (own >= maxPerHolder) return "holder-busy";
-    if (total >= maxRequests) return "door-busy";
-    inFlight.set(holder, own + 1);
-    total += 1;
-    res.once("close", () => {
-      total -= 1;
-      const left = (inFlight.get(holder) ?? 1) - 1;
-      if (left > 0) inFlight.set(holder, left);
-      else inFlight.delete(holder);
-    });
-    return null;
-  }
 
   async function handle(req, res) {
     req.on("error", () => {});
@@ -223,6 +184,8 @@ export function createModelDoor({
         return refuse("route");
     }
     const full = admit(found.holder, res);
+    // A client that went away while the route was looked up: nothing to answer or log.
+    if (full === "gone") return;
     if (full) return refuse(full);
     if (unusable) return refuse(target);
 

@@ -30,6 +30,10 @@ export const dictationCopy = Object.freeze({
     slow: "The connection to Deepgram is too slow. Try again.",
     failed: "Voice input stopped unexpectedly.",
     connection: "The connection to AgentPier was lost.",
+    vaultDown: "The key vault is not running. Start the service dev.agentpier.vault.",
+    keyMissing:
+      "The Deepgram key is no longer in the key vault. Enter it again under Connections › Services for agents › Speech recognition.",
+    vaultUpdate: "The key vault needs an update before dictation works.",
   },
   ended: {
     limit: (minutes) => `Dictation stopped after ${minutes} minutes.`,

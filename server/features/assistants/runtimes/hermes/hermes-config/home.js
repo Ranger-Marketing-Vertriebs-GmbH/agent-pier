@@ -291,14 +291,16 @@ export function compileHome(
     ...practicalDefaults,
   ];
   const writeLimit = writeRoots(agent, workspace);
-  // A model, mixture, PDF or search URL that is the loopback model door (vault mode):
-  // loopback stays outside a proxy the .env sets (model.js noProxyEnv).
+  // A model, mixture, PDF, search, bot or speech URL that is the loopback model or
+  // service door (vault mode): loopback stays outside a proxy the .env sets (model.js
+  // noProxyEnv).
   const door = [
     ...config
       .filter(([at]) => at[0] === "model" || at[0] === "providers")
       .map(([, value]) => value?.base_url),
     pdf?.settings.fallback?.url,
     webPart?.searchUrl,
+    ...(bot?.doorUrls || []),
   ].some(isDoorUrl);
   const noProxy = noProxyEnv(existing[".env"], door);
   // .env names a part of the home owns only while the desired state knows that part:

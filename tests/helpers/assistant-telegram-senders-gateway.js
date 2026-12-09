@@ -37,8 +37,15 @@ const toolArguments = {
  * agents. Telegram and Deepgram are loopback fakes (`h.bots`, `h.deepgram`); the
  * model calls the tool named by a `[tool:<name>]` marker in a turn's text once.
  * A confirmed change restarts the Gateway the way the maintenance restart does.
+ * `tokens`: a token backend for the bot tokens and the Deepgram key (token-backend.js);
+ * `doorToken`: the Gateway's service door token. With it the start compiles door values
+ * at the fakes' addresses (telegram-inputs.js) instead of the test seams.
  */
-export async function telegramSendersGateway(t, installed, { prefix, bots }) {
+export async function telegramSendersGateway(
+  t,
+  installed,
+  { prefix, bots, tokens = null, doorToken = null },
+) {
   assert.ok(path.isAbsolute(installed));
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   const model = await assistantModelServer({
@@ -118,9 +125,14 @@ export async function telegramSendersGateway(t, installed, { prefix, bots }) {
   });
   const channels = new ChannelStore({ dataDir: path.join(dataDir, "store") });
   const speech = new SpeechConnections({ dataDir: path.join(dataDir, "store") });
+  if (tokens) speech.voice.tokens = tokens;
   const restarts = [];
   const senders = (assistants.telegramSenders = new TelegramSenders({
-    store: new NativeTelegramStore({ db: channels.db, root: channels.root }),
+    store: new NativeTelegramStore({
+      db: channels.db,
+      root: channels.root,
+      ...(tokens && { tokens: () => tokens }),
+    }),
     assistants,
     speech,
     audit: { append: (entry) => audit.push(entry) },
@@ -137,6 +149,15 @@ export async function telegramSendersGateway(t, installed, { prefix, bots }) {
     apiRoot: botApi.url,
     deepgram: { baseUrl: deepgram.url },
   }));
+  if (doorToken) {
+    // The service door at the fakes: per account and for the speech key, never the
+    // seams (the client verifying a typed token keeps the fake Bot API).
+    Object.assign(senders, { apiRoot: null, deepgram: null });
+    const root = { telegram: botApi.url, deepgram: deepgram.url.replace(/\/v1$/, "") };
+    models.serviceAccess = {
+      door: () => ({ token: doorToken, url: (service) => root[service] }),
+    };
+  }
   // As assistant-graph.js: a revocation saved during a start converges after it.
   runtime.afterReady = async () => senders.ready();
   runtime.teamConfiguration = async (descriptor) => ({

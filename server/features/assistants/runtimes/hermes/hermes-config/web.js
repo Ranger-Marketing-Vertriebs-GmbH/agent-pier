@@ -12,7 +12,10 @@ import path from "node:path";
 // - Brave: Hermes's `brave-free` backend (Brave's web search API, the same one
 //   OpenClaw's Brave plugin calls) with BRAVE_SEARCH_API_KEY in .env, which Hermes
 //   strips from every command and process it starts (tools/environments/
-//   local_env_policy.py: OPTIONAL_ENV_VARS of category `tool`).
+//   local_env_policy.py: OPTIONAL_ENV_VARS of category `tool`). A key the key vault
+//   holds goes through the service door instead, whose URL `brave-free` cannot take
+//   (its endpoint is fixed): AgentPier's `agentpier-brave` backend asks the same API
+//   at the door with the agent's door token in AUXILIARY_AGENTPIER_WEB_SEARCH_API_KEY.
 // - Perplexity through an OpenRouter connection: Hermes's own Perplexity backend
 //   calls Perplexity's Search API (POST /search), which OpenRouter does not serve, so
 //   AgentPier's web plugin asks `perplexity/sonar-pro` through OpenRouter's chat
@@ -34,6 +37,7 @@ export const perplexityKeyEnv = "AUXILIARY_AGENTPIER_WEB_SEARCH_API_KEY";
 export const webEnvNames = Object.freeze([braveKeyEnv, perplexityKeyEnv]);
 const fetchBackend = "agentpier-fetch";
 const perplexityBackend = "agentpier-perplexity";
+export const braveBackend = "agentpier-brave";
 const openRouterUrl = "https://openrouter.ai/api/v1";
 const perplexityModel = "perplexity/sonar-pro";
 
@@ -46,8 +50,50 @@ description: AgentPier web fetch and Perplexity search through OpenRouter
 // model door's (webHome `web.searchUrl`).
 export const searchUrlDefault = `${openRouterUrl}/chat/completions`;
 
+// AgentPier's Brave backend, written only for a Brave key the key vault holds, so a
+// home without it compiles as before. `braveUrl` is the service door's Brave route.
+const braveSource = (braveUrl) => `_BRAVE_URL = "${braveUrl}"
+
+
+class _Brave(WebSearchProvider):
+    name = property(lambda self: "${braveBackend}")
+    display_name = property(lambda self: "Brave Search")
+
+    def is_available(self):
+        return bool(_key())
+
+    def search(self, query, limit=5):
+        key = _key()
+        if not key:
+            return {"success": False, "error": "No key for Brave search."}
+        count = max(1, min(20, int(limit)))
+        url = _BRAVE_URL + "/res/v1/web/search?" + urllib.parse.urlencode({"q": str(query), "count": count})
+        request = urllib.request.Request(url, method="GET", headers={
+            "x-subscription-token": key, "accept": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            return {"success": False, "error": f"Brave search failed: HTTP {error.code}"}
+        except Exception as error:
+            return {"success": False, "error": f"Brave search failed: {type(error).__name__}"}
+        hits = ((data.get("web") or {}).get("results") or [])[:count]
+        rows = [{"title": str(hit.get("title") or ""), "url": str(hit.get("url") or ""),
+                 "description": str(hit.get("description") or ""), "position": i + 1}
+                for i, hit in enumerate(hits) if isinstance(hit, dict)]
+        return {"success": True, "data": {"web": rows}}
+
+
+`;
+
+// With the Brave door, Perplexity is not registered: the search key is the agent's
+// door token then, which must never go to OpenRouter.
+const perplexityRegistration = "    ctx.register_web_search_provider(_Perplexity())\n";
+const braveRegistration = "    ctx.register_web_search_provider(_Brave())\n";
+
 const source = (
   searchUrl,
+  braveUrl,
 ) => `"""AgentPier web tools for this agent: web fetch, and Perplexity through OpenRouter.
 
 Written by AgentPier into this agent's Hermes home; AgentPier replaces it on every
@@ -263,10 +309,9 @@ class _Perplexity(WebSearchProvider):
         return {"success": True, "data": {"web": rows}}
 
 
-def register(ctx):
+${braveUrl ? braveSource(braveUrl) : ""}def register(ctx):
     ctx.register_web_search_provider(_Fetch())
-    ctx.register_web_search_provider(_Perplexity())
-`;
+${braveUrl ? braveRegistration : perplexityRegistration}`;
 
 /**
  * Whether the installation `record` (hermes-install.js) has the ddgs package Hermes's
@@ -289,6 +334,8 @@ export function ddgsInstalled(record) {
 const safeKey = (key) => typeof key === "string" && !!key && !/['\r\n]/.test(key);
 // A URL the plugin's Python string holds as it is.
 const safeUrl = (url) => typeof url === "string" && /^https?:\/\/[^\s"'\\]+$/.test(url);
+// The Brave door URL, safe as above and without `$`, `{` or `}` besides.
+const safeBraveUrl = (url) => safeUrl(url) && !/[${}]/.test(url);
 
 /**
  * The web search and fetch part of `agent`'s home (a desiredAgent): `{ plugin,
@@ -298,8 +345,11 @@ const safeUrl = (url) => typeof url === "string" && /^https?:\/\/[^\s"'\\]+$/.te
  * installation has ddgs (ddgsInstalled); without it the search backend stays as it
  * is (home.js then owns no key name either). `web.searchUrl`: where Perplexity is
  * asked, in vault mode the model door with the agent's token as `search.key`
- * (hermes/wiring.js); OpenRouter's own without it. `env.values`: the key to write.
- * Pure.
+ * (hermes/wiring.js), and no backend when that URL is not safe; OpenRouter's own
+ * without it. A Brave key the key vault holds
+ * resolves as the agent's door token with the door's `search.baseUrl`: it runs on
+ * `agentpier-brave`, never on `brave-free` (which would send the token to Brave).
+ * `env.values`: the key to write. Pure.
  */
 export function webHome(agent, web) {
   const { webSearch, webFetch } = agent.web;
@@ -308,23 +358,38 @@ export function webHome(agent, web) {
   const search = known ? web.search || {} : {};
   let backend = null;
   const values = {};
+  // A Brave key through the service door: its URL, when the plugin can hold it.
+  const viaDoor = search.vault === true || search.baseUrl !== undefined;
+  const braveUrl =
+    search.provider === "brave" && viaDoor && safeBraveUrl(search.baseUrl)
+      ? search.baseUrl
+      : null;
+  // A Perplexity key through the model door goes only to the door's URL: never to
+  // OpenRouter's default, whatever its URL looks like.
+  const searchUrl = safeUrl(web?.searchUrl) ? web.searchUrl : searchUrlDefault;
+  const doorUnsafe = web?.searchUrl !== undefined && searchUrl !== web.searchUrl;
   if (webSearch && known && !search.unavailable) {
     if (search.provider === "duckduckgo" && web.ddgs === true) backend = "ddgs";
-    else if (search.provider === "brave" && safeKey(search.key)) {
+    else if (braveUrl && safeKey(search.key)) {
+      backend = braveBackend;
+      values[perplexityKeyEnv] = search.key;
+    } else if (search.provider === "brave" && !viaDoor && safeKey(search.key)) {
       backend = "brave-free";
       values[braveKeyEnv] = search.key;
-    } else if (search.provider === "perplexity" && safeKey(search.key)) {
+    } else if (search.provider === "perplexity" && safeKey(search.key) && !doorUnsafe) {
       backend = perplexityBackend;
       values[perplexityKeyEnv] = search.key;
     }
   }
   const searching = !!backend;
-  const searchUrl = safeUrl(web?.searchUrl) ? web.searchUrl : searchUrlDefault;
   return Object.freeze({
     plugin: webPlugin,
     files: Object.freeze({
       [`${webDirectory}/plugin.yaml`]: manifest,
-      [`${webDirectory}/__init__.py`]: source(searchUrl),
+      [`${webDirectory}/__init__.py`]: source(
+        searchUrl,
+        backend === braveBackend ? braveUrl : null,
+      ),
       [`${webDirectory}/web.json`]: `${JSON.stringify({ fetch: !!webFetch }, null, 2)}\n`,
     }),
     // web_search alone (`search`) goes while no backend can serve it; a search
@@ -336,7 +401,13 @@ export function webHome(agent, web) {
     ]),
     env: Object.freeze({ values }),
     unsupported: Object.freeze(webSearch && known && !searching ? ["webSearch"] : []),
-    // Where Perplexity search goes, while it is the backend (home.js NO_PROXY).
-    searchUrl: backend === perplexityBackend ? searchUrl : null,
+    // Where Perplexity or the door's Brave search goes, while it is the backend
+    // (home.js NO_PROXY).
+    searchUrl:
+      backend === perplexityBackend
+        ? searchUrl
+        : backend === braveBackend
+          ? braveUrl
+          : null,
   });
 }

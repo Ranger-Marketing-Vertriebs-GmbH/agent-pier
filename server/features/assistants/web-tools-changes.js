@@ -224,20 +224,23 @@ export class WebToolsChanges {
    * (runtimes/hermes/hermes-config/web.js), which restarts only a changed home.
    */
   async saveSearch(input, options) {
-    const saved = await this.saveGatewaySearch(input, options);
+    // A new Brave key goes to the token backend before the write (web-search-settings.js).
+    const saved = await this.webSearch.withBraveKey(input, (vaultRef) =>
+      this.saveGatewaySearch(input, options, vaultRef),
+    );
     this.applySearchAgents();
     return saved;
   }
-  async saveGatewaySearch(input, { confirmed = false } = {}) {
-    if (!this.differs({ search: this.webSearch.preview(input) }))
-      return this.webSearch.save(input);
+  async saveGatewaySearch(input, { confirmed = false } = {}, vaultRef = null) {
+    const save = () => this.webSearch.save(input, { vaultRef });
+    if (!this.differs({ search: this.webSearch.preview(input) })) return save();
     if (this.pending) {
-      const saved = this.webSearch.save(input);
+      const saved = save();
       this.queue("webSearch");
       return saved;
     }
     this.confirm(confirmed);
-    return this.restart(() => this.webSearch.save(input));
+    return this.restart(save);
   }
   /** Applies every Hermes agent that searches the web; failures retry with its next apply. */
   applySearchAgents() {

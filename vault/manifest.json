@@ -3,6 +3,7 @@
     "vault/agent-server.mjs",
     "vault/audit.mjs",
     "vault/forwarder.mjs",
+    "vault/forwarder-upgrade.mjs",
     "vault/key-files.mjs",
     "vault/main.mjs",
     "vault/password-files.mjs",

@@ -41,6 +41,21 @@ test("automatic language streams as multi on Nova-3 and falls back elsewhere", (
   assert.equal(local.host, "127.0.0.1:9");
 });
 
+test("liveFailure names the vault's answers", () => {
+  assert.equal(liveFailure({ status: 404, vaultError: "unknown-token" }), "keyMissing");
+  assert.equal(liveFailure({ status: 503, vaultError: "busy" }), "upstreamBusy");
+  assert.equal(liveFailure({ status: 400, vaultError: "bad-request" }), "vaultUpdate");
+  assert.equal(liveFailure({ status: 502, vaultError: "tls" }), "failed");
+  assert.equal(liveFailure({ vault: true, socketError: "ENOENT" }), "vaultDown");
+  assert.equal(liveFailure({ socketError: "ENOENT" }), "failed");
+  assert.equal(liveFailure({ status: 400 }), "rejected");
+  for (const code of ["ECONNREFUSED", "EACCES", "ENOTSOCK"])
+    assert.equal(liveFailure({ vault: true, socketError: code }), "vaultDown");
+  assert.equal(liveFailure({ vault: true, socketError: "ECONNRESET" }), "failed");
+  assert.equal(liveFailure({ status: 401 }), "auth");
+  assert.equal(liveFailure(), "failed");
+});
+
 test("results become interim or final transcripts; everything else is ignored", () => {
   const result = (transcript, isFinal) =>
     JSON.stringify({

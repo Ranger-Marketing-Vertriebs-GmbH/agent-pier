@@ -265,6 +265,22 @@ This was verified end to end against a local fake with `baseUrl` set to
 Setting `provider: "brave"` without a key is also accepted. The configuration has
 the same shape as (b), with `brave` in place of `perplexity`.
 
+With the Brave key in the [key vault](ssh-access.md#service-keys-in-the-vault),
+AgentPier compiles `webSearch.apiKey` as the Gateway's access token and
+`webSearch.baseUrl` as its loopback service door,
+`http://127.0.0.1:<broker port>/svc/brave`, which passes `GET /res/v1/web/search`
+and `/res/v1/llm/context` and adds the key
+([ADR 0014](adr/0014-agent-service-keys-in-the-vault.md)). That `webSearch.baseUrl` is
+read was checked for OpenClaw 2026.11.13 while planning. The compiled contract has an
+opt-in case ("a Brave key in the key vault searches through a loopback door address")
+that the contract cases of the `Assistant runtime` workflow passed against a loopback
+fake (run 48272785381, 2026-12-09, Linux, the pinned OpenClaw of that workflow): the
+bundled Brave plugin sends a search to a loopback `http:` base URL. That is not a run
+through the real service door, a real vault daemon or Brave. Hermes
+agents search Brave in that mode through AgentPier's own `agentpier-brave` backend
+([Hermes runtime](hermes-runtime.md#web-search)), checked against the rows of Hermes
+0.23.5's `brave-free` by reading its source.
+
 ### (d) Web fetch SSRF policy
 
 `tools.web.fetch.ssrfPolicy` accepts these keys:

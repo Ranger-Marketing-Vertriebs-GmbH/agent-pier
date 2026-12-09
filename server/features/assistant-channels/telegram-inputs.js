@@ -25,6 +25,15 @@ export function telegramEligible(profile, stdio = new Set(), ssh = new Set()) {
 }
 
 /**
+ * Whether an agent's own bot runs: it has a token, the agent may own one
+ * (telegramEligible) and somebody is allowed. A runtime compiles the bot exactly then
+ * (runtimes/hermes/hermes-config/telegram.js botActive), and the agent's service
+ * grants follow the same decision (telegram-senders-own.js ownBotRead).
+ */
+export const ownBotRuns = (bot, eligible) =>
+  !!bot?.token && !!eligible && bot.people?.length > 0;
+
+/**
  * Assistant ids bound to a stdio MCP server, from readMcpInputs' `servers` and
  * `bindings`. Such an agent never owns a bot for other people.
  */
@@ -37,6 +46,8 @@ export function stdioAgents({ servers = [], bindings = {} } = {}) {
   );
 }
 
+export { serviceDoor } from "../assistants/service-access.js";
+
 /**
  * Reads what a Gateway start compiles. Never throws: an unreadable store compiles no
  * bot, an unreadable speech key compiles text only.
@@ -44,13 +55,18 @@ export function stdioAgents({ servers = [], bindings = {} } = {}) {
  * - `speech`: `{ apiKey, keyRevision, model, language }`, or null without a key.
  * Revisions tell a changed token or key; nothing is ever derived from the values.
  * - `apiRoot`, `deepgram`: test seams; production compiles neither.
+ * - `door`: the holder's service door (`{ token, url(service) }`, ServiceAccess.door),
+ *   or null. A token or key the key vault holds becomes its door values; without a
+ *   door such a bot keeps no token (not compiled) and speech is null.
  */
-export function readTelegramInputs(store, speech, { apiRoot, deepgram } = {}) {
+export function readTelegramInputs(store, speech, { apiRoot, deepgram, door } = {}) {
   const inputs = { accounts: [], speech: null, unreadable: false };
   if (apiRoot) inputs.apiRoot = apiRoot;
   if (deepgram) inputs.deepgram = deepgram;
   try {
-    inputs.accounts = store?.compiled() || [];
+    inputs.accounts = (store?.compiled() || []).map((account) =>
+      doorAccount(account, door),
+    );
   } catch {
     inputs.unreadable = true;
   }
@@ -59,15 +75,32 @@ export function readTelegramInputs(store, speech, { apiRoot, deepgram } = {}) {
     const lease = speech?.acquire();
     if (lease) {
       lease.release();
-      inputs.speech = {
-        apiKey: lease.apiKey,
-        keyRevision: lease.keyRevision,
-        model: lease.model,
-        language: lease.language,
-      };
+      inputs.speech = speechInput(lease, door);
     }
   } catch {
     // No key: voice notes stay untranscribed.
   }
   return inputs;
+}
+
+// A bot in the vault calls Telegram through the door: its own id with the holder's
+// token, at the door's Telegram route. A bot whose token is a file stays as it is.
+function doorAccount(account, door) {
+  if (!account.vault || !door) return account;
+  return {
+    ...account,
+    token: `${account.botId}:${door.token}`,
+    apiRoot: door.url("telegram"),
+  };
+}
+
+// A Deepgram key in the vault (a lease with `vaultRef`) is the holder's token at the
+// door's Deepgram route; without a door voice notes stay untranscribed.
+function speechInput(lease, door) {
+  const { keyRevision, model, language } = lease;
+  if (typeof lease.vaultRef !== "string")
+    return { apiKey: lease.apiKey, keyRevision, model, language };
+  if (!door) return null;
+  const baseUrl = `${door.url("deepgram")}/v1`;
+  return { apiKey: door.token, baseUrl, vault: true, keyRevision, model, language };
 }

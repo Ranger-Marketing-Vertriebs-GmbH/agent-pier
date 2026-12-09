@@ -65,5 +65,7 @@ export const providerCopy = {
       "Key is no longer in the key vault. Edit the connection and enter the key again.",
     missingAccount:
       "Key is no longer in the key vault. Edit the account and enter the key again.",
+    // An agent service key (speech recognition, web search) entered on its own page.
+    missingService: "Key is no longer in the key vault. Enter it again.",
   },
 };

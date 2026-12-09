@@ -14,10 +14,16 @@ function excerpt(body, apiKey) {
   if (apiKey) text = text.replaceAll(apiKey, "[redacted]");
   return text.replace(/\s+/g, " ").trim().slice(0, 200);
 }
+// The vault's record for the key is gone: the key is to be entered again.
+const keyMissing = (error) =>
+  error?.code === "VAULT_FORWARD_FAILED" && error.reason === "unknown-token";
 // Same direct-HTTP boundary as Mimisbrunnr's stt.Ears: audio in, normalized text out.
+// A key in the vault comes as `access` (token-backend.js): its fetchImpl sends the
+// request through the vault, which adds the key.
 export class DeepgramTranscriber {
-  constructor({ fetchImpl = fetch, sleep } = {}) {
+  constructor({ fetchImpl = fetch, sleep, origin = "https://api.deepgram.com" } = {}) {
     this.fetchImpl = fetchImpl;
+    this.origin = origin;
     this.sleep =
       sleep ||
       ((ms, signal) =>
@@ -36,9 +42,9 @@ export class DeepgramTranscriber {
   }
   // A rate limit proves Deepgram did not process the audio, so the request is
   // repeated with growing pauses (or the advertised Retry-After) a few times.
-  async request(url, init, signal) {
+  async request(url, init, signal, fetchImpl = this.fetchImpl) {
     for (let attempt = 0; ; attempt++) {
-      const response = await this.fetchImpl(url, {
+      const response = await fetchImpl(url, {
         ...init,
         signal: AbortSignal.any([
           AbortSignal.timeout(30000),
@@ -56,8 +62,8 @@ export class DeepgramTranscriber {
       );
     }
   }
-  async transcribe({ audio, apiKey, model, language, assistantName, signal }) {
-    const url = new URL("https://api.deepgram.com/v1/listen");
+  async transcribe({ audio, apiKey, access, model, language, assistantName, signal }) {
+    const url = new URL("/v1/listen", this.origin);
     url.searchParams.set("model", model);
     url.searchParams.set("smart_format", "true");
     if (language === "auto") url.searchParams.set("detect_language", "true");
@@ -68,15 +74,22 @@ export class DeepgramTranscriber {
         url.searchParams.append("keywords", `${term.replaceAll(":", " ")}:2`);
     }
     try {
+      // A lease on a key in the vault whose access could not be built (`access` null).
+      if (!access && typeof apiKey !== "string")
+        throw channelError("TRANSCRIPTION_FAILED");
       const response = await this.request(
         url,
         {
           method: "POST",
-          headers: { Authorization: `Token ${apiKey}`, "Content-Type": "audio/ogg" },
+          headers: {
+            ...(access ? {} : { Authorization: `Token ${apiKey}` }),
+            "Content-Type": "audio/ogg",
+          },
           body: audio,
           redirect: "error",
         },
         signal,
+        access ? access.fetchImpl : this.fetchImpl,
       );
       if (!response.ok) {
         const body = await boundedBytes(response, 4096)
@@ -99,6 +112,7 @@ export class DeepgramTranscriber {
           : null,
       };
     } catch (error) {
+      if (keyMissing(error)) throw channelError("SPEECH_NOT_CONFIGURED", 400);
       throw channelError(
         reported.includes(error.code)
           ? error.code

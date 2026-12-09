@@ -18,9 +18,22 @@ import {
 } from "../../server/features/ssh/token-backend.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { VaultTokenClient } from "../../server/features/ssh/vault-token-client.js";
-import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
+import { NativeTelegramStore } from "../../server/features/assistant-channels/native-telegram-store.js";
+import {
+  AGENT_TELEGRAM_KIND,
+  SERVICE_KEY_KINDS,
+  VAULT_TOKEN_HEADER,
+  VAULT_TOKEN_PLACEHOLDER,
+  forwarderSocketFor,
+  validRef,
+  validSecret,
+} from "../../server/features/ssh/vault-token-wire.js";
 import { checkTokenStoreAdapter } from "../helpers/token-store-contract.js";
-import { startForwarder } from "../helpers/vault-forwarder-fixture.js";
+import {
+  forwarderRequest,
+  startDestination,
+  startForwarder,
+} from "../helpers/vault-forwarder-fixture.js";
 
 const base = fs.mkdtempSync("/tmp/apv-");
 after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -179,11 +192,11 @@ test("an agent socket without a forwarder path is a set-up problem, not an outag
   assert.deepEqual(observed, [true, true, true, true]);
 });
 
-// A vault of protocol 3 whose forwarder answers the first list only after `delayMs`,
-// with the records as they were when that list arrived.
-async function slowListVault(t, delayMs) {
+// A vault of `version` (3 by default) whose forwarder answers the first list only after
+// `delayMs`, with the records as they were when that list arrived.
+async function slowListVault(t, delayMs, version = 3) {
   const agentSocket = await stubVault((socket) =>
-    versionReply(3, "", "", 0, forwarderSocketFor(socket), 0),
+    versionReply(version, "", "", 0, forwarderSocketFor(socket), 0),
   );
   const records = new Map();
   let delayed = false;
@@ -243,6 +256,46 @@ test("a list answered late never brings back a removed ref", async (t) => {
   assert.equal(backend.holds(ref), false);
 });
 
+const serviceBinding = (kind) => ({
+  kind,
+  origin: "https://service.example",
+  placement: { in: "header", name: "x-subscription-token", prefix: "" },
+});
+
+test("a protocol 5 vault leaves the three service kinds files with update-needed", async (t) => {
+  const { agentSocket, records } = await slowListVault(t, 0, 5);
+  const backend = createTokenBackend({
+    keyBackend: { mode: "vault", agentSocket },
+    env: {},
+  });
+  assert.equal((await backend.probe()).version, 5);
+  for (const kind of SERVICE_KEY_KINDS) {
+    assert.equal(backend.fileReasonFor(kind), "update-needed");
+    assert.equal(await backend.put(serviceBinding(kind), "eight888"), null);
+  }
+  assert.equal(backend.fileReasonFor("plane"), null);
+  assert.equal(backend.fileReasonFor("model-key"), null);
+  assert.equal(records.size, 0);
+});
+
+test("a protocol 6 vault takes them", async (t) => {
+  const { agentSocket, records } = await slowListVault(t, 0, 6);
+  const backend = createTokenBackend({
+    keyBackend: { mode: "vault", agentSocket },
+    env: {},
+  });
+  assert.equal((await backend.probe()).version, 6);
+  for (const kind of SERVICE_KEY_KINDS) {
+    assert.equal(backend.fileReasonFor(kind), null);
+    const ref = await backend.put(serviceBinding(kind), "eight888");
+    assert.ok(validRef(ref));
+    assert.equal(records.get(ref).kind, kind);
+    // A key shorter than 8 characters stays with its store.
+    assert.equal(await backend.put(serviceBinding(kind), "seven77"), null);
+  }
+  assert.equal(records.size, SERVICE_KEY_KINDS.length);
+});
+
 test("the token client maps the forwarder's answers", async (t) => {
   const f = await startForwarder(t, { maxTokens: 1 });
   const client = new VaultTokenClient({ socket: f.socket });
@@ -273,6 +326,33 @@ test("the token client maps the forwarder's answers", async (t) => {
   await assert.rejects(client.remove("../x"), TypeError);
   const gone = new VaultTokenClient({ socket: path.join(base, "none.http.sock") });
   await assert.rejects(gone.list(), { code: "SSH_VAULT_UNREACHABLE" });
+});
+
+test("an agent bot record with its real path placement is listed and placed in the path", async (t) => {
+  const f = await startForwarder(t);
+  const d = await startDestination(t);
+  // The binding the agents' bot store gives the vault (native-telegram-store.js).
+  const bound = NativeTelegramStore.prototype.binding.call({ apiRoot: `${d.origin}/x` });
+  assert.deepEqual(bound, {
+    kind: AGENT_TELEGRAM_KIND,
+    origin: d.origin,
+    placement: { in: "path", prefix: "bot" },
+  });
+  const secret = ["4242", "made", "up", randomUUID()].join("-");
+  assert.ok(validSecret(bound.placement, secret, bound.kind));
+  const client = new VaultTokenClient({ socket: f.socket });
+  const ref = randomUUID();
+  assert.equal(await client.put({ ref, ...bound, secret }), "stored");
+  assert.deepEqual(await client.list(), [{ ref, ...bound }]);
+  // A request through the forwarder carries the secret in its bot segment only.
+  const res = await forwarderRequest(f.socket, {
+    path: `/bot${VAULT_TOKEN_PLACEHOLDER}/getMe?x=1`,
+    headers: { [VAULT_TOKEN_HEADER]: ref },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(d.requests.length, 1);
+  assert.equal(d.requests[0].url, `/bot${secret}/getMe?x=1`);
+  assert.equal(d.requests[0].headers[VAULT_TOKEN_HEADER.toLowerCase()], undefined);
 });
 
 test("the token client refuses a list reply it cannot trust", async (t) => {

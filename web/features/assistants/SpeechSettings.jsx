@@ -13,6 +13,8 @@ import { assistantApi } from "./assistant-api.js";
 import RestartConfirmation from "./RestartConfirmation.jsx";
 import VoiceFields, { voiceInput, voiceKeys, voiceServerOf } from "./VoiceFields.jsx";
 import { talkCopy } from "../../lib/i18n/messages/talk.js";
+import { providerCopy } from "../../lib/i18n/messages/providers.js";
+import { serviceKeyStorageLine } from "../provider-connections/service-key-storage.js";
 
 const serverOf = (settings) => ({
   apiKey: "",
@@ -149,6 +151,15 @@ export default function SpeechSettings({ entry, usage, agentsEnabled, data, navi
     else if (result.error) setError(result.error.message);
   }
   const restart = draft.confirmation?.kind === "restart" ? draft.confirmation : removal;
+  const keyStorage = serviceKeyStorageLine(
+    settings?.keyStorage,
+    settings?.keyFileReason,
+    {
+      vault: providerCopy.keyStorage.vault,
+      file: providerCopy.keyStorage.file,
+      missing: providerCopy.keyStorage.missingService,
+    },
+  );
   return (
     <AccountDetail
       title={accountItemTitle(entry)}
@@ -210,6 +221,7 @@ export default function SpeechSettings({ entry, usage, agentsEnabled, data, navi
                 ]}
               />
             </ListCard>
+            {keyStorage && <p className="accounts-note">{keyStorage}</p>}
           </div>
           <ListCard>
             <ToggleRow

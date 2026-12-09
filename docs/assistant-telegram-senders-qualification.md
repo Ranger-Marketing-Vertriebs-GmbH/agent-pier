@@ -72,8 +72,58 @@ Facts found while qualifying:
   "Apply now").
 - The loopback Deepgram fake needs `models.providers.deepgram.request.
 allowPrivateNetwork: true`; production compiles Deepgram's public base URL and
-  never sets it. The test seams (`apiRoot`, Deepgram base URL) are constructor
-  options of `TelegramSenders`, never stored settings.
+  sets it only for a Deepgram key in the key vault (below). The test seams
+  (`apiRoot`, Deepgram base URL) are constructor options of `TelegramSenders`, never
+  stored settings.
+
+## Key vault
+
+With the [key vault](ssh-access.md#service-keys-in-the-vault), a bot token or the
+Deepgram key that the vault holds compiles to AgentPier's loopback service door
+([ADR 0014](adr/0014-agent-service-keys-in-the-vault.md)); a token or key that is
+still a file compiles exactly as above. `D` is `http://127.0.0.1:<broker port>` and
+`T` the Gateway's access token (holder `model:gateway`):
+
+- **Per account**, so a bot whose token is still a file keeps Telegram's own
+  address: `channels.telegram.accounts[id].apiRoot` is `D/svc/telegram` and
+  `botToken = "<bot id>:T"`. The bot id is the real one, so OpenClaw's update offsets
+  stay keyed by it; the part after the colon is 43 characters of `[A-Za-z0-9_-]`
+  instead of Telegram's 35.
+- **Deepgram**: `models.providers.deepgram` with `apiKey: "T"`,
+  `baseUrl: "D/svc/deepgram/v1"`, `request: { allowPrivateNetwork: true }` and
+  `models: []`. In vault mode the start also removes the provider `deepgram` from each
+  agent's `models.json` while the Gateway is stopped.
+- **Hermes**: `.env` `TELEGRAM_BOT_TOKEN=<bot id>:T` with the agent's own token,
+  `platforms.telegram.extra.base_url` `D/svc/telegram/bot` and `base_file_url`
+  `D/svc/telegram/file/bot`; the Deepgram plugin's `base_url` `D/svc/deepgram/v1`
+  with the token in `AUXILIARY_AGENTPIER_DEEPGRAM_API_KEY`
+  ([Hermes runtime](hermes-runtime.md#telegram)).
+- The door refuses `setWebhook`, `logOut` and `close`, so neither runtime may call them
+  while polling.
+
+What was verified, and with which version:
+
+- **Hermes 0.23.5**, by reading its source (not by a run): a token with 43 characters
+  after the bot id is accepted (python-telegram-bot only refuses an empty token, and
+  Hermes's own patterns match it); file URLs are built from `base_file_url` as written;
+  polling calls only `deleteWebhook` (webhook mode needs `TELEGRAM_WEBHOOK_URL`, which
+  AgentPier never writes).
+- **OpenClaw 2026.11.13**: the per-account `apiRoot` and the absence of `setWebhook`
+  while polling were checked while planning.
+- **By the contract cases in the `Assistant runtime` workflow, against loopback fakes**
+  (run 48272785381, 2026-12-09, Linux, the pinned OpenClaw and Hermes of that workflow;
+  not the real door, vault, Telegram or Deepgram): OpenClaw accepts a bot token whose
+  part after the id has 43 characters and polls the account's own `apiRoot`, with no
+  global `apiRoot` compiled; a voice note then reaches the Deepgram loopback address
+  with the door token, so `request.allowPrivateNetwork` is honoured there; and Hermes
+  runs a bot with a door-shaped token and calls none of `setWebhook`, `logOut` or
+  `close` while polling, which confirms the token format and the method assumption read
+  in its source.
+- **Not verified by any run**: OpenClaw copying `models.providers.deepgram` into the
+  agents' `models.json`; the TLS path of the WebSocket upgrade through the vault; and
+  every real turn through the real door and a real vault daemon on either runtime. The
+  real-runtime check list is in
+  [testing](testing.md#agent-service-keys-in-the-key-vault).
 
 ## Hermes agents
 
@@ -131,7 +181,9 @@ apply by restarting only that agent's set, never live.
   allowed, the agent cannot own a bot, or the agent has no Gateway entry until its
   first apply). Only the agent concerned shows a pending change.
 - Tokens live in `native_telegram_credentials` (sealed in update and host backups)
-  and in the private `openclaw.json` (sealed copies in backups). Replacing or
+  and in the private `openclaw.json` (sealed copies in backups); with the key vault,
+  only the vault's reference in `native_telegram_vault_refs` and the door values
+  above. Replacing or
   removing a token, and changing or removing the Deepgram key while a bot exists,
   destroys the backup keys first; a key change also asks to restart a Gateway that
   uses another key. OpenClaw's own local copies beside `openclaw.json` (`.bak*`,

@@ -305,9 +305,10 @@ rollback queues every one cleared since the snapshot as a deferred logout before
 Gateway starts again, so a server with that name and URL stays uncompiled until the
 logout went through. With the
 [SSH key vault](ssh-access.md#http-tokens-in-the-vault), moving a Telegram channel's bot
-token into the vault destroys every backup key as well, the same effect as a token
-rotation. The move therefore waits while an update still needs recovery: Telegram
-channel tokens stay plaintext, and the backup keys intact, until the recovery is done.
+token, or the bot token of an agent's own bot, into the vault destroys every backup key
+as well, the same effect as a token rotation. The move therefore waits while an update
+still needs recovery: these tokens stay plaintext, and the backup keys intact, until
+the recovery is done.
 With agents switched off, AgentPier reads the update state from disk for this
 (`update.json` and `runtime-maintenance.json`); a state file that exists but cannot be
 read counts as pending. Deepgram

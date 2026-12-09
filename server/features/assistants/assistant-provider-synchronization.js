@@ -125,6 +125,9 @@ export class AssistantProviderSynchronization {
     await this.preparePdf(config, providers, pdf);
     if (access) access.grantExactly(GATEWAY_HOLDER, [...this.compiledNames]);
     config.models = { ...config.models, providers };
+    // The service door values the start compiled (Telegram, Deepgram, Brave) are all
+    // the Gateway's services; its models stay.
+    a.models.serviceAccess?.grantCompiled(GATEWAY_HOLDER, config);
     writePrivate(a.runtime.paths.config, config);
     this.blocked = blocked;
     a.config.reset?.();

@@ -135,3 +135,36 @@ test("a linked agent folder is not followed", (t) => {
     withAgentPier(),
   );
 });
+
+test("the scrub drops deepgram beside the ap- providers and leaves others", (t) => {
+  const dir = stateDir(t);
+  const SPEECH = "spoken-words-for-a-test";
+  const both = modelsFile(
+    dir,
+    "ap-both",
+    JSON.stringify({
+      providers: {
+        "ap-c1-1": { apiKey: KEY, models: [] },
+        deepgram: { apiKey: SPEECH, baseUrl: "https://api.deepgram.com/v1", models: [] },
+        anthropic: { baseUrl: "https://api.anthropic.com", models: [] },
+        "deepgram-other": { models: [] },
+      },
+    }),
+  );
+  // Only the Deepgram provider: the file is rewritten as well.
+  const speech = modelsFile(
+    dir,
+    "ap-speech",
+    JSON.stringify({ providers: { deepgram: { apiKey: SPEECH, models: [] } } }),
+  );
+  assert.equal(scrubAgentModelFiles(dir), 2);
+  assert.deepEqual(Object.keys(read(both).providers).sort(), [
+    "anthropic",
+    "deepgram-other",
+  ]);
+  assert.deepEqual(read(speech).providers, {});
+  for (const file of [both, speech]) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.ok(!text.includes(KEY) && !text.includes(SPEECH));
+  }
+});

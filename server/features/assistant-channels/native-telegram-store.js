@@ -1,8 +1,25 @@
+import {
+  erasePlaintext,
+  settleDatabase,
+  withSecureDelete,
+} from "../../lib/plaintext-erasure.js";
 import { destroyBackupKeys } from "../assistants/backup-credentials.js";
 import { assistantProblem, textValue } from "../assistants/assistant-validation.js";
+import { keyStorageOf } from "../ssh/key-storage-view.js";
+import { vaultUnreachable } from "../ssh/ssh-errors.js";
+import { createFileTokenBackend } from "../ssh/token-backend.js";
+import { AGENT_TELEGRAM_KIND, validRef } from "../ssh/vault-token-wire.js";
+import { telegramApiRoot } from "./telegram-client.js";
 
 export const maxPeople = 50;
 const telegramUserId = /^[1-9]\d{0,19}$/;
+
+// A stored bot's token revision; a record saved before revisions existed has none: 1.
+const tokenRevisionOf = (record) => record.tokenRevision ?? 1;
+
+/** The token revision a new token of the bot `current` (null: a new bot) gets. */
+export const nextTokenRevision = (current) =>
+  current ? tokenRevisionOf(current) + 1 : 1;
 
 /**
  * The people an agent's own bot admits: `[{ id, name }]` with numeric Telegram user
@@ -33,13 +50,59 @@ export function validPeople(value) {
  * owner's AgentPier bots: one bot id can serve only one of them. Tokens live in their
  * own table, which update backups seal (backup-credentials.js); replacing or removing
  * a token destroys every backup key first.
+ *
+ * Held by the vault (token-backend.js), a token is a row of `native_telegram_vault_refs`
+ * (its marker) instead: never both. As in channel-store.js the marker has its own table
+ * without a foreign key, so an older AgentPier keeps working with this database; the
+ * marker rows of bots it deleted are dropped when the store opens. A plaintext token a
+ * change removes goes with secure_delete and a settle (plaintext-erasure.js).
  */
 export class NativeTelegramStore {
-  constructor({ db, root }) {
-    Object.assign(this, { db, root });
+  constructor({
+    db,
+    root,
+    // The token backend, read at each use (ChannelService passes the channel store's).
+    tokens = () => createFileTokenBackend(),
+    apiRoot = telegramApiRoot,
+  }) {
+    Object.assign(this, { db, root, tokens, apiRoot });
     this.db
       .exec(`CREATE TABLE IF NOT EXISTS native_telegram(assistant_id TEXT PRIMARY KEY, bot_id TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS native_telegram_credentials(assistant_id TEXT PRIMARY KEY REFERENCES native_telegram(assistant_id), token TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS native_telegram_credentials(assistant_id TEXT PRIMARY KEY REFERENCES native_telegram(assistant_id), token TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS native_telegram_vault_refs(assistant_id TEXT PRIMARY KEY, ref TEXT NOT NULL);
+      DELETE FROM native_telegram_vault_refs WHERE assistant_id NOT IN (SELECT assistant_id FROM native_telegram);`);
+  }
+  /** Where the vault may send an agent's bot token: the Bot API, the token after `bot`. */
+  binding() {
+    return {
+      kind: AGENT_TELEGRAM_KIND,
+      origin: new URL(this.apiRoot).origin,
+      placement: { in: "path", prefix: "bot" },
+    };
+  }
+  /** The vault ref an agent's bot token is held under, or null. */
+  marker(assistantId) {
+    return (
+      this.db
+        .prepare("SELECT ref FROM native_telegram_vault_refs WHERE assistant_id=?")
+        .get(assistantId)?.ref ?? null
+    );
+  }
+  /** The marker of the bot with this Telegram id: undefined without such a bot, or null. */
+  botMarker(botId) {
+    const row = this.db
+      .prepare(
+        "SELECT v.ref FROM native_telegram n LEFT JOIN native_telegram_vault_refs v USING(assistant_id) WHERE n.bot_id=?",
+      )
+      .get(String(botId));
+    return row ? (row.ref ?? null) : undefined;
+  }
+  plaintextToken(assistantId) {
+    return (
+      this.db
+        .prepare("SELECT token FROM native_telegram_credentials WHERE assistant_id=?")
+        .get(assistantId)?.token ?? null
+    );
   }
   transaction(operation) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -52,12 +115,22 @@ export class NativeTelegramStore {
       throw error;
     }
   }
-  /** The stored bot of an agent without its token, or null. */
+  /** The stored bot of an agent without its token, with where it lives; or null. */
   get(assistantId) {
     const row = this.db
       .prepare("SELECT body FROM native_telegram WHERE assistant_id=?")
       .get(assistantId);
-    return row ? JSON.parse(row.body) : null;
+    if (!row) return null;
+    const { kind, placement } = this.binding();
+    return {
+      ...JSON.parse(row.body),
+      ...keyStorageOf(this.tokens(), {
+        kind,
+        placement,
+        ref: this.marker(assistantId),
+        secret: this.plaintextToken(assistantId),
+      }),
+    };
   }
   list() {
     return this.db
@@ -65,21 +138,27 @@ export class NativeTelegramStore {
       .all()
       .map((row) => JSON.parse(row.body));
   }
-  /** What a Gateway start compiles: every bot with its token and allowed ids. */
+  /**
+   * What a Gateway start compiles: every bot with its token (or `vault: true` for a
+   * marker the vault holds or has not answered for) and allowed ids. A marker the vault
+   * lacks is left out: the token must be entered again.
+   */
   compiled() {
+    const tokens = this.tokens();
     return this.db
       .prepare(
-        "SELECT n.body, c.token FROM native_telegram n JOIN native_telegram_credentials c USING(assistant_id) ORDER BY n.rowid",
+        "SELECT n.body, c.token, v.ref FROM native_telegram n LEFT JOIN native_telegram_credentials c USING(assistant_id) LEFT JOIN native_telegram_vault_refs v USING(assistant_id) ORDER BY n.rowid",
       )
       .all()
+      .filter((row) => row.token !== null || (row.ref && tokens.holds(row.ref) !== false))
       .map((row) => {
         const record = JSON.parse(row.body);
         return {
           assistantId: record.assistantId,
           botId: record.botId,
-          token: row.token,
+          ...(row.token !== null ? { token: row.token } : { vault: true }),
           // Tells a replaced token without reading it (telegram-senders.js).
-          tokenRevision: record.tokenRevision ?? 1,
+          tokenRevision: tokenRevisionOf(record),
           people: record.people.map((person) => person.id),
         };
       });
@@ -111,10 +190,12 @@ export class NativeTelegramStore {
   }
   /**
    * Stores a new bot (`revision` null) or replaces an agent's bot or its people.
-   * `identity` ({ id, username, token }) is the verified bot, when its token changes.
+   * `identity` ({ id, username, token }) is the verified bot, when its token changes;
+   * with `vaultRef` (withToken) its marker is stored instead of the token.
    */
-  save(assistantId, { identity, people }, revision) {
+  save(assistantId, { identity, people, vaultRef = null }, revision) {
     textValue(assistantId, 100);
+    if (vaultRef !== null && !validRef(vaultRef)) throw assistantProblem("invalid");
     const current =
       revision === null ? null : this.requireRevision(assistantId, revision);
     if (revision === null && this.get(assistantId))
@@ -135,46 +216,160 @@ export class NativeTelegramStore {
       assistantId,
       botId: identity ? String(identity.id) : current.botId,
       username: identity ? identity.username : current.username,
-      tokenRevision: identity
-        ? (current?.tokenRevision ?? 0) + 1
-        : (current.tokenRevision ?? 1),
+      tokenRevision: identity ? nextTokenRevision(current) : tokenRevisionOf(current),
       people: people === undefined ? current?.people || [] : validPeople(people),
       revision: (current?.revision || 0) + 1,
     };
-    return this.transaction(() => {
-      // Inside the write lock, so a concurrent AgentPier bot setup cannot slip in.
-      if (identity) this.requireFree(identity.id, assistantId);
-      if (current) {
-        const changed = this.db
-          .prepare(
-            "UPDATE native_telegram SET bot_id=?, revision=?, body=? WHERE assistant_id=? AND revision=?",
-          )
-          .run(next.botId, next.revision, JSON.stringify(next), assistantId, revision);
-        if (!changed.changes) throw assistantProblem("conflict", 409);
-      } else
-        this.db
-          .prepare("INSERT INTO native_telegram VALUES (?,?,?,?)")
-          .run(assistantId, next.botId, next.revision, JSON.stringify(next));
-      if (identity)
-        this.db
-          .prepare(
-            "INSERT INTO native_telegram_credentials VALUES (?,?) ON CONFLICT(assistant_id) DO UPDATE SET token=excluded.token",
-          )
-          .run(assistantId, identity.token);
-      return next;
-    });
+    return erasePlaintext(this.db, (erased) =>
+      this.transaction(() => {
+        // Inside the write lock, so a concurrent AgentPier bot setup cannot slip in.
+        if (identity) this.requireFree(identity.id, assistantId);
+        if (current) {
+          const changed = this.db
+            .prepare(
+              "UPDATE native_telegram SET bot_id=?, revision=?, body=? WHERE assistant_id=? AND revision=?",
+            )
+            .run(next.botId, next.revision, JSON.stringify(next), assistantId, revision);
+          if (!changed.changes) throw assistantProblem("conflict", 409);
+        } else
+          this.db
+            .prepare("INSERT INTO native_telegram VALUES (?,?,?,?)")
+            .run(assistantId, next.botId, next.revision, JSON.stringify(next));
+        if (identity) {
+          if (this.dropCredential(assistantId)) erased();
+          if (vaultRef)
+            this.db
+              .prepare("INSERT INTO native_telegram_vault_refs VALUES (?,?)")
+              .run(assistantId, vaultRef);
+          else
+            this.db
+              .prepare("INSERT INTO native_telegram_credentials VALUES (?,?)")
+              .run(assistantId, identity.token);
+        }
+        return next;
+      }),
+    );
   }
   /** Removes an agent's bot and its token. */
   remove(assistantId, revision) {
     this.requireRevision(assistantId, revision);
     destroyBackupKeys(this.root);
-    this.transaction(() => {
-      this.db
-        .prepare("DELETE FROM native_telegram_credentials WHERE assistant_id=?")
-        .run(assistantId);
-      this.db
-        .prepare("DELETE FROM native_telegram WHERE assistant_id=?")
-        .run(assistantId);
-    });
+    erasePlaintext(this.db, (erased) =>
+      this.transaction(() => {
+        if (this.dropCredential(assistantId)) erased();
+        this.db
+          .prepare("DELETE FROM native_telegram WHERE assistant_id=?")
+          .run(assistantId);
+      }),
+    );
+  }
+  // Deletes the bot's plaintext token and marker; true when a token was deleted.
+  dropCredential(assistantId) {
+    const had = !!this.db
+      .prepare(
+        "SELECT 1 FROM native_telegram_credentials WHERE assistant_id=? AND token<>''",
+      )
+      .get(assistantId);
+    for (const table of ["native_telegram_credentials", "native_telegram_vault_refs"])
+      this.db.prepare(`DELETE FROM ${table} WHERE assistant_id=?`).run(assistantId);
+    return had;
+  }
+  /**
+   * Runs a save or removal (`write(vaultRef)`) with a new `token` put into the token
+   * backend first: `vaultRef` is its ref, or null to keep it plaintext (file mode, a file
+   * reason, outside the vault's limits). A vault that does not answer, or answers no
+   * ref, rejects (503) before anything is written. Afterwards each ref the stored marker
+   * does not name is removed, best effort: the new one after a write that failed before
+   * storing it, the old one whenever the marker moved away from it.
+   */
+  async withToken(assistantId, token, write) {
+    const old = this.marker(assistantId);
+    const vaultRef = token ? await this.tokens().put(this.binding(), token) : null;
+    if (vaultRef !== null && !validRef(vaultRef)) throw vaultUnreachable();
+    try {
+      return await write(vaultRef);
+    } catch (error) {
+      if (vaultRef && this.marker(assistantId) !== vaultRef) await this.dropRef(vaultRef);
+      throw error;
+    } finally {
+      if (old && this.marker(assistantId) !== old) await this.dropRef(old);
+    }
+  }
+  async dropRef(ref) {
+    if (!ref) return;
+    try {
+      await this.tokens().remove(ref);
+    } catch {
+      // The reconciliation removes records no bot names.
+    }
+  }
+  /** The adapter of the token backend's move and reconciliation (token-backend.js). */
+  tokenStore() {
+    const { kind, origin, placement } = this.binding();
+    const ofBots = "assistant_id IN (SELECT assistant_id FROM native_telegram)";
+    return {
+      kind,
+      // Only markers of existing bots: an older build may have deleted the bot.
+      markers: () =>
+        this.db
+          .prepare(
+            `SELECT ref FROM native_telegram_vault_refs WHERE ${ofBots} ORDER BY rowid`,
+          )
+          .all()
+          .map((row) => row.ref),
+      plaintext: () =>
+        this.db
+          .prepare(
+            "SELECT assistant_id, token FROM native_telegram_credentials WHERE token<>'' ORDER BY rowid",
+          )
+          .all()
+          .map((row) => ({ id: row.assistant_id, origin, placement, secret: row.token })),
+      commit: (id, ref, secret) => {
+        if (!validRef(ref)) throw assistantProblem("invalid");
+        // Update backups must not keep the moved bot token readable (as a rotation).
+        destroyBackupKeys(this.root);
+        // The deleted row's bytes are overwritten; the move settles once afterwards.
+        return withSecureDelete(this.db, () =>
+          this.transaction(() => {
+            if (
+              !this.db
+                .prepare(
+                  "DELETE FROM native_telegram_credentials WHERE assistant_id=? AND token=?",
+                )
+                .run(id, secret).changes
+            )
+              return false;
+            // A stale marker (an older build rotated the token beside it) gives way.
+            this.db
+              .prepare("DELETE FROM native_telegram_vault_refs WHERE assistant_id=?")
+              .run(id);
+            this.db
+              .prepare("INSERT INTO native_telegram_vault_refs VALUES (?,?)")
+              .run(id, ref);
+            return true;
+          }),
+        );
+      },
+      settle: () => settleDatabase(this.db),
+      takeIn: (ref, secret) =>
+        this.transaction(() => {
+          const rows = this.db
+            .prepare(
+              `SELECT assistant_id FROM native_telegram_vault_refs WHERE ref=? AND ${ofBots}`,
+            )
+            .all(ref);
+          for (const { assistant_id: id } of rows) {
+            this.db
+              .prepare("DELETE FROM native_telegram_vault_refs WHERE assistant_id=?")
+              .run(id);
+            // A plaintext token beside the marker was written later (by an older
+            // build): it stays, and the vault's copy is done with.
+            this.db
+              .prepare("INSERT OR IGNORE INTO native_telegram_credentials VALUES (?,?)")
+              .run(id, secret);
+          }
+          return rows.length > 0;
+        }),
+    };
   }
 }

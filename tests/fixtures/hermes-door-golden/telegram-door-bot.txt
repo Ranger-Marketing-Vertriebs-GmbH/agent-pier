@@ -1,0 +1,124 @@
+==> .env <==
+AUXILIARY_AGENTPIER_DEEPGRAM_API_KEY='TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT'
+OPENROUTER_API_KEY='sk-or-main-fixture'
+TELEGRAM_BOT_TOKEN='7000000001:TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT'
+==> config.yaml <==
+model:
+  provider: openrouter
+  default: vendor/main
+  api_mode: chat_completions
+providers:
+  agentpier-closed:
+    base_url: http://127.0.0.1:9/v1
+    api_mode: chat_completions
+moa:
+  default_preset: agentpier
+  active_preset: ""
+  save_traces: false
+  presets:
+    agentpier:
+      enabled: false
+      fanout: user_turn
+      degraded_reference_policy: loud
+      reference_timeout: 120
+      reference_models:
+        - provider: custom:agentpier-closed
+          model: none
+      aggregator:
+        provider: custom:agentpier-closed
+        model: none
+agent:
+  disabled_toolsets:
+    - browser
+    - code_execution
+    - computer_use
+    - connections
+    - cronjob
+    - image_gen
+    - session_search
+    - terminal
+    - vision
+    - web
+  clarify_timeout: 3600
+terminal:
+  backend: local
+  cwd: /golden/assistants/workspaces/ap-a1
+approvals:
+  mode: manual
+tools:
+  tool_search:
+    enabled: "off"
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  memory_char_limit: 10000
+  user_char_limit: 5000
+plugins:
+  enabled:
+    - agentpier-team
+    - agentpier-deepgram
+  auto_update_check_hours: 0
+skills:
+  external_dirs: []
+platforms:
+  telegram:
+    enabled: true
+    home_channel:
+      platform: telegram
+      chat_id: "0"
+      name: AgentPier
+    extra:
+      allow_from:
+        - "100"
+      dm_policy: allowlist
+      unauthorized_dm_behavior: ignore
+      allowed_chats:
+        - "0"
+      guest_mode: false
+      gateway_restart_notification: false
+      allow_admin_from:
+        - "0"
+      user_allowed_commands: []
+      group_allow_admin_from:
+        - "0"
+      group_user_allowed_commands: []
+      fallback_ips:
+        - 149.154.166.110
+        - 149.154.167.220
+      base_url: http://127.0.0.1:9/svc/telegram/bot
+      base_file_url: http://127.0.0.1:9/svc/telegram/file/bot
+stt:
+  enabled: true
+  provider: agentpier-deepgram
+  agentpier-deepgram:
+    model: nova-3
+    language: de
+    keyterms:
+      - AgentPier
+      - Agent a1
+    base_url: http://127.0.0.1:9/svc/deepgram/v1
+delegation:
+  subagent_auto_approve: false
+web:
+  keyless_fallback: false
+auth:
+  adopt_external_logins: false
+onboarding:
+  profile_build: "off"
+updates:
+  check: false
+security:
+  allow_lazy_installs: false
+file_tools:
+  hosted_ocr: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+==> pdf.json <==
+null
+==> plugins/agentpier-web/__init__.py <==
+==> (remove) <==
+plugins/agentpier-guard
+plugins/agentpier-web
+==> (unsupported) <==

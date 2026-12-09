@@ -12,6 +12,7 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import { appendAudit } from "./audit.mjs";
+import { createUpgradeHandler, upgradeLimits } from "./forwarder-upgrade.mjs";
 import {
   VAULT_ERRORS,
   VAULT_ERROR_HEADER,
@@ -25,10 +26,11 @@ import {
 
 export const forwarderLimits = Object.freeze({
   maxRequests: 32,
-  // Every budget at once (32 here, 64 of github, 256 of model-key) and 64 room for
-  // management requests and refusals: full github and model-key budgets must not keep a
-  // long poll from connecting.
-  maxConnections: 416,
+  // Every budget at once (32 here, 64 of github, 256 of model-key, +128 of
+  // agent-telegram, +32 of deepgram, +16 of brave, +16 of deepgram's upgrades) and 64
+  // room for management requests and refusals: full budgets must not keep a long poll
+  // from connecting.
+  maxConnections: 608,
   clientHeadersMs: 10_000,
   connectMs: 10_000,
   headersMs: 120_000,
@@ -53,6 +55,10 @@ export const forwarderLimits = Object.freeze({
       requestMs: 3_600_000,
       maxBodyBytes: 134_217_728,
     }),
+    // Agents' own bots long-poll; Deepgram has its own count; a search is small and quick.
+    "agent-telegram": Object.freeze({ maxRequests: 128 }),
+    deepgram: Object.freeze({ maxRequests: 32, upgrade: upgradeLimits }),
+    brave: Object.freeze({ maxRequests: 16, headersMs: 30_000, maxBodyBytes: 4_194_304 }),
   }),
 });
 
@@ -176,12 +182,15 @@ export function serveForwarder({
     }
   }
 
-  // Ends an answer; a request body still arriving is cut once the answer went out.
+  // Ends an answer. A body still arriving is cut 1 s after the answer went out: closed at
+  // once, a client still sending fails its write (EPIPE) before it reads the answer.
   function finish(req, res, body) {
     const { socket } = req;
-    res.end(body, () => {
-      if (!req.complete) socket.destroy();
-    });
+    const soon = socket.destroySoon;
+    // `complete` is read once the answer went out: a bodyless request is complete then.
+    socket.destroySoon = () => (req.complete ? soon.call(socket) : socket.end());
+    setTimeout(() => req.complete || socket.destroy(), 1_000).unref();
+    res.end(body);
   }
 
   function refuse(req, res, code, ref) {
@@ -234,7 +243,20 @@ export function serveForwarder({
     else rawRefuse(socket);
   });
   httpServer.on("connect", (_req, socket) => rawRefuse(socket));
-  httpServer.on("upgrade", (_req, socket) => rawRefuse(socket));
+  const upgrade = createUpgradeHandler({
+    tokens,
+    limits,
+    note,
+    keptHeaders,
+    droppedRequest,
+    droppedResponse,
+    reflects,
+    upstreamPath,
+  });
+  httpServer.on("upgrade", (req, socket, head) => {
+    clearTimeout(headerTimers.get(socket));
+    upgrade(req, socket, head);
+  });
   httpServer.on("request", (req, res) => {
     clearTimeout(headerTimers.get(req.socket));
     req.on("error", () => {});

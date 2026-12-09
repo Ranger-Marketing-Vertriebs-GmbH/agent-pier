@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  AGENT_TELEGRAM_KIND,
+  BRAVE_KIND,
+  DEEPGRAM_KIND,
   MIN_GITHUB_TOKEN_LENGTH,
   MIN_MODEL_KEY_LENGTH,
+  MIN_SERVICE_KEY_LENGTH,
   MODEL_KEY_KIND,
+  SERVICE_KEY_KINDS,
   basicToken,
   forwarderSocketFor,
   sameBinding,
@@ -219,4 +224,19 @@ test("a model key shorter than 8 characters is outside the limits", () => {
   assert.ok(tokenRecord(record("sk-12345")));
   // Other kinds keep the plain rule.
   assert.equal(validSecret(placement, "sk-1234", "plane"), true);
+});
+
+test("the three service kinds need 8 characters", () => {
+  assert.deepEqual(SERVICE_KEY_KINDS, [AGENT_TELEGRAM_KIND, DEEPGRAM_KIND, BRAVE_KIND]);
+  assert.deepEqual(SERVICE_KEY_KINDS, ["agent-telegram", "deepgram", "brave"]);
+  assert.ok(Object.isFrozen(SERVICE_KEY_KINDS));
+  assert.equal(MIN_SERVICE_KEY_LENGTH, 8);
+  const header = { in: "header", name: "x-subscription-token", prefix: "" };
+  const path = { in: "path", prefix: "bot" };
+  for (const kind of SERVICE_KEY_KINDS) {
+    assert.equal(validSecret(header, "seven77", kind), false);
+    assert.equal(validSecret(header, "eight888", kind), true);
+  }
+  assert.equal(validSecret(path, "1:short", AGENT_TELEGRAM_KIND), false);
+  assert.equal(validSecret(header, "seven77", "speech"), true);
 });

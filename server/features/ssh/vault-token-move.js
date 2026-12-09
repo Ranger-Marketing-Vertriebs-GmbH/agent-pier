@@ -116,12 +116,13 @@ async function plaintextOf(adapter) {
 /**
  * Moves every token the adapters' stores hold as plaintext into the vault. Nothing is
  * tried while the backend names a file reason (an older vault, no forwarder, this
- * server's own proxy or CA). Vault mode only. Resolves with `{ moved, left }`, `left`
- * counting the tokens that stay plaintext (also those never tried); one log line names
- * them when there are any.
+ * server's own proxy or CA). Vault mode only. Resolves with `{ moved, left, movedKinds }`,
+ * `left` counting the tokens that stay plaintext (also those never tried),
+ * `movedKinds` the kinds of the adapters with at least one commit; one log line names
+ * the tokens left when there are any.
  */
 export async function moveTokensToVault({ backend, adapters, log = console }) {
-  const result = { moved: 0, left: 0 };
+  const result = { moved: 0, left: 0, movedKinds: [] };
   if (backend?.mode !== "vault") return result;
   let reason = null;
   // Under a file reason nothing is tried, and a restart alone does not change that.
@@ -160,10 +161,12 @@ export async function moveTokensToVault({ backend, adapters, log = console }) {
         break;
       }
     }
-    if (committed)
+    if (committed) {
+      if (!result.movedKinds.includes(adapter.kind)) result.movedKinds.push(adapter.kind);
       try {
         await adapter.settle();
       } catch {}
+    }
   }
   if (result.left) {
     const left = `${result.left} HTTP ${result.left === 1 ? "token stays" : "tokens stay"} plaintext`;

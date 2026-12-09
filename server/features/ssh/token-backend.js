@@ -9,7 +9,8 @@
 //                           tokens stay files, as the last probe saw it (always null for files)
 // backend.fileReasonFor(kind)
 //                           the same for tokens of `kind`: a kind may need a later vault
-//                           protocol (github needs 4) and then reads "update-needed"
+//                           protocol (github needs 4, model-key 5, the service kinds 6)
+//                           and then reads "update-needed"
 // backend.onReachability    (reachable) => void | null
 // backend.onChange          () => void | null; held refs or a file reason changed
 // await backend.probe()     { version, forwarder, tokens }; renews the held refs when the vault
@@ -26,7 +27,9 @@
 // backend.holds(ref)        true | false | null (null: the vault has not answered yet)
 // backend.record(ref)       { ref, kind, origin, placement } as the vault last listed it,
 //                           or null
-// backend.access(ref)       { ref, fetchImpl }: fetchImpl is vaultFetch(ref)
+// backend.access(ref)       { ref, fetchImpl, connect }: fetchImpl is vaultFetch(ref);
+//                           connect(url, options) opens a WebSocket through the vault
+//                           (vault-websocket.js)
 //
 // The vault backend runs probe, put, remove and list one at a time, each asking for the
 // version first. A vault that does not answer rejects with SSH_VAULT_UNREACHABLE (503)
@@ -36,7 +39,8 @@
 //
 // Each token store offers an adapter to the move and the reconciliation:
 //
-// adapter.kind                     "plane" | "telegram-channel" | "speech" | "github"
+// adapter.kind                     "plane" | "telegram-channel" | "speech" | "github" |
+//                                  "agent-telegram" | "deepgram" | "brave"
 // adapter.markers()                string[]: every ref the store names; throws when the store
 //                                  cannot be read
 // adapter.markerGroups?()          string[][]: the same refs grouped per token, for a store

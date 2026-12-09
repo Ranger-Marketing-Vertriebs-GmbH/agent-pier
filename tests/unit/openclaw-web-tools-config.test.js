@@ -499,3 +499,34 @@ test("the running state signs the global sections without keeping the key", () =
       snapshot.signatures,
     );
 });
+
+test("a Brave door compiles apiKey T and baseUrl D/svc/brave; a file key compiles apiKey alone", () => {
+  const profiles = [{ ...personal, capabilities: { webSearch: true } }];
+  const T = "T".repeat(43);
+  const door = compile(
+    profiles,
+    webTools({
+      search: {
+        provider: "brave",
+        key: T,
+        baseUrl: "http://127.0.0.1:9/svc/brave",
+        vault: true,
+        requiresPlugin: true,
+      },
+    }),
+  );
+  assert.deepEqual(door.plugins.entries.brave, {
+    config: { webSearch: { apiKey: T, baseUrl: "http://127.0.0.1:9/svc/brave" } },
+  });
+  const file = compile(
+    profiles,
+    webTools({ search: { provider: "brave", key: "BSA-fixture", requiresPlugin: true } }),
+  );
+  assert.deepEqual(file.plugins.entries.brave, {
+    config: { webSearch: { apiKey: "BSA-fixture" } },
+  });
+  // Everything else is the same in both.
+  delete door.plugins.entries.brave;
+  delete file.plugins.entries.brave;
+  assert.deepEqual(door, file);
+});

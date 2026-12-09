@@ -5,6 +5,7 @@ import GroupLabel from "../../components/GroupLabel.jsx";
 import ListCard from "../../components/ListCard.jsx";
 import { RadioRow, SelectRow } from "../../components/ListRow.jsx";
 import { assistantCopy } from "../../lib/i18n/messages/assistants.js";
+import { providerCopy } from "../../lib/i18n/messages/providers.js";
 import { runSaveChain } from "../../lib/settings/save-chain.js";
 import AccountDetail, { AccountSaveBar } from "../accounts/AccountDetail.jsx";
 import FieldRow from "../accounts/FieldRow.jsx";
@@ -14,6 +15,7 @@ import { accountItemTitle } from "../accounts/accounts-items.js";
 import { restartNote } from "../accounts/account-usage-view.js";
 import { assistantApi } from "./assistant-api.js";
 import RestartConfirmation from "./RestartConfirmation.jsx";
+import { serviceKeyStorageLine } from "../provider-connections/service-key-storage.js";
 
 const providers = ["duckduckgo", "perplexity", "brave"];
 
@@ -134,6 +136,15 @@ export default function WebSearchSettings({
     else if (result.error) setError(result.error.message);
   }
   const restart = draft.confirmation?.kind === "restart" ? draft.confirmation : removal;
+  const braveKeyStorage = serviceKeyStorageLine(
+    settings?.braveKeyStorage,
+    settings?.braveKeyFileReason,
+    {
+      vault: providerCopy.keyStorage.vault,
+      file: providerCopy.keyStorage.file,
+      missing: providerCopy.keyStorage.missingService,
+    },
+  );
   return (
     <AccountDetail
       title={accountItemTitle(entry)}
@@ -242,6 +253,7 @@ export default function WebSearchSettings({
                   />
                 </FieldRow>
               </ListCard>
+              {braveKeyStorage && <p className="accounts-note">{braveKeyStorage}</p>}
             </>
           )}
         </form>

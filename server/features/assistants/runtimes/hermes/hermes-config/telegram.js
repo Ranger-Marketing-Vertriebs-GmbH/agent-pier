@@ -1,3 +1,4 @@
+import { ownBotRuns } from "../../../../assistant-channels/telegram-inputs.js";
 import {
   deepgramDirectory,
   deepgramFiles,
@@ -24,7 +25,11 @@ import {
 //   local or other cloud transcription runs (as on OpenClaw).
 //
 // `apiRoot` and `deepgram` are test seams (TelegramSenders' options): a loopback Bot
-// API (`base_url`) and Deepgram endpoint; production compiles neither.
+// API (`base_url`) and Deepgram endpoint. In production they are set only for a token
+// or key the key vault holds: the bot's `apiRoot` is then the service door's Telegram
+// route and the token `<botId>:<the agent's door token>`, the speech `baseUrl` the
+// door's Deepgram route with that token as the key (telegram-senders-own.js
+// ownBotRead). Both URLs are loopback (`doorUrls`, home.js NO_PROXY).
 
 export const telegramTokenEnv = "TELEGRAM_BOT_TOKEN";
 // Every .env name this module owns: a home without a bot or key removes them.
@@ -47,16 +52,16 @@ const nobody = "0";
 
 /** Whether the desired agent runs a bot for other people: allowed, with people. */
 export function botActive(agent) {
-  const bot = agent.channelBot;
-  return !!bot?.token && !!agent.channels?.telegram?.eligible && bot.people?.length > 0;
+  return ownBotRuns(agent.channelBot, agent.channels?.telegram?.eligible);
 }
 
 /**
  * What the home needs for the agent's bot, when its desired state names one
- * (`agent.channelBot` known): `{ config, env, plugin, files, remove, senders }`.
+ * (`agent.channelBot` known): `{ config, env, plugin, files, remove, senders,
+ * doorUrls }`.
  * `config` are config.yaml entries, `env` the .env values (owned:
  * channelBotEnvNames), `plugin` the plugin name to enable, `senders` whether the
- * sender lock applies. Pure.
+ * sender lock applies, `doorUrls` the loopback URLs it calls. Pure.
  */
 export function channelBotHome(agent) {
   const bot = agent.channelBot;
@@ -100,7 +105,9 @@ export function channelBotHome(agent) {
           model: speech.model,
           language: speech.language,
           keyterms: [...new Set(["AgentPier", agent.name].filter(Boolean))],
-          ...(bot.deepgram && { base_url: bot.deepgram }),
+          ...((speech.baseUrl ?? bot.deepgram) && {
+            base_url: speech.baseUrl ?? bot.deepgram,
+          }),
         },
       }
     : { enabled: false };
@@ -117,5 +124,6 @@ export function channelBotHome(agent) {
     files: speech ? deepgramFiles : {},
     remove: speech ? [] : [deepgramDirectory],
     senders: active,
+    doorUrls: [active && bot.apiRoot, speech?.baseUrl].filter(Boolean),
   };
 }

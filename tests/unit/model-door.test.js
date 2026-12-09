@@ -23,7 +23,7 @@ const OK_PATH = "/model/c-a/main/api/v1/chat/completions?x=1";
 const holders = {
   [TOKEN]: {
     holder: "model:session:s1",
-    grants: { models: ["a-own", "c-a", "c-gone", "c-unlisted"] },
+    grants: { models: ["a-own", "c-a", "c-gone", "c-unlisted", "c-slow"] },
   },
   [OTHER_TOKEN]: { holder: "model:session:s2", grants: { models: ["c-a"] } },
   [THIRD_TOKEN]: { holder: "model:hermes:h1", grants: { models: ["c-a"] } },
@@ -32,6 +32,8 @@ const holders = {
 
 // Every route lookup, so a test can tell whether the door asked.
 const lookups = [];
+// The lookup of c-slow's record, set by a test.
+let slowTarget = () => null;
 const routes = {
   resolve: (token) => holders[token] ?? null,
   target(name, slot) {
@@ -46,6 +48,7 @@ const routes = {
     if (name === "c-gone" && slot === "main") return "missing";
     // An asynchronous lookup: a vault that has not listed its records and does not answer.
     if (name === "c-unlisted" && slot === "main") return Promise.resolve("no-vault");
+    if (name === "c-slow" && slot === "main") return slowTarget();
     return null;
   },
 };
@@ -62,6 +65,9 @@ async function door(t, { forwarder, limits, socket } = {}) {
   const server = http.createServer(
     createModelDoor({ routes, forwarderSocket: socket ?? stub.socket, log, limits }),
   );
+  // Server-side answers that closed, finished or not.
+  const closed = { count: 0 };
+  server.on("request", (_req, res) => res.once("close", () => (closed.count += 1)));
   const sockets = new Set();
   server.on("connection", (client) => {
     sockets.add(client);
@@ -76,6 +82,7 @@ async function door(t, { forwarder, limits, socket } = {}) {
   return {
     port,
     stub,
+    closed,
     lines: log.lines,
     connections: sockets,
     get: (options) => send(port, options),
@@ -555,4 +562,36 @@ test("a valid token without a grant gets one 403 for existing and unknown names"
   });
   assert.deepEqual(lookups, []);
   assert.equal(s.stub.requests.length, 0);
+});
+
+test("a client that leaves while the route is looked up takes no place and is not forwarded", async (t) => {
+  const s = await door(t, { limits: { maxPerHolder: 1, maxRequests: 5 } });
+  let settle;
+  let asked = false;
+  slowTarget = () => {
+    asked = true;
+    return new Promise((resolve) => {
+      settle = () => resolve({ ref: REF, basePaths: ["/api/v1"] });
+    });
+  };
+  t.after(() => (slowTarget = () => null));
+  const left = http.request({
+    host: "127.0.0.1",
+    port: s.port,
+    path: "/model/c-slow/main/api/v1/models",
+    headers: bearer(TOKEN),
+    agent: false,
+  });
+  left.on("error", () => {});
+  left.end();
+  await until(() => asked);
+  left.destroy();
+  await until(() => s.closed.count === 1);
+  settle();
+  await new Promise((resolve) => setImmediate(resolve));
+  const next = await s.get({ path: OK_PATH, headers: bearer(TOKEN) });
+  assert.equal(next.status, 200);
+  assert.equal(s.stub.requests.length, 1);
+  assert.equal(s.stub.requests[0].url, "/api/v1/chat/completions?x=1");
+  assert.deepEqual(s.lines, []);
 });

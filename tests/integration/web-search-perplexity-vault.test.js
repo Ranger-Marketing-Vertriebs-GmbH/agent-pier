@@ -344,6 +344,8 @@ test("file mode web search compiles exactly as before", (t) => {
     connectionId: plain.id,
     hasBraveKey: false,
     ready: true,
+    braveKeyStorage: null,
+    braveKeyFileReason: null,
   });
   assert.deepEqual(f.settings.resolve(), {
     provider: "perplexity",

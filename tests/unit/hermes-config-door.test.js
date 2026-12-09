@@ -281,8 +281,10 @@ test("Hermes Perplexity search uses the door and the agent's token, not the stor
 });
 
 const fixtures = path.resolve(import.meta.dirname, "../fixtures/hermes-door-golden");
+// The file mode scenarios were captured before the model door; `telegram-door-bot` and
+// `brave-door-search` pin the service door's values (a key in the key vault).
 for (const name of Object.keys(hermesDoorScenarios))
-  test(`file mode Hermes output is byte-identical to before: ${name}`, () => {
+  test(`Hermes output is byte-identical to its golden fixture: ${name}`, () => {
     const home = compileDoorScenario(hermesDoorScenarios[name]());
     const expected = fs.readFileSync(path.join(fixtures, `${name}.txt`), "utf8");
     assert.equal(doorText(home), expected);

@@ -845,9 +845,12 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    access, for the reasons above. It can then use those tokens towards their origins,
    and add and remove token records, though never read a token. The same holds for
    the records of GitHub connections
-   ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)) and of
+   ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)), of
    provider keys
-   ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)).
+   ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)) and of
+   the agents' service keys, the Deepgram record also for a WebSocket
+   ([service keys in the vault](ssh-access.md#service-keys-in-the-vault)). Sessions
+   get no grant at the broker's service door.
 
    The gh sockets of the GitHub broker (`~/.agentpier-gh/<hash>/<hash>.sock`) follow
    the same rule: a sandboxed session is granted only its own, but on Linux, and on

@@ -21,8 +21,9 @@ export const people = [
  * Gateway are simulated: `bots` maps token → getMe identity, `h.runtime` is the
  * running Gateway (ready with a Telegram snapshot, or stopped); `h.gateway` records
  * its live `config.patch` calls (`refuse`: an error the next patches throw).
+ * `tokens` is the token backend of the channel database (token-backend.js).
  */
-export function fixture(t) {
+export function fixture(t, { tokens } = {}) {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tg-senders-")));
   const store = new AssistantStore({ dataDir });
   const speech = new SpeechConnections({ dataDir });
@@ -59,6 +60,7 @@ export function fixture(t) {
     assistants,
     speech,
     clientFactory,
+    tokens,
   });
   const audit = [];
   const restarts = [];
@@ -97,6 +99,8 @@ export function fixture(t) {
   });
   const h = {
     dataDir,
+    // token → getMe identity: what the simulated Telegram verifies.
+    bots,
     store,
     speech,
     channels,

@@ -28,8 +28,9 @@ export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 // u32 password records, string forwarder socket, u32 token records. Tokens are managed
 // on the forwarder socket only; the agent socket names it and counts them. Protocol 4
 // adds the forwarder's own bounds for tokens of kind github, protocol 5 those for kind
-// model-key; the reply is unchanged.
-const protocolVersion = 5;
+// model-key, protocol 6 those for the service kinds (agent-telegram, deepgram, brave)
+// and the WebSocket pass-through; the reply is unchanged.
+const protocolVersion = 6;
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");

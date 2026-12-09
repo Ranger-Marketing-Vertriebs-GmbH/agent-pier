@@ -90,6 +90,8 @@ export function telegramSections({ profiles = [], telegram, agents, stdio, ssh }
     sections.accounts[accountId] = {
       enabled: true,
       botToken: stored.token,
+      // A bot in the key vault calls Telegram through the service door.
+      ...(stored.apiRoot && { apiRoot: stored.apiRoot }),
       dmPolicy: "allowlist",
       allowFrom: people,
       groupPolicy: "disabled",
@@ -104,8 +106,10 @@ export function telegramSections({ profiles = [], telegram, agents, stdio, ssh }
   }
   sections.skipped.sort();
   if (sections.bindings.length && telegram?.speech?.apiKey) {
-    const { apiKey, model, language, keyRevision } = telegram.speech;
+    const { apiKey, model, language, keyRevision, baseUrl } = telegram.speech;
     sections.voice = { apiKey, model: model || "nova-3", language };
+    // A key in the key vault is called through the service door.
+    if (baseUrl) sections.voice.baseUrl = baseUrl;
     sections.revisions.key = keyRevision ?? null;
   }
   return sections;
@@ -161,6 +165,8 @@ export function applyTelegram(config, sections) {
     return config;
   }
   const { apiKey, model, language } = sections.voice;
+  // The service door's address, or the test seam's; both are loopback.
+  const baseUrl = sections.voice.baseUrl || sections.deepgram?.baseUrl;
   config.tools.media = {
     models: [
       {
@@ -179,8 +185,8 @@ export function applyTelegram(config, sections) {
       ...config.models?.providers,
       deepgram: {
         apiKey,
-        baseUrl: sections.deepgram?.baseUrl || deepgramBaseUrl,
-        ...(sections.deepgram?.baseUrl && { request: { allowPrivateNetwork: true } }),
+        baseUrl: baseUrl || deepgramBaseUrl,
+        ...(baseUrl && { request: { allowPrivateNetwork: true } }),
         models: [],
       },
     },

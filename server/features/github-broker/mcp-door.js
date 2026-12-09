@@ -12,7 +12,7 @@
 //   does not apply here.
 // - A connection whose token is a file is not used through the door (403): its MCP
 //   server gets the token itself. A connection without a usable record answers 502.
-import { accessTokenOf, forwardedMethods } from "./door-rules.js";
+import { accessTokenOf, dotSegment, forwardedMethods } from "./door-rules.js";
 import { forwardExchange, hasBody, plainAnswer } from "./vault-exchange.js";
 
 /**
@@ -30,14 +30,6 @@ export const mcpDoorLimits = Object.freeze({
   keepAliveMs: 120_000,
   maxListenerConnections: 1024,
 });
-
-/** Whether a path (without its query) names a `.` or `..` segment, also percent-encoded. */
-export function dotSegment(pathPart) {
-  return pathPart.split("/").some((segment) => {
-    const plain = segment.toLowerCase().replaceAll("%2e", ".");
-    return plain === "." || plain === "..";
-  });
-}
 
 /**
  * The origin and path a GHES-shaped request target `url` of the MCP server maps to for

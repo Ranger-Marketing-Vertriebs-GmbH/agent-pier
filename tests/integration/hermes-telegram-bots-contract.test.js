@@ -16,7 +16,9 @@ import { TelegramClient } from "../../server/features/assistant-channels/telegra
 // Deepgram plugin against a loopback `/listen` (`stt.agentpier-deepgram.base_url`).
 // Both are TelegramSenders' test seams. Nothing leaves the host.
 const options = { skip: hermesSkip, timeout: contractTimeout(1200000) };
-const token = "888:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+// Door-shaped: a bot token the key vault holds compiles as `<botId>:<door token>`, 43
+// characters after the id (telegram-inputs.js), which the adapter must take as it is.
+const token = ["888", "B".repeat(43)].join(":");
 const speechKey = "dg-contract-key-5e";
 const alice = { id: 5001, name: "Alice" };
 const stranger = { id: 6001, name: "Mallory" };
@@ -147,6 +149,12 @@ test(
     assert.equal(said(model, "group hello there"), false);
     assert.equal(api.sent(token, -100777).length, 0);
     assert.equal(said(model, "gpt-other"), false);
+    // A polling adapter never calls what the service door refuses for agents' bots.
+    const refused = new Set(["setwebhook", "logout", "close"]);
+    assert.deepEqual(
+      api.calls.filter((c) => refused.has(String(c.method).toLowerCase())),
+      [],
+    );
 
     // The owner's own chat with the agent keeps working beside the bot.
     const { key } = await runtime.sessions.create({

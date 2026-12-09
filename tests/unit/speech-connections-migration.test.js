@@ -32,6 +32,8 @@ test("an older speech database keeps its settings and stays readable by older bu
     language: "de",
     dictationSend: false,
     hasSecret: true,
+    keyStorage: null,
+    keyFileReason: null,
   });
   assert.equal(speech.save({ revision: 3, dictationSend: true }).dictationSend, true);
   speech.close();

@@ -37,10 +37,10 @@ const defaultConnect = (url, headers) =>
 
 /**
  * Live dictation for the composers of the owner and of users: the browser streams PCM through
- * AgentPier, which opens Deepgram's live socket with the stored key (the key never
- * reaches the browser) and relays interim and final transcripts back. Audio is only
- * forwarded, never stored, and each sent buffer is zeroed (best effort); the audit
- * records only that dictation was used and for how long.
+ * AgentPier, which opens Deepgram's live socket with the stored key, or through the key
+ * vault, which adds the key (it never reaches the browser), and relays interim and final
+ * transcripts back. Audio is only forwarded, never stored, and each sent buffer is zeroed
+ * (best effort); the audit records only that dictation was used and for how long.
  */
 export class DictationService {
   constructor({
@@ -173,10 +173,18 @@ class Dictation {
     this.pendingBytes = 0;
     this.state = "connecting";
     this.error = null;
-    const headers = { Authorization: `Token ${lease.apiKey}` };
     const url = deepgramLiveUrl(lease, service.endpoint, talk !== null);
+    // A key in the vault: the vault opens Deepgram's socket and adds the key there.
+    const vault = typeof lease.vaultRef === "string";
+    if (vault && !lease.access) {
+      lease.release();
+      this.fail("vaultDown");
+      return;
+    }
     try {
-      this.upstream = service.connect(url, headers);
+      this.upstream = vault
+        ? lease.access.connect(url)
+        : service.connect(url, { Authorization: `Token ${lease.apiKey}` });
     } catch {
       lease.release();
       this.fail("failed");
@@ -194,9 +202,17 @@ class Dictation {
     });
     this.upstream.on("unexpected-response", (_request, response) => {
       response.resume?.();
-      this.fail(liveFailure({ status: response.statusCode }));
+      this.fail(
+        liveFailure({
+          status: response.statusCode,
+          // Only the vault names its own refusals; Deepgram's header means nothing.
+          vaultError: vault ? response.headers?.["agentpier-vault-error"] : undefined,
+        }),
+      );
     });
-    this.upstream.on("error", () => this.fail("failed"));
+    this.upstream.on("error", (error) =>
+      this.fail(liveFailure({ socketError: error?.code, vault })),
+    );
     this.upstream.on("close", (code) => {
       if (this.state === "finishing") return this.finish(this.reason || "stopped");
       if (this.state !== "ended") this.fail(code === 1008 ? "rejected" : "failed");

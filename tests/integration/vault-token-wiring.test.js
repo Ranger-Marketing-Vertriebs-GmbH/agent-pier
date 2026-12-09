@@ -92,7 +92,7 @@ test("tokenAdapters reads the channel and speech databases of a switched-off age
   const adapters = tokenAdapters(s.services);
   assert.deepEqual(
     adapters.map((adapter) => adapter.kind),
-    ["plane", "telegram-channel", "speech"],
+    ["plane", "telegram-channel", "speech", "agent-telegram", "deepgram", "brave"],
   );
   assert.equal((await adapters[0].plaintext()).length, 1);
   assert.equal((await adapters[1].plaintext()).length, 1);

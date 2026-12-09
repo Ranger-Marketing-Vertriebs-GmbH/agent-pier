@@ -1,6 +1,17 @@
 import path from "node:path";
+import {
+  erasePlaintext,
+  settleDatabase,
+  withSecureDelete,
+} from "../../lib/plaintext-erasure.js";
 import { privateDatabase } from "../../lib/private-database.js";
+import { GATEWAY_HOLDER } from "../providers/model-access.js";
+import { keyStorageOf } from "../ssh/key-storage-view.js";
+import { vaultUnreachable } from "../ssh/ssh-errors.js";
+import { createFileTokenBackend } from "../ssh/token-backend.js";
+import { BRAVE_KIND, validRef } from "../ssh/vault-token-wire.js";
 import { assistantProblem } from "./assistant-validation.js";
+import { BRAVE_SERVICE, serviceDoor } from "./service-access.js";
 
 const providers = ["duckduckgo", "perplexity", "brave"];
 const keyPattern = /^[\x21-\x7e]{1,1024}$/;
@@ -9,16 +20,30 @@ const keyPattern = /^[\x21-\x7e]{1,1024}$/;
 const copyPattern = /^[\x21-\x7e]{8,1024}$/;
 const trimmed = (value) => (typeof value === "string" ? value.trim() : value);
 
-/** The owner's choice of web search provider for agents; keys never leave this class. */
+/**
+ * The owner's choice of web search provider for agents; keys never leave this class.
+ * The Brave key is a row of `credentials` or, when the vault holds it (`tokens`,
+ * token-backend.js), a row of `brave_vault_ref` naming the vault record: never both.
+ * Agents then reach Brave through the broker's service door (resolve). A plaintext key
+ * a change removes goes with secure_delete and a settle (plaintext-erasure.js).
+ */
 export class WebSearchSettings {
-  constructor({ dataDir, connections }) {
-    this.connections = connections;
+  constructor({
+    dataDir,
+    connections,
+    // Set by the vault's enrollment (server/application/assistants.js).
+    tokens = createFileTokenBackend(),
+    braveOrigin = "https://api.search.brave.com",
+  }) {
+    Object.assign(this, { connections, tokens, braveOrigin });
     this.db = privateDatabase(path.join(dataDir, "assistants"), "web-search.sqlite");
     this.db.exec(
       "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, provider TEXT NOT NULL, connection_id TEXT); CREATE TABLE IF NOT EXISTS credentials(id INTEGER PRIMARY KEY CHECK(id=1), brave_key TEXT NOT NULL); INSERT OR IGNORE INTO settings VALUES (1,0,'duckduckgo',NULL);" +
         // The owner's copy of a key the key vault holds, for Perplexity alone: OpenClaw's
         // plugin refuses the loopback model door. The connection keeps its marker.
-        "CREATE TABLE IF NOT EXISTS perplexity_copy(id INTEGER PRIMARY KEY CHECK(id=1), connection_id TEXT NOT NULL, key TEXT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS perplexity_copy(id INTEGER PRIMARY KEY CHECK(id=1), connection_id TEXT NOT NULL, key TEXT NOT NULL);" +
+        // The Brave key's marker: a table of its own, so older builds keep `credentials`.
+        "CREATE TABLE IF NOT EXISTS brave_vault_ref(id INTEGER PRIMARY KEY CHECK(id=1), ref TEXT NOT NULL);",
     );
     this.dropStaleCopy();
   }
@@ -47,6 +72,24 @@ export class WebSearchSettings {
   braveKey() {
     return this.db.prepare("SELECT brave_key FROM credentials WHERE id=1").get()
       ?.brave_key;
+  }
+  /** Where the vault may send the Brave key: its `X-Subscription-Token` header. */
+  braveBinding() {
+    return {
+      kind: BRAVE_KIND,
+      origin: new URL(this.braveOrigin).origin,
+      placement: { in: "header", name: "x-subscription-token", prefix: "" },
+    };
+  }
+  /** The vault ref the Brave key is held under, or null. */
+  braveMarker() {
+    const ref = this.db.prepare("SELECT ref FROM brave_vault_ref WHERE id=1").get()?.ref;
+    return validRef(ref) ? ref : null;
+  }
+  // A marker counts while the vault holds its ref or has not answered yet.
+  braveHeld() {
+    const ref = this.braveMarker();
+    return !!ref && this.tokens.holds(ref) !== false;
   }
   /** The key file of a chosen OpenRouter connection, or undefined. */
   perplexitySecret(connectionId) {
@@ -111,8 +154,12 @@ export class WebSearchSettings {
   get() {
     this.dropStaleCopy();
     const row = this.row();
+    const hasBraveKey = !!this.braveKey() || this.braveHeld();
     const ready =
-      row.provider === "duckduckgo" || !!this.keyFor(row.provider, row.connection_id);
+      row.provider === "duckduckgo" ||
+      (row.provider === "brave"
+        ? hasBraveKey
+        : !!this.keyFor(row.provider, row.connection_id));
     const keyNeeded =
       row.provider === "perplexity" &&
       this.inVault(row.connection_id) &&
@@ -121,15 +168,46 @@ export class WebSearchSettings {
       revision: row.revision,
       provider: row.provider,
       ...(row.connection_id ? { connectionId: row.connection_id } : {}),
-      hasBraveKey: !!this.braveKey(),
+      hasBraveKey,
       ready,
       ...(keyNeeded ? { perplexityKeyNeeded: true } : {}),
+      ...this.braveStorage(),
     };
   }
-  /** The compiler's view; the only place a key leaves the store. */
-  resolve() {
+  braveStorage() {
+    const { kind, placement } = this.braveBinding();
+    const { keyStorage, keyFileReason } = keyStorageOf(this.tokens, {
+      kind,
+      placement,
+      ref: this.braveMarker(),
+      secret: this.braveKey() ?? null,
+    });
+    return { braveKeyStorage: keyStorage, braveKeyFileReason: keyFileReason };
+  }
+  /**
+   * The compiler's view for `holder`; the only place a key leaves the store. A Brave
+   * key the vault holds answers the holder's door values (`vault: true`), or
+   * `unavailable` while the broker does not listen.
+   */
+  resolve(holder = GATEWAY_HOLDER) {
     const row = this.row();
+    if (row.provider === "brave") return this.braveResolved(holder);
     return this.resolved(row.provider, this.keyFor(row.provider, row.connection_id));
+  }
+  braveResolved(holder) {
+    const provider = "brave";
+    const key = this.braveKey();
+    if (key || !this.braveHeld()) return this.resolved(provider, key);
+    // A door that cannot be issued is an absent door: unavailable.
+    const door = serviceDoor(this.connections?.serviceAccess, holder);
+    if (!door) return { provider, vault: true, requiresPlugin: true, unavailable: true };
+    return {
+      provider,
+      key: door.token,
+      baseUrl: door.url(BRAVE_SERVICE),
+      vault: true,
+      requiresPlugin: true,
+    };
   }
   validate(input) {
     if (
@@ -167,33 +245,49 @@ export class WebSearchSettings {
     if (input.revision !== this.row().revision) throw assistantProblem("conflict", 409);
     return { provider, connectionId, braveKey, perplexityKey };
   }
-  /** What resolve() would return once `input` is saved; validates like save(). */
-  preview(input) {
+  /**
+   * What resolve(holder) would return once `input` is saved; validates like save(). A
+   * typed Brave key previews as a file key.
+   */
+  preview(input, holder = GATEWAY_HOLDER) {
     const { provider, connectionId, braveKey, perplexityKey } = this.validate(input);
-    const key =
-      provider === "brave"
-        ? braveKey === null
-          ? undefined
-          : (braveKey ?? this.braveKey())
-        : (perplexityKey ?? this.keyFor(provider, connectionId));
-    return this.resolved(provider, key);
+    if (provider === "brave")
+      return braveKey === undefined
+        ? this.braveResolved(holder)
+        : this.resolved(provider, braveKey ?? undefined);
+    return this.resolved(provider, perplexityKey ?? this.keyFor(provider, connectionId));
   }
   resolved(provider, key) {
     if (provider !== "duckduckgo" && !key)
       return { provider, requiresPlugin: true, unavailable: true };
     return { provider, ...(key ? { key } : {}), requiresPlugin: true };
   }
-  save(input) {
+  /** Saves `input`; with `vaultRef` (withBraveKey) the new key's marker instead. */
+  save(input, { vaultRef = null } = {}) {
     const { provider, connectionId, braveKey, perplexityKey } = this.validate(input);
+    if (vaultRef !== null && !validRef(vaultRef)) throw assistantProblem("invalid");
+    erasePlaintext(this.db, (erased) =>
+      this.writeSettings(input, { provider, connectionId, perplexityKey }, () => {
+        if (braveKey !== undefined && this.forgetBraveKey()) erased();
+        if (typeof braveKey === "string" && vaultRef)
+          this.db.prepare("INSERT INTO brave_vault_ref VALUES(1,?)").run(vaultRef);
+        else if (typeof braveKey === "string")
+          this.db.prepare("INSERT INTO credentials VALUES(1,?)").run(braveKey);
+      }),
+    );
+    return this.get();
+  }
+  // Deletes the plaintext Brave key and its marker; true when a key was deleted.
+  forgetBraveKey() {
+    const had = !!this.db.prepare("SELECT 1 FROM credentials WHERE brave_key<>''").get();
+    this.db.prepare("DELETE FROM credentials WHERE id=1").run();
+    this.db.prepare("DELETE FROM brave_vault_ref WHERE id=1").run();
+    return had;
+  }
+  writeSettings(input, { provider, connectionId, perplexityKey }, writeKey) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (typeof braveKey === "string")
-        this.db
-          .prepare(
-            "INSERT INTO credentials VALUES(1,?) ON CONFLICT(id) DO UPDATE SET brave_key=excluded.brave_key",
-          )
-          .run(braveKey);
-      if (braveKey === null) this.db.prepare("DELETE FROM credentials WHERE id=1").run();
+      writeKey();
       const changed = this.db
         .prepare(
           "UPDATE settings SET revision=revision+1,provider=?,connection_id=? WHERE id=1 AND revision=?",
@@ -214,7 +308,95 @@ export class WebSearchSettings {
       this.db.exec("ROLLBACK");
       throw error;
     }
-    return this.get();
+  }
+  /**
+   * Runs a save (`write(vaultRef)`) with a new Brave key put into the token backend
+   * first: `vaultRef` is its ref, or null to keep it plaintext (file mode, a file
+   * reason, outside the vault's limits). Invalid input, and a vault that does not answer
+   * or answers no ref (503), reject before anything is written. A ref the stored marker
+   * does not name afterwards is removed, best effort: the new one after a write that
+   * failed before storing it, the old one once the marker moved away from it.
+   */
+  async withBraveKey(input, write) {
+    const { braveKey } = this.validate(input);
+    const old = this.braveMarker();
+    const vaultRef =
+      typeof braveKey === "string"
+        ? await this.tokens.put(this.braveBinding(), braveKey)
+        : null;
+    if (vaultRef !== null && !validRef(vaultRef)) throw vaultUnreachable();
+    try {
+      return await write(vaultRef);
+    } catch (error) {
+      if (vaultRef && this.braveMarker() !== vaultRef) await this.dropRef(vaultRef);
+      throw error;
+    } finally {
+      if (old && this.braveMarker() !== old) await this.dropRef(old);
+    }
+  }
+  async dropRef(ref) {
+    try {
+      await this.tokens.remove(ref);
+    } catch {
+      // The reconciliation removes records nothing names.
+    }
+  }
+  /** The adapter of the move to the vault and the reconciliation (token-backend.js). */
+  tokenStore() {
+    const db = this.db;
+    const { kind, origin, placement } = this.braveBinding();
+    const transaction = (operation) => {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = operation();
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    };
+    return {
+      kind,
+      markers: () => {
+        const ref = this.braveMarker();
+        return ref ? [ref] : [];
+      },
+      plaintext: () => {
+        const secret = this.braveKey();
+        return secret ? [{ id: "brave", origin, placement, secret }] : [];
+      },
+      // With secure_delete, so the page keeps no copy of the removed key.
+      commit: (id, ref, secret) => {
+        if (id !== "brave" || !validRef(ref) || typeof secret !== "string" || !secret)
+          return false;
+        return withSecureDelete(db, () =>
+          transaction(() => {
+            if (
+              db.prepare("DELETE FROM credentials WHERE id=1 AND brave_key=?").run(secret)
+                .changes !== 1
+            )
+              return false;
+            db.prepare("DELETE FROM brave_vault_ref WHERE id=1").run();
+            db.prepare("INSERT INTO brave_vault_ref VALUES(1,?)").run(ref);
+            return true;
+          }),
+        );
+      },
+      // The WAL and free pages may still hold what the commits removed.
+      settle: () => settleDatabase(db),
+      takeIn: (ref, secret) => {
+        if (!validRef(ref)) return false;
+        return transaction(() => {
+          if (!db.prepare("DELETE FROM brave_vault_ref WHERE ref=?").run(ref).changes)
+            return false;
+          // A plaintext key beside the marker was written later (by an older build):
+          // it stays, and the exported key is done with.
+          db.prepare("INSERT OR IGNORE INTO credentials VALUES(1,?)").run(secret);
+          return true;
+        });
+      },
+    };
   }
   close() {
     this.db.close();
