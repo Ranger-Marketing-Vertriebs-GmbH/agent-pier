@@ -322,8 +322,13 @@ export class NativeTelegramStore {
     if (!ref) return;
     try {
       await this.tokens().remove(ref);
-    } catch {
-      // The reconciliation removes records no bot names.
+    } catch (error) {
+      // The reconciliation removes records no bot names. The line names neither the
+      // ref nor the token, only the failure's code.
+      const code = /^[\w-]{1,40}$/.test(error?.code) ? error.code : "unknown";
+      console.warn(
+        `A Telegram bot's key vault record stays until the next reconciliation (${code}).`,
+      );
     }
   }
   /** The adapter of the token backend's move and reconciliation (token-backend.js). */
