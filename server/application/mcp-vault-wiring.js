@@ -7,14 +7,16 @@
 //
 // At the server start's token step (vault-token-wiring.js), in vault mode: the runtime
 // proxy listens first, then the plaintext header values move into the vault, then the
-// CLIs are written again and the agents compile again whenever a server moved or one is
-// in the vault, as the service keys do while the broker listens: an earlier start or
-// write may have skipped them while the proxy did not listen, and Hermes homes compile
-// only at an apply (a proxy that does not listen skips them until the next start). In
-// file mode both follow after exported header values were taken back in, or while
-// markers are left (the servers are then skipped).
+// CLIs are written again whenever a server moved or one is in the vault, and the agents
+// compile again when a server moved or one in the vault is bound to an agent (directly
+// or through a lead), as the service keys do while the broker listens: an earlier start
+// or write may have skipped them while the proxy did not listen, and Hermes homes
+// compile only at an apply (a proxy that does not listen skips them until the next
+// start). In file mode the same follows after exported header values were taken back
+// in, or while markers are left (the servers are then skipped).
 import { McpHeaderVault } from "../features/mcp-servers/mcp-header-vault.js";
 import { McpServerStore } from "../features/mcp-servers/mcp-server-store.js";
+import { withInherited } from "../features/mcp-servers/mcp-inputs.js";
 import { forwarderSocketFor } from "../features/ssh/vault-token-wire.js";
 
 const codeOf = (error) =>
@@ -58,9 +60,10 @@ export function openMcpServers({ config, sshVault, sshManagement, warnings }) {
  * moves the plaintext header values and writes the CLIs again when a server moved, the
  * move failed, or a server is in the vault (a write that changes nothing writes no
  * file); it answers `{ moved, movedIds, refresh }`, `refresh` when the agents should
- * compile again (a server moved or is in the vault). `afterTakeIn(taken)` (file mode)
- * writes the CLIs again when a value was taken in or a marker is left, and answers
- * whether the agents should compile again for the same reasons. None of them throws.
+ * compile again (a server moved, or one in the vault is bound to an agent).
+ * `afterTakeIn(taken)` (file mode) writes the CLIs again when a value was taken in or a
+ * marker is left, and answers whether the agents should compile again (a value was
+ * taken in, or a server with markers is bound to an agent). None of them throws.
  */
 export function wireMcpVault(services, { log = console } = {}) {
   const tokens = services?.sshVault?.tokenBackend;
@@ -99,6 +102,21 @@ export function wireMcpVault(services, { log = console } = {}) {
     }
   };
 
+  // Whether a server in the vault is bound to an agent, directly or through a lead
+  // (mcp-inputs.js withInherited); a store that cannot be read counts as one.
+  const agentBoundVaulted = () => {
+    try {
+      const bindings = withInherited(services.mcpServers.bindingsByTarget("agent"), () =>
+        services.assistants?.workflows?.shares?.mcpBindings(),
+      );
+      return Object.values(bindings)
+        .flat()
+        .some((id) => vault.vaulted(id));
+    } catch {
+      return true;
+    }
+  };
+
   const move = async () => {
     const proxy = services.runtimeProxy;
     await proxy?.start().catch(() => null);
@@ -110,15 +128,14 @@ export function wireMcpVault(services, { log = console } = {}) {
       failed = true;
       log.warn(`MCP header values could not be moved (${codeOf(error)}).`);
     }
-    const refresh = result.moved > 0 || anyVaulted();
-    if (refresh || failed) await reconcileClis(result.movedIds);
+    if (result.moved > 0 || failed || anyVaulted()) await reconcileClis(result.movedIds);
+    const refresh = result.moved > 0 || agentBoundVaulted();
     return { moved: result.moved, movedIds: result.movedIds, refresh };
   };
 
   const afterTakeIn = async (taken) => {
-    const refresh = taken || anyVaulted();
-    if (refresh) await reconcileClis(taken ? headerServerIds() : []);
-    return refresh;
+    if (taken || anyVaulted()) await reconcileClis(taken ? headerServerIds() : []);
+    return taken || agentBoundVaulted();
   };
 
   return { adapter: vault.tokenStore(), move, afterTakeIn };

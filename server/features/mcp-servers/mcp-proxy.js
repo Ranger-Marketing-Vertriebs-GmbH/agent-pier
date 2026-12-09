@@ -124,10 +124,9 @@ export function mcpRoute({
         return refuse(vaultFailure(error));
       }
     // Path (a): an OAuth server with the access token AgentPier holds.
-    const upstream = upstreamRequest(server.url, {
-      lookup,
-      ...(sendImpl && { send: sendImpl }),
-    });
+    const upstream = vaulted
+      ? null
+      : upstreamRequest(server.url, { lookup, ...(sendImpl && { send: sendImpl }) });
     const send = async (stale) => {
       const token = await oauth.token(server, { stale });
       const result = await upstream(target, {

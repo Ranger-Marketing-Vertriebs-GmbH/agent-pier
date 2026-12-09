@@ -113,5 +113,5 @@ test("the key vault notice names MCP server headers", () => {
   assert.match(enVault.tokensActive(2), /MCP server headers/);
   assert.match(enVault.tokensNeedingAttention(2), /an MCP server/);
   assert.match(deVault.tokensActive(2), /MCP-Server-Header/);
-  assert.match(deVault.tokensNeedingAttention(1), /einem MCP-Server/);
+  assert.match(deVault.tokensNeedingAttention(1), /Konto oder MCP-Server\)/);
 });

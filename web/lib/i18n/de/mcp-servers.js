@@ -4,7 +4,7 @@ import { tokenFileReasonCopy } from "./repositories.js";
 const headerFileReasonCopy = {
   ...tokenFileReasonCopy,
   "insecure-url":
-    "Die Adresse des Servers ist kein HTTPS; einfaches HTTP bleibt nur für diesen Computer erhalten",
+    "Die Adresse des Servers verwendet kein HTTPS; einfaches HTTP bleibt nur für diesen Computer erhalten",
   "outside-limits":
     "Mehr als 16 Header, ein Name, den der Key-Vault reserviert, oder ein Wert, den er nicht annimmt",
   "vault-full": "Der Key-Vault ist voll",

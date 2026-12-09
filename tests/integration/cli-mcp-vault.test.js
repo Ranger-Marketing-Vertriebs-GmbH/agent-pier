@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { CliMcpBindings } from "../../server/features/mcp-servers/cli-bindings.js";
 import { adoptFinds } from "../../server/features/mcp-servers/cli-adoption.js";
-import { clis, isProxyEntry } from "../../server/features/mcp-servers/cli-native.js";
+import {
+  centralFromNative,
+  clis,
+  isProxyEntry,
+} from "../../server/features/mcp-servers/cli-native.js";
 import { McpHeaderVault } from "../../server/features/mcp-servers/mcp-header-vault.js";
 import { RuntimeProxy } from "../../server/features/model-logins/runtime-proxy.js";
 import { cliMcpFixture } from "../helpers/cli-mcp.js";
@@ -99,6 +103,17 @@ test("a vaulted server is written as a proxy entry", async (t) => {
   // A second run changes nothing: the credential is stable.
   const again = s.cli.reconcileAll();
   for (const cli of clis) assert.deepEqual(again[cli].actions, [], cli);
+});
+
+test("only a header server goes through the proxy, whatever rows it holds", async (t) => {
+  const s = await setup(t);
+  // A marker left on a server whose authentication is OAuth (a crafted store).
+  s.f.servers.db.prepare("UPDATE servers SET auth='oauth' WHERE id=?").run(s.server.id);
+  assert.equal(s.vault.vaulted(s.server.id), true);
+  const results = s.cli.reconcileAll();
+  assert.equal(results.claude.statuses[s.server.id].status, "written");
+  assert.equal(s.f.entries("claude").docs.url, upstream);
+  s.noValues();
 });
 
 test("each CLI gets its own credential", async (t) => {
@@ -226,6 +241,35 @@ test("the sandbox opens the proxy port", async (t) => {
   assert.deepEqual(await s.cli.prepare({ account, launch: launch() }), launch());
 });
 
+test("a managed account's start opens the port and keeps stdio grants on a failed lookup", async (t) => {
+  const s = await setup(t);
+  s.f.servers.create(
+    { name: "local", transport: "stdio", command: s.f.executable("local"), args: [] },
+    { bind: [["cli", "claude"]] },
+  );
+  const account = s.f.accounts.create({ name: "Managed", tool: "claude" });
+  const prepared = await s.cli.prepare({ account, launch: launch() });
+  assert.deepEqual(prepared.openPorts, [s.proxy().port]);
+  const { openPorts: _port, ...granted } = prepared;
+  assert.notDeepEqual(granted, launch());
+  // The port lookup fails after the entries were written: the stdio grants stay,
+  // only the port is missing.
+  const real = s.proxy();
+  s.setProxy(
+    Object.create(real, {
+      port: {
+        get() {
+          throw Object.assign(new Error("plain-words-for-failure"), { code: "EIO" });
+        },
+      },
+      url: { value: real.url },
+      credential: { value: (scope) => real.credential(scope) },
+    }),
+  );
+  assert.deepEqual(await s.cli.prepare({ account, launch: launch() }), granted);
+  assert.ok(s.f.warnings.some((line) => line.includes("(EIO)")));
+});
+
 test("a proxy entry is told by its shape", () => {
   const bearer = (scheme = "Bearer") => `${scheme} apx1.plain-words.more-words`;
   const at = (url) => ({ url });
@@ -237,9 +281,18 @@ test("a proxy entry is told by its shape", () => {
     isProxyEntry(at("http://127.0.0.1:9/mcp/a"), { AUTHORIZATION: bearer() }),
     true,
   );
+  // Every loopback spelling and any case of the scheme.
+  for (const url of ["http://localhost:9/mcp/a", "http://[::1]:9/mcp/a"])
+    assert.equal(isProxyEntry(at(url), { Authorization: bearer() }), true, url);
+  for (const scheme of ["bearer", "BEARER", "bEaReR"])
+    assert.equal(
+      isProxyEntry(at("http://127.0.0.1:9/mcp/a"), { Authorization: bearer(scheme) }),
+      true,
+      scheme,
+    );
   for (const url of [
     "https://127.0.0.1:9/mcp/a",
-    "http://localhost:9/mcp/a",
+    "http://mcp.example.test/mcp/a",
     "http://127.0.0.1:9/mcp/a/b",
     "http://127.0.0.1:9/other/a",
     "not a url",
@@ -255,4 +308,18 @@ test("a proxy entry is told by its shape", () => {
   );
   assert.equal(isProxyEntry(at("http://127.0.0.1:9/mcp/a"), {}), false);
   assert.equal(isProxyEntry(null, null), false);
+});
+
+test("an ordinary remote server under /mcp/ with its own bearer stays adoptable", () => {
+  const entry = {
+    type: "http",
+    url: "https://mcp.example.test/mcp/x",
+    headers: { Authorization: `bearer ${firstValue}` },
+  };
+  const parsed = centralFromNative("claude", entry);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.definition.url, entry.url);
+  // Even a proxy-shaped credential on a public host is the owner's own server.
+  const shaped = { ...entry, headers: { Authorization: "Bearer apx1.plain.words" } };
+  assert.equal(centralFromNative("claude", shaped).ok, true);
 });

@@ -371,15 +371,24 @@ export class CliMcpBindings {
         warn: this.warn,
       };
       for (const grant of stdioGrants(definitions, options)) next = addGrant(next, grant);
+      return this.proxyPort(account, result, next);
+    } catch (error) {
+      this.warn(`MCP sandbox grants for ${account.tool} are missing (${codeOf(error)}).`);
+      return launch;
+    }
+  }
+  // `launch` with the proxy's port open when a vaulted server's entry is in effect; a
+  // failed lookup keeps `launch` as it is (its stdio grants included).
+  proxyPort(account, result, launch) {
+    try {
       const port = this.proxy()?.port;
       const proxied = this.servers
         .bindings("cli", account.tool)
         .some((id) => inEffect(result, id) && this.headers()?.vaulted(id));
-      if (port && proxied)
-        next = { ...next, openPorts: [...new Set([...(next.openPorts ?? []), port])] };
-      return next;
+      if (!port || !proxied) return launch;
+      return { ...launch, openPorts: [...new Set([...(launch.openPorts ?? []), port])] };
     } catch (error) {
-      this.warn(`MCP sandbox grants for ${account.tool} are missing (${codeOf(error)}).`);
+      this.warn(`The MCP proxy port for ${account.tool} is missing (${codeOf(error)}).`);
       return launch;
     }
   }

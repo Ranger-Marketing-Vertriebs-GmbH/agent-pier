@@ -55,11 +55,12 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 /**
  * The services a start has when wireVaultTokens runs, on a cliMcpFixture's data folder
  * and HOME: the ssh vault status, an empty ticket store, provider connections, an empty
- * repository store, the MCP server store with one header server bound to every CLI, the
+ * repository store, the MCP server store with one header server bound to every CLI and
+ * an agent (`agent: false` leaves the agent out), the
  * real CLI bindings, a listening runtime proxy, and an agent feature stub whose deferred
  * Gateway restart records each request (`feature: false` leaves it out).
  */
-async function start(t, { mode = "vault", feature = true } = {}) {
+async function start(t, { mode = "vault", feature = true, agent = true } = {}) {
   const f = cliMcpFixture(t);
   const dataDir = f.dataDir;
   const v = mode === "vault" ? await startTokenVault(t, vault) : null;
@@ -109,7 +110,8 @@ async function start(t, { mode = "vault", feature = true } = {}) {
       url: upstream,
       headers: { "X-Alpha": firstValue, "X-Beta": secondValue },
     },
-    { bind: clis.map((id) => ["cli", id]) },
+    // Bound to every CLI and (unless `agent` is false) to an agent.
+    { bind: [...clis.map((id) => ["cli", id]), ...(agent ? [["agent", "a1"]] : [])] },
   );
   if (feature) {
     services.assistants = {
@@ -246,6 +248,36 @@ test("the first vault-mode start moves headers and rewrites CLIs and agents", as
     clis.map((cli) => s.f.text(cli)),
     before,
   );
+});
+
+test("a later start refreshes the agents only for a server bound to one", async (t) => {
+  const s = await start(t, { agent: false });
+  await s.wire();
+  await settled();
+  // The move itself refreshes once.
+  assert.deepEqual(s.requests, ["connection"]);
+  assertProxyEntry(s);
+  // Bound only to CLIs: the next start writes the CLIs, no agent compiles again.
+  s.requests.length = 0;
+  fs.rmSync(s.f.file("claude"));
+  await s.wire();
+  await settled();
+  assert.deepEqual(s.requests, []);
+  assertProxyEntry(s);
+  // Inherited through a lead counts as bound.
+  s.services.assistants.workflows = {
+    shares: { mcpBindings: () => ({ m1: [s.server.id] }) },
+  };
+  await s.wire();
+  await settled();
+  assert.deepEqual(s.requests, ["connection"]);
+  // A direct binding too.
+  delete s.services.assistants.workflows;
+  s.f.servers.bind(s.server.id, "agent", "a1");
+  s.requests.length = 0;
+  await s.wire();
+  await settled();
+  assert.deepEqual(s.requests, ["connection"]);
 });
 
 test("records no marker names are removed at start", async (t) => {
