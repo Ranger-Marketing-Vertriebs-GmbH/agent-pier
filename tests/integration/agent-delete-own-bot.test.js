@@ -1,7 +1,7 @@
 // A permanent delete removes the agent's own Telegram bot (AGENTPIER-540): the bot row
 // with its plaintext token in file mode, its marker and vault record in vault mode.
-// Archive and delete refuse an agent with a bot, so the bot here stands for older data
-// those guards never saw (the senders' `connected` stub answers false).
+// Archive and delete refuse an agent while a bot is stored, so the bot here stands for
+// older data those guards never saw (the senders' `connected` stub answers false).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -96,6 +96,42 @@ test("a permanent delete removes the bot's marker and vault record", async (t) =
   assert.equal(rows(f, "native_telegram_vault_refs"), 0);
   assert.equal(vault.records.size, 0);
   assert.deepEqual(scheduled, [0]);
+});
+
+test("a delete finishes when the bot's vault record cannot be removed", async (t) => {
+  const f = lifecycleFixture(t);
+  const { agent } = f.populated();
+  const vault = stubVault();
+  vault.remove = async () => {
+    throw Object.assign(new Error("the vault does not answer"), { code: "ECONNREFUSED" });
+  };
+  const bots = new NativeTelegramStore({
+    db: f.channelStore.db,
+    root: f.channelStore.root,
+    tokens: () => vault,
+  });
+  f.channels.nativeBots = bots;
+  await bots.withToken(agent.id, credential, (vaultRef) =>
+    bots.save(agent.id, { identity, people: [], vaultRef }, null),
+  );
+  const [ref] = vault.records.keys();
+  const logged = [];
+  for (const level of ["log", "info", "warn", "error"])
+    t.mock.method(console, level, (...args) => logged.push(args.join(" ")));
+  const scheduled = await deleteAgent(f, agent);
+  assert.equal(f.lifecycle.exists(agent.id), false);
+  assert.equal(rows(f, "native_telegram"), 0);
+  assert.equal(rows(f, "native_telegram_vault_refs"), 0);
+  assert.deepEqual(scheduled, [0]);
+  // The record stays for the reconciliation, which removes records no bot names.
+  assert.ok(vault.holds(ref));
+  // One line says so, with the failure's code, never the ref or the bot credential.
+  const kept = logged.filter((line) => line.includes("ECONNREFUSED"));
+  assert.equal(kept.length, 1);
+  for (const line of logged) {
+    assert.equal(line.includes(ref), false);
+    assert.equal(line.includes("plain-words-bot-credential"), false);
+  }
 });
 
 test("a delete of an agent without a bot leaves the senders alone", async (t) => {
