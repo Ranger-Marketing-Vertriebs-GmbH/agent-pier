@@ -335,10 +335,9 @@ test("file mode saves plaintext unchanged", async (t) => {
   });
 });
 
-test("an adopted find moves at once", async (t) => {
-  const s = await setup(t);
-  const reconciled = [];
-  // The CLI side: adoption stores the found values as plaintext, as cli-adoption.js does.
+// POST /api/mcp-servers/cli-finds/adopt over `cliMcp` (adoption stores the found
+// values as plaintext, as cli-adoption.js does); answers the response and the audit.
+async function adoptThroughRoute(t, s, reconcileAll) {
   const cliMcp = {
     adopt() {
       const server = s.store.create({
@@ -349,9 +348,7 @@ test("an adopted find moves at once", async (t) => {
       });
       return { adopted: [{ ...server, clis: ["claude"] }], failed: [] };
     },
-    async reconcileAll() {
-      reconciled.push(s.headerVault.vaulted(s.store.list()[0].id));
-    },
+    reconcileAll,
   };
   const audit = new AuditStore({ dataDir: s.dataDir });
   t.after(() => audit.close());
@@ -380,6 +377,15 @@ test("an adopted find moves at once", async (t) => {
       body: JSON.stringify({ all: true }),
     },
   );
+  return { response, audit };
+}
+
+test("an adopted find moves at once", async (t) => {
+  const s = await setup(t);
+  const reconciled = [];
+  const { response } = await adoptThroughRoute(t, s, async () => {
+    reconciled.push(s.headerVault.vaulted(s.store.list()[0].id));
+  });
   assert.equal(response.status, 200);
   const body = await response.text();
   assert.ok(!body.includes(firstValue));
@@ -387,4 +393,27 @@ test("an adopted find moves at once", async (t) => {
   assert.ok(isHeaderMarker(s.rawRow(found.id, "Authorization")));
   assert.deepEqual(reconciled, [true]);
   assert.deepEqual(await s.records(), Object.values(s.headerVault.rows.refsOf(found.id)));
+});
+
+test("an adoption is audited even when the CLIs cannot be written afterwards", async (t) => {
+  const s = await setup(t);
+  const warn = t.mock.method(console, "warn", () => {});
+  const { response, audit } = await adoptThroughRoute(t, s, async () => {
+    throw Object.assign(new Error("plain-words-for-failure"), { code: "EIO" });
+  });
+  assert.equal(response.status, 200);
+  const [found] = s.store.list();
+  assert.ok(isHeaderMarker(s.rawRow(found.id, "Authorization")));
+  const { events } = audit.list({ action: "mcp.created" });
+  assert.deepEqual(
+    events.map((event) => [event.resourceId, event.details.adopted]),
+    [[found.id, true]],
+  );
+  const lines = warn.mock.calls.map((call) => String(call.arguments[0]));
+  assert.ok(
+    lines.includes(
+      "MCP servers for the CLIs could not be written after an adoption (EIO).",
+    ),
+  );
+  assert.ok(!lines.some((line) => line.includes("plain-words")));
 });

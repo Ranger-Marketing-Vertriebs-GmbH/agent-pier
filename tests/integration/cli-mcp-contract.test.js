@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { cases, codexAuthStatus, command, url } from "../fixtures/cli-mcp-shapes.js";
@@ -14,6 +15,11 @@ import {
 import { httpMcpServer } from "../helpers/mcp-test-servers.js";
 import { sseMcpServer } from "../helpers/mcp-sse-server.js";
 import { oauthMcpServer } from "../helpers/mcp-oauth-test-server.js";
+import {
+  centralFromNative,
+  cliEntry,
+} from "../../server/features/mcp-servers/cli-native.js";
+import { RuntimeProxy } from "../../server/features/model-logins/runtime-proxy.js";
 
 // docs/cli-mcp-qualification.md records what this contract establishes.
 const enabled = process.env.AGENTPIER_CLI_MCP_CONTRACT === "1";
@@ -33,6 +39,30 @@ async function liveServers(t) {
   };
   t.after(() => Promise.all(Object.values(servers).map((server) => server.close())));
   return { http: servers.http.url, sse: servers.sse.url, oauth: servers.oauth.url };
+}
+
+/**
+ * The entry AgentPier writes for a server whose header values are in the key vault
+ * (cli-reconciler.js): loopback `/mcp/<id>` with a proxy credential, here served by the
+ * live HTTP server (which takes any path) in place of AgentPier's MCP proxy.
+ */
+function proxyEntry(t, cli, servers) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cli-proxy-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const proxy = new RuntimeProxy({ dataDir, warn: () => {} });
+  const credential = proxy.credential(["mcp", "srv-proxy", `cli:${cli}`]);
+  const entry = cliEntry(
+    cli,
+    {
+      transport: "http",
+      url: `${new URL(servers.http).origin}/mcp/srv-proxy`,
+      auth: "headers",
+      args: [],
+    },
+    { headers: { Authorization: `Bearer ${credential}` }, env: {} },
+  );
+  assert.equal(centralFromNative(cli, entry).reason, "agentpier-proxy");
+  return entry;
 }
 
 /** The fixture's entries for `cli`, named `ap-<case>` and pointed at live servers. */
@@ -63,7 +93,9 @@ test(
     // Claude Code reads this .claude.json, never the owner's file or credentials.
     const isolated = isolatedHome(t);
     const { env, claudeConfig } = isolated;
-    const entries = live("claude", await liveServers(t));
+    const servers = await liveServers(t);
+    const entries = live("claude", servers);
+    entries["ap-proxy"] = proxyEntry(t, "claude", servers);
     const file = path.join(claudeConfig, ".claude.json");
     fs.writeFileSync(file, JSON.stringify({ mcpServers: entries }, null, 2), {
       mode: 0o600,
@@ -77,7 +109,7 @@ test(
       if (entry.type === "sse") assert.match(line, /\(SSE\)/);
     }
     // Live header servers connect: the SSE form works.
-    for (const name of ["ap-http", "ap-sse"])
+    for (const name of ["ap-http", "ap-sse", "ap-proxy"])
       assert.match(lineOf(list.text, name), /Connected/);
     // An OAuth entry without a login asks for authentication instead of failing.
     for (const name of ["ap-http-oauth", "ap-sse-oauth"])
@@ -115,6 +147,7 @@ test(
     const entries = live("codex", servers);
     // Codex's only remote form is streamable HTTP, even for an SSE endpoint.
     entries["ap-sse-as-http"] = { url: servers.sse, http_headers: {} };
+    entries["ap-proxy"] = proxyEntry(t, "codex", servers);
     const file = path.join(home, ".codex/config.toml");
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     fs.writeFileSync(file, stringifyToml({ mcp_servers: entries }), { mode: 0o600 });
@@ -130,6 +163,10 @@ test(
       "Authorization",
     ]);
     assert.equal(byName["ap-sse-as-http"].transport.type, "streamable_http");
+    assert.equal(byName["ap-proxy"].transport.type, "streamable_http");
+    assert.deepEqual(Object.keys(byName["ap-proxy"].transport.http_headers), [
+      "Authorization",
+    ]);
     assert.equal(byName["ap-http-oauth"].auth_status, codexAuthStatus.loggedOut);
     // Codex reads both timeouts in seconds (as floats) from the entry.
     assert.deepEqual(
@@ -159,7 +196,9 @@ test(
   async (t) => {
     const isolated = isolatedHome(t);
     const { home, env } = isolated;
-    const entries = live("opencode", await liveServers(t));
+    const servers = await liveServers(t);
+    const entries = live("opencode", servers);
+    entries["ap-proxy"] = proxyEntry(t, "opencode", servers);
     const marker = path.join(home, "cwd-marker");
     // A dedicated directory, compared by real path (on macOS /tmp is /private/tmp).
     const cwd = path.join(home, "cwd-target");
@@ -187,7 +226,7 @@ test(
     t.diagnostic(list.text);
     for (const name of Object.keys(entries))
       assert.ok(lineOf(list.text, name), `${name}:\n${list.text}`);
-    for (const name of ["ap-http", "ap-sse"])
+    for (const name of ["ap-http", "ap-sse", "ap-proxy"])
       assert.match(lineOf(list.text, name), /connected/);
     // The marker proves OpenCode started the command, in the configured `cwd`.
     assert.ok(

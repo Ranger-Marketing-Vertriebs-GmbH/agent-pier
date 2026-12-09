@@ -28,6 +28,8 @@ export const mcpCliCopy = {
     cwd: "sie kann kein Arbeitsverzeichnis verwenden",
     placeholder: "sie kann keine Agenten-Platzhalter verwenden",
     invalid: "sie kann den Server so nicht übernehmen",
+    proxy:
+      "die Werte liegen im Key-Vault und AgentPiers MCP-Proxy läuft noch nicht; der Eintrag folgt, sobald er läuft",
   },
   statusLine: (cli, status) => `${cli}: ${status}`,
   errorWithReason: (reason) => `konnte nicht eingetragen werden: ${reason}`,
@@ -118,6 +120,8 @@ export const mcpCliCopy = {
       "Nutzt Einstellungen, die AgentPier nicht verwaltet; bleibt in der CLI.",
     invalid: "Lässt sich nicht lesen; bleibt in der CLI.",
     duplicate: "Steht in mehr als einer Konfigurationsdatei; bleibt in der CLI.",
+    "agentpier-proxy":
+      "Zeigt auf AgentPiers MCP-Proxy und funktioniert nur über ihn; bleibt in der CLI.",
   },
   adoptFailed: (name, error) => `${name}: ${error}`,
   stdioCliTitle: "Coding-CLIs einen lokalen Befehl geben?",

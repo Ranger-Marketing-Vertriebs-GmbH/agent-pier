@@ -47,8 +47,13 @@ export class CliMcpBindings {
     home = os.homedir(),
     dataDir = null,
     warn = console.warn,
+    proxy = () => null,
+    headers = () => null,
   }) {
     Object.assign(this, { servers, changes, agentNames, oauthStatus, codexLogins, warn });
+    // AgentPier's MCP proxy (RuntimeProxy) and the key vault's header servers
+    // (McpHeaderVault): servers whose values are in the vault reach the CLIs through it.
+    Object.assign(this, { proxy, headers });
     // Directories a server's cwd must never open up to the sandbox (cli-grants.js).
     this.protectedDirs = { home, dataDir };
     this.reconciler = new CliMcpReconciler({
@@ -56,6 +61,8 @@ export class CliMcpBindings {
       locate: (cli) => extensions.locations(`local-${cli}`),
       configs: (locations) => extensions.configs(locations),
       warn,
+      proxy,
+      headers,
     });
   }
   /**
@@ -317,8 +324,10 @@ export class CliMcpBindings {
    * entry is restored, a conflict left alone) and the sandbox is granted what each
    * bound stdio server runs whose AgentPier entry is in effect there. A server whose
    * name the owner's own entry holds, whose entry the owner edited (conflict) or that
-   * could not be written runs the owner's command or none: it gets no grant. Never
-   * fails the launch; problems are logged by code.
+   * could not be written runs the owner's command or none: it gets no grant. A server
+   * whose values are in the key vault and whose proxy entry is in effect opens the
+   * proxy's loopback port to the sandbox. Never fails the launch; problems are logged
+   * by code.
    */
   async prepare({ account, launch, purpose }) {
     if (purpose === "login" || !clis.includes(account.tool)) return launch;
@@ -339,6 +348,12 @@ export class CliMcpBindings {
         warn: this.warn,
       };
       for (const grant of stdioGrants(definitions, options)) next = addGrant(next, grant);
+      const port = this.proxy()?.port;
+      const proxied = this.servers
+        .bindings("cli", account.tool)
+        .some((id) => inEffect(result, id) && this.headers()?.vaulted(id));
+      if (port && proxied)
+        next = { ...next, openPorts: [...new Set([...(next.openPorts ?? []), port])] };
       return next;
     } catch (error) {
       this.warn(`MCP sandbox grants for ${account.tool} are missing (${codeOf(error)}).`);

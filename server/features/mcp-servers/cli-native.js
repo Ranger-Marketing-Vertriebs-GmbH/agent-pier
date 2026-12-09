@@ -199,11 +199,38 @@ function parse(cli, entry) {
 }
 
 /**
+ * Whether a parsed remote entry (`definition`, `headers`) is an entry of AgentPier's
+ * runtime proxy (runtime-proxy.js, mcp-proxy.js): plain HTTP on 127.0.0.1, the path
+ * `/mcp/<id>`, and an `Authorization` header (any case) with a proxy credential. Such
+ * an entry works only through the proxy and is never taken into the store.
+ */
+export function isProxyEntry(definition, headers) {
+  let url;
+  try {
+    url = new URL(definition?.url);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === "http:" &&
+    url.hostname === "127.0.0.1" &&
+    /^\/mcp\/[^/]+$/.test(url.pathname) &&
+    Object.entries(headers ?? {}).some(
+      ([name, value]) =>
+        name.toLowerCase() === "authorization" &&
+        typeof value === "string" &&
+        value.startsWith("Bearer apx1."),
+    )
+  );
+}
+
+/**
  * A native entry as central fields, `{ ok, definition, secrets }`, or `{ ok: false,
  * reason }` when AgentPier could not take it over without losing something: settings
  * it does not manage (a timeout outside the bounds of mcp-timeouts.js included), a disabled entry, malformed values, or references to the CLI's
- * environment (`env-references`, with the `names` that use them). OpenCode's `remote`
- * reads as HTTP; it cannot tell SSE apart.
+ * environment (`env-references`, with the `names` that use them), or an entry of
+ * AgentPier's MCP proxy (`agentpier-proxy`, isProxyEntry). OpenCode's `remote` reads as
+ * HTTP; it cannot tell SSE apart.
  */
 export function centralFromNative(cli, entry) {
   if (!record(entry)) return invalid;
@@ -213,6 +240,8 @@ export function centralFromNative(cli, entry) {
   } catch {
     parsed = invalid;
   }
+  if (parsed.ok && isProxyEntry(parsed.definition, parsed.secrets.headers))
+    return { ok: false, reason: "agentpier-proxy" };
   // A reference can make a field unreadable (a URL host, a relative cwd): name it.
   const names =
     parsed === invalid ? referenceNames(entry) : parsed.ok ? references(parsed) : [];
