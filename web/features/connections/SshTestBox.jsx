@@ -7,7 +7,7 @@ import { formatMessageTime } from "../../lib/i18n/index.js";
 import { connectionsAreaCopy as copy } from "../../lib/i18n/messages/connections-area.js";
 import { sshCopy } from "../../lib/i18n/messages/ssh.js";
 import { serverText } from "../../lib/server-messages.js";
-import { sshStatus } from "./connection-items.js";
+import { sshStatus, suggestsKeyInstall } from "./connection-items.js";
 
 /** POST /ssh-accesses/:id/test; the stored result arrives with the next list read. */
 export const testAccess = (id) =>
@@ -80,7 +80,7 @@ export default function SshTestBox({ access, affected = [], onTested, onEdit }) 
         <pre className="connections-test-detail">{test.detail}</pre>
       )}
       {test?.ok && test.commandRejected && <p>{copy.test.rejected}</p>}
-      {status === "failed" && access.publicKey && (
+      {status === "failed" && access.publicKey && suggestsKeyInstall(test) && (
         <div className="connections-test-hint">
           <span>{copy.test.hintKey}</span>
           <CopyButton

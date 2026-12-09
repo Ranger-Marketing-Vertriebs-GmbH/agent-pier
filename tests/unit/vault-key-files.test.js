@@ -199,6 +199,20 @@ test("appendAudit rotates audit.log at its limit and keeps the newest lines", ()
   assert.equal(fs.statSync(file).mode & 0o777, 0o644);
 });
 
+test("appendAudit still writes the line when the rotation cannot rename", () => {
+  const dir = fs.mkdtempSync(path.join(folder, "blocked-"));
+  const file = path.join(dir, "audit.log");
+  fs.mkdirSync(path.join(`${file}.1`, "occupied"), { recursive: true });
+  const limit = 200;
+  for (let n = 0; n < 10; n++)
+    appendAudit(file, { action: "relay", uid: 501, instanceId: "abc", n }, { limit });
+  const lines = fs.readFileSync(file, "utf8").trimEnd().split("\n");
+  assert.deepEqual(
+    lines.map((line) => JSON.parse(line).n),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  );
+});
+
 test("list parses a key file once until it changes", (t) => {
   const keys = instance("cache");
   const root = path.join(folder, "cache", "instance");

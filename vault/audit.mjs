@@ -38,10 +38,14 @@ export function appendAudit(
     if (error.code !== "ENOENT") throw error;
   }
   if (size > 0 && size + Buffer.byteLength(line) > limit) {
-    fs.renameSync(file, `${file}.1`);
-    size = 0;
+    // A rotation that fails keeps the line: it goes on the oversized file.
+    try {
+      fs.renameSync(file, `${file}.1`);
+      size = 0;
+    } catch {}
   }
-  const descriptor = fs.openSync(file, "a", 0o644);
+  const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT;
+  const descriptor = fs.openSync(file, flags | fs.constants.O_NOFOLLOW, 0o644);
   try {
     // A new file is readable by every local user whatever the daemon's umask; a mode
     // it cannot set never costs the line.
@@ -49,7 +53,7 @@ export function appendAudit(
       try {
         fs.fchmodSync(descriptor, 0o644);
       } catch {}
-    fs.writeSync(descriptor, line);
+    fs.writeFileSync(descriptor, line);
   } finally {
     fs.closeSync(descriptor);
   }
