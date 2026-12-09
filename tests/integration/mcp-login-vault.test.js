@@ -437,7 +437,7 @@ test("tokens win over a stale marker", async (t) => {
   assert.equal(staleLoginRef(store.get(server.id)), staleRef);
   assert.equal(logins.vaulted(server.id), false);
   assert.equal((await logins.status(server)).oauthStorage, "file");
-  assert.deepEqual(logins.tokenStore().markers(), []);
+  assert.deepEqual(await logins.tokenStore().markers(), []);
   assert.equal(await agentpier.token(server), record.tokens.access_token);
   // Sealed anew: the stale record goes.
   assert.equal(await logins.seal(server.id), "vault");
@@ -676,14 +676,14 @@ test("the adapter names markers and file logins and takes a login back in", asyn
   assert.equal(entry.origin, new URL(server.url).origin);
   assert.deepEqual(entry.placement, OAUTH_PLACEMENT);
   assert.equal(entry.secret, store.get(server.id).tokens.access_token);
-  assert.deepEqual(logins.tokenStore().markers(), []);
+  assert.deepEqual(await logins.tokenStore().markers(), []);
 
   assert.equal(await logins.seal(server.id), "vault");
   const ref = loginRef(store.get(server.id));
   const adapter = logins.tokenStore();
   assert.equal(adapter.kind, "oauth");
-  assert.deepEqual(adapter.markers(), [ref]);
-  assert.deepEqual(adapter.markerGroups(), [[ref]]);
+  assert.deepEqual(await adapter.markers(), [ref]);
+  assert.deepEqual(await adapter.markerGroups(), [[ref]]);
   assert.deepEqual(adapter.plaintext(), []);
   assert.equal(adapter.commit(), false);
 
