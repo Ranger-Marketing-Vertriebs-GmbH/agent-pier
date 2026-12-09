@@ -1,3 +1,14 @@
+import { tokenFileReasonCopy } from "./repositories.js";
+// Warum die Header eines MCP-Servers in einer Datei bleiben, nach dem Grund von
+// McpHeaderVault.
+const headerFileReasonCopy = {
+  ...tokenFileReasonCopy,
+  "insecure-url":
+    "Die Adresse des Servers ist kein HTTPS; einfaches HTTP bleibt nur für diesen Computer erhalten",
+  "outside-limits":
+    "Mehr als 16 Header, ein Name, den der Key-Vault reserviert, oder ein Wert, den er nicht annimmt",
+  "vault-full": "Der Key-Vault ist voll",
+};
 export const mcpServerCopy = {
   title: "MCP-Server",
   description:
@@ -45,6 +56,21 @@ export const mcpServerCopy = {
   headersLabel: "Header",
   envLabel: "Umgebungsvariablen",
   headerNames: "Header",
+  // Wo die Header-Werte liegen (service-key-storage.js); die Gründe lauten wie bei
+  // GitHub, ergänzt um die, die nur MCP-Header haben.
+  headerStorage: {
+    vault: "Header liegen im Key-Vault.",
+    // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass sie in einer Datei liegen.
+    file: (reason) => {
+      const text = Object.hasOwn(headerFileReasonCopy, reason)
+        ? headerFileReasonCopy[reason]
+        : null;
+      return text
+        ? `Header bleiben in einer Datei: ${text}.`
+        : "Header bleiben in einer Datei.";
+    },
+    missing: "Header sind nicht mehr im Key-Vault. Gib sie erneut ein.",
+  },
   envNames: "Umgebung",
   noNames: "keine",
   nameColumn: "Name",
