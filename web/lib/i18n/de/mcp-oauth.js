@@ -1,3 +1,20 @@
+import { tokenFileReasonCopy } from "./repositories.js";
+// Warum eine OAuth-Anmeldung eine Datei bleibt oder nicht erreichbar ist, nach dem Code des Servers.
+const storageReasons = {
+  "update-needed": "Der Key-Vault braucht ein Update",
+  "no-forwarder": tokenFileReasonCopy["no-forwarder"],
+  "proxy-or-ca": tokenFileReasonCopy["proxy-or-ca"],
+  "no-vault": "Der Key-Vault ist nicht eingerichtet",
+  "vault-unreachable": "Der Key-Vault läuft nicht",
+  "vault-full": "Der Key-Vault ist voll",
+  "vault-refused": "Der Key-Vault hat es abgelehnt",
+  "insecure-url": "Der Server oder sein Anmeldedienst verwendet kein HTTPS",
+  "endpoint-unknown":
+    "Sie zieht bei der nächsten Erneuerung der Anmeldung in den Key-Vault um",
+  "confidential-client": "Der Server hat ein Client-Secret ausgestellt",
+  "no-refresh": "Der Server hat kein Erneuerungstoken ausgestellt",
+  "outside-limits": "Ein Wert, den der Key-Vault nicht annimmt",
+};
 /** OAuth logins of central MCP servers; en/mcp-oauth.js has identical keys. */
 export const mcpOAuthCopy = {
   authLabel: "Anmeldung",
@@ -100,6 +117,20 @@ export const mcpOAuthCopy = {
     "plain-http-remote":
       "OAuth-Anmeldungen brauchen HTTPS oder den AgentPier-Rechner selbst. Öffne AgentPier über Tailscale (HTTPS) oder direkt auf dem AgentPier-Rechner.",
     unknown: "Die Anmeldung ließ sich nicht abschließen. Bitte erneut versuchen.",
+  },
+  // Wo eine OAuth-Anmeldung liegt (oauth-storage.js); ein unbekannter Grund ergibt den
+  // Satz ohne Grund.
+  storage: {
+    badge: "Im Key-Vault",
+    vault: "Die Anmeldung liegt im Key-Vault, der sie erneuert.",
+    file: (reason) =>
+      Object.hasOwn(storageReasons, reason)
+        ? `Die Anmeldung bleibt in einer Datei: ${storageReasons[reason]}.`
+        : "Die Anmeldung bleibt in einer Datei.",
+    missing: (reason) =>
+      Object.hasOwn(storageReasons, reason)
+        ? `Die Anmeldung liegt im Key-Vault, der nicht verfügbar ist: ${storageReasons[reason]}.`
+        : "Die Anmeldung ist nicht mehr im Key-Vault. Melde dich erneut an.",
   },
   agentLoginHint: "Melde OAuth-Server unter Zugänge › MCP-Server an.",
 };

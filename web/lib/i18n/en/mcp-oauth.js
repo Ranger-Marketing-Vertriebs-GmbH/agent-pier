@@ -1,3 +1,19 @@
+import { tokenFileReasonCopy } from "./repositories.js";
+// Why an OAuth login stays a file or cannot be reached, by the code the server sends.
+const storageReasons = {
+  "update-needed": "the key vault needs an update",
+  "no-forwarder": tokenFileReasonCopy["no-forwarder"],
+  "proxy-or-ca": tokenFileReasonCopy["proxy-or-ca"],
+  "no-vault": "the key vault is not set up",
+  "vault-unreachable": "the key vault is not running",
+  "vault-full": "the key vault is full",
+  "vault-refused": "the key vault refused it",
+  "insecure-url": "the server or its sign-in service is not HTTPS",
+  "endpoint-unknown": "it moves when the login is next renewed",
+  "confidential-client": "the server issued a client secret",
+  "no-refresh": "the server issued no renewal token",
+  "outside-limits": "a value the key vault does not accept",
+};
 /** English counterpart of de/mcp-oauth.js with identical keys. */
 export const mcpOAuthCopy = {
   authLabel: "Authentication",
@@ -92,6 +108,20 @@ export const mcpOAuthCopy = {
     "plain-http-remote":
       "OAuth logins need HTTPS or the AgentPier host itself. Open AgentPier through Tailscale (HTTPS) or directly on the AgentPier host.",
     unknown: "The login could not be completed. Please try again.",
+  },
+  // Where an OAuth login is kept (oauth-storage.js); an unknown reason code gives the
+  // sentence without a reason.
+  storage: {
+    badge: "In the key vault",
+    vault: "The login is kept in the key vault, which renews it.",
+    file: (reason) =>
+      Object.hasOwn(storageReasons, reason)
+        ? `The login stays in a file: ${storageReasons[reason]}.`
+        : "The login stays in a file.",
+    missing: (reason) =>
+      Object.hasOwn(storageReasons, reason)
+        ? `The login is in the key vault, which is not available: ${storageReasons[reason]}.`
+        : "The login is no longer in the key vault. Log in again.",
   },
   agentLoginHint: "Log in to OAuth servers under Connections › MCP servers.",
 };
