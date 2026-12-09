@@ -285,7 +285,7 @@ test("vault mode names the tokens in the vault", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page)).toContainText(
-    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys) are in the key vault. AgentPier can use them but cannot read them.",
+    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers) are in the key vault. AgentPier can use them but cannot read them.",
   );
 });
 
@@ -301,7 +301,7 @@ test("a token the vault lacks is a warning, but not while the vault is unreachab
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page).getByRole("status")).toContainText(
-    "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel, an agent's own Telegram bot, speech settings, web search settings, provider connection or account).",
+    "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel, an agent's own Telegram bot, speech settings, web search settings, provider connection, account or an MCP server).",
   );
   state.vault = { ...state.vault, reachable: false };
   await liveStub.pushRest("ssh.vault");
@@ -358,7 +358,7 @@ test("a proxy is named when every token is in the vault, other reasons are not",
   await expect(notice(page)).not.toContainText("proxy");
   await expect(notice(page)).not.toContainText("does not serve its connection");
   await expect(notice(page)).toContainText(
-    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys)",
+    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers)",
   );
 });
 
@@ -398,7 +398,7 @@ test("the token texts read correctly in German", async ({ page }) => {
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
   await expect(region).toContainText(
-    "1 API-Token (GitHub, Plane, Telegram-Bot, eigener Telegram-Bot eines Agenten, Sprachausgabe, Websuche oder Provider-Schlüssel) liegt im Key-Vault.",
+    "1 API-Token (GitHub, Plane, Telegram-Bot, eigener Telegram-Bot eines Agenten, Sprachausgabe, Websuche, Provider-Schlüssel oder MCP-Server-Header) liegt im Key-Vault.",
   );
   await expect(region).toContainText("2 API-Tokens sind noch lesbare Dateien.");
   await expect(region).toContainText(

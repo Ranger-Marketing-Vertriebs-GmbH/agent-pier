@@ -3,6 +3,7 @@ import { mcpCliCopy as cliCopy } from "../../lib/i18n/messages/mcp-cli.js";
 import { mcpOAuthCopy } from "../../lib/i18n/messages/mcp-oauth.js";
 import { mcpServerCopy as copy } from "../../lib/i18n/messages/mcp-servers.js";
 import { names as cliNames } from "../../lib/providers.js";
+import { serviceKeyStorageLine } from "../provider-connections/service-key-storage.js";
 import { usesOAuth } from "./McpOAuthStatus.jsx";
 
 const names = (list) => (list.length ? list.join(", ") : copy.noNames);
@@ -21,6 +22,11 @@ export function usersText(server) {
 
 export default function McpServerDetails({ server }) {
   const stdio = server.transport === "stdio";
+  const headerStorage = serviceKeyStorageLine(
+    server.headerStorage,
+    server.headerFileReason,
+    copy.headerStorage,
+  );
   return (
     <dl className="mcp-details">
       {stdio ? (
@@ -70,7 +76,10 @@ export default function McpServerDetails({ server }) {
           ) : (
             <>
               <dt>{copy.headerNames}</dt>
-              <dd>{names(server.headerNames)}</dd>
+              <dd>
+                {names(server.headerNames)}
+                {headerStorage && <p className="mcp-hint">{headerStorage}</p>}
+              </dd>
             </>
           )}
         </>

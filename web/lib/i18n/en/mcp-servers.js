@@ -1,3 +1,13 @@
+import { tokenFileReasonCopy } from "./repositories.js";
+// Why an MCP server's headers stay in a file, by McpHeaderVault's reason code.
+const headerFileReasonCopy = {
+  ...tokenFileReasonCopy,
+  "insecure-url":
+    "the server's address is not HTTPS; plain HTTP is kept only for this computer",
+  "outside-limits":
+    "more than 16 headers, a name the key vault reserves, or a value it does not accept",
+  "vault-full": "the key vault is full",
+};
 export const mcpServerCopy = {
   title: "MCP servers",
   description:
@@ -45,6 +55,19 @@ export const mcpServerCopy = {
   headersLabel: "Headers",
   envLabel: "Environment variables",
   headerNames: "Headers",
+  // Where the header values are kept (service-key-storage.js); the reasons read as
+  // GitHub's, with the ones only MCP headers have.
+  headerStorage: {
+    vault: "Headers are kept in the key vault.",
+    // A reason code this web app does not know still says the headers are a file.
+    file: (reason) => {
+      const text = Object.hasOwn(headerFileReasonCopy, reason)
+        ? headerFileReasonCopy[reason]
+        : null;
+      return text ? `Headers stay in a file: ${text}.` : "Headers stay in a file.";
+    },
+    missing: "Headers are no longer in the key vault. Enter them again.",
+  },
   envNames: "Environment",
   noNames: "none",
   nameColumn: "Name",
