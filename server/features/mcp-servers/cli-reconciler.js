@@ -8,7 +8,7 @@ import {
   CLI_CONFIG_TOO_LARGE,
   atomicText,
 } from "../extensions/mcp-config.js";
-import { cliEntry, cliSupport, entryHash } from "./cli-native.js";
+import { centralFromNative, cliEntry, cliSupport, entryHash } from "./cli-native.js";
 
 const messages = serverMessages.mcpServers;
 // Passes per reconciliation: a lost compare-and-swap is read again and retried.
@@ -25,6 +25,11 @@ const tagged = (error, reason) =>
   Object.assign(error && typeof error === "object" ? error : new Error(String(error)), {
     cliReason: error?.code === CLI_CONFIG_TOO_LARGE ? "too-large" : reason,
   });
+// `{ proxyEntry: true }` for a found entry of AgentPier's MCP proxy: never adopted.
+const proxied = (cli, found) =>
+  centralFromNative(cli, found.entry).reason === "agentpier-proxy"
+    ? { proxyEntry: true }
+    : {};
 const reasonOf = (error) =>
   error?.cliReason ??
   (error?.code === CLI_CONFIG_CHANGED
@@ -44,10 +49,20 @@ const codeOf = (error) =>
  * recorded or the pending hash; everything else in the file is the owner's and is
  * never modified. Every change is recorded before the file is written, so the next
  * run finishes a change a crash interrupted.
+ * A server whose header values are in the key vault (`headers()`, McpHeaderVault) is
+ * written as an entry of AgentPier's MCP proxy (`proxy()`, RuntimeProxy) with the
+ * CLI's own credential; while the proxy does not listen it gets none (reason `proxy`).
  */
 export class CliMcpReconciler {
-  constructor({ servers, locate, configs, warn = console.warn }) {
-    Object.assign(this, { servers, locate, configs, warn });
+  constructor({
+    servers,
+    locate,
+    configs,
+    warn = console.warn,
+    proxy = () => null,
+    headers = () => null,
+  }) {
+    Object.assign(this, { servers, locate, configs, warn, proxy, headers });
     this.entries = servers.cliEntries;
   }
 
@@ -90,9 +105,15 @@ export class CliMcpReconciler {
       else if (definition.args === null)
         out.set(definition.id, { definition, reason: "invalid" });
       else {
-        const secrets = this.servers.secrets(definition.id);
+        const through = this.throughProxy(cli, definition);
+        if (through === null) {
+          out.set(definition.id, { definition, reason: "proxy" });
+          continue;
+        }
         try {
-          const entry = cliEntry(cli, definition, secrets);
+          const entry = through
+            ? cliEntry(cli, through.definition, through.secrets)
+            : cliEntry(cli, definition, this.servers.secrets(definition.id));
           out.set(definition.id, { definition, entry, hash: entryHash(entry) });
         } catch {
           // One definition AgentPier cannot project blocks only its own entry.
@@ -101,6 +122,26 @@ export class CliMcpReconciler {
       }
     }
     return out;
+  }
+
+  /**
+   * For a server whose header values are in the key vault: the proxy entry's
+   * `{ definition, secrets }` (`cli`'s own credential), or null while the proxy does
+   * not listen. False for any other server.
+   */
+  throughProxy(cli, definition) {
+    if (!this.headers()?.vaulted(definition.id)) return false;
+    const proxy = this.proxy();
+    if (!proxy?.url) return null;
+    const credential = proxy.credential(["mcp", definition.id, `cli:${cli}`]);
+    return {
+      definition: {
+        ...definition,
+        url: `${proxy.url}/mcp/${definition.id}`,
+        auth: "headers",
+      },
+      secrets: { headers: { Authorization: `Bearer ${credential}` }, env: {} },
+    };
   }
 
   /** Every status, change and find for one snapshot of the file; writes nothing. */
@@ -149,7 +190,8 @@ export class CliMcpReconciler {
           entry: want.entry,
           hash: want.hash,
         });
-      } else if (!mine) statuses[serverId] = { status: "name-taken" };
+      } else if (!mine)
+        statuses[serverId] = { status: "name-taken", ...proxied(cli, found) };
       else if (found.hash === want.hash) {
         statuses[serverId] = { status: "written" };
         if (mine.hash !== want.hash || mine.pendingHash)
@@ -164,7 +206,7 @@ export class CliMcpReconciler {
           hash: want.hash,
           expected: found.hash,
         });
-      } else statuses[serverId] = { status: "conflict" };
+      } else statuses[serverId] = { status: "conflict", ...proxied(cli, found) };
     }
     const finds = [...snapshot.entries]
       .filter(([name]) => !claimed.has(name))
@@ -387,6 +429,7 @@ export class CliMcpReconciler {
     const found = snapshot?.entries.get(want.definition.name);
     if (!found || found.hash !== hash || snapshot.duplicates.has(want.definition.name))
       throw problem(messages.cliFindChanged, 409);
+    if (proxied(cli, found).proxyEntry) throw problem(messages.cliNotAdoptable, 409);
     this.entries.intend(serverId, cli, want.definition.name, hash);
     this.entries.settle(serverId, cli, hash);
   }

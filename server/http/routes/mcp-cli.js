@@ -7,7 +7,8 @@ import { mcpCliLoginRoutes } from "./mcp-cli-oauth.js";
 /**
  * Adopted header values were stored as plaintext: in vault mode each adopted server
  * moves into the key vault at once, and the CLIs are written again once when one
- * moved. A server that cannot move stays plaintext until the next start's move.
+ * moved. A server that cannot move stays plaintext until the next start's move; a
+ * failed write of the CLIs is logged by code and repaired by the next session start.
  */
 async function moveAdopted(services, adopted) {
   const vault = services.mcpHeaderVault;
@@ -16,7 +17,15 @@ async function moveAdopted(services, adopted) {
   for (const server of adopted)
     if (server.headerNames?.length)
       moved = (await vault.moveServer(server.id).catch(() => false)) || moved;
-  if (moved) await services.cliMcp?.reconcileAll();
+  if (!moved) return;
+  try {
+    await services.cliMcp?.reconcileAll();
+  } catch (error) {
+    const code = /^[A-Z0-9_]{1,40}$/.test(error?.code ?? "") ? error.code : "ERROR";
+    console.warn(
+      `MCP servers for the CLIs could not be written after an adoption (${code}).`,
+    );
+  }
 }
 
 /**
@@ -49,13 +58,14 @@ export function mcpCliRoutes(services, { auditMcp, replyStdioConfirmation }) {
       names: body.names,
       all: body.all === true,
     });
-    await moveAdopted(services, result.adopted);
+    // Audited first: the adoption is stored whatever the move does.
     for (const server of result.adopted)
       auditMcp("mcp.created", server.id, {
         transport: server.transport,
         clis: server.clis,
         adopted: true,
       });
+    await moveAdopted(services, result.adopted);
     res.json(result);
   });
   router.put("/mcp-servers/:id/clis", async (req, res) => {

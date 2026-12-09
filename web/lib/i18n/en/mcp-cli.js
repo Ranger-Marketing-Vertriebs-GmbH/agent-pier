@@ -28,6 +28,8 @@ export const mcpCliCopy = {
     cwd: "it cannot use a working directory",
     placeholder: "it cannot use agent placeholders",
     invalid: "it cannot take the server as it is",
+    proxy:
+      "the values are in the key vault and AgentPier's MCP proxy is not running yet; the entry follows once it runs",
   },
   statusLine: (cli, status) => `${cli}: ${status}`,
   errorWithReason: (reason) => `could not write: ${reason}`,
@@ -115,6 +117,8 @@ export const mcpCliCopy = {
     "unsupported-fields": "Uses settings AgentPier does not manage; it stays in the CLI.",
     invalid: "Cannot be read; it stays in the CLI.",
     duplicate: "Appears in more than one configuration file; it stays in the CLI.",
+    "agentpier-proxy":
+      "Points to AgentPier's MCP proxy and only works through it; it stays in the CLI.",
   },
   adoptFailed: (name, error) => `${name}: ${error}`,
   stdioCliTitle: "Give coding CLIs a local command?",

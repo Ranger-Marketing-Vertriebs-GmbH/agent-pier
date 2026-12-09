@@ -87,6 +87,10 @@ export const mcpServers = Object.freeze({
   cliReasonDuplicate:
     "The CLI lists this name more than once. Please remove one of the entries in the CLI.",
   cliReasonPackage: "The server's package is not installed yet or is missing.",
+  cliReasonProxy:
+    "The server's values are in the key vault and reach the CLI through AgentPier's MCP proxy, which is not running yet. AgentPier writes the entry again once it runs.",
+  cliFindProxyEntry:
+    "The entry points to AgentPier's MCP proxy and only works through it; it is not taken over as a server.",
   cliLoginNotBound:
     "The server is not assigned to Codex. Select Codex among the server's coding CLIs.",
   cliLoginNotInEffect:

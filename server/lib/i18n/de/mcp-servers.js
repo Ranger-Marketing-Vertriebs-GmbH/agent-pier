@@ -92,6 +92,10 @@ export const mcpServers = {
   cliReasonDuplicate:
     "Die CLI führt diesen Namen mehrfach. Bitte einen der Einträge in der CLI entfernen.",
   cliReasonPackage: "Das Paket des Servers ist noch nicht installiert oder fehlt.",
+  cliReasonProxy:
+    "Die Werte des Servers liegen im Key-Vault und erreichen die CLI über AgentPiers MCP-Proxy, der noch nicht läuft. AgentPier schreibt den Eintrag erneut, sobald er läuft.",
+  cliFindProxyEntry:
+    "Der Eintrag zeigt auf AgentPiers MCP-Proxy und funktioniert nur über ihn; er wird nicht als Server übernommen.",
   cliLoginNotBound:
     "Der Server ist Codex nicht zugeordnet. Bitte Codex unter den Coding-CLIs des Servers auswählen.",
   cliLoginNotInEffect:

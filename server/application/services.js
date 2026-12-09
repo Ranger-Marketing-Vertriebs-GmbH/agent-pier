@@ -388,9 +388,9 @@ export async function createServices(config) {
       home: config.home,
       dataDir: config.dataDir,
       changes: () => services.mcpServerChanges,
-      // Codex's own OAuth state, read on the owner's profile (services.tools: app.js).
-      // `cliOAuthRun` replaces running the CLI; test fixtures set it so that no test
-      // reaches the real Codex unless it opts in.
+      proxy: () => services.runtimeProxy,
+      headers: () => services.mcpHeaderVault,
+      // Codex's OAuth state (owner's profile); `cliOAuthRun` keeps tests off real Codex.
       oauthStatus: new CliOAuthStatus({
         tools: () => services.tools?.() ?? [],
         accounts,

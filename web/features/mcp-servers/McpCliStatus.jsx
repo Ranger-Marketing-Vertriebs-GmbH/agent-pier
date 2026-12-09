@@ -117,15 +117,18 @@ export default function McpCliStatus({ server, onChanged }) {
                     copy.overwrite,
                     copy.overwriteFor(names[cli], server.name),
                   )}
-                  {button(
-                    cli,
-                    "adopt",
-                    copy.adoptChange,
-                    copy.adoptChangeFor(names[cli], server.name),
-                  )}
+                  {/* An entry of AgentPier's MCP proxy is never taken into the server. */}
+                  {!state.proxyEntry &&
+                    button(
+                      cli,
+                      "adopt",
+                      copy.adoptChange,
+                      copy.adoptChangeFor(names[cli], server.name),
+                    )}
                 </span>
               )}
               {state.status === "name-taken" &&
+                !state.proxyEntry &&
                 button(
                   cli,
                   "adopt",
