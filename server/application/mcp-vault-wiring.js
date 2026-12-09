@@ -14,6 +14,11 @@
 // compile only at an apply (a proxy that does not listen skips them until the next
 // start). In file mode the same follows after exported header values were taken back
 // in, or while markers are left (the servers are then skipped).
+//
+// The servers' OAuth logins (wireMcpLogins) move at the same step, right after the
+// header values, with the agent feature on or off: what the CLIs and agents compile
+// (the proxy URL and its credential) is the same for a login in the vault, so nothing
+// is written again.
 import { McpHeaderVault } from "../features/mcp-servers/mcp-header-vault.js";
 import { McpLoginVault } from "../features/mcp-servers/mcp-login-vault.js";
 import { McpOAuthVault } from "../features/mcp-servers/mcp-oauth-agentpier.js";
@@ -157,4 +162,26 @@ export function wireMcpVault(services, { log = console } = {}) {
   };
 
   return { adapter: vault.tokenStore(), move, afterTakeIn };
+}
+
+/**
+ * The OAuth logins of the central MCP servers at the start's token step: `{ adapter,
+ * move }` over the host's McpLoginVault (mcpLoginVaultFor), or null without a token
+ * backend. `adapter` takes part in the reconciliation (an oauth record no marker names
+ * goes), the token counts and the take-in of exported logins (file mode). `move()`
+ * (vault mode) moves every login it can, each whole or not at all, and answers
+ * `{ moved, left }`; a vault that does not answer ends it with a warning. Never throws.
+ */
+export function wireMcpLogins(services, { log = console } = {}) {
+  if (!services?.sshVault?.tokenBackend) return null;
+  const logins = mcpLoginVaultFor(services, { log });
+  const move = async () => {
+    try {
+      return await logins.moveAll();
+    } catch (error) {
+      log.warn(`MCP OAuth logins could not be moved (${codeOf(error)}).`);
+      return { moved: 0, left: 0 };
+    }
+  };
+  return { adapter: logins.tokenStore(), move };
 }

@@ -453,9 +453,14 @@ test("reconciliation keeps the records of a store that cannot be read", async (t
 test("reconciliation never touches records of an unknown kind", async (t) => {
   const v = await startTokenVault(t, vault);
   const { stores } = installation(t, v.backend);
-  const oauth = await v.backend.put(
-    { kind: "oauth", origin: "https://auth.example.test", placement: PLANE_PLACEMENT },
-    "made-up-oauth",
+  // A kind of a later AgentPier (oauth is a known kind now, put only as a login).
+  const later = await v.backend.put(
+    {
+      kind: "later-kind",
+      origin: "https://auth.example.test",
+      placement: PLANE_PLACEMENT,
+    },
+    "made-up-later-kind-value",
   );
   assert.deepEqual(
     await reconcileTokens({
@@ -467,7 +472,7 @@ test("reconciliation never touches records of an unknown kind", async (t) => {
   );
   assert.deepEqual(
     (await v.backend.list()).map((record) => record.ref),
-    [oauth],
+    [later],
   );
 });
 
