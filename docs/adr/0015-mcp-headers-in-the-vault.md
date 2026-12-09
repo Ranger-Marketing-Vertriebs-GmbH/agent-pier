@@ -416,7 +416,7 @@ the 15-minute idle bound; and sandboxed sessions on Linux reaching the proxy por
 ## Out of scope
 
 stdio servers' environment values (the process needs them); OAuth logins of MCP
-servers (Block C); CLI-held OAuth tokens; secrets in a server URL's query; the secrets
+servers (MCP OAuth logins: ADR 0016; the ChatGPT login stays a file); CLI-held OAuth tokens; secrets in a server URL's query; the secrets
 store; a test-connection or tool-listing call by the server; keeping processes of the
 AgentPier user from using a proxy credential (AGENTPIER-531); and any change to file
 mode.

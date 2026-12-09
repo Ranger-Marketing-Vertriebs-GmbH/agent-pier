@@ -302,15 +302,16 @@ agent's questions and tasks run on its members without approval. See
 GitHub connections, the API keys of provider connections, an account's own OpenRouter
 or Z.ai key, the API tokens of Plane
 connections, Telegram channels and talk mode's voice, the agents' bot tokens,
-Deepgram key and Brave Search key, and the header values of remote MCP servers are
-files they can read, unless
+Deepgram key and Brave Search key, and the header values and OAuth logins of remote
+MCP servers are files they can read, unless
 you set up the optional [SSH key vault](docs/ssh-access.md#ssh-key-vault): a service
 under its own system user that holds them, only signs with the keys, signs in to SFTP
 servers itself and sends the requests that need a token itself (sessions and agents
 use GitHub and their model providers, and agents their bots, speech recognition and
 Brave search, through a broker in AgentPier, and the coding CLIs and agents reach such
-MCP servers through AgentPier's MCP proxy), so sessions and
-agents cannot read a key, password or token the vault holds. The keys of CLI accounts
+MCP servers through AgentPier's MCP proxy; the vault renews such OAuth logins itself),
+so sessions and agents cannot read a key, password or token the vault holds. The
+ChatGPT login for agents stays a file. The keys of CLI accounts
 that use the CLI vendor's own API (Anthropic, OpenAI) stay files. Any process of your
 user can still use every key, stored SFTP password and token through the vault,
 whatever was granted to it.

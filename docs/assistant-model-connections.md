@@ -198,6 +198,15 @@ stopped. The tokens go into AgentPier's vault, `<data>/model-logins/chatgpt.json
 (owner-only, `0600` in a `0700` folder, outside the agent runtime's update
 snapshots), and never into a response, a log or a runtime's configuration.
 
+With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, this file stays where it
+is: unlike the OAuth logins of MCP servers
+([MCP OAuth logins in the vault](ssh-access.md#mcp-oauth-logins-in-the-vault)), the
+ChatGPT login does not move into the key vault, so processes of your user can still
+read it. OpenClaw needs the real access token in its own store: it reads the account
+id from the token and calls chatgpt.com directly with it for the usage display,
+realtime voice and model discovery
+([ADR 0016](adr/0016-oauth-logins-in-the-vault.md#out-of-scope)).
+
 AgentPier is the only refresher (OpenAI rotates the refresh token; a second
 refresher signs both out with `refresh_token_reused`): one renewal at a time per
 login, saved before anything uses it, 30 minutes before expiry or at half the

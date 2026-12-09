@@ -659,6 +659,25 @@ shows **Login required**. Neither runtime ever holds the tokens:
   are followed only on the server's own origin, there is no renewal on a 401, and the
   vault's failures answer 502, 503, 504 or 413
   ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)).
+- In vault mode the login itself goes into the
+  [key vault](ssh-access.md#mcp-oauth-logins-in-the-vault) right after it completes,
+  and the vault becomes its only refresher: `mcp-oauth.json` then keeps the
+  registration, the server URL, where the last token request went (`grant`) and a
+  marker naming the vault's record, never a token. The proxy sends such a server's
+  requests through the vault's forwarder, which places the access token and renews it
+  less than 60 seconds before expiry; when the server answers 401, the proxy sends the
+  request once more and asks the vault to renew the token that was refused. A refused
+  refresh token shows **Login required**, a failed renewal answers 503
+  `agentpier_refresh_failed`, and a vault that does not answer 502
+  `agentpier_vault_unreachable`; nothing falls back to a file. The server list shows
+  **In the key vault** and a line under the status ("The login is kept in the key
+  vault, which renews it."). A login stays a file, renewed by AgentPier as above, with
+  the reason in that line: plain HTTP off this computer for the server or its sign-in
+  service, a client secret in the registration, no refresh token, a login made before
+  this change (it moves when AgentPier next renews it), and every reason of
+  [HTTP tokens](ssh-access.md#http-tokens-in-the-vault) (the vault is too old, serves
+  no forwarder, or AgentPier runs with a proxy or its own certificate authority)
+  ([ADR 0016](adr/0016-oauth-logins-in-the-vault.md)).
 
 **Addresses the flow may reach.** The server's own metadata names the authorization
 server and its token and registration endpoints, on a login and again on every
@@ -688,14 +707,17 @@ follows redirects only within one origin (each hop is checked again), waits at m
 seconds per request and reads at most 1 MB per answer. The proxy's own requests to the
 server follow the same address rule (see above); their answers are streams, so they
 have no size limit and, once connected (30 seconds at most), no time limit of the
-proxy's own: the runtime's tool timeout ends them.
+proxy's own: the runtime's tool timeout ends them. A login in the key vault is checked
+this way when it is made; afterwards the vault renews it at the token endpoint fixed at
+that login and sends the requests itself, without this address rule, and follows
+redirects only on the server's own origin.
 
 A login OpenClaw made before this change stays exactly as it was, refreshed by
 OpenClaw, until the owner logs in again: such a connected server shows **Log in
 again** with a note that OpenClaw holds the login. The new login is AgentPier's; when it
 completes, OpenClaw's own login of that server is removed (retried in the background if
-its CLI fails), both runtimes recompile and OpenClaw's MCP backoff is reset. A logout removes AgentPier's tokens and keeps the
-server AgentPier's; a rename, a new URL or scope, or a switch to headers needs a new
+its CLI fails), both runtimes recompile and OpenClaw's MCP backoff is reset. A logout removes AgentPier's tokens (in vault mode the
+vault's record too) and keeps the server AgentPier's; a rename, a new URL or scope, or a switch to headers needs a new
 login. The native contracts `assistant-mcp-proxy-contract.test.js` (OpenClaw) and
 `hermes-mcp-proxy-contract.test.js` call a fake OAuth MCP server's tool through the
 proxy over Streamable HTTP and SSE, renew an expired token once and check that only

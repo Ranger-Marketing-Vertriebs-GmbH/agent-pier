@@ -342,16 +342,17 @@ Verwaltete private SSH-Schlüssel, SFTP-Passwörter, die Tokens der GitHub-Verbi
 die API-Schlüssel der Provider-Zugänge, der eigene OpenRouter- oder Z.ai-Schlüssel
 eines Accounts, die API-Tokens von Plane-Verbindungen,
 Telegram-Kanälen und der Stimme des Sprechmodus sowie die Bot-Tokens der eigenen Bots
-von Agenten, der Deepgram-Schlüssel, der Brave-Search-Schlüssel und die Header-Werte
-entfernter MCP-Server sind Dateien, die sie lesen können,
+von Agenten, der Deepgram-Schlüssel, der Brave-Search-Schlüssel sowie die Header-Werte und
+OAuth-Logins entfernter MCP-Server sind Dateien, die sie lesen können,
 außer du richtest den optionalen [SSH-Key-Vault](docs/ssh-access.md#ssh-key-vault) ein
 (auf Englisch): einen Dienst unter einem eigenen Systembenutzer, der sie verwahrt, mit
 den Schlüsseln nur signiert, sich selbst bei SFTP-Servern anmeldet und Anfragen, die
 ein Token brauchen, selbst sendet (Sessions und Agenten nutzen GitHub und ihre
 Modell-Provider, Agenten ihre Bots, die Spracherkennung und die Brave-Suche über einen
 Vermittler in AgentPier, und die Coding-CLIs und Agenten erreichen solche MCP-Server
-über AgentPiers MCP-Proxy), sodass Sessions und Agenten Schlüssel,
-Passwörter und Tokens im Key-Vault nicht lesen können. Die Schlüssel von CLI-Accounts,
+über AgentPiers MCP-Proxy; solche OAuth-Logins erneuert der Vault selbst), sodass
+Sessions und Agenten Schlüssel, Passwörter und Tokens im Key-Vault nicht lesen können.
+Der ChatGPT-Login für Agenten bleibt eine Datei. Die Schlüssel von CLI-Accounts,
 die die API des CLI-Herstellers selbst nutzen (Anthropic, OpenAI), bleiben Dateien.
 Jeder Prozess deines Benutzers kann aber weiterhin jeden Schlüssel, jedes
 gespeicherte SFTP-Passwort und jedes Token über den Vault nutzen, unabhängig davon, was

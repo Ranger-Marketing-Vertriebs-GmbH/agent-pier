@@ -101,7 +101,9 @@ header values of remote MCP servers; the coding CLIs and agents reach such a ser
 through AgentPier's MCP proxy on a loopback port with a proxy credential of their own
 (also in the owner's home CLI files, so a CLI started outside AgentPier reaches it only
 while AgentPier runs), and any process of the AgentPier user that can read such a CLI
-file can use that server through the proxy. Any unsandboxed process of the AgentPier user can read the
+file can use that server through the proxy. From protocol 8 the vault also holds the
+OAuth logins AgentPier makes for remote MCP servers and renews them itself; agents
+reach such a server through the same proxy, and the ChatGPT login stays a file. Any unsandboxed process of the AgentPier user can read the
 broker's access tokens file (`<data directory>/github-broker/access.json`) and use every
 holder's grants. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate
@@ -132,12 +134,14 @@ and can use, not read, every vault key and SFTP password of its instance; a sand
 session on Linux, and on macOS one with network access, can also reach the forwarder
 socket and use, not read, every token in the vault. Mail
 passwords, the CLI vendors' own API keys on accounts (Anthropic, OpenAI), Codex's
-`auth.json`, MCP headers, OAuth logins, the secrets store and CLI logins are not
-covered by the vault and stay as described above. See
+`auth.json`, the ChatGPT login, OAuth logins a CLI or OpenClaw holds, the secrets store
+and CLI logins are not covered by the vault and stay as described above. See
 [ADR 0009](docs/adr/0009-ssh-key-vault.md),
 [ADR 0010](docs/adr/0010-sftp-passwords-in-the-vault.md),
 [ADR 0011](docs/adr/0011-http-tokens-in-the-vault.md),
 [ADR 0012](docs/adr/0012-github-tokens-in-the-vault.md),
-[ADR 0013](docs/adr/0013-model-keys-in-the-vault.md) and
-[ADR 0014](docs/adr/0014-agent-service-keys-in-the-vault.md) for the trust boundary and the
+[ADR 0013](docs/adr/0013-model-keys-in-the-vault.md),
+[ADR 0014](docs/adr/0014-agent-service-keys-in-the-vault.md),
+[ADR 0015](docs/adr/0015-mcp-headers-in-the-vault.md) and
+[ADR 0016](docs/adr/0016-oauth-logins-in-the-vault.md) for the trust boundary and the
 full list of limits.
