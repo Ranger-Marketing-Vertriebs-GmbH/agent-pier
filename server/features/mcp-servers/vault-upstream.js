@@ -17,6 +17,14 @@ import {
 // `AgentPier-Vault-Error` and are thrown with their code.
 
 const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
+// The vault's control and failure headers: never what a client sent.
+const controlHeaders = [VAULT_TOKEN_HEADER.toLowerCase(), errorHeader];
+const withoutControl = (headers) =>
+  Object.fromEntries(
+    Object.entries(headers).filter(
+      ([name]) => !controlHeaders.includes(name.toLowerCase()),
+    ),
+  );
 
 function discard(response) {
   response.on("error", () => {});
@@ -46,7 +54,7 @@ export function vaultUpstream({ socket, refs, origin, request = http.request }) 
             method,
             path: `${url.pathname}${url.search}`,
             headers: {
-              ...headers,
+              ...withoutControl(headers),
               ...(body !== undefined && { "content-length": String(body.length) }),
               [VAULT_TOKEN_HEADER]: refs.join(","),
             },

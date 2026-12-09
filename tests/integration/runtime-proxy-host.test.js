@@ -155,3 +155,52 @@ test("switching agents off leaves the proxy listening", async (t) => {
   assert.equal(mcp.status, 404);
   assert.equal((await mcp.json()).error.message, "Unknown MCP server.");
 });
+
+test("a graph that cannot be built leaves no ChatGPT route behind", async (t) => {
+  const root = tempDir(t, "runtime-proxy-failed-");
+  const dataDir = path.join(root, "data");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const services = {
+    config: { dataDir },
+    providerConnections: new ProviderConnections({ dataDir }),
+    // Connecting the agents' secrets throws: after mcpOAuthServices added the route.
+    secrets: {
+      onChange: () => {
+        throw new Error("connect fails");
+      },
+    },
+  };
+  services.runtimeProxy = hostRuntimeProxy(services.config, () => services);
+  const url = await services.runtimeProxy.start();
+  const added = [];
+  const route = services.runtimeProxy.route.bind(services.runtimeProxy);
+  services.runtimeProxy.route = (name, handler) => {
+    if (handler) added.push(name);
+    return route(name, handler);
+  };
+  const errors = [];
+  const error = console.error;
+  console.error = (line) => errors.push(line);
+  t.after(() => (console.error = error));
+  const feature = createAssistantFeature(services);
+  t.after(async () => {
+    await feature.close();
+    await services.runtimeProxy.close();
+  });
+  await feature.enable();
+  console.error = error;
+  assert.equal(services.assistants, null);
+  assert.ok(feature.error);
+  assert.deepEqual(added, ["chatgpt"]);
+  const proxy = services.runtimeProxy;
+  const res = await fetch(`${url}/chatgpt/codex/responses`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${proxy.credential(["chatgpt", "agent-one", "profile"])}`,
+    },
+    body: "{}",
+  });
+  assert.equal(res.status, 404);
+  assert.equal((await res.json()).error.message, "Unknown route.");
+  assert.ok(proxy.server?.listening);
+});
