@@ -42,22 +42,33 @@ export const channelBotEnvNames = Object.freeze([telegramTokenEnv, deepgramKeyEn
 export const senderLockedToolsets = Object.freeze(["connections", "session_search"]);
 
 /**
- * The sender lock a home keeps while its bot is unknown (`agent.channelBot` undefined:
- * the bot store could not be read, or a start without an apply): the locked toolsets
- * its config.yaml (`existing`) disables now. The Telegram section and token stay as
- * they are then, so a bot serving other people never gets them back (fail closed).
- * Pure.
+ * What a home keeps while its bot is unknown (`agent.channelBot` undefined: the bot
+ * store could not be read, or a start without an apply), read from its config.yaml
+ * (`existing`): `{ senders, plugin }`. The Telegram section and token stay as they
+ * are then, so a home with Telegram on gets the full sender lock, even when an
+ * earlier build dropped it from `disabled_toolsets`; any other home keeps the locked
+ * toolsets it disables now (fail closed). `plugin` keeps the speech plugin enabled
+ * when the home enables it, as its stt section and key stay. Pure.
  */
-export function keptSenderLock(existing) {
-  let disabled;
+export function keptBotParts(existing) {
+  let config;
   try {
-    disabled = readHermesConfig(existing).agent?.disabled_toolsets;
+    config = readHermesConfig(existing);
   } catch {
     // The merge refuses a file it cannot read: nothing is written then.
   }
-  return Array.isArray(disabled)
-    ? senderLockedToolsets.filter((name) => disabled.includes(name))
-    : [];
+  const disabled = config?.agent?.disabled_toolsets;
+  const enabled = config?.plugins?.enabled;
+  return {
+    senders:
+      config?.platforms?.telegram?.enabled === true
+        ? [...senderLockedToolsets]
+        : Array.isArray(disabled)
+          ? senderLockedToolsets.filter((name) => disabled.includes(name))
+          : [],
+    plugin:
+      Array.isArray(enabled) && enabled.includes(deepgramPlugin) ? deepgramPlugin : null,
+  };
 }
 // Hermes's own seed IPv4 addresses for api.telegram.org (plugins/platforms/telegram/
 // telegram_network.py SEED_FALLBACK_IPS). Without a configured list the adapter asks
