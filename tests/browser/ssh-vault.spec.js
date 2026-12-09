@@ -285,7 +285,7 @@ test("vault mode names the tokens in the vault", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   await expect(notice(page)).toContainText(
-    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers) are in the key vault. AgentPier can use them but cannot read them.",
+    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers, MCP OAuth logins) are in the key vault. AgentPier can use them but cannot read them.",
   );
 });
 
@@ -358,7 +358,7 @@ test("a proxy is named when every token is in the vault, other reasons are not",
   await expect(notice(page)).not.toContainText("proxy");
   await expect(notice(page)).not.toContainText("does not serve its connection");
   await expect(notice(page)).toContainText(
-    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers)",
+    "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers, MCP OAuth logins)",
   );
 });
 
@@ -398,7 +398,7 @@ test("the token texts read correctly in German", async ({ page }) => {
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
   await expect(region).toContainText(
-    "1 API-Token (GitHub, Plane, Telegram-Bot, eigener Telegram-Bot eines Agenten, Sprachausgabe, Websuche, Provider-Schlüssel oder MCP-Server-Header) liegt im Key-Vault.",
+    "1 API-Token (GitHub, Plane, Telegram-Bot, eigener Telegram-Bot eines Agenten, Sprachausgabe, Websuche, Provider-Schlüssel, MCP-Server-Header oder MCP-OAuth-Anmeldung) liegt im Key-Vault.",
   );
   await expect(region).toContainText("2 API-Tokens sind noch lesbare Dateien.");
   await expect(region).toContainText(

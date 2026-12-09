@@ -199,8 +199,8 @@ export const sshCopy = {
         : `${count} SFTP passwords are not in the key vault. Restart AgentPier to move them there; if they stay marked “Needs attention”, enter them again in their SFTP accesses.`,
     tokensActive: (count) =>
       count === 1
-        ? "1 API token (GitHub, Plane, Telegram bot, an agent's own Telegram bot, speech, web search, provider key or an MCP server header) is in the key vault. AgentPier can use it but cannot read it."
-        : `${count} API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers) are in the key vault. AgentPier can use them but cannot read them.`,
+        ? "1 API token (GitHub, Plane, Telegram bot, an agent's own Telegram bot, speech, web search, provider key, MCP server header or MCP OAuth login) is in the key vault. AgentPier can use it but cannot read it."
+        : `${count} API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers, MCP OAuth logins) are in the key vault. AgentPier can use them but cannot read them.`,
     tokensNeedingAttention: (count) =>
       count === 1
         ? "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel, an agent's own Telegram bot, speech settings, web search settings, provider connection, account or an MCP server)."

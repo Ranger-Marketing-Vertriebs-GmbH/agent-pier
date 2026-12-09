@@ -203,8 +203,8 @@ export const sshCopy = {
         : `${count} SFTP-Passwörter liegen nicht im Key-Vault. Starte AgentPier neu, um sie dorthin zu verschieben; bleiben sie mit „Bitte prüfen“ markiert, gib sie in ihren SFTP-Zugängen erneut ein.`,
     tokensActive: (count) =>
       count === 1
-        ? "1 API-Token (GitHub, Plane, Telegram-Bot, eigener Telegram-Bot eines Agenten, Sprachausgabe, Websuche, Provider-Schlüssel oder MCP-Server-Header) liegt im Key-Vault. AgentPier kann es verwenden, aber nicht lesen."
-        : `${count} API-Tokens (GitHub, Plane, Telegram-Bots, eigene Telegram-Bots von Agenten, Sprachausgabe, Websuche, Provider-Schlüssel, MCP-Server-Header) liegen im Key-Vault. AgentPier kann sie verwenden, aber nicht lesen.`,
+        ? "1 API-Token (GitHub, Plane, Telegram-Bot, eigener Telegram-Bot eines Agenten, Sprachausgabe, Websuche, Provider-Schlüssel, MCP-Server-Header oder MCP-OAuth-Anmeldung) liegt im Key-Vault. AgentPier kann es verwenden, aber nicht lesen."
+        : `${count} API-Tokens (GitHub, Plane, Telegram-Bots, eigene Telegram-Bots von Agenten, Sprachausgabe, Websuche, Provider-Schlüssel, MCP-Server-Header, MCP-OAuth-Anmeldungen) liegen im Key-Vault. AgentPier kann sie verwenden, aber nicht lesen.`,
     tokensNeedingAttention: (count) =>
       count === 1
         ? "1 API-Token ist nicht mehr im Key-Vault. Gib es dort neu ein, wo es verwendet wird (GitHub-Zugang, Ticket-Verbindung, Telegram-Kanal, eigener Telegram-Bot eines Agenten, Spracheinstellungen, Websuche-Einstellungen, Provider-Zugang, Konto oder MCP-Server)."
