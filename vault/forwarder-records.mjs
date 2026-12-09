@@ -1,7 +1,8 @@
 // What the vault's forwarder reads from token records and request heads: the record a
 // control header names (one ref, or for kind mcp-header several, one per header), the
 // headers kept on either side, the reflected check and the path sent upstream. Shared
-// by the plain forward and the WebSocket pass-through.
+// by the plain forward, the WebSocket pass-through and the renewal of OAuth logins.
+import net from "node:net";
 import {
   MAX_UNCHECKED_MCP_HEADER_LENGTH,
   MCP_HEADER_KIND,
@@ -128,4 +129,30 @@ export function placedHeaders(record, host, rawHeaders, dropped) {
     headers.push(placement.name, placement.prefix + secret);
   }
   return headers;
+}
+
+/**
+ * Where a request to `url` goes, with the TLS rules of every vault request: TLS 1.2 or
+ * newer, the certificate checked, and SNI unless the host is an address. No agent, so
+ * no connection is shared.
+ */
+export function upstreamTarget(url) {
+  const secure = url.protocol === "https:";
+  const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
+  return {
+    secure,
+    options: {
+      protocol: url.protocol,
+      hostname,
+      port: Number(url.port) || (secure ? 443 : 80),
+      agent: false,
+      ...(secure
+        ? {
+            minVersion: "TLSv1.2",
+            rejectUnauthorized: true,
+            ...(net.isIP(hostname) ? {} : { servername: hostname }),
+          }
+        : {}),
+    },
+  };
 }

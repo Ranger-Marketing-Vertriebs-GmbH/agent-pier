@@ -9,13 +9,13 @@
 import { createHash } from "node:crypto";
 import http from "node:http";
 import https from "node:https";
-import net from "node:net";
 import {
   keptHeaders,
   placedHeaders,
   reflects,
   resolveForward,
   upstreamPath,
+  upstreamTarget,
 } from "./forwarder-records.mjs";
 import {
   VAULT_ERRORS,
@@ -105,29 +105,10 @@ export function createUpgradeHandler({
 
   function upstreamOptions(record, req, target) {
     const url = new URL(record.origin);
-    const secure = url.protocol === "https:";
-    const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
     const headers = placedHeaders(record, url.host, req.rawHeaders, droppedRequest);
     headers.push("Connection", "Upgrade", "Upgrade", "websocket");
-    return {
-      secure,
-      options: {
-        protocol: url.protocol,
-        hostname,
-        port: Number(url.port) || (secure ? 443 : 80),
-        method: "GET",
-        path: target,
-        headers,
-        agent: false,
-        ...(secure
-          ? {
-              minVersion: "TLSv1.2",
-              rejectUnauthorized: true,
-              ...(net.isIP(hostname) ? {} : { servername: hostname }),
-            }
-          : {}),
-      },
-    };
+    const { secure, options } = upstreamTarget(url);
+    return { secure, options: { ...options, method: "GET", path: target, headers } };
   }
 
   function open(req, socket, head) {

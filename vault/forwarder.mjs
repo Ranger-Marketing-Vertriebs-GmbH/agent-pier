@@ -10,7 +10,6 @@
 // or a secret; audit lines carry the ref, the host and the outcome of management only.
 import http from "node:http";
 import https from "node:https";
-import net from "node:net";
 import { appendAudit } from "./audit.mjs";
 import {
   keptHeaders,
@@ -18,7 +17,9 @@ import {
   reflects,
   resolveForward,
   upstreamPath,
+  upstreamTarget,
 } from "./forwarder-records.mjs";
+import { renewLimits } from "./forwarder-renew.mjs";
 import { createUpgradeHandler, upgradeLimits } from "./forwarder-upgrade.mjs";
 import {
   MCP_HEADER_KIND,
@@ -44,6 +45,8 @@ export const forwarderLimits = Object.freeze({
   requestMs: 1_800_000,
   maxBodyBytes: 67_108_864,
   maxManagementBytes: 65_536,
+  // The renewal of OAuth logins (forwarder-renew.mjs).
+  renew: renewLimits,
   // Kinds with their own bounds, over the ones above, and their own count of forwards
   // at once. A git pack has no useful size bound and a clone may take hours. A model
   // call streams for long, may think minutes before its head or between two chunks, and
@@ -348,32 +351,16 @@ export function serveForwarder({
 
   function upstreamOptions(record, req, target) {
     const url = new URL(record.origin);
-    const secure = url.protocol === "https:";
-    const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
     const headers = placedHeaders(record, url.host, req.rawHeaders, droppedRequest);
     headers.push("Accept-Encoding", "identity");
     const length = req.headers["content-length"];
     if (length !== undefined) headers.push("Content-Length", length);
     else if (req.headers["transfer-encoding"])
       headers.push("Transfer-Encoding", "chunked");
+    const { secure, options } = upstreamTarget(url);
     return {
       secure,
-      options: {
-        protocol: url.protocol,
-        hostname,
-        port: Number(url.port) || (secure ? 443 : 80),
-        method: req.method,
-        path: target,
-        headers,
-        agent: false,
-        ...(secure
-          ? {
-              minVersion: "TLSv1.2",
-              rejectUnauthorized: true,
-              ...(net.isIP(hostname) ? {} : { servername: hostname }),
-            }
-          : {}),
-      },
+      options: { ...options, method: req.method, path: target, headers },
     };
   }
 
