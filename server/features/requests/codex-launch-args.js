@@ -5,6 +5,7 @@ import { parse } from "smol-toml";
 import { tomlValue } from "../../lib/launch-serialization.js";
 import { OUTER_SANDBOX_VARIABLE, codexOuterSandboxArguments } from "../../lib/sandbox.js";
 import { cliDriver } from "../clis/drivers.js";
+import { configFiles } from "../clis/codex/profile.js";
 
 const valueOptions = new Set([
   "-c",
@@ -50,6 +51,36 @@ function configOverride([arg, value]) {
     : arg.startsWith("--config=")
       ? arg.slice(9)
       : null;
+}
+
+const REVIEWER = "approvals_reviewer";
+const configures = (file, key) => {
+  try {
+    return parse(fs.readFileSync(file, "utf8"))[key] !== undefined;
+  } catch {
+    // A missing or unreadable layer names no reviewer; Codex reports a broken file.
+    return false;
+  }
+};
+
+/**
+ * `args` with approvals left to the person. From 0.175.0 Codex lets a reviewer of its
+ * own (`auto_review`) answer approval requests of an OpenAI account in a
+ * workspace-write session, so they would no longer reach AgentPier's cards, default
+ * list and audit. The owner's choice stands: a launch override, CODEX_HOME's
+ * config.toml or the project's `.codex/config.toml` that names a reviewer is kept.
+ */
+export function ownerReviewedArgs(args, { env = process.env, cwd = process.cwd() } = {}) {
+  const options = launchOptions(args);
+  const named = options.some((option) =>
+    configOverride(option)?.trimStart().startsWith(REVIEWER),
+  );
+  if (
+    named ||
+    configFiles(env, os.homedir(), cwd).some((file) => configures(file, REVIEWER))
+  )
+    return args;
+  return ["-c", `${REVIEWER}="user"`, ...args];
 }
 
 // Remote TUIs cannot grant directories. Keep the grant on the owned app-server,
