@@ -15,6 +15,8 @@
 // start). In file mode the same follows after exported header values were taken back
 // in, or while markers are left (the servers are then skipped).
 import { McpHeaderVault } from "../features/mcp-servers/mcp-header-vault.js";
+import { McpLoginVault } from "../features/mcp-servers/mcp-login-vault.js";
+import { McpOAuthVault } from "../features/mcp-servers/mcp-oauth-agentpier.js";
 import { McpServerStore } from "../features/mcp-servers/mcp-server-store.js";
 import { withInherited } from "../features/mcp-servers/mcp-inputs.js";
 import { forwarderSocketFor } from "../features/ssh/vault-token-wire.js";
@@ -33,6 +35,22 @@ export function mcpHeaderVaultFor(
     forwarderSocket: forwarderSocketFor(sshManagement?.store?.keyBackend?.agentSocket),
     log,
   });
+}
+
+/**
+ * The McpLoginVault of `services`, created once on the host object: one login file for
+ * the host (with the agent feature on or off) over its token backend, or none.
+ */
+export function mcpLoginVaultFor(services, { log = console } = {}) {
+  services.mcpLoginVault ??= new McpLoginVault({
+    store: new McpOAuthVault({ dataDir: services.config.dataDir }),
+    tokens: services.sshVault?.tokenBackend ?? null,
+    forwarderSocket: forwarderSocketFor(
+      services.sshManagement?.store?.keyBackend?.agentSocket,
+    ),
+    log,
+  });
+  return services.mcpLoginVault;
 }
 
 /**
