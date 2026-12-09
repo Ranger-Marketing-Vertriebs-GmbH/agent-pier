@@ -352,8 +352,8 @@ export async function createServices(config) {
       maintenance: () => !!services.assistants?.maintenance,
       headers: () => services.mcpHeaderVault,
       // Saved changes go into the bound CLIs at once; REA/Craft skill copies follow.
-      onSaved: async () => {
-        const reconciled = await services.cliMcp?.reconcileAll();
+      onSaved: async (moved) => {
+        const reconciled = await services.cliMcp?.reconcileAll(moved);
         await managedBindingsChanged(services);
         return reconciled;
       },
@@ -388,6 +388,7 @@ export async function createServices(config) {
       changes: () => services.mcpServerChanges,
       proxy: () => services.runtimeProxy,
       headers: () => services.mcpHeaderVault,
+      profiles: sharedProfiles,
       // Codex's OAuth state (owner's profile); `cliOAuthRun` keeps tests off real Codex.
       oauthStatus: new CliOAuthStatus({
         tools: () => services.tools?.() ?? [],

@@ -8,7 +8,7 @@ import { PackageRecords } from "../mcp-packages/package-records.js";
 import { rowPlaceholders, usesAgentPlaceholders } from "./agent-placeholders.js";
 import { CliEntryStore } from "./cli-entry-store.js";
 import { ManagedServers } from "./managed-servers.js";
-import { isHeaderMarker } from "./mcp-header-markers.js";
+import { eraseHeaderRows, isHeaderMarker } from "./mcp-header-markers.js";
 import { cleanDirectoryOrigin, readDirectoryOrigin } from "./directory-origin.js";
 import { resolveCommand, sanitisedPrefix } from "./command-resolution.js";
 import {
@@ -502,27 +502,32 @@ export class McpServerStore {
     if (!record(input)) throw invalid();
     if (clis !== undefined) this.checkClis(clis);
     const { revision, ...patch } = input;
-    this.transaction(() => {
-      const row = this.row(id);
-      const fields = this.patched(row, revision, patch);
-      this.insertOrUpdate(
-        "UPDATE servers SET name=?,transport=?,url=?,command=?,args=?,cwd=?,auth=?,oauth_scope=?,startup_timeout_sec=?,tool_timeout_sec=?,revision=? WHERE id=?",
-        fields,
-        id,
-        revision + 1,
-      );
-      this.writeSecrets(id, patch, fields.transport, false, fields.auth);
-      if (clis !== undefined) this.replaceClis(id, clis);
-    });
+    // A vaulted server's replaced plaintext leaves no copy (mcp-header-markers.js).
+    eraseHeaderRows(this.db, id, patch.headers, () =>
+      this.transaction(() => {
+        const row = this.row(id);
+        const fields = this.patched(row, revision, patch);
+        this.insertOrUpdate(
+          "UPDATE servers SET name=?,transport=?,url=?,command=?,args=?,cwd=?,auth=?,oauth_scope=?,startup_timeout_sec=?,tool_timeout_sec=?,revision=? WHERE id=?",
+          fields,
+          id,
+          revision + 1,
+        );
+        this.writeSecrets(id, patch, fields.transport, false, fields.auth);
+        if (clis !== undefined) this.replaceClis(id, clis);
+      }),
+    );
     return this.get(id);
   }
   remove(id) {
-    this.transaction(() => {
-      this.row(id);
-      this.db.prepare("DELETE FROM bindings WHERE server_id=?").run(id);
-      this.db.prepare("DELETE FROM server_secrets WHERE server_id=?").run(id);
-      this.db.prepare("DELETE FROM servers WHERE id=?").run(id);
-    });
+    eraseHeaderRows(this.db, id, null, () =>
+      this.transaction(() => {
+        this.row(id);
+        this.db.prepare("DELETE FROM bindings WHERE server_id=?").run(id);
+        this.db.prepare("DELETE FROM server_secrets WHERE server_id=?").run(id);
+        this.db.prepare("DELETE FROM servers WHERE id=?").run(id);
+      }),
+    );
     // Only a committed removal gets here; the hook must not throw into the caller.
     this.onRemoved?.(id);
   }

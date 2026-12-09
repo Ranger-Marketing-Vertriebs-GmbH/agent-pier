@@ -126,6 +126,35 @@ export class SharedCliProfiles {
     }
     return this.summary(id);
   }
+  /**
+   * Carries the canonical profile of `tool` to every managed account that shares it
+   * already, as that account's next session start would (`prepare`, without its
+   * first-sharing backup), so that a dormant account keeps no entry AgentPier replaced
+   * (an MCP header value that moved into the key vault). Answers the ids of the
+   * accounts that failed; never throws.
+   */
+  project(tool) {
+    const state = readJSON(this.file, {});
+    const shared = this.accounts.accounts.filter(
+      (account) =>
+        account.tool === tool && account.kind === "managed" && state[account.id],
+    );
+    if (!shared.length) return [];
+    try {
+      this.migrate(shared[0].id);
+    } catch {
+      return shared.map((account) => account.id);
+    }
+    const source = profileLocation(this.accounts, this.resolve(shared[0].id));
+    const failed = [];
+    for (const account of shared)
+      try {
+        this.share(account, source);
+      } catch {
+        failed.push(account.id);
+      }
+    return failed;
+  }
   prepare(account, launch) {
     if (account.tool === "shell") return launch;
     this.migrate(account.id);
@@ -143,12 +172,17 @@ export class SharedCliProfiles {
         fs.chmodSync(backup, 0o600);
       }
     }
+    this.share(account, source);
+    return launch;
+  }
+  // Writes the canonical profile `source` into the managed `account`'s profile.
+  share(account, source) {
+    const target = profileLocation(this.accounts, account.id);
     // Another AgentPier instance's entries in the canonical profile stay there.
     applyShared(target, withoutForeignEntries(readShared(source), this.accounts.dataDir));
     linkAssets(source, target);
     const state = readJSON(this.file, {});
     state[account.id].profiles[target.root].baseline = fingerprint(readShared(target));
     writePrivate(this.file, state);
-    return launch;
   }
 }

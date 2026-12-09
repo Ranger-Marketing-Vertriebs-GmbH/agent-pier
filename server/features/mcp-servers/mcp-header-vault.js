@@ -191,6 +191,9 @@ export class McpHeaderVault {
    * every header again (409 MCP_HEADERS_REENTER). A full vault refuses a server that
    * has markers (409 MCP_HEADERS_VAULT_FULL) and leaves any other plaintext (`full`).
    * A vault that does not answer fails the save (503); nothing falls back to plaintext.
+   * Outside vault mode a save that would leave a stored marker beside plaintext needs
+   * every header again (409 MCP_HEADERS_REENTER); one that gives every header stores
+   * them as plaintext.
    */
   async seal(id, input) {
     const before = id ? Object.values(this.rows.refsOf(id)) : [];
@@ -198,7 +201,8 @@ export class McpHeaderVault {
     if (!record(input)) return same;
     if (record(input.headers) && Object.values(input.headers).some(isHeaderMarker))
       throw problem(messages.headerValueReserved, 400);
-    if (!this.vaultMode) return same;
+    // File mode without markers stays as it was.
+    if (!this.vaultMode && !(id && this.vaulted(id))) return same;
     const after = this.after(id, input);
     if (!after || !Object.keys(after.values).length) return same;
     const entries = Object.entries(after.values);
@@ -206,6 +210,12 @@ export class McpHeaderVault {
     const plain = Object.fromEntries(
       entries.filter(([, value]) => !isHeaderMarker(value)),
     );
+    // Outside vault mode nothing seals: a stored marker beside plaintext would leave
+    // a server served with part of its headers, so every header is needed again.
+    if (!this.vaultMode) {
+      if (kept.length && Object.keys(plain).length) throw reenter();
+      return same;
+    }
     // A kept marker's record fits the rules already: its value is not known here.
     const shape = Object.fromEntries(
       entries.map(([name, value]) => [name, isHeaderMarker(value) ? "kept" : value]),

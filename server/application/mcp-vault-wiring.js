@@ -78,9 +78,20 @@ export function wireMcpVault(services, { log = console } = {}) {
     }
   };
 
-  const reconcileClis = async () => {
+  // `moved`: servers whose values moved or were taken in; their CLIs' managed
+  // profiles follow at once (cli-bindings.js reconcileAll).
+  // Every header server's id (the take-in does not say which rows it filled).
+  const headerServerIds = () => {
     try {
-      await services.cliMcp?.reconcileAll();
+      return vault.rows.headerServers().map((server) => server.serverId);
+    } catch {
+      return [];
+    }
+  };
+
+  const reconcileClis = async (moved = []) => {
+    try {
+      await services.cliMcp?.reconcileAll(moved);
     } catch (error) {
       log.warn(
         `MCP servers for the CLIs could not be written at start (${codeOf(error)}).`,
@@ -100,13 +111,13 @@ export function wireMcpVault(services, { log = console } = {}) {
       log.warn(`MCP header values could not be moved (${codeOf(error)}).`);
     }
     const refresh = result.moved > 0 || anyVaulted();
-    if (refresh || failed) await reconcileClis();
+    if (refresh || failed) await reconcileClis(result.movedIds);
     return { moved: result.moved, movedIds: result.movedIds, refresh };
   };
 
   const afterTakeIn = async (taken) => {
     const refresh = taken || anyVaulted();
-    if (refresh) await reconcileClis();
+    if (refresh) await reconcileClis(taken ? headerServerIds() : []);
     return refresh;
   };
 
