@@ -8,7 +8,7 @@ import {
 } from "../../web/features/mcp-servers/oauth-storage.js";
 import * as en from "../../web/lib/i18n/en/mcp-oauth.js";
 import * as de from "../../web/lib/i18n/de/mcp-oauth.js";
-import { setLanguage } from "../../web/lib/i18n/index.js";
+import { getLanguage, setLanguage } from "../../web/lib/i18n/index.js";
 
 const reasons = [
   "update-needed",
@@ -25,9 +25,19 @@ const reasons = [
   "outside-limits",
 ];
 
-test("the English storage line", () => {
-  setLanguage("en", { persist: false });
+// Runs `check` in `language` and restores the language before.
+function inLanguage(language, check) {
+  const previous = getLanguage();
+  setLanguage(language, { persist: false });
   try {
+    check();
+  } finally {
+    setLanguage(previous, { persist: false });
+  }
+}
+
+test("the English storage line", () => {
+  inLanguage("en", () => {
     const line = (oauthStorage, oauthFileReason) =>
       oauthStorageLine({ oauthStorage, oauthFileReason });
     assert.equal(line("vault"), "The login is kept in the key vault, which renews it.");
@@ -47,26 +57,61 @@ test("the English storage line", () => {
     assert.equal(line("file", "toString"), "The login stays in a file.");
     assert.equal(line(null), null);
     assert.equal(line(undefined), null);
-  } finally {
-    setLanguage("de", { persist: false });
-  }
+  });
 });
 
 test("the German storage line says Key-Vault", () => {
-  setLanguage("de", { persist: false });
-  assert.equal(
-    oauthStorageLine({ oauthStorage: "vault" }),
-    "Die Anmeldung liegt im Key-Vault, der sie erneuert.",
+  inLanguage("de", () => {
+    assert.equal(
+      oauthStorageLine({ oauthStorage: "vault" }),
+      "Die Anmeldung liegt im Key-Vault, der sie erneuert.",
+    );
+    assert.equal(
+      oauthStorageLine({ oauthStorage: "file", oauthFileReason: "vault-full" }),
+      "Die Anmeldung bleibt in einer Datei: Der Key-Vault ist voll.",
+    );
+    assert.equal(
+      oauthStorageLine({ oauthStorage: "missing" }),
+      "Die Anmeldung ist nicht mehr im Key-Vault. Melde dich erneut an.",
+    );
+    assert.equal(oauthStorageLine({}), null);
+  });
+});
+
+test("the German reasons read as sentences", () => {
+  const file = (reason) =>
+    de.mcpOAuthCopy.storage
+      .file(reason)
+      .replace("Die Anmeldung bleibt in einer Datei: ", "");
+  assert.deepEqual(
+    Object.fromEntries(
+      [
+        "update-needed",
+        "no-vault",
+        "vault-unreachable",
+        "vault-full",
+        "vault-refused",
+        "insecure-url",
+        "endpoint-unknown",
+        "confidential-client",
+        "no-refresh",
+        "outside-limits",
+      ].map((reason) => [reason, file(reason)]),
+    ),
+    {
+      "update-needed": "Der Key-Vault braucht ein Update.",
+      "no-vault": "Der Key-Vault ist nicht eingerichtet.",
+      "vault-unreachable": "Der Key-Vault läuft nicht.",
+      "vault-full": "Der Key-Vault ist voll.",
+      "vault-refused": "Der Key-Vault hat es abgelehnt.",
+      "insecure-url": "Der Server oder sein Anmeldedienst verwendet kein HTTPS.",
+      "endpoint-unknown":
+        "Die Anmeldung zieht bei ihrer nächsten Erneuerung in den Key-Vault um.",
+      "confidential-client": "Der Server hat ein Client-Secret ausgestellt.",
+      "no-refresh": "Der Server hat kein Erneuerungstoken ausgestellt.",
+      "outside-limits": "Ein Wert, den der Key-Vault nicht annimmt.",
+    },
   );
-  assert.equal(
-    oauthStorageLine({ oauthStorage: "file", oauthFileReason: "vault-full" }),
-    "Die Anmeldung bleibt in einer Datei: Der Key-Vault ist voll.",
-  );
-  assert.equal(
-    oauthStorageLine({ oauthStorage: "missing" }),
-    "Die Anmeldung ist nicht mehr im Key-Vault. Melde dich erneut an.",
-  );
-  assert.equal(oauthStorageLine({}), null);
 });
 
 test("the badge shows only for a login in the key vault", () => {
@@ -78,10 +123,14 @@ test("the badge shows only for a login in the key vault", () => {
 });
 
 test("every reason has its own text in both languages", () => {
-  for (const reason of reasons)
-    for (const copy of [en.mcpOAuthCopy.storage, de.mcpOAuthCopy.storage]) {
+  for (const copy of [en.mcpOAuthCopy.storage, de.mcpOAuthCopy.storage]) {
+    for (const reason of reasons) {
       assert.notEqual(copy.file(reason), copy.file(null), reason);
       assert.notEqual(copy.missing(reason), copy.missing(null), reason);
       assert.match(copy.file(reason), /: .+\.$/, reason);
     }
+    // Pairwise different: no two reasons share a text.
+    assert.equal(new Set(reasons.map(copy.file)).size, reasons.length);
+    assert.equal(new Set(reasons.map(copy.missing)).size, reasons.length);
+  }
 });

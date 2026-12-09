@@ -10,7 +10,7 @@ const storageReasons = {
   "vault-refused": "Der Key-Vault hat es abgelehnt",
   "insecure-url": "Der Server oder sein Anmeldedienst verwendet kein HTTPS",
   "endpoint-unknown":
-    "Sie zieht bei der nächsten Erneuerung der Anmeldung in den Key-Vault um",
+    "Die Anmeldung zieht bei ihrer nächsten Erneuerung in den Key-Vault um",
   "confidential-client": "Der Server hat ein Client-Secret ausgestellt",
   "no-refresh": "Der Server hat kein Erneuerungstoken ausgestellt",
   "outside-limits": "Ein Wert, den der Key-Vault nicht annimmt",
