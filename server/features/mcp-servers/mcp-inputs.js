@@ -39,8 +39,9 @@ export function mcpEligible(profile) {
  * member's own bindings, placeholder servers per member included.
  * `extra(names)` adds servers AgentPier manages itself in the same shape (the agents'
  * GitHub servers, agent-github.js mcpInputs); `names` are the store's, which win.
- * `proxy` (`{ url, credentialFor(serverId), held(serverId) }`): AgentPier's MCP proxy;
- * an OAuth server whose login AgentPier holds compiles through it (proxiedServers).
+ * `proxy` (`{ url, credentialFor(serverId), held(serverId), vaulted(serverId) }`):
+ * AgentPier's MCP proxy; an OAuth server whose login AgentPier holds and a header
+ * server whose values are in the key vault compile through it (proxiedServers).
  */
 export function readMcpInputs(
   store,
@@ -90,21 +91,31 @@ export function withInherited(bindings, inherited) {
   return out;
 }
 
-/**
- * The OAuth servers whose login AgentPier holds (mcp-oauth-agentpier.js) as plain
- * HTTP servers of their own transport: the proxy's `/mcp/<id>` URL with the proxy credential of
- * that server as their `Authorization` header (mcp-proxy.js). Both runtimes compile
- * them like any server with headers and never see an OAuth token. Pure.
- */
 /** Transports the MCP proxy carries: Streamable HTTP and the legacy HTTP+SSE. */
 export const proxyable = (server) => ["http", "sse"].includes(server?.transport);
 
+/**
+ * The servers that compile through AgentPier's MCP proxy (mcp-proxy.js) as plain HTTP
+ * servers of their own transport: the proxy's `/mcp/<id>` URL with the proxy
+ * credential of that server as their `Authorization` header. These are the OAuth
+ * servers whose login AgentPier holds (mcp-oauth-agentpier.js) and the header servers
+ * whose values are in the key vault (`proxy.vaulted`, mcp-header-vault.js). Both
+ * runtimes compile them like any server with headers and never see an OAuth token or
+ * a header value. A vaulted server while the proxy does not listen gets `null`
+ * secrets and is skipped: never its real URL without headers. Pure.
+ */
 export function proxiedServers(inputs, proxy) {
-  if (!proxy?.url || inputs.unreadable) return inputs;
+  if (!proxy || inputs.unreadable) return inputs;
   inputs.servers = inputs.servers.map((server) => {
-    if (server.auth !== "oauth" || !proxyable(server) || !proxy.held(server.id))
+    if (!proxyable(server)) return server;
+    const vaulted = server.auth === "headers" && proxy.vaulted?.(server.id) === true;
+    if (vaulted && !proxy.url) {
+      inputs.secrets[server.id] = null;
       return server;
-    if (Object.hasOwn(inputs.secrets, server.id))
+    }
+    if (!proxy.url || (!vaulted && (server.auth !== "oauth" || !proxy.held(server.id))))
+      return server;
+    if (vaulted || Object.hasOwn(inputs.secrets, server.id))
       inputs.secrets[server.id] = {
         headers: { Authorization: `Bearer ${proxy.credentialFor(server.id)}` },
         env: {},
