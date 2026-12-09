@@ -37,7 +37,7 @@ const silent = { warn() {}, info() {}, error() {} };
 const renewedAccess = "plain-words-renewed-access";
 
 /** The OAuth MCP server, the daemon, the login file and McpLoginVault over them. */
-async function setup(t, { tokens: wrap, expiresIn } = {}) {
+async function setup(t, { tokens: wrap, expiresIn, log = silent } = {}) {
   const dataDir = dataFolder(t, "ap-mlv-");
   const oauth = await oauthMcpServer(expiresIn ? { expiresIn } : {});
   t.after(() => oauth.close());
@@ -56,7 +56,7 @@ async function setup(t, { tokens: wrap, expiresIn } = {}) {
     store,
     tokens,
     forwarderSocket: v.forwarderSocket,
-    log: silent,
+    log,
   });
   const agentpier = new AgentPierMcpOAuth({ dataDir, vault: store, logins });
   const servers = {
@@ -156,9 +156,16 @@ test("a failed put leaves the login a file", async (t) => {
   assert.equal(fileStatus.oauthStatus, "connected");
   assert.equal(fileStatus.oauthStorage, "file");
   assert.equal(fileStatus.oauthFileReason, "vault-unreachable");
-  // No stray record once the vault is back.
+  // Once the vault is back the same login moves, and it is the only record.
   await v.restart();
-  assert.deepEqual(await oauthRecords(), []);
+  assert.equal(await logins.seal(server.id), "vault");
+  const ref = loginRef(store.get(server.id));
+  assert.ok(ref);
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [ref],
+  );
+  assert.equal((await agentpier.status(server)).oauthFileReason, null);
 
   // A full vault: a wrapper answers the daemon's `limit` refusal.
   const full = await setup(t, {
@@ -178,16 +185,66 @@ test("a failed put leaves the login a file", async (t) => {
   assert.deepEqual(await full.oauthRecords(), []);
 });
 
-test("a start that renews a file login moves it", async (t) => {
-  const { store, server, start, fileLogin, oauthRecords } = await setup(t);
-  await fileLogin();
-  assert.deepEqual(await start(), { connected: true });
-  const ref = loginRef(store.get(server.id));
-  assert.ok(ref);
-  assert.deepEqual(
-    (await oauthRecords()).map((r) => r.ref),
-    [ref],
-  );
+test("a put the vault does not prove leaves no record", async (t) => {
+  const puts = [];
+  const { store, server, agentpier, login, oauthRecords } = await setup(t, {
+    // The put lands; the list that should prove it fails once.
+    tokens: (v) => {
+      let failing = false;
+      return Object.assign(Object.create(v.backend), {
+        async putLogin(binding, pair) {
+          const ref = await v.backend.putLogin(binding, pair);
+          puts.push(ref);
+          failing = true;
+          return ref;
+        },
+        async list() {
+          if (failing) {
+            failing = false;
+            throw codedError("SSH_VAULT_UNREACHABLE");
+          }
+          return v.backend.list();
+        },
+      });
+    },
+  });
+  await login();
+  assert.equal(puts.length, 1);
+  assert.ok(puts[0]);
+  // The record just put went again; the login stays a file.
+  assert.deepEqual(await oauthRecords(), []);
+  const record = store.get(server.id);
+  assert.equal(loginRef(record), null);
+  assert.ok(record.tokens.refresh_token);
+  const status = await agentpier.status(server);
+  assert.equal(status.oauthStatus, "connected");
+  assert.equal(status.oauthStorage, "file");
+  assert.equal(status.oauthFileReason, "vault-unreachable");
+});
+
+test("a refused put leaves the login a file and names the server", async (t) => {
+  const refusals = [
+    async () => null,
+    async () => {
+      throw Object.assign(codedError("SSH_VAULT_REFUSED"), { reason: "bad-request" });
+    },
+  ];
+  for (const refuse of refusals) {
+    const warned = [];
+    const { store, server, agentpier, login, oauthRecords } = await setup(t, {
+      tokens: (v) => Object.assign(Object.create(v.backend), { putLogin: refuse }),
+      log: { ...silent, warn: (line) => warned.push(line) },
+    });
+    await login();
+    assert.equal(loginRef(store.get(server.id)), null);
+    const status = await agentpier.status(server);
+    assert.equal(status.oauthStorage, "file");
+    assert.equal(status.oauthFileReason, "vault-refused");
+    assert.deepEqual(await oauthRecords(), []);
+    assert.deepEqual(warned, [
+      "The OAuth login of MCP server srv-1 stays in a file (vault-refused).",
+    ]);
+  }
 });
 
 test("a login renewed during the put stays a file", async (t) => {
@@ -217,7 +274,11 @@ test("a login renewed during the put stays a file", async (t) => {
 });
 
 /** A server-side renewal of the file login of `server`, held at the token endpoint. */
-function heldRenewal({ dataDir, store, logins, server }) {
+function heldRenewal(
+  { dataDir, store, logins, server },
+  run = (renewing) =>
+    renewing.token(server, { stale: store.get(server.id).tokens.access_token }),
+) {
   let reached;
   const reachedEndpoint = new Promise((resolve) => (reached = resolve));
   let release;
@@ -234,9 +295,7 @@ function heldRenewal({ dataDir, store, logins, server }) {
       return fetch(url, init);
     },
   });
-  const renewal = renewing.token(server, {
-    stale: store.get(server.id).tokens.access_token,
-  });
+  const renewal = run(renewing);
   renewal.catch(() => {});
   return { renewal, reachedEndpoint, release };
 }
@@ -255,6 +314,39 @@ test("a login is not sealed while the server renews it", async (t) => {
   release();
   // After the renewal the renewed login moves through the usual seal.
   await assert.rejects(renewal, { code: "IN_VAULT" });
+  const ref = loginRef(store.get(server.id));
+  assert.ok(ref);
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [ref],
+  );
+});
+
+test("a start that renews a file login moves it", async (t) => {
+  const { store, server, start, fileLogin, oauthRecords } = await setup(t);
+  await fileLogin();
+  assert.deepEqual(await start(), { connected: true });
+  const ref = loginRef(store.get(server.id));
+  assert.ok(ref);
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [ref],
+  );
+});
+
+test("a start that renews is a server-side renewal too", async (t) => {
+  const s = await setup(t);
+  const { store, server, logins, fileLogin, oauthRecords } = s;
+  await fileLogin();
+  const { renewal, reachedEndpoint, release } = heldRenewal(s, (renewing) =>
+    renewing.start(server, { redirectUrl }),
+  );
+  await reachedEndpoint;
+  assert.equal(await logins.seal(server.id), "file");
+  assert.equal(loginRef(store.get(server.id)), null);
+  assert.deepEqual(await oauthRecords(), []);
+  release();
+  assert.deepEqual(await renewal, { connected: true });
   const ref = loginRef(store.get(server.id));
   assert.ok(ref);
   assert.deepEqual(
@@ -300,7 +392,16 @@ test("a renewal that lands after the seal makes the file authoritative again", a
   );
   assert.equal(refreshes.length, 1);
   assert.equal(refreshes[0].refused, undefined);
-  assert.ok(firstRefresh);
+  const refused = await fetch(new URL("/token", oauth.origin), {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: firstRefresh,
+      client_id: store.get(server.id).client.info.client_id,
+    }),
+  });
+  assert.equal(refused.status, 400);
+  assert.equal((await refused.json()).error, "invalid_grant");
 });
 
 test("a login re-registered during the put stays a file", async (t) => {
@@ -362,6 +463,42 @@ test("an older vault keeps logins as files", async (t) => {
   assert.equal(status.oauthFileReason, "update-needed");
   t.mock.restoreAll();
   assert.deepEqual(await oauthRecords(), []);
+});
+
+test("a marker on a vault too old for logins needs an update", async (t) => {
+  const { store, server, logins, login, tokens } = await setup(t);
+  await login();
+  assert.ok(loginRef(store.get(server.id)));
+  const versionInfo = VaultClient.prototype.versionInfo;
+  t.mock.method(VaultClient.prototype, "versionInfo", async function () {
+    return { ...(await versionInfo.call(this)), version: 7 };
+  });
+  await tokens.list();
+  assert.equal(await logins.target(server), "update-needed");
+  logins.noteRelogin(server.id);
+  assert.deepEqual(await logins.status(server), {
+    oauthStatus: "unknown",
+    oauthStorage: "missing",
+    oauthFileReason: "update-needed",
+  });
+  t.mock.restoreAll();
+});
+
+test("an expiry beyond the date range never breaks the status", async (t) => {
+  const { server, login, holders } = await setup(t, {
+    tokens: (v) =>
+      Object.assign(Object.create(v.backend), {
+        record(ref) {
+          const entry = v.backend.record(ref);
+          return entry && { ...entry, expiresAt: 9e15 };
+        },
+      }),
+  });
+  await login();
+  const [decorated] = await holders.decorate([server]);
+  assert.equal(decorated.oauthStatus, "connected");
+  assert.equal(decorated.oauthStorage, "vault");
+  assert.equal(Object.hasOwn(decorated, "oauthExpiresAt"), false);
 });
 
 test("ineligible logins stay files with their reason", async (t) => {
@@ -473,6 +610,26 @@ test("logout and removal delete the record", async (t) => {
   await holders.beforeRemove(server.id);
   assert.equal(store.get(server.id), null);
   assert.deepEqual(await oauthRecords(), []);
+});
+
+test("a logout while the vault is away leaves its record for the reconciliation", async (t) => {
+  const { store, server, holders, v, login, oauthRecords } = await setup(t);
+  await login();
+  const ref = loginRef(store.get(server.id));
+  await v.stop();
+  // The logout still ends the login here; the record cannot go yet.
+  await holders.logout(server.id);
+  const record = store.get(server.id);
+  assert.equal(record.held, true);
+  assert.equal(record.vault, undefined);
+  assert.equal(record.tokens, undefined);
+  assert.equal((await holders.decorate([server]))[0].oauthStatus, "login-required");
+  await v.restart();
+  // No marker names it any more: the next start's reconciliation removes it.
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [ref],
+  );
 });
 
 test("a changed URL needs a new login", async (t) => {

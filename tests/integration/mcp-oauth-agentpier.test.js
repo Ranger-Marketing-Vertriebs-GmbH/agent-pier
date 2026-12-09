@@ -347,6 +347,15 @@ test("seal replaces the tokens only while they are the ones put", async (t) => {
   assert.equal(store.get(id), null);
 });
 
+test("an expiry beyond the date range never breaks the status", async (t) => {
+  const { login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  const { tokens } = agentpier.vault.get(server.id);
+  // A hostile authorization server's lifetime: past the largest date.
+  agentpier.vault.patch(server.id, { tokens: { ...tokens, expires_in: 9e12 } });
+  assert.deepEqual(agentpier.status(server), { oauthStatus: "connected" });
+});
+
 test("a login file of the previous version parses as a file login", () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-oauth-previous-"));
   try {
