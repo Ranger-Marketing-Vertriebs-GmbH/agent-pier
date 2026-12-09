@@ -7,15 +7,50 @@
 // `outcome` "stored" or "refused") and per token removed ("token-remove" with the ref
 // and the host). Only token lines name a host; no line holds a password or a token, and
 // requests forwarded with a token are not logged.
+//
+// Any process of an enrolled user can add lines (a refused put, a relay sign-in, a
+// refused forwarder request), so the log is bounded (AGENTPIER-528): once a line would
+// take `audit.log` past `auditLimit` bytes, it is renamed to `audit.log.1` (replacing
+// the older one) and the line starts a new `audit.log`. The newest lines are never
+// dropped; at most two files of about `auditLimit` bytes each are kept.
 import fs from "node:fs";
 
-export function appendAudit(file, { action, uid, instanceId, ...details }) {
-  const line = JSON.stringify({
+/** The size at which `audit.log` is rotated to `audit.log.1`. */
+export const auditLimit = 8 * 1024 * 1024;
+
+export function appendAudit(
+  file,
+  { action, uid, instanceId, ...details },
+  { limit = auditLimit } = {},
+) {
+  const line = `${JSON.stringify({
     time: new Date().toISOString(),
     action,
     uid,
     instanceId,
     ...details,
-  });
-  fs.appendFileSync(file, `${line}\n`, { mode: 0o644 });
+  })}\n`;
+  let size = 0;
+  try {
+    const stat = fs.lstatSync(file);
+    if (stat.isFile()) size = stat.size;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (size > 0 && size + Buffer.byteLength(line) > limit) {
+    fs.renameSync(file, `${file}.1`);
+    size = 0;
+  }
+  const descriptor = fs.openSync(file, "a", 0o644);
+  try {
+    // A new file is readable by every local user whatever the daemon's umask; a mode
+    // it cannot set never costs the line.
+    if (size === 0)
+      try {
+        fs.fchmodSync(descriptor, 0o644);
+      } catch {}
+    fs.writeSync(descriptor, line);
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
