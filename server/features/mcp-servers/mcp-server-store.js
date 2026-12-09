@@ -8,6 +8,7 @@ import { PackageRecords } from "../mcp-packages/package-records.js";
 import { rowPlaceholders, usesAgentPlaceholders } from "./agent-placeholders.js";
 import { CliEntryStore } from "./cli-entry-store.js";
 import { ManagedServers } from "./managed-servers.js";
+import { isHeaderMarker } from "./mcp-header-markers.js";
 import { cleanDirectoryOrigin, readDirectoryOrigin } from "./directory-origin.js";
 import { resolveCommand, sanitisedPrefix } from "./command-resolution.js";
 import {
@@ -207,8 +208,10 @@ export class McpServerStore {
     const out = { headers: {}, env: {} };
     for (const r of this.db
       .prepare("SELECT kind,name,value FROM server_secrets WHERE server_id=?")
-      .all(id))
+      .all(id)) {
+      if (r.kind === "header" && isHeaderMarker(r.value)) continue; // in the key vault
       out[r.kind === "header" ? "headers" : "env"][r.name] = r.value;
+    }
     return out;
   }
   /** Normalise a full definition (existing merged with patch) into row fields. */

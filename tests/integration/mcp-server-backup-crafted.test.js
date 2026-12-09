@@ -13,6 +13,10 @@ import {
 import { loadArchive, encodeArchiveV2 } from "../helpers/backup-archive.js";
 import { fileMember } from "../../server/features/operations/snapshot.js";
 import { McpServerStore } from "../../server/features/mcp-servers/mcp-server-store.js";
+import {
+  McpHeaderRows,
+  headerMarker,
+} from "../../server/features/mcp-servers/mcp-header-markers.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { backupPassphrase as passphrase, rows } from "../helpers/mcp-store-backup.js";
 
@@ -189,4 +193,53 @@ test("an address that percent-encoding grew past the input limit restores as sto
   );
   const store = path.join(context.folder, "restored/mcp-servers/servers.sqlite");
   assert.deepEqual(rows(store, "SELECT url FROM servers"), [{ url }]);
+});
+
+test("a backup restores marker rows", async (t) => {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mcp-marker-")));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const dataDir = path.join(folder, "data");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const ref = "0b7c1f4e-1111-4a2b-8c3d-000000000001";
+  const servers = new McpServerStore({ dataDir, pathEnv: "/fake/bin" });
+  const { id } = servers.create({
+    name: "docs",
+    transport: "http",
+    url: "https://mcp.example.test/v1",
+    headers: { "X-Alpha": "plain-words-for-alpha" },
+  });
+  const held = new McpHeaderRows({ servers });
+  assert.equal(held.commit(id, { "X-Alpha": ref }, held.plaintextOf(id)), true);
+  servers.close();
+  const { file } = await new Backup({ dataDir }).create({
+    includeHistory: false,
+    withCredentials: true,
+    passphrase,
+  });
+  const target = path.join(folder, "restored");
+  const report = await new Restore({ dataDir }).apply({
+    archive: file,
+    targetDataDir: target,
+    passphrase,
+  });
+  assert.deepEqual(
+    report.credentialsNeedingLogin.filter((item) => item.startsWith("mcp")),
+    [],
+  );
+  assert.deepEqual(
+    rows(
+      path.join(target, "mcp-servers/servers.sqlite"),
+      "SELECT name,value FROM server_secrets",
+    ),
+    [{ name: "X-Alpha", value: headerMarker(ref) }],
+  );
+  const restored = new McpServerStore({ dataDir: target, pathEnv: "/fake/bin" });
+  try {
+    assert.deepEqual(new McpHeaderRows({ servers: restored }).refsOf(id), {
+      "X-Alpha": ref,
+    });
+    assert.deepEqual(restored.secrets(id).headers, {});
+  } finally {
+    restored.close();
+  }
 });

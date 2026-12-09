@@ -9,6 +9,7 @@ import { namePattern } from "./command-resolution.js";
 import { nativeTimeoutKeys, nativeTimeouts, timeoutsFromNative } from "./mcp-timeouts.js";
 import { hasReference, referenceNames } from "./value-references.js";
 import { usesAgentPlaceholders } from "./agent-placeholders.js";
+import { isHeaderMarker } from "./mcp-header-markers.js";
 
 /** The coding CLIs a central server can be bound to: the `cli` binding target ids. */
 export const clis = codingCliIds().sort(); // alphabetical, as the form lists them
@@ -146,6 +147,9 @@ function remote(transport, url, headers, oauthScope) {
   if (typeof url !== "string") fail();
   mcpUrl(url);
   const oauth = oauthScope !== undefined;
+  const plain = oauth ? {} : { ...values(headers ?? {}, true) };
+  // A key-vault marker (mcp-header-markers.js) is no value another CLI could use.
+  if (Object.values(plain).some(isHeaderMarker)) fail();
   return {
     ok: true,
     definition: {
@@ -157,7 +161,7 @@ function remote(transport, url, headers, oauthScope) {
       auth: oauth ? "oauth" : "headers",
       oauthScope: oauth && oauthScope ? oauthScope : null,
     },
-    secrets: { headers: oauth ? {} : { ...values(headers ?? {}, true) }, env: {} },
+    secrets: { headers: plain, env: {} },
   };
 }
 /**
