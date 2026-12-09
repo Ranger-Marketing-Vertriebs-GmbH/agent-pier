@@ -427,7 +427,15 @@ export function serveForwarder({
         if (!waiting) return;
         stop(!record);
         if (!record) return refuse(req, res, code, ref);
-        run(req, res, ref, oauthForward(record), target, bounds, budget);
+        try {
+          run(req, res, ref, oauthForward(record), target, bounds, budget);
+        } catch (failure) {
+          // The forward owns its budget from here: closing the socket ends it.
+          log(
+            `forwarder of instance ${instanceId}: failed (${failure?.code ?? "error"})`,
+          );
+          req.socket.destroy();
+        }
       },
       (error) => {
         if (!waiting) return;
