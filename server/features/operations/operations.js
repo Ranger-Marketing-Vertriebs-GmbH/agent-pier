@@ -111,12 +111,17 @@ export class Operations {
       archive.release();
     }
   }
-  applyRestore({ archiveId, ...input }) {
+  /** `vaultTokens`: the live token backend, so the report names lost vault refs. */
+  applyRestore({ archiveId, ...input }, { vaultTokens } = {}) {
     const archive = this.archive(archiveId);
     try {
       return this.jobs.start("restore", async () => {
         try {
-          const result = await this.restore.apply({ ...input, archive: archive.file });
+          const result = await this.restore.apply({
+            ...input,
+            archive: archive.file,
+            vaultTokens,
+          });
           // The upload served its purpose; a failed restore keeps it for a retry.
           if (archive.uploaded) this.restore.uploads.discard(identifier(archiveId));
           return result;

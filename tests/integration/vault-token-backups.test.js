@@ -30,6 +30,7 @@ import {
 import { Backup } from "../../server/features/operations/backup.js";
 import { Restore } from "../../server/features/operations/restore.js";
 import { capture } from "../../server/features/operations/snapshot.js";
+import { createFileTokenBackend } from "../../server/features/ssh/token-backend.js";
 import { moveTokensToVault } from "../../server/features/ssh/vault-token-move.js";
 import { validRef } from "../../server/features/ssh/vault-token-wire.js";
 import { SpeechConnections } from "../../server/features/speech/speech-connections.js";
@@ -152,7 +153,11 @@ function membersWithoutSecrets(file) {
 }
 
 /** A credentialed host backup of `dataDir`, restored into a new folder beside it. */
-async function backupAndRestore(t, dataDir, { withCredentials = true, before } = {}) {
+async function backupAndRestore(
+  t,
+  dataDir,
+  { withCredentials = true, before, vaultTokens } = {},
+) {
   const home = path.dirname(dataDir);
   const backup = await new Backup({ dataDir, home }).create({
     withCredentials,
@@ -164,6 +169,7 @@ async function backupAndRestore(t, dataDir, { withCredentials = true, before } =
     archive: backup.file,
     targetDataDir: target,
     ...(withCredentials ? { passphrase: PASSPHRASE } : {}),
+    vaultTokens,
   });
   return { backup, target, report };
 }
@@ -234,6 +240,41 @@ test("restored where the vault lacks the ref, the connection asks for its key", 
   assert.equal(plane.requests.length, 0);
   // The marker stays for the reconciliation to judge; a read changes nothing.
   assert.deepEqual(readJson(secretFile(target, planeId)), { vaultRef: ref });
+});
+
+// AGENTPIER-532: the report names a Plane connection whose marker no vault the restore
+// can see holds; a marker the live vault holds, or a vault that cannot answer, is quiet.
+test("the restore report names a Plane connection whose vault ref is gone", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const other = await startTokenVault(t, vault, { instanceId: "b" });
+  const { dataDir, planeId } = await installation(t, { v });
+  const entry = `ticket-source:${planeId}:Plane`;
+  const down = {
+    mode: "vault",
+    list: async () => {
+      throw Object.assign(new Error("down"), { code: "SSH_VAULT_UNAVAILABLE" });
+    },
+    holds: () => false,
+  };
+  for (const [tokens, listed] of [
+    [v.backend, false],
+    [other.backend, true],
+    [createFileTokenBackend(), true],
+    [down, false],
+    [undefined, false],
+  ]) {
+    const { report } = await backupAndRestore(t, dataDir, { vaultTokens: tokens });
+    assert.equal(
+      report.credentialsNeedingLogin.includes(entry),
+      listed,
+      `${tokens?.mode ?? "no backend"}: ${listed ? "listed" : "quiet"}`,
+    );
+    assert.equal(
+      report.credentialsNeedingLogin.filter((item) => item.startsWith("ticket-source:"))
+        .length,
+      listed ? 1 : 0,
+    );
+  }
 });
 
 test("a file-mode backup restored into a vault-mode instance moves at the next start", async (t) => {

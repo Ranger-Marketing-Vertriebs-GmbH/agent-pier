@@ -265,6 +265,37 @@ function verifyStaged(directory) {
 }
 const stagePrefix = ".agentpier-restore-";
 
+/**
+ * The ids of Plane connections whose restored secret file is a key-vault marker that no
+ * vault this restore can see holds (AGENTPIER-532). The restored folder can use such a
+ * marker only on the live instance's vault, in its place: with that vault in file mode
+ * no marker works; in vault mode a ref the vault does not list is gone. A vault that
+ * cannot answer decides nothing, and a ref it holds may still be lost elsewhere.
+ */
+async function missingVaultRefs(stage, connections, tokens) {
+  const markers = new Map();
+  for (const { id } of connections) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) continue;
+    let saved = null;
+    try {
+      saved = readJson(path.join(stage, "ticket-source-secrets", `${id}.json`), null);
+    } catch {
+      continue;
+    }
+    if (typeof saved?.vaultRef === "string") markers.set(id, saved.vaultRef);
+  }
+  if (!markers.size || !tokens) return new Set();
+  if (tokens.mode !== "vault") return new Set(markers.keys());
+  try {
+    await tokens.list();
+  } catch {
+    return new Set();
+  }
+  return new Set(
+    [...markers].filter(([, ref]) => tokens.holds(ref) === false).map(([id]) => id),
+  );
+}
+
 export class Restore {
   constructor({ dataDir, audit, hostId = hostFingerprint() }) {
     this.dataDir = fs.realpathSync(dataDir);
@@ -310,7 +341,8 @@ export class Restore {
       release();
     }
   }
-  async apply({ archive, targetDataDir, projectMap = {}, passphrase } = {}) {
+  /** `vaultTokens`: the live instance's token backend (token-backend.js), if known. */
+  async apply({ archive, targetDataDir, projectMap = {}, passphrase, vaultTokens } = {}) {
     if (
       typeof targetDataDir !== "string" ||
       !path.isAbsolute(targetDataDir) ||
@@ -405,9 +437,17 @@ export class Restore {
       const ticketSources = readJson(path.join(stage, "ticket-sources.json"), {
         connections: [],
       });
+      const lostRefs = await missingVaultRefs(
+        stage,
+        ticketSources.connections || [],
+        vaultTokens,
+      );
       // `ticket-source:<id>:<name>`: the name tells the owner which key to enter again.
       for (const connection of ticketSources.connections || [])
-        if (!restored.has(`ticket-source-secrets/${connection.id}.json`)) {
+        if (
+          !restored.has(`ticket-source-secrets/${connection.id}.json`) ||
+          lostRefs.has(connection.id)
+        ) {
           const name =
             typeof connection.name === "string"
               ? connection.name.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 100)

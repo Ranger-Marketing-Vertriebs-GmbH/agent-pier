@@ -316,9 +316,12 @@ Root, and anyone who can become root without a password, are on the vault's side
 - Speech keys are in no backup, in either mode.
 - A backup restored onto a vault that lacks the refs (another machine, another vault
   instance, file mode) leaves those Plane connections, channels and voice keys without
-  a token until they are entered again. The restore report does not list such a Plane
-  connection or channel: the restore cannot ask the vault. After the first start in
-  vault mode the vault notice counts them as tokens no longer in the vault.
+  a token until they are entered again. The restore report names a Plane connection
+  whose ref the restoring instance's own vault does not hold (or every Plane marker
+  when that instance is in file mode); it cannot know where the restored folder will
+  start, so a ref that vault holds goes unnamed, and channels are not listed. After the
+  first start in vault mode the vault notice counts them as tokens no longer in the
+  vault.
 - Tokens that existed before the move were readable and may persist in older backups,
   snapshots, shell history or the destination's own settings. The vault cannot undo
   that; renew a token if that matters.
