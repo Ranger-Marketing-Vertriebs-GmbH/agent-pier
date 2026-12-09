@@ -1,25 +1,31 @@
 // The HTTP forwarder of one vault instance: an HTTP/1.1 server on the instance's
-// forwarder socket. A request that names a token record in `AgentPier-Vault-Token` is
-// sent on by the vault itself to the record's origin, with the secret put into the
-// header or the path segment the record names; the client never sees the secret. The
-// destination comes from the record alone, never from the request. Without the control
-// header only the token management under /.vault/tokens is served. One request per
-// connection. The vault's own failures answer `AgentPier-Vault-Error: <code>` with an
-// empty body; after the response head they cut both connections. Log lines carry a
-// failure code and a ref, never a target, a header or a secret; audit lines carry the
-// ref, the host and the outcome of management only.
+// forwarder socket. A request that names a token record in `AgentPier-Vault-Token` (or
+// several MCP header records, comma-separated) is sent on by the vault itself to the
+// record's origin, with each secret put into the header or the path segment its record
+// names; the client never sees a secret. The destination comes from the record alone,
+// never from the request. Without the control header only the token management under
+// /.vault/tokens is served. One request per connection. The vault's own failures answer
+// `AgentPier-Vault-Error: <code>` with an empty body; after the response head they cut
+// both connections. Log lines carry a failure code and a ref, never a target, a header
+// or a secret; audit lines carry the ref, the host and the outcome of management only.
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import { appendAudit } from "./audit.mjs";
+import {
+  keptHeaders,
+  placedHeaders,
+  reflects,
+  resolveForward,
+  upstreamPath,
+} from "./forwarder-records.mjs";
 import { createUpgradeHandler, upgradeLimits } from "./forwarder-upgrade.mjs";
 import {
+  MCP_HEADER_KIND,
   VAULT_ERRORS,
   VAULT_ERROR_HEADER,
   VAULT_TOKEN_HEADER,
   VAULT_TOKEN_PATH,
-  VAULT_TOKEN_PLACEHOLDER,
-  basicToken,
   tokenOrigin,
   validRef,
 } from "../server/features/ssh/vault-token-wire.js";
@@ -27,10 +33,10 @@ import {
 export const forwarderLimits = Object.freeze({
   maxRequests: 32,
   // Every budget at once (32 here, 64 of github, 256 of model-key, +128 of
-  // agent-telegram, +32 of deepgram, +16 of brave, +16 of deepgram's upgrades) and 64
-  // room for management requests and refusals: full budgets must not keep a long poll
-  // from connecting.
-  maxConnections: 608,
+  // agent-telegram, +32 of deepgram, +16 of brave, +16 of deepgram's upgrades, +128 of
+  // mcp-header) and 64 room for management requests and refusals: full budgets must not
+  // keep a long poll from connecting.
+  maxConnections: 736,
   clientHeadersMs: 10_000,
   connectMs: 10_000,
   headersMs: 120_000,
@@ -59,6 +65,14 @@ export const forwarderLimits = Object.freeze({
     "agent-telegram": Object.freeze({ maxRequests: 128 }),
     deepgram: Object.freeze({ maxRequests: 32, upgrade: upgradeLimits }),
     brave: Object.freeze({ maxRequests: 16, headersMs: 30_000, maxBodyBytes: 4_194_304 }),
+    // An MCP server's stream stays open for hours and may be quiet for minutes.
+    [MCP_HEADER_KIND]: Object.freeze({
+      maxRequests: 128,
+      headersMs: 600_000,
+      idleMs: 900_000,
+      requestMs: 21_600_000,
+      maxBodyBytes: 67_108_864,
+    }),
   }),
 });
 
@@ -92,65 +106,6 @@ const managedPrefix = `${VAULT_TOKEN_PATH}/`;
 const rawBadRequest =
   `HTTP/1.1 400 Bad Request\r\n${VAULT_ERROR_HEADER}: bad-request\r\n` +
   "Content-Length: 0\r\nConnection: close\r\n\r\n";
-
-// The header names a Connection header lists, lowercase, from raw header pairs.
-function connectionNames(rawHeaders) {
-  const names = new Set();
-  for (let i = 0; i < rawHeaders.length; i += 2) {
-    if (rawHeaders[i].toLowerCase() !== "connection") continue;
-    for (const name of rawHeaders[i + 1].split(",")) {
-      const trimmed = name.trim().toLowerCase();
-      if (trimmed) names.add(trimmed);
-    }
-  }
-  return names;
-}
-
-// The raw header pairs without the dropped names, as a flat [name, value, ...] list.
-function keptHeaders(rawHeaders, dropped) {
-  const named = connectionNames(rawHeaders);
-  const kept = [];
-  for (let i = 0; i < rawHeaders.length; i += 2) {
-    const name = rawHeaders[i].toLowerCase();
-    if (!dropped.has(name) && !named.has(name))
-      kept.push(rawHeaders[i], rawHeaders[i + 1]);
-  }
-  return kept;
-}
-
-// Whether any response header name or value carries the secret, also percent-encoded;
-// for a pre-encoded `Basic` value also the password inside it.
-function reflects(rawHeaders, { secret, placement }) {
-  const raw = [secret];
-  const inner = placement.prefix === "Basic " ? basicToken(secret) : null;
-  if (inner) raw.push(inner);
-  const forms = raw
-    .flatMap((form) => [form, encodeURIComponent(form)])
-    .map((form) => form.toLowerCase());
-  return rawHeaders.some((field) => {
-    const lower = field.toLowerCase();
-    return forms.some((form) => lower.includes(form));
-  });
-}
-
-/**
- * The path sent upstream, or null when the request target is refused: it must be in
- * origin form; for a path placement exactly one segment before the query must be
- * `prefix + placeholder`, and the placeholder must not appear anywhere else. A target with
- * a fragment is refused.
- */
-function upstreamPath(target, { placement, secret }) {
-  if (typeof target !== "string" || !target.startsWith("/") || target.includes("#"))
-    return null;
-  if (placement.in !== "path") return target;
-  if (target.split(VAULT_TOKEN_PLACEHOLDER).length !== 2) return null;
-  const query = target.indexOf("?");
-  const segments = (query === -1 ? target : target.slice(0, query)).split("/");
-  const index = segments.indexOf(placement.prefix + VAULT_TOKEN_PLACEHOLDER);
-  if (index === -1) return null;
-  segments[index] = placement.prefix + secret;
-  return segments.join("/") + (query === -1 ? "" : target.slice(query));
-}
 
 /**
  * Serves the forwarder on `server` (a bound net.Server): its connections are handed to
@@ -247,11 +202,8 @@ export function serveForwarder({
     tokens,
     limits,
     note,
-    keptHeaders,
     droppedRequest,
     droppedResponse,
-    reflects,
-    upstreamPath,
   });
   httpServer.on("upgrade", (req, socket, head) => {
     clearTimeout(headerTimers.get(socket));
@@ -262,8 +214,8 @@ export function serveForwarder({
     req.on("error", () => {});
     res.on("error", () => {});
     try {
-      const ref = req.headers[controlHeader];
-      if (ref !== undefined) forward(req, res, ref);
+      const value = req.headers[controlHeader];
+      if (value !== undefined) forward(req, res, value);
       else manage(req, res);
     } catch (error) {
       log(`forwarder of instance ${instanceId}: failed (${error?.code ?? "error"})`);
@@ -398,14 +350,7 @@ export function serveForwarder({
     const url = new URL(record.origin);
     const secure = url.protocol === "https:";
     const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
-    const headers = ["Host", url.host, ...keptHeaders(req.rawHeaders, droppedRequest)];
-    const { placement } = record;
-    if (placement.in === "header") {
-      for (let i = headers.length - 2; i >= 2; i -= 2) {
-        if (headers[i].toLowerCase() === placement.name) headers.splice(i, 2);
-      }
-      headers.push(placement.name, placement.prefix + record.secret);
-    }
+    const headers = placedHeaders(record, url.host, req.rawHeaders, droppedRequest);
     headers.push("Accept-Encoding", "identity");
     const length = req.headers["content-length"];
     if (length !== undefined) headers.push("Content-Length", length);
@@ -432,10 +377,12 @@ export function serveForwarder({
     };
   }
 
-  function forward(req, res, ref) {
+  // `value` names one ref or several; log lines name the first only.
+  function forward(req, res, value) {
+    const [ref] = value.split(",");
     if (!forwardedMethods.has(req.method)) return refuse(req, res, "bad-request", ref);
-    const record = tokens.get(ref);
-    if (!record) return refuse(req, res, "unknown-token", ref);
+    const { record, code } = resolveForward(tokens, value);
+    if (!record) return refuse(req, res, code, ref);
     const target = upstreamPath(req.url, record);
     if (target === null) return refuse(req, res, "bad-request", ref);
     const own = Object.hasOwn(limits.kinds ?? {}, record.kind)

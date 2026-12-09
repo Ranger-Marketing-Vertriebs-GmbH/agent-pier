@@ -11,6 +11,13 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import {
+  keptHeaders,
+  placedHeaders,
+  reflects,
+  resolveForward,
+  upstreamPath,
+} from "./forwarder-records.mjs";
+import {
   VAULT_ERRORS,
   VAULT_ERROR_HEADER,
   VAULT_TOKEN_HEADER,
@@ -45,21 +52,17 @@ function headText(status, headers) {
 }
 
 /**
- * The forwarder's `upgrade` listener. The helpers are the forwarder's own: `note(code,
- * ref)` logs, `keptHeaders(rawHeaders, dropped)` filters headers with the dropped sets
- * of a request and of an answer, `reflects(fields, record)` finds the secret in answer
- * headers, `upstreamPath(target, record)` places a path secret or refuses the target.
+ * The forwarder's `upgrade` listener. `note(code, ref)` is the forwarder's log;
+ * `droppedRequest` and `droppedResponse` are its dropped header sets of a request and
+ * of an answer. Records are read as the forwarder reads them (forwarder-records.mjs).
  * Heads are written as latin1, so header bytes pass unchanged.
  */
 export function createUpgradeHandler({
   tokens,
   limits,
   note,
-  keptHeaders,
   droppedRequest,
   droppedResponse,
-  reflects,
-  upstreamPath,
 }) {
   // Open WebSockets per kind.
   const active = new Map();
@@ -104,15 +107,8 @@ export function createUpgradeHandler({
     const url = new URL(record.origin);
     const secure = url.protocol === "https:";
     const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
-    const headers = ["Host", url.host, ...keptHeaders(req.rawHeaders, droppedRequest)];
+    const headers = placedHeaders(record, url.host, req.rawHeaders, droppedRequest);
     headers.push("Connection", "Upgrade", "Upgrade", "websocket");
-    const { placement } = record;
-    if (placement.in === "header") {
-      for (let i = headers.length - 2; i >= 2; i -= 2) {
-        if (headers[i].toLowerCase() === placement.name) headers.splice(i, 2);
-      }
-      headers.push(placement.name, placement.prefix + record.secret);
-    }
     return {
       secure,
       options: {
@@ -136,10 +132,12 @@ export function createUpgradeHandler({
 
   function open(req, socket, head) {
     socket.pause();
-    const ref = req.headers[controlHeader];
-    if (ref === undefined || !accepted(req)) return refuse(socket, "bad-request", ref);
-    const record = tokens.get(ref);
-    if (!record) return refuse(socket, "unknown-token", ref);
+    const value = req.headers[controlHeader];
+    // Log lines name the first ref only.
+    const ref = value?.split(",")[0];
+    if (value === undefined || !accepted(req)) return refuse(socket, "bad-request", ref);
+    const { record, code } = resolveForward(tokens, value);
+    if (!record) return refuse(socket, code, ref);
     const target = upstreamPath(req.url, record);
     const bounds = budgetOf(record);
     if (target === null || !bounds) return refuse(socket, "bad-request", ref);

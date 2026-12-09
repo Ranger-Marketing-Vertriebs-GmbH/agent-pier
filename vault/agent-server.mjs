@@ -29,8 +29,9 @@ export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 // on the forwarder socket only; the agent socket names it and counts them. Protocol 4
 // adds the forwarder's own bounds for tokens of kind github, protocol 5 those for kind
 // model-key, protocol 6 those for the service kinds (agent-telegram, deepgram, brave)
-// and the WebSocket pass-through; the reply is unchanged.
-const protocolVersion = 6;
+// and the WebSocket pass-through, protocol 7 the kind mcp-header with its bounds and
+// forwards that name several of its refs; the reply is unchanged.
+const protocolVersion = 7;
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");

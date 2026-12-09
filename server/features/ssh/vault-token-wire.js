@@ -23,7 +23,7 @@ export const VAULT_ERRORS = Object.freeze({
 });
 
 export const tokenLimits = Object.freeze({
-  maxTokens: 500,
+  maxTokens: 2000,
   maxKindLength: 32,
   maxPrefixLength: 32,
   maxHeaderSecretBytes: 16384,
@@ -77,6 +77,17 @@ export function checkedRef(ref) {
 }
 
 export const validKind = (value) => typeof value === "string" && kindPattern.test(value);
+
+/** The most refs one forward names in `AgentPier-Vault-Token`, comma-separated. */
+export const MAX_FORWARD_REFS = 16;
+
+/** The refs of a control header value (1 to MAX_FORWARD_REFS distinct ones), or null. */
+export function forwardRefs(value) {
+  if (typeof value !== "string") return null;
+  const refs = value.split(",");
+  if (refs.length > MAX_FORWARD_REFS || !refs.every(validRef)) return null;
+  return new Set(refs).size === refs.length ? refs : null;
+}
 
 /** The origin when it is an https origin or a loopback http origin in canonical form. */
 export function tokenOrigin(value) {
@@ -167,6 +178,17 @@ export const SERVICE_KEY_KINDS = Object.freeze([
 export const MIN_SERVICE_KEY_LENGTH = 8;
 
 /**
+ * The kind of one header value of an MCP server: the whole value, without a prefix.
+ * Several of them, one per header, may go into one forward.
+ */
+export const MCP_HEADER_KIND = "mcp-header";
+/**
+ * MCP header values up to this length are not looked for in answer headers: a short
+ * value such as `application/json` would match by chance.
+ */
+export const MAX_UNCHECKED_MCP_HEADER_LENGTH = 16;
+
+/**
  * Whether the secret fits the placement (and for kind github, validGithubSecret; for
  * kind model-key, MIN_MODEL_KEY_LENGTH; for the service kinds, MIN_SERVICE_KEY_LENGTH).
  */
@@ -222,6 +244,11 @@ export function tokenRecord(value) {
   const { ref, kind, origin, placement, secret } = value;
   const binding = tokenBinding({ origin, placement });
   if (!binding || !validRef(ref) || !validKind(kind)) return null;
+  if (
+    kind === MCP_HEADER_KIND &&
+    (binding.placement.in !== "header" || binding.placement.prefix !== "")
+  )
+    return null;
   if (!validSecret(binding.placement, secret, kind)) return null;
   return { ref, kind, origin: binding.origin, placement: binding.placement, secret };
 }
