@@ -207,8 +207,8 @@ export const sshCopy = {
         : `${count} API-Tokens (GitHub, Plane, Telegram-Bots, eigene Telegram-Bots von Agenten, Sprachausgabe, Websuche, Provider-Schlüssel, MCP-Server-Header) liegen im Key-Vault. AgentPier kann sie verwenden, aber nicht lesen.`,
     tokensNeedingAttention: (count) =>
       count === 1
-        ? "1 API-Token ist nicht mehr im Key-Vault. Gib es dort neu ein, wo es verwendet wird (GitHub-Zugang, Ticket-Verbindung, Telegram-Kanal, eigener Telegram-Bot eines Agenten, Spracheinstellungen, Websuche-Einstellungen, Provider-Zugang, Konto oder bei einem MCP-Server)."
-        : `${count} API-Tokens sind nicht mehr im Key-Vault. Gib sie dort neu ein, wo sie verwendet werden (GitHub-Zugang, Ticket-Verbindung, Telegram-Kanal, eigener Telegram-Bot eines Agenten, Spracheinstellungen, Websuche-Einstellungen, Provider-Zugang, Konto oder bei einem MCP-Server).`,
+        ? "1 API-Token ist nicht mehr im Key-Vault. Gib es dort neu ein, wo es verwendet wird (GitHub-Zugang, Ticket-Verbindung, Telegram-Kanal, eigener Telegram-Bot eines Agenten, Spracheinstellungen, Websuche-Einstellungen, Provider-Zugang, Konto oder MCP-Server)."
+        : `${count} API-Tokens sind nicht mehr im Key-Vault. Gib sie dort neu ein, wo sie verwendet werden (GitHub-Zugang, Ticket-Verbindung, Telegram-Kanal, eigener Telegram-Bot eines Agenten, Spracheinstellungen, Websuche-Einstellungen, Provider-Zugang, Konto oder MCP-Server).`,
     tokensLeftAsFiles: (count) =>
       count === 1
         ? "1 API-Token ist noch eine lesbare Datei."

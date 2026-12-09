@@ -101,7 +101,8 @@ export class McpHeaderVault {
     const origin = headerOrigin(this.server(serverId)?.url);
     const found = marked.map(({ name, value }) => ({ name, ref: markerRef(value) }));
     if (!origin || found.some((entry) => !entry.ref)) return "missing";
-    // Not listed yet (the vault did not answer at the start): ask it once for all lookups.
+    // Not listed yet (the vault did not answer at the start): ask it once for all
+    // lookups.
     if (found.some(({ ref }) => this.tokens.holds(ref) === null))
       await (this.#listing ??= Promise.resolve()
         .then(() => this.tokens.list())
@@ -136,8 +137,9 @@ export class McpHeaderVault {
   /**
    * Where the header values of `server` (public or stored) live: `headerStorage`
    * "vault", "missing" (a marker whose record the vault lacks, a marker beside a
-   * plaintext row, or any marker outside vault mode) or "file" (vault mode, with `headerFileReason`); both null without
-   * header rows, for OAuth and stdio servers, and for plaintext in file mode.
+   * plaintext row, or any marker outside vault mode) or "file" (vault mode, with
+   * `headerFileReason`); both null without header rows, for OAuth and stdio servers,
+   * and for plaintext in file mode.
    */
   storage(server) {
     const none = { headerStorage: null, headerFileReason: null };

@@ -9,6 +9,7 @@ import {
   atomicText,
 } from "../extensions/mcp-config.js";
 import { centralFromNative, cliEntry, cliSupport, entryHash } from "./cli-native.js";
+import { proxyable } from "./mcp-inputs.js";
 
 const messages = serverMessages.mcpServers;
 // Passes per reconciliation: a lost compare-and-swap is read again and retried.
@@ -132,6 +133,9 @@ export class CliMcpReconciler {
    */
   throughProxy(cli, definition) {
     const headers = this.headers();
+    // As the agents' compile and the proxy route (mcp-inputs.js, mcp-proxy.js): only
+    // an http or sse server with header authentication goes through the proxy.
+    if (!proxyable(definition) || definition.auth !== "headers") return false;
     if (!headers?.vaulted(definition.id)) return false;
     if (headers.serves === false) return "vault";
     const proxy = this.proxy();

@@ -3,8 +3,8 @@
  * login status (McpOAuthLogins.decorate), servers with agent placeholders with what
  * each bound agent's folders resolve to, and every server with its CLI bindings, their
  * status and its users (CliMcpBindings.decorate), and header servers with where their
- * values are kept (McpHeaderVault.decorate: headerStorage, headerFileReason). Connection problems read the same
- * view, so a hint never disagrees with the list.
+ * values are kept (McpHeaderVault.decorate: headerStorage, headerFileReason).
+ * Connection problems read the same view, so a hint never disagrees with the list.
  */
 export async function decoratedMcpServers(services, list) {
   if (services.assistantMcpOAuth) list = await services.assistantMcpOAuth.decorate(list);
