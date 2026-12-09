@@ -194,7 +194,7 @@ AgentPier holds it: **Connections › Model access › ChatGPT for agents** runs
 OpenAI's device-code sign-in from AgentPier itself (public Codex client,
 `/api/accounts/deviceauth/usercode`, polling, `/oauth/token`), shows the code and
 `https://auth.openai.com/codex/device`, and works while the agent service is
-stopped. The tokens go into AgentPier's vault, `<data>/model-logins/chatgpt.json`
+stopped. The tokens go into AgentPier's login file, `<data>/model-logins/chatgpt.json`
 (owner-only, `0600` in a `0700` folder, outside the agent runtime's update
 snapshots), and never into a response, a log or a runtime's configuration.
 

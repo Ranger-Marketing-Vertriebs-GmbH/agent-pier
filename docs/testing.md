@@ -305,8 +305,8 @@ vault daemon:
 The OAuth logins of MCP servers in the key vault
 ([ADR 0016](adr/0016-oauth-logins-in-the-vault.md)) are tested against fakes only:
 `tests/helpers/mcp-oauth-test-server.js` serves an MCP server and its authorization
-server on loopback HTTP (the record's origin rule allows http on a loopback host for
-this reason), and every token in these tests is a word string:
+server on loopback HTTP (the record's origin rule allows http on a loopback host, and
+the token endpoint follows that rule), and every token in these tests is a word string:
 
 - unit: `vault-token-wire.test.js` and `vault-token-files.test.js` (the record rules,
   version 2, the put and the daemon's rewrite), `vault-forwarder-renew.test.js` (the

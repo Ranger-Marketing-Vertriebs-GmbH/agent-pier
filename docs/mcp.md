@@ -709,8 +709,8 @@ server follow the same address rule (see above); their answers are streams, so t
 have no size limit and, once connected (30 seconds at most), no time limit of the
 proxy's own: the runtime's tool timeout ends them. A login in the key vault is checked
 this way when it is made; afterwards the vault renews it at the token endpoint fixed at
-that login and sends the requests itself, without this address rule, and follows
-redirects only on the server's own origin.
+that login and sends the requests itself, without this address rule; AgentPier follows
+redirects only on the server's own origin, each hop again through the vault.
 
 A login OpenClaw made before this change stays exactly as it was, refreshed by
 OpenClaw, until the owner logs in again: such a connected server shows **Log in
