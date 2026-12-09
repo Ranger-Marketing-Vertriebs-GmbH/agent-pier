@@ -8,6 +8,7 @@ import { accountIdOf } from "../features/assistants/model-accounts.js";
 import { McpOAuthLogins } from "../features/mcp-servers/mcp-oauth-logins.js";
 import { McpOAuthHolders } from "../features/mcp-servers/mcp-oauth-holders.js";
 import { AgentPierMcpOAuth } from "../features/mcp-servers/mcp-oauth-agentpier.js";
+import { mcpLoginVaultFor } from "./mcp-vault-wiring.js";
 import {
   supervisorMcpCli,
   sweepLogoutConfigs,
@@ -81,7 +82,10 @@ export function mcpOAuthServices({
     onFreed: () => assistants.admit(reapply),
     remoteUrl,
   });
-  const agentpier = new AgentPierMcpOAuth({ dataDir });
+  // The host's login file and login vault (mcp-vault-wiring.js): a login moves into the
+  // key vault right after it completes.
+  const logins = mcpLoginVaultFor(host);
+  const agentpier = new AgentPierMcpOAuth({ dataDir, vault: logins.store, logins });
   const oauth = new McpOAuthHolders({
     legacy,
     agentpier,

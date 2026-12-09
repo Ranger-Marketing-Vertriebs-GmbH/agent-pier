@@ -138,7 +138,7 @@ export class McpOAuthHolders {
     if (!this.held(id)) return this.legacy.logout(id);
     if (server.transport === "stdio" || server.auth !== "oauth")
       throw failure(messages.oauthNotOAuth, "not-oauth", 409);
-    this.agentpier.logout(id);
+    await this.agentpier.logout(id);
   }
   /** A changed name, URL, transport or auth needs a new login at AgentPier. */
   async beforeUpdate(id, change) {
@@ -150,15 +150,18 @@ export class McpOAuthHolders {
       before.url !== after.url ||
       before.oauthScope !== after.oauthScope
     )
-      this.agentpier.forget(id);
+      await this.agentpier.forget(id);
     return { deferred: false };
   }
   async beforeRemove(id) {
     if (!this.held(id)) return this.legacy.beforeRemove(id);
-    this.agentpier.forget(id);
+    await this.agentpier.forget(id);
     return { deferred: false };
   }
-  /** The list with `oauthStatus`, `oauthExpiresAt` and `oauthHolder` on OAuth servers. */
+  /**
+   * The list with `oauthStatus`, `oauthExpiresAt` and `oauthHolder` on OAuth servers,
+   * and `oauthStorage` and `oauthFileReason` on AgentPier's with a login vault.
+   */
   async decorate(list) {
     const held = new Set(list.filter((s) => this.held(s.id)).map((s) => s.id));
     const legacy = await this.legacy.decorate(list.filter((s) => !held.has(s.id)));
@@ -170,21 +173,25 @@ export class McpOAuthHolders {
       } catch {
         definitions = [];
       }
-    return list.map((server) => {
-      if (!held.has(server.id)) {
-        const decorated = byId.get(server.id) || server;
-        // A login OpenClaw holds: signing in again moves it to AgentPier.
-        return decorated.oauthStatus === "connected" && this.ours(server)
-          ? { ...decorated, oauthHolder: "openclaw" }
-          : decorated;
-      }
-      const definition = definitions.find((d) => d.id === server.id);
-      return {
-        ...server,
-        ...(definition ? this.agentpier.status(definition) : { oauthStatus: "unknown" }),
-        oauthHolder: "agentpier",
-      };
-    });
+    return Promise.all(
+      list.map(async (server) => {
+        if (!held.has(server.id)) {
+          const decorated = byId.get(server.id) || server;
+          // A login OpenClaw holds: signing in again moves it to AgentPier.
+          return decorated.oauthStatus === "connected" && this.ours(server)
+            ? { ...decorated, oauthHolder: "openclaw" }
+            : decorated;
+        }
+        const definition = definitions.find((d) => d.id === server.id);
+        return {
+          ...server,
+          ...(definition
+            ? await this.agentpier.status(definition)
+            : { oauthStatus: "unknown" }),
+          oauthHolder: "agentpier",
+        };
+      }),
+    );
   }
   afterRollback(since) {
     return this.legacy.afterRollback(since);

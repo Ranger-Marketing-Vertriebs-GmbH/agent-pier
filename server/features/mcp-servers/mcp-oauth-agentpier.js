@@ -158,8 +158,10 @@ class VaultProvider {
     if (loginRef(record)) return undefined;
     return record?.url === this.server.url ? record.tokens : undefined;
   }
-  // A new login over a marker is a file login again until it is sealed anew.
+  // A new login over a marker is a file login again until it is sealed anew;
+  // `replaced` keeps the ref of the marker it replaced, whose record goes after it.
   saveTokens(tokens) {
+    this.replaced = loginRef(this.vault.get(this.server.id)) ?? this.replaced;
     this.vault.patch(this.server.id, {
       tokens,
       obtainedAt: Date.now(),
@@ -245,7 +247,10 @@ export class AgentPierMcpOAuth {
     } catch (error) {
       throw Object.assign(failure("oauth-failed"), { cause: error });
     }
-    if (result === "AUTHORIZED") return { connected: true };
+    if (result === "AUTHORIZED") {
+      await this.#settle(server.id, provider);
+      return { connected: true };
+    }
     this.pending.set(state, {
       serverId: server.id,
       name: server.name,
@@ -280,9 +285,18 @@ export class AgentPierMcpOAuth {
       this.#options(server, provider, { authorizationCode: code }),
     );
     if (result !== "AUTHORIZED") throw failure("oauth-failed");
+    await this.#settle(server.id, provider);
+  }
+  // After tokens were saved: the login moves into the key vault (in vault mode), and
+  // the record of a marker they replaced goes. Never throws.
+  async #settle(serverId, provider) {
+    if (!this.logins) return;
+    await this.logins.seal(serverId);
+    if (provider.replaced) await this.logins.drop(serverId, provider.replaced);
   }
   /** Drops the tokens; the server stays AgentPier's and needs a new login. */
-  logout(serverId) {
+  async logout(serverId) {
+    const ref = loginRef(this.vault.get(serverId));
     if (this.vault.get(serverId))
       this.vault.patch(serverId, {
         tokens: undefined,
@@ -291,12 +305,15 @@ export class AgentPierMcpOAuth {
       });
     for (const [state, login] of this.pending)
       if (login.serverId === serverId) this.pending.delete(state);
+    if (ref) await this.logins?.drop(serverId, ref);
   }
   /** Forgets the server altogether (deleted, renamed or moved to another URL). */
-  forget(serverId) {
+  async forget(serverId) {
+    const ref = loginRef(this.vault.get(serverId));
     this.vault.remove(serverId);
     for (const [state, login] of this.pending)
       if (login.serverId === serverId) this.pending.delete(state);
+    if (ref) await this.logins?.drop(serverId, ref);
   }
   #expiresAt(record) {
     const lifetime = Number(record?.tokens?.expires_in);
@@ -304,8 +321,16 @@ export class AgentPierMcpOAuth {
       ? record.obtainedAt + lifetime * 1000
       : Infinity;
   }
-  /** "connected", "login-pending", "login-required" or "not-connected", and expiry. */
+  /**
+   * "connected", "login-pending", "login-required" or "not-connected", and expiry; with
+   * a login vault a promise of that with `oauthStorage` and `oauthFileReason`
+   * (mcp-login-vault.js), which also reads a login in the key vault.
+   */
   status(server) {
+    const today = this.#fileStatus(server);
+    return this.logins ? this.logins.status(server, today) : today;
+  }
+  #fileStatus(server) {
     const record = this.vault.get(server.id);
     // A login in the vault: only the login vault can tell its state.
     if (loginRef(record) && !this.pendingFor(server.id))
@@ -361,6 +386,8 @@ export class AgentPierMcpOAuth {
     try {
       result = await auth(provider, this.#options(server, provider));
     } catch (error) {
+      // Sealed into the vault meanwhile, which may have rotated the refresh token.
+      if (loginRef(this.vault.get(server.id))) throw failure("IN_VAULT");
       // A revoked or reused refresh token: the SDK invalidated the tokens.
       if (!this.vault.get(server.id)?.tokens) throw failure("LOGIN_REQUIRED");
       throw Object.assign(failure("REFRESH_FAILED"), { cause: error });
@@ -370,5 +397,6 @@ export class AgentPierMcpOAuth {
       this.vault.patch(server.id, { tokens: undefined, obtainedAt: undefined });
       throw failure("LOGIN_REQUIRED");
     }
+    await this.#settle(server.id, provider);
   }
 }

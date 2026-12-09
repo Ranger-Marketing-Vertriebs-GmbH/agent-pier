@@ -1,0 +1,487 @@
+// McpLoginVault (server/features/mcp-servers/mcp-login-vault.js): an MCP server's OAuth
+// login moves into the key vault right after it completes (the file keeps a marker),
+// stays a file with a reason when it cannot, loses its vault record at a logout, a
+// removal or a changed URL, and reads its status from the vault's list. Against the
+// real vault daemon (unprivileged, temporary folders) and a local OAuth MCP server.
+import assert from "node:assert/strict";
+import test, { after } from "node:test";
+import {
+  AgentPierMcpOAuth,
+  McpOAuthVault,
+} from "../../server/features/mcp-servers/mcp-oauth-agentpier.js";
+import { McpOAuthHolders } from "../../server/features/mcp-servers/mcp-oauth-holders.js";
+import { McpLoginVault } from "../../server/features/mcp-servers/mcp-login-vault.js";
+import { loginRef } from "../../server/features/mcp-servers/mcp-login-rules.js";
+import { codedError } from "../../server/features/ssh/ssh-agent-shared.js";
+import {
+  createFileTokenBackend,
+  createVaultTokenBackend,
+} from "../../server/features/ssh/token-backend.js";
+import { VaultClient } from "../../server/features/ssh/vault-client.js";
+import { OAUTH_PLACEMENT } from "../../server/features/ssh/vault-token-wire.js";
+import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import { dataFolder } from "../helpers/token-store-seed.js";
+import { approve, oauthMcpServer } from "../helpers/mcp-oauth-test-server.js";
+
+const vault = createVaultDaemonFixture();
+after(vault.cleanup);
+
+const redirectUrl = "http://127.0.0.1:4380/api/mcp-servers/oauth/callback";
+const silent = { warn() {}, info() {}, error() {} };
+const renewedAccess = "plain-words-renewed-access";
+
+/** The OAuth MCP server, the daemon, the login file and McpLoginVault over them. */
+async function setup(t, { tokens: wrap, expiresIn } = {}) {
+  const dataDir = dataFolder(t, "ap-mlv-");
+  const oauth = await oauthMcpServer(expiresIn ? { expiresIn } : {});
+  t.after(() => oauth.close());
+  const v = await startTokenVault(t, vault);
+  const store = new McpOAuthVault({ dataDir });
+  const server = {
+    id: "srv-1",
+    name: "docs",
+    url: oauth.url,
+    transport: "http",
+    auth: "oauth",
+    oauthScope: null,
+  };
+  const tokens = wrap ? wrap(v, store, server) : v.backend;
+  const logins = new McpLoginVault({
+    store,
+    tokens,
+    forwarderSocket: v.forwarderSocket,
+    log: silent,
+  });
+  const agentpier = new AgentPierMcpOAuth({ dataDir, vault: store, logins });
+  const servers = {
+    get: (id) => (id === server.id ? server : null),
+    definitions: () => [server],
+    oauthMemory: () => ({ everConnected: false }),
+  };
+  const holders = new McpOAuthHolders({
+    legacy: {
+      definition: (id) => servers.get(id),
+      decorate: async (list) => list,
+      invalidate: () => {},
+      resetBackoff: async () => {},
+    },
+    agentpier,
+    servers,
+    redirectUrl: () => redirectUrl,
+    reapply: async () => {},
+    warn: () => {},
+  });
+  const start = () =>
+    holders.start(server.id, { requestOrigin: "http://127.0.0.1:4380" });
+  const finish = async (started) => {
+    const callback = await approve(started.authorizationUrl);
+    return holders.complete(Object.fromEntries(callback.searchParams));
+  };
+  const login = async () => finish(await start());
+  // A login as a file, made without the login vault.
+  const fileLogin = async () => {
+    const plain = new AgentPierMcpOAuth({ dataDir, vault: store });
+    const started = await plain.start(server, { redirectUrl });
+    const callback = await approve(started.authorizationUrl);
+    await plain.complete(
+      plain.take(callback.searchParams.get("state")),
+      server,
+      callback.searchParams.get("code"),
+    );
+  };
+  const oauthRecords = async () =>
+    (await v.backend.list()).filter((record) => record.kind === "oauth");
+  return {
+    dataDir,
+    oauth,
+    v,
+    store,
+    server,
+    tokens,
+    logins,
+    agentpier,
+    holders,
+    start,
+    finish,
+    login,
+    fileLogin,
+    oauthRecords,
+  };
+}
+
+test("a login goes into the vault and leaves a marker", async (t) => {
+  const { store, server, logins, login, tokens } = await setup(t);
+  assert.deepEqual(await login(), { serverId: "srv-1", result: "connected" });
+  const record = store.get(server.id);
+  assert.ok(loginRef(record));
+  assert.equal(record.tokens, undefined);
+  assert.equal(record.obtainedAt, undefined);
+  assert.equal(record.held, true);
+  assert.ok(record.grant.tokenEndpoint);
+  assert.equal(
+    (await tokens.list()).find((r) => r.ref === loginRef(record)).kind,
+    "oauth",
+  );
+  assert.equal(logins.vaulted(server.id), true);
+  const status = await logins.status(server);
+  assert.equal(status.oauthStorage, "vault");
+  assert.equal(status.oauthStatus, "connected");
+  assert.equal(status.oauthFileReason, null);
+  assert.ok(Date.parse(status.oauthExpiresAt) > Date.now());
+  assert.deepEqual(await logins.target(server), {
+    refs: [loginRef(record)],
+    names: ["authorization"],
+    origin: new URL(server.url).origin,
+    socket: logins.forwarderSocket,
+  });
+});
+
+test("a failed put leaves the login a file", async (t) => {
+  const { store, server, v, agentpier, start, finish, logins, oauthRecords } =
+    await setup(t);
+  const started = await start();
+  await v.stop();
+  assert.deepEqual(await finish(started), { serverId: "srv-1", result: "connected" });
+  const record = store.get(server.id);
+  assert.equal(loginRef(record), null);
+  assert.ok(record.tokens.access_token);
+  assert.equal(logins.vaulted(server.id), false);
+  const fileStatus = await agentpier.status(server);
+  assert.equal(fileStatus.oauthStatus, "connected");
+  assert.equal(fileStatus.oauthStorage, "file");
+  assert.equal(fileStatus.oauthFileReason, "vault-unreachable");
+  // No stray record once the vault is back.
+  await v.restart();
+  assert.deepEqual(await oauthRecords(), []);
+
+  // A full vault: a wrapper answers the daemon's `limit` refusal.
+  const full = await setup(t, {
+    tokens: (vv) =>
+      Object.assign(Object.create(vv.backend), {
+        async putLogin() {
+          throw Object.assign(codedError("SSH_VAULT_REFUSED"), { reason: "limit" });
+        },
+      }),
+  });
+  await full.login();
+  assert.equal(loginRef(full.store.get(full.server.id)), null);
+  const status = await full.agentpier.status(full.server);
+  assert.equal(status.oauthStatus, "connected");
+  assert.equal(status.oauthStorage, "file");
+  assert.equal(status.oauthFileReason, "vault-full");
+  assert.deepEqual(await full.oauthRecords(), []);
+});
+
+test("a start that renews a file login moves it", async (t) => {
+  const { store, server, start, fileLogin, oauthRecords } = await setup(t);
+  await fileLogin();
+  assert.deepEqual(await start(), { connected: true });
+  const ref = loginRef(store.get(server.id));
+  assert.ok(ref);
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [ref],
+  );
+});
+
+test("a login renewed during the put stays a file", async (t) => {
+  const { store, server, logins, login, agentpier, oauthRecords } = await setup(t, {
+    // The tokens change while the vault takes the login: the seal must refuse.
+    tokens: (v, loginFile, definition) =>
+      Object.assign(Object.create(v.backend), {
+        async putLogin(binding, pair) {
+          const ref = await v.backend.putLogin(binding, pair);
+          const current = loginFile.get(definition.id);
+          loginFile.patch(definition.id, {
+            tokens: { ...current.tokens, access_token: renewedAccess },
+          });
+          return ref;
+        },
+      }),
+  });
+  await login();
+  const record = store.get(server.id);
+  assert.equal(loginRef(record), null);
+  assert.equal(record.tokens.access_token, renewedAccess);
+  assert.equal(logins.vaulted(server.id), false);
+  assert.deepEqual(await oauthRecords(), []);
+  const status = await agentpier.status(server);
+  assert.equal(status.oauthStatus, "connected");
+  assert.equal(status.oauthStorage, "file");
+});
+
+test("a renewal that lands after the seal makes the file authoritative again", async (t) => {
+  const { dataDir, store, server, logins, fileLogin, oauthRecords, oauth } =
+    await setup(t);
+  await fileLogin();
+  const firstRefresh = store.get(server.id).tokens.refresh_token;
+  // A server-side renewal of the file login, held at the token endpoint.
+  let reached;
+  const atEndpoint = new Promise((resolve) => (reached = resolve));
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const renewing = new AgentPierMcpOAuth({
+    dataDir,
+    vault: store,
+    logins,
+    fetch: async (url, init) => {
+      if (url.pathname === "/token") {
+        reached();
+        await gate;
+      }
+      return fetch(url, init);
+    },
+  });
+  const renewal = renewing.token(server, {
+    stale: store.get(server.id).tokens.access_token,
+  });
+  await atEndpoint;
+  // Meanwhile the login moves into the vault with the refresh token being rotated.
+  assert.equal(await logins.seal(server.id), "vault");
+  const sealedRef = loginRef(store.get(server.id));
+  assert.ok(sealedRef);
+  release();
+  // The renewal's tokens land over the marker: the server holds the live pair again,
+  // the record with the dead refresh token goes, and the login moves anew.
+  await assert.rejects(renewal, { code: "IN_VAULT" });
+  const records = await oauthRecords();
+  assert.ok(!records.some((r) => r.ref === sealedRef));
+  const nextRef = loginRef(store.get(server.id));
+  assert.ok(nextRef);
+  assert.notEqual(nextRef, sealedRef);
+  assert.deepEqual(
+    records.map((r) => r.ref),
+    [nextRef],
+  );
+  assert.equal(records[0].state, "ok");
+  // The renewal rotated the refresh token the vault got first.
+  const refreshes = oauth.log.filter(
+    (e) => e.path === "/token" && e.grant === "refresh_token",
+  );
+  assert.equal(refreshes.length, 1);
+  assert.equal(refreshes[0].refused, undefined);
+  assert.ok(firstRefresh);
+});
+
+test("an older vault keeps logins as files", async (t) => {
+  const { store, server, login, agentpier, oauthRecords } = await setup(t);
+  const versionInfo = VaultClient.prototype.versionInfo;
+  t.mock.method(VaultClient.prototype, "versionInfo", async function () {
+    return { ...(await versionInfo.call(this)), version: 7 };
+  });
+  await login();
+  assert.equal(loginRef(store.get(server.id)), null);
+  const status = await agentpier.status(server);
+  assert.equal(status.oauthStatus, "connected");
+  assert.equal(status.oauthStorage, "file");
+  assert.equal(status.oauthFileReason, "update-needed");
+  t.mock.restoreAll();
+  assert.deepEqual(await oauthRecords(), []);
+});
+
+test("ineligible logins stay files with their reason", async (t) => {
+  const { store, server, logins, fileLogin, agentpier, oauthRecords } = await setup(t);
+  await fileLogin();
+  const tokens = { ...store.get(server.id).tokens };
+  delete tokens.refresh_token;
+  store.patch(server.id, { tokens });
+  assert.equal(await logins.seal(server.id), "file");
+  assert.equal(loginRef(store.get(server.id)), null);
+  const status = await agentpier.status(server);
+  assert.equal(status.oauthStorage, "file");
+  assert.equal(status.oauthFileReason, "no-refresh");
+  assert.deepEqual(await oauthRecords(), []);
+  // The adapter counts it outside the vault's limits.
+  const [entry] = logins.tokenStore().plaintext();
+  assert.equal(entry.id, server.id);
+  assert.equal(entry.placement, null);
+});
+
+test("a marker without a serving vault is missing", async (t) => {
+  const { store, server, v, logins, login } = await setup(t);
+  await login();
+  const ref = loginRef(store.get(server.id));
+
+  // File mode (or no token backend) with a marker.
+  for (const tokens of [createFileTokenBackend(), null]) {
+    const fileMode = new McpLoginVault({ store, tokens, log: silent });
+    assert.equal(fileMode.vaulted(server.id), true);
+    assert.deepEqual(await fileMode.status(server), {
+      oauthStatus: "unknown",
+      oauthStorage: "missing",
+      oauthFileReason: "no-vault",
+    });
+    assert.equal(await fileMode.target(server), "no-vault");
+    assert.equal(await fileMode.seal(server.id), "file");
+    assert.equal(loginRef(store.get(server.id)), ref);
+  }
+
+  // The vault lacks the record.
+  await v.backend.remove(ref);
+  assert.deepEqual(await logins.status(server), {
+    oauthStatus: "login-required",
+    oauthStorage: "missing",
+    oauthFileReason: null,
+  });
+  assert.equal(await logins.target(server), "missing");
+  // Another definition of the server (its URL changed) never reaches the record.
+  assert.equal(await logins.target({ ...server, url: `${server.url}/other` }), "missing");
+
+  // The daemon stopped, and this backend never listed.
+  await v.stop();
+  const unlisted = new McpLoginVault({
+    store,
+    tokens: createVaultTokenBackend({ socket: v.agentSocket }),
+    forwarderSocket: v.forwarderSocket,
+    log: silent,
+  });
+  assert.deepEqual(await unlisted.status(server), {
+    oauthStatus: "unknown",
+    oauthStorage: "missing",
+    oauthFileReason: "vault-unreachable",
+  });
+  assert.equal(await unlisted.target(server), "no-vault");
+  // A marker never falls back to a file.
+  assert.equal(loginRef(store.get(server.id)), ref);
+});
+
+test("relogin in the vault reads as login required", async (t) => {
+  // Access tokens of 30 s: the forward renews first (renew window 60 s).
+  const { store, server, v, oauth, logins, login } = await setup(t, { expiresIn: 30 });
+  await login();
+  const ref = loginRef(store.get(server.id));
+  assert.equal((await logins.status(server)).oauthStatus, "connected");
+  oauth.revokeRefreshTokens();
+  await assert.rejects(
+    v.backend.access(ref).fetchImpl(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }),
+    { reason: "relogin" },
+  );
+  logins.noteRelogin(server.id);
+  assert.deepEqual(await logins.status(server), {
+    oauthStatus: "login-required",
+    oauthStorage: "vault",
+    oauthFileReason: null,
+  });
+  // Still the vault's login: the server never renews it, and never reads it as a file.
+  assert.equal(loginRef(store.get(server.id)), ref);
+});
+
+test("logout and removal delete the record", async (t) => {
+  const { store, server, holders, login, oauthRecords } = await setup(t);
+  await login();
+  const ref = loginRef(store.get(server.id));
+  await holders.logout(server.id);
+  assert.ok(!(await oauthRecords()).some((r) => r.ref === ref));
+  const record = store.get(server.id);
+  assert.equal(record.held, true);
+  assert.equal(record.vault, undefined);
+  assert.equal(record.tokens, undefined);
+  assert.equal((await holders.decorate([server]))[0].oauthStatus, "login-required");
+
+  await login();
+  const next = loginRef(store.get(server.id));
+  assert.ok(next);
+  await holders.beforeRemove(server.id);
+  assert.equal(store.get(server.id), null);
+  assert.deepEqual(await oauthRecords(), []);
+});
+
+test("a changed URL needs a new login", async (t) => {
+  const { store, server, holders, logins, login, oauthRecords } = await setup(t);
+  await login();
+  assert.ok(loginRef(store.get(server.id)));
+  const moved = { ...server, url: `${server.url}/moved` };
+  await holders.beforeUpdate(server.id, { before: server, after: moved });
+  assert.equal(store.get(server.id), null);
+  assert.deepEqual(await oauthRecords(), []);
+  assert.equal(await logins.target(moved), null);
+});
+
+test("a new login replaces the record", async (t) => {
+  const { store, server, login, oauthRecords } = await setup(t);
+  await login();
+  const first = loginRef(store.get(server.id));
+  await login();
+  const second = loginRef(store.get(server.id));
+  assert.ok(second);
+  assert.notEqual(second, first);
+  assert.deepEqual(
+    (await oauthRecords()).map((r) => r.ref),
+    [second],
+  );
+});
+
+test("the decorated list carries the storage fields", async (t) => {
+  const { server, holders, login } = await setup(t);
+  await login();
+  const [decorated] = await holders.decorate([server]);
+  assert.equal(decorated.oauthHolder, "agentpier");
+  assert.equal(decorated.oauthStatus, "connected");
+  assert.equal(decorated.oauthStorage, "vault");
+  assert.equal(decorated.oauthFileReason, null);
+  assert.ok(decorated.oauthExpiresAt);
+});
+
+test("the adapter names markers and file logins and takes a login back in", async (t) => {
+  const { store, server, logins, login, fileLogin } = await setup(t);
+  await fileLogin();
+  const [entry] = logins.tokenStore().plaintext();
+  assert.equal(entry.id, server.id);
+  assert.equal(entry.origin, new URL(server.url).origin);
+  assert.deepEqual(entry.placement, OAUTH_PLACEMENT);
+  assert.equal(entry.secret, store.get(server.id).tokens.access_token);
+  assert.deepEqual(logins.tokenStore().markers(), []);
+
+  assert.equal(await logins.seal(server.id), "vault");
+  const ref = loginRef(store.get(server.id));
+  const adapter = logins.tokenStore();
+  assert.equal(adapter.kind, "oauth");
+  assert.deepEqual(adapter.markers(), [ref]);
+  assert.deepEqual(adapter.markerGroups(), [[ref]]);
+  assert.deepEqual(adapter.plaintext(), []);
+  assert.equal(adapter.commit(), false);
+
+  // File mode takes an exported record back in.
+  const { grant, client } = store.get(server.id);
+  const exported = {
+    ref,
+    kind: "oauth",
+    origin: new URL(server.url).origin,
+    tokenEndpoint: grant.tokenEndpoint,
+    clientId: client.info.client_id,
+    ...(grant.resource && { resource: grant.resource }),
+    expiresAt: Date.now() + 120_000,
+    generation: 3,
+    state: "ok",
+    access: renewedAccess,
+    refresh: "plain-words-renewed-refresh",
+  };
+  assert.equal(
+    adapter.takeIn("0b7c1f4e-1111-4a2b-8c3d-000000000009", undefined, exported),
+    false,
+  );
+  assert.equal(adapter.takeIn(ref, undefined, exported), true);
+  const record = store.get(server.id);
+  assert.equal(loginRef(record), null);
+  assert.equal(record.tokens.access_token, renewedAccess);
+  assert.equal(record.tokens.token_type, "Bearer");
+  assert.ok(record.tokens.expires_in > 100 && record.tokens.expires_in <= 120);
+
+  // The exported tokens are made up: a new login moves into the vault again.
+  await login();
+  // An exported login the vault could no longer renew clears the marker only.
+  const relogin = loginRef(store.get(server.id));
+  assert.equal(
+    adapter.takeIn(relogin, undefined, { ...exported, ref: relogin, state: "relogin" }),
+    true,
+  );
+  const cleared = store.get(server.id);
+  assert.equal(cleared.vault, undefined);
+  assert.equal(cleared.tokens, undefined);
+  assert.equal(cleared.held, true);
+});
