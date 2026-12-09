@@ -300,6 +300,8 @@ consumer]`. Agents are as before (`openclaw` for the Gateway, a Hermes agent's
 - **Managed profiles follow at once.** The projection to managed accounts ran only at
   each account's session start, so a dormant account kept the plaintext entry; a move
   (or a take-in) now projects to every managed account that already shares the CLI.
+  An account added since the last import is left out: the projection runs no
+  first-sharing import (AGENTPIER-543).
 - **The proxy stays out of the instance's own ports.** As a host service it listens
   at the first start; on port 0 the OS could hand it a port of a leased dev block.
 - **Redirect replay** needs a buffered body, so the proxy sends through
