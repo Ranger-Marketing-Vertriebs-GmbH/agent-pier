@@ -18,9 +18,13 @@ import { createVaultWebSocket } from "./vault-websocket.js";
 import {
   MCP_HEADER_KIND,
   MODEL_KEY_KIND,
+  OAUTH_KIND,
   SERVICE_KEY_KINDS,
   checkedRef,
   forwarderSocketFor,
+  oauthBinding,
+  oauthListed,
+  oauthTokens,
   tokenBinding,
   validSecret,
 } from "./vault-token-wire.js";
@@ -31,13 +35,15 @@ const TOKEN_PROTOCOL = 3;
  * Kinds that need a later protocol: a protocol 3 vault would cut a git pack short, a
  * protocol 4 vault a model call that thinks for minutes, a protocol 5 vault would hold
  * the service kinds to the shared budget and pass no WebSocket, a protocol 6 vault knows
- * no MCP header records and takes one ref per forward only.
+ * no MCP header records and takes one ref per forward only, a protocol 7 vault no OAuth
+ * logins.
  */
 const kindProtocol = {
   github: 4,
   [MODEL_KEY_KIND]: 5,
   ...Object.fromEntries(SERVICE_KEY_KINDS.map((kind) => [kind, 6])),
   [MCP_HEADER_KIND]: 7,
+  [OAUTH_KIND]: 8,
 };
 const caVariables = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
@@ -85,7 +91,7 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
   }
   // Asks for the version; when the vault serves the derived forwarder, renews the held
   // refs from its list. The file reason follows the reply.
-  async function refresh() {
+  async function refreshState() {
     const info = await ask(() => vault.versionInfo());
     const served =
       info.version >= TOKEN_PROTOCOL &&
@@ -106,7 +112,7 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
     return { info, served, entries };
   }
   async function probe() {
-    const { info, served } = await refresh();
+    const { info, served } = await refreshState();
     return {
       version: info.version,
       forwarder: served ? forwarder : null,
@@ -126,7 +132,7 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
     },
     // The new ref, or null when the token stays with its store as plaintext.
     async put({ kind, origin, placement }, secret) {
-      await refresh();
+      await refreshState();
       if (backend.fileReasonFor(kind)) return null;
       const binding = tokenBinding({ origin, placement });
       if (!binding || !validSecret(binding.placement, secret, kind)) return null;
@@ -135,17 +141,34 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
       held.set(ref, { ref, kind, ...binding });
       return ref;
     },
+    // An OAuth login: the new ref, or null when it stays with its store (a vault before
+    // protocol 8, no forwarder, own network settings, or a binding or tokens the wire
+    // rules refuse). The tokens go to the vault once; the record is listed without them.
+    async putLogin(binding, { access, refresh, expiresAt }) {
+      await refreshState();
+      if (backend.fileReasonFor(OAUTH_KIND)) return null;
+      const login = oauthBinding(binding);
+      const tokenPair = oauthTokens({ access, refresh, expiresAt });
+      if (!login || !tokenPair) return null;
+      const ref = randomUUID();
+      await ask(() => tokens.putLogin({ ref, ...login, ...tokenPair }));
+      held.set(
+        ref,
+        oauthListed({ ref, ...login, expiresAt, generation: 1, state: "ok" }),
+      );
+      return ref;
+    },
     // Nothing to remove while no forwarder is served: the vault holds no usable record.
     async remove(ref) {
       checkedRef(ref);
-      const { served } = await refresh();
+      const { served } = await refreshState();
       if (!served) return;
       await ask(() => tokens.remove(ref));
       held?.delete(ref);
     },
     // The vault's records; [] while no forwarder is served, the held refs left as they were.
     async list() {
-      const { entries } = await refresh();
+      const { entries } = await refreshState();
       return entries;
     },
     holds(ref) {
@@ -179,14 +202,19 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
 
   const state = () =>
     `${backend.fileReason},${Object.values(kindReasons).join(",")}|${
-      held === null ? "-" : [...held.keys()].sort().join(",")
+      held === null
+        ? "-"
+        : [...held.values()]
+            .map((entry) => (entry.state ? `${entry.ref}:${entry.state}` : entry.ref))
+            .sort()
+            .join(",")
     }`;
   // The operations run one at a time: a list answered after a later put or remove would
   // otherwise overwrite what that put or remove did to the held refs. Reachability is
   // reported only by operations that asked the vault; a change of the held refs or the
   // file reason is announced once the operation has ended.
   let queue = Promise.resolve();
-  for (const name of ["probe", "put", "remove", "list"]) {
+  for (const name of ["probe", "put", "putLogin", "remove", "list"]) {
     const operation = backend[name];
     const run = async (args) => {
       const before = state();

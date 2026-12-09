@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import http from "node:http";
 import test, { after } from "node:test";
 import { createVaultTokenBackend } from "../../server/features/ssh/token-backend.js";
+import { createFileTokenBackend } from "../../server/features/ssh/token-backend.js";
+import { VaultTokenClient } from "../../server/features/ssh/vault-token-client.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import {
   MCP_HEADER_KIND,
   MODEL_KEY_KIND,
+  OAUTH_KIND,
   validRef,
 } from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
@@ -379,4 +383,127 @@ test("a protocol 6 vault leaves MCP headers files; protocol 7 takes them", async
   version = 7;
   assert.equal((await backend.probe()).version, 7);
   assert.equal(backend.fileReasonFor(MCP_HEADER_KIND), null);
+});
+
+const firstAccess = "plain-words-first-access";
+const firstRenewal = "plain-words-first-renewal";
+const login = {
+  origin: "https://mcp.example.test",
+  tokenEndpoint: "https://auth.example.test/oauth/token",
+  clientId: "agentpier-public-client",
+  resource: "https://mcp.example.test/mcp",
+  scope: "read write",
+};
+const loginTokens = {
+  access: firstAccess,
+  refresh: firstRenewal,
+  expiresAt: 4102444800000,
+};
+
+test("putLogin stores an oauth record and lists it without tokens", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const { backend } = v;
+  const ref = await backend.putLogin(login, loginTokens);
+  assert.ok(validRef(ref));
+  assert.equal(backend.holds(ref), true);
+  assert.equal(backend.fileReasonFor(OAUTH_KIND), null);
+  const record = backend.record(ref);
+  assert.equal(record.kind, OAUTH_KIND);
+  assert.equal(record.state, "ok");
+  assert.equal(record.generation, 1);
+  assert.equal(record.tokenEndpoint, login.tokenEndpoint);
+  assert.equal(record.clientId, login.clientId);
+  assert.equal(record.resource, login.resource);
+  assert.equal(record.scope, login.scope);
+  assert.equal(record.expiresAt, loginTokens.expiresAt);
+  const listed = (await backend.list()).find((entry) => entry.ref === ref);
+  assert.deepEqual(listed, record);
+  assert.equal(JSON.stringify(listed).includes(firstAccess), false);
+  assert.equal(JSON.stringify(listed).includes(firstRenewal), false);
+  assert.equal(v.log().includes(firstAccess), false);
+  // A binding or tokens the wire rules refuse stay with the store.
+  assert.equal(
+    await backend.putLogin(
+      { ...login, tokenEndpoint: "http://auth.test/t" },
+      loginTokens,
+    ),
+    null,
+  );
+  assert.equal(await backend.putLogin(login, { ...loginTokens, access: "short" }), null);
+});
+
+test("a protocol 7 vault takes no logins", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const versionInfo = VaultClient.prototype.versionInfo;
+  t.mock.method(VaultClient.prototype, "versionInfo", async function () {
+    return { ...(await versionInfo.call(this)), version: 7 };
+  });
+  const { backend } = v;
+  await backend.probe();
+  assert.equal(backend.fileReasonFor(OAUTH_KIND), "update-needed");
+  assert.equal(backend.fileReasonFor(MCP_HEADER_KIND), null);
+  assert.equal(await backend.putLogin(login, loginTokens), null);
+});
+
+test("the file backend takes no logins", async () => {
+  assert.equal(await createFileTokenBackend().putLogin(login, loginTokens), null);
+});
+
+// A fake forwarder socket whose list answers `tokens`.
+async function fakeList(t, tokens) {
+  const socket = path.join("/tmp", `apv-${randomUUID().slice(0, 8)}.sock`);
+  const server = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ tokens }));
+  });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  t.after(() => server.close());
+  return new VaultTokenClient({ socket });
+}
+
+test("a list entry with a token member is refused", async (t) => {
+  const ref = randomUUID();
+  const entry = {
+    ref,
+    kind: OAUTH_KIND,
+    origin: login.origin,
+    tokenEndpoint: login.tokenEndpoint,
+    clientId: login.clientId,
+    expiresAt: loginTokens.expiresAt,
+    generation: 2,
+    state: "relogin",
+  };
+  const [listed] = await (await fakeList(t, [entry])).list();
+  assert.equal(listed.state, "relogin");
+  assert.equal(listed.generation, 2);
+  assert.equal("access" in listed, false);
+  // oauthListed drops what it does not know, so a token member never reaches the caller.
+  const [dropped] = await (await fakeList(t, [{ ...entry, access: firstAccess }])).list();
+  assert.equal("access" in dropped, false);
+  assert.equal(JSON.stringify(dropped).includes(firstAccess), false);
+  await assert.rejects((await fakeList(t, [{ ...entry, state: "weird" }])).list(), {
+    code: "SSH_VAULT_REFUSED",
+    reason: "unexpected",
+  });
+});
+
+test("a new relogin state announces a change", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const { backend } = v;
+  const ref = await backend.putLogin(login, loginTokens);
+  let changes = 0;
+  backend.onChange = () => {
+    changes += 1;
+  };
+  await backend.list();
+  assert.equal(changes, 0);
+  const file = v.tokenFile(ref);
+  const content = JSON.parse(fs.readFileSync(file, "utf8"));
+  content.state = "relogin";
+  content.generation = 2;
+  fs.writeFileSync(file, JSON.stringify(content), { mode: 0o600 });
+  await v.restart();
+  await backend.list();
+  assert.equal(backend.record(ref).state, "relogin");
+  assert.equal(changes, 1);
 });

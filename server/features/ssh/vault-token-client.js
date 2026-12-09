@@ -6,6 +6,8 @@ import { codedError } from "./ssh-agent-shared.js";
 import { unreachable } from "./vault-client.js";
 import {
   checkedRef,
+  OAUTH_KIND,
+  oauthListed,
   tokenBinding,
   tokenLimits,
   validKind,
@@ -26,6 +28,7 @@ const refusalOf = (status) => refused(refusals[status] ?? "unexpected");
 // The listed entry without anything else the reply carries, or null.
 function listedEntry(value) {
   if (!value || typeof value !== "object") return null;
+  if (value.kind === OAUTH_KIND) return oauthListed(value);
   const binding = tokenBinding(value);
   if (!binding || !validRef(value.ref) || !validKind(value.kind)) return null;
   return { ref: value.ref, kind: value.kind, ...binding };
@@ -81,6 +84,38 @@ export class VaultTokenClient {
   async put({ ref, kind, origin, placement, secret }) {
     const target = `${VAULT_TOKEN_PATH}/${checkedRef(ref)}`;
     const body = Buffer.from(JSON.stringify({ kind, origin, placement, secret }));
+    const { status } = await this.#call("PUT", target, body);
+    if (status === 201) return "stored";
+    if (status === 200) return "same";
+    throw refusalOf(status);
+  }
+
+  /** Stores an OAuth login under `ref`: "stored", or "same" when the binding is there. */
+  async putLogin({
+    ref,
+    origin,
+    tokenEndpoint,
+    clientId,
+    resource,
+    scope,
+    access,
+    refresh,
+    expiresAt,
+  }) {
+    const target = `${VAULT_TOKEN_PATH}/${checkedRef(ref)}`;
+    const body = Buffer.from(
+      JSON.stringify({
+        kind: OAUTH_KIND,
+        origin,
+        tokenEndpoint,
+        clientId,
+        resource,
+        scope,
+        access,
+        refresh,
+        expiresAt,
+      }),
+    );
     const { status } = await this.#call("PUT", target, body);
     if (status === 201) return "stored";
     if (status === 200) return "same";

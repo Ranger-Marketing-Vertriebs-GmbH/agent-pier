@@ -9,7 +9,7 @@
 //                           tokens stay files, as the last probe saw it (always null for files)
 // backend.fileReasonFor(kind)
 //                           the same for tokens of `kind`: a kind may need a later vault
-//                           protocol (github needs 4, model-key 5, the service kinds 6)
+//                           protocol (github needs 4, model-key 5, the service kinds 6, mcp-header 7, oauth 8)
 //                           and then reads "update-needed"
 // backend.onReachability    (reachable) => void | null
 // backend.onChange          () => void | null; held refs or a file reason changed
@@ -20,6 +20,10 @@
 //                           the new ref, or null when the token is to stay with the store as
 //                           plaintext (file mode, fileReasonFor(kind), or outside the vault's
 //                           limits)
+// await backend.putLogin({ origin, tokenEndpoint, clientId, resource?, scope? },
+//                         { access, refresh, expiresAt })
+//                           the new ref of an OAuth login (kind oauth, protocol 8), or null when
+//                           it stays with its store; the file backend always answers null
 // await backend.remove(ref) void; an unknown ref is fine; does nothing while no forwarder
 //                           is served
 // await backend.list()      [{ ref, kind, origin, placement }]; renews the held refs; the
@@ -74,6 +78,9 @@ export function createFileTokenBackend() {
       return null;
     },
     async put() {
+      return null;
+    },
+    async putLogin() {
       return null;
     },
     async remove() {},
