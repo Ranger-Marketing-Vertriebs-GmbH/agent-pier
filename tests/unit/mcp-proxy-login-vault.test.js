@@ -112,7 +112,9 @@ async function loginProxy(t) {
         target: (definition) => state.target(definition),
         noteRelogin: (id) => relogins.push(id),
       },
-      authorize: async (_id, consumer) => consumer === "agent-a",
+      // The CLI consumer is allowed here: only the route's own `cli:` rule may refuse it.
+      authorize: async (_id, consumer) =>
+        consumer === "agent-a" || consumer === "cli:claude",
       warn: (message) => warnings.push(message),
     }),
   );
@@ -246,12 +248,14 @@ test("vault answers map to the proxy's answers", async (t) => {
   const unknown = await post(initialize);
   assert.equal(unknown.status, 401);
   assert.equal(await errorOf(unknown), "agentpier_login_required");
+  assert.deepEqual(relogins, [serverId]);
   // What the login vault already knows.
   const before = upstream.requests.length;
   state.target = async () => "missing";
   const missing = await post(initialize);
   assert.equal(missing.status, 401);
   assert.equal(await errorOf(missing), "agentpier_login_required");
+  assert.deepEqual(relogins, [serverId]);
   for (const answer of ["no-vault", "update-needed", null]) {
     state.target = async () => answer;
     const none = await post(initialize);
@@ -320,4 +324,63 @@ test("a file login moved by its renewal is served through the vault", async (t) 
   assert.equal(upstream.requests.length, 1);
   assert.equal(upstream.requests[0].headers.authorization, `Bearer ${firstAccess}`);
   assert.equal(upstream.requests[0].body.toString(), sentBody);
+});
+
+test("an IN_VAULT on the stale-token retry is served through the vault too", async (t) => {
+  const { state, upstream, post } = await loginProxy(t);
+  state.vaulted = false;
+  const asked = [];
+  state.token = async (_server, options) => {
+    asked.push(options?.stale);
+    // The first token is stale; its renewal then moved the login into the vault.
+    if (options?.stale) throw Object.assign(new Error("IN_VAULT"), { code: "IN_VAULT" });
+    return "plain-words-stale-access";
+  };
+  const answer = await post(initialize);
+  assert.equal(answer.status, 200);
+  await answer.text();
+  assert.deepEqual(asked, [undefined, "plain-words-stale-access"]);
+  assert.equal(upstream.requests.length, 2);
+  assert.equal(upstream.requests[1].headers.authorization, `Bearer ${firstAccess}`);
+  assert.equal(upstream.requests[1].body.toString(), JSON.stringify(initialize));
+});
+
+test("an IN_VAULT without a login vault answers 502 upstream_unreachable", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-proxy-login-"));
+  const proxy = new RuntimeProxy({ dataDir, warn: () => {} });
+  const server = {
+    id: serverId,
+    name: "docs",
+    url: "http://127.0.0.1:9/mcp",
+    auth: "oauth",
+  };
+  proxy.route(
+    "mcp",
+    mcpRoute({
+      servers: { definition: () => server },
+      oauth: {
+        held: () => true,
+        token: async () => {
+          throw Object.assign(new Error("IN_VAULT"), { code: "IN_VAULT" });
+        },
+      },
+      authorize: async () => true,
+      warn: () => {},
+    }),
+  );
+  const url = await proxy.start();
+  t.after(async () => {
+    await proxy.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const answer = await fetch(`${url}/mcp/${serverId}`, {
+    method: "POST",
+    body: JSON.stringify(initialize),
+    headers: {
+      authorization: `Bearer ${proxy.credential(["mcp", serverId, "agent-a"])}`,
+      "content-type": "application/json",
+    },
+  });
+  assert.equal(answer.status, 502);
+  assert.equal(await errorOf(answer), "upstream_unreachable");
 });

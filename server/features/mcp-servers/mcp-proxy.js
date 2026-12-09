@@ -284,8 +284,6 @@ function loginFailure(error) {
   return vaultFailure(error);
 }
 
-const discard = (response) => response.on("error", () => {}).resume();
-
 /**
  * Path (c): one request of an OAuth server whose login is in the key vault, through the
  * vault's forwarder with the login's record. The client's Authorization, Cookie and
@@ -321,7 +319,7 @@ async function throughLogin(logins, server, target, req, body, signal) {
   const generation = Number(headers["agentpier-vault-generation"]);
   if (statusCode !== 401 || !Number.isSafeInteger(generation) || generation < 1)
     return result;
-  discard(result.response);
+  result.response.on("error", () => {}).destroy();
   return send(generation);
 }
 
