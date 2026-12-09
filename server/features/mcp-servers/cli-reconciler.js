@@ -51,7 +51,8 @@ const codeOf = (error) =>
  * run finishes a change a crash interrupted.
  * A server whose header values are in the key vault (`headers()`, McpHeaderVault) is
  * written as an entry of AgentPier's MCP proxy (`proxy()`, RuntimeProxy) with the
- * CLI's own credential; while the proxy does not listen it gets none (reason `proxy`).
+ * CLI's own credential; while the proxy does not listen it gets none (reason `proxy`),
+ * nor where the proxy cannot reach the vault, as in file mode (reason `vault`).
  */
 export class CliMcpReconciler {
   constructor({
@@ -106,8 +107,8 @@ export class CliMcpReconciler {
         out.set(definition.id, { definition, reason: "invalid" });
       else {
         const through = this.throughProxy(cli, definition);
-        if (through === null) {
-          out.set(definition.id, { definition, reason: "proxy" });
+        if (through === null || through === "vault") {
+          out.set(definition.id, { definition, reason: through ?? "proxy" });
           continue;
         }
         try {
@@ -126,11 +127,13 @@ export class CliMcpReconciler {
 
   /**
    * For a server whose header values are in the key vault: the proxy entry's
-   * `{ definition, secrets }` (`cli`'s own credential), or null while the proxy does
-   * not listen. False for any other server.
+   * `{ definition, secrets }` (`cli`'s own credential), null while the proxy does not
+   * listen, "vault" where it cannot reach the vault. False for any other server.
    */
   throughProxy(cli, definition) {
-    if (!this.headers()?.vaulted(definition.id)) return false;
+    const headers = this.headers();
+    if (!headers?.vaulted(definition.id)) return false;
+    if (headers.serves === false) return "vault";
     const proxy = this.proxy();
     if (!proxy?.url) return null;
     const credential = proxy.credential(["mcp", definition.id, `cli:${cli}`]);

@@ -30,6 +30,8 @@ export const mcpCliCopy = {
     invalid: "it cannot take the server as it is",
     proxy:
       "the values are in the key vault and AgentPier's MCP proxy is not running yet; the entry follows once it runs",
+    vault:
+      "the header values are in the key vault, which AgentPier does not use now; enter the headers again",
   },
   statusLine: (cli, status) => `${cli}: ${status}`,
   errorWithReason: (reason) => `could not write: ${reason}`,

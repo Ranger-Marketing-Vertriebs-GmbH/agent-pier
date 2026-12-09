@@ -94,6 +94,8 @@ export const mcpServers = {
   cliReasonPackage: "Das Paket des Servers ist noch nicht installiert oder fehlt.",
   cliReasonProxy:
     "Die Werte des Servers liegen im Key-Vault und erreichen die CLI über AgentPiers MCP-Proxy, der noch nicht läuft. AgentPier schreibt den Eintrag erneut, sobald er läuft.",
+  cliReasonVault:
+    "Die Header-Werte des Servers liegen im Key-Vault, den AgentPier gerade nicht nutzt. Bitte die Header in AgentPier neu eingeben.",
   cliFindProxyEntry:
     "Der Eintrag zeigt auf AgentPiers MCP-Proxy und funktioniert nur über ihn; er wird nicht als Server übernommen.",
   cliLoginNotBound:
