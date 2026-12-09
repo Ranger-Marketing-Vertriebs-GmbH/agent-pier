@@ -1,5 +1,10 @@
 import http from "node:http";
-import { VAULT_ERROR_HEADER, VAULT_TOKEN_HEADER } from "../ssh/vault-token-wire.js";
+import {
+  VAULT_ERROR_HEADER,
+  VAULT_GENERATION_HEADER,
+  VAULT_RENEW_HEADER,
+  VAULT_TOKEN_HEADER,
+} from "../ssh/vault-token-wire.js";
 import {
   MAX_REDIRECTS,
   REDIRECTS,
@@ -14,11 +19,17 @@ import {
 // holds a value. A redirect is followed on that origin only (at most `MAX_REDIRECTS`,
 // with fetch's method rules); the records are bound to it, so another origin could
 // never get them and is refused. The vault's own failures come back in
-// `AgentPier-Vault-Error` and are thrown with their code.
+// `AgentPier-Vault-Error` and are thrown with their code. For an OAuth login `renew` asks
+// the vault to renew the generation the server refused (`AgentPier-Vault-Renew`).
 
 const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
-// The vault's control and failure headers: never what a client sent.
-const controlHeaders = [VAULT_TOKEN_HEADER.toLowerCase(), errorHeader];
+// The vault's control, renewal and failure headers: never what a client sent.
+const controlHeaders = [
+  VAULT_TOKEN_HEADER,
+  VAULT_RENEW_HEADER,
+  VAULT_GENERATION_HEADER,
+  errorHeader,
+].map((name) => name.toLowerCase());
 const withoutControl = (headers) =>
   Object.fromEntries(
     Object.entries(headers).filter(
@@ -37,14 +48,14 @@ const unreachable = () =>
   });
 
 /**
- * `(target, { method, headers, body, signal })` for the vault forwarder at `socket`
+ * `(target, { method, headers, body, signal, renew })` for the vault forwarder at `socket`
  * with the records `refs` bound to `origin`: `{ response }` with Node's response of the
  * last hop (its body still streaming). Throws `RedirectRefused`, `{ code:
  * "VAULT_FORWARD", vaultCode }` for an answer of the vault itself, or `{ code:
  * "VAULT_UNREACHABLE" }` when the socket fails. `request` replaces http.request.
  */
 export function vaultUpstream({ socket, refs, origin, request = http.request }) {
-  const send = (url, { method, headers, body, signal }) =>
+  const send = (url, { method, headers, body, signal, renew }) =>
     new Promise((resolve, reject) => {
       let req;
       try {
@@ -57,6 +68,7 @@ export function vaultUpstream({ socket, refs, origin, request = http.request }) 
               ...withoutControl(headers),
               ...(body !== undefined && { "content-length": String(body.length) }),
               [VAULT_TOKEN_HEADER]: refs.join(","),
+              ...(renew !== undefined && { [VAULT_RENEW_HEADER]: String(renew) }),
             },
             agent: false,
             signal,
@@ -71,12 +83,17 @@ export function vaultUpstream({ socket, refs, origin, request = http.request }) 
       );
       req.end(body);
     });
-  return async (target, { method, headers = {}, body, signal }) => {
+  return async (target, { method, headers = {}, body, signal, renew }) => {
     let url = new URL(target);
     if (url.origin !== origin) throw new RedirectRefused("origin", url);
     let next = { method, headers, body };
     for (let hop = 0; ; hop++) {
-      const response = await send(url, { ...next, signal });
+      // The renewal is asked for on the first hop only.
+      const response = await send(url, {
+        ...next,
+        signal,
+        ...(hop === 0 && renew !== undefined && { renew }),
+      });
       const failure = response.headers[errorHeader];
       if (failure !== undefined) {
         discard(response);

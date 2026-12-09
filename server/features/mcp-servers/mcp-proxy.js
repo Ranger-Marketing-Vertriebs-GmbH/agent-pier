@@ -31,6 +31,13 @@ import { vaultUpstream } from "./vault-upstream.js";
 // request goes through the vault's forwarder with the server's records
 // (vault-upstream.js, throughVault): the proxy never holds a value, redirects stay on
 // the records' origin, and the vault's failures answer as vaultAnswers lists.
+//
+// Path (c): an OAuth server whose login is in the key vault (mcp-login-vault.js) passes
+// through the forwarder in the same way, for agents only; the vault places and renews
+// the access token. A 401 of the server that names the generation it was answered with
+// is sent once more with that generation to renew (the buffered body again); the
+// second answer passes. A file login that its own renewal moved into the vault
+// (IN_VAULT) is served this way within the same request.
 
 const responseDropped = new Set([
   "content-encoding",
@@ -41,21 +48,24 @@ const responseDropped = new Set([
   "set-cookie",
   "www-authenticate",
   "location",
+  "agentpier-vault-generation",
 ]);
 
 /**
  * `servers.definition(id)`: the stored definition (unredacted URL) or null;
  * `oauth`: AgentPierMcpOAuth (`held`, `token`); `headers`: McpHeaderVault (`vaulted`,
- * `target`) or null; `authorize(serverId, consumer)`: whether the credential's agent,
+ * `target`) or null; `logins`: McpLoginVault (`vaulted`, `target`, `noteRelogin`) or
+ * null; `authorize(serverId, consumer)`: whether the credential's agent,
  * the OpenClaw Gateway or coding CLI (`cli:<id>`) may still use the server.
  * `warn` reports a redirect that was not followed, once per server and target, and a
- * refusal of path (b), once per server and code;
+ * refusal of paths (b) and (c), once per server and code;
  * `lookup` and `send` replace the DNS lookup and the pinned request in tests.
  */
 export function mcpRoute({
   servers,
   oauth,
   headers = null,
+  logins = null,
   authorize = () => false,
   warn = () => {},
   lookup,
@@ -92,7 +102,10 @@ export function mcpRoute({
       !(await authorize(serverId, consumer))
     )
       return proxyError(res, 403, "forbidden", "This agent may not use this MCP server.");
-    // A refusal of path (b), logged once per server and code: no value, URL or name.
+    // A login in the key vault (path c), admitted like any held login.
+    const inVault = !vaulted && server.auth === "oauth" && !!logins?.vaulted(serverId);
+    // A refusal of paths (b) and (c), logged once per server and code: no value, URL
+    // or name.
     const refuse = (failure) => {
       const [status, code, text, extra] = vaultAnswers[failure];
       if (!warned.has(`${serverId} ${code}`) && warned.size < 200) {
@@ -105,7 +118,7 @@ export function mcpRoute({
     try {
       body = req.method === "POST" ? await readBody(req) : undefined;
     } catch (error) {
-      if (vaulted && error.status === 413) return refuse("too-large");
+      if ((vaulted || inVault) && error.status === 413) return refuse("too-large");
       return proxyError(
         res,
         error.status || 400,
@@ -115,16 +128,26 @@ export function mcpRoute({
     }
     const abort = new AbortController();
     res.on("close", () => abort.abort());
-    let result;
-    if (vaulted)
+    // Paths (b) and (c); undefined after a refusal was answered.
+    const viaVault = async (login) => {
       try {
-        result = await throughVault(headers, serverId, target, req, body, abort.signal);
+        return login
+          ? await throughLogin(logins, server, target, req, body, abort.signal)
+          : await throughVault(headers, serverId, target, req, body, abort.signal);
       } catch (error) {
-        if (abort.signal.aborted) return res.destroy();
-        return refuse(vaultFailure(error));
+        if (abort.signal.aborted) return void res.destroy();
+        const failure = login ? loginFailure(error) : vaultFailure(error);
+        if (login && error?.vaultCode === "relogin") logins.noteRelogin(serverId);
+        return void refuse(failure);
       }
+    };
+    let result;
+    if (vaulted || inVault) {
+      result = await viaVault(inVault);
+      if (!result) return;
+    }
     // Path (a): an OAuth server with the access token AgentPier holds.
-    const upstream = vaulted
+    const upstream = result
       ? null
       : upstreamRequest(server.url, { lookup, ...(sendImpl && { send: sendImpl }) });
     const send = async (stale) => {
@@ -142,15 +165,8 @@ export function mcpRoute({
       });
       return { ...result, token };
     };
-    try {
-      result ??= await send();
-      // Only the server itself can say that its token is stale.
-      if (!vaulted && result.response.statusCode === 401 && result.own) {
-        result.response.on("error", () => {}).destroy();
-        result = await send(result.token);
-      }
-    } catch (error) {
-      if (abort.signal.aborted) return res.destroy();
+    // Path (a)'s answer to a failure.
+    const fileFailure = (error) => {
       if (error instanceof RedirectRefused) {
         const key = `${serverId} ${error.reason} ${error.target}`;
         if (!warned.has(key) && warned.size < 200) {
@@ -178,6 +194,20 @@ export function mcpRoute({
           "retry-after": "30",
         });
       return proxyError(res, 502, "upstream_unreachable", "MCP server unreachable.");
+    };
+    try {
+      result ??= await send();
+      // Only the server itself can say that its token is stale.
+      if (upstream && result.response.statusCode === 401 && result.own) {
+        result.response.on("error", () => {}).destroy();
+        result = await send(result.token);
+      }
+    } catch (error) {
+      if (abort.signal.aborted) return res.destroy();
+      if (error?.code !== "IN_VAULT" || !logins) return fileFailure(error);
+      // Its renewal moved the login into the key vault: this request goes there too.
+      result = await viaVault(true);
+      if (!result) return;
     }
     const { response } = result;
     const answer = {};
@@ -203,12 +233,20 @@ export function mcpRoute({
   };
 }
 
-// Path (b)'s answers to a failure (vaultFailure): status, code, message, headers.
+// The answers of paths (b) and (c) to a failure (vaultFailure, loginFailure): status,
+// code, message, headers.
 const vaultAnswers = {
   missing: [
     502,
     "agentpier_header_missing",
     "A header of this MCP server is no longer in the key vault. Enter the header again in AgentPier.",
+  ],
+  login: [401, "agentpier_login_required", "Sign in to this MCP server in AgentPier."],
+  "refresh-failed": [
+    503,
+    "agentpier_refresh_failed",
+    "Login renewal failed.",
+    { "retry-after": "30" },
   ],
   unreachable: [502, "agentpier_vault_unreachable", "The key vault is not reachable."],
   busy: [
@@ -236,6 +274,55 @@ function vaultFailure(error) {
   return ["busy", "too-large", "timeout"].includes(error.vaultCode)
     ? error.vaultCode
     : "other";
+}
+
+/** The `vaultAnswers` key of an error of throughLogin. */
+function loginFailure(error) {
+  const code = error?.code === "VAULT_FORWARD" ? error.vaultCode : null;
+  if (code === "relogin" || code === "unknown-token") return "login";
+  if (code === "refresh-failed") return code;
+  return vaultFailure(error);
+}
+
+const discard = (response) => response.on("error", () => {}).resume();
+
+/**
+ * Path (c): one request of an OAuth server whose login is in the key vault, through the
+ * vault's forwarder with the login's record. The client's Authorization, Cookie and
+ * Accept-Encoding stay behind; the vault sets the access token. A 401 that names the
+ * generation it was answered with goes once more, asking the vault to renew that
+ * generation. Throws for loginFailure.
+ */
+async function throughLogin(logins, server, target, req, body, signal) {
+  const found = await logins.target(server);
+  if (found === "missing")
+    throw Object.assign(Error("missing"), {
+      code: "VAULT_FORWARD",
+      vaultCode: "unknown-token",
+    });
+  // "no-vault", "update-needed", or no login vault at all.
+  if (!found || typeof found !== "object")
+    throw Object.assign(Error("no vault"), { code: "VAULT_UNREACHABLE" });
+  const upstream = vaultUpstream(found);
+  const send = (renew) =>
+    upstream(target, {
+      method: req.method,
+      headers: forwardHeaders(req.headers, [
+        "cookie",
+        "accept-encoding",
+        "authorization",
+      ]),
+      body,
+      signal,
+      renew,
+    });
+  const result = await send();
+  const { statusCode, headers } = result.response;
+  const generation = Number(headers["agentpier-vault-generation"]);
+  if (statusCode !== 401 || !Number.isSafeInteger(generation) || generation < 1)
+    return result;
+  discard(result.response);
+  return send(generation);
 }
 
 /**
