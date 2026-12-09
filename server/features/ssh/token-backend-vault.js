@@ -16,6 +16,7 @@ import { createVaultFetch } from "./vault-fetch.js";
 import { VaultTokenClient } from "./vault-token-client.js";
 import { createVaultWebSocket } from "./vault-websocket.js";
 import {
+  MCP_HEADER_KIND,
   MODEL_KEY_KIND,
   SERVICE_KEY_KINDS,
   checkedRef,
@@ -29,12 +30,14 @@ const TOKEN_PROTOCOL = 3;
 /**
  * Kinds that need a later protocol: a protocol 3 vault would cut a git pack short, a
  * protocol 4 vault a model call that thinks for minutes, a protocol 5 vault would hold
- * the service kinds to the shared budget and pass no WebSocket.
+ * the service kinds to the shared budget and pass no WebSocket, a protocol 6 vault knows
+ * no MCP header records and takes one ref per forward only.
  */
 const kindProtocol = {
   github: 4,
   [MODEL_KEY_KIND]: 5,
   ...Object.fromEntries(SERVICE_KEY_KINDS.map((kind) => [kind, 6])),
+  [MCP_HEADER_KIND]: 7,
 };
 const caVariables = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
