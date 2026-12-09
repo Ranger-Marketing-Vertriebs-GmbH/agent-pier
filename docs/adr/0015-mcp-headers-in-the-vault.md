@@ -370,7 +370,8 @@ anyone who can become root without a password, are on the vault's side.
 - **Copies outside AgentPier's rewrite**: earlier backups, update snapshots, OpenClaw's
   `openclaw.json.bak*` and `.last-good`, a Hermes agent's `backups/`, profiles of
   CLI accounts removed earlier, a managed profile's `.before-sharing` copies (taken
-  when the account first shared, or by a later start of a file AgentPier had created),
+  when the account first shared; since AGENTPIER-542 never of a file AgentPier
+  created, but such copies taken by an earlier version stay),
   a managed profile a CLI rewrites from memory while its session runs (the next start
   replaces it), shell history.
 

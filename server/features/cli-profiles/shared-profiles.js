@@ -38,6 +38,20 @@ export function keepOwned(incoming, current, owned) {
   return { ...incoming, [owned.key]: entries };
 }
 
+// Preserve original mixed files before modifying only extension fields; a copy taken
+// earlier stays.
+function keepOriginals(target) {
+  for (const doc of documents(target)) {
+    safePath(doc.file, target.boundary);
+    const backup = doc.file + ".before-sharing";
+    if (fs.existsSync(doc.file) && !fs.existsSync(backup)) {
+      safePath(backup, target.boundary);
+      fs.copyFileSync(doc.file, backup, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(backup, 0o600);
+    }
+  }
+}
+
 export class SharedCliProfiles {
   /** `ownedMcp(tool)`: AgentPier's MCP entries in the CLI, `{ key, names }` or null. */
   constructor({ accounts, ownedMcp = () => null }) {
@@ -161,28 +175,27 @@ export class SharedCliProfiles {
     const source = profileLocation(this.accounts, this.resolve(account.id));
     seedBundledSkills(this.accounts.dataDir, source);
     if (account.kind !== "managed") return launch;
-    const target = profileLocation(this.accounts, account.id);
-    // Preserve original mixed files before modifying only extension fields.
-    for (const doc of documents(target)) {
-      safePath(doc.file, target.boundary);
-      const backup = doc.file + ".before-sharing";
-      if (fs.existsSync(doc.file) && !fs.existsSync(backup)) {
-        safePath(backup, target.boundary);
-        fs.copyFileSync(doc.file, backup, fs.constants.COPYFILE_EXCL);
-        fs.chmodSync(backup, 0o600);
-      }
-    }
     this.share(account, source);
     return launch;
   }
-  // Writes the canonical profile `source` into the managed `account`'s profile.
+  /**
+   * Writes the canonical profile `source` into the managed `account`'s profile. The
+   * first write (by a session start or a projection) keeps each original mixed file as
+   * a private `.before-sharing` copy; later writes take none, so a file AgentPier
+   * created itself, with MCP entries and their header values of that time, is never
+   * copied (AGENTPIER-542).
+   */
   share(account, source) {
     const target = profileLocation(this.accounts, account.id);
+    const shared = readJSON(this.file, {})[account.id]?.profiles[target.root]?.sharedAt;
+    if (!shared) keepOriginals(target);
     // Another AgentPier instance's entries in the canonical profile stay there.
     applyShared(target, withoutForeignEntries(readShared(source), this.accounts.dataDir));
     linkAssets(source, target);
     const state = readJSON(this.file, {});
-    state[account.id].profiles[target.root].baseline = fingerprint(readShared(target));
+    const profile = state[account.id].profiles[target.root];
+    profile.baseline = fingerprint(readShared(target));
+    profile.sharedAt ??= new Date().toISOString();
     writePrivate(this.file, state);
   }
 }
