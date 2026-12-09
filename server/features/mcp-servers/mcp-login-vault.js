@@ -24,6 +24,7 @@ import {
 } from "../ssh/vault-token-wire.js";
 import { limitRefusal } from "./mcp-header-move.js";
 import {
+  expiryField,
   loginBinding,
   loginFileReason,
   loginRef,
@@ -147,7 +148,9 @@ export class McpLoginVault {
   #note(serverId, reason) {
     if (this.reasons.get(serverId) === reason) return;
     this.reasons.set(serverId, reason);
-    this.log.warn(`An MCP server's OAuth login stays in a file (${reason}).`);
+    this.log.warn(
+      `The OAuth login of MCP server ${serverId} stays in a file (${reason}).`,
+    );
   }
   async #remove(ref) {
     try {
@@ -205,9 +208,10 @@ export class McpLoginVault {
   /**
    * `{ refs, names, origin, socket }` of a login in the vault for `server` (its stored
    * definition); "missing" when the vault lacks the record, the record's kind or origin
-   * differs, or the login was made for another URL; "no-vault" outside vault mode,
-   * without a forwarder socket, or when the vault never listed and does not answer;
-   * null without a marker.
+   * differs, or the login was made for another URL; "update-needed" while the vault is
+   * too old for logins; "no-vault" outside vault mode, without a forwarder socket, when
+   * the vault serves this instance none, or when the vault never listed and does not
+   * answer; null without a marker.
    */
   async target(server) {
     const record = this.store.get(server.id);
@@ -223,6 +227,8 @@ export class McpLoginVault {
         .finally(() => (this.#listing = null)));
     const held = this.tokens.holds(ref);
     if (held === null) return "no-vault";
+    const unserved = this.#unserved();
+    if (unserved) return unserved === "update-needed" ? unserved : "no-vault";
     const entry = held ? this.tokens.record(ref) : null;
     if (entry?.kind !== OAUTH_KIND || entry.origin !== origin) return "missing";
     return {
@@ -288,7 +294,7 @@ export class McpLoginVault {
       };
     return {
       oauthStatus: "connected",
-      oauthExpiresAt: new Date(entry.expiresAt).toISOString(),
+      ...expiryField(entry.expiresAt),
       oauthStorage: "vault",
       oauthFileReason: null,
     };

@@ -94,3 +94,9 @@ export function loginFileReason(record, now = Date.now()) {
   if (!loginBinding(record) || !loginTokens(record, now)) return "outside-limits";
   return null;
 }
+
+/** `{ oauthExpiresAt }` for an expiry within the date range, else nothing. */
+export function expiryField(at) {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? {} : { oauthExpiresAt: date.toISOString() };
+}

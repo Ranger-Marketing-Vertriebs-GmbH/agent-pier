@@ -5,7 +5,7 @@ import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { privateDirectory, readJSON, writePrivate } from "../../lib/storage.js";
 import { oauthFetch } from "./oauth-fetch.js";
 import { validRef } from "../ssh/vault-token-wire.js";
-import { loginRef, staleLoginRef } from "./mcp-login-rules.js";
+import { expiryField, loginRef, staleLoginRef } from "./mcp-login-rules.js";
 
 // OAuth logins of central MCP servers that AgentPier runs and holds itself (MCP SDK
 // `auth()`: RFC 9728 protected resource metadata, RFC 8414 discovery, RFC 7591
@@ -269,11 +269,15 @@ export class AgentPierMcpOAuth {
       if (login.serverId === server.id) this.pending.delete(state);
     const state = randomUUID();
     const provider = new VaultProvider(this.vault, server, { redirectUrl, state });
+    // `auth()` renews held tokens: no seal lands meanwhile.
+    const renewed = this.vault.renewal(server.id);
     let result;
     try {
       result = await auth(provider, this.#options(server, provider));
     } catch (error) {
       throw Object.assign(failure("oauth-failed"), { cause: error });
+    } finally {
+      renewed();
     }
     if (result === "AUTHORIZED") {
       await this.#settle(server.id, provider);
@@ -369,9 +373,7 @@ export class AgentPierMcpOAuth {
     if (tokens?.access_token)
       return {
         oauthStatus: "connected",
-        ...(Number.isFinite(this.#expiresAt(record)) && {
-          oauthExpiresAt: new Date(this.#expiresAt(record)).toISOString(),
-        }),
+        ...expiryField(this.#expiresAt(record)),
       };
     if (this.pendingFor(server.id)) return { oauthStatus: "login-pending" };
     return { oauthStatus: record?.held ? "login-required" : "not-connected" };
