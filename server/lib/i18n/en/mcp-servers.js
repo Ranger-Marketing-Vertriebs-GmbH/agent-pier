@@ -105,4 +105,10 @@ export const mcpServers = Object.freeze({
     "Reverse Engineer Anything and Craft Anything are bound to no CLI: a session is granted them one by one under New session › Extensions, or later through Reload & resume.",
   managedRemoveThroughTool:
     "AgentPier manages this server for a tool. Remove it through the tool's card under CLIs and extensions › Installation.",
+  headersReenter:
+    "Enter every header value again: the values kept in the key vault cannot be carried over to the server's new address, or to headers the key vault does not take.",
+  headersVaultFull:
+    "The key vault is full: the new header value cannot be stored. Remove tokens or header values you no longer need and try again.",
+  headerValueReserved:
+    "A header value must not start with the marker AgentPier uses for values in the key vault.",
 });

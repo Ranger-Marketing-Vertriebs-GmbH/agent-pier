@@ -5,6 +5,21 @@ import { fileProblem } from "../../features/mcp-servers/cli-status.js";
 import { mcpCliLoginRoutes } from "./mcp-cli-oauth.js";
 
 /**
+ * Adopted header values were stored as plaintext: in vault mode each adopted server
+ * moves into the key vault at once, and the CLIs are written again once when one
+ * moved. A server that cannot move stays plaintext until the next start's move.
+ */
+async function moveAdopted(services, adopted) {
+  const vault = services.mcpHeaderVault;
+  if (!vault?.vaultMode) return;
+  let moved = false;
+  for (const server of adopted)
+    if (server.headerNames?.length)
+      moved = (await vault.moveServer(server.id).catch(() => false)) || moved;
+  if (moved) await services.cliMcp?.reconcileAll();
+}
+
+/**
  * Central MCP servers in the coding CLIs: the CLIs a server is bound to, the owner's
  * choice for a conflict or a taken name, and entries found in the CLIs. Responses
  * and audit events carry names only, never a header or environment value; a CLI file
@@ -27,13 +42,14 @@ export function mcpCliRoutes(services, { auditMcp, replyStdioConfirmation }) {
   };
   router.use(mcpCliLoginRoutes(services, { auditMcp }));
   router.get("/mcp-servers/cli-finds", (_req, res) => res.json(cli().finds()));
-  router.post("/mcp-servers/cli-finds/adopt", (req, res) => {
+  router.post("/mcp-servers/cli-finds/adopt", async (req, res) => {
     const body = record(req.body) ? req.body : {};
     const result = cli().adopt({
       keys: body.keys,
       names: body.names,
       all: body.all === true,
     });
+    await moveAdopted(services, result.adopted);
     for (const server of result.adopted)
       auditMcp("mcp.created", server.id, {
         transport: server.transport,

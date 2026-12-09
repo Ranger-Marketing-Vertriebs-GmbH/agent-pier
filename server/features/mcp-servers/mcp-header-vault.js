@@ -6,18 +6,34 @@
 // (mcp-header-rules.js), or while the vault takes no records of the kind, keeps every
 // value as plaintext with that reason. A vault that does not answer never leaves a
 // value plaintext that was a marker, and never a marker without its record proven.
-import { dropRecords, moveRecordSets } from "../ssh/vault-record-set.js";
+// A save (seal, settle) puts the records of new values first and hands the store the
+// server's complete header map with their markers; the records a save replaced or
+// dropped go after it.
+import { serverMessages } from "../../lib/i18n/de.js";
+import { problem } from "../../lib/storage.js";
+import { record } from "../extensions/mcp-config.js";
+import { vaultUnreachable } from "../ssh/ssh-errors.js";
+import { dropRecords } from "../ssh/vault-record-set.js";
 import { MCP_HEADER_KIND, sameBinding, tokenPlacement } from "../ssh/vault-token-wire.js";
-import { McpHeaderRows, isHeaderMarker, markerRef } from "./mcp-header-markers.js";
+import {
+  McpHeaderRows,
+  headerMarker,
+  isHeaderMarker,
+  markerRef,
+} from "./mcp-header-markers.js";
+import {
+  headerShape,
+  limitRefusal,
+  moveAll,
+  moveServer,
+  putHeaderRecords,
+} from "./mcp-header-move.js";
 import { headerBinding, headerFileReason, headerOrigin } from "./mcp-header-rules.js";
 
-const headerShape = (server) =>
-  Boolean(server) &&
-  (server.transport === "http" || server.transport === "sse") &&
-  (server.auth ?? "headers") === "headers";
-
-const limitRefusal = (error) =>
-  error?.code === "SSH_VAULT_REFUSED" && error.reason === "limit";
+const messages = serverMessages.mcpServers;
+const coded = (message, code) => Object.assign(problem(message, 409), { code });
+const reenter = () => coded(messages.headersReenter, "MCP_HEADERS_REENTER");
+const vaultFull = () => coded(messages.headersVaultFull, "MCP_HEADERS_VAULT_FULL");
 
 export class McpHeaderVault {
   #listing = null;
@@ -126,110 +142,140 @@ export class McpHeaderVault {
     return list.map((server) => ({ ...server, ...this.storage(server) }));
   }
 
+  /** True when the server's header values moved into the vault (mcp-header-move.js). */
+  moveServer(serverId) {
+    return moveServer(this, serverId);
+  }
+
+  /** The start's move of every header server (mcp-header-move.js). */
+  moveAll() {
+    return moveAll(this);
+  }
+
   /**
-   * Moves the plaintext header values of one server into the vault, all or none: one
-   * record per row, proven through one vault list, then every marker in one write while
-   * the rows still hold exactly these values. True when the server moved. Records no
-   * marker names after a refusal, a failed proof or a changed row are removed again; a
-   * full vault (`limit`) remembers the server as "vault-full". A vault that does not
-   * answer rejects (its records go with the start's reconciliation).
+   * Prepares a save of server `id` (null for a new one) with `input` before the store
+   * writes it: `{ input, added, before, full }`, `input` the one to store, `added` the
+   * refs put for it, `before` the refs the server named before. A header value that is
+   * a marker is refused (400) in every mode. In vault mode, for an http or sse header
+   * server after the save whose headers all fit the vault's rules: every value that is
+   * not a marker (the input's and the stored plaintext) is put and proven, and the
+   * input carries the complete header map with the markers. A stored marker that would
+   * stay under another origin, or on a server that leaves the vault's rules, needs
+   * every header again (409 MCP_HEADERS_REENTER). A full vault refuses a server that
+   * has markers (409 MCP_HEADERS_VAULT_FULL) and leaves any other plaintext (`full`).
+   * A vault that does not answer fails the save (503); nothing falls back to plaintext.
    */
-  async moveServer(serverId) {
-    if (!this.vaultMode) return false;
-    const server = this.server(serverId);
-    if (!headerShape(server)) return false;
-    const rows = this.rows.rows(serverId);
-    // A server with any marker is never mixed with new records.
-    if (!rows.length || rows.some((row) => isHeaderMarker(row.value))) return false;
-    const plain = Object.fromEntries(rows.map(({ name, value }) => [name, value]));
+  async seal(id, input) {
+    const before = id ? Object.values(this.rows.refsOf(id)) : [];
+    const same = { input, added: [], before, full: false };
+    if (!record(input)) return same;
+    if (record(input.headers) && Object.values(input.headers).some(isHeaderMarker))
+      throw problem(messages.headerValueReserved, 400);
+    if (!this.vaultMode) return same;
+    const after = this.after(id, input);
+    if (!after || !Object.keys(after.values).length) return same;
+    const entries = Object.entries(after.values);
+    const kept = entries.filter(([, value]) => isHeaderMarker(value));
+    const plain = Object.fromEntries(
+      entries.filter(([, value]) => !isHeaderMarker(value)),
+    );
+    // A kept marker's record fits the rules already: its value is not known here.
+    const shape = Object.fromEntries(
+      entries.map(([name, value]) => [name, isHeaderMarker(value) ? "kept" : value]),
+    );
+    const origin = headerOrigin(after.url);
     if (
       this.tokens.fileReasonFor(MCP_HEADER_KIND) ||
-      headerFileReason({ url: server.url, headers: plain })
-    )
-      return false;
+      headerFileReason({ url: after.url, headers: shape })
+    ) {
+      if (kept.length) throw reenter();
+      return same;
+    }
+    if (kept.length && id && headerOrigin(this.server(id)?.url) !== origin)
+      throw reenter();
+    if (!Object.keys(plain).length) return same;
     const refs = {};
-    let held;
+    let outcome;
     try {
-      held = await this.putAll(headerOrigin(server.url), plain, refs);
+      outcome = await putHeaderRecords(this.tokens, origin, plain, refs);
     } catch (error) {
       await dropRecords(this.tokens, Object.values(refs));
       if (!limitRefusal(error)) throw error;
-      this.fullIds.add(serverId);
-      return false;
+      if (before.length) throw vaultFull();
+      return { ...same, full: true };
     }
-    this.fullIds.delete(serverId);
-    if (held && this.rows.commit(serverId, refs, plain)) return true;
-    await dropRecords(this.tokens, Object.values(refs));
-    return false;
-  }
-
-  /**
-   * Puts one record per `{ name: value }` of `values` for `origin`, filling `refs`,
-   * and proves them all through one vault list: true when the vault holds each with
-   * its kind and binding, false when it refused one (outside its limits, or while it
-   * takes no records of the kind) or its list does not prove one. A refusal by the
-   * vault itself (`SSH_VAULT_REFUSED`, such as `limit`) and an unreachable vault reject.
-   */
-  async putAll(origin, values, refs) {
-    const bindings = Object.keys(values).map((name) => [
-      name,
-      headerBinding(origin, name),
-    ]);
-    for (const [name, binding] of bindings) {
-      const ref = await this.tokens.put(binding, values[name]);
-      if (!ref) return false;
-      refs[name] = ref;
+    if (outcome !== "held") {
+      await dropRecords(this.tokens, Object.values(refs));
+      if (outcome === "unproven") throw vaultUnreachable();
+      // The vault takes no records of the kind since the last probe.
+      if (kept.length) throw reenter();
+      return same;
     }
-    const listed = new Map((await this.tokens.list()).map((r) => [r.ref, r]));
-    return bindings.every(([name, binding]) => {
-      const record = listed.get(refs[name]);
-      return record?.kind === binding.kind && sameBinding(record, binding);
-    });
-  }
-
-  /**
-   * The start's move: every header server whose values are all plaintext and fit the
-   * vault's rules, up to four at once (moveRecordSets); a vault that stops answering
-   * ends the run. Never throws. Resolves with `{ moved, left, reason, movedIds }`; one
-   * log line without a name or value counts the servers left.
-   */
-  async moveAll() {
-    if (!this.vaultMode) return { moved: 0, left: 0, reason: null, movedIds: [] };
-    // A server outside the vault's rules stays a file without a try or a log line: its
-    // storage line names the reason.
-    const entries = this.rows
-      .headerServers()
-      .filter(
-        (entry) =>
-          !Object.keys(entry.refs).length &&
-          Object.keys(entry.plain).length &&
-          !this.vaulted(entry.serverId) &&
-          !headerFileReason({ url: entry.url, headers: entry.plain }),
-      );
-    const movedIds = [];
-    const result = await moveRecordSets(
-      entries,
-      async ({ serverId }) => {
-        const moved = await this.moveServer(serverId);
-        if (moved) movedIds.push(serverId);
-        return moved;
-      },
-      {
-        tokens: this.tokens,
-        kind: MCP_HEADER_KIND,
-        refusal: (kindReason) =>
-          `the key vault takes no MCP header values yet (${kindReason})`,
-      },
+    const headers = Object.fromEntries(
+      entries.map(([name, value]) => [
+        name,
+        Object.hasOwn(refs, name) ? headerMarker(refs[name]) : value,
+      ]),
     );
-    if (result.left) {
-      const left = `${result.left} MCP ${result.left === 1 ? "server keeps its" : "servers keep their"} header values as plaintext`;
-      this.log.warn(
-        result.reason
-          ? `${left}: ${result.reason}.`
-          : `${left} (refused by the key vault, the vault full, or changed during the move).`,
-      );
+    for (const name of after.dropped) headers[name] = null;
+    return {
+      input: { ...input, headers },
+      added: Object.values(refs),
+      before,
+      full: false,
+    };
+  }
+
+  // `{ url, values, dropped }` of the header server `input` makes of `id` (null: a new
+  // one): `values` the header map after the save (input values, stored plaintext and
+  // stored markers), `dropped` the names the input removes; null for stdio and OAuth.
+  // Throws what the store's update would.
+  after(id, input) {
+    let target = input;
+    if (id) {
+      const { after } = this.servers.previewUpdate(id, input);
+      target = after;
     }
-    return { ...result, movedIds };
+    if (!headerShape({ transport: target.transport, auth: target.auth ?? "headers" }))
+      return null;
+    const values = id
+      ? Object.fromEntries(this.rows.rows(id).map(({ name, value }) => [name, value]))
+      : {};
+    const dropped = [];
+    for (const [name, value] of Object.entries(
+      record(input.headers) ? input.headers : {},
+    ))
+      if (value === null) {
+        dropped.push(name);
+        delete values[name];
+      } else values[name] = value;
+    return { url: target.url, values, dropped };
+  }
+
+  /**
+   * After a save prepared by `seal` (`ok` whether the store took it): removes each ref
+   * of `before` and `added` no marker of the store names any more; with `ok`, a server
+   * a full vault left plaintext (`full`) is remembered as "vault-full". Best effort.
+   */
+  async settle({ id = null, before = [], added = [], ok = false, full = false } = {}) {
+    if (ok && id) {
+      if (full) this.fullIds.add(id);
+      else if (added.length) this.fullIds.delete(id);
+    }
+    await this.forget([...before, ...added]);
+  }
+
+  /** Removes the records of `refs` no marker names (a removed server's). Best effort. */
+  async forget(refs) {
+    try {
+      const named = new Set(this.rows.markers());
+      await dropRecords(
+        this.tokens,
+        refs.filter((ref) => !named.has(ref)),
+      );
+    } catch {
+      // A record left behind goes with the start's reconciliation.
+    }
   }
 
   /**

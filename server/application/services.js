@@ -352,8 +352,8 @@ export async function createServices(config) {
       servers: mcpServers,
       agents: () => services.assistantMcpChanges,
       maintenance: () => !!services.assistants?.maintenance,
-      // Every saved change is written into the bound CLIs at once; REA's and Craft
-      // Anything's skill copies follow their rows' CLIs.
+      headers: () => services.mcpHeaderVault,
+      // Saved changes go into the bound CLIs at once; REA/Craft skill copies follow.
       onSaved: async () => {
         const reconciled = await services.cliMcp?.reconcileAll();
         await managedBindingsChanged(services);
