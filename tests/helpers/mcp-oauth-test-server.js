@@ -39,7 +39,8 @@ function json(res, status, value, headers = {}) {
  * every token, even a freshly refreshed one. `state.tokenDelayMs` delays every token
  * answer; while `state.tokenFailure` is set, the token endpoint answers that status.
  * `log` records every OAuth request (a refused token request with its cause);
- * `calls` every tool call with the token it arrived with. `issuerInCallback` adds
+ * `calls` every tool call with the token it arrived with; `issued` every access and
+ * refresh token the token endpoint handed out. `issuerInCallback` adds
  * RFC 9207's `iss` to the authorization response and announces it in the metadata.
  */
 export async function oauthMcpServer({
@@ -59,6 +60,7 @@ export async function oauthMcpServer({
   const refresh = new Map();
   const log = [];
   const calls = [];
+  const issued = [];
   let origin;
 
   const issue = (clientId) => {
@@ -66,6 +68,7 @@ export async function oauthMcpServer({
     const refreshToken = `rt-${random()}`;
     access.set(accessToken, { clientId, expiresAt: Date.now() + state.expiresIn * 1000 });
     refresh.set(refreshToken, { clientId });
+    issued.push(accessToken, refreshToken);
     return {
       access_token: accessToken,
       token_type: "Bearer",
@@ -258,6 +261,7 @@ export async function oauthMcpServer({
     state,
     log,
     calls,
+    issued,
     clients,
     /** Rejects every refresh token from now on, as an authorization server revocation. */
     revokeRefreshTokens() {
