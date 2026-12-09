@@ -7,8 +7,8 @@ import { passwordValue } from "./ssh-password-store.js";
 import { hostTypes, sftpAuths, remoteRootValue } from "./sftp-host-fields.js";
 import { isKeyBackendProblem, sshProblem } from "./ssh-errors.js";
 import { openSftp } from "../sftp/sftp-client.js";
-import { isSftpProblem } from "../sftp/sftp-errors.js";
-import { withTestOutcome } from "./ssh-test-results.js";
+import { isSftpProblem, sftpProblem } from "../sftp/sftp-errors.js";
+import { testFailureMessage, withTestOutcome } from "./ssh-test-results.js";
 import { relayLogin } from "./vault-relay-wire.js";
 
 // SFTP rules of SshAccessStore; each function takes the store it works on.
@@ -327,14 +327,15 @@ export async function testSftp(store, id) {
     session = await openSftp(connection);
     const root = await session.realpath(connection.remoteRoot ?? ".");
     // Some servers resolve missing paths; the allowed folder must exist.
-    if ((await session.lstat(root))?.type !== "dir") throw new Error("no folder");
+    if ((await session.lstat(root))?.type !== "dir") throw sftpProblem("SFTP_NOT_FOUND");
     return { ok: true };
   } catch (error) {
     // The vault's problems name the vault, not the host: passed on, unrecorded.
     if (isKeyBackendProblem(error)) throw error;
-    // The SFTP client's stable problem code names the cause, never a host or secret.
-    const code = isSftpProblem(error) ? error.code : null;
-    throw withTestOutcome(problem(serverMessages.ssh.connectionFailed, 502), {
+    // The SFTP client's stable problem code names the cause, never a host or secret;
+    // the answer and the stored result carry its message (AGENTPIER-529).
+    const code = isSftpProblem(error) ? error.code : "SFTP_FAILED";
+    throw withTestOutcome(problem(testFailureMessage(code), 502), {
       code,
       hostKeyMismatch: code === "SFTP_HOST_KEY_MISMATCH",
       detail: code,
