@@ -1,26 +1,44 @@
 // What the vault's forwarder reads from token records and request heads: the record a
 // control header names (one ref, or for kind mcp-header several, one per header), the
-// headers kept on either side, the reflected check and the path sent upstream. Shared
-// by the plain forward, the WebSocket pass-through and the renewal of OAuth logins.
+// headers kept on either side, the reflected check, the path sent upstream and the
+// connection options. Shared by the plain forward, the WebSocket pass-through and the
+// renewal of OAuth logins.
 import net from "node:net";
 import {
   MAX_UNCHECKED_MCP_HEADER_LENGTH,
   MCP_HEADER_KIND,
+  OAUTH_KIND,
+  OAUTH_PLACEMENT,
   VAULT_TOKEN_PLACEHOLDER,
   basicToken,
   forwardRefs,
 } from "../server/features/ssh/vault-token-wire.js";
 
 /**
+ * The forward of a stored oauth record: its access token as the one part, and the
+ * refresh token (looked for in answers), generation and state beside it.
+ */
+export function oauthForward({ origin, access, refresh, generation, state }) {
+  return {
+    kind: OAUTH_KIND,
+    origin,
+    parts: [{ placement: OAUTH_PLACEMENT, secret: access }],
+    oauth: { refresh, generation, state },
+  };
+}
+
+/**
  * The forward a control header value names: `{ record }` with the record's kind and
- * origin and one part `{ placement, secret }` per ref, or `{ code }`. One ref is any
- * stored record. Several (comma-separated, at most MAX_FORWARD_REFS, distinct) must all
- * be stored, of kind mcp-header, of one origin and of distinct header names.
+ * origin and one part `{ placement, secret }` per ref (for kind oauth see
+ * oauthForward), or `{ code }`. One ref is any stored record. Several (comma-separated,
+ * at most MAX_FORWARD_REFS, distinct) must all be stored, of kind mcp-header, of one
+ * origin and of distinct header names.
  */
 export function resolveForward(tokens, headerValue) {
   if (typeof headerValue !== "string" || !headerValue.includes(",")) {
     const record = tokens.get(headerValue);
     if (!record) return { code: "unknown-token" };
+    if (record.kind === OAUTH_KIND) return { record: oauthForward(record) };
     const { kind, origin, placement, secret } = record;
     return { record: { kind, origin, parts: [{ placement, secret }] } };
   }
@@ -68,9 +86,9 @@ export function keptHeaders(rawHeaders, dropped) {
 
 /**
  * Whether any response header name or value carries a part's secret, also
- * percent-encoded; for a pre-encoded `Basic` value also the password inside it. An
- * mcp-header secret of at most MAX_UNCHECKED_MCP_HEADER_LENGTH characters is not looked
- * for.
+ * percent-encoded; for a pre-encoded `Basic` value also the password inside it, for an
+ * oauth record also its refresh token. An mcp-header secret of at most
+ * MAX_UNCHECKED_MCP_HEADER_LENGTH characters is not looked for.
  */
 export function reflects(rawHeaders, record) {
   const raw = [];
@@ -84,6 +102,7 @@ export function reflects(rawHeaders, record) {
     const inner = placement.prefix === "Basic " ? basicToken(secret) : null;
     if (inner) raw.push(inner);
   }
+  if (record.oauth) raw.push(record.oauth.refresh);
   const forms = raw
     .flatMap((form) => [form, encodeURIComponent(form)])
     .map((form) => form.toLowerCase());
@@ -129,6 +148,21 @@ export function placedHeaders(record, host, rawHeaders, dropped) {
     headers.push(placement.name, placement.prefix + secret);
   }
   return headers;
+}
+
+/**
+ * The options of a forwarded request to the record's origin: the placed headers, then
+ * `Accept-Encoding: identity` and the body's framing as the parser saw it.
+ */
+export function forwardOptions(record, req, target, dropped) {
+  const url = new URL(record.origin);
+  const headers = placedHeaders(record, url.host, req.rawHeaders, dropped);
+  headers.push("Accept-Encoding", "identity");
+  const length = req.headers["content-length"];
+  if (length !== undefined) headers.push("Content-Length", length);
+  else if (req.headers["transfer-encoding"]) headers.push("Transfer-Encoding", "chunked");
+  const { secure, options } = upstreamTarget(url);
+  return { secure, options: { ...options, method: req.method, path: target, headers } };
 }
 
 /**

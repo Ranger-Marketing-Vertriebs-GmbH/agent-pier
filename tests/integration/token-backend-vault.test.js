@@ -56,7 +56,7 @@ test("put stores a record, answers its ref, and the access uses it", async (t) =
   });
   assert.equal(d.requests.length, 1);
   assert.deepEqual(await backend.probe(), {
-    version: 7,
+    version: 8,
     forwarder: v.forwarderSocket,
     tokens: 1,
   });
@@ -243,7 +243,7 @@ test("a vault without a token folder reports no-forwarder", async (t) => {
   const { backend } = v;
   const observed = [];
   backend.onReachability = (reachable) => observed.push(reachable);
-  assert.deepEqual(await backend.probe(), { version: 7, forwarder: null, tokens: 0 });
+  assert.deepEqual(await backend.probe(), { version: 8, forwarder: null, tokens: 0 });
   assert.equal(backend.fileReason, "no-forwarder");
   assert.equal(await backend.put(bindingFor("https://plane.example"), SECRET), null);
   // The vault answers: list and remove have nothing to do, and it counts as reachable.
@@ -287,7 +287,7 @@ test("no error or log line carries the secret", async (t) => {
 
 test("a protocol 3 vault takes plane tokens and leaves github tokens as files", async (t) => {
   const v = await startTokenVault(t, vault);
-  // The daemon speaks protocol 7; the reply is read as a protocol 3 vault's.
+  // The daemon speaks protocol 8; the reply is read as a protocol 3 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 3 };
@@ -329,7 +329,7 @@ const modelBinding = (origin) => ({
 
 test("a protocol 4 vault leaves model keys files with update-needed", async (t) => {
   const v = await startTokenVault(t, vault);
-  // The daemon speaks protocol 7; the reply is read as a protocol 4 vault's.
+  // The daemon speaks protocol 8; the reply is read as a protocol 4 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 4 };
@@ -346,7 +346,7 @@ test("a protocol 4 vault leaves model keys files with update-needed", async (t) 
 
 test("a protocol 5 vault takes model keys", async (t) => {
   const v = await startTokenVault(t, vault);
-  // The daemon speaks protocol 7; the reply is read as a protocol 5 vault's.
+  // The daemon speaks protocol 8; the reply is read as a protocol 5 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 5 };
@@ -366,7 +366,7 @@ test("a protocol 5 vault takes model keys", async (t) => {
 
 test("a protocol 6 vault leaves MCP headers files; protocol 7 takes them", async (t) => {
   const v = await startTokenVault(t, vault);
-  // The daemon speaks protocol 7; the reply is first read as a protocol 6 vault's.
+  // The daemon speaks protocol 8; the reply is first read as a protocol 6 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   let version = 6;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {

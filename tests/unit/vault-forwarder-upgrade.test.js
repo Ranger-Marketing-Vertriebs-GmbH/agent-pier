@@ -8,6 +8,7 @@ import { VAULT_TOKEN_HEADER } from "../../server/features/ssh/vault-token-wire.j
 import { forwarderLimits } from "../../vault/forwarder.mjs";
 import { upgradeLimits } from "../../vault/forwarder-upgrade.mjs";
 import {
+  startDestination,
   startForwarder,
   startWebSocketDestination,
 } from "../helpers/vault-forwarder-fixture.js";
@@ -297,6 +298,37 @@ test("mcp-header refs, one or several, are 400 bad-request; a list with an unkno
     assert.equal(answer.headers["agentpier-vault-error"], code, value);
   }
   assert.equal(d.handshakes.length, 0);
+});
+
+test("no upgrade for an oauth record", async (t) => {
+  // Even with an upgrade budget given to the kind, nothing is opened or renewed.
+  const f = await startForwarder(t, {
+    limits: {
+      ...forwarderLimits,
+      kinds: {
+        ...forwarderLimits.kinds,
+        oauth: { ...forwarderLimits.kinds.oauth, upgrade: upgradeLimits },
+      },
+    },
+  });
+  const d = await startWebSocketDestination(t);
+  const endpoint = await startDestination(t);
+  const ref = randomUUID();
+  f.tokens.put({
+    ref,
+    kind: "oauth",
+    origin: d.origin,
+    tokenEndpoint: `${endpoint.origin}/oauth/token`,
+    clientId: "agentpier-test-client",
+    access: "plain-words-first-access",
+    refresh: "plain-words-first-renewal",
+    expiresAt: Date.now() + 30_000,
+  });
+  const answer = await answered(connect(f, ref));
+  assert.equal(answer.status, 400);
+  assert.equal(answer.headers["agentpier-vault-error"], "bad-request");
+  assert.equal(d.handshakes.length, 0);
+  assert.equal(endpoint.requests.length, 0);
 });
 
 test("a refusal carries AgentPier-Vault-Error, an empty body and Connection: close", async (t) => {
