@@ -58,6 +58,17 @@ export class McpHeaderVault {
   get serves() {
     return this.vaultMode && !!this.forwarderSocket;
   }
+  /**
+   * Why the vault takes no header values now: the backend's reason for the kind, else
+   * "no-forwarder" without a forwarder socket (nothing could serve them); null when it
+   * takes them.
+   */
+  kindReason() {
+    return (
+      this.tokens.fileReasonFor(MCP_HEADER_KIND) ??
+      (this.forwarderSocket ? null : "no-forwarder")
+    );
+  }
 
   // `{ id, url, transport, auth }` of the stored server, or null.
   server(serverId) {
@@ -77,14 +88,16 @@ export class McpHeaderVault {
    * `{ refs, names, origin, socket }` of a server whose header values are in the vault,
    * the refs and their lower-case header names in header-name order; "missing" for a
    * marker the vault does not hold, a malformed one, or a record of another kind or
-   * binding; "no-vault" outside vault mode, without a forwarder socket, or when the
-   * vault has not listed its records and does not answer; null for a server without
-   * markers.
+   * binding, or a server whose other rows are plaintext (never half its headers);
+   * "no-vault" outside vault mode, without a forwarder socket, or when the vault has
+   * not listed its records and does not answer; null for a server without markers.
    */
   async target(serverId) {
-    const marked = this.rows.rows(serverId).filter((row) => isHeaderMarker(row.value));
+    const rows = this.rows.rows(serverId);
+    const marked = rows.filter((row) => isHeaderMarker(row.value));
     if (!marked.length) return null;
     if (!this.vaultMode || !this.forwarderSocket) return "no-vault";
+    if (marked.length < rows.length) return "missing";
     const origin = headerOrigin(this.server(serverId)?.url);
     const found = marked.map(({ name, value }) => ({ name, ref: markerRef(value) }));
     if (!origin || found.some((entry) => !entry.ref)) return "missing";
@@ -114,7 +127,7 @@ export class McpHeaderVault {
   // Why the plaintext headers of `server` stay files in vault mode, or null.
   fileReason(server, plain) {
     return (
-      this.tokens.fileReasonFor(MCP_HEADER_KIND) ??
+      this.kindReason() ??
       headerFileReason({ url: server.url, headers: plain }) ??
       (this.fullIds.has(server.id) ? "vault-full" : null)
     );
@@ -122,8 +135,8 @@ export class McpHeaderVault {
 
   /**
    * Where the header values of `server` (public or stored) live: `headerStorage`
-   * "vault", "missing" (a marker whose record the vault lacks, or any marker outside
-   * vault mode) or "file" (vault mode, with `headerFileReason`); both null without
+   * "vault", "missing" (a marker whose record the vault lacks, a marker beside a
+   * plaintext row, or any marker outside vault mode) or "file" (vault mode, with `headerFileReason`); both null without
    * header rows, for OAuth and stdio servers, and for plaintext in file mode.
    */
   storage(server) {
@@ -135,6 +148,7 @@ export class McpHeaderVault {
     if (marked.length) {
       const missing =
         !this.vaultMode ||
+        marked.length < rows.length ||
         marked.some((row) => {
           const ref = markerRef(row.value);
           return !ref || this.tokens.holds(ref) === false;
@@ -197,10 +211,7 @@ export class McpHeaderVault {
       entries.map(([name, value]) => [name, isHeaderMarker(value) ? "kept" : value]),
     );
     const origin = headerOrigin(after.url);
-    if (
-      this.tokens.fileReasonFor(MCP_HEADER_KIND) ||
-      headerFileReason({ url: after.url, headers: shape })
-    ) {
+    if (this.kindReason() || headerFileReason({ url: after.url, headers: shape })) {
       if (kept.length) throw reenter();
       return same;
     }

@@ -32,10 +32,7 @@ export async function moveServer(vault, serverId) {
   // A server with any marker is never mixed with new records.
   if (!rows.length || rows.some((row) => isHeaderMarker(row.value))) return false;
   const plain = Object.fromEntries(rows.map(({ name, value }) => [name, value]));
-  if (
-    vault.tokens.fileReasonFor(MCP_HEADER_KIND) ||
-    headerFileReason({ url: server.url, headers: plain })
-  )
+  if (vault.kindReason() || headerFileReason({ url: server.url, headers: plain }))
     return false;
   const refs = {};
   let held;
@@ -104,7 +101,11 @@ export async function moveAll(vault) {
       return moved;
     },
     {
-      tokens: vault.tokens,
+      // The vault's reason for the kind, or "no-forwarder" when nothing could serve it.
+      tokens: {
+        probe: () => vault.tokens.probe(),
+        fileReasonFor: () => vault.kindReason(),
+      },
       kind: MCP_HEADER_KIND,
       refusal: (kindReason) =>
         `the key vault takes no MCP header values yet (${kindReason})`,

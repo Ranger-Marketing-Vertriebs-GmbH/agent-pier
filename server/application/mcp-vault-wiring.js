@@ -7,10 +7,12 @@
 //
 // At the server start's token step (vault-token-wiring.js), in vault mode: the runtime
 // proxy listens first, then the plaintext header values move into the vault, then the
-// CLIs are written again when a server moved or the proxy's entries changed (it took
-// another port, listened only now, or does not listen at all: the vaulted servers are
-// then skipped until the next start). In file mode the CLIs are written again after
-// exported header values were taken back in, or while markers are left.
+// CLIs are written again and the agents compile again whenever a server moved or one is
+// in the vault, as the service keys do while the broker listens: an earlier start or
+// write may have skipped them while the proxy did not listen, and Hermes homes compile
+// only at an apply (a proxy that does not listen skips them until the next start). In
+// file mode both follow after exported header values were taken back in, or while
+// markers are left (the servers are then skipped).
 import { McpHeaderVault } from "../features/mcp-servers/mcp-header-vault.js";
 import { McpServerStore } from "../features/mcp-servers/mcp-server-store.js";
 import { forwarderSocketFor } from "../features/ssh/vault-token-wire.js";
@@ -54,10 +56,11 @@ export function openMcpServers({ config, sshVault, sshManagement, warnings }) {
  * move, afterTakeIn }`, or null without the MCP server store or a token backend.
  * `move()` (vault mode) starts the runtime proxy (a second start is the same listen),
  * moves the plaintext header values and writes the CLIs again when a server moved, the
- * move failed, or a vaulted server's proxy entry changed; it answers `{ moved,
- * movedIds, refresh }`, `refresh` when the agents should compile again for the same
- * reasons. `afterTakeIn(taken)` (file mode) writes the CLIs again when a value was
- * taken in or a marker is left. None of them throws.
+ * move failed, or a server is in the vault (a write that changes nothing writes no
+ * file); it answers `{ moved, movedIds, refresh }`, `refresh` when the agents should
+ * compile again (a server moved or is in the vault). `afterTakeIn(taken)` (file mode)
+ * writes the CLIs again when a value was taken in or a marker is left, and answers
+ * whether the agents should compile again for the same reasons. None of them throws.
  */
 export function wireMcpVault(services, { log = console } = {}) {
   const tokens = services?.sshVault?.tokenBackend;
@@ -87,10 +90,7 @@ export function wireMcpVault(services, { log = console } = {}) {
 
   const move = async () => {
     const proxy = services.runtimeProxy;
-    const listened = !!proxy?.url;
     await proxy?.start().catch(() => null);
-    // Entries compiled before now may name no proxy, or its old port.
-    const stale = !listened || !proxy?.url || proxy?.moved === true;
     let result = { moved: 0, movedIds: [] };
     let failed = false;
     try {
@@ -99,13 +99,15 @@ export function wireMcpVault(services, { log = console } = {}) {
       failed = true;
       log.warn(`MCP header values could not be moved (${codeOf(error)}).`);
     }
-    const refresh = result.moved > 0 || (stale && anyVaulted());
+    const refresh = result.moved > 0 || anyVaulted();
     if (refresh || failed) await reconcileClis();
     return { moved: result.moved, movedIds: result.movedIds, refresh };
   };
 
   const afterTakeIn = async (taken) => {
-    if (taken || anyVaulted()) await reconcileClis();
+    const refresh = taken || anyVaulted();
+    if (refresh) await reconcileClis();
+    return refresh;
   };
 
   return { adapter: vault.tokenStore(), move, afterTakeIn };
