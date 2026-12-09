@@ -2,8 +2,10 @@ import { withInherited } from "../mcp-servers/mcp-inputs.js";
 import { ownProcess } from "./runtimes/runtime-for.js";
 import { personalCapabilities } from "./native-capabilities.js";
 
-// Who may use a credential of AgentPier's runtime proxy (model-logins/
-// runtime-proxy.js), decided at every request from the current store, so a changed
+// Who among the agents may use a credential of AgentPier's runtime proxy (model-logins/
+// runtime-proxy.js, a host service: application/runtime-proxy-wiring.js, whose
+// `/mcp/<id>` route asks these rules for every consumer but a coding CLI's
+// `cli:<id>`), decided at every request from the current store, so a changed
 // model, a removed binding, an archived or deleted agent or a disabled user revokes
 // it at once. The credential names its scope; this decides whether that scope still
 // holds:

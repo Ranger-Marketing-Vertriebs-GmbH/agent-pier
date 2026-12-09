@@ -249,3 +249,39 @@ test("the Codex images endpoints pass through for image creation only", async (t
   );
   assert.equal(codex.requests.length, 2);
 });
+
+test("route(name, null) removes it", async (t) => {
+  const { call, proxy } = await fixture(t);
+  assert.equal(
+    (await call("/chatgpt/codex/responses", { body: userTurn("x") })).status,
+    200,
+  );
+  proxy.route("chatgpt", null);
+  const gone = await call("/chatgpt/codex/responses", { body: userTurn("x") });
+  assert.equal(gone.status, 404);
+  assert.equal((await gone.json()).error.message, "Unknown route.");
+});
+
+test("moved reports a taken saved port", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-proxy-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const file = path.join(dataDir, "model-logins", "proxy.json");
+  const first = new RuntimeProxy({ dataDir, warn: () => {} });
+  await first.start();
+  assert.equal(first.moved, false);
+  const saved = first.port;
+  // The saved port stays taken by the first proxy while the second starts.
+  const second = new RuntimeProxy({ dataDir, warn: () => {} });
+  t.after(() => Promise.all([first.close(), second.close()]));
+  await second.start();
+  assert.equal(second.moved, true);
+  assert.notEqual(second.port, saved);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).port, second.port);
+  // A free saved port: the proxy stays where it was.
+  await second.close();
+  const third = new RuntimeProxy({ dataDir, warn: () => {} });
+  t.after(() => third.close());
+  await third.start();
+  assert.equal(third.moved, false);
+  assert.equal(third.port, second.port);
+});

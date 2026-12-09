@@ -103,9 +103,9 @@ export function constructAssistantGraph(host, created = {}) {
   // Agents of a runtime with a host per agent run on hosts of their own, which that
   // runtime's wiring builds and attaches (runtime-wiring.js; Hermes's fleet).
   wireAgentHosts(assistantRuntime, { dataDir, store, created });
-  // AgentPier's ChatGPT logins and the loopback proxy the runtimes use them through.
+  // AgentPier's ChatGPT logins and the host's proxy the runtimes use them through.
   const { runtimeProxy, assistantModelAccounts, assistantModelLogin } = loginServices(
-    { dataDir, runtime: assistantRuntime },
+    { dataDir, runtime: assistantRuntime, runtimeProxy: host.runtimeProxy },
     created,
   );
   const models = new AssistantModels({
@@ -365,7 +365,7 @@ export function constructAssistantGraph(host, created = {}) {
   });
   // MCP OAuth logins: OpenClaw's earlier ones, AgentPier's own behind the proxy.
   const mcpOAuth = mcpOAuthServices({
-    dataDir,
+    host,
     runtime: assistantRuntime,
     servers: assistantMcpServers,
     assistants,

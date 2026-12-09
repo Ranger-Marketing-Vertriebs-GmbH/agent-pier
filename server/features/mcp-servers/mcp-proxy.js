@@ -38,14 +38,16 @@ const responseDropped = new Set([
 
 /**
  * `servers.definition(id)`: the stored definition (unredacted URL) or null;
- * `oauth`: AgentPierMcpOAuth; `authorize(serverId, consumer)`: whether the
- * credential's agent (or the OpenClaw Gateway) may still use the server.
+ * `oauth`: AgentPierMcpOAuth (`held`, `token`); `headers`: McpHeaderVault (`vaulted`,
+ * `target`) or null; `authorize(serverId, consumer)`: whether the credential's agent,
+ * the OpenClaw Gateway or coding CLI (`cli:<id>`) may still use the server.
  * `warn` reports a redirect that was not followed, once per server and target;
  * `lookup` and `send` replace the DNS lookup and the pinned request in tests.
  */
 export function mcpRoute({
   servers,
   oauth,
+  headers = null,
   authorize = () => false,
   warn = () => {},
   lookup,
@@ -62,7 +64,10 @@ export function mcpRoute({
     )
       return proxyError(res, 404, "not_found", "Unknown MCP route.");
     const server = servers.definition(serverId);
-    if (!server || server.auth !== "oauth" || !oauth.held(serverId))
+    // An OAuth server whose login AgentPier holds, or a header server whose values
+    // are in the key vault.
+    const vaulted = server?.auth === "headers" && !!headers?.vaulted(serverId);
+    if (!server || (!vaulted && (server.auth !== "oauth" || !oauth.held(serverId))))
       return proxyError(res, 404, "not_found", "Unknown MCP server.");
     const sse = server.transport === "sse";
     // The message endpoint the SSE server announced, on the server's own origin.
@@ -71,9 +76,22 @@ export function mcpRoute({
       : `${server.url}${search || ""}`;
     if (!target || (message && (!sse || req.method !== "POST")))
       return proxyError(res, 404, "not_found", "Unknown MCP route.");
-    // Only the agents bound to this server (proxy-access.js), checked per request.
-    if (!consumer || !(await authorize(serverId, consumer)))
+    // Only the agents bound to this server (proxy-access.js), checked per request; a
+    // coding CLI (`cli:<id>`) only a vaulted header server, never an OAuth login.
+    if (
+      !consumer ||
+      (!vaulted && consumer.startsWith("cli:")) ||
+      !(await authorize(serverId, consumer))
+    )
       return proxyError(res, 403, "forbidden", "This agent may not use this MCP server.");
+    // Header servers are not forwarded yet: no key vault forwarder is wired.
+    if (vaulted)
+      return proxyError(
+        res,
+        502,
+        "agentpier_vault_unreachable",
+        "The key vault is not reachable.",
+      );
     let body;
     try {
       body = req.method === "POST" ? await readBody(req) : undefined;
@@ -145,15 +163,15 @@ export function mcpRoute({
       return proxyError(res, 502, "upstream_unreachable", "MCP server unreachable.");
     }
     const { response } = result;
-    const headers = {};
+    const answer = {};
     for (const [name, value] of Object.entries(response.headers))
-      if (!responseDropped.has(name)) headers[name] = value;
-    res.writeHead(response.statusCode, headers);
+      if (!responseDropped.has(name)) answer[name] = value;
+    res.writeHead(response.statusCode, answer);
     res.flushHeaders();
     // An SSE server's event stream names its message endpoint: the runtime posts there
     // through the proxy, never to the server itself (sse-endpoint-rewriter.js).
     const events =
-      sse && !message && /text\/event-stream/.test(headers["content-type"] || "");
+      sse && !message && /text\/event-stream/.test(answer["content-type"] || "");
     // An error on any part (the server's body, its decoding, the rewriter, the
     // runtime's connection) destroys every part, and so ends this response and the
     // request to the server; `pipe` would leave the others open and the error unheard.

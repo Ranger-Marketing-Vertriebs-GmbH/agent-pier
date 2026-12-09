@@ -3,9 +3,11 @@ import path from "node:path";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { privateDirectory, readJSON, writePrivate } from "../../lib/storage.js";
 
-// AgentPier's loopback proxy for the logins it holds (ChatGPT, MCP OAuth): runtimes
-// never get the real tokens, only a credential for this proxy, which injects the
-// current token on the way out and renews it when the upstream rejects it. It has a
+// AgentPier's loopback proxy for the logins it holds (ChatGPT, MCP OAuth) and the MCP
+// header values in the key vault: runtimes and coding CLIs never get the real values,
+// only a credential for this proxy, which injects the current token on the way out
+// and renews it when the upstream rejects it. A host service that runs with or
+// without agents (application/runtime-proxy-wiring.js). It has a
 // listener of its own on 127.0.0.1, never AgentPier's web port, so remote access
 // cannot reach it; its port stays the same across restarts, as compiled runtime
 // configurations name it.
@@ -84,9 +86,13 @@ export class RuntimeProxy {
     privateDirectory(path.dirname(this.file));
     writePrivate(this.file, { key: this.key, port });
   }
-  /** Handles `/<name>/…` with `handler(req, res, { scope, rest })` once authorised. */
+  /**
+   * Handles `/<name>/…` with `handler(req, res, { scope, rest })` once authorised;
+   * a null `handler` removes the route (404 from then on).
+   */
   route(name, handler) {
-    this.#routes.set(name, handler);
+    if (handler) this.#routes.set(name, handler);
+    else this.#routes.delete(name);
   }
   /** The credential of `scope` (an array of strings). Pure for a given key. */
   credential(scope) {
@@ -148,6 +154,8 @@ export class RuntimeProxy {
           resolve();
         });
       });
+    // Whether the saved port was taken at this listen (compiled configurations name it).
+    this.moved = false;
     try {
       await listen(this.savedPort);
     } catch (error) {
@@ -155,6 +163,7 @@ export class RuntimeProxy {
       if (!this.savedPort || error.code !== "EADDRINUSE") throw error;
       this.warn("AgentPier's runtime proxy moved to a new port.");
       await listen(0);
+      this.moved = true;
     }
     // The proxy serves the runtimes AgentPier runs; it never keeps a process alive.
     server.unref();

@@ -8,7 +8,6 @@ import { accountIdOf } from "../features/assistants/model-accounts.js";
 import { McpOAuthLogins } from "../features/mcp-servers/mcp-oauth-logins.js";
 import { McpOAuthHolders } from "../features/mcp-servers/mcp-oauth-holders.js";
 import { AgentPierMcpOAuth } from "../features/mcp-servers/mcp-oauth-agentpier.js";
-import { mcpRoute } from "../features/mcp-servers/mcp-proxy.js";
 import {
   supervisorMcpCli,
   sweepLogoutConfigs,
@@ -19,17 +18,22 @@ import {
 
 /**
  * AgentPier's ChatGPT vault with the model accounts and the sign-in over it, and the
- * runtime proxy (its routes follow in mcpOAuthServices). `created` records both,
- * so a failed graph construction closes them. The proxy listens at once: compiles
- * read its address synchronously.
+ * runtime proxy: the host's (runtime-proxy-wiring.js), or one of the graph's own when
+ * none is given (graphs built by tests). Its ChatGPT route follows in
+ * mcpOAuthServices. `created` records the vault and an own proxy, so a failed graph
+ * construction closes them. An own proxy listens at once: compiles read its address
+ * synchronously.
  */
-export function loginServices({ dataDir, runtime }, created) {
+export function loginServices({ dataDir, runtime, runtimeProxy: host = null }, created) {
   // The only refresher of the owner's ChatGPT tokens.
   const chatgptVault = (created.chatgptVault = new ChatGptVault({ dataDir }));
-  const runtimeProxy = (created.runtimeProxy = new RuntimeProxy({ dataDir }));
-  runtimeProxy
-    .start()
-    .catch(() => console.warn("AgentPier's runtime proxy could not listen yet."));
+  let runtimeProxy = host;
+  if (!runtimeProxy) {
+    runtimeProxy = created.runtimeProxy = new RuntimeProxy({ dataDir });
+    runtimeProxy
+      .start()
+      .catch(() => console.warn("AgentPier's runtime proxy could not listen yet."));
+  }
   const assistantModelAccounts = new AssistantModelAccounts({
     dataDir,
     runtime,
@@ -44,13 +48,14 @@ export function loginServices({ dataDir, runtime }, created) {
 
 /**
  * The MCP OAuth logins by holder (mcp-oauth-holders.js): OpenClaw's earlier ones over
- * its CLI, AgentPier's own behind the proxy's MCP route. `reapply()` applies the
- * store (McpChanges, built after this). Also routes the proxy's ChatGPT and MCP
- * credentials through proxy-access.js. Returns `{ oauth, proxy(consumer) }`:
- * what mcp-inputs.js compiles for a consumer once the proxy listens.
+ * its CLI, AgentPier's own behind the proxy's MCP route (the host's,
+ * runtime-proxy-wiring.js). `reapply()` applies the store (McpChanges, built after
+ * this). Also routes the proxy's ChatGPT credentials through proxy-access.js. Returns
+ * `{ oauth, proxy(consumer) }`: what mcp-inputs.js compiles for a consumer, its `url`
+ * null until the proxy listens. `host`: the host services.
  */
 export function mcpOAuthServices({
-  dataDir,
+  host,
   runtime,
   servers,
   assistants,
@@ -59,6 +64,7 @@ export function mcpOAuthServices({
   remoteUrl,
   reapply,
 }) {
+  const { dataDir } = host.config;
   // Logout configs a killed CLI run left behind (they can name a server URL).
   sweepLogoutConfigs(runtime.paths.state);
   // OpenClaw 2026.10.10 and later sign in and out only in a maintenance window.
@@ -93,26 +99,12 @@ export function mcpOAuthServices({
     "chatgpt",
     chatgptRoute({ vault: assistants.accounts.vault, authorize: access.chatgpt }),
   );
-  runtimeProxy.route(
-    "mcp",
-    mcpRoute({
-      servers: {
-        definition: (id) => servers.definitions().find((s) => s.id === id) || null,
-      },
-      oauth: agentpier,
-      authorize: access.mcp,
-      warn: (message) => console.warn(message),
-    }),
-  );
   // `consumer`: the Hermes agent's runtime id, or "openclaw" for the Gateway.
-  const proxy = (consumer) =>
-    runtimeProxy.url
-      ? {
-          url: runtimeProxy.url,
-          credentialFor: (serverId) =>
-            runtimeProxy.credential(["mcp", serverId, consumer]),
-          held: (serverId) => agentpier.held(serverId),
-        }
-      : null;
+  const proxy = (consumer) => ({
+    url: runtimeProxy.url || null,
+    credentialFor: (serverId) => runtimeProxy.credential(["mcp", serverId, consumer]),
+    held: (serverId) => agentpier.held(serverId),
+    vaulted: (serverId) => host.mcpHeaderVault?.vaulted(serverId) === true,
+  });
   return { oauth, proxy };
 }

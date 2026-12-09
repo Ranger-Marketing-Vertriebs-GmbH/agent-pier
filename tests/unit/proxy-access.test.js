@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { proxyAccess } from "../../server/features/assistants/proxy-access.js";
 import { accountIdOf } from "../../server/features/assistants/model-accounts.js";
+import { mcpConsumerAccess } from "../../server/application/runtime-proxy-wiring.js";
 
 // Who may use a runtime proxy credential, read from the current store at every call.
 function fixture() {
@@ -114,4 +115,36 @@ test("the owner's PDF fallback login serves an agent's pdf tool while it reads P
   fallback = { connectionId: accountIdOf(otherLogin), modelId: "gpt-5.4" };
   agents[0].capabilities = { readPdfs: false };
   assert.equal(access.chatgpt("h-a", otherLogin, responses), false);
+});
+
+test("the host route asks the agent rules for agents and the CLI rules for CLIs", async () => {
+  const { assistants, bindings } = fixture();
+  const cliTargets = { srv: ["claude"] };
+  const vaulted = new Set(["srv"]);
+  const host = {
+    assistants,
+    assistantMcpServers: { bindingsByTarget: () => bindings },
+    mcpServers: { targetsOf: (id) => ({ clis: cliTargets[id] || [], agents: [] }) },
+    mcpHeaderVault: { vaulted: (id) => vaulted.has(id) },
+  };
+  const allowed = mcpConsumerAccess(() => host);
+  // Agents and the Gateway as before (proxyAccess.mcp).
+  assert.equal(await allowed("srv", "h-a"), true);
+  assert.equal(await allowed("srv", "h-b"), false);
+  assert.equal(await allowed("srv", "openclaw"), true);
+  // A CLI: bound to the server, the server vaulted, the CLI known.
+  assert.equal(await allowed("srv", "cli:claude"), true);
+  assert.equal(await allowed("srv", "cli:codex"), false);
+  assert.equal(await allowed("srv", "cli:nonesuch"), false);
+  vaulted.delete("srv");
+  assert.equal(await allowed("srv", "cli:claude"), false);
+  vaulted.add("srv");
+  host.mcpHeaderVault = null;
+  assert.equal(await allowed("srv", "cli:claude"), false);
+  // Agents switched off: no agent consumer passes; the CLI rules do not need them.
+  host.mcpHeaderVault = { vaulted: (id) => vaulted.has(id) };
+  host.assistants = null;
+  assert.equal(await allowed("srv", "h-a"), false);
+  assert.equal(await allowed("srv", "openclaw"), false);
+  assert.equal(await allowed("srv", "cli:claude"), true);
 });
