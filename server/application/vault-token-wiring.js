@@ -13,7 +13,7 @@
 // generic step below, and the service door is opened on the broker.
 //
 // MCP header values too (mcp-vault-wiring.js): after the runtime proxy listens they
-// move a server at a time, and the CLIs and agents follow where their entries changed.
+// move a server at a time, and the CLIs and agents follow while any is in the vault.
 //
 // The Telegram channel, agent bot, speech and web search stores belong to the agent
 // feature, which may be switched off: their adapters then open the database on disk for
@@ -262,9 +262,9 @@ const COUNTS_MAX_AGE_MS = 15_000;
  * an apply; the broker's port may be new); after a later broker start when one of
  * either is in the vault; and in file mode when a service key was taken back in.
  * MCP header values move after GitHub and before the provider keys, once the runtime
- * proxy listens (wireMcpVault): a moved server, or a vaulted one whose proxy entry
- * changed, writes the CLIs again and refreshes the agents in the same refresh; in file
- * mode a header value taken back in does both.
+ * proxy listens (wireMcpVault): a moved server, or any server in the vault, writes the
+ * CLIs again and refreshes the agents in the same refresh; in file mode a header value
+ * taken back in, or a marker left, does both.
  */
 export async function wireVaultTokens(
   services,
@@ -371,8 +371,9 @@ export async function wireVaultTokens(
           adapters: watched,
           log,
         });
-        await mcp?.afterTakeIn(mcpTaken);
-        if (serviceTaken || mcpTaken) model?.refreshAgents();
+        // Markers left without their export skip their servers: the agents too.
+        const headersChanged = (await mcp?.afterTakeIn(mcpTaken)) === true;
+        if (serviceTaken || headersChanged) model?.refreshAgents();
       }
     };
     await (services.mutationBarrier ? services.mutationBarrier.run(run) : run());

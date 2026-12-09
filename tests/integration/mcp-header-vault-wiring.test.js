@@ -190,8 +190,8 @@ function agentInputs(services) {
 }
 
 // Writes each plaintext header value to the export folder, as scripts/vault.mjs export
-// leaves it, and puts a marker in its row instead.
-function exportHeaders(s) {
+// leaves it (only those of `names` when given), and puts a marker in each row instead.
+function exportHeaders(s, names = null) {
   const folder = path.join(s.f.dataDir, "vault-export", "http-tokens");
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
   const plain = s.rows.plaintextOf(s.server.id);
@@ -199,6 +199,7 @@ function exportHeaders(s) {
   for (const [name, secret] of Object.entries(plain)) {
     const ref = randomUUID();
     refs[name] = ref;
+    if (names && !names.includes(name)) continue;
     const binding = headerBinding(new URL(upstream).origin, name);
     fs.writeFileSync(
       path.join(folder, `${ref}.json`),
@@ -234,13 +235,17 @@ test("the first vault-mode start moves headers and rewrites CLIs and agents", as
   const inputs = agentInputs(s.services);
   assert.match(inputs.servers.find((one) => one.id === s.server.id).url, /\/mcp\//);
   noValueBelow(s);
-  // The next start moves nothing and leaves the CLIs and agents alone.
+  // The next start moves nothing: the agents compile again (a server is in the vault),
+  // and the CLI files stay as they are.
   s.requests.length = 0;
-  const before = s.f.text("claude");
+  const before = clis.map((cli) => s.f.text(cli));
   await s.wire();
   await settled();
-  assert.deepEqual(s.requests, []);
-  assert.equal(s.f.text("claude"), before);
+  assert.deepEqual(s.requests, ["connection"]);
+  assert.deepEqual(
+    clis.map((cli) => s.f.text(cli)),
+    before,
+  );
 });
 
 test("records no marker names are removed at start", async (t) => {
@@ -336,7 +341,119 @@ test("file mode with markers left skips the server in the CLIs and the agents", 
   const inputs = agentInputs(s.services);
   assert.equal(inputs.secrets[s.server.id], null);
   assert.equal(inputs.servers.find((one) => one.id === s.server.id).url, upstream);
-  assert.deepEqual(s.requests, []);
+  // The agents compile again: a home built in vault mode skips the server now.
+  assert.deepEqual(s.requests, ["connection"]);
+  // The next start writes nothing to the unchanged CLI files.
+  const before = clis.map((cli) => s.f.text(cli));
+  await s.wire();
+  await settled();
+  assert.deepEqual(
+    clis.map((cli) => s.f.text(cli)),
+    before,
+  );
+});
+
+test("a partial take-in keeps the server skipped and needing attention", async (t) => {
+  const s = await start(t, { mode: "file" });
+  s.services.cliMcp.reconcileAll();
+  // Only X-Alpha's export is left; X-Beta's marker has none.
+  exportHeaders(s, ["X-Alpha"]);
+  await s.wire();
+  await settled();
+  assert.deepEqual(s.rows.plaintextOf(s.server.id), { "X-Alpha": firstValue });
+  assert.equal(s.rows.markers().length, 1);
+  assert.equal(s.services.mcpHeaderVault.vaulted(s.server.id), true);
+  // Never half compiled: no CLI entry, the agents skip it.
+  for (const cli of clis) assert.equal(s.f.entries(cli).docs, undefined, cli);
+  assert.equal(
+    s.services.cliMcp.reconcileAll().claude.statuses[s.server.id].reason,
+    "vault",
+  );
+  assert.equal(agentInputs(s.services).secrets[s.server.id], null);
+  assert.deepEqual(s.services.mcpHeaderVault.storage(s.f.servers.get(s.server.id)), {
+    headerStorage: "missing",
+    headerFileReason: null,
+  });
+  assert.deepEqual(s.requests, ["connection"]);
+  // In vault mode too, the proxy would never send half of the headers.
+  const vaultLike = new McpHeaderVault({
+    servers: s.f.servers,
+    tokens: { mode: "vault", holds: () => true, fileReasonFor: () => null },
+    forwarderSocket: path.join(s.f.root, "forwarder.sock"),
+  });
+  assert.equal(await vaultLike.target(s.server.id), "missing");
+  assert.equal(vaultLike.storage(s.f.servers.get(s.server.id)).headerStorage, "missing");
+});
+
+test("a start whose proxy failed earlier writes the proxy entries again", async (t) => {
+  const s = await start(t);
+  const listening = s.services.runtimeProxy;
+  // An earlier start: the proxy could not listen, the vaulted server was skipped.
+  s.services.runtimeProxy = {
+    url: null,
+    port: null,
+    moved: false,
+    start: async () => {
+      throw Object.assign(new Error("no"), { code: "EACCES" });
+    },
+  };
+  await s.wire();
+  await settled();
+  for (const cli of clis) assert.equal(s.f.entries(cli).docs, undefined, cli);
+  // This start's proxy listens at the same port as before (already when the step runs).
+  s.services.runtimeProxy = listening;
+  s.requests.length = 0;
+  await s.wire();
+  await settled();
+  assertProxyEntry(s);
+  assert.deepEqual(s.requests, ["connection"]);
+});
+
+test("vault mode without a forwarder keeps headers as files", async (t) => {
+  const s = await start(t);
+  // The forwarder socket path cannot be derived (too long, wrong suffix).
+  s.services.mcpHeaderVault = new McpHeaderVault({
+    servers: s.f.servers,
+    tokens: s.tokens,
+    forwarderSocket: null,
+  });
+  s.services.cliMcp.reconcileAll();
+  await s.wire();
+  await settled();
+  assert.deepEqual(s.rows.plaintextOf(s.server.id), {
+    "X-Alpha": firstValue,
+    "X-Beta": secondValue,
+  });
+  assert.deepEqual(await s.v.backend.list(), []);
+  assert.deepEqual(s.services.mcpHeaderVault.storage(s.f.servers.get(s.server.id)), {
+    headerStorage: "file",
+    headerFileReason: "no-forwarder",
+  });
+  assert.equal(claudeEntry(s).headers["X-Alpha"], firstValue);
+  // A save keeps plaintext too: nothing is put that nothing could serve.
+  const sealed = await s.services.mcpHeaderVault.seal(s.server.id, {
+    revision: s.f.servers.get(s.server.id).revision,
+    headers: { "X-Alpha": "plain-words-for-delta" },
+  });
+  assert.deepEqual(sealed.added, []);
+  assert.equal(sealed.input.headers["X-Alpha"], "plain-words-for-delta");
+  assert.deepEqual(await s.v.backend.list(), []);
+  // A marker that exists is never silently turned into plaintext: re-enter all.
+  assert.equal(
+    s.rows.commit(
+      s.server.id,
+      { "X-Alpha": randomUUID(), "X-Beta": randomUUID() },
+      { "X-Alpha": firstValue, "X-Beta": secondValue },
+    ),
+    true,
+  );
+  await assert.rejects(
+    s.services.mcpHeaderVault.seal(s.server.id, {
+      revision: s.f.servers.get(s.server.id).revision,
+      headers: { "X-Beta": "plain-words-for-delta" },
+    }),
+    (error) => error.code === "MCP_HEADERS_REENTER",
+  );
 });
 
 test("without a token backend the header vault still exists and skips marker servers", async (t) => {

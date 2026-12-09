@@ -99,6 +99,23 @@ test("no proxy skips the server", () => {
   }
 });
 
+test("a proxy that cannot reach the vault skips the server in both runtimes", () => {
+  const inputs = proxiedServers(
+    { servers: [srv], secrets: { [id]: { headers: {}, env: {} } }, bindings },
+    { ...proxy, serves: () => false },
+  );
+  assert.equal(inputs.secrets[id], null);
+  // Absent from what both compilers produce: never the upstream URL.
+  const sections = mcpSections({ profiles, ...inputs });
+  assert.deepEqual(sections.servers, {});
+  assert.deepEqual(sections.skipped, ["docs"]);
+  const hermes = mcpEntries(agent, inputs, { workspace: "/work/ap-a1" });
+  assert.deepEqual(hermes.servers, {});
+  assert.deepEqual(hermes.skipped, ["docs"]);
+  for (const output of [sections, hermes])
+    assert.equal(JSON.stringify(output).includes(srv.url), false);
+});
+
 test("an SSE server keeps its transport", () => {
   const sse = { ...srv, transport: "sse", url: "https://mcp.example.test/sse" };
   const inputs = proxiedServers(
