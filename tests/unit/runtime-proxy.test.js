@@ -285,3 +285,37 @@ test("moved reports a taken saved port", async (t) => {
   assert.equal(third.moved, false);
   assert.equal(third.port, second.port);
 });
+
+test("the proxy never listens on a port of the instance's own block", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-proxy-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const file = path.join(dataDir, "model-logins", "proxy.json");
+  // An assigned port inside the block is given up: the first two the OS hands out
+  // count as the block here.
+  const refused = [];
+  const reserved = (port) => {
+    if (refused.includes(port)) return true;
+    if (refused.length < 2) return refused.push(port) > 0;
+    return false;
+  };
+  const first = new RuntimeProxy({ dataDir, warn: () => {}, reserved });
+  t.after(() => first.close());
+  await first.start();
+  assert.equal(refused.length, 2);
+  assert.ok(!refused.includes(first.port));
+  assert.equal(first.moved, false);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).port, first.port);
+  // A saved port inside the block is given up too, and the new one is saved.
+  const saved = first.port;
+  await first.close();
+  const second = new RuntimeProxy({
+    dataDir,
+    warn: () => {},
+    reserved: (port) => port === saved,
+  });
+  t.after(() => second.close());
+  await second.start();
+  assert.notEqual(second.port, saved);
+  assert.equal(second.moved, true);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).port, second.port);
+});

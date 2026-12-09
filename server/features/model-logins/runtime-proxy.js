@@ -72,9 +72,14 @@ export function forwardHeaders(headers, drop = []) {
 export class RuntimeProxy {
   #routes = new Map();
   #starting = null;
-  constructor({ dataDir, warn = console.warn }) {
+  /**
+   * `reserved(port)` names ports the proxy never listens on (the instance's own port
+   * block, dev-ports.js `ownPorts`): a saved or assigned one of them is given up.
+   */
+  constructor({ dataDir, warn = console.warn, reserved = () => false }) {
     this.file = path.join(dataDir, "model-logins", "proxy.json");
     this.warn = warn;
+    this.reserved = reserved;
     const saved = readJSON(this.file, null);
     const valid =
       saved && /^[a-f0-9]{64}$/.test(saved.key) && Number.isInteger(saved.port ?? 0);
@@ -138,32 +143,60 @@ export class RuntimeProxy {
     return this.#starting;
   }
   async #listen() {
-    const server = http.createServer((req, res) => {
-      this.#handle(req, res).catch(() =>
-        proxyError(res, 502, "proxy_failed", "Proxy failed."),
-      );
-    });
-    // Streams (SSE) run as long as a model turn; idle sockets still end.
-    server.requestTimeout = 0;
-    server.headersTimeout = 30_000;
-    const listen = (port) =>
+    const create = () => {
+      const server = http.createServer((req, res) => {
+        this.#handle(req, res).catch(() =>
+          proxyError(res, 502, "proxy_failed", "Proxy failed."),
+        );
+      });
+      // Streams (SSE) run as long as a model turn; idle sockets still end.
+      server.requestTimeout = 0;
+      server.headersTimeout = 30_000;
+      return server;
+    };
+    const listen = (server, port) =>
       new Promise((resolve, reject) => {
         server.once("error", reject);
         server.listen(port, "127.0.0.1", () => {
           server.off("error", reject);
-          resolve();
+          resolve(server);
         });
       });
-    // Whether the saved port was taken at this listen (compiled configurations name it).
+    // A new port from the OS outside the instance's own block: an assigned port of
+    // the block stays held until another is found, so the OS cannot hand it out again.
+    const fresh = async () => {
+      const held = [];
+      try {
+        for (let attempt = 0; attempt < 64; attempt++) {
+          const server = await listen(create(), 0);
+          if (!this.reserved(server.address().port)) return server;
+          held.push(server);
+        }
+        throw new Error("No port outside AgentPier's own ports.");
+      } finally {
+        await Promise.all(held.map((s) => new Promise((done) => s.close(done))));
+      }
+    };
+    // Whether the saved port was given up at this listen (compiled configurations
+    // name it).
     this.moved = false;
-    try {
-      await listen(this.savedPort);
-    } catch (error) {
-      // The saved port is taken: a new one (the next apply compiles it).
-      if (!this.savedPort || error.code !== "EADDRINUSE") throw error;
+    let server;
+    if (!this.savedPort) server = await fresh();
+    else if (this.reserved(this.savedPort)) {
+      // The saved port lies in the instance's own block: a new one.
       this.warn("AgentPier's runtime proxy moved to a new port.");
-      await listen(0);
+      server = await fresh();
       this.moved = true;
+    } else {
+      try {
+        server = await listen(create(), this.savedPort);
+      } catch (error) {
+        // The saved port is taken: a new one (the next apply compiles it).
+        if (error.code !== "EADDRINUSE") throw error;
+        this.warn("AgentPier's runtime proxy moved to a new port.");
+        server = await fresh();
+        this.moved = true;
+      }
     }
     // The proxy serves the runtimes AgentPier runs; it never keeps a process alive.
     server.unref();
