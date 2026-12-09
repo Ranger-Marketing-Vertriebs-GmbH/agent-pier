@@ -44,6 +44,12 @@ export function hostRuntimeProxy(config, services) {
         vaulted: (id) => services().mcpHeaderVault?.vaulted(id) === true,
         target: (id) => services().mcpHeaderVault?.target(id) ?? null,
       },
+      // OAuth logins in the key vault; `oauth.held` stays the admission.
+      logins: {
+        vaulted: (id) => services().mcpLoginVault?.vaulted(id) === true,
+        target: (server) => services().mcpLoginVault?.target(server) ?? null,
+        noteRelogin: (id) => services().mcpLoginVault?.noteRelogin(id),
+      },
       authorize: mcpConsumerAccess(services),
       warn: (message) => console.warn(message),
     }),
