@@ -4,7 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
 import { SshManagement } from "../../server/features/ssh/ssh-management.js";
-import { sshManagementClient } from "../../server/features/ssh/ssh-management-client.js";
+import {
+  sshManagementClient,
+  sshManagementSocket,
+} from "../../server/features/ssh/ssh-management-client.js";
 
 const generate = (session, requestId = "key") =>
   session.call("ssh_generate_key", { name: "Deployment", requestId });
@@ -168,7 +171,7 @@ test("reassignment into matching key or endpoint leaves both catalogs and grants
 test("IPC rejects forged generations and reconnects with receipts intact after service restart", async (t) => {
   const f = await sshManagementFixture(t),
     session = await f.session("live");
-  const client = sshManagementClient(f.dataDir, session.capability);
+  const client = sshManagementClient(sshManagementSocket(f.dataDir), session.capability);
   const input = { name: "Durable key", requestId: "stable" };
   const key = await client("ssh_generate_key", input);
   for (const capability of [
@@ -176,7 +179,9 @@ test("IPC rejects forged generations and reconnects with receipts intact after s
     { ...session.capability, generation: "old-generation" },
     { ...session.capability, sessionId: "unknown" },
   ])
-    await assert.rejects(sshManagementClient(f.dataDir, capability)("ssh_list_keys"));
+    await assert.rejects(
+      sshManagementClient(sshManagementSocket(f.dataDir), capability)("ssh_list_keys"),
+    );
   await f.management.close();
   await assert.rejects(client("ssh_list_keys"), { code: "SSH_UNAVAILABLE" });
   const restarted = new SshManagement({ dataDir: f.dataDir, home: f.home });
@@ -197,7 +202,7 @@ test("IPC rejects forged generations and reconnects with receipts intact after s
 test("IPC import errors never reflect malformed private content or local source paths", async (t) => {
   const f = await sshManagementFixture(t),
     session = await f.session("importer");
-  const client = sshManagementClient(f.dataDir, session.capability);
+  const client = sshManagementClient(sshManagementSocket(f.dataDir), session.capability);
   const source = path.join(f.home, "sensitive-source-marker");
   const bytes =
     "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-content-marker\n-----END OPENSSH PRIVATE KEY-----\n";

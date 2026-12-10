@@ -9,7 +9,8 @@ export function sshManagementSocket(dataDir) {
   return `/tmp/agentpier-ssh-${process.getuid?.() ?? "user"}-${hash}/mcp.sock`;
 }
 
-export function sshManagementClient(dataDir, capability) {
+/** Requests of the session's SSH MCP server to the management socket at `socketPath`. */
+export function sshManagementClient(socketPath, capability) {
   return (name, args = {}) =>
     new Promise((resolve, reject) => {
       const unavailable = () =>
@@ -31,7 +32,7 @@ export function sshManagementClient(dataDir, capability) {
       }
       const request = http.request(
         {
-          socketPath: sshManagementSocket(dataDir),
+          socketPath,
           path: "/mcp",
           method: "POST",
           agent: false,

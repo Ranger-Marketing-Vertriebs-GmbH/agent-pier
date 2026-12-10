@@ -134,7 +134,15 @@ export class SshIntegration {
     });
     const command = {
       command: process.execPath,
-      args: [main, "--data-dir", this.dataDir, "--capability", credentialFile],
+      args: [
+        main,
+        "--data-dir",
+        this.dataDir,
+        "--socket",
+        sshManagementSocket(this.dataDir),
+        "--capability",
+        credentialFile,
+      ],
     };
     try {
       const plugin = path.join(folder, "plugin");

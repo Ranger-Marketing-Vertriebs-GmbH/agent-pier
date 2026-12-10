@@ -26,28 +26,15 @@ import {
   handOverKey,
   ignoreGone,
 } from "./ssh-management-records.js";
-import { recordSessionSftp, sftpRecordFields } from "../sftp/sftp-session-audit.js";
+import { recordSessionSftp } from "../sftp/sftp-session-audit.js";
+import {
+  countPending,
+  managementFields,
+  sessionRequest,
+  sessionRequests,
+  withinBudget,
+} from "./ssh-management-session.js";
 
-const allowed = {
-  ssh_list_keys: ["page"],
-  ssh_generate_key: ["name", "requestId"],
-  ssh_import_key: ["name", "sourcePath", "requestId"],
-  ssh_get_public_key: ["keyId"],
-  ssh_scan_host: ["host", "port"],
-  ssh_register_host: [
-    "name",
-    "host",
-    "port",
-    "username",
-    "keyId",
-    "hostKey",
-    "trustSource",
-    "requestId",
-  ],
-  ssh_test_host: ["accessId"],
-  // Audit rows of the session's own sftp tools (sftp-session-audit.js); no CLI tool.
-  sftp_record: sftpRecordFields,
-};
 const busy = () => sshProblem("SSH_BUSY", serverMessages.ssh.managementBusy, 429);
 
 /**
@@ -84,6 +71,7 @@ export class SshManagement {
     this.store = new SshAccessStore({ dataDir, catalog: this.catalog });
     this.grants = new SshSessions({ dataDir, store: this.store });
     this.pending = new Set();
+    this.sessionPending = new Map();
     this.preparing = new Set();
     this.broker = new LocalRpcBroker({
       root: this.catalog.root,
@@ -129,13 +117,21 @@ export class SshManagement {
     }
   }
   call(capability, name, input = {}, signal) {
-    return this.track(() => this.perform(capability, name, input, signal));
+    return this.track(
+      () => this.perform(capability, name, input, signal),
+      capability.sessionId,
+    );
   }
-  track(callback) {
-    if (this.closing || this.pending.size >= 32) return Promise.reject(busy());
+  /** Runs `callback` within the request budget (ssh-management-session.js). */
+  track(callback, sessionId) {
+    if (!withinBudget(this, sessionId)) return Promise.reject(busy());
     const operation = callback();
     this.pending.add(operation);
-    return operation.finally(() => this.pending.delete(operation));
+    countPending(this, sessionId, 1);
+    return operation.finally(() => {
+      this.pending.delete(operation);
+      countPending(this, sessionId, -1);
+    });
   }
   async context(capability, signal) {
     if (signal?.aborted || this.closing)
@@ -284,16 +280,17 @@ export class SshManagement {
   }
   async perform(capability, name, input, externalSignal) {
     await this.ready;
-    if (!Object.hasOwn(allowed, name))
+    if (!Object.hasOwn(managementFields, name))
       throw sshProblem("SSH_INVALID_ARGUMENT", "Unknown SSH management tool.");
     try {
-      validateFields(input, allowed[name]);
+      validateFields(input, managementFields[name]);
     } catch {
       throw sshProblem("SSH_INVALID_ARGUMENT", "Invalid SSH tool arguments.");
     }
     const signal = externalSignal
       ? AbortSignal.any([externalSignal, AbortSignal.timeout(30000)])
       : AbortSignal.timeout(30000);
+    if (sessionRequests.has(name)) return sessionRequest(this, capability, name, signal);
     const context = await this.rebound(capability, signal),
       projectId = context.project.projectId;
     if (name === "ssh_list_keys") {

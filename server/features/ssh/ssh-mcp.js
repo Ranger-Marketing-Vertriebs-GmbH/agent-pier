@@ -5,7 +5,6 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { once } from "node:events";
 import { readJSON, writePrivate } from "../../lib/storage.js";
-import { authorizeSsh } from "./ssh-capability.js";
 import { SshAccessStore } from "./ssh-access-store.js";
 import { SshSessions } from "./ssh-sessions.js";
 import { SshTools, sshInstructions, sshTools } from "./ssh-tools.js";
@@ -22,26 +21,29 @@ function agentSshError(error) {
 }
 const args = process.argv.slice(2);
 if (
-  args.length !== 4 ||
+  args.length !== 6 ||
   args[0] !== "--data-dir" ||
   !path.isAbsolute(args[1]) ||
-  args[2] !== "--capability" ||
-  !path.isAbsolute(args[3])
+  args[2] !== "--socket" ||
+  !path.isAbsolute(args[3]) ||
+  args[4] !== "--capability" ||
+  !path.isAbsolute(args[5])
 )
   throw Error("Invalid SSH transport arguments.");
-const dataDir = args[1];
+const dataDir = args[1],
+  socket = args[3];
 let capability;
 try {
-  capability = readJSON(args[3], null);
+  capability = readJSON(args[5], null);
   if (!capability) throw Error();
 } catch {
   process.stderr.write("SSH transport capability unavailable.\n");
   process.exit(1);
 }
-const readyFile = path.join(path.dirname(args[3]), "ready.json");
+const readyFile = path.join(path.dirname(args[5]), "ready.json");
 const store = new SshAccessStore({ dataDir });
 const grants = new SshSessions({ dataDir, store });
-const tools = new SshTools({ dataDir, capability, grants, store });
+const tools = new SshTools({ dataDir, socket, capability, grants, store });
 const inflight = new Map();
 let initialized = false,
   handshake = false,
@@ -95,7 +97,7 @@ async function authorizeStartup() {
   // Session metadata is persisted immediately after the CLI is spawned.
   for (let attempt = 0; ; attempt++) {
     try {
-      return authorizeSsh(dataDir, capability);
+      return await tools.manage("session");
     } catch (error) {
       if (attempt >= 40) throw error;
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -131,8 +133,9 @@ async function handle(line) {
   try {
     if (process.ppid !== parent || !parentStart || pidStart(parent) !== parentStart)
       throw Error();
-    if (method === "initialize") await authorizeStartup();
-    else authorizeSsh(dataDir, capability);
+    // Each tool's request to the server is its authorization; the rest needs none.
+    // The server's answer (session, generation, project, validated launch folder) stays.
+    if (method === "initialize") tools.session = await authorizeStartup();
     if (id === undefined) {
       if (method === "notifications/cancelled")
         inflight.get(request.params?.requestId)?.abort();

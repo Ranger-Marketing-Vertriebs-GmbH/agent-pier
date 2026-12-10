@@ -14,6 +14,7 @@ import {
   issueSshCapability,
   readCapabilityRecord,
 } from "../../server/features/ssh/ssh-capability.js";
+import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { writePrivate } from "../../server/lib/storage.js";
 import { englishServerMessages } from "../../server/lib/i18n/catalog-en.js";
 
@@ -23,7 +24,15 @@ const script = fileURLToPath(
 function transport(t, dataDir, credential) {
   const child = spawn(
     process.execPath,
-    [script, "--data-dir", dataDir, "--capability", credential],
+    [
+      script,
+      "--data-dir",
+      dataDir,
+      "--socket",
+      sshManagementSocket(dataDir),
+      "--capability",
+      credential,
+    ],
     { stdio: ["pipe", "pipe", "pipe"] },
   );
   const closed = once(child, "close").catch(() => {});
@@ -165,7 +174,7 @@ test(
 );
 
 test(
-  "catalog migration revokes an already initialized stdio MCP capability on its next call",
+  "catalog migration revokes a stdio MCP capability issued before it",
   { timeout: 15000 },
   async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-live-cutover-"));
@@ -210,25 +219,24 @@ test(
       identity: [session.id, session.accountId, session.tool, session.createdAt],
       accessIds: [hostId],
     });
-    const mcp = transport(t, root, credential);
-    let management;
+    let management, mcp;
     try {
-      await mcp.initialize();
-      const before = value(await mcp.call("ssh_list_hosts"));
-      assert.equal(before.hosts[0].accessId, hostId);
+      // The MCP server answers only through the management socket, and the service
+      // migrates the legacy files before it opens that socket.
       management = new SshManagement({ dataDir: root, home: root });
       await management.ready;
       // The migration drops the server's records, which revokes every capability.
       assert.equal(readCapabilityRecord(root, session.id), null);
-      const after = await mcp.call("ssh_list_hosts");
-      assert.ok(after.error);
-      assert.match(after.error.message, /revoked|unavailable/i);
-      assert.equal(after.result, undefined);
+      mcp = transport(t, root, credential);
+      const refused = await mcp.request("initialize", { protocolVersion: "2025-11-25" });
+      assert.ok(refused.error);
+      assert.match(refused.error.message, /revoked|unavailable/i);
+      assert.equal(refused.result, undefined);
       assert.equal(management.store.get(hostId).projectId, null);
       assert.deepEqual(management.grants.assigned(session), [hostId]);
       assert.equal(fs.existsSync(path.join(root, "ssh", "accesses.json")), false);
     } finally {
-      await mcp.close();
+      await mcp?.close();
       await management?.close();
     }
   },
