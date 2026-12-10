@@ -80,6 +80,9 @@ test("the keyed control value round-trips and a protocol-9 forwarder refuses it"
   assert.equal(forwardRefs(single), null);
   const tokens = new Map([[ref, { kind: "bearer", origin: "https://x.test" }]]);
   assert.deepEqual(resolveForward(tokens, single), { code: "bad-request" });
+  assert.throws(() => keyedControlValue(key, []), TypeError);
+  assert.throws(() => keyedControlValue(key, "x"), TypeError);
+  assert.throws(() => keyedControlValue(null, [ref]), TypeError);
   assert.equal(splitKeyedControl(ref), null);
   assert.equal(splitKeyedControl(`${ref},${other}`), null);
   assert.equal(splitKeyedControl(`${key},`), null);
@@ -112,6 +115,10 @@ test("the relay access line round-trips and fits its limit", () => {
   assert.equal(line, `${login} ${key}\n`);
   assert.ok(Buffer.byteLength(line) <= RELAY_LINE_MAX);
   assert.deepEqual(parseRelayAccessLine(line.slice(0, -1)), { login, key });
+  assert.throws(() => relayAccessLine(login, null), TypeError);
+  assert.throws(() => relayAccessLine(login, key.slice(1)), TypeError);
+  assert.throws(() => relayAccessLine("someone", key), TypeError);
+  assert.throws(() => relayAccessLine(`${login} x`, key), TypeError);
   assert.equal(parseRelayAccessLine(login), null);
   assert.equal(parseRelayAccessLine(`${key} ${login}`), null);
   assert.equal(parseRelayAccessLine(`${login} ${key.slice(1)}`), null);
