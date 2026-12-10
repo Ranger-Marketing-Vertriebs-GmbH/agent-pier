@@ -30,7 +30,8 @@ export const mailRelayLimits = Object.freeze({
 
 const signIns = { imap: createImapSignIn, smtp: createSmtpSignIn };
 const greets = /^(?:EHLO|HELO) /i;
-// Codes any local client can cause at any rate: audited, never logged.
+// Audited, not logged: these two need no mail server and a local client can cause
+// them at any rate for free.
 const quiet = new Set(["busy", "unknown-record"]);
 
 // Ends `socket` once its queued writes went out, then destroys it.

@@ -125,6 +125,8 @@ test("versionInfo reads a protocol 2 reply without forwarder fields", async () =
     passwords: 0,
     forwarderSocket: null,
     tokens: null,
+    mailSocket: null,
+    mailPasswords: null,
   });
   const empty = await stubVault(versionReply(3, "", "", 1, "", 0));
   assert.deepEqual(await new VaultClient({ socket: empty }).versionInfo(), {
@@ -134,6 +136,8 @@ test("versionInfo reads a protocol 2 reply without forwarder fields", async () =
     passwords: 1,
     forwarderSocket: null,
     tokens: 0,
+    mailSocket: null,
+    mailPasswords: null,
   });
   const served = await stubVault(versionReply(3, "", "", 1, "/run/v/501-a.http.sock", 7));
   const info = await new VaultClient({ socket: served }).versionInfo();
@@ -143,6 +147,21 @@ test("versionInfo reads a protocol 2 reply without forwarder fields", async () =
   const cut = await stubVault(versionReply(3, "", "", 1, "/run/v/501-a.http.sock"));
   await assert.rejects(new VaultClient({ socket: cut }).versionInfo(), {
     code: "SSH_VAULT_REFUSED",
+  });
+});
+
+test("versionInfo reads a protocol 8 reply without mail fields", async () => {
+  // A protocol 8 reply ends after the token count.
+  const eight = await stubVault(versionReply(8, "", "", 2, "/run/v/501-a.http.sock", 4));
+  assert.deepEqual(await new VaultClient({ socket: eight }).versionInfo(), {
+    version: 8,
+    relaySocket: null,
+    relayHostKey: null,
+    passwords: 2,
+    forwarderSocket: "/run/v/501-a.http.sock",
+    tokens: 4,
+    mailSocket: null,
+    mailPasswords: null,
   });
 });
 

@@ -5,7 +5,7 @@
 // hold a lease of the mutation barrier, so no backup snapshot interleaves.
 import path from "node:path";
 import { SshPasswordStore } from "../ssh/ssh-password-store.js";
-import { MailAccountStore } from "./mail-account-store.js";
+import { MailAccountStore, mailPasswordMessages } from "./mail-account-store.js";
 import { createMailPasswordBackend } from "./mail-password-backend.js";
 
 /** The mail account store, wired to the SSH vault status `sshVault`. */
@@ -20,6 +20,7 @@ export function createMailAccounts(
     keyBackend: sshManagement.store.keyBackend,
     passwords: new SshPasswordStore({
       root: path.join(path.resolve(config.dataDir), "mail"),
+      messages: mailPasswordMessages,
     }),
     env,
   });

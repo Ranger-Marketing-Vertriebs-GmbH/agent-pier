@@ -250,3 +250,22 @@ test("an account whose current password is held nowhere is reported missing", (t
   assert.equal(text.includes(without), false);
   assert.equal(text.includes(word), false);
 });
+
+test("a record of an account without a revision goes to the orphans, with a line", (t) => {
+  const id = randomUUID();
+  const revision = randomUUID();
+  // A catalog restored without its password: the vault still holds a record.
+  const { keyFolder, real } = setUp(t, [recordOf(id, revision)], []);
+  const records = readVaultMail(fs, keyFolder);
+  const result = writeVaultMail(options, { real, owner, records, rows: [row(id, null)] });
+  const orphan = path.join(real, "mail/vault-export-orphans", `${id}.${revision}.json`);
+  assert.deepEqual(result.written, []);
+  assert.equal(result.dropped, 0);
+  assert.deepEqual(result.orphans, [orphan]);
+  assert.deepEqual(result.missing, []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(orphan, "utf8")), recordOf(id, revision));
+  assert.equal(fs.existsSync(path.join(real, "mail/passwords", id)), false);
+  const lines = mailLines(result);
+  assert.ok(lines.includes(`  ${orphan}`));
+  assert.equal(lines.join("\n").includes(word), false);
+});

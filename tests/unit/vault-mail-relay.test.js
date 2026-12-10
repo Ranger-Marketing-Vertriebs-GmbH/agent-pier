@@ -441,31 +441,44 @@ test("the 33rd connection is busy; idle and hard limits close a session", async 
 
   const imap = await startFakeImap({ security: "tls", users });
   t.after(() => imap.close());
+  // The idle limit at its default, so a slow second sign-in cannot idle out the first.
   const v = await startMailRelay(t, {
     transport: createTlsTransport({ ca: imap.ca }),
-    limits: { ...mailRelayLimits, maxConnections: 2, idleMs: 200 },
+    limits: { ...mailRelayLimits, maxConnections: 2 },
   });
   const r = mailRecord({ imap: { host: "127.0.0.1", port: imap.port, security: "tls" } });
   v.records.put(r);
 
   const first = await imapSession(v, r);
-  const firstReady = Date.now();
   const second = await imapSession(v, r);
   assert.equal(v.relay.open(), 2);
   const third = await ask(v.socket, request(r, "imap"));
   assert.equal(await third.closed, imapBye("busy"));
   assert.equal(v.relay.open(), 2);
-
-  // No byte either way: the idle limit closes the session.
-  assert.equal(await first.closed, "");
-  const idle = Date.now() - firstReady;
-  // The idle timer starts at the sign-in's end, a moment before the greeting arrives.
-  assert.ok(idle >= 100, `idle for ${idle} ms`);
-  await second.closed;
+  first.destroy();
+  second.destroy();
   await until(() => v.relay.open() === 0);
   assert.deepEqual(
     outcomes(v).map(({ outcome }) => outcome),
     ["ok", "ok", "busy"],
+  );
+
+  // No byte either way: the idle limit closes the session.
+  const quiet = await startMailRelay(t, {
+    transport: createTlsTransport({ ca: imap.ca }),
+    limits: { ...mailRelayLimits, idleMs: 200 },
+  });
+  quiet.records.put(r);
+  const lone = await imapSession(quiet, r);
+  const ready = Date.now();
+  assert.equal(await lone.closed, "");
+  const idle = Date.now() - ready;
+  // The idle timer starts at the sign-in's end, a moment before the greeting arrives.
+  assert.ok(idle >= 100, `idle for ${idle} ms`);
+  await until(() => quiet.relay.open() === 0);
+  assert.deepEqual(
+    outcomes(quiet).map(({ outcome }) => outcome),
+    ["ok"],
   );
 
   // Kept busy (the idle limit at its default): the hard limit closes it, counted from

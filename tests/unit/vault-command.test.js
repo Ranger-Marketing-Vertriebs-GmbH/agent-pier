@@ -11,6 +11,7 @@ import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
+import { mailSocketFor } from "../../server/features/ssh/vault-mail-wire.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
 import { formatStatus, shellQuote, vaultPaths } from "../../scripts/vault-setup.mjs";
 import { sshKeyPair } from "../helpers/sftp-server.js";
@@ -384,12 +385,20 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
         passwords: 0,
         forwarderSocket: forwarderSocketFor(entry.socket),
         tokens: 0,
+        mailSocket: mailSocketFor(entry.socket),
+        mailPasswords: 0,
       },
     ],
   });
   f.lines.length = 0;
   assert.equal(await runVaultCommand(["status"], f.options), 0);
   assert.match(f.output(), /answers, protocol version 9/);
+  assert.ok(
+    f
+      .output()
+      .split("\n")
+      .includes(`    mail relay ${mailSocketFor(entry.socket)} (0 stored passwords)`),
+  );
   assert.equal(await runVaultCommand(["status", "--bogus"], f.options), 2);
 });
 
@@ -564,6 +573,58 @@ test("status names a missing forwarder and an older vault's tokens", () => {
   assert.doesNotMatch(
     text({ checked: false, reachable: null, protocolVersion: null, passwords: null }),
     /forwarder/,
+  );
+});
+
+test("status names the mail relay and the number of email password records", () => {
+  const text = (fields) =>
+    formatStatus({
+      platform: "linux",
+      serviceFile: "/s",
+      serviceInstalled: true,
+      enrollmentFile: "/e",
+      enrollmentPresent: true,
+      enrollmentValid: true,
+      enrollmentTrusted: true,
+      instances: [
+        {
+          uid: 501,
+          dataDir: "/data",
+          instanceId: "a",
+          socket: "/run/501-a.sock",
+          socketPresent: true,
+          passwordlessSudo: false,
+          checked: true,
+          reachable: true,
+          protocolVersion: 9,
+          relaySocket: null,
+          passwords: 0,
+          forwarderSocket: null,
+          tokens: 0,
+          mailSocket: null,
+          mailPasswords: null,
+          ...fields,
+        },
+      ],
+    });
+  const lines = (fields) => text(fields).split("\n");
+  assert.ok(
+    lines({ mailSocket: "/run/501-a.mail.sock", mailPasswords: 2 }).includes(
+      "    mail relay /run/501-a.mail.sock (2 stored passwords)",
+    ),
+  );
+  // The socket could not be bound: the administrator sees it here, not only in the log.
+  assert.ok(
+    lines({ mailPasswords: 1 }).includes("    mail relay: none (1 stored password)"),
+  );
+  assert.ok(
+    lines({ protocolVersion: 8 }).includes(
+      "    mail relay: none (email passwords stay in files)",
+    ),
+  );
+  assert.doesNotMatch(
+    text({ checked: false, reachable: null, protocolVersion: null }),
+    /mail relay/,
   );
 });
 
