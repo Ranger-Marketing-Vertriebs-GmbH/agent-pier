@@ -12,7 +12,7 @@ import {
   INSTALLATION_ROOT,
 } from "../../server/features/nono/nono-launch.js";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
-import { capabilityFile } from "../../server/features/ssh/ssh-capability.js";
+import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
 import { RequestBroker } from "../../server/features/requests/request-broker.js";
 import { NativeSessionBinding } from "../../server/features/sessions/native-session-binding.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
@@ -199,7 +199,7 @@ test(
     integration.discard(input.id);
     const prepared = await integration.prepare(input);
     assert.equal(prepared.sshTools.enabled, true);
-    const folder = path.dirname(capabilityFile(dataDir, input.id));
+    const folder = capabilityFolder(dataDir, input.id);
     const credential = path.join(folder, `${prepared.sshTools.generation}.json`);
     // The MCP server is started the way the sandboxed CLI starts it, carrying
     // only what the adapter declared. Its stores create and chmod their own

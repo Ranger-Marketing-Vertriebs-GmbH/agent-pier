@@ -5,7 +5,7 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { once } from "node:events";
 import { readJSON, writePrivate } from "../../lib/storage.js";
-import { authorizeSsh, capabilityFile } from "./ssh-capability.js";
+import { authorizeSsh } from "./ssh-capability.js";
 import { SshAccessStore } from "./ssh-access-store.js";
 import { SshSessions } from "./ssh-sessions.js";
 import { SshTools, sshInstructions, sshTools } from "./ssh-tools.js";
@@ -38,10 +38,7 @@ try {
   process.stderr.write("SSH transport capability unavailable.\n");
   process.exit(1);
 }
-const readyFile = path.join(
-  path.dirname(capabilityFile(dataDir, capability.sessionId)),
-  "ready.json",
-);
+const readyFile = path.join(path.dirname(args[3]), "ready.json");
 const store = new SshAccessStore({ dataDir });
 const grants = new SshSessions({ dataDir, store });
 const tools = new SshTools({ dataDir, capability, grants, store });

@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
 import { startSftpServer } from "../helpers/sftp-server.js";
 import { partFiles } from "../helpers/sftp-transfer-fixture.js";
-import { capabilityFile } from "../../server/features/ssh/ssh-capability.js";
 
 const script = fileURLToPath(
   new URL("../../server/features/ssh/ssh-mcp.js", import.meta.url),
@@ -34,7 +33,7 @@ async function transport(t) {
   await f.management.grants.set(cli.record, [host.id]);
   const child = spawn(
     process.execPath,
-    [script, "--data-dir", f.dataDir, "--capability", capabilityFile(f.dataDir, "mcp")],
+    [script, "--data-dir", f.dataDir, "--capability", cli.credentialFile],
     { stdio: ["pipe", "pipe", "pipe"] },
   );
   const closed = once(child, "close");

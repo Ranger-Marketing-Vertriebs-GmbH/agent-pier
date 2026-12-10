@@ -6,7 +6,7 @@ import path from "node:path";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
 import { SshSessions } from "../../server/features/ssh/ssh-sessions.js";
 import { SshTools, sshTools } from "../../server/features/ssh/ssh-tools.js";
-import { capabilityFile } from "../../server/features/ssh/ssh-capability.js";
+import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
 import { writePrivate } from "../../server/lib/storage.js";
 import { sessionFolder } from "../../server/features/ssh/ssh-session-config.js";
 async function fixture(t) {
@@ -28,7 +28,11 @@ async function fixture(t) {
     sshTools: launch.sshTools,
   };
   writePrivate(path.join(dataDir, "sessions", "one.json"), session);
-  const capability = JSON.parse(fs.readFileSync(capabilityFile(dataDir, "one")));
+  const capability = JSON.parse(
+    fs.readFileSync(
+      path.join(capabilityFolder(dataDir, "one"), `${launch.sshTools.generation}.json`),
+    ),
+  );
   // A local synthetic executable replaces SSH, so tests never reach a remote host.
   const store = {
     list: () => [

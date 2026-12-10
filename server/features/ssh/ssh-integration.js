@@ -2,9 +2,14 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import path from "node:path";
 import { pidStart } from "../../../vendor/agentbus/core/proc.js";
 import { fileURLToPath } from "node:url";
-import { randomBytes, randomUUID } from "node:crypto";
 import { privateDirectory, writePrivate, readJSON, problem } from "../../lib/storage.js";
-import { capabilityFile, authorizeSsh, revokeSsh } from "./ssh-capability.js";
+import {
+  capabilityFolder,
+  issueSshCapability,
+  readCapabilityRecord,
+  revokeSsh,
+  sweepLegacyCapabilities,
+} from "./ssh-capability.js";
 import { sshManagementSocket } from "./ssh-management-client.js";
 import { createSshProjectBinding } from "./ssh-project-scope.js";
 import { prepareSshDiscovery } from "./ssh-discovery.js";
@@ -49,6 +54,9 @@ export class SshIntegration {
     this.accounts = accounts;
     this.onProject = onProject;
     this.accesses = accesses;
+    // The old layout kept the plain token in a session-writable folder; running
+    // sessions from before the upgrade get their SSH tools back on Reload & resume.
+    sweepLegacyCapabilities(this.dataDir);
   }
   async prepare({
     id,
@@ -117,21 +125,13 @@ export class SshIntegration {
     // A vault key cannot be downloaded, so the hint does not offer it.
     if (this.accesses?.keyBackend?.mode === "vault") env[SSH_VAULT_HINT_ENV] = "1";
     else delete env[SSH_VAULT_HINT_ENV];
-    const file = capabilityFile(this.dataDir, id);
-    const generation = randomUUID();
-    // Each process receives an immutable generation-specific credential file.
-    this.discard(id);
-    const folder = privateDirectory(path.dirname(file));
-    const credentialFile = path.join(folder, `${generation}.json`);
-    const capability = {
+    // The server keeps only the token's digest; the session reads the token from
+    // its own generation-specific credential file.
+    const { generation, folder, credentialFile } = issueSshCapability(this.dataDir, {
       sessionId: id,
       accountId: selected.id,
       tool: selected.tool,
-      generation,
-      token: randomBytes(32).toString("hex"),
-    };
-    writePrivate(file, capability);
-    writePrivate(credentialFile, capability);
+    });
     const command = {
       command: process.execPath,
       args: [main, "--data-dir", this.dataDir, "--capability", credentialFile],
@@ -153,7 +153,7 @@ export class SshIntegration {
       );
       prepareSshDiscovery({ tool: selected.tool, folder: plugin, args, env });
       // The CLI spawns the SSH MCP server itself and it reads its generation
-      // credential out of the capability folder.
+      // credential out of the session's own capability folder.
       return [
         { access: "allow", path: folder },
         // authorizeSsh re-reads the session record on every call, so a grant
@@ -204,18 +204,19 @@ export class SshIntegration {
     if (!supported(session) || session.status !== "running") return result;
     result.state = "reload-required";
     try {
-      const file = capabilityFile(this.dataDir, session.id);
-      const capability = readJSON(file, null);
-      authorizeSsh(this.dataDir, capability);
-      if (capability.generation !== session.sshTools?.generation) return result;
+      const record = readCapabilityRecord(this.dataDir, session.id);
+      if (!record || record.generation !== session.sshTools?.generation) return result;
       Object.assign(result, {
         enabled: true,
-        generation: capability.generation,
+        generation: record.generation,
         state: "starting",
       });
-      const ready = readJSON(path.join(path.dirname(file), "ready.json"), null);
+      const ready = readJSON(
+        path.join(capabilityFolder(this.dataDir, session.id), "ready.json"),
+        null,
+      );
       if (
-        ready?.generation === capability.generation &&
+        ready?.generation === record.generation &&
         Number.isInteger(ready.pid) &&
         ready.pid > 0 &&
         typeof ready.pidStart === "string" &&
