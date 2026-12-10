@@ -531,10 +531,18 @@ test("readSessionAliases does not follow a planted aliases.json link", () => {
   assert.deepEqual(readSessionAliases(dataDir, "linked"), {});
 });
 
-// A password SFTP access whose password is in the vault, as relayHosts hands it on.
+// A password SFTP access whose password is in the vault, as relayHosts hands it on: the
+// ProxyCommand reaches the vault's relay through the server's door.
 const relayHostKey = publicLine();
-const relaySocket = "/tmp/apv-test/run/501-a.relay.sock";
-function relayAccess({ name = "Webspace", login, socket = relaySocket, ...fields } = {}) {
+const relaySocket = "/tmp/apv-test/agentpier-ssh/relay.sock";
+const capabilityFile = `/data/ssh-tools/one/${randomUUID()}.json`;
+function relayAccess({
+  name = "Webspace",
+  login,
+  socket = relaySocket,
+  capability = capabilityFile,
+  ...fields
+} = {}) {
   const row = access({
     name,
     type: "sftp",
@@ -545,7 +553,8 @@ function relayAccess({ name = "Webspace", login, socket = relaySocket, ...fields
   const revision = randomUUID();
   const [host] = relayHosts([row], [row.id], {
     logins: new Map([[row.id, login ?? `${row.id}.${revision}`]]),
-    relay: { socket, hostKey: relayHostKey },
+    relay: { socket: "/tmp/apv-test/run/501-a.relay.sock", hostKey: relayHostKey },
+    door: { socket, capabilityFile: capability },
   });
   return { row, revision, host, login: login ?? `${row.id}.${revision}` };
 }
@@ -573,8 +582,13 @@ test("ssh -G resolves a relay alias to the proxy command, the login and no passw
     sshOptionsFor(tempFolder("home")),
   ).toString();
   const proxy = /^proxycommand (.*)$/m.exec(out)?.[1] ?? "";
-  for (const part of [process.execPath, relayProxyScript, relaySocket])
-    assert.ok(proxy.includes(part), `${part} in ${proxy}`);
+  assert.equal(
+    proxy,
+    [process.execPath, relayProxyScript, relaySocket, capabilityFile, relay.row.id]
+      .map((word) => `'${word}'`)
+      .join(" "),
+  );
+  assert.doesNotMatch(proxy, /501-a\.relay\.sock/);
   for (const line of [
     `user ${relay.login}`,
     "hostkeyalias webspace",
@@ -678,7 +692,10 @@ test("relay paths with spaces, quotes and % are quoted for the shell and escaped
   });
   assert.match(
     config,
-    /^ {2}ProxyCommand '\/opt\/n o'\\''de %%h\/node' '\/s "q"\/p%%d\.js' '\/tmp\/r '\\''x'\\'' %%r\.relay\.sock'$/m,
+    new RegExp(
+      `^ {2}ProxyCommand '/opt/n o'\\\\''de %%h/node' '/s "q"/p%%d\\.js' '/tmp/r '\\\\''x'\\\\'' %%r\\.relay\\.sock' '${capabilityFile}' '${relay.row.id}'$`,
+      "m",
+    ),
   );
   const folder = tempFolder("relay quoted");
   fs.writeFileSync(path.join(folder, "ssh_config"), config);
@@ -721,6 +738,10 @@ test("a relay host with a malformed login or socket is left out", () => {
     relayAccess({ name: "long", socket: `/tmp/${"x".repeat(100)}.relay.sock` }),
     relayAccess({ name: "control", socket: "/tmp/a\n.relay.sock" }),
     relayAccess({ name: "slash", socket: "/tmp/a\\b.relay.sock" }),
+    relayAccess({ name: "relative capability", capability: "one/c.json" }),
+    relayAccess({ name: "long capability", capability: `/d/${"x".repeat(1100)}.json` }),
+    relayAccess({ name: "control capability", capability: "/d/c\n.json" }),
+    relayAccess({ name: "other access", login: `${randomUUID()}.${randomUUID()}` }),
   ];
   const hosts = [good.host, ...bad.map((item) => item.host)];
   const hostKeyless = { ...relayAccess({ name: "nokey" }).host };
@@ -760,14 +781,19 @@ test("a relay host with a malformed login or socket is left out", () => {
     relayHosts([rooted, keyed], [rooted.id, keyed.id], {
       logins,
       relay: { socket: relaySocket, hostKey: relayHostKey },
+      door: { socket: relaySocket, capabilityFile },
     }),
     [],
   );
-  assert.deepEqual(
-    relayHosts([good.row], [good.row.id], {
-      logins: new Map([[good.row.id, good.login]]),
-      relay: null,
-    }),
-    [],
-  );
+  for (const options of [
+    { relay: null, door: { socket: relaySocket, capabilityFile } },
+    { relay: { socket: relaySocket, hostKey: relayHostKey }, door: null },
+  ])
+    assert.deepEqual(
+      relayHosts([good.row], [good.row.id], {
+        logins: new Map([[good.row.id, good.login]]),
+        ...options,
+      }),
+      [],
+    );
 });

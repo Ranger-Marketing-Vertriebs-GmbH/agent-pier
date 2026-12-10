@@ -14,7 +14,8 @@ import { startSftpServer } from "../helpers/sftp-server.js";
 const { layout, start, cleanup } = createVaultDaemonFixture();
 after(cleanup);
 
-const helper = path.resolve("server/features/ssh/vault-relay-proxy.js");
+// Straight to the daemon's relay: the server's door is covered by ssh-relay-door.test.js.
+const helper = path.resolve("tests/helpers/relay-direct-proxy.js");
 const password = `pw "with" %s, \\ spaces and ü ${randomUUID()}`;
 
 // The system's OpenSSH binaries, never a wrapper on PATH (an AgentPier session puts its
@@ -379,13 +380,3 @@ test(
     }
   },
 );
-
-test("the proxy helper refuses a missing or long path and names a relay that does not answer", async () => {
-  const none = await run(process.execPath, [helper]);
-  assert.equal(none.code, 2);
-  const long = await run(process.execPath, [helper, `/tmp/${"x".repeat(100)}.sock`]);
-  assert.equal(long.code, 2);
-  const gone = await run(process.execPath, [helper, "/tmp/apv-missing.relay.sock"]);
-  assert.equal(gone.code, 1);
-  assert.equal(gone.stderr, "agentpier: the key vault relay does not answer (ENOENT)\n");
-});

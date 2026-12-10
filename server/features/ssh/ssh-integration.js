@@ -10,7 +10,7 @@ import {
   revokeSsh,
   sweepLegacyCapabilities,
 } from "./ssh-capability.js";
-import { sshManagementSocket } from "./ssh-management-client.js";
+import { sshManagementSocket, sshRelayDoorSocket } from "./ssh-management-client.js";
 import { createSshProjectBinding } from "./ssh-project-scope.js";
 import { prepareSshDiscovery } from "./ssh-discovery.js";
 import { SFTP_HINT_ENV, SFTP_RELAY_HINT_ENV, SSH_VAULT_HINT_ENV } from "./ssh-hook.js";
@@ -28,9 +28,10 @@ const supported = (session) =>
 // In vault mode the SFTP tools' key sign-in and the console helper run inside the
 // session and connect to the vault's socket; both first read the enrollment, which
 // also checks its folder. The session can then use, not read, every key of the
-// instance, for any host. Plain sftp and scp reach a password access in the vault
-// through the ProxyCommand helper, which connects to the vault's relay socket (node is
-// granted below). File mode adds nothing (the store grant covers the files).
+// instance, for any host. The relay socket stays granted to the session's own SFTP
+// tools; the ProxyCommand helper of plain sftp and scp goes through the server's relay
+// door (granted below for every launch). File mode adds nothing (the store grant
+// covers the files).
 function vaultGrants(keyBackend) {
   if (keyBackend?.mode !== "vault") return [];
   const relay = relaySocketFor(keyBackend.agentSocket);
@@ -40,12 +41,7 @@ function vaultGrants(keyBackend) {
       access: "read",
       path: path.dirname(keyBackend.enrollment?.file ?? enrollmentFile),
     },
-    ...(relay
-      ? [
-          { access: "socket", path: relay },
-          { access: "read", path: relayProxyScript },
-        ]
-      : []),
+    ...(relay ? [{ access: "socket", path: relay }] : []),
   ];
 }
 export class SshIntegration {
@@ -176,6 +172,10 @@ export class SshIntegration {
         // instead of touching the store. File access to the socket path confers
         // nothing, so it is declared as its own capability.
         { access: "socket", path: sshManagementSocket(this.dataDir) },
+        // Plain sftp and scp reach a password access in the vault through the
+        // ProxyCommand helper, which connects to the server's relay door.
+        { access: "socket", path: sshRelayDoorSocket(this.dataDir) },
+        { access: "read", path: relayProxyScript },
         // The whole store, because it cannot be narrowed while the server still
         // starts: SshAccessStore and SshSessions create and chmod their own
         // directories under `<dataDir>/ssh` at module load, before any tool call

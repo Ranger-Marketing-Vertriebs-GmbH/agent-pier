@@ -15,7 +15,10 @@ import {
   capabilityFolder,
   capabilityRecordFile,
 } from "../../server/features/ssh/ssh-capability.js";
-import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
+import {
+  sshManagementSocket,
+  sshRelayDoorSocket,
+} from "../../server/features/ssh/ssh-management-client.js";
 import { writePrivate } from "../../server/lib/storage.js";
 import { relayProxyScript } from "../../server/features/ssh/ssh-session-config.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
@@ -213,21 +216,28 @@ for (const mode of ["vault", "file"])
         grant.path === path.dirname(enrollment) ||
         grant.path === relayProxyScript,
     );
-    assert.deepEqual(
-      extra,
-      mode === "vault"
+    // The proxy helper reaches the server's relay door in both modes.
+    assert.deepEqual(extra, [
+      { access: "read", path: relayProxyScript },
+      ...(mode === "vault"
         ? [
             { access: "socket", path: "/var/run/agentpier-vault/501-abc.sock" },
             { access: "read", path: path.dirname(enrollment) },
             { access: "socket", path: "/var/run/agentpier-vault/501-abc.relay.sock" },
-            { access: "read", path: relayProxyScript },
           ]
-        : [],
+        : []),
+    ]);
+    assert.deepEqual(
+      prepared.sandboxGrants
+        .filter((grant) => grant.access === "socket")
+        .slice(0, 2)
+        .map((grant) => grant.path),
+      [sshManagementSocket(dataDir), sshRelayDoorSocket(dataDir)],
     );
     assert.equal(
       prepared.sandboxGrants.filter((grant) => grant.access === "socket").length,
-      mode === "vault" ? 3 : 1,
-      "the management socket, plus the vault's and its relay's in vault mode",
+      mode === "vault" ? 4 : 2,
+      "the management and door sockets, plus the vault's and its relay's in vault mode",
     );
   });
 
@@ -357,12 +367,23 @@ test("vault mode grants the relay socket and the proxy helper", async (t) => {
   assert.ok(
     vault.some((grant) => grant.access === "read" && grant.path === process.execPath),
   );
-  const relayGrant = /\.relay\.sock$|vault-relay-proxy\.js$/;
+  const relayGrant = /\.relay\.sock$/;
   const file = await grantsFor({ mode: "file", agentSocket: null });
   assert.equal(
     file.some((grant) => relayGrant.test(grant.path)),
     false,
   );
+  // The door and the proxy helper are granted in every mode.
+  for (const grants of [vault, file])
+    assert.ok(
+      grants.some(
+        (grant) =>
+          grant.access === "socket" && grant.path === sshRelayDoorSocket(dataDir),
+      ) &&
+        grants.some(
+          (grant) => grant.access === "read" && grant.path === relayProxyScript,
+        ),
+    );
   // An agent socket the relay cannot sit beside (path too long) adds no relay grant.
   const long = `/var/run/${"x".repeat(90)}.sock`;
   const noRelay = await grantsFor({

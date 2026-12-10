@@ -2,6 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import path from "node:path";
 import os from "node:os";
 import { LocalRpcBroker } from "../../lib/local-rpc-broker.js";
+import { createRelayDoor } from "./ssh-relay-door.js";
 import { authorizeSsh } from "./ssh-capability.js";
 import { SshCatalog } from "./ssh-catalog.js";
 import { SshAccessStore } from "./ssh-access-store.js";
@@ -57,6 +58,7 @@ export class SshManagement {
     projectRegistry,
     rebindProject,
     onAccessChanged = null,
+    relayDoor = {},
   } = {}) {
     this.dataDir = path.resolve(dataDir);
     Object.assign(this, {
@@ -80,13 +82,19 @@ export class SshManagement {
       timeout: 31000,
       respond: (credential, request, signal) => this.respond(credential, request, signal),
     });
-    this.ready = this.broker.ready.then(() => this.catalog.migrate());
+    // Listens once the broker's private folder exists (ssh-relay-door.js).
+    this.door = createRelayDoor(this, relayDoor);
+    this.ready = Promise.all([
+      this.broker.ready.then(() => this.catalog.migrate()),
+      this.door.ready,
+    ]).then(() => {});
   }
   async close() {
     this.closing = true;
     await this.ready.catch(() => {});
     await Promise.allSettled([...this.pending]);
     await this.catalog.queue.catch(() => {});
+    await this.door.close();
     await this.broker.close();
   }
   async respond(credential, request, signal) {
