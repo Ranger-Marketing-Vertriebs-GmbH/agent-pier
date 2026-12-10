@@ -88,7 +88,7 @@ test("key and host validation reject ambiguous credentials and invalid reference
     status: 400,
   });
   await assert.rejects(store.keyStore.create({ name: "", privateKey }), { status: 400 });
-  await assert.rejects(store.keyStore.create({ name: "Bad", privateKey: "SECRET" }), {
+  await assert.rejects(store.keyStore.create({ name: "Bad", privateKey: randomUUID() }), {
     status: 400,
   });
   assert.throws(() => store.keyStore.rename(key.id, { name: "New", privateKey }), {
