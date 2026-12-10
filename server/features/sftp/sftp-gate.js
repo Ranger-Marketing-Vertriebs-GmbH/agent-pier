@@ -34,10 +34,17 @@ export class SftpGate {
   #unknown = 0;
   #failure = null;
   #allowedAt = -Infinity;
+  #now;
   ended = null;
 
-  constructor({ signal, stillAuthorized, everyMs = AUTHORIZE_EVERY_MS } = {}) {
+  constructor({
+    signal,
+    stillAuthorized,
+    everyMs = AUTHORIZE_EVERY_MS,
+    now = Date.now,
+  } = {}) {
     this.#outer = signal;
+    this.#now = now;
     this.#stillAuthorized = stillAuthorized;
     if (signal?.aborted) this.#cancel();
     signal?.addEventListener("abort", this.#cancel, { once: true });
@@ -75,7 +82,7 @@ export class SftpGate {
       return;
     }
     this.#unknown = 0;
-    this.#allowedAt = allowed ? Date.now() : -Infinity;
+    this.#allowedAt = allowed ? this.#now() : -Infinity;
     if (!allowed) this.stop("revoked");
   }
 
@@ -85,7 +92,7 @@ export class SftpGate {
    */
   async check() {
     this.signal.throwIfAborted();
-    const fresh = Date.now() - this.#allowedAt < ALLOWED_REUSE_MS;
+    const fresh = this.#now() - this.#allowedAt < ALLOWED_REUSE_MS;
     if (this.#stillAuthorized && !fresh) await this.#ask();
     this.signal.throwIfAborted();
   }
