@@ -86,3 +86,18 @@ test("the owner can grant tools again to a session revoked before the update; th
     status: 409,
   });
 });
+
+test("a session revoked again after Grant again can be granted again; without a revoke it cannot", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f);
+  const id = issued.session.id;
+  await f.application.sessionMcp.revoke(id);
+  await f.application.sessionMcp.restore(id);
+  // Without a revoke in between: still waiting for the reload, not twice.
+  await assert.rejects(f.application.sessionMcp.restore(id), { status: 409 });
+  const revoked = await f.application.sessionMcp.revoke(id);
+  assert.equal(revoked.agentpierTools.enabled, false);
+  assert.equal(revoked.agentpierTools.regranted, undefined);
+  const restored = await f.application.sessionMcp.restore(id);
+  assert.equal(restored.agentpierTools.regranted, true);
+});
