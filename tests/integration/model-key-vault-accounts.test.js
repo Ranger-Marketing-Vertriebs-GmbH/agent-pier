@@ -364,7 +364,7 @@ test("a ref the vault does not hold shows missing; the view hook applies to list
   assert.equal(await keys.target(`a-${a.id}`, "main"), "missing");
 });
 
-test("the door refuses a marker naming another credential's record (AGENTPIER-537)", async (t) => {
+test("the door refuses a marker naming a connection's record (AGENTPIER-537)", async (t) => {
   const { vault: keys, secretPath, readSecret } = await setup(t);
   const target = doorTarget(keys);
   const connection = await keys.createConnection({
@@ -397,10 +397,11 @@ test("the door refuses a marker naming another credential's record (AGENTPIER-53
   );
   assert.equal(await target(`a-${other.id}`, "main"), "missing");
   assert.equal((await target(`c-${connection.id}`, "main")).ref, connectionRef);
-  // Two accounts naming one record: neither can tell it is its own.
+  // Two accounts naming one record: no connection names it, so neither account knocks
+  // the other out (using another account's record stays a documented limit).
   fs.writeFileSync(secretPath(other.id), JSON.stringify({ vaultRefs: { main: ownRef } }));
-  assert.equal(await target(`a-${other.id}`, "main"), "missing");
-  assert.equal(await target(`a-${own.id}`, "main"), "missing");
+  assert.equal((await target(`a-${own.id}`, "main")).ref, ownRef);
+  assert.equal((await target(`a-${other.id}`, "main")).ref, ownRef);
   // Unknown names and keys that are files answer as before.
   assert.equal(await target("a-unknown", "main"), null);
 });
