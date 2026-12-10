@@ -145,7 +145,16 @@ stdio helper reconnects on its next request. Calls made while the web service is
 unavailable fail without automatically replaying mutations.
 
 Credentials are stored only in private generation-specific files below
-`session-mcp/<session-id>/` in the data directory. Launch arguments contain file
+`session-mcp/<session-id>/` in the data directory. That folder, with the Claude Code
+plugin in it, is the one a sandboxed session may write. What the server checks a
+request against lies outside it, in `session-mcp-grants/<session-id>/`, which no
+session is granted: `active.json` with the grant (permissions, resources, run
+ownership), the generation and only the SHA-256 digest of the credential, and
+`revoked.json` after a revocation. The server never reads either file from the
+session's own folder, so rewriting that folder gains a session nothing. Running
+sessions started before this layout lose their AgentPier tools after the update
+until they are reloaded; a session whose tools were revoked before the update
+cannot have them granted again and needs a new session. Launch arguments contain file
 paths, never tokens; browser session metadata contains only the enabled state,
 selection and generation. Each request validates the generation and active session
 identity, and mutations recheck authorization after asynchronous waits.

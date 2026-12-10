@@ -15,7 +15,7 @@ test("capability revocation rejects traversal and linked directories without tou
   await fs.writeFile(sentinel, "keep");
   for (const id of ["..", "../sessions", "/tmp", "a/../../sessions", "a\\b", "a\n"])
     assert.throws(() => revokeSessionMcp(f.dataDir, id), { status: 403 });
-  const directory = path.join(f.dataDir, "session-mcp", issued.session.id);
+  const directory = path.join(f.dataDir, "session-mcp-grants", issued.session.id);
   const original = directory + "-original";
   await fs.rename(directory, original);
   await fs.symlink(original, directory);
@@ -185,7 +185,8 @@ test("private capabilities are excluded from snapshots and linked storage is rej
   });
   assert.equal(JSON.stringify(snapshot).includes(issued.token.split(".").at(-1)), false);
   assert.equal(JSON.stringify(snapshot).includes("session-mcp/"), false);
-  const directory = path.join(f.dataDir, "session-mcp", issued.session.id);
+  assert.equal(JSON.stringify(snapshot).includes("session-mcp-grants/"), false);
+  const directory = path.join(f.dataDir, "session-mcp-grants", issued.session.id);
   await fs.rename(directory, directory + "-original");
   await fs.symlink(directory + "-original", directory);
   assert.throws(() => f.application.sessionMcp.check(issued.token), { status: 403 });

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID, randomBytes } from "node:crypto";
+import { tokenDigest } from "../../server/features/mcp/session-capability.js";
 import { McpTools } from "../../server/features/mcp/tool-service.js";
 import { SessionMcp } from "../../server/features/mcp/session-integration.js";
 import { orderView } from "../../server/features/autopilot/order-view.js";
@@ -129,9 +130,9 @@ function fixture(t) {
       accountIds: ["local-codex"],
       connectionIds: [],
     };
-    writePrivate(path.join(dataDir, "session-mcp", id, "active.json"), {
+    writePrivate(path.join(dataDir, "session-mcp-grants", id, "active.json"), {
       generation,
-      token: secret,
+      tokenHash: tokenDigest(secret),
       tool: "codex",
       accountId: "local-codex",
       grant,

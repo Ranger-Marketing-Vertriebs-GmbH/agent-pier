@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
 import { issue, connect } from "../helpers/session-mcp.js";
-import { capabilityDirectory } from "../../server/features/mcp/session-capability.js";
+import { grantDirectory } from "../../server/features/mcp/session-capability.js";
 
 test("revoked session tools can be granted again and return with the next reload", async (t) => {
   const f = await applicationFixture(t);
@@ -13,7 +13,7 @@ test("revoked session tools can be granted again and return with the next reload
   const client = await connect(t, f, issued);
   await f.application.sessionMcp.revoke(id);
   await assert.rejects(client.listTools());
-  const revoked = path.join(capabilityDirectory(f.dataDir, id), "revoked.json");
+  const revoked = path.join(grantDirectory(f.dataDir, id), "revoked.json");
   assert.equal(fs.existsSync(revoked), true);
 
   const restored = await f.application.sessionMcp.restore(id);
