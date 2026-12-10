@@ -86,6 +86,7 @@ function login(session, tag, user, password) {
   }
   session.authenticated = true;
   session.user = user;
+  session.server.signIns += 1;
   session.send(`${tag} OK [CAPABILITY ${capabilities(session)}] Logged in`);
 }
 

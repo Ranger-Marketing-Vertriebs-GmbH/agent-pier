@@ -25,8 +25,10 @@ export async function startFakeSmtp({ security = "tls", users = {} } = {}) {
       if (
         accounts[auth.username] !== undefined &&
         accounts[auth.username] === auth.password
-      )
+      ) {
+        fake.signIns += 1;
         return callback(null, { user: auth.username });
+      }
       return callback(new Error("Invalid credentials (fake)"));
     },
     onData(stream, session, callback) {
@@ -57,6 +59,7 @@ export async function startFakeSmtp({ security = "tls", users = {} } = {}) {
     users: accounts,
     messages,
     dropAfterData: false,
+    signIns: 0,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
   return fake;

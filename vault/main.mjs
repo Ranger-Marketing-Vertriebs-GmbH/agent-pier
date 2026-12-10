@@ -1,5 +1,5 @@
-// Entry point of the vault daemon: binds the agent socket, the SFTP relay socket and the
-// HTTP forwarder socket of each enrolled instance, drops root privileges and only then
+// Entry point of the vault daemon: binds the agent socket and the SFTP relay, HTTP
+// forwarder and mail relay sockets of each enrolled instance, drops root privileges, then
 // serves. Imports of code that touches keys happen after the safety check, so nothing
 // loads from a path an unprivileged user can write.
 import { execFile, execFileSync } from "node:child_process";
@@ -76,8 +76,8 @@ function readEnrollment(file) {
   return data.instances;
 }
 
-// An extra socket of the instance (relay, forwarder): null with one log line when its
-// path is too long or already taken.
+// An extra socket of the instance (relay, forwarder, mail relay): null with one log line
+// when its path is too long or already taken.
 function extraSocket(socket, seen, instanceId, what) {
   if (!socket) {
     log(`instance ${instanceId}: no ${what}, the socket path is too long`);
@@ -91,7 +91,7 @@ function extraSocket(socket, seen, instanceId, what) {
   return socket;
 }
 
-function validInstances(entries, runDir, relaySocketFor, forwarderSocketFor) {
+function validInstances(entries, runDir, relayFor, forwarderFor, mailFor) {
   const seen = new Set();
   const instances = [];
   entries.forEach((entry, index) => {
@@ -114,14 +114,10 @@ function validInstances(entries, runDir, relaySocketFor, forwarderSocketFor) {
     }
     seen.add(socket);
     const { uid, instanceId } = entry;
-    const relaySocket = extraSocket(relaySocketFor(socket), seen, instanceId, "relay");
-    const httpSocket = extraSocket(
-      forwarderSocketFor(socket),
-      seen,
-      instanceId,
-      "forwarder",
-    );
-    instances.push({ uid, instanceId, socket, relaySocket, httpSocket });
+    const relaySocket = extraSocket(relayFor(socket), seen, instanceId, "relay");
+    const httpSocket = extraSocket(forwarderFor(socket), seen, instanceId, "forwarder");
+    const mailSocket = extraSocket(mailFor(socket), seen, instanceId, "mail relay");
+    instances.push({ uid, instanceId, socket, relaySocket, httpSocket, mailSocket });
   });
   return instances;
 }
@@ -189,7 +185,7 @@ export async function ensureRelayHostKey(
   }
 }
 
-// Closes the given servers (agent, relay and forwarder sockets), destroys the
+// Closes the given servers (agent, relay, forwarder and mail sockets), destroys the
 // connections they still hold and removes their socket files. After the privilege drop
 // the vault user cannot unlink in the root-owned run directory; the next start removes
 // stale sockets.
@@ -408,11 +404,13 @@ async function main() {
   const { relaySocketFor } = await import("../server/features/ssh/vault-relay-wire.js");
   const { forwarderSocketFor } =
     await import("../server/features/ssh/vault-token-wire.js");
+  const { mailSocketFor } = await import("../server/features/ssh/vault-mail-wire.js");
   const instances = validInstances(
     readEnrollment(options.enrollment),
     runDir,
     relaySocketFor,
     forwarderSocketFor,
+    mailSocketFor,
   );
 
   process.umask(0o077);
@@ -435,11 +433,11 @@ async function main() {
   }
 
   const bound = [];
-  // Every bound socket of an instance: its agent socket and its relay and forwarder
-  // sockets, if any.
+  // Every bound socket of an instance: its agent socket and its relay, forwarder and
+  // mail sockets, if any.
   const socketsOf = (instance) => [
     instance,
-    ...[instance.relay, instance.forwarder].filter(Boolean),
+    ...[instance.relay, instance.forwarder, instance.mail].filter(Boolean),
   ];
   const cleanup = () => closeAndRemove(bound.flatMap(socketsOf));
   // Binds `socket` for the instance's user, 0600. Connections that arrive before the
@@ -485,7 +483,12 @@ async function main() {
       uid,
       `${id}: no forwarder, cannot bind its socket`,
     );
-    bound.push({ ...instance, ...agent, relay, forwarder });
+    const mail = await bind(
+      instance.mailSocket,
+      uid,
+      `${id}: no mail relay, cannot bind its socket`,
+    );
+    bound.push({ ...instance, ...agent, relay, forwarder, mail });
   }
 
   if (options.drop && !dropPrivileges(target)) {
@@ -508,6 +511,7 @@ async function main() {
   const { serveRelay } = await import("./relay.mjs");
   const { TokenFiles } = await import("./token-files.mjs");
   const { serveForwarder } = await import("./forwarder.mjs");
+  const { serveMailOf } = await import("./mail-relay.mjs");
   for (const instance of [...bound]) {
     try {
       instance.keyRoot = path.join(state, String(instance.uid), instance.instanceId);
@@ -522,7 +526,7 @@ async function main() {
       bound.splice(bound.indexOf(instance), 1);
       continue;
     }
-    // Passwords, the relay and the forwarder are extras of an instance: when they cannot
+    // Passwords, the relays and the forwarder are extras of an instance: when they cannot
     // be set up, its keys are still served.
     let passwords = null;
     try {
@@ -535,6 +539,9 @@ async function main() {
       : null;
     const tokens = instance.forwarder
       ? serveForwarderOf(instance, auditFile, { TokenFiles, serveForwarder })
+      : null;
+    const mail = instance.mail
+      ? serveMailOf(instance, auditFile, { log, closeAndRemove, release })
       : null;
     instance.server.removeAllListeners("connection");
     instance.server.removeAllListeners("error");
@@ -551,6 +558,8 @@ async function main() {
         : null,
       tokens,
       forwarder: instance.forwarder ? { socket: instance.forwarder.socket } : null,
+      mail,
+      mailRelay: instance.mail ? { socket: instance.mail.socket } : null,
     });
     release(instance.server, instance.waiting);
   }
