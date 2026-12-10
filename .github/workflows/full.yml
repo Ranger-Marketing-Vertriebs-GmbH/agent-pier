@@ -27,7 +27,8 @@ jobs:
           - node: 26
             node-version: ">=26.12.1 <27"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Same limit as the backend job of verify.yml, where the observed times are.
+    timeout-minutes: 60
     env:
       AGENTPIER_TEST_RETRY_FAILED_FILES: "1"
       AGENTPIER_TEST_TIMEOUT_MS: "300000"
