@@ -181,42 +181,53 @@ class Dictation {
       this.fail("vaultDown");
       return;
     }
-    try {
-      this.upstream = vault
-        ? lease.access.connect(url)
-        : service.connect(url, { Authorization: `Token ${lease.apiKey}` });
-    } catch {
+    const failed = () => {
       lease.release();
       this.fail("failed");
-      return;
-    }
+    };
     // The key is needed only for the handshake; settings stay editable meanwhile.
-    const release = () => lease.release();
-    this.upstream.once("open", release);
-    this.upstream.once("close", release);
-    this.upstream.on("open", () => this.opened());
-    this.upstream.on("message", (data, binary) => {
-      if (binary) return;
-      const transcript = parseLiveMessage(data, { talk: talk !== null });
-      if (transcript) this.client.send(transcript);
-    });
-    this.upstream.on("unexpected-response", (_request, response) => {
-      response.resume?.();
-      this.fail(
-        liveFailure({
-          status: response.statusCode,
-          // Only the vault names its own refusals; Deepgram's header means nothing.
-          vaultError: vault ? response.headers?.["agentpier-vault-error"] : undefined,
-        }),
+    const attach = (upstream) => {
+      if (this.state === "ended") {
+        lease.release();
+        return upstream.terminate?.();
+      }
+      this.upstream = upstream;
+      const release = () => lease.release();
+      upstream.once("open", release);
+      upstream.once("close", release);
+      upstream.on("open", () => this.opened());
+      upstream.on("message", (data, binary) => {
+        if (binary) return;
+        const transcript = parseLiveMessage(data, { talk: talk !== null });
+        if (transcript) this.client.send(transcript);
+      });
+      upstream.on("unexpected-response", (_request, response) => {
+        response.resume?.();
+        this.fail(
+          liveFailure({
+            status: response.statusCode,
+            // Only the vault names its own refusals; Deepgram's header means nothing.
+            vaultError: vault ? response.headers?.["agentpier-vault-error"] : undefined,
+          }),
+        );
+      });
+      upstream.on("error", (error) =>
+        this.fail(liveFailure({ socketError: error?.code, vault })),
       );
-    });
-    this.upstream.on("error", (error) =>
-      this.fail(liveFailure({ socketError: error?.code, vault })),
-    );
-    this.upstream.on("close", (code) => {
-      if (this.state === "finishing") return this.finish(this.reason || "stopped");
-      if (this.state !== "ended") this.fail(code === 1008 ? "rejected" : "failed");
-    });
+      upstream.on("close", (code) => {
+        if (this.state === "finishing") return this.finish(this.reason || "stopped");
+        if (this.state !== "ended") this.fail(code === 1008 ? "rejected" : "failed");
+      });
+    };
+    // The vault's socket opens once the vault's access is known (vault-websocket.js).
+    if (vault) lease.access.connect(url).then(attach, failed);
+    else
+      try {
+        attach(service.connect(url, { Authorization: `Token ${lease.apiKey}` }));
+      } catch {
+        failed();
+        return;
+      }
     const maxMs = this.limits.maxSeconds * 1000;
     // A talk turn also ends with its session; the browser learns why from `ended`.
     const talkEnds = remainingMs !== null && remainingMs < maxMs;
