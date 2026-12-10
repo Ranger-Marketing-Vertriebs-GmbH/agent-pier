@@ -22,7 +22,7 @@ import { activityDetail } from "../features/requests/native-push.js";
 import { Operations } from "../features/operations/operations.js";
 import { ProjectMemory } from "../features/memory/project-memory.js";
 import { AuditStore } from "../features/audit/audit-store.js";
-import { MailAccountStore } from "../features/mail/mail-account-store.js";
+import { createMailAccounts } from "../features/mail/mail-vault-wiring.js";
 import { managedLogins } from "../features/accounts/managed-logins.js";
 import { MutationBarrier } from "./mutation-barrier.js";
 import { ProjectRebind } from "./project-rebind.js";
@@ -154,8 +154,8 @@ export async function createServices(config) {
   // Key files move into the vault before agents sign; never fails the start.
   const sshVault = await wireSshVault(config, sshManagement, () => services.live);
   const secrets = new SecretStore({ dataDir: config.dataDir, audit });
-  // Agents' email accounts; passwords stay in 0600 files under mail/passwords.
-  const mailAccounts = new MailAccountStore({ dataDir: config.dataDir, audit });
+  // Agents' email accounts; passwords in the key vault or in 0600 files under mail/.
+  const mailAccounts = createMailAccounts(config, audit, sshManagement, sshVault);
   await mailAccounts.ready;
   const sshAccesses = sshManagement.store;
   const sshSessions = sshManagement.grants;
