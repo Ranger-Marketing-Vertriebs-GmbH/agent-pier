@@ -250,6 +250,26 @@ test("the first vault-mode start moves headers and rewrites CLIs and agents", as
   );
 });
 
+test("the move removes the moved values from first-sharing copies (AGENTPIER-542)", async (t) => {
+  for (const mode of ["vault", "file"]) {
+    const s = await start(t, { mode });
+    s.services.sharedProfiles = s.f.sharedProfiles;
+    const account = s.f.accounts.create({ name: "Managed", tool: "claude" });
+    const root = s.f.accounts.environment(account.id).CLAUDE_CONFIG_DIR;
+    const copy = path.join(root, ".claude.json.before-sharing");
+    fs.mkdirSync(root, { recursive: true });
+    const text = `{"mcpServers":{"docs":{"headers":{"X-Alpha":"${firstValue}"}}},"theme":"dark"}`;
+    fs.writeFileSync(copy, text, { mode: 0o600 });
+    await s.wire();
+    await settled();
+    assert.equal(
+      fs.readFileSync(copy, "utf8"),
+      mode === "vault" ? text.replace(firstValue, "moved-to-key-vault") : text,
+    );
+    noValueBelow(s);
+  }
+});
+
 test("a later start refreshes the agents only for a server bound to one", async (t) => {
   const s = await start(t, { agent: false });
   await s.wire();

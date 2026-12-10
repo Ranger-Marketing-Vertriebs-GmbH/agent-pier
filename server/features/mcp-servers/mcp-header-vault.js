@@ -31,6 +31,8 @@ import {
 import { headerBinding, headerFileReason, headerOrigin } from "./mcp-header-rules.js";
 
 const messages = serverMessages.mcpServers;
+const codeOf = (error) =>
+  /^[A-Z0-9_]{1,40}$/.test(error?.code ?? "") ? error.code : "ERROR";
 const coded = (message, code) => Object.assign(problem(message, 409), { code });
 const reenter = () => coded(messages.headersReenter, "MCP_HEADERS_REENTER");
 const vaultFull = () => coded(messages.headersVaultFull, "MCP_HEADERS_VAULT_FULL");
@@ -41,9 +43,17 @@ export class McpHeaderVault {
   /**
    * `servers` the McpServerStore, `tokens` the token backend (file or vault),
    * `forwarderSocket` the vault's forwarder socket of this instance, or null.
+   * `cleanCopies(values)` removes values that moved into the vault from the managed
+   * profiles' first-sharing copies (SharedCliProfiles.cleanCopies), or null.
    */
-  constructor({ servers, tokens, forwarderSocket = null, log = console }) {
-    Object.assign(this, { servers, tokens, forwarderSocket, log });
+  constructor({
+    servers,
+    tokens,
+    forwarderSocket = null,
+    log = console,
+    cleanCopies = null,
+  }) {
+    Object.assign(this, { servers, tokens, forwarderSocket, log, cleanCopies });
     this.rows = new McpHeaderRows({ servers });
     // Servers a full vault left plaintext, until their next try (memory only).
     this.fullIds = new Set();
@@ -176,6 +186,21 @@ export class McpHeaderVault {
     return moveServer(this, serverId);
   }
 
+  /**
+   * Hands `values`, plaintext header values that just moved into the vault, to
+   * `cleanCopies` (AGENTPIER-542). Only in memory: a failure logs a code, never a value.
+   */
+  cleanMoved(values) {
+    if (!this.cleanCopies || !values.length) return;
+    try {
+      this.cleanCopies(values);
+    } catch (error) {
+      this.log.warn(
+        `MCP header values could not be removed from first-sharing copies (${codeOf(error)}).`,
+      );
+    }
+  }
+
   /** The start's move of every header server (mcp-header-move.js). */
   moveAll() {
     return moveAll(this);
@@ -254,11 +279,15 @@ export class McpHeaderVault {
       ]),
     );
     for (const name of after.dropped) headers[name] = null;
+    const moved = Object.values(plain);
     return {
       input: { ...input, headers },
       added: Object.values(refs),
       before,
       full: false,
+      // Called by `settle` once the store took the save; the values stay in the
+      // closure, out of the result's data.
+      cleanMoved: () => this.cleanMoved(moved),
     };
   }
 
@@ -291,9 +320,18 @@ export class McpHeaderVault {
   /**
    * After a save prepared by `seal` (`ok` whether the store took it): removes each ref
    * of `before` and `added` no marker of the store names any more; with `ok`, a server
-   * a full vault left plaintext (`full`) is remembered as "vault-full". Best effort.
+   * a full vault left plaintext (`full`) is remembered as "vault-full", and the values
+   * the save moved leave the first-sharing copies (`cleanMoved`). Best effort.
    */
-  async settle({ id = null, before = [], added = [], ok = false, full = false } = {}) {
+  async settle({
+    id = null,
+    before = [],
+    added = [],
+    ok = false,
+    full = false,
+    cleanMoved = null,
+  } = {}) {
+    if (ok) cleanMoved?.();
     if (ok && id) {
       if (full) this.fullIds.add(id);
       else if (added.length) this.fullIds.delete(id);

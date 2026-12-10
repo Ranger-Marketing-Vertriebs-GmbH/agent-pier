@@ -93,6 +93,9 @@ export function wireMcpVault(services, { log = console } = {}) {
   if (!services?.mcpServers || !tokens) return null;
   services.mcpHeaderVault ??= mcpHeaderVaultFor(services, { log });
   const vault = services.mcpHeaderVault;
+  // Values that move (here or at a save) leave the managed profiles' first-sharing
+  // copies; set before AgentPier listens, so every save after the start has it.
+  vault.cleanCopies ??= (values) => services.sharedProfiles?.cleanCopies(values, { log });
 
   // Whether a server's header rows hold a marker; a store that cannot be read counts
   // as one.

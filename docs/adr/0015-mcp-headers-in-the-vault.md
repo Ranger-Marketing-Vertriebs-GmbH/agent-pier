@@ -377,9 +377,13 @@ anyone who can become root without a password, are on the vault's side.
   `openclaw.json.bak*` and `.last-good`, a Hermes agent's `backups/`, profiles of
   CLI accounts removed earlier, a managed profile's `.before-sharing` copies (taken
   when the account first shared; since AGENTPIER-542 never of a file AgentPier
-  created, but such copies taken by an earlier version stay; an account shared
-  earlier that has none takes one at its next start, never at a header move; a file
-  that appears after the first share gets none),
+  created; an account shared earlier that has none takes one at its next start,
+  never at a header move; a file that appears after the first share gets none; a
+  value that moves into the vault at a start or a save from this version on is
+  replaced by `moved-to-key-vault` in every managed account's copies, as an exact
+  text match of at least 8 characters, and nothing else in a copy changes; a value
+  that moved at an earlier start is no longer known to the server, so its copies stay
+  until the server is saved with the value again or the copies are deleted by hand),
   a managed profile a CLI rewrites from memory while its session runs (the next start
   replaces it), shell history.
 

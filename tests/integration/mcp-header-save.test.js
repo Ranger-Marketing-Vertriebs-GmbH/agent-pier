@@ -250,6 +250,40 @@ test("a save that moves stored plaintext names the server to onSaved", async (t)
   assert.deepEqual(saved, [[], [server.id], []]);
 });
 
+test("a sealing save cleans the first-sharing copies once the store took it", async (t) => {
+  const s = await setup(t);
+  const cleaned = [];
+  s.headerVault.cleanCopies = (values) => cleaned.push([...values].sort());
+  // A store that refuses the save: the values did not move, no copy changes.
+  await assert.rejects(
+    s.changes.sealed(
+      null,
+      { name: "alpha", transport: "http", url, headers: { "X-Alpha": firstValue } },
+      async () => {
+        throw new Error("refused");
+      },
+    ),
+  );
+  assert.deepEqual(cleaned, []);
+  const server = await create(s.changes, { "X-Alpha": firstValue });
+  assert.deepEqual(cleaned, [[firstValue]]);
+  // A change of the other header moves only its value; the kept marker is not a value.
+  const { server: changed } = await s.changes.update(server.id, {
+    revision: server.revision,
+    headers: { "X-Beta": secondValue },
+  });
+  assert.deepEqual(cleaned, [[firstValue], [secondValue]]);
+  // A save without header values cleans nothing.
+  await s.changes.update(server.id, { revision: changed.revision, name: "renamed" });
+  assert.equal(cleaned.length, 2);
+});
+
+test("a file-mode save cleans no copy", async (t) => {
+  const s = await setup(t, { file: true });
+  s.headerVault.cleanCopies = () => assert.fail("file mode cleans no copy");
+  await create(s.changes, { "X-Alpha": firstValue });
+});
+
 test("changing one header replaces only its record", async (t) => {
   const s = await setup(t);
   const server = await create(s.changes, {
