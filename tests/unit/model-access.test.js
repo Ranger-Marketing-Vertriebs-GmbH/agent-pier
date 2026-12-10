@@ -38,6 +38,8 @@ function setup({ vaultMode = true, port = 41234, markers = ["c-or1", "a-own1"] }
   const keys = {
     vaultMode,
     refs: (name) => (markers.includes(name) ? { main: REF } : null),
+    // No other credential's marker names REF (doorTarget's check).
+    sources: {},
     target: (name, slot) => {
       targets.push([name, slot]);
       return { ref: REF, origin: "https://openrouter.ai", basePaths: ["/api"] };
