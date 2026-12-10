@@ -11,6 +11,7 @@ import express from "express";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { Backup } from "../../server/features/operations/backup.js";
 import { Restore } from "../../server/features/operations/restore.js";
+import { doorTarget } from "../../server/features/providers/model-access.js";
 import { ModelKeyVault } from "../../server/features/providers/model-key-vault.js";
 import { ProviderConnections } from "../../server/features/providers/provider-connections.js";
 import { createFileTokenBackend } from "../../server/features/ssh/token-backend.js";
@@ -361,6 +362,47 @@ test("a ref the vault does not hold shows missing; the view hook applies to list
   await backend.remove(keys.refs(`a-${a.id}`).main);
   assert.equal(accounts.get(a.id).keyStorage, "missing");
   assert.equal(await keys.target(`a-${a.id}`, "main"), "missing");
+});
+
+test("the door refuses a marker naming another credential's record (AGENTPIER-537)", async (t) => {
+  const { vault: keys, secretPath, readSecret } = await setup(t);
+  const target = doorTarget(keys);
+  const connection = await keys.createConnection({
+    providerId: "openrouter",
+    name: "OR",
+    apiKey: KEY,
+  });
+  const own = await keys.createAccount({
+    name: "own",
+    tool: "codex",
+    apiKey: NEW_KEY,
+    provider: OPENROUTER,
+  });
+  const other = await keys.createAccount({
+    name: "other",
+    tool: "codex",
+    apiKey: KEY,
+    provider: OPENROUTER,
+  });
+  const connectionRef = keys.refs(`c-${connection.id}`).main;
+  const ownRef = readSecret(own.id).vaultRefs.main;
+  // Each credential reaches its own record.
+  assert.equal((await target(`c-${connection.id}`, "main")).ref, connectionRef);
+  assert.equal((await target(`a-${own.id}`, "main")).ref, ownRef);
+  // An account's sessions write its folder: a marker naming the connection's record of
+  // the same origin gives the account nothing, and the connection keeps its record.
+  fs.writeFileSync(
+    secretPath(other.id),
+    JSON.stringify({ vaultRefs: { main: connectionRef } }),
+  );
+  assert.equal(await target(`a-${other.id}`, "main"), "missing");
+  assert.equal((await target(`c-${connection.id}`, "main")).ref, connectionRef);
+  // Two accounts naming one record: neither can tell it is its own.
+  fs.writeFileSync(secretPath(other.id), JSON.stringify({ vaultRefs: { main: ownRef } }));
+  assert.equal(await target(`a-${other.id}`, "main"), "missing");
+  assert.equal(await target(`a-${own.id}`, "main"), "missing");
+  // Unknown names and keys that are files answer as before.
+  assert.equal(await target("a-unknown", "main"), null);
 });
 
 test("an account marker outside vault mode shows missing", async (t) => {

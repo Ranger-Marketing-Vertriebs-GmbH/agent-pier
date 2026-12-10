@@ -6,7 +6,13 @@
 import { createModelDoor } from "../github-broker/model-door.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
-import { accountSlots, credentialName, doorUrl } from "./model-key-slots.js";
+import { markerRefs } from "../ssh/vault-record-set.js";
+import {
+  accountSlots,
+  credentialName,
+  doorUrl,
+  parseCredentialName,
+} from "./model-key-slots.js";
 
 export const GATEWAY_HOLDER = "model:gateway";
 export const sessionHolder = (id) => `model:session:${id}`;
@@ -69,6 +75,39 @@ export const markerRefusal = (vaultMode) =>
     ? problem(serverMessages.providers.modelAccessUnavailable, 503)
     : problem(serverMessages.providers.providerKeyNoLongerAvailable, 409);
 
+/**
+ * Whether another credential's marker names `ref` as well. A vault record carries no
+ * owner, so a marker could name another credential's record of the same origin
+ * (AGENTPIER-537). An account's key file sits in a folder its sessions may write: an
+ * account never uses a record another credential names, so it can neither use a
+ * connection's key nor take it away. A connection refuses only a record another
+ * connection names. A key file that cannot be read names nothing.
+ */
+export function namedElsewhere(keys, name, ref) {
+  const own = parseCredentialName(name);
+  for (const [type, source] of Object.entries(keys.sources)) {
+    if (own?.type === "connection" && type !== "connection") continue;
+    for (const id of source.ids()) {
+      if (type === own?.type && id === own.id) continue;
+      let secret = null;
+      try {
+        secret = source.secret(id);
+      } catch {}
+      if (markerRefs(secret).includes(ref)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The model door's lookup over `keys` (ModelKeyVault.target): a record another
+ * credential's marker names too reads as "missing" (namedElsewhere).
+ */
+export const doorTarget = (keys) => async (name, slot) => {
+  const found = await keys.target(name, slot);
+  return found?.ref && namedElsewhere(keys, name, found.ref) ? "missing" : found;
+};
+
 export class ModelAccess {
   #broker;
   #keys;
@@ -80,7 +119,7 @@ export class ModelAccess {
     this.#accessTokens = accessTokens;
     const routes = {
       resolve: (token) => accessTokens.resolve(token),
-      target: (name, slot) => keys.target(name, slot),
+      target: doorTarget(keys),
     };
     broker.useModelDoor(createModelDoor({ routes, forwarderSocket, log }));
   }
