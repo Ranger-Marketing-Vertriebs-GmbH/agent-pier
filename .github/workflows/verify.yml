@@ -64,9 +64,11 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.select.outputs.backend || '[{"os":"ubuntu-latest","node":24,"node-version":">=24.22.1 <25"}]') }}
     runs-on: ${{ matrix.os }}
-    # Observed on macOS: successful runs of 17, 19 and 24 min, and five of eight jobs
-    # cancelled at the former 25 min limit. One job once hung for 2 h without a limit.
-    timeout-minutes: 40
+    # Observed on macOS in December 2026: successful runs of 22 to 38 min (the node
+    # tests alone 31 to 35 min on a loaded runner), and seven jobs cancelled at the
+    # former 40 min limit, two of them in the merge queue. One job once hung for 2 h
+    # without a limit. The merge queue waits 90 min for a check.
+    timeout-minutes: 60
     env:
       # A failed test file runs once more if the runner finished; files that pass
       # only on that retry are listed as flaky in the job summary. A file that
@@ -96,9 +98,14 @@ jobs:
             fi
           fi
       - run: npm ci
+      # Static checks read the same files on every system: Linux runs them, and
+      # macOS, the slower runner, keeps its minutes for the tests.
       - run: npm run lint
+        if: runner.os == 'Linux'
       - run: npm run format:check
+        if: runner.os == 'Linux'
       - run: npm run check:structure
+        if: runner.os == 'Linux'
       - run: npm run build
       - name: All node tests
         if: needs.select.outputs.node-all == 'true'
