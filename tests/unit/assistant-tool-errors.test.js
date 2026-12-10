@@ -60,6 +60,7 @@ const mailCodes = {
   mailTextUnsupported: "MAIL_TEXT_UNSUPPORTED",
   mailTextFailed: "MAIL_TEXT_FAILED",
   mailBusy: "MAIL_BUSY",
+  mailVaultUnreachable: "MAIL_VAULT_UNREACHABLE",
   mailSourceRefused: "MAIL_SOURCE_REFUSED",
   mailSourceNotFound: "MAIL_SOURCE_NOT_FOUND",
   mailSourceEmpty: "MAIL_SOURCE_EMPTY",

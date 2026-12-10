@@ -19,6 +19,8 @@ const notSent = new Set([
   "MAIL_TLS_FAILED",
   "MAIL_UNREACHABLE",
   "MAIL_PLAINTEXT_REFUSED",
+  "MAIL_VAULT_UNREACHABLE",
+  "MAIL_BUSY",
 ]);
 const isMailCode = (code) => typeof code === "string" && code.startsWith("MAIL_");
 
