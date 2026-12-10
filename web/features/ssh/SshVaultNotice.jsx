@@ -111,7 +111,8 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
             vault.accessKeyUnusable.reason,
           )}
         </p>
-        <RunAgain command={vault.setupCommand} />
+        {/* The update block above already shows the command: once is enough. */}
+        {!vault.updateNeeded && <RunAgain command={vault.setupCommand} />}
       </div>
     ),
     // An older vault asks for its update above; install then registers the key too.

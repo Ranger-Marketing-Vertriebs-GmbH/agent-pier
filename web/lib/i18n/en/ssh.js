@@ -195,7 +195,7 @@ export const sshCopy = {
     accessKeyRefused:
       "The key vault refuses this installation's access key and with it every request. This happens when the key file was replaced: it was deleted and made anew, or a restored data directory or another installation's data directory was put in place of this one. Run the setup command again:",
     accessKeyUnusable: (folder, reason) =>
-      `The access key file in ${folder} cannot be used (${reason}). A key vault that requires the access key refuses AgentPier's requests without it. The folder must belong to the user AgentPier runs as and have mode 700, the file key in it mode 600. If the file itself is damaged (wrong length, characters or file type), delete it: AgentPier makes a new one at its next check of the vault, and the setup command below then registers it. Until the file can be used, the setup command does not help:`,
+      `The access key file in ${folder} cannot be used (${reason}). A key vault that requires the access key refuses AgentPier's requests without it. The folder must belong to the user AgentPier runs as and have mode 700, the file key in it mode 600. If the file itself is damaged (wrong length, characters or file type), delete it: AgentPier makes a new one at its next check of the vault, and the setup command then registers it. Until the file can be used, the setup command does not help.`,
     passwordlessSudo:
       "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys and passwords as intended.",
     keysNeedingAttention: (count) =>
