@@ -35,13 +35,12 @@ export function createKeyBackend({
   onReachability = null,
   enrollment = readEnrollment({ dataDir, warn: (message) => log.warn(message) }),
 }) {
-  if (enrollment)
+  if (enrollment) {
+    const access = vaultAccessFor(enrollment.socket, { dataDir, log });
     return Object.assign(
-      createVaultBackend({ socket: enrollment.socket, onReachability }),
-      {
-        enrollment,
-        access: vaultAccessFor(enrollment.socket, { dataDir, log }),
-      },
+      createVaultBackend({ socket: enrollment.socket, onReachability, access }),
+      { enrollment, access },
     );
+  }
   return createFileKeyBackend({ dataDir });
 }

@@ -25,6 +25,7 @@ import { serveMailRelay } from "../../vault/mail-relay.mjs";
 import { createTlsTransport } from "../../vault/mail-transport.mjs";
 import { startFakeImap } from "../helpers/fake-imap-server.js";
 import { startFakeSmtp } from "../helpers/fake-smtp-server.js";
+import { registerAccess } from "../helpers/vault-agent-client.js";
 
 // The start of a vault-mode server over a data folder a file-mode server left: the
 // password files move into the vault, queued removals are reconciled, and nothing is
@@ -57,6 +58,7 @@ async function serveVaultIn(dir, mail, ca) {
     instanceId: "a",
     mail,
     mailRelay: { socket: mailSocketFor(agentSocket) },
+    accessDigest: registerAccess(agentSocket, dir),
   });
   serveMailRelay({
     server: servers[1],

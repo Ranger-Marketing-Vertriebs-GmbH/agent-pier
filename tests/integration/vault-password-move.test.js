@@ -13,6 +13,7 @@ import path from "node:path";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { movePasswordsToVault } from "../../server/features/ssh/vault-password-move.js";
 import {
@@ -107,7 +108,7 @@ async function installation(t, server, count = 1) {
       const catalog = new SshCatalog({ dataDir });
       catalog.migrate();
       const store = new SshAccessStore({ dataDir, catalog, keyBackend });
-      const client = new VaultClient({ socket });
+      const client = new VaultClient({ socket, access: accessForSocket(socket) });
       return {
         catalog,
         store,

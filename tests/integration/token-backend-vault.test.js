@@ -60,7 +60,7 @@ test("put stores a record, answers its ref, and the access uses it", async (t) =
   });
   assert.equal(d.requests.length, 1);
   assert.deepEqual(await backend.probe(), {
-    version: 9,
+    version: 10,
     forwarder: v.forwarderSocket,
     tokens: 1,
   });
@@ -247,7 +247,7 @@ test("a vault without a token folder reports no-forwarder", async (t) => {
   const { backend } = v;
   const observed = [];
   backend.onReachability = (reachable) => observed.push(reachable);
-  assert.deepEqual(await backend.probe(), { version: 9, forwarder: null, tokens: 0 });
+  assert.deepEqual(await backend.probe(), { version: 10, forwarder: null, tokens: 0 });
   assert.equal(backend.fileReason, "no-forwarder");
   assert.equal(await backend.put(bindingFor("https://plane.example"), SECRET), null);
   // The vault answers: list and remove have nothing to do, and it counts as reachable.

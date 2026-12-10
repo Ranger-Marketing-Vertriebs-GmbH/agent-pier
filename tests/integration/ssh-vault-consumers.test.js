@@ -150,7 +150,9 @@ describe("vault keys with real OpenSSH", { skip: unsupported }, () => {
     // The pre-check asks through the key backend, so its answer reaches the status.
     const seen = [];
     f.store.keyBackend.onReachability = (reachable) => seen.push(reachable);
-    assert.equal(await probe(), VAULT_PROTOCOL);
+    // The daemon speaks protocol 10, which requires the access key.
+    assert.equal(await probe(), 10);
+    assert.ok(VAULT_PROTOCOL <= 10);
     // The reachability check and the check that the vault holds the key.
     assert.deepEqual(seen, [true, true]);
     f.store.keyBackend.onReachability = null;

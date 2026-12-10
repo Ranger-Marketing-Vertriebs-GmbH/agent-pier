@@ -5,9 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 import { agentMessage } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
-import { exchange, extension } from "../helpers/vault-agent-client.js";
+import { extension, keyedExchange } from "../helpers/vault-agent-client.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startSftpServer } from "../helpers/sftp-server.js";
 
@@ -49,8 +50,8 @@ function run(file, args, { timeout = 30_000 } = {}) {
   });
 }
 
-const identities = async (socket) => {
-  const { frames } = await exchange(socket, [
+const identities = async (socket, key) => {
+  const { frames } = await keyedExchange(socket, key, [
     Buffer.from([agentMessage.REQUEST_IDENTITIES]),
   ]);
   return frames[0].readUInt32BE(1);
@@ -101,7 +102,10 @@ async function setUp(t, { instances = [{ instanceId: "a" }], targetPassword } = 
     users: { deploy: { password: targetPassword ?? password } },
   });
   t.after(() => target.close());
-  const clients = l.entries.map((entry) => new VaultClient({ socket: entry.socket }));
+  const clients = l.entries.map(
+    (entry) =>
+      new VaultClient({ socket: entry.socket, access: accessForSocket(entry.socket) }),
+  );
   const accessId = randomUUID();
   const revision = randomUUID();
   await clients[0].putPassword(
@@ -148,7 +152,7 @@ test("the daemon binds a 0600 relay socket per instance and names it in the vers
     const relay = relaySocketFor(entry.socket);
     assert.equal(fs.statSync(relay).mode & 0o777, 0o600);
     assert.ok(fs.statSync(relay).isSocket());
-    assert.equal(infos[index].version, 9);
+    assert.equal(infos[index].version, 10);
     assert.equal(infos[index].relaySocket, relay);
     assert.ok(infos[index].relayHostKey.startsWith("ssh-ed25519 "));
     assert.equal(infos[index].relayHostKey.split(" ").length, 2);
@@ -163,7 +167,7 @@ test("the daemon binds a 0600 relay socket per instance and names it in the vers
 test("the relay host key survives a restart and is never listed as a key", async (t) => {
   const { l, d, infos } = await setUp(t);
   const socket = l.entries[0].socket;
-  assert.equal(await identities(socket), 0);
+  assert.equal(await identities(socket, l.accessKey), 0);
   const folder = path.join(l.state, "501", "a", "relay");
   assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
   assert.equal(fs.statSync(path.join(folder, "host_ed25519")).mode & 0o777, 0o600);
@@ -175,10 +179,13 @@ test("the relay host key survives a restart and is never listed as a key", async
     await again.exited;
   });
   await again.ready;
-  const info = await new VaultClient({ socket }).versionInfo();
+  const info = await new VaultClient({
+    socket,
+    access: accessForSocket(socket),
+  }).versionInfo();
   assert.equal(info.relayHostKey, infos[0].relayHostKey);
   assert.equal(info.passwords, 1);
-  assert.equal(await identities(socket), 0);
+  assert.equal(await identities(socket, l.accessKey), 0);
 });
 
 test("an unparsable relay host key is replaced", async (t) => {
@@ -192,7 +199,10 @@ test("an unparsable relay host key is replaced", async (t) => {
     await again.exited;
   });
   await again.ready;
-  const info = await new VaultClient({ socket: l.entries[0].socket }).versionInfo();
+  const info = await new VaultClient({
+    socket: l.entries[0].socket,
+    access: accessForSocket(l.entries[0].socket),
+  }).versionInfo();
   assert.ok(info.relayHostKey.startsWith("ssh-ed25519 "));
   assert.notEqual(info.relayHostKey, infos[0].relayHostKey);
   assert.match(again.stderr(), /instance a: the relay host key was unparsable; replaced/);
@@ -217,8 +227,11 @@ test(
     await blocked.ready;
     const socket = l.entries[0].socket;
     assert.match(blocked.stderr(), /cannot serve the relay of instance a: EACCES\n/);
-    assert.equal(await identities(socket), 0, "the keys are still served");
-    const without = await new VaultClient({ socket }).versionInfo();
+    assert.equal(await identities(socket, l.accessKey), 0, "the keys are still served");
+    const without = await new VaultClient({
+      socket,
+      access: accessForSocket(socket),
+    }).versionInfo();
     assert.equal(without.relaySocket, null);
     blocked.child.kill("SIGTERM");
     assert.equal(await blocked.exited, 0);
@@ -231,7 +244,10 @@ test(
       await again.exited;
     });
     await again.ready;
-    const info = await new VaultClient({ socket }).versionInfo();
+    const info = await new VaultClient({
+      socket,
+      access: accessForSocket(socket),
+    }).versionInfo();
     assert.equal(info.relayHostKey, infos[0].relayHostKey);
   },
 );
@@ -331,10 +347,15 @@ test("an instance whose relay path is too long keeps serving keys without a rela
     d.stderr(),
     new RegExp(`instance ${instanceId}: no relay, the socket path is too long`),
   );
-  const { frames } = await exchange(socket, [extension("generate@agentpier.dev")]);
+  const { frames } = await keyedExchange(socket, l.accessKey, [
+    extension("generate@agentpier.dev"),
+  ]);
   assert.equal(frames[0][0], agentMessage.EXTENSION_RESPONSE);
-  assert.equal(await identities(socket), 1);
-  const info = await new VaultClient({ socket }).versionInfo();
+  assert.equal(await identities(socket, l.accessKey), 1);
+  const info = await new VaultClient({
+    socket,
+    access: accessForSocket(socket),
+  }).versionInfo();
   assert.equal(info.relaySocket, null);
   assert.equal(info.relayHostKey, null);
   assert.deepEqual(

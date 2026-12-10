@@ -15,6 +15,7 @@ import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { publicKeyBlob } from "../../server/features/ssh/ssh-agent-keys.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { moveKeysToVault } from "../../server/features/ssh/vault-move.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
@@ -83,7 +84,8 @@ async function createKeys(f, count) {
 }
 
 const identity = (f, id) => path.join(f.ssh, "identities", id, "identity");
-const vaultBlobs = async () => new VaultClient({ socket }).identities();
+const vaultBlobs = async () =>
+  new VaultClient({ socket, access: accessForSocket(socket) }).identities();
 const vaultCount = async (publicKey) =>
   (await vaultBlobs()).filter((blob) => blob.equals(publicKeyBlob(publicKey))).length;
 
@@ -179,12 +181,12 @@ test("a run killed between import and delete finishes on the next start", async 
   const f = fixture(t);
   const [imported, marked, halfDeleted] = await createKeys(f, 3);
   // Killed after the import: the vault holds the key, the row is unmarked.
-  await new VaultClient({ socket }).importKey(
+  await new VaultClient({ socket, access: accessForSocket(socket) }).importKey(
     fs.readFileSync(identity(f, imported.id), "utf8"),
   );
   // Killed after the row update: the row is marked, the file is still there.
   const vaultMode = f.enroll();
-  await new VaultClient({ socket }).importKey(
+  await new VaultClient({ socket, access: accessForSocket(socket) }).importKey(
     fs.readFileSync(identity(f, marked.id), "utf8"),
   );
   // Killed after deleting `identity` but before the legacy copy.
@@ -192,7 +194,9 @@ test("a run killed between import and delete finishes on the next start", async 
   const legacy = path.join(f.ssh, "keys", legacyHost, "identity");
   fs.mkdirSync(path.dirname(legacy), { recursive: true });
   fs.copyFileSync(identity(f, halfDeleted.id), legacy);
-  await new VaultClient({ socket }).importKey(fs.readFileSync(legacy, "utf8"));
+  await new VaultClient({ socket, access: accessForSocket(socket) }).importKey(
+    fs.readFileSync(legacy, "utf8"),
+  );
   fs.rmSync(identity(f, halfDeleted.id));
   await vaultMode.catalog.run(() =>
     vaultMode.keys.save(
@@ -252,7 +256,9 @@ test("a wrong key the vault already held stays in the vault", async (t) => {
   const [wrong] = await createKeys(f, 1);
   const other = generatedKey(f.root, "held");
   f.track(other.publicKey);
-  await new VaultClient({ socket }).importKey(other.privateKey);
+  await new VaultClient({ socket, access: accessForSocket(socket) }).importKey(
+    other.privateKey,
+  );
   fs.writeFileSync(identity(f, wrong.id), other.privateKey, { mode: 0o600 });
   const vaultMode = f.enroll();
   const result = await moveKeysToVault({
@@ -289,7 +295,7 @@ test("a vault answer that differs from the row keeps the file and undoes the imp
   assert.equal(vaultMode.keys.get(key.id).needsAttention, true);
   // A key another row names stays in the vault.
   const namedText = fs.readFileSync(identity(f, named.id), "utf8");
-  await new VaultClient({ socket }).importKey(namedText);
+  await new VaultClient({ socket, access: accessForSocket(socket) }).importKey(namedText);
   fs.rmSync(identity(f, named.id));
   const again = await moveKeysToVault({
     keyStore: vaultMode.keys,

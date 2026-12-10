@@ -10,7 +10,8 @@
 // never falls back to a file, and is used through the vault in every case.
 import { randomUUID } from "node:crypto";
 import { proxyRouted } from "../../lib/proxy-environment.js";
-import { vaultUnreachable } from "./ssh-errors.js";
+import { vaultAccessDenied, vaultUnreachable } from "./ssh-errors.js";
+import { accessForSocket } from "./vault-access.js";
 import { VaultClient } from "./vault-client.js";
 import { createVaultFetch } from "./vault-fetch.js";
 import { VaultTokenClient } from "./vault-token-client.js";
@@ -55,6 +56,10 @@ export function ownNetworkSettings(env = process.env) {
   );
 }
 
+// A refusal, also of the access key, is an answer: the vault runs.
+const answered = (error) =>
+  error?.code === "SSH_VAULT_REFUSED" || error?.code === "SSH_VAULT_ACCESS_DENIED";
+
 // The file reasons under which the vault serves this instance no forwarder.
 const unservedReasons = new Set(["update-needed", "no-forwarder"]);
 
@@ -73,7 +78,8 @@ function fileReasonOf(info, forwarder, env, kind) {
 // hears an operation after which the held refs or the file reason differ.
 export function createVaultTokenBackend({ socket, env = process.env }) {
   const forwarder = forwarderSocketFor(socket);
-  const vault = new VaultClient({ socket });
+  const vaultAccess = accessForSocket(socket);
+  const vault = new VaultClient({ socket, access: vaultAccess });
   const tokens = forwarder ? new VaultTokenClient({ socket: forwarder }) : null;
   // ref → { ref, kind, origin, placement }; null until the vault listed them.
   let held = null;
@@ -86,13 +92,16 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
       return await call();
     } catch (error) {
       if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+      if (error?.code === "SSH_VAULT_ACCESS_DENIED") throw vaultAccessDenied();
       throw error;
     }
   }
   // Asks for the version; when the vault serves the derived forwarder, renews the held
   // refs from its list. The file reason follows the reply.
   async function refreshState() {
-    const info = await ask(() => vault.versionInfo());
+    const info = await ask(() =>
+      vaultAccess ? vaultAccess.refresh() : vault.versionInfo(),
+    );
     const served =
       info.version >= TOKEN_PROTOCOL &&
       Boolean(forwarder) &&
@@ -224,7 +233,7 @@ export function createVaultTokenBackend({ socket, env = process.env }) {
         return result;
       } catch (error) {
         if (error?.code === "SSH_VAULT_UNREACHABLE") backend.onReachability?.(false);
-        else if (error?.code === "SSH_VAULT_REFUSED") backend.onReachability?.(true);
+        else if (answered(error)) backend.onReachability?.(true);
         throw error;
       } finally {
         if (state() !== before)

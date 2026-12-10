@@ -18,6 +18,7 @@ import {
   sessionAliases,
   writeSessionFiles,
 } from "../../server/features/ssh/ssh-session-config.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { sshRelayDoorSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
@@ -110,7 +111,10 @@ async function setUp(t, { proxy } = {}) {
     password: randomUUID(),
   });
   const { id: accessId, credentialRevision: revision } = store.row(access.id);
-  const client = new VaultClient({ socket: l.entries[0].socket });
+  const client = new VaultClient({
+    socket: l.entries[0].socket,
+    access: accessForSocket(l.entries[0].socket),
+  });
   await client.putPassword(
     {
       accessId,

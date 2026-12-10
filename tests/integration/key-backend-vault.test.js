@@ -8,6 +8,7 @@ import ssh2 from "ssh2";
 import { createVaultBackend } from "../../server/features/ssh/key-backend-vault.js";
 import { publicKeyBlob } from "../../server/features/ssh/ssh-agent-keys.js";
 import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 
@@ -110,10 +111,22 @@ test("import of an encrypted or garbage key is refused", async () => {
   await stop(d);
 });
 
+test("the backend's requests carry the access key; the daemon refuses them without", async () => {
+  const { d, socket } = await daemon();
+  const backend = createVaultBackend({ socket });
+  assert.equal(await backend.probe(), 10);
+  const { publicKey } = await backend.generate();
+  assert.equal(await backend.has({ id: "k", publicKey }), true);
+  await assert.rejects(new VaultClient({ socket }).identities(), {
+    code: "SSH_VAULT_ACCESS_DENIED",
+  });
+  await stop(d);
+});
+
 test("version and an unknown key remove report through the client", async () => {
   const { d, socket } = await daemon();
-  const client = new VaultClient({ socket });
-  assert.equal(await client.version(), 9);
+  const client = new VaultClient({ socket, access: accessForSocket(socket) });
+  assert.equal(await client.version(), 10);
   assert.deepEqual(await client.identities(), []);
   await assert.rejects(client.remove(Buffer.from("nothing")), {
     code: "SSH_VAULT_REFUSED",
@@ -197,6 +210,7 @@ test("the client destroys the socket after a reply the server never closes", asy
     tokens: null,
     mailSocket: null,
     mailPasswords: null,
+    digestKnown: null,
   });
   await until(() => fake.closed.length === 2);
   fake.close();

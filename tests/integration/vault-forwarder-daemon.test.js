@@ -10,7 +10,7 @@ import {
 } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
-import { exchange, extension } from "../helpers/vault-agent-client.js";
+import { exchange, extension, keyedExchange } from "../helpers/vault-agent-client.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import {
   forwarderRequest,
@@ -50,15 +50,17 @@ async function versionFields(socket) {
     reader.text(),
     reader.u32(),
   ];
-  // Protocol 9 adds the mail socket and the mail record count, which these tests leave aside.
+  // Protocol 9 adds the mail socket and the mail record count, protocol 10 digestKnown,
+  // which these tests leave aside.
   assert.notEqual(reader.text(), undefined);
   assert.notEqual(reader.u32(), undefined);
-  assert.ok(reader.done, "nothing follows the mail record count");
+  assert.notEqual(reader.u32(), undefined);
+  assert.ok(reader.done, "nothing follows digestKnown");
   return values;
 }
 
-const identities = async (socket) => {
-  const { frames } = await exchange(socket, [
+const identities = async (socket, key) => {
+  const { frames } = await keyedExchange(socket, key, [
     Buffer.from([agentMessage.REQUEST_IDENTITIES]),
   ]);
   return frames[0].readUInt32BE(1);
@@ -98,13 +100,13 @@ test("the daemon serves the forwarder socket beside the agent socket, mode 0600"
   assert.equal(fs.existsSync(http), false);
 });
 
-test("version reports protocol 9, the forwarder socket and the token count", async (t) => {
+test("version reports protocol 10, the forwarder socket and the token count", async (t) => {
   const l = layout([{ instanceId: "a" }]);
   await running(t, l);
   const { socket } = l.entries[0];
   const http = forwarderSocketFor(socket);
   const before = await versionFields(socket);
-  assert.equal(before[0], 9);
+  assert.equal(before[0], 10);
   assert.equal(before[1], relaySocketFor(socket));
   assert.match(before[2], /^ssh-ed25519 /);
   assert.deepEqual(before.slice(3), [0, http, 0]);
@@ -220,7 +222,9 @@ test("the agent socket knows no token extension", async (t) => {
     "token-list@agentpier.dev",
     "token-remove@agentpier.dev",
   ]) {
-    const { frames } = await exchange(l.entries[0].socket, [extension(name, ref)]);
+    const { frames } = await keyedExchange(l.entries[0].socket, l.accessKey, [
+      extension(name, ref),
+    ]);
     assert.deepEqual([...frames[0]], [agentMessage.FAILURE], name);
   }
 });
@@ -249,10 +253,10 @@ test("without a usable token folder the instance serves keys and no forwarder", 
   const d = await running(t, l);
   const { socket } = l.entries[0];
   const fields = await versionFields(socket);
-  assert.equal(fields[0], 9);
+  assert.equal(fields[0], 10);
   assert.equal(fields[1], relaySocketFor(socket), "the relay is still served");
   assert.deepEqual(fields.slice(4), ["", 0]);
-  assert.equal(await identities(socket), 0);
+  assert.equal(await identities(socket, l.accessKey), 0);
   assert.match(d.stderr(), /instance a: no forwarder, /);
   assert.equal(d.stderr().match(/no forwarder/g).length, 1);
   assert.equal(fs.existsSync(forwarderSocketFor(socket)), false);
@@ -270,9 +274,9 @@ test("a forwarder socket path that is too long is not served", async (t) => {
   const http = `${socket.slice(0, -".sock".length)}.http.sock`;
   assert.equal(fs.existsSync(http), false);
   const fields = await versionFields(socket);
-  assert.equal(fields[0], 9);
+  assert.equal(fields[0], 10);
   assert.deepEqual(fields.slice(4), ["", 0]);
-  assert.equal(await identities(socket), 0);
+  assert.equal(await identities(socket, l.accessKey), 0);
   assert.match(d.stderr(), /instance a: no forwarder, the socket path is too long/);
 });
 
@@ -284,7 +288,11 @@ test("an instance id whose agent socket is another instance's forwarder socket",
   assert.equal(forwarderSocketFor(plain), dotted);
   assert.match(d1.stderr(), /instance a: no forwarder, its socket path is taken\n/);
   assert.doesNotMatch(d1.stderr(), /cannot bind/);
-  assert.equal(await identities(dotted), 0, "the path is the agent socket of a.http");
+  assert.equal(
+    await identities(dotted, first.accessKey),
+    0,
+    "the path is the agent socket of a.http",
+  );
   assert.deepEqual((await versionFields(plain)).slice(4), ["", 0]);
   assert.deepEqual((await versionFields(dotted)).slice(4), [
     forwarderSocketFor(dotted),
@@ -364,7 +372,7 @@ test("a forwarder connection held for a forwarder that fails is closed, not left
   if (result.error) assert.match(result.error, /^(ENOENT|ECONNREFUSED|ECONNRESET)$/);
   await d.ready;
   assert.match(d.stderr(), /instance a: no forwarder, the token folder cannot be used/);
-  assert.equal(await identities(l.entries[0].socket), 0);
+  assert.equal(await identities(l.entries[0].socket, l.accessKey), 0);
 });
 
 test(

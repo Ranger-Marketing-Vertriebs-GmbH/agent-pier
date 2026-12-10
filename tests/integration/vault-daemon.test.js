@@ -3,15 +3,19 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import test, { after } from "node:test";
+import { execFile } from "node:child_process";
 import { agentMessage } from "../../server/features/ssh/ssh-agent-protocol.js";
-import { exchange, extension } from "../helpers/vault-agent-client.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
+import { VaultClient } from "../../server/features/ssh/vault-client.js";
+import { startExecServer } from "../helpers/ssh-exec-server.js";
+import { exchange, extension, keyedExchange } from "../helpers/vault-agent-client.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 
 const { base, layout, start, cleanup } = createVaultDaemonFixture();
 after(cleanup);
 
-const identities = async (socket) => {
-  const { frames } = await exchange(socket, [
+const identities = async (socket, key) => {
+  const { frames } = await keyedExchange(socket, key, [
     Buffer.from([agentMessage.REQUEST_IDENTITIES]),
   ]);
   return frames[0].readUInt32BE(1);
@@ -23,10 +27,12 @@ test("serves each instance from its own socket and key folder", async () => {
   await d.ready;
   const [a, b] = l.entries.map((entry) => entry.socket);
   assert.equal(fs.statSync(a).mode & 0o777, 0o600);
-  const { frames } = await exchange(a, [extension("generate@agentpier.dev")]);
+  const { frames } = await keyedExchange(a, l.accessKey, [
+    extension("generate@agentpier.dev"),
+  ]);
   assert.equal(frames[0][0], 29);
-  assert.equal(await identities(a), 1);
-  assert.equal(await identities(b), 0);
+  assert.equal(await identities(a, l.accessKey), 1);
+  assert.equal(await identities(b, l.accessKey), 0);
   // Besides key files, each folder holds the "mail", "passwords", "relay" and "tokens"
   // folders.
   const keys = (id) =>
@@ -81,7 +87,7 @@ test("replaces a stale socket file of a previous run", async () => {
   stale.close();
   const d = start(l);
   await d.ready;
-  assert.equal(await identities(l.entries[0].socket), 0);
+  assert.equal(await identities(l.entries[0].socket, l.accessKey), 0);
   d.child.kill("SIGTERM");
   await d.exited;
 });
@@ -115,7 +121,7 @@ test("skips an instance whose socket lies outside the run directory or is malfor
   ]);
   const d = start(l);
   await d.ready;
-  assert.equal(await identities(l.entries[0].socket), 0);
+  assert.equal(await identities(l.entries[0].socket, l.accessKey), 0);
   assert.equal(fs.existsSync(path.join(base, "elsewhere.sock")), false);
   assert.match(
     d.stderr(),
@@ -154,7 +160,7 @@ test("logs only the error code when a request fails", async () => {
   const l = layout([{ instanceId: "a" }]);
   const d = start(l);
   await d.ready;
-  const { frames } = await exchange(l.entries[0].socket, [
+  const { frames } = await keyedExchange(l.entries[0].socket, l.accessKey, [
     extension("import@agentpier.dev", "SECRET-NOT-A-KEY"),
   ]);
   assert.equal(frames[0][0], 5);
@@ -188,7 +194,100 @@ test("does not create key folders behind a planted symlink", async () => {
   assert.deepEqual(fs.readdirSync(elsewhere), []);
   assert.match(d.stderr(), /cannot use the key folder of instance a/);
   assert.equal(fs.existsSync(l.entries[0].socket), false);
-  assert.equal(await identities(l.entries[1].socket), 0);
+  assert.equal(await identities(l.entries[1].socket, l.accessKey), 0);
   d.child.kill("SIGTERM");
   assert.equal(await d.exited, 0);
+});
+
+const auditActions = (l) =>
+  fs
+    .readFileSync(path.join(l.state, "audit.log"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).action);
+
+// OpenSSH itself, as anything but the server's client would use the socket.
+function openSsh(args, env = {}) {
+  return new Promise((resolve) =>
+    execFile(
+      args[0],
+      args.slice(1),
+      { timeout: 20_000, env: { PATH: "/usr/bin:/bin", ...env } },
+      (error, stdout, stderr) => resolve({ failed: Boolean(error), stdout, stderr }),
+    ),
+  );
+}
+
+test("plain OpenSSH pointed at the vault socket gets no identity and no signature", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  const d = start(l);
+  t.after(async () => {
+    if (d.child.exitCode === null) d.child.kill("SIGTERM");
+    await d.exited;
+  });
+  await d.ready;
+  const socket = l.entries[0].socket;
+  const client = new VaultClient({ socket, access: accessForSocket(socket) });
+  const publicKey = await client.generate();
+  const target = await startExecServer({ authorizedKeys: [publicKey] });
+  t.after(() => target.close());
+  const listed = await openSsh(["/usr/bin/ssh-add", "-L"], { SSH_AUTH_SOCK: socket });
+  assert.equal(listed.failed, true);
+  assert.doesNotMatch(listed.stdout, /ssh-ed25519/);
+  const ssh = await openSsh([
+    "/usr/bin/ssh",
+    "-F",
+    "/dev/null",
+    "-o",
+    `IdentityAgent=${socket}`,
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=no",
+    "-o",
+    "UserKnownHostsFile=/dev/null",
+    "-o",
+    "PubkeyAuthentication=yes",
+    "-p",
+    String(target.port),
+    "deploy@127.0.0.1",
+    "true",
+  ]);
+  assert.equal(ssh.failed, true);
+  assert.deepEqual(target.logins, []);
+  assert.deepEqual(target.execs, []);
+  // The keyed client still lists and signs; OpenSSH caused no signature.
+  assert.equal((await client.identities()).length, 1);
+  const actions = auditActions(l);
+  assert.equal(actions.includes("sign"), false);
+  assert.ok(actions.includes("access-denied"));
+});
+
+test("an enrolled instance without a digest says so and refuses every keyed request", async (t) => {
+  const l = layout([{ instanceId: "a", accessDigest: null }, { instanceId: "b" }]);
+  const d = start(l);
+  t.after(async () => {
+    if (d.child.exitCode === null) d.child.kill("SIGTERM");
+    await d.exited;
+  });
+  await d.ready;
+  const [a, b] = l.entries.map((entry) => entry.socket);
+  assert.equal((await new VaultClient({ socket: a }).versionInfo()).digestKnown, false);
+  assert.equal((await new VaultClient({ socket: b }).versionInfo()).digestKnown, true);
+  await assert.rejects(
+    keyedExchange(a, l.accessKey, [extension("generate@agentpier.dev")]),
+  );
+  const { frames } = await exchange(a, [Buffer.from([agentMessage.REQUEST_IDENTITIES])]);
+  assert.equal(frames[0][0], agentMessage.EXTENSION_FAILURE);
+  await assert.rejects(
+    new VaultClient({ socket: a, access: accessForSocket(a) }).identities(),
+    { code: "SSH_VAULT_ACCESS_DENIED" },
+  );
+  assert.equal(accessForSocket(a).digestKnown, false);
+  assert.equal(await identities(b, l.accessKey), 0);
+  assert.equal(
+    fs.readdirSync(path.join(l.state, "501", "a")).filter((n) => n.endsWith(".key"))
+      .length,
+    0,
+  );
 });

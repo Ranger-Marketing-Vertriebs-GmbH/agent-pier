@@ -22,6 +22,7 @@ import { serverMessages } from "../../server/lib/i18n/de.js";
 import { serveVault } from "../../vault/agent-server.mjs";
 import { KeyFiles } from "../../vault/key-files.mjs";
 import { MailFiles } from "../../vault/mail-files.mjs";
+import { registerAccess } from "../helpers/vault-agent-client.js";
 
 // Short paths: Unix socket paths are limited to 104 bytes on macOS.
 const base = fs.mkdtempSync("/tmp/apv-");
@@ -49,6 +50,7 @@ async function vault({ served = true } = {}) {
     instanceId: "inst",
     mail,
     mailRelay: served ? { socket: mailSocketFor(socket) } : null,
+    accessDigest: registerAccess(socket, dir),
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   after(() => {
@@ -215,7 +217,7 @@ test("offer stores and proves; it answers false where the vault cannot take the 
     password: word,
   });
   assert.deepEqual(await backend.probe(), {
-    version: 9,
+    version: 10,
     mailSocket: mailSocketFor(socket),
     mailPasswords: 1,
   });

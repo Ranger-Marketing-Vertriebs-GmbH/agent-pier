@@ -109,6 +109,7 @@ test("the vault daemon serves its forwarder with the exported limits", () => {
     "uid",
     "instanceId",
     "log",
+    "accessDigest: instance.accessDigest",
   ]);
   const forwarder = fs.readFileSync(path.resolve("vault/forwarder.mjs"), "utf8");
   // The parameter default, on its own line or not.

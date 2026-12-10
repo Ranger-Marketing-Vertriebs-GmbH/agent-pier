@@ -28,6 +28,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { VAULT_PROTOCOL } from "../ssh/key-backend-vault.js";
 import { hasPasswordFile, removePasswordFiles } from "../ssh/password-backend-vault.js";
+import { accessForSocket } from "../ssh/vault-access.js";
 import { VaultClient } from "../ssh/vault-client.js";
 import { mailSocketFor } from "../ssh/vault-mail-wire.js";
 
@@ -94,7 +95,8 @@ const refused = (error) => error?.code === "SSH_VAULT_REFUSED";
 const insecure = (row) => row.imap?.security === "none" || row.smtp?.security === "none";
 
 function createVaultBackend({ agentSocket, passwords, env, tlsCa }) {
-  const client = new VaultClient({ socket: agentSocket });
+  const access = accessForSocket(agentSocket);
+  const client = new VaultClient({ socket: agentSocket, access });
   const socket = mailSocketFor(agentSocket);
   // A trusted CA of its own (a proxy or a private CA) is not one the vault knows.
   const ownCa =
@@ -115,12 +117,13 @@ function createVaultBackend({ agentSocket, passwords, env, tlsCa }) {
         backend.onReachability?.(false);
         throw mailVaultUnreachable();
       }
-      if (refused(error)) backend.onReachability?.(true);
+      if (refused(error) || error?.code === "SSH_VAULT_ACCESS_DENIED")
+        backend.onReachability?.(true);
       throw error;
     }
   }
   async function probe() {
-    const info = await ask(() => client.versionInfo());
+    const info = await ask(() => (access ? access.refresh() : client.versionInfo()));
     version = info.version;
     return {
       version: info.version,

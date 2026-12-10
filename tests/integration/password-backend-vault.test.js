@@ -7,6 +7,7 @@ import test, { after } from "node:test";
 import { createPasswordBackend } from "../../server/features/ssh/password-backend.js";
 import { VAULT_PROTOCOL } from "../../server/features/ssh/key-backend-vault.js";
 import { SshPasswordStore } from "../../server/features/ssh/ssh-password-store.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
@@ -34,7 +35,14 @@ async function setUp(t) {
     keyBackend: { mode: "vault", agentSocket: socket },
     passwords,
   });
-  return { d, socket, dataDir, passwords, backend, client: new VaultClient({ socket }) };
+  return {
+    d,
+    socket,
+    dataDir,
+    passwords,
+    backend,
+    client: new VaultClient({ socket, access: accessForSocket(socket) }),
+  };
 }
 
 const binding = (accessId = randomUUID(), revision = randomUUID()) => ({
@@ -63,7 +71,9 @@ test("put lands in the vault, never in a file, and has/location agree", async (t
   assert.match(backend.relay.hostKey, /^ssh-ed25519 /);
   assert.deepEqual(await revisions(client, entry.accessId), [entry.revision]);
   const probed = await backend.probe();
-  assert.equal(probed.version, VAULT_PROTOCOL);
+  // The daemon speaks protocol 10, which requires the access key.
+  assert.equal(probed.version, 10);
+  assert.ok(probed.version >= VAULT_PROTOCOL);
   assert.equal(probed.passwords, 1);
   assert.deepEqual(probed.relay, backend.relay);
   // The same binding again succeeds; another binding for the pair is refused.

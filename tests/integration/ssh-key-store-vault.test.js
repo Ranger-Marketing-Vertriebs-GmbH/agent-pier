@@ -13,6 +13,7 @@ import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { publicKeyBlob } from "../../server/features/ssh/ssh-agent-keys.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
@@ -60,7 +61,8 @@ function keyFile(root, name, passphrase = "") {
   };
 }
 
-const vaultBlobs = async () => new VaultClient({ socket }).identities();
+const vaultBlobs = async () =>
+  new VaultClient({ socket, access: accessForSocket(socket) }).identities();
 const inVault = async (publicKey) =>
   (await vaultBlobs()).some((blob) => blob.equals(publicKeyBlob(publicKey)));
 

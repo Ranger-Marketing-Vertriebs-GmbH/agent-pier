@@ -13,6 +13,7 @@ import ssh2 from "ssh2";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { createFilePasswordBackend } from "../../server/features/ssh/password-backend.js";
@@ -58,7 +59,7 @@ async function vaultFixture(t) {
   const catalog = new SshCatalog({ dataDir });
   catalog.migrate();
   const store = new SshAccessStore({ dataDir, catalog, keyBackend });
-  const client = new VaultClient({ socket });
+  const client = new VaultClient({ socket, access: accessForSocket(socket) });
   return {
     dataDir,
     catalog,
