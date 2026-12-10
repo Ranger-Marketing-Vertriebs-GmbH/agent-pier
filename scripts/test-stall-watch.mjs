@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -8,7 +10,8 @@ import { spawnSync } from "node:child_process";
 // process the file started that keeps the file's output open after it ended.
 // The runner's reporter (test-failures-reporter.mjs) feeds its events to a watch,
 // which names the file that showed no activity for too long, lists its processes
-// and stops them, so the file fails by name and the run goes on.
+// (on macOS with where their threads stand) and stops them, so the file fails by
+// name and the run goes on.
 
 const resolved = (cwd, file) => path.resolve(cwd, String(file));
 
@@ -115,6 +118,39 @@ export function stallReport({ file, idleMs, tests }, tree, cwd = process.cwd()) 
 }
 
 /**
+ * Where the threads of process `pid` stand, for the job log: the call graph macOS's
+ * `sample` takes in one second, cut to `lines`. Empty on other systems and when the
+ * process cannot be sampled. A file that hangs once in a thousand runs cannot be
+ * asked again; what it was waiting in is known only while it still hangs.
+ */
+export function stacksOf(pid, { lines = 200, platform = process.platform } = {}) {
+  if (platform !== "darwin") return "";
+  const file = path.join(os.tmpdir(), `stall-${process.pid}-${pid}.sample`);
+  try {
+    spawnSync("sample", [String(pid), "1", "-mayDie", "-file", file], {
+      stdio: "ignore",
+      timeout: 20000,
+    });
+    const text = fs.readFileSync(file, "utf8");
+    const from = text.indexOf("Call graph:");
+    const to = text.indexOf("Total number in stack");
+    if (from < 0) return "";
+    const graph = text
+      .slice(from, to < 0 ? undefined : to)
+      .trimEnd()
+      .split("\n");
+    return [
+      ...graph.slice(0, lines),
+      ...(graph.length > lines ? [`    ... (${graph.length - lines} more lines)`] : []),
+    ].join("\n");
+  } catch {
+    return "";
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+
+/**
  * Reports each stalled file and stops its processes, deepest first, so node:test
  * fails the file and continues. Without a process left to stop the run cannot go
  * on: the runner ends itself, which fails the run without a retry.
@@ -126,6 +162,10 @@ export function stopStalled(watch, { now = Date.now(), cwd = process.cwd() } = {
   for (const stall of stalled) {
     const tree = fileProcesses(list, process.pid, stall.file, cwd);
     console.error(stallReport(stall, tree, cwd));
+    for (const entry of tree.slice(0, 3)) {
+      const stacks = stacksOf(entry.pid);
+      if (stacks) console.error(`  Where process ${entry.pid} stands:\n${stacks}`);
+    }
     for (const entry of tree.reverse())
       try {
         process.kill(entry.pid, "SIGKILL");

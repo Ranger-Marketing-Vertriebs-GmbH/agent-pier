@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { stacksOf } from "../../scripts/test-stall-watch.mjs";
 
 function runnerRoot(t, tests) {
   const root = fs.realpathSync(
@@ -176,6 +177,9 @@ test("a file the per-test timeout cannot end is stopped and fails by name", (t) 
     result.stderr,
     /Stopping its processes.*\n +\d+ \S+ .*blocked\.test\.js\n/,
   );
+  // macOS can say where a stuck process stands: both wait in Atomics.wait.
+  if (stacksOf(process.pid, { lines: 1 }))
+    assert.match(result.stderr, /Where process \d+ stands:\nCall graph:[^]*Atomics/);
   assert.doesNotMatch(result.stderr, /STUCK TEST FILE: ok\.test\.js/);
   assert.match(result.stdout, /✖ blocked\.test\.js/);
   assert.match(result.stdout, /✔ ok/);
