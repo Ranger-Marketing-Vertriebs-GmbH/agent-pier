@@ -1,6 +1,8 @@
 // Stock OpenSSH sftp and scp from a session's generated ssh_config reach an SFTP access
 // whose password the vault holds: the relay block's ProxyCommand runs the helper with
-// the server's node, signs in with `<accessId>.<revision>` and pins the relay's host key.
+// the server's node, which goes through the server's relay door (ssh-relay-door.js) with
+// the session's capability file; ssh signs in with `<accessId>.<revision>` and pins the
+// relay's host key.
 // The real vault daemon runs unprivileged in temporary folders; the target is the ssh2
 // SFTP server of the tests (no unprivileged sshd checks a password).
 import assert from "node:assert/strict";
@@ -17,6 +19,8 @@ import {
   writeSessionFiles,
 } from "../../server/features/ssh/ssh-session-config.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
+import { sshRelayDoorSocket } from "../../server/features/ssh/ssh-management-client.js";
+import { sshManagementFixture } from "../helpers/ssh-management.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startSftpServer } from "../helpers/sftp-server.js";
 
@@ -79,8 +83,8 @@ async function scpMode() {
 
 const sha256 = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
-// One daemon, one ssh2 SFTP target, one password record, and a session folder whose
-// config has a block for that access only.
+// One daemon, one ssh2 SFTP target, one password record, the server's door, and a
+// session folder whose config has a block for that access only.
 async function setUp(t, { proxy } = {}) {
   const l = layout([{ instanceId: "a" }]);
   const d = start(l);
@@ -91,9 +95,22 @@ async function setUp(t, { proxy } = {}) {
   await d.ready;
   const target = await startSftpServer({ users: { deploy: { password } } });
   t.after(() => target.close());
+  // The access row the door checks, its password put into the vault under its revision.
+  const f = await sshManagementFixture(t);
+  const one = await f.session("one");
+  const { store, grants } = f.management;
+  const access = await store.create({
+    name: "Webspace",
+    host: target.host,
+    port: target.port,
+    username: "deploy",
+    hostKey: target.hostKey,
+    type: "sftp",
+    auth: "password",
+    password: randomUUID(),
+  });
+  const { id: accessId, credentialRevision: revision } = store.row(access.id);
   const client = new VaultClient({ socket: l.entries[0].socket });
-  const accessId = randomUUID();
-  const revision = randomUUID();
   await client.putPassword(
     {
       accessId,
@@ -106,17 +123,14 @@ async function setUp(t, { proxy } = {}) {
     password,
   );
   const info = await client.versionInfo();
-  const row = {
-    id: accessId,
-    name: "Webspace",
-    type: "sftp",
-    auth: "password",
-    remoteRoot: null,
-    createdAt: "2026-12-04T00:00:00.000Z",
-  };
+  const relay = { socket: info.relaySocket, hostKey: info.relayHostKey };
+  store.passwordBackend = { mode: "vault", relay, location: () => "vault" };
+  await grants.set(one.record, [accessId]);
+  const row = store.get(accessId);
   const hosts = relayHosts([row], [accessId], {
     logins: new Map([[accessId, `${accessId}.${revision}`]]),
-    relay: { socket: info.relaySocket, hostKey: info.relayHostKey },
+    relay,
+    door: { socket: sshRelayDoorSocket(f.dataDir), capabilityFile: one.credentialFile },
   });
   const folder = path.join(fs.mkdtempSync(path.join(root, "agents ")), "session");
   const { skipped } = writeSessionFiles(folder, {
@@ -127,7 +141,8 @@ async function setUp(t, { proxy } = {}) {
     ...(proxy ? { proxy } : {}),
   });
   assert.deepEqual(skipped, []);
-  return { l, target, config: path.join(folder, "ssh_config"), folder };
+  const revoke = () => grants.set(one.record, []);
+  return { l, target, config: path.join(folder, "ssh_config"), folder, revoke };
 }
 
 const sftp = (config, commands) =>
@@ -214,5 +229,17 @@ test(
     const result = await run(bin("ssh"), ["-F", config, "webspace", "true"]);
     assert.notEqual(result.code, 0);
     assert.match(result.stderr, /carries SFTP only: use sftp, or scp -s/);
+  },
+);
+
+test(
+  "the door refuses a session whose assignment was revoked",
+  { skip: missing("sftp", "ssh") },
+  async (t) => {
+    const { config, revoke } = await setUp(t);
+    assert.equal((await sftp(config, ["ls /"])).code, 0);
+    await revoke();
+    const result = await sftp(config, ["ls /"]);
+    assert.notEqual(result.code, 0);
   },
 );

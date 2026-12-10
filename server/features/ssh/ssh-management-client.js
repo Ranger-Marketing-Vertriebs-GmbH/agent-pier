@@ -1,4 +1,5 @@
 import http from "node:http";
+import path from "node:path";
 import { sshPhysicalRoot } from "./ssh-root.js";
 import { createHash } from "node:crypto";
 import { sshProblem } from "./ssh-errors.js";
@@ -7,6 +8,11 @@ export function sshManagementSocket(dataDir) {
   const root = sshPhysicalRoot(dataDir);
   const hash = createHash("sha256").update(root).digest("hex").slice(0, 20);
   return `/tmp/agentpier-ssh-${process.getuid?.() ?? "user"}-${hash}/mcp.sock`;
+}
+
+/** The relay door (ssh-relay-door.js), beside the management socket. */
+export function sshRelayDoorSocket(dataDir) {
+  return path.join(path.dirname(sshManagementSocket(dataDir)), "relay.sock");
 }
 
 /** Requests of the session's SSH MCP server to the management socket at `socketPath`. */

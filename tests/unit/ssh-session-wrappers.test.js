@@ -7,7 +7,8 @@ import test from "node:test";
 import {
   renderWrapper,
   resolveOpenSshBinaries,
-} from "../../server/features/ssh/ssh-session-config.js";
+} from "../../server/features/ssh/ssh-session-wrappers.js";
+import * as sessionConfig from "../../server/features/ssh/ssh-session-config.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier ssh session wrappers "));
 process.on("exit", () => fs.rmSync(root, { recursive: true, force: true }));
@@ -308,4 +309,9 @@ test("resolveOpenSshBinaries skips every session wrapper and returns what it fin
   );
   assert.equal(resolveOpenSshBinaries(""), null);
   assert.equal(resolveOpenSshBinaries(undefined), null);
+});
+
+test("ssh-session-config.js re-exports the wrappers", () => {
+  assert.equal(sessionConfig.renderWrapper, renderWrapper);
+  assert.equal(sessionConfig.resolveOpenSshBinaries, resolveOpenSshBinaries);
 });

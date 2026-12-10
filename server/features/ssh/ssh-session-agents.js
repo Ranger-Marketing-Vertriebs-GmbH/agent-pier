@@ -22,6 +22,8 @@ import {
 } from "./ssh-session-agent-files.js";
 import { readSessionAliases, sessionFolder } from "./ssh-session-config.js";
 import { chainRelayChange } from "./password-backend.js";
+import { capabilityFolder } from "./ssh-capability.js";
+import { sshRelayDoorSocket } from "./ssh-management-client.js";
 import { codingCliIds } from "../clis/catalog.js";
 
 // The session's generated ssh_config and its agent socket, for hints and fallbacks.
@@ -37,12 +39,23 @@ const codingTools = new Set(codingCliIds());
 const hostOptions = (session) => ({ sftpKeyHosts: codingTools.has(session?.tool) });
 
 // Password SFTP hosts without a folder whose password the vault's relay signs in with
-// (coding sessions only); the store names them only while the vault has a relay.
-function sessionRelayHosts(store, accesses, ids, session) {
+// (coding sessions only); the store names them only while the vault has a relay. The
+// session's ProxyCommand reaches it through the server's door with its SSH tools'
+// capability file, so a session without the SSH tools' generation gets none.
+function sessionRelayHosts(dataDir, store, accesses, ids, session) {
   if (!codingTools.has(session?.tool) || typeof store.relayLogins !== "function")
     return [];
+  const generation = session.sshTools?.generation;
+  if (typeof generation !== "string" || !generation) return [];
   const relay = store.passwordBackend?.relay ?? null;
-  return relayHosts(accesses, ids, { logins: store.relayLogins(), relay });
+  const door = {
+    socket: sshRelayDoorSocket(dataDir),
+    capabilityFile: path.join(
+      capabilityFolder(dataDir, session.id),
+      `${generation}.json`,
+    ),
+  };
+  return relayHosts(accesses, ids, { logins: store.relayLogins(), relay, door });
 }
 
 /**
@@ -259,7 +272,7 @@ export class SessionSshAgents {
       const ids = await this.grants.effective(session);
       return [
         ...agentHosts(accesses, ids, hostOptions(session)),
-        ...sessionRelayHosts(this.store, accesses, ids, session),
+        ...sessionRelayHosts(this.dataDir, this.store, accesses, ids, session),
       ];
     });
   }

@@ -17,6 +17,8 @@ import {
   SSH_CONFIG_ENV,
 } from "../../server/features/ssh/ssh-session-agents.js";
 import { sessionFolder } from "../../server/features/ssh/ssh-session-config.js";
+import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
+import { sshRelayDoorSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { AgentClient, userauth } from "../helpers/ssh-agent-client.js";
 import {
   base,
@@ -473,7 +475,15 @@ test("coding sessions get relay hosts, shell sessions do not", async (t) => {
       [rooted.id, `${rooted.id}.${revision}`],
     ]);
   f.store.passwordBackend = { mode: "vault", relay: relayInfo };
-  const { id, record } = await launch(f);
+  // Without the SSH tools' generation the session has no capability file for the door.
+  const bare = await launch(f);
+  await f.grants.set(bare.record, [webspace.id]);
+  await f.agents.sync(bare.record);
+  assert.deepEqual(f.agents.status(bare.record).aliases, {});
+  const generation = randomUUID();
+  const { id, record } = await launch(f, {
+    sshTools: { enabled: true, project, generation },
+  });
   await f.grants.set(record, [hostA.id, webspace.id, rooted.id, filed.id]);
   assert.equal(await f.agents.sync(record), "written");
   assert.deepEqual(f.agents.status(record).aliases, {
@@ -483,7 +493,16 @@ test("coding sessions get relay hosts, shell sessions do not", async (t) => {
   const configPath = f.agents.launchDetails(id).configPath;
   const config = fs.readFileSync(configPath, "utf8");
   assert.match(config, new RegExp(`^ {2}User ${webspace.id}\\.${revision}$`, "m"));
-  assert.match(config, /^ {2}ProxyCommand .*501-a\.relay\.sock'$/m);
+  // The ProxyCommand goes to the server's door with the session's capability file.
+  const capabilityFile = path.join(capabilityFolder(f.dataDir, id), `${generation}.json`);
+  assert.match(
+    config,
+    new RegExp(
+      `^ {2}ProxyCommand .* '${sshRelayDoorSocket(f.dataDir)}' '${capabilityFile}' '${webspace.id}'$`,
+      "m",
+    ),
+  );
+  assert.doesNotMatch(config, /501-a\.relay\.sock/);
   assert.doesNotMatch(config, /rooted|filed/);
   // The relay host never becomes a signing host.
   const { hosts } = await f.agents.authorize(f.agents.agent(id));
@@ -564,7 +583,9 @@ test("a password change rewrites the relay login of a running session", async (t
     password: "first",
   });
   const first = catalog.read().sftpHosts[0].credentialRevision;
-  const { id, record } = await launch(f);
+  const { id, record } = await launch(f, {
+    sshTools: { enabled: true, project, generation: randomUUID() },
+  });
   configPath = () => f.agents.launchDetails(id).configPath;
   await f.grants.set(record, [access.id]);
   await f.agents.sync(record);

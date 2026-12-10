@@ -99,10 +99,14 @@ export function agentHosts(accesses, effectiveIds, { sftpKeyHosts = false } = {}
  * The password SFTP hosts of `accesses` named by `effectiveIds` that plain `sftp`/`scp`
  * reach through the vault's relay, in that order: no allowed remote folder, and a relay
  * login in `logins` (SshAccessStore.relayLogins: the password is in the vault). None
- * without a relay. They never sign: the relay signs in with the stored password.
+ * without a relay or a door. They never sign: the relay signs in with the stored
+ * password. The session reaches the relay through the server's door
+ * (`door = { socket, capabilityFile }`, ssh-relay-door.js); the pinned host key stays
+ * the relay's.
  */
-export function relayHosts(accesses, effectiveIds, { logins, relay } = {}) {
-  if (!relay || !Array.isArray(accesses) || !Array.isArray(effectiveIds)) return [];
+export function relayHosts(accesses, effectiveIds, { logins, relay, door } = {}) {
+  if (!relay || !door || !Array.isArray(accesses) || !Array.isArray(effectiveIds))
+    return [];
   const byId = new Map(accesses.map((access) => [access?.id, access]));
   const hosts = [];
   for (const id of new Set(effectiveIds)) {
@@ -115,7 +119,13 @@ export function relayHosts(accesses, effectiveIds, { logins, relay } = {}) {
       accessId: id,
       name: access.name,
       createdAt: access.createdAt,
-      relay: { login, socket: relay.socket, hostKey: relay.hostKey },
+      relay: {
+        login,
+        accessId: id,
+        socket: door.socket,
+        capabilityFile: door.capabilityFile,
+        hostKey: relay.hostKey,
+      },
     });
   }
   return hosts;
