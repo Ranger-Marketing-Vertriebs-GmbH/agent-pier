@@ -76,8 +76,10 @@ export async function connectRelay(socket, login) {
   const access = accessForSocket(socket);
   await accessReady(access);
   const key = access?.key() ?? null;
+  // Built first: a line that cannot be built leaves no vault connection open.
+  const line = key ? relayAccessLine(login, key) : null;
   const vault = net.connect(socket);
-  if (key) vault.write(relayAccessLine(login, key));
+  if (line) vault.write(line);
   vault.once("close", () => {
     if (!vault.bytesRead) access?.refresh().catch(() => {});
   });
@@ -102,13 +104,21 @@ export function createRelayDoor(
   const socketPath = sshRelayDoorSocket(management.dataDir);
   const sockets = new Set();
   const live = new Set();
+  // Admitted connections whose vault side is still opening, per session.
+  const opening = new Map();
   let server = null;
   let timer = null;
   let checking = false;
   let closed = false;
 
   const connections = (sessionId) =>
-    [...live].filter((entry) => entry.sessionId === sessionId).length;
+    [...live].filter((entry) => entry.sessionId === sessionId).length +
+    (opening.get(sessionId) ?? 0);
+  const countOpening = (sessionId, delta) => {
+    const count = (opening.get(sessionId) ?? 0) + delta;
+    if (count > 0) opening.set(sessionId, count);
+    else opening.delete(sessionId);
+  };
 
   const drop = (entry) => {
     live.delete(entry);
@@ -151,13 +161,17 @@ export function createRelayDoor(
       connections(parsed.sessionId) >= DOOR_PER_SESSION
     )
       return client.destroy();
+    // The slot is taken at admit, before the vault side opens (DOOR_PER_SESSION).
+    countOpening(parsed.sessionId, 1);
     let vault;
     try {
       vault = await connectVault({ login: admitted.login });
     } catch {
       return client.destroy();
+    } finally {
+      countOpening(parsed.sessionId, -1);
     }
-    if (closed || client.destroyed || connections(parsed.sessionId) >= DOOR_PER_SESSION) {
+    if (closed || client.destroyed) {
       vault.destroy();
       return client.destroy();
     }

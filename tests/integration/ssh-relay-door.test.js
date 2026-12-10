@@ -248,6 +248,27 @@ test("caps one session at 4 connections", async (t) => {
   await until(() => relay.connections.length === DOOR_PER_SESSION + 2);
 });
 
+test("counts one session's cap at admit, so concurrent lines never open more", async (t) => {
+  let opened = 0;
+  const { f, one, relay, door, password, line } = await doorFixture(t, {
+    // Slow enough that every line is admitted before the first vault side exists.
+    connectVault: async () => {
+      opened += 1;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return net.connect(relay.socket);
+    },
+  });
+  const all = Array.from({ length: DOOR_PER_SESSION + 2 }, () =>
+    client(door, line(one, password.id)),
+  );
+  await until(() => relay.connections.length === DOOR_PER_SESSION);
+  await Promise.race(all.map((state) => state.closed));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(opened, DOOR_PER_SESSION);
+  assert.equal(relay.connections.length, DOOR_PER_SESSION);
+  assert.equal(f.management.door.connections("one"), DOOR_PER_SESSION);
+});
+
 test("closes a joined connection when the assignment is revoked", async (t) => {
   const { one, grants, relay, door, password, line } = await doorFixture(t, {
     authorizeEveryMs: 50,
