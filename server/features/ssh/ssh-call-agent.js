@@ -2,9 +2,11 @@
 // connection, the agents' ssh_execute: SshAccessStore.connection). OpenSSH cannot send
 // the vault's access key, so it never talks to the vault socket: it is pointed at this
 // private socket, which serves one key for one host and user and signs through the
-// server's own key backend. With a session-bind (OpenSSH 8.9+) the signature also needs
-// the host's pinned key; without one it is limited to that host's user and key. The
-// socket takes one connection, lives at most `lifetimeMs` and is removed on close.
+// server's own key backend. With OpenSSH 8.9+ (session-bind) a signature needs a bind
+// to the host's pinned key; only an older or unknown client, which sends no bind, gets
+// one limited to that host's user and key (as the session agent, an unknown version
+// counts as one without the bind). The socket takes one connection, lives at most
+// `lifetimeMs` and is removed on close.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +19,7 @@ import {
   SessionAgentSocket,
 } from "./ssh-agent-socket.js";
 import { sshProblem } from "./ssh-errors.js";
+import { detectOpenSsh, supportsSessionBind } from "./ssh-openssh-version.js";
 import { codedError, tokenPattern } from "./ssh-agent-shared.js";
 import { sshPhysicalRoot } from "./ssh-root.js";
 import { removeBelow } from "./ssh-session-agent-files.js";
@@ -30,6 +33,9 @@ export const MAX_CALL_AGENTS = 32;
 
 let open = 0;
 const swept = new Set();
+// The installed `ssh` the call agents serve, read once per process.
+let installed = null;
+const installedOpenSsh = () => (installed ??= detectOpenSsh());
 
 // `<data>/ssh/call-agents/<token>`: one empty file per open call agent, so a start
 // after a crash finds and removes the socket folders it left behind.
@@ -78,6 +84,7 @@ export async function openCallAgent({
   keyBackend,
   lifetimeMs = CALL_AGENT_LIFETIME_MS,
   warn = (code) => console.warn(`SSH call agent socket: ${code}`),
+  openssh = installedOpenSsh(),
 }) {
   if (open >= MAX_CALL_AGENTS)
     throw codedError("SSH_CALL_AGENT_BUSY", "Too many SSH call agents");
@@ -105,6 +112,7 @@ export async function openCallAgent({
   };
   const once = () => (closing ??= close());
   try {
+    const bound = supportsSessionBind(await openssh);
     sweep(dataDir, home);
     const token = newAgentToken();
     where = location(dataDir, token, home, warn);
@@ -118,7 +126,7 @@ export async function openCallAgent({
         keyBackend.sign({ id: keyId, publicKey: access.publicKey }, data, flags, options),
       onSigned: () => {},
       onDenied: () => {},
-      unbound: true,
+      unbound: !bound,
       maxAccepted: 1,
       idleMs: lifetimeMs,
     });
