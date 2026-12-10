@@ -29,7 +29,10 @@ import { wireSshVault } from "../../server/features/ssh/vault-status.js";
 import { takeInExportedTokens } from "../../server/features/ssh/vault-token-move.js";
 import { TicketStore } from "../../server/features/tickets/ticket-store.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 import {
   PLANE_KEY,
   collector,
@@ -293,6 +296,7 @@ test("a protocol 3 vault moves plane tokens and leaves GitHub tokens with update
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 3 };
   });
+  keepAccessProtocol(t);
   await s.wire();
   for (const id of s.ids)
     assert.equal(s.repositories.token(id), TOKENS[s.ids.indexOf(id)]);

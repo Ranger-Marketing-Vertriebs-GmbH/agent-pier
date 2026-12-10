@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   MAIL_RELAY_CODES,
@@ -9,6 +9,8 @@ import {
   mailSocketFor,
   parseMailRelayRequest,
 } from "../../server/features/ssh/vault-mail-wire.js";
+import { splitAccessWord } from "../../server/features/ssh/vault-access-wire.js";
+import { mailRelayLimits } from "../../vault/mail-relay.mjs";
 
 const id = randomUUID();
 const rev = randomUUID();
@@ -67,6 +69,7 @@ test("failure lines and their codes", () => {
       "unknown-record",
       "busy",
       "refused",
+      "access-denied",
     ],
   );
   assert.ok(Object.isFrozen(MAIL_RELAY_CODES));
@@ -94,4 +97,18 @@ test("failure lines and their codes", () => {
   assert.equal(mailRelayFailureCode("agentpier busy now"), null);
   assert.equal(mailRelayFailureCode("550 agentpier busy"), null);
   assert.equal(mailRelayFailureCode(undefined), null);
+  assert.equal(
+    mailRelayFailureLine("imap", "access-denied"),
+    "* BYE [ALERT] agentpier access-denied\r\n",
+  );
+});
+
+test("the keyed request line fits the relay's line limit and a protocol-9 relay refuses it", () => {
+  const key = randomBytes(32).toString("base64url");
+  const plain = mailRelayRequest(id, rev, "imap");
+  const keyed = `${key} ${plain}`;
+  assert.equal(keyed.length, 123);
+  assert.ok(keyed.length < mailRelayLimits.requestBytes);
+  assert.equal(parseMailRelayRequest(keyed.trimEnd()), null);
+  assert.deepEqual(splitAccessWord(keyed.trimEnd()), { key, rest: plain.trimEnd() });
 });

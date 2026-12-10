@@ -18,7 +18,10 @@ import { createFileTokenBackend } from "../../server/features/ssh/token-backend.
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { reconcileTokens } from "../../server/features/ssh/vault-token-move.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 import { dataFolder } from "../helpers/token-store-seed.js";
 
 const vault = createVaultDaemonFixture();
@@ -197,6 +200,7 @@ test("a protocol 6 vault keeps header values as files with update-needed", async
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 6 };
   });
+  keepAccessProtocol(t);
   const result = await headerVault.moveAll();
   assert.deepEqual(result.movedIds, []);
   assert.equal(

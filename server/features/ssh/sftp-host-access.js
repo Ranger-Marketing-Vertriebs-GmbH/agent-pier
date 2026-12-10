@@ -265,7 +265,9 @@ export async function beforeDrain(store) {
  * carries the password while it is in a file, and once it is in the vault
  * `relay: { login, info }` instead: the vault's SFTP relay signs in for it
  * (sftp-client.js), `info()` asks the vault for the relay's `{ socket, hostKey }` (null
- * without a relay).
+ * without a relay), with the relay's first line `preamble` (the login and the access
+ * key) once the vault requires the key. `info()` probes the vault each time, so a
+ * refused connection's next one goes with what the vault answers then.
  */
 export function sftpConnection(store, id) {
   store.get(id);
@@ -292,7 +294,13 @@ export function sftpConnection(store, id) {
     )
       connection.relay = {
         login: relayLogin(id, revision),
-        info: async () => (await backend.probe()).relay,
+        info: async () => {
+          const { relay } = await backend.probe();
+          const preamble = relay
+            ? backend.relayPreamble?.(relayLogin(id, revision))
+            : null;
+          return preamble ? { ...relay, preamble } : relay;
+        },
       };
     else connection.password = store.passwords.read(id, revision);
   } else {

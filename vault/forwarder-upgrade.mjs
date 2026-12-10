@@ -5,10 +5,13 @@
 // none, so a bound or either side going away ends both sockets without a close frame.
 // Any other answer passes on with at most maxAnswerBytes of its body. Refusals before
 // the 101 look like every forwarder refusal; nothing reaches the audit log, and log
-// lines carry a code and a ref only.
+// lines carry a code and a ref only. Like every forward, an upgrade carries the access key
+// first in its control header (forwarder-access.mjs); it is taken off before the refs
+// are read and never travels on.
 import { createHash } from "node:crypto";
 import http from "node:http";
 import https from "node:https";
+import { admitForward } from "./forwarder-access.mjs";
 import {
   keptHeaders,
   placedHeaders,
@@ -55,13 +58,15 @@ function headText(status, headers) {
 /**
  * The forwarder's `upgrade` listener. `note(code, ref)` is the forwarder's log;
  * `droppedRequest` and `droppedResponse` are its dropped header sets of a request and
- * of an answer. Records are read as the forwarder reads them (forwarder-records.mjs).
+ * of an answer; `gate` its access gate (access-gate.mjs). Records are read as the
+ * forwarder reads them (forwarder-records.mjs).
  * Heads are written as latin1, so header bytes pass unchanged.
  */
 export function createUpgradeHandler({
   tokens,
   limits,
   note,
+  gate,
   droppedRequest,
   droppedResponse,
 }) {
@@ -114,10 +119,15 @@ export function createUpgradeHandler({
 
   function open(req, socket, head) {
     socket.pause();
-    const value = req.headers[controlHeader];
+    const admitted = admitForward(gate, req.headers[controlHeader]);
+    if (!admitted) {
+      gate.deny();
+      return refuse(socket, "access-denied");
+    }
+    const value = admitted.refs;
     // Log lines name the first ref only.
-    const ref = value?.split(",")[0];
-    if (value === undefined || !accepted(req)) return refuse(socket, "bad-request", ref);
+    const ref = value.split(",")[0];
+    if (!accepted(req)) return refuse(socket, "bad-request", ref);
     const { record, code } = resolveForward(tokens, value);
     if (!record) return refuse(socket, code, ref);
     // MCP's transports need no WebSocket: an OAuth login is neither renewed nor

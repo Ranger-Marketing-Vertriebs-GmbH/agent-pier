@@ -30,10 +30,10 @@ function readLines(file) {
 
 /**
  * Serves a mail relay with its own record folder, audit log and access key (`accessKey`;
- * the relay knows its digest). `limits` and `transport` reach serveMailRelay unchanged
+ * the relay knows its digest, or `digest` when given). `limits` and `transport` reach serveMailRelay unchanged
  * (undefined: its defaults).
  */
-export async function startMailRelay(t, { limits, transport } = {}) {
+export async function startMailRelay(t, { limits, transport, digest } = {}) {
   const dir = fs.mkdtempSync("/tmp/apv-");
   const accessKey = randomBytes(32).toString("base64url");
   const socket = path.join(dir, "m.sock");
@@ -55,7 +55,7 @@ export async function startMailRelay(t, { limits, transport } = {}) {
     log: (line) => logLines.push(line),
     limits,
     transport,
-    accessDigest: accessDigest(accessKey),
+    accessDigest: digest === undefined ? accessDigest(accessKey) : digest,
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   const read = () => [...readLines(auditFile), ...logLines];
@@ -73,6 +73,8 @@ export async function startMailRelay(t, { limits, transport } = {}) {
     relay,
     logLines,
     accessKey,
+    // What a request line starts with: the access key and a space.
+    keyWord: `${accessKey} `,
     auditLines: () => readLines(auditFile).map((line) => JSON.parse(line)),
   };
 }

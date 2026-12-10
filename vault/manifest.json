@@ -4,6 +4,8 @@
     "vault/agent-server.mjs",
     "vault/audit.mjs",
     "vault/forwarder.mjs",
+    "vault/forwarder-access.mjs",
+    "vault/forwarder-manage.mjs",
     "vault/forwarder-records.mjs",
     "vault/forwarder-renew.mjs",
     "vault/forwarder-upgrade.mjs",

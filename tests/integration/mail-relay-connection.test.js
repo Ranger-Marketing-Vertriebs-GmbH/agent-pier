@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -10,6 +10,12 @@ import {
   withImap,
 } from "../../server/features/mail/mail-connection.js";
 import { relayCredential } from "../../server/features/mail/mail-relay-client.js";
+import {
+  accessForSocket,
+  forgetVaultAccess,
+} from "../../server/features/ssh/vault-access.js";
+import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
+import { registerAccess } from "../helpers/vault-agent-client.js";
 import { MailFiles } from "../../vault/mail-files.mjs";
 import { mailRelayLimits, serveMailRelay } from "../../vault/mail-relay.mjs";
 import { createTlsTransport } from "../../vault/mail-transport.mjs";
@@ -28,10 +34,16 @@ const users = { "owner@example.com": word };
 const fast = { connection: 1500, greeting: 3000, socket: 2000 };
 
 // The vault's mail relay served in-process; `stop()` closes it and destroys its
-// sockets, as a vault that stops does.
-async function startRelay(t, { transport, limits } = {}) {
+// sockets, as a vault that stops does. The server's VaultAccess of the instance
+// (`access`) holds the key the relay knows the digest of (or `digest`) and has seen
+// protocol `protocol`; it cannot probe, as no agent socket is served.
+async function startRelay(t, { transport, limits, protocol = 10, digest } = {}) {
   const dir = fs.mkdtempSync("/tmp/apv-");
   const socket = path.join(dir, "a.mail.sock");
+  const agentSocket = path.join(dir, "a.sock");
+  const ownDigest = registerAccess(agentSocket, dir);
+  const access = accessForSocket(agentSocket);
+  access.observe({ version: protocol, digestKnown: true });
   const records = new MailFiles({ root: path.join(dir, "mail") });
   const server = net.createServer();
   const clients = new Set();
@@ -48,6 +60,7 @@ async function startRelay(t, { transport, limits } = {}) {
     log: () => {},
     limits,
     transport,
+    accessDigest: digest === undefined ? ownDigest : digest,
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   let stopped = null;
@@ -60,9 +73,10 @@ async function startRelay(t, { transport, limits } = {}) {
   };
   t.after(async () => {
     await stop();
+    forgetVaultAccess(agentSocket);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { socket, records, relay, stop };
+  return { socket, records, relay, stop, access, auditFile: path.join(dir, "audit.log") };
 }
 
 // The account as the server knows it: the hosts and ports of the record, no password.
@@ -77,7 +91,11 @@ function accountOf(record) {
 
 // A record in a fresh relay, its credential and the account; `imapPort`/`smtpPort`
 // default to fake servers started with `security`.
-async function setUp(t, security, { over = {}, transport, limits, ports } = {}) {
+async function setUp(
+  t,
+  security,
+  { over = {}, transport, limits, ports, protocol, digest } = {},
+) {
   let imap = null;
   let smtp = null;
   if (!ports) {
@@ -88,6 +106,8 @@ async function setUp(t, security, { over = {}, transport, limits, ports } = {}) 
   const relay = await startRelay(t, {
     transport: transport ?? createTlsTransport({ ca: (imap ?? smtp)?.ca }),
     limits,
+    protocol,
+    digest,
   });
   const record = mailRecord({
     imap: { host: "127.0.0.1", port: ports?.imap ?? imap.port, security },
@@ -250,4 +270,30 @@ test("a vault that is not there is MAIL_VAULT_UNREACHABLE, and one that stops mi
     await testMailAccount(account, credential, { timeouts: fast }),
     failed("MAIL_VAULT_UNREACHABLE"),
   );
+});
+
+test("a relay that refuses the access key fails as an unreachable vault and has the access probed", async (t) => {
+  for (const options of [
+    // The access saw an older vault: the line goes without the key.
+    { protocol: 9 },
+    // The relay knows another installation's key.
+    { digest: accessDigest(randomBytes(32).toString("base64url")) },
+  ]) {
+    const setup = await setUp(t, "tls", options);
+    let probes = 0;
+    setup.relay.access.refresh = async () => {
+      probes += 1;
+    };
+    assert.deepEqual(
+      await testMailAccount(setup.account, setup.credential, { timeouts: fast }),
+      failed("MAIL_VAULT_UNREACHABLE"),
+    );
+    // Once per protocol; the open connection is never retried.
+    assert.equal(probes, 2);
+    assert.equal(setup.imap.signIns, 0);
+    const audit = fs.readFileSync(setup.relay.auditFile, "utf8");
+    assert.match(audit, /"action":"access-denied"/);
+    assert.equal(audit.includes(setup.record.accountId), false);
+    await allClosed(setup);
+  }
 });

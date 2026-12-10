@@ -86,7 +86,7 @@ async function setup(t, { limits = {}, mcpHandler } = {}) {
   const send = (ref, headers = {}) =>
     forwarderRequest(f.socket, {
       path: "/mcp",
-      headers: { [VAULT_TOKEN_HEADER]: ref, ...headers },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref), ...headers },
     });
   return { f, mcp, endpoint, state, release, login, send };
 }
@@ -349,7 +349,7 @@ test("a client that leaves during the renewal frees the budget", async (t) => {
   const req = http.request({
     socketPath: s.f.socket,
     path: "/mcp",
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: s.f.control(ref) },
     agent: false,
   });
   req.on("error", () => {});

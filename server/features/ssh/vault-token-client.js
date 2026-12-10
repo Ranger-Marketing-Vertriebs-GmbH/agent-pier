@@ -1,8 +1,13 @@
 // Client of the vault's token management on an instance's forwarder socket
 // (vault/forwarder.mjs, `/.vault/tokens`): one connection per call, one request, one
-// reply. Errors name what failed and carry neither the request nor the secret.
+// reply. Errors name what failed and carry neither the request nor the secret. A vault
+// that requires the access key gets it as the path prefix (vault-access-wire.js); after
+// an access denial the request is sent once more, a second denial is
+// SSH_VAULT_ACCESS_DENIED.
 import http from "node:http";
 import { codedError } from "./ssh-agent-shared.js";
+import { accessForSocket, sendWithAccess, forwardAccessProblem } from "./vault-access.js";
+import { keyedTokenPath } from "./vault-access-wire.js";
 import { unreachable } from "./vault-client.js";
 import {
   checkedRef,
@@ -12,6 +17,7 @@ import {
   tokenLimits,
   validKind,
   validRef,
+  VAULT_ERROR_HEADER,
   VAULT_TOKEN_PATH,
 } from "./vault-token-wire.js";
 
@@ -25,6 +31,12 @@ const refused = (reason) =>
   });
 const refusals = { 400: "invalid", 409: "conflict", 507: "limit" };
 const refusalOf = (status) => refused(refusals[status] ?? "unexpected");
+const accessDenied = () =>
+  codedError(
+    "SSH_VAULT_ACCESS_DENIED",
+    "The key vault refused this installation's access key",
+  );
+const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
 
 // The listed entry without anything else the reply carries, or null.
 function listedEntry(value) {
@@ -36,13 +48,28 @@ function listedEntry(value) {
 }
 
 export class VaultTokenClient {
-  constructor({ socket, timeoutMs = 5000 }) {
+  #access;
+
+  /** `access`: the vault's access state (vault-access.js), by default the socket's. */
+  constructor({ socket, timeoutMs = 5000, access = accessForSocket(socket) }) {
     this.socket = socket;
     this.timeoutMs = timeoutMs;
+    this.#access = access;
   }
 
-  // One request; resolves with { status, body } once the reply has ended.
-  #call(method, target, body) {
+  // One request, keyed when the vault requires it; resolves with { status, body }.
+  async #call(method, target, body) {
+    const reply = await sendWithAccess(
+      this.#access,
+      (key) => this.#send(method, key ? keyedTokenPath(key, target) : target, body),
+      { problem: (answer, keyed) => forwardAccessProblem(answer.vaultError, keyed) },
+    );
+    if (reply.vaultError === "access-denied") throw accessDenied();
+    return reply;
+  }
+
+  // One request; resolves with { status, vaultError, body } once the reply has ended.
+  #send(method, target, body) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const finish = (error, value) => {
@@ -71,7 +98,11 @@ export class VaultTokenClient {
             if (!res.complete) finish(unreachable());
           });
           res.on("end", () =>
-            finish(null, { status: res.statusCode, body: Buffer.concat(chunks) }),
+            finish(null, {
+              status: res.statusCode,
+              vaultError: res.headers[errorHeader] ?? null,
+              body: Buffer.concat(chunks),
+            }),
           );
         },
       );

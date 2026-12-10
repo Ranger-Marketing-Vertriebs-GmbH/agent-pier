@@ -39,7 +39,10 @@ import { TicketStore } from "../../server/features/tickets/ticket-store.js";
 import { applicationFixture } from "../helpers/application.js";
 import { cliMcpFixture } from "../helpers/cli-mcp.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 import { collector } from "../helpers/token-store-seed.js";
 
 const vault = createVaultDaemonFixture();
@@ -327,6 +330,7 @@ test("an older vault keeps headers as files", async (t) => {
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 6 };
   });
+  keepAccessProtocol(t);
   await s.wire();
   await settled();
   assert.deepEqual(s.rows.plaintextOf(s.server.id), {

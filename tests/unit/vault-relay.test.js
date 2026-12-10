@@ -11,6 +11,10 @@ import {
   relayExecRefusal,
   relayLogin,
 } from "../../server/features/ssh/vault-relay-wire.js";
+import {
+  accessDigest,
+  relayAccessLine,
+} from "../../server/features/ssh/vault-access-wire.js";
 import { PasswordFiles } from "../../vault/password-files.mjs";
 import { relayLimits, serveRelay } from "../../vault/relay.mjs";
 import { sshKeyPair, startSftpServer } from "../helpers/sftp-server.js";
@@ -28,6 +32,8 @@ const auditFiles = [];
 // Every password a test stores, for the final check that none was logged.
 const passwordsUsed = new Set(["pw-secret"]);
 const cleanups = [];
+// The access key of each relay, by socket.
+const accessKeys = new Map();
 
 test.afterEach(async () => {
   while (cleanups.length) await cleanups.pop()();
@@ -49,8 +55,9 @@ async function target(options) {
   return server;
 }
 
-async function startRelay(limits = {}) {
+async function startRelay(limits = {}, { firstLineMs, digest } = {}) {
   const folder = fs.mkdtempSync(path.join(base, "r-"));
+  const accessKey = randomBytes(32).toString("base64url");
   const socket = path.join(folder, "relay.sock");
   const passwords = new PasswordFiles({ root: path.join(folder, "passwords") });
   const auditFile = path.join(folder, "audit.log");
@@ -66,12 +73,16 @@ async function startRelay(limits = {}) {
     instanceId,
     log: (text) => logs.push(String(text)),
     limits: { ...relayLimits, ...limits },
+    accessDigest: digest === undefined ? accessDigest(accessKey) : digest,
+    ...(firstLineMs ? { firstLineMs } : {}),
   });
+  accessKeys.set(socket, accessKey);
   cleanups.push(() => new Promise((resolve) => server.close(() => resolve())));
   return {
     socket,
     server,
     relay,
+    accessKey,
     store(sftpTarget, overrides = {}) {
       const record = {
         accessId: randomUUID(),
@@ -99,9 +110,12 @@ async function startRelay(limits = {}) {
   };
 }
 
-function frontOptions(socket, username, extra = {}) {
+// The relay's first line names `username` with the relay's key unless `line` is given.
+function frontOptions(socket, username, { line, ...extra } = {}) {
+  const sock = net.connect(socket);
+  sock.write(line ?? relayAccessLine(username, accessKeys.get(socket)));
   return {
-    sock: net.connect(socket),
+    sock,
     username,
     readyTimeout: 5000,
     hostVerifier: () => true,
@@ -210,8 +224,10 @@ test("an unknown login is refused at sign-in and audited as refused", async () =
   const vault = await startRelay();
   vault.store(sftpTarget);
   const unknown = relayLogin(randomUUID(), randomUUID());
+  // "deploy" and "" sign in on a connection whose first line named `unknown`.
+  const line = relayAccessLine(unknown, vault.accessKey);
   for (const login of [unknown, "deploy", ""]) {
-    const error = await front(vault.socket, login).then(
+    const error = await front(vault.socket, login, { line }).then(
       () => assert.fail("signed in"),
       (failure) => failure,
     );
@@ -713,7 +729,7 @@ test("ssh2 keeps the behaviour the relay relies on", async () => {
   cleanups.push(() => new Promise((resolve) => listener.close(() => resolve())));
 
   // (c) Server#injectSocket serves a socket accepted by another net.Server.
-  const client = await front(socket, "anyone");
+  const client = await front(socket, "anyone", { line: "" });
   assert.deepEqual(accepted, [true]);
 
   // (a) subsystem request and EOF in one write: accepted only inside the handler.
@@ -979,4 +995,110 @@ test("a target that closes right after its last data still delivers every byte",
   await new Promise((resolve) => stream.on("close", resolve));
   assert.equal(received.digest("hex"), createHash("sha256").update(data).digest("hex"));
   assert.equal(code, 0);
+});
+
+// The relay's access-denied audit lines (access-gate.mjs).
+const denials = (vault) =>
+  vault.audit().filter((line) => line.action === "access-denied");
+
+// Signs in over a connection whose first line is `line`; resolves the failure.
+const refusedWith = (vault, login, line) =>
+  front(vault.socket, login, { line }).then(
+    () => assert.fail("signed in"),
+    (failure) => failure,
+  );
+
+test("the first line must carry the access key: none, a wrong one or key first are refused", async () => {
+  const sftpTarget = await target();
+  const vault = await startRelay();
+  const record = vault.store(sftpTarget);
+  const other = randomBytes(32).toString("base64url");
+  const lines = [
+    "",
+    relayAccessLine(record.login, other),
+    `${vault.accessKey} ${record.login}\n`,
+    `${record.login}\n`,
+    `${record.login} ${vault.accessKey}`.padEnd(200, " "),
+  ];
+  for (const line of lines) {
+    const error = await refusedWith(vault, record.login, line);
+    assert.notEqual(error.level, "client-authentication");
+  }
+  assert.equal(sftpTarget.authAttempts(), 0);
+  // One audit line for the first denial; the others within the minute are counted.
+  assert.deepEqual(
+    vault.audit().map(({ action, kind, count }) => ({ action, kind, count })),
+    [{ action: "access-denied", kind: "relay", count: 1 }],
+  );
+  const text = fs.readFileSync(auditFiles.at(-1), "utf8") + logs.join("\n");
+  assert.equal(text.includes(vault.accessKey), false);
+  assert.equal(text.includes(other), false);
+  // The right line still works.
+  await sftpOf(await front(vault.socket, record.login));
+});
+
+test("an SSH banner as the first line is refused without a byte and audited once", async () => {
+  const vault = await startRelay();
+  const socket = net.connect(vault.socket);
+  socket.on("error", () => {});
+  let received = 0;
+  socket.on("data", (chunk) => (received += chunk.length));
+  socket.write("SSH-2.0-OpenSSH_9.9\r\n");
+  await once(socket, "close");
+  assert.equal(received, 0);
+  assert.equal(denials(vault).length, 1);
+});
+
+test("a session admitted for one access cannot sign in as another", async () => {
+  const sftpTarget = await target();
+  const vault = await startRelay();
+  const a = vault.store(sftpTarget);
+  const b = vault.store(sftpTarget);
+  const error = await refusedWith(
+    vault,
+    b.login,
+    relayAccessLine(a.login, vault.accessKey),
+  );
+  assert.equal(error.level, "client-authentication");
+  assert.equal(sftpTarget.authAttempts(), 0);
+  assert.deepEqual(
+    vault.audit().map((line) => [line.outcome, line.accessId]),
+    [["refused", b.accessId]],
+  );
+  // The line's own login signs in.
+  const client = await front(vault.socket, a.login);
+  await sftpOf(client);
+  assert.equal(sftpTarget.authAttempts(), 1);
+});
+
+test("a connection silent past the first-line deadline closes without an audit line", async () => {
+  const vault = await startRelay({}, { firstLineMs: 150 });
+  const socket = net.connect(vault.socket);
+  socket.on("error", () => {});
+  const started = Date.now();
+  await once(socket, "close");
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 100 && elapsed < 2000, `closed after ${elapsed} ms`);
+  assert.deepEqual(vault.audit(), []);
+});
+
+test("an instance without a digest refuses every line, the right key's too", async () => {
+  const sftpTarget = await target();
+  const vault = await startRelay({}, { digest: null });
+  const record = vault.store(sftpTarget);
+  const error = await refusedWith(
+    vault,
+    record.login,
+    relayAccessLine(record.login, vault.accessKey),
+  );
+  assert.notEqual(error.level, "client-authentication");
+  assert.equal(denials(vault).length, 1);
+  assert.equal(sftpTarget.authAttempts(), 0);
+});
+
+test("a protocol-9 relay cannot take the line for an SSH identification", () => {
+  const key = randomBytes(32).toString("base64url");
+  const line = relayAccessLine(relayLogin(randomUUID(), randomUUID()), key);
+  assert.match(line, /^[0-9a-f]/);
+  assert.equal(line.startsWith("SSH-"), false);
 });

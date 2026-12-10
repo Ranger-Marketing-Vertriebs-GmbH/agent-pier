@@ -14,6 +14,7 @@ export const MAIL_RELAY_CODES = Object.freeze([
   "unknown-record",
   "busy",
   "refused",
+  "access-denied",
 ]);
 
 const identifier = /^[0-9a-f-]{36}$/;

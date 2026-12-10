@@ -12,7 +12,7 @@
 // order: the outage, the removed record and the broker stop come last.
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -50,6 +50,10 @@ import {
 } from "../../server/features/providers/model-access.js";
 import { SpeechConnections } from "../../server/features/speech/speech-connections.js";
 import { createVaultFetch } from "../../server/features/ssh/vault-fetch.js";
+import {
+  forgetVaultAccess,
+  vaultAccessFor,
+} from "../../server/features/ssh/vault-access.js";
 import { VaultTokenClient } from "../../server/features/ssh/vault-token-client.js";
 import { createVaultWebSocket } from "../../server/features/ssh/vault-websocket.js";
 import { privateDatabase } from "../../server/lib/private-database.js";
@@ -124,9 +128,7 @@ const w = { compiled: [], doorSent: [], logs: {} };
  * to the forwarder's and keeps what AgentPier sent. `stop()` is the vault gone (no
  * socket), `start()` the vault back.
  */
-async function startVaultSocket(target) {
-  const folder = fs.mkdtempSync("/tmp/apv-");
-  world.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+async function startVaultSocket(target, folder) {
   w.relayDir = folder;
   const socket = path.join(folder, "v.sock");
   const streams = [];
@@ -437,8 +439,18 @@ before(async () => {
   w.deepgram = await startFakeDeepgram(world);
   w.brave = await startFakeBrave(world);
   w.model = await startDestination(world, (_req, res) => res.end('{"ok":true}'));
-  w.forwarder = await startForwarder(world, { limits });
-  w.vault = await startVaultSocket(w.forwarder.socket);
+  // The server's VaultAccess of the vault socket: it has seen protocol 10 and holds the
+  // key the forwarder knows.
+  const vaultFolder = fs.mkdtempSync("/tmp/apv-");
+  world.after(() => fs.rmSync(vaultFolder, { recursive: true, force: true }));
+  const vaultPath = path.join(vaultFolder, "v.sock");
+  forgetVaultAccess(vaultPath);
+  world.after(() => forgetVaultAccess(vaultPath));
+  const access = vaultAccessFor(vaultPath, { dataDir: vaultFolder });
+  access.observe({ version: 10, digestKnown: true });
+  w.accessKey = access.key();
+  w.forwarder = await startForwarder(world, { limits, accessKey: w.accessKey });
+  w.vault = await startVaultSocket(w.forwarder.socket, vaultFolder);
   w.tokens = vaultBackend(w.vault.socket);
   await w.tokens.list();
 
@@ -581,7 +593,7 @@ function noKeyOnTheWay() {
   for (const stream of w.vault.streams) {
     const text = Buffer.concat(stream).toString("latin1");
     // A key the stores put into the vault travels once, on its management path.
-    if (text.startsWith("PUT /.vault/tokens/")) continue;
+    if (/^PUT \/\.vault\/access\/[A-Za-z0-9_-]{43}\/tokens\//.test(text)) continue;
     for (const key of KEYS) assert.equal(text.split(key).length, 1);
   }
 }
@@ -764,6 +776,31 @@ test("Brave through the door for both holder kinds; /res/v1/llm/context passes",
       assert.equal(entry.headers["x-subscription-token"], REAL_BRAVE_KEY);
   }
   noKeyOnTheWay();
+});
+
+test("a control header a holder sends is dropped by the door: the upstream never sees it", async () => {
+  // Shaped like a keyed control value: a key, then a ref.
+  const forged = `${randomBytes(32).toString("base64url")},${randomUUID()}`;
+  const from = w.brave.requests.length;
+  const { url, token } = w.values.gateway.brave;
+  const answer = await settled(() =>
+    call(`${url}/res/v1/web/search?q=pier`, {
+      headers: { "x-subscription-token": token, "AgentPier-Vault-Token": forged },
+    }),
+  );
+  assert.equal(answer.status, 200, answer.text);
+  const [entry] = w.brave.requests.slice(from);
+  assert.equal(entry.headers["agentpier-vault-token"], undefined);
+  assert.equal(entry.headers["x-subscription-token"], REAL_BRAVE_KEY);
+  const seen = JSON.stringify(entry);
+  assert.equal(seen.includes(forged.split(",")[0]), false);
+  assert.equal(seen.includes(w.accessKey), false);
+  // The vault got the server's own control value, never the forged one.
+  const vaultText = w.vault.streams.map((s) => Buffer.concat(s).toString("latin1"));
+  assert.equal(
+    vaultText.some((text) => text.includes(forged.split(",")[0])),
+    false,
+  );
 });
 
 test("a holder without the grant is refused: another agent's bot, a session's token", async () => {

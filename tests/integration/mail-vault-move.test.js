@@ -43,6 +43,7 @@ const startLines = [];
 // Serves the vault's agent socket and its mail relay in this process on `dir`.
 async function serveVaultIn(dir, mail, ca) {
   const agentSocket = path.join(dir, "a.sock");
+  const accessDigest = registerAccess(agentSocket, dir);
   const servers = [net.createServer(), net.createServer()];
   const clients = new Set();
   for (const server of servers)
@@ -58,7 +59,7 @@ async function serveVaultIn(dir, mail, ca) {
     instanceId: "a",
     mail,
     mailRelay: { socket: mailSocketFor(agentSocket) },
-    accessDigest: registerAccess(agentSocket, dir),
+    accessDigest,
   });
   serveMailRelay({
     server: servers[1],
@@ -68,6 +69,7 @@ async function serveVaultIn(dir, mail, ca) {
     instanceId: "a",
     log: () => {},
     transport: createTlsTransport({ ca }),
+    accessDigest,
   });
   await new Promise((resolve) => servers[0].listen(agentSocket, resolve));
   await new Promise((resolve) => servers[1].listen(mailSocketFor(agentSocket), resolve));

@@ -45,7 +45,7 @@ function putRecord(f, { kind = MCP_HEADER_KIND, origin, name, value, placement }
 const send = (f, value, extra = {}) =>
   forwarderRequest(f.socket, {
     path: "/mcp",
-    headers: { [VAULT_TOKEN_HEADER]: value, ...extra },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(value), ...extra },
   });
 
 test("mcp-header has the bounds of a long-lived MCP stream", () => {
@@ -73,7 +73,10 @@ test("a forward with three mcp-header refs sets every header", async (t) => {
   const c = putRecord(f, { origin, name: "authorization", value: thirdValue });
   const answer = await forwarderRequest(f.socket, {
     path: "/mcp?x=1",
-    headers: { [VAULT_TOKEN_HEADER]: `${a},${b},${c}`, "X-Alpha": "client-said" },
+    headers: {
+      [VAULT_TOKEN_HEADER]: f.control(`${a},${b},${c}`),
+      "X-Alpha": "client-said",
+    },
   });
   assert.equal(answer.status, 200);
   const [seen] = d.requests;
@@ -187,7 +190,7 @@ test("a reflected mcp-header value of 17 characters or more is withheld", async 
   ]) {
     const answer = await forwarderRequest(f.socket, {
       path: target,
-      headers: { [VAULT_TOKEN_HEADER]: value },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(value) },
     });
     assert.equal(answer.status, 502);
     assert.equal(vaultError(answer), "reflected");
@@ -218,7 +221,7 @@ test("mcp-header has its own budget of 128", async (t) => {
   const at = (value, target) =>
     forwarderRequest(f.socket, {
       path: target,
-      headers: { [VAULT_TOKEN_HEADER]: value },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(value) },
     });
   const open = [at(plane, "/hold")];
   await until(() => held.length === 1, "a held plane request");

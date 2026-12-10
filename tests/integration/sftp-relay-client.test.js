@@ -13,6 +13,7 @@ import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import { accessForSocket } from "../../server/features/ssh/vault-access.js";
+import { relayAccessLine } from "../../server/features/ssh/vault-access-wire.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { openSftp } from "../../server/features/sftp/sftp-client.js";
 import { sshKeyPair, startSftpServer } from "../helpers/sftp-server.js";
@@ -60,7 +61,7 @@ async function fixture(t, { password = PASSWORD } = {}) {
     });
   const row = (id) => catalog.read().sftpHosts.find((item) => item.id === id);
   const client = new VaultClient({ socket, access: accessForSocket(socket) });
-  return { target, store, stop, create, row, client };
+  return { target, store, stop, create, row, client, layoutKey: layout.accessKey };
 }
 
 async function rejection(promise) {
@@ -79,7 +80,7 @@ function assertNoSecret(error, secret = PASSWORD) {
 }
 
 test("Test connection of a vault password access succeeds through the relay", async (t) => {
-  const { target, store, create, row } = await fixture(t);
+  const { target, store, create, row, layoutKey } = await fixture(t);
   const access = await create();
   assert.deepEqual(await store.test(access.id), { ok: true });
   const connection = store.sftpConnection(access.id);
@@ -89,7 +90,11 @@ test("Test connection of a vault password access succeeds through the relay", as
     `${access.id}.${row(access.id).credentialRevision}`,
   );
   const info = await connection.relay.info();
-  assert.deepEqual(info, store.passwordBackend.relay);
+  // The relay's first line names the access's login and carries the access key.
+  assert.deepEqual(info, {
+    ...store.passwordBackend.relay,
+    preamble: relayAccessLine(connection.relay.login, layoutKey),
+  });
   assert.match(info.hostKey, /^ssh-ed25519 /);
   // The session works on the target's files and never offers the relay a password.
   fs.writeFileSync(path.join(target.root, "hello.txt"), "hi");
@@ -118,14 +123,16 @@ test("every path closes the relay connection, so tests in a row never run out of
 });
 
 test("a relay at its connection limit answers SFTP_BUSY, not an unreachable vault", async (t) => {
-  const { store, create } = await fixture(t);
+  const { store, create, layoutKey } = await fixture(t);
   const access = await create();
   const { relay } = await store.passwordBackend.probe();
   // Sixteen connections that never sign in hold every slot of the relay.
   const held = [];
   t.after(() => held.forEach((socket) => socket.destroy()));
+  const line = relayAccessLine(store.sftpConnection(access.id).relay.login, layoutKey);
   for (let index = 0; index < 16; index += 1) {
     const socket = net.connect(relay.socket);
+    socket.write(line);
     held.push(socket);
     await new Promise((resolve) => socket.once("data", resolve));
   }

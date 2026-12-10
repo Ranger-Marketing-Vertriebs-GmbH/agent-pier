@@ -10,9 +10,18 @@
 // (`AgentPier-Vault-Renew`, forwarder-renew.mjs); its answers name the generation used
 // (`AgentPier-Vault-Generation`). Log lines: a failure code and a ref, never a target,
 // a header or a secret; audit lines (management, renewals): the ref, host and outcome.
+//
+// From vault protocol 10 on, every request carries the installation's access key: first
+// in the control header's comma list, or as the prefix of the management path
+// (forwarder-access.mjs). Without it (or with a wrong one) the answer is the refusal
+// `access-denied` (403), audited `access-denied` (access-gate.mjs). The key is taken off
+// before anything else reads the request and never travels on.
 import http from "node:http";
 import https from "node:https";
+import { createAccessGate } from "./access-gate.mjs";
 import { appendAudit } from "./audit.mjs";
+import { admitForward, admitManagement } from "./forwarder-access.mjs";
+import { createManager } from "./forwarder-manage.mjs";
 import {
   forwardOptions,
   keptHeaders,
@@ -31,9 +40,7 @@ import {
   VAULT_GENERATION_HEADER,
   VAULT_RENEW_HEADER,
   VAULT_TOKEN_HEADER,
-  VAULT_TOKEN_PATH,
   renewNumber,
-  tokenOrigin,
   validRef,
 } from "../server/features/ssh/vault-token-wire.js";
 
@@ -125,7 +132,6 @@ const droppedResponse = new Set([
 // The methods a forwarded request may use. TRACE would make a destination echo the
 // request head, the placed secret included; CONNECT and OPTIONS have no use here.
 const forwardedMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
-const managedPrefix = `${VAULT_TOKEN_PATH}/`;
 const rawBadRequest =
   `HTTP/1.1 400 Bad Request\r\n${VAULT_ERROR_HEADER}: bad-request\r\n` +
   "Content-Length: 0\r\nConnection: close\r\n\r\n";
@@ -142,11 +148,20 @@ export function serveForwarder({
   instanceId,
   log = () => {},
   limits = forwarderLimits,
-  accessDigest: _accessDigest = null, // checked from vault protocol 10 on
+  // The digest of the installation's access key: no request is served without it.
+  accessDigest = null,
 }) {
   // Forwards at once per budget: a kind with its own bounds, or "" for the others.
   const active = new Map();
   const headerTimers = new WeakMap();
+  const gate = createAccessGate({
+    digest: accessDigest,
+    kind: "forwarder",
+    auditFile,
+    uid,
+    instanceId,
+    log,
+  });
 
   const note = (code, ref) =>
     log(
@@ -229,10 +244,20 @@ export function serveForwarder({
     else rawRefuse(socket);
   });
   httpServer.on("connect", (_req, socket) => rawRefuse(socket));
+  const manage = createManager({
+    tokens,
+    limits,
+    log,
+    instanceId,
+    audit,
+    answer,
+    refuse,
+  });
   const upgrade = createUpgradeHandler({
     tokens,
     limits,
     note,
+    gate,
     droppedRequest,
     droppedResponse,
   });
@@ -246,8 +271,13 @@ export function serveForwarder({
     res.on("error", () => {});
     try {
       const value = req.headers[controlHeader];
-      if (value !== undefined) forward(req, res, value);
-      else manage(req, res);
+      const admitted =
+        value === undefined ? admitManagement(gate, req.url) : admitForward(gate, value);
+      if (!admitted) {
+        gate.deny();
+        refuse(req, res, "access-denied");
+      } else if (value !== undefined) forward(req, res, admitted.refs);
+      else manage(req, res, admitted.path);
     } catch (error) {
       log(`forwarder of instance ${instanceId}: failed (${error?.code ?? "error"})`);
       req.socket.destroy();
@@ -266,114 +296,6 @@ export function serveForwarder({
     socket.once("close", () => clearTimeout(timer));
     httpServer.emit("connection", socket);
   });
-
-  // --- Token management -------------------------------------------------------------
-
-  function manage(req, res) {
-    const { method, url } = req;
-    if (method === "GET" && url === VAULT_TOKEN_PATH) {
-      return answer(req, res, 200, { tokens: tokens.list() });
-    }
-    const ref = url.startsWith(managedPrefix) ? url.slice(managedPrefix.length) : "";
-    if (!ref || ref.includes("/") || (method !== "PUT" && method !== "DELETE")) {
-      return refuse(req, res, "bad-request");
-    }
-    if (method === "DELETE") return remove(req, res, ref);
-    readJson(req, res, ref);
-  }
-
-  function remove(req, res, ref) {
-    if (!validRef(ref)) return answer(req, res, 400, { error: "invalid" });
-    let record = null;
-    try {
-      record = tokens.get(ref);
-    } catch {
-      // Removed all the same; the audit line names no host.
-    }
-    if (tokens.remove(ref)) {
-      audit({
-        action: "token-remove",
-        ref,
-        ...(record ? { host: new URL(record.origin).hostname } : {}),
-      });
-    }
-    answer(req, res, 204);
-  }
-
-  function auditPut(ref, origin, outcome) {
-    const valid = tokenOrigin(origin);
-    audit({
-      action: "token-put",
-      ...(validRef(ref) ? { ref } : {}),
-      ...(valid ? { host: new URL(valid).hostname } : {}),
-      outcome,
-    });
-  }
-
-  function readJson(req, res, ref) {
-    const declared = req.headers["content-length"];
-    if (declared !== undefined && Number(declared) > limits.maxManagementBytes) {
-      auditPut(ref, undefined, "refused");
-      return answer(req, res, 413, { error: "invalid" });
-    }
-    // The whole body is bounded like the request head.
-    const timer = setTimeout(() => req.socket.destroy(), limits.clientHeadersMs);
-    req.once("end", () => clearTimeout(timer));
-    req.socket.once("close", () => clearTimeout(timer));
-    const chunks = [];
-    let size = 0;
-    let over = false;
-    req.on("data", (chunk) => {
-      if (over) return;
-      size += chunk.length;
-      if (size <= limits.maxManagementBytes) return chunks.push(chunk);
-      over = true;
-      auditPut(ref, undefined, "refused");
-      answer(req, res, 413, { error: "invalid" });
-    });
-    req.on("end", () => {
-      if (over) return;
-      try {
-        store(req, res, ref, Buffer.concat(chunks).toString("utf8"));
-      } catch (error) {
-        log(`forwarder of instance ${instanceId}: failed (${error?.code ?? "error"})`);
-        req.socket.destroy();
-      }
-    });
-  }
-
-  const putRefusals = {
-    VAULT_TOKEN_INVALID: [400, "invalid"],
-    VAULT_TOKEN_CONFLICT: [409, "conflict"],
-    VAULT_TOKEN_LIMIT: [507, "limit"],
-  };
-
-  function store(req, res, ref, text) {
-    let body = null;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      // Refused below.
-    }
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      auditPut(ref, undefined, "refused");
-      return answer(req, res, 400, { error: "invalid" });
-    }
-    const { origin } = body;
-    let result;
-    try {
-      result = tokens.put({ ...body, ref });
-    } catch (error) {
-      auditPut(ref, origin, "refused");
-      const refusal = putRefusals[error?.code];
-      if (refusal) return answer(req, res, refusal[0], { error: refusal[1] });
-      log(`forwarder of instance ${instanceId}: put failed (${error?.code ?? "error"})`);
-      return answer(req, res, 500, { error: "failed" });
-    }
-    if (result === "same") return answer(req, res, 200, { result: "same" });
-    auditPut(ref, origin, "stored");
-    answer(req, res, 201, { result: "stored" });
-  }
 
   // --- Forwarding -------------------------------------------------------------------
 

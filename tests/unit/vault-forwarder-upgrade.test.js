@@ -45,7 +45,7 @@ const acceptFor = (key) =>
 // A WebSocket client on the forwarder socket; `closed` resolves with the close code.
 function connect(f, ref, target = "/v1/listen") {
   const ws = new WebSocket(`ws+unix:${f.socket}:${target}`, {
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
     perMessageDeflate: false,
   });
   ws.on("error", () => {});
@@ -110,7 +110,7 @@ function raw(socket, text, { once = false } = {}) {
   });
 }
 
-function upgradeHead(ref, changes = {}) {
+function upgradeHead(f, ref, changes = {}) {
   const fields = {
     method: "GET",
     upgrade: "websocket",
@@ -123,7 +123,7 @@ function upgradeHead(ref, changes = {}) {
     `${fields.method} ${fields.target} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\n` +
     `Upgrade: ${fields.upgrade}\r\nSec-WebSocket-Version: ${fields.version}\r\n` +
     `Sec-WebSocket-Key: ${fields.key}\r\n` +
-    (ref === null ? "" : `${VAULT_TOKEN_HEADER}: ${ref}\r\n`) +
+    (ref === null ? "" : `${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n`) +
     "\r\n"
   );
 }
@@ -220,7 +220,7 @@ test("bytes sent with the request head reach upstream", async (t) => {
   t.after(() => client.destroy());
   let answer = "";
   client.on("data", (chunk) => (answer += chunk.toString("latin1")));
-  client.write(Buffer.concat([Buffer.from(upgradeHead(ref)), frame]));
+  client.write(Buffer.concat([Buffer.from(upgradeHead(f, ref)), frame]));
   await eventually(() => received.length === 1);
   assert.deepEqual(received, ["early"]);
   assert.match(answer, /^HTTP\/1\.1 101 /);
@@ -231,12 +231,11 @@ test("not GET, no Upgrade: websocket, version other than 13 or a key that is not
   const d = await startWebSocketDestination(t);
   const ref = put(f, d.origin);
   const heads = [
-    upgradeHead(null),
-    upgradeHead(ref, { method: "POST" }),
-    upgradeHead(ref, { upgrade: "h2c" }),
-    upgradeHead(ref, { version: "8" }),
-    upgradeHead(ref, { key: "c2hvcnQ=" }),
-    upgradeHead(ref, { key: `${"A".repeat(23)}=` }),
+    upgradeHead(f, ref, { method: "POST" }),
+    upgradeHead(f, ref, { upgrade: "h2c" }),
+    upgradeHead(f, ref, { version: "8" }),
+    upgradeHead(f, ref, { key: "c2hvcnQ=" }),
+    upgradeHead(f, ref, { key: `${"A".repeat(23)}=` }),
   ];
   for (const head of heads) {
     const answer = await raw(f.socket, head);
@@ -244,7 +243,7 @@ test("not GET, no Upgrade: websocket, version other than 13 or a key that is not
     assert.match(answer, /agentpier-vault-error: bad-request/i);
   }
   // Any case of the Upgrade value is accepted.
-  const answer = await raw(f.socket, upgradeHead(ref, { upgrade: "WebSocket" }), {
+  const answer = await raw(f.socket, upgradeHead(f, ref, { upgrade: "WebSocket" }), {
     once: true,
   });
   assert.match(answer, /^HTTP\/1\.1 101 /);
@@ -333,7 +332,7 @@ test("no upgrade for an oauth record", async (t) => {
 
 test("a refusal carries AgentPier-Vault-Error, an empty body and Connection: close", async (t) => {
   const f = await startForwarder(t);
-  const answer = await raw(f.socket, upgradeHead(randomUUID()));
+  const answer = await raw(f.socket, upgradeHead(f, randomUUID()));
   const [head, body] = answer.split("\r\n\r\n");
   const lines = head.split("\r\n");
   assert.equal(lines[0], "HTTP/1.1 404 Not Found");
@@ -428,7 +427,7 @@ test("a target that upstreamPath refuses is 400 bad-request", async (t) => {
   const d = await startWebSocketDestination(t);
   const answer = await raw(
     f.socket,
-    upgradeHead(put(f, d.origin), { target: "/v1/listen#x" }),
+    upgradeHead(f, put(f, d.origin), { target: "/v1/listen#x" }),
   );
   assert.match(answer, /^HTTP\/1\.1 400 /);
   assert.match(answer, /agentpier-vault-error: bad-request/i);
@@ -455,7 +454,7 @@ test("bytes appended to the upgrade head do not reach an upstream that answers n
     client.on("data", (chunk) => (text += chunk));
     client.on("error", reject);
     client.on("close", () => resolve(text));
-    client.write(Buffer.concat([Buffer.from(upgradeHead(put(f, d.origin))), frame]));
+    client.write(Buffer.concat([Buffer.from(upgradeHead(f, put(f, d.origin))), frame]));
   });
   assert.match(answer, /^HTTP\/1\.1 401 /);
   assert.equal(d.handshakes.length, 1);
@@ -632,7 +631,7 @@ test("a client that leaves before the 101 ends the upstream and frees the place"
   const silent = await startSilent(t);
   const client = net.connect(f.socket);
   client.on("error", () => {});
-  client.write(upgradeHead(put(f, silent.origin)));
+  client.write(upgradeHead(f, put(f, silent.origin)));
   await eventually(() => silent.sockets.length === 1);
   client.destroy();
   await eventually(() => silent.sockets[0].destroyed);
@@ -731,7 +730,7 @@ test("bytes held before the 101 pause the client past the hold limit and pass on
   t.after(() => client.destroy());
   let answer = "";
   client.on("data", (chunk) => (answer += chunk.toString("latin1")));
-  client.write(upgradeHead(put(f, d.origin)));
+  client.write(upgradeHead(f, put(f, d.origin)));
   await eventually(() => received.length > 0);
   client.write(small);
   client.write(large);
@@ -755,7 +754,7 @@ test("a client that sent more than the hold limit still reads the refusal", asyn
     client.on("data", (chunk) => (text += chunk.toString("latin1")));
     client.on("error", () => {});
     client.on("close", () => resolve(text));
-    client.write(upgradeHead(put(f, silent.origin)));
+    client.write(upgradeHead(f, put(f, silent.origin)));
     // Far more than the hold limit, still being written when the refusal goes out.
     const chunk = Buffer.alloc(65_536);
     let left = 64;

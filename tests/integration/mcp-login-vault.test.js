@@ -25,7 +25,10 @@ import {
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { OAUTH_PLACEMENT } from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 import { dataFolder } from "../helpers/token-store-seed.js";
 import { approve, oauthMcpServer } from "../helpers/mcp-oauth-test-server.js";
 
@@ -454,6 +457,7 @@ test("an older vault keeps logins as files", async (t) => {
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 7 };
   });
+  keepAccessProtocol(t);
   await login();
   assert.equal(loginRef(store.get(server.id)), null);
   const status = await agentpier.status(server);
@@ -472,6 +476,7 @@ test("a marker on a vault too old for logins needs an update", async (t) => {
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 7 };
   });
+  keepAccessProtocol(t);
   await tokens.list();
   assert.equal(await logins.target(server), "update-needed");
   logins.noteRelogin(server.id);

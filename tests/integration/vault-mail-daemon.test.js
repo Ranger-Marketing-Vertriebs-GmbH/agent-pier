@@ -53,22 +53,31 @@ test("the daemon serves the mail relay socket of an instance", async (t) => {
   await client.putMail(binding, password);
   assert.equal((await client.versionInfo()).mailPasswords, 1);
 
+  const keyWord = `${l.accessKey} `;
   const unknown = await ask(
     mailSocket,
-    mailRelayRequest(randomUUID(), randomUUID(), "imap"),
+    keyWord + mailRelayRequest(randomUUID(), randomUUID(), "imap"),
   );
   assert.equal(await unknown.closed, "* BYE [ALERT] agentpier unknown-record\r\n");
   const closed = await ask(
     mailSocket,
-    mailRelayRequest(binding.accountId, binding.revision, "smtp"),
+    keyWord + mailRelayRequest(binding.accountId, binding.revision, "smtp"),
   );
   assert.equal(await closed.closed, "554 agentpier unreachable\r\n");
+  // Without the key the relay names no record and opens no connection.
+  const unkeyed = await ask(
+    mailSocket,
+    mailRelayRequest(binding.accountId, binding.revision, "smtp"),
+  );
+  assert.equal(await unkeyed.closed, "554 agentpier access-denied\r\n");
 
   d.child.kill("SIGTERM");
   assert.equal(await d.exited, 0);
   assert.equal(fs.existsSync(mailSocket), false);
   const audit = fs.readFileSync(path.join(l.state, "audit.log"), "utf8");
   assert.match(audit, /"action":"mail-relay".*"outcome":"unreachable"/);
+  assert.match(audit, /"action":"access-denied".*"kind":"mail"/);
+  assert.equal(audit.includes(l.accessKey), false);
   for (const text of [audit, d.stderr()]) {
     assert.ok(!text.includes(word));
     assert.doesNotMatch(text, /127\.0\.0\.1|owner@example\.com/);
