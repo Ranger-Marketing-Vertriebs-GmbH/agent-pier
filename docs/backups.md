@@ -478,16 +478,29 @@ SFTP hosts:
 - With **Include encrypted credentials**, the plan lists the component
   `sealed-mail-accounts`, shown as "Email accounts and their passwords (encrypted)". The
   accounts and passwords travel only in the passphrase capsule as `mail/accounts.json`
-  (`{ version: 1, accounts, passwords }`).
+  (`{ version: 1, accounts, passwords }`, and `accountsWithoutPassword` when some
+  account travels without its password, see below).
 - An account whose password could not be read when the backup was taken is left out
   and named in the plan and manifest as
   `Email account "<name>" (its password could not be read)`. Only the account's name
   appears there, never the password or the address.
+- With the [SSH key vault](ssh-access.md#email-passwords-in-the-vault), a password
+  the vault holds cannot be read, so its account travels without it, in the list
+  `accountsWithoutPassword`, without a password revision and without an omission. A
+  password that stays a file (security **None**, AgentPier with its own certificate
+  authority, an older vault) is read and travels as above, in either mode. An account
+  that had no saved password travels in the same list.
 - When the account list itself cannot be read, no account is backed up and the plan
   and manifest list "Email accounts (their list could not be read)", with and without
   **Include encrypted credentials**.
-- A restore checks every account before it writes anything; an invalid one, or one
-  without its password, fails the restore with "Unexpected backup component." It keeps
+- A restore checks every account before it writes anything; an invalid one, or one of
+  `accounts` without its password, fails the restore with "Unexpected backup
+  component." An account of `accountsWithoutPassword` is restored without a password:
+  it cannot be used ("The saved email password is unavailable.") until you enter the
+  password in its form, which asks for it; in vault mode its **Password** row reads "No
+  password is saved. Enter it again." This holds on the same vault instance too: the
+  restored account names no revision, so the vault's old record is not used (it stays
+  in the vault until a new password is saved). It keeps
   the account ids, so agents' grants work again, writes the passwords with owner-only
   permissions and leaves the accounts in `mail/mail-restore.json`. The first start of
   the restored data directory adds them to the catalog and removes that file; an id
@@ -498,7 +511,10 @@ SFTP hosts:
 - **Older releases cannot restore such a backup.** Releases before email accounts reject
   a credential backup that holds them with "Unexpected backup component.", because the
   capsule member is unknown to them. Ordinary backups, and credential backups without
-  email accounts, still restore on older releases.
+  email accounts, still restore on older releases. Releases from 2.10.0 (the first with
+  email accounts) up to the one before email passwords moved into the key vault restore
+  a backup with `accountsWithoutPassword` but do not know that list: they restore every
+  other account and leave those accounts out.
 
 ## CLI profile allowlists
 
@@ -810,10 +826,10 @@ paths: one built in another folder is installed again on the next start of a Her
 agent, as after a restore. Not followed: skills AgentPier installed into its
 own CLI profiles keep the old folder in their record, so after a move they show as
 read-only in **Extensions**, without their origin, and cannot be updated or removed
-there; the shared settings of managed CLI profiles are imported once more. SSH keys, SFTP passwords and HTTP tokens in the
+there; the shared settings of managed CLI profiles are imported once more. SSH keys, SFTP and email passwords and HTTP tokens in the
 [SSH key vault](ssh-access.md#backups-and-moving-an-installation) do not follow either:
 the vault knows an instance by the path of its data directory, so a moved or copied
-directory starts without usable keys, SFTP passwords and HTTP tokens. Export them
+directory starts without usable keys, SFTP and email passwords and HTTP tokens. Export them
 before moving, start AgentPier once so that it takes the tokens back in, and set up the
 vault again for the new folder.
 

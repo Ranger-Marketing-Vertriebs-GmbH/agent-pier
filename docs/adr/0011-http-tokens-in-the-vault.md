@@ -350,7 +350,7 @@ Root, and anyone who can become root without a password, are on the vault's side
 - The installation-trust limits of ADR 0009 apply unchanged.
 
 Out of scope: OAuth logins (MCP OAuth logins: ADR 0016; the ChatGPT login stays a
-file), mail passwords, the VAPID key, and every
+file), mail passwords ([ADR 0017](0017-mail-passwords-in-the-vault.md)), the VAPID key, and every
 token handed to sessions, CLIs or agents (provider and account keys, MCP headers, the
 secrets store, Telegram bots OpenClaw runs natively, Hermes agents' `.env`, Deepgram,
 web search); proxy and private-CA support inside the vault; and any change to file

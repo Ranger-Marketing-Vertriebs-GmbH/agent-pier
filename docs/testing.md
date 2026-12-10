@@ -317,7 +317,7 @@ the token endpoint follows that rule), and every token in these tests is a word 
   headers, waiting forwards and their budget, the reflected refresh token, a client
   leaving during a renewal), `vault-forwarder.test.js`, `vault-forwarder-upgrade.test.js`
   (no WebSocket for the kind), `vault-agent-server.test.js` and `vault-manifest.test.js`
-  (protocol 8, the new file), `mcp-login-rules.test.js` (bindings, tokens, file
+  (protocol 8 and later, the new file), `mcp-login-rules.test.js` (bindings, tokens, file
   reasons), `mcp-proxy-login-vault.test.js` (path (c) through an in-process forwarder:
   the retry with the renew header, two clients renewing once, every answer, no CLI
   access, dropped headers, log lines, a file login its renewal moved),
@@ -340,7 +340,8 @@ the token endpoint follows that rule), and every token in these tests is a word 
 What no run verified: real OAuth MCP servers (their rotation behaviour, how they handle
 `resource`, and the error bodies of their token endpoints) and a hard kill (SIGKILL) of
 the vault in the middle of a renewal. Before a release that ships this change, the
-final key vault test checks with a real vault daemon (protocol 8, `install` run again):
+final key vault test checks with a real vault daemon (protocol 8 or later, `install` run
+again):
 
 - a login made before the update stays a file ("it moves when the login is next
   renewed") and moves after its next renewal, while an agent's tool call that triggered
@@ -359,6 +360,58 @@ final key vault test checks with a real vault daemon (protocol 8, `install` run 
 - export → a start in file mode → the login back as a file and working;
 - the vault's audit log has `token-renew` lines without a token, and a sweep of the
   data directory, the runtime homes and the logs finds no token.
+
+### Email passwords in the key vault
+
+Email passwords in the key vault ([ADR 0017](adr/0017-mail-passwords-in-the-vault.md))
+are tested against fakes only: `tests/helpers/fake-imap-server.js` and
+`tests/helpers/fake-smtp-server.js` serve IMAP and SMTP with TLS from a test CA, and
+`tests/helpers/vault-mail-fixture.js` runs the real vault daemon unprivileged with a
+mail account store. Every password in these tests is built at run time from plain
+words.
+
+- unit: `vault-mail-files.test.js` (the record, its bounds, `same` and conflict, 8
+  revisions, the record limit, removal), `vault-mail-wire.test.js` (socket path,
+  request line, failure lines and codes), `vault-mail-imap.test.js` and
+  `vault-mail-smtp.test.js` (both sign-in state machines: `AUTHENTICATE PLAIN`,
+  `LOGIN` literals, `AUTH PLAIN`, `AUTH LOGIN`, STARTTLS, refusals, exact tags, the
+  `PREAUTH` greeting, the filtered `EHLO` answer, the 8 KiB line reader, user names and
+  passwords byte for byte), `vault-mail-relay.test.js` (the relay over real TLS against
+  the fake servers through the `transport` seam of `serveMailRelay`: every failure
+  code, the request, line and time limits, clear text after STARTTLS, bytes right after
+  the sign-in, a record removed during a session, the 33rd connection, idle and hard
+  limits, clients leaving early, no host, user or password in audit or log lines),
+  `mail-password-backend.test.js`, `mail-storage-line.test.js` (English and German
+  copy), `vault-export-mail.test.js`, and the extended `mail-connection-options.test.js`,
+  `mail-account-form.test.js`, `vault-agent-server.test.js` (protocol 9, the mail
+  messages), `vault-command.test.js`, `vault-command-export.test.js`,
+  `vault-status.test.js`, `vault-manifest.test.js` and `assistant-tool-errors.test.js`;
+- integration: `mail-vault-store.test.js` (saves, bound user names, plain-text accounts,
+  a stopped vault, a failed commit, an account edited during an open connection,
+  removal, **Test connection**), `mail-vault-move.test.js` (the first start's move and
+  its failures, a crash between put and commit, the wiring),
+  `mail-relay-connection.test.js` (list, send and test through the relay with no
+  password in the server, every code, `MAIL_BUSY`, `MAIL_VAULT_UNREACHABLE`),
+  `vault-mail-daemon.test.js` (the spawned daemon binds and serves the mail socket; it
+  cannot be given the test CA, so it covers records, `unknown-record` and
+  `unreachable` only), and the extended `mail-backup.test.js` and
+  `mail-account-store.test.js`.
+
+What no run verified. Before a release that ships this change, the final key vault
+test checks with a real vault daemon (protocol 9, `install` run again):
+
+- real providers' sign-in quirks: Gmail and Microsoft 365 app passwords, Exchange
+  `LOGIN`, Dovecot, Postfix, Exim;
+- servers that change their capabilities after the sign-in in unusual ways;
+- a real send through SMTP with the relay answering `EHLO`, and a sent copy saved;
+- large attachments through the pipe, read and sent;
+- the update: before `install` is run again the accounts read "Password stays a file:
+  the installed key vault is too old and must be set up again."; after it and a
+  restart, existing password files move into the vault and `mail/passwords/` holds none;
+- a stopped vault gives `MAIL_VAULT_UNREACHABLE` and mail works again once it runs;
+- `export` on a real installation writes the passwords back and mail works in file
+  mode; `remove` refuses while mail records remain;
+- the vault's audit log has `mail-relay` lines without a host, user or password.
 
 ### Android devices
 
