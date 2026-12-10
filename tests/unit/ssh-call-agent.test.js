@@ -11,6 +11,7 @@ import {
 } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { signUserauth } from "../../server/features/ssh/ssh-agent-keys.js";
 import {
+  accessCallAgent,
   CALL_AGENT_OWNER,
   MAX_CALL_AGENTS,
   openCallAgent,
@@ -221,6 +222,39 @@ test("close() removes the socket folder and the marker", async (t) => {
   await agent.close();
   assert.equal(fs.existsSync(folder), false);
   assert.deepEqual(fs.readdirSync(markers), []);
+});
+
+test("the agent closes once its one connection ends", async (t) => {
+  const agent = await open(t);
+  const folder = path.dirname(agent.socketPath);
+  const client = await AgentClient.connect(agent.socketPath);
+  await client.identities();
+  await client.close();
+  const end = Date.now() + 5000;
+  while (fs.existsSync(folder) && Date.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(fs.existsSync(folder), false);
+});
+
+test("an access with a missing key is SSH_KEY_NOT_FOUND; other failures log their code", async () => {
+  const warnings = [];
+  const store = {
+    dataDir,
+    agentHome: home,
+    keyBackend: backend(),
+    log: { warn: (...args) => warnings.push(args.join(" ")) },
+  };
+  await assert.rejects(accessCallAgent(store, { ...row, keyMissing: true }), {
+    code: "SSH_KEY_NOT_FOUND",
+    status: 409,
+  });
+  assert.deepEqual(warnings, []);
+  // No pinned host key: the agent cannot serve the row.
+  await assert.rejects(accessCallAgent(store, { ...row, hostKey: "" }), {
+    code: "SSH_CALL_AGENT_FAILED",
+    status: 503,
+  });
+  assert.deepEqual(warnings, ["SSH call agent could not open: SSH_CALL_AGENT_FAILED"]);
 });
 
 test("the agent closes itself after its lifetime", async (t) => {

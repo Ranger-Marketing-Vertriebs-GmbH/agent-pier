@@ -18,7 +18,7 @@ import {
   newAgentToken,
   SessionAgentSocket,
 } from "./ssh-agent-socket.js";
-import { sshProblem } from "./ssh-errors.js";
+import { keyNotInVault, sshProblem } from "./ssh-errors.js";
 import { detectOpenSsh, supportsSessionBind } from "./ssh-openssh-version.js";
 import { codedError, tokenPattern } from "./ssh-agent-shared.js";
 import { sshPhysicalRoot } from "./ssh-root.js";
@@ -128,6 +128,8 @@ export async function openCallAgent({
       onDenied: () => {},
       unbound: !bound,
       maxAccepted: 1,
+      // Its one connection ended: the slot and the socket go at once.
+      onConnectionClosed: () => once().catch(() => {}),
       idleMs: lifetimeMs,
     });
     await socket.listen();
@@ -141,11 +143,13 @@ export async function openCallAgent({
 }
 
 /**
- * The call agent of `store` (SshAccessStore) for one SSH access projection. Any failure
- * (too many open, a row the agent cannot serve, a socket that cannot listen) is the
- * translated problem SSH_CALL_AGENT_BUSY or SSH_CALL_AGENT_FAILED (503).
+ * The call agent of `store` (SshAccessStore) for one SSH access projection. An access
+ * whose key is missing is SSH_KEY_NOT_FOUND; any other failure (too many open, a row
+ * the agent cannot serve, a socket that cannot listen) is logged with its code and is
+ * the translated problem SSH_CALL_AGENT_BUSY or SSH_CALL_AGENT_FAILED (503).
  */
 export async function accessCallAgent(store, access) {
+  if (access.keyMissing) throw keyNotInVault();
   const [row] = agentHosts([access], [access.id], { interactiveHosts: true });
   try {
     if (!row) throw codedError("SSH_CALL_AGENT_FAILED", "Access not servable");
@@ -158,6 +162,7 @@ export async function accessCallAgent(store, access) {
     });
   } catch (error) {
     const busy = error?.code === "SSH_CALL_AGENT_BUSY";
+    store.log.warn("SSH call agent could not open:", error?.code || "error");
     throw sshProblem(
       busy ? "SSH_CALL_AGENT_BUSY" : "SSH_CALL_AGENT_FAILED",
       serverMessages.ssh.callAgentUnavailable,

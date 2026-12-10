@@ -19,7 +19,7 @@ export const ssh = Object.freeze({
   signRefused: "Diese Anmeldung mit dem SSH-Schlüssel des Zugangs wird nicht signiert.",
   vaultUnreachable: "Der Key-Vault läuft nicht. Starte den Dienst dev.agentpier.vault.",
   callAgentUnavailable:
-    "Der Server konnte für diese SSH-Verbindung keinen Agenten öffnen. Bitte gleich noch einmal versuchen.",
+    "Der Server konnte für diese SSH-Verbindung keinen SSH-Agenten öffnen. Bitte gleich noch einmal versuchen.",
   vaultAccessDenied:
     "Der Key-Vault hat den Zugangsschlüssel dieser Installation abgelehnt. Richte den Key-Vault neu ein.",
   vaultSocketUnusable:

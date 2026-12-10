@@ -18,7 +18,7 @@ export const ssh = Object.freeze({
   vaultUnreachable:
     "The key vault is not running. Start the service dev.agentpier.vault.",
   callAgentUnavailable:
-    "The server could not open an agent for this SSH connection. Please try again shortly.",
+    "The server could not open an SSH agent for this SSH connection. Please try again shortly.",
   vaultAccessDenied:
     "The key vault refused this installation's access key. Set up the key vault again.",
   vaultSocketUnusable:
