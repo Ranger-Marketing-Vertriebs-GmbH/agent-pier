@@ -115,6 +115,15 @@ export class SshSessions {
     const inherited = await this.inherited(session);
     return [...new Set([...this.assigned(session), ...inherited])];
   }
+  /** effective() for the project SshManagement.context() already validated. */
+  effectiveIn(session, project) {
+    eligible(session);
+    const inherited = this.store
+      .list()
+      .filter((item) => item.projectId === project.projectId)
+      .map((item) => item.id);
+    return [...new Set([...this.assigned(session), ...inherited])];
+  }
   async get(session) {
     const inheritedIds = isEligible(session) ? await this.inherited(session) : [];
     const assignedIds = this.assigned(session);

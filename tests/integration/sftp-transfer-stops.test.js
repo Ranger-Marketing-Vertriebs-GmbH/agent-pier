@@ -99,13 +99,36 @@ test("stillAuthorized false stops before the next file", async (t) => {
     fx.session,
     request(fx, "upload", "up", "/www", "site"),
   );
+  // Each file takes a second, so no allowed answer is reused.
+  t.mock.timers.enable({ apis: ["Date"] });
   let calls = 0;
   const result = await runTransfer(fx.session, prepared, {
     stillAuthorized: async () => ++calls <= 1,
+    onProgress: () => t.mock.timers.tick(1000),
   });
   assert.equal(result.state, "revoked");
   assert.equal(result.files, 1);
   assert.deepEqual(tree(fx.remote("www")), { "a.txt": "a" });
+});
+
+test("an allowed answer younger than 1 s is reused before the next file", async (t) => {
+  const fx = await transferFixture(t);
+  const names = ["a", "b", "c", "d", "e"];
+  for (const name of names) fx.write(fx.local(`site/${name}.txt`), name);
+  const prepared = await prepareTransfer(
+    fx.session,
+    request(fx, "upload", "up", "/www", "site"),
+  );
+  let calls = 0;
+  const result = await runTransfer(fx.session, prepared, {
+    stillAuthorized: async () => {
+      calls += 1;
+      return true;
+    },
+  });
+  assert.equal(result.state, "completed");
+  assert.equal(result.files, names.length);
+  assert.ok(calls < names.length, `asked ${calls} times`);
 });
 
 test("stillAuthorized is checked during a long file", async (t) => {
@@ -156,8 +179,11 @@ test("a throwing stillAuthorized is unknown: once goes on, three in a row fail",
     fx.session,
     request(fx, "upload", "up", "/www", "site"),
   );
+  // Each file takes a second, so no allowed answer is reused.
+  t.mock.timers.enable({ apis: ["Date"] });
   let calls = 0;
   const result = await runTransfer(fx.session, prepared, {
+    onProgress: () => t.mock.timers.tick(1000),
     // Unknown, allowed, then never answered again.
     stillAuthorized: async () => {
       calls += 1;
