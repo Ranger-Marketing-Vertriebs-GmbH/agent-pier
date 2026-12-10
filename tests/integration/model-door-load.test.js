@@ -513,7 +513,13 @@ test("256 streams over 4 holders pass, a 65th of one holder gets 429", async (t)
     ),
   );
   assert.equal(streams.length, 256);
-  assert.ok(streams.every((answer) => answer.status === 200));
+  // A stream that was not let through names its answer and how many shared its fate.
+  const refused = streams.filter((answer) => answer.status !== 200);
+  assert.equal(
+    refused.length &&
+      `${refused.length} x ${refused[0].status}, the first with ${(await read(refused[0])).text}`,
+    0,
+  );
   await until(() => hold.held.length === 256);
   const bodies = streams.map((answer) => read(answer));
 
