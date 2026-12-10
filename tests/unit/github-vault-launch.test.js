@@ -510,3 +510,28 @@ test("a launch before the broker listens warns once and leaves vault hosts witho
     "agentpier-disabled-no-token",
   );
 });
+
+test("caBundle follows no link planted at its temporary name or at the bundle", (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "apvl-ca-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const caFile = path.join(folder, "broker.pem");
+  fs.writeFileSync(caFile, "BROKER\n");
+  const inherited = path.join(folder, "corp.pem");
+  fs.writeFileSync(inherited, "CORP");
+  const session = path.join(folder, "session");
+  fs.mkdirSync(session);
+  const bundle = path.join(session, "ca-bundle.pem");
+  // What a process of the session could leave in its own folder before a reload.
+  const targets = ["temporary", "bundle"].map((name) => {
+    const target = path.join(folder, `owner-${name}.txt`);
+    fs.writeFileSync(target, `kept-${name}`);
+    return target;
+  });
+  fs.symlinkSync(targets[0], `${bundle}.${process.pid}.tmp`);
+  fs.symlinkSync(targets[1], bundle);
+  assert.equal(caBundle({ inherited, caFile, folder: session }), bundle);
+  assert.equal(fs.readFileSync(targets[0], "utf8"), "kept-temporary");
+  assert.equal(fs.readFileSync(targets[1], "utf8"), "kept-bundle");
+  assert.equal(fs.lstatSync(bundle).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(bundle, "utf8"), "CORP\nBROKER\n");
+});

@@ -1,7 +1,7 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writePrivate, privateDirectory, problem } from "../../lib/storage.js";
+import { privateFolder, problem, writePrivateText } from "../../lib/storage.js";
 import { cliDriver } from "../clis/drivers.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 const main = fileURLToPath(new URL("./session-stdio.js", import.meta.url));
@@ -31,13 +31,20 @@ export function sessionMcpLaunch(launch, tool, folder, capability, socketPath) {
     // waits longer than that, Codex's 60 s default would drop it first.
     { name: "agentpier_session", ...command, toolTimeoutSec: 150 },
     {
-      pluginFolder: () => privateDirectory(path.join(folder, "plugin")),
+      // The session may write its folder: create each folder without following a
+      // link planted there, and write files under fresh names (no link followed).
+      pluginFolder: () => {
+        const plugin = privateFolder(path.join(folder, "plugin"));
+        privateFolder(path.join(plugin, ".claude-plugin"));
+        return plugin;
+      },
       manifest: {
         name: "agentpier-session",
         version: "1.0.0",
         description: "Session-scoped AgentPier tools.",
       },
-      write: writePrivate,
+      write: (file, value) =>
+        writePrivateText(file, JSON.stringify(value, null, 2) + "\n"),
     },
   );
   // The CLI spawns this stdio bridge itself; only here is its script path in hand.

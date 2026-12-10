@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { applicationFixture } from "../helpers/application.js";
@@ -131,4 +132,28 @@ test("a record left in the session's folder by an older release is not trusted; 
   const grant = f.application.sessionMcp.check(token).extra.grant;
   assert.deepEqual(grant.scopes, ["catalog:read", "runs:read"]);
   assert.equal(fs.existsSync(path.join(granted(f, id), "active.json")), false);
+});
+
+test("the session's plugin folder follows no link planted in its own folder", async (t) => {
+  const { sessionMcpLaunch } =
+    await import("../../server/features/mcp/session-launch.js");
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "session-mcp-ln-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const folder = path.join(root, "session-mcp", "planted");
+  const outside = path.join(root, "owner");
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(outside);
+  fs.chmodSync(outside, 0o755);
+  fs.symlinkSync(outside, path.join(folder, "plugin"));
+  assert.throws(() =>
+    sessionMcpLaunch(
+      { args: [], env: {} },
+      "claude",
+      folder,
+      path.join(folder, "credential.json"),
+      path.join(root, "mcp.sock"),
+    ),
+  );
+  assert.deepEqual(fs.readdirSync(outside), []);
+  assert.equal(fs.statSync(outside).mode & 0o777, 0o755);
 });

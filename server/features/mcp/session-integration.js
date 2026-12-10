@@ -5,7 +5,13 @@ import http from "node:http";
 import net from "node:net";
 import express from "express";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { writePrivate, privateDirectory, problem } from "../../lib/storage.js";
+import {
+  writePrivate,
+  privateDirectory,
+  privateFolder,
+  problem,
+  writePrivateText,
+} from "../../lib/storage.js";
 import { mcpHttpRouter } from "./http-transport.js";
 import { MCP_SCOPES } from "./oauth-provider.js";
 import { orderGrantId, orderGrantPrefix } from "./start-requests.js";
@@ -136,7 +142,9 @@ export class SessionMcp {
     this.discard(id);
     for (const directory of [folder, trusted]) {
       privatePath(path.dirname(directory), this.dataDir);
-      privateDirectory(directory);
+      privateDirectory(path.dirname(directory));
+      // Never through a link, should one be planted at the session's folder.
+      privateFolder(directory);
     }
     const generation = randomUUID(),
       token = randomBytes(32).toString("hex");
@@ -164,7 +172,10 @@ export class SessionMcp {
     const credential = path.join(folder, `${generation}.json`);
     try {
       writePrivate(path.join(trusted, "active.json"), record);
-      writePrivate(credential, { token: `${id}.${generation}.${token}` });
+      writePrivateText(
+        credential,
+        JSON.stringify({ token: `${id}.${generation}.${token}` }),
+      );
       const prepared = sessionMcpLaunch(
         launch,
         account.tool,
