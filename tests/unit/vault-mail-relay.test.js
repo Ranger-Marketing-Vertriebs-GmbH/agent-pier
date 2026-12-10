@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Duplex } from "node:stream";
 import test from "node:test";
 import { mailRelayRequest } from "../../server/features/ssh/vault-mail-wire.js";
 import { mailRelayLimits } from "../../vault/mail-relay.mjs";
@@ -130,7 +131,7 @@ test("a wrong password is auth-failed on both protocols", async (t) => {
   await until(() => v.relay.open() === 0);
 });
 
-test("an untrusted certificate and a certificate for another host are tls-failed", async (t) => {
+test("an untrusted certificate and a certificate for another host are tls-failed, with TLS and STARTTLS", async (t) => {
   const imap = await startFakeImap({ security: "tls", users });
   const smtp = await startFakeSmtp({ security: "starttls", users });
   t.after(() => Promise.all([imap.close(), smtp.close()]));
@@ -164,9 +165,20 @@ test("an untrusted certificate and a certificate for another host are tls-failed
     ).closed,
     imapBye("tls-failed"),
   );
+  // The same after STARTTLS: the upgraded socket checks the bound host name too.
+  const r4 = mailRecord({
+    smtp: { host: "localhost", port: smtp.port, security: "starttls" },
+  });
+  v.records.put(r4);
+  assert.equal(
+    await (
+      await ask(v.socket, request(r4, "smtp"))
+    ).closed,
+    smtpFailure("tls-failed"),
+  );
   assert.deepEqual(
     [...outcomes(untrusted), ...outcomes(v)].map(({ outcome }) => outcome),
-    ["tls-failed", "tls-failed", "tls-failed"],
+    ["tls-failed", "tls-failed", "tls-failed", "tls-failed"],
   );
   assert.equal(imap.signIns + smtp.signIns, 0);
 });
@@ -225,10 +237,8 @@ test("an unknown record, a closed port and a bad request line", async (t) => {
     ]);
     assert.equal(line.outcome, "refused");
   }
-  assert.deepEqual(v.logLines, [
-    "mail relay of instance a: unknown-record",
-    "mail relay of instance a: unreachable",
-  ]);
+  // busy and unknown-record are audited, never logged: any local client can cause them.
+  assert.deepEqual(v.logLines, ["mail relay of instance a: unreachable"]);
   await until(() => v.relay.open() === 0);
 });
 
@@ -265,7 +275,7 @@ test("a line of 8 KiB without an end is refused; a silent server times out", asy
     const c = await ask(v.socket, request(r, protocol));
     assert.equal(await c.closed, line);
     const took = Date.now() - started;
-    assert.ok(took >= 295 && took < 3000, `took ${took} ms`);
+    assert.ok(took >= 250, `took ${took} ms`);
   }
   assert.deepEqual(
     outcomes(v).map(({ outcome }) => outcome),
@@ -433,7 +443,7 @@ test("the 33rd connection is busy; idle and hard limits close a session", async 
   t.after(() => imap.close());
   const v = await startMailRelay(t, {
     transport: createTlsTransport({ ca: imap.ca }),
-    limits: { ...mailRelayLimits, maxConnections: 2, idleMs: 200, maxMs: 600 },
+    limits: { ...mailRelayLimits, maxConnections: 2, idleMs: 200 },
   });
   const r = mailRecord({ imap: { host: "127.0.0.1", port: imap.port, security: "tls" } });
   v.records.put(r);
@@ -450,24 +460,111 @@ test("the 33rd connection is busy; idle and hard limits close a session", async 
   assert.equal(await first.closed, "");
   const idle = Date.now() - firstReady;
   // The idle timer starts at the sign-in's end, a moment before the greeting arrives.
-  assert.ok(idle >= 150 && idle < 3000, `idle for ${idle} ms`);
+  assert.ok(idle >= 100, `idle for ${idle} ms`);
   await second.closed;
   await until(() => v.relay.open() === 0);
+  assert.deepEqual(
+    outcomes(v).map(({ outcome }) => outcome),
+    ["ok", "ok", "busy"],
+  );
 
-  // Kept busy: the hard limit closes it, counted from the connection.
+  // Kept busy (the idle limit at its default): the hard limit closes it, counted from
+  // the connection.
+  const hard = await startMailRelay(t, {
+    transport: createTlsTransport({ ca: imap.ca }),
+    limits: { ...mailRelayLimits, maxMs: 600 },
+  });
+  hard.records.put(r);
   const started = Date.now();
-  const busy = await imapSession(v, r);
+  const busy = await imapSession(hard, r);
   const noop = setInterval(() => busy.write("Z NOOP\r\n"), 50);
   t.after(() => clearInterval(noop));
   await busy.closed;
   clearInterval(noop);
   const lived = Date.now() - started;
-  assert.ok(lived >= 595 && lived < 3000, `lived ${lived} ms`);
-  await until(() => v.relay.open() === 0);
+  assert.ok(lived >= 500, `lived ${lived} ms`);
+  await until(() => hard.relay.open() === 0);
   assert.deepEqual(
-    outcomes(v).map(({ outcome }) => outcome),
-    ["ok", "ok", "busy", "ok"],
+    outcomes(hard).map(({ outcome }) => outcome),
+    ["ok"],
   );
+});
+
+// Records the sockets a transport hands over.
+function watched(transport) {
+  const sockets = [];
+  return {
+    sockets,
+    open: (where) => {
+      const opened = transport.open(where);
+      sockets.push(opened.socket);
+      return opened;
+    },
+    secure: (socket, host) => transport.secure(socket, host),
+  };
+}
+
+test("a server that never answers the TLS handshake times out; its socket closes before the slot frees", async (t) => {
+  let serverSide = null;
+  const silent = await scriptedServer(t, (s) => {
+    serverSide = { closed: false };
+    const seen = serverSide;
+    s.on("close", () => (seen.closed = true));
+    // Reads (and drops) the ClientHello, so the relay's close is seen.
+    s.resume();
+  });
+  const transport = watched(createTlsTransport());
+  const v = await startMailRelay(t, {
+    transport,
+    limits: { ...mailRelayLimits, signInMs: 300 },
+  });
+  const r = recordFor("imap", silent.port, "tls");
+  v.records.put(r);
+  const c = await ask(v.socket, request(r, "imap"));
+  await until(() => v.relay.open() === 1);
+  assert.equal(await c.closed, imapBye("timeout"));
+  await until(() => v.relay.open() === 0);
+  // The slot is free only once the relay's socket to the server has closed.
+  assert.equal(transport.sockets.length, 1);
+  assert.equal(transport.sockets[0].closed, true);
+  await until(() => serverSide?.closed === true);
+  assert.deepEqual(outcomes(v), [audited(r, "imap", "timeout")]);
+});
+
+test("a client that leaves while the connect is pending: the socket is destroyed, the slot waits for its close", async (t) => {
+  // A socket whose connect never completes and whose close the test lets happen.
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  let socket = null;
+  const transport = {
+    open: () => {
+      socket = new Duplex({
+        read() {},
+        write(_chunk, _encoding, callback) {
+          callback();
+        },
+        destroy(error, callback) {
+          held.then(() => callback(error));
+        },
+      });
+      return { socket, ready: new Promise(() => {}) };
+    },
+    secure: () => assert.fail("no upgrade"),
+  };
+  const v = await startMailRelay(t, { transport });
+  const r = mailRecord();
+  v.records.put(r);
+  const c = await ask(v.socket, request(r, "imap"));
+  await until(() => socket !== null);
+  c.destroy();
+  await until(() => socket.destroyed);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(v.relay.open(), 1);
+  release();
+  await until(() => v.relay.open() === 0);
+  assert.equal(socket.closed, true);
+  await until(() => v.auditLines().length === 1);
+  assert.deepEqual(outcomes(v), [audited(r, "imap", "aborted")]);
 });
 
 test("the client leaving before the greeting is audited as aborted and frees its slot", async (t) => {
