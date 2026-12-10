@@ -293,8 +293,10 @@ export class SessionMcp {
     return this.services.sessions.serial(async () => {
       const session = await this.services.sessions.metadata(id);
       const tools = session.agentpierTools;
+      // The server's session record decides, not the marker: a session revoked by an
+      // older release has its marker in the session's own folder, which is not read.
       const marker = path.join(grantDirectory(this.dataDir, id), "revoked.json");
-      if (!tools?.selection || tools.enabled || !fs.existsSync(marker))
+      if (!tools?.selection || tools.enabled || tools.regranted)
         throw problem(serverMessages.mcp.sessionToolsNotRevoked, 409);
       this.validate(tools.selection);
       fs.rmSync(marker, { force: true });
