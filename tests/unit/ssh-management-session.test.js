@@ -10,6 +10,9 @@ import ssh2 from "ssh2";
 import { publicKeyBlob } from "../../server/features/ssh/ssh-agent-keys.js";
 import { WireReader, wireString } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { sshKeyPair } from "../helpers/sftp-server.js";
+import { serverMessages } from "../../server/lib/i18n/de.js";
+import { sshRelayDoorSocket } from "../../server/features/ssh/ssh-management-client.js";
+import { relayLogin } from "../../server/features/ssh/vault-relay-wire.js";
 
 /** A management fixture whose store holds `hosts` (metadata only) and session "one". */
 async function hostsFixture(t, hosts) {
@@ -47,12 +50,6 @@ test("session answers the validated launch folder", async (t) => {
   await assert.rejects(one.call("session", { sessionId: "two" }), {
     code: "SSH_INVALID_ARGUMENT",
   });
-  // Named for later tasks, not answered yet.
-  for (const name of ["authorize", "sftp_connection"])
-    await assert.rejects(one.call(name, {}), {
-      code: "SSH_INVALID_ARGUMENT",
-      message: "Unknown SSH management tool.",
-    });
 });
 
 test("a stopped session is refused", async (t) => {
@@ -349,4 +346,128 @@ test("sign passes a vault that does not answer through", async (t) => {
     code: "SSH_VAULT_UNREACHABLE",
     status: 503,
   });
+});
+
+/** A password backend in vault mode that holds every password and names `relay`. */
+function vaultPasswords(store, relay) {
+  store.passwordBackend = {
+    mode: "vault",
+    relay,
+    location: () => "vault",
+    probe: async () => ({ relay }),
+  };
+  store.passwords.read = () => {
+    throw new Error("a password in the vault is never read from a file");
+  };
+}
+
+test("sftp_connection answers a key host with its public key to sign with", async (t) => {
+  const { f, one, keyHost, hostKey } = await signFixture(t);
+  const answer = await one.call("sftp_connection", { accessId: keyHost.id });
+  assert.deepEqual(answer, {
+    revision: f.management.store.revision(keyHost.id),
+    host: "sftp.example.test",
+    port: 22,
+    username: "deploy",
+    hostKey,
+    remoteRoot: null,
+    legacy: false,
+    auth: "sign",
+    publicKey: keyHost.publicKey,
+  });
+  const text = JSON.stringify(answer);
+  assert.equal(text.includes(keyHost.keyId), false);
+  assert.equal(text.includes("identities/"), false);
+  assert.equal(text.includes("PRIVATE KEY"), false);
+});
+
+test("sftp_connection hands out a file-mode password only for an assigned host", async (t) => {
+  const { f, one, two, passwordHost, sshHost } = await signFixture(t);
+  const password = f.management.store.passwords.read(
+    passwordHost.id,
+    f.management.store.row(passwordHost.id).credentialRevision,
+  );
+  const answer = await one.call("sftp_connection", { accessId: passwordHost.id });
+  assert.equal(answer.auth, "password");
+  assert.equal(answer.password, password);
+  assert.equal(Object.hasOwn(answer, "door"), false);
+  const notBound = { status: 403, message: serverMessages.ssh.accessNotBound };
+  await assert.rejects(
+    two.call("sftp_connection", { accessId: passwordHost.id }),
+    notBound,
+  );
+  await assert.rejects(one.call("sftp_connection", { accessId: "missing" }), notBound);
+  await assert.rejects(one.call("sftp_connection", { accessId: sshHost.id }), {
+    code: "SSH_HOST_TYPE",
+  });
+  await f.management.grants.set(one.record, [sshHost.id]);
+  await assert.rejects(
+    one.call("sftp_connection", { accessId: passwordHost.id }),
+    notBound,
+  );
+});
+
+test("sftp_connection sends a vault password host through the door", async (t) => {
+  const { f, one, two, passwordHost } = await signFixture(t);
+  const { store } = f.management;
+  const relay = { socket: "/tmp/apv-relay.sock", hostKey: hostKeyLine() };
+  vaultPasswords(store, relay);
+  const answer = await one.call("sftp_connection", { accessId: passwordHost.id });
+  assert.equal(answer.auth, "door");
+  assert.deepEqual(answer.door, {
+    socket: sshRelayDoorSocket(f.dataDir),
+    hostKey: relay.hostKey,
+  });
+  assert.equal(
+    answer.login,
+    relayLogin(passwordHost.id, store.row(passwordHost.id).credentialRevision),
+  );
+  assert.equal(Object.hasOwn(answer, "password"), false);
+  // The vault relay's own socket stays with the server.
+  assert.equal(JSON.stringify(answer).includes(relay.socket), false);
+  await assert.rejects(two.call("sftp_connection", { accessId: passwordHost.id }), {
+    status: 403,
+    message: serverMessages.ssh.accessNotBound,
+  });
+  vaultPasswords(store, null);
+  await assert.rejects(one.call("sftp_connection", { accessId: passwordHost.id }), {
+    code: "SSH_VAULT_NO_RELAY",
+  });
+});
+
+test("authorize follows the assignment and the access revision", async (t) => {
+  const { f, one, two, keyHost } = await signFixture(t);
+  const { store, grants } = f.management;
+  const { revision } = await one.call("sftp_connection", { accessId: keyHost.id });
+  const ask = (session, input) => session.call("authorize", input);
+  assert.deepEqual(await ask(one, { accessId: keyHost.id, revision }), { allowed: true });
+  assert.deepEqual(await ask(two, { accessId: keyHost.id, revision }), {
+    allowed: false,
+  });
+  assert.deepEqual(await ask(one, { accessId: "missing", revision }), {
+    allowed: false,
+  });
+  // Another revision than the one the connection was made with.
+  assert.deepEqual(await ask(one, { accessId: keyHost.id, revision: "other" }), {
+    allowed: false,
+  });
+  const revisionOf = store.revision.bind(store);
+  store.revision = (id) => `${revisionOf(id)}-changed`;
+  assert.deepEqual(await ask(one, { accessId: keyHost.id, revision }), {
+    allowed: false,
+  });
+  store.revision = revisionOf;
+  assert.deepEqual(await ask(one, { accessId: keyHost.id, revision }), { allowed: true });
+  await grants.set(one.record, []);
+  assert.deepEqual(await ask(one, { accessId: keyHost.id, revision }), {
+    allowed: false,
+  });
+  // A revoked capability is the 403 problem, which the session reads as not allowed.
+  await assert.rejects(
+    f.management.call({ ...one.capability, token: "0".repeat(64) }, "authorize", {
+      accessId: keyHost.id,
+      revision,
+    }),
+    { status: 403 },
+  );
 });

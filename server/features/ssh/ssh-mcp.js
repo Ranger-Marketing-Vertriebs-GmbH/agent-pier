@@ -5,8 +5,6 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { once } from "node:events";
 import { readJSON, writePrivate } from "../../lib/storage.js";
-import { SshAccessStore } from "./ssh-access-store.js";
-import { SshSessions } from "./ssh-sessions.js";
 import { SshTools, sshInstructions, sshTools } from "./ssh-tools.js";
 import { publicSshError } from "./ssh-errors.js";
 
@@ -41,9 +39,8 @@ try {
   process.exit(1);
 }
 const readyFile = path.join(path.dirname(args[5]), "ready.json");
-const store = new SshAccessStore({ dataDir });
-const grants = new SshSessions({ dataDir, store });
-const tools = new SshTools({ dataDir, socket, capability, grants, store });
+// No store and no grants: the server answers every request (ssh-tools.js).
+const tools = new SshTools({ dataDir, socket, capability });
 const inflight = new Map();
 let initialized = false,
   handshake = false,

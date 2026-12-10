@@ -256,8 +256,9 @@ export async function beforeDrain(store) {
 }
 
 /**
- * SFTP credentials for the process that calls it: the server, or for the session
- * `sftp_*` tools the session's SSH MCP child. Never returned to a browser or an agent.
+ * SFTP credentials for the server itself; a session's `sftp_*` tools get only the
+ * server's `sftp_connection` answer made from them (ssh-management-session.js). Never
+ * returned to a browser or an agent.
  * A key sign-in carries `agent: { publicKey, sign, probe }` in both modes: `sign(data,
  * flags)` signs through the key backend with exactly that key (sftp-key-agent.js), and
  * `probe` checks that the key backend answers and holds that key. A password sign-in

@@ -326,3 +326,44 @@ test("a relay that accepts and never answers fails as SSH_VAULT_UNREACHABLE", as
   assert.equal(error.code, "SSH_VAULT_UNREACHABLE");
   assert.equal(held.size, 1);
 });
+
+// A Unix socket that keeps what a client writes up to the end of its SSH version line.
+async function firstBytes(t, connection) {
+  const folder = fs.mkdtempSync("/tmp/apv-first-");
+  const socket = path.join(folder, "relay.sock");
+  let received = Buffer.alloc(0);
+  let done;
+  const seen = new Promise((resolve) => (done = resolve));
+  const server = net.createServer((client) => {
+    client.on("error", () => {});
+    client.on("data", (chunk) => {
+      received = Buffer.concat([received, chunk]);
+      const text = received.toString("latin1");
+      if (/SSH-2\.0-[^\n]*\n/.test(text)) {
+        done(text);
+        client.destroy();
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  t.after(() => {
+    server.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const hostKey = sshKeyPair().public.split(/\s+/).slice(0, 2).join(" ");
+  const info = async () => ({ socket, hostKey, ...connection });
+  await rejection(openSftp({ relay: { login, info } }, { connectMs: 2000 }));
+  return seen;
+}
+
+test("a relay target with a preamble writes it before the SSH handshake", async (t) => {
+  const preamble = `one.${"a".repeat(64)} ${login.split(".")[0]}\n`;
+  const text = await firstBytes(t, { preamble });
+  assert.ok(text.startsWith(`${preamble}SSH-2.0-`), "preamble first, then SSH");
+  assert.equal(text.split(preamble).length, 2, "written once");
+});
+
+test("a relay target without a preamble sends nothing before SSH", async (t) => {
+  const text = await firstBytes(t, {});
+  assert.ok(text.startsWith("SSH-2.0-"));
+});

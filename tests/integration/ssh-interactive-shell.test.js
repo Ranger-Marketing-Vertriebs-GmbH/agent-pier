@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { conversationHistory } from "../../server/features/assistants/conversations.js";
 import { agentSshFixture, hostId, waitFor } from "../helpers/agent-ssh-fixture.js";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
+import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { SshTools } from "../../server/features/ssh/ssh-tools.js";
 import { toolError } from "../../server/features/assistants/tool-errors.js";
 
@@ -157,9 +158,8 @@ test("only the owner switches the console mode; MCP lists it and tests sign-in",
   assert.notEqual(store.revision(host.id), before);
   const tools = new SshTools({
     dataDir: f.dataDir,
+    socket: sshManagementSocket(f.dataDir),
     capability: origin.capability,
-    grants: f.management.grants,
-    store,
   });
   t.after(() => tools.close());
   const listed = await tools.call("ssh_list_hosts", {});

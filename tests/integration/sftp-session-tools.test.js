@@ -6,8 +6,6 @@ import { sshManagementFixture } from "../helpers/ssh-management.js";
 import { startSftpServer } from "../helpers/sftp-server.js";
 import { partFiles, tree } from "../helpers/sftp-transfer-fixture.js";
 import { auditEvent } from "../../server/features/audit/audit-schema.js";
-import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
-import { SshSessions } from "../../server/features/ssh/ssh-sessions.js";
 import { SshTools } from "../../server/features/ssh/ssh-tools.js";
 import {
   sshManagementClient,
@@ -36,24 +34,31 @@ async function enrolledKeyBackend(t, dataDir) {
 
 const PASSWORD = "pw-secret";
 
-// A coding session with an SFTP host granted, wired like the session MCP process: its
-// own store without the catalog writer, management calls over the socket.
-// With `vault`, the application and the session use an enrolled vault for passwords.
-async function fixture(t, { remoteRoot, options = {}, vault: inVault = false } = {}) {
-  const server = await startSftpServer();
+// A coding session with an SFTP host granted, wired like the session MCP process: the
+// tools know only the data folder (for its protection), the management socket and the
+// capability; the store and the grants are the application's (`f.management`).
+// With `vault`, the application keeps keys and passwords in an enrolled vault; with
+// `auth: "key"` the host signs in with a managed key.
+async function fixture(
+  t,
+  { remoteRoot, options = {}, vault: inVault = false, auth = "password" } = {},
+) {
+  const users = { deploy: { password: PASSWORD } };
+  const server = await startSftpServer({ users });
   t.after(() => server.close());
   const audit = [];
   const f = await sshManagementFixture(t, {
     audit: { append: (event) => audit.push(auditEvent(event)) },
   });
-  const keyBackend = inVault ? await enrolledKeyBackend(t, f.dataDir) : undefined;
-  if (keyBackend) {
-    const managed = f.management.store;
-    managed.keyBackend = keyBackend;
-    managed.passwordBackend = createPasswordBackend({
+  const { store, grants } = f.management;
+  if (inVault) {
+    const keyBackend = await enrolledKeyBackend(t, f.dataDir);
+    store.keyBackend = keyBackend;
+    store.keyStore.keyBackend = keyBackend;
+    store.passwordBackend = createPasswordBackend({
       dataDir: f.dataDir,
       keyBackend,
-      passwords: managed.passwords,
+      passwords: store.passwords,
     });
   }
   const cli = await f.session("cli");
@@ -64,27 +69,21 @@ async function fixture(t, { remoteRoot, options = {}, vault: inVault = false } =
     username: "deploy",
     hostKey: server.hostKey,
     type: "sftp",
-    auth: "password",
-    password: PASSWORD,
+    auth,
+    ...(auth === "password" ? { password: PASSWORD } : {}),
     ...(remoteRoot ? { remoteRoot } : {}),
   });
-  const store = new SshAccessStore({ dataDir: f.dataDir, keyBackend });
-  const grants = new SshSessions({ dataDir: f.dataDir, store });
+  if (auth === "key") users.deploy = { publicKey: host.publicKey };
   await grants.set(cli.record, [host.id]);
-  const tools = new SshTools({
-    dataDir: f.dataDir,
-    capability: cli.capability,
-    grants,
-    store,
-  });
+  const socket = sshManagementSocket(f.dataDir);
+  const side = { dataDir: f.dataDir, socket, capability: cli.capability };
+  const tools = new SshTools(side);
   t.after(() => tools.close());
+  const { wrapManage = (manage) => manage, ...rest } = options;
   const sftp = new SftpSessionTools({
-    dataDir: f.dataDir,
-    capability: cli.capability,
-    grants,
-    store,
-    manage: sshManagementClient(sshManagementSocket(f.dataDir), cli.capability),
-    ...options,
+    ...side,
+    manage: wrapManage(sshManagementClient(socket, cli.capability)),
+    ...rest,
   });
   t.after(() => sftp.close());
   const project = cli.record.cwd;
@@ -209,6 +208,10 @@ test("sftp_list through the vault relay lists the allowed folder", async (t) => 
     fs.existsSync(path.join(fx.f.dataDir, "ssh", "passwords", fx.host.id)),
     false,
   );
+  // The session's tools are sent through the server's relay door.
+  const answer = await fx.cli.call("sftp_connection", { accessId: fx.host.id });
+  assert.equal(answer.auth, "door");
+  assert.equal(Object.hasOwn(answer, "password"), false);
   const listed = await fx.tools.call("sftp_list", { accessId: fx.host.id });
   assert.deepEqual(
     listed.entries.map((entry) => entry.name),
@@ -220,6 +223,32 @@ test("sftp_list through the vault relay lists the allowed folder", async (t) => 
     { code: "SFTP_PATH_REFUSED" },
   );
 });
+
+for (const inVault of [false, true])
+  test(`a key host signs in through the server's sign (${inVault ? "vault" : "file"} mode)`, async (t) => {
+    const fx = await fixture(t, { auth: "key", vault: inVault });
+    fx.write(path.join(fx.project, "site", "a.txt"), "key upload");
+    const answer = await fx.cli.call("sftp_connection", { accessId: fx.host.id });
+    assert.equal(answer.auth, "sign");
+    assert.equal(answer.publicKey, fx.host.publicKey);
+    const result = await fx.tools.call("sftp_upload", {
+      accessId: fx.host.id,
+      localPath: "site",
+      remotePath: "/www",
+    });
+    assert.equal(result.status, "completed");
+    assert.deepEqual(tree(path.join(fx.server.root, "www")), { "a.txt": "key upload" });
+    const listed = await fx.tools.call("sftp_list", { accessId: fx.host.id });
+    assert.deepEqual(
+      listed.entries.map((entry) => entry.name),
+      ["www"],
+    );
+    // Both sign-ins offered the host's key, signed by the server (the answer carries
+    // only the public half).
+    const blob = fx.host.publicKey.split(/\s+/)[1];
+    assert.ok(fx.server.offeredKeys().filter((key) => key === blob).length >= 2);
+    assert.equal(JSON.stringify(answer).includes(fx.host.keyId), false);
+  });
 
 test("sftp_upload of a project folder", async (t) => {
   const fx = await fixture(t);
@@ -399,8 +428,8 @@ test("mkdir, rename and delete run as write jobs confined to the allowed folder"
   assert.deepEqual(tree(fx.server.root), { "secret.txt": "s" });
 });
 
-test("revoking the grant stops a running job", async (t) => {
-  const fx = await fixture(t, { options: { waitMs: 50, authorizeEveryMs: 20 } });
+// Starts a stalled upload through `fx.sftp`, runs `revoke` and waits for the job's end.
+async function revokedJob(fx, revoke) {
   fx.write(path.join(fx.project, "big.bin"), "x".repeat(65536));
   fx.server.stallNext("WRITE");
   const started = await fx.sftp.call("sftp_upload", {
@@ -410,7 +439,7 @@ test("revoking the grant stops a running job", async (t) => {
   });
   assert.equal(started.status, "running");
   assert.ok(started.jobId);
-  await fx.grants.set(fx.cli.record, []);
+  await revoke();
   const ended = await until(async () => {
     try {
       const job = await fx.sftp.call("sftp_job", { jobId: started.jobId });
@@ -420,7 +449,14 @@ test("revoking the grant stops a running job", async (t) => {
     }
   });
   assert.equal(ended.code, "SSH_ACCESS_REVOKED");
+  assert.equal(fx.sftp.jobs.get("cli", started.jobId).state, "revoked");
   assert.deepEqual(partFiles(fx.server.root), []);
+  return started;
+}
+
+test("a running job ends revoked when the assignment is removed", async (t) => {
+  const fx = await fixture(t, { options: { waitMs: 50, authorizeEveryMs: 20 } });
+  await revokedJob(fx, () => fx.grants.set(fx.cli.record, []));
   // The grant is gone when the job reports; the row is still a failed upload.
   const row = await until(() =>
     fx.audit.find((item) => item.details.state === "revoked"),
@@ -428,6 +464,21 @@ test("revoking the grant stops a running job", async (t) => {
   assert.equal(row.action, "sftp.failed");
   assert.equal(row.details.code, "SSH_ACCESS_REVOKED");
   assert.equal(row.details.operation, "upload");
+});
+
+test("a running job ends revoked when the server cannot answer authorize", async (t) => {
+  let failing = false;
+  const fx = await fixture(t, {
+    options: {
+      waitMs: 50,
+      authorizeEveryMs: 20,
+      wrapManage: (manage) => (name, input) =>
+        failing && name === "authorize"
+          ? Promise.reject(new Error("management socket gone"))
+          : manage(name, input),
+    },
+  });
+  await revokedJob(fx, () => (failing = true));
 });
 
 test("sftp_job reports progress and cancels", async (t) => {

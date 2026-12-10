@@ -3,53 +3,28 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
-import { SshSessions } from "../../server/features/ssh/ssh-sessions.js";
+import { randomBytes, randomUUID } from "node:crypto";
 import { SshTools, sshTools } from "../../server/features/ssh/ssh-tools.js";
-import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
-import { writePrivate } from "../../server/lib/storage.js";
+
+// The session side knows the management socket (nothing listens here) and its
+// capability; every answer comes from the server, which the tests below stand in for.
 async function fixture(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-tools-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const integration = new SshIntegration({ dataDir });
-  const launch = await integration.prepare({
-    cwd: dataDir,
-    id: "one",
-    account: { id: "account", tool: "codex" },
-    launch: {},
-  });
-  const session = {
-    id: "one",
-    accountId: "account",
-    tool: "codex",
-    status: "running",
-    createdAt: "today",
-    sshTools: launch.sshTools,
+  const capability = {
+    sessionId: "one",
+    generation: randomUUID(),
+    token: randomBytes(32).toString("hex"),
   };
-  writePrivate(path.join(dataDir, "sessions", "one.json"), session);
-  const capability = JSON.parse(
-    fs.readFileSync(
-      path.join(capabilityFolder(dataDir, "one"), `${launch.sshTools.generation}.json`),
-    ),
-  );
-  // A local synthetic executable replaces SSH, so tests never reach a remote host.
-  const store = {
-    list: () => [
-      { id: "host", name: "Synthetic", host: "example.invalid", privateKey: "SECRET" },
-      { id: "other", host: "other.invalid" },
-    ],
-    get: (id) => ({ id }),
-    connection: () => ({ command: process.execPath, args: ["-e"], cwd: dataDir }),
-  };
-  const grants = new SshSessions({ dataDir, store });
-  await grants.set(session, ["host"]);
-  return {
-    tools: new SshTools({ dataDir, capability, grants, store }),
-    grants,
-    session,
-    dataDir,
-  };
+  const socket = path.join(dataDir, "absent.sock");
+  return { tools: new SshTools({ dataDir, socket, capability }), dataDir, capability };
 }
+
+test("the SSH tools need the management socket", async (t) => {
+  const { dataDir, capability } = await fixture(t);
+  assert.throws(() => new SshTools({ dataDir, capability }), /management socket/);
+});
+
 test("coding sessions have no remote-command tool", async (t) => {
   const names = sshTools.map((tool) => tool.name);
   assert.equal(names.includes("ssh_execute"), false);
@@ -88,11 +63,25 @@ test("ssh-tools lists sftp tools with closed schemas", () => {
   assert.equal(sync.properties.remotePath.maxLength, 4096);
 });
 
-test("sftp tools refuse an SSH host before connecting", async (t) => {
-  const { tools } = await fixture(t);
+test("sftp tools ask the server for the connection and pass its refusal on", async (t) => {
+  const { tools, dataDir } = await fixture(t);
+  const calls = [];
+  tools.sftp.manage = async (name, args) => {
+    calls.push([name, args]);
+    if (name === "session")
+      return { sessionId: "one", generation: "g", projectId: "p", launchPath: dataDir };
+    throw Object.assign(new Error("This host is set up for SSH, not SFTP."), {
+      code: "SSH_HOST_TYPE",
+      status: 409,
+    });
+  };
   await assert.rejects(tools.call("sftp_list", { accessId: "host" }), {
     code: "SSH_HOST_TYPE",
   });
+  assert.deepEqual(calls, [
+    ["session", {}],
+    ["sftp_connection", { accessId: "host" }],
+  ]);
 });
 
 test("ssh_list_hosts says that SSH hosts carry their alias", () => {
@@ -102,7 +91,6 @@ test("ssh_list_hosts says that SSH hosts carry their alias", () => {
 
 test("ssh_list_hosts asks the server instead of reading the store", async (t) => {
   const { tools } = await fixture(t);
-  tools.store.list = () => assert.fail("the session reads no store for its hosts");
   const calls = [];
   tools.manage = async (name, args) => {
     calls.push([name, args]);

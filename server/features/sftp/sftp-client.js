@@ -314,7 +314,8 @@ const RELAY_CONNECT_MS = 15000;
  * authentication `none` only, so no password or key ever goes to the relay. A vault
  * that does not answer fails with SSH_VAULT_UNREACHABLE, one without a relay with
  * SSH_VAULT_NO_RELAY (the password is in the vault, which cannot use it now); neither
- * falls back to a file.
+ * falls back to a file. `info()` may add a `preamble` (a session's tools reach the relay
+ * through the server's door, which reads one line first: ssh-relay-door-wire.js).
  */
 async function relayTarget(relay, signal) {
   if (signal?.aborted) throw sftpProblem("SFTP_CANCELLED");
@@ -329,6 +330,7 @@ async function relayTarget(relay, signal) {
   return {
     relay: true,
     socket: info.socket,
+    ...(typeof info.preamble === "string" ? { preamble: info.preamble } : {}),
     username: relay.login,
     hostKey: info.hostKey,
     methods: [{ type: "none", username: relay.login }],
@@ -377,7 +379,11 @@ function connect(target, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
       } else resolve(session);
     };
     let connected = false;
-    sock?.once("connect", () => (connected = true));
+    // Registered before ssh2's own listener, so the preamble precedes its version line.
+    sock?.once("connect", () => {
+      connected = true;
+      if (target.preamble) sock.write(target.preamble);
+    });
     // Connected, then closed by the relay before it sent anything back.
     const dropped = () => connected && !sock.bytesRead;
     const problem = (error) =>
