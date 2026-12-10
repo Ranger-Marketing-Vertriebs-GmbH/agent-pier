@@ -78,6 +78,7 @@ test("the current revision becomes the password file; the rest is dropped or kep
   assert.deepEqual(result.written, [{ accountId: id, revision, file, aside: null }]);
   assert.equal(result.dropped, 1);
   assert.equal(result.orphans.length, 1);
+  assert.deepEqual(result.missing, []);
   // Only the current revision is a password file.
   assert.deepEqual(fs.readdirSync(path.join(real, "mail/passwords", id)), [revision]);
   // The account the catalog does not know keeps its whole record, aside.
@@ -216,4 +217,36 @@ test("without catalog rows every record goes to the orphans", (t) => {
   const lines = mailLines(result);
   assert.equal(lines[0], "Exported 0 email password(s).");
   assert.equal(lines.join("\n").includes(word), false);
+});
+
+test("an account whose current password is held nowhere is reported missing", (t) => {
+  const id = randomUUID();
+  const current = randomUUID();
+  const older = randomUUID();
+  const onFile = randomUUID();
+  const onFileRevision = randomUUID();
+  const without = randomUUID();
+  const { keyFolder, real } = setUp(t, [recordOf(id, older)], []);
+  const rows = [row(id, current), row(onFile, onFileRevision), row(without, null)];
+  // One account's current password is still a file; one has no revision at all.
+  new SshPasswordStore({ root: path.join(real, "mail") }).write(
+    onFile,
+    onFileRevision,
+    word,
+  );
+  const records = readVaultMail(fs, keyFolder);
+  const result = writeVaultMail(options, { real, owner, records, rows });
+  assert.deepEqual(result.written, []);
+  assert.equal(result.dropped, 1);
+  assert.deepEqual(result.missing, [{ accountId: id, revision: current }]);
+  const lines = mailLines(result);
+  assert.ok(
+    lines.includes(
+      `password missing: email account ${id} (revision ${current}) is neither in the vault nor a file; enter its password again in AgentPier.`,
+    ),
+  );
+  const text = lines.join("\n");
+  assert.equal(text.includes(onFile), false);
+  assert.equal(text.includes(without), false);
+  assert.equal(text.includes(word), false);
 });

@@ -239,7 +239,7 @@ export async function exportVault(options, { dataDir }) {
   // Stopped, the daemon cannot store a key in the folder between reading and deleting
   // it. It starts again however the export ends.
   log(
-    "Stopping the key vault: other enrolled AgentPier instances cannot use their keys, SFTP passwords and API tokens until it is back in a few seconds.",
+    "Stopping the key vault: other enrolled AgentPier instances cannot use their keys, SFTP passwords, email passwords and API tokens until it is back in a few seconds.",
   );
   stopService(options);
   let lines;

@@ -62,8 +62,9 @@ export const unreadableMailAccountOmission = (name) =>
  * omissions of accounts whose password could not be read; null without any account.
  * An account list that cannot be read seals nothing and is named as omitted. An account
  * without a saved password, or in vault mode one without a password file (its password
- * is in the key vault, which never hands it out), travels without a password entry and
- * asks for its password after a restore. A file that exists is read in both modes.
+ * is in the key vault, which never hands it out), goes to `accountsWithoutPassword`
+ * with `credentialRevision: null` and asks for its password after a restore. A file
+ * that exists is read in both modes.
  */
 export function captureMailAccounts(
   dataDir,
@@ -71,7 +72,12 @@ export function captureMailAccounts(
 ) {
   const { rows, unreadable } = catalogState(dataDir);
   if (unreadable)
-    return { accounts: [], passwords: {}, omissions: [mailCatalogUnreadableOmission] };
+    return {
+      accounts: [],
+      passwords: {},
+      accountsWithoutPassword: [],
+      omissions: [mailCatalogUnreadableOmission],
+    };
   if (!rows.length) return null;
   const store = new SshPasswordStore({ root: path.join(dataDir, "mail") });
   const noFile = (row) => {
@@ -93,11 +99,13 @@ export function captureMailAccounts(
   };
   const accounts = [];
   const passwords = Object.create(null);
+  const accountsWithoutPassword = [];
   const omissions = [];
   for (let row of rows) {
     let password = read(row);
-    if (password === null) {
-      // A password change between the catalog and the password read: read both again.
+    if (typeof password !== "string" && row.credentialRevision !== null) {
+      // A password change between the catalog and the password read (a missing file
+      // too, in vault mode): read both again.
       row = accountRows(dataDir).find((next) => next.id === row.id);
       if (!row) continue;
       password = read(row);
@@ -106,10 +114,31 @@ export function captureMailAccounts(
       omissions.push(unreadableMailAccountOmission(row.name));
       continue;
     }
-    if (password !== undefined) passwords[row.id] = password;
+    if (password === undefined) {
+      accountsWithoutPassword.push({ ...row, credentialRevision: null });
+      continue;
+    }
+    passwords[row.id] = password;
     accounts.push(row);
   }
-  return { accounts, passwords: { ...passwords }, omissions };
+  return { accounts, passwords: { ...passwords }, accountsWithoutPassword, omissions };
+}
+
+/**
+ * The capsule member of a capture, or null when it holds no account. `accounts` and
+ * `passwords` keep the meaning older releases read (every row has a revision and a
+ * password); accounts without a password travel in `accountsWithoutPassword`, which
+ * older releases ignore. The field is left out when empty.
+ */
+export function mailAccountsCapsule(captured) {
+  const without = captured?.accountsWithoutPassword ?? [];
+  if (!captured?.accounts.length && !without.length) return null;
+  return {
+    version: 1,
+    accounts: captured.accounts,
+    passwords: captured.passwords,
+    ...(without.length && { accountsWithoutPassword: without }),
+  };
 }
 
 const timestamp = (value) =>
@@ -117,10 +146,10 @@ const timestamp = (value) =>
 
 const validRevision = (value) => typeof value === "string" && identifier.test(value);
 
-// A row the server would refuse at its start fails the restore instead. A row without a
-// password entry (its password stayed in a key vault) comes back without a revision and
-// asks for its password; a row without a revision never brings a password.
-function restoredRow(row, passwords) {
+// A row the server would refuse at its start fails the restore instead. A row of
+// `accounts` has a revision and a password entry; a row of `accountsWithoutPassword`
+// has `credentialRevision: null`, no password entry, and asks for its password.
+function restoredRow(row, passwords, withPassword) {
   if (
     !row ||
     typeof row !== "object" ||
@@ -128,13 +157,14 @@ function restoredRow(row, passwords) {
     Object.keys(row).some((key) => !rowKeys.has(key)) ||
     typeof row.id !== "string" ||
     !identifier.test(row.id) ||
-    !(validRevision(row.credentialRevision) || row.credentialRevision === null) ||
+    !(withPassword
+      ? validRevision(row.credentialRevision)
+      : row.credentialRevision === null) ||
     !timestamp(row.createdAt) ||
-    !timestamp(row.updatedAt)
+    !timestamp(row.updatedAt) ||
+    Object.hasOwn(passwords, row.id) !== withPassword
   )
     throw new Error("invalid");
-  const withPassword = Object.hasOwn(passwords, row.id);
-  if (withPassword && row.credentialRevision === null) throw new Error("invalid");
   const { password: _checked, ...fields } = accountInput(
     {
       name: row.name,
@@ -180,11 +210,15 @@ export function restoreMailAccounts(stage) {
   }
   let rows, passwords;
   try {
-    if (value?.version !== 1 || !Array.isArray(value.accounts))
+    const without = value?.accountsWithoutPassword ?? [];
+    if (value?.version !== 1 || !Array.isArray(value.accounts) || !Array.isArray(without))
       throw new Error("invalid");
     passwords =
       value.passwords && typeof value.passwords === "object" ? value.passwords : {};
-    rows = value.accounts.map((row) => restoredRow(row, passwords));
+    rows = [
+      ...value.accounts.map((row) => restoredRow(row, passwords, true)),
+      ...without.map((row) => restoredRow(row, passwords, false)),
+    ];
     const ids = new Set(rows.map((row) => row.id));
     // Every password belongs to one of the accounts.
     if (ids.size !== rows.length || Object.keys(passwords).some((id) => !ids.has(id)))

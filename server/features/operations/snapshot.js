@@ -24,7 +24,11 @@ import {
 } from "../users/user-backup.js";
 import { captureSftpHosts, sftpHostsMember } from "../ssh/sftp-backup.js";
 import { captureSecrets, secretsMember } from "../secrets/secret-backup.js";
-import { captureMailAccounts, mailAccountsMember } from "../mail/mail-backup.js";
+import {
+  captureMailAccounts,
+  mailAccountsCapsule,
+  mailAccountsMember,
+} from "../mail/mail-backup.js";
 import { captureConfig } from "./config-backup.js";
 
 export const omissions = [
@@ -222,14 +226,8 @@ export function capture({
     if (sealedSecrets) credentials.push(fileMember(secretsMember, sealedSecrets));
     // Email accounts and passwords travel only in the capsule; nothing of mail/ else.
     const mailAccounts = withCredentials ? captureMailAccounts(dataDir) : null;
-    if (mailAccounts?.accounts.length)
-      credentials.push(
-        fileMember(mailAccountsMember, {
-          version: 1,
-          accounts: mailAccounts.accounts,
-          passwords: mailAccounts.passwords,
-        }),
-      );
+    const mailCapsule = mailAccountsCapsule(mailAccounts);
+    if (mailCapsule) credentials.push(fileMember(mailAccountsMember, mailCapsule));
     if (mailAccounts) extraOmissions.push(...mailAccounts.omissions);
     if (fs.existsSync(path.join(dataDir, "memory/memory.sqlite"))) {
       const startedAt = new Date().toISOString();
