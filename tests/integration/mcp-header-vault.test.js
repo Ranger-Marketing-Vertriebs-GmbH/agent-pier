@@ -342,11 +342,18 @@ test("file mode reads markers as missing and target as no-vault", async (t) => {
 });
 
 test("a move hands the moved values to the copy cleanup, file mode none", async (t) => {
-  const { vault: headerVault, lines } = await setup(t);
+  const { store: servers, vault: headerVault, lines } = await setup(t);
+  servers.create({
+    name: "wiki",
+    transport: "http",
+    url,
+    headers: { "X-G": thirdValue },
+  });
   const cleaned = [];
   headerVault.cleanCopies = (values) => cleaned.push([...values].sort());
-  assert.equal((await headerVault.moveAll()).moved, 1);
-  assert.deepEqual(cleaned, [[firstValue, secondValue]]);
+  // One sweep for the whole run, not one per server.
+  assert.equal((await headerVault.moveAll()).moved, 2);
+  assert.deepEqual(cleaned, [[firstValue, secondValue, thirdValue]]);
   // A cleanup that throws ends with a coded warning; the move stands.
   const other = await setup(t);
   other.vault.cleanCopies = () => {

@@ -22,9 +22,11 @@ export const limitRefusal = (error) =>
  * the rows still hold exactly these values. True when the server moved. Records no
  * marker names after a refusal, a failed proof or a changed row are removed again; a
  * full vault (`limit`) remembers the server as "vault-full". A vault that does not
- * answer rejects (its records go with the start's reconciliation).
+ * answer rejects (its records go with the start's reconciliation). The moved values
+ * leave the first-sharing copies (`vault.cleanMoved`) at once, or, with `moved` (an
+ * array), are added to it for the caller to clean once.
  */
-export async function moveServer(vault, serverId) {
+export async function moveServer(vault, serverId, moved = null) {
   if (!vault.vaultMode) return false;
   const server = vault.server(serverId);
   if (!headerShape(server)) return false;
@@ -46,7 +48,8 @@ export async function moveServer(vault, serverId) {
   }
   vault.fullIds.delete(serverId);
   if (held === "held" && vault.rows.commit(serverId, refs, plain)) {
-    vault.cleanMoved(Object.values(plain));
+    if (moved) moved.push(...Object.values(plain));
+    else vault.cleanMoved(Object.values(plain));
     return true;
   }
   await dropRecords(vault.tokens, Object.values(refs));
@@ -79,7 +82,8 @@ export async function putHeaderRecords(tokens, origin, values, refs) {
 /**
  * The start's move: every header server whose values are all plaintext and fit the
  * vault's rules, up to four at once (moveRecordSets); a vault that stops answering
- * ends the run. Never throws. Resolves with `{ moved, left, reason, movedIds }`; one
+ * ends the run; the values of every server moved leave the first-sharing copies in one
+ * sweep at the end. Never throws. Resolves with `{ moved, left, reason, movedIds }`; one
  * log line without a name or value counts the servers left.
  */
 export async function moveAll(vault) {
@@ -96,10 +100,11 @@ export async function moveAll(vault) {
         !headerFileReason({ url: entry.url, headers: entry.plain }),
     );
   const movedIds = [];
+  const values = [];
   const result = await moveRecordSets(
     entries,
     async ({ serverId }) => {
-      const moved = await moveServer(vault, serverId);
+      const moved = await moveServer(vault, serverId, values);
       if (moved) movedIds.push(serverId);
       return moved;
     },
@@ -114,6 +119,7 @@ export async function moveAll(vault) {
         `the key vault takes no MCP header values yet (${kindReason})`,
     },
   );
+  vault.cleanMoved(values);
   if (result.left) {
     const left = `${result.left} MCP ${result.left === 1 ? "server keeps its" : "servers keep their"} header values as plaintext`;
     vault.log.warn(
