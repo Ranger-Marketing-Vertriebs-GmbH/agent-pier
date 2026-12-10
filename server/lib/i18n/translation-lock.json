@@ -1949,6 +1949,7 @@
   "ssh.discoveryFailed": "de:b3a12768f71d en:b56b5ea93791",
   "ssh.downloadFailed": "de:3aadfc3764be en:68694666a4f8",
   "ssh.downloadRateLimited": "de:820d0c46ef74 en:ddd372f2db8f",
+  "ssh.helperNeedsAgent": "de:3dba72ac3266 en:0207ed668c69",
   "ssh.hostKeyScanFailed": "de:344484f359b8 en:26db6b70dc32",
   "ssh.hostTypeFixed": "de:7593c81c3891 en:4f641d804874",
   "ssh.interactiveSessionsOnly": "de:4fa5990ec214 en:3f1f78380de4",

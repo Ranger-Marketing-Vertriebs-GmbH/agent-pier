@@ -3,6 +3,8 @@ export const ssh = Object.freeze({
   invalidBinding: "Ungültige SSH-Zuordnung.",
   invalidStoredBinding: "Ungültige gespeicherte SSH-Zuordnung.",
   accessNotBound: "Dieser SSH-Zugang ist der Session nicht zugeordnet.",
+  helperNeedsAgent:
+    "Diese Session hat keinen SSH-Agent, daher kann sich der SSH-Helfer nicht anmelden. Der Agent braucht OpenSSH 8.9 oder neuer; nutze danach „Neu laden & fortsetzen“.",
   loginSessionsUnsupported: "SSH-Zugänge sind für Login-Sessions nicht verfügbar.",
   invalidProjectReassignment: "Ungültige Neuzuordnung des SSH-Projekts.",
   projectCollision:

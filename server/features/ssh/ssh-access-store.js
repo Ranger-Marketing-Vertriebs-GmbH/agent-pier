@@ -27,17 +27,14 @@ import {
   drainPasswordRemovals,
   queuePasswordRemoval,
 } from "./vault-password-removals.js";
-import { identityAgentOption, identityFileArgs } from "./ssh-identity-args.js";
 import {
-  legacyAlgorithmsValue,
-  legacyOptionArgs,
-  usesLegacyAlgorithms,
-} from "./ssh-legacy-algorithms.js";
-import {
-  interactiveShellArgs,
-  interactiveShellValue,
-  usesInteractiveShell,
-} from "./ssh-interactive-shell.js";
+  identityAgentOption,
+  identityAgentValue,
+  identityFileArgs,
+} from "./ssh-identity-args.js";
+import { sshClientArgs } from "./ssh-client-args.js";
+import { legacyAlgorithmsValue, usesLegacyAlgorithms } from "./ssh-legacy-algorithms.js";
+import { interactiveShellValue, usesInteractiveShell } from "./ssh-interactive-shell.js";
 import { runInteractiveSsh } from "./ssh-interactive-run.js";
 import { testConnection } from "./ssh-connection-test.js";
 import { SshTestResults } from "./ssh-test-results.js";
@@ -459,7 +456,7 @@ export class SshAccessStore {
       throw sshProblem("SSH_HOST_TYPE", serverMessages.ssh.sftpOnly, 409);
     const { host, port, username } = endpoint(access);
     // Checked before the invocation folder exists, so a refusal leaves nothing behind.
-    const agentOption = identityAgentOption(this.keyBackend);
+    identityAgentOption(this.keyBackend);
     if (this.keyBackend?.mode === "vault") this.keyStore.restorePublicFile(access.keyId);
     const snapshots = privateDirectory(path.join(this.root, "connections"));
     const directory = fs.mkdtempSync(path.join(snapshots, "invocation-"));
@@ -475,36 +472,16 @@ export class SshAccessStore {
       cleanup: () => fs.rmSync(directory, { recursive: true, force: true }),
       command: "ssh",
       cwd: directory,
-      args: [
-        "-F",
-        "/dev/null",
-        ...[
-          agentOption,
-          "IdentitiesOnly=yes",
-          "BatchMode=yes",
-          "StrictHostKeyChecking=yes",
-          "UserKnownHostsFile=known_hosts",
-          "GlobalKnownHostsFile=/dev/null",
-          "ForwardAgent=no",
-          "ControlMaster=no",
-          "ControlPath=none",
-          "PasswordAuthentication=no",
-          "KbdInteractiveAuthentication=no",
-          "PreferredAuthentications=publickey",
-          "ConnectTimeout=10",
-          "ConnectionAttempts=1",
-          "UpdateHostKeys=no",
-        ].flatMap((option) => ["-o", option]),
-        ...legacyOptionArgs(access),
-        ...interactiveShellArgs(access),
-        ...identityFileArgs(this.keyBackend, access.keyId),
-        "-p",
-        String(port),
-        "-l",
-        username,
-        "--",
+      args: sshClientArgs({
         host,
-      ],
+        port,
+        username,
+        knownHostsFile: "known_hosts",
+        identityAgent: identityAgentValue(this.keyBackend),
+        identityFile: identityFileArgs(this.keyBackend, access.keyId)[1],
+        legacy: usesLegacyAlgorithms(access),
+        interactive: usesInteractiveShell(access),
+      }),
     };
   }
   /**

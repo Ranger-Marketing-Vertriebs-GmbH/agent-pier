@@ -165,35 +165,4 @@ export class SshSessions {
     }
     this.changed(null);
   }
-  /** The connection for a granted host of `type`; another type is `SSH_HOST_TYPE`. */
-  async resolve(sessionId, accessId, { type = "ssh" } = {}) {
-    identifier(sessionId);
-    identifier(accessId);
-    const session = readJSON(
-      path.join(this.dataDir, "sessions", `${sessionId}.json`),
-      null,
-    );
-    eligible(session);
-    if (session.id !== sessionId || !(await this.effective(session)).includes(accessId))
-      throw problem(serverMessages.ssh.accessNotBound, 403);
-    hostType(this.store.get(accessId), type);
-    // Discovery may run Git asynchronously. Recheck live identity and grants before
-    // materializing a connection so a stop/reload/revocation during it wins.
-    const current = readJSON(
-      path.join(this.dataDir, "sessions", `${sessionId}.json`),
-      null,
-    );
-    eligible(current);
-    const sameSession =
-      JSON.stringify(identity(current)) === JSON.stringify(identity(session)) &&
-      JSON.stringify(current.sshTools) === JSON.stringify(session.sshTools);
-    const projectId = session.sshTools?.project?.projectId;
-    const inherited = projectId && this.store.get(accessId).projectId === projectId;
-    if (!sameSession || (!inherited && !this.assigned(current).includes(accessId)))
-      throw problem(serverMessages.ssh.accessNotBound, 403);
-    hostType(this.store.get(accessId), type);
-    return type === "sftp"
-      ? this.store.sftpConnection(accessId)
-      : this.store.connection(accessId);
-  }
 }

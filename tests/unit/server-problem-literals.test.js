@@ -196,7 +196,6 @@ const untranslated = new Map(
     "server/ssh.mjs": [
       "Usage: ssh.mjs --data-dir DIR --session ID --access ID [-- remote command]",
       "Interactive shell hosts take only plain lines, no control characters.",
-      "SSH access changed. Please try again.",
     ],
   }),
 );

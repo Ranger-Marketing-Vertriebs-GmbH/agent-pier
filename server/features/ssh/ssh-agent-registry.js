@@ -14,6 +14,7 @@ import { codedError, ownerKey, tokenPattern } from "./ssh-agent-shared.js";
 import { agentSocketLocation, SessionAgentSocket } from "./ssh-agent-socket.js";
 import { supportsSessionBind } from "./ssh-openssh-version.js";
 import { removeBelow } from "./ssh-session-agent-files.js";
+import { HELPER_FILE, HELPER_KNOWN_HOSTS } from "./ssh-helper-file.js";
 import {
   ownerFolder,
   readOwnerAliases,
@@ -37,6 +38,8 @@ function fingerprint(entry, hosts, aliases, shellEnv) {
       host.publicKey,
       host.hostKey,
       host.legacy,
+      host.type,
+      host.interactive,
       // A relay host: the login changes with every password or binding change.
       host.relay?.login,
       host.relay?.socket,
@@ -194,6 +197,7 @@ export class SshAgentRegistry {
         socketPath: entry.location.socketPath,
         binaries: entry.binaries,
         shellEnv,
+        helper: owner.kind === "session",
       });
       if (skipped.length) this.log.warn(`${label} skipped hosts:`, skipped.join(", "));
       entry.written = written;
@@ -224,6 +228,7 @@ export class SshAgentRegistry {
         socketPath: entry.location.socketPath,
         binaries: entry.binaries,
         shellEnv: entry.shellEnv,
+        helper: entry.owner.kind === "session",
       });
     try {
       empty();
@@ -231,7 +236,14 @@ export class SshAgentRegistry {
     } catch {
       // Clear the alias files below.
     }
-    for (const name of ["ssh_config", "known_hosts", "aliases.json", "keys"])
+    for (const name of [
+      "ssh_config",
+      "known_hosts",
+      "aliases.json",
+      "keys",
+      HELPER_FILE,
+      HELPER_KNOWN_HOSTS,
+    ])
       this.remove(entry.owner, () =>
         removeBelow(this.agentsRoot, path.join(folder, name)),
       );

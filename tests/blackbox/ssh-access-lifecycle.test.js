@@ -10,6 +10,13 @@ import { englishServerMessages } from "../../server/lib/i18n/catalog-en.js";
 
 const execute = promisify(execFile);
 const helper = fileURLToPath(new URL("../../server/ssh.mjs", import.meta.url));
+// The helper signs in through the session's agent socket; the stand-in ssh of these
+// tests never connects, so any absolute path will do. Set explicitly, never inherited.
+const agentEnv = (env = {}) => ({
+  ...process.env,
+  ...env,
+  AGENTPIER_SSH_AUTH_SOCK: "/tmp/apv-fixture/agent.sock",
+});
 test("real app manages private keys and assigns new/existing sessions across restart without remote effects", async (t) => {
   const f = await applicationFixture(t);
   assert.equal((await fetch(f.url + "/api/ssh-accesses")).status, 401);
@@ -63,7 +70,7 @@ test("real app manages private keys and assigns new/existing sessions across res
         "--",
         "true",
       ],
-      { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, timeout: 5000 },
+      { env: agentEnv({ PATH: `${bin}:${process.env.PATH}` }), timeout: 5000 },
     );
   assert.equal((await run()).stdout.trim(), "fixture-ssh-only");
   assert.equal(
@@ -145,7 +152,10 @@ test("the SSH helper refuses an SFTP host and the API never returns its password
   assert.equal(granted.status, 409, await granted.clone().text());
   const args = ["--data-dir", f.dataDir, "--session", session.id, "--access", access.id];
   await assert.rejects(
-    execute(process.execPath, [helper, ...args, "--", "true"], { timeout: 5000 }),
+    execute(process.execPath, [helper, ...args, "--", "true"], {
+      env: agentEnv(),
+      timeout: 5000,
+    }),
     (error) =>
       error.stderr.trim() === englishServerMessages.ssh.accessNotBound &&
       !error.stderr.includes("fixture-password-secret"),
@@ -181,7 +191,8 @@ test("the SSH helper refuses an SFTP host a shell inherits from its project", as
   });
   assert.equal(start.status, 201, await start.clone().text());
   const session = await start.json();
-  // A shell neither lists nor gets a command for the inherited SFTP host.
+  // A shell neither lists nor gets a command for the inherited SFTP host, and the
+  // helper's file lists only SSH hosts.
   const state = await (
     await f.request(`/api/sessions/${session.id}/ssh-accesses`)
   ).json();
@@ -189,9 +200,12 @@ test("the SSH helper refuses an SFTP host a shell inherits from its project", as
   assert.deepEqual(state.commands, []);
   const args = ["--data-dir", f.dataDir, "--session", session.id, "--access", access.id];
   await assert.rejects(
-    execute(process.execPath, [helper, ...args, "--", "true"], { timeout: 5000 }),
+    execute(process.execPath, [helper, ...args, "--", "true"], {
+      env: agentEnv(),
+      timeout: 5000,
+    }),
     (error) =>
-      error.stderr.trim() === englishServerMessages.ssh.sftpOnly &&
+      error.stderr.trim() === englishServerMessages.ssh.accessNotBound &&
       !error.stderr.includes("fixture-password-secret"),
   );
 });
