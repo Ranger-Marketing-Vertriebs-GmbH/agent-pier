@@ -31,12 +31,18 @@ export function issueSshCapability(dataDir, { sessionId, accountId, tool }) {
     generation,
     digest: sha256hex(token),
   });
-  privateDirectory(path.join(dataDir, "ssh-tools"));
-  const folder = privateDirectory(capabilityFolder(dataDir, sessionId));
-  // Each process receives an immutable generation-specific credential file.
-  const credentialFile = path.join(folder, `${generation}.json`);
-  writePrivate(credentialFile, { sessionId, generation, token });
-  return { generation, token, folder, credentialFile };
+  try {
+    privateDirectory(path.join(dataDir, "ssh-tools"));
+    const folder = privateDirectory(capabilityFolder(dataDir, sessionId));
+    // Each process receives an immutable generation-specific credential file.
+    const credentialFile = path.join(folder, `${generation}.json`);
+    writePrivate(credentialFile, { sessionId, generation, token });
+    return { generation, token, folder, credentialFile };
+  } catch (error) {
+    // No record without its token file: a half-issued capability is none.
+    fs.rmSync(capabilityRecordFile(dataDir, sessionId), { force: true });
+    throw error;
+  }
 }
 export function readCapabilityRecord(dataDir, sessionId) {
   return readJSON(capabilityRecordFile(dataDir, sessionId), null);
@@ -89,7 +95,8 @@ export function sweepLegacyCapabilities(dataDir) {
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
   } catch (error) {
-    if (error.code === "ENOENT") return;
+    // Nothing there, or no folder: no legacy folders to remove.
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return;
     throw error;
   }
   for (const entry of entries)
