@@ -55,6 +55,16 @@ const MAX_PENDING = 256;
 const MAX_SESSION_PENDING = 8;
 
 /**
+ * The management socket's connection limits (LocalRpcBroker): one session's idle
+ * connections must not keep the others out, so a request arrives within 5 s and the
+ * cap stays above the request budget.
+ */
+export const managementBrokerLimits = {
+  requestTimeout: 5000,
+  maxConnections: 2 * MAX_PENDING,
+};
+
+/**
  * Whether another request fits: 256 at once in total and 8 of one session, so one
  * session cannot exhaust the socket. Callers without a session count only in total.
  */
@@ -65,6 +75,8 @@ export function withinBudget(management, sessionId) {
     (management.sessionPending.get(sessionId) ?? 0) < MAX_SESSION_PENDING
   );
 }
+// Counts a request once its bearer line is read; idle connections before that count
+// only against the broker's connection cap (managementBrokerLimits).
 export function countPending(management, sessionId, delta) {
   if (sessionId === undefined) return;
   const count = (management.sessionPending.get(sessionId) ?? 0) + delta;

@@ -12,7 +12,12 @@ import { WireReader, wireString } from "../../server/features/ssh/ssh-agent-prot
 import { sshKeyPair } from "../helpers/sftp-server.js";
 import { generateKey } from "../helpers/ssh-agent-client.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
-import { sshRelayDoorSocket } from "../../server/features/ssh/ssh-management-client.js";
+import net from "node:net";
+import {
+  sshManagementClient,
+  sshManagementSocket,
+  sshRelayDoorSocket,
+} from "../../server/features/ssh/ssh-management-client.js";
 import { relayLogin } from "../../server/features/ssh/vault-relay-wire.js";
 
 /** A management fixture whose store holds `hosts` (metadata only) and session "one". */
@@ -235,6 +240,41 @@ test("one session cannot exhaust the budget", async (t) => {
   // The budget frees again once the calls are done.
   assert.equal((await a.call("session", {})).sessionId, "a");
   assert.equal(f.management.sessionPending.size, 0);
+});
+
+test("one session's idle connections do not keep another session's authorize out", async (t) => {
+  const f = await sshManagementFixture(t);
+  const two = await f.session("two");
+  const host = await f.management.store.create({
+    name: "Webspace",
+    host: "sftp.example.test",
+    port: 22,
+    username: "deploy",
+    hostKey: hostKeyLine(),
+    type: "sftp",
+    auth: "key",
+  });
+  await f.management.grants.set(two.record, [host.id]);
+  const socket = sshManagementSocket(f.dataDir);
+  // Another session's process opens 64 connections and never sends a request line.
+  const idle = await Promise.all(
+    Array.from(
+      { length: 64 },
+      () =>
+        new Promise((resolve, reject) => {
+          const connection = net.connect(socket, () => resolve(connection));
+          connection.once("error", reject);
+        }),
+    ),
+  );
+  t.after(() => idle.forEach((connection) => connection.destroy()));
+  const manage = sshManagementClient(socket, two.capability);
+  const { revision } = await manage("sftp_connection", { accessId: host.id });
+  const started = Date.now();
+  assert.deepEqual(await manage("authorize", { accessId: host.id, revision }), {
+    allowed: true,
+  });
+  assert.ok(Date.now() - started < 5000);
 });
 
 const hostKeyLine = () => sshKeyPair().public.split(/\s+/).slice(0, 2).join(" ");

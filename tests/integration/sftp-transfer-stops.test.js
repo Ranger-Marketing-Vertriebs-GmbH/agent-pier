@@ -148,21 +148,27 @@ test("dropped connection during the delete phase of a sync", async (t) => {
   assert.deepEqual(tree(fx.remote("www")), { "a.txt": "alpha" });
 });
 
-test("a throwing stillAuthorized revokes a transfer", async (t) => {
+test("a throwing stillAuthorized is unknown: once goes on, three in a row fail", async (t) => {
   const fx = await transferFixture(t);
-  fx.write(fx.local("site/a.txt"), "a");
+  const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  for (const name of names) fx.write(fx.local(`site/${name}.txt`), name);
   const prepared = await prepareTransfer(
     fx.session,
     request(fx, "upload", "up", "/www", "site"),
   );
+  let calls = 0;
   const result = await runTransfer(fx.session, prepared, {
+    // Unknown, allowed, then never answered again.
     stillAuthorized: async () => {
-      throw new Error("store unavailable");
+      calls += 1;
+      if (calls === 2) return true;
+      throw Object.assign(new Error("gone"), { code: "SSH_UNAVAILABLE", status: 503 });
     },
   });
-  assert.equal(result.state, "revoked");
-  assert.equal(result.files, 0);
-  assert.ok(!fs.existsSync(fx.remote("www/a.txt")));
+  assert.equal(result.state, "failed");
+  assert.equal(result.code, "SSH_UNAVAILABLE");
+  assert.ok(result.files >= 2 && result.files < names.length, JSON.stringify(result));
+  assert.ok(!fs.existsSync(fx.remote("www/h.txt")));
 });
 
 test("a delete checks the planned size and mtime first", async (t) => {

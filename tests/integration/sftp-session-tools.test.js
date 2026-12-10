@@ -466,19 +466,85 @@ test("a running job ends revoked when the assignment is removed", async (t) => {
   assert.equal(row.details.operation, "upload");
 });
 
-test("a running job ends revoked when the server cannot answer authorize", async (t) => {
+// What the management client throws when the socket does not answer.
+const unreachable = () =>
+  Object.assign(new Error("SSH management unavailable."), {
+    code: "SSH_UNAVAILABLE",
+    status: 503,
+  });
+
+// `fail(count)` answers the `count`th authorize request instead of the server.
+function failingAuthorize(fail) {
+  let count = 0;
+  return (manage) => (name, input) => {
+    if (name !== "authorize") return manage(name, input);
+    const failure = fail((count += 1));
+    return failure ? Promise.reject(failure) : manage(name, input);
+  };
+}
+
+test("a running job ends revoked on an explicit 403 to authorize", async (t) => {
+  let failing = false;
+  const forbidden = Object.assign(new Error("revoked"), { status: 403 });
+  const fx = await fixture(t, {
+    options: {
+      waitMs: 50,
+      authorizeEveryMs: 20,
+      wrapManage: failingAuthorize(() => failing && forbidden),
+    },
+  });
+  await revokedJob(fx, () => (failing = true));
+});
+
+test("a job whose authorize fails once in transport continues", async (t) => {
+  const fx = await fixture(t, {
+    options: { wrapManage: failingAuthorize((count) => count === 1 && unreachable()) },
+  });
+  fx.write(path.join(fx.project, "site", "a.txt"), "a");
+  fx.write(path.join(fx.project, "site", "b.txt"), "b");
+  const done = await fx.sftp.call("sftp_upload", {
+    accessId: fx.host.id,
+    localPath: "site",
+    remotePath: "/site",
+  });
+  assert.equal(done.status, "completed");
+  assert.deepEqual(tree(path.join(fx.server.root, "site")), {
+    "a.txt": "a",
+    "b.txt": "b",
+  });
+});
+
+test("a job ends failed, not revoked, when authorize stays unanswered", async (t) => {
   let failing = false;
   const fx = await fixture(t, {
     options: {
       waitMs: 50,
       authorizeEveryMs: 20,
-      wrapManage: (manage) => (name, input) =>
-        failing && name === "authorize"
-          ? Promise.reject(new Error("management socket gone"))
-          : manage(name, input),
+      wrapManage: failingAuthorize(() => failing && unreachable()),
     },
   });
-  await revokedJob(fx, () => (failing = true));
+  fx.write(path.join(fx.project, "big.bin"), "x".repeat(65536));
+  fx.server.stallNext("WRITE");
+  const started = await fx.sftp.call("sftp_upload", {
+    accessId: fx.host.id,
+    localPath: "big.bin",
+    remotePath: "/big.bin",
+  });
+  assert.equal(started.status, "running");
+  failing = true;
+  const ended = await until(async () => {
+    try {
+      const job = await fx.sftp.call("sftp_job", { jobId: started.jobId });
+      return job.status === "running" ? null : job;
+    } catch (error) {
+      return error;
+    }
+  });
+  assert.equal(ended.code, "SFTP_FAILED");
+  assert.equal(fx.sftp.jobs.get("cli", started.jobId).state, "failed");
+  const row = await until(() => fx.audit.find((item) => item.action === "sftp.failed"));
+  assert.equal(row.details.state, "failed");
+  assert.equal(row.details.code, "SSH_UNAVAILABLE");
 });
 
 test("sftp_job reports progress and cancels", async (t) => {

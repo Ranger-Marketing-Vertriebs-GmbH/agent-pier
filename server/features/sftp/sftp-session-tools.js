@@ -150,13 +150,15 @@ export class SftpSessionTools {
       revision,
       root: answer.remoteRoot ?? null,
       open: () => this.open(connection),
-      // The capability, the session's effective grants and the pinned host revision;
-      // a server that does not answer counts as a refusal.
+      // The capability, the session's effective grants and the pinned host revision.
+      // Only `allowed: false` or a 403 is a refusal; a transport failure, SSH_BUSY or
+      // SSH_UNAVAILABLE throws as an unknown answer (sftp-gate.js).
       stillAuthorized: async () => {
         try {
           return (await manage("authorize", { accessId, revision }))?.allowed === true;
-        } catch {
-          return false;
+        } catch (error) {
+          if (error?.status === 403) return false;
+          throw error;
         }
       },
     };

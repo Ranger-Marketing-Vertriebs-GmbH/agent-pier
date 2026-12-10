@@ -6,11 +6,26 @@ import { privateFolder } from "../features/memory/memory-validation.js";
 import { clearStaleSocket } from "./stale-socket.js";
 
 export class LocalRpcBroker {
-  constructor({ root, name, respond, maxResponse = 262144, timeout = 10000 }) {
+  /**
+   * `timeout` bounds an idle socket and, unless `requestTimeout` is given, receiving a
+   * request; `requestTimeout` alone bounds receiving the headers and body of each
+   * request, so idle connections cannot hold the `maxConnections` slots for long.
+   */
+  constructor({
+    root,
+    name,
+    respond,
+    maxResponse = 262144,
+    timeout = 10000,
+    requestTimeout = timeout,
+    maxConnections = 64,
+  }) {
     if (!/^[a-z]+$/.test(name)) throw Error("Invalid local broker name");
     this.respond = respond;
     this.maxResponse = maxResponse;
     this.timeout = timeout;
+    this.requestTimeout = requestTimeout;
+    this.maxConnections = maxConnections;
     const hash = createHash("sha256").update(root).digest("hex").slice(0, 20);
     this.socketPath = `/tmp/agentpier-${name}-${process.getuid?.() ?? "user"}-${hash}/mcp.sock`;
     this.ready = this.start();
@@ -22,7 +37,11 @@ export class LocalRpcBroker {
       live: () => Error("Local broker already running."),
       changed: () => Error("Local broker socket changed."),
     });
-    this.server = http.createServer((req, res) => this.handle(req, res));
+    // Node checks the request timeouts at this interval (30 s by default).
+    this.server = http.createServer(
+      { connectionsCheckingInterval: Math.min(30000, this.requestTimeout) },
+      (req, res) => this.handle(req, res),
+    );
     // Keep a listener for the server's whole lifetime. A once-only startup
     // rejection handler otherwise leaves a second later error unhandled.
     this.server.on("error", () => {
@@ -31,9 +50,9 @@ export class LocalRpcBroker {
         console.error("Local RPC broker listener error.");
       }
     });
-    this.server.maxConnections = 64;
-    this.server.requestTimeout = this.timeout;
-    this.server.headersTimeout = this.timeout;
+    this.server.maxConnections = this.maxConnections;
+    this.server.requestTimeout = this.requestTimeout;
+    this.server.headersTimeout = this.requestTimeout;
     this.server.setTimeout(this.timeout, (socket) => socket.destroy());
     await new Promise((resolve, reject) => {
       this.server.once("error", reject);

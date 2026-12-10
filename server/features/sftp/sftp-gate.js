@@ -1,10 +1,15 @@
 import { isSftpProblem, sftpProblem } from "./sftp-errors.js";
 
 export const AUTHORIZE_EVERY_MS = 2000;
+/** Unknown authorize answers in a row that end the work (with that error, not revoked). */
+export const MAX_UNKNOWN_ANSWERS = 3;
+// The server's answers that say nothing about the grant: busy, or not reachable.
+const unknownCodes = new Set(["SSH_UNAVAILABLE", "SSH_BUSY"]);
 
 /** The stable code for an error a transfer or delete stopped on. */
 export function problemCode(error) {
   if (isSftpProblem(error)) return error.code;
+  if (unknownCodes.has(error?.code)) return error.code;
   if (error?.status === 403) return "SFTP_PATH_REFUSED";
   if (error?.code === "EISDIR" || error?.code === "ENOTDIR") return "SFTP_TYPE_CONFLICT";
   if (error?.code === "EACCES" || error?.code === "EPERM") return "SFTP_PERMISSION";
@@ -14,7 +19,9 @@ export function problemCode(error) {
 /**
  * Stops a running transfer or delete: the caller's `signal` cancels, and
  * `stillAuthorized` — awaited by `check()` before each step and every `everyMs`
- * meanwhile — revokes when it answers false or throws. `signal` aborts the work.
+ * meanwhile — revokes when it answers false. A throw is an unknown answer (the server
+ * busy or out of reach): the work goes on, and only MAX_UNKNOWN_ANSWERS in a row end
+ * it as failed with that error. `signal` aborts the work.
  */
 export class SftpGate {
   #controller = new AbortController();
@@ -22,6 +29,8 @@ export class SftpGate {
   #cancel = () => this.stop("cancelled");
   #timer = null;
   #stillAuthorized;
+  #unknown = 0;
+  #failure = null;
   ended = null;
 
   constructor({ signal, stillAuthorized, everyMs = AUTHORIZE_EVERY_MS } = {}) {
@@ -51,12 +60,17 @@ export class SftpGate {
   }
 
   async #ask() {
-    let allowed = false;
+    let allowed;
     try {
       allowed = Boolean(await this.#stillAuthorized());
-    } catch {
-      allowed = false;
+    } catch (error) {
+      this.#unknown += 1;
+      if (this.#unknown < MAX_UNKNOWN_ANSWERS) return;
+      this.#failure = error;
+      this.stop("failed");
+      return;
     }
+    this.#unknown = 0;
     if (!allowed) this.stop("revoked");
   }
 
@@ -71,6 +85,8 @@ export class SftpGate {
   outcome(error) {
     if (this.ended === "cancelled") return { state: "cancelled", code: "SFTP_CANCELLED" };
     if (this.ended === "revoked") return { state: "revoked" };
+    if (this.ended === "failed")
+      return { state: "failed", code: problemCode(this.#failure) };
     return { state: "failed", code: problemCode(error) };
   }
 

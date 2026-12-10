@@ -236,7 +236,7 @@ test("cancel mid-delete stops before the next step", async (t) => {
   assert.deepEqual(tree(fx.remote("dir")), { "b.txt": "b", "c.txt": "c" });
 });
 
-test("stillAuthorized false or throwing revokes a delete", async (t) => {
+test("stillAuthorized false revokes a delete; three throws in a row fail it", async (t) => {
   const fx = await transferFixture(t);
   for (const name of ["a", "b"]) fx.write(fx.remote(`dir/${name}.txt`), name);
   const plan = await planDelete(fx.session, "/dir", { recursive: true, root: "/" });
@@ -247,13 +247,17 @@ test("stillAuthorized false or throwing revokes a delete", async (t) => {
   });
   assert.deepEqual(counts(revoked), ["revoked", 1, 0]);
   assert.equal(revoked.code, undefined);
+  // An unknown answer (the server busy or out of reach) is not a revocation.
+  for (const name of ["c", "d", "e"]) fx.write(fx.remote(`dir/${name}.txt`), name);
   const again = await planDelete(fx.session, "/dir", { recursive: true, root: "/" });
   const thrown = await runDelete(fx.session, again, {
     root: "/",
     stillAuthorized: async () => {
-      throw new Error("store unavailable");
+      throw Object.assign(new Error("busy"), { code: "SSH_BUSY", status: 503 });
     },
   });
-  assert.deepEqual(counts(thrown), ["revoked", 0, 0]);
-  assert.deepEqual(tree(fx.remote("dir")), { "b.txt": "b" });
+  assert.equal(thrown.state, "failed");
+  assert.equal(thrown.code, "SSH_BUSY");
+  // The first check and the one before b went on; the third in a row ended it.
+  assert.deepEqual(tree(fx.remote("dir")), { "c.txt": "c", "d.txt": "d", "e.txt": "e" });
 });

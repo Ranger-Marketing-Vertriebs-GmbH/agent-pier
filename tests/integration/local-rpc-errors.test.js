@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import net from "node:net";
+import { LocalRpcBroker } from "../../server/lib/local-rpc-broker.js";
 
 test("repeated post-listen broker errors do not crash AgentPier or disclose details", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-errors-"));
@@ -41,4 +43,28 @@ test("repeated post-listen broker errors do not crash AgentPier or disclose deta
   assert.equal(code, 0, err);
   assert.match(out, /alive true/);
   assert.doesNotMatch(err, /private-first|private-second/);
+});
+
+test("a broker closes a connection that sends no request within requestTimeout", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-idle-"));
+  const broker = new LocalRpcBroker({
+    root,
+    name: "idle",
+    respond: () => null,
+    timeout: 31000,
+    requestTimeout: 300,
+    maxConnections: 4,
+  });
+  t.after(async () => {
+    await broker.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await broker.ready;
+  assert.equal(broker.server.maxConnections, 4);
+  const connection = net.connect(broker.socketPath);
+  t.after(() => connection.destroy());
+  const started = Date.now();
+  connection.resume();
+  await once(connection, "close");
+  assert.ok(Date.now() - started < 10000);
 });

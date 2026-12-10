@@ -30,6 +30,7 @@ import {
 import { recordSessionSftp } from "../sftp/sftp-session-audit.js";
 import {
   countPending,
+  managementBrokerLimits,
   managementFields,
   sessionRequest,
   sessionRequests,
@@ -80,6 +81,7 @@ export class SshManagement {
       name: "ssh",
       maxResponse: 524288,
       timeout: 31000,
+      ...managementBrokerLimits,
       respond: (credential, request, signal) => this.respond(credential, request, signal),
     });
     // Listens once the broker's private folder exists (ssh-relay-door.js).
