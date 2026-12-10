@@ -429,6 +429,35 @@ test("sign stops once the access is revoked", async (t) => {
   });
 });
 
+test("sign checks the assignment again after the project lookup", async (t) => {
+  const { f, one, keyHost, request } = await signFixture(t);
+  const data = userauthData(keyHost.publicKey);
+  const context = f.management.context.bind(f.management);
+  // The session stops during the lookup; the record the lookup read is still running
+  // and its stored grant still names the host.
+  f.management.context = async (capability, signal) => {
+    const answer = await context(capability, signal);
+    writePrivate(path.join(f.dataDir, "sessions", "one.json"), {
+      ...one.record,
+      status: "stopped",
+    });
+    return answer;
+  };
+  await assert.rejects(request(one, keyHost.id, data), { status: 403 });
+});
+
+test("authorize, sftp_connection and sign look the project up once", async (t) => {
+  const { f, one, keyHost, request } = await signFixture(t);
+  f.management.grants.inherited = async () => {
+    throw new Error("a second project lookup");
+  };
+  const { revision } = await one.call("sftp_connection", { accessId: keyHost.id });
+  assert.deepEqual(await one.call("authorize", { accessId: keyHost.id, revision }), {
+    allowed: true,
+  });
+  await request(one, keyHost.id, userauthData(keyHost.publicKey));
+});
+
 test("sign passes a vault that does not answer through", async (t) => {
   const { f, one, keyHost, request } = await signFixture(t);
   f.management.store.keyBackend.sign = async () => {

@@ -3,6 +3,8 @@ import { isSftpProblem, sftpProblem } from "./sftp-errors.js";
 export const AUTHORIZE_EVERY_MS = 2000;
 /** Unknown authorize answers in a row that end the work (with that error, not revoked). */
 export const MAX_UNKNOWN_ANSWERS = 3;
+/** How long check() reuses an allowed answer; a denial or unknown answer never. */
+export const ALLOWED_REUSE_MS = 1000;
 // The server's answers that say nothing about the grant: busy, or not reachable.
 const unknownCodes = new Set(["SSH_UNAVAILABLE", "SSH_BUSY"]);
 
@@ -31,6 +33,7 @@ export class SftpGate {
   #stillAuthorized;
   #unknown = 0;
   #failure = null;
+  #allowedAt = -Infinity;
   ended = null;
 
   constructor({ signal, stillAuthorized, everyMs = AUTHORIZE_EVERY_MS } = {}) {
@@ -64,6 +67,7 @@ export class SftpGate {
     try {
       allowed = Boolean(await this.#stillAuthorized());
     } catch (error) {
+      this.#allowedAt = -Infinity;
       this.#unknown += 1;
       if (this.#unknown < MAX_UNKNOWN_ANSWERS) return;
       this.#failure = error;
@@ -71,13 +75,18 @@ export class SftpGate {
       return;
     }
     this.#unknown = 0;
+    this.#allowedAt = allowed ? Date.now() : -Infinity;
     if (!allowed) this.stop("revoked");
   }
 
-  /** Before each step: throws once cancelled or no longer authorized. */
+  /**
+   * Before each step: throws once cancelled or no longer authorized. An allowed answer
+   * younger than ALLOWED_REUSE_MS is reused, so many small files ask once a second.
+   */
   async check() {
     this.signal.throwIfAborted();
-    if (this.#stillAuthorized) await this.#ask();
+    const fresh = Date.now() - this.#allowedAt < ALLOWED_REUSE_MS;
+    if (this.#stillAuthorized && !fresh) await this.#ask();
     this.signal.throwIfAborted();
   }
 

@@ -240,10 +240,13 @@ test("stillAuthorized false revokes a delete; three throws in a row fail it", as
   const fx = await transferFixture(t);
   for (const name of ["a", "b"]) fx.write(fx.remote(`dir/${name}.txt`), name);
   const plan = await planDelete(fx.session, "/dir", { recursive: true, root: "/" });
+  // Each entry takes a second, so the start's allowed answer covers only the first.
+  t.mock.timers.enable({ apis: ["Date"] });
   let calls = 0;
   const revoked = await runDelete(fx.session, plan, {
     root: "/",
-    stillAuthorized: async () => ++calls <= 2,
+    stillAuthorized: async () => ++calls <= 1,
+    onProgress: () => t.mock.timers.tick(1000),
   });
   assert.deepEqual(counts(revoked), ["revoked", 1, 0]);
   assert.equal(revoked.code, undefined);

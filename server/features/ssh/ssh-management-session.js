@@ -196,9 +196,16 @@ function signingHost(store, accessId) {
  */
 async function sign(management, capability, input, signal) {
   const { bytes, flags } = signInput(input);
-  const { session } = await management.context(capability, signal);
-  const { grants, store } = management;
-  if (!(await grants.effective(session)).includes(input.accessId)) throw signRefused();
+  let assigned;
+  try {
+    assigned = await assignedToSession(management, capability, input.accessId, signal);
+  } catch (error) {
+    // An unknown access is not assigned either; capability problems stay as they are.
+    if (error?.status === 404) throw signRefused();
+    throw error;
+  }
+  if (!assigned) throw signRefused();
+  const { store } = management;
   let target;
   try {
     target = signingHost(store, input.accessId);
@@ -235,9 +242,10 @@ const notBound = () => problem(serverMessages.ssh.accessNotBound, 403);
  * revocation or a move to another project during it wins.
  */
 async function assignedToSession(management, capability, accessId, signal) {
-  const { session } = await management.context(capability, signal);
+  const { session, project } = await management.context(capability, signal);
   const { dataDir, grants, store } = management;
-  if (!(await grants.effective(session)).includes(accessId)) return false;
+  // The project context() validated feeds the grants: one Git lookup per request.
+  if (!grants.effectiveIn(session, project).includes(accessId)) return false;
   const current = authorizeSsh(dataDir, capability);
   const projectId = current.sshTools?.project?.projectId;
   const inherited = Boolean(projectId) && store.get(accessId).projectId === projectId;
