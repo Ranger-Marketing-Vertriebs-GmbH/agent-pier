@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
@@ -18,8 +19,9 @@ test("MCP readiness follows initialized transport, exposes tools and rejects rot
   const management = new SshManagement({ dataDir, home: dataDir });
   await management.ready;
   t.after(() => management.close());
+  const hiddenKey = randomUUID();
   const rows = [
-    { id: "host", name: "Synthetic", host: "example.invalid", privateKey: "SECRET" },
+    { id: "host", name: "Synthetic", host: "example.invalid", privateKey: hiddenKey },
     { id: "other", name: "Unassigned", host: "other.invalid" },
   ];
   management.store.list = () => rows;
@@ -102,7 +104,7 @@ test("MCP readiness follows initialized transport, exposes tools and rejects rot
     JSON.parse(listed).hosts.map((host) => host.accessId),
     ["host"],
   );
-  assert.equal(listed.includes("SECRET"), false);
+  assert.equal(listed.includes(hiddenKey), false);
   const old = readCapabilityRecord(dataDir, "session");
   await integration.prepare(input);
   // The list of tools needs no authorization; the server refuses the old generation.

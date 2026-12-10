@@ -21,12 +21,16 @@ import {
 import { relayLogin } from "../../server/features/ssh/vault-relay-wire.js";
 
 /** A management fixture whose store holds `hosts` (metadata only) and session "one". */
+// Stand-ins for secret fields, made at run time: none may reach an answer.
+const hiddenKey = randomUUID();
+const hiddenPassword = randomUUID();
+
 async function hostsFixture(t, hosts) {
   const f = await sshManagementFixture(t);
   const one = await f.session("one");
   const rows = [
-    { id: "host", name: "Synthetic", host: "example.invalid", privateKey: "SECRET" },
-    { id: "other", host: "other.invalid", password: "SECRET" },
+    { id: "host", name: "Synthetic", host: "example.invalid", privateKey: hiddenKey },
+    { id: "other", host: "other.invalid", password: hiddenPassword },
     ...hosts,
   ];
   f.management.store.list = () => rows;
@@ -87,7 +91,8 @@ test("list_hosts lists assigned and inherited hosts with their use", async (t) =
   assert.deepEqual(Object.keys(hosts).sort(), ["host", "mine"]);
   assert.deepEqual(hosts.host.assignment, { project: false, explicit: true });
   assert.deepEqual(hosts.mine.assignment, { project: true, explicit: false });
-  assert.equal(JSON.stringify(hosts).includes("SECRET"), false);
+  assert.equal(JSON.stringify(hosts).includes(hiddenKey), false);
+  assert.equal(JSON.stringify(hosts).includes(hiddenPassword), false);
   // Another session of another project sees neither this grant nor this project.
   const two = await f.session("two");
   assert.deepEqual(await listed(two), []);

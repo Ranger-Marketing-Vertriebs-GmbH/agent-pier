@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -85,6 +86,8 @@ test("connection disables inherited config, agent, multiplexing and interactive 
 
 test("rejects malformed endpoints, option injection and invalid host keys before saving", async (t) => {
   const { store, input } = fixture(t);
+  // Made at run time; the refusal must not echo it.
+  const invalidKey = randomUUID();
   for (const patch of [
     { host: "-oProxyCommand=bad" },
     { host: "foo\nbar" },
@@ -96,11 +99,11 @@ test("rejects malformed endpoints, option injection and invalid host keys before
     { port: 65536 },
     { hostKey: "ssh-ed25519 AAAA" },
     { hostKey: `${input.hostKey}\n${input.hostKey}` },
-    { privateKey: "TOP SECRET INVALID KEY" },
+    { privateKey: invalidKey },
   ]) {
     await assert.rejects(
       store.create({ ...input, ...patch }),
-      (error) => error.status === 400 && !error.message.includes("TOP SECRET"),
+      (error) => error.status === 400 && !error.message.includes(invalidKey),
     );
   }
   assert.deepEqual(store.list(), []);
