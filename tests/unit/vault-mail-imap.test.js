@@ -38,6 +38,35 @@ test("LineReader joins a line split across chunks and refuses a long line that h
   assert.throws(() => reader.next(), { code: "LINE_TOO_LONG" });
 });
 
+test("LineReader bounds what push() holds even when nobody reads", () => {
+  const reader = new LineReader({ maxLineBytes: 8 });
+  reader.push(Buffer.from("12345678\r\nab"));
+  reader.push(Buffer.from("cdefgh")); // 8 bytes without an end: still allowed
+  assert.equal(reader.pending, 18);
+  for (let i = 0; i < 1000; i += 1) reader.push(Buffer.alloc(1024, 0x41));
+  assert.equal(reader.pending, 10); // the complete line only; the long one is dropped
+  assert.equal(String(reader.next()), "12345678");
+  assert.throws(() => reader.next(), { code: "LINE_TOO_LONG" });
+  assert.throws(() => reader.next(), { code: "LINE_TOO_LONG" });
+  reader.push(Buffer.from("ok\r\n"));
+  assert.equal(reader.pending, 0);
+
+  const split = new LineReader({ maxLineBytes: 8 });
+  split.push(Buffer.from("1234567\r"));
+  split.push(Buffer.from("\nnext\n"));
+  assert.equal(String(split.next()), "1234567");
+  assert.equal(String(split.next()), "next");
+  assert.equal(split.next(), null);
+  // More than 8 bytes buffered without a line end, even if the end would follow.
+  split.push(Buffer.from("12345678\r"));
+  assert.throws(() => split.next(), { code: "LINE_TOO_LONG" });
+
+  const long = new LineReader({ maxLineBytes: 8 });
+  long.push(Buffer.from("a\n123456789\nb\n"));
+  assert.equal(String(long.next()), "a");
+  assert.throws(() => long.next(), { code: "LINE_TOO_LONG" });
+});
+
 test("TLS account: CAPABILITY, AUTHENTICATE PLAIN, CAPABILITY again, PREAUTH greeting", () => {
   const m = createImapSignIn({ user, password: word, starttls: false });
   assert.equal(sent(m.line(Buffer.from("* OK hello"))), "A1 CAPABILITY\r\n");
@@ -140,7 +169,7 @@ test("refusals", () => {
   // Cleartext after the STARTTLS answer is never read as an answer.
   assert.equal(
     fail(["* OK", "* CAPABILITY IMAP4rev1 STARTTLS", "A1 OK", "A2 OK", "* OK"], true),
-    "refused",
+    "tls-failed",
   );
   // The list read after the sign-in must not be empty.
   assert.equal(fail([...login, "A4 OK", "A5 OK"]), "refused");
@@ -162,6 +191,82 @@ test("a fail sticks and secured() outside the upgrade wait fails refused", () =>
   assert.deepEqual(t.line(Buffer.from("A2 NO")), { fail: "tls-failed" });
   assert.deepEqual(t.secured(), { fail: "tls-failed" });
   assert.deepEqual(t.line(Buffer.from("A2 OK")), { fail: "tls-failed" });
+});
+
+test("tags match exactly in A2, A4 and A5", () => {
+  const states = {
+    A2: [true, ["* OK", "* CAPABILITY IMAP4rev1 STARTTLS", "A1 OK"]],
+    A4: [false, ["* OK", "* CAPABILITY IMAP4rev1", "A1 OK", "+ ", "+ "]],
+    A5: [false, ["* OK", "* CAPABILITY IMAP4rev1", "A1 OK", "+ ", "+ ", "A4 OK"]],
+  };
+  for (const [tag, [starttls, lines]] of Object.entries(states)) {
+    for (const bad of [
+      "A9 OK",
+      "A3 OK",
+      `${tag.toLowerCase()} OK`,
+      `${tag}OK`,
+      `${tag}  OK`,
+    ]) {
+      const m = createImapSignIn({ user, password: word, starttls });
+      const steps = run(m, lines);
+      assert.equal(
+        steps.some((s) => s.fail),
+        false,
+      );
+      assert.deepEqual(m.line(Buffer.from(bad)), { fail: "refused" });
+    }
+  }
+});
+
+test("CR, LF or tab inside a capability token never reach the greeting", () => {
+  const m = createImapSignIn({ user, password: word, starttls: false });
+  run(m, ["* OK", "* CAPABILITY IMAP4rev1 AUTH=PLAIN", "A1 OK", "+ ", "A4 OK"]);
+  assert.deepEqual(m.line(Buffer.from("* CAPABILITY IMAP4rev1 A\tB C\vD ID")), {});
+  for (const inner of ["\r", "\n", "\r\n"]) {
+    assert.deepEqual(m.line(Buffer.from(`* CAPABILITY EVIL${inner}X MOVE`)), {});
+  }
+  assert.equal(
+    String(m.line(Buffer.from("A5 OK")).done.greeting),
+    "* PREAUTH [CAPABILITY IMAP4rev1 ID] agentpier\r\n",
+  );
+});
+
+test("a premature answer or a `+` around STARTTLS sends no credential", () => {
+  const before = ["* OK", "* CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN", "A1 OK"];
+  const cases = [
+    [[...before, "+ "], "refused"],
+    [[...before, "+ go", "+ go"], "refused"],
+    [[...before, "A3 OK"], "refused"],
+    [[...before, "A2 OK", "A3 OK"], "tls-failed"],
+    [[...before, "A2 OK", "+ "], "tls-failed"],
+    [["* OK", "* CAPABILITY IMAP4rev1 STARTTLS", "A3 OK"], "refused"],
+  ];
+  for (const [lines, code] of cases) {
+    const steps = run(createImapSignIn({ user, password: word, starttls: true }), lines);
+    assert.equal(steps.at(-1).fail, code);
+    const sends = steps.filter((s) => s.send).map((s) => sent(s));
+    assert.equal(
+      sends.every((s) => /^A[12] (?:CAPABILITY|STARTTLS)\r\n$/.test(s)),
+      true,
+    );
+  }
+});
+
+test("a non-ASCII user travels byte for byte through AUTHENTICATE PLAIN", () => {
+  for (const name of [
+    "ünïcode ö@exämple.com",
+    Buffer.from([0xfc, 0x41, 0x20, 0x7b, 0x35, 0x7d]),
+  ]) {
+    const m = createImapSignIn({ user: name, password: word, starttls: false });
+    run(m, ["* OK", "* CAPABILITY IMAP4rev1 AUTH=PLAIN"]);
+    assert.equal(sent(m.line(Buffer.from("A1 OK"))), "A4 AUTHENTICATE PLAIN\r\n");
+    const reply = sent(m.line(Buffer.from("+")));
+    assert.match(reply, /^[A-Za-z0-9+/]+=*\r\n$/);
+    assert.deepEqual(
+      Buffer.from(reply.trim(), "base64"),
+      Buffer.concat([Buffer.of(0), Buffer.from(name), Buffer.of(0), Buffer.from(word)]),
+    );
+  }
 });
 
 test("no step ever holds the password outside the sign-in command", () => {
