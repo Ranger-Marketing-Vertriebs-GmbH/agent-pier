@@ -28,6 +28,12 @@ import {
   validId,
 } from "./session-git-credential.js";
 import { isCodingCli } from "../clis/catalog.js";
+import {
+  recordedSelection,
+  removeSelection,
+  saveSelection,
+  savedSelection,
+} from "./github-selection-store.js";
 export { gitCredential, runGitCredentialCommand };
 const disabledConfig = "agentpier-disabled";
 
@@ -286,7 +292,9 @@ export class GithubCredentials {
         .filter((value, index, items) => value && items.indexOf(value) === index)
         .join(path.delimiter);
     }
+    // The folder's copy serves the git helper; sync() acts on the server's own.
     writeJsonAtomic(path.join(folder, "selection.json"), { id, selections });
+    saveSelection(this.dataDir, id, selections);
     const vault = await this.brokerSession(id, selections, sandboxed);
     this.write(folder, selections);
     const gh = !shell && this.resolveGh(env);
@@ -391,6 +399,7 @@ export class GithubCredentials {
     ensureDir(path.join(folder, "bin"));
     writeJsonAtomic(path.join(folder, "config.yml"), { version: 1 });
     writeJsonAtomic(path.join(folder, "selection.json"), { id, selections });
+    saveSelection(this.dataDir, id, selections);
     const vault = await this.brokerSession(id, selections, false);
     this.write(folder, selections);
     // An inherited GIT_SSL_CAINFO would override the door's CA in the agent's shell: a
@@ -454,6 +463,7 @@ export class GithubCredentials {
     } catch {
       /* Absent. */
     }
+    removeSelection(this.dataDir, id);
     await this.broker?.revoke(folderHolder(id));
   }
   /** The agent ids that have a GitHub folder now. */
@@ -497,27 +507,18 @@ export class GithubCredentials {
     for (const id of names) {
       if (!validId(id)) continue;
       const folder = this.folder(id);
-      let record;
       try {
         const stat = fs.lstatSync(folder);
         if (stat.isSymbolicLink() || !stat.isDirectory()) continue;
       } catch {
         continue;
       }
+      // Never the folder's selection.json, which the session itself may write.
+      const record =
+        savedSelection(this.dataDir, id) ??
+        recordedSelection(this.dataDir, id, (cwd) => this.selections(cwd));
       try {
-        record = readJson(path.join(folder, "selection.json"));
-      } catch {}
-      const valid =
-        record?.id === id &&
-        Array.isArray(record.selections) &&
-        record.selections.length <= 1000 &&
-        record.selections.every(
-          (item) =>
-            validId(item?.credentialId) &&
-            nativeHost(`https://${item.host}`) === item.host,
-        );
-      try {
-        if (valid) this.write(folder, record.selections);
+        if (record) this.write(folder, record.selections);
         else this.disable(folder);
       } catch {
         failed = true;
@@ -528,12 +529,8 @@ export class GithubCredentials {
 
   /** The session's selected profiles with their last token check, without tokens. */
   status(id) {
-    let record = null;
-    try {
-      record = readJson(path.join(this.folder(id), "selection.json"));
-    } catch {}
-    if (record?.id !== id || !Array.isArray(record.selections))
-      return { configured: false, hosts: [] };
+    const record = validId(id) ? savedSelection(this.dataDir, id) : null;
+    if (!record) return { configured: false, hosts: [] };
     const entries = this.repositories.listCredentials();
     return {
       configured: true,
@@ -555,12 +552,12 @@ export class GithubCredentials {
     try {
       const stat = fs.lstatSync(folder);
       if (stat.isSymbolicLink() || !stat.isDirectory()) return;
-      if (readJson(path.join(folder, "selection.json")).id !== id) return;
       fs.rmSync(folder, { recursive: true, force: true });
     } catch (error) {
       if (error.code !== "ENOENT")
         throw problem(serverMessages.repositories.sessionConfigRemoveFailed, 409);
     } finally {
+      removeSelection(this.dataDir, id);
       // The session's access token and gh socket go with it.
       await this.broker?.revoke(folderHolder(id));
     }

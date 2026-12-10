@@ -201,7 +201,11 @@ integration grants `<dataDir>/session-mcp/<session id>` (`--allow`: the session'
 credential file and Claude Code plugin); the grant it checks requests against, the
 credential's digest and the revocation marker lie in
 `<dataDir>/session-mcp-grants/<session id>`, which is never granted
-([details](mcp.md#tools-for-sessions-hosted-by-agentpier)).
+([details](mcp.md#tools-for-sessions-hosted-by-agentpier)). Likewise the GitHub helper
+grants `<dataDir>/github-sessions/<session id>` (`--allow`), while the selection that
+decides which connection's token is written there lies in
+`<dataDir>/github-selections/`, which is never granted
+([details](github-agents.md#private-dateien)).
 
 AgentBus needs no file of the project's bus: the session's MCP server and hooks read
 their capability file and ask the broker over its socket, and the broker alone reads

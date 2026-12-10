@@ -4616,7 +4616,8 @@ their permissions set the limit.
 
 An agent with shell and GitHub access gets its own folder
 `<data>/github-sessions/agent-<id>/`, laid out like a session's (`config.yml`,
-`hosts.yml` with the token, `selection.json`), plus `shell-env.sh` and `bin/`
+`hosts.yml` with the token, `selection.json`; the server's own copy of the selection
+lies in `<data>/github-selections/agent-<id>.json`), plus `shell-env.sh` and `bin/`
 (empty, except for the read-only push helper described below). `bin/` comes first in the agent's `tools.exec.pathPrepend`. OpenClaw starts
 the shell without those entries on `PATH`: it passes them as `OPENCLAW_PREPEND_PATH`
 and exports them inside the command string. The exec wrapper (`exec-shell.js`)
