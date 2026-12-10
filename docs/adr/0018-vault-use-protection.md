@@ -148,9 +148,9 @@ Two parts on one branch.
 ## Trust boundary
 
 The vault and the server's sockets answer only a caller that proves itself (apart from
-the vault's version answer): the vault
-the holder of the access key, the management socket and the door the holder of a
-session's capability, for that session's grants. A sandboxed session can read neither
+the vault's version answer): the vault accepts only the holder of the access key; the
+management socket and the door accept only the holder of a session's capability, for
+that session's grants. A sandboxed session can read neither
 the key (no grant on `<data>/vault-access` or the data directory) nor another session's
 capability, so against a protocol-10 vault it gets nothing from any of the four vault
 sockets, even where it can connect to them.

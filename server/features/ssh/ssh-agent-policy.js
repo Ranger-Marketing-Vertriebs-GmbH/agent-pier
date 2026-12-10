@@ -294,8 +294,9 @@ function decideAccess({ host, keyBlob, data, flags }) {
  * management request): `host` is `{ username, keyBlob, hostKeyBlob, legacy }` of that
  * access. Signs only a publickey userauth request for ssh-connection by the access's
  * remote user with its key (and, hostbound, its pinned host key), whose signature
- * algorithm equals the one `flags` select. There is no session bind here: the server
- * itself connects to the pinned host key. Any throw is a refusal.
+ * algorithm equals the one `flags` select. There is no session bind here, so the
+ * signature is not bound to a host: whoever holds it can present it to any host that
+ * accepts this user and key. Any throw is a refusal.
  */
 export function decideAccessSignature(input) {
   try {
