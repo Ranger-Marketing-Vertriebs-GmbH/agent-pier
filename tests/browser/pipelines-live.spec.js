@@ -155,7 +155,14 @@ for (const [language, groupLabel, pending, decisionLabel] of [
     };
     await page.goto(baseURL + "/inbox");
     await pushState(page, liveStub);
-    if (phone) await page.getByRole("button", { name: "Open navigation" }).click();
+    // The inbox page's own menu button: until its lazy chunk is there, the app's phone
+    // header shows one of the same name, which the page then hides (inbox.css). A click
+    // that found that one just before would wait for it to be visible until the timeout.
+    if (phone)
+      await page
+        .locator(".inbox-page")
+        .getByRole("button", { name: "Open navigation" })
+        .click();
     const topic = "pipeline.active";
     await liveStub.waitForSubscribe(topic);
     const group = page.locator(".pipeline-runs-group");
