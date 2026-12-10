@@ -110,6 +110,7 @@ test("a busy session does not block the rebind and is updated later", async (t) 
   const f = await applicationFixture(t);
   const s = await projectSession(t, f);
   const busy = await projectSession(t, f);
+  const sessionWaitMs = f.application.projectRebind.sessionWaitMs;
   f.application.projectRebind.sessionWaitMs = 50;
   let release;
   const held = f.application.sessions.serial(
@@ -122,6 +123,9 @@ test("a busy session does not block the rebind and is updated later", async (t) 
   const toId = (await projectScope(s.cwd)).id;
   assert.equal((await s.record()).sshTools.project.projectId, toId);
   assert.ok(f.application.projectRebind.incomplete.has(s.fromId));
+  // No session is held from here on: the short wait would only skip one whose
+  // update takes longer than 50 ms on a busy host.
+  f.application.projectRebind.sessionWaitMs = sessionWaitMs;
   release();
   await held;
   await f.application.sessions.serial(async () => {}, busy.session.id);
