@@ -243,10 +243,11 @@ test("a restore refuses crafted mail members and leaves nothing behind", async (
   const cases = [
     { version: 2, accounts: [row], passwords },
     { version: 1, accounts: "x", passwords },
-    // An account without its password.
-    { version: 1, accounts: [row], passwords: {} },
+    // An account that has no password must not bring one.
+    { version: 1, accounts: [{ ...row, credentialRevision: null }], passwords },
     { version: 1, accounts: [{ ...row, id: "../x" }], passwords: { "../x": secret } },
     { version: 1, accounts: [{ ...row, credentialRevision: "x" }], passwords },
+    { version: 1, accounts: [{ ...row, credentialRevision: "x" }], passwords: {} },
     { version: 1, accounts: [row, row], passwords },
     { version: 1, accounts: [{ ...row, password: secret }], passwords },
     {
@@ -405,4 +406,103 @@ test("every catalog field survives capture and restore", async (t) => {
   const file = JSON.parse(fs.readFileSync(path.join(stage, "mail", mailRestoreFile)));
   // Only the last test result is not carried over; any other field must round-trip.
   assert.deepEqual(file.accounts, [{ ...row, lastTest: null }]);
+});
+
+const passwordFile = (dataDir, row) =>
+  path.join(dataDir, "mail/passwords", row.id, row.credentialRevision);
+
+test("in vault mode an account in the vault travels without its password", async (t) => {
+  const { dataDir, account } = await setup(t);
+  const row = catalogRow(dataDir, account.id);
+  // The password moved to the vault: no file is left.
+  fs.rmSync(passwordFile(dataDir, row));
+  const captured = captureMailAccounts(dataDir, { vault: true });
+  assert.deepEqual(
+    [
+      captured.accounts.length,
+      Object.keys(captured.passwords).length,
+      captured.omissions.length,
+    ],
+    [1, 0, 0],
+  );
+  assert.deepEqual(captured.accounts, [row]);
+  // File mode: a missing file is an omission, as before.
+  const files = captureMailAccounts(dataDir, { vault: false });
+  assert.deepEqual(files.omissions, [unreadableMailAccountOmission("Support")]);
+  assert.deepEqual(files.accounts, []);
+});
+
+test("in vault mode a password that is still a file travels with its account", async (t) => {
+  const { dataDir, account } = await setup(t);
+  const captured = captureMailAccounts(dataDir, { vault: true });
+  assert.deepEqual(captured.passwords, { [account.id]: secret });
+  assert.deepEqual(
+    captured.accounts.map((row) => row.id),
+    [account.id],
+  );
+  assert.deepEqual(captured.omissions, []);
+  // A file that exists but cannot be read is an omission in vault mode too.
+  fs.chmodSync(passwordFile(dataDir, catalogRow(dataDir, account.id)), 0o644);
+  const refused = captureMailAccounts(dataDir, { vault: true });
+  assert.deepEqual(refused.omissions, [unreadableMailAccountOmission("Support")]);
+  assert.deepEqual([refused.accounts, refused.passwords], [[], {}]);
+});
+
+test("an account without a saved password travels without one in both modes", async (t) => {
+  const { dataDir, account } = await setup(t);
+  const row = { ...catalogRow(dataDir, account.id), credentialRevision: null };
+  fs.writeFileSync(
+    path.join(dataDir, mailAccountsMember),
+    JSON.stringify({ version: 1, accounts: [row] }),
+  );
+  for (const vault of [true, false]) {
+    const captured = captureMailAccounts(dataDir, { vault });
+    assert.deepEqual(captured, { accounts: [row], passwords: {}, omissions: [] });
+  }
+});
+
+test("a restored account without a password asks for it", async (t) => {
+  const { dataDir, account } = await setup(t);
+  const row = catalogRow(dataDir, account.id);
+  const stage = stageWith(dataDir, { version: 1, accounts: [row], passwords: {} });
+  assert.deepEqual(restoreMailAccounts(stage), { restored: 1 });
+  assert.equal(fs.existsSync(path.join(stage, mailAccountsMember)), false);
+  // No password is written for it, and the account names no revision.
+  assert.equal(fs.existsSync(path.join(stage, "mail/passwords", row.id)), false);
+  const file = JSON.parse(fs.readFileSync(path.join(stage, "mail", mailRestoreFile)));
+  assert.deepEqual(file.accounts, [{ ...row, credentialRevision: null, lastTest: null }]);
+  const store = new MailAccountStore({ dataDir: stage });
+  await store.ready;
+  assert.deepEqual([store.list()[0].hasPassword, store.list()[0].id], [false, row.id]);
+  assert.equal(store.list()[0].address, "support@example.com");
+  await assert.rejects(
+    store.withImap(row.id, () => {}),
+    { status: 409 },
+  );
+  // A new password makes the account usable again.
+  await store.update(row.id, { password: secret });
+  assert.equal(store.credentials(row.id).secret, secret);
+});
+
+test("a backup with and without passwords restores each account as it travelled", async (t) => {
+  const { dataDir, store, account } = await setup(t);
+  const second = await store.create({
+    name: "Sales",
+    address: "sales@example.com",
+    imap: { host: "imap.example.com" },
+    smtp: { host: "smtp.example.com" },
+    password: "pw-secret",
+  });
+  // The second account's password is in the vault.
+  fs.rmSync(passwordFile(dataDir, catalogRow(dataDir, second.id)));
+  const captured = captureMailAccounts(dataDir, { vault: true });
+  assert.deepEqual(captured.passwords, { [account.id]: secret });
+  const stage = stageWith(dataDir, { version: 1, ...captured });
+  assert.deepEqual(restoreMailAccounts(stage), { restored: 2 });
+  const restored = await start(stage);
+  const views = Object.fromEntries(restored.list().map((view) => [view.id, view]));
+  assert.equal(views[account.id].hasPassword, true);
+  assert.equal(views[second.id].hasPassword, false);
+  assert.equal(restored.credentials(account.id).secret, secret);
+  assert.throws(() => restored.credentials(second.id), { status: 409 });
 });

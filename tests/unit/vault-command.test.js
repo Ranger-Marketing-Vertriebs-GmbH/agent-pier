@@ -638,6 +638,28 @@ test("remove refuses while the state directory still holds a password record", a
   assert.equal(fs.existsSync(f.paths.stateDir), false);
 });
 
+test("remove refuses while email password records remain", async (t) => {
+  const f = vaultCommandFixture(t);
+  fs.mkdirSync(f.paths.enrollmentDir, { recursive: true });
+  fs.writeFileSync(f.paths.enrollmentFile, JSON.stringify({ version: 1, instances: [] }));
+  const folder = path.join(f.paths.stateDir, "501", "gone", "mail", randomUUID());
+  fs.mkdirSync(folder, { recursive: true });
+  const record = path.join(folder, `${randomUUID()}.json`);
+  fs.writeFileSync(record, JSON.stringify({ version: 1, password: "pw-secret" }));
+  assert.equal(await runVaultCommand(["remove"], f.options), 1);
+  assert.ok(f.output().includes(record));
+  assert.match(
+    f.output(),
+    /still holds keys, SFTP passwords, email passwords or HTTP tokens/,
+  );
+  assert.equal(f.output().includes("pw-secret"), false);
+  assert.equal(f.calls.length, 0);
+  assert.ok(fs.existsSync(f.paths.stateDir));
+  fs.rmSync(record);
+  assert.equal(await runVaultCommand(["remove"], f.options), 0);
+  assert.equal(fs.existsSync(f.paths.stateDir), false);
+});
+
 test("remove refuses while token records remain", async (t) => {
   const f = vaultCommandFixture(t);
   fs.mkdirSync(f.paths.enrollmentDir, { recursive: true });
@@ -648,7 +670,10 @@ test("remove refuses while token records remain", async (t) => {
   fs.writeFileSync(record, JSON.stringify({ version: 1, secret: "remove-secret-token" }));
   assert.equal(await runVaultCommand(["remove"], f.options), 1);
   assert.ok(f.output().includes(record));
-  assert.match(f.output(), /still holds keys, SFTP passwords or HTTP tokens/);
+  assert.match(
+    f.output(),
+    /still holds keys, SFTP passwords, email passwords or HTTP tokens/,
+  );
   assert.equal(f.output().includes("remove-secret-token"), false);
   assert.equal(f.calls.length, 0);
   assert.ok(fs.existsSync(f.paths.stateDir));
