@@ -2,8 +2,9 @@
 // `secured()` once the TLS upgrade is done), it answers with one step: `{}` (wait),
 // `{ send }`, `{ upgrade: true }`, `{ done: { greeting } }` or `{ fail: code }`. The
 // greeting is the `* PREAUTH` line handed to AgentPier's mail library in place of the
-// server's. Anything a state does not expect fails `refused`; a fail sticks. No
-// capability from before the TLS upgrade is kept. User and password are sent byte for
+// server's. Anything a state does not expect fails `refused` (clear text read while
+// waiting for the TLS upgrade fails `tls-failed`); a fail sticks. No capability from
+// before the TLS upgrade is kept. User and password are sent byte for
 // byte: as AUTHENTICATE PLAIN or as synchronizing literals of LOGIN, so nothing is
 // quoted. No socket, timer or log.
 
@@ -111,6 +112,9 @@ export function createImapSignIn({ user, password, starttls, maxLines = 256 }) {
         // Servers may send untagged lines such as `* CAPABILITY` before the answer.
         return untagged.test(text) ? {} : fail("refused");
       }
+      case "upgrade":
+        // Clear text after the STARTTLS answer is never read.
+        return fail("tls-failed");
       default:
         return fail("refused");
     }
