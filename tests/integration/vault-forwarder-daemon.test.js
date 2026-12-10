@@ -50,7 +50,10 @@ async function versionFields(socket) {
     reader.text(),
     reader.u32(),
   ];
-  assert.ok(reader.done, "nothing follows the token count");
+  // Protocol 9 adds the mail socket and the mail record count, which these tests leave aside.
+  assert.notEqual(reader.text(), undefined);
+  assert.notEqual(reader.u32(), undefined);
+  assert.ok(reader.done, "nothing follows the mail record count");
   return values;
 }
 
@@ -95,13 +98,13 @@ test("the daemon serves the forwarder socket beside the agent socket, mode 0600"
   assert.equal(fs.existsSync(http), false);
 });
 
-test("version reports protocol 8, the forwarder socket and the token count", async (t) => {
+test("version reports protocol 9, the forwarder socket and the token count", async (t) => {
   const l = layout([{ instanceId: "a" }]);
   await running(t, l);
   const { socket } = l.entries[0];
   const http = forwarderSocketFor(socket);
   const before = await versionFields(socket);
-  assert.equal(before[0], 8);
+  assert.equal(before[0], 9);
   assert.equal(before[1], relaySocketFor(socket));
   assert.match(before[2], /^ssh-ed25519 /);
   assert.deepEqual(before.slice(3), [0, http, 0]);
@@ -246,7 +249,7 @@ test("without a usable token folder the instance serves keys and no forwarder", 
   const d = await running(t, l);
   const { socket } = l.entries[0];
   const fields = await versionFields(socket);
-  assert.equal(fields[0], 8);
+  assert.equal(fields[0], 9);
   assert.equal(fields[1], relaySocketFor(socket), "the relay is still served");
   assert.deepEqual(fields.slice(4), ["", 0]);
   assert.equal(await identities(socket), 0);
@@ -267,7 +270,7 @@ test("a forwarder socket path that is too long is not served", async (t) => {
   const http = `${socket.slice(0, -".sock".length)}.http.sock`;
   assert.equal(fs.existsSync(http), false);
   const fields = await versionFields(socket);
-  assert.equal(fields[0], 8);
+  assert.equal(fields[0], 9);
   assert.deepEqual(fields.slice(4), ["", 0]);
   assert.equal(await identities(socket), 0);
   assert.match(d.stderr(), /instance a: no forwarder, the socket path is too long/);

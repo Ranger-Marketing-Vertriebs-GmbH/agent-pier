@@ -10,6 +10,7 @@ import fc from "fast-check";
 import ssh2 from "ssh2";
 import { serveVault } from "../../vault/agent-server.mjs";
 import { KeyFiles, maxListingBytes, nameOf } from "../../vault/key-files.mjs";
+import { MailFiles } from "../../vault/mail-files.mjs";
 import { PasswordFiles } from "../../vault/password-files.mjs";
 import { TokenFiles } from "../../vault/token-files.mjs";
 import {
@@ -43,12 +44,15 @@ async function vault({
   withPasswords = true,
   tokens = null,
   forwarder = null,
+  withMail = true,
+  mailRelay = null,
 } = {}) {
   const dir = fs.mkdtempSync(path.join(base, "v-"));
   const keyFiles = new KeyFiles({ root: path.join(dir, "keys"), maxKeys });
   const passwords = withPasswords
     ? new PasswordFiles({ root: path.join(dir, "passwords") })
     : null;
+  const mail = withMail ? new MailFiles({ root: path.join(dir, "mail") }) : null;
   const auditFile = path.join(dir, "audit.log");
   const socket = path.join(dir, `s${counter++}.sock`);
   const server = net.createServer();
@@ -67,11 +71,14 @@ async function vault({
     relay,
     tokens,
     forwarder,
+    mail,
+    mailRelay,
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   return {
     keyFiles,
     passwords,
+    mail,
     auditFile,
     socket,
     server,
@@ -128,21 +135,41 @@ function publicLine(frame) {
 }
 
 const relayHostKey = `ssh-ed25519 ${blobOf(ed25519KeyText()).toString("base64")}`;
-// The version reply without a relay, a forwarder or records: u32 8, two empty strings,
-// u32 0, an empty string and u32 0.
-const plainVersion = [29, 0, 0, 0, 8, ...Array(20).fill(0)];
+// The version reply without a relay, a forwarder, a mail socket or records: u32 9, two
+// empty strings, u32 0, an empty string, u32 0, an empty string and u32 0.
+const plainVersion = [29, 0, 0, 0, 9, ...Array(28).fill(0)];
 
-test("version extension answers 8, the relay socket, its host key and the record count", async () => {
+// The fields of the version reply, which must end after the mail record count.
+async function versionFields(socket) {
+  const { frames } = await exchange(socket, [extension("version@agentpier.dev")]);
+  const reader = new WireReader(frames[0], 1);
+  const values = [
+    reader.u32(),
+    reader.text(),
+    reader.text(),
+    reader.u32(),
+    reader.text(),
+    reader.u32(),
+    reader.text(),
+    reader.u32(),
+  ];
+  assert.ok(reader.done);
+  return values;
+}
+
+test("version extension answers 9, the relay socket, its host key and the record count", async () => {
   const v = await vault({ relay: { socket: "/tmp/r.sock", hostKey: relayHostKey } });
   assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 8,
+    version: 9,
     relaySocket: "/tmp/r.sock",
     relayHostKey,
     passwords: 0,
     forwarderSocket: null,
     tokens: 0,
+    mailSocket: null,
+    mailPasswords: 0,
   });
-  assert.equal(await new VaultClient({ socket: v.socket }).version(), 8);
+  assert.equal(await new VaultClient({ socket: v.socket }).version(), 9);
   v.passwords.put(passwordRecord());
   v.passwords.put(passwordRecord({ accessId: randomUUID() }));
   assert.equal((await new VaultClient({ socket: v.socket }).versionInfo()).passwords, 2);
@@ -153,21 +180,8 @@ test("the version reply ends with the forwarder socket and the token count", asy
   const tokens = new TokenFiles({ root: path.join(base, `tokens-${counter}`) });
   const v = await vault({ tokens, forwarder: { socket: "/tmp/f.http.sock" } });
   t.after(() => v.close());
-  const fieldsOf = async () => {
-    const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
-    const reader = new WireReader(frames[0], 1);
-    const values = [
-      reader.u32(),
-      reader.text(),
-      reader.text(),
-      reader.u32(),
-      reader.text(),
-      reader.u32(),
-    ];
-    assert.ok(reader.done);
-    return values;
-  };
-  assert.deepEqual(await fieldsOf(), [8, "", "", 0, "/tmp/f.http.sock", 0]);
+  const fieldsOf = () => versionFields(v.socket);
+  assert.deepEqual(await fieldsOf(), [9, "", "", 0, "/tmp/f.http.sock", 0, "", 0]);
   tokens.put({
     ref: randomUUID(),
     kind: "plane",
@@ -175,7 +189,7 @@ test("the version reply ends with the forwarder socket and the token count", asy
     placement: { in: "header", name: "x-api-key", prefix: "" },
     secret: "made-up",
   });
-  assert.deepEqual(await fieldsOf(), [8, "", "", 0, "/tmp/f.http.sock", 1]);
+  assert.deepEqual(await fieldsOf(), [9, "", "", 0, "/tmp/f.http.sock", 1, "", 0]);
 });
 
 test("without a relay the version reply carries empty relay fields", async () => {
@@ -183,24 +197,28 @@ test("without a relay the version reply carries empty relay fields", async () =>
   const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
   assert.deepEqual([...frames[0]], plainVersion);
   assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 8,
+    version: 9,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
     forwarderSocket: null,
     tokens: 0,
+    mailSocket: null,
+    mailPasswords: 0,
   });
   await v.close();
   // A daemon without password storage answers the same and refuses password requests.
   const bare = await vault({ withPasswords: false });
   const client = new VaultClient({ socket: bare.socket });
   assert.deepEqual(await client.versionInfo(), {
-    version: 8,
+    version: 9,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
     forwarderSocket: null,
     tokens: 0,
+    mailSocket: null,
+    mailPasswords: 0,
   });
   await assert.rejects(client.listPasswords(accessId), { code: "SSH_VAULT_REFUSED" });
   await bare.close();
@@ -844,4 +862,194 @@ test("password-put and password-remove each write one audit line without host or
   assert.ok(!logs.includes(record.host));
   assert.ok(!logs.includes("vault-marker"));
   assert.ok(v.logged.includes("request failed: VAULT_PASSWORD_CONFLICT"));
+});
+
+const mailWord = `pw "mail" {5} \\ ü ${randomUUID()}`;
+
+function mailBinding(overrides = {}) {
+  return {
+    accountId: randomUUID(),
+    revision: randomUUID(),
+    imap: { host: "imap.example.com", port: 993, security: "tls" },
+    smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+    imapUser: "me@example.com",
+    smtpUser: "me@example.com",
+    ...overrides,
+  };
+}
+
+test("version answers 9 with the mail socket and the mail record count", async (t) => {
+  const v = await vault({ mailRelay: { socket: "/tmp/f.mail.sock" } });
+  t.after(() => v.close());
+  const client = new VaultClient({ socket: v.socket });
+  assert.deepEqual(await versionFields(v.socket), [
+    9,
+    "",
+    "",
+    0,
+    "",
+    0,
+    "/tmp/f.mail.sock",
+    0,
+  ]);
+  await client.putMail(mailBinding(), mailWord);
+  assert.deepEqual(await versionFields(v.socket), [
+    9,
+    "",
+    "",
+    0,
+    "",
+    0,
+    "/tmp/f.mail.sock",
+    1,
+  ]);
+  const info = await client.versionInfo();
+  assert.equal(info.mailPasswords, 1);
+  assert.equal(info.mailSocket, "/tmp/f.mail.sock");
+  assert.equal(info.passwords, 0);
+});
+
+test("mail-put stores, mail-list names the binding, mail-remove removes", async (t) => {
+  const v = await vault({ mailRelay: { socket: "/tmp/f.mail.sock" } });
+  t.after(() => v.close());
+  const client = new VaultClient({ socket: v.socket });
+  const binding = mailBinding();
+  const { accountId } = binding;
+  await client.putMail(binding, mailWord);
+  assert.deepEqual(v.mail.get(accountId, binding.revision), {
+    ...binding,
+    password: mailWord,
+  });
+  const { accountId: _id, ...listed } = binding;
+  assert.deepEqual(await client.listMail(accountId), [listed]);
+  // The same binding succeeds whatever password it carries and changes nothing.
+  await client.putMail(binding, "a guess");
+  assert.equal(v.mail.get(accountId, binding.revision).password, mailWord);
+  const refused = { code: "SSH_VAULT_REFUSED" };
+  await assert.rejects(
+    client.putMail({ ...binding, imapUser: "other@example.com" }, mailWord),
+    refused,
+  );
+  const second = mailBinding({
+    accountId,
+    smtp: { ...binding.smtp, port: 465, security: "tls" },
+  });
+  await client.putMail(second, mailWord);
+  assert.deepEqual(
+    await client.listMail(accountId),
+    [listed, (({ accountId: _a, ...rest }) => rest)(second)].sort(byRevision),
+  );
+  assert.deepEqual(await client.listMail(randomUUID()), []);
+  await client.removeMail(accountId, { keepRevision: second.revision });
+  assert.deepEqual(
+    (await client.listMail(accountId)).map(({ revision }) => revision),
+    [second.revision],
+  );
+  await client.removeMail(accountId, { revision: second.revision });
+  assert.deepEqual(await client.listMail(accountId), []);
+  // Nothing left to remove is still a success.
+  await client.removeMail(accountId);
+  assert.equal((await client.versionInfo()).mailPasswords, 0);
+  const common = { action: "mail-put", uid: 501, instanceId: "inst" };
+  const removal = { action: "mail-remove", uid: 501, instanceId: "inst", accountId };
+  assert.deepEqual(
+    auditLines(v.auditFile).map(({ time: _time, ...rest }) => rest),
+    [
+      { ...common, accountId, revision: binding.revision, outcome: "stored" },
+      { ...common, accountId, revision: binding.revision, outcome: "refused" },
+      { ...common, accountId, revision: second.revision, outcome: "stored" },
+      { ...removal, removed: 1 },
+      { ...removal, removed: 1 },
+    ],
+  );
+  const audit = fs.readFileSync(v.auditFile, "utf8");
+  assert.match(audit, /"action":"mail-put".*"outcome":"stored"/);
+  assert.match(audit, /"action":"mail-put".*"outcome":"refused"/);
+  assert.match(audit, /"action":"mail-remove"/);
+  assert.ok(!audit.includes(mailWord));
+  assert.doesNotMatch(audit, /example\.com/);
+  assert.ok(!v.logged.join("\n").includes(mailWord));
+});
+
+test("an invalid or malformed mail request fails and stores nothing", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const client = new VaultClient({ socket: v.socket });
+  const refused = { code: "SSH_VAULT_REFUSED" };
+  for (const change of [
+    { accountId: "x" },
+    { imap: { host: "imap.example.com", port: 0, security: "tls" } },
+    { smtp: { host: "smtp.example.com", port: 70000, security: "tls" } },
+    { smtp: { host: "smtp.example.com", port: 587, security: "plain" } },
+    { imap: { host: "a b", port: 993, security: "tls" } },
+    { imapUser: "" },
+  ])
+    await assert.rejects(client.putMail(mailBinding(change), mailWord), refused);
+  for (const word of ["", "a\nb", "x".repeat(1025)])
+    await assert.rejects(client.putMail(mailBinding(), word), refused);
+  const binding = mailBinding();
+  await client.putMail(binding, mailWord);
+  await assert.rejects(
+    client.removeMail(binding.accountId, {
+      revision: binding.revision,
+      keepRevision: binding.revision,
+    }),
+    refused,
+  );
+  await assert.rejects(client.listMail("x"), refused);
+  // A missing field, trailing bytes and invalid UTF-8 fail on the wire.
+  const port = (value) => {
+    const buffer = Buffer.alloc(4);
+    buffer.writeUInt32BE(value);
+    return buffer;
+  };
+  const raw = (word, ...extra) =>
+    Buffer.concat([
+      extension("mail-put@agentpier.dev", randomUUID(), randomUUID(), "imap.test"),
+      port(993),
+      wireString("tls"),
+      wireString("me"),
+      wireString("smtp.test"),
+      port(465),
+      wireString("tls"),
+      wireString("me"),
+      wireString(word),
+      ...extra,
+    ]);
+  const { frames, bytes } = await exchange(v.socket, [
+    raw(Buffer.from("fine")),
+    raw(Buffer.from([0xff])),
+    raw(Buffer.from("fine"), Buffer.from([1])),
+    extension("mail-put@agentpier.dev", randomUUID()),
+    extension("mail-remove@agentpier.dev", binding.accountId),
+    extension("mail-list@agentpier.dev"),
+    extension("mail-get@agentpier.dev", binding.accountId, binding.revision),
+    extension("mail-list@agentpier.dev", binding.accountId),
+  ]);
+  assert.deepEqual(
+    frames.map((frame) => frame[0]),
+    [6, 5, 5, 5, 5, 5, 5, 29],
+  );
+  assert.equal(bytes.includes(Buffer.from(mailWord)), false);
+  assert.equal(v.mail.count(), 2);
+  assert.deepEqual(v.mail.get(binding.accountId, binding.revision), {
+    ...binding,
+    password: mailWord,
+  });
+});
+
+test("without a mail store every mail request fails", async (t) => {
+  const v = await vault({ withMail: false });
+  t.after(() => v.close());
+  const client = new VaultClient({ socket: v.socket });
+  const refused = { code: "SSH_VAULT_REFUSED" };
+  const binding = mailBinding();
+  await assert.rejects(client.putMail(binding, mailWord), refused);
+  await assert.rejects(client.listMail(binding.accountId), refused);
+  await assert.rejects(client.removeMail(binding.accountId), refused);
+  assert.deepEqual(await versionFields(v.socket), [9, "", "", 0, "", 0, "", 0]);
+  const info = await client.versionInfo();
+  assert.equal(info.mailSocket, null);
+  assert.equal(info.mailPasswords, 0);
+  assert.equal(fs.existsSync(v.auditFile), false);
 });

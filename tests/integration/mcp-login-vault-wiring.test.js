@@ -374,7 +374,7 @@ test("records no marker names are removed at start", async (t) => {
 
 test("an older vault keeps logins as files", async (t) => {
   const s = await start(t, { logins: [login("srv-1")] });
-  // The daemon speaks protocol 8; the reply is read as a protocol 7 vault's.
+  // The daemon speaks protocol 9; the reply is read as a protocol 7 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 7 };

@@ -113,7 +113,7 @@ test("import of an encrypted or garbage key is refused", async () => {
 test("version and an unknown key remove report through the client", async () => {
   const { d, socket } = await daemon();
   const client = new VaultClient({ socket });
-  assert.equal(await client.version(), 8);
+  assert.equal(await client.version(), 9);
   assert.deepEqual(await client.identities(), []);
   await assert.rejects(client.remove(Buffer.from("nothing")), {
     code: "SSH_VAULT_REFUSED",
@@ -195,6 +195,8 @@ test("the client destroys the socket after a reply the server never closes", asy
     passwords: null,
     forwarderSocket: null,
     tokens: null,
+    mailSocket: null,
+    mailPasswords: null,
   });
   await until(() => fake.closed.length === 2);
   fake.close();

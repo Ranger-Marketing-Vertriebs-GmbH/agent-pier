@@ -12,13 +12,14 @@ import { VaultClient } from "./vault-client.js";
  * the forwarder's own bounds for GitHub tokens, protocol 5 those for model keys;
  * protocol 6 adds the service kinds' budgets and WebSocket pass-through; protocol 7 adds
  * MCP header records, several of which one forward may carry; protocol 8 adds oauth
- * records, the OAuth logins of MCP servers that the vault renews. An older vault keeps
- * signing (and, from protocol 2, keeps the SFTP passwords; from protocol 3, the other
- * tokens; from protocol 4, the GitHub tokens; from protocol 5, the model keys; from
- * protocol 6, the service keys; from protocol 7, the MCP headers), but its status says
- * an update is needed.
+ * records, the OAuth logins of MCP servers that the vault renews; protocol 9 adds mail
+ * password records and the mail relay socket. An older vault keeps signing (and, from
+ * protocol 2, keeps the SFTP passwords; from protocol 3, the other tokens; from
+ * protocol 4, the GitHub tokens; from protocol 5, the model keys; from protocol 6, the
+ * service keys; from protocol 7, the MCP headers; from protocol 8, the OAuth logins),
+ * but its status says an update is needed.
  */
-export const VAULT_PROTOCOL = 8;
+export const VAULT_PROTOCOL = 9;
 
 const unsupported = () =>
   codedError("SSH_AGENT_KEY_UNSUPPORTED", "The SSH key cannot be used with the vault");

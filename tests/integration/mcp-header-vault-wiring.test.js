@@ -322,7 +322,7 @@ test("records no marker names are removed at start", async (t) => {
 test("an older vault keeps headers as files", async (t) => {
   const s = await start(t);
   s.services.cliMcp.reconcileAll();
-  // The daemon speaks protocol 8; the reply is read as a protocol 6 vault's.
+  // The daemon speaks protocol 9; the reply is read as a protocol 6 vault's.
   const versionInfo = VaultClient.prototype.versionInfo;
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 6 };
