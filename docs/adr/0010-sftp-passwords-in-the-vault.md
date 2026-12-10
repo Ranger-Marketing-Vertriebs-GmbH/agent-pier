@@ -184,7 +184,9 @@ The owner decided three limits of scope, which are decisions, not gaps to close 
     session configuration names. The door does not check that login: a session
     admitted for one access can sign in with another access's `<accessId>.<revision>`
     if it knows them. The helper's argv is
-    `<door socket> <capability file> <accessId>`.
+    `<door socket> <capability file> <accessId>`. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 the door
+    opens the relay with a first line naming the admitted access's login and the access
+    key, and the relay accepts the sign-in only for that login.
 13. **Administrator command.** `install`, also as an update, brings protocol 2; after it
     AgentPier needs a restart to move the passwords. `status` shows the relay socket
     and the number of stored passwords per instance. `export` writes the current
@@ -200,6 +202,8 @@ The owner decided three limits of scope, which are decisions, not gaps to close 
 Unchanged from ADR 0009: the vault protects the **confidentiality** of the stored SFTP
 passwords against processes of the AgentPier user. It does not protect their **use**.
 Root, and anyone who can become root without a password, are on the vault's side.
+_Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 their use is protected against sandboxed sessions, not
+against unsandboxed processes of the AgentPier user.
 
 ## Consequences
 
@@ -223,7 +227,9 @@ Root, and anyone who can become root without a password, are on the vault's side
   catalog). It cannot read the password; each sign-in with `none` is in the audit log
   with its outcome (a connection that never signs in, or tries another method, is not).
   The same access lets it add or remove records through the agent socket; every
-  addition, removal and refused put is in the audit log too.
+  addition, removal and refused put is in the audit log too. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from protocol 10
+  this needs the access key, which every unsandboxed process of the AgentPier user can
+  read and no sandboxed session can.
 - Passwords that existed before the move were readable and may persist in backups,
   snapshots or Time Machine. The vault cannot undo that; change them on the server.
 - The relay terminates SSH on both legs, so it sees all transferred data in plaintext.
@@ -292,7 +298,8 @@ Root, and anyone who can become root without a password, are on the vault's side
   store a record for any host and port and have the vault connect there, even on a
   profile without network access. _Amended 2026-12-10 (AGENTPIER-531):_ no session is
   granted these sockets any more; a sandboxed session that can connect to them where
-  the sandbox does not confine Unix sockets still can.
+  the sandbox does not confine Unix sockets still can. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ not from protocol 10: the
+  vault refuses it without the access key.
 - _Added 2026-12-10 (AGENTPIER-531):_ the server's relay door does not enforce the
   allowed remote folder either, and any process of the AgentPier user that reaches it
   can hold its 64 connection slots without sending a line; each idle slot closes after
@@ -300,7 +307,8 @@ Root, and anyone who can become root without a password, are on the vault's side
   `sftp_*` tools from reaching password hosts in the vault.
 - On macOS a nono-sandboxed session on a profile with network access can connect to the
   relay socket without a grant, because macOS does not check Unix-socket connections
-  there ([sandbox limitation 7](../sandbox.md#known-limitations)).
+  there ([sandbox limitation 7](../sandbox.md#known-limitations)). _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from protocol 10
+  the relay closes such a connection without the access key.
 
 Out of scope: passwords for SSH accesses, mail passwords (decided in [ADR 0017](0017-mail-passwords-in-the-vault.md)), HTTP tokens (the server-only
 ones are decided in [ADR 0011](0011-http-tokens-in-the-vault.md)), the secrets store, CLI logins, replacing a password by a vault key on the host, and any change to

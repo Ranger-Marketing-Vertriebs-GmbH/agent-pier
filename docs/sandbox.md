@@ -215,7 +215,8 @@ key and host management step. Plain `sftp` and `scp` to a password host in the k
 vault reach the server's relay door beside that socket (`--allow-unix-socket`) through
 the ProxyCommand helper `server/features/ssh/vault-relay-proxy.js` (`--read-file`). The
 SSH store `<dataDir>/ssh`, the session records `<dataDir>/sessions`, the key vault's
-enrollment folder and the vault's sockets are never granted
+enrollment folder, the vault's sockets and the vault's access key
+(`<dataDir>/vault-access`) are never granted
 (`tests/unit/ssh-session-grants-guard.test.js`); what a session can still reach is in
 [limitation 7](#known-limitations).
 
@@ -796,7 +797,9 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    - **Unsandboxed processes read the store as before.** Sessions without a sandbox
      profile, coding or shell, agents' runtimes and the MCP servers of
      unsandboxed CLIs run as the AgentPier user without a sandbox and can read
-     `<dataDir>/ssh`, in file mode with every private key and SFTP password. So can a
+     `<dataDir>/ssh`, in file mode with every private key and SFTP password, and the
+     key vault's access key `<dataDir>/vault-access/key`, with which they can use the
+     vault as AgentPier does ([the vault access key](ssh-access.md#the-vault-access-key)). So can a
      sandboxed session whose working directory contains the data directory (the home
      folder; in a source checkout the development default `<checkout>/.data`), because
      `--allow-cwd` grants it, or whose sandbox profile grants the data directory.
@@ -816,9 +819,11 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      directory beside the management socket. It admits a connection only when its first
      line names a valid capability and an access assigned to that session, at most 4
      per session, and then passes the connection on to the vault's relay unchanged; ssh
-     signs in there with the login the session's `ssh_config` names. The door does not
-     check that login: a session admitted for one access can sign in with another
-     access's `<accessId>.<revision>` if it knows them.
+     signs in there with the login the session's `ssh_config` names. The door hands the
+     vault the login of the admitted access with the access key, and a vault of
+     protocol 10 accepts the sign-in only for that login. An older vault does not check
+     it: there a session admitted for one access can sign in with another access's
+     `<accessId>.<revision>` if it knows them.
    - **The relay door can be kept busy.** The door holds at most 64 connections and
      gives each 5 seconds to send its first line. Any process of the AgentPier user that
      can reach it can hold those slots without sending a line; each idle slot closes
@@ -856,7 +861,13 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    connects to both for the sessions: no session is granted either socket or the
    enrollment folder (`/etc/agentpier-vault`). A sandboxed session can still connect to
    both where the sandbox does not confine Unix sockets, on Linux and on a macOS
-   profile with network access, for the reason above. It then gets signatures for every
+   profile with network access, for the reason above. From vault protocol 10 every
+   vault socket refuses a request without the installation's access key, which no
+   session is granted, so such a session gets nothing there; it can only hold the
+   sockets' connections for a few seconds at a time and so keep AgentPier from the
+   vault ([limits](ssh-access.md#limits-of-the-vault)). With a vault older than
+   protocol 10 (the install command not yet run again after the update) the session
+   gets signatures for every
    vault key of the instance, for any host, and, given a host's id and password
    revision (which it has no grant to read), SFTP connections for every password of the
    instance, past its assignments and past a host's allowed remote folder, though never
@@ -873,7 +884,8 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    (verified on Ubuntu 24.04, kernel 6.8, nono 0.83.0, also with `--block-net`: the
    session listed the token records and sent requests with a stored token, while
    reading files outside its grants was denied) and on macOS on a profile with network
-   access, for the reasons above. It can then use those tokens towards their origins,
+   access, for the reasons above. With a vault older than protocol 10 it can then use
+   those tokens towards their origins,
    and add and remove token records, though never read a token. The same holds for
    the records of GitHub connections
    ([GitHub tokens in the vault](ssh-access.md#github-tokens-in-the-vault)), of
@@ -888,9 +900,10 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    passwords of agents' email accounts
    ([email passwords in the vault](ssh-access.md#email-passwords-in-the-vault)), is
    granted to no session either, and the same reasoning applies (not verified for this
-   socket): a sandboxed session that can connect to it and knows an account's id and
+   socket): with a vault older than protocol 10, a sandboxed session that can connect
+   to it and knows an account's id and
    password revision gets a signed-in IMAP or SMTP session for that mailbox, though
-   never the password. The vault socket also answers the mail record requests: given
+   never the password. Such an older vault socket also answers the mail record requests: given
    only an account's id, a session that can connect to it can list its
    records (the revision, both servers and both user names), remove them, or store a
    record bound to any host and port, though never read a password; by removing an

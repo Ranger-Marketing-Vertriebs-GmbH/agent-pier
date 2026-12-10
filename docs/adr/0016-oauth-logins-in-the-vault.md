@@ -400,7 +400,9 @@ flow's address rule (`oauth-fetch.js`) when the login was made, not at each rene
 
 - **Use is not protected** (ADR 0009, AGENTPIER-531): any process of the user can use a
   login's record through the forwarder socket (the vault renews it for that process,
-  too), and an agent's proxy credential while AgentPier runs.
+  too), and an agent's proxy credential while AgentPier runs. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol
+  10 the forwarder needs the installation's access key: only unsandboxed processes can
+  still use the records directly.
 - **A crash between the token endpoint's answer and the write** loses a rotated refresh
   token: the next renewal fails and the login needs a new sign-in. A hard kill
   (SIGKILL) in the middle of a renewal was not run.

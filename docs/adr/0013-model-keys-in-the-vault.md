@@ -458,6 +458,8 @@ anyone who can become root without a password, are on the vault's side.
   process can reach the socket too (ADR 0011, ADR 0012 Limits). What this step prevents
   is reading the key: it can no longer be copied out and used elsewhere or after
   AgentPier stops. AGENTPIER-531 tracks the rest. No method or path rules per key.
+  _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 the forwarder needs the installation's access key, so a
+  sandboxed process no longer reaches the records; unsandboxed processes still can.
 - **Vendor keys stay readable.** Anthropic keys on Claude Code accounts, OpenAI keys on
   Codex and OpenCode accounts, Codex's `auth.json` and CLI subscription logins are files
   as before (12).

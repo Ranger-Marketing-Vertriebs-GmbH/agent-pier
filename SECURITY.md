@@ -83,12 +83,13 @@ the SSH settings say so. From protocol 3 the vault also holds the API keys of Pl
 ticket connections, the bot tokens of AgentPier's Telegram channels and the OpenAI and
 ElevenLabs voice keys, and sends the requests that need them itself through a local
 HTTP forwarder socket that no session is granted; such a token is no longer readable
-by a process of the AgentPier user. Any process of that user that can reach the
-forwarder socket can still make requests with a stored token to that token's origin:
-on Linux this includes sandboxed sessions, because the Linux sandbox restricts file
-access by path but not connecting to a Unix socket the user may open; on macOS,
-sandboxed sessions on a profile with network access. Not granting the socket is
-defence in depth, not a boundary. From protocol 4 the vault also holds GitHub tokens, and
+by a process of the AgentPier user. With a vault older than protocol 10, any process
+of that user that can reach the forwarder socket can still make requests with a stored
+token to that token's origin: on Linux this includes sandboxed sessions, because the
+Linux sandbox restricts file access by path but not connecting to a Unix socket the
+user may open; on macOS, sandboxed sessions on a profile with network access; not
+granting the socket is defence in depth, not a boundary (protocol 10 changes this, see
+below). From protocol 4 the vault also holds GitHub tokens, and
 from protocol 5 the API keys of provider connections (OpenRouter, Z.ai, endpoints and an
 account's own OpenRouter or Z.ai key); sessions and agents use them through AgentPier's
 broker on a loopback port, GitHub through its git and `gh` doors and provider keys
@@ -114,8 +115,9 @@ broker's access tokens file (`<data directory>/github-broker/access.json`) and u
 holder's grants. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate
 authority, which the vault does not use, and when a token is outside the vault's
-limits. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
-of its instance's keys, bypassing AgentPier's host policy, can add or delete vault
+limits. It changes nothing else. An unsandboxed process of the AgentPier user (and,
+with a vault older than protocol 10, any process that can connect to the vault's
+sockets) can still ask the vault to sign with any of its instance's keys, bypassing AgentPier's host policy, can add or delete vault
 keys, can use every SFTP password in the vault through the relay, past session
 assignments and allowed remote folders, can use every email password in the vault
 through the mail relay and get a signed-in IMAP or SMTP session for that mailbox, past
@@ -137,7 +139,9 @@ destination's host name, never the token; requests sent with a token are not log
 and every email password stored, refused or removed (`mail-put`, `mail-remove`) and
 every mail relay request (`mail-relay`: account id, revision, protocol and outcome; a
 malformed request only as `refused`; a connection closed before its request line is not
-recorded), never the server, user or password. Root, and an agent whose user can run `sudo`
+recorded), never the server, user or password, and, from protocol 10, refused access
+keys (`access-denied` with the socket kind and a count, at most one line a minute per
+socket, never what was sent). Root, and an agent whose user can run `sudo`
 without a password, can read the vault; keys, passwords and tokens that existed before
 the vault may persist in backups and snapshots; a hostile process of that user could alter
 AgentPier and intercept a key while it is imported or a password while it is saved. The administrator command and the
@@ -150,18 +154,42 @@ session is granted the vault socket, the relay socket or the enrollment: the SSH
 of a session read neither the SSH store nor the session records; they ask the AgentPier
 server over its management socket and relay door, which check the session's capability
 and assignments. The server does not enforce an access's allowed remote folder or bind
-its signatures to a host, and the relay door checks the access named in its first line,
-not the relay login inside the SSH connection; the session's own tools enforce the
-rest. With a signature or a password the server hands it for an assigned access, a
-session can sign in to that host for a shell, commands or tunnels, not only SFTP. A sandboxed session on Linux,
-and on macOS one with network access, can still connect to the vault socket and the
-relay socket and use, not read, every vault key and SFTP password of its instance;
+its signatures to a host; the relay door admits only an access assigned to the
+session, and from protocol 10 the vault's relay accepts only that access's login (an
+older vault does not check the login); the session's own tools enforce the rest. With a
+signature or a password the server hands it for an assigned access, a session can sign
+in to that host for a shell, commands or tunnels, not only SFTP. With a vault older
+than protocol 10, a sandboxed session on Linux, and on macOS one with network access,
+can still connect to the vault socket and the relay socket and use, not read, every vault key and SFTP password of its instance;
 through the vault socket it can also, given an account's id, list, remove and add its
 email password records, never read a password, and so redirect that account's
 connections as described above. Such a session can also
 reach the forwarder socket and use, not read, every token in the vault, and the mail
 relay socket (not verified for that socket) and, given an account's id and revision,
-use, not read, that account's email password. Email passwords of plain-text accounts or while AgentPier runs with its own
+use, not read, that account's email password.
+
+From vault protocol 10 the vault answers only the AgentPier server. Every request on
+any of its four sockets must carry the installation's access key: 32 random bytes the
+server keeps in `<data directory>/vault-access/key` (folder 0700, file 0600), of which
+`install` gives the vault only the SHA-256 digest. A connection without the key is
+refused (on the agent socket it may still ask the vault's version); refusals are
+audited as above. No session is granted
+the key folder or the data directory, so a sandboxed session gets nothing from the
+vault even where it can connect to its sockets. That is the boundary, and it is no
+wider: every unsandboxed process of the AgentPier user (shell sessions without a
+sandbox profile, the agents' runtimes such as OpenClaw and Hermes, MCP servers of
+unsandboxed CLIs, anything else the user runs) can read the key and use the vault
+exactly as the server does, with every key, password and token it holds, and so can a
+sandboxed session whose working directory or sandbox profile covers the data directory
+(a session in the home folder; in a source checkout the development default
+`<checkout>/.data`). The key is as protected as the data directory. A process that can
+connect to a vault socket without the key can still hold its connections and keep
+AgentPier from the vault while it does. After updating AgentPier, run the vault's
+`install` again: until then the vault stays on its older protocol and everything above
+about older vaults holds ([access key](docs/ssh-access.md#the-vault-access-key),
+[ADR 0018](docs/adr/0018-vault-use-protection.md)).
+
+Email passwords of plain-text accounts or while AgentPier runs with its own
 certificate authority, the CLI vendors' own API keys on accounts (Anthropic, OpenAI), Codex's
 `auth.json`, the ChatGPT login, OAuth logins a CLI or OpenClaw holds, the secrets store
 and CLI logins are not covered by the vault and stay as described above. See
@@ -172,6 +200,7 @@ and CLI logins are not covered by the vault and stay as described above. See
 [ADR 0013](docs/adr/0013-model-keys-in-the-vault.md),
 [ADR 0014](docs/adr/0014-agent-service-keys-in-the-vault.md),
 [ADR 0015](docs/adr/0015-mcp-headers-in-the-vault.md),
-[ADR 0016](docs/adr/0016-oauth-logins-in-the-vault.md) and
-[ADR 0017](docs/adr/0017-mail-passwords-in-the-vault.md) for the trust boundary and the
+[ADR 0016](docs/adr/0016-oauth-logins-in-the-vault.md),
+[ADR 0017](docs/adr/0017-mail-passwords-in-the-vault.md) and
+[ADR 0018](docs/adr/0018-vault-use-protection.md) for the trust boundary and the
 full list of limits.

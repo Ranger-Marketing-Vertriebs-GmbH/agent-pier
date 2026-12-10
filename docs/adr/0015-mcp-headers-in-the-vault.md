@@ -347,7 +347,9 @@ anyone who can become root without a password, are on the vault's side.
 
 - **Use is not protected** (ADR 0009, AGENTPIER-531): a proxy credential in a CLI file
   can be used by any process of that user while AgentPier runs, and any process can
-  use the records directly through the forwarder socket.
+  use the records directly through the forwarder socket. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10
+  the forwarder needs the installation's access key: only unsandboxed processes can
+  still use the records directly.
 - **AgentPier must run** for a CLI started outside it to reach a moved server.
 - **One new TLS connection per request** from the vault; no connection reuse, and all
   of it runs in the one vault process.

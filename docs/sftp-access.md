@@ -123,7 +123,9 @@ Size and file count are checked on a pre-scan before any approval card, so an ag
 never ask you to approve more than the caps. Two jobs that write to overlapping remote
 folders on one host do not run together (`SFTP_BUSY`). The same code answers when the
 key vault's SFTP relay already serves its 16 connections; the message names that case
-too.
+too. While the key vault is known to refuse this installation's
+[access key](ssh-access.md#the-vault-access-key), the relay's refusal shows as
+`SSH_VAULT_ACCESS_DENIED` instead.
 
 Known limit: the job and folder limits apply per process. The AgentPier server runs the
 agents' jobs, and every coding session runs its own. Writing jobs from two coding
@@ -307,9 +309,11 @@ the session reported.
   itself, and no process of your user can read a moved password any more (a password
   that could not be moved, and a password not yet moved or saved while the vault
   serves no relay, stays a file; one already in the vault then fails until the relay
-  is back). Any process of your user can still use every stored password through the
-  vault's relay, past assignments and allowed folders; each sign-in to the relay is in
-  the vault's audit log. See
+  is back). Any unsandboxed process of your user can still use every stored password
+  through the vault's relay, past assignments and allowed folders, because it can read
+  the vault's [access key](ssh-access.md#the-vault-access-key) (with a vault older than
+  protocol 10, any process that can connect to the relay socket); each sign-in to the
+  relay is in the vault's audit log. See
   [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md) for all limits.
 - Ordinary backups omit SFTP hosts and passwords. A backup with a passphrase and
   **Include encrypted credentials** seals hosts that sign in with a password, together
