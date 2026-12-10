@@ -127,9 +127,9 @@ Two parts on one branch.
 9. **Refusals.** A missing or wrong key, or any key for an instance without a digest,
    ends the request: `access-denied` on each socket in its own shape, audited as
    `access-denied` with the socket kind and a count, at most one line a minute per
-   socket, never what was sent. The agent socket and the relay close a connection
-   without the key after 5 s; the mail relay keeps its 15 s to the request line, the
-   forwarder its 10 s to the request head.
+   socket, never what was sent. The agent socket, the relay and the mail relay close a
+   connection without the key after 5 s (the mail relay's request line, up to 192
+   bytes, carries the key), the forwarder after its 10 s to the request head.
 10. **`VaultAccess`.** One state per instance in the server (key, last protocol, digest
     known, refused, problem) that every vault client uses: the key is sent only to a
     vault of protocol 10, an `access-denied` answer triggers one re-probe and one retry
@@ -203,7 +203,7 @@ a password, stay on the vault's side (ADR 0009).
   session where sockets are not confined included, can hold its connections without
   the key and keep the server out without being served: 64 on the agent socket and on
   the mail relay, 16 on the relay, 864 on the forwarder; each unkeyed connection lives
-  at most 5 s (agent socket, relay), 15 s (mail relay) or 10 s (forwarder) but can be
+  at most 5 s (agent socket, relay, mail relay) or 10 s (forwarder) but can be
   opened again at once. The same holds for the server's relay door (64).
 - **The call agent's race.** The call agent takes one connection, not one signature. A
   process of the user that learns its socket path (for example with `lsof` on macOS)

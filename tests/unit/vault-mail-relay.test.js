@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Duplex } from "node:stream";
 import test from "node:test";
+import { ACCESS_FIRST_MS } from "../../server/features/ssh/vault-access-wire.js";
 import { mailRelayRequest } from "../../server/features/ssh/vault-mail-wire.js";
 import { mailRelayLimits } from "../../vault/mail-relay.mjs";
 import { createTlsTransport, transportFailure } from "../../vault/mail-transport.mjs";
@@ -246,11 +247,30 @@ test("an unknown record, a closed port and a bad request line", async (t) => {
   await until(() => v.relay.open() === 0);
 });
 
-test("a request line without its end is refused once it holds 128 bytes", async (t) => {
+test("a request line without its end is refused once it holds 192 bytes", async (t) => {
   const v = await startMailRelay(t, { transport: plainTransport() });
-  const c = await ask(v.socket, v.keyWord + "a".repeat(129));
+  const c = await ask(v.socket, v.keyWord + "a".repeat(193));
   assert.equal(await c.closed, "");
   assert.equal(v.auditLines()[0].outcome, "refused");
+});
+
+test("the longest keyed request line stays below the request limit", async (t) => {
+  const v = await startMailRelay(t, { transport: plainTransport() });
+  for (const protocol of ["imap", "smtp"]) {
+    const line = v.keyWord + mailRelayRequest(randomUUID(), randomUUID(), protocol);
+    assert.ok(Buffer.byteLength(line) < mailRelayLimits.requestBytes, line.length);
+  }
+});
+
+test("a client that sends no request line is closed after the request time", async (t) => {
+  const v = await startMailRelay(t, {
+    transport: plainTransport(),
+    limits: { ...mailRelayLimits, requestMs: 200, signInMs: 60_000 },
+  });
+  const started = Date.now();
+  const c = await ask(v.socket, "");
+  assert.equal(await c.closed, "");
+  assert.ok(Date.now() - started < 5000);
 });
 
 // Review Focus 1
@@ -440,7 +460,8 @@ test("the 33rd connection is busy; idle and hard limits close a session", async 
   assert.equal(mailRelayLimits.maxMs, 900_000);
   assert.equal(mailRelayLimits.maxLineBytes, 8192);
   assert.equal(mailRelayLimits.maxLines, 256);
-  assert.equal(mailRelayLimits.requestBytes, 128);
+  assert.equal(mailRelayLimits.requestBytes, 192);
+  assert.equal(mailRelayLimits.requestMs, ACCESS_FIRST_MS);
   assert.ok(Object.isFrozen(mailRelayLimits));
 
   const imap = await startFakeImap({ security: "tls", users });
