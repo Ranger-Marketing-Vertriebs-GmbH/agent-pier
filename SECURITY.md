@@ -69,13 +69,14 @@ its MCP proxy follows a redirect of such a server, AgentPier
 connects only to the server's own origin and to addresses no more internal than that
 server; the server's access token is sent to its own origin only ([details](docs/mcp.md#oauth-logins-held-by-agentpier)). See [login](docs/login.md) and [remote access](docs/remote-access.md). Backups seal or leave out credentials, with one documented exception: a backup that includes the agents contains the Brave Search key of their web search in plain text, even without encrypted credentials, unless the key vault below holds that key; keep backups as protected as the data directory ([details](docs/backups.md)).
 
-Managed SSH private keys, SFTP passwords and the HTTP tokens named below are files in
-the data directory by default, readable by every process of the AgentPier user, including sessions and
+Managed SSH private keys, SFTP passwords, the passwords of agents' email accounts and
+the HTTP tokens named below are files in the data directory by default, readable by every process of the AgentPier user, including sessions and
 agents. The optional [SSH key vault](docs/ssh-access.md#ssh-key-vault) narrows exactly
 one thing: a process of that user can no longer read a managed SSH private key, an
-SFTP password or an HTTP token the vault holds; a service under its own system user holds them, only
-signs with the keys, and signs in to SFTP servers itself through a local SFTP-only
-relay. SFTP passwords move into the vault only once the vault serves that relay
+SFTP password, the password of an agent's email account or an HTTP token the vault
+holds; a service under its own system user holds them, only signs with the keys, and
+signs in to SFTP and mail servers itself through a local SFTP-only relay and a local
+mail relay. SFTP passwords move into the vault only once the vault serves that relay
 (protocol 2; an older installed vault needs `install` run again and AgentPier restarted);
 until then, and for a password that could not be moved, they stay readable files, and
 the SSH settings say so. From protocol 3 the vault also holds the API keys of Plane
@@ -103,7 +104,11 @@ through AgentPier's MCP proxy on a loopback port with a proxy credential of thei
 while AgentPier runs), and any process of the AgentPier user that can read such a CLI
 file can use that server through the proxy. From protocol 8 the vault also holds the
 OAuth logins AgentPier makes for remote MCP servers and renews them itself; agents
-reach such a server through the same proxy, and the ChatGPT login stays a file. Any unsandboxed process of the AgentPier user can read the
+reach such a server through the same proxy, and the ChatGPT login stays a file. From
+protocol 9 the vault also holds the passwords of agents' email accounts and signs in to
+IMAP and SMTP servers itself through a local mail relay socket that no session is
+granted; email passwords of accounts with security None, or while AgentPier runs with
+`NODE_EXTRA_CA_CERTS`, stay readable files. Any unsandboxed process of the AgentPier user can read the
 broker's access tokens file (`<data directory>/github-broker/access.json`) and use every
 holder's grants. Tokens stay readable files while the vault is
 older, serves no forwarder, or the server runs with a proxy or its own certificate
@@ -111,16 +116,23 @@ authority, which the vault does not use, and when a token is outside the vault's
 limits. It changes nothing else. A process of the AgentPier user can still ask the vault to sign with any
 of its instance's keys, bypassing AgentPier's host policy, can add or delete vault
 keys, can use every SFTP password in the vault through the relay, past session
-assignments and allowed remote folders, and can use, add and remove every token in the
-vault through the forwarder, towards the token's destination, which for an API token
+assignments and allowed remote folders, can use every email password in the vault
+through the mail relay and get a signed-in IMAP or SMTP session for that mailbox, past
+agent grants, recipient rules and approvals, can list the vault's email password
+records (account ids, revisions, servers and user names, never a password), remove
+them and store records bound to any server and port through the vault socket, and can
+use, add and remove every token in the vault through the forwarder, towards the token's destination, which for an API token
 is close to full power over that service; the relay sees the transferred data in
 plaintext, and the server sees every request and answer sent with a token. A
 destination that echoes a request in its response body reveals the token. The vault's audit log records every signature, every key generated,
 imported or removed (time, action, the socket's user id, instance, key fingerprint),
 every password stored, refused or removed and every sign-in to the relay with `none`
 (with the access id, never the server or the password; attempts with other methods are
-not logged) and every token stored, refused or removed (with its reference and the
-destination's host name, never the token; requests sent with a token are not logged). Root, and an agent whose user can run `sudo`
+not logged), every token stored, refused or removed (with its reference and the
+destination's host name, never the token; requests sent with a token are not logged),
+and every email password stored, refused or removed (`mail-put`, `mail-remove`) and
+every mail relay connection (`mail-relay`: account id, revision, protocol and outcome),
+never the server, user or password. Root, and an agent whose user can run `sudo`
 without a password, can read the vault; keys, passwords and tokens that existed before
 the vault may persist in backups and snapshots; a hostile process of that user could alter
 AgentPier and intercept a key while it is imported or a password while it is saved. The administrator command and the
@@ -130,10 +142,13 @@ administrator runs `install`, `export` or `remove`, and can then read every vaul
 generated ones included, and every password. Set the vault up on a fresh installation
 before agents run on the machine, and run the command only from a release you trust. A
 sandboxed session with the SSH tools is granted the vault socket and the relay socket
-and can use, not read, every vault key and SFTP password of its instance; a sandboxed
-session on Linux, and on macOS one with network access, can also reach the forwarder
-socket and use, not read, every token in the vault. Mail
-passwords, the CLI vendors' own API keys on accounts (Anthropic, OpenAI), Codex's
+and can use, not read, every vault key and SFTP password of its instance; through the
+vault socket it can also list, remove and add email password records, never read a
+password. A sandboxed session on Linux, and on macOS one with network access, can also
+reach the forwarder socket and use, not read, every token in the vault, and the mail
+relay socket (not verified for that socket) and use, not read, every email password in
+the vault. Email passwords of plain-text accounts or while AgentPier runs with its own
+certificate authority, the CLI vendors' own API keys on accounts (Anthropic, OpenAI), Codex's
 `auth.json`, the ChatGPT login, OAuth logins a CLI or OpenClaw holds, the secrets store
 and CLI logins are not covered by the vault and stay as described above. See
 [ADR 0009](docs/adr/0009-ssh-key-vault.md),
@@ -142,6 +157,7 @@ and CLI logins are not covered by the vault and stay as described above. See
 [ADR 0012](docs/adr/0012-github-tokens-in-the-vault.md),
 [ADR 0013](docs/adr/0013-model-keys-in-the-vault.md),
 [ADR 0014](docs/adr/0014-agent-service-keys-in-the-vault.md),
-[ADR 0015](docs/adr/0015-mcp-headers-in-the-vault.md) and
-[ADR 0016](docs/adr/0016-oauth-logins-in-the-vault.md) for the trust boundary and the
+[ADR 0015](docs/adr/0015-mcp-headers-in-the-vault.md),
+[ADR 0016](docs/adr/0016-oauth-logins-in-the-vault.md) and
+[ADR 0017](docs/adr/0017-mail-passwords-in-the-vault.md) for the trust boundary and the
 full list of limits.

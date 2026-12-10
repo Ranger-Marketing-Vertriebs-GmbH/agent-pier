@@ -497,8 +497,8 @@ SFTP hosts:
   `accounts` without its password, fails the restore with "Unexpected backup
   component." An account of `accountsWithoutPassword` is restored without a password:
   it cannot be used ("The saved email password is unavailable.") until you enter the
-  password in its form, which asks for it; in vault mode its **Password** row reads "No
-  password is saved. Enter it again." This holds on the same vault instance too: the
+  password in its form, which asks for it; its **Password** row reads "No password is
+  saved. Enter it again." with or without the key vault. This holds on the same vault instance too: the
   restored account names no revision, so the vault's old record is not used (it stays
   in the vault until a new password is saved). It keeps
   the account ids, so agents' grants work again, writes the passwords with owner-only
@@ -508,8 +508,8 @@ SFTP hosts:
   restored passwords stay pending, so a password never outlives an account that was not
   imported. The last connection test is not restored. The restore report holds
   `mailAccounts: { restored }`; the Operations page does not show it.
-- **Older releases cannot restore such a backup.** Releases before email accounts reject
-  a credential backup that holds them with "Unexpected backup component.", because the
+- **Releases before email accounts cannot restore such a backup.** They reject a
+  credential backup that holds email accounts with "Unexpected backup component.", because the
   capsule member is unknown to them. Ordinary backups, and credential backups without
   email accounts, still restore on older releases. Releases from 2.10.0 (the first with
   email accounts) up to the one before email passwords moved into the key vault restore

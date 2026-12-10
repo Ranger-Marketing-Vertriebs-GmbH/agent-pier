@@ -365,9 +365,11 @@ again):
 
 Email passwords in the key vault ([ADR 0017](adr/0017-mail-passwords-in-the-vault.md))
 are tested against fakes only: `tests/helpers/fake-imap-server.js` and
-`tests/helpers/fake-smtp-server.js` serve IMAP and SMTP with TLS from a test CA, and
-`tests/helpers/vault-mail-fixture.js` runs the real vault daemon unprivileged with a
-mail account store. Every password in these tests is built at run time from plain
+`tests/helpers/fake-smtp-server.js` serve IMAP and SMTP with TLS from a test CA;
+`tests/helpers/vault-mail-fixture.js` serves the mail relay in-process with scripted
+servers and a plain loopback transport; the store tests run the vault's agent server
+and relay in-process; only `vault-mail-daemon.test.js` spawns the real daemon,
+unprivileged (`tests/helpers/vault-daemon-fixture.js`). Every password in these tests is built at run time from plain
 words.
 
 - unit: `vault-mail-files.test.js` (the record, its bounds, `same` and conflict, 8

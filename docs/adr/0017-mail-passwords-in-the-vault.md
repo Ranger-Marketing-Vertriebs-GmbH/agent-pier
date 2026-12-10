@@ -144,16 +144,16 @@ plain storage line, file mode unchanged.
    (`relayMailCode`, `mail-relay-client.js`) to the existing mail codes, so every UI
    text stays:
 
-   | Relay code       | Meaning                                                    | Mail code                |
-   | ---------------- | ---------------------------------------------------------- | ------------------------ |
-   | `auth-failed`    | the server refused the user or password                    | `MAIL_AUTH_FAILED`       |
-   | `unknown-record` | the vault holds no record of that account and revision     | `MAIL_AUTH_FAILED`       |
-   | `tls-failed`     | certificate, handshake, or STARTTLS not offered or refused | `MAIL_TLS_FAILED`        |
-   | `unreachable`    | the server cannot be reached or closed during the sign-in  | `MAIL_UNREACHABLE`       |
-   | `timeout`        | no sign-in within 15 s                                     | `MAIL_TIMEOUT`           |
-   | `busy`           | the instance already has 32 mail connections               | `MAIL_BUSY`              |
-   | `refused`        | no usable sign-in, an unexpected answer, a limit exceeded  | `MAIL_PROTOCOL`          |
-   | (none)           | the mail socket cannot be reached, or no failure line      | `MAIL_VAULT_UNREACHABLE` |
+   | Relay code       | Meaning                                                                       | Mail code                |
+   | ---------------- | ----------------------------------------------------------------------------- | ------------------------ |
+   | `auth-failed`    | the server refused the user or password                                       | `MAIL_AUTH_FAILED`       |
+   | `unknown-record` | the vault holds no record of that account and revision                        | `MAIL_AUTH_FAILED`       |
+   | `tls-failed`     | certificate, handshake, or STARTTLS not offered or refused                    | `MAIL_TLS_FAILED`        |
+   | `unreachable`    | the server cannot be reached or closed during the sign-in                     | `MAIL_UNREACHABLE`       |
+   | `timeout`        | no sign-in within 15 s                                                        | `MAIL_TIMEOUT`           |
+   | `busy`           | the instance already has 32 mail connections                                  | `MAIL_BUSY`              |
+   | `refused`        | no usable sign-in, an unexpected answer, a limit exceeded                     | `MAIL_PROTOCOL`          |
+   | (none)           | the mail socket cannot be reached (IMAP: also a close without a failure line) | `MAIL_VAULT_UNREACHABLE` |
 
    `MAIL_VAULT_UNREACHABLE` is new (503, "The key vault holding this account's password
    does not answer. Email works again once it runs."; the form says "The key vault does
@@ -164,11 +164,13 @@ plain storage line, file mode unchanged.
    instance (a slot is held from the request line until both sockets have closed; one
    send may use several connections in a row; the socket accepts 64, and connections
    past 32 sessions get `busy`); 15 s from the connection to the finished sign-in,
-   including the request line and the connect (`timeout`); from the greeting on, 2
+   including the request line and the connect (`timeout`; before the request line the
+   connection is just closed, without a failure line and without an audit line); from
+   the greeting on, 2
    minutes without a byte in either direction closes the session; 15 minutes at most
    per connection. A mail server connection that is still opening is destroyed at the
-   timeout or when the client leaves. On the server side `imapflow` waits 20 s for the
-   greeting in relay mode, so the vault's own 15 s answer comes first.
+   timeout or when the client leaves. On the server side `imapflow` and `nodemailer`
+   wait 20 s for the greeting in relay mode, so the vault's own 15 s answer comes first.
 
 10. **Audit.** One `mail-relay` line per connection that named a record: account id,
     revision, protocol and `outcome` (`ok`, `aborted` for a client that left before the
@@ -255,8 +257,8 @@ plain storage line, file mode unchanged.
     revision travel in a separate list `accountsWithoutPassword` of the capsule member,
     with `credentialRevision: null` and without an omission. A restored account from
     that list has no revision and cannot be used ("The saved email password is
-    unavailable."); the form requires the password, and in vault mode its view reads
-    "No password is saved. Enter it again."
+    unavailable."; an agent gets `MAIL_AUTH_FAILED`); the form requires the password,
+    and in both modes its view reads "No password is saved. Enter it again."
 
 17. **Export and removal of the vault** (`scripts/vault-export-mail.mjs`). `export`
     reads the instance's mail records as root and writes, as the instance's user, the
@@ -264,27 +266,31 @@ plain storage line, file mode unchanged.
     `mail/passwords/<accountId>/<revision>`, the file AgentPier reads in file mode (0600,
     folders 0700; an identical file is kept, a different one is moved to
     `mail/vault-export-orphans/` first). Records of older revisions of a known account
-    are dropped; records of accounts the catalog does not know go as plaintext JSON to
+    are dropped; records of accounts the catalog does not know or has without a
+    revision (restored without the password) go as plaintext JSON to
     `mail/vault-export-orphans/<accountId>.<revision>.json`; an account whose current
     password is in neither the vault nor a file is reported ("password missing: email
     account <accountId> (revision <revision>) is neither in the vault nor a file; enter
     its password again in AgentPier."). It prints `Exported <n> email password(s).` with
     one line per file, never a password. `remove` refuses while mail records remain.
-    `vault.mjs status` does not show the mail socket or count.
+    `vault.mjs status` prints `mail relay <socket> (<n> stored passwords)`, or
+    `mail relay: none (<n> stored passwords)` when the vault serves no mail relay for the
+    instance (its log says why), or `mail relay: none (email passwords stay in files)` for a vault older than
+    protocol 9.
 
 ### Failure behaviour
 
-| Situation                                    | Mail of an account in the vault                                                        | Saving and the storage line                                                             |
-| -------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Vault down                                   | `MAIL_VAULT_UNREACHABLE`; never a file                                                 | a save with a new password fails with `MAIL_VAULT_UNREACHABLE`; the start moves nothing |
-| Vault stops during a session                 | the running call rejects with a `MAIL_*` code; the next is `MAIL_VAULT_UNREACHABLE`    | as above                                                                                |
-| Vault older than protocol 9                  | no account moves into the vault                                                        | passwords stay files, "update-needed"; nothing breaks                                   |
-| No mail socket for the instance              | `MAIL_VAULT_UNREACHABLE`                                                               | new passwords stay files, "Password stays a file."                                      |
-| Record removed or lost                       | `MAIL_AUTH_FAILED` (`unknown-record`); the account's test fails                        | the line still reads "Password in the key vault."; entering the password again fixes it |
-| Account edited while a session is open       | the open session goes on; a new connection with the old revision is `MAIL_AUTH_FAILED` | the old record goes with the drain                                                      |
-| 32 sessions open                             | `MAIL_BUSY`                                                                            | unchanged                                                                               |
-| AgentPier with `NODE_EXTRA_CA_CERTS`         | still through the vault, with the vault's default roots (may fail `MAIL_TLS_FAILED`)   | new passwords stay files, "proxy-or-ca"                                                 |
-| File mode with an account still in the vault | "The saved email password is unavailable."                                             | enter the password again (a file), or export first                                      |
+| Situation                                    | Mail of an account in the vault                                                        | Saving and the storage line                                                                    |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Vault down                                   | `MAIL_VAULT_UNREACHABLE`; never a file                                                 | a save that would go to the vault fails with `MAIL_VAULT_UNREACHABLE`; the start moves nothing |
+| Vault stops during a session                 | the running call rejects with a `MAIL_*` code; the next is `MAIL_VAULT_UNREACHABLE`    | as above                                                                                       |
+| Vault older than protocol 9                  | no account moves into the vault                                                        | passwords stay files, "update-needed"; nothing breaks                                          |
+| No mail socket for the instance              | `MAIL_VAULT_UNREACHABLE`                                                               | new passwords stay files, "Password stays a file."                                             |
+| Record removed or lost                       | `MAIL_AUTH_FAILED` (`unknown-record`); the account's test fails                        | the line still reads "Password in the key vault."; entering the password again fixes it        |
+| Account edited while a session is open       | the open session goes on; a new connection with the old revision is `MAIL_AUTH_FAILED` | the old record goes with the drain                                                             |
+| 32 sessions open                             | `MAIL_BUSY`                                                                            | unchanged                                                                                      |
+| AgentPier with `NODE_EXTRA_CA_CERTS`         | still through the vault, with the vault's default roots (may fail `MAIL_TLS_FAILED`)   | new passwords stay files, "proxy-or-ca"                                                        |
+| File mode with an account still in the vault | "The saved email password is unavailable."                                             | enter the password again (a file), or export first                                             |
 
 ### Changes made during implementation
 
@@ -336,18 +342,20 @@ plain storage line, file mode unchanged.
 - **Export of older revisions.** Records of older revisions of a known account are
   dropped (SFTP keeps them when the current password is lost): they exist only between a
   save and its drain.
-- **`vault.mjs status`** shows neither the mail socket nor the mail record count.
+- **`vault.mjs status`** shows the mail socket and the mail record count, which the
+  design left out, in the style of the relay and forwarder lines: a missing mail relay
+  is visible there, not only in the daemon's log.
 - **User names are bound.** In vault mode a changed user name needs the password again,
   in the form, the API and **Test connection** alike; before, only a changed server,
   port or security did.
 - **Additions the design did not state**: the audit lines `mail-put` and `mail-remove`;
   the 128-byte request line closed without an answer; at most 256 lines per sign-in; the
-  20 s greeting timeout of `imapflow` in relay mode; `MAIL_BUSY` and
+  20 s greeting timeout of `imapflow` and `nodemailer` in relay mode; `MAIL_BUSY` and
   `MAIL_VAULT_UNREACHABLE` count as "not sent" for agent mail delivery; the IMAP server
   greeting must be `* OK` (a server's own `PREAUTH` is refused).
 - **Certificate authorities.** The design said "system roots"; the vault's TLS uses the
-  default roots of its Node (no `ca` option), the same set AgentPier uses without
-  `NODE_EXTRA_CA_CERTS`.
+  bundled roots of the vault's own Node copy (no `ca` option, not the OS store); by
+  default the same set AgentPier's Node uses, though the two Node versions can differ.
 - **Test seam.** The `transport` option of `serveMailRelay`; `vault/main.mjs` never
   passes it. The spawned daemon cannot be given a test CA, so its test covers binding,
   records, `unknown-record` and `unreachable` only.
@@ -447,8 +455,9 @@ folder, missing passwords), and the extended `mail-connection-options.test.js`,
 `vault-command-export.test.js`, `vault-status.test.js`, `vault-manifest.test.js` and
 `assistant-tool-errors.test.js`.
 
-Integration tests, against the real vault daemon unprivileged where a vault is involved
-(`tests/helpers/vault-mail-fixture.js`): `mail-vault-store.test.js` (saves, new
+Integration tests, with the vault's agent server and mail relay in-process and real TLS
+against the fakes (only `vault-mail-daemon.test.js` spawns the daemon):
+`mail-vault-store.test.js` (saves, new
 revisions, bound user names, plain-text accounts, a stopped vault, a failed commit, an
 account edited during an open connection, removal with the vault down, an account
 without a revision, **Test connection**), `mail-vault-move.test.js` (the first start's
@@ -477,8 +486,7 @@ and serves the mail socket; `unknown-record` and `unreachable`), and the extende
 OAuth mail logins, IMAP IDLE and connection pooling; plain-text mail through the vault;
 a certificate authority of AgentPier's own inside the vault; keeping processes of the
 AgentPier user from using a record (AGENTPIER-531); a "needs attention" count for lost
-mail records; showing the mail socket in `vault.mjs status`; and any change to file
-mode.
+mail records; and any change to file mode.
 
 This ADR amends [ADR 0010](0010-sftp-passwords-in-the-vault.md),
 [ADR 0011](0011-http-tokens-in-the-vault.md) and

@@ -869,7 +869,11 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    granted to no session either, and the same reasoning applies (not verified for this
    socket): a sandboxed session that can connect to it and knows an account's id and
    password revision gets a signed-in IMAP or SMTP session for that mailbox, though
-   never the password.
+   never the password. The vault socket granted with the SSH tools also answers the
+   mail record requests: given only an account's id, such a session can list its
+   records (the revision, both servers and both user names), remove them, or store a
+   record bound to any host and port, though never read a password; the mail socket
+   itself is granted to no session.
 
    The gh sockets of the GitHub broker (`~/.agentpier-gh/<hash>/<hash>.sock`) follow
    the same rule: a sandboxed session is granted only its own, but on Linux, and on
