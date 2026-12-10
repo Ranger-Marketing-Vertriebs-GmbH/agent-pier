@@ -312,11 +312,12 @@ export function sftpConnection(store, id) {
     const { publicKey } = store.keyStore.get(row.keyId);
     const keyBlob = publicKeyBlob(publicKey);
     // The key backend signs in both modes; the private key never reaches this caller.
+    // SFTP hosts have no Legacy switch: SHA-1 when the server asks for it, as always.
     connection.agent = {
       publicKey,
       sign: (data, flags) =>
         store.keyBackend.sign({ id: row.keyId, publicKey }, data, flags, {
-          allowSha1: row.legacyAlgorithms === true,
+          allowSha1: true,
           keyBlob,
         }),
       // A key the backend does not hold fails before the host is asked.

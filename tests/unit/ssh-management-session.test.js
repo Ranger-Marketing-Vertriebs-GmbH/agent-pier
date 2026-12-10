@@ -10,6 +10,7 @@ import ssh2 from "ssh2";
 import { publicKeyBlob } from "../../server/features/ssh/ssh-agent-keys.js";
 import { WireReader, wireString } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { sshKeyPair } from "../helpers/sftp-server.js";
+import { generateKey } from "../helpers/ssh-agent-client.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { sshRelayDoorSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { relayLogin } from "../../server/features/ssh/vault-relay-wire.js";
@@ -306,6 +307,38 @@ test("sign signs an assigned key SFTP host's userauth with its key", async (t) =
   }
 });
 
+// SFTP accesses have no Legacy switch: the built-in client signs with SHA-1 when the
+// server asks for it, as before the management socket (sftp-host-access.js).
+test("sign and the SFTP connection sign an RSA key with SHA-1 when asked", async (t) => {
+  const { f, one, hostKey, request } = await signFixture(t);
+  const { store, grants } = f.management;
+  const rsa = generateKey(f.root, "user-rsa", "rsa");
+  const key = await store.keyStore.create({ name: "RSA", privateKey: rsa.privateText });
+  const rsaHost = await store.create({
+    host: "sftp.example.test",
+    port: 22,
+    username: "deploy",
+    hostKey,
+    name: "Old webspace",
+    type: "sftp",
+    auth: "key",
+    keyId: key.id,
+  });
+  await grants.set(one.record, [rsaHost.id]);
+  const data = userauthData(rsa.publicLine);
+  const verify = (blob) => {
+    const reader = new WireReader(Buffer.from(blob));
+    assert.equal(reader.text(), "ssh-rsa");
+    const signature = reader.string();
+    assert.equal(
+      ssh2.utils.parseKey(rsa.publicLine).verify(data, signature, "sha1"),
+      true,
+    );
+  };
+  verify(Buffer.from((await request(one, rsaHost.id, data, 0)).signature, "base64"));
+  verify(await store.sftpConnection(rsaHost.id).agent.sign(data, 0));
+});
+
 test("sign refuses whatever is not a sign-in of an assigned key SFTP host", async (t) => {
   const { f, one, two, keyHost, sshHost, passwordHost, request } = await signFixture(t);
   const refused = { code: "SSH_SIGN_REFUSED", status: 403 };
@@ -401,7 +434,6 @@ test("sftp_connection answers a key host with its public key to sign with", asyn
     username: "deploy",
     hostKey,
     remoteRoot: null,
-    legacy: false,
     auth: "sign",
     publicKey: keyHost.publicKey,
   });
