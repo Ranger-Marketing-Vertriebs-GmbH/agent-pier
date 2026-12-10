@@ -179,8 +179,11 @@ The owner decided three limits of scope, which are decisions, not gaps to close 
     _Amended 2026-12-10 (AGENTPIER-531):_ sessions are no longer granted the relay
     socket. The helper and the `sftp_*` tools connect to the server's relay door
     (`relay.sock` beside the SSH management socket) with the session's capability and
-    the access id; the door admits only an access assigned to that session and joins
-    the relay with the login it derives itself. The helper's argv is
+    the access id; the door admits only an access assigned to that session and passes
+    the connection on to the relay unchanged, where ssh signs in with the login the
+    session configuration names. The door does not check that login: a session
+    admitted for one access can sign in with another access's `<accessId>.<revision>`
+    if it knows them. The helper's argv is
     `<door socket> <capability file> <accessId>`.
 13. **Administrator command.** `install`, also as an update, brings protocol 2; after it
     AgentPier needs a restart to move the passwords. `status` shows the relay socket
@@ -244,8 +247,9 @@ Root, and anyone who can become root without a password, are on the vault's side
   while AgentPier's own tools report `SFTP_BUSY`.
 - File mode is unchanged: there the session's SSH MCP server reads the password file
   and the sandbox grant on `<data>/ssh` exposes every password. _Amended 2026-12-10
-  (AGENTPIER-531):_ the grant is gone; in file mode the server hands the password of an
-  assigned access to the session's SFTP tools, and unsandboxed processes still read the
+  (AGENTPIER-531):_ the grant is gone; whenever the password of an assigned access is a
+  file (in file mode, or in vault mode while it is not in the vault yet), the server
+  hands it to the session's SFTP tools, and unsandboxed processes still read the
   files.
 - Passwords exist for SFTP accesses only. `ssh` with a password, shell, commands,
   tunnels, `rsync` and legacy `scp -O` are refused by the relay. `scp` must use the SFTP
@@ -291,8 +295,9 @@ Root, and anyone who can become root without a password, are on the vault's side
   the sandbox does not confine Unix sockets still can.
 - _Added 2026-12-10 (AGENTPIER-531):_ the server's relay door does not enforce the
   allowed remote folder either, and any process of the AgentPier user that reaches it
-  can hold its 64 connection slots without sending a line (each closes after 5 s), which
-  keeps `sftp` and `scp` to password hosts from connecting meanwhile.
+  can hold its 64 connection slots without sending a line; each idle slot closes after
+  5 s but can be taken again at once. This keeps plain `sftp` and `scp` and the
+  `sftp_*` tools from reaching password hosts in the vault.
 - On macOS a nono-sandboxed session on a profile with network access can connect to the
   relay socket without a grant, because macOS does not check Unix-socket connections
   there ([sandbox limitation 7](../sandbox.md#known-limitations)).

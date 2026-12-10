@@ -215,7 +215,9 @@ get nothing of the bus folder.
 
 The SSH tools need no file of the SSH store either. Their MCP server reads only its
 capability token from the session's own folder `<dataDir>/ssh-tools/<session id>`
-(`--allow`; it writes its `ready.json` there) and asks the server for everything
+(`--allow`; it writes its `ready.json` there), runs from its own script
+`server/features/ssh/ssh-mcp.js` with AgentPier's Node (both `--read-file`) and asks
+the server for everything
 else over the SSH management socket (`--allow-unix-socket`): the session, its hosts,
 the connection data of an SFTP access, the signature of an SFTP key sign-in, and every
 key and host management step. Plain `sftp` and `scp` to a password host in the key
@@ -813,16 +815,25 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      for only by the SFTP client: a session can use an access assigned to it outside its
      allowed remote folder (through the relay door, through the signatures the server
      makes for an SFTP key sign-in, or with the password), and it can present such a
-     signature to another host that accepts the same user and key. In file mode the
-     server hands the password of an assigned password access to the session's tools;
-     it never hands out a private key.
-   - **The relay door can be kept busy.** The door is one socket per data directory
-     beside the management socket. It admits a connection only for a valid capability
-     and an access assigned to that session, at most 4 per session, but it holds at
-     most 64 connections and gives each 5 seconds to send its first line. Any process
-     of the AgentPier user that can reach it can hold those slots without sending a
-     line, which keeps plain `sftp` and `scp` to password hosts in the vault from
-     connecting; it gains nothing else.
+     signature to another host that accepts the same user and key. With such a
+     signature or a password it can sign in to that host for a shell, commands or
+     tunnels, not only SFTP; only the relay door carries SFTP alone. Whenever the
+     password of an assigned access is a file (in file mode, or in vault mode while the
+     password is not in the vault yet), the server hands it to the session's tools; it
+     never hands out a private key.
+   - **The relay door checks the first line only.** The door is one socket per data
+     directory beside the management socket. It admits a connection only when its first
+     line names a valid capability and an access assigned to that session, at most 4
+     per session, and then passes the connection on to the vault's relay unchanged; ssh
+     signs in there with the login the session's `ssh_config` names. The door does not
+     check that login: a session admitted for one access can sign in with another
+     access's `<accessId>.<revision>` if it knows them.
+   - **The relay door can be kept busy.** The door holds at most 64 connections and
+     gives each 5 seconds to send its first line. Any process of the AgentPier user that
+     can reach it can hold those slots without sending a line; each idle slot closes
+     after 5 seconds but can be taken again at once. This keeps plain `sftp` and `scp`
+     and the `sftp_*` tools from reaching password hosts in the vault; it gains nothing
+     else.
 
    The [session SSH agent](ssh-access.md#plain-ssh-from-coding-sessions) is a socket
    the sandbox may not confine. It lives under `~/.agentpier-ssh/<hash>/<token>/`, which
