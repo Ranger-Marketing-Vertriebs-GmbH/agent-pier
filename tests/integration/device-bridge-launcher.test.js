@@ -60,8 +60,10 @@ ${body}
     );
     return { proc, exited };
   };
+  // The complete lines only: the log exists before a child's line is in it (the append
+  // creates the file first), and an empty log is no start.
   const started = () =>
-    fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").trim().split("\n") : [];
+    fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").split("\n").slice(0, -1) : [];
   const readUpdate = () => JSON.parse(fs.readFileSync(update, "utf8"));
   return { dir, env, bundle, child, write, update, launcher, started, readUpdate };
 }
@@ -193,11 +195,13 @@ test("SIGTERM is forwarded and a child that stops cleanly ends the launcher with
     f.bundle,
     f.child(
       "v",
-      'process.on("SIGTERM", () => { fs.appendFileSync(process.env.HOME + "/term", "x"); process.exit(0); }); setInterval(() => {}, 1000);',
+      'process.on("SIGTERM", () => { fs.appendFileSync(process.env.HOME + "/term", "x"); process.exit(0); }); fs.writeFileSync(process.env.HOME + "/ready", ""); setInterval(() => {}, 1000);',
     ),
   );
   const { proc, exited } = f.launcher();
-  await until(() => f.started().length === 1, 5000);
+  // Not its start line: the child notes that before it listens for the signal, and a
+  // SIGTERM in between would end it by the signal (143).
+  await until(() => fs.existsSync(path.join(f.dir, "ready")), 5000);
   proc.kill("SIGTERM");
   assert.equal((await exited).code, 0);
   assert.equal(fs.readFileSync(path.join(f.dir, "term"), "utf8"), "x");
