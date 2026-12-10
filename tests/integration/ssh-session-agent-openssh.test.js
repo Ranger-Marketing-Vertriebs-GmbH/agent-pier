@@ -16,6 +16,7 @@ import {
 import { resolveOpenSshBinaries } from "../../server/features/ssh/ssh-session-config.js";
 import { runSshCommand } from "../../server/features/ssh/ssh-run.js";
 import { startExecServer } from "../helpers/ssh-exec-server.js";
+import { GUARD_MARK } from "../helpers/session-fs-guard.js";
 import { vaultStubBackend } from "../helpers/ssh-vault-stub-backend.js";
 import {
   exec,
@@ -34,6 +35,7 @@ const hasRsync = String(process.env.PATH)
   .some((dir) => path.isAbsolute(dir) && fs.existsSync(path.join(dir, "rsync")));
 
 const helper = fileURLToPath(new URL("../../server/ssh.mjs", import.meta.url));
+const fsGuard = fileURLToPath(new URL("../helpers/session-fs-guard.js", import.meta.url));
 const device = fileURLToPath(
   new URL("../fixtures/fake-network-device.mjs", import.meta.url),
 );
@@ -326,7 +328,31 @@ describe("session SSH agent with real OpenSSH", { skip: unsupported }, () => {
 
   test("the manual helper signs in through the session agent", async (t) => {
     const s = await f.session(t);
-    const { stdout } = await runHelper(s, f.host.id, ["echo", "helper-ok"]);
+    // As in a sandbox: nothing below the data folder but the session's agent folder.
+    const guarded = {
+      deny: [f.dataDir],
+      allow: [s.details.folder],
+      exact: [f.dataDir],
+    };
+    const { stdout, stderr } = await exec(
+      process.execPath,
+      [
+        "--import",
+        fsGuard,
+        helper,
+        "--data-dir",
+        f.dataDir,
+        "--session",
+        s.id,
+        "--access",
+        f.host.id,
+        "--",
+        "echo",
+        "helper-ok",
+      ],
+      { env: { ...s.env, AGENTPIER_TEST_FS_GUARD: JSON.stringify(guarded) } },
+    );
+    assert.equal(stderr.includes(GUARD_MARK), false, stderr);
     assert.equal(stdout.trim(), "helper-ok");
     assert.equal(f.server.execs.at(-1), "echo helper-ok");
     const connected = s.audit().filter((row) => row.action === "ssh.connected");

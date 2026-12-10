@@ -21,6 +21,11 @@ import {
   INSTALLATION_ROOT,
   wrapWithNono,
 } from "../../server/features/nono/nono-launch.js";
+import {
+  forbiddenPlaces,
+  launchTexts,
+  violations,
+} from "../helpers/session-reach-guard.js";
 
 const SESSION = "grant-chain-session";
 const sshMcpEntry = fileURLToPath(
@@ -277,6 +282,50 @@ test("the SSH tools grant every path their MCP server reads at startup", async (
     path.join(dataDir, "memory"),
   ])
     assert.equal(covers(granted.sandboxGrants, denied), false, denied);
+});
+
+test("the composed launch with the SSH tools, wrapped by nono, reaches no SSH store or vault place", async (t) => {
+  const context = fixture(t);
+  const dataDir = path.join(context.root, "data");
+  const account = context.accounts.get("local-codex");
+  const original = await context.accounts.command(
+    account.id,
+    { codex: path.join(context.root, "inert-cli") },
+    false,
+    "default",
+  );
+  const integration = new SshIntegration({ dataDir, accounts: context.accounts });
+  const granted = await integration.prepare({
+    id: SESSION,
+    account,
+    cwd: context.cwd,
+    launch: await chain(context, account, original),
+  });
+  const wrapped = wrapWithNono({
+    launch: granted,
+    executable: "/opt/homebrew/bin/nono",
+    profile: "codex-default",
+  });
+  const separator = wrapped.args.indexOf("--");
+  const wrappedGrants = pairs(wrapped.args.slice(4, separator)).map(([flag, p]) => ({
+    access: flag,
+    path: p,
+  }));
+  // The shape is real: the SSH tools' folder and sockets are among the nono grants.
+  assert.ok(wrappedGrants.some((grant) => grant.path === sshManagementSocket(dataDir)));
+  const places = forbiddenPlaces({
+    dataDir,
+    agentSocket: "/tmp/apv-grant-chain/501-x.sock",
+    enrollmentDir: null,
+  });
+  assert.deepEqual(
+    violations(places, { grants: granted.sandboxGrants, texts: launchTexts(granted) }),
+    [],
+  );
+  assert.deepEqual(
+    violations(places, { grants: wrappedGrants, texts: launchTexts(wrapped) }),
+    [],
+  );
 });
 
 test("the Codex request wrapper keeps the executable it replaces granted", async (t) => {
