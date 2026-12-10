@@ -77,6 +77,7 @@ function validRow(row) {
   if (typeof accessId !== "string" || !accessIdPattern.test(accessId)) return false;
   if (typeof keyId !== "string" || !keyIdPattern.test(keyId)) return false;
   if (typeof legacy !== "boolean" || typeof interactive !== "boolean") return false;
+  if (typeof username !== "string" || !username) return false;
   try {
     const parsed = endpoint({ host, port, username });
     return parsed.host === host && parsed.port === port && parsed.username === username;

@@ -35,7 +35,8 @@ try {
       "Usage: ssh.mjs --data-dir DIR --session ID --access ID [-- remote command]",
     );
   const socket = process.env.AGENTPIER_SSH_AUTH_SOCK;
-  if (!socket || !path.isAbsolute(socket))
+  // A path OpenSSH could read differently (quotes, escapes, `${…}`) is no agent either.
+  if (!socket || !path.isAbsolute(socket) || /["\\$\p{Cc}]/u.test(socket))
     throw problem(serverMessages.ssh.helperNeedsAgent, 409);
   const folder = sessionFolder(args[1], args[3]);
   const host = readHelperFile(folder)?.hosts.find((row) => row.accessId === args[5]);

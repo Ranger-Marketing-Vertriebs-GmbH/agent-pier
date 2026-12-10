@@ -45,16 +45,16 @@ export function nativeSftpHost(access) {
   );
 }
 
-// SSH hosts, interactive-shell ones too: the manual helper (server/ssh.mjs) signs in to
-// those through the session agent, without an alias.
-function servedType(access, sftpKeyHosts) {
-  if (access.type === "ssh") return true;
+// SSH hosts; interactive-shell ones only with `interactiveHosts` (a session's agent: the
+// manual helper, server/ssh.mjs, signs in to those through it, without an alias).
+function servedType(access, { sftpKeyHosts, interactiveHosts }) {
+  if (access.type === "ssh") return interactiveHosts || access.interactiveShell !== true;
   return sftpKeyHosts && nativeSftpHost(access);
 }
 
-function agentHost(access, sftpKeyHosts) {
+function agentHost(access, options) {
   if (!access || typeof access !== "object") return null;
-  if (!servedType(access, sftpKeyHosts) || access.keyMissing) return null;
+  if (!servedType(access, options) || access.keyMissing) return null;
   if (typeof access.keyId !== "string" || !access.keyId) return null;
   const keyBlob = blobOrNull(access.publicKey);
   const hostKeyBlob = blobOrNull(access.hostKey);
@@ -78,10 +78,17 @@ function agentHost(access, sftpKeyHosts) {
 }
 
 // The SSH hosts of `accesses` (SshAccessStore.list() projections) named by
-// `effectiveIds`, in that order; an interactive-shell host has `interactive: true`.
-// Missing-key and unparsable rows are dropped, as are ids without a row. SFTP rows are dropped unless `sftpKeyHosts`
-// (coding sessions' agents) asks for the key-only, unrestricted ones (nativeSftpHost).
-export function agentHosts(accesses, effectiveIds, { sftpKeyHosts = false } = {}) {
+// `effectiveIds`, in that order. Missing-key and unparsable rows are dropped, as are
+// ids without a row. SFTP rows are dropped unless `sftpKeyHosts` (coding sessions'
+// agents) asks for the key-only, unrestricted ones (nativeSftpHost). Interactive-shell
+// hosts are dropped unless `interactiveHosts` (sessions' agents, for the manual helper)
+// asks for them; they come with `interactive: true`. Agents' own SSH agents ask for
+// neither: their console hosts stay behind ssh_execute.
+export function agentHosts(
+  accesses,
+  effectiveIds,
+  { sftpKeyHosts = false, interactiveHosts = false } = {},
+) {
   if (!Array.isArray(accesses) || !Array.isArray(effectiveIds)) return [];
   const byId = new Map();
   for (const access of accesses) {
@@ -93,7 +100,7 @@ export function agentHosts(accesses, effectiveIds, { sftpKeyHosts = false } = {}
   for (const id of effectiveIds) {
     if (seen.has(id)) continue;
     seen.add(id);
-    const host = agentHost(byId.get(id), sftpKeyHosts);
+    const host = agentHost(byId.get(id), { sftpKeyHosts, interactiveHosts });
     if (host) hosts.push(host);
   }
   return hosts;

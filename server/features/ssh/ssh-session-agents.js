@@ -35,8 +35,12 @@ const sessionOwner = (id) => ({ kind: "session", id });
 const codingTools = new Set(codingCliIds());
 
 // Coding sessions also reach key-only SFTP hosts without a folder natively; a shell
-// session neither lists nor inherits SFTP hosts (ssh-sessions.js).
-const hostOptions = (session) => ({ sftpKeyHosts: codingTools.has(session?.tool) });
+// session neither lists nor inherits SFTP hosts (ssh-sessions.js). Every session's
+// agent signs for its interactive-shell hosts: the manual helper (server/ssh.mjs).
+const hostOptions = (session) => ({
+  sftpKeyHosts: codingTools.has(session?.tool),
+  interactiveHosts: true,
+});
 
 // Password SFTP hosts without a folder whose password the vault's relay signs in with
 // (coding sessions only); the store names them only while the vault has a relay. The
