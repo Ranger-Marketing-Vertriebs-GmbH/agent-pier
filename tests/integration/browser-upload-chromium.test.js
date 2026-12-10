@@ -9,10 +9,15 @@ import {
   sessionTestBrowser,
 } from "../helpers/session-test-browser.js";
 import { areaOf } from "../../server/features/devices/host-area.js";
-import { BrowserActions } from "../../server/features/browsers/browser-actions.js";
+import {
+  ACTION_LIMITS,
+  BrowserActions,
+} from "../../server/features/browsers/browser-actions.js";
 import { BrowserLease } from "../../server/features/browsers/browser-lease.js";
 import { BrowserProcess } from "../../server/features/browsers/browser-process.js";
 import { BrowserStore } from "../../server/features/browsers/browser-store.js";
+import { pagesOf, viewportOf } from "../../server/features/browsers/browser-page.js";
+import { FILE_DIALOG_LIMITS } from "../../server/features/browsers/browser-page-actions.js";
 
 // Uploads on pages as real sites build them: the file input is hidden and a button,
 // a label or a button inside a frame opens its file dialog. The navigation guard
@@ -42,7 +47,9 @@ const main = shell(`<h1>Branding</h1>
 <input type="file" id="late" style="display:none" onchange="report(this, 'Late')">
 <button onclick="setTimeout(() => document.getElementById('late').click(), 1000)">Later</button>`);
 const framed = (src) => shell(`<iframe src="${src}"></iframe>`);
-const inner = `<!doctype html><html><head><script>const report = ${report};</script>
+const inner = `<!doctype html><html><head><script>const report = ${report};
+addEventListener("mousemove", () => window.top.postMessage("Frame reachable", "*"), { once: true });
+</script>
 <style>body{margin:0} button{width:100vw;height:100vh}</style></head><body>
 <input type="file" id="f" style="display:none" onchange="report(this, 'Frame')">
 <button onclick="document.getElementById('f').click()">Upload in frame</button></body></html>`;
@@ -121,15 +128,44 @@ test(
     const received = async (text) =>
       assert.equal((await run("wait", { text, timeoutMs: 5000 })).found, true, text);
 
+    // Moves the pointer over the point (fractions of the page, as x and y of a tool)
+    // until the frame there says that it felt it. A frame that has only just loaded,
+    // one of another site above all, is not yet given the browser's input: a click at
+    // once can go nowhere, and an upload by its point then finds no file dialog.
+    const pointerReachesFrame = async (x, y) => {
+      const tabs = pagesOf(process.cdp);
+      const page = await tabs.page((await tabs.currentTab()).targetId);
+      const { cssWidth, cssHeight } = await viewportOf(page);
+      const end = Date.now() + 10000;
+      for (let step = 0; ; step++) {
+        await page.send("Input.dispatchMouseEvent", {
+          type: "mouseMoved",
+          x: Math.round(cssWidth * x) + (step % 2),
+          y: Math.round(cssHeight * y),
+          modifiers: 0,
+        });
+        if ((await run("wait", { text: "Frame reachable;", timeoutMs: 200 })).found)
+          return;
+        assert.ok(Date.now() < end, "the frame never received the pointer");
+      }
+    };
+
     await run("open", { url: `${base}/` });
     let snapshot = await run("snapshot");
     // The hidden input is not in the snapshot; the button that opens it is.
     assert.doesNotMatch(snapshot.elements, /Choose File/i);
     const change = numberOf(snapshot, /button "Change picture"/);
 
-    // A plain click opens no dialog (the page is not left hanging) and says so.
+    // A plain click opens no dialog (the page is not left hanging) and says so. The
+    // click waits 50 ms for the dialog Chromium reports (clickMs), which a busy host
+    // can miss; here it waits for as long as the dialog takes.
+    actions.limits = {
+      ...ACTION_LIMITS,
+      fileDialog: { ...FILE_DIALOG_LIMITS, clickMs: 5000 },
+    };
     const clicked = await run("click", { element: change });
-    assert.match(clicked.fileDialog, /browser_upload/);
+    actions.limits = ACTION_LIMITS;
+    assert.match(clicked.fileDialog ?? "no file dialog within 5 s", /browser_upload/);
 
     // The button's dialog takes one file, from the working folder.
     await assert.rejects(
@@ -204,6 +240,7 @@ test(
         `${label} loaded`,
       );
       assert.doesNotMatch((await run("snapshot")).elements, /Upload in frame/);
+      await pointerReachesFrame(0.5, 0.25);
       const done = await run("upload", {
         x: 0.5,
         y: 0.25,
