@@ -12,6 +12,7 @@
 // - Every refusal is one JSON error body the OpenAI and Anthropic SDKs both read, and one
 //   log line without token, key, path, query, header or body. A provider's own answer
 //   passes on unchanged; a failure after its head cuts the connection.
+import { ssh as sshText } from "../../lib/i18n/en/ssh.js";
 import { parseCredentialName } from "../providers/model-key-slots.js";
 import {
   accessTokenOf,
@@ -99,6 +100,7 @@ const refusals = {
 const vaultFailures = {
   "unknown-token": refusals.missing,
   busy: refusals["door-busy"],
+  "access-denied": modelDoorError(503, "api_error", sshText.vaultAccessDenied),
   timeout: modelDoorError(504, "api_error", "The provider did not answer in time."),
   "too-large": modelDoorError(
     413,

@@ -17,6 +17,7 @@
 //   body. A service's own answer passes on unchanged.
 // - No socket timeout of its own: the listener's idle bound stays, and the vault's head
 //   bound ends a long poll first. Its places are its own: long polls take no model place.
+import { ssh as sshText } from "../../lib/i18n/en/ssh.js";
 import { VAULT_TOKEN_PLACEHOLDER } from "../ssh/vault-token-wire.js";
 import {
   accessTokenOf,
@@ -81,6 +82,7 @@ const refusals = {
 const vaultFailures = {
   "unknown-token": refusals.missing,
   busy: refusals["door-busy"],
+  "access-denied": serviceDoorError(503, "api_error", sshText.vaultAccessDenied),
   timeout: serviceDoorError(504, "api_error", "The service did not answer in time."),
   "too-large": serviceDoorError(
     413,

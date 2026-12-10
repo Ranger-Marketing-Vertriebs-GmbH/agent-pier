@@ -13,6 +13,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { ssh as enSsh } from "../../server/lib/i18n/en/ssh.js";
 import test from "node:test";
 import tls from "node:tls";
 import { wireGithubVault } from "../../server/application/github-vault-wiring.js";
@@ -566,12 +567,17 @@ test("busy answers 503, an unknown record 401 with a plain-text reason", async (
   }
   assert.deepEqual(
     Object.fromEntries(
-      ["busy", "unknown-token", "timeout", "too-large", "bad-request"].map((code) => [
-        code,
-        vaultAnswer(code).status,
-      ]),
+      [
+        "busy",
+        "unknown-token",
+        "timeout",
+        "too-large",
+        "bad-request",
+        "access-denied",
+      ].map((code) => [code, vaultAnswer(code).status]),
     ),
     {
+      "access-denied": 503,
       busy: 503,
       "unknown-token": 401,
       timeout: 504,
@@ -581,6 +587,7 @@ test("busy answers 503, an unknown record 401 with a plain-text reason", async (
   );
   for (const code of ["unreachable", "tls", "reflected"])
     assert.equal(vaultAnswer(code).status, 502);
+  assert.equal(vaultAnswer("access-denied").text, enSsh.vaultAccessDenied);
 });
 
 test(

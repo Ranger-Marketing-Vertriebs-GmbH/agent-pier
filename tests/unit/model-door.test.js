@@ -3,6 +3,7 @@
 // gets the one JSON error body. Loopback only; no real vault, key or provider.
 import assert from "node:assert/strict";
 import http from "node:http";
+import { ssh as enSsh } from "../../server/lib/i18n/en/ssh.js";
 import test from "node:test";
 import {
   createModelDoor,
@@ -398,6 +399,7 @@ test("vault errors map: busy 503, timeout 504, too-large 413, tls 502", async (t
       "api_error",
       "The key for this connection is no longer in the key vault. Enter it again in AgentPier.",
     ],
+    "access-denied": [503, "api_error", enSsh.vaultAccessDenied],
   };
   for (const [vaultCode, [status, type, message]] of Object.entries(expected)) {
     code = vaultCode;
