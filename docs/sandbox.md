@@ -862,6 +862,15 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    ([service keys in the vault](ssh-access.md#service-keys-in-the-vault)). Sessions
    get no grant at the broker's service door.
 
+   The vault's fourth socket, the mail relay
+   `/var/run/agentpier-vault/<uid>-<instanceId>.mail.sock` that signs in with the
+   passwords of agents' email accounts
+   ([email passwords in the vault](ssh-access.md#email-passwords-in-the-vault)), is
+   granted to no session either, and the same reasoning applies (not verified for this
+   socket): a sandboxed session that can connect to it and knows an account's id and
+   password revision gets a signed-in IMAP or SMTP session for that mailbox, though
+   never the password.
+
    The gh sockets of the GitHub broker (`~/.agentpier-gh/<hash>/<hash>.sock`) follow
    the same rule: a sandboxed session is granted only its own, but on Linux, and on
    macOS on a profile with network access, it can connect to another session's or

@@ -539,7 +539,7 @@ The real-runtime check list is in
 
 Perplexity web search on OpenClaw through the door; MCP header secrets; OAuth logins
 (MCP OAuth logins: ADR 0016; the ChatGPT login stays a file);
-mail passwords; vendor account keys; keeping processes of the AgentPier user from using
+mail passwords ([ADR 0017](0017-mail-passwords-in-the-vault.md)); vendor account keys; keeping processes of the AgentPier user from using
 a key (AGENTPIER-531); WebSockets at the service door; and any change to file mode.
 
 This ADR amends [ADR 0011](0011-http-tokens-in-the-vault.md) (its out-of-scope list

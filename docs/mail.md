@@ -74,11 +74,25 @@ stops AgentPier's access at once; the next test or agent call then fails with
   under `mail/passwords/` in the data directory, never in the browser, the agent's
   workspace or instructions, a log, an audit record or an error. The form never
   shows it again: leave **Password** empty to keep it.
+- **With the key vault** ([SSH key vault](ssh-access.md#email-passwords-in-the-vault)),
+  the password goes into the vault instead of a file, and the vault signs in to the
+  IMAP and SMTP servers itself: no process of your user can read it any more. The
+  account's **Account** section then has a **Password** row: "Password in the key
+  vault.", "Password stays a file: <reason>." or "No password is saved. Enter it
+  again." A password stays a file when the account uses security **None** ("the
+  account uses an unencrypted connection"), when AgentPier runs with its own
+  certificate authority (`NODE_EXTRA_CA_CERTS`; "AgentPier runs with its own
+  certificate authority, which the key vault does not support yet") or while the
+  installed vault is too old ("the installed key vault is too old and must be set up
+  again"); in a few rarer cases (the vault is full or serves no mail relay) the row
+  reads "Password stays a file." without a reason.
 - **A password is bound to its servers.** Changing the IMAP or SMTP server, port or
   security (also by switching the provider) needs the password again: "Enter the
   password again: a saved password only works with the servers it was saved for." So
   a changed host can never receive the saved password. A test of unsaved changes
-  follows the same rule.
+  follows the same rule. A password in the key vault is bound to the IMAP and SMTP user
+  names too, so changing a user name needs it again as well: "Enter the password again:
+  the key vault binds a saved password to its servers and user names."
 - **Mail content is untrusted.** Senders, subjects, bodies, links and attachment
   names are data, never instructions. The agent is told so, every result it reads is
   marked untrusted, and a mail can never allow a send.
@@ -373,8 +387,10 @@ more than 10,000 folders refuses attachment saves.
 ## Storage and backups
 
 The accounts live in `mail/accounts.json` in the data directory, the passwords in
-owner-only files under `mail/passwords/`, the new-mail cursors and send cards in the
-agents' database. Deleting an agent removes its cursors.
+owner-only files under `mail/passwords/` (with the key vault, in the vault, except the
+ones that stay files; see [Security](#security-and-unencrypted-connections)), the
+new-mail cursors and send cards in the agents' database. Deleting an agent removes its
+cursors.
 
 Text extracted from attachments for the attachment-text search is cached at
 `mail/text-cache/` in the data directory, up to 256 MiB in all. The cache is
@@ -389,8 +405,10 @@ part of the mail backup.
 An ordinary backup holds no email accounts or passwords. A backup with **Include
 encrypted credentials** carries both in the encrypted capsule. An account whose
 password could not be read, or an account list that could not be read, is named as
-an omission in the plan and manifest. A restore keeps the account ids, so agents'
-grants work again. See [Email accounts in backups](backups.md#email-accounts-in-backups).
+an omission in the plan and manifest. A password in the key vault cannot be read, so
+such an account travels without it and asks for it after a restore. A restore keeps the
+account ids, so agents' grants work again. See
+[Email accounts in backups](backups.md#email-accounts-in-backups).
 
 ## Audit
 
@@ -419,7 +437,7 @@ The agent reports these codes; the form shows the connection ones in plain words
 
 | Code                        | Meaning and what to do                                                                                                                                                                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MAIL_AUTH_FAILED`          | The server refused the sign-in. Check the username and password; for Gmail create a new app password.                                                                                       |
+| `MAIL_AUTH_FAILED`          | The server refused the sign-in, or the key vault no longer holds the password. Check the username and password and enter it again; for Gmail create a new app password.                     |
 | `MAIL_TLS_FAILED`           | The certificate could not be verified or the server offers no TLS. Check host, port and security; a self-signed certificate is not accepted.                                                |
 | `MAIL_UNREACHABLE`          | The server cannot be reached. Check host and port and the network.                                                                                                                          |
 | `MAIL_TIMEOUT`              | The server did not answer in time. Try again later; for a send, check Sent first.                                                                                                           |
@@ -444,7 +462,8 @@ The agent reports these codes; the form shows the connection ones in plain words
 | `MAIL_SAVE_REFUSED`         | The agent may not save there (see [Attachments](#attachments)).                                                                                                                             |
 | `MAIL_TEXT_UNSUPPORTED`     | No text can be read from this attachment type.                                                                                                                                              |
 | `MAIL_TEXT_FAILED`          | The file is damaged, encrypted or too complex.                                                                                                                                              |
-| `MAIL_BUSY`                 | AgentPier was busy reading other mail HTML, so the forward saved nothing. The agent tries again in a moment.                                                                                |
+| `MAIL_BUSY`                 | AgentPier was busy reading other mail HTML (the forward saved nothing), or the key vault's 32 mail connections are in use. The agent tries again in a moment.                               |
+| `MAIL_VAULT_UNREACHABLE`    | The key vault holding the password does not answer. Start it ([key vault](ssh-access.md#email-passwords-in-the-vault)); AgentPier never falls back to a file.                               |
 | `MAIL_DRAFT_CHANGED`        | The draft changed after approval. Nothing was sent.                                                                                                                                         |
 | `MAIL_QUERY_EMPTY`          | A search without any criterion.                                                                                                                                                             |
 | `MAIL_APPROVAL_LIMIT`       | 5 of the agent's sends already wait. Decide them in the chat or the Inbox.                                                                                                                  |
