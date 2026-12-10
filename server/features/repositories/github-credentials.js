@@ -33,6 +33,7 @@ import {
   removeSelection,
   saveSelection,
   savedSelection,
+  selectionMissing,
 } from "./github-selection-store.js";
 export { gitCredential, runGitCredentialCommand };
 const disabledConfig = "agentpier-disabled";
@@ -506,10 +507,11 @@ export class GithubCredentials {
       } catch {
         continue;
       }
-      // Never the folder's selection.json, which the session itself may write.
-      const record =
-        savedSelection(this.dataDir, id) ??
-        recordedSelection(this.dataDir, id, (cwd) => this.selections(cwd));
+      // Never the folder's selection.json, which the session itself may write. Only a
+      // folder without a kept selection (from before) is rebuilt; a damaged one disables.
+      const record = selectionMissing(this.dataDir, id)
+        ? recordedSelection(this.dataDir, id, (cwd) => this.selections(cwd))
+        : savedSelection(this.dataDir, id);
       try {
         if (record) this.write(folder, record.selections);
         else this.disable(folder);

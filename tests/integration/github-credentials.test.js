@@ -548,3 +548,78 @@ test("a session folder from before the server kept its own selection is rebuilt 
   await credentials.sync();
   assert.equal(JSON.parse(hosts("recorded"))["github.com"].oauth_token, own);
 });
+test("a damaged kept selection disables the folder even with a session record; only a missing one is rebuilt", async (t) => {
+  const { root, repositories, credentials } = setup(t);
+  const own = `own-${randomUUID()}`;
+  repositories.createCredential({ name: "A", host: "github.com", token: own });
+  fs.mkdirSync(path.join(credentials.dataDir, "sessions"), { recursive: true });
+  const folders = {};
+  for (const id of ["damaged", "missing"]) {
+    folders[id] = (
+      await credentials.prepare({ id, account: { tool: "codex" }, cwd: root, launch })
+    ).env.GH_CONFIG_DIR;
+    fs.writeFileSync(
+      path.join(credentials.dataDir, "sessions", `${id}.json`),
+      JSON.stringify({ id, cwd: root, tool: "codex" }),
+    );
+  }
+  const kept = (id) => path.join(credentials.dataDir, "github-selections", `${id}.json`);
+  fs.writeFileSync(kept("damaged"), "{broken");
+  fs.unlinkSync(kept("missing"));
+  await credentials.sync();
+  const token = (id) =>
+    JSON.parse(fs.readFileSync(path.join(folders[id], "hosts.yml"), "utf8"))["github.com"]
+      .oauth_token;
+  assert.equal(token("damaged"), "agentpier-disabled-no-token");
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(folders.damaged, "config.yml"))),
+    "agentpier-disabled",
+  );
+  assert.equal(fs.readFileSync(kept("damaged"), "utf8"), "{broken");
+  assert.equal(token("missing"), own);
+});
+test("status and discard ignore a selection written in the session's folder", async (t) => {
+  const { root, repositories, credentials } = setup(t);
+  const a = repositories.createCredential({
+    name: "A",
+    host: "github.com",
+    token: `own-${randomUUID()}`,
+  });
+  const b = repositories.createCredential({
+    name: "B",
+    host: "github.com",
+    token: `other-${randomUUID()}`,
+  });
+  const folder = (
+    await credentials.prepare({
+      id: "forger",
+      account: { tool: "codex" },
+      cwd: root,
+      launch,
+    })
+  ).env.GH_CONFIG_DIR;
+  // Names another connection, then another id, which once kept discard from removing it.
+  fs.writeFileSync(
+    path.join(folder, "selection.json"),
+    JSON.stringify({
+      id: "forger",
+      selections: [{ host: "github.com", credentialId: b.id }],
+    }),
+  );
+  assert.deepEqual(
+    credentials.status("forger").hosts.map((host) => host.credentialId),
+    [a.id],
+  );
+  fs.writeFileSync(
+    path.join(folder, "selection.json"),
+    JSON.stringify({ id: "someone-else", selections: [] }),
+  );
+  assert.equal(credentials.status("forger").configured, true);
+  await credentials.discard("forger");
+  assert.equal(fs.existsSync(folder), false);
+  assert.equal(
+    fs.existsSync(path.join(credentials.dataDir, "github-selections", "forger.json")),
+    false,
+  );
+  assert.equal(credentials.status("forger").configured, false);
+});

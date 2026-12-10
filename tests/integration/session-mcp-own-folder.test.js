@@ -157,3 +157,18 @@ test("the session's plugin folder follows no link planted in its own folder", as
   assert.deepEqual(fs.readdirSync(outside), []);
   assert.equal(fs.statSync(outside).mode & 0o777, 0o755);
 });
+
+test("a session's secret under another session's id is refused", async (t) => {
+  const f = await applicationFixture(t);
+  const a = await issue(f);
+  const b = await issue(f);
+  const [, , secretA] = a.token.split(".");
+  const [idB, generationB] = b.token.split(".");
+  assert.throws(
+    () => f.application.sessionMcp.check(`${idB}.${generationB}.${secretA}`),
+    {
+      status: 403,
+    },
+  );
+  assert.equal(f.application.sessionMcp.check(b.token).sessionId, idB);
+});

@@ -62,3 +62,27 @@ test("a session without tools or one still granted cannot be granted again", asy
   });
   await assert.rejects(f.application.sessionMcp.restore(plain.id), { status: 409 });
 });
+
+test("the owner can grant tools again to a session revoked before the update; the session record decides", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f);
+  const id = issued.session.id;
+  await f.application.sessionMcp.revoke(id);
+  // Revoked by a release that kept the marker in the session's own folder.
+  fs.rmSync(grantDirectory(f.dataDir, id), { recursive: true, force: true });
+  const restored = await f.application.sessionMcp.restore(id);
+  assert.equal(restored.agentpierTools.regranted, true);
+  assert.equal(restored.agentpierTools.enabled, false);
+  // Granted again already: not twice.
+  await assert.rejects(f.application.sessionMcp.restore(id), { status: 409 });
+  // Never revoked: a marker alone grants nothing either.
+  const other = await issue(f);
+  fs.mkdirSync(grantDirectory(f.dataDir, other.session.id), { recursive: true });
+  fs.writeFileSync(
+    path.join(grantDirectory(f.dataDir, other.session.id), "revoked.json"),
+    "{}",
+  );
+  await assert.rejects(f.application.sessionMcp.restore(other.session.id), {
+    status: 409,
+  });
+});

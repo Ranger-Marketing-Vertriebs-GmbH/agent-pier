@@ -38,6 +38,15 @@ export function savedSelection(dataDir, id) {
     );
   return valid ? record : null;
 }
+/** Whether no kept selection exists at all (a damaged one is not missing). */
+export function selectionMissing(dataDir, id) {
+  try {
+    fs.lstatSync(file(dataDir, id));
+    return false;
+  } catch (error) {
+    return error.code === "ENOENT";
+  }
+}
 /**
  * A session folder from before the server kept its own selection: the selection a
  * launch in the folder of the session's record would get now (`select(cwd)`), kept
