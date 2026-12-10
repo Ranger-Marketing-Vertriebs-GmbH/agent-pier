@@ -10,6 +10,7 @@
     "vault/main.mjs",
     "vault/password-files.mjs",
     "vault/relay.mjs",
+    "vault/record-files.mjs",
     "vault/token-files.mjs",
     "server/features/sftp/sftp-sign-in.js",
     "server/features/ssh/ssh-agent-keys.js",
