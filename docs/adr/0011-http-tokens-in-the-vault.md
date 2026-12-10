@@ -289,7 +289,9 @@ Root, and anyone who can become root without a password, are on the vault's side
   refs are in the data directory. For an API token that is close to full power over the
   service; only taking the token away is prevented. The same process can list, add and
   remove records on the forwarder socket; additions, removals and refused puts are in
-  the audit log.
+  the audit log. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 the forwarder serves only requests that
+  carry the installation's access key; sandboxed sessions cannot read it, every
+  unsandboxed process of the AgentPier user can.
 - Single forwarded requests are not audited: a Telegram long poll alone would add
   thousands of lines a day, and since the log is bounded (ADR 0009) they would push
   the management lines out of it within days.
@@ -305,7 +307,9 @@ Root, and anyone who can become root without a password, are on the vault's side
   6.8, nono 0.83.0, also with `--block-net`: the session listed the records and sent
   requests with a stored token, while reading files outside its grants was denied); on
   macOS on a profile with network access, because macOS does not check Unix-socket
-  connections there ([sandbox limitation 7](../sandbox.md#known-limitations)).
+  connections there ([sandbox limitation 7](../sandbox.md#known-limitations)). _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_
+  from protocol 10 such a session is refused without the access key and can only hold
+  the forwarder's connections.
 - The vault is an outbound HTTPS path: a process that can reach the forwarder can store
   a record for any `https:` origin or loopback `http:` origin and have the vault
   connect there.

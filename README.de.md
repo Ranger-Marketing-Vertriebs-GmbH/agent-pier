@@ -355,9 +355,11 @@ Vermittler in AgentPier, und die Coding-CLIs und Agenten erreichen solche MCP-Se
 Sessions und Agenten Schlüssel, Passwörter und Tokens im Key-Vault nicht lesen können.
 Der ChatGPT-Login für Agenten bleibt eine Datei. Die Schlüssel von CLI-Accounts,
 die die API des CLI-Herstellers selbst nutzen (Anthropic, OpenAI), bleiben Dateien.
-Jeder Prozess deines Benutzers kann aber weiterhin jeden Schlüssel, jedes
-gespeicherte SFTP- oder E-Mail-Passwort und jedes Token über den Vault nutzen, unabhängig davon, was
-ihm freigegeben ist.
+Ab Vault-Protokoll 10 antwortet der Vault nur AgentPier selbst, das sich mit einem
+Zugangsschlüssel ausweist, den Sessions in der Sandbox nicht lesen können. Jeder Prozess
+deines Benutzers ohne Sandbox kann diesen Schlüssel aber lesen und weiterhin jeden
+Schlüssel, jedes gespeicherte SFTP- oder E-Mail-Passwort und jedes Token über den Vault
+nutzen, unabhängig davon, was ihm freigegeben ist.
 
 ## Entwicklung
 

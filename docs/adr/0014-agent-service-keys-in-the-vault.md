@@ -438,7 +438,9 @@ anyone who can become root without a password, are on the vault's side.
 - **Use is not protected** (ADR 0009, AGENTPIER-531): any unsandboxed process of the
   AgentPier user can read `<data>/github-broker/access.json` and use the door, or use a
   record directly through the forwarder socket, now also for a WebSocket. The door's
-  method and path rules bind only runtimes that go through the door.
+  method and path rules bind only runtimes that go through the door. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault
+  protocol 10 the forwarder needs the installation's access key, which every
+  unsandboxed process can read and no sandboxed session can.
 - **The server sees all content**, dictation audio and transcripts included; the vault
   now carries that audio too.
 - **Bot ids are in configuration and URLs** (`<botId>:T`). A runtime that logs a door

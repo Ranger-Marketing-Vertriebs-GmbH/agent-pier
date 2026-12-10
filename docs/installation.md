@@ -654,11 +654,16 @@ until the restart, the SSH settings count those files as
 not in the key vault, mark their hosts **Needs attention** and count the tokens as
 readable files. After the restart, reload sessions started before it: until then they
 keep the provider key in their environment
-([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)). To go back to
+([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)). The update
+that brings vault protocol 10 always needs the install command again: from then on
+the vault answers only requests with this installation's
+[access key](ssh-access.md#the-vault-access-key), and until you run it the vault keeps
+working as before. To go back to
 an older AgentPier release, export the vault first and start the current release once,
 so that it writes the tokens and keys back to their stores; an older release cannot
 read tokens or keys from the vault and sees a moved provider key as "no key"
-([HTTP tokens in the vault](ssh-access.md#http-tokens-in-the-vault)). Before moving the data directory to another folder or
+([HTTP tokens in the vault](ssh-access.md#http-tokens-in-the-vault)), and a release
+before protocol 10 is refused by a protocol-10 vault altogether. Before moving the data directory to another folder or
 Mac, or before removing AgentPier, export the keys, passwords and tokens back to files with the
 command the SSH settings show under
 **Export keys, passwords and API tokens back to files**

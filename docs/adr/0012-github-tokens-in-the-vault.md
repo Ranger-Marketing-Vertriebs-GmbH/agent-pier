@@ -365,7 +365,9 @@ anyone who can become root without a password, are on the vault's side.
   the broker, or use the records directly through the vault's forwarder socket (their
   refs are in the secret files), with any of the six forwarded methods and any path.
   AGENTPIER-531 tracks this. The broker enforces no read-only level and no method or
-  path rules.
+  path rules. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 the records need the installation's access
+  key, which no sandboxed session can read; unsandboxed processes still can use both
+  ways.
 - **The broker CA.** `ca-key.pem` is readable by every process of the user. A git that
   trusts a CA bundle (decision 14) trusts the broker CA for every host, not only
   GitHub hosts, so whoever holds the key and can intercept that git's traffic can

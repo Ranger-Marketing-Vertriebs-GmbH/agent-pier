@@ -26,6 +26,12 @@ computers (`devices/bridges.json`) are not archived either: pair each computer a
 and add its phones, simulators and iPhones. Simulators live on their Mac and iPhones
 are your own; a restore touches neither.
 
+Not in any backup either: the key vault's
+[access key](ssh-access.md#the-vault-access-key) (`vault-access/` in the data
+directory, with or without **Include encrypted credentials**). A restored data
+directory that starts in vault mode makes a new key, which the vault refuses until the
+vault's install command is run again; the SSH settings say so.
+
 Not in any backup either: [browsers for coding sessions](browsers.md). Neither the
 list of browsers with their assignments nor their profiles (`browsers/` in the data
 directory) is archived; after a restore, create the browsers again and sign in anew.
@@ -831,7 +837,12 @@ there; the shared settings of managed CLI profiles are imported once more. SSH k
 the vault knows an instance by the path of its data directory, so a moved or copied
 directory starts without usable keys, SFTP and email passwords and HTTP tokens. Export them
 before moving, start AgentPier once so that it takes the tokens back in, and set up the
-vault again for the new folder.
+vault again for the new folder. A moved or copied directory takes the vault's
+[access key](ssh-access.md#the-vault-access-key) (`vault-access/`) along, so a copy
+shares the original's key, so if both are enrolled, a process that
+can read either directory can use both vault instances. Delete `vault-access/` in a
+copy before its first start to give it its own key, and run the vault's install
+command for it.
 
 Provider connections and provider keys must keep exactly one name per file
 (`provider-connections.json`, `provider-connection-secrets/` and an account's

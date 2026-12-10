@@ -416,6 +416,35 @@ test checks with a real vault daemon (protocol 9, `install` run again):
   mode; `remove` refuses while mail records remain;
 - the vault's audit log has `mail-relay` lines without a host, user or password.
 
+### The vault access key
+
+The access key of vault protocol 10 and the session side before it
+([ADR 0018](adr/0018-vault-use-protection.md)) are tested with a spawned vault daemon,
+unprivileged, and real OpenSSH where the suites already use it:
+
+- unit: `vault-access-wire.test.js`, `vault-access-key.test.js` (modes, links, owner,
+  length, concurrent creation), `vault-access.test.js` (re-probe, `refused`,
+  `standing`, no key in errors), `vault-access-gate.test.js` (audit rate limit),
+  `vault-agent-server.test.js`, `vault-relay.test.js`, `vault-mail-relay.test.js`,
+  `vault-forwarder-access.test.js` (each socket without, with a wrong and with the
+  right key, the deadline, no key in audit or log, the forwarder strips it),
+  `vault-client-access.test.js`, `vault-access-install.test.js` (install registers the
+  digests, skips and keeps), `ssh-call-agent.test.js`, `backup-access-key.test.js` and
+  `ssh-session-grants-guard.test.js` (no session launch names the key folder, the SSH
+  store, the session records, the enrollment or a vault socket);
+- integration: `ssh-vault-status.test.js` (the notice states), `vault-daemon.test.js`
+  (`ssh -o IdentityAgent=<vault socket>` is refused), `ssh-session-relay-openssh.test.js`
+  (a session admitted for one access cannot sign in as another) and
+  `ssh-session-agent-openssh.test.js` (the server's own `ssh` through the call agent).
+
+Before the release, the release candidate is tested on a Linux VM and then on macOS
+with a real installed vault: after the update and before `install`, everything works
+against the protocol-9 vault and the notice asks for the setup command; after it
+`vault.mjs status` shows `access key       registered`; from inside a sandboxed session
+every vault socket, the SSH store and another session's capability are tried and
+refused; **Test connection**, the SFTP tools, plain `ssh`, `sftp` and `scp` and the
+manual helper work.
+
 ### Android devices
 
 Tests of Android devices never start Google's emulator or adb. `fakeAndroidSdk()` from

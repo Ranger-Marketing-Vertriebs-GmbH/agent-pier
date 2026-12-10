@@ -373,7 +373,10 @@ mailbox: read, change and delete mail, and send as the account, past every agent
 recipient rule and approval. It never obtains the password, and every connection is in
 the vault's audit log. No session is granted the mail socket, but that does not keep a
 sandboxed session from connecting to it, as with the forwarder socket
-([sandbox limitation 7](../sandbox.md#known-limitations)).
+([sandbox limitation 7](../sandbox.md#known-limitations)). _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10
+the mail relay and the agent socket's mail records need the installation's access key,
+which no sandboxed session can read; every unsandboxed process of the AgentPier user
+can read it and still do all of the above.
 
 The server sees a password when the owner enters it (save and **Test connection** of
 typed values) and, once, when the first start moves an existing file. The vault sends
@@ -409,7 +412,8 @@ the password entered again. The relay sees every mail in plaintext, as the serve
 
 ## Limits that remain
 
-- **Use is not protected** (above; AGENTPIER-531).
+- **Use is not protected** (above; AGENTPIER-531). _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ against sandboxed sessions it
+  is, from vault protocol 10; against unsandboxed processes it is not.
 - **Plain-text accounts and installations with their own certificate authority** keep
   their passwords as files. An account already in the vault when `NODE_EXTRA_CA_CERTS`
   is set later goes on through the vault, which does not trust that CA.
