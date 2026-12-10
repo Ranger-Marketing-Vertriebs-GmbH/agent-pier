@@ -26,7 +26,6 @@
 // access key SSH_VAULT_ACCESS_DENIED (503); nothing falls back to a file then. No error or log carries a password.
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
-import { VAULT_PROTOCOL } from "../ssh/key-backend-vault.js";
 import { hasPasswordFile, removePasswordFiles } from "../ssh/password-backend-vault.js";
 import { accessForSocket } from "../ssh/vault-access.js";
 import { vaultAccessDenied } from "../ssh/ssh-errors.js";
@@ -34,6 +33,9 @@ import { VaultClient } from "../ssh/vault-client.js";
 import { mailSocketFor } from "../ssh/vault-mail-wire.js";
 
 const server = ({ host, port, security }) => ({ host, port, security });
+
+// The vault protocol that brings the mail relay; a newer one serves it as well.
+const MAIL_VAULT_PROTOCOL = 9;
 
 /** What the vault binds a mail password of `row` under `revision` to. */
 export function mailBinding(row, revision) {
@@ -137,7 +139,7 @@ function createVaultBackend({ agentSocket, passwords, env, tlsCa }) {
   }
   // Whether the vault serves mail on the socket this instance's agent socket implies.
   const serves = (info) =>
-    info.version >= VAULT_PROTOCOL && Boolean(socket) && info.mailSocket === socket;
+    info.version >= MAIL_VAULT_PROTOCOL && Boolean(socket) && info.mailSocket === socket;
 
   const backend = {
     mode: "vault",
@@ -147,7 +149,7 @@ function createVaultBackend({ agentSocket, passwords, env, tlsCa }) {
     fileReason(row) {
       if (insecure(row)) return "insecure";
       if (ownCa) return "proxy-or-ca";
-      if (version !== null && version < VAULT_PROTOCOL) return "update-needed";
+      if (version !== null && version < MAIL_VAULT_PROTOCOL) return "update-needed";
       return null;
     },
     async offer(row, revision, password) {

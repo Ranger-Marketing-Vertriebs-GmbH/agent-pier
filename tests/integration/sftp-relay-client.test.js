@@ -143,6 +143,39 @@ test("a relay at its connection limit answers SFTP_BUSY, not an unreachable vaul
   assert.deepEqual(await store.test(access.id), { ok: true });
 });
 
+test("a relay that drops the connection while the vault refuses the key says so", async (t) => {
+  const { store, create, client } = await fixture(t);
+  const access = await create();
+  const connection = store.sftpConnection(access.id);
+  assert.equal(connection.relay.refusesAccess(), false);
+  const vaultAccess = client.access;
+  vaultAccess.refused = true;
+  t.after(() => (vaultAccess.refused = false));
+  assert.equal(connection.relay.refusesAccess(), true);
+  // A stand-in relay that takes each connection and closes it unanswered, as a relay
+  // does on a refused key line or at its connection limit.
+  const folder = fs.mkdtempSync("/tmp/apv-");
+  const socket = path.join(folder, "r.sock");
+  const dropping = net.createServer((peer) => peer.destroy());
+  await new Promise((resolve) => dropping.listen(socket, resolve));
+  t.after(() => {
+    dropping.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const { hostKey } = await connection.relay.info();
+  const relay = (refusesAccess) => ({
+    relay: {
+      login: connection.relay.login,
+      info: async () => ({ socket, hostKey }),
+      refusesAccess,
+    },
+  });
+  const denied = await rejection(openSftp(relay(() => true)));
+  assert.equal(denied.code, "SSH_VAULT_ACCESS_DENIED");
+  const busy = await rejection(openSftp(relay(() => false)));
+  assert.equal(busy.code, "SFTP_BUSY");
+});
+
 test("a wrong stored password reaches the client as SFTP_AUTH_FAILED", async (t) => {
   const { store, create } = await fixture(t);
   const access = await create({ password: "not-the-password" });

@@ -80,6 +80,9 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       tokensLeftAsFiles: 0,
       tokensFileReason: null,
       mailPasswordsInVault: 0,
+      accessKeyUnknown: false,
+      accessKeyRefused: false,
+      accessKeyUnusable: null,
     },
   );
   assert.deepEqual(changes, []);
@@ -150,7 +153,8 @@ test("an older vault protocol needs an update; an unreachable vault does not", a
   // Protocol 2 brings the SFTP password relay, protocol 3 the HTTP token forwarder,
   // protocol 4 the bounds for GitHub tokens, protocol 5 those for model keys, protocol 6
   // those for the service kinds, protocol 7 MCP header records, protocol 8 OAuth logins,
-  // protocol 9 mail passwords: a vault of protocol 1 to 8 needs an update.
+  // protocol 9 mail passwords, protocol 10 the access key: a vault of protocol 1 to 9
+  // needs an update.
   const one = await status({ keyBackend: fakeVault({ version: 1 }) }).value.read();
   assert.equal(one.updateNeeded, true);
   const two = await status({ keyBackend: fakeVault({ version: 2 }) }).value.read();
@@ -168,7 +172,9 @@ test("an older vault protocol needs an update; an unreachable vault does not", a
   const eight = await status({ keyBackend: fakeVault({ version: 8 }) }).value.read();
   assert.equal(eight.updateNeeded, true);
   const nine = await status({ keyBackend: fakeVault({ version: 9 }) }).value.read();
-  assert.equal(nine.updateNeeded, false);
+  assert.equal(nine.updateNeeded, true);
+  const ten = await status({ keyBackend: fakeVault({ version: 10 }) }).value.read();
+  assert.equal(ten.updateNeeded, false);
 });
 
 test("observe signals only a change of reachability", () => {
@@ -624,4 +630,115 @@ test("file mode counts no mail passwords in the vault", async () => {
   });
   value.setMailCounts(() => 3);
   assert.equal((await value.read()).mailPasswordsInVault, 0);
+});
+
+// A vault backend over a real VaultAccess whose vault answers `state.version` and
+// `state.digestKnown`, and accepts keyed requests while `state.accepts`.
+function accessVault(t, state, { unusable = false } = {}) {
+  const dir = fs.mkdtempSync("/tmp/apv-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (unusable) {
+    fs.mkdirSync(path.join(dir, "vault-access"));
+    fs.chmodSync(path.join(dir, "vault-access"), 0o755);
+  }
+  const access = new VaultAccess({
+    dataDir: dir,
+    socket: path.join(dir, "v.sock"),
+    log: { warn: () => {} },
+    client: () => ({
+      versionInfo: async () => ({
+        version: state.version,
+        digestKnown: state.digestKnown,
+      }),
+    }),
+  });
+  state.checks = 0;
+  const denied = () =>
+    Object.assign(new Error("refused"), { code: "SSH_VAULT_ACCESS_DENIED" });
+  const backend = {
+    mode: "vault",
+    access,
+    async probe() {
+      return (await access.refresh()).version;
+    },
+    async checkAccess() {
+      state.checks += 1;
+      await access.run(async () => {
+        if (!state.accepts) throw denied();
+      });
+    },
+  };
+  return { backend, access, dir, denied };
+}
+
+test("a protocol 10 vault without this installation's digest: run install again", async (t) => {
+  const { backend } = accessVault(t, { version: 10, digestKnown: false });
+  const read = await status({ keyBackend: backend }).value.read();
+  assert.deepEqual(
+    [read.reachable, read.updateNeeded, read.accessKeyUnknown, read.accessKeyRefused],
+    [true, false, true, false],
+  );
+  assert.equal(read.accessKeyUnusable, null);
+});
+
+test("a protocol 9 vault needs an update, not a key", async (t) => {
+  const { backend } = accessVault(t, { version: 9 });
+  const read = await status({ keyBackend: backend }).value.read();
+  assert.deepEqual(
+    [read.updateNeeded, read.accessKeyUnknown, read.accessKeyRefused],
+    [true, false, false],
+  );
+});
+
+test("a refused key shows as such until a keyed request goes through again", async (t) => {
+  const state = { version: 10, digestKnown: true, accepts: false };
+  const { backend, access } = accessVault(t, state);
+  const { value, changes, advance } = status({ keyBackend: backend });
+  await backend.probe();
+  await assert.rejects(backend.checkAccess(), { code: "SSH_VAULT_ACCESS_DENIED" });
+  assert.equal(access.refused, true);
+  const refused = await value.read();
+  assert.deepEqual(
+    [refused.updateNeeded, refused.accessKeyUnknown, refused.accessKeyRefused],
+    [false, false, true],
+  );
+  assert.ok(changes.length > 0, "the change of the access is announced");
+  // Install ran again: the next probe's keyed check clears the refusal.
+  state.accepts = true;
+  advance(5000);
+  const mended = await value.read();
+  assert.equal(mended.accessKeyRefused, false);
+  assert.equal(access.refused, false);
+  // Nothing is refused: no keyed check rides on the probe.
+  const checks = state.checks;
+  advance(5000);
+  await value.read();
+  assert.equal(state.checks, checks);
+});
+
+test("an unusable key file names its folder and reason and stands alone", async (t) => {
+  const { backend, dir } = accessVault(
+    t,
+    { version: 10, digestKnown: false },
+    { unusable: true },
+  );
+  const read = await status({ keyBackend: backend }).value.read();
+  assert.deepEqual(read.accessKeyUnusable, {
+    folder: path.join(dir, "vault-access"),
+    reason: "folder-mode",
+  });
+  assert.deepEqual([read.accessKeyUnknown, read.accessKeyRefused], [false, false]);
+});
+
+test("an unreachable vault shows no key state", async (t) => {
+  const { backend, access } = accessVault(t, { version: 10, digestKnown: false });
+  access.observe({ version: 10, digestKnown: false });
+  backend.probe = async () => {
+    throw unreachable();
+  };
+  const read = await status({ keyBackend: backend }).value.read();
+  assert.deepEqual(
+    [read.reachable, read.accessKeyUnknown, read.accessKeyRefused],
+    [false, false, false],
+  );
 });

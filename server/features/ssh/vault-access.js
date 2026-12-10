@@ -8,6 +8,9 @@
 // An unusable key file never stops the server: the instance then has no key, `problem`
 // names the non-secret reason (vault-access-key.js), and each refresh() tries to read
 // the key again, so a repaired folder recovers without a restart.
+//
+// `onChange`, when set (vault-status.js), runs whenever `protocol`, `digestKnown`,
+// `refused` or `problem` changes, so the status can push what the owner must do.
 import path from "node:path";
 import { VaultClient } from "./vault-client.js";
 import { accessKeyFolder, ensureAccessKey } from "./vault-access-key.js";
@@ -36,11 +39,48 @@ export class VaultAccess {
     this.refused = false;
     /** null, or the reason the key file is unusable (no path, no content). */
     this.problem = null;
+    this.onChange = null;
     this.#load();
+  }
+
+  #state() {
+    return [this.protocol, this.digestKnown, this.refused, this.problem].join("|");
+  }
+
+  // Runs `change` and tells `onChange` when it altered the visible state.
+  #changing(change) {
+    const before = this.#state();
+    try {
+      return change();
+    } finally {
+      if (this.#state() !== before)
+        try {
+          this.onChange?.();
+        } catch {
+          // A listener never fails a vault request.
+        }
+    }
+  }
+
+  /**
+   * What stands between this installation and a vault that requires the key, or null:
+   * "key-unusable" (the key file cannot be used: `problem`), "key-unknown" (a vault of
+   * ACCESS_PROTOCOL or newer has no digest for this instance) or "key-refused" (it has
+   * one, but not of this key: the data folder was copied, moved or restored).
+   */
+  standing() {
+    if (this.problem) return "key-unusable";
+    if (!Number.isInteger(this.protocol) || this.protocol < ACCESS_PROTOCOL) return null;
+    if (this.digestKnown === false) return "key-unknown";
+    return this.refused ? "key-refused" : null;
   }
 
   // Reads or makes the key; on failure keeps none and logs each new reason once.
   #load() {
+    this.#changing(() => this.#read());
+  }
+
+  #read() {
     try {
       this.#key = ensureAccessKey(this.dataDir);
       this.problem = null;
@@ -63,8 +103,10 @@ export class VaultAccess {
   }
 
   observe(info) {
-    this.protocol = info.version;
-    this.digestKnown = info.digestKnown ?? null;
+    this.#changing(() => {
+      this.protocol = info.version;
+      this.digestKnown = info.digestKnown ?? null;
+    });
   }
 
   /** One version probe at a time; concurrent callers share it. */
@@ -82,7 +124,16 @@ export class VaultAccess {
     return this.#probe;
   }
 
-  async run(attempt, { isAccessProblem = isAccessDenied } = {}) {
+  /**
+   * `attempt(key)`, once more after a re-probe when it fails with an access problem.
+   * `refused` is set only when the last failure `isDenial` (the vault refused the key),
+   * never for another access problem such as a keyed request the vault read as
+   * malformed; a success clears it.
+   */
+  async run(
+    attempt,
+    { isAccessProblem = isAccessDenied, isDenial = isAccessProblem } = {},
+  ) {
     let result;
     try {
       result = await attempt(this.key());
@@ -92,11 +143,11 @@ export class VaultAccess {
       try {
         result = await attempt(this.key());
       } catch (again) {
-        if (isAccessProblem(again)) this.refused = true;
+        if (isDenial(again)) this.#changing(() => (this.refused = true));
         throw again;
       }
     }
-    this.refused = false;
+    this.#changing(() => (this.refused = false));
     return result;
   }
 }
@@ -119,9 +170,11 @@ const accessProblem = Symbol("access problem");
 /**
  * One request of a vault door through `access`: `send(key)` sends it (keyed when `key`
  * is not null) and resolves its answer; `problem(answer, keyed)` says whether the answer
- * is an access problem. Then the access is probed again and, only when the request is
- * `replayable`, sent once more after `discard(answer)`; a streamed body is never sent
- * twice. Resolves the last answer. Without `access` the request goes unkeyed.
+ * is an access problem; `problem(answer, false)` must hold only for a plain denial
+ * (forwardAccessProblem does), which alone marks the access `refused`. Then the access
+ * is probed again and, only when the request is `replayable`, sent once more after
+ * `discard(answer)`; a streamed body is never sent twice. Resolves the last answer.
+ * Without `access` the request goes unkeyed.
  */
 export async function sendWithAccess(
   access,
@@ -147,7 +200,11 @@ export async function sendWithAccess(
         last = answer;
         throw accessProblem;
       },
-      { isAccessProblem: (error) => error === accessProblem },
+      {
+        isAccessProblem: (error) => error === accessProblem,
+        isDenial: (error) =>
+          error === accessProblem && last !== undefined && problem(last, false),
+      },
     );
   } catch (error) {
     if (last !== undefined) return last;

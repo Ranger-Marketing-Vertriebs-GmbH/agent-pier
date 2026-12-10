@@ -7,6 +7,8 @@ import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import {
   accessForSocket,
   forgetVaultAccess,
+  forwardAccessProblem,
+  sendWithAccess,
   VaultAccess,
   vaultAccessFor,
 } from "../../server/features/ssh/vault-access.js";
@@ -295,4 +297,70 @@ test("a repaired key folder recovers on the next refresh", async (t) => {
   await instance.refresh();
   assert.equal(instance.problem, null);
   assert.equal(instance.key(), readAccessKey(dir));
+});
+
+test("sendWithAccess marks refused only when the last answer is a denial", async (t) => {
+  for (const [answers, refused] of [
+    [["bad-request", "bad-request"], false],
+    [["access-denied", "access-denied"], true],
+    [["access-denied", "bad-request"], false],
+  ]) {
+    const { instance } = access(t, [10]);
+    instance.observe({ version: 10, digestKnown: true });
+    const queue = [...answers];
+    const answer = await sendWithAccess(
+      instance,
+      async () => ({ error: queue.shift() }),
+      {
+        problem: (reply, keyed) => forwardAccessProblem(reply.error, keyed),
+      },
+    );
+    assert.equal(answer.error, answers[1]);
+    assert.equal(instance.refused, refused, answers.join(","));
+    assert.equal(instance.standing(), refused ? "key-refused" : null);
+  }
+});
+
+test("standing names the access problem and onChange hears each change once", async (t) => {
+  const { instance } = access(t, [10]);
+  const heard = [];
+  instance.onChange = () => heard.push(instance.standing());
+  assert.equal(instance.standing(), null);
+  instance.observe({ version: 9 });
+  assert.equal(instance.standing(), null);
+  instance.observe({ version: 10, digestKnown: false });
+  instance.observe({ version: 10, digestKnown: false });
+  assert.equal(instance.standing(), "key-unknown");
+  instance.observe({ version: 10, digestKnown: true });
+  await assert.rejects(
+    instance.run(async () => {
+      throw denied();
+    }),
+    { code: "SSH_VAULT_ACCESS_DENIED" },
+  );
+  assert.equal(instance.standing(), "key-refused");
+  await instance.run(async () => "ok");
+  await instance.run(async () => "ok");
+  assert.deepEqual(heard, [null, "key-unknown", null, "key-refused", null]);
+  // A listener that throws never fails a request.
+  instance.onChange = () => {
+    throw new Error("listener");
+  };
+  instance.observe({ version: 9 });
+  assert.equal(instance.protocol, 9);
+});
+
+test("an unusable key file stands before every other answer", (t) => {
+  const dir = dataDir(t);
+  fs.mkdirSync(path.join(dir, "vault-access"));
+  fs.chmodSync(path.join(dir, "vault-access"), 0o755);
+  const instance = new VaultAccess({
+    dataDir: dir,
+    socket: path.join(dir, "u.sock"),
+    log: { warn: () => {} },
+    client: stubClient([9]).client,
+  });
+  assert.equal(instance.standing(), "key-unusable");
+  instance.observe({ version: 10, digestKnown: false });
+  assert.equal(instance.standing(), "key-unusable");
 });

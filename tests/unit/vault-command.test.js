@@ -389,12 +389,15 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
         tokens: 0,
         mailSocket: mailSocketFor(entry.socket),
         mailPasswords: 0,
+        accessKeyRegistered: true,
+        accessKeyKnown: true,
       },
     ],
   });
   f.lines.length = 0;
   assert.equal(await runVaultCommand(["status"], f.options), 0);
   assert.match(f.output(), /answers, protocol version 10/);
+  assert.ok(f.output().split("\n").includes("    access key       registered"));
   assert.ok(
     f
       .output()

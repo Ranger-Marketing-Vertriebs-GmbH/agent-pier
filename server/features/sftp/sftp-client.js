@@ -13,6 +13,7 @@ import {
 import {
   isKeyBackendProblem,
   passwordNotInVault,
+  vaultAccessDenied,
   vaultNoRelay,
   vaultUnreachable,
 } from "../ssh/ssh-errors.js";
@@ -332,6 +333,7 @@ async function relayTarget(relay, signal) {
     socket: info.socket,
     ...(typeof info.preamble === "string" ? { preamble: info.preamble } : {}),
     username: relay.login,
+    refusesAccess: () => relay.refusesAccess?.() === true,
     hostKey: info.hostKey,
     methods: [{ type: "none", username: relay.login }],
   };
@@ -339,14 +341,17 @@ async function relayTarget(relay, signal) {
 
 // Over the relay the client only meets the vault: a refused login names a password the
 // vault does not hold; a relay that takes the connection and drops it before the
-// handshake is at its connection limit; any other failure before the handshake, or
+// handshake refused the access key when the vault is known to refuse it, and is at its
+// connection limit otherwise; any other failure before the handshake, or
 // another host key than the vault named, means the vault does not answer. A failed
 // back connection arrives later, as the exit status of the SFTP channel.
-function relayConnectProblem(error, { hostRejected, handshaken, dropped }) {
+function relayConnectProblem(error, { hostRejected, handshaken, dropped, refused }) {
   if (isSftpProblem(error) || isKeyBackendProblem(error)) return error;
   if (error?.level === "client-authentication") return passwordNotInVault();
   if (hostRejected) return vaultUnreachable();
-  if (!handshaken) return dropped() ? sftpProblem("SFTP_BUSY") : vaultUnreachable();
+  if (!handshaken && dropped())
+    return refused() ? vaultAccessDenied() : sftpProblem("SFTP_BUSY");
+  if (!handshaken) return vaultUnreachable();
   return sftpProblem(connectFailureCode(error, false));
 }
 
@@ -386,9 +391,10 @@ function connect(target, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
     });
     // Connected, then closed by the relay before it sent anything back.
     const dropped = () => connected && !sock.bytesRead;
+    const refused = () => target.refusesAccess?.() === true;
     const problem = (error) =>
       target.relay
-        ? relayConnectProblem(error, { hostRejected, handshaken, dropped })
+        ? relayConnectProblem(error, { hostRejected, handshaken, dropped, refused })
         : connectProblem(error, hostRejected);
     const onAbort = () => finish(sftpProblem("SFTP_CANCELLED"));
     // A relay that takes the connection and stays silent is a vault that does not answer.
@@ -404,7 +410,7 @@ function connect(target, { signal, connectMs = 10000, idleMs = 60000 } = {}) {
     client.on("error", (error) => finish(problem(error)));
     client.on("close", () => {
       if (target.relay && (hostRejected || !handshaken))
-        finish(relayConnectProblem(null, { hostRejected, handshaken, dropped }));
+        finish(relayConnectProblem(null, { hostRejected, handshaken, dropped, refused }));
       finish(sftpProblem(hostRejected ? "SFTP_HOST_KEY_MISMATCH" : "SFTP_UNREACHABLE"));
     });
     client.on("ready", () =>

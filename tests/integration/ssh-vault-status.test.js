@@ -35,6 +35,9 @@ test("the route answers the file-mode value for the owner only", async (t) => {
       tokensLeftAsFiles: 0,
       tokensFileReason: null,
       mailPasswordsInVault: 0,
+      accessKeyUnknown: false,
+      accessKeyRefused: false,
+      accessKeyUnusable: null,
     },
   );
 });
@@ -286,4 +289,77 @@ test("provider keys count in the vault, plain-HTTP and vendor keys never as file
   assert.equal(connections.get(plain.id).keyStorage, "file");
   assert.equal(connections.get(plain.id).keyFileReason, "plain-http");
   assert.equal(accounts.get(vendor.id).keyStorage, null);
+});
+
+// A real protocol-10 daemon whose enrollment lacks this installation's digest, or holds
+// another key's: the status names each state and signals the topic; neither falls back.
+async function vaultStatusOf(t, entry) {
+  const { default: fs } = await import("node:fs");
+  const { default: os } = await import("node:os");
+  const { default: path } = await import("node:path");
+  const { createKeyBackend } = await import("../../server/features/ssh/key-backend.js");
+  const { SshAccessStore } =
+    await import("../../server/features/ssh/ssh-access-store.js");
+  const { SshCatalog } = await import("../../server/features/ssh/ssh-catalog.js");
+  const { wireSshVault } = await import("../../server/features/ssh/vault-status.js");
+  const { createVaultDaemonFixture } = await import("../helpers/vault-daemon-fixture.js");
+  const vault = createVaultDaemonFixture();
+  t.after(() => vault.cleanup());
+  const layout = vault.layout([{ instanceId: "a", ...entry }]);
+  const daemon = vault.start(layout);
+  t.after(async () => {
+    if (daemon.child.exitCode === null) daemon.child.kill("SIGTERM");
+    await daemon.exited;
+  });
+  await daemon.ready;
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-svk-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, "data");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const keyBackend = createKeyBackend({
+    dataDir,
+    enrollment: { instanceId: "a", socket: layout.entries[0].socket },
+  });
+  const store = new SshAccessStore({ dataDir, catalog, keyBackend });
+  const invalidated = [];
+  const status = await wireSshVault(
+    { dataDir },
+    { store },
+    () => ({ invalidate: (topic) => invalidated.push(topic) }),
+    { log: { warn() {}, info() {} } },
+  );
+  return { status, keyBackend, invalidated };
+}
+
+test("a vault without this installation's digest asks for install, not an update", async (t) => {
+  const { status, keyBackend, invalidated } = await vaultStatusOf(t, {
+    accessDigest: null,
+  });
+  const value = await status.read();
+  assert.deepEqual(
+    [value.mode, value.reachable, value.updateNeeded, value.accessKeyUnknown],
+    ["vault", true, false, true],
+  );
+  assert.equal(value.accessKeyRefused, false);
+  assert.ok(invalidated.includes("ssh.vault"));
+  // No fallback: a key operation is refused, not served from a file.
+  await assert.rejects(keyBackend.generate(), { code: "SSH_VAULT_ACCESS_DENIED" });
+});
+
+test("a vault that holds another key's digest says the key is refused", async (t) => {
+  const { randomBytes } = await import("node:crypto");
+  const { accessDigest } = await import("../../server/features/ssh/vault-access-wire.js");
+  const { status, keyBackend, invalidated } = await vaultStatusOf(t, {
+    accessDigest: accessDigest(randomBytes(32).toString("base64url")),
+  });
+  invalidated.length = 0;
+  await assert.rejects(keyBackend.generate(), { code: "SSH_VAULT_ACCESS_DENIED" });
+  assert.ok(invalidated.includes("ssh.vault"), "the refusal is pushed");
+  const value = await status.read();
+  assert.deepEqual(
+    [value.updateNeeded, value.accessKeyUnknown, value.accessKeyRefused],
+    [false, false, true],
+  );
 });

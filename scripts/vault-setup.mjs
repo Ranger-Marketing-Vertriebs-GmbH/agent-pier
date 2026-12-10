@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { VaultClient } from "../server/features/ssh/vault-client.js";
 import { enrollmentFile, trustedStat } from "../server/features/ssh/vault-enrollment.js";
+import { validAccessDigest } from "../server/features/ssh/vault-access-wire.js";
+import { registerAccessDigests } from "./vault-access-key.mjs";
 import { copyRuntime, verifyRuntime } from "./vault-runtime.mjs";
 import {
   loadService,
@@ -406,6 +408,8 @@ export async function installVault(options, { user, dataDir }) {
     };
     data.instances.push(entry);
   }
+  // Every enrolled instance it can read, not only this one (vault-access-key.mjs).
+  const keys = registerAccessDigests(options, data);
   writeEnrollment(options, data);
   if (passwordlessSudo)
     log(
@@ -441,6 +445,7 @@ export async function installVault(options, { user, dataDir }) {
       `  runtime         ${paths.codeDir}`,
       `  service         ${paths.serviceFile}`,
       `The vault answers with protocol version ${version}.`,
+      `Access keys registered for ${keys.registered} of ${keys.registered + keys.skipped} instances.`,
       "Restart AgentPier to move the keys, SFTP passwords and API tokens into the vault.",
     ].join("\n"),
   );
@@ -457,7 +462,9 @@ export async function installVault(options, { user, dataDir }) {
  *   relaySocket (the SFTP relay the vault serves, null without one or unless
  *   reachable), passwords (how many password records it holds, null likewise),
  *   forwarderSocket (the HTTP forwarder it serves, null likewise), tokens (how many
- *   token records it holds, null likewise) }] }
+ *   token records it holds, null likewise), accessKeyRegistered (the entry holds the
+ *   digest of an access key), accessKeyKnown (the vault says it knows one, null
+ *   unless reachable) }] }
  * Counts only: nothing of a record (host, user, access id, ref, origin) is shown.
  */
 export async function vaultStatus(options) {
@@ -517,6 +524,8 @@ export async function vaultStatus(options) {
       tokens: info?.tokens ?? null,
       mailSocket: info?.mailSocket ?? null,
       mailPasswords: info?.mailPasswords ?? null,
+      accessKeyRegistered: validAccessDigest(entry.accessDigest),
+      accessKeyKnown: info ? (info.digestKnown ?? null) : null,
     });
   }
   return status;
@@ -547,6 +556,7 @@ export function formatStatus(status) {
       `    instance ${instance.instanceId}`,
       `    socket ${instance.socket} (${instance.socketPresent ? "present" : "missing"})`,
       `    vault: ${vault}`,
+      `    access key       ${instance.accessKeyRegistered ? "registered" : "not registered"}`,
     );
     const count = instance.passwords;
     const stored = `${count} stored password${count === 1 ? "" : "s"}`;
