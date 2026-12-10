@@ -27,6 +27,9 @@ export function exclusive(store, operation) {
   return result;
 }
 
+const stopsRun = (error) =>
+  error?.code === "MAIL_VAULT_UNREACHABLE" || error?.code === "SSH_VAULT_ACCESS_DENIED";
+
 /** Queues `accountId` for reconciliation with a catalog write of its own; once at most. */
 export function queueMailRemoval(store, accountId) {
   const queued = store.removals();
@@ -45,8 +48,9 @@ async function drain(store) {
     const done = new Set();
     let failure = null;
     for (const accountId of queued) {
-      // A vault that does not answer ends the round; the rest stays queued.
-      if (failure?.code === "MAIL_VAULT_UNREACHABLE") break;
+      // A vault that does not answer or refuses the access key ends the round; the
+      // rest stays queued.
+      if (stopsRun(failure)) break;
       const row = store.rows().find((item) => item.id === accountId);
       try {
         const removed = row?.credentialRevision
@@ -138,6 +142,8 @@ export async function removeMailAccount(store, id) {
   }
 }
 
+const deniedAtStart =
+  "Mail password files stay on disk until the next start: the key vault refused this installation's access key.";
 const unreachableAtStart =
   "Mail password files stay on disk until the next start: the key vault is not reachable.";
 
@@ -153,8 +159,8 @@ const fileRows = (store) =>
     );
 
 // Moves one account: true once the catalog names the fresh revision the vault proved.
-// A vault that does not answer rejects, which ends the run; the queued id lets the
-// drain remove a stray record.
+// A vault that does not answer or refuses the access key rejects, which ends the run;
+// the queued id lets the drain remove a stray record.
 async function moveOne(store, row) {
   const { id, credentialRevision: revision } = row;
   let password;
@@ -174,7 +180,7 @@ async function moveOne(store, row) {
     );
     return true;
   } catch (error) {
-    if (error?.code === "MAIL_VAULT_UNREACHABLE") throw error;
+    if (stopsRun(error)) throw error;
     return false;
   }
 }
@@ -197,7 +203,9 @@ async function move(store) {
     log.warn(
       error?.code === "MAIL_VAULT_UNREACHABLE"
         ? unreachableAtStart
-        : `Mail password files stay on disk until the next start (${error?.code || "error"}).`,
+        : error?.code === "SSH_VAULT_ACCESS_DENIED"
+          ? deniedAtStart
+          : `Mail password files stay on disk until the next start (${error?.code || "error"}).`,
     );
   }
   if (kept.length)

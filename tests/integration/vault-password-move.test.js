@@ -426,6 +426,48 @@ test("a put the vault refuses or does not prove keeps the file", async (t) => {
   assertNoPassword(log.lines);
 });
 
+// A vault that refuses this installation's access key: every keyed call is denied.
+function refuseAccessKey(backend) {
+  const calls = [];
+  for (const name of ["put", "list", "has", "remove"]) {
+    backend[name] = async () => {
+      calls.push(name);
+      throw Object.assign(new Error("denied"), { code: "SSH_VAULT_ACCESS_DENIED" });
+    };
+  }
+  return calls;
+}
+
+test("a vault that refuses the access key stops the move at its first request", async (t) => {
+  const server = await target(t);
+  const { layout } = await daemon(t);
+  const installed = await installation(t, server, 3);
+  const vaulted = installed.enroll(layout.entries[0].socket);
+  const files = installed.files();
+  const rows = JSON.stringify(vaulted.catalog.read().sftpHosts);
+  const calls = refuseAccessKey(vaulted.store.passwordBackend);
+  const log = collector();
+  const result = await vaulted.move(log);
+  assert.deepEqual(result.kept, []);
+  assert.deepEqual(result.moved, []);
+  assert.deepEqual(calls, ["put"]);
+  assert.equal(log.lines.length, 1);
+  assert.match(log.lines[0], /access key/);
+  assert.equal(JSON.stringify(vaulted.catalog.read().sftpHosts), rows);
+  assert.deepEqual(installed.files(), files);
+
+  // Queued removals: the drain stops at its first denial and nothing is moved.
+  await vaulted.catalog.run(() => {
+    for (const id of installed.ids) queuePasswordRemoval(vaulted.catalog, id);
+  });
+  calls.length = 0;
+  const again = collector();
+  assert.deepEqual((await vaulted.move(again)).kept, []);
+  assert.equal(calls.length, 1);
+  assert.equal(again.lines.length, 1);
+  assert.equal(vaulted.catalog.read().passwordRemovals.length, installed.ids.length);
+});
+
 // A vault of protocol 1: it answers key listings (none) and the version (1).
 async function protocolOneVault(t) {
   const dir = fs.mkdtempSync("/tmp/apvm-");

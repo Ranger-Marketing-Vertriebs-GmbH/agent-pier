@@ -12,6 +12,9 @@
 // access asks for its password (`hasPassword` false) instead of needing attention.
 
 const part = "passwordRemovals";
+// A vault that does not answer or refuses the access key ends the round.
+const stopsDrain = (error) =>
+  error?.code === "SSH_VAULT_UNREACHABLE" || error?.code === "SSH_VAULT_ACCESS_DENIED";
 
 /** Queues `accessId` inside the current catalog transaction; queued once at most. */
 export function queuePasswordRemoval(catalog, accessId) {
@@ -34,7 +37,7 @@ function removalFor(current, accessId) {
  * catalog and the removal. Per access: keep the revision the catalog names now (password
  * auth), else remove all. An entry leaves the queue only once a vault with a relay
  * confirmed it: without a relay the backend removes files only. A vault that does not
- * answer ends the round. A current revision that is neither a file nor in the vault
+ * answer or refuses the access key ends the round (`denied: true` for the latter). A current revision that is neither a file nor in the vault
  * removes nothing: the entry stays, `onMissing(accessId, revision)` hears it and one
  * line is logged, unless it is the `restoredRevision` and the answer is certain (files,
  * or a vault with a relay); a vault without a relay cannot show its records, so such an
@@ -64,10 +67,7 @@ export async function drainPasswordRemovals({
       let missing = 0;
       const forgotten = new Set();
       for (const entry of entries) {
-        if (
-          failure?.code === "SSH_VAULT_UNREACHABLE" ||
-          (restoredOnly && !entry.restoredRevision)
-        ) {
+        if (stopsDrain(failure) || (restoredOnly && !entry.restoredRevision)) {
           left.push(entry);
           continue;
         }
@@ -124,7 +124,11 @@ export async function drainPasswordRemovals({
         log.warn(
           `SSH catalog kept ${left.length} SFTP password removals (${failure.code || "error"}).`,
         );
-      return { done: entries.length - left.length, left: left.length };
+      return {
+        done: entries.length - left.length,
+        left: left.length,
+        ...(failure?.code === "SSH_VAULT_ACCESS_DENIED" ? { denied: true } : {}),
+      };
     });
   } catch (error) {
     log.warn(

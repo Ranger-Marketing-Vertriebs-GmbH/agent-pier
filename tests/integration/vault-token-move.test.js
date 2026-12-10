@@ -395,6 +395,29 @@ test("an unreachable vault leaves every token and logs one line", async (t) => {
   assert.equal(reconciled.lines.length, 1);
 });
 
+test("a vault that refuses the access key stops the move at its first put", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const { stores } = installation(t, v.backend);
+  let puts = 0;
+  const backend = Object.assign(Object.create(v.backend), {
+    async put() {
+      puts += 1;
+      throw Object.assign(new Error("denied"), { code: "SSH_VAULT_ACCESS_DENIED" });
+    },
+  });
+  const adapters = stores.adapters();
+  const log = collector();
+  assert.deepEqual(await moveTokensToVault({ backend, adapters, log }), {
+    moved: 0,
+    left: 4,
+    movedKinds: [],
+  });
+  assert.equal(puts, 1);
+  assert.deepEqual(await plaintextCounts(adapters), [1, 1, 2]);
+  assert.equal(log.lines.length, 1);
+  assert.match(log.lines[0], /refused this installation's access key/);
+});
+
 test("reconciliation removes records a readable store does not name", async (t) => {
   const v = await startTokenVault(t, vault);
   const { stores } = installation(t, v.backend);

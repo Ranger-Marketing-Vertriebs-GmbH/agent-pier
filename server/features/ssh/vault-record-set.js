@@ -13,7 +13,9 @@ export const MOVE_CONCURRENCY = 4;
 export const vaultFailure = (error) =>
   error?.code === "SSH_VAULT_UNREACHABLE"
     ? "the key vault is not reachable"
-    : `the key vault could not be asked (${error?.code || "error"})`;
+    : error?.code === "SSH_VAULT_ACCESS_DENIED"
+      ? "the key vault refused this installation's access key"
+      : `the key vault could not be asked (${error?.code || "error"})`;
 
 /** The valid refs a secret file's marker names. */
 export function markerRefs(saved) {
@@ -98,7 +100,9 @@ export async function moveRecordSets(entries, move, { tokens, kind, refusal, lef
         else result.left += 1;
       } catch (error) {
         result.left += 1;
-        if (error?.code === "SSH_VAULT_UNREACHABLE") reason ??= vaultFailure(error);
+        // A vault that does not answer or refuses the access key ends the move.
+        if (["SSH_VAULT_UNREACHABLE", "SSH_VAULT_ACCESS_DENIED"].includes(error?.code))
+          reason ??= vaultFailure(error);
       }
     }
   };
