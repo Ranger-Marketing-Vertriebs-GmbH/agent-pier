@@ -5,11 +5,12 @@ import { problem, nameValue } from "../../lib/storage.js";
 import { endpoint, publicKeyValue, fingerprint } from "./ssh-keys.js";
 import { passwordValue } from "./ssh-password-store.js";
 import { hostTypes, sftpAuths, remoteRootValue } from "./sftp-host-fields.js";
-import { isKeyBackendProblem, sshProblem } from "./ssh-errors.js";
+import { isKeyBackendProblem, keyNotInVault, sshProblem } from "./ssh-errors.js";
 import { openSftp } from "../sftp/sftp-client.js";
 import { isSftpProblem, sftpProblem } from "../sftp/sftp-errors.js";
 import { testFailureMessage, withTestOutcome } from "./ssh-test-results.js";
 import { relayLogin } from "./vault-relay-wire.js";
+import { publicKeyBlob } from "./ssh-agent-keys.js";
 
 // SFTP rules of SshAccessStore; each function takes the store it works on.
 // SSH rows keep their original digest; SFTP rows also pin auth, root and credential.
@@ -257,12 +258,13 @@ export async function beforeDrain(store) {
 /**
  * SFTP credentials for the process that calls it: the server, or for the session
  * `sftp_*` tools the session's SSH MCP child. Never returned to a browser or an agent.
- * A key sign-in carries the private key in file mode and `agent: { socket, publicKey,
- * probe }` in vault mode (sftp-key-agent.js signs through the vault with exactly that
- * key; `probe` is the key backend's reachability check). A password sign-in carries the
- * password while it is in a file, and once it is in the vault `relay: { login, info }`
- * instead: the vault's SFTP relay signs in for it (sftp-client.js), `info()` asks the
- * vault for the relay's `{ socket, hostKey }` (null without a relay).
+ * A key sign-in carries `agent: { publicKey, sign, probe }` in both modes: `sign(data,
+ * flags)` signs through the key backend with exactly that key (sftp-key-agent.js), and
+ * `probe` checks that the key backend answers and holds that key. A password sign-in
+ * carries the password while it is in a file, and once it is in the vault
+ * `relay: { login, info }` instead: the vault's SFTP relay signs in for it
+ * (sftp-client.js), `info()` asks the vault for the relay's `{ socket, hostKey }` (null
+ * without a relay).
  */
 export function sftpConnection(store, id) {
   store.get(id);
@@ -294,30 +296,26 @@ export function sftpConnection(store, id) {
     else connection.password = store.passwords.read(id, revision);
   } else {
     if (store.project(row).keyMissing) throw problem(serverMessages.ssh.keyNotFound, 409);
-    if (store.keyBackend.mode === "vault")
-      connection.agent = {
-        socket: store.keyBackend.agentSocket,
-        publicKey: store.keyStore.get(row.keyId).publicKey,
-        probe: () => store.keyBackend.probe(),
-      };
-    else connection.privateKey = readPrivateKey(store.keyStore, row.keyId);
+    const { publicKey } = store.keyStore.get(row.keyId);
+    const keyBlob = publicKeyBlob(publicKey);
+    // The key backend signs in both modes; the private key never reaches this caller.
+    connection.agent = {
+      publicKey,
+      sign: (data, flags) =>
+        store.keyBackend.sign({ id: row.keyId, publicKey }, data, flags, {
+          allowSha1: row.legacyAlgorithms === true,
+          keyBlob,
+        }),
+      // A key the backend does not hold fails before the host is asked.
+      probe: async () => {
+        const version = await store.keyBackend.probe();
+        if (!(await store.keyBackend.has({ id: row.keyId, publicKey })))
+          throw keyNotInVault();
+        return version;
+      },
+    };
   }
   return connection;
-}
-function readPrivateKey(keyStore, keyId) {
-  const { fd, size } = keyStore.openPrivate(keyId);
-  try {
-    const buffer = Buffer.alloc(size);
-    let offset = 0;
-    while (offset < size) {
-      const read = fs.readSync(fd, buffer, offset, size - offset, null);
-      if (!read) break;
-      offset += read;
-    }
-    return buffer.subarray(0, offset);
-  } finally {
-    fs.closeSync(fd);
-  }
 }
 
 export async function testSftp(store, id) {

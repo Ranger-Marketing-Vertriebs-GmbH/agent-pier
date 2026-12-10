@@ -106,8 +106,11 @@ const untranslated = new Map(
       "SSH key is invalid or encrypted.",
       "The saved endpoint uses a different key or host pin. Change it in the UI.",
     ],
-    // The session's own requests (session, list_hosts) on the same socket.
-    "server/features/ssh/ssh-management-session.js": ["Unknown SSH management tool."],
+    // The session's own requests (session, list_hosts, sign) on the same socket.
+    "server/features/ssh/ssh-management-session.js": [
+      "Unknown SSH management tool.",
+      "Invalid SSH tool arguments.",
+    ],
     "server/features/ssh/ssh-management-client.js": [
       "SSH management unavailable. Retry with the same request ID after reconnecting.",
       "SSH request is too large.",

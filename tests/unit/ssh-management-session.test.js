@@ -2,9 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
 import { sessionFolder } from "../../server/features/ssh/ssh-session-config.js";
 import { writePrivate } from "../../server/lib/storage.js";
+import ssh2 from "ssh2";
+import { publicKeyBlob } from "../../server/features/ssh/ssh-agent-keys.js";
+import { WireReader, wireString } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { sshKeyPair } from "../helpers/sftp-server.js";
 
 /** A management fixture whose store holds `hosts` (metadata only) and session "one". */
 async function hostsFixture(t, hosts) {
@@ -43,7 +48,7 @@ test("session answers the validated launch folder", async (t) => {
     code: "SSH_INVALID_ARGUMENT",
   });
   // Named for later tasks, not answered yet.
-  for (const name of ["authorize", "sftp_connection", "sign"])
+  for (const name of ["authorize", "sftp_connection"])
     await assert.rejects(one.call(name, {}), {
       code: "SSH_INVALID_ARGUMENT",
       message: "Unknown SSH management tool.",
@@ -213,4 +218,135 @@ test("one session cannot exhaust the budget", async (t) => {
   // The budget frees again once the calls are done.
   assert.equal((await a.call("session", {})).sessionId, "a");
   assert.equal(f.management.sessionPending.size, 0);
+});
+
+const hostKeyLine = () => sshKeyPair().public.split(/\s+/).slice(0, 2).join(" ");
+
+/** A publickey userauth request (RFC 4252 7) as an SSH client signs it. */
+function userauthData(publicKey, { user = "deploy", hostKey = null } = {}) {
+  const keyBlob = publicKeyBlob(publicKey);
+  const algorithm = new WireReader(keyBlob).text();
+  return Buffer.concat([
+    wireString(Buffer.alloc(32, 7)),
+    Buffer.from([50]),
+    wireString(user),
+    wireString("ssh-connection"),
+    wireString(hostKey ? "publickey-hostbound-v00@openssh.com" : "publickey"),
+    Buffer.from([1]),
+    wireString(algorithm),
+    wireString(keyBlob),
+    ...(hostKey ? [wireString(publicKeyBlob(hostKey))] : []),
+  ]);
+}
+
+/**
+ * Session "one" assigned a key SFTP host, an SSH host and a password SFTP host; none
+ * belongs to a project, so only the explicit assignment grants them.
+ */
+async function signFixture(t) {
+  const f = await sshManagementFixture(t);
+  const one = await f.session("one");
+  const two = await f.session("two");
+  const { store, grants } = f.management;
+  const hostKey = hostKeyLine();
+  const base = { host: "sftp.example.test", port: 22, username: "deploy", hostKey };
+  const keyHost = await store.create({
+    ...base,
+    name: "Key webspace",
+    type: "sftp",
+    auth: "key",
+  });
+  const sshHost = await store.create({
+    ...base,
+    name: "Shell",
+    keyId: keyHost.keyId,
+  });
+  const passwordHost = await store.create({
+    ...base,
+    name: "Password webspace",
+    type: "sftp",
+    auth: "password",
+    password: randomUUID(),
+  });
+  await grants.set(one.record, [keyHost.id, sshHost.id, passwordHost.id]);
+  const request = (session, accessId, data, flags = 0) =>
+    session.call("sign", { accessId, data: data.toString("base64"), flags });
+  return { f, one, two, keyHost, sshHost, passwordHost, hostKey, request };
+}
+
+test("sign signs an assigned key SFTP host's userauth with its key", async (t) => {
+  const { one, keyHost, hostKey, request } = await signFixture(t);
+  for (const data of [
+    userauthData(keyHost.publicKey),
+    userauthData(keyHost.publicKey, { hostKey }),
+  ]) {
+    const answer = await request(one, keyHost.id, data);
+    assert.deepEqual(Object.keys(answer), ["signature"]);
+    assert.ok(!JSON.stringify(answer).includes(keyHost.keyId));
+    const reader = new WireReader(Buffer.from(answer.signature, "base64"));
+    assert.equal(reader.text(), "ssh-ed25519");
+    const signature = reader.string();
+    assert.equal(ssh2.utils.parseKey(keyHost.publicKey).verify(data, signature), true);
+  }
+});
+
+test("sign refuses whatever is not a sign-in of an assigned key SFTP host", async (t) => {
+  const { f, one, two, keyHost, sshHost, passwordHost, request } = await signFixture(t);
+  const refused = { code: "SSH_SIGN_REFUSED", status: 403 };
+  const data = userauthData(keyHost.publicKey);
+  const unassigned = await f.management.store.create({
+    name: "Unassigned",
+    host: "other.example.test",
+    port: 22,
+    username: "deploy",
+    hostKey: hostKeyLine(),
+    type: "sftp",
+    auth: "key",
+  });
+  await assert.rejects(
+    request(one, unassigned.id, userauthData(unassigned.publicKey)),
+    refused,
+  );
+  await assert.rejects(request(one, sshHost.id, data), refused);
+  await assert.rejects(request(one, passwordHost.id, data), refused);
+  await assert.rejects(request(one, "missing", data), refused);
+  await assert.rejects(
+    request(one, keyHost.id, userauthData(keyHost.publicKey, { user: "root" })),
+    refused,
+  );
+  await assert.rejects(
+    request(one, keyHost.id, userauthData(keyHost.publicKey, { hostKey: hostKeyLine() })),
+    refused,
+  );
+  await assert.rejects(request(two, keyHost.id, data), refused);
+  for (const input of [
+    { accessId: keyHost.id, data: "", flags: 0 },
+    { accessId: keyHost.id, data: "not base64!", flags: 0 },
+    { accessId: keyHost.id, data: Buffer.alloc(8193).toString("base64"), flags: 0 },
+    { accessId: keyHost.id, data: data.toString("base64"), flags: -1 },
+    { accessId: keyHost.id, data: data.toString("base64"), flags: 1.5 },
+  ])
+    await assert.rejects(one.call("sign", input), { code: "SSH_INVALID_ARGUMENT" });
+});
+
+test("sign stops once the access is revoked", async (t) => {
+  const { f, one, keyHost, request } = await signFixture(t);
+  const data = userauthData(keyHost.publicKey);
+  await request(one, keyHost.id, data);
+  await f.management.grants.set(one.record, []);
+  await assert.rejects(request(one, keyHost.id, data), {
+    code: "SSH_SIGN_REFUSED",
+    status: 403,
+  });
+});
+
+test("sign passes a vault that does not answer through", async (t) => {
+  const { f, one, keyHost, request } = await signFixture(t);
+  f.management.store.keyBackend.sign = async () => {
+    throw Object.assign(new Error("down"), { code: "SSH_VAULT_UNREACHABLE" });
+  };
+  await assert.rejects(request(one, keyHost.id, userauthData(keyHost.publicKey)), {
+    code: "SSH_VAULT_UNREACHABLE",
+    status: 503,
+  });
 });

@@ -2001,6 +2001,7 @@
   "ssh.sftpTestTimeout": "de:d82fbce55a2c en:ec82a4722ba2",
   "ssh.sftpTestUnreachable": "de:145b51a99dc1 en:a00e1cf41c70",
   "ssh.sftpUnknownTool": "de:3409feec3dcc en:78342cc80a6b",
+  "ssh.signRefused": "de:bb1375218e14 en:687cbe74ee5a",
   "ssh.sourceProjectUnavailable": "de:aed7bc498d92 en:bfc7b21fce4d",
   "ssh.sshOnly": "de:0055431a04c1 en:7ba6335359d6",
   "ssh.targetProjectRequired": "de:3e4216870e9e en:34479dbde736",

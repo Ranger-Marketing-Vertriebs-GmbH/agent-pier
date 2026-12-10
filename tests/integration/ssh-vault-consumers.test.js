@@ -137,13 +137,15 @@ describe("vault keys with real OpenSSH", { skip: unsupported }, () => {
     });
     const connection = f.store.sftpConnection(sftp.id);
     assert.equal(connection.privateKey, undefined);
-    const { probe, ...agent } = connection.agent;
-    assert.deepEqual(agent, { socket: v.socket, publicKey: f.key.publicKey });
+    const { probe, sign, ...agent } = connection.agent;
+    assert.deepEqual(agent, { publicKey: f.key.publicKey });
+    assert.equal(typeof sign, "function");
     // The pre-check asks through the key backend, so its answer reaches the status.
     const seen = [];
     f.store.keyBackend.onReachability = (reachable) => seen.push(reachable);
     assert.equal(await probe(), VAULT_PROTOCOL);
-    assert.deepEqual(seen, [true]);
+    // The reachability check and the check that the vault holds the key.
+    assert.deepEqual(seen, [true, true]);
     f.store.keyBackend.onReachability = null;
     assert.deepEqual(await f.store.test(sftp.id), { ok: true });
     assert.ok(server.offeredKeys().length > 0);

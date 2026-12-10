@@ -8,6 +8,7 @@ import { publicKeyBlob } from "../../server/features/ssh/ssh-agent-keys.js";
 import {
   agentHosts,
   agentIdentities,
+  decideAccessSignature,
   decideSignature,
 } from "../../server/features/ssh/ssh-agent-policy.js";
 
@@ -490,4 +491,107 @@ test("agentIdentities lists distinct keys in host order", () => {
     agentIdentities(hosts).map((identity) => identity.keyBlob.toString("base64")),
     [blob(keyB).toString("base64"), blob(keyA).toString("base64")],
   );
+});
+
+// One signature for an SFTP access's sign-in (the `sign` management request).
+function accessInput({ key = keyA, legacy = false, flags, ...change } = {}) {
+  const rsaUser = key.startsWith("ssh-rsa ");
+  const used = flags ?? (rsaUser ? 2 : 0);
+  return {
+    host: { username: "deploy", keyBlob: blob(key), hostKeyBlob: blob(hostKeyA), legacy },
+    keyBlob: blob(key),
+    data: userauth({
+      algorithm: rsaUser ? rsaAlgorithm(used) : "ssh-ed25519",
+      keyBlob: blob(key),
+    }),
+    flags: used,
+    ...change,
+  };
+}
+
+test("decideAccessSignature signs a userauth for the access's user and key", () => {
+  const request = accessInput();
+  assert.deepEqual(decideAccessSignature(request), { ok: true, host: request.host });
+  const bound = accessInput({ data: userauth({ method: hostbound }) });
+  assert.equal(decideAccessSignature(bound).ok, true);
+  const rsa = accessInput({ key: rsaKey, flags: 4 });
+  assert.equal(decideAccessSignature(rsa).ok, true);
+  assert.equal(
+    decideAccessSignature(
+      accessInput({
+        key: rsaKey,
+        flags: 0,
+        legacy: true,
+        data: userauth({ algorithm: "ssh-rsa", keyBlob: blob(rsaKey) }),
+      }),
+    ).ok,
+    true,
+  );
+  assert.equal(
+    decideAccessSignature(accessInput({ key: smallRsaKey, legacy: true })).ok,
+    true,
+  );
+});
+
+test("decideAccessSignature refuses everything else", () => {
+  const cases = [
+    ["another user", { data: userauth({ user: "root" }) }, "SSH_AGENT_UNBOUND"],
+    ["another key blob", { keyBlob: blob(keyB) }, "SSH_AGENT_UNBOUND"],
+    [
+      "userauth names another key",
+      { data: userauth({ keyBlob: blob(keyB) }) },
+      "SSH_AGENT_UNBOUND",
+    ],
+    [
+      "another service",
+      { data: userauth({ service: "ssh-userauth" }) },
+      "SSH_AGENT_UNBOUND",
+    ],
+    [
+      "hostbound to another host key",
+      { data: userauth({ method: hostbound, hostKey: blob(hostKeyB) }) },
+      "SSH_AGENT_UNBOUND",
+    ],
+    ["not a userauth", { data: notUserauth }, "SSH_AGENT_UNBOUND"],
+    ["no buffer", { data: "userauth" }, "SSH_AGENT_UNBOUND"],
+    ["flags out of range", { flags: 2 ** 32 }, "SSH_AGENT_UNBOUND"],
+    ["no host", { host: null }, "SSH_AGENT_UNBOUND"],
+  ];
+  for (const [name, change, code] of cases)
+    assert.deepEqual(
+      decideAccessSignature(accessInput(change)),
+      { ok: false, code },
+      name,
+    );
+  const rsaData = (algorithm) => userauth({ algorithm, keyBlob: blob(rsaKey) });
+  assert.deepEqual(
+    decideAccessSignature(
+      accessInput({ key: rsaKey, flags: 0, data: rsaData("rsa-sha2-256") }),
+    ),
+    { ok: false, code: "SSH_AGENT_LEGACY" },
+    "rsa-sha2-256 data with flags 0",
+  );
+  assert.deepEqual(
+    decideAccessSignature(
+      accessInput({ key: rsaKey, flags: 0, legacy: true, data: rsaData("rsa-sha2-256") }),
+    ),
+    { ok: false, code: "SSH_AGENT_UNBOUND" },
+    "rsa-sha2-256 data with flags 0 on a legacy host",
+  );
+  assert.deepEqual(
+    decideAccessSignature(
+      accessInput({ key: rsaKey, flags: 0, data: rsaData("ssh-rsa") }),
+    ),
+    { ok: false, code: "SSH_AGENT_LEGACY" },
+    "SHA-1 without legacy",
+  );
+  assert.deepEqual(
+    decideAccessSignature(accessInput({ key: smallRsaKey })),
+    { ok: false, code: "SSH_AGENT_LEGACY" },
+    "RSA-1024 without legacy",
+  );
+  assert.deepEqual(decideAccessSignature(undefined), {
+    ok: false,
+    code: "SSH_AGENT_UNBOUND",
+  });
 });

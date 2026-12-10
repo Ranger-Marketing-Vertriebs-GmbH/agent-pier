@@ -246,3 +246,44 @@ export function decideSignature(input) {
     );
   }
 }
+
+function decideAccess({ host, keyBlob, data, flags }) {
+  if (!host || typeof host !== "object" || !Buffer.isBuffer(keyBlob))
+    return refuse("SSH_AGENT_UNBOUND");
+  const request = parseUserauthRequest(data);
+  if (!request || request.service !== "ssh-connection")
+    return refuse("SSH_AGENT_UNBOUND");
+  if (typeof host.username !== "string" || request.user !== host.username)
+    return refuse("SSH_AGENT_UNBOUND");
+  if (!request.keyBlob.equals(keyBlob) || !keyBlob.equals(host.keyBlob))
+    return refuse("SSH_AGENT_UNBOUND");
+  if (request.hostKeyBlob && !request.hostKeyBlob.equals(host.hostKeyBlob))
+    return refuse("SSH_AGENT_UNBOUND");
+  if (!Number.isInteger(flags) || flags < 0 || flags > maxU32)
+    return refuse("SSH_AGENT_UNBOUND");
+  const legacy = host.legacy === true;
+  if (!legacy && rsaTooSmall(keyBlob)) return refuse("SSH_AGENT_LEGACY");
+  const algorithm = signatureAlgorithm(keyType(keyBlob), flags, { allowSha1: legacy });
+  if (algorithm !== request.algorithm) return refuse("SSH_AGENT_UNBOUND");
+  return { ok: true, host };
+}
+
+/**
+ * Decides one signature the server makes for an SFTP sign-in of an access (the `sign`
+ * management request): `host` is `{ username, keyBlob, hostKeyBlob, legacy }` of that
+ * access. Signs only a publickey userauth request for ssh-connection by the access's
+ * remote user with its key (and, hostbound, its pinned host key), whose signature
+ * algorithm equals the one `flags` select. There is no session bind here: the server
+ * itself connects to the pinned host key. Any throw is a refusal.
+ */
+export function decideAccessSignature(input) {
+  try {
+    return decideAccess(input ?? {});
+  } catch (error) {
+    return refuse(
+      ["SSH_AGENT_LEGACY", "SSH_AGENT_KEY_UNSUPPORTED"].includes(error?.code)
+        ? error.code
+        : "SSH_AGENT_UNBOUND",
+    );
+  }
+}

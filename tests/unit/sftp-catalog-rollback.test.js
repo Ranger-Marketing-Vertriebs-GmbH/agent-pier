@@ -63,7 +63,7 @@ test("legacy write keeps sftpHosts", async (t) => {
     ],
   );
   assert.equal(store.sftpConnection(password.id).password, "pw-secret");
-  assert.ok(Buffer.isBuffer(store.sftpConnection(key.id).privateKey));
+  assert.equal(typeof store.sftpConnection(key.id).agent.sign, "function");
 });
 
 // Residual of a rollback: an older release does not see SFTP users of a key, so it
