@@ -66,7 +66,9 @@ export class VaultAccess {
    * What stands between this installation and a vault that requires the key, or null:
    * "key-unusable" (the key file cannot be used: `problem`), "key-unknown" (a vault of
    * ACCESS_PROTOCOL or newer has no digest for this instance) or "key-refused" (it has
-   * one, but not of this key: the data folder was copied, moved or restored).
+   * one, but not of this key: the key file was replaced, by deleting it so that a new
+   * one was made, or by putting a restored or another installation's data directory in
+   * place of the enrolled one).
    */
   standing() {
     if (this.problem) return "key-unusable";

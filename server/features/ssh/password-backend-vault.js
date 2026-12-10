@@ -59,9 +59,13 @@ function relayOf(info, agentSocket) {
 // did (also with a refusal). `backend.onRelayChange(relay)`, when set, hears a probe
 // that saw another relay than the last one (it appeared, went, or changed socket or
 // host key); a probe the vault did not answer changes nothing.
+const ACCESS_CHECK_MS = 2000;
+
 export function createVaultPasswordBackend({ socket, passwords }) {
   const access = accessForSocket(socket);
   const client = new VaultClient({ socket, access });
+  // One short keyed request for checkAccess, never the long default wait.
+  const checker = new VaultClient({ socket, access, timeoutMs: ACCESS_CHECK_MS });
   // One vault call; a vault that does not answer becomes the API problem (503).
   async function ask(call) {
     try {
@@ -134,6 +138,14 @@ export function createVaultPasswordBackend({ socket, passwords }) {
     // that then drops a connection unanswered refused the key, it is not busy.
     refusesAccess() {
       return Boolean(access?.standing()) && access.protocol >= ACCESS_PROTOCOL;
+    },
+    // One keyed request to a vault that requires the key, so `refusesAccess()` says
+    // what the vault answers now (a denial marks the access refused, a success clears
+    // it). Rejects when the vault does not answer or refuses.
+    async checkAccess() {
+      if (!access || (access.protocol !== null && access.protocol < ACCESS_PROTOCOL))
+        return;
+      await checker.identities();
     },
     // A password whose file exists is a file (not moved yet); any other is in the vault.
     location(accessId, revision) {

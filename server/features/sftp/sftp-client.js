@@ -290,7 +290,11 @@ class SftpSession {
 export async function openSftp(connection, options = {}) {
   if (connection?.relay) {
     const target = await relayTarget(connection.relay, options.signal);
-    return connect(target, { connectMs: RELAY_CONNECT_MS, ...options });
+    try {
+      return await connect(target, { connectMs: RELAY_CONNECT_MS, ...options });
+    } catch (error) {
+      throw await busyOrRefused(connection.relay, error);
+    }
   }
   if (connection?.agent && !options.signal?.aborted)
     await assertAgentReachable(connection.agent);
@@ -353,6 +357,20 @@ function relayConnectProblem(error, { hostRejected, handshaken, dropped, refused
     return refused() ? vaultAccessDenied() : sftpProblem("SFTP_BUSY");
   if (!handshaken) return vaultUnreachable();
   return sftpProblem(connectFailureCode(error, false));
+}
+
+// A relay that dropped the connection unanswered is busy or refused the access key.
+// When nothing told the server of a refusal yet (the first attempt after a start), one
+// short keyed check asks the vault; a check that fails leaves the busy answer.
+async function busyOrRefused(relay, error) {
+  if (error?.code !== "SFTP_BUSY" || typeof relay.checkAccess !== "function")
+    return error;
+  try {
+    await relay.checkAccess();
+  } catch {
+    // A denial marked the access refused; any other failure leaves it as it was.
+  }
+  return relay.refusesAccess?.() === true ? vaultAccessDenied() : error;
 }
 
 function channelProblem(target, error) {

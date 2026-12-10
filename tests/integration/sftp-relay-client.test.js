@@ -174,6 +174,60 @@ test("a relay that drops the connection while the vault refuses the key says so"
   assert.equal(denied.code, "SSH_VAULT_ACCESS_DENIED");
   const busy = await rejection(openSftp(relay(() => false)));
   assert.equal(busy.code, "SFTP_BUSY");
+  // The relay's own check asks the vault once with the key; this vault accepts it.
+  await connection.relay.checkAccess();
+  assert.equal(connection.relay.refusesAccess(), false);
+  // Nothing known yet: one check decides; a failing check leaves the busy answer.
+  let checks = 0;
+  let refusing = false;
+  const checked = (check) => ({
+    relay: {
+      ...relay(() => refusing).relay,
+      checkAccess: async () => {
+        checks += 1;
+        await check();
+      },
+    },
+  });
+  const firstDenied = await rejection(openSftp(checked(() => (refusing = true))));
+  assert.equal(firstDenied.code, "SSH_VAULT_ACCESS_DENIED");
+  assert.equal(checks, 1);
+  refusing = false;
+  const failed = await rejection(
+    openSftp(
+      checked(() => {
+        throw new Error("down");
+      }),
+    ),
+  );
+  assert.equal(failed.code, "SFTP_BUSY");
+  assert.equal(checks, 2);
+});
+
+test("the password backend's access check learns a refusal from the vault", async (t) => {
+  const { randomBytes } = await import("node:crypto");
+  const { accessDigest } = await import("../../server/features/ssh/vault-access-wire.js");
+  const { createVaultPasswordBackend } =
+    await import("../../server/features/ssh/password-backend-vault.js");
+  const layout = vault.layout([
+    {
+      instanceId: "r",
+      accessDigest: accessDigest(randomBytes(32).toString("base64url")),
+    },
+  ]);
+  const daemon = vault.start(layout);
+  t.after(async () => {
+    if (daemon.child.exitCode === null) daemon.child.kill("SIGTERM");
+    await daemon.exited;
+  });
+  await daemon.ready;
+  const backend = createVaultPasswordBackend({
+    socket: layout.entries[0].socket,
+    passwords: {},
+  });
+  assert.equal(backend.refusesAccess(), false);
+  await assert.rejects(backend.checkAccess(), { code: "SSH_VAULT_ACCESS_DENIED" });
+  assert.equal(backend.refusesAccess(), true);
 });
 
 test("a wrong stored password reaches the client as SFTP_AUTH_FAILED", async (t) => {

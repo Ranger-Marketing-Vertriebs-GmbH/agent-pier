@@ -20,6 +20,20 @@ function SetupCommand({ command, label = sshCopy.vault.setupCommand }) {
 }
 
 /**
+ * The setup command to run again and the hint to reload afterwards: nothing tells the
+ * server when the owner ran it. Nothing without a command.
+ */
+function RunAgain({ command }) {
+  if (!command) return null;
+  return (
+    <>
+      <SetupCommand command={command} />
+      <p className="field-description">{sshCopy.vault.reloadAfterSetup}</p>
+    </>
+  );
+}
+
+/**
  * Set up vault: the command from the server, what it needs (sudo, a terminal on the
  * computer AgentPier runs on) and what follows (a restart moves the keys; older keys
  * stay marked).
@@ -70,7 +84,14 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
     );
   const warnings = [
     vault.reachable === false && <p key="reachable">{copy.unreachable}</p>,
-    vault.updateNeeded && (
+    // Protocol 9 holds everything; it only does not check who uses it yet.
+    vault.updateNeeded && vault.vaultProtocol === 9 && (
+      <div key="update">
+        <p>{copy.updateUnchecked}</p>
+        <RunAgain command={vault.setupCommand} />
+      </div>
+    ),
+    vault.updateNeeded && vault.vaultProtocol !== 9 && (
       <div key="update">
         <p>{copy.updateNeeded}</p>
         {vault.setupCommand && (
@@ -81,14 +102,17 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
         )}
       </div>
     ),
-    // The key file first: until it is fixed, running install does not help.
+    // The key file first: until it can be used, running install does not help.
     vault.accessKeyUnusable && (
-      <p key="access-unusable">
-        {copy.accessKeyUnusable(
-          vault.accessKeyUnusable.folder,
-          vault.accessKeyUnusable.reason,
-        )}
-      </p>
+      <div key="access-unusable">
+        <p>
+          {copy.accessKeyUnusable(
+            vault.accessKeyUnusable.folder,
+            vault.accessKeyUnusable.reason,
+          )}
+        </p>
+        <RunAgain command={vault.setupCommand} />
+      </div>
     ),
     // An older vault asks for its update above; install then registers the key too.
     !vault.updateNeeded &&
@@ -96,7 +120,7 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
       (vault.accessKeyUnknown || vault.accessKeyRefused) && (
         <div key="access-key">
           <p>{vault.accessKeyUnknown ? copy.accessKeyUnknown : copy.accessKeyRefused}</p>
-          {vault.setupCommand && <SetupCommand command={vault.setupCommand} />}
+          <RunAgain command={vault.setupCommand} />
         </div>
       ),
     vault.passwordlessSudo && <p key="sudo">{copy.passwordlessSudo}</p>,

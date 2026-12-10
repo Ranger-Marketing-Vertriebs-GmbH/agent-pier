@@ -397,7 +397,12 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
   f.lines.length = 0;
   assert.equal(await runVaultCommand(["status"], f.options), 0);
   assert.match(f.output(), /answers, protocol version 10/);
-  assert.ok(f.output().split("\n").includes("    access key       registered"));
+  assert.ok(
+    f
+      .output()
+      .split("\n")
+      .includes("    access key       registered, known to the running vault"),
+  );
   assert.ok(
     f
       .output()
