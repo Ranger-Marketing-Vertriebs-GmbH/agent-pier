@@ -4,8 +4,9 @@
 // import's answer alone is not proof), mark the row `preVault`, and only then delete the
 // file and those legacy copies that hold the same key. A key that cannot move (wrong,
 // encrypted, unreadable or lost file, or a legacy copy holding another key) keeps its
-// file and is marked `needsAttention`. Never throws: a vault that is down stops the run,
-// and signing names that vault anyway.
+// file and is marked `needsAttention`. Never throws: a vault that is down, or that
+// refuses this installation's access key, stops the run without touching a row, and
+// signing names that vault anyway.
 import fs from "node:fs";
 import path from "node:path";
 import { privateFile } from "../memory/memory-validation.js";
@@ -13,6 +14,9 @@ import { privateKeyPublicLine } from "./ssh-agent-keys.js";
 import { privateKeyText, publicKeyValue } from "./ssh-keys.js";
 
 const unreachable = (error) => error?.code === "SSH_VAULT_UNREACHABLE";
+const denied = (error) => error?.code === "SSH_VAULT_ACCESS_DENIED";
+// Failures that say nothing about one key: the whole run stops.
+const stopsRun = (error) => unreachable(error) || denied(error);
 
 // A key file with the checks file-mode signing applies; null when it is missing.
 const readKey = (file) => privateFile(file, { missing: true, max: 65536 });
@@ -66,7 +70,7 @@ async function importProven(keyStore, backend, row, text, expected) {
   try {
     imported = publicKeyValue((await backend.import(privateKeyText(text))).publicKey);
   } catch (error) {
-    if (unreachable(error)) throw error;
+    if (stopsRun(error)) throw error;
     return false;
   }
   if (imported !== expected) {
@@ -79,7 +83,8 @@ async function importProven(keyStore, backend, row, text, expected) {
 
 /**
  * Moves one key; resolves with `{ moved, attention, changed }`. A vault that is down
- * rejects with SSH_VAULT_UNREACHABLE.
+ * rejects with SSH_VAULT_UNREACHABLE, one that refuses the access key with
+ * SSH_VAULT_ACCESS_DENIED.
  */
 async function moveKey(keyStore, backend, row) {
   const flag = async () => ({
@@ -122,7 +127,7 @@ export async function moveKeysToVault({ keyStore, backend, log = console, onChan
       try {
         outcome = await moveKey(keyStore, backend, row);
       } catch (error) {
-        if (unreachable(error)) throw error;
+        if (stopsRun(error)) throw error;
         outcome = {
           attention: true,
           changed: await setFlags(keyStore, row, { needsAttention: true }),
@@ -136,7 +141,9 @@ export async function moveKeysToVault({ keyStore, backend, log = console, onChan
     log.warn(
       unreachable(error)
         ? "SSH key files stay on disk until the next start: the key vault is not reachable."
-        : `SSH key files could not be moved into the key vault (${error?.code || "error"}).`,
+        : denied(error)
+          ? "SSH key files stay on disk until the next start: the key vault refused this installation's access key."
+          : `SSH key files could not be moved into the key vault (${error?.code || "error"}).`,
     );
   }
   if (changed) {

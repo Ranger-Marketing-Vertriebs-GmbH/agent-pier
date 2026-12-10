@@ -1,7 +1,12 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { authorizeSsh } from "./ssh-capability.js";
-import { sshProblem, vaultNoRelay, vaultUnreachable } from "./ssh-errors.js";
+import {
+  sshProblem,
+  vaultAccessDenied,
+  vaultNoRelay,
+  vaultUnreachable,
+} from "./ssh-errors.js";
 import { sshRelayDoorSocket } from "./ssh-management-client.js";
 import { decideAccessSignature, nativeSftpHost } from "./ssh-agent-policy.js";
 import { publicKeyBlob } from "./ssh-agent-keys.js";
@@ -174,7 +179,7 @@ function signingHost(store, accessId) {
  * be a userauth request for that access's user, key and host key (decideAccessSignature).
  * Answers the agent signature blob in base64, never the key id. Every refusal is
  * SSH_SIGN_REFUSED without its reason; a vault that does not answer stays
- * SSH_VAULT_UNREACHABLE.
+ * SSH_VAULT_UNREACHABLE, one that refuses the access key SSH_VAULT_ACCESS_DENIED.
  */
 async function sign(management, capability, input, signal) {
   const { bytes, flags } = signInput(input);
@@ -203,6 +208,7 @@ async function sign(management, capability, input, signal) {
     });
   } catch (error) {
     if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+    if (error?.code === "SSH_VAULT_ACCESS_DENIED") throw vaultAccessDenied();
     throw signRefused();
   }
   return { signature: Buffer.from(signature).toString("base64") };

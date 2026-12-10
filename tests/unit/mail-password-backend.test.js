@@ -32,7 +32,7 @@ const word = `pw "mail" {5} \\ ü ${randomUUID()}`;
 
 // A vault served in this process; `mailRelay` names the mail socket its version reply
 // carries (default: the one its agent socket implies).
-async function vault({ served = true } = {}) {
+async function vault({ served = true, foreignDigest = false } = {}) {
   const dir = fs.mkdtempSync(path.join(base, "v-"));
   const socket = path.join(dir, `${counter++}.sock`);
   const mail = new MailFiles({ root: path.join(dir, "mail") });
@@ -50,7 +50,9 @@ async function vault({ served = true } = {}) {
     instanceId: "inst",
     mail,
     mailRelay: served ? { socket: mailSocketFor(socket) } : null,
-    accessDigest: registerAccess(socket, dir),
+    accessDigest: foreignDigest
+      ? (registerAccess(socket, dir), "0".repeat(64))
+      : registerAccess(socket, dir),
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   after(() => {
@@ -314,4 +316,22 @@ test("no error of a backend names the password", async () => {
   const down = backendFor(path.join(base, "nobody.sock"));
   const error = await down.offer(row(), randomUUID(), word).catch((caught) => caught);
   assert.equal(JSON.stringify([error.message, error.stack]).includes(word), false);
+});
+
+test("a vault that refuses the access key: offer and remove fail with the denial, files stay", async () => {
+  const { socket, mail } = await vault({ foreignDigest: true });
+  const dir = dataDir();
+  const backend = backendFor(socket, { dir });
+  const seen = [];
+  backend.onReachability = (reachable) => seen.push(reachable);
+  const r = row();
+  const denied = { code: "SSH_VAULT_ACCESS_DENIED", status: 503 };
+  await assert.rejects(backend.offer(r, randomUUID(), word), denied);
+  const passwords = passwordsIn(dir);
+  const revision = randomUUID();
+  passwords.write(r.id, revision, word);
+  await assert.rejects(backend.remove(r.id), denied);
+  assert.equal(fs.existsSync(passwords.file(r.id, revision)), true);
+  assert.equal(mail.count(), 0);
+  assert.ok(seen.length > 0 && seen.every((reachable) => reachable === true));
 });

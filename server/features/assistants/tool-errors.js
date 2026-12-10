@@ -80,6 +80,8 @@ const reasons = {
     "This SSH host is unavailable: it was removed or OpenSSH is missing. Tell the owner; do not retry.",
   SSH_VAULT_UNREACHABLE:
     "The key vault that signs for this host is not running. Tell the owner to start the service dev.agentpier.vault; retry only after that.",
+  SSH_VAULT_ACCESS_DENIED:
+    "The key vault refused this AgentPier installation's access key. Tell the owner to set up the key vault again; do not retry.",
   SSH_KEY_NOT_FOUND:
     "The key for this host is not in the key vault. Tell the owner; do not retry.",
   SSH_PASSWORD_NOT_IN_VAULT:
@@ -461,7 +463,7 @@ export const toolReason = (code) => reasons[code] ?? reasons.UNAVAILABLE;
 // stable code instead of a message key.
 const sftpCode = (error) =>
   !error?.key &&
-  /^(SFTP_[A-Z_]+|SSH_VAULT_UNREACHABLE|SSH_KEY_NOT_FOUND|SSH_PASSWORD_NOT_IN_VAULT|SSH_VAULT_NO_RELAY)$/.test(
+  /^(SFTP_[A-Z_]+|SSH_VAULT_UNREACHABLE|SSH_VAULT_ACCESS_DENIED|SSH_KEY_NOT_FOUND|SSH_PASSWORD_NOT_IN_VAULT|SSH_VAULT_NO_RELAY)$/.test(
     error?.code ?? "",
   ) &&
   reasons[error.code]

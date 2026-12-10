@@ -31,7 +31,8 @@ export function exchange(socket, payloads, { raw } = {}) {
     client.on("close", () => resolve({ frames, bytes: Buffer.concat(chunks) }));
     client.on("connect", () => {
       if (raw) client.write(raw);
-      else for (const payload of payloads) client.write(encodeFrame(payload));
+      // One write: the frames reach the daemon together, as one read chunk.
+      else client.write(Buffer.concat(payloads.map(encodeFrame)));
     });
   });
 }

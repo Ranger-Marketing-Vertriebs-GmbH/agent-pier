@@ -549,3 +549,19 @@ test("a symlink at the home root is refused and nothing is written behind it", a
     fs.rmSync(linkedHome, { recursive: true, force: true });
   }
 });
+
+test("a vault that is down or refuses the access key is named to onDenied", async (t) => {
+  for (const code of ["SSH_VAULT_UNREACHABLE", "SSH_VAULT_ACCESS_DENIED"]) {
+    const { state } = await start(t, {
+      sign: async () => {
+        throw Object.assign(new Error("vault"), { code });
+      },
+    });
+    const client = await state.client();
+    const sid = sessionId();
+    await client.bind({ hostKey, sessionId: sid });
+    const data = userauth({ sessionId: sid, keyBlob: userKey.blob });
+    assert.equal(await client.signRaw(userKey.blob, data), agentMessage.FAILURE);
+    assert.deepEqual(state.denied, [code]);
+  }
+});

@@ -11,7 +11,7 @@ import {
   wireString,
 } from "./ssh-agent-protocol.js";
 import { codedError } from "./ssh-agent-shared.js";
-import { ACCESS_DENIED, ACCESS_EXTENSION } from "./vault-access-wire.js";
+import { ACCESS_DENIED, ACCESS_EXTENSION, ACCESS_PROTOCOL } from "./vault-access-wire.js";
 
 const maxReply = 256 * 1024;
 
@@ -121,9 +121,14 @@ export class VaultClient {
   async #call(payload, { unkeyed = false } = {}) {
     if (!this.access || unkeyed) return this.#plain(payload);
     if (this.access.protocol === null) await this.access.refresh();
-    return this.access.run((key) =>
-      key ? this.#keyed(key, payload) : this.#plain(payload),
-    );
+    return this.access.run((key) => {
+      if (key) return this.#keyed(key, payload);
+      // A vault that requires the key while this server has none usable (its folder
+      // is broken) would only refuse: nothing is sent. The re-probe of run() reads
+      // the key again, so a repaired folder works on the next try.
+      if (this.access.protocol >= ACCESS_PROTOCOL) throw accessDenied();
+      return this.#plain(payload);
+    });
   }
 
   // The reply must start with `type`; the agent FAILURE byte and anything else refuse.
