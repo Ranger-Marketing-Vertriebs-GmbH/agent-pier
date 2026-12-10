@@ -167,3 +167,20 @@ test("sweep removes legacy directories and keeps <id>.json records", (t) => {
   assert.deepEqual(fs.readdirSync(root), ["kept.json"]);
   sweepLegacyCapabilities(fixture(t));
 });
+
+test("a token that cannot be written leaves no record behind", (t) => {
+  const dataDir = fixture(t);
+  // A file where the token folders belong: writing the token fails.
+  fs.writeFileSync(path.join(dataDir, "ssh-tools"), "");
+  assert.throws(() =>
+    issueSshCapability(dataDir, { sessionId: "s1", accountId: "account", tool: "codex" }),
+  );
+  assert.equal(fs.existsSync(capabilityRecordFile(dataDir, "s1")), false);
+});
+
+test("sweep passes over a capabilities path that is not a folder", (t) => {
+  const dataDir = fixture(t);
+  fs.mkdirSync(path.join(dataDir, "ssh"));
+  fs.writeFileSync(path.join(dataDir, "ssh", "capabilities"), "");
+  sweepLegacyCapabilities(dataDir);
+});

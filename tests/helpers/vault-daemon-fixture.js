@@ -51,14 +51,14 @@ export function createVaultDaemonFixture() {
       if (made.accessDigest === null) delete made.accessDigest;
       return made;
     });
-    if (key)
-      for (const { socket } of entries) {
-        if (typeof socket !== "string") continue;
-        // A socket path a test reuses belongs to its newest layout.
-        forgetVaultAccess(socket);
-        vaultAccessFor(socket, { dataDir });
-        registered.add(socket);
-      }
+    for (const { socket } of entries) {
+      if (typeof socket !== "string") continue;
+      // A socket path a test reuses belongs to its newest layout, keyed or not.
+      forgetVaultAccess(socket);
+      if (!key) continue;
+      vaultAccessFor(socket, { dataDir });
+      registered.add(socket);
+    }
     fs.writeFileSync(
       enrollment,
       raw ?? JSON.stringify({ version: 1, instances: entries }),
