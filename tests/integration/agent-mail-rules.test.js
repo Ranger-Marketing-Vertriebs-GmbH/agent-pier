@@ -26,7 +26,7 @@ async function code(promise) {
 test("accounts lists only granted, existing accounts with level and rules", async (t) => {
   const f = await mailFixture(t);
   // A second account the agent is not granted.
-  f.mailStore.create(
+  await f.mailStore.create(
     {
       name: "Other",
       address: "other@example.com",
@@ -197,7 +197,7 @@ test("deleting the account revokes the grant", async (t) => {
   const f = await mailFixture(t);
   f.grant("send", ["example.org"]);
   assert.equal(f.workflows.mail.accounts(f.id).length, 1);
-  f.mailStore.remove(f.account.id, owner);
+  await f.mailStore.remove(f.account.id, owner);
   assert.deepEqual(f.workflows.mail.accounts(f.id), []);
   assert.deepEqual(f.workflows.access.get(f.id).mailAccesses, []);
   assert.equal(

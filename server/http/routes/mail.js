@@ -56,16 +56,22 @@ export function mailRoutes({ mailAccounts }) {
   router.get("/mail/accounts", noStore, (_req, res) =>
     res.json({ accounts: mailAccounts.list(), presets: mailPresets }),
   );
-  router.post("/mail/accounts", noStore, (req, res) =>
-    res.status(201).json(mailAccounts.create(body(req, accountInputKeys), req.principal)),
+  router.post("/mail/accounts", noStore, async (req, res) =>
+    res
+      .status(201)
+      .json(await mailAccounts.create(body(req, accountInputKeys), req.principal)),
   );
-  router.patch("/mail/accounts/:id", noStore, (req, res) =>
+  router.patch("/mail/accounts/:id", noStore, async (req, res) =>
     res.json(
-      mailAccounts.update(req.params.id, body(req, accountInputKeys), req.principal),
+      await mailAccounts.update(
+        req.params.id,
+        body(req, accountInputKeys),
+        req.principal,
+      ),
     ),
   );
-  router.delete("/mail/accounts/:id", noStore, (req, res) => {
-    mailAccounts.remove(req.params.id, req.principal);
+  router.delete("/mail/accounts/:id", noStore, async (req, res) => {
+    await mailAccounts.remove(req.params.id, req.principal);
     res.status(204).end();
   });
   router.post("/mail/accounts/:id/test", noStore, testLimit, async (req, res) => {

@@ -60,8 +60,11 @@ const catalog = (dataDir) =>
 test("an account keeps its password in a 0600 file and never shows it", async (t) => {
   const s = store(t);
   await s.ready;
-  const a = s.create({ ...gmail, password: "pw-secret" }, owner);
+  const a = await s.create({ ...gmail, password: "pw-secret" }, owner);
   assert.equal(a.hasPassword, true);
+  // File mode: no storage to tell.
+  assert.equal(a.passwordStorage, null);
+  assert.equal(a.passwordFileReason, null);
   assert.equal(JSON.stringify(s.list()).includes("pw-secret"), false);
   const file = passwordFile(s.dataDir, a.id);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
@@ -88,6 +91,8 @@ test("an account keeps its password in a 0600 file and never shows it", async (t
     "imap",
     "lastTest",
     "name",
+    "passwordFileReason",
+    "passwordStorage",
     "preset",
     "saveSent",
     "smtp",
@@ -131,9 +136,9 @@ test("an unknown account is 404", async (t) => {
 
 test("an update without password keeps it; with one it replaces the revision", async (t) => {
   const s = store(t);
-  const a = s.create({ ...gmail, password: "pw-first" }, owner);
+  const a = await s.create({ ...gmail, password: "pw-first" }, owner);
   const first = passwordFile(s.dataDir, a.id);
-  const renamed = s.update(a.id, { name: "Renamed", saveSent: true }, owner);
+  const renamed = await s.update(a.id, { name: "Renamed", saveSent: true }, owner);
   assert.equal(renamed.name, "Renamed");
   assert.equal(renamed.saveSent, true);
   assert.equal(renamed.address, a.address);
@@ -142,7 +147,7 @@ test("an update without password keeps it; with one it replaces the revision", a
     kind: "account",
     fields: ["name", "saveSent"],
   });
-  s.update(a.id, { password: "pw-second" }, owner);
+  await s.update(a.id, { password: "pw-second" }, owner);
   const second = passwordFile(s.dataDir, a.id);
   assert.notEqual(second, first);
   assert.equal(fs.readFileSync(second, "utf8"), "pw-second");
@@ -153,12 +158,12 @@ test("an update without password keeps it; with one it replaces the revision", a
   });
   assert.equal(JSON.stringify(s.auditLog.events).includes("pw-second"), false);
   assert.equal(JSON.stringify(catalog(s.dataDir)).includes("pw-second"), false);
-  assert.throws(() => s.update(a.id, { password: "a\nb" }, owner), {
+  await assert.rejects(s.update(a.id, { password: "a\nb" }, owner), {
     status: 400,
     message: serverMessages.mail.invalidPassword,
   });
   assert.equal(passwordFile(s.dataDir, a.id), second);
-  assert.throws(() => s.update(a.id, { unknown: true }, owner), {
+  await assert.rejects(s.update(a.id, { unknown: true }, owner), {
     status: 400,
     message: serverMessages.mail.invalidAccount,
   });
@@ -166,19 +171,19 @@ test("an update without password keeps it; with one it replaces the revision", a
 
 test("plaintext needs allowPlaintext", async (t) => {
   const s = store(t);
-  assert.throws(() => s.create({ ...generic(143, "none"), password: "pw" }, owner), {
+  await assert.rejects(s.create({ ...generic(143, "none"), password: "pw" }, owner), {
     status: 400,
     message: serverMessages.mail.plaintextNeedsConsent,
   });
   assert.equal(fs.existsSync(path.join(s.dataDir, "mail/accounts.json")), false);
   assert.equal(fs.existsSync(path.join(s.dataDir, "mail/passwords")), false);
   assert.equal(s.auditLog.events.length, 0);
-  const a = s.create(
+  const a = await s.create(
     { ...generic(143, "none"), allowPlaintext: true, password: "pw" },
     owner,
   );
   assert.equal(a.allowPlaintext, true);
-  assert.throws(() => s.update(a.id, { allowPlaintext: false }, owner), {
+  await assert.rejects(s.update(a.id, { allowPlaintext: false }, owner), {
     status: 400,
     message: serverMessages.mail.plaintextNeedsConsent,
   });
@@ -248,7 +253,7 @@ test("a crashed write leaves no orphan after ready", async (t) => {
   const dataDir = tempDir(t);
   const first = store(t, { dataDir });
   await first.ready;
-  const kept = first.create({ ...gmail, password: "pw-kept" }, owner);
+  const kept = await first.create({ ...gmail, password: "pw-kept" }, owner);
   // A crash after the password write, before the catalog commit.
   const orphan = "11111111-1111-4111-8111-111111111111";
   first.passwords.write(orphan, "22222222-2222-4222-8222-222222222222", "pw-lost");
@@ -275,7 +280,7 @@ test("a crashed write leaves no orphan after ready", async (t) => {
 
 test("remove calls onRemoved before deleting the password", async (t) => {
   const s = store(t);
-  const a = s.create({ ...gmail, password: "pw-secret" }, owner);
+  const a = await s.create({ ...gmail, password: "pw-secret" }, owner);
   const seen = [];
   s.onRemoved = (id) => {
     seen.push({
@@ -284,7 +289,7 @@ test("remove calls onRemoved before deleting the password", async (t) => {
       password: fs.existsSync(passwordDirectory(s.dataDir, id)),
     });
   };
-  s.remove(a.id, owner);
+  await s.remove(a.id, owner);
   assert.deepEqual(seen, [{ id: a.id, listed: true, password: true }]);
   assert.equal(fs.existsSync(passwordDirectory(s.dataDir, a.id)), false);
   assert.deepEqual(s.list(), []);
@@ -292,14 +297,14 @@ test("remove calls onRemoved before deleting the password", async (t) => {
   assert.equal(deleted.action, "mail.deleted");
   assert.equal(deleted.resourceId, a.id);
   assert.deepEqual(deleted.details, { kind: "account" });
-  assert.throws(() => s.remove(a.id, owner), { status: 404 });
+  await assert.rejects(s.remove(a.id, owner), { status: 404 });
 });
 
 test("removing an account removes its text cache", async (t) => {
   const s = store(t);
   await s.ready;
-  const a = s.create({ ...gmail, password: "pw-secret" }, owner);
-  const b = s.create({ ...gmail, name: "Other", password: "pw-other" }, owner);
+  const a = await s.create({ ...gmail, password: "pw-secret" }, owner);
+  const b = await s.create({ ...gmail, name: "Other", password: "pw-other" }, owner);
   const root = path.join(s.dataDir, "mail/text-cache");
   assert.equal(s.textCache.root, root);
   const entry = { text: "Invoice total 49.99", truncated: false };
@@ -307,7 +312,7 @@ test("removing an account removes its text cache", async (t) => {
     s.textCache.key({ accountId, folder: "INBOX", uidValidity: "1", uid: 1, part: "2" });
   for (const id of [a.id, b.id])
     assert.equal(s.textCache.set(id, keyOf(id), entry), true);
-  s.remove(a.id, owner);
+  await s.remove(a.id, owner);
   assert.equal(fs.existsSync(path.join(root, a.id)), false);
   assert.deepEqual(s.textCache.get(b.id, keyOf(b.id)), entry);
   // Neither the audit nor the catalog carries cached text.
@@ -328,7 +333,7 @@ test("removing an account removes its text cache", async (t) => {
 test("another IMAP server or login clears the account's text cache", async (t) => {
   const s = store(t);
   await s.ready;
-  const a = s.create({ ...generic(993), password: "pw-secret" }, owner);
+  const a = await s.create({ ...generic(993), password: "pw-secret" }, owner);
   const key = s.textCache.key({
     accountId: a.id,
     folder: "INBOX",
@@ -340,7 +345,7 @@ test("another IMAP server or login clears the account's text cache", async (t) =
   const cached = () => s.textCache.get(a.id, key) !== null;
   s.textCache.set(a.id, key, entry);
   // Name, SMTP or password changes keep the same mailbox.
-  s.update(
+  await s.update(
     a.id,
     { name: "Renamed", smtp: { host: "127.0.0.2" }, password: "new" },
     owner,
@@ -354,7 +359,7 @@ test("another IMAP server or login clears the account's text cache", async (t) =
   ]) {
     s.textCache.set(a.id, key, entry);
     // A changed server needs the password again.
-    s.update(a.id, { imap, password: "pw-again" }, owner);
+    await s.update(a.id, { imap, password: "pw-again" }, owner);
     assert.equal(cached(), false, JSON.stringify(imap));
   }
 });
@@ -368,7 +373,7 @@ test("test stores lastTest codes and audits mail.tested without host or address"
     },
   };
   const s = store(t, { connect, tlsCa: "CA" });
-  const a = s.create({ ...generic(993), password: "pw-secret" }, owner);
+  const a = await s.create({ ...generic(993), password: "pw-secret" }, owner);
   const result = await s.test(a.id, owner);
   assert.deepEqual(result, {
     imap: { ok: true },
@@ -403,10 +408,10 @@ test("a test of a removed account does not bring it back", async (t) => {
       }),
   };
   const s = store(t, { connect });
-  const a = s.create({ ...gmail, password: "pw" }, owner);
+  const a = await s.create({ ...gmail, password: "pw" }, owner);
   const pending = s.test(a.id, owner);
   await new Promise((resolve) => setImmediate(resolve));
-  s.remove(a.id, owner);
+  await s.remove(a.id, owner);
   release();
   await pending;
   assert.deepEqual(s.list(), []);
@@ -421,7 +426,7 @@ test("testInput checks unsaved fields and reuses a saved password on its servers
     },
   };
   const s = store(t, { connect });
-  const a = s.create({ ...generic(993), password: "pw-saved" }, owner);
+  const a = await s.create({ ...generic(993), password: "pw-saved" }, owner);
   await s.testInput({ ...generic(993), password: "pw-typed" });
   assert.equal(calls[0].password, "pw-typed");
   // Same servers, other username: the saved password may be reused.
@@ -466,12 +471,12 @@ test("a saved password never goes to a changed server without a new one", async 
     },
   };
   const s = store(t, { connect });
-  const a = s.create({ ...generic(993), password: "pw-saved" }, owner);
+  const a = await s.create({ ...generic(993), password: "pw-saved" }, owner);
   const before = catalog(s.dataDir);
   const refused = { status: 400, message: serverMessages.mail.passwordRequiredForServer };
   for (const [label, change] of Object.entries(endpointChanges)) {
     await assert.rejects(s.testInput({ accountId: a.id, ...change }), refused, label);
-    assert.throws(() => s.update(a.id, change, owner), refused, label);
+    await assert.rejects(s.update(a.id, change, owner), refused, label);
   }
   assert.equal(connects, 0);
   assert.deepEqual(catalog(s.dataDir), before);
@@ -481,14 +486,14 @@ test("a saved password never goes to a changed server without a new one", async 
     assert.equal(connects, 1, label);
     connects = 0;
   }
-  const moved = s.update(a.id, { imap: { port: 995 }, password: "pw-new" }, owner);
+  const moved = await s.update(a.id, { imap: { port: 995 }, password: "pw-new" }, owner);
   assert.equal(moved.imap.port, 995);
   assert.deepEqual(s.auditLog.events.at(-1).details, {
     kind: "account",
     fields: ["imap", "password"],
   });
   // The username and address on the same servers stay editable without a password.
-  const renamed = s.update(
+  const renamed = await s.update(
     a.id,
     { address: "new@example.com", imap: { username: "new" } },
     owner,
@@ -498,9 +503,9 @@ test("a saved password never goes to a changed server without a new one", async 
 
 test("an update without a change writes and audits nothing", async (t) => {
   const s = store(t);
-  const a = s.create({ ...gmail, password: "pw" }, owner);
+  const a = await s.create({ ...gmail, password: "pw" }, owner);
   const before = fs.readFileSync(path.join(s.dataDir, "mail/accounts.json"), "utf8");
-  const same = s.update(a.id, { name: a.name, saveSent: a.saveSent }, owner);
+  const same = await s.update(a.id, { name: a.name, saveSent: a.saveSent }, owner);
   assert.deepEqual(same, a);
   assert.equal(
     fs.readFileSync(path.join(s.dataDir, "mail/accounts.json"), "utf8"),
@@ -512,13 +517,13 @@ test("an update without a change writes and audits nothing", async (t) => {
 test("an unreadable catalog fails without echoing its content", async (t) => {
   for (const content of ["{ broken pw-secret", JSON.stringify({ version: 2 })]) {
     const s = store(t);
-    s.create({ ...gmail, password: "pw" }, owner);
+    await s.create({ ...gmail, password: "pw" }, owner);
     fs.writeFileSync(path.join(s.dataDir, "mail/accounts.json"), content);
     for (const run of [
-      () => s.list(),
+      async () => s.list(),
       () => s.create({ ...gmail, password: "x" }, owner),
     ])
-      assert.throws(run, (error) => {
+      await assert.rejects(run, (error) => {
         assert.equal(error.status, 500);
         assert.equal(error.code, "MAIL_CATALOG_UNREADABLE");
         assert.equal(error.message, serverMessages.mail.catalogUnreadable);
@@ -534,11 +539,11 @@ test("an unreadable catalog fails without echoing its content", async (t) => {
 
 test("a password directory left by a failed removal is collected on startup", async (t) => {
   const s = store(t);
-  const a = s.create({ ...gmail, password: "pw" }, owner);
+  const a = await s.create({ ...gmail, password: "pw" }, owner);
   s.passwords.removeHost = () => {
     throw Object.assign(new Error("busy"), { code: "EBUSY" });
   };
-  assert.throws(() => s.remove(a.id, owner), { code: "EBUSY" });
+  await assert.rejects(s.remove(a.id, owner), { code: "EBUSY" });
   assert.deepEqual(s.list(), []);
   assert.equal(
     fs.existsSync(path.join(passwordDirectory(s.dataDir, a.id), ".pending")),
@@ -551,7 +556,7 @@ test("a password directory left by a failed removal is collected on startup", as
 
 test("an unreadable password file is reported without its content", async (t) => {
   const s = store(t);
-  const a = s.create({ ...gmail, password: "pw-secret" }, owner);
+  const a = await s.create({ ...gmail, password: "pw-secret" }, owner);
   fs.chmodSync(passwordFile(s.dataDir, a.id), 0o644);
   await assert.rejects(
     s.withImap(a.id, async () => {}),
@@ -568,7 +573,7 @@ test("the store connects to real fake servers with its CA", async (t) => {
   const smtp = await startFakeSmtp({ security: "tls", users });
   t.after(() => Promise.all([imap.close(), smtp.close()]));
   const s = store(t, { tlsCa: [imap.ca, smtp.ca] });
-  const a = s.create(
+  const a = await s.create(
     {
       ...generic(imap.port),
       smtp: { host: "127.0.0.1", port: smtp.port, security: "tls" },

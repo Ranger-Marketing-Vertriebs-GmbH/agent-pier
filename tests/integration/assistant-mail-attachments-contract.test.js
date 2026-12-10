@@ -103,7 +103,7 @@ test(
     mailAccounts.onRemoved = workflows.mail.hook;
     // A short approval hold: the call returns awaiting_approval after 2 s.
     workflows.mail.sends.holdMs = 2000;
-    const account = mailAccounts.create(
+    const account = await mailAccounts.create(
       {
         name: "Private",
         address: mailUser,

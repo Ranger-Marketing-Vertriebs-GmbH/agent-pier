@@ -16,6 +16,8 @@ export const mail = Object.freeze({
   invalidPassword: "The password must be 1 to 1024 bytes long without line breaks.",
   passwordRequiredForServer:
     "Enter the password again when you change a mail server, port or security.",
+  passwordRequiredForUser:
+    "Enter the password again when you change a user name: the key vault binds the password to it.",
   catalogUnreadable: "The saved email accounts cannot be read.",
   testRateLimited: "Too many email connection tests. Try again in a minute.",
   mailAccountUnavailable:
