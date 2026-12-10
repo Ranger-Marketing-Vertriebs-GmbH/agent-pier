@@ -72,6 +72,7 @@ export function forwardHeaders(headers, drop = []) {
 export class RuntimeProxy {
   #routes = new Map();
   #starting = null;
+  #closing = null;
   /**
    * `reserved(port)` names ports the proxy never listens on (the instance's own port
    * block, dev-ports.js `ownPorts`): a saved or assigned one of them is given up.
@@ -134,9 +135,14 @@ export class RuntimeProxy {
     this.key = randomBytes(32).toString("hex");
     this.#persist(this.port || this.savedPort);
   }
-  /** Listens (once) and resolves the proxy's base URL `http://127.0.0.1:<port>`. */
+  /**
+   * Listens (once) and resolves the proxy's base URL `http://127.0.0.1:<port>`; during
+   * a close, only after it.
+   */
   start() {
-    this.#starting ??= this.#listen().catch((error) => {
+    const closing = this.#closing;
+    const listen = () => (closing ? closing.then(() => this.#listen()) : this.#listen());
+    this.#starting ??= listen().catch((error) => {
       this.#starting = null;
       throw error;
     });
@@ -220,6 +226,14 @@ export class RuntimeProxy {
   }
   /** Stops listening; a listen still under way ends first, so no listener outlives it. */
   async close() {
+    const closing = (this.#closing = this.#close());
+    try {
+      await closing;
+    } finally {
+      if (this.#closing === closing) this.#closing = null;
+    }
+  }
+  async #close() {
     const starting = this.#starting;
     this.#starting = null;
     await starting?.catch(() => {});
