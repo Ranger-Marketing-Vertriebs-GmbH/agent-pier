@@ -1,4 +1,4 @@
-# Only the AgentPier server uses the key vault and the SSH store
+# Sessions leave the key vault; the vault requires the server's access key
 
 ---
 
@@ -92,14 +92,16 @@ Two parts on one branch.
    newer) in both modes.
 5. **Grants removed.** No session is granted `<data>/ssh`, `<data>/sessions`, the vault
    enrollment folder, a vault socket or `<data>/vault-access`;
-   `tests/unit/ssh-session-grants-guard.test.js` fails when a launch or an in-session
-   entry point does.
+   `tests/unit/ssh-session-grants-guard.test.js` fails when the SSH tools' or the
+   session SSH agent's part of a launch, or an in-session entry point, names one of
+   them (it does not check the whole launch chain).
 
 ### Part 2: the vault asks for the access key (protocol 10)
 
 6. **The key.** One per instance: 32 random bytes as 43 base64url characters in
    `<data>/vault-access/key` (folder 0700, file 0600, owned by the server's user;
-   links, other owners, modes and lengths are refused). The server creates it, written
+   links, other types, owners, modes, lengths and characters are refused; a missing
+   folder or file is created). The server creates it, written
    exclusively, when it builds the vault backend of an enrolled instance; `install`
    creates it too when missing. An unusable key folder never stops the server: the
    instance then has no key and the vault notice names the folder and the reason.
@@ -109,7 +111,8 @@ Two parts on one branch.
    another instance keeps the digest it had. The vault never holds the key.
 8. **Four wire forms**, each compared in constant time against the digest
    (`server/features/ssh/vault-access-wire.js`, shared by vault and server). A
-   protocol-9 vault refuses each keyed part and never passes the key on:
+   protocol-9 vault never passes the key on; the server sends keyed forms only to a
+   vault that reported protocol 10:
    - agent socket: the extension `access@agentpier.dev` with the key as the first frame,
      pipelined with the request (a protocol-9 vault answers the frame with a failure and
      the request as before, which tells the server its protocol); before it, only
@@ -130,18 +133,22 @@ Two parts on one branch.
 10. **`VaultAccess`.** One state per instance in the server (key, last protocol, digest
     known, refused, problem) that every vault client uses: the key is sent only to a
     vault of protocol 10, an `access-denied` answer triggers one re-probe and one retry
-    for requests that can be replayed. Its states feed the vault notice: vault older
-    than 10, key unknown, key refused, key file unusable.
+    for requests that can be replayed. Its states and the vault's protocol feed five
+    notice texts: vault older than 9 (files stay files), vault at 9 (does not check
+    who uses it yet), key unknown, key refused, key file unusable; each of the last
+    four shows the setup command and asks for a page reload after it.
 11. **The server's own `ssh`.** OpenSSH cannot send the key, so **Test connection**,
     `ssh_test_host` and the agents' `agentpier_ssh` point `IdentityAgent` at a one-shot
     call agent in a folder no session is granted: one key, one host and user, one
     connection, closed after use and after at most 120 s, at most 32 at once. It signs
     a request with a session-bind only for that host's pinned key and one without (what
-    OpenSSH older than 8.9 sends) only for that host's user and key.
+    OpenSSH older than 8.9 sends, accepted whatever version is installed) only for that
+    host's user and key.
 
 ## Trust boundary
 
-The vault and the server's sockets answer only a caller that proves itself: the vault
+The vault and the server's sockets answer only a caller that proves itself (apart from
+the vault's version answer): the vault
 the holder of the access key, the management socket and the door the holder of a
 session's capability, for that session's grants. A sandboxed session can read neither
 the key (no grant on `<data>/vault-access` or the data directory) nor another session's
@@ -160,17 +167,22 @@ a password, stay on the vault's side (ADR 0009).
 
 ## Consequences
 
-- After updating AgentPier the owner runs the vault's `install` again. Until then the
-  vault stays on protocol 9, the server talks to it without the key, everything works
-  as before with the old exposure, and the notice shows the setup command.
+- After updating AgentPier the owner runs the vault's `install` again and reloads the
+  page; the server needs no restart, it notices the new protocol at its next vault
+  request. Until then the vault stays on protocol 9, the server talks to it without
+  the key, everything works as before with the old exposure, and the notice says so
+  with the setup command.
 - Running sessions with the SSH tools need **Reload & resume** once after the update.
-- Backups do not contain the access key. A restored, moved or copied data directory
-  that starts in vault mode makes a new key, which the vault refuses until `install` is
-  run again; a copy that kept its key folder shares the key with the original.
+- Backups do not contain the access key, so a restored data directory has no key
+  folder; if it starts in vault mode in place of the enrolled one, it makes a new key,
+  which the vault refuses until `install` is run again. A moved or copied data
+  directory keeps its key folder; it starts in file mode unless its new path is
+  enrolled, and a copy shares the original's key.
 - A downgrade: an older AgentPier sends no key, so a protocol-10 vault refuses all of
   its requests. Export with this release first, start it once in file mode, then
   install the older release, as the earlier ADRs require.
-- `vault.mjs status` shows per instance whether a key is registered.
+- `vault.mjs status` shows per instance whether a key is registered and whether the
+  running vault knows one.
 
 ## Limits that remain
 
@@ -193,14 +205,17 @@ a password, stay on the vault's side (ADR 0009).
   the mail relay, 16 on the relay, 864 on the forwarder; each unkeyed connection lives
   at most 5 s (agent socket, relay), 15 s (mail relay) or 10 s (forwarder) but can be
   opened again at once. The same holds for the server's relay door (64).
-- **The call agent's race.** A process of the user that learns the call agent's socket
-  path (for example with `lsof` on macOS) and connects first gets at most one signature
-  for that call's host (with a bind for that host's key, or without one for that host's
-  user and key); the server's own `ssh` then fails.
-- **A relay refusal of the key** closes the connection before the SSH handshake; it
-  shows as `SFTP_BUSY` unless the server already knows that the vault refuses its key
-  (key unknown, refused or unusable), in which case it is `SSH_VAULT_ACCESS_DENIED`. A
-  refusal on the relay alone does not mark the key refused.
+- **The call agent's race.** The call agent takes one connection, not one signature. A
+  process of the user that learns its socket path (for example with `lsof` on macOS)
+  and connects first can get signatures with that call's key on that connection until
+  the server's call ends (at most 120 s): with a session-bind only for the host's pinned
+  key; without one, which the agent accepts whatever OpenSSH version is installed, for
+  that host's user and key, and such a signature works on any host that accepts that
+  user and key. The server's own `ssh` then fails.
+- **A relay refusal of the key** closes the connection before the SSH handshake, like
+  a full relay. After such a drop the server asks the vault once (2 s) whether it
+  accepts the key: `SSH_VAULT_ACCESS_DENIED` when it does not, `SFTP_BUSY` when it does
+  or the check fails.
 - **Streams are not retried** after a refusal right after a vault update: an SFTP relay
   connection, a mail connection or a streamed forward fails once.
 - **Other session sockets.** A sandboxed session that learns another session's agent,
@@ -221,6 +236,16 @@ re-probes once, `install` registers digests, the status states and the notice
 `ssh-session-relay-openssh.test.js`, `ssh-session-grants-guard.test.js`). The release
 candidate is tested on Linux and macOS from inside a sandboxed session against each
 vault socket, the SSH store and another session's capability.
+
+## Out of scope
+
+A separate OS user for the server or for sessions, the only way to keep unsandboxed
+processes out; enforcing an access's allowed remote folder in the server; binding the
+SFTP tools' signatures to a host; peer credential checks in the vault; tombstones for
+removed vault revisions; key rotation from the UI; the rules that still lie in
+session-writable files (a session's AgentPier-tools grant, the file-mode GitHub
+selection and the other findings of the second check), handled in their own change;
+and any change to file mode beyond the session side.
 
 This ADR amends the limits of [ADR 0009](0009-ssh-key-vault.md),
 [ADR 0010](0010-sftp-passwords-in-the-vault.md),

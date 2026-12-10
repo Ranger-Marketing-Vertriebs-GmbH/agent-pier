@@ -458,8 +458,7 @@ anyone who can become root without a password, are on the vault's side.
   process can reach the socket too (ADR 0011, ADR 0012 Limits). What this step prevents
   is reading the key: it can no longer be copied out and used elsewhere or after
   AgentPier stops. AGENTPIER-531 tracks the rest. No method or path rules per key.
-  _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 the forwarder needs the installation's access key, so a
-  sandboxed process no longer reaches the records; unsandboxed processes still can.
+  _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 the forwarder needs the installation's access key, so a sandboxed process no longer reaches the records, except a sandboxed session whose working directory or profile covers the data directory; unsandboxed processes still can.
 - **Vendor keys stay readable.** Anthropic keys on Claude Code accounts, OpenAI keys on
   Codex and OpenCode accounts, Codex's `auth.json` and CLI subscription logins are files
   as before (12).
@@ -506,7 +505,7 @@ anyone who can become root without a password, are on the vault's side.
 - **A marker naming another credential's record.** The door refuses only a record a
   provider connection names. A marker an account's sessions write can still name
   another account's record of the same origin and use that key through the door
-  (use is not protected, see above); telling two accounts apart would need an owner on
+  (use is not protected, see above; _amended 2026-12-10:_ [ADR 0018](0018-vault-use-protection.md) does not change this, since the door is used with the holder's own access token); telling two accounts apart would need an owner on
   the record. **Test connection** and the key's storage line do not check the
   connections, so an account whose marker names a connection's record shows a working
   key that the door refuses. Each door request reads the connections' key files for
@@ -556,7 +555,7 @@ latency added by the vault per request.
 
 Vendor API keys of managed accounts and Codex's `auth.json`; CLI subscription logins and
 OAuth logins (MCP OAuth logins: ADR 0016; the ChatGPT login stays a file); MCP header secrets and the secrets store; method and path rules per key;
-keeping processes of the AgentPier user from using a key (AGENTPIER-531); WebSocket
+keeping processes of the AgentPier user from using a key (AGENTPIER-531; _amended 2026-12-10:_ [ADR 0018](0018-vault-use-protection.md) keeps sandboxed sessions off the vault's sockets, not off AgentPier's doors and proxies); WebSocket
 forwarding; budgets per holder beyond the fixed cap; Brave and Deepgram keys; Perplexity
 web search on OpenClaw through the door; and any change to file mode. WebSocket
 forwarding for the Deepgram key and the Brave and Deepgram keys themselves followed in

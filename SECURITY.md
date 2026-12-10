@@ -168,7 +168,7 @@ reach the forwarder socket and use, not read, every token in the vault, and the 
 relay socket (not verified for that socket) and, given an account's id and revision,
 use, not read, that account's email password.
 
-From vault protocol 10 the vault answers only the AgentPier server. Every request on
+From vault protocol 10 the vault answers only callers that present the installation's access key. Every request on
 any of its four sockets must carry the installation's access key: 32 random bytes the
 server keeps in `<data directory>/vault-access/key` (folder 0700, file 0600), of which
 `install` gives the vault only the SHA-256 digest. A connection without the key is

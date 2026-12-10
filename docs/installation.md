@@ -657,8 +657,7 @@ keep the provider key in their environment
 ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)). The update
 that brings vault protocol 10 always needs the install command again: from then on
 the vault answers only requests with this installation's
-[access key](ssh-access.md#the-vault-access-key), and until you run it the vault keeps
-working as before. To go back to
+[access key](ssh-access.md#the-vault-access-key), and until you run it the vault keeps working as before. This step needs no restart: reload the SSH settings page after the command, and AgentPier sends the key from its next vault request on. To go back to
 an older AgentPier release, export the vault first and start the current release once,
 so that it writes the tokens and keys back to their stores; an older release cannot
 read tokens or keys from the vault and sees a moved provider key as "no key"
