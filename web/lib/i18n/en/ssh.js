@@ -183,7 +183,7 @@ export const sshCopy = {
     ownAgentAdvice:
       "Sessions may still use your own SSH agent and every key it holds. To limit them to the keys in the vault, switch it off below.",
     unreachable:
-      "The key vault service dev.agentpier.vault does not answer. SSH with keys, SFTP with passwords, email passwords and API tokens from the vault fail until it runs again; AgentPier does not fall back to files.",
+      "The key vault service dev.agentpier.vault does not answer. SSH keys, SFTP passwords, email passwords and API tokens from the vault cannot be used until it runs again; AgentPier does not fall back to files.",
     updateNeeded:
       "The installed key vault is older than this AgentPier version needs. Until it is updated, some SFTP passwords, email passwords and API tokens stay in files that sessions and agents can read.",
     updateAgain: "Run the setup command again, then restart AgentPier:",

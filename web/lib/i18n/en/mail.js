@@ -65,6 +65,7 @@ export const mailCopy = {
     MAIL_PROTOCOL: "The server answered unexpectedly.",
     MAIL_PLAINTEXT_REFUSED: "Unencrypted connections are not allowed for this account.",
     MAIL_VAULT_UNREACHABLE: "The key vault does not answer.",
+    MAIL_BUSY: "Too many email connections are open right now. Try again in a moment.",
   },
   account: "Account",
   servers: "Servers",

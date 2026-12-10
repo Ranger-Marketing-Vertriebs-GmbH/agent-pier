@@ -186,7 +186,7 @@ export const sshCopy = {
     ownAgentAdvice:
       "Sessions dürfen noch deinen eigenen SSH-Agent mit allen seinen Schlüsseln nutzen. Damit sie nur die Schlüssel im Vault nutzen, schalte das unten aus.",
     unreachable:
-      "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH mit Schlüsseln, SFTP mit Passwörtern, E-Mail-Passwörter und API-Tokens aus dem Vault schlagen fehl, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
+      "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH-Schlüssel, SFTP-Passwörter, E-Mail-Passwörter und API-Tokens aus dem Vault lassen sich nicht verwenden, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
     updateNeeded:
       "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen manche SFTP-Passwörter, E-Mail-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
     updateAgain:
