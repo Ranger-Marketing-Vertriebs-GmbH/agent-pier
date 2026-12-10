@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readJSON, problem } from "../../lib/storage.js";
 import { safePath } from "../extensions/mcp-config.js";
 
@@ -9,13 +9,21 @@ export const sessionId = (id) => {
     throw problem("Invalid AgentPier session capability.", 403);
   return id;
 };
-export function capabilityDirectory(dataDir, id) {
-  const root = path.resolve(dataDir, "session-mcp");
+const inside = (dataDir, area, id) => {
+  const root = path.resolve(dataDir, area);
   const directory = path.resolve(root, sessionId(id));
   if (!directory.startsWith(root + path.sep))
     throw problem("Invalid AgentPier session capability.", 403);
   return directory;
-}
+};
+/** The session's own folder: its credential and plugin, granted to its sandbox. */
+export const capabilityDirectory = (dataDir, id) => inside(dataDir, "session-mcp", id);
+/**
+ * What the server trusts for the session (its grant, the credential's digest, the
+ * revocation marker): never granted to a session, unlike capabilityDirectory.
+ */
+export const grantDirectory = (dataDir, id) => inside(dataDir, "session-mcp-grants", id);
+export const tokenDigest = (token) => createHash("sha256").update(token).digest("hex");
 export function privatePath(file, boundary) {
   safePath(file, boundary);
   if (fs.existsSync(file)) {
@@ -30,13 +38,18 @@ export function privatePath(file, boundary) {
   return file;
 }
 export function revokeSessionMcp(dataDir, id) {
-  const directory = capabilityDirectory(dataDir, id);
-  safePath(directory, dataDir);
-  fs.rmSync(directory, { recursive: true, force: true });
+  for (const directory of [
+    capabilityDirectory(dataDir, id),
+    grantDirectory(dataDir, id),
+  ]) {
+    safePath(directory, dataDir);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 }
 /** A session's active capability record and its running session, or throws. */
 function activeRecord(dataDir, id) {
-  const directory = capabilityDirectory(dataDir, id);
+  // A record an older release left in the session's own folder is never read.
+  const directory = grantDirectory(dataDir, id);
   privatePath(directory, dataDir);
   const record = readJSON(
     privatePath(path.join(directory, "active.json"), dataDir),
@@ -73,9 +86,9 @@ export function checkSessionCapability(dataDir, token) {
     const record = activeRecord(dataDir, id);
     if (
       record.generation !== generation ||
-      typeof record.token !== "string" ||
-      record.token.length !== secret.length ||
-      !timingSafeEqual(Buffer.from(record.token), Buffer.from(secret))
+      typeof record.tokenHash !== "string" ||
+      !/^[a-f0-9]{64}$/.test(record.tokenHash) ||
+      !timingSafeEqual(Buffer.from(record.tokenHash), Buffer.from(tokenDigest(secret)))
     )
       throw Error();
     return { token, extra: { grant: record.grant }, sessionId: id };

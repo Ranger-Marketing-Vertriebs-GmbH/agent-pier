@@ -196,7 +196,12 @@ directory. `<dataDir>/native-sessions` and `<dataDir>/requests` themselves, with
 other sessions' folders in them, `<dataDir>/request-state` (remembered approvals), the
 project's AgentBus folder beyond the session's own plugin folder, and
 `<dataDir>/agentbus/sessions` (the server's own record of each AgentBus launch) are
-never granted; of the latter a session reads only its own `capability.json`.
+never granted; of the latter a session reads only its own `capability.json`. The MCP
+integration grants `<dataDir>/session-mcp/<session id>` (`--allow`: the session's
+credential file and Claude Code plugin); the grant it checks requests against, the
+credential's digest and the revocation marker lie in
+`<dataDir>/session-mcp-grants/<session id>`, which is never granted
+([details](mcp.md#tools-for-sessions-hosted-by-agentpier)).
 
 AgentBus needs no file of the project's bus: the session's MCP server and hooks read
 their capability file and ask the broker over its socket, and the broker alone reads

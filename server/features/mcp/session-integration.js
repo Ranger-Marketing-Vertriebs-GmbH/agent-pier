@@ -12,6 +12,8 @@ import { orderGrantId, orderGrantPrefix } from "./start-requests.js";
 import { sessionMcpLaunch } from "./session-launch.js";
 import {
   capabilityDirectory,
+  grantDirectory,
+  tokenDigest,
   privatePath,
   revokeSessionMcp,
   checkSessionCapability,
@@ -110,7 +112,7 @@ export class SessionMcp {
     // An explicit owner revocation wins over a reload holding an older selection.
     const revoked =
       selection &&
-      fs.existsSync(path.join(capabilityDirectory(this.dataDir, id), "revoked.json"));
+      fs.existsSync(path.join(grantDirectory(this.dataDir, id), "revoked.json"));
     if (revoked) {
       if (!replace) throw problem(serverMessages.mcp.sessionAccessRevoked, 403);
       return {
@@ -129,10 +131,13 @@ export class SessionMcp {
       const current = await this.services.memory.register(cwd);
       if (current) projectIds.push(current.id);
     }
-    const folder = capabilityDirectory(this.dataDir, id);
+    const folder = capabilityDirectory(this.dataDir, id),
+      trusted = grantDirectory(this.dataDir, id);
     this.discard(id);
-    privatePath(path.dirname(folder), this.dataDir);
-    privateDirectory(folder);
+    for (const directory of [folder, trusted]) {
+      privatePath(path.dirname(directory), this.dataDir);
+      privateDirectory(directory);
+    }
     const generation = randomUUID(),
       token = randomBytes(32).toString("hex");
     const order = this.services.autopilot?.sessionOrder(id);
@@ -147,16 +152,18 @@ export class SessionMcp {
       ownedRunsOnly: !choices.allResources,
       ...(choices.allResources ? { allResources: true } : {}),
     };
+    // The server's record holds the credential's digest only and lies outside the
+    // folder granted to the session, which could rewrite anything in it.
     const record = {
       generation,
-      token,
+      tokenHash: tokenDigest(token),
       accountId: account.id,
       tool: account.tool,
       grant,
     };
     const credential = path.join(folder, `${generation}.json`);
     try {
-      writePrivate(path.join(folder, "active.json"), record);
+      writePrivate(path.join(trusted, "active.json"), record);
       writePrivate(credential, { token: `${id}.${generation}.${token}` });
       const prepared = sessionMcpLaunch(
         launch,
@@ -249,7 +256,7 @@ export class SessionMcp {
     // Delete first, so an in-flight mutation rechecks a revoked grant immediately.
     this.discard(id);
     await this.services.previews?.closeSession(id, "revoked");
-    writePrivate(path.join(capabilityDirectory(this.dataDir, id), "revoked.json"), {
+    writePrivate(path.join(grantDirectory(this.dataDir, id), "revoked.json"), {
       revokedAt: Date.now(),
     });
     this.services.audit.append({
@@ -275,7 +282,7 @@ export class SessionMcp {
     return this.services.sessions.serial(async () => {
       const session = await this.services.sessions.metadata(id);
       const tools = session.agentpierTools;
-      const marker = path.join(capabilityDirectory(this.dataDir, id), "revoked.json");
+      const marker = path.join(grantDirectory(this.dataDir, id), "revoked.json");
       if (!tools?.selection || tools.enabled || !fs.existsSync(marker))
         throw problem(serverMessages.mcp.sessionToolsNotRevoked, 409);
       this.validate(tools.selection);

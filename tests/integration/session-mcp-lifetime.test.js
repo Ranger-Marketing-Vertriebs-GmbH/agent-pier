@@ -4,17 +4,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
 import { issue, connect } from "../helpers/session-mcp.js";
-import { capabilityDirectory } from "../../server/features/mcp/session-capability.js";
+import { grantDirectory } from "../../server/features/mcp/session-capability.js";
 
 for (const legacy of [false, true])
   test(`${legacy ? "legacy expired" : "new"} session grants publish artifacts after a month and a web restart`, async (t) => {
     const f = await applicationFixture(t);
     const issued = await issue(f, { choices: true });
     const client = await connect(t, f, issued);
-    const file = path.join(
-      capabilityDirectory(f.dataDir, issued.session.id),
-      "active.json",
-    );
+    const file = path.join(grantDirectory(f.dataDir, issued.session.id), "active.json");
     const record = JSON.parse(await fs.readFile(file, "utf8"));
     assert.equal(Object.hasOwn(record, "expiresAt"), false);
     assert.equal(Object.hasOwn(issued.session.agentpierTools, "expiresAt"), false);
