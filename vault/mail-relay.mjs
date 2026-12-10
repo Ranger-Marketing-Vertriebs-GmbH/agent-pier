@@ -30,6 +30,8 @@ export const mailRelayLimits = Object.freeze({
 
 const signIns = { imap: createImapSignIn, smtp: createSmtpSignIn };
 const greets = /^(?:EHLO|HELO) /i;
+// Codes any local client can cause at any rate: audited, never logged.
+const quiet = new Set(["busy", "unknown-record"]);
 
 // Ends `socket` once its queued writes went out, then destroys it.
 const endSoon = (socket) => socket.end(() => socket.destroy());
@@ -79,10 +81,13 @@ export function serveMailRelay({
     let counted = false;
     let settled = false;
     let clientClosed = false;
-    // The mail server's current socket (the TLS one after STARTTLS) and every socket
-    // the connection opened, all destroyed at the end.
+    // The mail server's current socket (the TLS one after STARTTLS), from the moment the
+    // transport hands it over, and every socket the connection opened, all destroyed at
+    // the end. `connecting` while the current one is not ready yet: its end is then the
+    // transport's failure.
     let upstream = null;
     let upstreamClosed = false;
+    let connecting = false;
     const sockets = [];
     let host = null;
     let machine = null;
@@ -117,7 +122,7 @@ export function serveMailRelay({
       clearTimeout(signIn);
     }
 
-    // Frees the slot once the client and the mail server's socket are closed.
+    // Frees the slot once the client and the mail server's current socket are closed.
     function settle() {
       if (settled || !clientClosed || (upstream && !upstreamClosed)) return;
       settled = true;
@@ -133,7 +138,7 @@ export function serveMailRelay({
       if (phase !== "sign-in" && phase !== "upgrade") return;
       stop();
       outcome(code);
-      log(`mail relay of instance ${instanceId}: ${code}`);
+      if (!quiet.has(code)) log(`mail relay of instance ${instanceId}: ${code}`);
       for (const socket of sockets) socket.destroy();
       client.end(mailRelayFailureLine(ids.protocol, code), () => client.destroy());
     }
@@ -198,16 +203,22 @@ export function serveMailRelay({
       });
       reader = new LineReader({ maxLineBytes: limits.maxLineBytes });
       const where = { host, port: target.port, secure: target.security === "tls" };
-      // A throw of the transport is a rejection too.
-      new Promise((resolve) => resolve(transport.open(where))).then(
-        (socket) => attach(socket),
+      let opened;
+      try {
+        opened = track(transport.open(where));
+      } catch (error) {
+        return fail(transportFailure(error));
+      }
+      opened.ready.then(
+        () => run(() => feed(opened.socket, "sign-in")),
         (error) => fail(transportFailure(error)),
       );
     }
 
-    // Makes `socket` the mail server's current socket and feeds its lines to the
-    // sign-in. A socket that comes after the end is destroyed at once.
-    function attach(socket) {
+    // Makes the socket a transport handed over the mail server's current socket, at
+    // once, so every end of the connection destroys it and its slot waits for its close.
+    function track(opened) {
+      const { socket } = opened;
       if (!sockets.includes(socket)) {
         sockets.push(socket);
         socket.on("error", () => {
@@ -221,16 +232,37 @@ export function serveMailRelay({
           settle();
         });
       }
-      if (phase !== "sign-in") return socket.destroy();
       upstream = socket;
       upstreamClosed = socket.destroyed;
+      connecting = true;
+      return opened;
+    }
+
+    // The current socket is ready: its lines go to the sign-in from now on; after an
+    // upgrade the sign-in's next step. No step when the connection moved on meanwhile.
+    function feed(socket, expected) {
+      if (phase !== expected || socket !== upstream) return {};
+      phase = "sign-in";
+      connecting = false;
       socket.on("data", onServerData);
       socket.resume();
+      return expected === "upgrade" ? machine.secured() : {};
+    }
+
+    // Carries out the step `next()` returns; a throw fails the sign-in `refused`. True
+    // when no more lines are to be fed.
+    function run(next) {
+      try {
+        return act(next());
+      } catch {
+        fail("refused");
+        return true;
+      }
     }
 
     function onUpstreamEnd(socket) {
-      // During the upgrade the plain socket's end is the upgrade's failure.
-      if (socket !== upstream || phase === "upgrade") return;
+      // While a socket is not ready, its end is the transport's failure.
+      if (socket !== upstream || connecting) return;
       if (phase === "sign-in") fail("unreachable");
       else if (phase === "ehlo") destroyAll();
       else if (phase === "piped") endSoon(client);
@@ -249,7 +281,7 @@ export function serveMailRelay({
           return fail("refused");
         }
         if (line === null) return;
-        if (act(machine.line(line))) return;
+        if (run(() => machine.line(line))) return;
       }
     }
 
@@ -273,13 +305,14 @@ export function serveMailRelay({
       const plain = upstream;
       plain.off("data", onServerData);
       plain.pause();
-      transport.secure(plain, host).then(
-        (secured) => {
-          if (phase !== "upgrade") return secured.destroy();
-          phase = "sign-in";
-          attach(secured);
-          act(machine.secured());
-        },
+      let opened;
+      try {
+        opened = track(transport.secure(plain, host));
+      } catch {
+        return fail("tls-failed");
+      }
+      opened.ready.then(
+        () => run(() => feed(opened.socket, "upgrade")),
         () => fail("tls-failed"),
       );
     }

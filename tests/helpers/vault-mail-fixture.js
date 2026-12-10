@@ -72,22 +72,28 @@ export async function startMailRelay(t, { limits, transport } = {}) {
   };
 }
 
-/** A transport without TLS: `secure` hands the socket back and counts the calls. */
+/**
+ * A transport without TLS, in the shape of mail-transport.mjs (`{ socket, ready }`):
+ * `secure` hands the socket back and counts the calls; `sockets` lists every socket
+ * `open` made.
+ */
 export function plainTransport() {
   const transport = {
     secured: 0,
-    open: ({ host, port }) =>
-      new Promise((resolve, reject) => {
-        const socket = net.connect(port, host);
-        socket.once("error", reject);
-        socket.once("connect", () => {
-          socket.off("error", reject);
-          resolve(socket);
-        });
-      }),
-    secure: async (socket) => {
+    sockets: [],
+    open: ({ host, port }) => {
+      const socket = net.connect(port, host);
+      transport.sockets.push(socket);
+      const ready = new Promise((resolve, reject) => {
+        socket.on("error", reject);
+        socket.once("close", () => reject(new Error("closed")));
+        socket.once("connect", resolve);
+      });
+      return { socket, ready };
+    },
+    secure: (socket) => {
       transport.secured += 1;
-      return socket;
+      return { socket, ready: Promise.resolve() };
     },
   };
   return transport;
