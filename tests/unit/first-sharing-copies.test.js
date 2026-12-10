@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { replaceWholeValues } from "../../server/features/cli-profiles/first-sharing-copies.js";
 import { SharedCliProfiles } from "../../server/features/cli-profiles/shared-profiles.js";
 import { collector } from "../helpers/token-store-seed.js";
 
@@ -159,4 +160,157 @@ test("a linked or unreadable copy is skipped with a code, never the value", (t) 
     assert.ok(!line.includes(movedAlpha), line);
     assert.ok(!line.includes(f.home), line);
   }
+});
+
+// The forward scan itself (replaceWholeValues), on the latin1 text cleanCopy reads.
+const scan = (text, words, format) =>
+  Buffer.from(
+    replaceWholeValues(Buffer.from(text, "utf8").toString("latin1"), words, format),
+    "latin1",
+  ).toString("utf8");
+
+test("a value containing quotes never swallows the neighbouring entries", () => {
+  const word = `alpha", "evil": "omega`;
+  const json = `{"h": "alpha", "evil": "omega", "z": 1}`;
+  assert.equal(scan(json, [word], "json"), json);
+  const literal = `alpha', B = 'omega`;
+  const toml = `t = { A = 'alpha', B = 'omega' }\n`;
+  assert.equal(scan(toml, [literal], "toml"), toml);
+  // Stored as one whole value (escaped where the format needs it), it is replaced.
+  assert.equal(
+    scan(`{"h": "alpha\\", \\"evil\\": \\"omega", "z": 1}`, [word], "json"),
+    `{"h": "${MOVED}", "z": 1}`,
+  );
+  assert.equal(
+    scan(`t = { A = "alpha', B = 'omega" }\n`, [literal], "toml"),
+    `t = { A = "${MOVED}" }\n`,
+  );
+  assert.equal(
+    scan(`t = { A = "alpha\\", \\"evil\\": \\"omega" }\n`, [word], "toml"),
+    `t = { A = "${MOVED}" }\n`,
+  );
+  // A backslash in the value: escaped in JSON and TOML basic, as written in a literal.
+  const slashed = "back\\slash-words";
+  assert.equal(
+    scan(`{"h": "back\\\\slash-words"}`, [slashed], "json"),
+    `{"h": "${MOVED}"}`,
+  );
+  assert.equal(scan(`h = 'back\\slash-words'\n`, [slashed], "toml"), `h = '${MOVED}'\n`);
+});
+
+test("TOML multi-line strings keep their contents", () => {
+  const inside =
+    `notes = """\nx = "${movedAlpha}"\nlist = [1, "${movedAlpha}"]\n"""\n` +
+    `raw = '''\nx = "${movedAlpha}"\ny = '${movedAlpha}'\n'''\n` +
+    `edge = """a \\""" "${movedAlpha}" b"""\n` +
+    `long = """ends with quotes "${movedAlpha}"""""\n`;
+  assert.equal(
+    scan(`${inside}h = { A = "${movedAlpha}" }\n`, [movedAlpha], "toml"),
+    `${inside}h = { A = "${MOVED}" }\n`,
+  );
+});
+
+test("a 16 MB copy with 2000 values is cleaned in one fast pass", () => {
+  const filler = `"filler-${"x".repeat(7980)}",\n`;
+  const blocks = [];
+  for (let index = 0; index < 2000; index += 1)
+    blocks.push(`{"h${index}": "${movedAlpha}", "pad": [${filler}"${movedBeta}"]},\n`);
+  const text = `[${blocks.join("")}{}]`;
+  assert.ok(text.length > 16_000_000);
+  const started = performance.now();
+  const out = replaceWholeValues(text, [movedAlpha, movedBeta], "json");
+  assert.ok(performance.now() - started < 3000, "took too long");
+  assert.equal(out.split(`"${MOVED}"`).length - 1, 4000);
+  assert.ok(!out.includes(movedAlpha) && !out.includes(movedBeta));
+});
+
+test("keys, longer strings and table headers equal to a value stay", () => {
+  const json =
+    `{"${movedAlpha}": {"${movedAlpha}" : 1}, "a": "${movedAlpha}-more",` +
+    ` "b": "say \\"${movedAlpha}\\" now", "c": "${movedAlpha}"}`;
+  assert.equal(
+    scan(json, [movedAlpha], "json"),
+    json.replace(`"c": "${movedAlpha}"`, `"c": "${MOVED}"`),
+  );
+  const toml =
+    `["${movedAlpha}"]\n[[a."${movedAlpha}".b]]\n"${movedAlpha}" = 1\n` +
+    `a."${movedAlpha}".b = 2\nt = { "${movedAlpha}" = 3, 'q' = 'x ${movedAlpha}' }\n` +
+    `y = 'q = "${movedAlpha}"'\nz = "p = \\"${movedAlpha}\\""\n`;
+  assert.equal(scan(toml, [movedAlpha], "toml"), toml);
+});
+
+test("comments keep a quoted value; the scan continues after them", () => {
+  const jsonc =
+    `{\n  // don't "X-Alpha": "${movedAlpha}",\n  /* "${movedAlpha}" "*/\n` +
+    `  "h": ["${movedAlpha}"] // "${movedAlpha}"\n}`;
+  assert.equal(
+    scan(jsonc, [movedAlpha], "json"),
+    jsonc.replace(`["${movedAlpha}"]`, `["${MOVED}"]`),
+  );
+  const toml = `# x = "${movedAlpha}"\n# don't\nx = "${movedAlpha}" # "${movedAlpha}"\n`;
+  assert.equal(
+    scan(toml, [movedAlpha], "toml"),
+    `# x = "${movedAlpha}"\n# don't\nx = "${MOVED}" # "${movedAlpha}"\n`,
+  );
+});
+
+test("escapes, CRLF, a BOM and non-ASCII text are read correctly", () => {
+  // `\\` ends with a backslash, so its quote closes the string.
+  assert.equal(
+    scan(`{"a": "x\\\\", "b": "${movedAlpha}"}`, [movedAlpha], "json"),
+    `{"a": "x\\\\", "b": "${MOVED}"}`,
+  );
+  assert.equal(
+    scan(`a = "x\\\\"\nb = "${movedAlpha}"\n`, [movedAlpha], "toml"),
+    `a = "x\\\\"\nb = "${MOVED}"\n`,
+  );
+  assert.equal(
+    scan(`{\r\n"a":\r\n"${movedAlpha}"\r\n}\r\n`, [movedAlpha], "json"),
+    `{\r\n"a":\r\n"${MOVED}"\r\n}\r\n`,
+  );
+  assert.equal(
+    scan(`["${movedAlpha}"]\r\nx = "${movedAlpha}"\r\n`, [movedAlpha], "toml"),
+    `["${movedAlpha}"]\r\nx = "${MOVED}"\r\n`,
+  );
+  assert.equal(
+    scan(`﻿["${movedAlpha}"]\nx = "${movedAlpha}"\n`, [movedAlpha], "toml"),
+    `﻿["${movedAlpha}"]\nx = "${MOVED}"\n`,
+  );
+  assert.equal(
+    scan(`﻿{"a": "${movedAlpha}"}`, [movedAlpha], "json"),
+    `﻿{"a": "${MOVED}"}`,
+  );
+  const umlaut = "wörter-für-alpha";
+  assert.equal(
+    scan(`{"ü": "${umlaut}", "n": "ünïcode ${umlaut}"}`, [umlaut], "json"),
+    `{"ü": "${MOVED}", "n": "ünïcode ${umlaut}"}`,
+  );
+});
+
+test("each occurrence and each value is replaced in the same pass", () => {
+  assert.equal(
+    scan(
+      `{"a": "${movedAlpha}", "b": ["${movedBeta}", "${movedAlpha}"]}`,
+      [movedAlpha, movedBeta],
+      "json",
+    ),
+    `{"a": "${MOVED}", "b": ["${MOVED}", "${MOVED}"]}`,
+  );
+  // `$` patterns in a value are plain text.
+  const dollar = "price$&tag$1words";
+  assert.equal(
+    scan(`{"a": "${dollar}", "b": "$&"}`, [dollar], "json"),
+    `{"a": "${MOVED}", "b": "$&"}`,
+  );
+  assert.equal(scan(`a = '${dollar}'\n`, [dollar], "toml"), `a = '${MOVED}'\n`);
+});
+
+test("an unterminated string or comment leaves the whole text unchanged", () => {
+  for (const [text, format] of [
+    [`{"a": "${movedAlpha}", "b": "open}`, "json"],
+    [`{"a": "${movedAlpha}"} /* open`, "json"],
+    [`a = "${movedAlpha}"\nb = "open\n`, "toml"],
+    [`a = "${movedAlpha}"\nb = '''open\n`, "toml"],
+  ])
+    assert.equal(scan(text, [movedAlpha], format), text);
 });

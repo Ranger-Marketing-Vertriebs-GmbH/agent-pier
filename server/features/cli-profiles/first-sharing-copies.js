@@ -2,7 +2,7 @@
 // copies (`<file>.before-sharing`, shared-profiles.js keepOriginals) of the managed
 // profiles (AGENTPIER-542). Copies an earlier version took of files AgentPier wrote can
 // hold those values in plain text; a copy can also hold the user's only original of
-// other entries, so only a quoted string value equal to a moved value changes, on the
+// other entries, so only a whole string value equal to a moved value changes, on the
 // text, without parsing and writing the file anew. The values come from the move or save
 // in memory and never reach a log line or an error.
 import fs from "node:fs";
@@ -28,63 +28,6 @@ export function movedWords(values) {
   return [...words];
 }
 
-// A quoted string stands in value position when its opening quote lies outside every
-// other string (scanned from the file's start in JSON, from the line's start in TOML),
-// the text before it (blanks skipped) ends a key or opens an array, and the text after
-// its closing quote ends the value. A key (followed by `:` in JSON, `=` in TOML), a
-// string inside a longer one and a TOML table header never qualify. When in doubt, a
-// value stays.
-const JSON_BLANKS = new Set([" ", "\t", "\n", "\r"]);
-const TOML_BLANKS = new Set([" ", "\t"]);
-const FORMATS = {
-  json: {
-    quotes: ['"'],
-    before: (text, at) =>
-      [":", "[", ","].includes(lastOther(text, at, JSON_BLANKS)) &&
-      !insideString(text, 0, at, false),
-    after: (text, at) => [",", "}", "]"].includes(nextOther(text, at, JSON_BLANKS)),
-  },
-  toml: {
-    quotes: ['"', "'"],
-    before(text, at) {
-      if (insideString(text, text.lastIndexOf("\n", at) + 1, at, true)) return false;
-      const prior = lastOther(text, at, TOML_BLANKS);
-      if (prior === "=" || prior === ",") return true;
-      // An array opening right after `=` (a table header's `[` starts a line).
-      if (prior !== "[") return false;
-      const open = text.lastIndexOf("[", at - 1);
-      return lastOther(text, open, TOML_BLANKS) === "=";
-    },
-    after: (text, at) =>
-      ["", ",", "}", "]", "#", "\r", "\n"].includes(nextOther(text, at, TOML_BLANKS)),
-  },
-};
-
-/** Whether `at` lies inside a string opened in `text` between `from` and `at`. */
-function insideString(text, from, at, literal) {
-  let quote = null;
-  for (let index = from; index < at; index += 1) {
-    const char = text[index];
-    if (quote === '"') {
-      if (char === "\\") index += 1;
-      else if (char === '"') quote = null;
-    } else if (quote === "'") {
-      if (char === "'") quote = null;
-    } else if (char === '"' || (literal && char === "'")) quote = char;
-  }
-  return quote !== null;
-}
-function lastOther(text, at, blanks) {
-  let index = at - 1;
-  while (index >= 0 && blanks.has(text[index])) index -= 1;
-  return index >= 0 ? text[index] : "";
-}
-function nextOther(text, at, blanks) {
-  let index = at;
-  while (index < text.length && blanks.has(text[index])) index += 1;
-  return index < text.length ? text[index] : "";
-}
-
 /** The format of a copy of `file`, by its extension, or null (left alone). */
 export function copyFormat(file) {
   if (/\.toml$/i.test(file)) return "toml";
@@ -92,36 +35,179 @@ export function copyFormat(file) {
   return null;
 }
 
-/**
- * `text` with each quoted string value whose contents are exactly `word` (both latin1,
- * the word's UTF-8 bytes) replaced by MOVED_VALUE in the same quotes.
- */
-export function replaceWholeValues(text, word, format) {
-  const rules = FORMATS[format];
-  if (!rules) return text;
-  let next = text;
-  for (const quote of rules.quotes) {
-    const quoted = `${quote}${word}${quote}`;
-    let out = "";
-    let from = 0;
-    for (let at = next.indexOf(quoted); at !== -1; at = next.indexOf(quoted, at + 1)) {
-      const end = at + quoted.length;
-      if (at < from || !rules.before(next, at) || !rules.after(next, end)) continue;
-      out += `${next.slice(from, at)}${quote}${MOVED_VALUE}${quote}`;
-      from = end;
+// One forward pass per copy reads every string and comment in order, so a quote inside
+// another string, a comment or a TOML multi-line string is never taken for a value's
+// quote, and the cost is linear in the file's size. A string token is a value unless it
+// is a key: followed by `:` in JSON, by `=` or `.` in TOML, or inside a TOML table
+// header. A value changes when its contents as written equal a moved value in the form
+// the format stores it (JSON and TOML basic strings escape `"` and `\`; a TOML literal
+// string holds the value as it is). TOML multi-line strings never change. An
+// unterminated string or comment leaves the whole copy as it is.
+const latin1 = (text) => Buffer.from(text, "utf8").toString("latin1");
+// Control characters other than a tab need escapes a writer may spell differently.
+const hasControl = (word) =>
+  [...word].some((char) => (char < " " ? char !== "\t" : char === "\x7f"));
+const escapeBasic = (word) => word.replace(/["\\]/g, (char) => `\\${char}`);
+
+/** The contents (latin1) a whole moved value has in each kind of string. */
+function storedForms(words, format) {
+  const basic = new Set();
+  const literal = new Set();
+  for (const word of words) {
+    if (format === "json") basic.add(latin1(JSON.stringify(word).slice(1, -1)));
+    else if (!hasControl(word)) {
+      basic.add(latin1(escapeBasic(word)));
+      if (!word.includes("'")) literal.add(latin1(word));
     }
-    next = out + next.slice(from);
   }
-  return next;
+  return { basic, literal };
+}
+
+/** The index of the quote closing a single-line string whose contents start at `at`. */
+function closingQuote(text, at, quote) {
+  for (let index = at; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === quote) return index;
+    if (char === "\n") return -1;
+    if (char === "\\" && quote === '"') index += 1;
+  }
+  return -1;
+}
+/** The index after the delimiter (with up to two more quotes) closing a TOML string. */
+function multiLineEnd(text, at, quote) {
+  const delimiter = quote.repeat(3);
+  for (let index = at; index < text.length; index += 1) {
+    if (text[index] === "\\" && quote === '"') index += 1;
+    else if (text.startsWith(delimiter, index)) {
+      let end = index + 3;
+      while (end < index + 5 && text[end] === quote) end += 1;
+      return end;
+    }
+  }
+  return -1;
+}
+function lineEnd(text, at) {
+  const end = text.indexOf("\n", at);
+  return end === -1 ? text.length : end;
+}
+/** The index after the JSONC comment starting at `at`, `at` if none, -1 if cut off. */
+function afterComment(text, at) {
+  if (text.startsWith("//", at)) return lineEnd(text, at);
+  if (!text.startsWith("/*", at)) return at;
+  const close = text.indexOf("*/", at + 2);
+  return close === -1 ? -1 : close + 2;
+}
+/** Whether the first character after `at` that is no blank or comment is a `:`. */
+function jsonKeyFollows(text, at) {
+  let index = at;
+  while (index !== -1 && index < text.length) {
+    const char = text[index];
+    if (char === " " || char === "\t" || char === "\n" || char === "\r") index += 1;
+    else if (char === "/") {
+      const next = afterComment(text, index);
+      if (next === index) return false;
+      index = next;
+    } else return char === ":";
+  }
+  return false;
+}
+function tomlKeyFollows(text, at) {
+  let index = at;
+  while (text[index] === " " || text[index] === "\t") index += 1;
+  return text[index] === "=" || text[index] === ".";
+}
+
+/** Calls `found(start, end)` for each JSON string value to replace; false if cut off. */
+function scanJson(text, forms, found) {
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '"') {
+      const close = closingQuote(text, index + 1, '"');
+      if (close === -1) return false;
+      if (
+        forms.basic.has(text.slice(index + 1, close)) &&
+        !jsonKeyFollows(text, close + 1)
+      )
+        found(index + 1, close);
+      index = close + 1;
+    } else if (char === "/") {
+      const next = afterComment(text, index);
+      if (next === -1) return false;
+      index = next === index ? index + 1 : next;
+    } else index += 1;
+  }
+  return true;
+}
+
+/** Calls `found(start, end)` for each TOML string value to replace; false if cut off. */
+function scanToml(text, forms, found) {
+  let index = text.startsWith("\xef\xbb\xbf") ? 3 : 0;
+  // Open arrays and inline tables; a `[` opening a line outside them starts a header,
+  // which lasts to the line's end.
+  let depth = 0;
+  let header = false;
+  let lineStart = true;
+  while (index < text.length) {
+    const char = text[index];
+    const first = lineStart;
+    if (char === "\n") [header, lineStart] = [false, true];
+    else if (char !== " " && char !== "\t" && char !== "\r") lineStart = false;
+    if (char === "#") {
+      index = lineEnd(text, index);
+    } else if (char === '"' || char === "'") {
+      if (text.startsWith(char.repeat(3), index)) {
+        index = multiLineEnd(text, index + 3, char);
+        if (index === -1) return false;
+        continue;
+      }
+      const close = closingQuote(text, index + 1, char);
+      if (close === -1) return false;
+      const stored = char === '"' ? forms.basic : forms.literal;
+      if (
+        !header &&
+        stored.has(text.slice(index + 1, close)) &&
+        !tomlKeyFollows(text, close + 1)
+      )
+        found(index + 1, close);
+      index = close + 1;
+    } else {
+      if (!header && char === "[" && first && depth === 0) header = true;
+      else if (!header && (char === "[" || char === "{")) depth += 1;
+      else if (!header && (char === "]" || char === "}") && depth > 0) depth -= 1;
+      index += 1;
+    }
+  }
+  return true;
+}
+
+const SCANS = { json: scanJson, toml: scanToml };
+
+/**
+ * `text` (latin1, the file's bytes) with each string value whose contents are exactly
+ * one of `words` (as the format stores it) replaced by MOVED_VALUE in the same quotes.
+ */
+export function replaceWholeValues(text, words, format) {
+  const scan = SCANS[format];
+  if (!scan) return text;
+  const parts = [];
+  let from = 0;
+  const complete = scan(text, storedForms(words, format), (start, end) => {
+    parts.push(text.slice(from, start), MOVED_VALUE);
+    from = end;
+  });
+  if (!complete || !parts.length) return text;
+  parts.push(text.slice(from));
+  return parts.join("");
 }
 
 /**
- * Replaces each quoted string value equal to one of `words` in the copy `file` (of
- * `format`, copyFormat) by MOVED_VALUE, on the file's bytes (latin1 keeps every byte as
- * it is, also outside UTF-8), and writes it back atomically with its mode. True when it
- * was written; a missing copy or one without such a value is not. Throws a coded error
- * for a link (symbolic or a second hard link), a non-file, a foreign owner, a copy over
- * the configuration bound, or a failed read or write.
+ * Replaces each string value equal to one of `words` in the copy `file` (of `format`,
+ * copyFormat) by MOVED_VALUE, on the file's bytes (latin1 keeps every byte as it is,
+ * also outside UTF-8), and writes it back atomically with its mode. True when it was
+ * written; a missing copy or one without such a value is not. Throws a coded error for
+ * a link (symbolic or a second hard link), a non-file, a foreign owner, a copy over the
+ * configuration bound, or a failed read or write.
  */
 export function cleanCopy(file, boundary, words, format) {
   try {
@@ -149,9 +235,7 @@ export function cleanCopy(file, boundary, words, format) {
   } finally {
     fs.closeSync(fd);
   }
-  let next = text;
-  for (const word of words)
-    next = replaceWholeValues(next, Buffer.from(word, "utf8").toString("latin1"), format);
+  const next = replaceWholeValues(text, words, format);
   if (next === text) return false;
   writePrivateText(file, Buffer.from(next, "latin1"), mode, { durable: true });
   return true;

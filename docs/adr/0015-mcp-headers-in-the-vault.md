@@ -381,8 +381,9 @@ anyone who can become root without a password, are on the vault's side.
   never at a header move; a file that appears after the first share gets none; a
   value that moves into the vault at a start or a save from this version on is
   replaced by `moved-to-key-vault` in every managed account's copies wherever it
-  stands as a whole quoted string value of at least 8 characters (never inside a
-  longer string, a path or a key name; a hard-linked copy is skipped with a warning),
+  stands as a whole quoted string value of at least 8 characters, found in one
+  forward pass over the copy (never inside a longer string, a path, a key name, a
+  comment or a TOML multi-line string; a hard-linked copy is skipped with a warning),
   and nothing else in a copy changes; a value
   that moved at an earlier start is no longer known to the server, so its copies stay
   until the server is saved with the value again or the copies are deleted by hand),
