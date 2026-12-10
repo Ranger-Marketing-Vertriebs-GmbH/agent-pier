@@ -312,6 +312,29 @@ test("an access key the vault does not know or refuses asks for the setup comman
   await expect(notice(page)).toContainText(
     "After the command has finished, reload this page.",
   );
+  // An older vault and an unusable key file: the command shows once.
+  state.vault = {
+    ...vaultMode,
+    updateNeeded: true,
+    vaultProtocol: 8,
+    accessKeyUnusable: { folder: "/fixture/data/vault-access", reason: "folder-mode" },
+  };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("older than this AgentPier version needs");
+  await expect(notice(page)).toContainText(
+    "Until the file can be used, the setup command does not help.",
+  );
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveCount(1);
+  // Without a command the unusable text ends its sentence, with no dangling colon.
+  state.vault = {
+    ...vaultMode,
+    setupCommand: undefined,
+    accessKeyUnusable: { folder: "/fixture/data/vault-access", reason: "folder-mode" },
+  };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("the setup command does not help.");
+  await expect(notice(page)).not.toContainText("does not help:");
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveCount(0);
 });
 
 test("an older vault keeps the passwords in files and says so", async ({ page }) => {
