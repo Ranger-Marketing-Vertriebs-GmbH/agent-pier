@@ -267,7 +267,8 @@ export async function beforeDrain(store) {
  * (sftp-client.js), `info()` asks the vault for the relay's `{ socket, hostKey }` (null
  * without a relay), with the relay's first line `preamble` (the login and the access
  * key) once the vault requires the key. `info()` probes the vault each time, so a
- * refused connection's next one goes with what the vault answers then.
+ * refused connection's next one goes with what the vault answers then;
+ * `refusesAccess()` whether the vault refuses this installation's access key.
  */
 export function sftpConnection(store, id) {
   store.get(id);
@@ -301,6 +302,7 @@ export function sftpConnection(store, id) {
             : null;
           return preamble ? { ...relay, preamble } : relay;
         },
+        refusesAccess: () => backend.refusesAccess?.() === true,
       };
     else connection.password = store.passwords.read(id, revision);
   } else {

@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import { vaultAccessDenied, vaultUnreachable } from "./ssh-errors.js";
 import { accessForSocket } from "./vault-access.js";
-import { relayAccessLine } from "./vault-access-wire.js";
+import { ACCESS_PROTOCOL, relayAccessLine } from "./vault-access-wire.js";
 import { VaultClient } from "./vault-client.js";
 import { relaySocketFor } from "./vault-relay-wire.js";
 
@@ -129,6 +129,11 @@ export function createVaultPasswordBackend({ socket, passwords }) {
     relayPreamble(login) {
       const key = access?.key() ?? null;
       return key ? relayAccessLine(login, key) : null;
+    },
+    // Whether the vault, as last seen, refuses this installation's access key: a relay
+    // that then drops a connection unanswered refused the key, it is not busy.
+    refusesAccess() {
+      return Boolean(access?.standing()) && access.protocol >= ACCESS_PROTOCOL;
     },
     // A password whose file exists is a file (not moved yet); any other is in the vault.
     location(accessId, revision) {

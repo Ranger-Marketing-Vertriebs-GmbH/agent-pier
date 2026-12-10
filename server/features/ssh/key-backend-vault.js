@@ -14,13 +14,15 @@ import { VaultClient } from "./vault-client.js";
  * protocol 6 adds the service kinds' budgets and WebSocket pass-through; protocol 7 adds
  * MCP header records, several of which one forward may carry; protocol 8 adds oauth
  * records, the OAuth logins of MCP servers that the vault renews; protocol 9 adds mail
- * password records and the mail relay socket. An older vault keeps signing (and, from
+ * password records and the mail relay socket; protocol 10 makes every socket of the
+ * vault refuse a request without this installation's access key (vault-access.js),
+ * whose digest install registers. An older vault keeps signing (and, from
  * protocol 2, keeps the SFTP passwords; from protocol 3, the other tokens; from
  * protocol 4, the GitHub tokens; from protocol 5, the model keys; from protocol 6, the
- * service keys; from protocol 7, the MCP headers; from protocol 8, the OAuth logins),
- * but its status says an update is needed.
+ * service keys; from protocol 7, the MCP headers; from protocol 8, the OAuth logins;
+ * from protocol 9, the mail passwords), but its status says an update is needed.
  */
-export const VAULT_PROTOCOL = 9;
+export const VAULT_PROTOCOL = 10;
 
 // A refusal, also of the access key, is an answer: the vault runs.
 const answered = (error) =>
@@ -72,6 +74,10 @@ export function createVaultBackend({
     async has(key) {
       return has(blobOf(key));
     },
+    // One keyed request: whether the vault accepts this installation's access key.
+    async checkAccess() {
+      await client.identities();
+    },
     // A cheap round trip; any failure means the vault cannot be used now.
     // Resolves with the vault's protocol version.
     async probe() {
@@ -82,7 +88,15 @@ export function createVaultBackend({
       }
     },
   };
-  for (const name of ["generate", "import", "sign", "remove", "has", "probe"]) {
+  for (const name of [
+    "generate",
+    "import",
+    "sign",
+    "remove",
+    "has",
+    "probe",
+    "checkAccess",
+  ]) {
     const operation = backend[name];
     backend[name] = async (...args) => {
       try {

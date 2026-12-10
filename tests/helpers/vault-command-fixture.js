@@ -5,8 +5,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ensureAccessKey } from "../../server/features/ssh/vault-access-key.js";
-import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
 import {
   forgetVaultAccess,
   vaultAccessFor,
@@ -66,43 +64,44 @@ export function vaultCommandFixture(
     current = null;
   }
 
-  // The enrollment the daemon reads: install's file, where every entry without a digest
-  // gets the one of its data folder's access key (made when missing), and the server's
-  // VaultAccess of its socket is registered with that folder. An entry whose folder
-  // cannot hold a key stays as install wrote it.
-  function keyedEnrollment() {
-    const file = path.join(root, "enrolled-keyed.json");
+  // The daemon reads install's own enrollment, with the digests install wrote; the
+  // server's VaultAccess of each entry's socket is registered with its data folder, so
+  // the tests' keyed clients send the key whose digest install registered (entries
+  // without a digest stay unregistered).
+  function registerAccess() {
     let data;
     try {
       data = JSON.parse(fs.readFileSync(paths.enrollmentFile, "utf8"));
     } catch {
-      return paths.enrollmentFile;
+      return;
     }
     for (const entry of Array.isArray(data?.instances) ? data.instances : []) {
-      if (typeof entry?.dataDir !== "string" || typeof entry.socket !== "string")
+      // Only entries install gave a digest: registering makes a missing key.
+      if (
+        typeof entry?.dataDir !== "string" ||
+        typeof entry.socket !== "string" ||
+        typeof entry.accessDigest !== "string"
+      )
         continue;
       try {
-        const key = ensureAccessKey(entry.dataDir);
-        entry.accessDigest ??= accessDigest(key);
-        vaultAccessFor(entry.socket, { dataDir: entry.dataDir });
+        vaultAccessFor(entry.socket, { dataDir: entry.dataDir, log: { warn() {} } });
         registered.add(entry.socket);
       } catch {
-        // No key for this entry.
+        // No access for this entry.
       }
     }
-    fs.writeFileSync(file, JSON.stringify(data));
-    return file;
   }
 
   function startDaemon() {
     if (current) current.kill("SIGKILL");
+    registerAccess();
     const child = spawn(
       process.execPath,
       [
         main,
         "--no-drop",
         "--enrollment",
-        keyedEnrollment(),
+        paths.enrollmentFile,
         "--state",
         paths.stateDir,
         "--run-dir",

@@ -257,6 +257,45 @@ test("an unreachable vault hides the password warning", async ({ page, liveStub 
   await expect(notice(page)).not.toContainText("not in the key vault");
 });
 
+test("an access key the vault does not know or refuses asks for the setup command", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await vaultFixture(page, { ...vaultMode, accessKeyUnknown: true });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(
+    "The key vault does not know this installation's access key, so it refuses every request. Run the setup command again:",
+  );
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
+    setupCommand,
+  );
+  // The topic pushes a refused key; the page names why, with the same command.
+  state.vault = { ...vaultMode, accessKeyRefused: true };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("copied, moved or restored from a backup");
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
+    setupCommand,
+  );
+  // An unusable key file names its folder; the setup command would not help.
+  state.vault = {
+    ...vaultMode,
+    accessKeyUnknown: true,
+    accessKeyUnusable: { folder: "/fixture/data/vault-access", reason: "folder-mode" },
+  };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText(
+    "The access key file in /fixture/data/vault-access cannot be used (folder-mode).",
+  );
+  await expect(notice(page)).not.toContainText("does not know this installation");
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveCount(0);
+  // While the vault needs its update, only the update speaks.
+  state.vault = { ...vaultMode, updateNeeded: true, accessKeyUnknown: true };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("older than this AgentPier version needs");
+  await expect(notice(page)).not.toContainText("does not know this installation");
+});
+
 test("an older vault keeps the passwords in files and says so", async ({ page }) => {
   await vaultFixture(page, { ...vaultMode, updateNeeded: true, passwordsInVault: false });
   await page.goto(baseURL + "/settings/ssh");

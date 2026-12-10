@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { shellQuote } from "../../lib/launch-serialization.js";
 import { VAULT_PROTOCOL } from "./key-backend-vault.js";
+import { accessKeyFolder } from "./vault-access-key.js";
 import { moveKeysToVault } from "./vault-move.js";
 import { movePasswordsToVault } from "./vault-password-move.js";
 import { drainPasswordRemovals } from "./vault-password-removals.js";
@@ -75,8 +76,16 @@ export function vaultExportCommand({
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
  * exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault,
  * tokensInVault, tokensNeedingAttention, tokensLeftAsFiles, tokensFileReason,
- * mailPasswordsInVault }`. In vault mode it probes the vault, at most once per 5 s
- * (concurrent readers share one probe).
+ * mailPasswordsInVault, accessKeyUnknown, accessKeyRefused, accessKeyUnusable }`. In
+ * vault mode it probes the vault, at most once per 5 s (concurrent readers share one
+ * probe). The access fields come from the key backend's VaultAccess (vault-access.js):
+ * `accessKeyUnknown` a reachable vault of protocol 10 or newer has no digest for this
+ * installation, `accessKeyRefused` it has one of another key (the data folder was
+ * copied, moved or restored) — both are mended by running install again;
+ * `accessKeyUnusable` `{ folder, reason }` while the key file cannot be used, which
+ * install cannot mend (null otherwise). None of them falls back to files. A change of
+ * the access state runs `onChange`; while the key is refused, each probe asks the vault
+ * once with the key, so a mended installation clears it.
  * `enrollment` is this instance's entry (vault-enrollment.js) or null;
  * `passwordsNeedingAttention()` counts the SFTP passwords that could not move into the
  * vault (always 0 in file mode); `passwordRelay()` whether the vault serves the relay
@@ -100,6 +109,7 @@ export function createVaultStatus({
   setupOptions = {},
 }) {
   const vault = keyBackend?.mode === "vault";
+  const access = vault ? (keyBackend.access ?? null) : null;
   const setupCommand = vaultSetupCommand({ dataDir, ...setupOptions });
   const exportCommand = vaultExportCommand({
     dataDir,
@@ -142,6 +152,11 @@ export function createVaultStatus({
     try {
       const version = await keyBackend.probe();
       answer = { reachable: true, updateNeeded: Number(version) < VAULT_PROTOCOL };
+      // Only a keyed request shows whether the vault accepts the key again.
+      if (access?.standing() === "key-refused")
+        await Promise.resolve()
+          .then(() => keyBackend.checkAccess?.())
+          .catch(() => {});
       await Promise.resolve()
         .then(() => relayProbe?.())
         .catch(() => {});
@@ -174,6 +189,7 @@ export function createVaultStatus({
       passwordsInVault: vault && passwordRelay() === true,
       ...(await tokenFields(tokenCounts)),
       mailPasswordsInVault: vault && mailCount ? countOf(count(mailCount)) : 0,
+      ...accessFields(access, answer.reachable),
     };
   }
 
@@ -183,7 +199,21 @@ export function createVaultStatus({
   const setMailCounts = (counts) => {
     mailCount = typeof counts === "function" ? counts : null;
   };
+  if (access) access.onChange = announce;
   return { read, observe, setTokenCounts, setMailCounts, changed: announce };
+}
+
+// What stands between this installation and its vault (VaultAccess.standing).
+function accessFields(access, reachable) {
+  const standing = access?.standing() ?? null;
+  return {
+    accessKeyUnknown: reachable && standing === "key-unknown",
+    accessKeyRefused: reachable && standing === "key-refused",
+    accessKeyUnusable:
+      standing === "key-unusable"
+        ? { folder: accessKeyFolder(access.dataDir), reason: access.problem }
+        : null,
+  };
 }
 
 const tokenReasons = new Set([

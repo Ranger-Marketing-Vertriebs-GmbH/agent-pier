@@ -49,7 +49,9 @@ export function SshVaultSetupDialog({ command, close }) {
  * The key vault above the key list (`vault`: the ssh.vault value, never null here).
  * File mode: the keys are readable files, with Set up vault (`onSetup`). Vault mode:
  * one quiet line, the advice to switch the own SSH agent off while `ownAgent` is on,
- * a warning per problem the value reports, and the export command behind a
+ * a warning per problem the value reports (an access key the vault does not know or
+ * refuses with the setup command, an unusable key file with its folder), and the
+ * export command behind a
  * disclosure (shown once here, not on every key card). A missing command leaves out
  * its button or field, never a dead one.
  */
@@ -79,6 +81,24 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
         )}
       </div>
     ),
+    // The key file first: until it is fixed, running install does not help.
+    vault.accessKeyUnusable && (
+      <p key="access-unusable">
+        {copy.accessKeyUnusable(
+          vault.accessKeyUnusable.folder,
+          vault.accessKeyUnusable.reason,
+        )}
+      </p>
+    ),
+    // An older vault asks for its update above; install then registers the key too.
+    !vault.updateNeeded &&
+      !vault.accessKeyUnusable &&
+      (vault.accessKeyUnknown || vault.accessKeyRefused) && (
+        <div key="access-key">
+          <p>{vault.accessKeyUnknown ? copy.accessKeyUnknown : copy.accessKeyRefused}</p>
+          {vault.setupCommand && <SetupCommand command={vault.setupCommand} />}
+        </div>
+      ),
     vault.passwordlessSudo && <p key="sudo">{copy.passwordlessSudo}</p>,
     vault.keysNeedingAttention > 0 && (
       <p key="attention">{copy.keysNeedingAttention(vault.keysNeedingAttention)}</p>

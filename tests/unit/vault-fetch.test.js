@@ -468,6 +468,22 @@ test("a second denial rejects as access-denied and marks the access refused", as
   assert.equal(errorText(error).includes(key), false);
 });
 
+test("a keyed bad request after the re-probe is not a refused key", async (t) => {
+  const { access, vault } = scriptedAccess(t, { protocol: 10 });
+  const stub = await stubForwarder(t, ["bad-request", "bad-request"]);
+  const error = await rejection(
+    createVaultFetch({ socket: stub.socket, ref: randomUUID(), access })(
+      "https://api.example/a",
+    ),
+  );
+  assert.equal(error.reason, "bad-request");
+  assert.equal(stub.seen.length, 2);
+  assert.equal(vault.probes, 1);
+  // The vault read the request as malformed; it did not refuse this installation.
+  assert.equal(access.refused, false);
+  assert.equal(access.standing(), null);
+});
+
 test("with an unusable key file nothing key-like is sent and the denial stands", async (t) => {
   const { access, vault } = scriptedAccess(t, { protocol: 10, unusable: true });
   assert.equal(access.key(), null);

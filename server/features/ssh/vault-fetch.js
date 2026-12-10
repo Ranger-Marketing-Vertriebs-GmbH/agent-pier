@@ -114,6 +114,10 @@ export function createVaultFetch({
         isAccessProblem: (error) =>
           error?.code === "VAULT_FORWARD_FAILED" &&
           forwardAccessProblem(error.reason, keyed),
+        // Only a denial means the vault refuses the key; a keyed bad request does not.
+        isDenial: (error) =>
+          error?.code === "VAULT_FORWARD_FAILED" &&
+          forwardAccessProblem(error.reason, false),
       },
     );
   };

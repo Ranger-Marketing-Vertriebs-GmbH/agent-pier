@@ -191,6 +191,12 @@ export const sshCopy = {
       "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen manche SFTP-Passwörter, E-Mail-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
     updateAgain:
       "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
+    accessKeyUnknown:
+      "Der Key-Vault kennt den Zugangsschlüssel dieser Installation nicht und lehnt deshalb jede Anfrage ab. Führe den Einrichtungsbefehl erneut aus:",
+    accessKeyRefused:
+      "Der Key-Vault lehnt den Zugangsschlüssel dieser Installation und damit jede Anfrage ab. Das passiert, wenn der Datenordner kopiert, verschoben oder aus einer Sicherung wiederhergestellt wurde und jetzt einen anderen Schlüssel enthält als den, den der Vault kennt. Führe den Einrichtungsbefehl erneut aus:",
+    accessKeyUnusable: (folder, reason) =>
+      `Die Zugangsschlüssel-Datei in ${folder} ist nicht verwendbar (${reason}). Ohne sie lehnt der Key-Vault die Anfragen von AgentPier ab. Der Ordner muss dem Benutzer gehören, unter dem AgentPier läuft, und Modus 700 haben, die Datei key darin Modus 600. Der Einrichtungsbefehl hilft erst, wenn das behoben ist; AgentPier liest die Datei danach selbst erneut.`,
     passwordlessSudo:
       "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel und Passwörter nicht wie vorgesehen.",
     keysNeedingAttention: (count) =>
