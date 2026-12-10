@@ -495,6 +495,48 @@ test("a stopped vault leaves every file in place and the move resolves", async (
   }
 });
 
+test("a vault that refuses the access key stops the move: no row marked, no file touched", async (t) => {
+  const f = fixture(t);
+  // One key is in the vault already, the other still a file.
+  const [inVault] = await createKeys(f, 1);
+  const first = f.enroll();
+  await moveKeysToVault({ keyStore: first.keys, backend: first.backend, log: quiet });
+  assert.equal(row(first.keys, inVault.id).preVault, true);
+  const again = await f.files.keys.create({ name: "Key late" });
+  f.track(again.publicKey);
+  // A vault enrolled with another installation's key digest.
+  const other = vault.layout([
+    {
+      instanceId: "a",
+      accessDigest: createHash("sha256").update("x".repeat(43)).digest("hex"),
+    },
+  ]);
+  await vault.start(other).ready;
+  const deniedBackend = createKeyBackend({
+    dataDir: f.dataDir,
+    enrollment: { instanceId: "a", socket: other.entries[0].socket },
+  });
+  const opened = f.enroll();
+  const before = opened.keys.raw().map((key) => ({ ...key }));
+  const files = privateFiles(f.dataDir);
+  const written = writes(opened.catalog);
+  const warnings = [];
+  const result = await moveKeysToVault({
+    keyStore: opened.keys,
+    backend: deniedBackend,
+    log: { warn: (line) => warnings.push(line) },
+  });
+  assert.deepEqual(result, { moved: [], kept: [] });
+  assert.deepEqual(warnings, [
+    "SSH key files stay on disk until the next start: the key vault refused this installation's access key.",
+  ]);
+  assert.equal(written(), 0);
+  assert.deepEqual(opened.keys.raw(), before);
+  for (const key of opened.keys.raw()) assert.notEqual(key.needsAttention, true);
+  assert.deepEqual(privateFiles(f.dataDir), files);
+  assert.ok(files.includes(identity(f, again.id)));
+});
+
 test("file mode never calls the move", async (t) => {
   const f = fixture(t);
   await createKeys(f, 1);

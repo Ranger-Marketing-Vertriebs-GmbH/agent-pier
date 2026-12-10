@@ -367,6 +367,17 @@ test("sign passes a vault that does not answer through", async (t) => {
   });
 });
 
+test("sign passes a vault that refuses the access key through, without a key in it", async (t) => {
+  const { f, one, keyHost, request } = await signFixture(t);
+  f.management.store.keyBackend.sign = async () => {
+    throw Object.assign(new Error("refused"), { code: "SSH_VAULT_ACCESS_DENIED" });
+  };
+  await assert.rejects(request(one, keyHost.id, userauthData(keyHost.publicKey)), {
+    code: "SSH_VAULT_ACCESS_DENIED",
+    status: 503,
+  });
+});
+
 /** A password backend in vault mode that holds every password and names `relay`. */
 function vaultPasswords(store, relay) {
   store.passwordBackend = {

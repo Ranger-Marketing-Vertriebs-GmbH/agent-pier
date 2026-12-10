@@ -4,6 +4,7 @@ import { toolError } from "../../server/features/assistants/tool-errors.js";
 import { assistantProblem } from "../../server/features/assistants/assistant-validation.js";
 import { serverCatalogs } from "../../server/lib/i18n/catalogs.js";
 import { SFTP_STATUSES, sftpProblem } from "../../server/features/sftp/sftp-errors.js";
+import { vaultAccessDenied } from "../../server/features/ssh/ssh-errors.js";
 
 const cases = [
   ["sshNotGranted", 403, "SSH_NOT_GRANTED"],
@@ -43,6 +44,14 @@ test("every SFTP problem reaches the model with its code and a reason to act on"
   assert.equal(toolError({ code: "SFTP_SOMETHING", status: 502 }).code, "UNAVAILABLE");
   assert.equal(toolError({ code: "ECONNRESET" }).code, "UNAVAILABLE");
   assert.match(toolError(assistantProblem("sshHostType", 409)).reason, /action hosts/);
+});
+
+test("a vault that refuses the access key reaches the model with its own code", () => {
+  const result = toolError(vaultAccessDenied());
+  assert.equal(result.code, "SSH_VAULT_ACCESS_DENIED");
+  assert.equal(result.status, 503);
+  assert.match(result.reason, /access key/);
+  assert.notEqual(result.reason, toolError({ status: 503 }).reason);
 });
 
 test("owner-facing texts and Telegram copy exist in both languages", () => {

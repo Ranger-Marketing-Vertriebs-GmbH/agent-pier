@@ -5,16 +5,18 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import path from "node:path";
 import { problem, writePrivateText } from "../../lib/storage.js";
 import { privateKeyPublicLine } from "./ssh-agent-keys.js";
-import { vaultUnreachable } from "./ssh-errors.js";
+import { vaultAccessDenied, vaultUnreachable } from "./ssh-errors.js";
 import { fingerprint, privateKeyText, publicKeyValue, runOpenSsh } from "./ssh-keys.js";
 
-// A vault call during preparation: an unreachable vault keeps its own problem, any other
+// A vault call during preparation: an unreachable vault and one that refuses the access
+// key keep their own problems, any other
 // failure (a refused, e.g. encrypted, key) is an unusable key as in file mode.
 async function vaultStep(call) {
   try {
     return await call();
   } catch (error) {
     if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+    if (error?.code === "SSH_VAULT_ACCESS_DENIED") throw vaultAccessDenied();
     throw problem(serverMessages.ssh.keyPreparationFailed);
   }
 }

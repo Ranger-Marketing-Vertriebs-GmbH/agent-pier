@@ -272,3 +272,19 @@ test("a session's key generation names a stopped vault instead of an unusable ke
     code: "SSH_VAULT_UNREACHABLE",
   });
 });
+
+test("a session's key generation names a vault that refuses the access key", async (t) => {
+  const f = await sshManagementFixture(t);
+  const refused = async () => {
+    throw Object.assign(new Error("refused"), { code: "SSH_VAULT_ACCESS_DENIED" });
+  };
+  f.management.store.keyStore.keyBackend = {
+    mode: "vault",
+    generate: refused,
+    has: refused,
+  };
+  const one = await f.session("one");
+  await assert.rejects(one.call("ssh_generate_key", { name: "Gen", requestId: "gen" }), {
+    code: "SSH_VAULT_ACCESS_DENIED",
+  });
+});

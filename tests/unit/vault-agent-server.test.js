@@ -14,6 +14,7 @@ import { MailFiles } from "../../vault/mail-files.mjs";
 import { PasswordFiles } from "../../vault/password-files.mjs";
 import { TokenFiles } from "../../vault/token-files.mjs";
 import {
+  AgentFrameReader,
   agentMessage,
   encodeFrame,
   WireReader,
@@ -1222,4 +1223,69 @@ test("an instance without a digest says so and refuses every request, the right 
     );
   }
   await assert.rejects(v.client().identities(), { code: "SSH_VAULT_ACCESS_DENIED" });
+});
+
+test("a second access frame with a wrong key after acceptance ends the connection", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const { frames } = await exchange(v.socket, [
+    accessFrame(v.key),
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+    accessFrame(newKey()),
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+  ]);
+  assert.deepEqual(
+    frames.map((frame) => [...frame]),
+    [[6], [12, 0, 0, 0, 0], deniedFrame],
+  );
+});
+
+test("an access frame with bytes after the key or a key outside the alphabet is refused", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  for (const opening of [
+    extension("access@agentpier.dev", v.key, "x"),
+    Buffer.concat([accessFrame(v.key), Buffer.from([0])]),
+    accessFrame("!".repeat(43)),
+    accessFrame(`${v.key.slice(0, 42)}=`),
+    accessFrame(v.key.slice(0, 42)),
+  ]) {
+    const { frames } = await exchange(v.socket, [
+      opening,
+      Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+    ]);
+    assert.deepEqual(
+      frames.map((frame) => [...frame]),
+      [deniedFrame],
+    );
+  }
+});
+
+test("an access frame split across two chunks is accepted", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const bytes = Buffer.concat([
+    encodeFrame(accessFrame(v.key)),
+    encodeFrame(Buffer.from([agentMessage.REQUEST_IDENTITIES])),
+  ]);
+  const client = net.connect(v.socket);
+  client.on("error", () => {});
+  const frames = [];
+  const reader = new AgentFrameReader({ maxMessage: 1 << 20 });
+  const done = new Promise((resolve) =>
+    client.on("data", (chunk) => {
+      frames.push(...reader.push(chunk));
+      if (frames.length === 2) resolve();
+    }),
+  );
+  await new Promise((resolve) => client.once("connect", resolve));
+  client.write(bytes.subarray(0, 20));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  client.write(bytes.subarray(20));
+  await done;
+  client.destroy();
+  assert.deepEqual(
+    frames.map((frame) => frame[0]),
+    [6, 12],
+  );
 });

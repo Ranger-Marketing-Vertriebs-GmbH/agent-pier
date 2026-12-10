@@ -154,7 +154,7 @@ test("a daemon that knows another key's digest refuses: SSH_VAULT_ACCESS_DENIED,
   }
 });
 
-test("without a usable key no access frame is sent and the denial is reported", async (t) => {
+test("without a usable key the request is not sent, the denial is reported, a repaired folder works", async (t) => {
   const dir = fs.mkdtempSync("/tmp/apv-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   // A key folder others can read is unusable.
@@ -183,6 +183,11 @@ test("without a usable key no access frame is sent and the denial is reported", 
               ]),
             ),
           );
+        // Stands in for a vault that knows the repaired key.
+        else if (new WireReader(frame, 1).text() === "access@agentpier.dev")
+          connection.write(agentReply.success());
+        else if (frame[0] === agentMessage.REQUEST_IDENTITIES)
+          connection.write(agentReply.identities([]));
         else
           connection.end(
             Buffer.concat([
@@ -202,10 +207,24 @@ test("without a usable key no access frame is sent and the denial is reported", 
   await assert.rejects(client.identities(), { code: "SSH_VAULT_ACCESS_DENIED" });
   assert.equal(access.refused, true);
   assert.equal(access.problem, "folder-mode");
+  // Only version probes reached the vault: the request itself was never sent.
+  assert.ok(received.length > 0);
   for (const frame of received) {
     const name =
       frame[0] === agentMessage.EXTENSION ? new WireReader(frame, 1).text() : null;
-    assert.notEqual(name, "access@agentpier.dev");
+    assert.equal(name, "version@agentpier.dev");
     assert.equal(frame.includes(Buffer.from("null")), false);
   }
+  // A repaired folder: the re-probe of the next call reads the key, and it works.
+  fs.chmodSync(path.join(dir, "vault-access"), 0o700);
+  assert.deepEqual(await client.identities(), []);
+  assert.equal(access.problem, null);
+  assert.equal(access.refused, false);
+  assert.ok(
+    received.some(
+      (frame) =>
+        frame[0] === agentMessage.EXTENSION &&
+        new WireReader(frame, 1).text() === "access@agentpier.dev",
+    ),
+  );
 });

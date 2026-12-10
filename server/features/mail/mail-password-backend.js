@@ -22,13 +22,14 @@
 // backend.location(accountId, revision)
 //                                  "file" when the password file exists, else "vault"
 //
-// A vault that does not answer is MAIL_VAULT_UNREACHABLE (503); nothing falls back to a
-// file then. No error or log carries a password.
+// A vault that does not answer is MAIL_VAULT_UNREACHABLE (503), one that refuses the
+// access key SSH_VAULT_ACCESS_DENIED (503); nothing falls back to a file then. No error or log carries a password.
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { VAULT_PROTOCOL } from "../ssh/key-backend-vault.js";
 import { hasPasswordFile, removePasswordFiles } from "../ssh/password-backend-vault.js";
 import { accessForSocket } from "../ssh/vault-access.js";
+import { vaultAccessDenied } from "../ssh/ssh-errors.js";
 import { VaultClient } from "../ssh/vault-client.js";
 import { mailSocketFor } from "../ssh/vault-mail-wire.js";
 
@@ -117,8 +118,11 @@ function createVaultBackend({ agentSocket, passwords, env, tlsCa }) {
         backend.onReachability?.(false);
         throw mailVaultUnreachable();
       }
-      if (refused(error) || error?.code === "SSH_VAULT_ACCESS_DENIED")
+      if (error?.code === "SSH_VAULT_ACCESS_DENIED") {
         backend.onReachability?.(true);
+        throw vaultAccessDenied();
+      }
+      if (refused(error)) backend.onReachability?.(true);
       throw error;
     }
   }
