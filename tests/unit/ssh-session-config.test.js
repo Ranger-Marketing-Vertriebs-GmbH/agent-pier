@@ -429,6 +429,91 @@ test("writeSessionFiles reports the hosts it could not render", () => {
   );
 });
 
+test("an interactive-shell host gets no alias but the helper's files and its key", () => {
+  const ordinary = access({ name: "web" });
+  const device = access({
+    name: "switch",
+    interactiveShell: true,
+    keyId: "5f0e1d2c-0000-4000-8000-000000000002",
+  });
+  const sftp = access({ name: "files", type: "sftp", auth: "key", remoteRoot: null });
+  const hosts = agentHosts([ordinary, device, sftp], [ordinary.id, device.id, sftp.id], {
+    sftpKeyHosts: true,
+  });
+  // A stale alias of the console host is not kept either.
+  const aliases = sessionAliases(hosts, { [device.id]: "switch" });
+  assert.deepEqual(
+    Object.keys(aliases)
+      .filter((key) => aliases[key])
+      .sort(),
+    [ordinary.id, sftp.id].sort(),
+  );
+  const folder = sessionFolder(tempFolder("helper"), "session-helper");
+  const result = writeSessionFiles(folder, {
+    hosts,
+    aliases,
+    socketPath: "/tmp/agent.sock",
+    binaries: {},
+  });
+  assert.deepEqual(result, { skipped: [] });
+  const read = (name) => fs.readFileSync(path.join(folder, name), "utf8");
+  const config = read("ssh_config");
+  assert.deepEqual(
+    config.split("\n").filter((line) => line.startsWith("Host ")),
+    ["Host web", "Host files"],
+  );
+  assert.equal(config.includes("switch"), false);
+  assert.deepEqual(
+    read("known_hosts")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split(" ")[0]),
+    ["web", "files"],
+  );
+  assert.deepEqual(JSON.parse(read("aliases.json")), {
+    [ordinary.id]: "web",
+    [sftp.id]: "files",
+  });
+  assert.ok(fs.existsSync(path.join(folder, "keys", `${device.keyId}.pub`)));
+  // The helper lists the SSH hosts, never the SFTP one, and pins each host key.
+  const helper = JSON.parse(read("helper.json"));
+  assert.equal(helper.version, 1);
+  assert.deepEqual(
+    helper.hosts.map((row) => [row.accessId, row.interactive]),
+    [
+      [ordinary.id, false],
+      [device.id, true],
+    ],
+  );
+  assert.deepEqual(helper.hosts[1], {
+    accessId: device.id,
+    host: "10.0.0.2",
+    port: 2222,
+    username: "deploy",
+    keyId: device.keyId,
+    legacy: false,
+    interactive: true,
+  });
+  assert.equal(
+    read("helper_known_hosts"),
+    `agentpier-helper-${ordinary.id} ${hostKey}\n` +
+      `agentpier-helper-${device.id} ${hostKey}\n`,
+  );
+  for (const name of ["helper.json", "helper_known_hosts"])
+    assert.equal(fs.statSync(path.join(folder, name)).mode & 0o777, 0o600, name);
+});
+
+test("an owner without the helper keeps no helper files", () => {
+  const folder = sessionFolder(tempFolder("no-helper"), "session-plain");
+  const hosts = hostsOf(access({ name: "web" }));
+  const files = { hosts, aliases: sessionAliases(hosts), socketPath: "/s", binaries: {} };
+  writeSessionFiles(folder, files);
+  assert.ok(fs.existsSync(path.join(folder, "helper.json")));
+  writeSessionFiles(folder, { ...files, helper: false });
+  for (const name of ["helper.json", "helper_known_hosts"])
+    assert.equal(fs.existsSync(path.join(folder, name)), false, name);
+});
+
 function victim() {
   const dir = tempFolder("victim");
   fs.chmodSync(dir, 0o755);

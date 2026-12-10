@@ -176,6 +176,25 @@ test("list_hosts says per host which way applies", async (t) => {
   assert.equal(hosts.plain.alias, undefined);
 });
 
+test("list_hosts keeps the helper for an interactive-shell host the agent signs for", async (t) => {
+  const { grant, aliases, byId } = await hostsFixture(t, [
+    { id: "device", name: "Switch", host: "switch.invalid", interactiveShell: true },
+  ]);
+  await grant(["host", "device"]);
+  // The session agent now signs for the device too; even a stale alias for it in the
+  // agent's files does not turn it into a plain ssh host.
+  aliases({ host: "synthetic", device: "switch" });
+  const hosts = await byId();
+  assert.equal(hosts.device.interactiveShell, true);
+  assert.equal(hosts.device.use.via, "helper");
+  assert.match(
+    hosts.device.use.command,
+    /'--session' 'one' '--access' 'device' -- <remote command>$/,
+  );
+  assert.equal(hosts.device.alias, undefined);
+  assert.deepEqual(hosts.host.use, { via: "ssh", command: "ssh synthetic" });
+});
+
 test("list_hosts reports a relayed password host as sftp with its alias", async (t) => {
   const sftp = { type: "sftp", host: "files.invalid", auth: "password" };
   const { grant, aliases, byId } = await hostsFixture(t, [

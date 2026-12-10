@@ -45,8 +45,10 @@ export function nativeSftpHost(access) {
   );
 }
 
+// SSH hosts, interactive-shell ones too: the manual helper (server/ssh.mjs) signs in to
+// those through the session agent, without an alias.
 function servedType(access, sftpKeyHosts) {
-  if (access.type === "ssh") return !access.interactiveShell;
+  if (access.type === "ssh") return true;
   return sftpKeyHosts && nativeSftpHost(access);
 }
 
@@ -69,13 +71,15 @@ function agentHost(access, sftpKeyHosts) {
     keyBlob,
     hostKeyBlob,
     legacy: access.legacyAlgorithms === true,
+    type: access.type,
+    interactive: access.type === "ssh" && access.interactiveShell === true,
     createdAt: access.createdAt,
   };
 }
 
 // The SSH hosts of `accesses` (SshAccessStore.list() projections) named by
-// `effectiveIds`, in that order. Interactive-shell, missing-key and unparsable rows
-// are dropped, as are ids without a row. SFTP rows are dropped unless `sftpKeyHosts`
+// `effectiveIds`, in that order; an interactive-shell host has `interactive: true`.
+// Missing-key and unparsable rows are dropped, as are ids without a row. SFTP rows are dropped unless `sftpKeyHosts`
 // (coding sessions' agents) asks for the key-only, unrestricted ones (nativeSftpHost).
 export function agentHosts(accesses, effectiveIds, { sftpKeyHosts = false } = {}) {
   if (!Array.isArray(accesses) || !Array.isArray(effectiveIds)) return [];

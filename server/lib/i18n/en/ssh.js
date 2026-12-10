@@ -3,6 +3,8 @@ export const ssh = Object.freeze({
   invalidBinding: "Invalid SSH assignment.",
   invalidStoredBinding: "Invalid stored SSH assignment.",
   accessNotBound: "This SSH access is not assigned to the session.",
+  helperNeedsAgent:
+    "This session has no SSH agent, so the SSH helper cannot sign in. The agent needs OpenSSH 8.9 or newer; Reload & resume the session after installing it.",
   loginSessionsUnsupported: "SSH access is not available for sign-in sessions.",
   invalidProjectReassignment: "Invalid SSH project reassignment.",
   projectCollision: "The target project already contains a matching key or host.",

@@ -100,13 +100,16 @@ function parsedKeys(lines) {
 
 /**
  * Starts the server. `forwardAgent: true` accepts agent forwarding and, before each
- * command, probes the forwarded agent (results in `agentProbes`).
+ * command, probes the forwarded agent (results in `agentProbes`). `shell: [file,
+ * ...args]` accepts a pseudo-terminal and a shell request and runs that program as the
+ * shell (a console-only device, tests/fixtures/fake-network-device.mjs).
  */
 export async function startExecServer({
   authorizedKeys,
   users = ["deploy"],
   cwd,
   forwardAgent = false,
+  shell = null,
 }) {
   const keys = parsedKeys(authorizedKeys);
   const hostPair = sshKeyPair();
@@ -159,11 +162,33 @@ export async function startExecServer({
     start().catch(() => channel.close());
   }
 
+  // The shell program on a channel: its output and exit code go to the client.
+  function runShell(acceptShell) {
+    const channel = acceptShell();
+    const child = spawn(shell[0], shell.slice(1), {
+      cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    children.add(child);
+    child.stdin.on("error", () => {});
+    channel.on("data", (chunk) => child.stdin.write(chunk));
+    channel.on("close", () => child.kill("SIGTERM"));
+    child.stdout.on("data", (chunk) => channel.write(chunk));
+    child.on("close", (code) => {
+      children.delete(child);
+      if (channel.destroyed) return;
+      channel.exit(code ?? 1);
+      channel.end();
+    });
+  }
+
   function session(client, accept) {
     const channel = accept();
     let forwarded = false;
-    channel.on("pty", (_accept, reject) => reject?.());
-    channel.on("shell", (_accept, reject) => reject?.());
+    channel.on("pty", (acceptPty, reject) => (shell ? acceptPty?.() : reject?.()));
+    channel.on("shell", (acceptShell, reject) =>
+      shell ? runShell(acceptShell) : reject?.(),
+    );
     channel.on("auth-agent", (acceptAgent, reject) => {
       if (!forwardAgent) return reject?.();
       forwarded = true;

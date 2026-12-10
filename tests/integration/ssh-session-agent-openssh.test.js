@@ -7,11 +7,14 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { englishServerMessages } from "../../server/lib/i18n/catalog-en.js";
 import {
   detectOpenSsh,
   supportsSessionBind,
 } from "../../server/features/ssh/ssh-openssh-version.js";
 import { resolveOpenSshBinaries } from "../../server/features/ssh/ssh-session-config.js";
+import { startExecServer } from "../helpers/ssh-exec-server.js";
 import {
   exec,
   freePort,
@@ -27,6 +30,11 @@ const unsupported = supportsSessionBind(openssh) ? false : "needs OpenSSH 8.9 or
 const hasRsync = String(process.env.PATH)
   .split(path.delimiter)
   .some((dir) => path.isAbsolute(dir) && fs.existsSync(path.join(dir, "rsync")));
+
+const helper = fileURLToPath(new URL("../../server/ssh.mjs", import.meta.url));
+const device = fileURLToPath(
+  new URL("../fixtures/fake-network-device.mjs", import.meta.url),
+);
 
 const denied = (rows, code) =>
   rows.some((row) => row.action === "ssh.denied" && row.details.code === code);
@@ -294,6 +302,84 @@ describe("session SSH agent with real OpenSSH", { skip: unsupported }, () => {
     const aliased = await exec(s.bin("ssh"), ["-G", s.alias], { env: s.env });
     assert.deepEqual(recorded(), ["-F", s.details.configPath, "-G", s.alias]);
     assert.match(aliased.stdout, new RegExp(`^port ${f.server.port}$`, "m"));
+  });
+
+  // The manual helper of a session: `ssh.mjs --data-dir … --session … --access …`.
+  const runHelper = (s, accessId, command, env = s.env) =>
+    exec(
+      process.execPath,
+      [
+        helper,
+        "--data-dir",
+        f.dataDir,
+        "--session",
+        s.id,
+        "--access",
+        accessId,
+        "--",
+        ...command,
+      ],
+      { env },
+    );
+
+  test("the manual helper signs in through the session agent", async (t) => {
+    const s = await f.session(t);
+    const { stdout } = await runHelper(s, f.host.id, ["echo", "helper-ok"]);
+    assert.equal(stdout.trim(), "helper-ok");
+    assert.equal(f.server.execs.at(-1), "echo helper-ok");
+    const connected = s.audit().filter((row) => row.action === "ssh.connected");
+    assert.equal(connected.at(-1).details.accessId, f.host.id);
+  });
+
+  test("the manual helper types into an interactive-shell host through the agent", async (t) => {
+    const consoleServer = await startExecServer({
+      authorizedKeys: [f.key.publicKey],
+      users: ["admin"],
+      cwd: f.remote,
+      shell: [process.execPath, device],
+    });
+    t.after(() => consoleServer.close());
+    const switchHost = await f.store.create({
+      name: "Core switch",
+      host: "127.0.0.1",
+      port: consoleServer.port,
+      username: "admin",
+      hostKey: consoleServer.hostKey,
+      keyId: f.key.id,
+      interactiveShell: true,
+    });
+    const s = await f.session(t, { hosts: [f.host.id, switchHost.id] });
+    // No alias for the console host: only the helper reaches it.
+    assert.equal(Object.hasOwn(s.aliases, switchHost.id), false);
+    const { stdout } = await runHelper(s, switchHost.id, ["show", "version"]);
+    assert.match(stdout, /FakeSwitch OS 1\.0/);
+    assert.deepEqual(consoleServer.logins, ["admin"]);
+    const connected = s.audit().filter((row) => row.action === "ssh.connected");
+    assert.equal(connected.at(-1).details.accessId, switchHost.id);
+  });
+
+  test("the manual helper needs the session agent and an assigned host", async (t) => {
+    const s = await f.session(t);
+    const { AGENTPIER_SSH_AUTH_SOCK: _socket, ...withoutAgent } = s.env;
+    await assert.rejects(runHelper(s, f.host.id, ["true"], withoutAgent), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stderr.trim(), englishServerMessages.ssh.helperNeedsAgent);
+      return true;
+    });
+    const other = await f.store.create({
+      name: "Unassigned",
+      host: "127.0.0.1",
+      port: f.other.port,
+      username: "deploy",
+      hostKey: f.other.hostKey,
+      keyId: f.key.id,
+    });
+    await assert.rejects(runHelper(s, other.id, ["true"]), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stderr.trim(), englishServerMessages.ssh.accessNotBound);
+      return true;
+    });
+    assert.deepEqual(f.other.logins, []);
   });
 
   test("against a local sshd too, when one can start", async (t) => {

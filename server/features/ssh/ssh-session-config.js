@@ -24,6 +24,13 @@ import { legacyOptions } from "./ssh-legacy-algorithms.js";
 import { endpoint, publicKeyValue } from "./ssh-keys.js";
 import { MAX_SOCKET_PATH_BYTES, parseRelayLogin } from "./vault-relay-wire.js";
 import {
+  HELPER_FILE,
+  HELPER_KNOWN_HOSTS,
+  helperHosts,
+  renderHelperFile,
+  renderHelperKnownHosts,
+} from "./ssh-helper-file.js";
+import {
   binaryNames,
   renderWrapper,
   reservedAlias,
@@ -68,14 +75,14 @@ const byAge = (a, b) => {
 };
 
 /**
- * One alias per host, keyed by access id. A host keeps its previous alias while it is
- * present; new hosts take their base alias or the next free `-2`, `-3`, … in order of
- * `createdAt`, then access id.
+ * One alias per host, keyed by access id; none for an interactive-shell host. A host
+ * keeps its previous alias while it is present; new hosts take their base alias or the
+ * next free `-2`, `-3`, … in order of `createdAt`, then access id.
  */
 export function sessionAliases(hosts, previous = {}) {
   const taken = new Set();
   const assigned = new Map();
-  const ordered = [...hosts].sort(byAge);
+  const ordered = [...hosts].filter(aliasHost).sort(byAge);
   for (const host of ordered) {
     const alias = previous?.[host.accessId];
     if (validAlias(alias) && !taken.has(alias)) {
@@ -164,10 +171,14 @@ function renderable(host, aliases, proxy = defaultProxy) {
   }
 }
 
+// An interactive-shell host gets no alias: only the manual helper reaches it.
+const aliasHost = (host) => host?.interactive !== true;
+
 // Hosts that can be rendered, each alias once (the first host keeps it).
 function renderableHosts(hosts, aliases, proxy) {
   const seen = new Set();
   return (Array.isArray(hosts) ? hosts : [])
+    .filter(aliasHost)
     .map((host) => renderable(host, aliases, proxy))
     .filter((host) => host && !seen.has(host.alias) && seen.add(host.alias));
 }
@@ -369,16 +380,28 @@ export function writeOwnerFile(root, folder, name, text) {
  * and re-checked before each write; every file goes through an exclusive temp name
  * and a rename; keys and wrappers no longer needed are unlinked. Returns the access
  * ids of hosts that could not be rendered (invalid fields, no alias or a duplicate
- * alias), which get no alias. `proxy` names the node and helper of relay blocks.
+ * alias), which get no alias; interactive-shell hosts get none by design and are not
+ * reported. `proxy` names the node and helper of relay blocks. With `helper` (a
+ * session's folder) the manual helper's files (ssh-helper-file.js) list the SSH hosts;
+ * otherwise stale ones are unlinked. Every SSH host's public key goes into `keys/`.
  */
 export function writeOwnerFiles(
   root,
   folder,
-  { hosts, aliases, socketPath, binaries, shellEnv, proxy = defaultProxy },
+  {
+    hosts,
+    aliases,
+    socketPath,
+    binaries,
+    shellEnv,
+    helper = false,
+    proxy = defaultProxy,
+  },
 ) {
   const chain = foldersBetween(root, folder, unsafeFolder);
   const list = Array.isArray(hosts) ? hosts : [];
   const usable = renderableHosts(list, aliases, proxy);
+  const helperRows = helperHosts(list);
   const config = path.join(folder, "ssh_config");
   const configText = renderSshConfig({ hosts: list, aliases, folder, socketPath, proxy });
   const wrappers = binaryNames
@@ -398,7 +421,7 @@ export function writeOwnerFiles(
   const keys = pinnedFolder(path.join(folder, "keys"), pinned);
   const bin = pinnedFolder(path.join(folder, "bin"), pinned);
   const keyFiles = new Set();
-  for (const host of usable.filter((item) => item.keyId)) {
+  for (const host of [...usable.filter((item) => item.keyId), ...helperRows]) {
     const name = `${host.keyId}.pub`;
     if (keyFiles.has(name)) continue;
     keyFiles.add(name);
@@ -413,15 +436,22 @@ export function writeOwnerFiles(
   writeIn(owner, "aliases.json", `${JSON.stringify(written, null, 2)}\n`);
   if (typeof shellEnv === "string") writeIn(owner, "shell-env.sh", shellEnv, 0o600);
   else removeFile(owner, "shell-env.sh");
+  if (helper) {
+    writeIn(owner, HELPER_KNOWN_HOSTS, renderHelperKnownHosts(helperRows));
+    writeIn(owner, HELPER_FILE, renderHelperFile(helperRows));
+  } else for (const name of [HELPER_FILE, HELPER_KNOWN_HOSTS]) removeFile(owner, name);
   const rendered = new Set(usable.map((host) => host.accessId));
   return {
-    skipped: list.map((host) => host?.accessId).filter((id) => !rendered.has(id)),
+    skipped: list
+      .filter(aliasHost)
+      .map((host) => host?.accessId)
+      .filter((id) => !rendered.has(id)),
   };
 }
 
-/** A session's files: `writeOwnerFiles` below the session folder's parent. */
+/** A session's files, the helper's too: `writeOwnerFiles` below the folder's parent. */
 export function writeSessionFiles(folder, files) {
-  return writeOwnerFiles(path.dirname(folder), folder, files);
+  return writeOwnerFiles(path.dirname(folder), folder, { helper: true, ...files });
 }
 
 /** The alias map of an owner's folder; empty when missing, unreadable or invalid. */
