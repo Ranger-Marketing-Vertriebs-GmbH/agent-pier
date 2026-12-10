@@ -64,6 +64,12 @@ test("STARTTLS: upgrade, EHLO again, mechanisms taken from the second reply only
   run(n, ["220 mx", "250-mx", "250-AUTH PLAIN", "250 STARTTLS", "220 go"]);
   n.secured();
   assert.deepEqual(n.line(Buffer.from("250 mx")), { fail: "refused" });
+  // A partial cleartext reply sent before the upgrade is never used after it.
+  const p = createSmtpSignIn({ user, password: word, starttls: true });
+  run(p, ["220 mx", "250 STARTTLS", "220 go"]);
+  assert.deepEqual(p.line(Buffer.from("250-AUTH PLAIN")), { fail: "tls-failed" });
+  assert.deepEqual(p.secured(), { fail: "tls-failed" });
+  assert.deepEqual(p.line(Buffer.from("250 mx")), { fail: "tls-failed" });
 });
 
 test("the EHLO answer drops unsafe lines and sanitizes the first one", () => {
@@ -89,7 +95,23 @@ test("the EHLO answer drops unsafe lines and sanitizes the first one", () => {
     finish(["250-mx", "250-SIZE 5", "250 STARTTLS"]),
     "250-mx\r\n250 SIZE 5\r\n",
   );
-  assert.equal(finish(["250 AUTH PLAIN"]), "250 AUTH PLAIN\r\n");
+  // STARTTLS or AUTH as a word anywhere drops a line, the first one included.
+  assert.equal(
+    finish([
+      "250-mx",
+      "250-STARTTLS mx",
+      "250- AUTH PLAIN",
+      "250-  STARTTLS",
+      "250-STARTTLS:",
+      "250-X-AUTH LOGIN",
+      "250-auth=login",
+      "250 X",
+    ]),
+    "250-mx\r\n250 X\r\n",
+  );
+  assert.equal(finish(["250 AUTH PLAIN"]), "250 agentpier\r\n");
+  assert.equal(finish(["250-STARTTLS", "250 SIZE 9"]), "250-agentpier\r\n250 SIZE 9\r\n");
+  assert.equal(finish(["250 mx.auth.example"]), "250 agentpier\r\n");
   assert.equal(finish([`250 ${"m".repeat(600)}`]), "250 agentpier\r\n");
 });
 
@@ -127,7 +149,7 @@ test("refusals", () => {
   // Cleartext after the STARTTLS answer is never read as an answer.
   assert.equal(
     fail(["220 hi", "250 STARTTLS", "220 go", "250 AUTH PLAIN"], true),
-    "refused",
+    "tls-failed",
   );
   for (const code of ["auth-failed", "tls-failed", "refused"]) {
     assert.ok(MAIL_RELAY_CODES.includes(code));
@@ -145,7 +167,11 @@ test("a fail sticks and secured() outside the upgrade wait fails refused", () =>
   assert.deepEqual(t.line(Buffer.from("220 go")), { fail: "tls-failed" });
   const d = createSmtpSignIn({ user, password: word, starttls: false });
   assert.ok(run(d, ["220 mx", "250 AUTH PLAIN", "235 ok", "250 mx"]).at(-1).done);
-  assert.deepEqual(d.line(Buffer.from("250 mx")), { fail: "refused" });
+  assert.deepEqual(d.line(Buffer.from("250-mx")), { fail: "refused" });
+  assert.deepEqual(d.secured(), { fail: "refused" });
+  const e = createSmtpSignIn({ user, password: word, starttls: false });
+  run(e, ["220 mx", "250 AUTH PLAIN", "235 ok", "250 mx"]);
+  assert.deepEqual(e.secured(), { fail: "refused" });
 });
 
 test("no step ever holds the password outside the sign-in command", () => {
@@ -164,12 +190,15 @@ test("no step ever holds the password outside the sign-in command", () => {
       ...run(m, ["235 ok", "250-mx", "250 AUTH PLAIN"]),
       m.line(Buffer.from("250")),
     );
-    const sends = steps.filter((s) => s.send).map((s) => s.send.toString("latin1"));
+    const sends = steps.filter((s) => s.send).map((s) => s.send);
     const carrying = sends.filter(
-      (s) => s.includes(word) || s.includes(plain) || s.includes(encoded),
+      (s) => s.includes(secret) || s.includes(plain) || s.includes(encoded),
     );
     assert.equal(carrying.length, 1);
-    assert.ok([`AUTH PLAIN ${plain}\r\n`, `${encoded}\r\n`].includes(carrying[0]));
+    const expected = [`AUTH PLAIN ${plain}\r\n`, `${encoded}\r\n`].map((t) =>
+      Buffer.from(t),
+    );
+    assert.ok(expected.some((b) => b.equals(carrying[0])));
     const done = steps.find((s) => s.done);
     assert.ok(done);
     for (const part of [done.done.greeting, done.done.ehlo]) {
