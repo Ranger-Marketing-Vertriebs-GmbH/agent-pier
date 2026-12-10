@@ -411,8 +411,17 @@ test("a host that throws while being read counts as a refusal", () => {
   assert.deepEqual(decideSignature(undefined), { ok: false, code: "SSH_AGENT_UNBOUND" });
 });
 
-test("agentHosts drops sftp and missing-key rows and marks interactive-shell hosts", () => {
-  const hosts = agentHosts([ssh, sftp, consoleHost, missingKey], ids);
+test("agentHosts drops sftp, interactive-shell and missing-key rows by default", () => {
+  assert.deepEqual(
+    agentHosts([ssh, sftp, consoleHost, missingKey], ids).map((h) => h.accessId),
+    ["access-a"],
+  );
+});
+
+test("sessions' agents keep interactive-shell hosts, marked, with interactiveHosts", () => {
+  const hosts = agentHosts([ssh, sftp, consoleHost, missingKey], ids, {
+    interactiveHosts: true,
+  });
   assert.deepEqual(
     hosts.map((h) => [h.accessId, h.interactive]),
     [
@@ -433,12 +442,12 @@ test("coding sessions' agents also serve key-only SFTP hosts without a folder", 
   const order = rows.map((row) => row.id);
   assert.deepEqual(
     agentHosts(rows, order, { sftpKeyHosts: true }).map((h) => h.accessId),
-    ["access-a", "sftp-key", "console-1"],
+    ["access-a", "sftp-key"],
   );
   // Without the option (agents' own SSH agents) SFTP hosts stay out.
   assert.deepEqual(
     agentHosts(rows, order).map((h) => h.accessId),
-    ["access-a", "console-1"],
+    ["access-a"],
   );
 });
 

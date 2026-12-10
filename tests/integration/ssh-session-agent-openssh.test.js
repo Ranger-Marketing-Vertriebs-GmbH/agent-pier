@@ -366,6 +366,24 @@ describe("session SSH agent with real OpenSSH", { skip: unsupported }, () => {
       assert.equal(error.stderr.trim(), englishServerMessages.ssh.helperNeedsAgent);
       return true;
     });
+    // A socket path OpenSSH would read differently is no agent either.
+    for (const socket of [
+      "relative.sock",
+      '/tmp/a"b.sock',
+      "/tmp/${HOME}.sock",
+      "/tmp/a\\b",
+    ])
+      await assert.rejects(
+        runHelper(s, f.host.id, ["true"], {
+          ...withoutAgent,
+          AGENTPIER_SSH_AUTH_SOCK: socket,
+        }),
+        (error) => {
+          assert.equal(error.code, 1);
+          assert.equal(error.stderr.trim(), englishServerMessages.ssh.helperNeedsAgent);
+          return true;
+        },
+      );
     const other = await f.store.create({
       name: "Unassigned",
       host: "127.0.0.1",

@@ -383,7 +383,7 @@ export function writeOwnerFile(root, folder, name, text) {
  * alias), which get no alias; interactive-shell hosts get none by design and are not
  * reported. `proxy` names the node and helper of relay blocks. With `helper` (a
  * session's folder) the manual helper's files (ssh-helper-file.js) list the SSH hosts;
- * otherwise stale ones are unlinked. Every SSH host's public key goes into `keys/`.
+ * otherwise stale ones are unlinked, and the public keys of its hosts join `keys/`.
  */
 export function writeOwnerFiles(
   root,
@@ -421,7 +421,8 @@ export function writeOwnerFiles(
   const keys = pinnedFolder(path.join(folder, "keys"), pinned);
   const bin = pinnedFolder(path.join(folder, "bin"), pinned);
   const keyFiles = new Set();
-  for (const host of [...usable.filter((item) => item.keyId), ...helperRows]) {
+  const helperKeys = helper ? helperRows : [];
+  for (const host of [...usable.filter((item) => item.keyId), ...helperKeys]) {
     const name = `${host.keyId}.pub`;
     if (keyFiles.has(name)) continue;
     keyFiles.add(name);

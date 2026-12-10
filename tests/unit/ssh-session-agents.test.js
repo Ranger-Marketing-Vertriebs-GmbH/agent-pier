@@ -19,7 +19,7 @@ import {
 import { sessionFolder } from "../../server/features/ssh/ssh-session-config.js";
 import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
 import { sshRelayDoorSocket } from "../../server/features/ssh/ssh-management-client.js";
-import { AgentClient, userauth } from "../helpers/ssh-agent-client.js";
+import { AgentClient, generateKey, userauth } from "../helpers/ssh-agent-client.js";
 import {
   base,
   fixture,
@@ -277,6 +277,38 @@ test("a signature is audited as ssh.connected, a refusal as ssh.denied", async (
         "project-1",
         { accessId: hostA.id, hostName: hostA.name, count: 1 },
       ],
+    ],
+  );
+});
+
+test("the session agent signs for an interactive-shell host only bound to its host key", async (t) => {
+  const f = fixture(t);
+  const device = host("access-console", "Switch", { interactiveShell: true });
+  f.accesses.push(device);
+  const { id, record } = await launch(f);
+  await f.grants.set(record, [device.id]);
+  const socketPath = f.agents.launchDetails(id).socketPath;
+  const attempt = async (bindKey) => {
+    const client = await AgentClient.connect(socketPath);
+    t.after(() => client.close());
+    const sid = randomBytes(32);
+    if (bindKey) assert.equal(await client.bind({ hostKey: bindKey, sessionId: sid }), 6);
+    return client.signRaw(
+      userKey.blob,
+      userauth({ sessionId: sid, keyBlob: userKey.blob }),
+    );
+  };
+  // Without a bind, and bound to another server's key, nothing is signed.
+  assert.equal(await attempt(null), 5);
+  assert.equal(await attempt(generateKey(root, `other-${randomUUID()}`)), 5);
+  // Bound to the pinned host key the helper's ssh gets its signature.
+  assert.equal(await attempt(hostKey), 14);
+  assert.deepEqual(
+    f.audit.map((row) => [row.action, row.details.code ?? row.details.accessId]),
+    [
+      ["ssh.denied", "SSH_AGENT_UNBOUND"],
+      ["ssh.denied", "SSH_AGENT_NOT_GRANTED"],
+      ["ssh.connected", device.id],
     ],
   );
 });

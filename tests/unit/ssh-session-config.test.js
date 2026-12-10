@@ -439,6 +439,7 @@ test("an interactive-shell host gets no alias but the helper's files and its key
   const sftp = access({ name: "files", type: "sftp", auth: "key", remoteRoot: null });
   const hosts = agentHosts([ordinary, device, sftp], [ordinary.id, device.id, sftp.id], {
     sftpKeyHosts: true,
+    interactiveHosts: true,
   });
   // A stale alias of the console host is not kept either.
   const aliases = sessionAliases(hosts, { [device.id]: "switch" });
@@ -503,15 +504,27 @@ test("an interactive-shell host gets no alias but the helper's files and its key
     assert.equal(fs.statSync(path.join(folder, name)).mode & 0o777, 0o600, name);
 });
 
-test("an owner without the helper keeps no helper files", () => {
+test("an owner without the helper keeps no helper files and no helper-only key", () => {
   const folder = sessionFolder(tempFolder("no-helper"), "session-plain");
-  const hosts = hostsOf(access({ name: "web" }));
+  const web = access({ name: "web" });
+  const device = access({
+    name: "switch",
+    interactiveShell: true,
+    keyId: "5f0e1d2c-0000-4000-8000-000000000003",
+  });
+  const hosts = agentHosts([web, device], [web.id, device.id], {
+    interactiveHosts: true,
+  });
   const files = { hosts, aliases: sessionAliases(hosts), socketPath: "/s", binaries: {} };
+  const keyFile = path.join(folder, "keys", `${device.keyId}.pub`);
   writeSessionFiles(folder, files);
   assert.ok(fs.existsSync(path.join(folder, "helper.json")));
+  assert.ok(fs.existsSync(keyFile));
   writeSessionFiles(folder, { ...files, helper: false });
   for (const name of ["helper.json", "helper_known_hosts"])
     assert.equal(fs.existsSync(path.join(folder, name)), false, name);
+  assert.equal(fs.existsSync(keyFile), false);
+  assert.ok(fs.existsSync(path.join(folder, "keys", `${hosts[0].keyId}.pub`)));
 });
 
 function victim() {

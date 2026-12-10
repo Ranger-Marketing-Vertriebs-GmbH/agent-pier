@@ -52,6 +52,8 @@ export function setup(t, { openssh = { major: 10, minor: 2 }, pathEnv, restored 
     updates: 0,
     logs: [],
     instances: [],
+    // The access store's rows; a test may add one.
+    hosts: [hostA, hostB],
   };
   // As the store reads it: a temporary member's `inherited` from its lead right now.
   s.get = (id) => {
@@ -124,7 +126,7 @@ export function setup(t, { openssh = { major: 10, minor: 2 }, pathEnv, restored 
     const shell = new AgentShellSsh({
       registry,
       agents: { list: () => [...s.agents.keys()].map(s.get), get: s.get },
-      store: { list: () => [hostA, hostB] },
+      store: { list: () => s.hosts },
       access: s.access,
       maintenance: () => s.maintenance,
       restored,

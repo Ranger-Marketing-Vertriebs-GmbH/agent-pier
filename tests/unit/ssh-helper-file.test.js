@@ -103,6 +103,8 @@ test("a missing, oversized or malformed file reads as null", () => {
     bad({ port: "22" }),
     bad({ port: 0 }),
     bad({ username: "-oProxyCommand=x" }),
+    bad({ username: undefined }),
+    bad({ username: "" }),
     bad({ keyId: "../../escape" }),
     bad({ accessId: "../x" }),
     bad({ legacy: "yes" }),

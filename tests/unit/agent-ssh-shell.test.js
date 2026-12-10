@@ -17,6 +17,7 @@ import {
   trusted,
 } from "../helpers/agent-ssh-shell-fixture.js";
 import {
+  host,
   hostA,
   hostB,
   identitiesAt,
@@ -35,6 +36,24 @@ test("only trusted grants enter the socket and get an alias", async (t) => {
     [hostA.id],
   );
   assert.equal((await identitiesAt(s.socketPath(a))).length, 1);
+});
+
+test("an interactive-shell host stays out of an agent's own SSH agent", async (t) => {
+  const s = setup(t);
+  // A console device stays behind ssh_execute (its line check, timeout and record):
+  // the agent's socket neither signs for it nor gives it an alias.
+  const device = host("access-console", "Switch", { interactiveShell: true });
+  s.hosts.push(device);
+  const a = s.add(personal(), [trusted(hostA), trusted(device)]);
+  await s.shell.refresh();
+  assert.deepEqual(Object.keys(s.shell.aliases(a.id)), [hostA.id]);
+  assert.deepEqual(
+    (await s.shell.authorize(a.id)).hosts.map((h) => h.accessId),
+    [hostA.id],
+  );
+  const folder = s.folder(a);
+  for (const name of ["helper.json", "helper_known_hosts"])
+    assert.equal(fs.existsSync(path.join(folder, name)), false, name);
 });
 
 test("no shell, a user agent, an archived agent and a member without SSH get nothing", async (t) => {
