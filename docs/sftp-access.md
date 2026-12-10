@@ -218,8 +218,9 @@ the vault's relay. Which way a host takes depends on how it signs in:
   are refused.
 - **Password sign-in without the key vault, or an allowed remote folder:** no alias.
   Use the `sftp_*` tools; only they enforce the folder. The tools read nothing of the
-  SSH store: they ask the AgentPier server for the connection. Without the vault the
-  server hands them the password of an assigned access; with it they connect through
+  SSH store: they ask the AgentPier server for the connection. Whenever the password
+  of an assigned access is a file (without the vault, or before it is in the vault),
+  the server hands it to them; with it they connect through
   the server's relay door to the vault's relay once the password is in the vault, and
   never see it. A key sign-in is signed by the server; the key never enters the
   session.

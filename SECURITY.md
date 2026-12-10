@@ -147,10 +147,13 @@ administrator runs `install`, `export` or `remove`, and can then read every vaul
 generated ones included, and every password. Set the vault up on a fresh installation
 before agents run on the machine, and run the command only from a release you trust. No
 session is granted the vault socket, the relay socket or the enrollment: the SSH tools
-of a session ask the AgentPier server over its management socket and relay door, which
-check the session's capability and assignments, and read neither the SSH store nor the
-session records (the server does not enforce an access's allowed remote folder or bind
-its signatures to a host; the session's own tools do). A sandboxed session on Linux,
+of a session read neither the SSH store nor the session records; they ask the AgentPier
+server over its management socket and relay door, which check the session's capability
+and assignments. The server does not enforce an access's allowed remote folder or bind
+its signatures to a host, and the relay door checks the access named in its first line,
+not the relay login inside the SSH connection; the session's own tools enforce the
+rest. With a signature or a password the server hands it for an assigned access, a
+session can sign in to that host for a shell, commands or tunnels, not only SFTP. A sandboxed session on Linux,
 and on macOS one with network access, can still connect to the vault socket and the
 relay socket and use, not read, every vault key and SFTP password of its instance;
 through the vault socket it can also, given an account's id, list, remove and add its
