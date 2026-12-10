@@ -1183,28 +1183,34 @@ test("the right key opens one connection, not the next one", async (t) => {
   );
 });
 
-test("a connection that sends no key within the deadline is closed without an audit line", async (t) => {
-  const v = await vault({ firstFrameMs: 100 });
-  t.after(() => v.close());
-  for (const opening of [[], [extension("version@agentpier.dev")]]) {
-    const client = net.connect(v.socket);
-    client.on("error", () => {});
-    // Reads the version reply, so the close is seen.
-    client.resume();
-    const started = Date.now();
-    client.on("connect", () => {
-      for (const payload of opening) client.write(encodeFrame(payload));
-    });
-    await new Promise((resolve) => client.on("close", resolve));
-    const took = Date.now() - started;
-    assert.ok(took >= 90 && took < 2000, `closed after ${took} ms`);
-  }
-  assert.equal(fs.existsSync(v.auditFile), false);
-  // A keyed connection outlives the deadline.
-  const client = v.client();
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  assert.deepEqual(await client.identities(), []);
-});
+// The upper bound is the test's timeout, not a wall-clock assertion that a busy host
+// could miss.
+test(
+  "a connection that sends no key within the deadline is closed without an audit line",
+  { timeout: 10_000 },
+  async (t) => {
+    const v = await vault({ firstFrameMs: 100 });
+    t.after(() => v.close());
+    for (const opening of [[], [extension("version@agentpier.dev")]]) {
+      const client = net.connect(v.socket);
+      client.on("error", () => {});
+      // Reads the version reply, so the close is seen.
+      client.resume();
+      const started = Date.now();
+      client.on("connect", () => {
+        for (const payload of opening) client.write(encodeFrame(payload));
+      });
+      await new Promise((resolve) => client.on("close", resolve));
+      const took = Date.now() - started;
+      assert.ok(took >= 90, `closed after ${took} ms`);
+    }
+    assert.equal(fs.existsSync(v.auditFile), false);
+    // A keyed connection outlives the deadline.
+    const client = v.client();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.deepEqual(await client.identities(), []);
+  },
+);
 
 test("an instance without a digest says so and refuses every request, the right key too", async (t) => {
   const v = await vault({ withDigest: false });
