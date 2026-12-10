@@ -171,6 +171,7 @@ export async function startFakeImap({
     secureContext: tls.createSecureContext({ cert, key, minVersion: "TLSv1.2" }),
     sockets: new Set(),
     loggedOut: 0,
+    signIns: 0,
   };
   const accept = (socket, secure) => {
     state.sockets.add(socket);
@@ -198,6 +199,9 @@ export async function startFakeImap({
     mailbox: state.mailbox,
     get loggedOut() {
       return state.loggedOut;
+    },
+    get signIns() {
+      return state.signIns;
     },
     get openSockets() {
       return state.sockets.size;

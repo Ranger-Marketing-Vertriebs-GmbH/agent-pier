@@ -5,8 +5,9 @@
 // ("password-remove" with the access id and the count), per HTTP token put stored or
 // refused ("token-put" with the ref and the host of the origin when they are valid, and
 // `outcome` "stored" or "refused") and per token removed ("token-remove" with the ref
-// and the host). Only token lines name a host; no line holds a password or a token, and
-// requests forwarded with a token are not logged.
+// and the host). `mail-put`, `mail-remove` and `mail-relay` lines name the account id,
+// never a host, user or password. Only token lines name a host; no line holds a password
+// or a token, and requests forwarded with a token are not logged.
 //
 // Any process of an enrolled user can add lines (a refused put, a relay sign-in, a
 // refused forwarder request), so the log is bounded (AGENTPIER-528): once a line would
