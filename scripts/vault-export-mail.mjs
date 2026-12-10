@@ -4,7 +4,8 @@
 // (<data>/mail/passwords/<accountId>/<revision>, as MailAccountStore keeps it through
 // SshPasswordStore). Only the catalog's current revision of an account is written
 // there; other revisions of known accounts are dropped with the vault's state (they
-// exist only between a password change and its clean-up). Records of accounts the
+// exist only between a password change and its clean-up); an account whose current
+// revision is held nowhere is reported as missing. Records of accounts the
 // catalog does not know go to mail/vault-export-orphans as JSON, where nothing reads
 // them. No password reaches the output, an error or a log.
 import path from "node:path";
@@ -76,9 +77,11 @@ export function mailAccountRows(fsImpl, real) {
 
 /**
  * Runs inside `asUser`. `rows` are the mail catalog's accounts. Answers
- * { written: [{ accountId, revision, file, aside }], orphans: [file], dropped: number }:
- * `aside` is null, "kept" for an identical file, or the path the different file was
- * moved to; `dropped` counts the other revisions of known accounts.
+ * { written: [{ accountId, revision, file, aside }], orphans: [file], dropped: number,
+ *   missing: [{ accountId, revision }] }: `aside` is null, "kept" for an identical file,
+ * or the path the different file was moved to; `dropped` counts the other revisions of
+ * known accounts; `missing` are accounts whose current revision is neither a record
+ * nor a password file (accounts without a revision are not listed).
  */
 export function writeVaultMail(options, { real, owner, records, rows }) {
   const { fs: fsImpl } = options;
@@ -91,7 +94,7 @@ export function writeVaultMail(options, { real, owner, records, rows }) {
       );
   const orphanFile = (name) =>
     path.join(ownFolder(fsImpl, real, ["mail", "vault-export-orphans"], owner, 0), name);
-  const result = { written: [], orphans: [], dropped: 0 };
+  const result = { written: [], orphans: [], dropped: 0, missing: [] };
   for (const record of records) {
     const { accountId, revision, imap, smtp, imapUser, smtpUser, password } = record;
     if (!current.has(accountId)) {
@@ -118,11 +121,18 @@ export function writeVaultMail(options, { real, owner, records, rows }) {
     );
     result.written.push({ accountId, revision, file, aside });
   }
+  for (const [accountId, revision] of current) {
+    if (revision === null) continue;
+    const present =
+      result.written.some((entry) => entry.accountId === accountId) ||
+      lstatOrNull(fsImpl, path.join(real, "mail", "passwords", accountId, revision));
+    if (!present) result.missing.push({ accountId, revision });
+  }
   return result;
 }
 
 /** The export's lines about email passwords: counts, account ids and paths, no value. */
-export function mailLines({ written, orphans, dropped }) {
+export function mailLines({ written, orphans, dropped, missing }) {
   const lines = [`Exported ${written.length} email password(s).`];
   for (const { accountId, file, aside } of written) {
     lines.push(`  password of email account ${accountId}: ${file}`);
@@ -137,6 +147,10 @@ export function mailLines({ written, orphans, dropped }) {
   if (dropped)
     lines.push(
       `${dropped} email password record(s) AgentPier no longer uses (older revisions) were dropped.`,
+    );
+  for (const { accountId, revision } of missing)
+    lines.push(
+      `password missing: email account ${accountId} (revision ${revision}) is neither in the vault nor a file; enter its password again in AgentPier.`,
     );
   return lines;
 }
