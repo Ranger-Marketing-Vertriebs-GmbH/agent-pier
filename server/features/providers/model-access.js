@@ -76,36 +76,36 @@ export const markerRefusal = (vaultMode) =>
     : problem(serverMessages.providers.providerKeyNoLongerAvailable, 409);
 
 /**
- * Whether another credential's marker names `ref` as well. A vault record carries no
- * owner, so a marker could name another credential's record of the same origin
- * (AGENTPIER-537). An account's key file sits in a folder its sessions may write: an
- * account never uses a record another credential names, so it can neither use a
- * connection's key nor take it away. A connection refuses only a record another
- * connection names. A key file that cannot be read names nothing.
+ * Whether a provider connection other than `name` names `ref`. A vault record carries
+ * no owner, so a marker could name another credential's record of the same origin
+ * (AGENTPIER-537). Connection key files are written only by the server, while an
+ * account's sits in a folder its sessions may write: a record a connection names is
+ * that connection's, and neither an account nor another connection uses it. Only the
+ * connections' key files are read; two accounts naming one record are not told apart
+ * (ADR 0013, Limits). A key file that cannot be read names nothing.
  */
-export function namedElsewhere(keys, name, ref) {
+export function namedByConnection(keys, name, ref) {
   const own = parseCredentialName(name);
-  for (const [type, source] of Object.entries(keys.sources)) {
-    if (own?.type === "connection" && type !== "connection") continue;
-    for (const id of source.ids()) {
-      if (type === own?.type && id === own.id) continue;
-      let secret = null;
-      try {
-        secret = source.secret(id);
-      } catch {}
-      if (markerRefs(secret).includes(ref)) return true;
-    }
+  const source = keys.sources.connection;
+  if (!source) return false;
+  for (const id of source.ids()) {
+    if (own?.type === "connection" && id === own.id) continue;
+    let secret = null;
+    try {
+      secret = source.secret(id);
+    } catch {}
+    if (markerRefs(secret).includes(ref)) return true;
   }
   return false;
 }
 
 /**
  * The model door's lookup over `keys` (ModelKeyVault.target): a record another
- * credential's marker names too reads as "missing" (namedElsewhere).
+ * connection names reads as "missing" (namedByConnection).
  */
 export const doorTarget = (keys) => async (name, slot) => {
   const found = await keys.target(name, slot);
-  return found?.ref && namedElsewhere(keys, name, found.ref) ? "missing" : found;
+  return found?.ref && namedByConnection(keys, name, found.ref) ? "missing" : found;
 };
 
 export class ModelAccess {

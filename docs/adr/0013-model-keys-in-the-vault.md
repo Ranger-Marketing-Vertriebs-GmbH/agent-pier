@@ -408,11 +408,11 @@ OpenCode 1.19.6 against a loopback plain-HTTP fake provider with a placeholder k
   record or marker (14); account key files are read without following links; a marker
   in file mode counts as no key and is not offered for a launch (Limits), and the
   endpoint test says to enter it again (18). A vault record names no owner, so the
-  door also refuses a record another credential's marker names (`missing`): an
-  account, whose key file sits in a folder its sessions may write, never uses a record
-  another connection or account names; a connection refuses only one another
-  connection names. Two accounts naming the same record both read as `missing` until
-  one key is entered again (Limits).
+  door also refuses a record a provider connection names to any other credential
+  (`missing`): connection key files are written only by the server, so such a record
+  is the connection's, and an account, whose key file sits in a folder its sessions
+  may write, can neither use it nor take it away. Accounts are not checked against
+  each other (Limits).
 
 ## Trust boundary
 
@@ -501,10 +501,14 @@ anyone who can become root without a password, are on the vault's side.
   longer available: it is only in a key vault this AgentPier does not use. Enter it
   again in AgentPier." (409) until the key is entered again; the restart message is
   only for vault mode while the broker does not run.
-- **A marker naming another credential's record.** The door refuses a record another
-  credential's marker names, but **Test connection** and the key's storage line do not
-  check it, and a marker one account's sessions write can make another account's key
-  read as missing. Each door request reads every credential's key file for this check.
+- **A marker naming another credential's record.** The door refuses only a record a
+  provider connection names. A marker an account's sessions write can still name
+  another account's record of the same origin and use that key through the door
+  (use is not protected, see above); telling two accounts apart would need an owner on
+  the record. **Test connection** and the key's storage line do not check the
+  connections, so an account whose marker names a connection's record shows a working
+  key that the door refuses. Each door request reads the connections' key files for
+  this check.
 - **The Brave Search key travels in plain text in agent backups** (owner decision,
   2026-12-08). It stays in `assistants/web-search.sqlite`, table `credentials`, which
   is not a sealed credential table, so every backup that includes the agents holds it
