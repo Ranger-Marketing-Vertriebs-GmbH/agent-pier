@@ -158,11 +158,16 @@ building.
   read access to the enrollment folder, because the SFTP tools with key sign-in and
   the console helper connect to the vault from inside the session. Such a session can
   use, not read, every vault key of the instance, for any host (in file mode it can
-  read every key file through the store grant).
+  read every key file through the store grant). _Amended 2026-12-10 (AGENTPIER-531):_
+  no session is granted the vault socket or the enrollment folder any more; the SFTP
+  tools ask the server to sign (`sign`) and the console helper signs through the
+  session's SSH agent ([sandbox limitation 7](../sandbox.md#known-limitations)).
 - The sandbox grant on `<data>/ssh` stays, because the SSH MCP server needs the folder
   at start. In vault mode it exposes public keys, and SFTP passwords only while they
   are still files ([ADR 0010](0010-sftp-passwords-in-the-vault.md) moves them into the
-  vault).
+  vault). _Amended 2026-12-10 (AGENTPIER-531):_ the grant is gone; the SSH MCP server
+  reads only its capability token from the session's own folder and asks the server
+  for everything else.
 - A vault key without a catalog row (for example after a crash during an import) is
   not swept automatically: a damaged or empty catalog would otherwise delete every
   key. `export` writes such keys to `ssh/vault-export-orphans/`.

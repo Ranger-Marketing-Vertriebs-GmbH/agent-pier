@@ -217,9 +217,12 @@ the vault's relay. Which way a host takes depends on how it signs in:
   from OpenSSH 9.0, `scp -s` with 8.7 to 8.9; an older `scp` cannot reach the alias. Legacy `scp -O`, `rsync` and `ssh` to the alias
   are refused.
 - **Password sign-in without the key vault, or an allowed remote folder:** no alias.
-  Use the `sftp_*` tools; only they enforce the folder. Without the vault the tools
-  read the password file inside the session's SSH MCP server; with it they connect
-  through the vault's relay once the password is in the vault, and never see it.
+  Use the `sftp_*` tools; only they enforce the folder. The tools read nothing of the
+  SSH store: they ask the AgentPier server for the connection. Without the vault the
+  server hands them the password of an assigned access; with it they connect through
+  the server's relay door to the vault's relay once the password is in the vault, and
+  never see it. A key sign-in is signed by the server; the key never enters the
+  session.
 
 `ssh_list_hosts` reports this per host in `use.via`: `sftp` with the alias, or
 `sftp_tools`. Shell sessions get no SFTP aliases.
@@ -292,8 +295,10 @@ the session reported.
 - Without the key vault, passwords live in owner-only files (0600) in
   `AGENTPIER_DATA_DIR/ssh/passwords/<host>/` inside 0700 folders. Like generated SSH
   keys they are unencrypted at rest and rely on local account and filesystem
-  protection; every process of your user can read them, a session's SSH MCP server
-  included. They never reach an agent, a CLI, a log, a browser response, a Telegram
+  protection; every unsandboxed process of your user can read them
+  ([what sandboxed sessions can still reach](sandbox.md#known-limitations)). The server hands
+  a password only to the SFTP tools of a session the access is assigned to, for the
+  sign-in. Passwords never reach an agent, a log, a browser response, a Telegram
   message or an audit record, and no password is passed in command lines or
   environment variables.
 - With the [SSH key vault](ssh-access.md#sftp-passwords-in-the-vault), AgentPier moves

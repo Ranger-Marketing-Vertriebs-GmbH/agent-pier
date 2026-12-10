@@ -145,12 +145,17 @@ vault service it installs come from the AgentPier installation, which belongs to
 user: a process that changes those files beforehand runs as root the next time an
 administrator runs `install`, `export` or `remove`, and can then read every vault key,
 generated ones included, and every password. Set the vault up on a fresh installation
-before agents run on the machine, and run the command only from a release you trust. A
-sandboxed session with the SSH tools is granted the vault socket and the relay socket
-and can use, not read, every vault key and SFTP password of its instance; through the
-vault socket it can also, given an account's id, list, remove and add its email
-password records, never read a password, and so redirect that account's connections
-as described above. A sandboxed session on Linux, and on macOS one with network access, can also
+before agents run on the machine, and run the command only from a release you trust. No
+session is granted the vault socket, the relay socket or the enrollment: the SSH tools
+of a session ask the AgentPier server over its management socket and relay door, which
+check the session's capability and assignments, and read neither the SSH store nor the
+session records (the server does not enforce an access's allowed remote folder or bind
+its signatures to a host; the session's own tools do). A sandboxed session on Linux,
+and on macOS one with network access, can still connect to the vault socket and the
+relay socket and use, not read, every vault key and SFTP password of its instance;
+through the vault socket it can also, given an account's id, list, remove and add its
+email password records, never read a password, and so redirect that account's
+connections as described above. Such a session can also
 reach the forwarder socket and use, not read, every token in the vault, and the mail
 relay socket (not verified for that socket) and, given an account's id and revision,
 use, not read, that account's email password. Email passwords of plain-text accounts or while AgentPier runs with its own

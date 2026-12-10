@@ -92,7 +92,7 @@ prefix }` replaces the one path segment equal to `prefix + "AGENTPIER_VAULT_TOKE
    forwarder socket (empty when not served) and the number of token records. A server
    that reads fewer fields still works with it. Nothing else about tokens is on the
    agent socket: sessions with the SSH tools are granted that socket, also inside the
-   sandbox.
+   sandbox. (_Amended 2026-12-10 (AGENTPIER-531):_ they no longer are.)
 4. **The forwarder socket.** The daemon serves, in its own process, a third Unix socket
    per enrolled instance, `<uid>-<instanceId>.http.sock` beside the agent socket, bound
    as root before the privilege drop, owned by the instance's user, mode 0600. It is not
@@ -299,7 +299,7 @@ Root, and anyone who can become root without a password, are on the vault's side
 - No proxy and no private CA in the vault: installations whose server needs either
   keep these tokens as files, and tokens already in the vault may fail there.
 - The forwarder socket is in no sandbox grant; sessions with the SSH tools are handed
-  the agent socket only. A sandboxed session can connect to the forwarder anyway: on
+  the agent socket only (since 2026-12-10, AGENTPIER-531, not even that). A sandboxed session can connect to the forwarder anyway: on
   Linux on every profile, because the sandbox (Landlock) restricts file access by path
   but not connecting to a Unix socket the user may open (seen on Ubuntu 24.04, kernel
   6.8, nono 0.83.0, also with `--block-net`: the session listed the records and sent
