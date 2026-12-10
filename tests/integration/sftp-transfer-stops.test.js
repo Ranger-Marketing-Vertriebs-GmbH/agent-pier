@@ -6,6 +6,7 @@ import {
   prepareTransfer,
   runTransfer,
 } from "../../server/features/sftp/sftp-transfer.js";
+import { ALLOWED_REUSE_MS, SftpGate } from "../../server/features/sftp/sftp-gate.js";
 import { partFiles, transferFixture, tree } from "../helpers/sftp-transfer-fixture.js";
 
 const MB = 1024 * 1024;
@@ -111,24 +112,32 @@ test("stillAuthorized false stops before the next file", async (t) => {
   assert.deepEqual(tree(fx.remote("www")), { "a.txt": "a" });
 });
 
-test("an allowed answer younger than 1 s is reused before the next file", async (t) => {
-  const fx = await transferFixture(t);
-  const names = ["a", "b", "c", "d", "e"];
-  for (const name of names) fx.write(fx.local(`site/${name}.txt`), name);
-  const prepared = await prepareTransfer(
-    fx.session,
-    request(fx, "upload", "up", "/www", "site"),
-  );
+test("an allowed answer younger than 1 s is reused, a denial never", async () => {
+  // The gate's own clock, so the test does not depend on how fast files transfer.
+  let time = 0;
   let calls = 0;
-  const result = await runTransfer(fx.session, prepared, {
+  let allowed = true;
+  const gate = new SftpGate({
     stillAuthorized: async () => {
       calls += 1;
-      return true;
+      return allowed;
     },
+    everyMs: 3_600_000,
+    now: () => time,
   });
-  assert.equal(result.state, "completed");
-  assert.equal(result.files, names.length);
-  assert.ok(calls < names.length, `asked ${calls} times`);
+  await gate.check();
+  time += ALLOWED_REUSE_MS - 1;
+  await gate.check();
+  assert.equal(calls, 1);
+  time += 1;
+  await gate.check();
+  assert.equal(calls, 2);
+  allowed = false;
+  time += ALLOWED_REUSE_MS;
+  await assert.rejects(gate.check());
+  assert.equal(gate.ended, "revoked");
+  assert.equal(calls, 3);
+  gate.close();
 });
 
 test("stillAuthorized is checked during a long file", async (t) => {
