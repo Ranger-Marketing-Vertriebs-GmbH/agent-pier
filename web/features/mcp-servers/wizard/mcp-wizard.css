@@ -212,13 +212,16 @@
   flex: 1 1 160px;
   min-width: 0;
 }
+/* Flex, not a grid switched by :has(> :only-child): Safari keeps the one-column
+   style when the toggle of a secret is added, so the toggle sat under the value
+   until the next style update moved it up, and everything below with it. */
 .mcp-setting-value {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
+  display: flex;
   gap: 6px;
 }
-.mcp-setting-value:has(> :only-child) {
-  grid-template-columns: minmax(0, 1fr);
+.mcp-setting-value > input {
+  flex: 1 1 0;
+  min-width: 0;
 }
 /* The agent folders a path-like setting offers (agent placeholders). */
 .mcp-folder-offer {

@@ -57,11 +57,16 @@ for (const [label, use] of [
       const value = first.getByLabel("Value", { exact: true });
       await value.fill("${GITHUB_TOKEN}");
       await expect(value).toHaveAttribute("type", "password");
+      // The toggle of a secret sits beside its value from the start: placed under
+      // it first (Safari, a stale :has() style), it moved up with the next style
+      // update, and a click below it missed its target.
+      const toggle = first.getByRole("button", { name: "Show the value of API_TOKEN" });
+      expect((await toggle.boundingBox()).y).toBe((await value.boundingBox()).y);
       await expect(first.getByRole("alert")).toHaveText(
         "This value points to another setting (${…}). Type the real value here.",
       );
       await expect(value).toHaveAttribute("aria-invalid", "true");
-      await first.getByRole("button", { name: "Show the value of API_TOKEN" }).click();
+      await toggle.click();
       await expect(value).toHaveAttribute("type", "text");
       await value.fill("abc");
       await expect(first.getByRole("alert")).toHaveCount(0);
