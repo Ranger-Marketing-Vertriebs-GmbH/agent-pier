@@ -1,6 +1,7 @@
 // SSH agent protocol server of one vault instance: lists, signs, removes, generates and
 // imports keys held by KeyFiles, and stores, lists and removes SFTP password records
-// held by PasswordFiles. No reply ever carries private-key material or a password.
+// held by PasswordFiles and mail password records held by MailFiles. No reply ever
+// carries private-key material or a password.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -25,15 +26,17 @@ const maxMessage = 256 * 1024;
 export const maxImportBytes = 32 * 1024;
 export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 // version@agentpier.dev: u32 protocol, string relay socket, string relay host key,
-// u32 password records, string forwarder socket, u32 token records. Tokens are managed
-// on the forwarder socket only; the agent socket names it and counts them. Protocol 4
+// u32 password records, string forwarder socket, u32 token records, string mail socket,
+// u32 mail records. Tokens are managed on the forwarder socket only; the agent socket
+// names it and counts them. Protocol 4
 // adds the forwarder's own bounds for tokens of kind github, protocol 5 those for kind
 // model-key, protocol 6 those for the service kinds (agent-telegram, deepgram, brave)
 // and the WebSocket pass-through, protocol 7 the kind mcp-header with its bounds and
 // forwards that name several of its refs, protocol 8 the kind oauth (OAuth logins the
 // vault renews itself) with the headers AgentPier-Vault-Renew and
-// AgentPier-Vault-Generation; the reply is unchanged.
-const protocolVersion = 8;
+// AgentPier-Vault-Generation (the reply unchanged), protocol 9 the mail records and the
+// mail relay socket; the reply gains the mail socket and the mail record count.
+const protocolVersion = 9;
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");
@@ -78,6 +81,18 @@ async function generate(keyFiles) {
   }
 }
 
+const mailEntry = ({ revision, imap, smtp, imapUser, smtpUser }) => [
+  wireString(revision),
+  wireString(imap.host),
+  u32(imap.port),
+  wireString(imap.security),
+  wireString(imapUser),
+  wireString(smtp.host),
+  u32(smtp.port),
+  wireString(smtp.security),
+  wireString(smtpUser),
+];
+
 export function serveVault({
   server,
   keyFiles,
@@ -90,6 +105,8 @@ export function serveVault({
   relay = null,
   tokens = null,
   forwarder = null,
+  mail = null,
+  mailRelay = null,
 }) {
   const audit = (action, blob) =>
     appendAudit(auditFile, { action, uid, instanceId, fingerprint: fingerprintOf(blob) });
@@ -192,6 +209,77 @@ export function serveVault({
     return agentReply.failure();
   }
 
+  // Audited like putPassword: every refusal, never a put that changes nothing.
+  function putMail(reader) {
+    const values = fields(reader, [
+      "text",
+      "text",
+      "text",
+      "u32",
+      "text",
+      "text",
+      "text",
+      "u32",
+      "text",
+      "text",
+      "text",
+    ]);
+    const [accountId, revision, imapHost, imapPort, imapSecurity, imapUser] =
+      values ?? [];
+    const [smtpHost, smtpPort, smtpSecurity, smtpUser, secret] = values?.slice(6) ?? [];
+    const ids = {};
+    if (identifier.test(accountId ?? "")) ids.accountId = accountId;
+    if (identifier.test(revision ?? "")) ids.revision = revision;
+    let result;
+    try {
+      if (!values) throw new Error("malformed");
+      result = mail.put({
+        accountId,
+        revision,
+        imap: { host: imapHost, port: imapPort, security: imapSecurity },
+        smtp: { host: smtpHost, port: smtpPort, security: smtpSecurity },
+        imapUser,
+        smtpUser,
+        password: secret,
+      });
+    } catch (error) {
+      auditPassword("mail-put", { ...ids, outcome: "refused" });
+      if (!values) return agentReply.failure();
+      throw error;
+    }
+    if (result === "stored") auditPassword("mail-put", { ...ids, outcome: "stored" });
+    return agentReply.success();
+  }
+
+  function removeMail(reader) {
+    const values = fields(reader, ["text", "text", "text"]);
+    if (!values) return agentReply.failure();
+    const [accountId, revision, keepRevision] = values;
+    const removed = mail.remove(accountId, {
+      revision: optional(revision),
+      keepRevision: optional(keepRevision),
+    });
+    if (removed > 0) auditPassword("mail-remove", { accountId, removed });
+    return agentReply.success();
+  }
+
+  function listMail(reader) {
+    const values = fields(reader, ["text"]);
+    if (!values || !identifier.test(values[0])) return agentReply.failure();
+    const entries = mail.list(values[0]);
+    return agentReply.extensionResponse(
+      Buffer.concat([u32(entries.length), ...entries.flatMap(mailEntry)]),
+    );
+  }
+
+  function mailRequest(name, reader) {
+    if (!mail) return agentReply.failure();
+    if (name === "mail-put@agentpier.dev") return putMail(reader);
+    if (name === "mail-remove@agentpier.dev") return removeMail(reader);
+    if (name === "mail-list@agentpier.dev") return listMail(reader);
+    return agentReply.failure();
+  }
+
   async function extension(reader) {
     const name = reader.text();
     if (name === "version@agentpier.dev")
@@ -203,9 +291,12 @@ export function serveVault({
           u32(passwords?.count() ?? 0),
           wireString(forwarder?.socket ?? ""),
           u32(tokens?.count() ?? 0),
+          wireString(mailRelay?.socket ?? ""),
+          u32(mail?.count() ?? 0),
         ]),
       );
     if (name?.startsWith("password-")) return password(name, reader);
+    if (name?.startsWith("mail-")) return mailRequest(name, reader);
     if (name === "generate@agentpier.dev")
       return stored(await generate(keyFiles), "generate");
     if (name === "import@agentpier.dev") {

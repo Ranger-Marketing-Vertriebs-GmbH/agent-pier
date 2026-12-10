@@ -26,7 +26,7 @@ function u32(value) {
 // A port the wire can carry; anything else goes as 0, which the vault refuses.
 const wirePort = (port) =>
   Number.isInteger(port) && port >= 0 && port <= 0xffffffff ? port : 0;
-// The vault keeps at most 8 revisions per access.
+// The vault keeps at most 8 revisions per access or mail account.
 const maxListed = 64;
 
 export class VaultClient {
@@ -160,7 +160,8 @@ export class VaultClient {
    * The protocol version, the relay socket and its host key line (null without a
    * relay), the number of password records (null from a protocol-1 vault), the
    * forwarder socket (null when not served) and the number of token records (both null
-   * from a vault of protocol 2 or older).
+   * from a vault of protocol 2 or older), the mail socket (null when not served) and
+   * the number of mail records (both null from a vault of protocol 8 or older).
    */
   async versionInfo() {
     const reader = await this.#expect(
@@ -176,6 +177,8 @@ export class VaultClient {
       passwords: null,
       forwarderSocket: null,
       tokens: null,
+      mailSocket: null,
+      mailPasswords: null,
     };
     if (reader.done) return info;
     const relaySocket = reader.text();
@@ -196,7 +199,12 @@ export class VaultClient {
     const forwarderSocket = reader.text();
     const tokens = reader.u32();
     if (forwarderSocket === undefined || tokens === undefined) throw refused();
-    return { ...info, forwarderSocket: forwarderSocket || null, tokens };
+    Object.assign(info, { forwarderSocket: forwarderSocket || null, tokens });
+    if (reader.done) return info;
+    const mailSocket = reader.text();
+    const mailPasswords = reader.u32();
+    if (mailSocket === undefined || mailPasswords === undefined) throw refused();
+    return { ...info, mailSocket: mailSocket || null, mailPasswords };
   }
 
   /** Stores a password bound to an access revision's host, port, user and host key. */
@@ -246,6 +254,70 @@ export class VaultClient {
       const hostKey = reader.text();
       if ([revision, host, port, username, hostKey].includes(undefined)) throw refused();
       entries.push({ revision, host, port, username, hostKey });
+    }
+    if (!reader.done) throw refused();
+    return entries;
+  }
+
+  /** Stores a mail password bound to an account revision's servers and user names. */
+  async putMail({ accountId, revision, imap, smtp, imapUser, smtpUser }, password) {
+    await this.#expect(
+      this.#extension(
+        "mail-put@agentpier.dev",
+        accountId,
+        revision,
+        imap?.host ?? "",
+        u32(wirePort(imap?.port)),
+        imap?.security ?? "",
+        imapUser,
+        smtp?.host ?? "",
+        u32(wirePort(smtp?.port)),
+        smtp?.security ?? "",
+        smtpUser,
+        password,
+      ),
+      agentMessage.SUCCESS,
+    );
+  }
+
+  /** Removes one revision, all but `keepRevision`, or every record of a mail account. */
+  async removeMail(accountId, { revision, keepRevision } = {}) {
+    await this.#expect(
+      this.#extension(
+        "mail-remove@agentpier.dev",
+        accountId,
+        revision ?? "",
+        keepRevision ?? "",
+      ),
+      agentMessage.SUCCESS,
+    );
+  }
+
+  /** The revisions and bindings the vault holds for a mail account, sorted by revision. */
+  async listMail(accountId) {
+    const reader = await this.#expect(
+      this.#extension("mail-list@agentpier.dev", accountId),
+      agentMessage.EXTENSION_RESPONSE,
+    );
+    const count = reader.u32();
+    if (count === undefined || count > maxListed) throw refused();
+    const server = () => {
+      const host = reader.text();
+      const port = reader.u32();
+      const security = reader.text();
+      if ([host, port, security].includes(undefined)) throw refused();
+      return { host, port, security };
+    };
+    const entries = [];
+    for (let index = 0; index < count; index += 1) {
+      const revision = reader.text();
+      if (revision === undefined) throw refused();
+      const imap = server();
+      const imapUser = reader.text();
+      const smtp = server();
+      const smtpUser = reader.text();
+      if (imapUser === undefined || smtpUser === undefined) throw refused();
+      entries.push({ revision, imap, smtp, imapUser, smtpUser });
     }
     if (!reader.done) throw refused();
     return entries;
