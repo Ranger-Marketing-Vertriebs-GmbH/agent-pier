@@ -76,12 +76,15 @@ export function vaultExportCommand({
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
  * exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault,
  * tokensInVault, tokensNeedingAttention, tokensLeftAsFiles, tokensFileReason,
- * mailPasswordsInVault, accessKeyUnknown, accessKeyRefused, accessKeyUnusable }`. In
+ * mailPasswordsInVault, vaultProtocol, accessKeyUnknown, accessKeyRefused,
+ * accessKeyUnusable }`. In
  * vault mode it probes the vault, at most once per 5 s (concurrent readers share one
- * probe). The access fields come from the key backend's VaultAccess (vault-access.js):
+ * probe). `vaultProtocol` is the protocol the vault last answered with (null in file
+ * mode or while it does not answer), so the notice can say what an older vault lacks.
+ * The access fields come from the key backend's VaultAccess (vault-access.js):
  * `accessKeyUnknown` a reachable vault of protocol 10 or newer has no digest for this
- * installation, `accessKeyRefused` it has one of another key (the data folder was
- * copied, moved or restored) — both are mended by running install again;
+ * installation, `accessKeyRefused` it has one of another key (the key file was
+ * replaced) — both are mended by running install again;
  * `accessKeyUnusable` `{ folder, reason }` while the key file cannot be used, which
  * install cannot mend (null otherwise). None of them falls back to files. A change of
  * the access state runs `onChange`; while the key is refused, each probe asks the vault
@@ -151,7 +154,12 @@ export function createVaultStatus({
     let answer;
     try {
       const version = await keyBackend.probe();
-      answer = { reachable: true, updateNeeded: Number(version) < VAULT_PROTOCOL };
+      const protocol = Number.isSafeInteger(Number(version)) ? Number(version) : null;
+      answer = {
+        reachable: true,
+        updateNeeded: Number(version) < VAULT_PROTOCOL,
+        protocol,
+      };
       // Only a keyed request shows whether the vault accepts the key again.
       if (access?.standing() === "key-refused")
         await Promise.resolve()
@@ -161,7 +169,7 @@ export function createVaultStatus({
         .then(() => relayProbe?.())
         .catch(() => {});
     } catch {
-      answer = { reachable: false, updateNeeded: false };
+      answer = { reachable: false, updateNeeded: false, protocol: null };
     }
     if (started !== generation) return { ...answer, reachable };
     if (record(answer.reachable)) announce();
@@ -169,7 +177,7 @@ export function createVaultStatus({
   }
 
   async function read() {
-    let answer = { reachable: true, updateNeeded: false };
+    let answer = { reachable: true, updateNeeded: false, protocol: null };
     if (vault) {
       if (!probed || now() - probed.at >= PROBE_CACHE_MS)
         probed = { at: now(), answer: probe() };
@@ -189,6 +197,7 @@ export function createVaultStatus({
       passwordsInVault: vault && passwordRelay() === true,
       ...(await tokenFields(tokenCounts)),
       mailPasswordsInVault: vault && mailCount ? countOf(count(mailCount)) : 0,
+      vaultProtocol: answer.reachable ? answer.protocol : null,
       ...accessFields(access, answer.reachable),
     };
   }

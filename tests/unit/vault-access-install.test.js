@@ -179,10 +179,23 @@ test("status says whether an instance's access key is registered", () => {
     enrollmentValid: true,
     enrollmentTrusted: true,
   };
-  const lines = (accessKeyRegistered) =>
-    formatStatus({ ...status, instances: [{ ...instance, accessKeyRegistered }] }).split(
-      "\n",
-    );
+  const lines = (accessKeyRegistered, accessKeyKnown = null) =>
+    formatStatus({
+      ...status,
+      instances: [{ ...instance, accessKeyRegistered, accessKeyKnown }],
+    }).split("\n");
   assert.ok(lines(true).includes("    access key       registered"));
+  assert.ok(
+    lines(true, true).includes(
+      "    access key       registered, known to the running vault",
+    ),
+  );
+  // Registered, but the daemon was not restarted with it.
+  assert.ok(
+    lines(true, false).includes(
+      "    access key       registered, NOT known to the running vault (run install again)",
+    ),
+  );
   assert.ok(lines(false).includes("    access key       not registered"));
+  assert.ok(lines(false, false).includes("    access key       not registered"));
 });

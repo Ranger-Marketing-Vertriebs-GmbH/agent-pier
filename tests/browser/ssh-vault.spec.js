@@ -273,11 +273,14 @@ test("an access key the vault does not know or refuses asks for the setup comman
   // The topic pushes a refused key; the page names why, with the same command.
   state.vault = { ...vaultMode, accessKeyRefused: true };
   await liveStub.pushRest("ssh.vault");
-  await expect(notice(page)).toContainText("copied, moved or restored from a backup");
+  await expect(notice(page)).toContainText("This happens when the key file was replaced");
+  await expect(notice(page)).toContainText(
+    "After the command has finished, reload this page.",
+  );
   await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
     setupCommand,
   );
-  // An unusable key file names its folder; the setup command would not help.
+  // An unusable key file names its folder and what to do before the setup command.
   state.vault = {
     ...vaultMode,
     accessKeyUnknown: true,
@@ -288,12 +291,27 @@ test("an access key the vault does not know or refuses asks for the setup comman
     "The access key file in /fixture/data/vault-access cannot be used (folder-mode).",
   );
   await expect(notice(page)).not.toContainText("does not know this installation");
-  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveCount(0);
+  await expect(notice(page)).toContainText("If the file itself is damaged");
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
+    setupCommand,
+  );
   // While the vault needs its update, only the update speaks.
   state.vault = { ...vaultMode, updateNeeded: true, accessKeyUnknown: true };
   await liveStub.pushRest("ssh.vault");
   await expect(notice(page)).toContainText("older than this AgentPier version needs");
   await expect(notice(page)).not.toContainText("does not know this installation");
+  // A protocol 9 vault holds everything; it only does not check who uses it yet.
+  state.vault = { ...vaultMode, updateNeeded: true, vaultProtocol: 9 };
+  await liveStub.pushRest("ssh.vault");
+  await expect(notice(page)).toContainText("does not yet check who uses it");
+  await expect(notice(page)).not.toContainText("stay in files");
+  await expect(notice(page)).not.toContainText("then restart AgentPier");
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
+    setupCommand,
+  );
+  await expect(notice(page)).toContainText(
+    "After the command has finished, reload this page.",
+  );
 });
 
 test("an older vault keeps the passwords in files and says so", async ({ page }) => {
@@ -305,7 +323,7 @@ test("an older vault keeps the passwords in files and says so", async ({ page })
   );
   await expect(notice(page)).not.toContainText("SFTP passwords are in the key vault");
   await expect(notice(page)).toContainText(
-    "Until it is updated, some SFTP passwords, email passwords and API tokens stay in files that sessions and agents can read.",
+    "Until it is updated, email passwords and, with an even older vault, SFTP passwords or API tokens stay in files that sessions and agents can read.",
   );
   await expect(notice(page)).toContainText(
     "Run the setup command again, then restart AgentPier:",
@@ -616,7 +634,7 @@ test("an older vault reads correctly in German", async ({ page }) => {
     "Deine SSH-Schlüssel liegen im Key-Vault. Sessions und Agenten können sie nutzen, aber nicht lesen.",
   );
   await expect(region).toContainText(
-    "Bis er aktualisiert ist, liegen manche SFTP-Passwörter, E-Mail-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
+    "Bis er aktualisiert ist, liegen E-Mail-Passwörter und bei einem noch älteren Vault auch SFTP-Passwörter oder API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
   );
   await expect(region).toContainText(
     "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",

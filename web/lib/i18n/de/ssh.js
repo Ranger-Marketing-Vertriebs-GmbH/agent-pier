@@ -188,15 +188,18 @@ export const sshCopy = {
     unreachable:
       "Der Dienst dev.agentpier.vault des Key-Vaults antwortet nicht. SSH-Schlüssel, SFTP-Passwörter, E-Mail-Passwörter und API-Tokens aus dem Vault lassen sich nicht verwenden, bis er wieder läuft; AgentPier weicht nicht auf Dateien aus.",
     updateNeeded:
-      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen manche SFTP-Passwörter, E-Mail-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
+      "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen E-Mail-Passwörter und bei einem noch älteren Vault auch SFTP-Passwörter oder API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
     updateAgain:
       "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
+    updateUnchecked:
+      "Der installierte Key-Vault ist älter als diese AgentPier-Version und prüft noch nicht, wer ihn verwendet. Bis er aktualisiert ist, können Sessions in einer Sandbox die SSH-Schlüssel, Passwörter und API-Tokens darin weiter verwenden, aber nicht lesen: unter Linux immer, unter macOS, wenn die Session das Netzwerk nutzen darf. Führe den Einrichtungsbefehl erneut aus:",
+    reloadAfterSetup: "Lade diese Seite neu, sobald der Befehl fertig ist.",
     accessKeyUnknown:
       "Der Key-Vault kennt den Zugangsschlüssel dieser Installation nicht und lehnt deshalb jede Anfrage ab. Führe den Einrichtungsbefehl erneut aus:",
     accessKeyRefused:
-      "Der Key-Vault lehnt den Zugangsschlüssel dieser Installation und damit jede Anfrage ab. Das passiert, wenn der Datenordner kopiert, verschoben oder aus einer Sicherung wiederhergestellt wurde und jetzt einen anderen Schlüssel enthält als den, den der Vault kennt. Führe den Einrichtungsbefehl erneut aus:",
+      "Der Key-Vault lehnt den Zugangsschlüssel dieser Installation und damit jede Anfrage ab. Das passiert, wenn die Schlüsseldatei ersetzt wurde: Sie wurde gelöscht und neu angelegt, oder ein wiederhergestelltes Datenverzeichnis oder das einer anderen Installation wurde an die Stelle dieses Verzeichnisses gesetzt. Führe den Einrichtungsbefehl erneut aus:",
     accessKeyUnusable: (folder, reason) =>
-      `Die Zugangsschlüssel-Datei in ${folder} ist nicht verwendbar (${reason}). Ohne sie lehnt der Key-Vault die Anfragen von AgentPier ab. Der Ordner muss dem Benutzer gehören, unter dem AgentPier läuft, und Modus 700 haben, die Datei key darin Modus 600. Der Einrichtungsbefehl hilft erst, wenn das behoben ist; AgentPier liest die Datei danach selbst erneut.`,
+      `Die Zugangsschlüssel-Datei in ${folder} ist nicht verwendbar (${reason}). Ein Key-Vault, der den Zugangsschlüssel verlangt, lehnt die Anfragen von AgentPier ohne sie ab. Der Ordner muss dem Benutzer gehören, unter dem AgentPier läuft, und Modus 700 haben, die Datei key darin Modus 600. Ist die Datei selbst beschädigt (falsche Länge, falsche Zeichen oder falscher Dateityp), lösche sie: AgentPier legt bei der nächsten Prüfung des Vaults eine neue an, und der Einrichtungsbefehl unten trägt sie ein. Solange die Datei nicht verwendbar ist, hilft der Einrichtungsbefehl nicht:`,
     passwordlessSudo:
       "Dein Benutzer kann sudo ohne Passwort ausführen, also könnte ein Agent root werden und den Vault lesen. Auf diesem Rechner schützt der Vault die Schlüssel und Passwörter nicht wie vorgesehen.",
     keysNeedingAttention: (count) =>

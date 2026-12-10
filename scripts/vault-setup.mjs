@@ -531,6 +531,15 @@ export async function vaultStatus(options) {
   return status;
 }
 
+// Registered in the enrollment, and whether the running vault knows a key.
+function accessKeyLine({ accessKeyRegistered, accessKeyKnown }) {
+  if (!accessKeyRegistered) return "not registered";
+  if (accessKeyKnown === true) return "registered, known to the running vault";
+  if (accessKeyKnown === false)
+    return "registered, NOT known to the running vault (run install again)";
+  return "registered";
+}
+
 export function formatStatus(status) {
   const enrollment = !status.enrollmentPresent
     ? "missing"
@@ -556,7 +565,7 @@ export function formatStatus(status) {
       `    instance ${instance.instanceId}`,
       `    socket ${instance.socket} (${instance.socketPresent ? "present" : "missing"})`,
       `    vault: ${vault}`,
-      `    access key       ${instance.accessKeyRegistered ? "registered" : "not registered"}`,
+      `    access key       ${accessKeyLine(instance)}`,
     );
     const count = instance.passwords;
     const stored = `${count} stored password${count === 1 ? "" : "s"}`;

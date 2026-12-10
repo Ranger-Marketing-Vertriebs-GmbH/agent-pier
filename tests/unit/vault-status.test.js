@@ -80,6 +80,7 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       tokensLeftAsFiles: 0,
       tokensFileReason: null,
       mailPasswordsInVault: 0,
+      vaultProtocol: null,
       accessKeyUnknown: false,
       accessKeyRefused: false,
       accessKeyUnusable: null,
@@ -741,4 +742,18 @@ test("an unreachable vault shows no key state", async (t) => {
     [read.reachable, read.accessKeyUnknown, read.accessKeyRefused],
     [false, false, false],
   );
+});
+
+test("the status carries the vault's protocol, so the notice can say what it lacks", async (t) => {
+  for (const version of [8, 9, 10]) {
+    const { backend } = accessVault(t, { version, digestKnown: version >= 10 });
+    const read = await status({ keyBackend: backend }).value.read();
+    assert.deepEqual(
+      [read.vaultProtocol, read.updateNeeded, read.accessKeyUnknown],
+      [version, version < 10, false],
+      String(version),
+    );
+  }
+  const down = await status({ keyBackend: fakeVault({ up: false }) }).value.read();
+  assert.equal(down.vaultProtocol, null);
 });

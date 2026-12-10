@@ -185,14 +185,17 @@ export const sshCopy = {
     unreachable:
       "The key vault service dev.agentpier.vault does not answer. SSH keys, SFTP passwords, email passwords and API tokens from the vault cannot be used until it runs again; AgentPier does not fall back to files.",
     updateNeeded:
-      "The installed key vault is older than this AgentPier version needs. Until it is updated, some SFTP passwords, email passwords and API tokens stay in files that sessions and agents can read.",
+      "The installed key vault is older than this AgentPier version needs. Until it is updated, email passwords and, with an even older vault, SFTP passwords or API tokens stay in files that sessions and agents can read.",
     updateAgain: "Run the setup command again, then restart AgentPier:",
+    updateUnchecked:
+      "The installed key vault is older than this AgentPier version and does not yet check who uses it. Until it is updated, sandboxed sessions can still use, not read, the SSH keys, passwords and API tokens in it: on Linux always, on macOS when the session may use the network. Run the setup command again:",
+    reloadAfterSetup: "After the command has finished, reload this page.",
     accessKeyUnknown:
       "The key vault does not know this installation's access key, so it refuses every request. Run the setup command again:",
     accessKeyRefused:
-      "The key vault refuses this installation's access key, so it refuses every request. This happens when the data folder was copied, moved or restored from a backup and now holds another key than the one the vault knows. Run the setup command again:",
+      "The key vault refuses this installation's access key and with it every request. This happens when the key file was replaced: it was deleted and made anew, or a restored data directory or another installation's data directory was put in place of this one. Run the setup command again:",
     accessKeyUnusable: (folder, reason) =>
-      `The access key file in ${folder} cannot be used (${reason}). Without it the key vault refuses AgentPier's requests. The folder must belong to the user AgentPier runs as and have mode 700, the file key in it mode 600. Running the setup command does not help until this is fixed; AgentPier then reads the file again by itself.`,
+      `The access key file in ${folder} cannot be used (${reason}). A key vault that requires the access key refuses AgentPier's requests without it. The folder must belong to the user AgentPier runs as and have mode 700, the file key in it mode 600. If the file itself is damaged (wrong length, characters or file type), delete it: AgentPier makes a new one at its next check of the vault, and the setup command below then registers it. Until the file can be used, the setup command does not help:`,
     passwordlessSudo:
       "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys and passwords as intended.",
     keysNeedingAttention: (count) =>
