@@ -176,6 +176,12 @@ The owner decided three limits of scope, which are decisions, not gaps to close 
     allowed remote folder stay behind the `sftp_*` tools.
 12. **Sandbox.** In vault mode a sandboxed session with the SSH tools is additionally
     granted the relay socket and read access to the helper (Node is already granted).
+    _Amended 2026-12-10 (AGENTPIER-531):_ sessions are no longer granted the relay
+    socket. The helper and the `sftp_*` tools connect to the server's relay door
+    (`relay.sock` beside the SSH management socket) with the session's capability and
+    the access id; the door admits only an access assigned to that session and joins
+    the relay with the login it derives itself. The helper's argv is
+    `<door socket> <capability file> <accessId>`.
 13. **Administrator command.** `install`, also as an update, brings protocol 2; after it
     AgentPier needs a restart to move the passwords. `status` shows the relay socket
     and the number of stored passwords per instance. `export` writes the current
@@ -237,7 +243,10 @@ Root, and anyone who can become root without a password, are on the vault's side
   `scp` sees only `kex_exchange_identification: Connection closed by remote host`,
   while AgentPier's own tools report `SFTP_BUSY`.
 - File mode is unchanged: there the session's SSH MCP server reads the password file
-  and the sandbox grant on `<data>/ssh` exposes every password.
+  and the sandbox grant on `<data>/ssh` exposes every password. _Amended 2026-12-10
+  (AGENTPIER-531):_ the grant is gone; in file mode the server hands the password of an
+  assigned access to the session's SFTP tools, and unsandboxed processes still read the
+  files.
 - Passwords exist for SFTP accesses only. `ssh` with a password, shell, commands,
   tunnels, `rsync` and legacy `scp -O` are refused by the relay. `scp` must use the SFTP
   protocol: the default from OpenSSH 9.0, `scp -s` with 8.7 to 8.9; an older `scp`
@@ -277,7 +286,13 @@ Root, and anyone who can become root without a password, are on the vault's side
 - The vault is an outbound SSH path. A sandboxed session that is granted the vault's
   agent and relay sockets (every sandboxed session with the SSH tools in vault mode) can
   store a record for any host and port and have the vault connect there, even on a
-  profile without network access.
+  profile without network access. _Amended 2026-12-10 (AGENTPIER-531):_ no session is
+  granted these sockets any more; a sandboxed session that can connect to them where
+  the sandbox does not confine Unix sockets still can.
+- _Added 2026-12-10 (AGENTPIER-531):_ the server's relay door does not enforce the
+  allowed remote folder either, and any process of the AgentPier user that reaches it
+  can hold its 64 connection slots without sending a line (each closes after 5 s), which
+  keeps `sftp` and `scp` to password hosts from connecting meanwhile.
 - On macOS a nono-sandboxed session on a profile with network access can connect to the
   relay socket without a grant, because macOS does not check Unix-socket connections
   there ([sandbox limitation 7](../sandbox.md#known-limitations)).

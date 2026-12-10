@@ -213,6 +213,19 @@ and writes the queue, the peer registry and the launch records. Only Claude Code
 a plugin folder from there (`adapters/<session id>`, `--allow`); Codex and OpenCode
 get nothing of the bus folder.
 
+The SSH tools need no file of the SSH store either. Their MCP server reads only its
+capability token from the session's own folder `<dataDir>/ssh-tools/<session id>`
+(`--allow`; it writes its `ready.json` there) and asks the server for everything
+else over the SSH management socket (`--allow-unix-socket`): the session, its hosts,
+the connection data of an SFTP access, the signature of an SFTP key sign-in, and every
+key and host management step. Plain `sftp` and `scp` to a password host in the key
+vault reach the server's relay door beside that socket (`--allow-unix-socket`) through
+the ProxyCommand helper `server/features/ssh/vault-relay-proxy.js` (`--read-file`). The
+SSH store `<dataDir>/ssh`, the session records `<dataDir>/sessions`, the key vault's
+enrollment folder and the vault's sockets are never granted
+(`tests/unit/ssh-session-grants-guard.test.js`); what a session can still reach is in
+[limitation 7](#known-limitations).
+
 <a id="sandboxed-sessions-across-updates"></a>
 
 **Across an update.** An installed AgentPier runs from
@@ -776,81 +789,78 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    the session was using has been deleted, the reload fails after the old process is
    already gone, and the session does not come back on its own. Start a new session, or
    restore the missing sandbox profile and reload again.
-7. **A session with the SSH tools grants the whole SSH store.** The SSH MCP server is a
-   subprocess of the sandboxed CLI, so it can hold no capability the CLI does not also
-   hold. Key generation, key import, host scanning and host registration are forwarded
-   over the management broker socket, which is granted as its own capability, but the
-   store itself cannot be withheld: `SshAccessStore` and `SshSessions` create and chmod
-   their own directories under `<dataDir>/ssh` when the server's module loads, before any
-   tool call and before the broker is reachable, so without that grant the server exits on
-   startup with `EPERM: operation not permitted, chmod '<dataDir>/ssh'`. `ssh` then reads
-   the identity files below the same root. `<dataDir>/ssh` is therefore granted read-write
-   in full, and a sandboxed session with the SSH tools can read every project's private
-   keys and the stored passwords of every SFTP host, including hosts not granted to that
-   session — as an unsandboxed session already can, so this is not a regression, but the
-   sandbox buys nothing on that surface. Keeping the keys and passwords out needs the
-   store brokered outside the sandbox, which is deferred. Because the price is that high,
-   a sandboxed session is given the SSH tools only when it can actually reach a host at
-   launch, counting both the hosts assigned to it and the hosts its project owns. Reaching
-   none means neither the MCP server nor these grants, so setting up a first host from
-   inside a sandboxed session is not supported: register it from the AgentPier UI, or from
-   an unsandboxed session, and reload — which `status()` already reports as
-   `reload-required`. `<dataDir>/sessions` is granted read access alongside the store,
-   because every tool call re-authorizes against the session record, which is replaced by
-   rename on each status update. An unsandboxed session is unaffected and keeps taking
-   assignments while it runs.
+7. **SSH: what a session can still reach.** A session with the SSH tools is not
+   granted the SSH store, the session records, the vault's enrollment folder or a vault
+   socket ([the grants](#the-grant-model)); the server checks its capability, the
+   session and its assignments on every request. A sandboxed session is still given the
+   SSH tools only when it can reach a host at launch, counting both the hosts assigned
+   to it and the hosts its project owns. Reaching none means no MCP server and none of
+   its grants, so setting up a first host from inside a sandboxed session is not
+   supported: register it from the AgentPier UI, or from an unsandboxed session, and
+   reload, which `status()` already reports as `reload-required`. An unsandboxed
+   session is unaffected and keeps taking assignments while it runs. What remains:
 
-   The [session SSH agent](ssh-access.md#plain-ssh-from-coding-sessions) inherits this
-   limitation. Its socket lives under `~/.agentpier-ssh/<hash>/<token>/`, which a
-   sandboxed session can neither list nor change, and the session is granted only its own
-   socket. But on a profile with network access (nono's default), macOS does not check a
-   Unix-socket `connect()` against the grants, and `netstat` or `lsof` show the paths of
-   other sessions' sockets, so a sandboxed session can connect to another session's agent
-   by its path and get signatures for that session's hosts. The same holds for the
-   [SSH agents of agents](ssh-access.md#plain-ssh-from-agents), which live under the
-   same folder: a sandboxed session on such a profile can connect to an agent's socket
-   and get signatures for that agent's trusted hosts. The agent also reads
-   `<dataDir>/ssh/identities/<keyId>/identity` without following a link at the file
-   itself, but it follows a link at the `<keyId>` folder; a session with the SSH tools
-   can plant such a link in the store it may write; a key that does not match the host's
-   public key is refused (`SSH_AGENT_KEY_UNSUPPORTED`). For a sandboxed session with the SSH tools neither
-   adds access beyond the private keys it can read already; a sandboxed shell session,
-   which has no grant on the store, does gain signatures for other sessions' and agents'
-   hosts through the first. On a profile that blocks the network (`network.block`,
-   `--block-net`), nono allows only the granted socket and the isolation between
-   sessions holds on macOS (verified there). On Linux the sandbox restricts file access
-   by path but not connecting to a Unix socket the user may open: on Ubuntu 24.04
-   (kernel 6.8, Landlock V4) with nono 0.83.0 a session sandboxed with `--block-net`
-   connected to the vault's forwarder socket without a grant (below); other sessions'
-   agent sockets were not tested there. Closing this gap needs the store brokered outside the sandbox and a
-   peer check on the agent socket.
+   - **Unsandboxed processes read the store as before.** Sessions without a sandbox
+     profile, coding or shell, agents' runtimes and the MCP servers of
+     unsandboxed CLIs run as the AgentPier user without a sandbox and can read
+     `<dataDir>/ssh`, in file mode with every private key and SFTP password. So can a
+     sandboxed session whose working directory contains the data directory (the home
+     folder; in a source checkout the development default `<checkout>/.data`), because
+     `--allow-cwd` grants it, or whose sandbox profile grants the data directory.
+   - **The session's own tools enforce the rest.** The server checks that an access is
+     assigned to the session, not what the session does with it. An access's allowed
+     remote folder is enforced only by the `sftp_*` tools, and the host a signature is
+     for only by the SFTP client: a session can use an access assigned to it outside its
+     allowed remote folder (through the relay door, through the signatures the server
+     makes for an SFTP key sign-in, or with the password), and it can present such a
+     signature to another host that accepts the same user and key. In file mode the
+     server hands the password of an assigned password access to the session's tools;
+     it never hands out a private key.
+   - **The relay door can be kept busy.** The door is one socket per data directory
+     beside the management socket. It admits a connection only for a valid capability
+     and an access assigned to that session, at most 4 per session, but it holds at
+     most 64 connections and gives each 5 seconds to send its first line. Any process
+     of the AgentPier user that can reach it can hold those slots without sending a
+     line, which keeps plain `sftp` and `scp` to password hosts in the vault from
+     connecting; it gains nothing else.
 
-   With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, the grant on
-   `<dataDir>/ssh` stays as it is, but neither the private keys nor, once AgentPier has
-   moved them at start, the SFTP passwords are below it: the store then holds public
-   keys and catalog data. A password that could not be moved, and a password not yet
-   moved or saved while the vault serves no SFTP relay (a vault older than protocol
-   version 2, or an instance without a usable relay), is still a file there and readable
-   through the grant.
+   The [session SSH agent](ssh-access.md#plain-ssh-from-coding-sessions) is a socket
+   the sandbox may not confine. It lives under `~/.agentpier-ssh/<hash>/<token>/`, which
+   a sandboxed session can neither list nor change, and the session is granted only its
+   own socket. But on a profile with network access (nono's default), macOS does not
+   check a Unix-socket `connect()` against the grants, and `netstat` or `lsof` show the
+   paths of other sessions' sockets, so a sandboxed session can connect to another
+   session's agent by its path and get signatures for that session's hosts. The same
+   holds for the [SSH agents of agents](ssh-access.md#plain-ssh-from-agents), which live
+   under the same folder: a sandboxed session on such a profile can connect to an
+   agent's socket and get signatures for that agent's trusted hosts. On a profile that
+   blocks the network (`network.block`, `--block-net`), nono allows only the granted
+   socket and the isolation between sessions holds on macOS (verified there). On Linux
+   the sandbox restricts file access by path but not connecting to a Unix socket the
+   user may open: on Ubuntu 24.04 (kernel 6.8, Landlock V4) with nono 0.83.0 a session
+   sandboxed with `--block-net` connected to the vault's forwarder socket without a
+   grant (below); other sessions' agent sockets were not tested there. Closing this gap
+   needs a peer check on the agent socket.
+
+   With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, neither the private
+   keys nor, once AgentPier has moved them at start, the SFTP passwords are in
+   `<dataDir>/ssh`: the store then holds public keys and catalog data. A password that
+   could not be moved, and a password not yet moved or saved while the vault serves no
+   SFTP relay (a vault older than protocol version 2, or an instance without a usable
+   relay), is still a file there, readable by the processes in the first point above.
    Signatures come from the vault through its socket
-   `/var/run/agentpier-vault/<uid>-<instanceId>.sock`, SFTP with a password through
-   its relay socket `/var/run/agentpier-vault/<uid>-<instanceId>.relay.sock`. A
-   sandboxed session with the SSH tools is granted both sockets, read access to the
-   enrollment folder (`/etc/agentpier-vault`) and read access to the relay helper
-   `server/features/ssh/vault-relay-proxy.js` of the installation, because the SFTP
-   tools, the console helper and plain `sftp`/`scp` to a password host connect to the
-   vault from inside the session. Such a session can therefore use, not read, every
-   vault key of the instance, for any host, and every SFTP password in the vault, past
-   its assignments and past a host's allowed remote folder; in file mode it can read
-   every key and password file through the store grant. The vault is also an outbound
-   SSH path: through the two sockets such a session can store a password record for any
-   host and port and have the vault connect there, even on a profile without network
-   access. A sandboxed session without
-   the SSH tools gets no vault grant, but on a macOS profile with network access it can
-   still connect to both sockets for the reason above and get signatures for every key
-   and, given a host's id and password revision (which it has no grant to read), SFTP
-   connections for every password of the instance, though never a key or a password
-   itself.
+   `/var/run/agentpier-vault/<uid>-<instanceId>.sock`, SFTP with a password through its
+   relay socket `/var/run/agentpier-vault/<uid>-<instanceId>.relay.sock`. The server
+   connects to both for the sessions: no session is granted either socket or the
+   enrollment folder (`/etc/agentpier-vault`). A sandboxed session can still connect to
+   both where the sandbox does not confine Unix sockets, on Linux and on a macOS
+   profile with network access, for the reason above. It then gets signatures for every
+   vault key of the instance, for any host, and, given a host's id and password
+   revision (which it has no grant to read), SFTP connections for every password of the
+   instance, past its assignments and past a host's allowed remote folder, though never
+   a key or a password itself. The vault is also an outbound SSH path: through the two
+   sockets such a session can store a password record for any host and port and have
+   the vault connect there, even on a profile without network access.
 
    The vault's third socket, the HTTP forwarder
    `/var/run/agentpier-vault/<uid>-<instanceId>.http.sock` that uses Plane API keys,
@@ -878,8 +888,8 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    granted to no session either, and the same reasoning applies (not verified for this
    socket): a sandboxed session that can connect to it and knows an account's id and
    password revision gets a signed-in IMAP or SMTP session for that mailbox, though
-   never the password. The vault socket granted with the SSH tools also answers the
-   mail record requests: given only an account's id, such a session can list its
+   never the password. The vault socket also answers the mail record requests: given
+   only an account's id, a session that can connect to it can list its
    records (the revision, both servers and both user names), remove them, or store a
    record bound to any host and port, though never read a password; by removing an
    account's record and storing one under the same revision it can also make

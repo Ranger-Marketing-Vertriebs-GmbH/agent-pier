@@ -166,7 +166,9 @@ management tools stay. There is no fallback path:
   well (a rollback does not).
 - Interactive-shell devices get no alias. Sessions use the manual helper
   (`<helper> -- <remote command>`), which types into the console; `ssh_list_hosts`
-  names the exact command per host.
+  names the exact command per host. _Amended 2026-12-10 (AGENTPIER-531):_ the helper
+  signs in through the session's SSH agent, which signs for the session's
+  interactive-shell hosts too; agents' own SSH agents do not.
 - SFTP hosts that sign in with a key and have no allowed remote folder get an alias in
   coding sessions, so native `sftp` and `scp` work. Password hosts and folder-restricted
   hosts keep only the `sftp_*` tools, which enforce the folder and keep the password in
