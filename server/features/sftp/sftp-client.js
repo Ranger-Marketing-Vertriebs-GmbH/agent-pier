@@ -293,7 +293,7 @@ export async function openSftp(connection, options = {}) {
     try {
       return await connect(target, { connectMs: RELAY_CONNECT_MS, ...options });
     } catch (error) {
-      throw await busyOrRefused(connection.relay, error);
+      throw await busyOrRefused(connection.relay, error, options.signal);
     }
   }
   if (connection?.agent && !options.signal?.aborted)
@@ -361,15 +361,25 @@ function relayConnectProblem(error, { hostRejected, handshaken, dropped, refused
 
 // A relay that dropped the connection unanswered is busy or refused the access key.
 // When nothing told the server of a refusal yet (the first attempt after a start), one
-// short keyed check asks the vault; a check that fails leaves the busy answer.
-async function busyOrRefused(relay, error) {
+// short keyed check asks the vault; a check that fails leaves the busy answer. A
+// cancelled call (`signal`) does not wait for the check.
+async function busyOrRefused(relay, error, signal) {
   if (error?.code !== "SFTP_BUSY" || typeof relay.checkAccess !== "function")
     return error;
+  if (signal?.aborted) return sftpProblem("SFTP_CANCELLED");
+  let stop;
+  const aborted = new Promise((resolve) => {
+    stop = resolve;
+    signal?.addEventListener("abort", stop, { once: true });
+  });
   try {
-    await relay.checkAccess();
+    await Promise.race([relay.checkAccess(), aborted]);
   } catch {
     // A denial marked the access refused; any other failure leaves it as it was.
+  } finally {
+    signal?.removeEventListener("abort", stop);
   }
+  if (signal?.aborted) return sftpProblem("SFTP_CANCELLED");
   return relay.refusesAccess?.() === true ? vaultAccessDenied() : error;
 }
 

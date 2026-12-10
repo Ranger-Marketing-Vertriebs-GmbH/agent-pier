@@ -115,6 +115,9 @@ export class VaultAccess {
   refresh() {
     this.#probe ??= (async () => {
       try {
+        // Yields first: a synchronous throw below must clear the probe only after it
+        // was stored, or the failed probe would stay cached.
+        await null;
         if (this.problem) this.#load();
         const info = await this.#client(this.socket).versionInfo();
         this.observe(info);
