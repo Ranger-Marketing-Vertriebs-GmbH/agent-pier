@@ -1,5 +1,13 @@
 // Connections › Email accounts: IMAP/SMTP mailboxes the owner adds once and grants to
 // agents. The password goes to the server and never comes back.
+// Why a password stays a file in vault mode (the server's passwordFileReason).
+const passwordFileReasonCopy = {
+  insecure: "the account uses an unencrypted connection",
+  "proxy-or-ca":
+    "AgentPier runs with its own certificate authority, which the key vault does not support yet",
+  "update-needed": "the installed key vault is too old and must be set up again",
+};
+
 export const mailCopy = {
   add: "Add email account",
   edit: "Edit email account",
@@ -16,6 +24,8 @@ export const mailCopy = {
   passwordKeep: "Leave empty to keep the saved password.",
   passwordAgain:
     "Enter the password again: a saved password only works with the servers it was saved for.",
+  passwordAgainVault:
+    "Enter the password again: the key vault binds a saved password to its servers and user names.",
   gmailSteps: {
     title: "Set up Gmail in three steps",
     twoStep: "Turn on 2-Step Verification for your Google account.",
@@ -54,9 +64,22 @@ export const mailCopy = {
     MAIL_TIMEOUT: "The server did not answer in time.",
     MAIL_PROTOCOL: "The server answered unexpectedly.",
     MAIL_PLAINTEXT_REFUSED: "Unencrypted connections are not allowed for this account.",
+    MAIL_VAULT_UNREACHABLE: "The key vault does not answer.",
   },
   account: "Account",
   servers: "Servers",
+  passwordLabel: "Password",
+  passwordStorage: {
+    vault: "Password in the key vault.",
+    // A reason code this web app does not know still says the password is a file.
+    file: (reason) => {
+      const text = Object.hasOwn(passwordFileReasonCopy, reason)
+        ? passwordFileReasonCopy[reason]
+        : null;
+      return text ? `Password stays a file: ${text}.` : "Password stays a file.";
+    },
+    missing: "No password is saved. Enter it again.",
+  },
   serverLine: (host, port, security) => `${host}:${port} · ${security}`,
   lastTest: "Last test",
   neverTested: "Not tested yet",

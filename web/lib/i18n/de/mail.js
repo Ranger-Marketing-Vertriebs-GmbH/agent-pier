@@ -1,5 +1,14 @@
 // Zugänge › E-Mail-Zugänge: IMAP/SMTP-Postfächer, die der Besitzer einmal anlegt und
 // Agenten freigibt. Das Passwort geht an den Server und kommt nie zurück.
+// Warum ein Passwort im Vault-Modus eine Datei bleibt (passwordFileReason des Servers).
+const passwordFileReasonCopy = {
+  insecure: "der Zugang nutzt eine unverschlüsselte Verbindung",
+  "proxy-or-ca":
+    "AgentPier läuft mit einer eigenen Zertifizierungsstelle, die der Key-Vault noch nicht unterstützt",
+  "update-needed":
+    "der installierte Key-Vault ist zu alt und muss neu eingerichtet werden",
+};
+
 export const mailCopy = {
   add: "E-Mail-Zugang hinzufügen",
   edit: "E-Mail-Zugang bearbeiten",
@@ -16,6 +25,8 @@ export const mailCopy = {
   passwordKeep: "Leer lassen, um das gespeicherte Passwort zu behalten.",
   passwordAgain:
     "Gib das Passwort erneut ein: Ein gespeichertes Passwort gilt nur für die Server, für die es gespeichert wurde.",
+  passwordAgainVault:
+    "Gib das Passwort erneut ein: Der Key-Vault bindet ein gespeichertes Passwort an seine Server und Benutzernamen.",
   gmailSteps: {
     title: "Gmail in drei Schritten einrichten",
     twoStep: "Schalte die Bestätigung in zwei Schritten für deinen Google-Zugang ein.",
@@ -56,9 +67,24 @@ export const mailCopy = {
     MAIL_PROTOCOL: "Der Server hat unerwartet geantwortet.",
     MAIL_PLAINTEXT_REFUSED:
       "Unverschlüsselte Verbindungen sind für diesen Zugang nicht erlaubt.",
+    MAIL_VAULT_UNREACHABLE: "Der Key-Vault antwortet nicht.",
   },
   account: "Zugang",
   servers: "Server",
+  passwordLabel: "Passwort",
+  passwordStorage: {
+    vault: "Passwort im Key-Vault.",
+    // Ein Grund, den diese Web-App nicht kennt, sagt trotzdem, dass es eine Datei ist.
+    file: (reason) => {
+      const text = Object.hasOwn(passwordFileReasonCopy, reason)
+        ? passwordFileReasonCopy[reason]
+        : null;
+      return text
+        ? `Passwort bleibt eine Datei: ${text}.`
+        : "Passwort bleibt eine Datei.";
+    },
+    missing: "Kein Passwort gespeichert. Gib es erneut ein.",
+  },
   serverLine: (host, port, security) => `${host}:${port} · ${security}`,
   lastTest: "Letzter Test",
   neverTested: "Noch nicht getestet",

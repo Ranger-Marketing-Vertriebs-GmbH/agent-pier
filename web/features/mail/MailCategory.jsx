@@ -17,6 +17,7 @@ import EmptyCategory from "../connections/EmptyCategory.jsx";
 import ProblemMarker from "../connections/ProblemMarker.jsx";
 import { problemRowIds, rowHasProblem } from "../connections/connection-categories.js";
 import { auditRoute, connectionsRoute } from "../connections/routes.js";
+import { serviceKeyStorageLine } from "../provider-connections/service-key-storage.js";
 import MailAccountForm from "./MailAccountForm.jsx";
 import MailTestResult, { testPassed } from "./MailTestResult.jsx";
 import { needsPlaintext } from "./mail-account-form.js";
@@ -100,6 +101,11 @@ function MailAccountView({ account, shared, onEdit, changed }) {
   const usage = shared.connectionUsage
     ? (shared.connectionUsage.mail?.[account.id] ?? null)
     : undefined;
+  const passwordStorage = serviceKeyStorageLine(
+    account.passwordStorage,
+    account.passwordFileReason,
+    copy.passwordStorage,
+  );
   return (
     <div className="connections-full">
       <div className="connections-full-main">
@@ -114,6 +120,10 @@ function MailAccountView({ account, shared, onEdit, changed }) {
               <ListRow label={copy.displayName} value={account.displayName} />
             )}
             <ListRow label={copy.username} value={account.imap?.username} />
+            {/* File mode (and an older server) give no storage: no row. */}
+            {passwordStorage && (
+              <ListRow label={copy.passwordLabel} value={passwordStorage} />
+            )}
           </ListCard>
         </section>
         <section className="connections-section" aria-labelledby={`${id}-servers`}>

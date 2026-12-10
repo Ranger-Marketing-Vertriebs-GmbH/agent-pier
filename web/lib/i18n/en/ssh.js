@@ -166,14 +166,14 @@ export const sshCopy = {
   vault: {
     title: "SSH key vault",
     fileNotice:
-      "Sessions and agents run as your user and can read these key files, saved SFTP passwords and API tokens. The key vault keeps keys, SFTP passwords and API tokens with a separate system user, so they can be used but not read.",
+      "Sessions and agents run as your user and can read these key files, saved SFTP passwords, email passwords and API tokens. The key vault keeps keys, SFTP passwords, email passwords and API tokens with a separate system user, so they can be used but not read.",
     setUp: "Set up vault",
     setupTitle: "Set up the SSH key vault",
     setupIntro:
       "Run this command in a terminal on the computer AgentPier runs on. It needs administrator rights (sudo).",
     setupCommand: "Setup command",
     setupRestart:
-      "Afterwards, restart AgentPier. It then moves the keys, SFTP passwords and API tokens into the vault.",
+      "Afterwards, restart AgentPier. It then moves the keys, SFTP passwords, email passwords and API tokens into the vault.",
     setupPreVault:
       "Keys that exist before then stay marked, because they were readable until then.",
     active:
@@ -183,9 +183,9 @@ export const sshCopy = {
     ownAgentAdvice:
       "Sessions may still use your own SSH agent and every key it holds. To limit them to the keys in the vault, switch it off below.",
     unreachable:
-      "The key vault service dev.agentpier.vault does not answer. SSH with keys, SFTP with passwords and API tokens from the vault fail until it runs again; AgentPier does not fall back to files.",
+      "The key vault service dev.agentpier.vault does not answer. SSH with keys, SFTP with passwords, email passwords and API tokens from the vault fail until it runs again; AgentPier does not fall back to files.",
     updateNeeded:
-      "The installed key vault is older than this AgentPier version needs. Until it is updated, some SFTP passwords and API tokens stay in files that sessions and agents can read.",
+      "The installed key vault is older than this AgentPier version needs. Until it is updated, some SFTP passwords, email passwords and API tokens stay in files that sessions and agents can read.",
     updateAgain: "Run the setup command again, then restart AgentPier:",
     passwordlessSudo:
       "Your user can run sudo without a password, so an agent could become root and read the vault. On this computer the vault does not protect the keys and passwords as intended.",
@@ -201,6 +201,10 @@ export const sshCopy = {
       count === 1
         ? "1 API token (GitHub, Plane, Telegram bot, an agent's own Telegram bot, speech, web search, provider key, MCP server header or MCP OAuth login) is in the key vault. AgentPier can use it but cannot read it."
         : `${count} API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers, MCP OAuth logins) are in the key vault. AgentPier can use them but cannot read them.`,
+    mailActive: (count) =>
+      count === 1
+        ? "1 email password is in the key vault. AgentPier can use it but cannot read it."
+        : `${count} email passwords are in the key vault. AgentPier can use them but cannot read them.`,
     tokensNeedingAttention: (count) =>
       count === 1
         ? "1 API token is no longer in the key vault. Enter it again where it is used (GitHub connection, ticket connection, Telegram channel, an agent's own Telegram bot, speech settings, web search settings, provider connection, account or an MCP server)."
@@ -228,7 +232,7 @@ export const sshCopy = {
       "The private key cannot be downloaded from the vault. An administrator can export all keys, passwords and API tokens back to files.",
     exportTitle: "Export keys, passwords and API tokens back to files",
     exportIntro:
-      "Moves every key, SFTP password and API token of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards they are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
+      "Moves every key, SFTP password, email password and API token of this AgentPier out of the vault, back into files your user can read. This ends the vault's protection: afterwards they are readable files again, sessions and agents can read them, and this AgentPier no longer uses the vault. Run it in a terminal on the computer AgentPier runs on; it needs administrator rights (sudo).",
     exportCommand: "Export command",
     preVault: "Created before the vault",
     preVaultHint:

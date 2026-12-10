@@ -46,7 +46,8 @@ function Field({ label, hint, children }) {
 /**
  * Add or edit an email account in a dialog with a save bar. The saved password is
  * never shown: editing leaves it empty, and it is required again only when an IMAP or
- * SMTP server, port, security or the provider changes (the server binds it to them).
+ * SMTP server, port, security or the provider changes (the server binds it to them),
+ * in the key vault also when a user name changes, or when no password is saved.
  * "Test connection" signs in with the typed values before anything is saved.
  */
 export default function MailAccountForm({ account = null, close, saved }) {
@@ -181,7 +182,9 @@ export default function MailAccountForm({ account = null, close, saved }) {
                 ? copy.appPasswordLength
                 : account
                   ? required
-                    ? copy.passwordAgain
+                    ? account.passwordStorage === "vault"
+                      ? copy.passwordAgainVault
+                      : copy.passwordAgain
                     : copy.passwordKeep
                   : null
             }

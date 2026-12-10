@@ -116,6 +116,9 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
       {vault.tokensInVault > 0 && (
         <p className="field-description">{copy.tokensActive(vault.tokensInVault)}</p>
       )}
+      {vault.mailPasswordsInVault > 0 && (
+        <p className="field-description">{copy.mailActive(vault.mailPasswordsInVault)}</p>
+      )}
       {ownAgent && <p>{copy.ownAgentAdvice}</p>}
       {/* Present while empty, so a warning a push brings is announced. */}
       <div className="ssh-vault-warnings" role="status">

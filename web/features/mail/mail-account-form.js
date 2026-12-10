@@ -104,9 +104,29 @@ export function serversChanged(values, account) {
   );
 }
 
-/** A new account needs a password; a saved one only when its servers change. */
+/**
+ * Whether `values` change the IMAP or SMTP user name of the saved `account`, compared
+ * as the edit sends them (accountBody): an untouched field sends none and the stored
+ * names stay; a typed one serves both sides; an empty one means the address.
+ */
+function usernamesChanged(values, account) {
+  const body = accountBody(values, { editing: true, initial: formValues(account) });
+  if (body.imap.username === undefined) return false;
+  const imap = body.imap.username || body.address;
+  const smtp = body.smtp.username || imap;
+  return imap !== account.imap?.username || smtp !== account.smtp?.username;
+}
+
+/**
+ * A new account needs a password, and so does a saved one without a password or with
+ * changed servers. The key vault binds a password to the user names too
+ * (server/features/mail/mail-account-fields.js, accountInput with boundUsers).
+ */
 export const passwordRequired = (values, account) =>
-  !account || serversChanged(values, account);
+  !account ||
+  account.hasPassword === false ||
+  serversChanged(values, account) ||
+  (account.passwordStorage === "vault" && usernamesChanged(values, account));
 
 const validPort = (port) => {
   const value = Number(port);
